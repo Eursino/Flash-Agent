@@ -18,6 +18,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from runtime.config_store import RuntimeStateStore
+from runtime.context_budget import ContextBudget, fit_context, is_reset_command
 from runtime.control_client import RuntimeClientConfig, RuntimeControlClient
 from runtime.flash_runner import MappingToolExecutor
 from runtime.provider import OpenAICompatibleProvider
@@ -39,6 +40,19 @@ class ExecuteRequest(BaseModel):
     max_tool_rounds: int | None = Field(default=None, ge=0, le=16)
     session_key: str = Field(default="", max_length=128)
     timeout_seconds: float = Field(default=60.0, gt=0, le=600)
+    context_window: int | None = Field(default=None, ge=4096, le=1048576)
+
+
+class ContextFitRequest(BaseModel):
+    messages: list[dict[str, Any]] = Field(default_factory=list, max_length=500)
+    tools: list[dict[str, Any]] = Field(default_factory=list, max_length=64)
+    system_prompt: str | None = Field(default=None, max_length=65536)
+    context_window: int = Field(default=32768, ge=4096, le=1048576)
+
+
+class DrainRequest(BaseModel):
+    resume: bool = False
+    timeout_seconds: float = Field(default=10.0, ge=0, le=300)
 
 
 def _internal_token() -> str:
@@ -79,6 +93,15 @@ def create_app(
         try:
             yield
         finally:
+            # RT-007 优雅停机：停止接收新任务 → 等待在途任务排空 → 关闭控制通道
+            app.state.draining = True
+            import asyncio
+
+            drain_timeout = float(os.environ.get("FA_DRAIN_TIMEOUT_SECONDS", "10"))
+            deadline = asyncio.get_event_loop().time() + drain_timeout
+            while app.state.inflight > 0 and asyncio.get_event_loop().time() < deadline:
+                await asyncio.sleep(0.05)
+            app.state.shutdown_orphans = app.state.inflight
             if control_client is not None:
                 await control_client.stop()
             if task is not None:
@@ -91,6 +114,9 @@ def create_app(
     app = FastAPI(title="FlashAgent Runtime", version=RUNTIME_VERSION, lifespan=lifespan)
     app.state.store = runtime_store
     app.state.control_client = control_client
+    app.state.draining = False
+    app.state.inflight = 0
+    app.state.shutdown_orphans = 0
 
     @app.get("/health")
     def health() -> dict:
@@ -153,6 +179,15 @@ def create_app(
         token = _internal_token()
         if token and x_runtime_token != token:
             raise HTTPException(status_code=401, detail="runtime token 无效")
+        if app.state.draining:
+            raise HTTPException(status_code=503, detail="runtime 正在排空，不接收新任务")
+        app.state.inflight += 1
+        try:
+            return await _execute(payload)
+        finally:
+            app.state.inflight -= 1
+
+    async def _execute(payload: ExecuteRequest) -> dict[str, Any]:
         config = runtime_store.effective_config() or {}
         provider_conf = config.get("provider") or {}
         base_url = provider_conf.get("base_url") or os.environ.get(
@@ -160,11 +195,19 @@ def create_app(
         )
         model = provider_conf.get("model") or os.environ.get("FA_PROVIDER_MODEL", "mock-small")
         runner_conf = config.get("runner") or {}
+        # A-08：按供应商适配 thinking/额外参数；非法透传在构造期即失败
+        from runtime.compat.vendor_adapter import VendorAdapter
+
+        adapter = VendorAdapter.from_config(provider_conf)
         provider = OpenAICompatibleProvider(
             base_url=base_url,
             model=model,
             api_key=provider_conf.get("api_key") or os.environ.get("FA_PROVIDER_API_KEY", ""),
             timeout_seconds=payload.timeout_seconds,
+            vendor=adapter.vendor,
+            enable_thinking=adapter.enable_thinking,
+            reasoning_effort=adapter.reasoning_effort,
+            extra_params=adapter.extra_params,
         )
         specs = [
             ToolSpec(
@@ -176,6 +219,27 @@ def create_app(
             for item in payload.tools
             if item.get("name")
         ]
+        # Session 恢复 / ``/new`` 重置（ME-002）
+        messages: list[dict[str, Any]] = [dict(m) for m in payload.messages]
+        if payload.session_key:
+            last_content = str(messages[-1].get("content") or "")
+            if is_reset_command(last_content):
+                runtime_store.reset_session(payload.session_key)
+                messages = [messages[-1]]
+            else:
+                history = runtime_store.session_messages(payload.session_key)
+                messages = history + messages[-1:]
+        # Context Budget 16K/32K（ME-006）
+        window = (
+            payload.context_window
+            or int(provider_conf.get("context_window") or 32768)
+        )
+        budget = ContextBudget.for_window(window)
+        fitted = fit_context(
+            messages, budget=budget, tools=[spec.to_openai() for spec in specs]
+        )
+        allowed_names = {item["function"]["name"] for item in fitted.tools}
+        specs = [spec for spec in specs if spec.name in allowed_names]
         try:
             factory = RunnerFactory(
                 provider=provider,
@@ -189,7 +253,7 @@ def create_app(
             )
             result = await factory.run(
                 RunRequest(
-                    messages=payload.messages,
+                    messages=fitted.messages,
                     mode=payload.mode,
                     tool_specs=specs,
                     max_model_calls=payload.max_model_calls
@@ -204,6 +268,8 @@ def create_app(
             )
         finally:
             await provider.aclose()
+        result.metadata["context"] = fitted.stats
+        result.metadata["vendor_adaptation"] = provider.last_adaptation
         trace = result.trace
         runtime_store.record_execution(
             model_calls=trace.model_calls,
@@ -223,6 +289,35 @@ def create_app(
                 ],
             )
         return result.as_dict()
+
+    @app.post("/v1/sessions/{session_key}/reset")
+    def reset_session(session_key: str) -> dict:
+        return runtime_store.reset_session(session_key)
+
+    @app.post("/v1/context:fit")
+    def context_fit(payload: ContextFitRequest) -> dict:
+        budget = ContextBudget.for_window(payload.context_window)
+        fitted = fit_context(
+            payload.messages, budget=budget, system_prompt=payload.system_prompt,
+            tools=payload.tools,
+        )
+        return {
+            "stats": fitted.stats,
+            "message_count": len(fitted.messages),
+            "tool_count": len(fitted.tools),
+        }
+
+    @app.post("/v1/drain")
+    def drain(payload: DrainRequest, x_runtime_token: str | None = Header(default=None)) -> dict:
+        token = _internal_token()
+        if token and x_runtime_token != token:
+            raise HTTPException(status_code=401, detail="runtime token 无效")
+        app.state.draining = not payload.resume
+        return {
+            "draining": app.state.draining,
+            "inflight": app.state.inflight,
+            "shutdown_orphans": app.state.shutdown_orphans,
+        }
 
     return app
 

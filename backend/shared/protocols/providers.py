@@ -80,6 +80,8 @@ _NESTED_WHITELIST: dict[str, frozenset[str]] = {
     "chat_template_kwargs": frozenset({"enable_thinking", "thinking", "add_generation_prompt"}),
     "response_format": frozenset({"type", "json_schema"}),
 }
+#: 结构化输出参数允许自由 JSON（内容不是「透传字段名」，而是 schema 本身）
+_FREE_FORM_NESTED = frozenset({"guided_json", "guided_regex", "guided_choice"})
 
 _THINKING_KEY_VENDORS = frozenset({VENDOR_STRATA})
 _CHAT_TEMPLATE_VENDORS = frozenset({VENDOR_LLAMA_CPP, VENDOR_VLLM, VENDOR_GENERIC})
@@ -200,6 +202,9 @@ def validate_extra_params(vendor: str, extra: dict[str, Any] | None) -> dict[str
         if key not in allowed:
             raise _reject(f"不在 {resolved} 白名单内", key)
         if isinstance(value, dict):
+            if key in _FREE_FORM_NESTED:
+                cleaned[key] = value
+                continue
             allowed_nested = _NESTED_WHITELIST.get(key)
             if allowed_nested is None:
                 raise _reject("该参数不接受对象值", key)

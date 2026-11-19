@@ -217,6 +217,33 @@ class RuntimeStateStore:
         except (OSError, ValueError):
             return None
 
+    def session_messages(
+        self, session_key: str, *, limit: int = 60, test: bool = False
+    ) -> list[dict[str, Any]]:
+        """恢复最近历史（ME-002）；只返回 user/assistant/system 纯文本消息。"""
+        record = self.get_session(session_key, test=test)
+        if not record:
+            return []
+        messages = record.get("messages") or []
+        return [
+            {"role": m.get("role"), "content": m.get("content")}
+            for m in messages[-limit:]
+            if m.get("role") in {"user", "assistant", "system"} and m.get("content")
+        ]
+
+    def reset_session(self, session_key: str, *, test: bool = False) -> dict[str, Any]:
+        """``/new``：清空会话历史但保留 Session 记录与恢复标记。"""
+        directory = self.root / ("test_sessions" if test else "sessions")
+        path = self._session_file(directory, session_key)
+        record = {
+            "session_key": session_key,
+            "messages": [],
+            "reset_at": utc_now(),
+            "updated_at": utc_now(),
+        }
+        self._atomic_write(path, record)
+        return record
+
     def session_count(self, *, test: bool = False) -> int:
         directory = self.root / ("test_sessions" if test else "sessions")
         return len(list(directory.glob("*.json")))

@@ -50,6 +50,14 @@ RUNTIME_CONFIG_SCHEMA: dict[str, Any] = {
                 # FR-009：不支持时 UI 必须显示"不支持"，不能假装生效
                 "enable_thinking": {"type": "boolean"},
                 "reasoning_effort": {"type": "string", "enum": ["none", "low", "medium", "high"]},
+                # PV-001/003/004/005：供应商、上下文窗口、流式与白名单额外参数
+                "vendor": {
+                    "type": "string",
+                    "enum": ["llama_cpp", "vllm", "strata", "openai_compatible", "generic"],
+                },
+                "context_window": {"type": "integer", "minimum": 1024, "maximum": 1048576},
+                "stream": {"type": "boolean"},
+                "extra_params": {"type": "object"},
             },
         },
         "tools": {

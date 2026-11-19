@@ -68,6 +68,10 @@ class OpenAICompatibleProvider:
         api_key: str | None = None,
         timeout_seconds: float = 30.0,
         client: httpx.AsyncClient | None = None,
+        vendor: str | None = None,
+        enable_thinking: bool | None = None,
+        reasoning_effort: str | None = None,
+        extra_params: dict[str, Any] | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.model = model
@@ -75,6 +79,15 @@ class OpenAICompatibleProvider:
         self.timeout_seconds = timeout_seconds
         self._client = client
         self._owns_client = client is None
+        from runtime.compat.vendor_adapter import VendorAdapter
+
+        self.adapter = VendorAdapter(
+            vendor=vendor or "generic",
+            enable_thinking=enable_thinking,
+            reasoning_effort=reasoning_effort,
+            extra_params=extra_params,
+        )
+        self.last_adaptation: dict[str, Any] = {}
 
     def _http(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -106,6 +119,8 @@ class OpenAICompatibleProvider:
             payload["tool_choice"] = request.tool_choice
         if request.stream:
             payload["stream_options"] = {"include_usage": True}
+        payload, adaptation = self.adapter.apply(payload)
+        self.last_adaptation = adaptation
         return payload
 
     async def complete(
