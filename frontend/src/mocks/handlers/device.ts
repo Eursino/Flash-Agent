@@ -44,7 +44,6 @@ export const deviceHandlers = [
     if (!node) return fail(404, 'NOT_FOUND', 'Node 不存在')
     node.status = 'online'
     node.version = body.supervisor_version ?? node.version
-    node.docker_version = body.docker_version ?? node.docker_version
     node.last_seen_at = nowIso()
     node.updated_at = nowIso()
     return ok({ node_id: node.id, control_url: 'wss://console.example.com/api/v1/ws/device' })

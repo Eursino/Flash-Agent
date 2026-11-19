@@ -1,44 +1,42 @@
-/** 用户角色 / 审计 / 备份 / 总览 handlers（UI-02/17/18） */
+/** 用户角色 / 审计 / 备份 handlers（UI-17/18）。
+ * [CONTRACT] 镜像后端真实契约：UserOut 精简（无 roles/grants，角色经授权端点管理）、
+ * AuditQuery 仅 action/outcome、BackupOut 用 started_at/file_path。
+ * 后端缺口（不假装实现）：/overview 聚合（B-08，前端组合真实端点）、/backups/{id}:restore（M-12）。
+ */
 import { http } from 'msw'
 import type {
   AuditQuery,
   Backup,
   CreateUserRequest,
+  Grant,
   PatchUserRequest,
   RoleCode,
-  UserRoleBinding,
 } from '@/api/types'
-import type { OverviewData } from '@/api/modules/overview'
 import { ROLE_LABELS, ROLE_PERMISSIONS } from '@/utils/permissions'
 import { API, auditSuccess, fail, guarded, ok, paginate, publicUserSafe } from '../helpers'
-import {
-  auditEvents,
-  backups,
-  nodes,
-  nowIso,
-  operations,
-  runtimes,
-  sha256Hex,
-  users,
-  uuid,
-} from '../db'
-import { advanceOperation } from '../jobs'
-import { applyOperationSideEffects } from './config'
+import { auditEvents, backups, nowIso, sha256Hex, users, uuid } from '../db'
 
 const VALID_ROLES = Object.keys(ROLE_LABELS) as RoleCode[]
+const VALID_SCOPES = ['global', 'runtime_group', 'runtime']
 
-function validateBindings(bindings: UserRoleBinding[] | undefined): string | null {
-  if (!bindings || bindings.length === 0) return '至少需要一个角色绑定'
-  for (const b of bindings) {
-    if (!VALID_ROLES.includes(b.role)) return `未知角色：${b.role}`
-    if (!['global', 'runtime_group', 'runtime'].includes(b.scope_type)) return '作用域类型不合法'
-    if (b.scope_type !== 'global' && !b.scope_id) return '非全局作用域必须指定 scope_id'
+/** 校验 UserCreate 的角色码 + 作用域（契约 roles 为 string[]，scope_type/scope_id 顶层） */
+function validateRolePayload(
+  roles: string[] | undefined,
+  scopeType: string | undefined,
+  scopeId: string | null | undefined,
+): string | null {
+  if (!roles || roles.length === 0) return '至少需要一个角色'
+  for (const r of roles) {
+    if (!VALID_ROLES.includes(r as RoleCode)) return `未知角色：${r}`
   }
+  const st = scopeType ?? 'global'
+  if (!VALID_SCOPES.includes(st)) return '作用域类型不合法'
+  if (st !== 'global' && !scopeId) return '非全局作用域必须指定 scope_id'
   return null
 }
 
 export const adminHandlers = [
-  // ---- 用户与角色（UI-17，仅 system_admin） ----
+  // ---- 用户（UI-17，仅 system_admin） ----
   http.get(
     `${API}/users`,
     guarded('users:read', async (ctx, { request }) => {
@@ -64,23 +62,32 @@ export const adminHandlers = [
       if (!body.username || body.username.trim().length < 3) {
         return fail(422, 'VALIDATION_ERROR', '用户名至少 3 个字符')
       }
+      if (!body.password || body.password.length < 8) {
+        return fail(422, 'VALIDATION_ERROR', '初始口令至少 8 个字符')
+      }
       if (users.some((u) => u.username === body.username.trim())) {
         return fail(409, 'DUPLICATE', '用户名已存在')
       }
-      const bindErr = validateBindings(body.roles)
+      const bindErr = validateRolePayload(body.roles, body.scope_type, body.scope_id)
       if (bindErr) return fail(422, 'VALIDATION_ERROR', bindErr)
+      const scopeType = (body.scope_type ?? 'global') as Grant['scope_type']
+      const grants: Grant[] = (body.roles ?? []).map((role) => ({
+        role: role as RoleCode,
+        scope_type: scopeType,
+        scope_id: body.scope_id ?? null,
+      }))
       const user = {
         id: uuid(),
         username: body.username.trim(),
         display_name: body.display_name?.trim() || body.username.trim(),
         status: 'active' as const,
-        roles: body.roles,
+        roles: (body.roles ?? []) as RoleCode[],
+        grants,
         last_login_at: null,
         created_at: nowIso(),
         updated_at: nowIso(),
-        password_sha256: '',
+        password_sha256: await sha256Hex(body.password),
       }
-      // Mock：初始口令经安全渠道线下分发；此处不落库任何明文
       users.push(user)
       auditSuccess(ctx, 'user.create', 'user', user.id, { roles: body.roles }, user.username)
       return ok(publicUserSafe(user), ctx.requestId, { status: 201 })
@@ -95,55 +102,40 @@ export const adminHandlers = [
       if (body.status && !['active', 'disabled'].includes(body.status)) {
         return fail(422, 'VALIDATION_ERROR', '状态不合法')
       }
-      if (body.roles) {
-        const bindErr = validateBindings(body.roles)
-        if (bindErr) return fail(422, 'VALIDATION_ERROR', bindErr)
-      }
-      // 安全约束：不允许停用/降级最后一个系统管理员
-      const isAdmin = (u: { roles: UserRoleBinding[]; status: string }) =>
-        u.status === 'active' && u.roles.some((b) => b.role === 'system_admin')
-      const wouldLoseAdmin =
-        isAdmin(user) &&
-        ((body.status === 'disabled') ||
-          (body.roles && !body.roles.some((b) => b.role === 'system_admin')))
-      if (wouldLoseAdmin && users.filter(isAdmin).length <= 1) {
-        return fail(422, 'LAST_ADMIN', '不能停用或降级最后一个系统管理员')
+      // 安全约束：不允许停用最后一个系统管理员（UserPatch 不含 roles，角色不在此变更）
+      const isAdmin = (u: { roles: RoleCode[]; status: string }) =>
+        u.status === 'active' && u.roles.includes('system_admin')
+      if (isAdmin(user) && body.status === 'disabled' && users.filter(isAdmin).length <= 1) {
+        return fail(422, 'LAST_ADMIN', '不能停用最后一个系统管理员')
       }
       if (body.status) user.status = body.status
       if (body.display_name !== undefined) user.display_name = body.display_name
-      if (body.roles) user.roles = body.roles
+      if (body.password) user.password_sha256 = await sha256Hex(body.password)
       user.updated_at = nowIso()
-      auditSuccess(ctx, 'user.update', 'user', user.id, { ...body }, user.username)
+      auditSuccess(ctx, 'user.update', 'user', user.id, { status: body.status }, user.username)
       return ok(publicUserSafe(user), ctx.requestId)
     }),
   ),
 
-  // ---- 审计（UI-18；SEC-005：无删除/修改接口） ----
+  // ---- 审计（UI-18；SEC-005：无删除/修改接口；契约查询仅 action/outcome） ----
   http.get(
     `${API}/audit-events`,
     guarded('audit:read', async (ctx, { request }) => {
       const url = new URL(request.url)
       const q: AuditQuery = {
-        actor_id: url.searchParams.get('actor_id') ?? undefined,
         action: url.searchParams.get('action') ?? undefined,
-        target_type: url.searchParams.get('target_type') ?? undefined,
         outcome: (url.searchParams.get('outcome') as AuditQuery['outcome']) ?? undefined,
-        since: url.searchParams.get('since') ?? undefined,
-        until: url.searchParams.get('until') ?? undefined,
       }
       const keyword = url.searchParams.get('keyword') ?? ''
       const page = paginate(auditEvents, url, {
         sortFields: { created_at: (e) => e.created_at },
         defaultSort: 'created_at',
         filter: (e) => {
-          if (q.actor_id && e.actor_id !== q.actor_id) return false
           if (q.action && !e.action.includes(q.action)) return false
-          if (q.target_type && e.target_type !== q.target_type) return false
           if (q.outcome && e.outcome !== q.outcome) return false
-          if (q.since && e.created_at < q.since) return false
-          if (q.until && e.created_at > q.until) return false
           if (keyword) {
-            const hay = `${e.action} ${e.target_name ?? ''} ${e.target_id}`.toLowerCase()
+            const targetName = (e.detail?.target_name as string | undefined) ?? ''
+            const hay = `${e.action} ${targetName} ${e.target_id ?? ''}`.toLowerCase()
             if (!hay.includes(keyword.toLowerCase())) return false
           }
           return true
@@ -152,8 +144,20 @@ export const adminHandlers = [
       return ok(page, ctx.requestId)
     }),
   ),
+  http.get(
+    `${API}/audit-events/export`,
+    guarded('audit:read', async (ctx) => {
+      // 契约导出端点：返回全量审计 CSV 文本（Mock 演示）
+      const header = 'created_at,actor_id,action,target_type,target_id,outcome'
+      const rows = auditEvents.map(
+        (e) =>
+          `${e.created_at},${e.actor_id},${e.action},${e.target_type},${e.target_id ?? ''},${e.outcome}`,
+      )
+      return ok({ content: [header, ...rows].join('\n'), format: 'csv' }, ctx.requestId)
+    }),
+  ),
 
-  // ---- 备份（UI-18；创建仅 system_admin，查看 auditor+） ----
+  // ---- 备份（UI-18；创建仅 system_admin，查看 auditor+；恢复为后端缺口 M-12） ----
   http.get(
     `${API}/backups`,
     guarded('backups:read', async (ctx, { request }) => {
@@ -187,72 +191,19 @@ export const adminHandlers = [
       return ok(backup, ctx.requestId, { status: 201 })
     }),
   ),
-  http.post(
-    `${API}/backups/:id\\:restore`,
-    guarded('backups:write', async (ctx, { params }) => {
+  http.get(
+    `${API}/backups/:id/verify`,
+    guarded('backups:read', async (ctx, { params }) => {
       const backup = backups.find((b) => b.id === params.id)
       if (!backup) return fail(404, 'NOT_FOUND', '备份不存在')
-      if (backup.status !== 'succeeded' && backup.status !== 'restored') {
-        return fail(422, 'INVALID_STATE', '只能恢复成功的备份')
-      }
-      // Mock：恢复演练仅标记状态并写审计；真实实现需停机窗口与二次确认（§8.6）
-      backup.status = 'restored'
-      backup.completed_at = nowIso()
-      auditSuccess(ctx, 'backup.restore', 'backup', backup.id, {
-        message: '备份恢复演练（Mock）',
-      })
-      return ok(backup, ctx.requestId)
-    }),
-  ),
-
-  // ---- 总览（UI-02）[EXT]：聚合端点，数值全部派生自同一 Mock 状态 ----
-  http.get(
-    `${API}/overview`,
-    guarded('runtimes:read', async (ctx) => {
-      operations.forEach((o) => {
-        advanceOperation(o)
-        applyOperationSideEffects(o)
-      })
-      const since = Date.now() - 24 * 3600_000
-      const recent = operations.filter(
-        (o) => o.finished_at && Date.parse(o.finished_at) >= since,
+      return ok(
+        { backup_id: backup.id, valid: backup.status === 'succeeded', checksum: backup.checksum },
+        ctx.requestId,
       )
-      const failed = recent.filter(
-        (o) => o.status === 'failed' || o.status === 'timed_out',
-      ).length
-      const succeeded = recent.filter((o) => o.status === 'succeeded').length
-      const byStatus: OverviewData['runtime_by_status'] = {
-        pending: 0,
-        online: 0,
-        degraded: 0,
-        offline: 0,
-        revoked: 0,
-      }
-      for (const r of runtimes) byStatus[r.status] += 1
-      const data: OverviewData = {
-        node_total: nodes.length,
-        node_online: nodes.filter((n) => n.status === 'online').length,
-        runtime_total: runtimes.filter((r) => r.status !== 'revoked').length,
-        runtime_by_status: byStatus,
-        running_tasks: operations.filter(
-          (o) => o.status === 'accepted' || o.status === 'running',
-        ).length,
-        failed_operations_24h: failed,
-        success_rate_24h: recent.length > 0 ? succeeded / recent.length : null,
-        pending_publishes: operations.filter(
-          (o) =>
-            o.operation_type === 'config_apply' &&
-            (o.status === 'accepted' || o.status === 'running'),
-        ).length,
-        recent_audit_count_24h: auditEvents.filter((e) => Date.parse(e.created_at) >= since)
-          .length,
-        generated_at: nowIso(),
-      }
-      return ok(data, ctx.requestId)
     }),
   ),
 
-  // ---- 角色权限矩阵（UI-17 展示用）[EXT]：只读元数据 ----
+  // ---- 角色权限矩阵（UI-17 展示用）[EXT]：只读前端元数据，非后端能力 ----
   http.get(
     `${API}/demo/roles`,
     guarded('users:read', async (ctx) => {
