@@ -8,13 +8,14 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from console.db.base import read_pragmas
+from console.db.storage import database_file, storage_status
 
 router = APIRouter(tags=["health"])
 logger = logging.getLogger("flashagent.console")
 
 APP_VERSION = "0.1.0"
-# 0001 基线 25 张 + 0002 会话表
-EXPECTED_TABLES = 26
+# 0001 基线 25 张 + 0002 会话表 + 0004 灰度发布记录表 = 27
+EXPECTED_TABLES = 27
 
 
 @router.get("/health", summary="存活探针")
@@ -47,6 +48,20 @@ def ready(request: Request):
                 "table_count": len(tables),
             },
         }
+        db_file = database_file(engine)
+        if db_file is not None:
+            settings = getattr(request.app.state, "settings", None)
+            storage = storage_status(
+                db_file,
+                min_free=int(getattr(settings, "min_free_disk_bytes", 50 * 1024 * 1024))
+                if settings is not None else None,
+            )
+            storage["guard_enabled"] = bool(getattr(settings, "storage_guard_enabled", True))
+            details["storage"] = storage
+            if not storage["writable"] and storage["guard_enabled"]:
+                # C-05：磁盘满时不再接受写入，就绪探针返回 503 让编排器摘流量
+                details["status"] = "storage_full"
+                return JSONResponse(status_code=503, content=details)
         if len(tables) < EXPECTED_TABLES:
             details["status"] = "migrating"
             return JSONResponse(status_code=503, content=details)

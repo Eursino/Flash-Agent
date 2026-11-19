@@ -96,6 +96,7 @@ def create_operation(
             engine=request.app.state.engine,
             backup_dir=request.app.state.settings.backup_dir,
             label=f"pre-upgrade:{runtime_id}",
+            min_free=int(request.app.state.settings.min_free_disk_bytes),
         )
         params["backup_id"] = backup.id
         record_audit(
@@ -170,7 +171,8 @@ def create_backup(request: Request, db: DbSession, principal: PrincipalDep):
     principal.require_global(Permission.BACKUPS_WRITE)
     settings = request.app.state.settings
     record = backup_service.run_backup(
-        db, engine=request.app.state.engine, backup_dir=settings.backup_dir
+        db, engine=request.app.state.engine, backup_dir=settings.backup_dir,
+        min_free=int(settings.min_free_disk_bytes),
     )
     record_audit(
         db, action="backup.create", target_type="backup", target_id=record.id,

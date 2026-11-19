@@ -9,11 +9,27 @@ from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
+from console.db.storage import StorageFullError, assert_engine_storage
 from console.security.rbac import Principal
 from shared.protocols.roles import Permission
 
+WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
 
 def get_db(request: Request) -> Iterator[Session]:
+    settings = request.app.state.settings
+    if request.method in WRITE_METHODS and getattr(settings, "storage_guard_enabled", True):
+        # C-05：磁盘满时 fail-closed —— 写请求在进入业务逻辑前就被拒绝，避免半截事务
+        try:
+            assert_engine_storage(
+                request.app.state.engine,
+                min_free=int(settings.min_free_disk_bytes),
+            )
+        except StorageFullError as exc:
+            raise ApiError(
+                507, "STORAGE_FULL", str(exc),
+                details={**exc.details, "retryable": False},
+            ) from exc
     factory = request.app.state.session_factory
     db = factory()
     try:

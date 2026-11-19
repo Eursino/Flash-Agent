@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from console.api.errors import ApiError
 from console.db.backup import BackupError, create_backup, restore_backup, verify_backup
 from console.db.models import Backup
+from console.db.storage import StorageFullError, assert_engine_storage, database_file
 
 
 def utc_now() -> str:
@@ -28,7 +29,22 @@ class BackupRecord:
     checksum: str | None
 
 
-def run_backup(db: Session, *, engine, backup_dir: str, label: str = "") -> Backup:
+def run_backup(
+    db: Session, *, engine, backup_dir: str, label: str = "", min_free: int | None = None
+) -> Backup:
+    # C-05：备份需要与库文件大小相当的额外空间；空间不足时 fail-closed，避免写出半截备份文件
+    db_file = database_file(engine)
+    if db_file is not None and db_file.exists():
+        try:
+            assert_engine_storage(
+                engine, extra_bytes=db_file.stat().st_size, min_free=min_free
+            )
+        except StorageFullError as exc:
+            raise ApiError(
+                507, "STORAGE_FULL", "磁盘空间不足，无法创建一致性备份",
+                details={**exc.details, "retryable": False},
+            ) from exc
+
     record = Backup(
         id=str(uuid.uuid4()),
         file_path="",

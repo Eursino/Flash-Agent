@@ -7,12 +7,14 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from console.db.storage import StorageFullError, is_busy_error, is_disk_full_error
 from console.security.rbac import AuthorizationError
 
 logger = logging.getLogger("flashagent.console")
@@ -77,6 +79,49 @@ def install_error_handlers(app: FastAPI, *, debug: bool = False) -> None:
             status_code=exc.status_code,
             content=error_payload(request, code, str(exc.detail)),
             headers=getattr(exc, "headers", None) or {},
+        )
+
+    @app.exception_handler(StorageFullError)
+    async def _storage_full(request: Request, exc: StorageFullError) -> JSONResponse:
+        # C-05：磁盘满 fail-closed —— 明确告知操作未生效，绝不静默重试或返回成功
+        logger.error(
+            "storage full request_id=%s path=%s details=%s",
+            getattr(request.state, "request_id", ""), request.url.path, exc.details,
+        )
+        return JSONResponse(
+            status_code=507,
+            content=error_payload(
+                request, "STORAGE_FULL", "磁盘可用空间不足，本次操作未生效",
+                {**exc.details, "retryable": False},
+            ),
+        )
+
+    @app.exception_handler(sqlite3.OperationalError)
+    async def _sqlite_error(request: Request, exc: sqlite3.OperationalError) -> JSONResponse:
+        if is_disk_full_error(exc):
+            logger.error("sqlite disk full request_id=%s path=%s",
+                         getattr(request.state, "request_id", ""), request.url.path)
+            return JSONResponse(
+                status_code=507,
+                content=error_payload(
+                    request, "STORAGE_FULL", "磁盘已满，本次写入未生效（fail-closed）",
+                    {"retryable": False},
+                ),
+            )
+        if is_busy_error(exc):
+            logger.warning("sqlite busy request_id=%s path=%s",
+                           getattr(request.state, "request_id", ""), request.url.path)
+            return JSONResponse(
+                status_code=503,
+                content=error_payload(
+                    request, "DB_BUSY", "数据库繁忙，请稍后重试", {"retryable": True},
+                ),
+                headers={"Retry-After": "1"},
+            )
+        logger.exception("sqlite error request_id=%s path=%s",
+                         getattr(request.state, "request_id", ""), request.url.path)
+        return JSONResponse(
+            status_code=500, content=error_payload(request, "INTERNAL_ERROR", "数据库错误")
         )
 
     @app.exception_handler(Exception)
