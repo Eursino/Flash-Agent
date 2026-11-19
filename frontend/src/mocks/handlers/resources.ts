@@ -1,12 +1,22 @@
-/** 资源 handlers：nodes / runtimes / groups / providers / profiles / mcp / channels / secrets */
+/**
+ * 资源 handlers：nodes / runtimes / groups / providers / profiles / mcp / channels / secrets。
+ * [CONTRACT] 镜像后端真实契约（73 paths）的 lean 输出 Schema：
+ *  - NodeOut/RuntimeOut 无 docker_version/containers/capacity/tags/node_name/components。
+ *  - ProviderPresetOut/McpServerOut/ChannelOut 无 etag/health/connection_status/secret_name（B-09 由 secret_configured 推导）。
+ *  - SecretOut（B-06）：configured/fingerprint，无 masked_value/bindings；请求字段为 value；绑定独立 /secret-bindings。
+ *  - 路由：mcp discover 为 /discover（斜杠）、secret rotate 为 /rotate（斜杠）、reveal/rekey 为冒号、node enrollment 为 /enrollment。
+ * 后端缺口（不假装实现，模块已降级 M-10）：provider test-connection、mcp 工具级 test。
+ */
 import { http } from 'msw'
 import type {
   ChannelInput,
+  ConfigBody,
   CreateArtifactRequest,
   CreateNodeRequest,
   CreateProfileRequest,
   CreateRuntimeGroupRequest,
   CreateRuntimeRequest,
+  CreateSecretBindingRequest,
   CreateSecretRequest,
   McpServerInput,
   ProviderPresetInput,
@@ -36,17 +46,15 @@ import {
   providers,
   runtimeGroups,
   runtimes,
+  secretBindings,
   secrets,
   sha256Hex,
   uuid,
 } from '../db'
 
-function ifMatchCheck(request: Request, etag: string): Response | null {
-  const ifMatch = request.headers.get('If-Match')
-  if (ifMatch && ifMatch !== etag) {
-    return fail(409, 'ETAG_MISMATCH', '资源已被他人修改，请刷新后重试（If-Match 不匹配）')
-  }
-  return null
+/** 配置 body 为自由 dict（仅 runner/provider/tools 为约定段），引用检查以序列化包含判断（mock 启发式）。 */
+function bodyReferences(body: ConfigBody, id: string): boolean {
+  return JSON.stringify(body).includes(id)
 }
 
 export const resourceHandlers = [
@@ -80,13 +88,12 @@ export const resourceHandlers = [
       id: nextId('node'),
       name: body.name.trim(),
       host_label: body.host_label ?? '',
-      status: 'pending' as const,
+      status: 'pending',
       version: '',
       protocol_version: '1.0',
-      capabilities: [],
-      docker_version: '',
-      containers: { total: 0, running: 0, flashagent: 0 },
-      capacity: { cpu_cores: 0, memory_mb: 0, disk_free_gb: 0, runtime_slots: 0, runtime_used: 0 },
+      capabilities: [] as string[],
+      runtime_count: 0,
+      runtime_ids: [] as string[],
       last_seen_at: null,
       created_at: nowIso(),
       updated_at: nowIso(),
@@ -96,18 +103,18 @@ export const resourceHandlers = [
     return ok(node, ctx.requestId)
   })),
 
-  http.post(`${API}/nodes/:id/enrollment-token`, guarded('nodes:write', async (ctx, { params }) => {
+  http.post(`${API}/nodes/:id/enrollment`, guarded('nodes:write', async (ctx, { params }) => {
     const node = nodes.find((n) => n.id === params.id)
     if (!node) return fail(404, 'NOT_FOUND', 'Node 不存在')
     const token = `fa-enroll-${uuid()}`
     registerEnrollmentToken(token, 'node', node.id, 15 * 60)
     auditSuccess(ctx, 'node.enrollment_token', 'node', node.id, { message: '一次性注册凭证已生成（仅显示一次）' }, node.name)
     return ok({
+      device_type: 'node',
       enrollment_token: token,
       expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),
-      deployment_command: `docker run -d --name flash-agent-node -e FA_CONSOLE_URL=https://console.internal -e FA_ENROLL_TOKEN=${token} registry.internal/flash-agent/node:1.0.0`,
       target_id: node.id,
-      device_type: 'node',
+      token_id: uuid(),
     }, ctx.requestId)
   })),
 
@@ -117,14 +124,12 @@ export const resourceHandlers = [
     const status = url.searchParams.get('status')
     const groupId = url.searchParams.get('group_id')
     const nodeId = url.searchParams.get('node_id')
-    const tag = url.searchParams.get('tag')
     const keyword = url.searchParams.get('keyword')?.toLowerCase()
     const page = paginate(runtimes, url, {
       filter: (r) =>
         (!status || r.status === status) &&
-        (!groupId || r.group_ids.includes(groupId)) &&
+        (!groupId || (r.group_ids ?? []).includes(groupId)) &&
         (!nodeId || r.node_id === nodeId) &&
-        (!tag || r.tags.includes(tag)) &&
         (!keyword || r.name.toLowerCase().includes(keyword) || r.id.toLowerCase().includes(keyword)),
       sortFields: {
         name: (r) => r.name,
@@ -149,34 +154,32 @@ export const resourceHandlers = [
     if (!node) return fail(422, 'VALIDATION_ERROR', '必须选择有效 Node')
     const groupIds = body.group_ids ?? []
     const siblings = runtimes
-      .filter((r) => r.node_id === body.node_id && r.group_ids.some((g) => groupIds.includes(g)))
+      .filter((r) => r.node_id === body.node_id && (r.group_ids ?? []).some((g) => groupIds.includes(g)))
       .map((r) => r.name)
     const nameErr = validateRuntimeName(body.name ?? '', siblings)
     if (nameErr) return fail(422, 'VALIDATION_ERROR', nameErr)
     const rt = {
       id: nextId('rt'),
       node_id: node.id,
-      node_name: node.name,
       name: body.name.trim(),
-      status: 'pending' as const,
+      status: 'pending',
       runtime_version: '',
       protocol_version: '1.0',
-      capabilities: [],
+      capabilities: [] as string[],
       group_ids: groupIds,
-      tags: body.tags ?? [],
+      config_status: 'pending',
       desired_version_id: null,
       applied_version_id: null,
       last_good_version_id: null,
-      desired_version_no: null,
-      applied_version_no: null,
       effective_config_sha256: null,
       in_flight_tasks: 0,
-      components: { provider: 'unknown' as const, channel: 'unknown' as const, mcp: 'unknown' as const },
       last_seen_at: null,
       created_at: nowIso(),
       updated_at: nowIso(),
     }
     runtimes.push(rt)
+    node.runtime_count = (node.runtime_count ?? 0) + 1
+    node.runtime_ids = [...(node.runtime_ids ?? []), rt.id]
     auditSuccess(ctx, 'runtime.create', 'runtime', rt.id, {}, rt.name)
     return ok(rt, ctx.requestId)
   })),
@@ -201,11 +204,11 @@ export const resourceHandlers = [
     registerEnrollmentToken(token, 'runtime', rt.id, 15 * 60)
     auditSuccess(ctx, 'runtime.enrollment_token', 'runtime', rt.id, { message: '一次性注册凭证已生成（仅显示一次）' }, rt.name)
     return ok({
+      device_type: 'runtime',
       enrollment_token: token,
       expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),
-      deployment_command: `docker run -d --name ${rt.name} -e FA_CONSOLE_URL=https://console.internal -e FA_ENROLL_TOKEN=${token} registry.internal/flash-agent/runtime:1.0.0`,
       target_id: rt.id,
-      device_type: 'runtime',
+      token_id: uuid(),
     }, ctx.requestId)
   })),
 
@@ -221,17 +224,22 @@ export const resourceHandlers = [
     if (!body.name?.trim()) return fail(422, 'VALIDATION_ERROR', '分组名称不能为空')
     if (runtimeGroups.some((g) => g.name === body.name.trim()))
       return fail(409, 'DUPLICATE', '同名分组已存在')
+    const memberIds = body.member_ids ?? []
     const group = {
       id: nextId('grp'),
       name: body.name.trim(),
       description: body.description ?? '',
-      member_count: body.member_ids?.length ?? 0,
+      member_count: memberIds.length,
+      member_ids: memberIds,
       created_at: nowIso(),
     }
     runtimeGroups.push(group)
-    for (const rid of body.member_ids ?? []) {
+    for (const rid of memberIds) {
       const rt = runtimes.find((r) => r.id === rid)
-      if (rt && !rt.group_ids.includes(group.id)) rt.group_ids.push(group.id)
+      if (rt) {
+        rt.group_ids = rt.group_ids ?? []
+        if (!rt.group_ids.includes(group.id)) rt.group_ids.push(group.id)
+      }
     }
     auditSuccess(ctx, 'runtime_group.create', 'runtime_group', group.id, {}, group.name)
     return ok(group, ctx.requestId)
@@ -241,7 +249,7 @@ export const resourceHandlers = [
     const idx = runtimeGroups.findIndex((g) => g.id === params.id)
     if (idx < 0) return fail(404, 'NOT_FOUND', '分组不存在')
     const group = runtimeGroups[idx]
-    if (runtimes.some((r) => r.group_ids.includes(group.id)))
+    if (runtimes.some((r) => (r.group_ids ?? []).includes(group.id)))
       return fail(409, 'IN_USE', '分组内仍有 Runtime，不可删除')
     runtimeGroups.splice(idx, 1)
     auditSuccess(ctx, 'runtime_group.delete', 'runtime_group', group.id, {}, group.name)
@@ -270,13 +278,17 @@ export const resourceHandlers = [
       return fail(409, 'DUPLICATE', '同名预设已存在')
     const preset = {
       id: nextId('prov'),
-      ...body,
       name: body.name.trim(),
-      secret_name: secrets.find((s) => s.id === body.secret_ref_id)?.name ?? null,
-      health: 'unverified' as const,
+      vendor: body.vendor,
+      provider_kind: body.provider_kind,
+      base_url: body.base_url,
+      model_id: body.model_id,
+      options: body.options ?? {},
+      capabilities: body.capabilities ?? {},
+      secret_ref_id: body.secret_ref_id ?? null,
+      secret_configured: Boolean(body.secret_ref_id),
       created_at: nowIso(),
       updated_at: nowIso(),
-      etag: `etag-${uuid()}`,
     }
     providers.push(preset)
     auditSuccess(ctx, 'provider.create', 'provider', preset.id, {}, preset.name)
@@ -286,17 +298,14 @@ export const resourceHandlers = [
   http.patch(`${API}/provider-presets/:id`, guarded('configs:write', async (ctx, { request, params }) => {
     const p = providers.find((x) => x.id === params.id)
     if (!p) return fail(404, 'NOT_FOUND', 'Provider 预设不存在')
-    const conflict = ifMatchCheck(request, p.etag)
-    if (conflict) return conflict
     const body = (await request.json()) as Partial<ProviderPresetInput>
     const merged = { ...p, ...body, options: { ...p.options, ...(body.options ?? {}) } }
-    const errors = validateProviderForm(merged)
+    const errors = validateProviderForm(merged as ProviderPresetInput)
     if (Object.keys(errors).length > 0)
       return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
     Object.assign(p, merged, {
-      secret_name: secrets.find((s) => s.id === p.secret_ref_id)?.name ?? null,
+      secret_configured: Boolean(p.secret_ref_id),
       updated_at: nowIso(),
-      etag: `etag-${uuid()}`,
     })
     auditSuccess(ctx, 'provider.update', 'provider', p.id, {}, p.name)
     return ok(p, ctx.requestId)
@@ -306,27 +315,11 @@ export const resourceHandlers = [
     const idx = providers.findIndex((x) => x.id === params.id)
     if (idx < 0) return fail(404, 'NOT_FOUND', 'Provider 预设不存在')
     const p = providers[idx]
-    if (configVersions.some((v) => v.status !== 'retired' && v.body.provider.preset_ref === p.id))
+    if (configVersions.some((v) => v.status !== 'retired' && bodyReferences(v.body, p.id)))
       return fail(409, 'IN_USE', '预设仍被配置版本引用，不可删除')
     providers.splice(idx, 1)
     auditSuccess(ctx, 'provider.delete', 'provider', p.id, {}, p.name)
     return ok({ ok: true }, ctx.requestId)
-  })),
-
-  http.post(`${API}/provider-presets/:id\\:test-connection`, guarded('providers:read', async (ctx, { params }) => {
-    const p = providers.find((x) => x.id === params.id)
-    if (!p) return fail(404, 'NOT_FOUND', 'Provider 预设不存在')
-    const okConn = p.health !== 'unsupported'
-    auditSuccess(ctx, 'provider.test_connection', 'provider', p.id, { ok: okConn }, p.name)
-    return ok({
-      ok: okConn,
-      latency_ms: okConn ? 120 + (p.id.length % 5) * 30 : 0,
-      model_list: okConn ? [p.model_id] : [],
-      tool_call_support: p.health === 'verified' ? 'verified' : 'unverified',
-      streaming_support: p.options.stream ? 'verified' : 'unsupported',
-      thinking_disable_support: p.health === 'verified' ? 'verified' : 'unverified',
-      message: okConn ? 'Mock 端点连接成功（未访问真实外部服务）' : 'Custom Adapter 尚未实现连接探测',
-    }, ctx.requestId)
   })),
 
   // --- Profiles / Artifacts ------------------------------------------------------
@@ -393,6 +386,7 @@ export const resourceHandlers = [
       sha256: await sha256Hex(body.body),
       body: body.body,
       status: 'draft' as const,
+      published_at: null,
       created_by: ctx.user.id,
       created_at: nowIso(),
     }
@@ -407,6 +401,7 @@ export const resourceHandlers = [
     if (!artifact) return fail(404, 'NOT_FOUND', '文档制品不存在')
     if (artifact.status !== 'draft') return fail(409, 'STATE', '仅草稿可发布')
     artifact.status = 'published'
+    artifact.published_at = nowIso()
     auditSuccess(ctx, 'artifact.publish', 'profile_artifact', artifact.id, { version: artifact.version })
     return ok(artifact, ctx.requestId)
   })),
@@ -430,13 +425,17 @@ export const resourceHandlers = [
     if (Object.keys(errors).length > 0) return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
     const server = {
       id: nextId('mcp'),
-      ...body,
-      secret_name: secrets.find((s) => s.id === body.secret_ref_id)?.name ?? null,
+      name: body.name,
+      transport: body.transport,
+      endpoint: body.endpoint ?? null,
+      risk_level: body.risk_level ?? 'read_only',
+      allowed_tools: body.allowed_tools ?? [],
+      settings: body.settings ?? {},
+      secret_ref_id: body.secret_ref_id ?? null,
+      secret_configured: Boolean(body.secret_ref_id),
       tools: [],
-      connection_status: 'unknown' as const,
       created_at: nowIso(),
       updated_at: nowIso(),
-      etag: `etag-${uuid()}`,
     }
     mcpServers.push(server)
     auditSuccess(ctx, 'mcp.create', 'mcp_server', server.id, {}, server.name)
@@ -446,18 +445,15 @@ export const resourceHandlers = [
   http.patch(`${API}/mcp-servers/:id`, guarded('configs:write', async (ctx, { request, params }) => {
     const m = mcpServers.find((x) => x.id === params.id)
     if (!m) return fail(404, 'NOT_FOUND', 'MCP Server 不存在')
-    const conflict = ifMatchCheck(request, m.etag)
-    if (conflict) return conflict
     const body = (await request.json()) as Partial<McpServerInput>
     const merged = { ...m, ...body, settings: { ...m.settings, ...(body.settings ?? {}) } }
-    const errors = validateMcpForm(merged)
+    const errors = validateMcpForm(merged as McpServerInput)
     if (Object.keys(errors).length > 0) return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
-    const toolErr = validateAllowedTools(merged.allowed_tools, merged.tools.map((t) => t.name))
+    const toolErr = validateAllowedTools(merged.allowed_tools, (merged.tools ?? []).map((t) => t.name))
     if (toolErr) return fail(422, 'VALIDATION_ERROR', toolErr)
     Object.assign(m, merged, {
-      secret_name: secrets.find((s) => s.id === m.secret_ref_id)?.name ?? null,
+      secret_configured: Boolean(m.secret_ref_id),
       updated_at: nowIso(),
-      etag: `etag-${uuid()}`,
     })
     auditSuccess(ctx, 'mcp.update', 'mcp_server', m.id, {}, m.name)
     return ok(m, ctx.requestId)
@@ -467,46 +463,21 @@ export const resourceHandlers = [
     const idx = mcpServers.findIndex((x) => x.id === params.id)
     if (idx < 0) return fail(404, 'NOT_FOUND', 'MCP Server 不存在')
     const m = mcpServers[idx]
-    if (configVersions.some((v) => v.status !== 'retired' && v.body.mcp.servers.some((s) => s.ref === m.id)))
+    if (configVersions.some((v) => v.status !== 'retired' && bodyReferences(v.body, m.id)))
       return fail(409, 'IN_USE', 'MCP 仍被配置版本引用，不可删除')
     mcpServers.splice(idx, 1)
     auditSuccess(ctx, 'mcp.delete', 'mcp_server', m.id, {}, m.name)
     return ok({ ok: true }, ctx.requestId)
   })),
 
-  http.post(`${API}/mcp-servers/:id\\:discover-tools`, guarded('configs:write', async (ctx, { params }) => {
+  http.post(`${API}/mcp-servers/:id/discover`, guarded('configs:write', async (ctx, { params }) => {
     const m = mcpServers.find((x) => x.id === params.id)
     if (!m) return fail(404, 'NOT_FOUND', 'MCP Server 不存在')
-    m.connection_status = 'connected'
+    m.tool_cache_discovered_at = nowIso()
+    m.tool_cache_version = (m.tool_cache_version ?? 0) + 1
     m.updated_at = nowIso()
-    auditSuccess(ctx, 'mcp.discover_tools', 'mcp_server', m.id, { tool_count: m.tools.length }, m.name)
-    return ok({ tools: m.tools }, ctx.requestId)
-  })),
-
-  http.post(`${API}/mcp-servers/:id/tools/:toolName\\:test`, guarded('providers:read', async (ctx, { params }) => {
-    const m = mcpServers.find((x) => x.id === params.id)
-    if (!m) return fail(404, 'NOT_FOUND', 'MCP Server 不存在')
-    const toolName = decodeURIComponent(String(params.toolName))
-    const tool = m.tools.find((t) => t.name === toolName)
-    if (!tool) return fail(404, 'NOT_FOUND', `工具 ${toolName} 不存在`)
-    if (!m.allowed_tools.includes(toolName)) {
-      return ok({
-        ok: false, tool_name: toolName, duration_ms: 0, result_category: 'blocked',
-        output_preview: '', message: '工具不在 allowed_tools 白名单内，已拦截',
-      }, ctx.requestId)
-    }
-    const isWrite = tool.risk_level !== 'read_only'
-    auditSuccess(ctx, 'mcp.test_tool', 'mcp_server', m.id, { tool: toolName, risk: tool.risk_level }, m.name)
-    return ok({
-      ok: true,
-      tool_name: toolName,
-      duration_ms: 280,
-      result_category: isWrite ? 'mocked' : 'ok',
-      output_preview: isWrite
-        ? '{"mock": true, "message": "写工具以 Mock 方式执行，未产生真实业务副作用"}'
-        : '{"invoice_no": "INV-2026-0001", "status": "posted", "amount": 12800.00}',
-      message: isWrite ? 'Mock 执行成功（写工具禁止真实调用）' : '只读工具调用成功',
-    }, ctx.requestId)
+    auditSuccess(ctx, 'mcp.discover_tools', 'mcp_server', m.id, { tool_count: (m.tools ?? []).length }, m.name)
+    return ok({ tools: m.tools ?? [], tool_cache_version: m.tool_cache_version }, ctx.requestId)
   })),
 
   // --- Channels ---------------------------------------------------------------------
@@ -524,16 +495,17 @@ export const resourceHandlers = [
 
   http.post(`${API}/channels`, guarded('configs:write', async (ctx, { request }) => {
     const body = (await request.json()) as ChannelInput
-    const errors = validateChannelForm(body.name ?? '', body.settings)
+    const errors = validateChannelForm(body.name ?? '', body.settings ?? {})
     if (Object.keys(errors).length > 0) return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
     const channel = {
       id: nextId('chan'),
-      ...body,
-      secret_name: secrets.find((s) => s.id === body.secret_ref_id)?.name ?? null,
-      connection_status: 'connecting' as const,
+      name: body.name,
+      channel_type: body.channel_type,
+      settings: body.settings ?? {},
+      secret_ref_id: body.secret_ref_id ?? null,
+      secret_configured: Boolean(body.secret_ref_id),
       created_at: nowIso(),
       updated_at: nowIso(),
-      etag: `etag-${uuid()}`,
     }
     channels.push(channel)
     auditSuccess(ctx, 'channel.create', 'channel', channel.id, {}, channel.name)
@@ -543,16 +515,13 @@ export const resourceHandlers = [
   http.patch(`${API}/channels/:id`, guarded('configs:write', async (ctx, { request, params }) => {
     const c = channels.find((x) => x.id === params.id)
     if (!c) return fail(404, 'NOT_FOUND', 'Channel 不存在')
-    const conflict = ifMatchCheck(request, c.etag)
-    if (conflict) return conflict
     const body = (await request.json()) as Partial<ChannelInput>
     const merged = { ...c, ...body, settings: { ...c.settings, ...(body.settings ?? {}) } }
     const errors = validateChannelForm(merged.name, merged.settings)
     if (Object.keys(errors).length > 0) return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
     Object.assign(c, merged, {
-      secret_name: secrets.find((s) => s.id === c.secret_ref_id)?.name ?? null,
+      secret_configured: Boolean(c.secret_ref_id),
       updated_at: nowIso(),
-      etag: `etag-${uuid()}`,
     })
     auditSuccess(ctx, 'channel.update', 'channel', c.id, {}, c.name)
     return ok(c, ctx.requestId)
@@ -562,14 +531,14 @@ export const resourceHandlers = [
     const idx = channels.findIndex((x) => x.id === params.id)
     if (idx < 0) return fail(404, 'NOT_FOUND', 'Channel 不存在')
     const c = channels[idx]
-    if (configVersions.some((v) => v.status !== 'retired' && v.body.channels.some((b) => b.ref === c.id)))
+    if (configVersions.some((v) => v.status !== 'retired' && bodyReferences(v.body, c.id)))
       return fail(409, 'IN_USE', 'Channel 仍被配置版本引用，不可删除')
     channels.splice(idx, 1)
     auditSuccess(ctx, 'channel.delete', 'channel', c.id, {}, c.name)
     return ok({ ok: true }, ctx.requestId)
   })),
 
-  // --- Secrets（值只写不读回） ----------------------------------------------------------
+  // --- Secrets（值只写不读回，B-06） ---------------------------------------------------
   http.get(`${API}/secrets`, guarded('configs:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     const page = paginate(secrets, url, { sortFields: { name: (s) => s.name }, defaultSort: 'name' })
@@ -585,7 +554,7 @@ export const resourceHandlers = [
   http.post(`${API}/secrets`, guarded('secrets:read', async (ctx, { request }) => {
     const body = (await request.json()) as CreateSecretRequest
     const nameErr = validateSecretName(body.name ?? '')
-    const valueErr = validateSecretValue(body.secret_value ?? '')
+    const valueErr = validateSecretValue(body.value ?? '')
     if (nameErr || valueErr) return fail(422, 'VALIDATION_ERROR', nameErr ?? valueErr ?? '参数错误')
     if (secrets.some((s) => s.name === body.name.trim()))
       return fail(409, 'DUPLICATE', '同名 Secret 已存在')
@@ -594,38 +563,94 @@ export const resourceHandlers = [
       name: body.name.trim(),
       key_version: 1,
       algorithm: 'AES-256-GCM',
+      configured: true,
+      fingerprint: await sha256Hex(body.value ?? ''),
       rotated_at: null,
       created_at: nowIso(),
       updated_at: nowIso(),
-      bindings: [],
-      masked_value: '********' as const,
     }
     secrets.push(meta)
-    // 审计绝不记录 secret_value
+    // 审计绝不记录 secret value
     auditSuccess(ctx, 'secret.create', 'secret', meta.id, { message: '创建 Secret（值不落审计）' }, meta.name)
     return ok(meta, ctx.requestId)
   })),
 
-  http.post(`${API}/secrets/:id\\:rotate`, guarded('secrets:read', async (ctx, { request, params }) => {
+  http.post(`${API}/secrets/:id/rotate`, guarded('secrets:read', async (ctx, { request, params }) => {
     const s = secrets.find((x) => x.id === params.id)
     if (!s) return fail(404, 'NOT_FOUND', 'Secret 不存在')
     const body = (await request.json()) as RotateSecretRequest
-    const valueErr = validateSecretValue(body.secret_value ?? '')
+    const valueErr = validateSecretValue(body.value ?? '')
     if (valueErr) return fail(422, 'VALIDATION_ERROR', valueErr)
     s.key_version += 1
+    s.fingerprint = await sha256Hex(body.value ?? '')
+    s.configured = true
     s.rotated_at = nowIso()
     s.updated_at = nowIso()
     auditSuccess(ctx, 'secret.rotate', 'secret', s.id, { key_version: s.key_version }, s.name)
     return ok(s, ctx.requestId)
   })),
 
+  http.post(`${API}/secrets/:id\\:reveal`, guarded('secrets:read', async (ctx, { params }) => {
+    const s = secrets.find((x) => x.id === params.id)
+    if (!s) return fail(404, 'NOT_FOUND', 'Secret 不存在')
+    auditSuccess(ctx, 'secret.reveal', 'secret', s.id, { message: '明文揭示（审计记录）' }, s.name)
+    // 仅 :reveal 响应携带 value（mock 以掩码占位，绝不回显真实明文）
+    return ok({ ...s, value: '********' }, ctx.requestId)
+  })),
+
+  http.post(`${API}/secrets\\:rekey`, guarded('secrets:read', async (ctx) => {
+    for (const s of secrets) {
+      s.key_version += 1
+      s.rotated_at = nowIso()
+      s.updated_at = nowIso()
+    }
+    auditSuccess(ctx, 'secret.rekey', 'secret', '*', { message: '批量重加密', count: secrets.length })
+    return ok({ rekeyed: secrets.length }, ctx.requestId)
+  })),
+
   http.delete(`${API}/secrets/:id`, guarded('secrets:read', async (ctx, { params }) => {
     const idx = secrets.findIndex((x) => x.id === params.id)
     if (idx < 0) return fail(404, 'NOT_FOUND', 'Secret 不存在')
     const s = secrets[idx]
-    if (s.bindings.length > 0) return fail(409, 'IN_USE', 'Secret 仍有绑定资源，不可删除')
+    if (secretBindings.some((b) => b.secret_id === s.id))
+      return fail(409, 'IN_USE', 'Secret 仍有绑定资源，不可删除')
     secrets.splice(idx, 1)
     auditSuccess(ctx, 'secret.delete', 'secret', s.id, {}, s.name)
+    return ok({ ok: true }, ctx.requestId)
+  })),
+
+  // --- Secret Bindings（独立资源 /secret-bindings） ------------------------------------
+  http.get(`${API}/secret-bindings`, guarded('configs:read', async ({ requestId }, { request }) => {
+    const url = new URL(request.url)
+    const secretId = url.searchParams.get('secret_id')
+    const list = secretBindings.filter((b) => !secretId || b.secret_id === secretId)
+    const page = paginate(list, url, { sortFields: { created_at: (b) => b.created_at }, defaultSort: 'created_at' })
+    return ok(page, requestId)
+  })),
+
+  http.post(`${API}/secret-bindings`, guarded('configs:write', async (ctx, { request }) => {
+    const body = (await request.json()) as CreateSecretBindingRequest
+    const s = secrets.find((x) => x.id === body.secret_id)
+    if (!s) return fail(422, 'VALIDATION_ERROR', 'Secret 不存在')
+    const binding = {
+      id: nextId('bind'),
+      secret_id: body.secret_id,
+      resource_type: body.resource_type,
+      resource_id: body.resource_id,
+      purpose: body.purpose ?? '',
+      created_at: nowIso(),
+    }
+    secretBindings.push(binding)
+    auditSuccess(ctx, 'secret_binding.create', 'secret_binding', binding.id, { secret_id: body.secret_id }, s.name)
+    return ok(binding, ctx.requestId)
+  })),
+
+  http.delete(`${API}/secret-bindings/:id`, guarded('configs:write', async (ctx, { params }) => {
+    const idx = secretBindings.findIndex((b) => b.id === params.id)
+    if (idx < 0) return fail(404, 'NOT_FOUND', '绑定不存在')
+    const b = secretBindings[idx]
+    secretBindings.splice(idx, 1)
+    auditSuccess(ctx, 'secret_binding.delete', 'secret_binding', b.id, {})
     return ok({ ok: true }, ctx.requestId)
   })),
 ]

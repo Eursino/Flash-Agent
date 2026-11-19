@@ -53,13 +53,13 @@ function inRange(v: number, min: number, max: number): boolean {
 
 /** 契约自由 dict（Record<string, unknown>）字段安全取值：
  * num 非数字返回 NaN（isInt/inRange 自然判错）；str/strArr 非法返回空值 */
-function num(v: unknown): number {
+export function num(v: unknown): number {
   return typeof v === 'number' ? v : NaN
 }
-function str(v: unknown): string {
+export function str(v: unknown): string {
   return typeof v === 'string' ? v : ''
 }
-function strArr(v: unknown): string[] {
+export function strArr(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
 }
 

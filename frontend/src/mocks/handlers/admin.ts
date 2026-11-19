@@ -109,7 +109,7 @@ export const adminHandlers = [
         return fail(422, 'LAST_ADMIN', '不能停用最后一个系统管理员')
       }
       if (body.status) user.status = body.status
-      if (body.display_name !== undefined) user.display_name = body.display_name
+      if (body.display_name != null) user.display_name = body.display_name
       if (body.password) user.password_sha256 = await sha256Hex(body.password)
       user.updated_at = nowIso()
       auditSuccess(ctx, 'user.update', 'user', user.id, { status: body.status }, user.username)

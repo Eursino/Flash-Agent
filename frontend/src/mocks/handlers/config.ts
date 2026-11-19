@@ -1,7 +1,7 @@
 /** 配置中心 handlers：模板 / 版本 / 校验 / 发布 / 应用 / 回滚 / diff / effective / reconcile。
  * [CONTRACT] 镜像后端真实契约（73 paths）：
  *  - validate/publish 为斜杠路径；apply/rollback/diff/effective/reconcile/correct 为冒号路径（B-05）。
- *  - ConfigVersionOut lean（schema_version 为 string，无 template_name/scope_*/created_by_name）。
+ *  - ConfigVersionOut lean（schema_version 为 string，无 template_name、scope_type、created_by_name）。
  *  - apply→ConfigApplyOut、rollback→ConfigRollbackOut、publish→PublishOut、validate→ValidationOut、
  *    diff→DiffOut{left,right,changes}、effective→EffectiveConfigOut{body,layers,runtime_id,sha256}。
  *  - PATCH 版本 If-Match 必填（etag=body_sha256）：缺失 428 / 不匹配 409。
@@ -265,6 +265,7 @@ export const configHandlers = [
       template_id: tpl.id,
       version_no: versionNo,
       status: 'draft',
+      apply_status: 'pending',
       schema_version: String(body.body.schema_version ?? tpl.schema_version ?? '1'),
       body: body.body,
       body_sha256: bodySha,
@@ -287,9 +288,9 @@ export const configHandlers = [
     if (ifMatch !== v.body_sha256) return fail(409, 'ETAG_MISMATCH', '版本已被修改，请刷新')
     const body = (await request.json()) as PatchConfigVersionRequest
     if (body.body) {
-      const errors = validateConfigBody(body.body)
+      const errors = validateConfigBody(body.body as ConfigBody)
       if (errors.length > 0) return fail(422, 'VALIDATION_ERROR', '配置校验失败', { errors })
-      v.body = body.body
+      v.body = body.body as ConfigBody
       v.body_sha256 = await sha256Hex(JSON.stringify(body.body))
       v.etag = v.body_sha256
     }
@@ -307,7 +308,7 @@ export const configHandlers = [
     const diff: RuntimeConfigDiff = {
       left,
       right,
-      changes: changedOnly(diffJson(lv?.body ?? {}, rv?.body ?? {})),
+      changes: { entries: changedOnly(diffJson(lv?.body ?? {}, rv?.body ?? {})) },
     }
     return ok(diff, requestId)
   })),
@@ -368,7 +369,7 @@ export const configHandlers = [
       const result: ConfigApplyResult = {
         accepted: true, change_class: change.change_type, desired_version_id: v.id, desired_version_no: v.version_no,
         dry_run: { field_diffs: changedOnly(diffJson(appliedVersion?.body ?? {}, v.body)) },
-        operation_id: null, previous_applied_version_id: previous, runtime_id: rt.id,
+        operation_id: null, previous_applied_version_id: previous, replayed: false, runtime_id: rt.id,
       }
       return ok(result, ctx.requestId)
     }
@@ -422,7 +423,7 @@ export const configHandlers = [
     const diff: RuntimeConfigDiff = {
       left: applied?.id ?? '',
       right: desired?.id ?? '',
-      changes: changedOnly(diffJson(applied?.body ?? {}, desired?.body ?? {})),
+      changes: { entries: changedOnly(diffJson(applied?.body ?? {}, desired?.body ?? {})) },
     }
     return ok(diff, requestId)
   })),
