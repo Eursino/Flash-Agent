@@ -418,6 +418,7 @@ class NodeControlClient:
                 "status": final_status,
                 "message": result.error or "ok",
                 "at": utc_now(),
+                "details": result.details,
             }
             progressed.append(final)
             await self._send(

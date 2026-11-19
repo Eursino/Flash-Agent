@@ -331,6 +331,7 @@ class OperationEventOut(BaseModel):
 class OperationDetailOut(OperationOut):
     params: dict[str, Any] = Field(default_factory=dict)
     events: list[OperationEventOut] = Field(default_factory=list)
+    result: dict[str, Any] | None = None
 
 
 class TestCreate(BaseModel):

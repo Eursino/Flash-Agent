@@ -23,11 +23,24 @@ from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
 from console.db.models import Operation, OperationEvent
+from shared.protocols.images import validate_image
 
 TERMINAL_STATUSES = frozenset({"succeeded", "failed", "timed_out", "cancelled"})
 OPERATION_TYPES = frozenset(
     {"config_apply", "config_rollback", "restart", "start", "stop", "recreate", "upgrade", "rollback"}
 )
+# 允许从 API 透传到 Node Supervisor 的参数白名单（与 node.supervisor allowed_keys 对齐）
+ALLOWED_OPERATION_PARAMS = frozenset(
+    {
+        "grace_period_seconds",
+        "target_image",
+        "backup_id",
+        "reason",
+        "require_healthy_after",
+        "skip_backup",
+    }
+)
+IMAGE_OPERATIONS = frozenset({"recreate", "upgrade", "rollback"})
 
 ALLOWED_TRANSITIONS: dict[str, set[str]] = {
     "queued": {"accepted", "running", "succeeded", "cancelled", "unknown", "failed"},
@@ -48,6 +61,35 @@ def utc_now() -> str:
 
 class InvalidTransition(ValueError):
     pass
+
+
+def normalize_operation_params(operation_type: str, params: dict[str, Any] | None) -> dict[str, Any]:
+    """校验并规范化 Operation 参数（C-04 镜像类操作）。
+
+    - 只允许白名单键；未知键直接拒绝，避免向 Node 透传任意参数；
+    - ``target_image`` 必须是固定 tag 或 sha256 digest（禁止 latest）；
+    - ``upgrade`` 必须提供 target_image，且备份由 API 层负责（见 ops 路由）；
+      ``skip_backup`` 必须写明 reason，便于审计追责。
+    """
+    clean = dict(params or {})
+    unknown = set(clean) - ALLOWED_OPERATION_PARAMS
+    if unknown:
+        raise ApiError(
+            400, "INVALID_OPERATION_PARAMS", "包含未授权的操作参数",
+            details={"unknown": sorted(unknown)},
+        )
+    if clean.get("target_image"):
+        try:
+            clean["target_image"] = validate_image(str(clean["target_image"]))
+        except ValueError as exc:
+            raise ApiError(400, "INVALID_IMAGE", str(exc)) from exc
+    if operation_type in {"upgrade", "rollback"} and not clean.get("target_image"):
+        raise ApiError(
+            400, "TARGET_IMAGE_REQUIRED", f"{operation_type} 必须提供固定版本镜像（target_image）"
+        )
+    if operation_type == "upgrade" and clean.get("skip_backup") and not clean.get("reason"):
+        raise ApiError(400, "BACKUP_SKIP_REASON_REQUIRED", "跳过升级前备份必须写明 reason")
+    return clean
 
 
 def create_operation(
@@ -227,6 +269,24 @@ def request_params(operation: Operation) -> dict[str, Any]:
         return {}
 
 
+def result_payload(operation: Operation) -> dict[str, Any] | None:
+    """设备上报的最终结果（C-04：卷保留、前后镜像等），供详情页与审计查看。"""
+    if not operation.result_json:
+        return None
+    try:
+        payload = json.loads(operation.result_json)
+    except ValueError:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def record_result(db: Session, operation: Operation, details: dict[str, Any]) -> Operation:
+    operation.result_json = json.dumps(details, ensure_ascii=False, default=str)[:8000]
+    db.add(operation)
+    db.flush()
+    return operation
+
+
 def serialize(db: Session, operation: Operation, *, include_events: bool = True) -> dict[str, Any]:
     events: list[dict[str, Any]] = []
     if include_events:
@@ -260,6 +320,7 @@ def serialize(db: Session, operation: Operation, *, include_events: bool = True)
         "started_at": operation.started_at,
         "finished_at": operation.finished_at,
         "params": request_params(operation),
+        "result": result_payload(operation),
         "events": events,
     }
 

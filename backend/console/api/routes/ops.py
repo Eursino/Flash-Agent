@@ -88,6 +88,31 @@ def create_operation(
         response.status_code = 200
         return ok(request, _operation_dict(existing))
 
+    params = operation_service.normalize_operation_params(payload.operation_type, payload.params)
+    if payload.operation_type == "upgrade" and not params.get("skip_backup"):
+        # C-04：升级前必须先完成一次在线备份并校验，backup_id 随命令下发（失败即不创建 Operation）
+        backup = backup_service.run_backup(
+            db,
+            engine=request.app.state.engine,
+            backup_dir=request.app.state.settings.backup_dir,
+            label=f"pre-upgrade:{runtime_id}",
+        )
+        params["backup_id"] = backup.id
+        record_audit(
+            db, action="backup.create", target_type="backup", target_id=backup.id,
+            outcome="success", actor_id=principal.user_id,
+            request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+            after={"reason": "pre_upgrade", "runtime_id": runtime_id,
+                   "file_path": backup.file_path, "checksum": backup.checksum},
+        )
+    elif payload.operation_type == "upgrade" and params.get("skip_backup"):
+        record_audit(
+            db, action="operation.upgrade_skip_backup", target_type="runtime",
+            target_id=runtime_id, outcome="success", actor_id=principal.user_id,
+            request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+            after={"reason": str(params.get("reason", ""))[:200]},
+        )
+
     now = utc_now()
     operation = Operation(
         id=str(uuid.uuid4()),
@@ -98,7 +123,7 @@ def create_operation(
         status="queued",
         phase="queued",
         requested_by=principal.user_id,
-        request_json=json.dumps(payload.params, ensure_ascii=False),
+        request_json=json.dumps(params, ensure_ascii=False),
         created_at=now,
     )
     db.add(operation)

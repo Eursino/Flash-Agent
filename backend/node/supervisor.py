@@ -42,6 +42,14 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def _failure_info(exc: BaseException, fallback: dict[str, Any] | None) -> dict[str, Any]:
+    """重建失败时优先使用后端带回的旧容器/镜像信息，保证回滚有据可依。"""
+    info = getattr(exc, "info", None)
+    if isinstance(info, dict) and info:
+        return dict(info)
+    return dict(fallback or {})
+
+
 class ContainerBackend(Protocol):
     async def stop(self, container: str) -> None: ...
 
@@ -190,6 +198,8 @@ class Supervisor:
                 raise CommandRejected("upgrade 必须提供 target_image")
             if not params.get("backup_id") and not params.get("skip_backup"):
                 raise CommandRejected("upgrade 必须先完成在线备份（缺少 backup_id）")
+        if action == "rollback" and not params.get("target_image"):
+            raise CommandRejected("rollback 必须提供 target_image")
         if params.get("target_image"):
             try:
                 validate_image(str(params["target_image"]))
@@ -278,7 +288,8 @@ class Supervisor:
             )
         except Exception as exc:
             return await self._rollback_after_failure(
-                action="recreate", info=info, reason=f"{type(exc).__name__}: {exc}"
+                action="recreate", info=_failure_info(exc, info),
+                reason=f"{type(exc).__name__}: {exc}",
             )
         self._record(PHASE_HEALTH_CHECKING, "running", "等待 Runtime 健康检查通过")
         if not await self._wait_healthy():
@@ -319,7 +330,8 @@ class Supervisor:
             )
         except Exception as exc:
             return await self._rollback_after_failure(
-                action="upgrade", info=info, reason=f"{type(exc).__name__}: {exc}"
+                action="upgrade", info=_failure_info(exc, info),
+                reason=f"{type(exc).__name__}: {exc}",
             )
         self._record(PHASE_HEALTH_CHECKING, "running", "新镜像健康检查")
         if not await self._wait_healthy():
@@ -336,7 +348,7 @@ class Supervisor:
     async def _rollback(self, params: dict[str, Any]) -> SupervisorResult:
         """显式回滚到指定镜像（固定 tag/digest），保留数据卷。"""
         target = params.get("target_image")
-        if not target:
+        if not target:  # 正常由 _validate 拦截，此处为防御性检查
             raise CommandRejected("rollback 必须提供 target_image")
         self._record(PHASE_DRAINING, "running", "排空在途任务")
         await self._sleep(self.config.drain_seconds)

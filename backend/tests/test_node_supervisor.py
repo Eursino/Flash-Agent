@@ -42,8 +42,10 @@ async def test_restart_runs_phases_in_order() -> None:
     supervisor, backend, _health = make_supervisor([False, True])
     result = await supervisor.execute("restart")
     assert result.ok is True
-    assert backend.calls == [("stop", "flash-agent-runtime"),
-                            ("start", "flash-agent-runtime")]
+    assert backend.calls == [
+        ("stop", "flash-agent-runtime", {}),
+        ("start", "flash-agent-runtime", {}),
+    ]
     assert [p.phase for p in result.phases] == [
         "draining", "stopping", "starting", "health_checking", "online"
     ]
@@ -110,7 +112,9 @@ def test_node_service_exposes_health_and_whitelist() -> None:
         health = client.get("/health")
         assert health.status_code == 200
         actions = client.get("/actions").json()["allowed"]
-        assert actions == ["health", "reconcile", "restart", "start", "stop"]
+        assert actions == [
+            "health", "reconcile", "recreate", "restart", "rollback", "start", "stop", "upgrade"
+        ]
 
 
 def test_node_service_rejects_non_whitelisted_action() -> None:

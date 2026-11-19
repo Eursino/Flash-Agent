@@ -340,6 +340,10 @@ def _handle_operation_progress(
         status=str(payload.get("status") or "running"),
         message=str(payload.get("message") or ""),
     )
+    details = payload.get("details")
+    if isinstance(details, dict) and details:
+        # C-04：保留 upgrade/recreate/rollback 的卷与镜像信息（不含任何凭据）
+        operation_service.record_result(db, operation, details)
     return _ack(
         envelope, device_type=device_type, device_id=device_id,
         result={"operation_id": operation.id, "status": operation.status,

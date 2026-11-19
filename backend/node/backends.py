@@ -16,13 +16,24 @@ from typing import Any
 
 import httpx
 
-from node.backends import BackendUnavailable
 from shared.protocols.images import IMAGE_PATTERN, ImageRejected, validate_image
 
+
+class BackendUnavailable(RuntimeError):
+    """容器执行后端不可用（未配置 Docker API / 配置非法）。"""
+
+
+class RecreateFailed(RuntimeError):
+    """重建失败；``info`` 携带旧容器/镜像与数据卷，供 Supervisor 回滚使用。"""
+
+    def __init__(self, message: str, *, info: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.info: dict[str, Any] = dict(info or {})
+
 __all__ = [
-    "BackendUnavailable", "DockerApiBackend", "NoopBackend", "UnavailableBackend",
-    "IMAGE_PATTERN", "ImageRejected", "validate_image", "resolve_backend",
-    "build_backend_from_env",
+    "BackendUnavailable", "RecreateFailed", "DockerApiBackend", "NoopBackend",
+    "UnavailableBackend", "IMAGE_PATTERN", "ImageRejected", "validate_image",
+    "resolve_backend", "build_backend_from_env",
 ]
 
 
@@ -105,7 +116,15 @@ class DockerApiBackend:
             # 创建失败：恢复旧容器名并重启，保证服务不因升级失败而消失
             await self._post(f"/containers/{previous_name}/rename?name={container}")
             await self._post(f"/containers/{container}/start")
-            raise RuntimeError(f"重建容器失败: {response.status_code} {response.text[:200]}")
+            raise RecreateFailed(
+                f"重建容器失败: {response.status_code} {response.text[:200]}",
+                info={
+                    "previous_container": previous_name,
+                    "previous_image": current_image,
+                    "target_image": target_image,
+                    "volumes": volumes,
+                },
+            )
         await self._post(f"/containers/{container}/start")
         return {
             "previous_container": previous_name,
@@ -118,7 +137,8 @@ class DockerApiBackend:
         self, container: str, *, previous_container: str, target_image: str | None = None
     ) -> dict[str, Any]:
         """停掉新容器、恢复旧容器（或按镜像重建），数据卷保持不变。"""
-        await self._post(f"/containers/{container}/stop?t=10") if await self._exists(container) else None
+        if await self._exists(container):
+            await self._post(f"/containers/{container}/stop?t=10")
         suffix = time.strftime("%Y%m%d%H%M%S", time.gmtime())
         if await self._exists(container):
             await self._post(f"/containers/{container}/rename?name={container}-failed-{suffix}")
@@ -159,9 +179,17 @@ class NoopBackend:
                        preserve_volumes: bool = True) -> dict[str, Any]:
         self.calls.append(("recreate", container, {"image": image,
                                                   "preserve_volumes": preserve_volumes}))
-        if self.fail_recreate:
-            raise RuntimeError("模拟 recreate 失败")
         previous_image = self.current_image
+        if self.fail_recreate:
+            raise RecreateFailed(
+                "模拟 recreate 失败",
+                info={
+                    "previous_container": f"{container}-prev",
+                    "previous_image": previous_image,
+                    "target_image": image or previous_image,
+                    "volumes": self.volumes if preserve_volumes else [],
+                },
+            )
         if image:
             self.current_image = image
         return {
