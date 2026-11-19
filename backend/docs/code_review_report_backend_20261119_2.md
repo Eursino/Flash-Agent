@@ -427,10 +427,11 @@ RESULT 403_audit=PASS
 
 | 项 | 结果 | 证据 |
 |---|---|---|
-| 全量 pytest | **278 passed / 0 failed / 0 skipped**，EXIT=0（177.97s） | `docs/evidence/pytest_full_r2.log` |
+| 全量 pytest | **278 tests / 0 failed / 0 skipped**，EXIT=0（收尾轮复跑；`addopts=-q` 抑制摘要行，278 由 `[100%]` 进度点计数） | `docs/evidence/pytest_full_r2.log` |
 | E2E `run_story` | **44/44 PASS**，`RESULT: PASS`，0 次 `database is locked`，0 条关闭噪声 | `docs/evidence/e2e_story_r2.log`、`tests/e2e/artifacts/e2e_story_evidence.json` |
-| M-05/M-06 专项探针 | `M-05=PASS`、`M-06=PASS` | `docs/evidence/m05_m06_evidence.json` |
-| N-01 前后对照 | 1862.888ms → 3.314ms（p95，2s 写事务期间 `/health`） | `docs/evidence/n01_write_gate_hol_{before,after}.json` |
+| M-05/M-06 专项探针 | 原样复跑 `M-05=PASS`、`M-06=PASS` | `docs/evidence/m05_m06_evidence.json` |
+| N-01 前后对照 | before 1862.888ms（×590）→ after 复跑 3.629ms（基线 3.294ms，×1.1） | `docs/evidence/n01_write_gate_hol_{before,after}.json` |
+| `tests/test_groups_canary.py` flake | 复跑复现 `database is locked`（第 5 处写块漏改）→ 补 `begin_immediate` 后 **连续 10/10 通过** | 见 `docs/repair_log_backend_20261119_2.md` §5.2；commit `e2339ca` |
 
 ### 11.3 仍未处理（如实登记，不谎报）
 
