@@ -6,6 +6,7 @@ import json
 import uuid
 from datetime import datetime, timezone
 
+from console.db.base import begin_immediate
 from console.db.models import ConfigVersion, Runtime
 from console.services import config_service
 from shared.protocols.config_schema import default_runtime_config
@@ -19,6 +20,10 @@ def make_runtime(app, name: str, *, capabilities: list[str] | None = None,
                  status: str = "online") -> str:
     runtime_id = str(uuid.uuid4())
     with app.state.session_factory() as db:
+        # 写路径纪律（C-02）：先取写闸 + BEGIN IMMEDIATE，再读再写。
+        # 否则 DEFERRED 事务在 flush 时中途升级写锁，与后台控制面 tick 并发时
+        # 会直接 `database is locked`（本文件曾偶发此 flake）。
+        begin_immediate(db)
         db.add(Runtime(
             id=runtime_id, node_id=None, name=name, status=status,
             runtime_version="0.1.0", protocol_version="1.0",
@@ -33,6 +38,7 @@ def publish_version(app, name: str = "canary-template", max_model_calls: int = 2
     body = default_runtime_config()
     body["runner"]["max_model_calls"] = max_model_calls
     with app.state.session_factory() as db:
+        begin_immediate(db)
         template = config_service.create_template(
             db, name=name, scope_type="global", scope_id="", body=body, created_by=None
         )
@@ -48,6 +54,7 @@ def publish_version(app, name: str = "canary-template", max_model_calls: int = 2
 def clear_desired(app, runtime_ids: list[str]) -> None:
     """模拟「发布后、灰度前」的初始状态：这些成员尚未被下发目标版本。"""
     with app.state.session_factory() as db:
+        begin_immediate(db)
         for runtime_id in runtime_ids:
             runtime = db.get(Runtime, runtime_id)
             runtime.desired_version_id = None
@@ -61,6 +68,7 @@ def clear_desired(app, runtime_ids: list[str]) -> None:
 
 def set_applied(app, runtime_id: str, version_id: str) -> None:
     with app.state.session_factory() as db:
+        begin_immediate(db)
         runtime = db.get(Runtime, runtime_id)
         runtime.applied_version_id = version_id
         runtime.last_good_version_id = version_id
@@ -206,6 +214,7 @@ def test_canary_pilot_must_be_ready_and_in_group(client, admin_headers):
     assert wrong.json()["error"]["code"] == "PILOT_NOT_IN_GROUP"
 
     with app.state.session_factory() as db:
+        begin_immediate(db)
         db.get(ConfigVersion, version_id).status = "validated"
         db.commit()
     unpublished = client.post(

@@ -37,35 +37,35 @@
   "m06": [
     {
       "step": "apply v1 (first ever)",
-      "applied": "6292743d-420d-41a4-940a-a99a08783b0a",
-      "last_good": "6292743d-420d-41a4-940a-a99a08783b0a",
+      "applied": "67648cc1-19e6-408d-81bf-65ccc3f8f461",
+      "last_good": "67648cc1-19e6-408d-81bf-65ccc3f8f461",
       "last_good_is_v1": true
     },
     {
       "step": "apply v2 (bad)",
-      "applied": "784f704b-bc4c-428a-80e7-1bdf30c2a2b2",
-      "last_good": "6292743d-420d-41a4-940a-a99a08783b0a",
+      "applied": "7079de14-ae0c-4ed9-a2fa-cbcd87437eda",
+      "last_good": "67648cc1-19e6-408d-81bf-65ccc3f8f461",
       "last_good_is_v2": false,
       "last_good_is_v1": true,
       "expected": "applied=v2, last_good=v1"
     },
     {
       "step": "rollback without target",
-      "from": "784f704b-bc4c-428a-80e7-1bdf30c2a2b2",
-      "target": "6292743d-420d-41a4-940a-a99a08783b0a",
+      "from": "7079de14-ae0c-4ed9-a2fa-cbcd87437eda",
+      "target": "67648cc1-19e6-408d-81bf-65ccc3f8f461",
       "target_is_previous_good": true
     },
     {
       "step": "apply rollback target",
-      "applied": "6292743d-420d-41a4-940a-a99a08783b0a",
-      "last_good": "6292743d-420d-41a4-940a-a99a08783b0a",
+      "applied": "67648cc1-19e6-408d-81bf-65ccc3f8f461",
+      "last_good": "67648cc1-19e6-408d-81bf-65ccc3f8f461",
       "back_to_previous_good": true
     },
     {
       "step": "health confirmation promotes last_good",
-      "last_good_before_confirm": "6292743d-420d-41a4-940a-a99a08783b0a",
-      "promoted": "784f704b-bc4c-428a-80e7-1bdf30c2a2b2",
-      "last_good_after_confirm": "784f704b-bc4c-428a-80e7-1bdf30c2a2b2",
+      "last_good_before_confirm": "67648cc1-19e6-408d-81bf-65ccc3f8f461",
+      "promoted": "7079de14-ae0c-4ed9-a2fa-cbcd87437eda",
+      "last_good_after_confirm": "7079de14-ae0c-4ed9-a2fa-cbcd87437eda",
       "last_good_advanced_only_after_confirm": true
     }
   ],

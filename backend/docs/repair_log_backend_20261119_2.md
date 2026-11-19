@@ -196,10 +196,24 @@ after:  /health 基线 p50 2.648ms / p95 3.224ms
 
 | 项 | 结果 | 证据 |
 |---|---|---|
-| 全量 pytest | **278 passed / 0 failed / 0 skipped**（265 → 278，新增 13 个专项用例），EXIT=0（177.97s）；仅剩 1 条第三方 Starlette/httpx 弃用警告 | `docs/evidence/pytest_full_r2.log` |
-| E2E `run_story` | **44/44 PASS**（原 43 条中 1 条 last_good 断言替换为 2 条 M-06 两段断言 ⇒ 净 +1），0 次 `database is locked`、0 条关闭噪声 | `docs/evidence/e2e_story_r2.log`、`tests/e2e/artifacts/e2e_story_evidence.json` |
-| M-05/M-06 证据探针 | `M-05=PASS`、`M-06=PASS` | `docs/evidence/m05_m06_evidence.json` |
-| N-01 前后对照探针 | before `STALLED`（1862.9ms）→ after `PASS`（3.31ms） | `docs/evidence/n01_write_gate_hol_{before,after}.json` |
+| 全量 pytest | **278 tests / 0 failed / 0 skipped**，EXIT=0（本轮复跑；项目 `addopts=-q` 下终端摘要行被抑制，278 由 `[100%]` 进度点计数） | `docs/evidence/pytest_full_r2.log` |
+| E2E `run_story` | **44/44 PASS**、0 FAIL、`RESULT: PASS`，0 次 `database is locked`、0 条关闭噪声 | `docs/evidence/e2e_story_r2.log`、`tests/e2e/artifacts/e2e_story_evidence.json` |
+| M-05/M-06 证据探针 | 本轮原样复跑：`M-05=PASS`（published→applying→applying→applied→failed→applied）、`M-06=PASS`（应用 v2 后 last_good 仍为 v1，回滚目标=v1，健康确认后才推进） | `docs/evidence/m05_m06_evidence.json` |
+| N-01 前后对照探针 | before `STALLED`（during p95 1862.9ms vs baseline 3.16ms，×590）；after 本轮复跑 `PASS`（during p95 3.63ms vs baseline 3.29ms，×1.1） | `docs/evidence/n01_write_gate_hol_{before,after}.json` |
+
+### 5.2 本轮追加：`tests/test_groups_canary.py` 偶发 `database is locked` 的真正根因
+
+收尾复核时未直接采信「已 5 次通过」的结论，改为连续复跑该文件 5 次，第 3 次复现失败：
+
+```
+sqlite3.OperationalError: database is locked
+  UPDATE fa_config_versions SET status=? WHERE fa_config_versions.id = ?
+  tests/test_groups_canary.py:218  (db.commit())
+```
+
+根因：该文件有 **5 处** 直接写库的 fixture/测试块，工作区补丁只覆盖了前 4 处（`make_runtime` / `publish_version` / `clear_desired` / `set_applied`），**第 5 处**（`test_canary_pilot_must_be_ready_and_in_group` 里把版本状态改为 `validated`）仍是 DEFERRED 事务直接 `flush`，与后台控制面 tick 并发时中途升级写锁 → `database is locked`。已补 `begin_immediate(db)`，随后 **连续 10/10 次通过** 才算闭环。
+
+教训：这类 flake 的验收标准必须是「N 次连续复跑 + 全量回归」，单次绿/少数次绿不构成证据。
 
 ---
 
