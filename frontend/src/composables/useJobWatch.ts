@@ -1,0 +1,109 @@
+/**
+ * Job 跟踪 composable（§6.3）：WebSocket 事件即时更新 + 有界轮询兜底。
+ * - 轮询间隔 2s，上限 150 次（约 5 分钟）；到达终态立即停止
+ * - 事件通道失败不影响轮询；两者读取同一 GET 端点，状态一致
+ */
+import { onBeforeUnmount, ref, watch, type Ref } from 'vue'
+import { subscribeJobEvents } from '@/utils/jobEvents'
+import { errorMessage } from './useAsyncData'
+
+const POLL_INTERVAL_MS = 2000
+const MAX_POLLS = 150
+
+export interface JobWatch<T extends { status: string }> {
+  data: Ref<T | null>
+  error: Ref<string | null>
+  polling: Ref<boolean>
+  pollsUsed: Ref<number>
+  terminal: Ref<boolean>
+  refresh: () => Promise<void>
+  stop: () => void
+}
+
+export function useJobWatch<T extends { id: string; status: string }>(
+  id: Ref<string | null>,
+  fetcher: (id: string) => Promise<T>,
+  isTerminal: (status: string) => boolean,
+  eventType: 'operation_progress' | 'test_progress',
+): JobWatch<T> {
+  const data = ref<T | null>(null) as Ref<T | null>
+  const error = ref<string | null>(null)
+  const polling = ref(false)
+  const pollsUsed = ref(0)
+  const terminal = ref(false)
+
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let unsub: (() => void) | null = null
+  let stopped = false
+
+  async function refresh(): Promise<void> {
+    if (!id.value || stopped) return
+    try {
+      const fresh = await fetcher(id.value)
+      data.value = fresh
+      error.value = null
+      if (isTerminal(fresh.status)) {
+        terminal.value = true
+        stopPolling()
+      }
+    } catch (e) {
+      error.value = errorMessage(e)
+    }
+  }
+
+  function stopPolling(): void {
+    polling.value = false
+    if (timer) {
+      clearTimeout(timer)
+      timer = null
+    }
+  }
+
+  function scheduleNext(): void {
+    if (stopped || terminal.value) return
+    if (pollsUsed.value >= MAX_POLLS) {
+      // 有界轮询到达上限：停止并提示（状态可能为 unknown，需人工刷新）
+      stopPolling()
+      error.value = '轮询已达上限（5 分钟），任务状态可能滞后，请手动刷新'
+      return
+    }
+    timer = setTimeout(async () => {
+      pollsUsed.value += 1
+      await refresh()
+      scheduleNext()
+    }, POLL_INTERVAL_MS)
+  }
+
+  function stop(): void {
+    stopped = true
+    stopPolling()
+    unsub?.()
+    unsub = null
+  }
+
+  watch(
+    id,
+    async (newId) => {
+      stop()
+      stopped = false
+      data.value = null
+      error.value = null
+      terminal.value = false
+      pollsUsed.value = 0
+      if (!newId) return
+      polling.value = true
+      await refresh()
+      if (!terminal.value) scheduleNext()
+      unsub = await subscribeJobEvents((ev) => {
+        if (ev.type === eventType && ev.entity_id === newId) {
+          void refresh()
+        }
+      })
+    },
+    { immediate: true },
+  )
+
+  onBeforeUnmount(stop)
+
+  return { data, error, polling, pollsUsed, terminal, refresh, stop }
+}

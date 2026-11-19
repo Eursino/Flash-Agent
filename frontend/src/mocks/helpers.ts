@@ -1,0 +1,155 @@
+/**
+ * MSW handler 公共工具：信封、鉴权、RBAC、分页、审计、错误。
+ */
+import { HttpResponse, type HttpResponseResolver } from 'msw'
+import type { ApiErrorBody, Page, User } from '@/api/types'
+import { hasPermission, type Permission } from '@/utils/permissions'
+import { appendAudit, nowIso, sessions, users, uuid, type MockUser } from './db'
+
+export const API = '/api/v1'
+
+export function ok<T>(data: T, requestId = uuid(), init?: ResponseInit): Response {
+  return HttpResponse.json({ data, request_id: requestId }, init)
+}
+
+export function fail(
+  status: number,
+  code: string,
+  message: string,
+  details?: Record<string, unknown>,
+): Response {
+  const body: ApiErrorBody = { code, message, ...(details ? { details } : {}) }
+  return HttpResponse.json({ error: body, request_id: uuid() }, { status })
+}
+
+export interface AuthContext {
+  user: MockUser
+  requestId: string
+}
+
+/** 从 Cookie（fa_session）或 Authorization: Bearer 解析会话 */
+export function authenticate(request: Request): MockUser | null {
+  let token: string | null = null
+  const authHeader = request.headers.get('Authorization')
+  if (authHeader?.startsWith('Bearer ')) token = authHeader.slice(7)
+  if (!token) {
+    const cookie = request.headers.get('Cookie') ?? ''
+    const m = /(?:^|;\s*)fa_session=([^;]+)/.exec(cookie)
+    if (m) token = decodeURIComponent(m[1])
+  }
+  if (!token) return null
+  const session = sessions.get(token)
+  if (!session) return null
+  if (new Date(session.expires_at).getTime() < Date.now()) {
+    sessions.delete(token)
+    return null
+  }
+  return users.find((u) => u.id === session.user_id && u.status === 'active') ?? null
+}
+
+type GuardedResolver = (
+  ctx: AuthContext,
+  ...args: Parameters<HttpResponseResolver>
+) => ReturnType<HttpResponseResolver>
+
+/** 包装 handler：要求登录 + 指定权限；拒绝时写审计（denied） */
+export function guarded(permission: Permission | null, resolver: GuardedResolver): HttpResponseResolver {
+  return async (args) => {
+    const { request } = args
+    const requestId = uuid()
+    const user = authenticate(request)
+    if (!user) {
+      return fail(401, 'UNAUTHENTICATED', '未登录或会话已过期')
+    }
+    if (permission && !hasPermission(user, permission)) {
+      appendAudit({
+        actor_id: user.id,
+        actor_name: user.display_name,
+        actor_type: 'user',
+        action: `${request.method.toLowerCase()} ${new URL(request.url).pathname}`,
+        target_type: 'api',
+        target_id: new URL(request.url).pathname,
+        target_name: null,
+        request_id: requestId,
+        ip_address: '10.20.3.100',
+        before_sha256: null,
+        after_sha256: null,
+        detail: { required_permission: permission },
+        outcome: 'denied',
+      })
+      return fail(403, 'FORBIDDEN', `权限不足：需要 ${permission}`)
+    }
+    return resolver({ user, requestId }, args)
+  }
+}
+
+/** 分页 + 排序 + 过滤 */
+export function paginate<T>(
+  items: readonly T[],
+  url: URL,
+  opts: {
+    filter?: (item: T) => boolean
+    sortFields?: Record<string, (item: T) => string | number>
+    defaultSort?: string
+  } = {},
+): Page<T> {
+  const page = Math.max(1, Number(url.searchParams.get('page') ?? 1))
+  const pageSize = Math.min(200, Math.max(1, Number(url.searchParams.get('page_size') ?? 20)))
+  let filtered = opts.filter ? items.filter(opts.filter) : [...items]
+  const sortBy = url.searchParams.get('sort_by') ?? opts.defaultSort
+  const sortOrder = url.searchParams.get('sort_order') === 'asc' ? 1 : -1
+  if (sortBy && opts.sortFields?.[sortBy]) {
+    const getter = opts.sortFields[sortBy]
+    filtered = [...filtered].sort((a, b) => {
+      const va = getter(a)
+      const vb = getter(b)
+      if (va < vb) return -1 * sortOrder
+      if (va > vb) return 1 * sortOrder
+      return 0
+    })
+  }
+  const total = filtered.length
+  const start = (page - 1) * pageSize
+  return { items: filtered.slice(start, start + pageSize), total, page, page_size: pageSize }
+}
+
+export function auditSuccess(
+  ctx: AuthContext,
+  action: string,
+  targetType: string,
+  targetId: string,
+  detail: Record<string, unknown> = {},
+  targetName: string | null = null,
+): void {
+  appendAudit({
+    actor_id: ctx.user.id,
+    actor_name: ctx.user.display_name,
+    actor_type: 'user',
+    action,
+    target_type: targetType,
+    target_id: targetId,
+    target_name: targetName,
+    request_id: ctx.requestId,
+    ip_address: '10.20.3.100',
+    before_sha256: (detail.before_sha256 as string | undefined) ?? null,
+    after_sha256: (detail.after_sha256 as string | undefined) ?? null,
+    detail,
+    outcome: 'success',
+  })
+}
+
+export function publicUserSafe(u: MockUser): User {
+  const { password_sha256: _pw, ...rest } = u
+  return rest
+}
+
+export function sessionCookie(token: string, expiresAt: string): string {
+  const expires = new Date(expiresAt).toUTCString()
+  return `fa_session=${token}; Path=/; HttpOnly; SameSite=Lax; Expires=${expires}`
+}
+
+export function csrfForToken(token: string): string | null {
+  return sessions.get(token)?.csrf ?? null
+}
+
+export { nowIso }

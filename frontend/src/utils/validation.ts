@@ -1,0 +1,338 @@
+/**
+ * 表单校验纯函数（需求 §6.4 全量规则）。
+ * 每个函数返回 null（通过）或中文错误文案；组件直接作为 Element Plus validator 使用。
+ * 集中在此便于 vitest 覆盖与后端 Schema 对齐。
+ */
+import type {
+  ChannelSettings,
+  McpServerInput,
+  ProviderPresetInput,
+  RunnerMode,
+  RunnerPolicy,
+} from '@/api/types'
+
+export const LIMITS = {
+  RUNTIME_NAME_MAX: 100,
+  PROVIDER_NAME_MAX: 100,
+  MODEL_ID_MAX: 200,
+  CONTEXT_WINDOW_MIN: 2048,
+  CONTEXT_WINDOW_MAX: 262144,
+  TIMEOUT_MS_MIN: 1000,
+  TIMEOUT_MS_MAX: 600000,
+  MAX_TOKENS_MIN: 1,
+  MAX_TOKENS_MAX: 262144,
+  TEMPERATURE_MIN: 0,
+  TEMPERATURE_MAX: 2,
+  MAX_MODEL_CALLS_MIN: 1,
+  MAX_MODEL_CALLS_MAX: 20,
+  MAX_TOOL_ROUNDS_MIN: 0,
+  MAX_TOOL_ROUNDS_MAX: 10,
+  MAX_RECOVERY_CALLS_MIN: 0,
+  MAX_RECOVERY_CALLS_MAX: 5,
+  MAX_VISIBLE_TOOLS_MIN: 0,
+  MAX_VISIBLE_TOOLS_MAX: 50,
+  TEST_TIMEOUT_MIN: 1,
+  TEST_TIMEOUT_MAX: 600,
+  MCP_CONNECT_TIMEOUT_MIN: 100,
+  MCP_CONNECT_TIMEOUT_MAX: 60000,
+  MCP_CALL_TIMEOUT_MIN: 100,
+  MCP_CALL_TIMEOUT_MAX: 300000,
+  SECRET_MIN: 8,
+  SECRET_MAX: 4096,
+  ACK_MESSAGE_MAX: 200,
+  WECOM_IDENTITY_PATTERN: /^[A-Za-z0-9_\-.@]{1,64}$/,
+} as const
+
+function isInt(v: unknown): v is number {
+  return typeof v === 'number' && Number.isInteger(v)
+}
+
+function inRange(v: number, min: number, max: number): boolean {
+  return v >= min && v <= max
+}
+
+// --- Runtime ------------------------------------------------------------------
+
+/** Runtime 名称：非空、≤100 字符、同节点同分组内唯一（§6.4） */
+export function validateRuntimeName(
+  name: string,
+  existingNames: readonly string[] = [],
+): string | null {
+  const trimmed = name.trim()
+  if (!trimmed) return 'Runtime 名称不能为空'
+  if (trimmed.length > LIMITS.RUNTIME_NAME_MAX)
+    return `Runtime 名称不能超过 ${LIMITS.RUNTIME_NAME_MAX} 个字符`
+  if (existingNames.some((n) => n.trim().toLowerCase() === trimmed.toLowerCase()))
+    return '同节点同分组内已存在同名 Runtime'
+  return null
+}
+
+// --- Provider -----------------------------------------------------------------
+
+function isPrivateHost(host: string): boolean {
+  const h = host.toLowerCase()
+  if (h === 'localhost' || h.endsWith('.local') || h === '[::1]') return true
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h)
+  if (!m) return false
+  const [a, b] = [Number(m[1]), Number(m[2])]
+  if (a === 127 || a === 10) return true
+  if (a === 192 && b === 168) return true
+  if (a === 172 && b >= 16 && b <= 31) return true
+  return false
+}
+
+/** Base URL：合法 HTTP(S) URL；公网必须 HTTPS，受控内网允许 HTTP（§6.4） */
+export function validateBaseUrl(url: string): string | null {
+  const trimmed = url.trim()
+  if (!trimmed) return 'Base URL 不能为空'
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return 'Base URL 不是合法的 URL'
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+    return '仅支持 http/https 协议（禁止 file:// 等）'
+  if (parsed.protocol === 'http:' && !isPrivateHost(parsed.hostname))
+    return '公网地址必须使用 HTTPS（HTTP 仅限 localhost/内网地址）'
+  return null
+}
+
+export function validateProviderName(name: string): string | null {
+  const trimmed = name.trim()
+  if (!trimmed) return '预设名称不能为空'
+  if (trimmed.length > LIMITS.PROVIDER_NAME_MAX)
+    return `预设名称不能超过 ${LIMITS.PROVIDER_NAME_MAX} 个字符`
+  return null
+}
+
+export function validateModelId(modelId: string): string | null {
+  const trimmed = modelId.trim()
+  if (!trimmed) return 'Model ID 不能为空'
+  if (trimmed.length > LIMITS.MODEL_ID_MAX)
+    return `Model ID 不能超过 ${LIMITS.MODEL_ID_MAX} 个字符`
+  return null
+}
+
+export function validateContextWindow(v: number): string | null {
+  if (!isInt(v)) return 'Context Window 必须是整数'
+  if (!inRange(v, LIMITS.CONTEXT_WINDOW_MIN, LIMITS.CONTEXT_WINDOW_MAX))
+    return `Context Window 必须在 ${LIMITS.CONTEXT_WINDOW_MIN}~${LIMITS.CONTEXT_WINDOW_MAX} 之间`
+  return null
+}
+
+export function validateTimeoutMs(v: number): string | null {
+  if (!isInt(v)) return '超时必须是整数（毫秒）'
+  if (!inRange(v, LIMITS.TIMEOUT_MS_MIN, LIMITS.TIMEOUT_MS_MAX))
+    return `超时必须在 ${LIMITS.TIMEOUT_MS_MIN}~${LIMITS.TIMEOUT_MS_MAX} 毫秒之间`
+  return null
+}
+
+export function validateMaxTokens(v: number): string | null {
+  if (!isInt(v)) return '最大输出 Token 必须是整数'
+  if (!inRange(v, LIMITS.MAX_TOKENS_MIN, LIMITS.MAX_TOKENS_MAX))
+    return `最大输出 Token 必须在 ${LIMITS.MAX_TOKENS_MIN}~${LIMITS.MAX_TOKENS_MAX} 之间`
+  return null
+}
+
+export function validateTemperature(v: number): string | null {
+  if (typeof v !== 'number' || Number.isNaN(v)) return 'Temperature 必须是数字'
+  if (!inRange(v, LIMITS.TEMPERATURE_MIN, LIMITS.TEMPERATURE_MAX))
+    return 'Temperature 必须在 0~2 之间'
+  return null
+}
+
+/** Provider 预设整体校验，返回 path → 错误 映射 */
+export function validateProviderForm(input: ProviderPresetInput): Record<string, string> {
+  const errors: Record<string, string> = {}
+  const nameErr = validateProviderName(input.name)
+  if (nameErr) errors.name = nameErr
+  const urlErr = validateBaseUrl(input.base_url)
+  if (urlErr) errors.base_url = urlErr
+  const modelErr = validateModelId(input.model_id)
+  if (modelErr) errors.model_id = modelErr
+  const cwErr = validateContextWindow(input.options.context_window_tokens)
+  if (cwErr) errors.context_window_tokens = cwErr
+  const toErr = validateTimeoutMs(input.options.timeout_ms)
+  if (toErr) errors.timeout_ms = toErr
+  const mtErr = validateMaxTokens(input.options.max_tokens)
+  if (mtErr) errors.max_tokens = mtErr
+  if (!mtErr && input.options.max_tokens > input.options.context_window_tokens)
+    errors.max_tokens = '最大输出 Token 不能大于 Context Window'
+  const tempErr = validateTemperature(input.options.temperature)
+  if (tempErr) errors.temperature = tempErr
+  return errors
+}
+
+// --- Runner 策略（§6.4 + FR-003/005/006/007） ----------------------------------
+
+export function validateMaxModelCalls(v: number, orgLimit: number = LIMITS.MAX_MODEL_CALLS_MAX): string | null {
+  if (!isInt(v)) return '最大模型调用次数必须是整数'
+  if (!inRange(v, LIMITS.MAX_MODEL_CALLS_MIN, LIMITS.MAX_MODEL_CALLS_MAX))
+    return `最大模型调用次数必须在 ${LIMITS.MAX_MODEL_CALLS_MIN}~${LIMITS.MAX_MODEL_CALLS_MAX} 之间`
+  if (v > orgLimit) return `不能超过组织级预算上限 ${orgLimit}`
+  return null
+}
+
+/** direct 模式 max_tool_rounds 必须为 0；fast_tool 上限为 1（FR-003） */
+export function validateMaxToolRounds(v: number, mode: RunnerMode): string | null {
+  if (!isInt(v)) return '最大工具轮次必须是整数'
+  if (!inRange(v, LIMITS.MAX_TOOL_ROUNDS_MIN, LIMITS.MAX_TOOL_ROUNDS_MAX))
+    return `最大工具轮次必须在 ${LIMITS.MAX_TOOL_ROUNDS_MIN}~${LIMITS.MAX_TOOL_ROUNDS_MAX} 之间`
+  if (mode === 'direct' && v !== 0) return 'direct 模式下最大工具轮次必须为 0'
+  if (mode === 'fast_tool' && v > 1) return 'fast_tool 模式下最大工具轮次不能超过 1'
+  return null
+}
+
+export function validateMaxRecoveryCalls(v: number): string | null {
+  if (!isInt(v)) return '恢复调用次数必须是整数'
+  if (!inRange(v, LIMITS.MAX_RECOVERY_CALLS_MIN, LIMITS.MAX_RECOVERY_CALLS_MAX))
+    return `恢复调用次数必须在 ${LIMITS.MAX_RECOVERY_CALLS_MIN}~${LIMITS.MAX_RECOVERY_CALLS_MAX} 之间`
+  return null
+}
+
+export function validateMaxVisibleTools(v: number): string | null {
+  if (!isInt(v)) return '可见工具数必须是整数'
+  if (!inRange(v, LIMITS.MAX_VISIBLE_TOOLS_MIN, LIMITS.MAX_VISIBLE_TOOLS_MAX))
+    return `可见工具数必须在 ${LIMITS.MAX_VISIBLE_TOOLS_MIN}~${LIMITS.MAX_VISIBLE_TOOLS_MAX} 之间`
+  return null
+}
+
+export function validateTestTimeout(v: number): string | null {
+  if (!isInt(v)) return '测试超时必须是整数（秒）'
+  if (!inRange(v, LIMITS.TEST_TIMEOUT_MIN, LIMITS.TEST_TIMEOUT_MAX))
+    return `测试超时必须在 ${LIMITS.TEST_TIMEOUT_MIN}~${LIMITS.TEST_TIMEOUT_MAX} 秒之间`
+  return null
+}
+
+/** Runner 策略整体校验 */
+export function validateRunnerPolicy(
+  policy: RunnerPolicy,
+  orgLimit: number = LIMITS.MAX_MODEL_CALLS_MAX,
+): Record<string, string> {
+  const errors: Record<string, string> = {}
+  const callsErr = validateMaxModelCalls(policy.max_model_calls, orgLimit)
+  if (callsErr) errors.max_model_calls = callsErr
+  const roundsErr = validateMaxToolRounds(policy.max_tool_rounds, policy.mode)
+  if (roundsErr) errors.max_tool_rounds = roundsErr
+  const recoveryErr = validateMaxRecoveryCalls(policy.max_recovery_calls)
+  if (recoveryErr) errors.max_recovery_calls = recoveryErr
+  const toolsErr = validateMaxVisibleTools(policy.max_visible_tools)
+  if (toolsErr) errors.max_visible_tools = toolsErr
+  const timeoutErr = validateTestTimeout(policy.timeout_seconds)
+  if (timeoutErr) errors.timeout_seconds = timeoutErr
+  const tokensErr = validateMaxTokens(policy.max_output_tokens)
+  if (tokensErr) errors.max_output_tokens = tokensErr
+  const tempErr = validateTemperature(policy.temperature)
+  if (tempErr) errors.temperature = tempErr
+  return errors
+}
+
+// --- MCP（§6.4） ---------------------------------------------------------------
+
+export function validateMcpForm(input: McpServerInput): Record<string, string> {
+  const errors: Record<string, string> = {}
+  if (!input.name.trim()) errors.name = 'MCP 名称不能为空'
+  else if (input.name.trim().length > LIMITS.RUNTIME_NAME_MAX)
+    errors.name = `MCP 名称不能超过 ${LIMITS.RUNTIME_NAME_MAX} 个字符`
+
+  if (input.transport === 'stdio') {
+    if (!input.settings.command?.trim()) errors.command = 'stdio 传输必须填写启动命令'
+  } else {
+    if (!input.endpoint?.trim()) {
+      errors.endpoint = `${input.transport} 传输必须填写服务端点`
+    } else {
+      try {
+        const u = new URL(input.endpoint)
+        if (u.protocol !== 'http:' && u.protocol !== 'https:')
+          errors.endpoint = '服务端点仅支持 http/https'
+      } catch {
+        errors.endpoint = '服务端点不是合法 URL'
+      }
+    }
+  }
+  const ct = input.settings.connect_timeout_ms
+  if (!isInt(ct) || !inRange(ct, LIMITS.MCP_CONNECT_TIMEOUT_MIN, LIMITS.MCP_CONNECT_TIMEOUT_MAX))
+    errors.connect_timeout_ms = `连接超时必须在 ${LIMITS.MCP_CONNECT_TIMEOUT_MIN}~${LIMITS.MCP_CONNECT_TIMEOUT_MAX} 毫秒之间`
+  const rt = input.settings.call_timeout_ms
+  if (!isInt(rt) || !inRange(rt, LIMITS.MCP_CALL_TIMEOUT_MIN, LIMITS.MCP_CALL_TIMEOUT_MAX))
+    errors.call_timeout_ms = `调用超时必须在 ${LIMITS.MCP_CALL_TIMEOUT_MIN}~${LIMITS.MCP_CALL_TIMEOUT_MAX} 毫秒之间`
+  return errors
+}
+
+/** allowed_tools 必须是已发现工具的子集（提交时校验） */
+export function validateAllowedTools(
+  allowed: readonly string[],
+  discovered: readonly string[],
+): string | null {
+  const unknown = allowed.filter((t) => !discovered.includes(t))
+  if (unknown.length > 0) return `包含未发现的工具：${unknown.join(', ')}`
+  return null
+}
+
+// --- Channel / 企微（§6.4） -----------------------------------------------------
+
+export function validateChannelForm(
+  name: string,
+  settings: ChannelSettings,
+): Record<string, string> {
+  const errors: Record<string, string> = {}
+  if (!name.trim()) errors.name = 'Channel 名称不能为空'
+  if (!settings.bot_id.trim()) errors.bot_id = '企业微信 Bot ID 不能为空'
+  if (settings.allow_from.length === 0)
+    errors.allow_from = '必须配置用户/群白名单，禁止默认允许任意用户'
+  for (const id of settings.allow_from) {
+    if (id === '*' || id.includes('*')) {
+      errors.allow_from = '白名单禁止使用通配符 *'
+      break
+    }
+    if (!LIMITS.WECOM_IDENTITY_PATTERN.test(id)) {
+      errors.allow_from = `白名单身份格式非法：${id}`
+      break
+    }
+  }
+  if (settings.ack_message.length > LIMITS.ACK_MESSAGE_MAX)
+    errors.ack_message = `确认消息不能超过 ${LIMITS.ACK_MESSAGE_MAX} 个字符`
+  if (!isInt(settings.max_message_length) || settings.max_message_length < 1 || settings.max_message_length > 20000)
+    errors.max_message_length = '最大消息长度必须在 1~20000 之间'
+  if (!isInt(settings.retry_max) || settings.retry_max < 0 || settings.retry_max > 10)
+    errors.retry_max = '重试次数必须在 0~10 之间'
+  return errors
+}
+
+// --- Secret（§6.4：必填、非空、只写不读回） -------------------------------------
+
+export function validateSecretValue(value: string): string | null {
+  if (!value || !value.trim()) return 'Secret 值不能为空'
+  if (value.length < LIMITS.SECRET_MIN) return `Secret 至少 ${LIMITS.SECRET_MIN} 个字符`
+  if (value.length > LIMITS.SECRET_MAX) return `Secret 不能超过 ${LIMITS.SECRET_MAX} 个字符`
+  return null
+}
+
+export function validateSecretName(name: string): string | null {
+  if (!name.trim()) return 'Secret 名称不能为空'
+  if (name.trim().length > LIMITS.RUNTIME_NAME_MAX)
+    return `Secret 名称不能超过 ${LIMITS.RUNTIME_NAME_MAX} 个字符`
+  return null
+}
+
+// --- 登录 -----------------------------------------------------------------------
+
+export function validateUsername(username: string): string | null {
+  if (!username.trim()) return '用户名不能为空'
+  if (!/^[A-Za-z0-9_\-.]{2,64}$/.test(username.trim()))
+    return '用户名仅允许字母、数字、_-.，长度 2~64'
+  return null
+}
+
+export function validatePassword(password: string): string | null {
+  if (!password) return '密码不能为空'
+  if (password.length < 8) return '密码至少 8 个字符'
+  return null
+}
+
+/** SSE 传输兼容性提示（§6.4：标记需验证兼容性） */
+export function transportWarning(transport: string): string | null {
+  if (transport === 'sse') return 'SSE 为旧版传输，需验证与目标 MCP Server 的兼容性，建议优先使用 Streamable HTTP'
+  return null
+}

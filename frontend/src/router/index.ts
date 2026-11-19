@@ -1,0 +1,184 @@
+/**
+ * 路由与 RBAC 守卫（D-01；需求 §3.1 / §6.5）
+ * - 页面全部懒加载
+ * - meta.permission 声明页面所需权限码；服务端仍是权威，前端守卫仅做展示层拦截
+ */
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+import type { Permission } from '@/utils/permissions'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    /** 页面所需权限码（缺省=登录即可） */
+    permission?: Permission
+    title?: string
+    /** 公开页面（登录/403/404） */
+    public?: boolean
+  }
+}
+
+const routes: RouteRecordRaw[] = [
+  {
+    path: '/login',
+    name: 'login',
+    component: () => import('@/views/LoginView.vue'),
+    meta: { public: true, title: '登录' },
+  },
+  {
+    path: '/',
+    component: () => import('@/layouts/ConsoleLayout.vue'),
+    redirect: '/overview',
+    children: [
+      {
+        path: 'overview',
+        name: 'overview',
+        component: () => import('@/views/OverviewView.vue'),
+        meta: { permission: 'overview:view', title: '工作台概览' },
+      },
+      {
+        path: 'runtimes',
+        name: 'runtimes',
+        component: () => import('@/views/RuntimeListView.vue'),
+        meta: { permission: 'runtime:view', title: 'Runtime 列表' },
+      },
+      {
+        path: 'runtimes/register',
+        name: 'runtime-register',
+        component: () => import('@/views/RuntimeRegisterView.vue'),
+        meta: { permission: 'runtime:register', title: 'Runtime 注册向导' },
+      },
+      {
+        path: 'runtimes/:id',
+        name: 'runtime-detail',
+        component: () => import('@/views/RuntimeDetailView.vue'),
+        meta: { permission: 'runtime:view', title: 'Runtime 详情' },
+      },
+      {
+        path: 'runtime-groups',
+        name: 'runtime-groups',
+        component: () => import('@/views/RuntimeGroupsView.vue'),
+        meta: { permission: 'runtime:view', title: 'Runtime 分组' },
+      },
+      {
+        path: 'nodes',
+        name: 'nodes',
+        component: () => import('@/views/NodeListView.vue'),
+        meta: { permission: 'node:view', title: 'Node / Supervisor' },
+      },
+      {
+        path: 'providers',
+        name: 'providers',
+        component: () => import('@/views/ProviderView.vue'),
+        meta: { permission: 'config:view', title: '模型 Provider' },
+      },
+      {
+        path: 'profiles',
+        name: 'profiles',
+        component: () => import('@/views/ProfileEditorView.vue'),
+        meta: { permission: 'config:view', title: 'Profile / SOUL / Skill' },
+      },
+      {
+        path: 'mcp',
+        name: 'mcp',
+        component: () => import('@/views/McpView.vue'),
+        meta: { permission: 'config:view', title: 'MCP 管理' },
+      },
+      {
+        path: 'channels',
+        name: 'channels',
+        component: () => import('@/views/ChannelView.vue'),
+        meta: { permission: 'config:view', title: '企微 Channel' },
+      },
+      {
+        path: 'memory-session',
+        name: 'memory-session',
+        component: () => import('@/views/MemorySessionView.vue'),
+        meta: { permission: 'config:view', title: 'Session / Memory' },
+      },
+      {
+        path: 'runner-policy',
+        name: 'runner-policy',
+        component: () => import('@/views/RunnerPolicyView.vue'),
+        meta: { permission: 'config:view', title: 'Flash Runner 策略' },
+      },
+      {
+        path: 'config-publish',
+        name: 'config-publish',
+        component: () => import('@/views/ConfigPublishView.vue'),
+        meta: { permission: 'config:view', title: '配置发布中心' },
+      },
+      {
+        path: 'tests',
+        name: 'tests',
+        component: () => import('@/views/TestCenterView.vue'),
+        meta: { permission: 'test:view', title: 'Agent 测试中心' },
+      },
+      {
+        path: 'operations',
+        name: 'operations',
+        component: () => import('@/views/OperationsView.vue'),
+        meta: { permission: 'operation:view', title: '运维操作中心' },
+      },
+      {
+        path: 'metrics-logs',
+        name: 'metrics-logs',
+        component: () => import('@/views/MetricsLogsView.vue'),
+        meta: { permission: 'metrics:view', title: '指标与日志' },
+      },
+      {
+        path: 'users',
+        name: 'users',
+        component: () => import('@/views/UsersView.vue'),
+        meta: { permission: 'user:manage', title: '用户与角色' },
+      },
+      {
+        path: 'secrets',
+        name: 'secrets',
+        component: () => import('@/views/SecretsView.vue'),
+        meta: { permission: 'secret:manage', title: '密钥管理' },
+      },
+      {
+        path: 'audit-backup',
+        name: 'audit-backup',
+        component: () => import('@/views/AuditBackupView.vue'),
+        meta: { permission: 'audit:view', title: '审计与备份' },
+      },
+    ],
+  },
+  {
+    path: '/403',
+    name: 'forbidden',
+    component: () => import('@/views/ForbiddenView.vue'),
+    meta: { public: true, title: '权限不足' },
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'not-found',
+    component: () => import('@/views/NotFoundView.vue'),
+    meta: { public: true, title: '页面不存在' },
+  },
+]
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes,
+})
+
+router.beforeEach(async (to) => {
+  if (to.meta.public) return true
+  const auth = useAuthStore()
+  if (!auth.ready) await auth.fetchMe()
+  if (!auth.isAuthenticated) {
+    return { path: '/login', query: { redirect: to.fullPath } }
+  }
+  if (to.meta.permission && !auth.hasPermission(to.meta.permission)) {
+    return { path: '/403', query: { from: to.fullPath } }
+  }
+  return true
+})
+
+router.afterEach((to) => {
+  document.title = to.meta.title ? `${to.meta.title} · FlashAgent Console` : 'FlashAgent Console'
+})
+
+export default router

@@ -1,0 +1,196 @@
+/**
+ * 状态机纯逻辑（需求 §7.6）：Runtime / 配置版本 / 配置应用 / Operation / Test。
+ * 所有展示标签与合法迁移集中在此，供组件与单测复用。
+ */
+import type {
+  ConfigVersionStatus,
+  DeviceStatus,
+  OperationStatus,
+  ReconcileStatus,
+  TestStatus,
+} from '@/api/types'
+
+export type TagType = 'success' | 'warning' | 'danger' | 'info' | 'primary'
+
+export interface StatusDisplay {
+  label: string
+  tag: TagType
+}
+
+// --- Runtime / Node 设备状态 -------------------------------------------------
+
+export const DEVICE_TRANSITIONS: Record<DeviceStatus, readonly DeviceStatus[]> = {
+  pending: ['online', 'degraded', 'offline', 'revoked'],
+  online: ['degraded', 'offline', 'revoked'],
+  degraded: ['online', 'offline', 'revoked'],
+  offline: ['online', 'degraded', 'revoked'],
+  revoked: [],
+}
+
+export const DEVICE_STATUS_DISPLAY: Record<DeviceStatus, StatusDisplay> = {
+  pending: { label: '待注册', tag: 'info' },
+  online: { label: '在线', tag: 'success' },
+  degraded: { label: '降级', tag: 'warning' },
+  offline: { label: '离线', tag: 'danger' },
+  revoked: { label: '已注销', tag: 'info' },
+}
+
+// --- 配置版本生命周期（fa_config_versions.status） ---------------------------
+
+export const CONFIG_VERSION_TRANSITIONS: Record<ConfigVersionStatus, readonly ConfigVersionStatus[]> = {
+  draft: ['validated', 'retired'],
+  validated: ['published', 'retired'],
+  published: ['retired'],
+  retired: [],
+}
+
+export const CONFIG_VERSION_DISPLAY: Record<ConfigVersionStatus, StatusDisplay> = {
+  draft: { label: '草稿', tag: 'info' },
+  validated: { label: '已校验', tag: 'primary' },
+  published: { label: '已发布', tag: 'success' },
+  retired: { label: '已废弃', tag: 'info' },
+}
+
+// --- 配置应用对账（desired/applied，§7.6 applying/applied/failed/rolled_back） ---
+
+export type ApplyStatus = 'pending' | 'applying' | 'applied' | 'failed' | 'rolled_back'
+
+export const APPLY_TRANSITIONS: Record<ApplyStatus, readonly ApplyStatus[]> = {
+  pending: ['applying'],
+  applying: ['applied', 'failed'],
+  applied: ['rolled_back', 'applying'],
+  failed: ['rolled_back', 'applying'],
+  rolled_back: ['applying'],
+}
+
+export const RECONCILE_DISPLAY: Record<ReconcileStatus, StatusDisplay> = {
+  in_sync: { label: '已同步', tag: 'success' },
+  pending: { label: '待下发', tag: 'info' },
+  applying: { label: '应用中', tag: 'primary' },
+  drift: { label: '漂移', tag: 'warning' },
+  failed: { label: '应用失败', tag: 'danger' },
+  unknown: { label: '未知', tag: 'warning' },
+}
+
+// --- Operation 状态机（OPS-002） ---------------------------------------------
+
+export const OPERATION_TRANSITIONS: Record<OperationStatus, readonly OperationStatus[]> = {
+  queued: ['accepted', 'cancelled', 'failed'],
+  accepted: ['running', 'cancelled', 'failed'],
+  running: ['succeeded', 'failed', 'timed_out', 'cancelled', 'unknown'],
+  unknown: ['reconcile_required', 'succeeded', 'failed'],
+  reconcile_required: ['succeeded', 'failed', 'cancelled'],
+  succeeded: [],
+  failed: [],
+  timed_out: [],
+  cancelled: [],
+}
+
+export const OPERATION_TERMINAL: readonly OperationStatus[] = [
+  'succeeded',
+  'failed',
+  'timed_out',
+  'cancelled',
+]
+
+export const OPERATION_DISPLAY: Record<OperationStatus, StatusDisplay> = {
+  queued: { label: '排队中', tag: 'info' },
+  accepted: { label: '已接受', tag: 'primary' },
+  running: { label: '进行中', tag: 'primary' },
+  succeeded: { label: '成功', tag: 'success' },
+  failed: { label: '失败', tag: 'danger' },
+  timed_out: { label: '超时', tag: 'danger' },
+  cancelled: { label: '已取消', tag: 'info' },
+  unknown: { label: '未知', tag: 'warning' },
+  reconcile_required: { label: '待对账', tag: 'warning' },
+}
+
+export const OPERATION_TYPE_LABELS: Record<string, string> = {
+  config_apply: '配置应用',
+  config_rollback: '配置回滚',
+  restart: '重启',
+  start: '启动',
+  stop: '停止',
+  recreate: '容器重建',
+  upgrade: '升级',
+  rollback: '镜像回滚',
+}
+
+/** 高风险操作（需要二次确认，OPS-004 / SEC-007） */
+export const HIGH_RISK_OPERATIONS: readonly string[] = ['restart', 'recreate', 'upgrade', 'stop', 'rollback']
+
+// --- Test 状态机 --------------------------------------------------------------
+
+export const TEST_TRANSITIONS: Record<TestStatus, readonly TestStatus[]> = {
+  queued: ['running', 'cancelled'],
+  running: ['succeeded', 'failed', 'timed_out', 'cancelled'],
+  succeeded: [],
+  failed: [],
+  timed_out: [],
+  cancelled: [],
+}
+
+export const TEST_TERMINAL: readonly TestStatus[] = ['succeeded', 'failed', 'timed_out', 'cancelled']
+
+export const TEST_DISPLAY: Record<TestStatus, StatusDisplay> = {
+  queued: { label: '排队中', tag: 'info' },
+  running: { label: '进行中', tag: 'primary' },
+  succeeded: { label: '成功', tag: 'success' },
+  failed: { label: '失败', tag: 'danger' },
+  timed_out: { label: '超时', tag: 'danger' },
+  cancelled: { label: '已取消', tag: 'info' },
+}
+
+export const TEST_LEVEL_LABELS: Record<string, string> = {
+  health: 'L1 健康检查',
+  provider: 'L2 Provider',
+  mcp: 'L3 MCP',
+  agent_e2e: 'L4 Agent E2E',
+  release_smoke: 'L5 发布冒烟',
+}
+
+// --- 通用迁移判断 --------------------------------------------------------------
+
+export function canTransition<T extends string>(
+  transitions: Record<T, readonly T[]>,
+  from: T,
+  to: T,
+): boolean {
+  return (transitions[from] ?? []).includes(to)
+}
+
+export function isTerminalOperation(status: OperationStatus): boolean {
+  return OPERATION_TERMINAL.includes(status)
+}
+
+export function isTerminalTest(status: TestStatus): boolean {
+  return TEST_TERMINAL.includes(status)
+}
+
+/** 操作是否处于“不确定”状态（OPS-007：不得显示为成功） */
+export function isUncertainOperation(status: OperationStatus): boolean {
+  return status === 'unknown' || status === 'reconcile_required'
+}
+
+/** 操作阶段中文标签 */
+export const OPERATION_PHASE_LABELS: Record<string, string> = {
+  '': '等待调度',
+  queued: '排队',
+  accepted: '已接受',
+  draining: '排空在途任务',
+  stopping: '停止容器',
+  pulling: '拉取镜像',
+  starting: '启动容器',
+  health_check: '健康检查',
+  config_preparing: '配置准备',
+  config_applying: '配置应用',
+  config_verifying: '配置校验',
+  reconciling: '对账',
+  done: '完成',
+  failed: '失败',
+  cancelled: '取消',
+}
+
+export function phaseLabel(phase: string): string {
+  return OPERATION_PHASE_LABELS[phase] ?? phase
+}
