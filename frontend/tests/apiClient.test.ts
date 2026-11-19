@@ -15,12 +15,16 @@ import {
   ApiError,
   apiDelete,
   apiGet,
+  apiList,
+  apiPatch,
   apiPost,
-  apiPut,
   setCsrfToken,
   useMock,
 } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
+
+// 401 跳转 /login 时避免懒加载真实 LoginView 的重依赖（element-plus 全量）导致导航中断
+vi.mock('@/views/LoginView.vue', () => ({ default: { render: () => null } }))
 
 const server = setupServer()
 
@@ -34,24 +38,45 @@ afterAll(() => server.close())
 beforeEach(() => setActivePinia(createPinia()))
 
 describe('成功信封解包（§7.2）', () => {
+  // M-03 契约护栏在 test 模式生效：以下均使用真实契约路径（臆造路径会被护栏拒绝）
   it('apiGet 返回 data 字段而非整个信封', async () => {
     server.use(
-      http.get('*/api/v1/ping', () =>
+      http.get('*/api/v1/auth/me', () =>
         HttpResponse.json({ data: { ok: true, n: 42 }, request_id: 'req-1' }),
       ),
     )
-    expect(await apiGet<{ ok: boolean; n: number }>('/ping')).toEqual({ ok: true, n: 42 })
+    expect(await apiGet<{ ok: boolean; n: number }>('/auth/me')).toEqual({ ok: true, n: 42 })
   })
 
-  it('apiPost/apiPut/apiDelete 同样解包', async () => {
+  it('apiPost/apiPatch/apiDelete 同样解包', async () => {
     server.use(
-      http.post('*/api/v1/things', () => HttpResponse.json({ data: { id: 't1' }, request_id: 'r' })),
-      http.put('*/api/v1/things/t1', () => HttpResponse.json({ data: { id: 't1', v: 2 }, request_id: 'r' })),
-      http.delete('*/api/v1/things/t1', () => HttpResponse.json({ data: null, request_id: 'r' })),
+      http.post('*/api/v1/auth/logout', () => HttpResponse.json({ data: { id: 't1' }, request_id: 'r' })),
+      http.patch('*/api/v1/users/u1', () => HttpResponse.json({ data: { id: 't1', v: 2 }, request_id: 'r' })),
+      http.delete('*/api/v1/secrets/s1', () => HttpResponse.json({ data: null, request_id: 'r' })),
     )
-    expect(await apiPost('/things', { name: 'x' })).toEqual({ id: 't1' })
-    expect(await apiPut('/things/t1', { name: 'y' })).toEqual({ id: 't1', v: 2 })
-    expect(await apiDelete('/things/t1')).toBeNull()
+    expect(await apiPost('/auth/logout', {})).toEqual({ id: 't1' })
+    expect(await apiPatch('/users/u1', { display_name: 'y' })).toEqual({ id: 't1', v: 2 })
+    expect(await apiDelete('/secrets/s1')).toBeNull()
+  })
+
+  it('apiList 平铺信封归一化为 Page<T>（B-01）', async () => {
+    server.use(
+      http.get('*/api/v1/runtimes', () =>
+        HttpResponse.json({ items: [{ id: 'r1' }], total: 1, page: 1, page_size: 20, request_id: 'r' }),
+      ),
+    )
+    const page = await apiList<{ id: string }>('/runtimes')
+    expect(page.items).toEqual([{ id: 'r1' }])
+    expect(page.total).toBe(1)
+    expect(page.page).toBe(1)
+    expect(page.page_size).toBe(20)
+  })
+
+  it('apiList 缺失/非数组 items 防御为空列表（B-09 空指针防护）', async () => {
+    server.use(http.get('*/api/v1/channels', () => HttpResponse.json({ request_id: 'r' })))
+    const page = await apiList('/channels')
+    expect(page.items).toEqual([])
+    expect(page.total).toBe(0)
   })
 
   it('GET 查询参数透传（分页/筛选）', async () => {
@@ -74,13 +99,13 @@ describe('写操作头规则（Idempotency-Key / If-Match / CSRF）', () => {
   it('POST 携带幂等键与 If-Match，写操作附带 CSRF', async () => {
     let seen: Headers | null = null
     server.use(
-      http.post('*/api/v1/things', ({ request }) => {
+      http.post('*/api/v1/auth/logout', ({ request }) => {
         seen = request.headers
         return HttpResponse.json({ data: { id: 't1' }, request_id: 'r' })
       }),
     )
     setCsrfToken('csrf-abc')
-    await apiPost('/things', { name: 'x' }, { idempotencyKey: 'idem-1', ifMatch: 'W/"v3"' })
+    await apiPost('/auth/logout', {}, { idempotencyKey: 'idem-1', ifMatch: 'W/"v3"' })
     expect(seen!.get('idempotency-key')).toBe('idem-1')
     expect(seen!.get('if-match')).toBe('W/"v3"')
     expect(seen!.get('x-csrf-token')).toBe('csrf-abc')
@@ -89,47 +114,66 @@ describe('写操作头规则（Idempotency-Key / If-Match / CSRF）', () => {
   it('GET 不附带 CSRF token', async () => {
     let seen: Headers | null = null
     server.use(
-      http.get('*/api/v1/ping', ({ request }) => {
+      http.get('*/api/v1/auth/me', ({ request }) => {
         seen = request.headers
         return HttpResponse.json({ data: 1, request_id: 'r' })
       }),
     )
     setCsrfToken('csrf-abc')
-    await apiGet('/ping')
+    await apiGet('/auth/me')
     expect(seen!.get('x-csrf-token')).toBeNull()
   })
 
   it('未设置 CSRF 时写操作不带该头', async () => {
     let seen: Headers | null = null
     server.use(
-      http.post('*/api/v1/things', ({ request }) => {
+      http.post('*/api/v1/auth/logout', ({ request }) => {
         seen = request.headers
         return HttpResponse.json({ data: null, request_id: 'r' })
       }),
     )
-    await apiPost('/things', {})
+    await apiPost('/auth/logout', {})
     expect(seen!.get('x-csrf-token')).toBeNull()
+  })
+})
+
+describe('契约漂移护栏（M-03）', () => {
+  it('臆造端点被护栏拒绝，错误原样抛出（不包装成 HTTP 0）', async () => {
+    await expect(apiGet('/no-such-endpoint')).rejects.toThrow('contract-drift')
+    await expect(apiPost('/made/up', {})).rejects.toThrow('contract-drift')
+  })
+
+  it('写操作未显式传幂等键时客户端自动生成（B-10）', async () => {
+    let seen: Headers | null = null
+    server.use(
+      http.post('*/api/v1/auth/logout', ({ request }) => {
+        seen = request.headers
+        return HttpResponse.json({ data: null, request_id: 'r' })
+      }),
+    )
+    await apiPost('/auth/logout', {})
+    expect(seen!.get('idempotency-key')).toBeTruthy()
   })
 })
 
 describe('错误信封 → ApiError（§7.2）', () => {
   it('409 冲突：code/message/details/request_id 全保留', async () => {
     server.use(
-      http.put('*/api/v1/config/x', () =>
+      http.patch('*/api/v1/config-versions/cv-1', () =>
         HttpResponse.json(
           {
-            error: { code: 'CONFLICT', message: '版本冲突', details: { current_version: 3 } },
+            error: { code: 'ETAG_MISMATCH', message: '版本冲突', details: { current_version: 3 } },
             request_id: 'req-9',
           },
           { status: 409 },
         ),
       ),
     )
-    const err = await apiPut('/config/x', {}).catch((e: unknown) => e)
+    const err = await apiPatch('/config-versions/cv-1', {}, { ifMatch: 'W/"old"' }).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(ApiError)
     const apiErr = err as ApiError
     expect(apiErr.status).toBe(409)
-    expect(apiErr.code).toBe('CONFLICT')
+    expect(apiErr.code).toBe('ETAG_MISMATCH')
     expect(apiErr.message).toBe('版本冲突')
     expect(apiErr.requestId).toBe('req-9')
     expect(apiErr.details).toEqual({ current_version: 3 })
@@ -138,21 +182,21 @@ describe('错误信封 → ApiError（§7.2）', () => {
 
   it('body 无 request_id 时回退 x-request-id 响应头', async () => {
     server.use(
-      http.get('*/api/v1/boom', () =>
+      http.get('*/api/v1/nodes', () =>
         HttpResponse.json(
           { error: { code: 'INTERNAL', message: '内部错误' } },
           { status: 500, headers: { 'x-request-id': 'hdr-7' } },
         ),
       ),
     )
-    const err = (await apiGet('/boom').catch((e: unknown) => e)) as ApiError
+    const err = (await apiGet('/nodes').catch((e: unknown) => e)) as ApiError
     expect(err.requestId).toBe('hdr-7')
     expect(err.code).toBe('INTERNAL')
   })
 
   it('非 JSON 信封错误降级为 UNKNOWN，不抛原始异常', async () => {
-    server.use(http.get('*/api/v1/gw', () => new HttpResponse('bad gateway', { status: 502 })))
-    const err = (await apiGet('/gw').catch((e: unknown) => e)) as ApiError
+    server.use(http.get('*/api/v1/backups', () => new HttpResponse('bad gateway', { status: 502 })))
+    const err = (await apiGet('/backups').catch((e: unknown) => e)) as ApiError
     expect(err).toBeInstanceOf(ApiError)
     expect(err.status).toBe(502)
     expect(err.code).toBe('UNKNOWN')
@@ -177,11 +221,11 @@ describe('401 会话过期联动', () => {
     setCsrfToken('old-token')
 
     server.use(
-      http.get('*/api/v1/protected', () =>
+      http.get('*/api/v1/auth/me', () =>
         HttpResponse.json({ error: { code: 'UNAUTHORIZED', message: '会话已过期' }, request_id: 'r' }, { status: 401 }),
       ),
     )
-    const err = (await apiGet('/protected').catch((e: unknown) => e)) as ApiError
+    const err = (await apiGet('/auth/me').catch((e: unknown) => e)) as ApiError
     expect(err.status).toBe(401)
     // 拦截器内动态 import + 路由跳转为异步链路
     await vi.waitFor(() => {

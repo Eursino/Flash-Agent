@@ -140,6 +140,8 @@ http.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 http.interceptors.response.use(
   (response) => response,
   (error: AxiosError<ApiErrorEnvelope>) => {
+    // 非网络错误（如请求拦截器抛出的契约漂移护栏错误）原样抛出，不包装成 HTTP 0
+    if (!error.isAxiosError) return Promise.reject(error)
     const status = error.response?.status ?? 0
     const body = error.response?.data?.error ?? null
     const requestId =
@@ -175,6 +177,15 @@ function buildConfig(opts?: RequestOptions): AxiosRequestConfig {
   if (opts?.ifMatch) headers['If-Match'] = opts.ifMatch
   return { headers, signal: opts?.signal }
 }
+
+// B-10：写操作未显式传幂等键时自动生成 UUID v4（重试/双击安全），在拦截器统一兜底
+http.interceptors.request.use((config) => {
+  const method = (config.method ?? 'get').toLowerCase()
+  if (['post', 'put', 'patch', 'delete'].includes(method) && !config.headers['Idempotency-Key']) {
+    config.headers['Idempotency-Key'] = newIdempotencyKey()
+  }
+  return config
+})
 
 export async function apiGet<T>(url: string, params?: Record<string, unknown>, opts?: RequestOptions): Promise<T> {
   const res = await http.get<ApiEnvelope<T>>(url, { ...buildConfig(opts), params })

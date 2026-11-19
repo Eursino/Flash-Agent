@@ -15,7 +15,9 @@ import { useMock } from './api/client'
 import './styles/index.scss'
 
 async function bootstrap(): Promise<void> {
-  if (useMock()) {
+  // C-01：MSW 仅限开发模式——生产构建 import.meta.env.DEV 静态为 false，
+  // 动态 import 被 Vite 消除，browser-*.js 不会出现在 dist（禁止 mock 随生产发布）
+  if (import.meta.env.DEV && useMock()) {
     const { startMock } = await import('./mocks/browser')
     await startMock()
   }
