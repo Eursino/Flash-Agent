@@ -1,9 +1,10 @@
-/** 认证 handlers：login / logout / me / change-password */
+/** 认证 handlers：login / logout / me（镜像后端 /auth/*，B-02 扁平 MeOut）。
+ * 注意：后端契约无 /auth/change-password —— 该能力未就绪，前端入口显式降级，mock 不假装实现。 */
 import { http, HttpResponse } from 'msw'
-import type { ChangePasswordRequest, LoginRequest } from '@/api/types'
+import type { LoginRequest } from '@/api/types'
 import { validatePassword, validateUsername } from '@/utils/validation'
-import { API, auditSuccess, fail, guarded, ok, publicUserSafe, sessionCookie } from '../helpers'
-import { DEMO_PASSWORD, nowIso, sessions, sha256Hex, users, uuid } from '../db'
+import { API, auditSuccess, fail, guarded, ok, sessionCookie } from '../helpers'
+import { DEMO_PASSWORD, nowIso, sessions, sha256Hex, toMeOut, users, uuid } from '../db'
 
 const SESSION_HOURS = 12
 
@@ -32,6 +33,8 @@ export const authHandlers = [
     // 仅 Mock 层行为，真实后端仍走标准 HttpOnly Set-Cookie。
     if (typeof document !== 'undefined') {
       document.cookie = `fa_session=${token}; Path=/; SameSite=Lax; Expires=${new Date(expiresAt).toUTCString()}`
+      // B-03：CSRF token 持久化到 fa_csrf Cookie，刷新后 client.getCsrfToken 可恢复
+      document.cookie = `fa_csrf=${csrf}; Path=/; SameSite=Lax; Expires=${new Date(expiresAt).toUTCString()}`
     }
     user.last_login_at = nowIso()
     const requestId = uuid()
@@ -46,8 +49,7 @@ export const authHandlers = [
     return HttpResponse.json(
       {
         data: {
-          user: publicUserSafe(user),
-          permissions: (await import('@/utils/permissions')).expandPermissions(user.roles),
+          user: toMeOut(user),
           expires_at: expiresAt,
           csrf_token: csrf,
         },
@@ -78,33 +80,9 @@ export const authHandlers = [
 
   http.get(
     `${API}/auth/me`,
-    guarded(null, async ({ user, requestId }, { request }) => {
-      const cookie = request.headers.get('Cookie') ?? ''
-      const m = /(?:^|;\s*)fa_session=([^;]+)/.exec(cookie)
-      const bearer = request.headers.get('Authorization')?.slice(7)
-      const token = bearer ?? (m ? decodeURIComponent(m[1]) : null)
-      const csrf = token ? sessions.get(token)?.csrf : undefined
-      const { expandPermissions } = await import('@/utils/permissions')
-      return ok(
-        { user: publicUserSafe(user), permissions: expandPermissions(user.roles), csrf_token: csrf },
-        requestId,
-      )
-    }),
-  ),
-
-  http.post(
-    `${API}/auth/change-password`,
-    guarded(null, async ({ user, requestId }, { request }) => {
-      const body = (await request.json()) as ChangePasswordRequest
-      const err = validatePassword(body.new_password ?? '')
-      if (err) return fail(422, 'VALIDATION_ERROR', err)
-      const oldHash = await sha256Hex(`${body.old_password}:${user.username}`)
-      if (oldHash !== user.password_sha256) {
-        return fail(422, 'INVALID_CREDENTIALS', '原密码错误')
-      }
-      user.password_sha256 = await sha256Hex(`${body.new_password}:${user.username}`)
-      auditSuccess({ user, requestId }, 'user.change_password', 'user', user.id)
-      return ok({ ok: true }, requestId)
+    guarded(null, async ({ user, requestId }) => {
+      // me → 扁平 MeOut（含 roles/grants/permissions）；CSRF 经 fa_csrf Cookie 恢复，无需下发
+      return ok(toMeOut(user), requestId)
     }),
   ),
 ]

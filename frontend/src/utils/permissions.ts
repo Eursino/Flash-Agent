@@ -110,7 +110,9 @@ export function expandPermissions(roles: readonly RoleCode[]): Permission[] {
   return [...set]
 }
 
-type PermissionUser = Pick<AuthMe, 'permissions' | 'roles'> | null
+/** 权限判定所需的最小用户形状：permissions（服务端展开，优先）+ roles（回退）。
+ * 兼容 MeOut 与 MockUser（后者无 permissions 字段，走角色矩阵回退）。 */
+type PermissionUser = { permissions?: readonly string[]; roles?: readonly string[] } | null
 
 /** 用户是否拥有某权限：优先服务端展开的 permissions，回退角色矩阵 */
 export function hasPermission(user: PermissionUser, permission: Permission): boolean {

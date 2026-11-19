@@ -4,13 +4,18 @@
  * 支持演示开关：request.simulate = 'fail' | 'timeout' | 'unknown'。
  */
 import type {
-  CreateTestRequest,
   Operation,
   OperationEvent,
   OperationStatus,
   TestRun,
 } from '@/api/types'
-import { nowIso, uuid } from './db'
+import { nowIso, runtimes, uuid } from './db'
+
+/** Operation.params / TestRun.request 在契约中为自由 dict，安全取演示开关字段 */
+const opParams = (op: Operation): Record<string, unknown> =>
+  (op.params ?? {}) as Record<string, unknown>
+const testReq = (t: TestRun): Record<string, unknown> =>
+  (t.request ?? {}) as Record<string, unknown>
 
 // ---------------------------------------------------------------------------
 // 事件总线（Mock WebSocket 订阅）
@@ -54,7 +59,7 @@ interface PhaseStep {
 }
 
 function operationTimeline(op: Operation): PhaseStep[] {
-  const simulate = (op.request.simulate as string | undefined) ?? ''
+  const simulate = (opParams(op).simulate as string | undefined) ?? ''
   const base: PhaseStep[] = [{ phase: 'accepted', status: 'accepted', durationMs: 600, message: '操作已接受，等待 Gateway 调度' }]
   switch (op.operation_type) {
     case 'restart':
@@ -148,25 +153,27 @@ export function advanceOperation(op: Operation, now = Date.now()): boolean {
   if (computed.finished && !op.finished_at) {
     op.finished_at = nowIso()
     op.started_at = op.started_at ?? op.created_at
-    const simulate = (op.request.simulate as string | undefined) ?? ''
+    const simulate = (opParams(op).simulate as string | undefined) ?? ''
     const ok = computed.status === 'succeeded'
+    const perRuntime = op.runtime_id
+      ? [{
+          runtime_id: op.runtime_id,
+          runtime_name: runtimes.find((r) => r.id === op.runtime_id)?.name ?? '',
+          status: ok ? 'applied' : 'failed',
+          version_no: null,
+          error_code: ok ? null : simulate === 'timeout' ? 'HEALTH_CHECK_TIMEOUT' : simulate === 'unknown' ? 'GATEWAY_DISCONNECTED' : 'HEALTH_CHECK_FAILED',
+          message: computed.events.at(-1)?.message ?? '',
+        }]
+      : []
+    const summary = ok ? '操作完成，健康检查通过' : computed.events.at(-1)?.message ?? '操作未成功'
     op.result = {
-      summary: ok ? '操作完成，健康检查通过' : computed.events.at(-1)?.message ?? '操作未成功',
+      summary,
       healthy_after: ok ? true : simulate === 'unknown' ? null : false,
-      per_runtime: op.runtime_id
-        ? [{
-            runtime_id: op.runtime_id,
-            runtime_name: op.runtime_name ?? '',
-            status: ok ? 'applied' : 'failed',
-            version_no: null,
-            error_code: ok ? null : simulate === 'timeout' ? 'HEALTH_CHECK_TIMEOUT' : simulate === 'unknown' ? 'GATEWAY_DISCONNECTED' : 'HEALTH_CHECK_FAILED',
-            message: computed.events.at(-1)?.message ?? '',
-          }]
-        : [],
+      per_runtime: perRuntime,
     }
     if (!ok) {
-      op.error_code = op.result.per_runtime[0]?.error_code ?? 'OPERATION_FAILED'
-      op.error_message = op.result.summary
+      op.error_code = perRuntime[0]?.error_code ?? 'OPERATION_FAILED'
+      op.error_message = summary
     }
   }
   if (before !== op.status) {
@@ -203,7 +210,7 @@ const TEST_RUNNING_MS = 4200
 export function computeTest(test: TestRun, now = Date.now()): { status: TestRun['status']; finished: boolean } {
   const start = new Date(test.created_at).getTime()
   const elapsed = now - start
-  const simulate = (test.request as CreateTestRequest & { simulate?: string }).simulate ?? ''
+  const simulate = (testReq(test).simulate as string | undefined) ?? ''
   if (elapsed < 500) return { status: 'queued', finished: false }
   const runMs = simulate === 'timeout' ? TEST_RUNNING_MS + 2000 : TEST_RUNNING_MS
   if (elapsed < 500 + runMs) return { status: 'running', finished: false }
@@ -218,7 +225,7 @@ export function finalizeTest(test: TestRun): void {
   test.status = computed.status
   if (!computed.finished || test.finished_at) return
   test.finished_at = nowIso()
-  const simulate = (test.request as CreateTestRequest & { simulate?: string }).simulate ?? ''
+  const simulate = (testReq(test).simulate as string | undefined) ?? ''
   const ok = computed.status === 'succeeded'
   const level = test.level
   const total = ok ? 2400 + level.length * 300 : 120000
@@ -240,7 +247,7 @@ export function finalizeTest(test: TestRun): void {
   }
 
   const tools = level === 'mcp' || level === 'agent_e2e'
-    ? [{ tool_name: test.request.tool_name ?? 'query_invoice', duration_ms: 320, result_category: (ok ? 'ok' : 'timeout') as 'ok' | 'timeout', truncated_bytes: null }]
+    ? [{ tool_name: (testReq(test).tool_name as string | undefined) ?? 'query_invoice', duration_ms: 320, result_category: (ok ? 'ok' : 'timeout') as 'ok' | 'timeout', truncated_bytes: null }]
     : []
 
   const checks = level === 'health' || level === 'release_smoke'
@@ -258,7 +265,7 @@ export function finalizeTest(test: TestRun): void {
     final_answer: ok
       ? level === 'health'
         ? '健康检查全部通过。'
-        : `【Mock 回答】已完成「${test.request.prompt}」。发票 INV-2026-0001 状态：已入账，金额 ¥12,800.00。`
+        : `【Mock 回答】已完成「${(testReq(test).prompt as string | undefined) ?? ''}」。发票 INV-2026-0001 状态：已入账，金额 ¥12,800.00。`
       : '',
     errors: ok ? [] : [{ code: simulate === 'timeout' ? 'TEST_TIMEOUT' : 'MOCK_FAILURE', message: simulate === 'timeout' ? '测试超时（演示开关）' : '模拟失败（演示开关）', phase: 'model_call' }],
     checks,
@@ -271,7 +278,7 @@ export function finalizeTest(test: TestRun): void {
           { span_id: uuid(), parent_id: null, name: 'model.call#2', kind: 'model', start_ms: 1000, duration_ms: total - 1020, status: 'ok', detail: '' },
         ]
       : [],
-    baseline_diff: test.request.compare_native && ok
+    baseline_diff: (testReq(test).compare_native as boolean | undefined) && ok
       ? { ttft_ms_delta: -180, ttfv_ms_delta: -150, total_ms_delta: -900, model_calls_delta: -1 }
       : null,
   }

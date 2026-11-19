@@ -4,7 +4,7 @@
 import { HttpResponse, type HttpResponseResolver } from 'msw'
 import type { ApiErrorBody, Page, User } from '@/api/types'
 import { hasPermission, type Permission } from '@/utils/permissions'
-import { appendAudit, nowIso, sessions, users, uuid, type MockUser } from './db'
+import { appendAudit, nowIso, publicUser, sessions, users, uuid, type MockUser } from './db'
 
 export const API = '/api/v1'
 
@@ -72,7 +72,6 @@ export function guarded(permission: Permission | null, resolver: GuardedResolver
         action: `${request.method.toLowerCase()} ${new URL(request.url).pathname}`,
         target_type: 'api',
         target_id: new URL(request.url).pathname,
-        target_name: null,
         request_id: requestId,
         ip_address: '10.20.3.100',
         before_sha256: null,
@@ -131,19 +130,18 @@ export function auditSuccess(
     action,
     target_type: targetType,
     target_id: targetId,
-    target_name: targetName,
     request_id: ctx.requestId,
     ip_address: '10.20.3.100',
     before_sha256: (detail.before_sha256 as string | undefined) ?? null,
     after_sha256: (detail.after_sha256 as string | undefined) ?? null,
-    detail,
+    detail: targetName ? { ...detail, target_name: targetName } : detail,
     outcome: 'success',
   })
 }
 
+/** 公开用户视图（UserOut，剥离口令与角色/授权；B-07） */
 export function publicUserSafe(u: MockUser): User {
-  const { password_sha256: _pw, ...rest } = u
-  return rest
+  return publicUser(u)
 }
 
 export function sessionCookie(token: string, expiresAt: string): string {
