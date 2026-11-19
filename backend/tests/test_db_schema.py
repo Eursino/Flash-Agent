@@ -63,11 +63,12 @@ def test_migration_0001_creates_25_baseline_tables(db_path: Path, db_url: str) -
 def test_head_adds_user_sessions_table(db_path: Path, db_url: str) -> None:
     upgrade(db_url, "head")
     tables = _tables(db_path)
-    assert len(tables) == 27
+    assert len(tables) == 28
     assert "fa_user_sessions" in tables
     assert "fa_control_messages" in tables
+    assert "fa_canary_releases" in tables
     with sqlite3.connect(db_path) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
 
 
 def test_migrated_schema_matches_ddl_baseline(db_path: Path, db_url: str, tmp_path: Path) -> None:
@@ -107,7 +108,27 @@ def test_downgrade_returns_to_empty_and_upgrade_again(db_path: Path, db_url: str
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 0
 
     upgrade(db_url, "head")
-    assert _tables(db_path) == EXPECTED_TABLES | {"fa_user_sessions", "fa_control_messages"}
+    assert _tables(db_path) == EXPECTED_TABLES | {
+        "fa_user_sessions", "fa_control_messages", "fa_canary_releases",
+    }
+
+
+def test_audit_events_are_append_only(db_url: str) -> None:
+    """SEC-009：存储层拒绝删除/篡改审计事件（即使有人绕过 API）。"""
+    upgrade(db_url, "head")
+    engine = create_db_engine(db_url)
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            "INSERT INTO fa_audit_events (id, action, target_type, target_id, outcome, created_at)"
+            " VALUES ('a1','test.action','x','1','success','2026-01-01T00:00:00Z')"
+        )
+    with engine.begin() as conn:
+        with pytest.raises(Exception):
+            conn.exec_driver_sql("DELETE FROM fa_audit_events WHERE id='a1'")
+    with engine.begin() as conn:
+        with pytest.raises(Exception):
+            conn.exec_driver_sql("UPDATE fa_audit_events SET action='tampered' WHERE id='a1'")
+    engine.dispose()
 
 
 def test_pragmas_are_enforced_on_every_connection(db_url: str) -> None:

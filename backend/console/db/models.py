@@ -673,6 +673,48 @@ class ControlMessage(Base):
     )
 
 
+class CanaryRelease(Base):
+    """CFG-008 灰度发布过程（migration 0004）。
+
+    试点先应用；``advance`` 才扩大到一个分组；试点或扩大阶段失败即停止，
+    剩余 Runtime 保持原配置不变（``results_json`` 记录逐台结果与差异）。
+    """
+
+    __tablename__ = "fa_canary_releases"
+
+    id: Mapped[str] = _text(pk=True)
+    group_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_runtime_groups.id", ondelete="RESTRICT"), nullable=False
+    )
+    config_version_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_config_versions.id", ondelete="RESTRICT"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
+    phase: Mapped[str] = mapped_column(Text, nullable=False, server_default="pilot")
+    pilot_runtime_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_runtimes.id", ondelete="SET NULL"), nullable=True
+    )
+    members_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="[]")
+    results_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
+    stop_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending','pilot_applied','expanding','succeeded','stopped','failed')",
+            name="ck_fa_canary_releases_status",
+        ),
+        CheckConstraint("json_valid(members_json)", name="ck_fa_canary_members_json"),
+        CheckConstraint("json_valid(results_json)", name="ck_fa_canary_results_json"),
+        Index("idx_canary_group", "group_id", "created_at"),
+        Index("idx_canary_status", "status", "updated_at"),
+    )
+
+
 class UserSession(Base):
     """服务端会话（migration 0002）。
 
@@ -704,5 +746,5 @@ __all__ = [
     "RuntimeGroup", "RuntimeGroupMember", "EnrollmentToken", "DeviceCredential", "Secret",
     "SecretBinding", "ProviderPreset", "Profile", "ProfileArtifact", "McpServer", "Channel",
     "ConfigAssignment", "Operation", "OperationEvent", "TestRun", "MetricSample", "AuditEvent",
-    "Backup", "ControlMessage", "UserSession",
+    "Backup", "ControlMessage", "CanaryRelease", "UserSession",
 ]

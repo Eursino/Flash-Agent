@@ -20,6 +20,8 @@ from console.api.routes import (
     health,
     jobs,
     ops,
+    resources,
+    secrets,
     users,
 )
 from console.config import Settings, get_settings
@@ -96,6 +98,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(config_m2.router, prefix=api_prefix)
     app.include_router(jobs.router, prefix=api_prefix)
     app.include_router(ops.router, prefix=api_prefix)
+    app.include_router(resources.router, prefix=api_prefix)
+    app.include_router(secrets.router, prefix=api_prefix)
     return app
 
 

@@ -51,6 +51,8 @@ def install_error_handlers(app: FastAPI, *, debug: bool = False) -> None:
 
     @app.exception_handler(AuthorizationError)
     async def _authorization_error(request: Request, exc: AuthorizationError) -> JSONResponse:
+        # AT-012 / SEC-005：越权尝试必须留审计（即使响应 403）。
+        _record_denied(request, str(exc))
         return JSONResponse(
             status_code=403,
             content=error_payload(request, "FORBIDDEN", str(exc)),
@@ -88,6 +90,36 @@ def install_error_handlers(app: FastAPI, *, debug: bool = False) -> None:
         return JSONResponse(
             status_code=500, content=error_payload(request, "INTERNAL_ERROR", message)
         )
+
+
+def _record_denied(request: Request, reason: str) -> None:
+    """403 审计（尽力而为：审计写失败不得改变 403 响应）。"""
+    principal = getattr(request.state, "principal", None)
+    factory = getattr(request.app.state, "session_factory", None)
+    if factory is None:
+        return
+    try:
+        from console.services.audit_service import record_audit
+
+        db = factory()
+        try:
+            record_audit(
+                db,
+                action="authorization.denied",
+                target_type="http_request",
+                target_id=f"{request.method} {request.url.path}"[:200],
+                outcome="denied",
+                actor_id=getattr(principal, "user_id", None),
+                actor_type="user" if principal is not None else "system",
+                request_id=getattr(request.state, "request_id", None),
+                ip_address=(request.client.host if request.client else None),
+                detail={"reason": reason[:300], "path": request.url.path[:200]},
+            )
+            db.commit()
+        finally:
+            db.close()
+    except Exception:  # pragma: no cover - 审计失败不影响主响应
+        logger.exception("记录 403 审计失败")
 
 
 def _sanitize_errors(errors: list[dict[str, Any]]) -> list[dict[str, Any]]:

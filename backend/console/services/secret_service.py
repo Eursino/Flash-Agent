@@ -1,0 +1,187 @@
+"""SecretRef 服务（SEC-004）：创建 / 轮换 / 绑定 / 主密钥 rekey。
+
+所有对外响应默认脱敏：只返回名称、算法、key_version、是否配置与更新时间的指纹，
+**不返回明文**。明文只通过显式的 ``reveal``（system_admin + 审计）获得，便于
+Provider/Runtime 装配时按需取用；列表/导出永远不含明文。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from console.api.errors import ApiError
+from console.db.models import Secret, SecretBinding
+from console.security import secretbox
+from console.security.secretbox import SecretDecryptError, SecretKeyUnavailable
+
+MIN_SECRET_LENGTH = 8
+MAX_SECRET_LENGTH = 8192
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _fingerprint(name: str) -> str:
+    # 只暴露稳定指纹，便于审计/对账时识别「同一个引用」，不能反推明文
+    return hashlib.sha256(f"fa-secret-ref:{name}".encode("utf-8")).hexdigest()[:12]
+
+
+def _validate_value(value: str) -> str:
+    if not isinstance(value, str) or len(value) < MIN_SECRET_LENGTH:
+        raise ApiError(400, "SECRET_TOO_SHORT", f"密钥至少 {MIN_SECRET_LENGTH} 个字符")
+    if len(value) > MAX_SECRET_LENGTH:
+        raise ApiError(400, "SECRET_TOO_LONG", f"密钥最长 {MAX_SECRET_LENGTH} 个字符")
+    return value
+
+
+def create_secret(db: Session, *, name: str, value: str) -> Secret:
+    if db.scalar(select(Secret).where(Secret.name == name)) is not None:
+        raise ApiError(409, "SECRET_NAME_TAKEN", "密钥名称已存在")
+    try:
+        ciphertext, nonce, key_version = secretbox.encrypt(_validate_value(value))
+    except SecretKeyUnavailable as exc:
+        raise ApiError(503, "SECRET_BACKEND_UNAVAILABLE", str(exc)) from exc
+    now = utc_now()
+    secret = Secret(
+        id=str(uuid.uuid4()),
+        name=name,
+        encrypted_value=ciphertext,
+        nonce=nonce,
+        key_version=key_version,
+        algorithm=secretbox.ALGORITHM,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(secret)
+    db.flush()
+    return secret
+
+
+def rotate_secret(db: Session, secret_id: str, *, value: str) -> Secret:
+    secret = db.get(Secret, secret_id)
+    if secret is None:
+        raise ApiError(404, "SECRET_NOT_FOUND", "密钥不存在")
+    try:
+        ciphertext, nonce, key_version = secretbox.encrypt(_validate_value(value))
+    except SecretKeyUnavailable as exc:
+        raise ApiError(503, "SECRET_BACKEND_UNAVAILABLE", str(exc)) from exc
+    secret.encrypted_value = ciphertext
+    secret.nonce = nonce
+    secret.key_version = key_version
+    secret.rotated_at = utc_now()
+    secret.updated_at = secret.rotated_at
+    db.add(secret)
+    db.flush()
+    return secret
+
+
+def decrypt_secret(secret: Secret) -> str:
+    try:
+        return secretbox.decrypt(secret.encrypted_value, secret.nonce, secret.key_version)
+    except SecretKeyUnavailable as exc:
+        raise ApiError(503, "SECRET_BACKEND_UNAVAILABLE", str(exc)) from exc
+    except SecretDecryptError as exc:
+        raise ApiError(409, "SECRET_DECRYPT_FAILED", str(exc)) from exc
+
+
+def rekey_all(db: Session) -> dict[str, Any]:
+    """把所有密文重新加密到当前主密钥版本（轮换主密钥后调用）。"""
+    keys = secretbox.cached_master_keys()
+    target_version = secretbox.current_key(keys).version
+    rotated = 0
+    skipped = 0
+    for secret in db.scalars(select(Secret)).all():
+        if secret.key_version == target_version:
+            skipped += 1
+            continue
+        plaintext = secretbox.decrypt(
+            secret.encrypted_value, secret.nonce, secret.key_version, keys=keys
+        )
+        ciphertext, nonce, key_version = secretbox.encrypt(plaintext, keys=keys)
+        secret.encrypted_value = ciphertext
+        secret.nonce = nonce
+        secret.key_version = key_version
+        secret.rotated_at = utc_now()
+        secret.updated_at = secret.rotated_at
+        db.add(secret)
+        rotated += 1
+    db.flush()
+    return {"rekeyed": rotated, "skipped": skipped, "key_version": target_version}
+
+
+def delete_secret(db: Session, secret_id: str) -> None:
+    secret = db.get(Secret, secret_id)
+    if secret is None:
+        raise ApiError(404, "SECRET_NOT_FOUND", "密钥不存在")
+    bindings = db.scalars(
+        select(SecretBinding).where(SecretBinding.secret_id == secret_id)
+    ).all()
+    if bindings:
+        raise ApiError(
+            409,
+            "SECRET_IN_USE",
+            "密钥仍被资源绑定，先解除绑定再删除",
+            details={"bindings": len(bindings)},
+        )
+    db.delete(secret)
+    db.flush()
+
+
+def bind_secret(
+    db: Session, *, secret_id: str, resource_type: str, resource_id: str, purpose: str
+) -> SecretBinding:
+    if db.get(Secret, secret_id) is None:
+        raise ApiError(404, "SECRET_NOT_FOUND", "密钥不存在")
+    existing = db.scalar(
+        select(SecretBinding).where(
+            SecretBinding.secret_id == secret_id,
+            SecretBinding.resource_type == resource_type,
+            SecretBinding.resource_id == resource_id,
+            SecretBinding.purpose == purpose,
+        )
+    )
+    if existing is not None:
+        return existing
+    binding = SecretBinding(
+        id=str(uuid.uuid4()),
+        secret_id=secret_id,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        purpose=purpose,
+        created_at=utc_now(),
+    )
+    db.add(binding)
+    db.flush()
+    return binding
+
+
+def list_bindings(db: Session, *, secret_id: str | None = None) -> list[SecretBinding]:
+    query = select(SecretBinding).order_by(SecretBinding.created_at)
+    if secret_id:
+        query = query.where(SecretBinding.secret_id == secret_id)
+    return list(db.scalars(query).all())
+
+
+def secret_payload(secret: Secret, *, reveal: str | None = None) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "id": secret.id,
+        "name": secret.name,
+        "algorithm": secret.algorithm,
+        "key_version": secret.key_version,
+        "fingerprint": _fingerprint(secret.name),
+        "configured": bool(secret.encrypted_value),
+        "rotated_at": secret.rotated_at,
+        "created_at": secret.created_at,
+        "updated_at": secret.updated_at,
+    }
+    if reveal is not None:
+        # 仅 reveal 端点填充；调用方必须已写审计
+        payload["value"] = reveal
+    return payload

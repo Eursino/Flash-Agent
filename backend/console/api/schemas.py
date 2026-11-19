@@ -414,3 +414,176 @@ class HealthOut(BaseModel):
     status: str
     version: str
     database: dict[str, Any]
+
+
+# --- B-06 资源清单 ---
+class ProfileOut(BaseModel):
+    id: str
+    name: str
+    slug: str
+    description: str
+    created_by: str | None = None
+    created_at: str
+    updated_at: str
+
+
+class ProfileCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    slug: str = Field(min_length=2, max_length=63)
+    description: str = Field(default="", max_length=500)
+
+
+class ProfilePatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    description: str | None = Field(default=None, max_length=500)
+
+
+class ArtifactOut(BaseModel):
+    id: str
+    profile_id: str
+    kind: str
+    path: str
+    version: int
+    sha256: str
+    body: str | None = None
+    created_by: str | None = None
+    created_at: str
+
+
+class ArtifactCreate(BaseModel):
+    kind: Literal["SOUL", "AGENTS", "SKILL", "USER", "MEMORY", "OTHER"]
+    path: str | None = Field(default=None, max_length=200)
+    body: str = Field(min_length=1, max_length=262144)
+
+
+class ProviderPresetOut(BaseModel):
+    id: str
+    name: str
+    base_url: str
+    model_id: str
+    provider_kind: str
+    vendor: str
+    options: dict[str, Any]
+    capabilities: dict[str, Any]
+    secret_ref_id: str | None = None
+    secret_configured: bool = False
+    created_at: str
+    updated_at: str
+
+
+class ProviderPresetCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    base_url: str = Field(min_length=1, max_length=500)
+    model_id: str = Field(min_length=1, max_length=200)
+    provider_kind: Literal["openai_compatible", "custom_adapter"] = "openai_compatible"
+    options: dict[str, Any] = Field(default_factory=dict)
+    secret_ref_id: str | None = Field(default=None, max_length=64)
+
+
+class ProviderPresetPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    base_url: str | None = Field(default=None, min_length=1, max_length=500)
+    model_id: str | None = Field(default=None, min_length=1, max_length=200)
+    provider_kind: Literal["openai_compatible", "custom_adapter"] | None = None
+    options: dict[str, Any] | None = None
+    secret_ref_id: str | None = Field(default=None, max_length=64)
+
+
+class McpServerOut(BaseModel):
+    id: str
+    name: str
+    transport: str
+    endpoint: str | None = None
+    risk_level: str
+    settings: dict[str, Any]
+    allowed_tools: list[str]
+    tools: list[dict[str, Any]] = Field(default_factory=list)
+    tool_cache_version: int = 0
+    tool_cache_discovered_at: str | None = None
+    secret_ref_id: str | None = None
+    secret_configured: bool = False
+    created_at: str
+    updated_at: str
+
+
+class McpServerCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    transport: Literal["stdio", "http", "sse"]
+    endpoint: str | None = Field(default=None, max_length=500)
+    settings: dict[str, Any] = Field(default_factory=dict)
+    risk_level: Literal["read_only", "business_write", "privileged"] = "read_only"
+    secret_ref_id: str | None = Field(default=None, max_length=64)
+
+
+class McpServerPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    transport: Literal["stdio", "http", "sse"] | None = None
+    endpoint: str | None = Field(default=None, max_length=500)
+    settings: dict[str, Any] | None = None
+    risk_level: Literal["read_only", "business_write", "privileged"] | None = None
+    secret_ref_id: str | None = Field(default=None, max_length=64)
+    clear_tool_cache: bool = False
+
+
+class ChannelOut(BaseModel):
+    id: str
+    name: str
+    channel_type: str
+    settings: dict[str, Any]
+    secret_ref_id: str | None = None
+    secret_configured: bool = False
+    created_at: str
+    updated_at: str
+
+
+class ChannelCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    channel_type: Literal["wecom", "web", "cli", "other"]
+    settings: dict[str, Any] = Field(default_factory=dict)
+    secret_ref_id: str | None = Field(default=None, max_length=64)
+
+
+class ChannelPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    channel_type: Literal["wecom", "web", "cli", "other"] | None = None
+    settings: dict[str, Any] | None = None
+    secret_ref_id: str | None = Field(default=None, max_length=64)
+
+
+# --- B-07 密钥 / 指标 / 审计 ---
+class SecretOut(BaseModel):
+    id: str
+    name: str
+    algorithm: str
+    key_version: int
+    fingerprint: str
+    configured: bool
+    rotated_at: str | None = None
+    created_at: str
+    updated_at: str
+    value: str | None = None
+
+
+class SecretCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:/-]+$")
+    value: str = Field(min_length=8, max_length=8192)
+
+
+class SecretRotate(BaseModel):
+    value: str = Field(min_length=8, max_length=8192)
+
+
+class SecretBindingOut(BaseModel):
+    id: str
+    secret_id: str
+    resource_type: str
+    resource_id: str
+    purpose: str
+    created_at: str
+
+
+class SecretBindingCreate(BaseModel):
+    secret_id: str = Field(min_length=1, max_length=64)
+    resource_type: Literal["provider", "mcp", "channel", "runtime", "node", "memory"]
+    resource_id: str = Field(min_length=1, max_length=64)
+    purpose: str = Field(min_length=1, max_length=128)

@@ -1,0 +1,625 @@
+"""资源清单服务（B-06）：Profile/Artifact、Provider Preset、MCP Server、Channel。
+
+安全与契约要点：
+
+- **防目录穿越**（ME-003 / SEC-008）：artifact ``path`` 只允许相对 POSIX 路径片段，
+  拒绝绝对路径、``..``、反斜杠、控制字符、Windows 盘符与超长路径；
+- **Provider 额外参数白名单**（PV-004）：由 ``shared.protocols.providers`` 单一来源校验，
+  受管字段（model/messages/api_key/...）一律拒绝透传；
+- **MCP 工具发现缓存 + 白名单 + 风险分级**（MC / §4.4）：发现结果按版本写入
+  ``settings_json.tool_cache``；``allowed_tools`` 之外的 Schema 不会进入模型；
+  发现到写类工具时服务端风险等级自动升级；
+- 所有响应不返回明文密钥，只返回 ``secret_ref_id`` 与脱敏标记。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+from urllib.parse import urlparse
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from console.api.errors import ApiError
+from console.db.models import Channel, McpServer, Profile, ProfileArtifact, ProviderPreset, Secret
+from shared.protocols.providers import (
+    ProviderSpecError,
+    capabilities_matrix,
+    detect_vendor,
+    normalize_vendor,
+    validate_extra_params,
+)
+
+UTC = timezone.utc
+
+ARTIFACT_KINDS = frozenset({"SOUL", "AGENTS", "SKILL", "USER", "MEMORY", "OTHER"})
+_MARKDOWN_KINDS = frozenset({"SOUL", "AGENTS", "SKILL", "USER", "MEMORY"})
+_SAFE_PATH = re.compile(r"^[A-Za-z0-9._/-]+$")
+_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
+_MAX_ARTIFACT_BYTES = 256 * 1024
+_MAX_PATH_LENGTH = 200
+_DEFAULT_PATHS = {"SOUL": "SOUL.md", "AGENTS": "AGENTS.md"}
+
+_MCP_SETTINGS_KEYS = frozenset(
+    {
+        "command", "args", "connect_timeout_ms", "call_timeout_ms", "allowed_tools",
+        "discover_cache_ttl_seconds", "write_approval", "env", "working_dir",
+    }
+)
+_MCP_INTERNAL_KEYS = frozenset({"tool_cache"})
+_SAFE_STDIO_COMMANDS = frozenset({"python", "python3", "node", "npx", "uvx", "mcp-server"})
+_SHELL_META = re.compile(r"[;|&$`<>\n\r\\]")
+
+_CHANNEL_SETTINGS: dict[str, frozenset[str]] = {
+    "wecom": frozenset(
+        {
+            "bot_id", "app_id", "agent_id", "long_connection_url", "allowed_users",
+            "allowed_groups", "require_mention", "ack_message", "max_segment_chars",
+            "write_approval_required", "dedupe_ttl_seconds", "reconnect_max_seconds",
+        }
+    ),
+    "web": frozenset(
+        {"allowed_users", "require_mention", "ack_message", "max_segment_chars"}
+    ),
+    "cli": frozenset({"ack_message", "max_segment_chars"}),
+    "other": frozenset(
+        {"allowed_users", "require_mention", "ack_message", "max_segment_chars"}
+    ),
+}
+
+
+def utc_now() -> str:
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+
+def json_load(value: str | None, default: Any) -> Any:
+    try:
+        parsed = json.loads(value or "")
+    except (TypeError, ValueError):
+        return default
+    return parsed if isinstance(parsed, type(default)) else default
+
+
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# Profile / Artifact
+# ---------------------------------------------------------------------------
+def validate_slug(slug: str) -> str:
+    if not _SLUG.match(slug or ""):
+        raise ApiError(
+            400, "INVALID_SLUG", "slug 必须是小写字母/数字/连字符，2~63 字符且以字母数字开头"
+        )
+    return slug
+
+
+def create_profile(db: Session, *, name: str, slug: str, description: str,
+                   created_by: str | None) -> Profile:
+    validate_slug(slug)
+    if db.scalar(select(Profile).where(Profile.slug == slug)) is not None:
+        raise ApiError(409, "PROFILE_SLUG_TAKEN", "Profile slug 已存在")
+    now = utc_now()
+    profile = Profile(
+        id=str(uuid.uuid4()), name=name, slug=slug, description=description,
+        created_by=created_by, created_at=now, updated_at=now,
+    )
+    db.add(profile)
+    db.flush()
+    return profile
+
+
+def normalize_artifact_path(kind: str, path: str | None) -> str:
+    """把路径限制在 Profile workspace 内的相对路径（ME-003 防目录穿越）。"""
+    if kind not in ARTIFACT_KINDS:
+        raise ApiError(400, "INVALID_ARTIFACT_KIND", f"kind 必须是 {sorted(ARTIFACT_KINDS)}")
+    candidate = (path or _DEFAULT_PATHS.get(kind, "")).strip()
+    if not candidate:
+        raise ApiError(400, "ARTIFACT_PATH_REQUIRED", "artifact path 不能为空")
+    if len(candidate) > _MAX_PATH_LENGTH:
+        raise ApiError(400, "ARTIFACT_PATH_TOO_LONG", "artifact path 过长")
+    if "\\" in candidate or "\x00" in candidate or ":" in candidate:
+        raise ApiError(400, "ARTIFACT_PATH_INVALID", "path 不允许反斜杠/盘符/控制字符")
+    if candidate.startswith("/") or candidate.startswith("~"):
+        raise ApiError(400, "ARTIFACT_PATH_ABSOLUTE", "path 必须是相对路径")
+    parts = candidate.split("/")
+    if any(part in {"", ".", ".."} for part in parts):
+        raise ApiError(400, "ARTIFACT_PATH_TRAVERSAL", "path 不允许空片段、. 或 ..")
+    if not _SAFE_PATH.match(candidate):
+        raise ApiError(400, "ARTIFACT_PATH_INVALID", "path 含不允许的字符")
+    if kind in _MARKDOWN_KINDS and not candidate.endswith(".md"):
+        raise ApiError(400, "ARTIFACT_EXTENSION", f"{kind} 只允许 .md 文件")
+    # 解析后必须仍位于 profile 目录之下（双保险）
+    resolved = "/workspace/profile/" + candidate
+    if "/../" in resolved or not resolved.startswith("/workspace/profile/"):
+        raise ApiError(400, "ARTIFACT_PATH_TRAVERSAL", "path 解析后越出 Profile 目录")
+    return candidate
+
+
+def create_artifact(
+    db: Session,
+    *,
+    profile: Profile,
+    kind: str,
+    path: str | None,
+    body: str,
+    created_by: str | None,
+) -> ProfileArtifact:
+    normalized = normalize_artifact_path(kind, path)
+    if not isinstance(body, str) or not body.strip():
+        raise ApiError(400, "ARTIFACT_EMPTY", "artifact 内容不能为空")
+    if len(body.encode("utf-8")) > _MAX_ARTIFACT_BYTES:
+        raise ApiError(413, "ARTIFACT_TOO_LARGE", "artifact 内容超过 256KB")
+    latest = db.scalar(
+        select(ProfileArtifact)
+        .where(
+            ProfileArtifact.profile_id == profile.id,
+            ProfileArtifact.kind == kind,
+            ProfileArtifact.path == normalized,
+        )
+        .order_by(ProfileArtifact.version.desc())
+    )
+    version = (latest.version + 1) if latest else 1
+    artifact = ProfileArtifact(
+        id=str(uuid.uuid4()), profile_id=profile.id, kind=kind, path=normalized,
+        version=version, sha256=_sha256(body), body=body, created_by=created_by,
+        created_at=utc_now(),
+    )
+    db.add(artifact)
+    db.flush()
+    return artifact
+
+
+def list_artifacts(db: Session, *, profile_id: str, kind: str | None = None,
+                   latest_only: bool = True) -> list[ProfileArtifact]:
+    query = select(ProfileArtifact).where(ProfileArtifact.profile_id == profile_id)
+    if kind:
+        query = query.where(ProfileArtifact.kind == kind)
+    rows = list(db.scalars(query.order_by(ProfileArtifact.kind, ProfileArtifact.path,
+                                           ProfileArtifact.version.desc())).all())
+    if not latest_only:
+        return rows
+    seen: set[tuple[str, str]] = set()
+    latest: list[ProfileArtifact] = []
+    for row in rows:
+        key = (row.kind, row.path)
+        if key in seen:
+            continue
+        seen.add(key)
+        latest.append(row)
+    return latest
+
+
+def profile_payload(profile: Profile) -> dict[str, Any]:
+    return {
+        "id": profile.id, "name": profile.name, "slug": profile.slug,
+        "description": profile.description, "created_by": profile.created_by,
+        "created_at": profile.created_at, "updated_at": profile.updated_at,
+    }
+
+
+def artifact_payload(artifact: ProfileArtifact, *, include_body: bool = True) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "id": artifact.id, "profile_id": artifact.profile_id, "kind": artifact.kind,
+        "path": artifact.path, "version": artifact.version, "sha256": artifact.sha256,
+        "created_by": artifact.created_by, "created_at": artifact.created_at,
+    }
+    if include_body:
+        payload["body"] = artifact.body
+    return payload
+
+
+# ---------------------------------------------------------------------------
+# Provider Preset
+# ---------------------------------------------------------------------------
+_PROVIDER_OPTION_KEYS = frozenset(
+    {
+        "vendor", "timeout_seconds", "max_tokens", "temperature", "context_window",
+        "stream", "enable_thinking", "reasoning_effort", "extra_params",
+    }
+)
+
+
+def _validate_url(value: str, field: str) -> str:
+    if len(value) > 500:
+        raise ApiError(400, "URL_TOO_LONG", f"{field} 过长")
+    parsed = urlparse(value)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ApiError(400, "INVALID_URL", f"{field} 必须是 http(s) URL")
+    return value.rstrip("/")
+
+
+def _require_secret(db: Session, secret_ref_id: str | None) -> str | None:
+    if not secret_ref_id:
+        return None
+    if db.get(Secret, secret_ref_id) is None:
+        raise ApiError(400, "SECRET_NOT_FOUND", "secret_ref_id 指向的密钥不存在")
+    return secret_ref_id
+
+
+def validate_provider_options(
+    db: Session, *, base_url: str, model_id: str, provider_kind: str,
+    options: dict[str, Any] | None,
+) -> dict[str, Any]:
+    options = dict(options or {})
+    unknown = set(options) - set(_PROVIDER_OPTION_KEYS)
+    if unknown:
+        raise ApiError(400, "INVALID_PROVIDER_OPTION", f"未知选项: {sorted(unknown)}")
+    vendor = normalize_vendor(
+        options.get("vendor") or detect_vendor(base_url=base_url, model=model_id)
+    )
+    cleaned: dict[str, Any] = {"vendor": vendor}
+
+    def _range(key: str, cast, low, high, default):
+        value = options.get(key, default)
+        try:
+            parsed = cast(value)
+        except (TypeError, ValueError) as exc:
+            raise ApiError(400, "INVALID_PROVIDER_OPTION", f"{key} 类型非法") from exc
+        if not (low <= parsed <= high):
+            raise ApiError(400, "INVALID_PROVIDER_OPTION", f"{key} 必须在 {low}~{high}")
+        cleaned[key] = parsed
+
+    _range("timeout_seconds", float, 1, 600, 30.0)
+    _range("max_tokens", int, 1, 131072, 1024)
+    _range("temperature", float, 0.0, 2.0, 0.2)
+    _range("context_window", int, 1024, 1048576, 32768)
+    cleaned["stream"] = bool(options.get("stream", True))
+    if "enable_thinking" in options and options["enable_thinking"] is not None:
+        cleaned["enable_thinking"] = bool(options["enable_thinking"])
+    if options.get("reasoning_effort") is not None:
+        effort = str(options["reasoning_effort"]).lower()
+        if effort not in {"none", "low", "medium", "high"}:
+            raise ApiError(400, "INVALID_PROVIDER_OPTION", "reasoning_effort 非法")
+        cleaned["reasoning_effort"] = effort
+    try:
+        cleaned["extra_params"] = validate_extra_params(vendor, options.get("extra_params"))
+    except ProviderSpecError as exc:
+        raise ApiError(400, "PROVIDER_EXTRA_PARAM_REJECTED", str(exc)) from exc
+    cleaned["capabilities"] = capabilities_matrix(vendor)
+    return cleaned
+
+
+def create_provider_preset(
+    db: Session, *, name: str, base_url: str, model_id: str, provider_kind: str,
+    options: dict[str, Any] | None, secret_ref_id: str | None,
+) -> ProviderPreset:
+    if db.scalar(select(ProviderPreset).where(ProviderPreset.name == name)) is not None:
+        raise ApiError(409, "PROVIDER_NAME_TAKEN", "Provider Preset 名称已存在")
+    _validate_url(base_url, "base_url")
+    cleaned = validate_provider_options(
+        db, base_url=base_url, model_id=model_id, provider_kind=provider_kind, options=options
+    )
+    now = utc_now()
+    preset = ProviderPreset(
+        id=str(uuid.uuid4()), name=name, base_url=base_url.rstrip("/"), model_id=model_id,
+        provider_kind=provider_kind, options_json=json.dumps(cleaned, ensure_ascii=False),
+        secret_ref_id=_require_secret(db, secret_ref_id), created_at=now, updated_at=now,
+    )
+    db.add(preset)
+    db.flush()
+    return preset
+
+
+def update_provider_preset(db: Session, preset: ProviderPreset, **changes: Any) -> ProviderPreset:
+    base_url = changes.get("base_url", preset.base_url)
+    model_id = changes.get("model_id", preset.model_id)
+    provider_kind = changes.get("provider_kind", preset.provider_kind)
+    options = changes.get("options", json_load(preset.options_json, {}))
+    _validate_url(base_url, "base_url")
+    cleaned = validate_provider_options(
+        db, base_url=base_url, model_id=model_id, provider_kind=provider_kind, options=options
+    )
+    preset.name = changes.get("name", preset.name)
+    preset.base_url = base_url.rstrip("/")
+    preset.model_id = model_id
+    preset.provider_kind = provider_kind
+    preset.options_json = json.dumps(cleaned, ensure_ascii=False)
+    if "secret_ref_id" in changes:
+        preset.secret_ref_id = _require_secret(db, changes["secret_ref_id"])
+    preset.updated_at = utc_now()
+    db.add(preset)
+    db.flush()
+    return preset
+
+
+def provider_payload(preset: ProviderPreset) -> dict[str, Any]:
+    options = json_load(preset.options_json, {})
+    return {
+        "id": preset.id, "name": preset.name, "base_url": preset.base_url,
+        "model_id": preset.model_id, "provider_kind": preset.provider_kind,
+        "vendor": options.get("vendor", "generic"), "options": options,
+        "secret_ref_id": preset.secret_ref_id,
+        "secret_configured": bool(preset.secret_ref_id),
+        "capabilities": options.get("capabilities") or capabilities_matrix(
+            options.get("vendor", "generic")
+        ),
+        "created_at": preset.created_at, "updated_at": preset.updated_at,
+    }
+
+
+# ---------------------------------------------------------------------------
+# MCP Server
+# ---------------------------------------------------------------------------
+def validate_mcp_settings(transport: str, settings: dict[str, Any] | None) -> dict[str, Any]:
+    settings = dict(settings or {})
+    unknown = set(settings) - set(_MCP_SETTINGS_KEYS) - set(_MCP_INTERNAL_KEYS)
+    if unknown:
+        raise ApiError(400, "INVALID_MCP_SETTING", f"未知设置: {sorted(unknown)}")
+    cleaned: dict[str, Any] = {}
+    if transport == "stdio":
+        command = str(settings.get("command") or "").strip()
+        if not command or command.rsplit("/", 1)[-1] not in _SAFE_STDIO_COMMANDS:
+            raise ApiError(
+                400, "MCP_COMMAND_REJECTED",
+                f"stdio 命令必须在白名单内: {sorted(_SAFE_STDIO_COMMANDS)}",
+            )
+        args = settings.get("args") or []
+        if not isinstance(args, list) or len(args) > 32:
+            raise ApiError(400, "MCP_ARGS_INVALID", "args 必须是最多 32 项的数组")
+        for item in args:
+            if not isinstance(item, str) or len(item) > 300 or _SHELL_META.search(item):
+                raise ApiError(400, "MCP_ARGS_REJECTED", "args 含 shell 元字符或非法长度")
+        cleaned["command"] = command
+        cleaned["args"] = args
+    for key, low, high in (
+        ("connect_timeout_ms", 100, 120000),
+        ("call_timeout_ms", 100, 300000),
+        ("discover_cache_ttl_seconds", 0, 86400 * 7),
+    ):
+        if key in settings:
+            try:
+                value = int(settings[key])
+            except (TypeError, ValueError) as exc:
+                raise ApiError(400, "INVALID_MCP_SETTING", f"{key} 必须是整数") from exc
+            if not low <= value <= high:
+                raise ApiError(400, "INVALID_MCP_SETTING", f"{key} 超出范围")
+            cleaned[key] = value
+    allowed = settings.get("allowed_tools") or []
+    if not isinstance(allowed, list) or len(allowed) > 128:
+        raise ApiError(400, "MCP_ALLOWED_TOOLS_INVALID", "allowed_tools 最多 128 项")
+    for item in allowed:
+        if not isinstance(item, str) or not re.match(r"^[A-Za-z0-9_.:-]{1,128}$", item):
+            raise ApiError(400, "MCP_ALLOWED_TOOLS_INVALID", f"非法工具名: {item!r}")
+    cleaned["allowed_tools"] = allowed
+    cleaned["write_approval"] = bool(settings.get("write_approval", False))
+    if settings.get("env") is not None:
+        env = settings["env"]
+        if not isinstance(env, dict) or len(env) > 32:
+            raise ApiError(400, "MCP_ENV_INVALID", "env 必须是最多 32 项的映射")
+        for key, value in env.items():
+            if not re.match(r"^[A-Z_][A-Z0-9_]{0,63}$", str(key)):
+                raise ApiError(400, "MCP_ENV_INVALID", f"环境变量名非法: {key}")
+            if not isinstance(value, str) or len(value) > 1000:
+                raise ApiError(400, "MCP_ENV_INVALID", "环境变量值非法")
+        cleaned["env"] = env
+    if settings.get("working_dir"):
+        cleaned["working_dir"] = normalize_artifact_path("OTHER", str(settings["working_dir"]))
+    return cleaned
+
+
+def create_mcp_server(
+    db: Session, *, name: str, transport: str, endpoint: str | None,
+    settings: dict[str, Any] | None, risk_level: str, secret_ref_id: str | None,
+) -> McpServer:
+    if db.scalar(select(McpServer).where(McpServer.name == name)) is not None:
+        raise ApiError(409, "MCP_NAME_TAKEN", "MCP Server 名称已存在")
+    if transport in {"http", "sse"}:
+        if not endpoint:
+            raise ApiError(400, "MCP_ENDPOINT_REQUIRED", f"{transport} 必须提供 endpoint")
+        _validate_url(endpoint, "endpoint")
+    elif transport == "stdio" and endpoint:
+        raise ApiError(400, "MCP_ENDPOINT_UNEXPECTED", "stdio 不使用 endpoint")
+    cleaned = validate_mcp_settings(transport, settings)
+    now = utc_now()
+    server = McpServer(
+        id=str(uuid.uuid4()), name=name, transport=transport,
+        endpoint=endpoint.rstrip("/") if endpoint else None,
+        settings_json=json.dumps(cleaned, ensure_ascii=False), risk_level=risk_level,
+        secret_ref_id=_require_secret(db, secret_ref_id), created_at=now, updated_at=now,
+    )
+    db.add(server)
+    db.flush()
+    return server
+
+
+def update_mcp_server(db: Session, server: McpServer, **changes: Any) -> McpServer:
+    existing = json_load(server.settings_json, {})
+    transport = changes.get("transport", server.transport)
+    settings = changes.get("settings", existing)
+    endpoint = changes.get("endpoint", server.endpoint)
+    if transport in {"http", "sse"}:
+        if not endpoint:
+            raise ApiError(400, "MCP_ENDPOINT_REQUIRED", f"{transport} 必须提供 endpoint")
+        _validate_url(endpoint, "endpoint")
+    elif endpoint:
+        raise ApiError(400, "MCP_ENDPOINT_UNEXPECTED", "stdio 不使用 endpoint")
+    cleaned = validate_mcp_settings(transport, settings)
+    # 保留既有发现缓存（除非显式清理），否则每次改白名单都会丢失工具目录版本
+    if not changes.get("clear_tool_cache") and existing.get("tool_cache"):
+        cleaned["tool_cache"] = existing["tool_cache"]
+    server.transport = transport
+    server.endpoint = endpoint.rstrip("/") if endpoint else None
+    server.settings_json = json.dumps(cleaned, ensure_ascii=False)
+    if "risk_level" in changes:
+        server.risk_level = changes["risk_level"]
+    if "secret_ref_id" in changes:
+        server.secret_ref_id = _require_secret(db, changes["secret_ref_id"])
+    server.updated_at = utc_now()
+    db.add(server)
+    db.flush()
+    return server
+
+
+def classify_risk(tools: list[dict[str, Any]], configured: str) -> str:
+    order = {"read_only": 0, "business_write": 1, "privileged": 2}
+    worst = configured if configured in order else "read_only"
+    for tool in tools:
+        meta = tool.get("_meta") or tool.get("annotations") or {}
+        level = meta.get("risk_level")
+        if level is None:
+            level = "read_only" if meta.get("read_only", meta.get("readOnlyHint", True)) else "business_write"
+        if level in order and order[level] > order[worst]:
+            worst = level
+    return worst
+
+
+def apply_discovery(
+    server: McpServer, tools: list[dict[str, Any]], *, source: str = "live"
+) -> dict[str, Any]:
+    """把工具发现结果按版本写入缓存（MC：变更时按版本更新）。"""
+    settings = json_load(server.settings_json, {})
+    previous = settings.get("tool_cache") or {}
+    version = int(previous.get("version", 0)) + 1
+    allowed = set(settings.get("allowed_tools") or [])
+    snapshot = [
+        {
+            "name": tool.get("name"),
+            "description": str(tool.get("description") or "")[:500],
+            "risk_level": (
+                (tool.get("_meta") or {}).get("risk_level")
+                or ("read_only" if (tool.get("_meta") or {}).get("read_only", True) else "business_write")
+            ),
+            "allowed": (not allowed) or tool.get("name") in allowed,
+        }
+        for tool in tools
+        if tool.get("name")
+    ]
+    settings["tool_cache"] = {
+        "version": version,
+        "discovered_at": utc_now(),
+        "source": source,
+        "tools": snapshot,
+    }
+    server.settings_json = json.dumps(settings, ensure_ascii=False)
+    server.risk_level = classify_risk(tools, server.risk_level)
+    server.updated_at = utc_now()
+    return settings["tool_cache"]
+
+
+def mcp_payload(server: McpServer, *, include_tools: bool = True) -> dict[str, Any]:
+    settings = json_load(server.settings_json, {})
+    cache = settings.get("tool_cache") or {}
+    payload: dict[str, Any] = {
+        "id": server.id, "name": server.name, "transport": server.transport,
+        "endpoint": server.endpoint, "risk_level": server.risk_level,
+        "settings": {k: v for k, v in settings.items() if k != "tool_cache"},
+        "allowed_tools": settings.get("allowed_tools") or [],
+        "secret_ref_id": server.secret_ref_id,
+        "secret_configured": bool(server.secret_ref_id),
+        "tool_cache_version": cache.get("version", 0),
+        "tool_cache_discovered_at": cache.get("discovered_at"),
+        "created_at": server.created_at, "updated_at": server.updated_at,
+    }
+    if include_tools:
+        payload["tools"] = cache.get("tools", [])
+    return payload
+
+
+# ---------------------------------------------------------------------------
+# Channel
+# ---------------------------------------------------------------------------
+def validate_channel_settings(channel_type: str, settings: dict[str, Any] | None) -> dict[str, Any]:
+    if channel_type not in _CHANNEL_SETTINGS:
+        raise ApiError(400, "INVALID_CHANNEL_TYPE", f"channel_type 必须是 {sorted(_CHANNEL_SETTINGS)}")
+    settings = dict(settings or {})
+    allowed = _CHANNEL_SETTINGS[channel_type]
+    unknown = set(settings) - set(allowed)
+    if unknown:
+        raise ApiError(400, "INVALID_CHANNEL_SETTING", f"未知设置: {sorted(unknown)}")
+    cleaned: dict[str, Any] = {}
+    for key in ("allowed_users", "allowed_groups"):
+        if key in settings:
+            values = settings[key]
+            if not isinstance(values, list) or len(values) > 500:
+                raise ApiError(400, "INVALID_CHANNEL_SETTING", f"{key} 必须是最多 500 项的数组")
+            for item in values:
+                if not isinstance(item, str) or not item or len(item) > 128:
+                    raise ApiError(400, "INVALID_CHANNEL_SETTING", f"{key} 含非法条目")
+            cleaned[key] = values
+    for key in ("require_mention", "write_approval_required"):
+        if key in settings:
+            cleaned[key] = bool(settings[key])
+    if "ack_message" in settings:
+        value = settings["ack_message"]
+        if not isinstance(value, str) or len(value) > 200:
+            raise ApiError(400, "INVALID_CHANNEL_SETTING", "ack_message 最长 200 字符")
+        cleaned["ack_message"] = value
+    if "max_segment_chars" in settings:
+        try:
+            value = int(settings["max_segment_chars"])
+        except (TypeError, ValueError) as exc:
+            raise ApiError(400, "INVALID_CHANNEL_SETTING", "max_segment_chars 必须是整数") from exc
+        if not 100 <= value <= 4096:
+            raise ApiError(400, "INVALID_CHANNEL_SETTING", "max_segment_chars 必须在 100~4096")
+        cleaned["max_segment_chars"] = value
+    if "dedupe_ttl_seconds" in settings:
+        value = int(settings["dedupe_ttl_seconds"])
+        if not 30 <= value <= 86400:
+            raise ApiError(400, "INVALID_CHANNEL_SETTING", "dedupe_ttl_seconds 超过范围")
+        cleaned["dedupe_ttl_seconds"] = value
+    if "reconnect_max_seconds" in settings:
+        value = float(settings["reconnect_max_seconds"])
+        if not 1 <= value <= 300:
+            raise ApiError(400, "INVALID_CHANNEL_SETTING", "reconnect_max_seconds 超过范围")
+        cleaned["reconnect_max_seconds"] = value
+    for key in ("bot_id", "app_id", "agent_id"):
+        if key in settings:
+            value = str(settings[key])
+            if len(value) > 128:
+                raise ApiError(400, "INVALID_CHANNEL_SETTING", f"{key} 过长")
+            cleaned[key] = value
+    if settings.get("long_connection_url"):
+        cleaned["long_connection_url"] = _validate_url(
+            str(settings["long_connection_url"]), "long_connection_url"
+        )
+    return cleaned
+
+
+def create_channel(
+    db: Session, *, name: str, channel_type: str, settings: dict[str, Any] | None,
+    secret_ref_id: str | None,
+) -> Channel:
+    if db.scalar(select(Channel).where(Channel.name == name)) is not None:
+        raise ApiError(409, "CHANNEL_NAME_TAKEN", "Channel 名称已存在")
+    cleaned = validate_channel_settings(channel_type, settings)
+    now = utc_now()
+    channel = Channel(
+        id=str(uuid.uuid4()), name=name, channel_type=channel_type,
+        settings_json=json.dumps(cleaned, ensure_ascii=False),
+        secret_ref_id=_require_secret(db, secret_ref_id), created_at=now, updated_at=now,
+    )
+    db.add(channel)
+    db.flush()
+    return channel
+
+
+def update_channel(db: Session, channel: Channel, **changes: Any) -> Channel:
+    channel_type = changes.get("channel_type", channel.channel_type)
+    settings = changes.get("settings", json_load(channel.settings_json, {}))
+    cleaned = validate_channel_settings(channel_type, settings)
+    channel.name = changes.get("name", channel.name)
+    channel.channel_type = channel_type
+    channel.settings_json = json.dumps(cleaned, ensure_ascii=False)
+    if "secret_ref_id" in changes:
+        channel.secret_ref_id = _require_secret(db, changes["secret_ref_id"])
+    channel.updated_at = utc_now()
+    db.add(channel)
+    db.flush()
+    return channel
+
+
+def channel_payload(channel: Channel) -> dict[str, Any]:
+    return {
+        "id": channel.id, "name": channel.name, "channel_type": channel.channel_type,
+        "settings": json_load(channel.settings_json, {}),
+        "secret_ref_id": channel.secret_ref_id,
+        "secret_configured": bool(channel.secret_ref_id),
+        "created_at": channel.created_at, "updated_at": channel.updated_at,
+    }
