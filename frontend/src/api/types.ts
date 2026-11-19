@@ -115,14 +115,14 @@ export type PatchUserRequest = S['UserPatch']
 
 export type DeviceStatus = 'pending' | 'online' | 'degraded' | 'offline' | 'revoked'
 
-/** [WIRE] Node（NodeOut）—— 后端不上报 capacity/containers/capabilities */
+/** [WIRE] Node（NodeOut）：capabilities 为自由 dict；无 capacity/containers 字段 */
 export type NodeInfo = S['NodeOut']
 
 /** [WIRE] 创建 Node（NodeCreate） */
 export type CreateNodeRequest = S['NodeCreate']
 
 /**
- * [WIRE] Runtime（RuntimeOut）—— 无 group_ids/tags/components/in_flight_tasks/node_name。
+ * [WIRE] Runtime（RuntimeOut）：含 group_ids/in_flight_tasks；无 tags/components/node_name。
  * 视图对缺失字段一律「未上报」兜底，禁止 mock 虚构（M-04）。
  */
 export type RuntimeInfo = S['RuntimeOut']
@@ -207,7 +207,7 @@ export type CreateArtifactRequest = S['ArtifactCreate']
 /** [WIRE] Artifact 列表查询（后端实际参数：kind/status/latest_only/effective_only/include_body/page/page_size） */
 export interface ArtifactQuery extends PageQuery {
   kind?: ArtifactKind
-  status?: 'draft' | 'published' | 'archived'
+  status?: 'draft' | 'published'
   latest_only?: boolean
   effective_only?: boolean
   include_body?: boolean
@@ -312,21 +312,15 @@ export type ReconcileStatus = 'in_sync' | 'pending' | 'applying' | 'drift' | 'fa
 export type DeploymentStrategy = 'rolling' | 'immediate'
 
 /**
- * [FE] 配置快照 body。后端以 dict[str,Any] 存储并由 config_service 校验，
- * 前端按 §7 约定建模各策略段；未知段以索引签名透传。
+ * [FE] 配置快照 body（镜像 shared/protocols/config_schema.py RUNTIME_CONFIG_SCHEMA）。
+ * schema_version 为字符串常量 "1.0"；runner/provider/tools 为约定段，
+ * 其余段以索引签名透传（后端 dict[str,Any] 存储 + jsonschema 校验）。
  */
 export interface ConfigBody {
-  schema_version: number
+  schema_version: string
   runner?: Record<string, unknown>
   provider?: Record<string, unknown>
-  profile?: Record<string, unknown>
-  mcp?: Record<string, unknown>
-  channels?: Record<string, unknown>
-  session?: Record<string, unknown>
-  memory?: Record<string, unknown>
-  context_budget?: Record<string, unknown>
-  logging?: Record<string, unknown>
-  container?: Record<string, unknown>
+  tools?: Record<string, unknown>
   [key: string]: unknown
 }
 
@@ -567,8 +561,10 @@ export type MetricsResponse = Page<MetricSample>
 export type AuditOutcome = 'allowed' | 'denied' | 'success' | 'failure'
 
 /**
- * [WIRE] 审计事件（AuditEventOut）：无 actor_name/target_name/detail/哈希链字段。
- * 视图仅展示契约字段；before/after 哈希对比为后端缺口（M-12），显式降级。
+ * [WIRE] 审计事件（AuditEventOut）：actor_id/actor_type/action/target_type/target_id/
+ * outcome/ip_address/request_id 必有；actor_name/detail/before_sha256/after_sha256/
+ * prev_chain_hash/chain_hash 为可选。无 target_name（用 target_id）。
+ * before/after 哈希对比视图按可选字段兜底（M-12）。
  */
 export type AuditEvent = S['AuditEventOut']
 
