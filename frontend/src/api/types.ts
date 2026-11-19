@@ -1,21 +1,42 @@
 /**
- * FlashAgent Console API 契约类型（手写基线）。
+ * FlashAgent Console API 契约类型。
  *
- * 基线来源：FA-PRD-SRS-001 v1.0 §7.2/§7.3/§7.4/§7.6 + SQLite DDL v1（25 张 fa_ 表）。
- * 后端导出 OpenAPI（docs/contracts/openapi.json）后，运行 `npm run generate:api-types`
- * 生成机器类型并与本文件对齐；在此之前本文件是唯一契约来源。
+ * 权威来源：docs/contracts/openapi.json（后端实际实现，69 paths）+
+ * backend console/api/schemas.py 的响应/请求模型。本文件逐字段镜像后端，
+ * 不再保留前端自造的 [EXT] 扩展字段；后端未实现的能力以「显式降级」处理
+ * （见各模块 UNAVAILABLE 守卫与 docs/fix_report_frontend_r1.md 缺口清单）。
  *
- * 标注 [EXT] 的端点/字段为前端演示所需的契约扩展，需在后端 OpenAPI 评审时对齐。
+ * 机器可读契约护栏：src/api/contract.ts 以 openapi.d.ts 校验路径/方法漂移。
  */
 
 // ---------------------------------------------------------------------------
-// 通用约定（§7.2）
+// 通用信封（§7.2）—— 与后端 responses.ok()/page() 完全一致
 // ---------------------------------------------------------------------------
 
-/** 成功信封 */
+/** 成功信封（data 内层） */
 export interface ApiEnvelope<T> {
   data: T
   request_id: string
+}
+
+/**
+ * 分页信封：total/page/page_size 与 data 平铺在同一层（后端 page()），
+ * 不是 {data:{items,...}}。apiList 负责解包为前端统一的 Page<T>。
+ */
+export interface PageEnvelope<T> {
+  data: T[]
+  request_id: string
+  total: number
+  page: number
+  page_size: number
+}
+
+/** 前端统一分页视图（由 PageEnvelope 归一化而来） */
+export interface Page<T> {
+  items: T[]
+  total: number
+  page: number
+  page_size: number
 }
 
 /** 错误体 */
@@ -31,24 +52,14 @@ export interface ApiErrorEnvelope {
   request_id: string
 }
 
-/** 分页结果（data 内层） */
-export interface Page<T> {
-  items: T[]
-  total: number
-  page: number
-  page_size: number
-}
-
-/** 分页/排序查询参数 */
+/** 分页查询参数 */
 export interface PageQuery {
   page?: number
   page_size?: number
-  sort_by?: string
-  sort_order?: 'asc' | 'desc'
 }
 
 // ---------------------------------------------------------------------------
-// 用户 / 角色 / 授权（§3.1）
+// 用户 / 角色 / 授权（§3.1）—— 镜像 MeOut / UserOut / GrantOut
 // ---------------------------------------------------------------------------
 
 export type RoleCode =
@@ -60,31 +71,37 @@ export type RoleCode =
   | 'viewer'
 
 export type UserStatus = 'active' | 'disabled' | 'locked'
+export type ScopeType = 'global' | 'runtime_group' | 'runtime'
 
-export interface UserRoleBinding {
+/** 角色授权绑定（GrantOut） */
+export interface Grant {
   role: RoleCode
-  scope_type: 'global' | 'runtime_group' | 'runtime'
+  scope_type: ScopeType
   /** global 时为空字符串 */
   scope_id: string
 }
 
+/** 用户列表/详情（UserOut）—— 不含 roles/grants/permissions */
 export interface User {
   id: string
   username: string
   display_name: string
   status: UserStatus
-  roles: UserRoleBinding[]
   last_login_at: string | null
   created_at: string
   updated_at: string
 }
 
+/** 当前会话用户（MeOut）—— 扁平结构，roles 为角色码数组，permissions 为服务端展开 */
 export interface AuthMe {
-  user: User
+  id: string
+  username: string
+  display_name: string
+  status: UserStatus
+  roles: RoleCode[]
+  grants: Grant[]
   /** 服务端展开的权限码列表（前端用于菜单/按钮展示，服务端仍是权威） */
   permissions: string[]
-  /** [EXT] 会话恢复时重新下发 CSRF token */
-  csrf_token?: string
 }
 
 export interface LoginRequest {
@@ -92,55 +109,39 @@ export interface LoginRequest {
   password: string
 }
 
+/** 登录响应（LoginOut）：user 为 MeOut，CSRF token 随响应下发并经 Cookie 双提交 */
 export interface LoginResult {
-  user: User
-  permissions: string[]
+  user: AuthMe
+  csrf_token: string
   /** 会话过期时间（RFC3339 UTC） */
   expires_at: string
-  /** [EXT] CSRF token（真实后端经 Cookie/Header 下发，Mock 随响应返回） */
-  csrf_token: string
 }
 
-export interface ChangePasswordRequest {
-  old_password: string
-  new_password: string
-}
-
+/** 创建用户（UserCreate）：roles 为角色码数组 + 作用域 */
 export interface CreateUserRequest {
   username: string
-  display_name: string
   password: string
-  roles: UserRoleBinding[]
+  display_name?: string
+  roles: RoleCode[]
+  scope_type?: ScopeType
+  scope_id?: string
 }
 
+/** 更新用户（UserPatch）：重置密码用 password 字段；不含 roles */
 export interface PatchUserRequest {
-  status?: UserStatus
   display_name?: string
-  roles?: UserRoleBinding[]
+  status?: UserStatus
   /** 重置密码（单向提交，不回显） */
-  reset_password?: string
+  password?: string
 }
 
 // ---------------------------------------------------------------------------
-// Node / Runtime（§5.1、§7.6）
+// Node / Runtime（§5.1、§7.6）—— 镜像 NodeOut / RuntimeOut
 // ---------------------------------------------------------------------------
 
 export type DeviceStatus = 'pending' | 'online' | 'degraded' | 'offline' | 'revoked'
 
-export interface NodeCapacity {
-  cpu_cores: number
-  memory_mb: number
-  disk_free_gb: number
-  runtime_slots: number
-  runtime_used: number
-}
-
-export interface NodeContainerOverview {
-  total: number
-  running: number
-  flashagent: number
-}
-
+/** Node（NodeOut）—— 后端不上报 capacity/containers/capabilities，前端不展示 */
 export interface NodeInfo {
   id: string
   name: string
@@ -148,10 +149,6 @@ export interface NodeInfo {
   status: DeviceStatus
   version: string
   protocol_version: string
-  capabilities: string[]
-  docker_version: string
-  containers: NodeContainerOverview
-  capacity: NodeCapacity
   last_seen_at: string | null
   created_at: string
   updated_at: string
@@ -162,36 +159,17 @@ export interface CreateNodeRequest {
   host_label: string
 }
 
-export type ComponentHealth = 'ok' | 'degraded' | 'down' | 'unknown'
-
-export interface RuntimeComponents {
-  provider: ComponentHealth
-  channel: ComponentHealth
-  mcp: ComponentHealth
-}
-
+/** Runtime（RuntimeOut）—— 无 group_ids/tags/components/in_flight_tasks/node_name */
 export interface RuntimeInfo {
   id: string
   node_id: string | null
-  /** [EXT] 联表展示字段 */
-  node_name: string | null
   name: string
   status: DeviceStatus
   runtime_version: string
   protocol_version: string
-  capabilities: string[]
-  group_ids: string[]
-  tags: string[]
   desired_version_id: string | null
   applied_version_id: string | null
   last_good_version_id: string | null
-  /** [EXT] 版本号展示 */
-  desired_version_no: number | null
-  applied_version_no: number | null
-  effective_config_sha256: string | null
-  /** 在途任务数（重启确认对话框需要） */
-  in_flight_tasks: number
-  components: RuntimeComponents
   last_seen_at: string | null
   created_at: string
   updated_at: string
@@ -199,105 +177,84 @@ export interface RuntimeInfo {
 
 export interface RuntimeQuery extends PageQuery {
   status?: DeviceStatus
-  group_id?: string
   node_id?: string
   keyword?: string
-  tag?: string
 }
 
 export interface CreateRuntimeRequest {
   name: string
-  node_id: string
-  group_ids?: string[]
-  tags?: string[]
+  node_id?: string
 }
 
-/** 一次性注册凭证：仅创建响应中出现一次，之后任何接口不回显（CM-001） */
+/** 一次性注册凭证（EnrollmentOut）：仅创建响应中出现一次（CM-001） */
 export interface EnrollmentCreated {
+  token_id: string
   enrollment_token: string
   expires_at: string
-  /** 部署命令示例（不含真实密钥） */
-  deployment_command: string
-  target_id: string
   device_type: 'runtime' | 'node'
+  target_id: string
 }
 
+/** Runtime 分组（RuntimeGroupOut） */
 export interface RuntimeGroup {
   id: string
   name: string
   description: string
-  member_count: number
   created_at: string
+  updated_at: string
 }
 
 export interface CreateRuntimeGroupRequest {
   name: string
   description?: string
-  member_ids?: string[]
 }
 
 // ---------------------------------------------------------------------------
-// Provider / 模型预设（§4.3、§6.4）
+// Provider / 模型预设（§4.3）—— 镜像 ProviderPresetOut
 // ---------------------------------------------------------------------------
 
 export type ProviderKind = 'openai_compatible' | 'custom_adapter'
-export type ProviderHealth = 'verified' | 'unverified' | 'unsupported'
-export type ReasoningEffort = 'none' | 'low' | 'medium' | 'high'
 
-export interface ProviderOptions {
-  timeout_ms: number
-  max_tokens: number
-  temperature: number
-  context_window_tokens: number
-  stream: boolean
-  enable_thinking: boolean
-  reasoning_effort: ReasoningEffort
-  /** 仅白名单映射的额外请求参数（PV-004） */
-  extra_params: Record<string, string | number | boolean>
-}
-
+/** Provider 预设（ProviderPresetOut）：options/capabilities 为自由 dict */
 export interface ProviderPreset {
   id: string
   name: string
   base_url: string
   model_id: string
   provider_kind: ProviderKind
-  options: ProviderOptions
+  vendor: string
+  options: Record<string, unknown>
+  capabilities: Record<string, unknown>
   secret_ref_id: string | null
-  /** [EXT] 掩码展示名，绝不返回值 */
-  secret_name: string | null
-  health: ProviderHealth
+  secret_configured: boolean
   created_at: string
   updated_at: string
-  /** 并发编辑乐观锁（If-Match） */
-  etag: string
 }
 
 export interface ProviderPresetInput {
   name: string
   base_url: string
   model_id: string
-  provider_kind: ProviderKind
-  options: ProviderOptions
-  secret_ref_id: string | null
+  provider_kind?: ProviderKind
+  options?: Record<string, unknown>
+  secret_ref_id?: string | null
 }
 
+/**
+ * [NOT_IMPLEMENTED] 连接验证端点后端未实现（M-05）。保留类型仅供降级 UI 展示，
+ * API 层调用会抛出 UNAVAILABLE，禁止用 mock 假装该能力。
+ */
 export interface ConnectionTestResult {
   ok: boolean
   latency_ms: number
-  model_list?: string[]
-  tool_call_support: 'verified' | 'unverified' | 'unsupported'
-  streaming_support: 'verified' | 'unverified' | 'unsupported'
-  thinking_disable_support: 'verified' | 'unverified' | 'unsupported'
   message: string
 }
 
 // ---------------------------------------------------------------------------
-// Agent Profile / SOUL / AGENTS / Skill（§4.5、UI-08）
+// Agent Profile / Artifact（§4.5、UI-08）—— 镜像 ProfileOut / ArtifactOut
 // ---------------------------------------------------------------------------
 
 export type ArtifactKind = 'SOUL' | 'AGENTS' | 'SKILL' | 'USER' | 'MEMORY' | 'OTHER'
-export type ArtifactStatus = 'draft' | 'published'
 
 export interface Profile {
   id: string
@@ -309,6 +266,7 @@ export interface Profile {
   updated_at: string
 }
 
+/** Artifact（ArtifactOut）：无 status/base_version 概念，发布走 :publish 端点（未实现） */
 export interface ProfileArtifact {
   id: string
   profile_id: string
@@ -317,8 +275,6 @@ export interface ProfileArtifact {
   version: number
   sha256: string
   body: string
-  /** [EXT] 草稿不影响线上（CFG-003） */
-  status: ArtifactStatus
   created_by: string | null
   created_at: string
 }
@@ -331,322 +287,235 @@ export interface CreateProfileRequest {
 
 export interface CreateArtifactRequest {
   kind: ArtifactKind
-  path: string
+  path?: string
   body: string
-  /** 基于哪个版本创建草稿 */
-  base_version?: number
 }
 
 // ---------------------------------------------------------------------------
-// MCP（§4.4、UI-09）
+// MCP（§4.4、UI-09）—— 镜像 McpServerOut
 // ---------------------------------------------------------------------------
 
-export type McpTransport = 'stdio' | 'http' | 'sse'
+/** stdio 在 V1 不交付（后端 Schema 层显式禁用），前端仅提供 http/sse */
+export type McpTransport = 'http' | 'sse'
 export type RiskLevel = 'read_only' | 'business_write' | 'privileged'
-
-export interface McpSettings {
-  command?: string
-  args?: string[]
-  connect_timeout_ms: number
-  call_timeout_ms: number
-}
 
 export interface McpTool {
   name: string
-  description: string
-  risk_level: RiskLevel
+  description?: string
+  risk_level?: RiskLevel
   input_schema?: Record<string, unknown>
+  [key: string]: unknown
 }
 
+/** MCP 服务（McpServerOut）：settings 为自由 dict，无 connection_status/etag */
 export interface McpServer {
   id: string
   name: string
   transport: McpTransport
   endpoint: string | null
-  settings: McpSettings
   risk_level: RiskLevel
-  secret_ref_id: string | null
-  secret_name: string | null
+  settings: Record<string, unknown>
   allowed_tools: string[]
   tools: McpTool[]
-  connection_status: 'connected' | 'disconnected' | 'unknown'
+  tool_cache_version: number
+  tool_cache_discovered_at: string | null
+  secret_ref_id: string | null
+  secret_configured: boolean
   created_at: string
   updated_at: string
-  etag: string
 }
 
 export interface McpServerInput {
   name: string
   transport: McpTransport
-  endpoint: string | null
-  settings: McpSettings
-  risk_level: RiskLevel
-  secret_ref_id: string | null
-  allowed_tools: string[]
+  endpoint?: string | null
+  settings?: Record<string, unknown>
+  risk_level?: RiskLevel
+  secret_ref_id?: string | null
 }
 
+export interface McpServerPatch extends Partial<McpServerInput> {
+  clear_tool_cache?: boolean
+}
+
+/** [NOT_IMPLEMENTED] 工具级测试端点后端未实现（M-05）。 */
 export interface McpToolTestResult {
   ok: boolean
   tool_name: string
-  duration_ms: number
-  result_category: 'ok' | 'error' | 'timeout' | 'mocked' | 'blocked'
-  /** 截断后的摘要，不含敏感业务参数 */
-  output_preview: string
   message: string
 }
 
 // ---------------------------------------------------------------------------
-// Channel（§4.6、UI-10）
+// Channel（§4.6、UI-10）—— 镜像 ChannelOut
 // ---------------------------------------------------------------------------
 
 export type ChannelType = 'wecom' | 'web' | 'cli' | 'other'
-export type ChannelConnectionStatus = 'connected' | 'disconnected' | 'connecting' | 'unknown'
 
-export interface ChannelSettings {
-  bot_id: string
-  corp_id: string
-  /** 白名单身份，禁止默认任意用户（§6.4） */
-  allow_from: string[]
-  mention_required: boolean
-  ack_message: string
-  session_isolation: 'per_user' | 'per_conversation'
-  max_message_length: number
-  retry_max: number
-}
-
+/** Channel（ChannelOut）：settings 为自由 dict，无 connection_status/etag */
 export interface Channel {
   id: string
   name: string
   channel_type: ChannelType
-  settings: ChannelSettings
+  settings: Record<string, unknown>
   secret_ref_id: string | null
-  secret_name: string | null
-  connection_status: ChannelConnectionStatus
+  secret_configured: boolean
   created_at: string
   updated_at: string
-  etag: string
 }
 
 export interface ChannelInput {
   name: string
   channel_type: ChannelType
-  settings: ChannelSettings
-  secret_ref_id: string | null
+  settings?: Record<string, unknown>
+  secret_ref_id?: string | null
 }
 
 // ---------------------------------------------------------------------------
-// Secret（SEC-004：只存密文与元数据；值只写不读回）
+// Secret（SEC-004）—— 镜像 SecretOut / SecretBindingOut
 // ---------------------------------------------------------------------------
 
-export interface SecretBinding {
-  id: string
-  resource_type: 'provider' | 'mcp' | 'channel' | 'runtime' | 'node' | 'memory'
-  resource_id: string
-  resource_name: string
-  purpose: string
-}
-
+/** 密钥元数据（SecretOut）：configured 表示是否已配置；reveal 时 value 才出现 */
 export interface SecretMeta {
   id: string
   name: string
-  key_version: number
   algorithm: string
-  rotated_at: string | null
+  key_version: number
+  fingerprint: string
+  configured: boolean
   created_at: string
   updated_at: string
-  bindings: SecretBinding[]
-  /** 永远为掩码占位，后端不返回值 */
-  masked_value: '********'
+  rotated_at: string | null
+  /** 仅 :reveal 响应携带明文（审计记录），列表/详情绝不返回 */
+  value?: string
 }
 
+/** 密钥绑定（SecretBindingOut） */
+export interface SecretBinding {
+  id: string
+  secret_id: string
+  resource_type: string
+  resource_id: string
+  purpose: string
+  created_at: string
+}
+
+/** 创建密钥（SecretCreate）：字段为 value */
 export interface CreateSecretRequest {
   name: string
-  /** 单向提交，绝不回显 */
-  secret_value: string
+  value: string
 }
 
+/** 轮换密钥（SecretRotate）：字段为 value */
 export interface RotateSecretRequest {
-  secret_value: string
+  value: string
+}
+
+export interface CreateSecretBindingRequest {
+  secret_id: string
+  resource_type: string
+  resource_id: string
+  purpose: string
 }
 
 // ---------------------------------------------------------------------------
-// 配置中心（§5.2、§7.6）
+// 配置中心（§5.2、§7.6）—— 镜像 ConfigTemplateOut / ConfigVersionOut
 // ---------------------------------------------------------------------------
 
 export type ConfigScopeType = 'global' | 'runtime_group' | 'runtime'
-export type ConfigVersionStatus = 'draft' | 'validated' | 'published' | 'retired'
+export type ConfigVersionStatus = 'draft' | 'published'
+export type ApplyStatus = 'not_applied' | 'applying' | 'applied' | 'failed'
 export type RunnerMode = 'direct' | 'fast_tool' | 'complex'
 export type ChangeType = 'hot_reload' | 'component_restart' | 'container_recreate'
-export type ConfigSource = 'company_default' | 'group_template' | 'runtime_override'
+export type ReconcileStatus = 'in_sync' | 'pending' | 'applying' | 'drift' | 'failed' | 'unknown'
 
-export interface RunnerPolicy {
-  mode: RunnerMode
-  max_model_calls: number
-  max_tool_rounds: number
-  max_recovery_calls: number
-  max_visible_tools: number
-  enable_thinking: boolean
-  reasoning_effort: ReasoningEffort
-  timeout_seconds: number
-  max_output_tokens: number
-  temperature: number
-}
-
-export interface SessionPolicy {
-  history_max_turns: number
-  compression_threshold_tokens: number
-  isolation: 'per_user_conversation' | 'per_conversation' | 'per_user'
-  new_command_enabled: boolean
-}
-
-export interface MemoryPolicy {
-  workspace_enabled: boolean
-  shared_enabled: boolean
-  shared_top_k: number
-  shared_ttl_days: number
-}
-
-export interface ContextBudget {
-  context_window_tokens: number
-  history_window_tokens: number
-  system_prompt_budget_tokens: number
-  tool_schema_budget_tokens: number
-  tool_result_max_tokens: number
-  output_reserve_tokens: number
-}
-
-export interface McpBinding {
-  ref: string
-  allowed_tools: string[]
-}
-
-export interface ChannelBinding {
-  ref: string
-}
-
-export interface ContainerPolicy {
-  image: string
-  cpu_limit: number
-  memory_limit_mb: number
-}
-
-export interface LoggingPolicy {
-  level: 'debug' | 'info' | 'warn' | 'error'
-  telemetry_enabled: boolean
-}
-
-/** 配置快照 body（fa_config_versions.body_json / fa_config_templates.body_json） */
+/**
+ * 配置快照 body。后端以 dict[str,Any] 存储并由 config_service 校验，
+ * 前端按 §7 约定建模各策略段；未知段以索引签名透传。
+ */
 export interface ConfigBody {
-  schema_version: string
-  runner: RunnerPolicy
-  provider: { preset_ref: string }
-  profile_ref: string
-  mcp: { servers: McpBinding[] }
-  channels: ChannelBinding[]
-  session: SessionPolicy
-  memory: MemoryPolicy
-  context_budget: ContextBudget
-  logging: LoggingPolicy
-  container: ContainerPolicy
+  schema_version: number
+  runner?: Record<string, unknown>
+  provider?: Record<string, unknown>
+  profile?: Record<string, unknown>
+  mcp?: Record<string, unknown>
+  channels?: Record<string, unknown>
+  session?: Record<string, unknown>
+  memory?: Record<string, unknown>
+  context_budget?: Record<string, unknown>
+  logging?: Record<string, unknown>
+  container?: Record<string, unknown>
+  [key: string]: unknown
 }
 
+/** 配置模板（ConfigTemplateOut） */
 export interface ConfigTemplate {
   id: string
   name: string
   scope_type: ConfigScopeType
   scope_id: string
-  scope_name: string
-  schema_version: string
+  schema_version: number
   body: ConfigBody
+  created_by: string | null
   created_at: string
   updated_at: string
 }
 
+/** 配置版本（ConfigVersionOut）：无 etag/scope_*/template_name */
 export interface ConfigVersion {
   id: string
   template_id: string
-  template_name: string
-  scope_type: ConfigScopeType
-  scope_id: string
-  scope_name: string
   version_no: number
   status: ConfigVersionStatus
-  schema_version: string
-  body: ConfigBody
+  schema_version: number
   body_sha256: string
   change_summary: string
   created_by: string | null
-  created_by_name: string | null
   created_at: string
   published_at: string | null
-  etag: string
+  apply_status: ApplyStatus
+  applied_at: string | null
+  rolled_back_at: string | null
+  body: ConfigBody
 }
 
 export interface CreateConfigVersionRequest {
   template_id: string
   body: ConfigBody
   change_summary: string
-  base_version_id?: string
 }
 
-export interface PatchConfigVersionRequest {
-  body?: ConfigBody
-  change_summary?: string
-}
-
+/** 校验结果（config_service.validate） */
 export interface ValidateResult {
   ok: boolean
   errors: Array<{ path: string; message: string }>
   warnings: Array<{ path: string; message: string }>
-  /** 变更分类（CFG-006） */
-  change_type: ChangeType
-  changed_paths: string[]
+  change_type?: ChangeType
+  changed_paths?: string[]
+  [key: string]: unknown
 }
 
-export type DeploymentStrategy = 'canary' | 'rolling' | 'all_at_once'
-
-export interface PublishRequest {
-  /** 二选一：指定 Runtime 列表或整个分组 */
-  target_runtime_ids?: string[]
-  group_id?: string
-  strategy: DeploymentStrategy
-  dry_run?: boolean
-}
-
-export interface PublishResult {
-  operation_id: string
-  target_count: number
-  change_type: ChangeType
-}
-
-/** [EXT] POST /config-versions/{id}:preview —— 发布前差异 + 影响范围 + 变更类型（UI-13） */
-export interface ConfigPreview {
-  version_id: string
-  change_type: ChangeType
-  changed_paths: string[]
-  affected_runtimes: Array<{ id: string; name: string; status: string }>
-  field_diffs: ConfigFieldDiff[]
-  warnings: string[]
-}
-
+/** 下发（ConfigApplyIn） */
 export interface ConfigApplyRequest {
   config_version_id: string
-  if_applied_version?: number
-  deployment_strategy: DeploymentStrategy
-  dry_run: boolean
+  require_ready?: boolean
 }
 
+/** 回滚（ConfigRollbackIn） */
 export interface ConfigRollbackRequest {
   target_version_id: string
   reason: string
 }
 
-export type ReconcileStatus = 'in_sync' | 'pending' | 'applying' | 'drift' | 'failed' | 'unknown'
+/** 分组发布（GroupPublishIn） */
+export interface GroupPublishRequest {
+  config_version_id: string
+  require_ready?: boolean
+}
 
-export interface VersionRef {
-  version_id: string
-  version_no: number
-  sha256: string
+/** 金丝雀发布（GroupCanaryIn） */
+export interface GroupCanaryRequest {
+  config_version_id: string
+  pilot_runtime_id?: string
 }
 
 export interface ConfigFieldDiff {
@@ -655,33 +524,36 @@ export interface ConfigFieldDiff {
   applied: unknown
 }
 
-/** GET /runtimes/{id}/config:diff */
+/** GET /runtimes/{id}/config:diff（config_service.diff） */
 export interface RuntimeConfigDiff {
   runtime_id: string
-  desired: VersionRef | null
-  applied: VersionRef | null
-  last_good: VersionRef | null
+  desired: Record<string, unknown> | null
+  applied: Record<string, unknown> | null
+  last_good: Record<string, unknown> | null
   reconcile_status: ReconcileStatus
   field_diffs: ConfigFieldDiff[]
   last_error_code: string | null
+  [key: string]: unknown
 }
 
-export interface EffectiveConfigEntry {
-  path: string
-  value: unknown
-  source: ConfigSource
-  source_name: string
-  source_version_no: number | null
+/** 发布前差异预览：走 :apply dry_run=true（无独立 :preview 端点） */
+export interface ConfigPreview {
+  change_type: ChangeType
+  changed_paths: string[]
+  field_diffs: ConfigFieldDiff[]
+  affected_runtimes?: Array<{ id: string; name: string; status: string }>
+  warnings?: string[]
+  [key: string]: unknown
 }
 
-/** [EXT] GET /runtimes/{id}/config:effective —— 三级继承来源展示（CFG-002） */
+/** [NOT_IMPLEMENTED] 三级继承来源展示端点后端未实现（M-06）。 */
 export interface EffectiveConfig {
   runtime_id: string
-  entries: EffectiveConfigEntry[]
+  entries: Array<{ path: string; value: unknown; source: string }>
 }
 
 // ---------------------------------------------------------------------------
-// 远程操作 Job（§5.3、§7.6）
+// 远程操作 Job（§5.3、§7.6）—— 镜像 OperationOut / OperationDetailOut
 // ---------------------------------------------------------------------------
 
 export type OperationType =
@@ -714,42 +586,33 @@ export interface OperationEvent {
   created_at: string
 }
 
-export interface PerRuntimeResult {
-  runtime_id: string
-  runtime_name: string
-  status: 'pending' | 'applying' | 'applied' | 'failed' | 'skipped'
-  version_no: number | null
-  error_code: string | null
-  message: string
+/** 操作参数白名单（ALLOWED_OPERATION_PARAMS） */
+export interface OperationParams {
+  grace_period_seconds?: number
+  target_image?: string
+  backup_id?: string
+  reason?: string
+  require_healthy_after?: boolean
+  skip_backup?: boolean
 }
 
-export interface OperationResult {
-  summary: string
-  healthy_after: boolean | null
-  per_runtime: PerRuntimeResult[]
-  [key: string]: unknown
-}
-
+/** 操作（OperationOut 基础字段 + 详情扩展 params/result/events） */
 export interface Operation {
   id: string
   runtime_id: string | null
-  runtime_name: string | null
   node_id: string | null
-  node_name: string | null
   operation_type: OperationType
-  idempotency_key: string
   status: OperationStatus
   phase: string
   requested_by: string | null
-  requested_by_name: string | null
-  request: Record<string, unknown>
-  result: OperationResult | null
   error_code: string | null
   error_message: string | null
   created_at: string
   started_at: string | null
   finished_at: string | null
-  /** 详情接口返回阶段事件 */
+  /** 详情接口（OperationDetailOut）返回 */
+  params?: OperationParams
+  result?: Record<string, unknown> | null
   events?: OperationEvent[]
 }
 
@@ -759,113 +622,71 @@ export interface OperationQuery extends PageQuery {
   operation_type?: OperationType
 }
 
+/** 创建操作（OperationCreate）：operation_type + params */
 export interface CreateOperationRequest {
-  type: OperationType
-  grace_period_seconds?: number
-  reason: string
-  require_healthy_after?: boolean
-  /** upgrade 时的目标镜像版本 */
-  image_version?: string
+  operation_type: OperationType
+  params?: OperationParams
 }
 
 // ---------------------------------------------------------------------------
-// 测试中心（§5.4、§7.4 D）
+// 测试中心（§5.4）—— 镜像 TestOut / TestCreate
 // ---------------------------------------------------------------------------
 
 export type TestLevel = 'health' | 'provider' | 'mcp' | 'agent_e2e' | 'release_smoke'
 export type TestStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'timed_out' | 'cancelled'
-export type ToolPolicy = 'read_only' | 'mock_write_tools' | 'deny_write'
-export type FinishReason =
-  | 'complete'
-  | 'budget_exhausted'
-  | 'incomplete'
-  | 'cancelled'
-  | 'timeout'
-  | 'error'
+/** 后端仅支持 read_only / mock_write_tools（deny_write 未实现） */
+export type ToolPolicy = 'read_only' | 'mock_write_tools'
 
+/** 创建测试（TestCreate） */
 export interface CreateTestRequest {
   level: TestLevel
+  mode?: RunnerMode
+  prompt?: string
+  tool_policy?: ToolPolicy
+  timeout_seconds?: number
+  save_transcript?: boolean
   profile_id?: string
-  mode: RunnerMode
-  prompt: string
-  tool_policy: ToolPolicy
-  timeout_seconds: number
-  save_transcript: boolean
-  mcp_server_id?: string
-  tool_name?: string
-  /** L4 对照执行：native / flash */
-  compare_native?: boolean
+  tools?: Array<Record<string, unknown>>
 }
 
+/** 测试指标（自由 dict，后端 metrics_json） */
 export interface TestMetrics {
-  model_calls: number | null
-  tool_rounds: number | null
-  ttft_ms: number | null
-  ttfv_ms: number | null
-  total_ms: number | null
-  prompt_tokens: number | null
-  completion_tokens: number | null
-  tokens_estimated: boolean
-  tool_exec_ms: number | null
-  gateway_ack_ms: number | null
-  runner_overhead_ms: number | null
+  model_calls?: number | null
+  tool_rounds?: number | null
+  ttft_ms?: number | null
+  ttfv_ms?: number | null
+  total_ms?: number | null
+  prompt_tokens?: number | null
+  completion_tokens?: number | null
+  tokens_estimated?: boolean
+  [key: string]: unknown
 }
 
-export interface HealthCheck {
-  name: string
-  passed: boolean
-  latency_ms: number | null
-  message: string
-}
-
-export interface ToolCallRecord {
-  tool_name: string
-  duration_ms: number
-  result_category: 'ok' | 'error' | 'timeout' | 'mocked' | 'truncated'
-  truncated_bytes: number | null
-}
-
-export interface TraceSpan {
-  span_id: string
-  parent_id: string | null
-  name: string
-  kind: 'model' | 'tool' | 'runner' | 'channel'
-  start_ms: number
-  duration_ms: number
-  status: 'ok' | 'error'
-  detail: string
-}
-
-export interface TestError {
-  code: string
-  message: string
-  phase: string
-}
-
+/** 测试结果（自由 dict，后端 result_json） */
 export interface TestResult {
-  passed: boolean | null
-  finish_reason: FinishReason | null
-  final_answer: string
-  errors: TestError[]
-  checks: HealthCheck[]
-  tools: ToolCallRecord[]
-  trace: TraceSpan[]
-  /** native 对照差异（compare_native=true 时） */
-  baseline_diff: Record<string, number> | null
+  passed?: boolean | null
+  finish_reason?: string | null
+  final_answer?: string
+  errors?: Array<{ code: string; message: string; phase?: string }>
+  checks?: Array<{ name: string; passed: boolean; latency_ms?: number | null; message?: string }>
+  tools?: Array<Record<string, unknown>>
+  trace?: Array<Record<string, unknown>>
+  [key: string]: unknown
 }
 
+/** 测试运行（TestOut） */
 export interface TestRun {
   id: string
   runtime_id: string
-  runtime_name: string
   level: TestLevel
+  level_label?: string
   mode: RunnerMode
   status: TestStatus
-  request: CreateTestRequest
+  request: Record<string, unknown>
   metrics: TestMetrics
   result: TestResult
+  test_session_id?: string | null
   created_by: string | null
-  created_by_name: string | null
   created_at: string
   finished_at: string | null
 }
@@ -877,10 +698,13 @@ export interface TestQuery extends PageQuery {
 }
 
 // ---------------------------------------------------------------------------
-// 指标 / 日志（§10.1、UI-16）
+// 指标 / 日志（§10.1、UI-16）—— 镜像 MetricOut；日志端点未实现
 // ---------------------------------------------------------------------------
 
+/** 指标桶（MetricOut） */
 export interface MetricSample {
+  id: string
+  runtime_id: string
   bucket_start: string
   sample_count: number
   ttft_p95_ms: number | null
@@ -889,35 +713,19 @@ export interface MetricSample {
   model_calls_avg: number | null
   success_count: number
   error_count: number
-}
-
-export interface MetricsResponse {
-  runtime_id: string
-  bucket_minutes: number
-  /** 采样与统计口径说明（UI-16 验收要点） */
-  sampling_note: string
-  samples: MetricSample[]
+  created_at: string
 }
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
 
+/** [NOT_IMPLEMENTED] 日志检索端点后端未实现（M-07）。 */
 export interface LogEntry {
   ts: string
   level: LogLevel
   component: string
-  /** 纯文本（已脱敏）；前端绝不按 HTML 渲染 */
   message: string
   trace_id: string | null
   request_id: string | null
-}
-
-export interface LogsResponse {
-  runtime_id: string
-  redacted: boolean
-  items: LogEntry[]
-  total: number
-  page: number
-  page_size: number
 }
 
 export interface LogQuery extends PageQuery {
@@ -929,26 +737,25 @@ export interface LogQuery extends PageQuery {
 }
 
 // ---------------------------------------------------------------------------
-// 审计 / 备份（SEC-005/009、UI-18）
+// 审计 / 备份（SEC-005/009、UI-18）—— 镜像 AuditEventOut / BackupOut
 // ---------------------------------------------------------------------------
 
 export type AuditOutcome = 'allowed' | 'denied' | 'success' | 'failure'
 
+/** 审计事件（AuditEventOut）：无 actor_name/target_name */
 export interface AuditEvent {
   id: string
   actor_id: string | null
-  actor_name: string | null
-  actor_type: 'user' | 'runtime' | 'node' | 'system'
+  actor_type: string
   action: string
   target_type: string
   target_id: string
-  target_name: string | null
   request_id: string | null
   ip_address: string | null
+  outcome: AuditOutcome
+  detail: Record<string, unknown>
   before_sha256: string | null
   after_sha256: string | null
-  detail: Record<string, unknown>
-  outcome: AuditOutcome
   created_at: string
 }
 
@@ -959,25 +766,24 @@ export interface AuditQuery extends PageQuery {
   outcome?: AuditOutcome
   since?: string
   until?: string
-  /** [EXT] 关键字检索（action / 目标名 / 目标 ID） */
-  keyword?: string
 }
 
-export type BackupStatus = 'running' | 'succeeded' | 'failed' | 'restored'
+export type BackupStatus = 'running' | 'succeeded' | 'failed'
 
+/** 备份（BackupOut） */
 export interface Backup {
   id: string
   file_path: string
-  status: BackupStatus
   size_bytes: number | null
   checksum: string | null
-  started_at: string
+  status: BackupStatus
+  created_at: string
   completed_at: string | null
   error_message: string | null
 }
 
 // ---------------------------------------------------------------------------
-// WebSocket 事件信封（§7.5 派生的管理端事件流）
+// WebSocket 事件信封（管理端事件流；真实通道未就绪时前端以轮询兜底）
 // ---------------------------------------------------------------------------
 
 export interface WsEvent {

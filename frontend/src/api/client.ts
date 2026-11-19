@@ -1,13 +1,19 @@
 /**
  * 统一 HTTP 客户端（src/api/ 封装，禁止组件内散落 axios 调用）。
- * - 成功信封 {data, request_id}；错误信封 {error:{code,message,details}, request_id}
- * - CSRF token 自动附带（auth/me 下发）；写操作支持 Idempotency-Key / If-Match
+ * - 成功信封 {data, request_id}；分页信封 {data:[], total, page, page_size, request_id}（平铺）
+ * - 错误信封 {error:{code,message,details}, request_id}
+ * - CSRF 双提交：优先读后端下发的 fa_csrf Cookie（刷新后仍在），回退 sessionStorage/内存
+ * - 写操作自动附带 Idempotency-Key（后端 ops/tests 强制要求）；支持 If-Match
  * - Mock / 真实后端一键切换：VITE_USE_MOCK 显式优先；否则 VITE_API_BASE_URL 非空走真实后端
  */
 import axios, { AxiosError, type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios'
-import type { ApiEnvelope, ApiErrorEnvelope } from './types'
+import type { ApiEnvelope, ApiErrorEnvelope, Page, PageEnvelope } from './types'
 
 export const API_PREFIX = '/api/v1'
+
+/** CSRF Cookie 名（后端 settings.csrf_cookie_name，非 HttpOnly，供双提交读取） */
+export const CSRF_COOKIE_NAME = 'fa_csrf'
+const CSRF_STORAGE_KEY = 'fa_csrf_token'
 
 /** 是否启用 Mock 层（唯一开关，见 .env.example） */
 export function useMock(): boolean {
@@ -43,10 +49,62 @@ export class ApiError extends Error {
   }
 }
 
-let csrfToken: string | null = null
+/**
+ * 后端能力未就绪（显式降级）。对应需求 §6 保留页面但禁用缺失端点的功能，
+ * 禁止用 mock 假装该能力。UI 捕获后展示「后端能力未就绪」。
+ */
+export class CapabilityUnavailableError extends Error {
+  readonly code = 'CAPABILITY_UNAVAILABLE'
+  readonly status = 501
+  readonly feature: string
 
+  constructor(feature: string) {
+    super(`后端能力未就绪：${feature}`)
+    this.name = 'CapabilityUnavailableError'
+    this.feature = feature
+  }
+}
+
+/** 生成幂等键（写操作用） */
+export function newIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+// ---------------------------------------------------------------------------
+// CSRF token 持久化（B-03）：Cookie 优先 → sessionStorage → 内存
+// ---------------------------------------------------------------------------
+
+let csrfTokenMemory: string | null = null
+
+function readCookie(name: string): string | null {
+  if (typeof document === 'undefined') return null
+  const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`))
+  return match ? decodeURIComponent(match[1]) : null
+}
+
+/** 读取当前 CSRF token：后端 Cookie 是权威来源，刷新后依然有效 */
+export function getCsrfToken(): string | null {
+  return (
+    readCookie(CSRF_COOKIE_NAME) ||
+    (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(CSRF_STORAGE_KEY) : null) ||
+    csrfTokenMemory
+  )
+}
+
+/** 登录成功后缓存 token（Cookie 由后端 Set-Cookie 下发；此处做跨刷新回退） */
 export function setCsrfToken(token: string | null): void {
-  csrfToken = token
+  csrfTokenMemory = token
+  if (typeof sessionStorage === 'undefined') return
+  if (token) sessionStorage.setItem(CSRF_STORAGE_KEY, token)
+  else sessionStorage.removeItem(CSRF_STORAGE_KEY)
+}
+
+/** 退出登录时清理本地缓存（Cookie 由后端 /auth/logout 清除） */
+export function clearCsrfToken(): void {
+  setCsrfToken(null)
 }
 
 export const http = axios.create({
@@ -56,10 +114,17 @@ export const http = axios.create({
   headers: { 'Content-Type': 'application/json' },
 })
 
+const SAFE_METHODS = ['get', 'head', 'options']
+
 http.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const method = (config.method ?? 'get').toLowerCase()
-  if (csrfToken && !['get', 'head', 'options'].includes(method)) {
-    config.headers.set('X-CSRF-Token', csrfToken)
+  if (!SAFE_METHODS.includes(method)) {
+    const token = getCsrfToken()
+    if (token) config.headers.set('X-CSRF-Token', token)
+    // 写操作默认附带幂等键（后端 ops/tests 强制；其余路由忽略该头，无副作用）
+    if (!config.headers.has('Idempotency-Key')) {
+      config.headers.set('Idempotency-Key', newIdempotencyKey())
+    }
   }
   return config
 })
@@ -104,6 +169,21 @@ function buildConfig(opts?: RequestOptions): AxiosRequestConfig {
 export async function apiGet<T>(url: string, params?: Record<string, unknown>, opts?: RequestOptions): Promise<T> {
   const res = await http.get<ApiEnvelope<T>>(url, { ...buildConfig(opts), params })
   return unwrap(res.data)
+}
+
+/**
+ * 列表查询（B-01）：后端分页信封 total/page/page_size 与 data 平铺，
+ * 这里归一化为前端统一的 Page<T>（items/total/page/page_size）。
+ */
+export async function apiList<T>(url: string, params?: Record<string, unknown>, opts?: RequestOptions): Promise<Page<T>> {
+  const res = await http.get<PageEnvelope<T>>(url, { ...buildConfig(opts), params })
+  const env = res.data
+  return {
+    items: Array.isArray(env.data) ? env.data : [],
+    total: env.total ?? 0,
+    page: env.page ?? 1,
+    page_size: env.page_size ?? (Array.isArray(env.data) ? env.data.length : 0),
+  }
 }
 
 export async function apiPost<T>(url: string, body?: unknown, opts?: RequestOptions): Promise<T> {
