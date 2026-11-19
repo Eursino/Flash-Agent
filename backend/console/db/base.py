@@ -3,13 +3,25 @@
 Constraint：
 - Console 数据库只允许单一写入者（本地持久卷，禁止网络共享盘）；
 - 每个连接都必须设置 WAL / synchronous=FULL / foreign_keys=ON / busy_timeout=5000；
-- 进程内用一把事务锁串行化 DBAPI 事务：SQLite 单写入者 + 控制面高频心跳/遥测，
-  串行化可彻底消除 ``database is locked`` 与锁升级死锁；事务均为毫秒级，
-  管理面吞吐（每秒几十次）远未饱和。
+- 写入序列化交给 SQLite 自身：所有事务以 ``BEGIN IMMEDIATE`` 开启。
+
+为什么用 ``BEGIN IMMEDIATE``
+---------------------------
+WAL 模式下 ``BEGIN DEFERRED`` 的读快照在升级为写事务时，如果另一个连接已经写入，
+SQLite 必须返回 ``SQLITE_BUSY``（不能等待，否则会破坏快照隔离），于是出现
+``database is locked`` —— 这是控制面心跳/遥测高频写入时的经典故障。
+
+``BEGIN IMMEDIATE`` 在事务开始就取写锁，冲突时可以安全地按 ``busy_timeout`` 排队等待，
+由 SQLite 自己把并发写入串行化，不需要（也不能）在进程内用一把全局锁代替：
+进程内锁无法感知连接/线程的交叉持有（FastAPI 线程池会让 begin 与 commit 落在不同线程），
+自制的引用计数会让后来的线程绕过锁直接并发写入，反而制造 ``database is locked``。
+
+事务均为毫秒级，管理面吞吐（每秒几十次）远未饱和；读请求在 WAL 下依旧走快照读。
 """
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import threading
 import time
@@ -23,82 +35,64 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 BUSY_TIMEOUT_MS = 5000
 POOL_SIZE = 16
 MAX_OVERFLOW = 24
-POOL_TIMEOUT_SECONDS = 10
+POOL_TIMEOUT_SECONDS = 30
 
-#: 串行化所有 DBAPI 事务（同一进程内）。
-#: 使用非归属的 ``threading.Lock``：SQLAlchemy/FastAPI 可能在不同线程完成 commit/rollback，
-#: RLock 的线程归属语义会导致锁无法释放（已实测死锁）。
-_TRANSACTION_LOCK = threading.Lock()
-_TX_STATE = threading.Lock()
-_TX_DEPTH = 0
-_TRANSACTION_OWNERS: dict[int, tuple[float, str]] = {}
-_LOCK_TIMEOUT_SECONDS = 30
-_WATCHDOG_STARTED = False
+#: 事务追踪（FLASH_AGENT_DB_TRACE=1）：打印持有超过阈值的连接事务，定位锁竞争。
+_TRACE_ENABLED = os.environ.get("FLASH_AGENT_DB_TRACE") == "1"
+_TRACE_THRESHOLD_SECONDS = 1.0
+_trace_open: dict[int, tuple[float, str, str]] = {}
+_trace_guard = threading.Lock()
+_trace_started = False
 
 
-def _start_watchdog() -> None:
-    global _WATCHDOG_STARTED
-    if _WATCHDOG_STARTED:
+def _trace_start_watchdog() -> None:
+    global _trace_started
+    if _trace_started or not _TRACE_ENABLED:
         return
-    _WATCHDOG_STARTED = True
+    _trace_started = True
 
     def loop() -> None:
-        import sys
-        import traceback
-
         while True:
-            time.sleep(10)
+            time.sleep(1.0)
             now = time.time()
-            for tid, (started, _stack) in list(_TRANSACTION_OWNERS.items()):
-                if now - started > 15:
-                    frame = sys._current_frames().get(tid)
-                    print(f"[db-watchdog] tx held {now-started:.0f}s by thread {tid}",
-                          flush=True)
-                    if frame is not None:
-                        traceback.print_stack(frame, limit=16)
+            with _trace_guard:
+                items = [
+                    (started, thread_name, sql)
+                    for started, thread_name, sql in _trace_open.values()
+                    if now - started > _TRACE_THRESHOLD_SECONDS
+                ]
+            for started, thread_name, sql in items:
+                print(
+                    f"[db-trace] 事务已持有 {now - started:.1f}s thread={thread_name} "
+                    f"last_sql={sql[:160]}",
+                    flush=True,
+                )
 
-    threading.Thread(target=loop, name="db-lock-watchdog", daemon=True).start()
-
-
-def _acquire_transaction_lock() -> None:
-    import traceback
-
-    global _TX_DEPTH
-    with _TX_STATE:
-        first = _TX_DEPTH == 0
-        _TX_DEPTH += 1
-        _TRANSACTION_OWNERS[threading.get_ident()] = (
-            time.time(), "".join(traceback.format_stack(limit=8))
-        )
-    if first:
-        if not _TRANSACTION_LOCK.acquire(timeout=_LOCK_TIMEOUT_SECONDS):
-            import logging
-
-            logging.getLogger("flashagent.console.db").error(
-                "等待 SQLite 事务锁超时；当前持有者:\n%s",
-                "\n".join(f"thread={tid} since={ts:.1f}" for tid, (ts, _s)
-                          in _TRANSACTION_OWNERS.items()),
-            )
-            with _TX_STATE:
-                _TX_DEPTH = max(0, _TX_DEPTH - 1)
-            raise TimeoutError("SQLite 事务锁等待超时")
-    _start_watchdog()
+    threading.Thread(target=loop, name="db-tx-trace", daemon=True).start()
 
 
-def _release_transaction_lock() -> None:
-    global _TX_DEPTH
-    with _TX_STATE:
-        if _TX_DEPTH == 0:
-            return
-        _TX_DEPTH -= 1
-        remaining = _TX_DEPTH
-        if remaining == 0:
-            _TRANSACTION_OWNERS.clear()
-    if remaining == 0:
-        try:
-            _TRANSACTION_LOCK.release()
-        except RuntimeError:  # pragma: no cover - 已释放
-            pass
+def _trace_begin(connection) -> None:  # noqa: ANN001
+    if not _TRACE_ENABLED:
+        return
+    with _trace_guard:
+        _trace_open[id(connection)] = (time.time(), threading.current_thread().name, "")
+    _trace_start_watchdog()
+
+
+def _trace_statement(_conn, _cursor, statement, _params, _context, _executemany) -> None:  # noqa: ANN001
+    if not _TRACE_ENABLED:
+        return
+    with _trace_guard:
+        entry = _trace_open.get(id(_conn))
+        if entry is not None:
+            _trace_open[id(_conn)] = (entry[0], entry[1], statement)
+
+
+def _trace_end(connection) -> None:  # noqa: ANN001
+    if not _TRACE_ENABLED:
+        return
+    with _trace_guard:
+        _trace_open.pop(id(connection), None)
 
 
 class Base(DeclarativeBase):
@@ -108,6 +102,9 @@ class Base(DeclarativeBase):
 def _install_pragmas(engine: Engine) -> None:
     @event.listens_for(engine, "connect")
     def _set_sqlite_pragma(dbapi_connection, _record) -> None:  # noqa: ANN001
+        # 让驱动自己以 BEGIN IMMEDIATE 开启写事务：DML 前隐式取写锁，
+        # 冲突时按 busy_timeout 排队，避免 DEFERRED 快照升级导致的 database is locked。
+        dbapi_connection.isolation_level = "IMMEDIATE"
         cursor = dbapi_connection.cursor()
         try:
             # journal_mode 是库级持久属性；并发下重复设置可能返回 SQLITE_BUSY，
@@ -122,17 +119,10 @@ def _install_pragmas(engine: Engine) -> None:
         finally:
             cursor.close()
 
-    @event.listens_for(engine, "begin")
-    def _acquire_lock(_connection) -> None:  # noqa: ANN001
-        _acquire_transaction_lock()
-
-    @event.listens_for(engine, "commit")
-    def _release_lock_on_commit(_connection) -> None:  # noqa: ANN001
-        _release_transaction_lock()
-
-    @event.listens_for(engine, "rollback")
-    def _release_lock_on_rollback(_connection) -> None:  # noqa: ANN001
-        _release_transaction_lock()
+    event.listen(engine, "begin", _trace_begin)
+    event.listen(engine, "after_cursor_execute", _trace_statement)
+    event.listen(engine, "commit", _trace_end)
+    event.listen(engine, "rollback", _trace_end)
 
 
 def _ensure_wal(database_url: str) -> None:

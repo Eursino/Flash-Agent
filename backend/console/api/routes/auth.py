@@ -70,6 +70,9 @@ def login(payload: LoginRequest, request: Request, response: Response, db: DbSes
         raise
 
     limiter.reset(payload.username, ip)
+    # 立即提交会话行：依赖的 commit 在响应开始流式发送之后才执行，
+    # 客户端拿到 200 后立刻发起的下一个请求可能读不到尚未提交的会话（401 竞态）。
+    db.commit()
     max_age = max(60, settings.session_ttl_seconds)
     set_session_cookies(
         response,

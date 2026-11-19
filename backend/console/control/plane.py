@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -180,6 +181,12 @@ class ControlPlane:
                 db.add(assignment)
 
     def _prune_messages(self, db: Any) -> None:
+        # 每个 tick 都 DELETE 会产生无谓写事务（默认 80ms 一次），在 SQLite 单写入者下
+        # 持续与心跳/遥测/HTTP 抢写锁；保留期是分钟级，5s 一次的粒度完全够用。
+        now = time.monotonic()
+        if now - getattr(self, "_last_prune_at", 0.0) < 5.0:
+            return
+        self._last_prune_at = now
         cutoff = _now() - timedelta(seconds=max(60, self.settings.control_message_retention_seconds))
         db.query(ControlMessage).filter(
             ControlMessage.received_at < cutoff.isoformat().replace("+00:00", "Z")

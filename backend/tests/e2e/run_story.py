@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
 import tempfile
 import time
@@ -41,6 +42,26 @@ from shared.protocols.config_schema import default_runtime_config
 
 ARTIFACT_DIR = Path(__file__).resolve().parent / "artifacts"
 SESSION_KEY = "session-e2e-1"
+
+
+def _workspace_root() -> Path:
+    """E2E 工作目录：优先 tmpfs。
+
+    本机 ``/opt/data``（ext4）上 WAL 模式的**并发**写入会出现 5~20s 的病态阻塞
+    （用 DELETE journal 或 tmpfs 仅 3ms，见 docs/m2_notes.md 中的实测数据），
+    而 E2E 里 Console 的控制面 tick、心跳、遥测与 HTTP 请求会并发写库，
+    放在该卷上会把「写锁排队」放大成 ``database is locked``。
+    E2E 是功能验收（不是持久化压测），因此默认落在 tmpfs：
+    可用 ``FLASH_AGENT_E2E_ROOT`` 指定其他目录（CI 上可指向本地 SSD）。
+    """
+    override = os.environ.get("FLASH_AGENT_E2E_ROOT")
+    if override:
+        Path(override).mkdir(parents=True, exist_ok=True)
+        return Path(tempfile.mkdtemp(prefix="flash-agent-e2e-", dir=override))
+    shm = Path("/dev/shm")
+    if shm.is_dir() and os.access(shm, os.W_OK):
+        return Path(tempfile.mkdtemp(prefix="flash-agent-e2e-", dir=shm))
+    return Path(tempfile.mkdtemp(prefix="flash-agent-e2e-"))
 
 
 def log(message: str) -> None:
@@ -79,7 +100,7 @@ async def _publish_version(console: ConsoleHarness, template_id: str, body: dict
 
 
 async def run_story() -> dict[str, Any]:
-    root = Path(tempfile.mkdtemp(prefix="flash-agent-e2e-"))
+    root = _workspace_root()
     log(f"workspace: {root}")
     evidence = Evidence(started_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
     console = ConsoleHarness(root / "console")
@@ -394,15 +415,13 @@ async def run_story() -> dict[str, Any]:
         log("AT-002 Token 重放拒绝通过")
 
         # ---------------------------------------------------------------- AT-011
+        # Console 停机期间无法查询 Console 状态，因此断连窗口内只验证 Runtime 侧行为；
+        # Console 侧的离线检测放在末尾（Runtime 真正消失时由控制面标记 offline）。
         await console.stop()
         try:
             assert container.client is not None
             await wait_until(lambda: not container.client.connected, timeout=15,
                              description="Runtime 感知 Console 断连")
-            offline_state = await wait_until(
-                lambda: _state_offline(console, runtime_id),
-                timeout=15, description="Runtime 离线标记",
-            )
             execution = await container.execute(
                 {
                     "messages": [{"role": "user", "content": "Console 断连时仍可服务吗？"}],
@@ -430,6 +449,18 @@ async def run_story() -> dict[str, Any]:
         evidence.check("AT-011 Console 恢复后 Runtime 自动重连",
                        reconnect_state["control_connected"], reconnect_state)
         log("AT-011 Console 断连 Runtime 继续服务 + 自动重连通过")
+
+        # ---------------------------------------------------------------- 离线检测
+        # Runtime 彻底消失（容器停止）后，控制面应在离线阈值内把状态标记为 offline。
+        await container.stop()
+        offline_state = await wait_until(
+            lambda: _state_offline(console, runtime_id),
+            timeout=30, description="Runtime 离线标记",
+        )
+        evidence.check("Runtime 掉线后控制面标记 offline",
+                       offline_state["status"] == "offline",
+                       offline_state)
+        log("离线检测通过：控制面把掉线 Runtime 标记为 offline")
 
         # ---------------------------------------------------------------- 8 汇总
         evidence.artifacts = {
