@@ -1,25 +1,30 @@
 <script setup lang="ts">
-/** Secret 管理（SEC-004）：默认掩码、只换不读回、作用域绑定、删除引用检查 */
+/**
+ * Secret 管理（SEC-004）：默认掩码、只换不读回、绑定引用展示、删除引用检查。
+ * 契约：SecretMeta 永不返回值；创建/轮换均为单向提交（CreateSecretRequest / RotateSecretRequest）。
+ */
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { secretsApi } from '@/api/modules/secrets'
-import { runtimesApi } from '@/api/modules/runtimes'
 import { ApiError } from '@/api/client'
 import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
-import { validateSecretValue } from '@/utils/validation'
+import { validateSecretName, validateSecretValue } from '@/utils/validation'
 import PageState from '@/components/PageState.vue'
 import SecretValueInput from '@/components/SecretValueInput.vue'
-import type { Page, RuntimeGroup, RuntimeInfo, SecretMeta, SecretScope } from '@/api/types'
+import type { Page, SecretBinding, SecretMeta } from '@/api/types'
 
 const auth = useAuthStore()
 const canManage = auth.hasPermission('secret:manage')
 
-const SCOPE_LABEL: Record<SecretScope, string> = {
-  global: '全局',
-  runtime_group: 'Runtime 分组',
-  runtime: '单个 Runtime',
+const RESOURCE_TYPE_LABELS: Record<SecretBinding['resource_type'], string> = {
+  provider: 'Provider',
+  mcp: 'MCP',
+  channel: 'Channel',
+  runtime: 'Runtime',
+  node: 'Node',
+  memory: 'Memory',
 }
 
 const list = useAsyncData<Page<SecretMeta>>(
@@ -28,40 +33,28 @@ const list = useAsyncData<Page<SecretMeta>>(
 )
 const page = ref(1)
 const pageSize = ref(20)
-const runtimes = ref<RuntimeInfo[]>([])
-const groups = ref<RuntimeGroup[]>([])
 
 onMounted(async () => {
   await list.reload()
-  try {
-    runtimes.value = (await runtimesApi.list({ page_size: 200 })).items
-    groups.value = (await runtimesApi.groups.list({ page_size: 200 })).items
-  } catch {
-    /* 下拉失败不阻塞 */
-  }
 })
 
 // --- 新建 -------------------------------------------------------------------
 const createVisible = ref(false)
 const creating = ref(false)
 const createError = ref<string | null>(null)
-const form = reactive({
-  name: '',
-  scope: 'global' as SecretScope,
-  scope_id: '',
-  value: '',
-})
+const form = reactive({ name: '', value: '' })
 
 function openCreate(): void {
-  Object.assign(form, { name: '', scope: 'global', scope_id: '', value: '' })
+  Object.assign(form, { name: '', value: '' })
   createError.value = null
   createVisible.value = true
 }
 
 async function create(): Promise<void> {
   createError.value = null
-  if (!form.name.trim()) {
-    createError.value = '请输入 Secret 名称'
+  const nameErr = validateSecretName(form.name)
+  if (nameErr) {
+    createError.value = nameErr
     return
   }
   const valueErr = validateSecretValue(form.value)
@@ -69,18 +62,9 @@ async function create(): Promise<void> {
     createError.value = valueErr
     return
   }
-  if (form.scope !== 'global' && !form.scope_id) {
-    createError.value = '请选择作用域对象'
-    return
-  }
   creating.value = true
   try {
-    await secretsApi.create({
-      name: form.name.trim(),
-      scope: form.scope,
-      scope_id: form.scope === 'global' ? null : form.scope_id,
-      value: form.value,
-    })
+    await secretsApi.create({ name: form.name.trim(), secret_value: form.value })
     ElMessage.success('Secret 已创建（明文不会再次展示）')
     createVisible.value = false
     form.value = ''
@@ -116,19 +100,13 @@ async function rotate(): Promise<void> {
   }
   rotating.value = true
   try {
-    await secretsApi.updateValue(rotateTarget.value.id, rotateValue.value, { ifMatch: rotateTarget.value.etag })
+    await secretsApi.rotate(rotateTarget.value.id, { secret_value: rotateValue.value })
     ElMessage.success('Secret 已轮换；旧值立即失效')
     rotateVisible.value = false
     rotateValue.value = ''
     await list.reload()
   } catch (e) {
-    if (e instanceof ApiError && e.code === 'ETAG_MISMATCH') {
-      rotateError.value = '数据已被他人修改，请刷新后重试'
-      rotateVisible.value = false
-      await list.reload()
-    } else {
-      rotateError.value = errorMessage(e)
-    }
+    rotateError.value = errorMessage(e)
   } finally {
     rotating.value = false
   }
@@ -137,7 +115,7 @@ async function rotate(): Promise<void> {
 async function remove(row: SecretMeta): Promise<void> {
   try {
     await ElMessageBox.confirm(
-      `确认删除 Secret「${row.name}」？被 Provider / MCP / Channel 引用时将拒绝删除。`,
+      `确认删除 Secret「${row.name}」？被 Provider / MCP / Channel 等引用时将拒绝删除。`,
       '删除 Secret',
       { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
     )
@@ -149,7 +127,7 @@ async function remove(row: SecretMeta): Promise<void> {
     ElMessage.success('已删除')
     await list.reload()
   } catch (e) {
-    if (e instanceof ApiError && e.code === 'SECRET_IN_USE') {
+    if (e instanceof ApiError && e.code === 'IN_USE') {
       ElMessage.error('该 Secret 仍被引用，请先解除引用后再删除')
     } else {
       ElMessage.error(errorMessage(e))
@@ -171,32 +149,44 @@ async function remove(row: SecretMeta): Promise<void> {
     <PageState
       :loading="list.loading.value"
       :error="list.error.value"
-      :error-code="list.errorCode.value"
       :empty="list.isEmpty.value"
       empty-text="暂无 Secret"
       @retry="list.reload"
     >
-      <el-table :data="list.data.value?.items ?? []" stripe>
+      <el-table :data="list.data.value?.items ?? []" stripe row-key="id">
+        <el-table-column type="expand">
+          <template #default="{ row }">
+            <div style="padding: 8px 24px">
+              <div class="fa-muted" style="margin-bottom: 6px">绑定引用（{{ (row as SecretMeta).bindings.length }}）</div>
+              <el-table v-if="(row as SecretMeta).bindings.length > 0" :data="(row as SecretMeta).bindings" size="small">
+                <el-table-column label="资源类型" width="110">
+                  <template #default="{ row: b }">{{ RESOURCE_TYPE_LABELS[(b as SecretBinding).resource_type] }}</template>
+                </el-table-column>
+                <el-table-column prop="resource_name" label="资源名称" min-width="200" />
+                <el-table-column prop="purpose" label="用途" width="140" />
+              </el-table>
+              <span v-else class="fa-muted">无绑定，可安全删除</span>
+            </div>
+          </template>
+        </el-table-column>
         <el-table-column prop="name" label="名称" min-width="160" />
-        <el-table-column label="值" width="140">
-          <template #default="{ row }"><span class="fa-mono">{{ row.masked_value }}</span></template>
+        <el-table-column label="值" width="120">
+          <template #default="{ row }"><span class="fa-mono">{{ (row as SecretMeta).masked_value }}</span></template>
         </el-table-column>
-        <el-table-column label="作用域" width="130">
-          <template #default="{ row }">{{ SCOPE_LABEL[row.scope] }}</template>
+        <el-table-column label="密钥版本" width="90">
+          <template #default="{ row }">v{{ (row as SecretMeta).key_version }}</template>
         </el-table-column>
-        <el-table-column prop="scope_name" label="作用域对象" min-width="140">
-          <template #default="{ row }">{{ row.scope_name ?? '—' }}</template>
-        </el-table-column>
-        <el-table-column label="引用数" width="90">
-          <template #default="{ row }">{{ row.reference_count }}</template>
+        <el-table-column prop="algorithm" label="算法" width="130" />
+        <el-table-column label="引用数" width="80">
+          <template #default="{ row }">{{ (row as SecretMeta).bindings.length }}</template>
         </el-table-column>
         <el-table-column label="最近轮换" width="170">
-          <template #default="{ row }">{{ formatDateTime(row.rotated_at) }}</template>
+          <template #default="{ row }">{{ formatDateTime((row as SecretMeta).rotated_at) }}</template>
         </el-table-column>
         <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="canManage" link type="primary" @click="openRotate((row as SecretMeta))">轮换</el-button>
-            <el-button v-if="canManage" link type="danger" @click="remove((row as SecretMeta))">删除</el-button>
+            <el-button v-if="canManage" link type="primary" @click="openRotate(row as SecretMeta)">轮换</el-button>
+            <el-button v-if="canManage" link type="danger" @click="remove(row as SecretMeta)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -216,23 +206,6 @@ async function remove(row: SecretMeta): Promise<void> {
       <el-form label-width="100px">
         <el-form-item label="名称" required>
           <el-input v-model="form.name" maxlength="100" placeholder="例如 qwen-api-key" />
-        </el-form-item>
-        <el-form-item label="作用域">
-          <el-select v-model="form.scope" style="width: 100%" @change="form.scope_id = ''">
-            <el-option label="全局" value="global" />
-            <el-option label="Runtime 分组" value="runtime_group" />
-            <el-option label="单个 Runtime" value="runtime" />
-          </el-select>
-        </el-form-item>
-        <el-form-item v-if="form.scope === 'runtime_group'" label="分组" required>
-          <el-select v-model="form.scope_id" filterable style="width: 100%">
-            <el-option v-for="g in groups" :key="g.id" :label="g.name" :value="g.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item v-if="form.scope === 'runtime'" label="Runtime" required>
-          <el-select v-model="form.scope_id" filterable style="width: 100%">
-            <el-option v-for="r in runtimes" :key="r.id" :label="r.name" :value="r.id" />
-          </el-select>
         </el-form-item>
         <el-form-item label="密钥值" required>
           <SecretValueInput v-model="form.value" placeholder="8 ~ 4096 字符" />

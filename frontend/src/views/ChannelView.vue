@@ -1,21 +1,45 @@
 <script setup lang="ts">
-/** UI-10 企微 Channel：绑定 Runtime / 白名单 / ACK / 测试消息（GW-001~007，§6.4） */
+/**
+ * UI-10 企微 Channel：机器人身份 / 凭证引用 / 消息策略 / 连接状态（WC-001~006，§6.4）。
+ * Channel 定义在此维护；与 Runtime 的绑定通过配置版本 channels[].ref 完成（CFG-002）。
+ * Bot Secret 只写不读回（SEC-004），列表仅展示掩码与引用名。
+ */
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { channelsApi } from '@/api/modules/channels'
-import { runtimesApi } from '@/api/modules/runtimes'
 import { secretsApi } from '@/api/modules/secrets'
 import { ApiError } from '@/api/client'
 import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
-import { formatDateTime, formatDurationMs } from '@/utils/format'
+import { formatDateTime } from '@/utils/format'
 import { validateChannelForm } from '@/utils/validation'
 import PageState from '@/components/PageState.vue'
-import type { Channel, ChannelInput, Page, RuntimeInfo, SecretMeta, TestMessageResult } from '@/api/types'
+import type {
+  Channel,
+  ChannelConnectionStatus,
+  ChannelInput,
+  ChannelSettings,
+  ChannelType,
+  Page,
+  SecretMeta,
+} from '@/api/types'
 
 const auth = useAuthStore()
 const canEdit = auth.hasPermission('config:edit')
-const canTest = auth.hasPermission('provider:test')
+
+const CONNECTION_DISPLAY: Record<ChannelConnectionStatus, { label: string; tag: 'success' | 'danger' | 'primary' | 'info' }> = {
+  connected: { label: '已连接', tag: 'success' },
+  disconnected: { label: '已断开', tag: 'danger' },
+  connecting: { label: '连接中', tag: 'primary' },
+  unknown: { label: '未知', tag: 'info' },
+}
+
+const CHANNEL_TYPE_LABELS: Record<ChannelType, string> = {
+  wecom: '企业微信',
+  web: 'Web',
+  cli: 'CLI',
+  other: '其他',
+}
 
 const list = useAsyncData<Page<Channel>>(
   () => channelsApi.list({ page: page.value, page_size: pageSize.value }),
@@ -23,13 +47,11 @@ const list = useAsyncData<Page<Channel>>(
 )
 const page = ref(1)
 const pageSize = ref(20)
-const runtimes = ref<RuntimeInfo[]>([])
 const secrets = ref<SecretMeta[]>([])
 
 onMounted(async () => {
   await list.reload()
   try {
-    runtimes.value = (await runtimesApi.list({ page_size: 200 })).items
     secrets.value = (await secretsApi.list({ page_size: 200 })).items
   } catch {
     /* 下拉数据失败不阻塞列表 */
@@ -41,22 +63,43 @@ const dialogVisible = ref(false)
 const editing = ref<Channel | null>(null)
 const saving = ref(false)
 const formErrors = ref<Record<string, string>>({})
+
+function emptySettings(): ChannelSettings {
+  return {
+    bot_id: '',
+    corp_id: '',
+    allow_from: [],
+    mention_required: true,
+    ack_message: '收到，正在处理…',
+    session_isolation: 'per_user',
+    max_message_length: 4096,
+    retry_max: 3,
+  }
+}
+
 const form = reactive({
-  runtime_id: '',
   name: '',
-  bot_id: '',
+  channel_type: 'wecom' as ChannelType,
   secret_ref_id: '',
   allowFromText: '',
-  ack_message: '收到，正在处理…',
-  allow_empty_mention: false,
-  group_policy: 'mention' as ChannelInput['settings']['group_policy'],
+  settings: emptySettings(),
 })
+
+function buildSettings(): ChannelSettings {
+  return {
+    ...form.settings,
+    allow_from: form.allowFromText.split('\n').map((s) => s.trim()).filter(Boolean),
+  }
+}
 
 function openCreate(): void {
   editing.value = null
   Object.assign(form, {
-    runtime_id: '', name: '', bot_id: '', secret_ref_id: '', allowFromText: '',
-    ack_message: '收到，正在处理…', allow_empty_mention: false, group_policy: 'mention',
+    name: '',
+    channel_type: 'wecom',
+    secret_ref_id: '',
+    allowFromText: '',
+    settings: emptySettings(),
   })
   formErrors.value = {}
   dialogVisible.value = true
@@ -65,41 +108,40 @@ function openCreate(): void {
 function openEdit(row: Channel): void {
   editing.value = row
   Object.assign(form, {
-    runtime_id: row.runtime_id,
     name: row.name,
-    bot_id: row.bot_id,
-    secret_ref_id: row.settings.secret_ref_id ?? '',
+    channel_type: row.channel_type,
+    secret_ref_id: row.secret_ref_id ?? '',
     allowFromText: row.settings.allow_from.join('\n'),
-    ack_message: row.settings.ack_message,
-    allow_empty_mention: row.settings.allow_empty_mention,
-    group_policy: row.settings.group_policy,
+    settings: { ...row.settings },
   })
   formErrors.value = {}
   dialogVisible.value = true
 }
 
-async function save(): Promise<void> {
-  const input: ChannelInput = {
-    runtime_id: form.runtime_id,
-    name: form.name.trim(),
-    bot_id: form.bot_id.trim(),
-    enabled: editing.value?.enabled ?? true,
-    settings: {
-      secret_ref_id: form.secret_ref_id || null,
-      allow_from: form.allowFromText.split('\n').map((s) => s.trim()).filter(Boolean),
-      ack_message: form.ack_message,
-      allow_empty_mention: form.allow_empty_mention,
-      group_policy: form.group_policy,
-    },
+/** 仅校验不保存（UI-10「验证」交互） */
+function validateOnly(): void {
+  formErrors.value = validateChannelForm(form.name, buildSettings())
+  if (Object.keys(formErrors.value).length === 0) {
+    ElMessage.success('校验通过：白名单 fail-closed、字段范围均符合 §6.4')
   }
-  const errors = validateChannelForm(input)
+}
+
+async function save(): Promise<void> {
+  const settings = buildSettings()
+  const errors = validateChannelForm(form.name, settings)
   formErrors.value = errors
   if (Object.keys(errors).length > 0) return
+  const input: ChannelInput = {
+    name: form.name.trim(),
+    channel_type: form.channel_type,
+    settings,
+    secret_ref_id: form.secret_ref_id || null,
+  }
   saving.value = true
   try {
     if (editing.value) {
       await channelsApi.update(editing.value.id, input, { ifMatch: editing.value.etag })
-      ElMessage.success('Channel 已更新')
+      ElMessage.success('Channel 已更新（绑定 Runtime 需经配置版本发布生效）')
     } else {
       await channelsApi.create(input)
       ElMessage.success('Channel 已创建（开发期为 Mock 企微网关）')
@@ -119,21 +161,13 @@ async function save(): Promise<void> {
   }
 }
 
-async function toggleEnabled(row: Channel): Promise<void> {
-  try {
-    await channelsApi.update(row.id, { enabled: !row.enabled }, { ifMatch: row.etag })
-    ElMessage.success(row.enabled ? '已停用' : '已启用')
-    await list.reload()
-  } catch (e) {
-    ElMessage.error(errorMessage(e))
-  }
-}
-
 async function remove(row: Channel): Promise<void> {
   try {
-    await ElMessageBox.confirm(`确认删除 Channel「${row.name}」？`, '删除 Channel', {
-      type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消',
-    })
+    await ElMessageBox.confirm(
+      `确认删除 Channel「${row.name}」？被配置版本引用时将拒绝删除。`,
+      '删除 Channel',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+    )
   } catch {
     return
   }
@@ -142,39 +176,11 @@ async function remove(row: Channel): Promise<void> {
     ElMessage.success('已删除')
     await list.reload()
   } catch (e) {
-    ElMessage.error(errorMessage(e))
-  }
-}
-
-// --- 测试消息 ----------------------------------------------------------------
-const testVisible = ref(false)
-const testTarget = ref<Channel | null>(null)
-const testText = ref('你好，这是一条控制台测试消息')
-const testSending = ref(false)
-const testResult = ref<TestMessageResult | null>(null)
-const testError = ref<string | null>(null)
-
-function openTest(row: Channel): void {
-  testTarget.value = row
-  testResult.value = null
-  testError.value = null
-  testVisible.value = true
-}
-
-async function sendTest(): Promise<void> {
-  if (!testTarget.value) return
-  if (!testText.value.trim()) {
-    testError.value = '请输入测试消息内容'
-    return
-  }
-  testSending.value = true
-  testError.value = null
-  try {
-    testResult.value = await channelsApi.sendTestMessage(testTarget.value.id, { text: testText.value.trim() })
-  } catch (e) {
-    testError.value = errorMessage(e)
-  } finally {
-    testSending.value = false
+    if (e instanceof ApiError && e.code === 'IN_USE') {
+      ElMessage.error('该 Channel 仍被配置版本引用，请先解除绑定')
+    } else {
+      ElMessage.error(errorMessage(e))
+    }
   }
 }
 </script>
@@ -185,7 +191,8 @@ async function sendTest(): Promise<void> {
       <div>
         <h2 class="fa-page-title">企微 Channel</h2>
         <p class="fa-page-desc">
-          企业微信智能机器人接入：身份白名单（fail-closed）、群策略、ACK 文案；Bot Secret 只写不读回（GW / SEC-004）
+          企业微信智能机器人接入：身份白名单（fail-closed）、@ 触发策略、ACK 文案、Session 隔离；
+          Bot Secret 只写不读回（WC / SEC-004）。Channel 经配置版本绑定到 Runtime。
         </p>
       </div>
       <el-button v-if="canEdit" type="primary" @click="openCreate">新建 Channel</el-button>
@@ -194,50 +201,58 @@ async function sendTest(): Promise<void> {
     <PageState
       :loading="list.loading.value"
       :error="list.error.value"
-      :error-code="list.errorCode.value"
       :empty="list.isEmpty.value"
       empty-text="暂无 Channel"
       @retry="list.reload"
     >
       <el-table :data="list.data.value?.items ?? []" stripe>
-        <el-table-column prop="name" label="名称" min-width="130" />
-        <el-table-column prop="runtime_name" label="Runtime" min-width="140" />
-        <el-table-column prop="bot_id" label="Bot ID" min-width="140">
-          <template #default="{ row }"><span class="fa-mono">{{ row.bot_id }}</span></template>
+        <el-table-column prop="name" label="名称" min-width="150" />
+        <el-table-column label="类型" width="100">
+          <template #default="{ row }">{{ CHANNEL_TYPE_LABELS[(row as Channel).channel_type] }}</template>
+        </el-table-column>
+        <el-table-column label="Bot / Corp ID" min-width="170">
+          <template #default="{ row }">
+            <div class="fa-mono">{{ (row as Channel).settings.bot_id }}</div>
+            <div class="fa-muted fa-mono">{{ (row as Channel).settings.corp_id }}</div>
+          </template>
         </el-table-column>
         <el-table-column label="白名单" width="100">
           <template #default="{ row }">
-            <el-tooltip :content="row.settings.allow_from.join(', ') || '空（拒绝所有）'" placement="top">
-              <span>{{ row.settings.allow_from.length }} 个身份</span>
+            <el-tooltip :content="(row as Channel).settings.allow_from.join(', ') || '空（拒绝所有）'" placement="top">
+              <span>{{ (row as Channel).settings.allow_from.length }} 个身份</span>
             </el-tooltip>
           </template>
         </el-table-column>
-        <el-table-column label="群策略" width="110">
+        <el-table-column label="消息策略" min-width="150">
           <template #default="{ row }">
-            {{ row.settings.group_policy === 'mention' ? '仅 @ 触发' : row.settings.group_policy === 'all' ? '全部消息' : '禁用群聊' }}
+            <div>{{ (row as Channel).settings.mention_required ? '群聊需 @ 触发' : '群聊全部消息' }}</div>
+            <div class="fa-muted">
+              隔离：{{ (row as Channel).settings.session_isolation === 'per_user' ? '按用户' : '按会话' }}
+            </div>
           </template>
         </el-table-column>
-        <el-table-column label="Secret" width="120">
+        <el-table-column label="Secret" width="150">
           <template #default="{ row }">
-            <span class="fa-muted">{{ row.settings.secret_ref_id ? '已配置（掩码）' : '未配置' }}</span>
+            <span v-if="(row as Channel).secret_ref_id" class="fa-mono">
+              {{ (row as Channel).secret_name ?? '已配置' }}（掩码）
+            </span>
+            <span v-else class="fa-muted">未配置</span>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="90">
+        <el-table-column label="连接状态" width="100">
           <template #default="{ row }">
-            <el-tag :type="row.enabled ? 'success' : 'info'" size="small">{{ row.enabled ? '启用' : '停用' }}</el-tag>
+            <el-tag :type="CONNECTION_DISPLAY[(row as Channel).connection_status].tag" size="small">
+              {{ CONNECTION_DISPLAY[(row as Channel).connection_status].label }}
+            </el-tag>
           </template>
         </el-table-column>
         <el-table-column label="更新时间" width="170">
-          <template #default="{ row }">{{ formatDateTime(row.updated_at) }}</template>
+          <template #default="{ row }">{{ formatDateTime((row as Channel).updated_at) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="240" fixed="right">
+        <el-table-column label="操作" width="130" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="canTest" link type="primary" @click="openTest((row as Channel))">测试消息</el-button>
-            <el-button v-if="canEdit" link type="primary" @click="openEdit((row as Channel))">编辑</el-button>
-            <el-button v-if="canEdit" link :type="row.enabled ? 'warning' : 'success'" @click="toggleEnabled((row as Channel))">
-              {{ row.enabled ? '停用' : '启用' }}
-            </el-button>
-            <el-button v-if="canEdit" link type="danger" @click="remove((row as Channel))">删除</el-button>
+            <el-button v-if="canEdit" link type="primary" @click="openEdit(row as Channel)">编辑</el-button>
+            <el-button v-if="canEdit" link type="danger" @click="remove(row as Channel)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -252,73 +267,71 @@ async function sendTest(): Promise<void> {
     </PageState>
 
     <!-- 新建 / 编辑 -->
-    <el-dialog v-model="dialogVisible" :title="editing ? '编辑 Channel' : '新建 Channel'" width="640px" destroy-on-close>
+    <el-dialog v-model="dialogVisible" :title="editing ? '编辑 Channel' : '新建 Channel'" width="680px" destroy-on-close>
+      <el-alert
+        type="info"
+        :closable="false"
+        title="保存仅更新 Channel 定义；对 Runtime 生效需在配置版本中绑定并发布（草稿不影响线上）"
+        style="margin-bottom: 12px"
+      />
       <el-form label-width="140px">
-        <el-form-item label="绑定 Runtime" required :error="formErrors.runtime_id">
-          <el-select v-model="form.runtime_id" filterable style="width: 100%" :disabled="!!editing">
-            <el-option v-for="r in runtimes" :key="r.id" :label="r.name" :value="r.id" />
-          </el-select>
-        </el-form-item>
         <el-form-item label="名称" required :error="formErrors.name">
           <el-input v-model="form.name" maxlength="100" />
         </el-form-item>
+        <el-form-item label="渠道类型">
+          <el-select v-model="form.channel_type" style="width: 100%">
+            <el-option label="企业微信" value="wecom" />
+            <el-option label="Web" value="web" />
+            <el-option label="CLI" value="cli" />
+            <el-option label="其他" value="other" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="Bot ID" required :error="formErrors.bot_id">
-          <el-input v-model="form.bot_id" placeholder="企微智能机器人 ID" class="fa-mono" />
+          <el-input v-model="form.settings.bot_id" placeholder="企微智能机器人 ID" class="fa-mono" />
+        </el-form-item>
+        <el-form-item label="Corp ID">
+          <el-input v-model="form.settings.corp_id" placeholder="企业 ID" class="fa-mono" />
         </el-form-item>
         <el-form-item label="Bot Secret">
           <el-select v-model="form.secret_ref_id" clearable placeholder="选择 Secret 引用（只写不读回）" style="width: 100%">
             <el-option v-for="s in secrets" :key="s.id" :label="s.name" :value="s.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="身份白名单" :error="formErrors['settings.allow_from']">
+        <el-form-item label="身份白名单" required :error="formErrors.allow_from">
           <el-input
             v-model="form.allowFromText"
             type="textarea"
             :rows="3"
-            placeholder="每行一个 userid / 邮箱；为空时拒绝所有消息（fail-closed）"
+            placeholder="每行一个 userid / 群 ID；为空时拒绝所有消息（fail-closed，禁止通配符 *）"
             class="fa-mono"
           />
         </el-form-item>
-        <el-form-item label="ACK 文案" :error="formErrors['settings.ack_message']">
-          <el-input v-model="form.ack_message" maxlength="200" show-word-limit />
+        <el-form-item label="群聊 @ 触发">
+          <el-switch v-model="form.settings.mention_required" />
+          <span class="fa-muted" style="margin-left: 8px">开启后群聊仅响应 @ 机器人的消息（WC-003）</span>
         </el-form-item>
-        <el-form-item label="群聊策略">
-          <el-radio-group v-model="form.group_policy">
-            <el-radio value="mention">仅 @ 触发</el-radio>
-            <el-radio value="all">全部消息</el-radio>
-            <el-radio value="disabled">禁用群聊</el-radio>
+        <el-form-item label="ACK 文案" :error="formErrors.ack_message">
+          <el-input v-model="form.settings.ack_message" maxlength="200" show-word-limit />
+          <div class="fa-muted">即时确认不代表任务执行成功（WC-004）</div>
+        </el-form-item>
+        <el-form-item label="Session 隔离">
+          <el-radio-group v-model="form.settings.session_isolation">
+            <el-radio value="per_user">按用户</el-radio>
+            <el-radio value="per_conversation">按会话（群）</el-radio>
           </el-radio-group>
         </el-form-item>
-        <el-form-item label="允许空 @">
-          <el-switch v-model="form.allow_empty_mention" />
-          <span class="fa-muted" style="margin-left: 8px">允许仅 @ 机器人不带文本的消息</span>
+        <el-form-item label="最大消息长度" :error="formErrors.max_message_length">
+          <el-input-number v-model="form.settings.max_message_length" :min="1" :max="20000" :step="256" />
+          <span class="fa-muted" style="margin-left: 8px">超长消息按企微协议限制分段（WC-005）</span>
+        </el-form-item>
+        <el-form-item label="发送失败重试" :error="formErrors.retry_max">
+          <el-input-number v-model="form.settings.retry_max" :min="0" :max="10" />
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button @click="validateOnly">仅校验</el-button>
         <el-button type="primary" :loading="saving" @click="save">保存</el-button>
-      </template>
-    </el-dialog>
-
-    <!-- 测试消息 -->
-    <el-dialog v-model="testVisible" :title="`测试消息：${testTarget?.name ?? ''}`" width="520px">
-      <el-alert type="info" :closable="false" title="开发期通过 Mock 企微网关发送，不会触达真实企业微信" style="margin-bottom: 12px" />
-      <el-input v-model="testText" type="textarea" :rows="3" placeholder="测试消息内容" />
-      <div v-if="testSending" v-loading="true" style="min-height: 60px; margin-top: 12px" />
-      <template v-else>
-        <el-alert v-if="testError" type="error" :title="testError" :closable="false" style="margin-top: 12px" />
-        <el-alert
-          v-if="testResult"
-          :type="testResult.accepted ? 'success' : 'error'"
-          :title="testResult.accepted ? '网关已接受' : '网关拒绝'"
-          :description="`${testResult.message}（延迟 ${formatDurationMs(testResult.latency_ms)}）`"
-          :closable="false"
-          style="margin-top: 12px"
-        />
-      </template>
-      <template #footer>
-        <el-button @click="testVisible = false">关闭</el-button>
-        <el-button type="primary" :loading="testSending" @click="sendTest">发送</el-button>
       </template>
     </el-dialog>
   </div>
