@@ -9,6 +9,7 @@ import type {
   AuditEvent,
   AuthMe,
   Backup,
+  Canary,
   Channel,
   ConfigBody,
   ConfigTemplate,
@@ -567,6 +568,8 @@ export async function initConfigVersions(): Promise<void> {
 
 export const operations: Operation[] = []
 export const tests: TestRun[] = []
+/** 灰度发布（镜像后端 canary_service：pilot → 25% → 50% → 100% → succeeded） */
+export const canaries: Canary[] = []
 export const auditEvents: AuditEvent[] = []
 export const backups: Backup[] = [
   { id: 'bk-001', status: 'succeeded', size_bytes: 4_812_331, file_path: '/var/backups/flash-agent/fa-20260718.db.gz', checksum: '9f2c…mock', error_message: null, started_at: hoursAgo(20), completed_at: hoursAgo(19.9) },

@@ -9,6 +9,7 @@
  */
 import { http } from 'msw'
 import type {
+  GroupCanaryRequest,
   ChannelInput,
   ConfigBody,
   CreateArtifactRequest,
@@ -37,6 +38,7 @@ import { registerEnrollmentToken } from './device'
 import { API, auditSuccess, fail, guarded, ok, paginate } from '../helpers'
 import {
   artifacts,
+  canaries,
   channels,
   configVersions,
   mcpServers,
@@ -255,6 +257,87 @@ export const resourceHandlers = [
     runtimeGroups.splice(idx, 1)
     auditSuccess(ctx, 'runtime_group.delete', 'runtime_group', group.id, {}, group.name)
     return ok({ ok: true }, ctx.requestId)
+  })),
+
+  // --- Canary（镜像后端 canary_service：pilot → 25% → 50% → 100% → succeeded） ----
+  http.post(`${API}/runtime-groups/:id/canary`, guarded('runtimes:write', async (ctx, { params, request }) => {
+    const group = runtimeGroups.find((g) => g.id === params.id)
+    if (!group) return fail(404, 'NOT_FOUND', '分组不存在')
+    const body = (await request.json()) as GroupCanaryRequest
+    const version = configVersions.find((v) => v.id === body.config_version_id)
+    if (!version) return fail(404, 'NOT_FOUND', '配置版本不存在')
+    if (version.status !== 'published') return fail(409, 'VERSION_NOT_PUBLISHED', '灰度要求配置版本已发布')
+    if (canaries.some((c) => c.group_id === group.id && !['succeeded', 'failed', 'stopped'].includes(c.status)))
+      return fail(409, 'CANARY_ACTIVE', '该分组已有进行中的灰度')
+    const members = runtimes.filter((r) => (r.group_ids ?? []).includes(group.id))
+    if (members.length === 0) return fail(409, 'EMPTY_GROUP', '分组内没有 Runtime')
+    const pilot = body.pilot_runtime_id
+      ? members.find((r) => r.id === body.pilot_runtime_id)
+      : members.find((r) => r.status === 'online') ?? members[0]
+    if (!pilot) return fail(404, 'NOT_FOUND', '试点 Runtime 不在该分组内')
+    pilot.desired_version_id = version.id
+    pilot.applied_version_id = version.id
+    pilot.config_status = 'applied'
+    const canary = {
+      id: nextId('canary'),
+      group_id: group.id,
+      config_version_id: version.id,
+      pilot_runtime_id: pilot.id,
+      phase: 'pilot',
+      status: 'in_progress',
+      members: members.map((r) => r.id),
+      member_count: members.length,
+      applied_count: 1,
+      results: { [pilot.id]: { status: 'applied', reason: null } },
+      stop_reason: null,
+      created_at: nowIso(),
+      updated_at: nowIso(),
+    }
+    canaries.push(canary)
+    auditSuccess(ctx, 'canary.create', 'canary', canary.id, { group_id: group.id, config_version_id: version.id }, group.name)
+    return ok(canary, ctx.requestId)
+  })),
+
+  http.get(`${API}/canary/:id`, guarded('runtimes:read', async ({ requestId }, { params }) => {
+    const canary = canaries.find((c) => c.id === params.id)
+    if (!canary) return fail(404, 'NOT_FOUND', '灰度不存在')
+    return ok(canary, requestId)
+  })),
+
+  http.post(`${API}/canary/:id/advance`, guarded('runtimes:write', async (ctx, { params }) => {
+    const canary = canaries.find((c) => c.id === params.id)
+    if (!canary) return fail(404, 'NOT_FOUND', '灰度不存在')
+    if (['succeeded', 'failed', 'stopped'].includes(canary.status))
+      return fail(409, 'CANARY_TERMINAL', '灰度已结束，不可推进')
+    const phases = ['pilot', '25%', '50%', '100%']
+    const nextPhase = phases[phases.indexOf(canary.phase) + 1] ?? 'succeeded'
+    const targetCount = nextPhase === '25%' ? Math.max(1, Math.ceil(canary.member_count * 0.25))
+      : nextPhase === '50%' ? Math.max(1, Math.ceil(canary.member_count * 0.5))
+      : canary.member_count
+    const version = configVersions.find((v) => v.id === canary.config_version_id)
+    const results = canary.results ?? (canary.results = {})
+    const appliedIds = Object.keys(results)
+    for (const rid of canary.members ?? []) {
+      if (appliedIds.includes(rid) || appliedIds.length >= targetCount) continue
+      const rt = runtimes.find((r) => r.id === rid)
+      if (!rt) continue
+      if (version) {
+        rt.desired_version_id = version.id
+        rt.applied_version_id = version.id
+        rt.config_status = 'applied'
+      }
+      appliedIds.push(rid)
+      results[rid] = { status: 'applied', reason: null }
+    }
+    canary.phase = nextPhase
+    canary.applied_count = appliedIds.length
+    if (nextPhase === 'succeeded' || canary.applied_count >= canary.member_count) {
+      canary.phase = 'succeeded'
+      canary.status = 'succeeded'
+    }
+    canary.updated_at = nowIso()
+    auditSuccess(ctx, 'canary.advance', 'canary', canary.id, { phase: canary.phase })
+    return ok(canary, ctx.requestId)
   })),
 
   // --- Provider Presets ---------------------------------------------------------

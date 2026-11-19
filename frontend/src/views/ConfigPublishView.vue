@@ -1,7 +1,21 @@
 <script setup lang="ts">
-/** UI-08 / UI-13 配置版本管理：创建草稿 → JSON 编辑 → 校验 → Compare → 发布（预览：差异+影响范围+变更类型+灰度策略）→ Rollback
- *  发布生成 config_apply Job，JobProgressPanel 跟踪至终态（§6.3）。 */
-import { onMounted, reactive, ref, watch } from 'vue'
+/** UI-08 / UI-13 配置版本管理：创建草稿 → JSON 编辑（If-Match）→ 校验 → Compare → 发布 → 灰度（Canary）→ Rollback
+ *
+ * 契约对齐（B-05 / M-06 / M-04）：
+ * - 列表 GET /config-versions 仅 page/page_size/template_id；status 过滤为当前页内存过滤。
+ * - ConfigVersionOut lean：无 template_name/scope_name/created_by_name —— 由 template_id 关联模板推导展示。
+ * - 创建 ConfigVersionCreate {template_id, body, change_summary}（无 base_version_id；「基于版本」仅本地预填 JSON）。
+ * - 校验 ValidationOut {valid, errors:string[]}（无 ok/warnings/change_type；变更类型在 apply 时由后端 change_class 判定，
+ *   预览中的分类为前端预估，明确标注）。
+ * - 发布 POST /config-versions/{id}/publish 无请求体 → PublishOut {version, affected_runtime_ids}；
+ *   目标由模板作用域推导（global/group/runtime），无 :preview 端点 —— 预览用真实 diff + 本地目标推导。
+ * - 灰度 POST /runtime-groups/{id}/canary（CanaryCreate，要求版本已 published）→ CanaryOut；
+ *   推进 POST /canary/{id}/advance；状态 GET /canary/{id}。
+ * - 回滚 POST /runtimes/{id}/config:rollback → ConfigRollbackOut.operation_id → JobProgressPanel。
+ * - 后端缺口显式降级：GET/DELETE /config-versions/{id}（单条详情/删除）、:preview。
+ *   滚动/立即策略与 dry-run 属 per-runtime config:apply（Runtime 详情页执行）。
+ */
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { configApi } from '@/api/modules/config'
@@ -11,14 +25,14 @@ import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
 import { CONFIG_VERSION_DISPLAY } from '@/utils/stateMachine'
-import { CHANGE_TYPE_LABELS } from '@/utils/configChange'
+import { CHANGE_TYPE_LABELS, CHANGE_TYPE_DESCRIPTIONS, classifyConfigChange } from '@/utils/configChange'
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import DiffViewer from '@/components/DiffViewer.vue'
 import JobProgressPanel from '@/components/JobProgressPanel.vue'
 import type {
-  ChangeType, ConfigPreview, ConfigTemplate, ConfigVersion, ConfigVersionStatus, DeploymentStrategy,
-  Page, PublishResult, RuntimeInfo, ValidateResult,
+  Canary, ChangeType, ConfigBody, ConfigTemplate, ConfigVersion, ConfigVersionStatus,
+  Page, PublishResult, RuntimeConfigDiff, RuntimeInfo, ValidateResult,
 } from '@/api/types'
 
 const auth = useAuthStore()
@@ -39,13 +53,30 @@ const groups = ref<Array<{ id: string; name: string }>>([])
 const list = useAsyncData<Page<ConfigVersion>>(
   () => configApi.versions.list({
     page: page.value, page_size: pageSize.value,
-    status: statusFilter.value || undefined,
     template_id: templateFilter.value || undefined,
-    sort_by: 'created_at', sort_order: 'desc',
   }),
   (p) => p.items.length === 0,
 )
-watch([statusFilter, templateFilter], () => { page.value = 1; void list.reload() })
+/** 后端列表无 status 参数 —— 当前页内存过滤（明示） */
+const visibleVersions = computed(() =>
+  (list.data.value?.items ?? []).filter((v) => !statusFilter.value || v.status === statusFilter.value),
+)
+watch([templateFilter], () => { page.value = 1; void list.reload() })
+
+const templateById = computed(() => new Map(templates.value.map((t) => [t.id, t])))
+function templateName(v: ConfigVersion): string {
+  return templateById.value.get(v.template_id)?.name ?? v.template_id
+}
+const SCOPE_TYPE_LABEL: Record<string, string> = { global: '全局', runtime_group: '分组', runtime: 'Runtime' }
+function scopeText(v: ConfigVersion): string {
+  const tpl = templateById.value.get(v.template_id)
+  if (!tpl) return '—'
+  if (tpl.scope_type === 'global') return '全局'
+  if (tpl.scope_type === 'runtime_group') {
+    return `分组：${groups.value.find((g) => g.id === tpl.scope_id)?.name ?? tpl.scope_id}`
+  }
+  return `Runtime：${runtimes.value.find((r) => r.id === tpl.scope_id)?.name ?? tpl.scope_id}`
+}
 
 async function loadRefs(): Promise<void> {
   try {
@@ -62,36 +93,42 @@ async function loadRefs(): Promise<void> {
 // --- 创建草稿 ----------------------------------------------------------------
 const createVisible = ref(false)
 const creating = ref(false)
-const createForm = reactive({ template_id: '', change_summary: '', base_version_id: '' })
+const createForm = reactive({ template_id: '', change_summary: '' })
+/** 「基于版本」仅本地预填 JSON（ConfigVersionCreate 无 base_version_id 字段） */
+const baseVersionId = ref('')
+const baseOptions = ref<ConfigVersion[]>([])
 const createJson = ref('')
 const createJsonError = ref<string | null>(null)
+
+async function loadBaseOptions(): Promise<void> {
+  if (!createForm.template_id) { baseOptions.value = []; return }
+  try {
+    baseOptions.value = (await configApi.versions.list({ template_id: createForm.template_id, page_size: 100 })).items
+  } catch { baseOptions.value = [] }
+}
 
 async function openCreate(): Promise<void> {
   createForm.template_id = templates.value[0]?.id ?? ''
   createForm.change_summary = ''
-  createForm.base_version_id = ''
+  baseVersionId.value = ''
   createJsonError.value = null
-  await fillCreateJson()
+  await loadBaseOptions()
+  fillCreateJson()
   createVisible.value = true
 }
 
-async function fillCreateJson(): Promise<void> {
-  if (createForm.base_version_id) {
-    try {
-      const base = await configApi.versions.get(createForm.base_version_id)
-      createJson.value = JSON.stringify(base.body, null, 2)
-      return
-    } catch (e) { ElMessage.error(errorMessage(e)) }
-  }
-  const tpl = templates.value.find((t) => t.id === createForm.template_id)
+function fillCreateJson(): void {
+  const base = baseOptions.value.find((v) => v.id === baseVersionId.value)
+  if (base) { createJson.value = JSON.stringify(base.body, null, 2); return }
+  const tpl = templateById.value.get(createForm.template_id)
   createJson.value = tpl ? JSON.stringify(tpl.body, null, 2) : ''
 }
 
 async function submitCreate(): Promise<void> {
   createJsonError.value = null
-  let body: unknown
+  let body: ConfigBody
   try {
-    body = JSON.parse(createJson.value)
+    body = JSON.parse(createJson.value) as ConfigBody
   } catch (e) {
     createJsonError.value = `JSON 解析失败：${errorMessage(e)}`
     return
@@ -104,10 +141,8 @@ async function submitCreate(): Promise<void> {
   try {
     const created = await configApi.versions.create({
       template_id: createForm.template_id,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      body: body as any,
+      body,
       change_summary: createForm.change_summary.trim(),
-      base_version_id: createForm.base_version_id || undefined,
     })
     ElMessage.success(`草稿 v${created.version_no} 已创建`)
     createVisible.value = false
@@ -119,7 +154,7 @@ async function submitCreate(): Promise<void> {
   }
 }
 
-// --- JSON 编辑（仅草稿） -------------------------------------------------------
+// --- JSON 编辑（仅草稿，If-Match=etag/body_sha256） ----------------------------
 const editVisible = ref(false)
 const editVersion = ref<ConfigVersion | null>(null)
 const editJson = ref('')
@@ -138,9 +173,9 @@ function openEdit(v: ConfigVersion): void {
 async function submitEdit(): Promise<void> {
   if (!editVersion.value) return
   editJsonError.value = null
-  let body: unknown
+  let body: ConfigBody
   try {
-    body = JSON.parse(editJson.value)
+    body = JSON.parse(editJson.value) as ConfigBody
   } catch (e) {
     editJsonError.value = `JSON 解析失败：${errorMessage(e)}`
     return
@@ -149,16 +184,15 @@ async function submitEdit(): Promise<void> {
   try {
     await configApi.versions.update(
       editVersion.value.id,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      { body: body as any, change_summary: editSummary.value },
-      { ifMatch: editVersion.value.etag },
+      { body, change_summary: editSummary.value },
+      editVersion.value.etag,
     )
     ElMessage.success('草稿已保存')
     editVisible.value = false
     await list.reload()
   } catch (e) {
-    if (e instanceof ApiError && e.code === 'ETAG_MISMATCH') {
-      ElMessage.error('版本已被他人修改，请刷新后重试')
+    if (e instanceof ApiError && (e.code === 'ETAG_MISMATCH' || e.status === 409 || e.status === 428)) {
+      ElMessage.error('版本已被他人修改或缺少 If-Match，请刷新后重试')
       await list.reload()
       editVisible.value = false
     } else {
@@ -169,7 +203,7 @@ async function submitEdit(): Promise<void> {
   }
 }
 
-// --- 校验 -------------------------------------------------------------------
+// --- 校验（ValidationOut {valid, errors:string[]}） ----------------------------
 const validateVisible = ref(false)
 const validateTarget = ref<ConfigVersion | null>(null)
 const validateResult = ref<ValidateResult | null>(null)
@@ -191,32 +225,29 @@ async function runValidate(v: ConfigVersion): Promise<void> {
   }
 }
 
-// --- Compare ----------------------------------------------------------------
+// --- Compare（单条 GET 为后端缺口：从列表数据取 body；diff 走真实端点） ----------
 const compareVisible = ref(false)
 const compareLeftId = ref('')
 const compareRightId = ref('')
-const compareLeft = ref<ConfigVersion | null>(null)
-const compareRight = ref<ConfigVersion | null>(null)
+const compareDiff = ref<RuntimeConfigDiff | null>(null)
 const compareLoading = ref(false)
+const compareLeft = computed(() => (list.data.value?.items ?? []).find((v) => v.id === compareLeftId.value) ?? null)
+const compareRight = computed(() => (list.data.value?.items ?? []).find((v) => v.id === compareRightId.value) ?? null)
 
-async function openCompare(v: ConfigVersion): Promise<void> {
-  const all = (await configApi.versions.list({ template_id: v.template_id, page_size: 100 })).items
-  compareLeftId.value = all.find((x) => x.status === 'published' && x.id !== v.id)?.id ?? all[all.length - 1]?.id ?? ''
+function openCompare(v: ConfigVersion): void {
+  const all = list.data.value?.items ?? []
+  compareLeftId.value = all.find((x) => x.status === 'published' && x.id !== v.id)?.id ?? all.find((x) => x.id !== v.id)?.id ?? ''
   compareRightId.value = v.id
+  compareDiff.value = null
   compareVisible.value = true
-  await loadCompare()
+  void loadCompare()
 }
 
 async function loadCompare(): Promise<void> {
-  if (!compareLeftId.value || !compareRightId.value) return
+  if (!compareLeftId.value || !compareRightId.value || compareLeftId.value === compareRightId.value) return
   compareLoading.value = true
   try {
-    const [l, r] = await Promise.all([
-      configApi.versions.get(compareLeftId.value),
-      configApi.versions.get(compareRightId.value),
-    ])
-    compareLeft.value = l
-    compareRight.value = r
+    compareDiff.value = await configApi.versions.diff(compareLeftId.value, compareRightId.value)
   } catch (e) {
     ElMessage.error(errorMessage(e))
   } finally {
@@ -224,79 +255,74 @@ async function loadCompare(): Promise<void> {
   }
 }
 
-// --- 发布（UI-13 预览 + 灰度策略） ----------------------------------------------
+// --- 发布（UI-13：目标由模板作用域推导 + 真实 diff 预览 + 前端变更分类预估） ------
 const publishVisible = ref(false)
 const publishVersion = ref<ConfigVersion | null>(null)
-const publishForm = reactive({
-  target_mode: 'runtime' as 'runtime' | 'group',
-  group_id: '',
-  target_runtime_ids: [] as string[],
-  strategy: 'canary' as DeploymentStrategy,
-  dry_run: false,
-})
-const preview = ref<ConfigPreview | null>(null)
-const previewLoading = ref(false)
 const publishing = ref(false)
 const publishResult = ref<PublishResult | null>(null)
-const publishJobId = ref<string | null>(null)
+const templateVersions = ref<ConfigVersion[]>([])
+const realDiff = ref<RuntimeConfigDiff | null>(null)
+const diffLoading = ref(false)
 
-const STRATEGY_LABEL: Record<DeploymentStrategy, string> = {
-  canary: '灰度（Canary）',
-  rolling: '滚动（Rolling）',
-  all_at_once: '全量一次',
-}
+const publishTpl = computed(() =>
+  publishVersion.value ? templateById.value.get(publishVersion.value.template_id) ?? null : null,
+)
+/** 发布目标：按模板作用域从真实 Runtime 列表推导（与后端 publish_version 同逻辑） */
+const publishTargets = computed<RuntimeInfo[]>(() => {
+  const tpl = publishTpl.value
+  if (!tpl) return []
+  if (tpl.scope_type === 'runtime') return runtimes.value.filter((r) => r.id === tpl.scope_id)
+  if (tpl.scope_type === 'runtime_group') return runtimes.value.filter((r) => (r.group_ids ?? []).includes(tpl.scope_id))
+  return runtimes.value
+})
+/** 同模板最新已发布版本（对比基线） */
+const baselineVersion = computed(() =>
+  templateVersions.value
+    .filter((v) => v.status === 'published' && v.id !== publishVersion.value?.id)
+    .sort((a, b) => b.version_no - a.version_no)[0] ?? null,
+)
+/** 变更分类为前端预估（后端在 apply 时返回 change_class） */
+const changeEstimate = computed(() => {
+  if (!publishVersion.value || !baselineVersion.value) return null
+  return classifyConfigChange(baselineVersion.value.body as ConfigBody, publishVersion.value.body as ConfigBody)
+})
 const CHANGE_TYPE_TAG: Record<ChangeType, 'success' | 'warning' | 'danger'> = {
   hot_reload: 'success',
   component_restart: 'warning',
   container_recreate: 'danger',
 }
 
-function openPublish(v: ConfigVersion): void {
+async function openPublish(v: ConfigVersion): Promise<void> {
   publishVersion.value = v
-  publishForm.target_mode = v.scope_type === 'runtime_group' ? 'group' : 'runtime'
-  publishForm.group_id = v.scope_type === 'runtime_group' ? v.scope_id : ''
-  publishForm.target_runtime_ids = v.scope_type === 'runtime' ? [v.scope_id] : []
-  publishForm.strategy = 'canary'
-  publishForm.dry_run = false
-  preview.value = null
   publishResult.value = null
-  publishJobId.value = null
+  realDiff.value = null
   publishVisible.value = true
-}
-
-async function runPreview(): Promise<void> {
-  if (!publishVersion.value) return
-  previewLoading.value = true
   try {
-    preview.value = await configApi.versions.preview(publishVersion.value.id, {
-      group_id: publishForm.target_mode === 'group' ? publishForm.group_id || undefined : undefined,
-      target_runtime_ids: publishForm.target_mode === 'runtime' ? publishForm.target_runtime_ids : undefined,
-    })
-  } catch (e) {
-    ElMessage.error(errorMessage(e))
-  } finally {
-    previewLoading.value = false
+    templateVersions.value = (await configApi.versions.list({ template_id: v.template_id, page_size: 100 })).items
+  } catch { templateVersions.value = [] }
+  const baseline = baselineVersion.value
+  if (baseline) {
+    diffLoading.value = true
+    try {
+      realDiff.value = await configApi.versions.diff(baseline.id, v.id)
+    } catch (e) {
+      ElMessage.error(errorMessage(e))
+    } finally {
+      diffLoading.value = false
+    }
   }
 }
 
 async function submitPublish(): Promise<void> {
   if (!publishVersion.value) return
-  if (!preview.value) {
-    ElMessage.warning('请先点击「预览影响范围」确认差异后再发布')
+  if (publishTargets.value.length === 0) {
+    ElMessage.warning('模板作用域内没有可用 Runtime，无法发布')
     return
   }
-  if (publishForm.target_mode === 'group' && !publishForm.group_id) {
-    ElMessage.warning('请选择目标分组')
-    return
-  }
-  if (publishForm.target_mode === 'runtime' && publishForm.target_runtime_ids.length === 0) {
-    ElMessage.warning('请选择至少一个目标 Runtime')
-    return
-  }
-  if (preview.value.change_type === 'container_recreate' && !publishForm.dry_run) {
+  if (changeEstimate.value?.change_type === 'container_recreate') {
     try {
       await ElMessageBox.confirm(
-        '该变更为「容器重建」级别：在途任务将被排空，Runtime 会短暂离线。确认继续发布？',
+        '前端预估该变更为「容器重建」级别（最终以后端 apply 判定为准）：在途任务将被排空，Runtime 会短暂离线。确认继续发布？',
         '高风险变更确认',
         { type: 'warning', confirmButtonText: '确认发布', cancelButtonText: '取消' },
       )
@@ -304,20 +330,9 @@ async function submitPublish(): Promise<void> {
   }
   publishing.value = true
   try {
-    const res = await configApi.versions.publish(publishVersion.value.id, {
-      target_runtime_ids: publishForm.target_mode === 'runtime' ? publishForm.target_runtime_ids : [],
-      group_id: publishForm.target_mode === 'group' ? publishForm.group_id : undefined,
-      strategy: publishForm.strategy,
-      dry_run: publishForm.dry_run,
-    })
-    publishResult.value = res
-    if (publishForm.dry_run) {
-      ElMessage.success(`Dry-run 完成：将影响 ${res.target_count} 个 Runtime（${CHANGE_TYPE_LABELS[res.change_type]}），未实际发布`)
-    } else {
-      ElMessage.success('发布已接受，Job 已创建')
-      publishJobId.value = res.operation_id
-      await list.reload()
-    }
+    publishResult.value = await configApi.versions.publish(publishVersion.value.id)
+    ElMessage.success(`发布成功，影响 ${publishResult.value.affected_runtime_ids.length} 个 Runtime`)
+    await list.reload()
   } catch (e) {
     ElMessage.error(errorMessage(e))
   } finally {
@@ -325,7 +340,72 @@ async function submitPublish(): Promise<void> {
   }
 }
 
-// --- 回滚（Runtime 级） --------------------------------------------------------
+// --- 灰度 Canary（仅分组作用域 + 已发布版本；真实端点） --------------------------
+const canaryVisible = ref(false)
+const canaryVersion = ref<ConfigVersion | null>(null)
+const canaryPilotId = ref('')
+const canary = ref<Canary | null>(null)
+const canaryBusy = ref(false)
+const canaryGroupId = computed(() => {
+  const v = canaryVersion.value
+  if (!v) return ''
+  const tpl = templateById.value.get(v.template_id)
+  return tpl?.scope_type === 'runtime_group' ? tpl.scope_id : ''
+})
+const canaryMembers = computed(() =>
+  runtimes.value.filter((r) => (r.group_ids ?? []).includes(canaryGroupId.value)),
+)
+const CANARY_TERMINAL = new Set(['succeeded', 'failed', 'stopped'])
+const canaryTerminal = computed(() => !!canary.value && CANARY_TERMINAL.has(canary.value.status))
+
+function openCanary(v: ConfigVersion): void {
+  canaryVersion.value = v
+  canaryPilotId.value = ''
+  canary.value = null
+  canaryVisible.value = true
+}
+
+async function startCanary(): Promise<void> {
+  if (!canaryVersion.value || !canaryGroupId.value) return
+  canaryBusy.value = true
+  try {
+    canary.value = await runtimesApi.groups.canary(canaryGroupId.value, {
+      config_version_id: canaryVersion.value.id,
+      pilot_runtime_id: canaryPilotId.value || undefined,
+    })
+    ElMessage.success('灰度已创建（pilot 阶段）')
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    canaryBusy.value = false
+  }
+}
+
+async function advanceCanary(): Promise<void> {
+  if (!canary.value) return
+  canaryBusy.value = true
+  try {
+    canary.value = await runtimesApi.canaryAdvance(canary.value.id)
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    canaryBusy.value = false
+  }
+}
+
+async function refreshCanary(): Promise<void> {
+  if (!canary.value) return
+  canaryBusy.value = true
+  try {
+    canary.value = await runtimesApi.canaryGet(canary.value.id)
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    canaryBusy.value = false
+  }
+}
+
+// --- 回滚（Runtime 级，ConfigRollbackOut.operation_id） -------------------------
 const rollbackVisible = ref(false)
 const rollbackForm = reactive({ runtime_id: '', target_version_id: '', reason: '' })
 const rollbackVersions = ref<ConfigVersion[]>([])
@@ -337,7 +417,11 @@ async function openRollback(v?: ConfigVersion): Promise<void> {
   rollbackForm.target_version_id = v?.status === 'published' ? v.id : ''
   rollbackForm.reason = ''
   rollbackJobId.value = null
-  rollbackVersions.value = (await configApi.versions.list({ status: 'published', page_size: 100 })).items
+  try {
+    // 后端列表无 status 参数 —— 内存过滤已发布版本
+    rollbackVersions.value = (await configApi.versions.list({ page_size: 100 })).items
+      .filter((x) => x.status === 'published')
+  } catch { rollbackVersions.value = [] }
   rollbackVisible.value = true
 }
 
@@ -353,7 +437,7 @@ async function submitRollback(): Promise<void> {
       reason: rollbackForm.reason.trim(),
     })
     ElMessage.success('回滚 Job 已创建')
-    rollbackJobId.value = op.id
+    rollbackJobId.value = op.operation_id
     await list.reload()
   } catch (e) {
     ElMessage.error(errorMessage(e))
@@ -362,39 +446,22 @@ async function submitRollback(): Promise<void> {
   }
 }
 
-// --- 删除草稿 ----------------------------------------------------------------
-async function removeDraft(v: ConfigVersion): Promise<void> {
-  try {
-    await ElMessageBox.confirm(`确认删除草稿 v${v.version_no}？`, '删除草稿', {
-      type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消',
-    })
-  } catch { return }
-  try {
-    await configApi.versions.remove(v.id)
-    ElMessage.success('已删除')
-    await list.reload()
-  } catch (e) {
-    ElMessage.error(errorMessage(e))
-  }
-}
-
-function changeTypeTag(t: ChangeType): 'success' | 'warning' | 'danger' {
-  return CHANGE_TYPE_TAG[t]
-}
-
 onMounted(async () => {
   await loadRefs()
   await list.reload()
   const qv = route.query.version
   if (typeof qv === 'string' && qv) {
-    try {
-      const v = await configApi.versions.get(qv)
-      if (v.status === 'validated') openPublish(v)
-      else if (v.status === 'draft') void runValidate(v)
-      else ElMessage.info('该版本已发布，如需变更请创建新草稿')
-    } catch (e) {
-      ElMessage.error(errorMessage(e))
+    // 单条 GET 为后端缺口：从列表数据定位
+    let v = (list.data.value?.items ?? []).find((x) => x.id === qv) ?? null
+    if (!v) {
+      try {
+        v = (await configApi.versions.list({ page_size: 100 })).items.find((x) => x.id === qv) ?? null
+      } catch { v = null }
     }
+    if (!v) { ElMessage.error('未找到指定配置版本'); return }
+    if (v.status === 'validated') void openPublish(v)
+    else if (v.status === 'draft') void runValidate(v)
+    else ElMessage.info('该版本已发布，如需变更请创建新草稿')
   }
 })
 </script>
@@ -404,7 +471,7 @@ onMounted(async () => {
     <div class="fa-page-header">
       <div>
         <h2 class="fa-page-title">配置版本与发布</h2>
-        <p class="fa-page-desc">草稿 → 校验 → 发布（预览差异 / 影响范围 / 变更类型 / 灰度策略）→ 回滚（CFG-005/006，UI-08/13）</p>
+        <p class="fa-page-desc">草稿 → 校验 → 发布（作用域目标 + 差异预览 + 变更分类预估）→ 灰度 / 回滚（CFG-005/006，UI-08/13）</p>
       </div>
       <el-space>
         <el-button v-if="canPublish" @click="openRollback()">配置回滚</el-button>
@@ -416,35 +483,48 @@ onMounted(async () => {
       <el-select v-model="templateFilter" clearable placeholder="按模板筛选" style="width: 240px">
         <el-option v-for="t in templates" :key="t.id" :label="t.name" :value="t.id" />
       </el-select>
-      <el-select v-model="statusFilter" clearable placeholder="按状态筛选" style="width: 160px">
+      <el-select v-model="statusFilter" clearable placeholder="按状态筛选（当前页）" style="width: 200px">
         <el-option v-for="(d, s) in CONFIG_VERSION_DISPLAY" :key="s" :label="d.label" :value="s" />
       </el-select>
       <el-button @click="list.reload()">刷新</el-button>
+      <span class="fa-muted">状态筛选为当前页内存过滤（后端列表仅支持模板 / 分页）</span>
     </div>
 
     <PageState :loading="list.loading.value" :error="list.error.value" :empty="list.isEmpty.value" empty-text="暂无配置版本" @retry="list.reload()">
-      <el-table :data="list.data.value?.items ?? []" border stripe>
+      <el-table :data="visibleVersions" border stripe>
         <el-table-column label="版本" width="80">
           <template #default="{ row }">v{{ row.version_no }}</template>
         </el-table-column>
-        <el-table-column prop="template_name" label="模板" min-width="150" />
-        <el-table-column prop="scope_name" label="作用域" min-width="130" />
+        <el-table-column label="模板" min-width="150">
+          <template #default="{ row }">{{ templateName(row as ConfigVersion) }}</template>
+        </el-table-column>
+        <el-table-column label="作用域" min-width="150">
+          <template #default="{ row }">{{ scopeText(row as ConfigVersion) }}</template>
+        </el-table-column>
         <el-table-column label="状态" width="100">
           <template #default="{ row }"><StatusTag :display="CONFIG_VERSION_DISPLAY[(row.status as ConfigVersionStatus)]" /></template>
         </el-table-column>
         <el-table-column prop="change_summary" label="变更说明" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="created_by_name" label="创建人" width="110" />
+        <el-table-column label="创建人" width="130">
+          <template #default="{ row }">{{ row.created_by ?? '—' }}</template>
+        </el-table-column>
         <el-table-column label="创建时间" width="170">
           <template #default="{ row }">{{ formatDateTime(row.created_at) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="300" fixed="right">
+        <el-table-column label="操作" width="320" fixed="right">
           <template #default="{ row }">
             <el-button v-if="canEdit && row.status === 'draft'" link type="primary" @click="openEdit((row as ConfigVersion))">编辑</el-button>
             <el-button v-if="canValidate && row.status !== 'published'" link type="primary" @click="runValidate((row as ConfigVersion))">校验</el-button>
             <el-button link type="primary" @click="openCompare((row as ConfigVersion))">对比</el-button>
             <el-button v-if="canPublish && row.status === 'validated'" link type="success" @click="openPublish((row as ConfigVersion))">发布</el-button>
+            <el-button
+              v-if="canPublish && row.status === 'published' && templateById.get(row.template_id)?.scope_type === 'runtime_group'"
+              link type="warning" @click="openCanary((row as ConfigVersion))"
+            >灰度</el-button>
             <el-button v-if="canPublish && row.status === 'published'" link type="warning" @click="openRollback((row as ConfigVersion))">回滚</el-button>
-            <el-button v-if="canEdit && row.status === 'draft'" link type="danger" @click="removeDraft((row as ConfigVersion))">删除</el-button>
+            <el-tooltip v-if="canEdit && row.status === 'draft'" content="后端能力未就绪：DELETE /config-versions/{id} 未实现" placement="top">
+              <el-button link type="danger" disabled>删除</el-button>
+            </el-tooltip>
           </template>
         </el-table-column>
       </el-table>
@@ -463,18 +543,13 @@ onMounted(async () => {
     <el-dialog v-model="createVisible" title="新建配置版本（草稿）" width="860px" destroy-on-close>
       <el-form label-width="110px">
         <el-form-item label="配置模板" required>
-          <el-select v-model="createForm.template_id" style="width: 100%" @change="fillCreateJson">
-            <el-option v-for="t in templates" :key="t.id" :label="`${t.name}（${t.scope_name}）`" :value="t.id" />
+          <el-select v-model="createForm.template_id" style="width: 100%" @change="loadBaseOptions().then(fillCreateJson)">
+            <el-option v-for="t in templates" :key="t.id" :label="`${t.name}（${SCOPE_TYPE_LABEL[t.scope_type] ?? t.scope_type}）`" :value="t.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="基于版本">
-          <el-select v-model="createForm.base_version_id" clearable placeholder="可选：基于已有版本创建" style="width: 100%" @change="fillCreateJson">
-            <el-option
-              v-for="v in (list.data.value?.items ?? []).filter((x) => x.template_id === createForm.template_id)"
-              :key="v.id"
-              :label="`v${v.version_no} ${v.change_summary}`"
-              :value="v.id"
-            />
+          <el-select v-model="baseVersionId" clearable placeholder="可选：以已有版本 JSON 为起点（仅本地预填）" style="width: 100%" @change="fillCreateJson">
+            <el-option v-for="v in baseOptions" :key="v.id" :label="`v${v.version_no} ${v.change_summary}`" :value="v.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="变更说明" required>
@@ -508,42 +583,36 @@ onMounted(async () => {
       </template>
     </el-dialog>
 
-    <!-- 校验结果 -->
+    <!-- 校验结果（ValidationOut） -->
     <el-dialog v-model="validateVisible" :title="`校验结果 v${validateTarget?.version_no ?? ''}`" width="680px" destroy-on-close>
       <div v-if="validating" v-loading="true" style="min-height: 120px" />
       <template v-else-if="validateResult">
         <el-alert
-          :type="validateResult.ok ? 'success' : 'error'"
-          :title="validateResult.ok ? '校验通过，版本已标记为 validated，可以发布' : `校验失败：${validateResult.errors.length} 个错误`"
+          :type="validateResult.valid ? 'success' : 'error'"
+          :title="validateResult.valid ? '校验通过，版本已标记为 validated，可以发布' : `校验失败：${validateResult.errors.length} 个错误`"
           :closable="false"
         />
-        <div style="margin-top: 12px">
-          <span class="fa-muted">变更类型：</span>
-          <el-tag :type="changeTypeTag(validateResult.change_type)">{{ CHANGE_TYPE_LABELS[validateResult.change_type] }}</el-tag>
-        </div>
-        <el-table v-if="validateResult.errors.length" :data="validateResult.errors" size="small" style="margin-top: 8px">
-          <el-table-column prop="path" label="字段" width="220" />
+        <el-table v-if="validateResult.errors.length" :data="validateResult.errors.map((e, i) => ({ idx: i + 1, message: e }))" size="small" style="margin-top: 8px">
+          <el-table-column prop="idx" label="#" width="60" />
           <el-table-column prop="message" label="错误" />
         </el-table>
         <el-alert
-          v-for="(w, i) in validateResult.warnings"
-          :key="i"
-          type="warning"
-          :title="`${w.path}：${w.message}`"
+          type="info"
+          title="变更类型（热加载 / 组件重启 / 容器重建）由后端在实际应用时判定（apply 响应 change_class）；发布预览中提供前端预估。"
           :closable="false"
           style="margin-top: 8px"
         />
       </template>
     </el-dialog>
 
-    <!-- Compare -->
+    <!-- Compare（真实 diff 端点） -->
     <el-dialog v-model="compareVisible" title="配置版本对比（JSON Diff）" width="960px" destroy-on-close>
       <div class="fa-toolbar">
         <el-select v-model="compareLeftId" style="width: 320px" @change="loadCompare">
           <el-option
             v-for="v in (list.data.value?.items ?? [])"
             :key="v.id"
-            :label="`旧：v${v.version_no}（${CONFIG_VERSION_DISPLAY[v.status].label}）`"
+            :label="`旧：v${v.version_no}（${CONFIG_VERSION_DISPLAY[v.status as ConfigVersionStatus].label}）`"
             :value="v.id"
           />
         </el-select>
@@ -551,86 +620,66 @@ onMounted(async () => {
           <el-option
             v-for="v in (list.data.value?.items ?? [])"
             :key="v.id"
-            :label="`新：v${v.version_no}（${CONFIG_VERSION_DISPLAY[v.status].label}）`"
+            :label="`新：v${v.version_no}（${CONFIG_VERSION_DISPLAY[v.status as ConfigVersionStatus].label}）`"
             :value="v.id"
           />
         </el-select>
       </div>
       <div v-if="compareLoading" v-loading="true" style="min-height: 200px" />
-      <DiffViewer
-        v-else-if="compareLeft && compareRight"
-        mode="json"
-        :old-json="compareLeft.body"
-        :new-json="compareRight.body"
-      />
+      <template v-else-if="compareLeft && compareRight">
+        <p v-if="compareDiff" class="fa-muted">服务端 diff：{{ Object.keys(compareDiff.changes ?? {}).length }} 处变更（left={{ compareDiff.left }} / right={{ compareDiff.right }}）</p>
+        <DiffViewer mode="json" :old-json="compareLeft.body" :new-json="compareRight.body" />
+      </template>
     </el-dialog>
 
     <!-- 发布（UI-13） -->
     <el-dialog v-model="publishVisible" :title="`发布配置 v${publishVersion?.version_no ?? ''}`" width="900px" destroy-on-close>
-      <el-form label-width="110px">
-        <el-form-item label="目标方式">
-          <el-radio-group v-model="publishForm.target_mode">
-            <el-radio value="runtime">指定 Runtime</el-radio>
-            <el-radio value="group">按分组</el-radio>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item v-if="publishForm.target_mode === 'group'" label="目标分组">
-          <el-select v-model="publishForm.group_id" style="width: 100%">
-            <el-option v-for="g in groups" :key="g.id" :label="g.name" :value="g.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item v-else label="目标 Runtime">
-          <el-select v-model="publishForm.target_runtime_ids" multiple filterable style="width: 100%">
-            <el-option v-for="r in runtimes" :key="r.id" :label="r.name" :value="r.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="发布策略">
-          <el-radio-group v-model="publishForm.strategy">
-            <el-radio v-for="(label, s) in STRATEGY_LABEL" :key="s" :value="s">{{ label }}</el-radio>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item label="Dry-run">
-          <el-switch v-model="publishForm.dry_run" />
-          <span class="fa-muted" style="margin-left: 8px">仅预演，不实际发布</span>
-        </el-form-item>
-        <el-form-item>
-          <el-button :loading="previewLoading" @click="runPreview">预览影响范围</el-button>
-        </el-form-item>
-      </el-form>
+      <el-alert
+        type="info"
+        :closable="false"
+        title="发布按模板作用域推导目标（后端 publish 无请求体）；滚动 / 立即策略与 dry-run 请在 Runtime 详情「配置应用」中执行（config:apply）。"
+        style="margin-bottom: 12px"
+      />
+      <el-descriptions :column="2" border size="small" style="margin-bottom: 12px">
+        <el-descriptions-item label="模板">{{ publishVersion ? templateName(publishVersion) : '—' }}</el-descriptions-item>
+        <el-descriptions-item label="作用域">{{ publishVersion ? scopeText(publishVersion) : '—' }}</el-descriptions-item>
+        <el-descriptions-item label="目标 Runtime">{{ publishTargets.length }} 个</el-descriptions-item>
+        <el-descriptions-item label="对比基线">
+          {{ baselineVersion ? `v${baselineVersion.version_no}（已发布）` : '无已发布基线（首次发布）' }}
+        </el-descriptions-item>
+      </el-descriptions>
 
-      <template v-if="preview">
-        <el-divider content-position="left">发布预览（UI-13）</el-divider>
+      <template v-if="changeEstimate">
         <div style="margin-bottom: 8px">
-          <span class="fa-muted">变更类型：</span>
-          <el-tag :type="changeTypeTag(preview.change_type)">{{ CHANGE_TYPE_LABELS[preview.change_type] }}</el-tag>
-          <span class="fa-muted" style="margin-left: 16px">影响 Runtime：{{ preview.affected_runtimes.length }} 个</span>
+          <span class="fa-muted">变更类型（前端预估，以后端 apply 判定为准）：</span>
+          <el-tag :type="CHANGE_TYPE_TAG[changeEstimate.change_type]">{{ CHANGE_TYPE_LABELS[changeEstimate.change_type] }}</el-tag>
+          <span class="fa-muted" style="margin-left: 8px">{{ CHANGE_TYPE_DESCRIPTIONS[changeEstimate.change_type] }}</span>
         </div>
-        <el-alert
-          v-for="(w, i) in preview.warnings"
-          :key="i"
-          type="warning"
-          :title="w"
-          :closable="false"
-          style="margin-bottom: 8px"
-        />
-        <el-table :data="preview.affected_runtimes" size="small" max-height="160" style="margin-bottom: 12px">
-          <el-table-column prop="name" label="Runtime" />
-          <el-table-column label="当前状态" width="140">
-            <template #default="{ row }">{{ row.status }}</template>
-          </el-table-column>
-        </el-table>
-        <DiffViewer
-          v-if="preview.field_diffs.length"
-          mode="json"
-          :old-json="Object.fromEntries(preview.field_diffs.map((d) => [d.path, d.applied]))"
-          :new-json="Object.fromEntries(preview.field_diffs.map((d) => [d.path, d.desired]))"
-        />
-        <el-empty v-else description="与当前已发布版本无字段差异" :image-size="60" />
       </template>
 
-      <template v-if="publishJobId">
-        <el-divider content-position="left">发布 Job 进度</el-divider>
-        <JobProgressPanel :operation-id="publishJobId" />
+      <el-table :data="publishTargets" size="small" max-height="160" style="margin-bottom: 12px">
+        <el-table-column prop="name" label="Runtime" />
+        <el-table-column label="当前状态" width="140">
+          <template #default="{ row }">{{ row.status }}</template>
+        </el-table-column>
+        <el-table-column label="在途任务" width="100">
+          <template #default="{ row }">{{ row.in_flight_tasks ?? '未知' }}</template>
+        </el-table-column>
+      </el-table>
+
+      <div v-if="diffLoading" v-loading="true" style="min-height: 120px" />
+      <template v-else-if="realDiff && baselineVersion">
+        <el-divider content-position="left">与基线 v{{ baselineVersion.version_no }} 的差异（服务端 diff）</el-divider>
+        <DiffViewer mode="json" :old-json="baselineVersion.body" :new-json="publishVersion?.body" />
+      </template>
+
+      <template v-if="publishResult">
+        <el-divider content-position="left">发布结果（PublishOut）</el-divider>
+        <el-alert
+          type="success"
+          :closable="false"
+          :title="`版本 v${publishResult.version.version_no} 已发布，影响 ${publishResult.affected_runtime_ids.length} 个 Runtime；实际下发经 reconcile 通道收敛，可在 Runtime 详情查看配置状态。`"
+        />
       </template>
 
       <template #footer>
@@ -638,11 +687,51 @@ onMounted(async () => {
         <el-button
           type="primary"
           :loading="publishing"
-          :disabled="!preview || !!publishJobId"
+          :disabled="!!publishResult || publishTargets.length === 0"
           @click="submitPublish"
+        >确认发布</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 灰度 Canary（分组作用域 + 已发布版本） -->
+    <el-dialog v-model="canaryVisible" :title="`灰度发布 v${canaryVersion?.version_no ?? ''}`" width="720px" destroy-on-close>
+      <template v-if="!canary">
+        <el-alert type="info" :closable="false" title="灰度使用已发布版本：先试点（pilot）单个 Runtime，确认后逐步扩大（advance）至全组。" style="margin-bottom: 12px" />
+        <el-form label-width="110px">
+          <el-form-item label="试点 Runtime">
+            <el-select v-model="canaryPilotId" clearable placeholder="缺省自动选择组内首个可用 Runtime" style="width: 100%">
+              <el-option v-for="r in canaryMembers" :key="r.id" :label="r.name" :value="r.id" />
+            </el-select>
+          </el-form-item>
+        </el-form>
+      </template>
+      <template v-else>
+        <el-descriptions :column="2" border size="small">
+          <el-descriptions-item label="阶段">{{ canary.phase }}</el-descriptions-item>
+          <el-descriptions-item label="状态">{{ canary.status }}</el-descriptions-item>
+          <el-descriptions-item label="已应用">{{ canary.applied_count }} / {{ canary.member_count }}</el-descriptions-item>
+          <el-descriptions-item label="试点">{{ canary.pilot_runtime_id ?? '自动' }}</el-descriptions-item>
+          <el-descriptions-item v-if="canary.stop_reason" label="停止原因" :span="2">{{ canary.stop_reason }}</el-descriptions-item>
+        </el-descriptions>
+        <el-table
+          v-if="canary.results && Object.keys(canary.results).length"
+          :data="Object.entries(canary.results).map(([rid, r]) => ({ rid, ...(r as Record<string, unknown>) }))"
+          size="small" max-height="200" style="margin-top: 12px"
         >
-          {{ publishForm.dry_run ? '执行 Dry-run' : '确认发布' }}
-        </el-button>
+          <el-table-column prop="rid" label="Runtime" min-width="160" />
+          <el-table-column prop="status" label="结果" width="140" />
+          <el-table-column prop="reason" label="原因" min-width="160" />
+        </el-table>
+      </template>
+      <template #footer>
+        <el-button @click="canaryVisible = false">关闭</el-button>
+        <template v-if="!canary">
+          <el-button type="primary" :loading="canaryBusy" @click="startCanary">创建灰度</el-button>
+        </template>
+        <template v-else>
+          <el-button :loading="canaryBusy" @click="refreshCanary">刷新状态</el-button>
+          <el-button type="primary" :loading="canaryBusy" :disabled="canaryTerminal" @click="advanceCanary">推进下一阶段</el-button>
+        </template>
       </template>
     </el-dialog>
 
@@ -659,7 +748,7 @@ onMounted(async () => {
             <el-option
               v-for="v in rollbackVersions"
               :key="v.id"
-              :label="`v${v.version_no} ${v.template_name}（${v.change_summary}）`"
+              :label="`v${v.version_no} ${templateName(v)}（${v.change_summary}）`"
               :value="v.id"
             />
           </el-select>
