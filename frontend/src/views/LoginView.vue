@@ -16,6 +16,7 @@ const loading = ref(false)
 const isMock = useMock()
 
 async function submit(): Promise<void> {
+  if (loading.value) return
   if (!form.username.trim() || !form.password) {
     ElMessage.warning('请输入用户名和密码')
     return
@@ -48,7 +49,6 @@ async function submit(): Promise<void> {
             placeholder="请输入用户名"
             autocomplete="username"
             :prefix-icon="'User'"
-            @keyup.enter="submit"
           />
         </el-form-item>
         <el-form-item label="密码">
@@ -59,10 +59,9 @@ async function submit(): Promise<void> {
             placeholder="请输入密码"
             autocomplete="current-password"
             :prefix-icon="'Lock'"
-            @keyup.enter="submit"
           />
         </el-form-item>
-        <el-button type="primary" class="login-btn" :loading="loading" native-type="submit" @click="submit">
+        <el-button type="primary" class="login-btn" :loading="loading" native-type="submit">
           登录
         </el-button>
       </el-form>

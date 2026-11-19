@@ -27,6 +27,12 @@ export const authHandlers = [
     const csrf = uuid()
     const expiresAt = new Date(Date.now() + SESSION_HOURS * 3600_000).toISOString()
     sessions.set(token, { token, csrf, user_id: user.id, expires_at: expiresAt })
+    // MSW Service Worker 合成响应的 Set-Cookie 不会被浏览器持久化（已知限制）；
+    // handler 运行在页面上下文，这里补写 document.cookie 保证 Mock 演示会话可用。
+    // 仅 Mock 层行为，真实后端仍走标准 HttpOnly Set-Cookie。
+    if (typeof document !== 'undefined') {
+      document.cookie = `fa_session=${token}; Path=/; SameSite=Lax; Expires=${new Date(expiresAt).toUTCString()}`
+    }
     user.last_login_at = nowIso()
     const requestId = uuid()
     auditSuccess(
@@ -59,6 +65,9 @@ export const authHandlers = [
       const bearer = request.headers.get('Authorization')?.slice(7)
       const token = bearer ?? (m ? decodeURIComponent(m[1]) : null)
       if (token) sessions.delete(token)
+      if (typeof document !== 'undefined') {
+        document.cookie = 'fa_session=; Path=/; Max-Age=0'
+      }
       auditSuccess({ user, requestId }, 'user.logout', 'user', user.id)
       return HttpResponse.json(
         { data: { ok: true }, request_id: requestId },

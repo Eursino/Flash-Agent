@@ -33,7 +33,10 @@ export function authenticate(request: Request): MockUser | null {
   const authHeader = request.headers.get('Authorization')
   if (authHeader?.startsWith('Bearer ')) token = authHeader.slice(7)
   if (!token) {
-    const cookie = request.headers.get('Cookie') ?? ''
+    // MSW SW 转发的 request 可能丢失 Cookie 头；handler 与页面同上下文，
+    // 回退读取 document.cookie（仅 Mock 层；真实后端不受影响）
+    const cookie =
+      request.headers.get('Cookie') ?? (typeof document !== 'undefined' ? document.cookie : '')
     const m = /(?:^|;\s*)fa_session=([^;]+)/.exec(cookie)
     if (m) token = decodeURIComponent(m[1])
   }
