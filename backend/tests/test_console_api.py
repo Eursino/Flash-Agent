@@ -240,7 +240,7 @@ def test_ready_reports_wal_and_schema(client: TestClient) -> None:
     assert database["journal_mode"].lower() == "wal"
     assert database["foreign_keys"] == 1
     assert database["busy_timeout"] == 5000
-    assert database["table_count"] == 26
+    assert database["table_count"] == 27
     assert database["user_version"] == 2
 
 

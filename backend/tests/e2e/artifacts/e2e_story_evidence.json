@@ -1,0 +1,205 @@
+{
+  "started_at": "2026-11-19T11:04:00Z",
+  "finished_at": "2026-11-19T11:04:57Z",
+  "passed": false,
+  "steps": [
+    {
+      "step": "Console 启动（SQLite 迁移 + 管理面 + Mock LLM/MCP）",
+      "status": "ok",
+      "at": "2026-11-19T11:04:02Z",
+      "detail": {
+        "console": "http://127.0.0.1:39934",
+        "mock_llm": "http://127.0.0.1:50100",
+        "mock_mcp": "http://127.0.0.1:43417"
+      }
+    },
+    {
+      "step": "创建并发布公司默认配置（三级继承第 1 层）",
+      "status": "ok",
+      "at": "2026-11-19T11:04:17Z",
+      "detail": {
+        "template_id": "53c5bcdd-0c09-4c55-9bc6-0b76a2dd98f0",
+        "version_id": "6d589a77-7eb8-44b8-bbde-c299349e6099",
+        "max_model_calls": 2
+      }
+    },
+    {
+      "step": "Console 创建一次性注册 Token（Node + Runtime）",
+      "status": "ok",
+      "at": "2026-11-19T11:04:17Z",
+      "detail": {
+        "runtime_id": "8d43df16-dcd7-43aa-9d5d-55b4146432b5",
+        "node_id": "0f5e50cd-c940-4e6b-a922-a28dfaea8d80"
+      }
+    },
+    {
+      "step": "启动 Node Supervisor 与 Runtime 容器",
+      "status": "ok",
+      "at": "2026-11-19T11:04:17Z",
+      "detail": {
+        "runtime_http": "http://127.0.0.1:33496",
+        "runtime_state_dir": "/opt/data/profiles/backend_dev/cache/scratch/flash-agent-e2e-_7qfr9cu/runtime-state"
+      }
+    },
+    {
+      "step": "创建 partial 层模板（继承验证）",
+      "status": "ok",
+      "at": "2026-11-19T11:04:37Z",
+      "detail": {
+        "template_id": "8556e90b-fe4f-4bc4-bbf0-ac7244e1a4bf",
+        "version_id": "6048d6c8-2ee6-448f-a0f5-030bf3c8d060"
+      }
+    },
+    {
+      "step": "修改 max_model_calls 并发布新版本",
+      "status": "ok",
+      "at": "2026-11-19T11:04:37Z",
+      "detail": {
+        "template_id": "f7ebe0ec-8c93-4c12-85cf-29a058f1f3a7",
+        "version_id": "50ed78e5-1240-463b-ac08-da7714f6940b",
+        "change": "runner.max_model_calls: 2 → 3"
+      }
+    },
+    {
+      "step": "E2E 故事失败",
+      "status": "failed",
+      "at": "2026-11-19T11:04:57Z",
+      "detail": {
+        "error": "ReadTimeout: "
+      }
+    }
+  ],
+  "checks": [
+    {
+      "check": "Runtime 自动注册并 Online",
+      "passed": true,
+      "detail": {
+        "runtime_id": "8d43df16-dcd7-43aa-9d5d-55b4146432b5",
+        "status": "online",
+        "control_connected": true,
+        "last_seen_at": "2026-11-19T11:04:17.882504Z",
+        "runtime_version": "0.1.0",
+        "capabilities": [
+          "flash",
+          "mcp",
+          "config_two_phase",
+          "telemetry",
+          "fast_runner"
+        ],
+        "applied_version_id": "6d589a77-7eb8-44b8-bbde-c299349e6099",
+        "desired_version_id": "6d589a77-7eb8-44b8-bbde-c299349e6099",
+        "last_good_version_id": "6d589a77-7eb8-44b8-bbde-c299349e6099",
+        "effective_config_sha256": "8fc8f8f6eaba6ffecc8a297db950de96ce447d40afb3c6e784e5f6b3d3dd680e",
+        "reconcile": {
+          "runtime_id": "8d43df16-dcd7-43aa-9d5d-55b4146432b5",
+          "desired_version_id": "6d589a77-7eb8-44b8-bbde-c299349e6099",
+          "applied_version_id": "6d589a77-7eb8-44b8-bbde-c299349e6099",
+          "last_good_version_id": "6d589a77-7eb8-44b8-bbde-c299349e6099",
+          "effective_config_sha256": "8fc8f8f6eaba6ffecc8a297db950de96ce447d40afb3c6e784e5f6b3d3dd680e",
+          "reconcile_status": "in_sync",
+          "last_error_code": null,
+          "has_drift": false,
+          "last_reconciled_at": "2026-11-19T11:04:17.882504Z",
+          "desired_manifest": {
+            "version_id": "6d589a77-7eb8-44b8-bbde-c299349e6099",
+            "version_no": 1,
+            "sha256": "8fc8f8f6eaba6ffecc8a297db950de96ce447d40afb3c6e784e5f6b3d3dd680e",
+            "version_sha256": "8fc8f8f6eaba6ffecc8a297db950de96ce447d40afb3c6e784e5f6b3d3dd680e",
+            "change_class": "hot_reload",
+            "changed_paths": [],
+            "template_id": "53c5bcdd-0c09-4c55-9bc6-0b76a2dd98f0",
+            "template_name": "company-default-e2e",
+            "published_at": "2026-11-19T11:04:17.533054Z"
+          },
+          "evaluated_sha256": "8fc8f8f6eaba6ffecc8a297db950de96ce447d40afb3c6e784e5f6b3d3dd680e"
+        }
+      }
+    },
+    {
+      "check": "Node Online",
+      "passed": true,
+      "detail": [
+        {
+          "id": "0f5e50cd-c940-4e6b-a922-a28dfaea8d80",
+          "name": "node-e2e-1",
+          "host_label": "",
+          "status": "online",
+          "version": "0.1.0",
+          "protocol_version": "1.0",
+          "last_seen_at": "2026-11-19T11:04:17.852136Z",
+          "created_at": "2026-11-19T11:04:17.554456Z",
+          "updated_at": "2026-11-19T11:04:17.852136Z"
+        }
+      ]
+    },
+    {
+      "check": "初始配置 applied_version 上报",
+      "passed": true,
+      "detail": {
+        "runtime_id": "8d43df16-dcd7-43aa-9d5d-55b4146432b5",
+        "status": "online",
+        "control_connected": true,
+        "last_seen_at": "2026-11-19T11:04:17.882504Z",
+        "runtime_version": "0.1.0",
+        "capabilities": [
+          "flash",
+          "mcp",
+          "config_two_phase",
+          "telemetry",
+          "fast_runner"
+        ],
+        "applied_version_id": "6d589a77-7eb8-44b8-bbde-c299349e6099",
+        "desired_version_id": "6d589a77-7eb8-44b8-bbde-c299349e6099",
+        "last_good_version_id": "6d589a77-7eb8-44b8-bbde-c299349e6099",
+        "effective_config_sha256": "8fc8f8f6eaba6ffecc8a297db950de96ce447d40afb3c6e784e5f6b3d3dd680e",
+        "reconcile": {
+          "runtime_id": "8d43df16-dcd7-43aa-9d5d-55b4146432b5",
+          "desired_version_id": "6d589a77-7eb8-44b8-bbde-c299349e6099",
+          "applied_version_id": "6d589a77-7eb8-44b8-bbde-c299349e6099",
+          "last_good_version_id": "6d589a77-7eb8-44b8-bbde-c299349e6099",
+          "effective_config_sha256": "8fc8f8f6eaba6ffecc8a297db950de96ce447d40afb3c6e784e5f6b3d3dd680e",
+          "reconcile_status": "in_sync",
+          "last_error_code": null,
+          "has_drift": false,
+          "last_reconciled_at": "2026-11-19T11:04:17.882504Z",
+          "desired_manifest": {
+            "version_id": "6d589a77-7eb8-44b8-bbde-c299349e6099",
+            "version_no": 1,
+            "sha256": "8fc8f8f6eaba6ffecc8a297db950de96ce447d40afb3c6e784e5f6b3d3dd680e",
+            "version_sha256": "8fc8f8f6eaba6ffecc8a297db950de96ce447d40afb3c6e784e5f6b3d3dd680e",
+            "change_class": "hot_reload",
+            "changed_paths": [],
+            "template_id": "53c5bcdd-0c09-4c55-9bc6-0b76a2dd98f0",
+            "template_name": "company-default-e2e",
+            "published_at": "2026-11-19T11:04:17.533054Z"
+          },
+          "evaluated_sha256": "8fc8f8f6eaba6ffecc8a297db950de96ce447d40afb3c6e784e5f6b3d3dd680e"
+        }
+      }
+    },
+    {
+      "check": "E2E 故事无异常",
+      "passed": false,
+      "detail": [
+        "  File \"/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_client.py\", line 1694, in _send_handling_redirects",
+        "    response = await self._send_single_request(request)",
+        "               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+        "  File \"/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_client.py\", line 1730, in _send_single_request",
+        "    response = await transport.handle_async_request(request)",
+        "               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+        "  File \"/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_transports/default.py\", line 393, in handle_async_request",
+        "    with map_httpcore_exceptions():",
+        "         ~~~~~~~~~~~~~~~~~~~~~~~^^",
+        "  File \"/usr/lib/python3.13/contextlib.py\", line 162, in __exit__",
+        "    self.gen.throw(value)",
+        "    ~~~~~~~~~~~~~~^^^^^^^",
+        "  File \"/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_transports/default.py\", line 118, in map_httpcore_exceptions",
+        "    raise mapped_exc(message) from exc",
+        "httpx.ReadTimeout"
+      ]
+    }
+  ],
+  "artifacts": {
+    "error": ""
+  }
+}

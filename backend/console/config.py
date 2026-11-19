@@ -44,6 +44,24 @@ class Settings(BaseSettings):
     provider_api_key: str = ""
     runner_mode: str = "flash"
 
+    # 管理控制通道（需求 §7.5：15s 心跳 / 45s 离线阈值，均可配置）
+    control_heartbeat_interval_seconds: float = 15.0
+    control_offline_threshold_seconds: float = 45.0
+    control_tick_interval_seconds: float = 0.5
+    control_command_ttl_seconds: int = 60
+    control_message_retention_seconds: int = 3600
+    control_max_attempts: int = 2
+    control_enabled: bool = True
+    # 遥测聚合粒度（需求 §8.4：按分钟/5 分钟聚合）
+    metrics_bucket_seconds: int = 60
+
+    @field_validator("control_heartbeat_interval_seconds", "control_offline_threshold_seconds")
+    @classmethod
+    def _positive_interval(cls, value: float) -> float:
+        if value <= 0:
+            raise ValueError("控制通道时间参数必须为正数")
+        return value
+
     @field_validator("session_secret")
     @classmethod
     def _secret_strength(cls, value: str) -> str:

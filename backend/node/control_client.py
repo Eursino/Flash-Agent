@@ -1,0 +1,510 @@
+"""Node 管理客户端：接收 Console 的 NODE_OPERATION，执行白名单动作并上报阶段。
+
+安全（C-02/C-03）：
+- 只接受 ``restart/start/stop/health/reconcile``；
+- 先验证 runtime 归属（显式 allowlist + Docker Label），不通过直接 NACK；
+- 拒绝任何 shell / compose / image / args 参数透传（Supervisor 再校验一次）；
+- 结果不确定（后端不可用 / 超时）→ NACK ``RECONCILE_REQUIRED``，绝不谎报成功；
+- 同一 operation_id 重复下发只回放既有阶段，不重复执行（AT-009）。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any
+
+import httpx
+
+from node.backends import BackendUnavailable, resolve_backend
+from node.ownership import (
+    is_runtime_allowed,
+    parse_allowlist,
+    verify_container_ownership,
+)
+from node.supervisor import (
+    ALLOWED_ACTIONS,
+    CommandRejected,
+    Supervisor,
+    SupervisorConfig,
+)
+from shared.protocols.envelope import (
+    PROTOCOL_VERSION,
+    Envelope,
+    EnvelopeError,
+    EnvelopeType,
+    ErrorCode,
+    SequenceWindow,
+    build_ack,
+    make_envelope,
+    rfc3339,
+)
+
+logger = logging.getLogger("flashagent.node.control")
+
+try:
+    from websockets.asyncio.client import connect as ws_connect
+except ImportError:  # pragma: no cover
+    from websockets.legacy.client import connect as ws_connect  # type: ignore[no-redef]
+
+CREDENTIAL_HEADER = "X-Device-Credential"
+NODE_VERSION = "0.1.0"
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+@dataclass(slots=True)
+class NodeClientConfig:
+    console_url: str = "http://127.0.0.1:8000"
+    console_ws_url: str = ""
+    enrollment_token: str = ""
+    node_name: str = "node-dev-1"
+    host_label: str = ""
+    state_dir: str = "./var/node"
+    heartbeat_interval_seconds: float = 15.0
+    reconnect_base_seconds: float = 0.5
+    reconnect_max_seconds: float = 30.0
+    allowed_runtime_ids: set[str] = field(default_factory=set)
+    verify_labels: bool = True
+
+    @classmethod
+    def from_env(cls) -> "NodeClientConfig":
+        return cls(
+            console_url=os.environ.get("FA_CONSOLE_URL", "http://127.0.0.1:8000"),
+            console_ws_url=os.environ.get("FA_CONSOLE_WS_URL", ""),
+            enrollment_token=os.environ.get("FA_NODE_ENROLLMENT_TOKEN", ""),
+            node_name=os.environ.get("FA_NODE_NAME") or os.environ.get("FA_NODE_ID", "node-dev-1"),
+            host_label=os.environ.get("FA_NODE_HOST_LABEL", ""),
+            state_dir=os.environ.get("FA_NODE_STATE_DIR", "./var/node"),
+            heartbeat_interval_seconds=float(os.environ.get("FA_HEARTBEAT_INTERVAL_SECONDS", "15")),
+            allowed_runtime_ids=parse_allowlist(os.environ.get("FA_NODE_ALLOWED_RUNTIMES")),
+            verify_labels=os.environ.get("FA_NODE_VERIFY_LABELS", "1") not in {"0", "false"},
+        )
+
+    def ws_url(self) -> str:
+        if self.console_ws_url:
+            base = self.console_ws_url.rstrip("/")
+        else:
+            base = self.console_url.rstrip("/")
+            base = base.replace("https://", "wss://").replace("http://", "ws://")
+        return f"{base}/api/v1/control/connect/node"
+
+
+class NodeControlClient:
+    def __init__(
+        self,
+        config: NodeClientConfig | None = None,
+        *,
+        supervisor: Supervisor | None = None,
+        backend: Any | None = None,
+    ) -> None:
+        self.config = config or NodeClientConfig.from_env()
+        supervisor_config = SupervisorConfig.from_env()
+        if not supervisor_config.node_id:
+            supervisor_config.node_id = self.config.node_name
+        self.supervisor = supervisor or Supervisor(
+            supervisor_config, backend or resolve_backend()
+        )
+        self.backend = backend or self.supervisor.backend
+        self.node_id: str | None = None
+        self.credential: str | None = None
+        self.connected = False
+        self.executed: dict[str, list[dict[str, Any]]] = {}
+        self.rejections: list[dict[str, Any]] = []
+        self.executed_count = 0
+        self._stop = asyncio.Event()
+        self._ws: Any = None
+        self._send_lock = asyncio.Lock()
+        self._seq = 0
+        self._window = SequenceWindow()
+        self._cache: dict[str, str] = {}
+        self._heartbeat_task: asyncio.Task | None = None
+        self._rx_task: asyncio.Task | None = None
+        self._credential_file = None
+
+    # --- 生命周期 ---
+    async def run_forever(self) -> None:
+        backoff = self.config.reconnect_base_seconds
+        while not self._stop.is_set():
+            try:
+                await self._ensure_enrolled()
+                await self._connect_once()
+                backoff = self.config.reconnect_base_seconds
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("node control 连接失败: %s", exc)
+                self.connected = False
+                try:
+                    await asyncio.wait_for(self._stop.wait(), timeout=backoff)
+                except asyncio.TimeoutError:
+                    pass
+                backoff = min(backoff * 2, self.config.reconnect_max_seconds)
+
+    async def stop(self) -> None:
+        self._stop.set()
+        if self._heartbeat_task:
+            self._heartbeat_task.cancel()
+        if self._rx_task:
+            self._rx_task.cancel()
+        if self._ws is not None:
+            try:
+                await self._ws.close()
+            except Exception:  # pragma: no cover
+                pass
+
+    # --- 注册 ---
+    async def _ensure_enrolled(self) -> None:
+        from pathlib import Path
+
+        credential_path = Path(self.config.state_dir) / "credential.json"
+        if self.credential and self.node_id:
+            return
+        if credential_path.exists():
+            try:
+                stored = json.loads(credential_path.read_text(encoding="utf-8"))
+                self.credential = stored.get("credential")
+                self.node_id = stored.get("node_id")
+            except (OSError, ValueError):
+                pass
+        if self.credential and self.node_id:
+            return
+        if not self.config.enrollment_token:
+            raise RuntimeError("缺少 Node 凭证且未提供 FA_NODE_ENROLLMENT_TOKEN")
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            response = await client.post(
+                f"{self.config.console_url.rstrip('/')}/api/v1/enroll/node",
+                json={
+                    "enrollment_token": self.config.enrollment_token,
+                    "name": self.config.node_name,
+                    "host_label": self.config.host_label,
+                    "version": NODE_VERSION,
+                    "protocol_version": PROTOCOL_VERSION,
+                    "capabilities": ["docker_api", "supervisor", "labels"],
+                },
+            )
+        if response.status_code >= 400:
+            raise RuntimeError(f"Node 注册失败 HTTP {response.status_code}: {response.text[:200]}")
+        data = response.json()["data"]
+        self.node_id = str(data["node"]["id"])
+        self.credential = str(data["device_credential"]["device_credential"])
+        credential_path.parent.mkdir(parents=True, exist_ok=True)
+        credential_path.write_text(
+            json.dumps(
+                {"node_id": self.node_id, "credential": self.credential, "issued_at": utc_now()}
+            ),
+            encoding="utf-8",
+        )
+        try:
+            os.chmod(credential_path, 0o600)
+        except OSError:  # pragma: no cover
+            pass
+        logger.info("node enrolled id=%s", self.node_id)
+
+    # --- 连接 ---
+    async def _connect_once(self) -> None:
+        async with ws_connect(
+            self.config.ws_url(),
+            additional_headers={CREDENTIAL_HEADER: self.credential or ""},
+            open_timeout=10,
+            ping_interval=20,
+            ping_timeout=20,
+            max_size=4 * 1024 * 1024,
+        ) as ws:
+            self._ws = ws
+            self._seq = 0
+            self._window = SequenceWindow()
+            welcome: asyncio.Future = asyncio.get_running_loop().create_future()
+            self._welcome_future = welcome
+            self._rx_task = asyncio.create_task(self._receive_loop(ws))
+            try:
+                await self._send(
+                    ws,
+                    make_envelope(
+                        EnvelopeType.HELLO,
+                        payload={
+                            "device_id": self.node_id,
+                            "node_id": self.node_id,
+                            "device_type": "node",
+                            "version": NODE_VERSION,
+                            "protocol_version": PROTOCOL_VERSION,
+                            "capabilities": ["docker_api", "supervisor", "labels"],
+                            "components": {"supervisor": "ok"},
+                        },
+                        node_id=self.node_id,
+                    ),
+                )
+                welcome_payload = (await asyncio.wait_for(welcome, timeout=10)).payload
+                interval = float(
+                    welcome_payload.get("heartbeat_interval_seconds")
+                    or self.config.heartbeat_interval_seconds
+                )
+                self.connected = True
+                logger.info("node online id=%s heartbeat=%.1fs", self.node_id, interval)
+                self._heartbeat_task = asyncio.create_task(self._heartbeat_loop(ws, max(0.2, interval)))
+                await self._rx_task
+            finally:
+                self.connected = False
+                if self._heartbeat_task:
+                    self._heartbeat_task.cancel()
+                    self._heartbeat_task = None
+                self._ws = None
+
+    async def _receive_loop(self, ws: Any) -> None:
+        while True:
+            raw = await ws.recv()
+            try:
+                envelope = Envelope.parse(raw)
+            except EnvelopeError as exc:
+                logger.warning("node 收到非法消息: %s", exc)
+                continue
+            await self._handle(ws, envelope)
+
+    async def _handle(self, ws: Any, envelope: Envelope) -> None:
+        if envelope.type in (EnvelopeType.ACK, EnvelopeType.NACK):
+            return
+        if envelope.type == EnvelopeType.WELCOME:
+            if not self._welcome_future.done():
+                self._welcome_future.set_result(envelope)
+            return
+        if envelope.type != EnvelopeType.NODE_OPERATION:
+            await self._send(
+                ws,
+                build_ack(
+                    acked_message_id=envelope.message_id,
+                    ok=False,
+                    error_code=ErrorCode.UNSUPPORTED_TYPE,
+                    message=f"Node 不接受 {envelope.type.value}",
+                    node_id=self.node_id,
+                    correlation_id=envelope.correlation_id,
+                ),
+            )
+            return
+
+        operation_id = str(envelope.payload.get("operation_id") or envelope.correlation_id or "")
+        # 幂等：同一 operation_id 已执行过 → 只回放既有阶段
+        if operation_id and operation_id in self.executed:
+            await self._send(
+                ws,
+                build_ack(
+                    acked_message_id=envelope.message_id,
+                    ok=True,
+                    result={"operation_id": operation_id, "replayed": True},
+                    node_id=self.node_id,
+                    correlation_id=operation_id,
+                ),
+            )
+            for progress in self.executed[operation_id]:
+                await self._send(ws, make_envelope(
+                    EnvelopeType.OPERATION_PROGRESS, payload=progress,
+                    node_id=self.node_id, correlation_id=operation_id,
+                ))
+            return
+
+        action = str(envelope.payload.get("operation_type") or "")
+        runtime_id = str(envelope.payload.get("runtime_id") or "")
+        rejection = self._precheck(action, runtime_id, envelope.payload)
+        if rejection is not None:
+            self.rejections.append({"operation_id": operation_id, **rejection})
+            await self._send(
+                ws,
+                build_ack(
+                    acked_message_id=envelope.message_id,
+                    ok=False,
+                    error_code=rejection["code"],
+                    message=rejection["message"],
+                    node_id=self.node_id,
+                    correlation_id=operation_id,
+                ),
+            )
+            return
+
+        await self._send(
+            ws,
+            build_ack(
+                acked_message_id=envelope.message_id,
+                ok=True,
+                result={"operation_id": operation_id, "accepted": True},
+                node_id=self.node_id,
+                correlation_id=operation_id,
+            ),
+        )
+        asyncio.create_task(self._execute(ws, operation_id, action, envelope.payload))
+
+    def _precheck(
+        self, action: str, runtime_id: str, payload: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        if action not in ALLOWED_ACTIONS:
+            return {"code": ErrorCode.COMMAND_REJECTED,
+                    "message": f"动作不在白名单: {action}"}
+        forbidden = {"command", "cmd", "shell", "compose_file", "image", "args"} & set(payload)
+        if forbidden:
+            return {"code": ErrorCode.COMMAND_REJECTED,
+                    "message": f"拒绝参数透传: {sorted(forbidden)}"}
+        if not runtime_id:
+            return {"code": ErrorCode.INVALID_PAYLOAD, "message": "缺少 runtime_id"}
+        if not is_runtime_allowed(runtime_id, self.config.allowed_runtime_ids or None):
+            return {"code": ErrorCode.UNAUTHORIZED,
+                    "message": f"Runtime {runtime_id} 不在本 Node 归属白名单"}
+        if self.config.verify_labels:
+            inspect = getattr(self.backend, "inspect", None)
+            if inspect is not None:
+                return None  # 归属 Label 校验在 _execute 中异步执行
+            return {"code": ErrorCode.COMMAND_REJECTED,
+                    "message": "容器后端不支持归属 Label 校验"}
+        return None
+
+    async def _execute(
+        self, ws: Any, operation_id: str, action: str, payload: dict[str, Any]
+    ) -> None:
+        runtime_id = str(payload.get("runtime_id") or "")
+        progressed: list[dict[str, Any]] = []
+        try:
+            if self.config.verify_labels:
+                inspect = getattr(self.backend, "inspect", None)
+                if inspect is not None:
+                    detail = await inspect(self.supervisor.config.container)
+                    ownership = verify_container_ownership(
+                        detail, node_id=self.node_id or "", runtime_id=runtime_id
+                    )
+                    if not ownership.ok:
+                        raise CommandRejected(
+                            "归属校验失败: " + "; ".join(ownership.errors)
+                        )
+            if payload.get("reconcile"):
+                result = await self.supervisor.execute("reconcile")
+            else:
+                result = await self.supervisor.execute(
+                    action, params={"grace_period_seconds": payload.get("grace_period_seconds")}
+                )
+            self.executed_count += 1
+            for report in result.phases:
+                progress = {
+                    "operation_id": operation_id,
+                    "runtime_id": runtime_id,
+                    "phase": report.phase,
+                    "status": report.status,
+                    "message": report.message,
+                    "at": report.at,
+                }
+                progressed.append(progress)
+                await self._send(
+                    ws,
+                    make_envelope(
+                        EnvelopeType.OPERATION_PROGRESS, payload=progress,
+                        node_id=self.node_id, correlation_id=operation_id,
+                    ),
+                )
+            final_status = "succeeded" if result.ok else "failed"
+            final_phase = "completed" if result.ok else "failed"
+            if not result.ok and result.error == "reconcile_required":
+                final_status = "reconcile_required"
+                final_phase = "reconcile_required"
+            final = {
+                "operation_id": operation_id,
+                "runtime_id": runtime_id,
+                "phase": final_phase,
+                "status": final_status,
+                "message": result.error or "ok",
+                "at": utc_now(),
+            }
+            progressed.append(final)
+            await self._send(
+                ws,
+                make_envelope(
+                    EnvelopeType.OPERATION_PROGRESS, payload=final,
+                    node_id=self.node_id, correlation_id=operation_id,
+                ),
+            )
+            self.executed[operation_id] = progressed
+        except BackendUnavailable as exc:
+            self._record_uncertain(ws, operation_id, runtime_id, "BACKEND_UNAVAILABLE", str(exc))
+        except CommandRejected as exc:
+            self._record_rejection(ws, operation_id, runtime_id, str(exc))
+        except Exception as exc:  # 结果不确定 → reconcile_required（OPS-007）
+            logger.exception("node operation failed id=%s", operation_id)
+            self._record_uncertain(
+                ws, operation_id, runtime_id, "OPERATION_UNCERTAIN", f"{type(exc).__name__}: {exc}"
+            )
+
+    def _record_uncertain(
+        self, ws: Any, operation_id: str, runtime_id: str, code: str, message: str
+    ) -> None:
+        payload = {
+            "operation_id": operation_id,
+            "runtime_id": runtime_id,
+            "phase": "reconcile_required",
+            "status": "reconcile_required",
+            "message": f"{code}: {message}",
+            "at": utc_now(),
+        }
+        self.executed[operation_id] = [payload]
+        self.rejections.append({"operation_id": operation_id, "code": code, "message": message})
+        asyncio.create_task(
+            self._send(
+                ws,
+                make_envelope(
+                    EnvelopeType.OPERATION_PROGRESS, payload=payload,
+                    node_id=self.node_id, correlation_id=operation_id,
+                ),
+            )
+        )
+
+    def _record_rejection(
+        self, ws: Any, operation_id: str, runtime_id: str, message: str
+    ) -> None:
+        payload = {
+            "operation_id": operation_id,
+            "runtime_id": runtime_id,
+            "phase": "rejected",
+            "status": "failed",
+            "message": f"COMMAND_REJECTED: {message}",
+            "at": utc_now(),
+        }
+        self.executed[operation_id] = [payload]
+        self.rejections.append({"operation_id": operation_id, "code": "COMMAND_REJECTED",
+                                "message": message})
+        asyncio.create_task(
+            self._send(
+                ws,
+                make_envelope(
+                    EnvelopeType.OPERATION_PROGRESS, payload=payload,
+                    node_id=self.node_id, correlation_id=operation_id,
+                ),
+            )
+        )
+
+    async def _heartbeat_loop(self, ws: Any, interval: float) -> None:
+        while True:
+            await asyncio.sleep(interval)
+            try:
+                await self._send(
+                    ws,
+                    make_envelope(
+                        EnvelopeType.HEARTBEAT,
+                        payload={
+                            "status": "online",
+                            "version": NODE_VERSION,
+                            "components": {"supervisor": "ok"},
+                            "container": self.supervisor.config.container,
+                        },
+                        node_id=self.node_id,
+                    ),
+                )
+            except (asyncio.CancelledError, Exception) as exc:  # noqa: BLE001
+                if isinstance(exc, asyncio.CancelledError):
+                    raise
+
+    async def _send(self, ws: Any, envelope: Envelope) -> None:
+        async with self._send_lock:
+            self._seq += 1
+            envelope = envelope.model_copy(
+                update={"sequence": self._seq, "sent_at": rfc3339(datetime.now(timezone.utc))}
+            )
+            await ws.send(envelope.wire())

@@ -151,6 +151,13 @@ class ConfigVersion(Base):
     )
     created_at: Mapped[str] = mapped_column(Text, nullable=False)
     published_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 0003：发布后的应用生命周期（基线 status CHECK 不含 applying/applied 等状态）
+    apply_status: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default="", default=""
+    )
+    applied_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    rolled_back_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    applied_config_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("template_id", "version_no", name="uq_fa_config_versions_template_version"),
@@ -158,6 +165,10 @@ class ConfigVersion(Base):
         CheckConstraint(
             "status IN ('draft','validated','published','retired')",
             name="ck_fa_config_versions_status",
+        ),
+        CheckConstraint(
+            "apply_status IN ('', 'applying', 'applied', 'failed', 'rolled_back')",
+            name="ck_fa_config_versions_apply_status",
         ),
         CheckConstraint("json_valid(body_json)", name="ck_fa_config_versions_body_json"),
         Index("idx_config_status", "template_id", "status", "version_no"),
@@ -186,6 +197,7 @@ class Runtime(Base):
         Text, ForeignKey("fa_config_versions.id", ondelete="SET NULL"), nullable=True
     )
     effective_config_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
+    applied_config_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_seen_at: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[str] = mapped_column(Text, nullable=False)
@@ -627,6 +639,40 @@ class Backup(Base):
     )
 
 
+class ControlMessage(Base):
+    """控制协议入站消息去重（§7.5 重放保护 / 幂等）。
+
+    ``(device_type, device_id, direction, message_id)`` 唯一：同一 message_id 重复到达时
+    直接返回已记录的 ``response_json``，不重复执行命令。Console 重启后仍然生效。
+    """
+
+    __tablename__ = "fa_control_messages"
+
+    id: Mapped[str] = _text(pk=True)
+    device_type: Mapped[str] = mapped_column(Text, nullable=False)
+    device_id: Mapped[str] = mapped_column(Text, nullable=False)
+    direction: Mapped[str] = mapped_column(Text, nullable=False)
+    message_id: Mapped[str] = mapped_column(Text, nullable=False)
+    message_type: Mapped[str] = mapped_column(Text, nullable=False)
+    correlation_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    received_at: Mapped[str] = mapped_column(Text, nullable=False)
+    response_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "device_type", "device_id", "direction", "message_id",
+            name="uq_fa_control_messages_message",
+        ),
+        CheckConstraint(
+            "device_type IN ('node','runtime')", name="ck_fa_control_messages_device_type"
+        ),
+        CheckConstraint(
+            "direction IN ('inbound','outbound')", name="ck_fa_control_messages_direction"
+        ),
+        Index("idx_control_messages_time", "received_at"),
+    )
+
+
 class UserSession(Base):
     """服务端会话（migration 0002）。
 
@@ -658,5 +704,5 @@ __all__ = [
     "RuntimeGroup", "RuntimeGroupMember", "EnrollmentToken", "DeviceCredential", "Secret",
     "SecretBinding", "ProviderPreset", "Profile", "ProfileArtifact", "McpServer", "Channel",
     "ConfigAssignment", "Operation", "OperationEvent", "TestRun", "MetricSample", "AuditEvent",
-    "Backup", "UserSession",
+    "Backup", "ControlMessage", "UserSession",
 ]

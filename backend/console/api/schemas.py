@@ -204,6 +204,9 @@ class ConfigVersionOut(BaseModel):
     created_by: str | None
     created_at: str
     published_at: str | None
+    apply_status: str = ""
+    applied_at: str | None = None
+    rolled_back_at: str | None = None
     body: dict[str, Any]
 
 
@@ -229,6 +232,70 @@ class DiffOut(BaseModel):
     changes: dict[str, Any]
 
 
+class ConfigApplyRequest(BaseModel):
+    config_version_id: str = Field(min_length=1, max_length=64)
+    if_applied_version: int | None = Field(default=None, ge=0)
+    deployment_strategy: Literal["rolling", "immediate"] = "rolling"
+    dry_run: bool = False
+
+
+class ConfigApplyOut(BaseModel):
+    accepted: bool
+    operation_id: str | None
+    runtime_id: str
+    desired_version_id: str
+    desired_version_no: int
+    change_class: str
+    previous_applied_version_id: str | None = None
+    replayed: bool = False
+    dry_run: dict[str, Any] | None = None
+
+
+class ConfigRollbackRequest(BaseModel):
+    target_version_id: str | None = Field(default=None, max_length=64)
+    reason: str = Field(default="", max_length=200)
+
+
+class ConfigRollbackOut(BaseModel):
+    accepted: bool
+    operation_id: str | None
+    runtime_id: str
+    from_version_id: str | None
+    target_version_id: str
+    target_version_no: int
+    change_class: str
+    replayed: bool = False
+
+
+class ConfigReconcileOut(BaseModel):
+    runtime_id: str
+    desired_version_id: str | None
+    applied_version_id: str | None
+    last_good_version_id: str | None
+    effective_config_sha256: str | None
+    reconcile_status: str
+    last_error_code: str | None
+    has_drift: bool
+    last_reconciled_at: str | None
+    desired_manifest: dict[str, Any] | None
+    evaluated_sha256: str
+
+
+class ConfigLayerOut(BaseModel):
+    scope_type: str
+    scope_id: str
+    version_id: str | None
+    version_no: int | None
+    name: str
+
+
+class EffectiveConfigOut(BaseModel):
+    runtime_id: str
+    body: dict[str, Any]
+    sha256: str
+    layers: list[ConfigLayerOut]
+
+
 # --- operations / tests / metrics / audit / backups ---
 class OperationCreate(BaseModel):
     operation_type: Literal[
@@ -250,6 +317,61 @@ class OperationOut(BaseModel):
     created_at: str
     started_at: str | None
     finished_at: str | None
+
+
+class OperationEventOut(BaseModel):
+    id: str
+    sequence: int
+    phase: str
+    status: str
+    message: str
+    created_at: str
+
+
+class OperationDetailOut(OperationOut):
+    params: dict[str, Any] = Field(default_factory=dict)
+    events: list[OperationEventOut] = Field(default_factory=list)
+
+
+class TestCreate(BaseModel):
+    level: Literal["health", "provider", "mcp", "agent_e2e", "release_smoke"]
+    mode: Literal["direct", "fast_tool", "complex"] = "fast_tool"
+    prompt: str = Field(default="请回复 pong", max_length=4000)
+    tool_policy: Literal["mock_write_tools", "read_only"] = "mock_write_tools"
+    timeout_seconds: int = Field(default=40, ge=1, le=300)
+    save_transcript: bool = False
+    profile_id: str | None = Field(default=None, max_length=64)
+    tools: list[dict[str, Any]] = Field(default_factory=list, max_length=32)
+
+
+class TestOut(BaseModel):
+    id: str
+    runtime_id: str
+    level: str
+    level_label: str = ""
+    mode: str
+    status: str
+    metrics: dict[str, Any] = Field(default_factory=dict)
+    result: dict[str, Any] = Field(default_factory=dict)
+    test_session_id: str | None = None
+    request: dict[str, Any] = Field(default_factory=dict)
+    created_by: str | None = None
+    created_at: str
+    finished_at: str | None = None
+
+
+class RuntimeStateOut(BaseModel):
+    runtime_id: str
+    status: str
+    control_connected: bool
+    last_seen_at: str | None
+    runtime_version: str
+    capabilities: list[str] = Field(default_factory=list)
+    applied_version_id: str | None = None
+    desired_version_id: str | None = None
+    last_good_version_id: str | None = None
+    effective_config_sha256: str | None = None
+    reconcile: ConfigReconcileOut | None = None
 
 
 class AuditEventOut(BaseModel):

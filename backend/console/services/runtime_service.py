@@ -214,3 +214,146 @@ def runtime_scope_chain(db: Session, runtime_id: str) -> list[tuple[str, str]]:
     ).all():
         chain.append((SCOPE_RUNTIME_GROUP, group_id))
     return chain
+
+
+# ---------------------------------------------------------------------------
+# M2：设备凭证认证 / 心跳 / 轮换支持
+# ---------------------------------------------------------------------------
+
+
+def authenticate_device(db: Session, raw_credential: str, *, device_type: str) -> str:
+    """校验设备凭证并返回 device_id；失败抛 ApiError（WS 握手阶段使用）。
+
+    凭证只以 SHA-256 存储；每次成功认证记录 ``last_used_at``。
+    """
+    if device_type not in {"node", "runtime"}:
+        raise ApiError(400, "INVALID_DEVICE_TYPE", "device_type 必须是 node 或 runtime")
+    record = db.scalar(
+        select(DeviceCredential).where(
+            DeviceCredential.credential_hash == token_digest(raw_credential),
+            DeviceCredential.device_type == device_type,
+        )
+    )
+    if record is None:
+        raise ApiError(401, "CREDENTIAL_INVALID", "设备凭证无效")
+    if record.status != "active":
+        raise ApiError(401, "CREDENTIAL_REVOKED", "设备凭证不可用")
+    if parse_ts(record.expires_at) <= utc_now():
+        raise ApiError(401, "CREDENTIAL_EXPIRED", "设备凭证已过期")
+    record.last_used_at = _rfc3339(utc_now())
+    db.add(record)
+
+    if device_type == "runtime":
+        device = db.get(Runtime, record.device_id)
+        if device is None or device.status == "revoked":
+            raise ApiError(401, "DEVICE_REVOKED", "Runtime 已注销")
+    else:
+        device = db.get(Node, record.device_id)
+        if device is None or device.status == "revoked":
+            raise ApiError(401, "DEVICE_REVOKED", "Node 已注销")
+    db.flush()
+    return record.device_id
+
+
+@dataclass(frozen=True, slots=True)
+class HeartbeatResult:
+    device_id: str
+    applied_version_id: str | None
+    last_good_version_id: str | None
+    desired_version_id: str | None
+    reconcile_status: str
+
+
+def record_heartbeat(
+    db: Session, *, device_type: str, device_id: str, payload: dict
+) -> HeartbeatResult:
+    """更新在线状态、版本与组件健康；返回对账所需字段。"""
+    now = _rfc3339(utc_now())
+    status = str(payload.get("status") or "online")
+    if status not in {"online", "degraded", "offline"}:
+        status = "online"
+    components = payload.get("components") or {}
+    if isinstance(components, dict) and any(
+        str(value) in {"error", "unhealthy", "failed"} for value in components.values()
+    ):
+        status = "degraded"
+
+    if device_type == "runtime":
+        runtime = db.get(Runtime, device_id)
+        if runtime is None:
+            raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
+        runtime.status = status
+        runtime.last_seen_at = now
+        runtime.updated_at = now
+        if payload.get("version"):
+            runtime.runtime_version = str(payload["version"])[:64]
+        if payload.get("applied_version_id"):
+            runtime.applied_version_id = str(payload["applied_version_id"])[:64]
+        if payload.get("last_good_version_id"):
+            runtime.last_good_version_id = str(payload["last_good_version_id"])[:64]
+        if payload.get("effective_config_sha256"):
+            runtime.effective_config_sha256 = str(payload["effective_config_sha256"])[:128]
+        db.add(runtime)
+        from console.services import config_service
+
+        assignment = config_service.ensure_assignment(db, device_id)
+        if assignment.reconcile_status != "failed":
+            if runtime.desired_version_id and runtime.applied_version_id == runtime.desired_version_id:
+                assignment.reconcile_status = "in_sync"
+            elif runtime.desired_version_id:
+                assignment.reconcile_status = "pending"
+            else:
+                assignment.reconcile_status = "in_sync"
+        assignment.updated_at = now
+        db.add(assignment)
+        db.flush()
+        return HeartbeatResult(
+            device_id=device_id,
+            applied_version_id=runtime.applied_version_id,
+            last_good_version_id=runtime.last_good_version_id,
+            desired_version_id=runtime.desired_version_id,
+            reconcile_status=assignment.reconcile_status,
+        )
+
+    node = db.get(Node, device_id)
+    if node is None:
+        raise ApiError(404, "NODE_NOT_FOUND", "Node 不存在")
+    node.status = status
+    node.last_seen_at = now
+    node.updated_at = now
+    if payload.get("version"):
+        node.version = str(payload["version"])[:64]
+    db.add(node)
+    db.flush()
+    return HeartbeatResult(
+        device_id=device_id,
+        applied_version_id=None,
+        last_good_version_id=None,
+        desired_version_id=None,
+        reconcile_status="in_sync",
+    )
+
+
+def mark_device_offline(db: Session, *, device_type: str, device_id: str) -> None:
+    """控制连接断开：状态置 offline；正在应用的分配标记 unknown（待重连对账）。"""
+    now = _rfc3339(utc_now())
+    if device_type == "runtime":
+        runtime = db.get(Runtime, device_id)
+        if runtime is not None and runtime.status != "revoked":
+            runtime.status = "offline"
+            runtime.updated_at = now
+            db.add(runtime)
+        from console.services import config_service
+
+        assignment = config_service.ensure_assignment(db, device_id)
+        if assignment.reconcile_status == "applying":
+            assignment.reconcile_status = "unknown"
+            assignment.updated_at = now
+            db.add(assignment)
+    else:
+        node = db.get(Node, device_id)
+        if node is not None and node.status != "revoked":
+            node.status = "offline"
+            node.updated_at = now
+            db.add(node)
+    db.flush()

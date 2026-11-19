@@ -196,6 +196,49 @@ def revoke_runtime(runtime_id: str, request: Request, db: DbSession, principal: 
 
 
 @router.post(
+    "/nodes/{node_id}/enrollment",
+    response_model=DataEnvelope[EnrollmentOut],
+    status_code=201,
+    summary="签发 Node 一次性注册凭证",
+)
+def issue_node_enrollment(
+    node_id: str,
+    request: Request,
+    db: DbSession,
+    principal: PrincipalDep,
+    ttl_seconds: int = Query(3600, ge=60, le=86400),
+):
+    principal.require_global(Permission.NODES_WRITE)
+    node = db.get(Node, node_id)
+    if node is None:
+        raise ApiError(404, "NODE_NOT_FOUND", "Node 不存在")
+    issued = runtime_service.issue_enrollment_token(
+        db,
+        device_type="node",
+        target_id=node_id,
+        ttl_seconds=ttl_seconds,
+        created_by=principal.user_id,
+    )
+    record_audit(
+        db, action="node.enrollment.issue", target_type="node", target_id=node_id,
+        outcome="success", actor_id=principal.user_id,
+        request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        detail={"token_id": issued.token_id, "expires_at": issued.expires_at,
+                "ttl_seconds": ttl_seconds},
+    )
+    return ok(
+        request,
+        {
+            "token_id": issued.token_id,
+            "enrollment_token": issued.raw_token,
+            "expires_at": issued.expires_at,
+            "device_type": "node",
+            "target_id": node_id,
+        },
+    )
+
+
+@router.post(
     "/runtimes/{runtime_id}/enrollment",
     response_model=DataEnvelope[EnrollmentOut],
     status_code=201,

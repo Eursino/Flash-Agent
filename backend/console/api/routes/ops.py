@@ -18,12 +18,13 @@ from console.api.schemas import (
     DataEnvelope,
     MetricOut,
     OperationCreate,
+    OperationDetailOut,
     OperationOut,
     PageEnvelope,
 )
 from console.db.models import AuditEvent, MetricSample, Operation, OperationEvent, Runtime
 from console.security.rbac import resolve_runtime_scope_chain
-from console.services import backup_service
+from console.services import backup_service, operation_service
 from console.services.audit_service import record_audit
 from shared.protocols.roles import Permission
 
@@ -124,8 +125,8 @@ def create_operation(
     return ok(request, _operation_dict(operation))
 
 
-@router.get("/operations/{operation_id}", response_model=DataEnvelope[OperationOut],
-            summary="操作详情")
+@router.get("/operations/{operation_id}", response_model=DataEnvelope[OperationDetailOut],
+            summary="操作详情（含阶段事件）")
 def get_operation(operation_id: str, request: Request, db: DbSession, principal: PrincipalDep):
     principal.require(Permission.RUNTIMES_READ)
     operation = db.get(Operation, operation_id)
@@ -135,7 +136,7 @@ def get_operation(operation_id: str, request: Request, db: DbSession, principal:
         principal.require_scoped(
             Permission.RUNTIMES_READ, resolve_runtime_scope_chain(db, operation.runtime_id)
         )
-    return ok(request, _operation_dict(operation))
+    return ok(request, operation_service.serialize(db, operation))
 
 
 @router.post("/backups", response_model=DataEnvelope[BackupOut], status_code=201,

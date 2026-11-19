@@ -1,0 +1,462 @@
+"""控制面调度循环：以 SQLite 为准，驱动配置下发 / Operation / 测试 Job。
+
+HTTP 接口只负责写数据库（如发布配置、创建 Operation/Test），本调度器周期性读取
+数据库并向下游设备下发命令；设备上报的进度/结果再写回数据库（需求 §7.6）。
+
+失败语义（OPS-005~007）：
+- 命令 ACK 超时 / 设备断连 → Operation ``unknown``；
+- 重试次数耗尽或设备长期离线 → ``reconcile_required``（绝不假装成功）；
+- Runtime 崩溃后 Node 仍可执行 restart/reconcile（节点独立进程）。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from console.control.hub import CommandTimeout, ControlHub, DeviceOffline
+from console.db.models import (
+    ConfigAssignment,
+    ConfigVersion,
+    ControlMessage,
+    Node,
+    Operation,
+    Runtime,
+    TestRun,
+)
+from console.services import config_service, operation_service, test_service
+from shared.protocols.envelope import EnvelopeType
+
+logger = logging.getLogger("flashagent.console.control.plane")
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _parse(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+@dataclass(slots=True)
+class CommandSpec:
+    kind: str  # config | operation | test
+    key: str
+    device_type: str
+    device_id: str
+    message_type: str
+    payload: dict[str, Any]
+    correlation_id: str | None = None
+    ttl_seconds: int | None = None
+    operation_id: str | None = None
+    test_run_id: str | None = None
+    version_id: str | None = None
+    meta: dict[str, Any] = field(default_factory=dict)
+
+
+class ControlPlane:
+    def __init__(self, session_factory: Any, settings: Any, hub: ControlHub) -> None:
+        self.session_factory = session_factory
+        self.settings = settings
+        self.hub = hub
+        self._inflight: dict[str, asyncio.Task] = {}
+        self._attempts: dict[str, int] = {}
+        self._stop_event = asyncio.Event()
+        self._runner: asyncio.Task | None = None
+        self.tick_count = 0
+
+    # --- 生命周期 ---
+    async def start(self) -> None:
+        if self._runner is not None and not self._runner.done():
+            return
+        self._stop_event.clear()
+        self._runner = asyncio.create_task(self.run_forever(), name="control-plane")
+
+    async def stop(self) -> None:
+        self._stop_event.set()
+        if self._runner is not None:
+            self._runner.cancel()
+            try:
+                await self._runner
+            except (asyncio.CancelledError, Exception):
+                pass
+            self._runner = None
+        for task in list(self._inflight.values()):
+            task.cancel()
+        self._inflight.clear()
+
+    async def run_forever(self) -> None:
+        interval = max(0.05, float(self.settings.control_tick_interval_seconds))
+        while not self._stop_event.is_set():
+            try:
+                await self.tick()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # pragma: no cover - 调度循环必须活下去
+                logger.exception("control plane tick failed")
+            try:
+                await asyncio.wait_for(self._stop_event.wait(), timeout=interval)
+            except asyncio.TimeoutError:
+                continue
+
+    # --- 单次调度 ---
+    async def tick(self) -> list[CommandSpec]:
+        self.tick_count += 1
+        specs = await asyncio.to_thread(self._collect_work)
+        launched: list[CommandSpec] = []
+        for spec in specs:
+            if spec.key in self._inflight:
+                continue
+            task = asyncio.create_task(self._dispatch(spec), name=f"cmd:{spec.key}")
+            self._inflight[spec.key] = task
+            task.add_done_callback(lambda _t, key=spec.key: self._inflight.pop(key, None))
+            launched.append(spec)
+        return launched
+
+    async def wait_idle(self, timeout: float = 10.0) -> None:
+        pending = [task for task in self._inflight.values() if not task.done()]
+        if pending:
+            await asyncio.wait(pending, timeout=timeout)
+
+    # --- 采集待办（线程中执行） ---
+    def _collect_work(self) -> list[CommandSpec]:
+        specs: list[CommandSpec] = []
+        db = self.session_factory()
+        try:
+            self._sweep_offline(db)
+            self._prune_messages(db)
+            self._sweep_stale_operations(db)
+            specs.extend(self._collect_config_pushes(db))
+            specs.extend(self._collect_operations(db))
+            specs.extend(self._collect_tests(db))
+            db.commit()
+            return specs
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
+    def _sweep_offline(self, db: Any) -> None:
+        threshold = float(self.settings.control_offline_threshold_seconds)
+        cutoff = _now() - timedelta(seconds=threshold)
+        for runtime in db.query(Runtime).filter(Runtime.status.in_(["online", "degraded"])).all():
+            if not self.hub.is_online("runtime", runtime.id):
+                runtime.status = "offline"
+                runtime.updated_at = config_service.utc_now()
+                db.add(runtime)
+                continue
+            seen = _parse(runtime.last_seen_at)
+            if seen is not None and seen < cutoff:
+                runtime.status = "offline"
+                runtime.updated_at = config_service.utc_now()
+                db.add(runtime)
+        for node in db.query(Node).filter(Node.status.in_(["online", "degraded"])).all():
+            seen = _parse(node.last_seen_at)
+            if not self.hub.is_online("node", node.id) or (seen and seen < cutoff):
+                node.status = "offline"
+                node.updated_at = config_service.utc_now()
+                db.add(node)
+
+        # 长时间卡在 applying 的分配 → 回到 pending 以便重试（不假装成功）
+        stale = _now() - timedelta(seconds=max(10, self.settings.control_command_ttl_seconds * 3))
+        for assignment in db.query(ConfigAssignment).filter(
+            ConfigAssignment.reconcile_status == "applying"
+        ).all():
+            updated = _parse(assignment.updated_at)
+            if updated and updated < stale:
+                assignment.reconcile_status = "pending"
+                assignment.updated_at = config_service.utc_now()
+                db.add(assignment)
+
+    def _prune_messages(self, db: Any) -> None:
+        cutoff = _now() - timedelta(seconds=max(60, self.settings.control_message_retention_seconds))
+        db.query(ControlMessage).filter(
+            ControlMessage.received_at < cutoff.isoformat().replace("+00:00", "Z")
+        ).delete(synchronize_session=False)
+        db.flush()
+
+    def _sweep_stale_operations(self, db: Any) -> None:
+        """接受的命令长时间无进度 → unknown / reconcile_required。"""
+        timeout = max(15, self.settings.control_command_ttl_seconds * 2)
+        cutoff = _now() - timedelta(seconds=timeout)
+        for operation in db.query(Operation).filter(
+            Operation.status.in_(["accepted", "running"])
+        ).all():
+            reference = _parse(operation.started_at or operation.created_at)
+            if not reference or reference >= cutoff:
+                continue
+            if operation.operation_type.startswith("config_"):
+                params = operation_service.request_params(operation)
+                version_id = str(params.get("config_version_id") or params.get("target_version_id") or "")
+                runtime = db.get(Runtime, operation.runtime_id) if operation.runtime_id else None
+                if runtime is not None and version_id and runtime.applied_version_id == version_id:
+                    operation_service.transition(
+                        db, operation, "succeeded", phase="applied", message="配置已应用"
+                    )
+                else:
+                    operation_service.mark_unknown(db, operation, "配置应用超时未回报结果")
+                continue
+            operation_service.mark_unknown(db, operation, "设备在超时时间内未上报进度")
+            self._attempts[operation.id] = self._attempts.get(operation.id, 0) + 1
+            if self._attempts[operation.id] >= int(self.settings.control_max_attempts):
+                operation_service.mark_reconcile_required(
+                    db, operation, "多次下发未获得确定结果"
+                )
+        for operation in db.query(Operation).filter(Operation.status == "unknown").all():
+            reference = _parse(operation.started_at or operation.created_at)
+            if not reference or reference >= cutoff - timedelta(seconds=timeout):
+                continue
+            if operation.operation_type.startswith("config_") and not operation.status == "unknown":
+                continue
+            if self._attempts.get(operation.id, 0) >= int(self.settings.control_max_attempts):
+                operation_service.mark_reconcile_required(
+                    db, operation, "重试次数耗尽，需人工对账"
+                )
+        for test_run in db.query(TestRun).filter(TestRun.status == "running").all():
+            reference = _parse(test_run.created_at)
+            limit = float(test_service.request_payload(test_run).get("timeout_seconds", 40))
+            if reference and reference < _now() - timedelta(seconds=limit * 2 + 10):
+                test_service.mark_timeout(db, test_run, "测试任务超时未返回结果")
+
+    def _collect_config_pushes(self, db: Any) -> list[CommandSpec]:
+        specs: list[CommandSpec] = []
+        runtimes = db.query(Runtime).filter(Runtime.status == "online").all()
+        for runtime in runtimes:
+            if not runtime.desired_version_id:
+                continue
+            if runtime.applied_version_id == runtime.desired_version_id:
+                continue
+            assignment = config_service.ensure_assignment(db, runtime.id)
+            if assignment.reconcile_status in {"applying"}:
+                continue
+            version = db.get(ConfigVersion, runtime.desired_version_id)
+            if version is None or version.status != "published":
+                continue
+            manifest = config_service.desired_manifest(db, runtime.id)
+            if manifest is None:
+                continue
+            assignment.reconcile_status = "applying"
+            assignment.updated_at = config_service.utc_now()
+            db.add(assignment)
+            db.flush()
+            specs.append(
+                CommandSpec(
+                    kind="config",
+                    key=f"config:{runtime.id}:{version.id}",
+                    device_type="runtime",
+                    device_id=runtime.id,
+                    message_type=EnvelopeType.CONFIG_DESIRED.value,
+                    payload={"desired": manifest, **manifest},
+                    correlation_id=version.id,
+                    ttl_seconds=int(self.settings.control_command_ttl_seconds),
+                    version_id=version.id,
+                )
+            )
+        return specs
+
+    def _collect_operations(self, db: Any) -> list[CommandSpec]:
+        specs: list[CommandSpec] = []
+        operations = db.query(Operation).filter(
+            Operation.status.in_(["queued", "unknown"])
+        ).all()
+        for operation in operations:
+            if operation.operation_type.startswith("config_"):
+                # 配置应用由 CONFIG_DESIRED 通道驱动，不走 NODE_OPERATION
+                continue
+            runtime = db.get(Runtime, operation.runtime_id) if operation.runtime_id else None
+            node_id = operation.node_id or (runtime.node_id if runtime else None)
+            if not node_id:
+                operation_service.mark_reconcile_required(db, operation, "Runtime 未绑定 Node")
+                continue
+            attempts = self._attempts.get(operation.id, 0)
+            if operation.status == "unknown" and attempts >= int(
+                self.settings.control_max_attempts
+            ):
+                operation_service.mark_reconcile_required(
+                    db, operation, "重试次数耗尽，需人工对账"
+                )
+                continue
+            if not self.hub.is_online("node", node_id):
+                if operation.status == "queued":
+                    operation_service.mark_unknown(db, operation, "Node 不在线")
+                self._attempts[operation.id] = attempts + 1
+                if self._attempts[operation.id] >= int(self.settings.control_max_attempts):
+                    operation_service.mark_reconcile_required(db, operation, "Node 长期离线")
+                continue
+            params = operation_service.request_params(operation)
+            payload = {
+                "operation_id": operation.id,
+                "operation_type": operation.operation_type,
+                "runtime_id": operation.runtime_id,
+                "grace_period_seconds": int(params.get("grace_period_seconds", 2)),
+                "require_healthy_after": bool(params.get("require_healthy_after", True)),
+                "reason": str(params.get("reason", ""))[:200],
+                "reconcile": operation.status == "unknown",
+            }
+            specs.append(
+                CommandSpec(
+                    kind="operation",
+                    key=f"operation:{operation.id}:{operation.status}:{attempts}",
+                    device_type="node",
+                    device_id=node_id,
+                    message_type=EnvelopeType.NODE_OPERATION.value,
+                    payload=payload,
+                    correlation_id=operation.id,
+                    ttl_seconds=max(30, int(self.settings.control_command_ttl_seconds)),
+                    operation_id=operation.id,
+                )
+            )
+        return specs
+
+    def _collect_tests(self, db: Any) -> list[CommandSpec]:
+        specs: list[CommandSpec] = []
+        runs = db.query(TestRun).filter(TestRun.status == "queued").all()
+        for run in runs:
+            if not self.hub.is_online("runtime", run.runtime_id):
+                continue
+            request = test_service.request_payload(run)
+            runtime = db.get(Runtime, run.runtime_id)
+            payload = {
+                "test_run_id": run.id,
+                "level": run.level,
+                "mode": run.mode,
+                "prompt": request.get("prompt", ""),
+                "tool_policy": request.get("tool_policy", "mock_write_tools"),
+                "timeout_seconds": int(request.get("timeout_seconds", 40)),
+                "save_transcript": bool(request.get("save_transcript", False)),
+                "test_session_id": request.get("test_session_id"),
+                "tools": request.get("tools") or [],
+                "applied_version_id": runtime.applied_version_id if runtime else None,
+            }
+            test_service.mark_running(db, run)
+            specs.append(
+                CommandSpec(
+                    kind="test",
+                    key=f"test:{run.id}",
+                    device_type="runtime",
+                    device_id=run.runtime_id,
+                    message_type=EnvelopeType.TEST_REQUEST.value,
+                    payload=payload,
+                    correlation_id=run.id,
+                    ttl_seconds=max(30, int(request.get("timeout_seconds", 40)) + 10),
+                    test_run_id=run.id,
+                )
+            )
+        db.flush()
+        return specs
+
+    # --- 下发与结果落库 ---
+    async def _dispatch(self, spec: CommandSpec) -> None:
+        try:
+            ack = await self.hub.send_command(
+                spec.device_type,
+                spec.device_id,
+                spec.message_type,
+                spec.payload,
+                correlation_id=spec.correlation_id,
+                ttl_seconds=spec.ttl_seconds,
+            )
+            await asyncio.to_thread(self._apply_ack, spec, ack.payload)
+        except DeviceOffline:
+            await asyncio.to_thread(self._apply_failure, spec, "device_offline",
+                                    "设备控制连接不可用")
+        except CommandTimeout:
+            await asyncio.to_thread(self._apply_failure, spec, "ack_timeout",
+                                    "命令 ACK 超时")
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # pragma: no cover
+            logger.exception("dispatch failed key=%s", spec.key)
+            await asyncio.to_thread(self._apply_failure, spec, "dispatch_error",
+                                    "命令下发异常")
+
+    def _apply_ack(self, spec: CommandSpec, payload: dict[str, Any]) -> None:
+        ok = bool(payload.get("ok"))
+        error_code = str(payload.get("error_code") or "COMMAND_REJECTED")
+        message = str(payload.get("message") or "")
+        db = self.session_factory()
+        try:
+            if spec.kind == "operation" and spec.operation_id:
+                operation = db.get(Operation, spec.operation_id)
+                if operation is None:
+                    return
+                if ok:
+                    if operation.status not in operation_service.TERMINAL_STATUSES:
+                        operation_service.transition(
+                            db, operation, "accepted",
+                            phase="dispatched", message="Node 已接收操作命令",
+                        )
+                else:
+                    operation_service.transition(
+                        db, operation, "failed", phase="rejected",
+                        error_code=error_code, error_message=message,
+                        message=f"Node 拒绝执行：{message}",
+                    )
+            elif spec.kind == "test" and spec.test_run_id:
+                run = db.get(TestRun, spec.test_run_id)
+                if run is not None and not ok:
+                    run.status = "failed"
+                    run.result_json = json.dumps(
+                        {"passed": False, "errors": [message or error_code]}, ensure_ascii=False
+                    )
+                    run.finished_at = test_service.utc_now()
+                    db.add(run)
+            elif spec.kind == "config" and spec.version_id:
+                if not ok:
+                    assignment = config_service.ensure_assignment(db, spec.device_id)
+                    assignment.reconcile_status = "pending"
+                    assignment.last_error_code = error_code[:64]
+                    assignment.updated_at = config_service.utc_now()
+                    db.add(assignment)
+            db.commit()
+        except Exception:  # pragma: no cover
+            db.rollback()
+            logger.exception("apply ack failed key=%s", spec.key)
+        finally:
+            db.close()
+
+    def _apply_failure(self, spec: CommandSpec, code: str, message: str) -> None:
+        db = self.session_factory()
+        try:
+            if spec.kind == "operation" and spec.operation_id:
+                operation = db.get(Operation, spec.operation_id)
+                if operation is not None and operation.status not in operation_service.TERMINAL_STATUSES:
+                    operation_service.mark_unknown(db, operation, message)
+                    self._attempts[operation.id] = self._attempts.get(operation.id, 0) + 1
+                    if self._attempts[operation.id] >= int(self.settings.control_max_attempts):
+                        operation_service.mark_reconcile_required(db, operation, message)
+            elif spec.kind == "test" and spec.test_run_id:
+                # Runtime 可能只是短暂断线：保持 queued，由 tick 重投；超过重试上限则超时
+                run = db.get(TestRun, spec.test_run_id)
+                if run is not None:
+                    self._attempts[spec.test_run_id] = (
+                        self._attempts.get(spec.test_run_id, 0) + 1
+                    )
+                    if self._attempts[spec.test_run_id] >= 3:
+                        test_service.mark_timeout(db, run, f"{code}: {message}")
+                    else:
+                        run.status = "queued"
+                        db.add(run)
+            elif spec.kind == "config" and spec.version_id:
+                assignment = config_service.ensure_assignment(db, spec.device_id)
+                assignment.reconcile_status = "pending"
+                assignment.last_error_code = code[:64]
+                assignment.updated_at = config_service.utc_now()
+                db.add(assignment)
+            db.commit()
+        except Exception:  # pragma: no cover
+            db.rollback()
+            logger.exception("apply failure failed key=%s", spec.key)
+        finally:
+            db.close()

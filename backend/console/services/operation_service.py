@@ -1,0 +1,311 @@
+"""Operation Job：状态机、幂等、事件日志与对账（OPS-001~007）。
+
+状态机（需求 §7.6）：
+
+    queued → accepted → running → succeeded / failed / timed_out / cancelled
+    任意非终态在断连不确定时 → unknown → reconcile_required
+
+- ``Idempotency-Key`` 在 **API 层强制**，``(requested_by, idempotency_key)`` 唯一；
+- 重复提交同一 Key 返回既有 Job 且 ``replayed=True``，绝不重复执行（AT-009）；
+- 每次阶段变化都写 ``fa_operation_events``（sequence 单调），以数据库为准；
+- 设备断连 / ACK 超时 → ``unknown``；再次失败或离线超过阈值 → ``reconcile_required``。
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from console.api.errors import ApiError
+from console.db.models import Operation, OperationEvent
+
+TERMINAL_STATUSES = frozenset({"succeeded", "failed", "timed_out", "cancelled"})
+OPERATION_TYPES = frozenset(
+    {"config_apply", "config_rollback", "restart", "start", "stop", "recreate", "upgrade", "rollback"}
+)
+
+ALLOWED_TRANSITIONS: dict[str, set[str]] = {
+    "queued": {"accepted", "running", "succeeded", "cancelled", "unknown", "failed"},
+    "accepted": {"running", "succeeded", "failed", "timed_out", "cancelled", "unknown"},
+    "running": {"succeeded", "failed", "timed_out", "cancelled", "unknown"},
+    "unknown": {"reconcile_required", "accepted", "succeeded", "failed"},
+    "reconcile_required": {"accepted", "unknown", "succeeded", "failed"},
+    "succeeded": set(),
+    "failed": set(),
+    "timed_out": set(),
+    "cancelled": set(),
+}
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+class InvalidTransition(ValueError):
+    pass
+
+
+def create_operation(
+    db: Session,
+    *,
+    runtime_id: str | None,
+    node_id: str | None,
+    operation_type: str,
+    idempotency_key: str,
+    requested_by: str | None,
+    params: dict[str, Any],
+) -> tuple[Operation, bool]:
+    """创建（或幂等返回）Operation。返回 ``(operation, replayed)``。"""
+    if operation_type not in OPERATION_TYPES:
+        raise ApiError(400, "INVALID_OPERATION_TYPE", "不支持的操作类型")
+    existing = db.scalar(
+        select(Operation).where(
+            Operation.requested_by == requested_by,
+            Operation.idempotency_key == idempotency_key,
+        )
+    )
+    if existing is not None:
+        return existing, True
+    now = utc_now()
+    operation = Operation(
+        id=str(uuid.uuid4()),
+        runtime_id=runtime_id,
+        node_id=node_id,
+        operation_type=operation_type,
+        idempotency_key=idempotency_key[:128],
+        status="queued",
+        phase="queued",
+        requested_by=requested_by,
+        request_json=json.dumps(params, ensure_ascii=False, default=str),
+        created_at=now,
+    )
+    db.add(operation)
+    db.flush()
+    append_event(db, operation, phase="queued", status="queued", message="已受理，等待下发")
+    return operation, False
+
+
+def append_event(
+    db: Session, operation: Operation, *, phase: str, status: str, message: str = ""
+) -> OperationEvent:
+    next_seq = (
+        db.scalar(
+            select(func.max(OperationEvent.sequence)).where(
+                OperationEvent.operation_id == operation.id
+            )
+        )
+        or 0
+    ) + 1
+    event = OperationEvent(
+        id=str(uuid.uuid4()),
+        operation_id=operation.id,
+        sequence=next_seq,
+        phase=phase[:64],
+        status=status[:32],
+        message=message[:500],
+        created_at=utc_now(),
+    )
+    db.add(event)
+    db.flush()
+    return event
+
+
+def transition(
+    db: Session,
+    operation: Operation,
+    status: str,
+    *,
+    phase: str | None = None,
+    error_code: str | None = None,
+    error_message: str | None = None,
+    message: str = "",
+    force: bool = False,
+) -> Operation:
+    if status != operation.status:
+        allowed = ALLOWED_TRANSITIONS.get(operation.status, set())
+        if status not in allowed and not force:
+            raise InvalidTransition(f"{operation.status} → {status} 非法")
+        operation.status = status
+    if phase is not None:
+        operation.phase = phase[:64]
+    if error_code is not None:
+        operation.error_code = error_code[:64]
+    if error_message is not None:
+        operation.error_message = error_message[:1000]
+    now = utc_now()
+    if status in {"accepted", "running"} and not operation.started_at:
+        operation.started_at = now
+    if status in TERMINAL_STATUSES and not operation.finished_at:
+        operation.finished_at = now
+    db.add(operation)
+    db.flush()
+    append_event(
+        db,
+        operation,
+        phase=operation.phase or status,
+        status=status,
+        message=message or error_message or status,
+    )
+    return operation
+
+
+def record_progress(
+    db: Session,
+    operation: Operation,
+    *,
+    phase: str,
+    status: str,
+    message: str = "",
+) -> Operation:
+    """记录设备上报的阶段；只允许向终态或 running 推进。"""
+    if operation.status in TERMINAL_STATUSES:
+        # 幂等：终态后的重复进度不改变状态，但保留为审计事件
+        append_event(db, operation, phase=phase, status=status,
+                     message=f"[ignored-after-terminal] {message}")
+        return operation
+    if status in {"queued", "accepted"}:
+        target = "accepted"
+    elif status in {"running", "started"}:
+        target = "running"
+    elif status in {"succeeded", "ok", "online", "done"}:
+        target = "succeeded"
+    elif status in {"failed", "error"}:
+        target = "failed"
+    elif status in {"reconcile_required", "unknown"}:
+        target = status
+    else:
+        target = operation.status
+    if target != operation.status:
+        allowed = ALLOWED_TRANSITIONS.get(operation.status, set())
+        if target not in allowed:
+            append_event(db, operation, phase=phase, status=status,
+                         message=f"[ignored-transition {operation.status}->{target}] {message}")
+            return operation
+        operation.status = target
+    operation.phase = phase[:64]
+    now = utc_now()
+    if target in {"accepted", "running"} and not operation.started_at:
+        operation.started_at = now
+    if target in TERMINAL_STATUSES and not operation.finished_at:
+        operation.finished_at = now
+    if target in {"failed", "reconcile_required", "unknown"} and message:
+        operation.error_message = message[:1000]
+    db.add(operation)
+    db.flush()
+    append_event(db, operation, phase=phase, status=target, message=message or phase)
+    return operation
+
+
+def mark_unknown(db: Session, operation: Operation, reason: str) -> Operation:
+    if operation.status in TERMINAL_STATUSES:
+        return operation
+    return transition(
+        db, operation, "unknown", phase="unknown", error_code="OUTCOME_UNKNOWN",
+        error_message=reason, message=f"结果不确定：{reason}",
+    )
+
+
+def mark_reconcile_required(db: Session, operation: Operation, reason: str) -> Operation:
+    if operation.status in TERMINAL_STATUSES:
+        return operation
+    return transition(
+        db, operation, "reconcile_required", phase="reconcile_required",
+        error_code="RECONCILE_REQUIRED", error_message=reason,
+        message=f"需要对账：{reason}",
+    )
+
+
+def request_params(operation: Operation) -> dict[str, Any]:
+    try:
+        return json.loads(operation.request_json or "{}")
+    except ValueError:
+        return {}
+
+
+def serialize(db: Session, operation: Operation, *, include_events: bool = True) -> dict[str, Any]:
+    events: list[dict[str, Any]] = []
+    if include_events:
+        rows = db.scalars(
+            select(OperationEvent)
+            .where(OperationEvent.operation_id == operation.id)
+            .order_by(OperationEvent.sequence)
+        ).all()
+        events = [
+            {
+                "id": row.id,
+                "sequence": row.sequence,
+                "phase": row.phase,
+                "status": row.status,
+                "message": row.message,
+                "created_at": row.created_at,
+            }
+            for row in rows
+        ]
+    return {
+        "id": operation.id,
+        "runtime_id": operation.runtime_id,
+        "node_id": operation.node_id,
+        "operation_type": operation.operation_type,
+        "status": operation.status,
+        "phase": operation.phase,
+        "requested_by": operation.requested_by,
+        "error_code": operation.error_code,
+        "error_message": operation.error_message,
+        "created_at": operation.created_at,
+        "started_at": operation.started_at,
+        "finished_at": operation.finished_at,
+        "params": request_params(operation),
+        "events": events,
+    }
+
+
+def config_operation_for(
+    db: Session, runtime_id: str, version_id: str, *, types: tuple[str, ...] = ("config_apply",)
+) -> Operation | None:
+    rows = db.scalars(
+        select(Operation)
+        .where(
+            Operation.runtime_id == runtime_id,
+            Operation.operation_type.in_(types),
+            Operation.status.notin_(list(TERMINAL_STATUSES)),
+        )
+        .order_by(Operation.created_at.desc())
+    ).all()
+    for row in rows:
+        if request_params(row).get("config_version_id") == version_id:
+            return row
+    return None
+
+
+def finish_config_operation(
+    db: Session, runtime_id: str, version_id: str, *, ok: bool, error_code: str | None = None,
+    message: str = "",
+) -> Operation | None:
+    operation = config_operation_for(
+        db, runtime_id, version_id, types=("config_apply", "config_rollback")
+    )
+    if operation is None:
+        return None
+    if ok:
+        return transition(
+            db, operation, "succeeded", phase="applied", message=message or "配置已应用"
+        )
+    return transition(
+        db, operation, "failed", phase="failed", error_code=error_code or "CONFIG_APPLY_FAILED",
+        error_message=message, message=message or "配置应用失败",
+    )
+
+
+def pending_for_device(db: Session, *, runtime_id: str | None = None,
+                       node_id: str | None = None) -> list[Operation]:
+    query = select(Operation).where(Operation.status.in_(["queued", "accepted", "running"]))
+    if runtime_id:
+        query = query.where(Operation.runtime_id == runtime_id)
+    if node_id:
+        query = query.where(Operation.node_id == node_id)
+    return list(db.scalars(query.order_by(Operation.created_at)).all())

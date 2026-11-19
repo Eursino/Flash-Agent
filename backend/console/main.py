@@ -10,8 +10,20 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from console.api.errors import install_error_handlers
 from console.api.middleware import AuthMiddleware, RequestContextMiddleware
-from console.api.routes import auth, configs, enroll, fleet, health, ops, users
+from console.api.routes import (
+    auth,
+    config_m2,
+    configs,
+    control,
+    enroll,
+    fleet,
+    health,
+    jobs,
+    ops,
+    users,
+)
 from console.config import Settings, get_settings
+from console.control import ControlHub, ControlPlane
 from console.db.base import create_db_engine, create_session_factory
 from console.security.ratelimit import LoginRateLimiter
 
@@ -24,12 +36,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     engine = create_db_engine(settings.database_url)
     session_factory = create_session_factory(engine)
+    hub = ControlHub(session_factory, settings)
+    plane = ControlPlane(session_factory, settings, hub)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):  # noqa: ANN001, ANN202
         logger.info("FlashAgent Console 启动 env=%s db=%s", settings.env, settings.database_url)
-        yield
-        engine.dispose()
+        if settings.control_enabled:
+            await plane.start()
+        try:
+            yield
+        finally:
+            await plane.stop()
+            await hub.close_all()
+            engine.dispose()
 
     app = FastAPI(
         title="FlashAgent Console API",
@@ -43,6 +63,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.engine = engine
     app.state.session_factory = session_factory
+    app.state.hub = hub
+    app.state.plane = plane
     app.state.login_limiter = LoginRateLimiter(
         window_seconds=settings.login_rate_limit_window,
         max_failures=settings.login_rate_limit_max,
@@ -69,7 +91,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(users.router, prefix=api_prefix)
     app.include_router(fleet.router, prefix=api_prefix)
     app.include_router(enroll.router, prefix=api_prefix)
+    app.include_router(control.router, prefix=api_prefix)
     app.include_router(configs.router, prefix=api_prefix)
+    app.include_router(config_m2.router, prefix=api_prefix)
+    app.include_router(jobs.router, prefix=api_prefix)
     app.include_router(ops.router, prefix=api_prefix)
     return app
 

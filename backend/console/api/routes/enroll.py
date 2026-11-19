@@ -62,6 +62,10 @@ def enroll_runtime(payload: EnrollmentRequest, request: Request, db: DbSession):
     runtime.last_seen_at = utc_now()
     db.add(runtime)
     db.flush()
+    # 首次上线：确保有一个可用的公司默认配置作为 desired（CFG-001）
+    from console.services import config_service
+
+    config_service.ensure_runtime_desired(db, runtime.id)
     record_audit(
         db, action="runtime.enroll", target_type="runtime", target_id=runtime.id,
         outcome="success", actor_type="runtime",

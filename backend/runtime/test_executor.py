@@ -1,0 +1,350 @@
+"""Runtime 侧测试执行器：L1~L4，全部在隔离 test_session 中运行（TEST-001~003）。
+
+- 写工具默认 Mock：``tool_policy=mock_write_tools`` 时写工具**不下发真实执行**，
+  返回带 ``mocked=true`` 的确定性结果；``read_only`` 策略则直接过滤写工具 Schema；
+- ``model_calls`` / ``tool_rounds`` 取自 flash 内核 trace 的**实际计数**，不是估算；
+- 测试会话写入独立的 ``test_sessions/``，绝不写生产 Session。
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import Any, Callable
+
+from jsonschema import Draft202012Validator
+
+from runtime.config_store import RuntimeStateStore
+from runtime.flash_runner import FlashRunner, MappingToolExecutor
+from runtime.mcp_client import McpError, McpHttpClient
+from runtime.provider import ChatProvider, OpenAICompatibleProvider
+from runtime.tool_selector import ToolSelector
+from runtime.types import ExecutionMode, RunRequest, ToolCall, ToolResult, ToolSpec
+from shared.protocols.config_schema import RUNTIME_CONFIG_SCHEMA
+from shared.protocols.tests import TestLevel
+
+RUNTIME_VERSION = "0.1.0"
+
+
+class RuntimeTestExecutor:
+    def __init__(
+        self,
+        store: RuntimeStateStore,
+        *,
+        mcp_url: str = "",
+        provider_factory: Callable[[dict[str, Any], float], ChatProvider] | None = None,
+        env_provider: dict[str, Any] | None = None,
+    ) -> None:
+        self.store = store
+        self.mcp_url = mcp_url
+        self._provider_factory = provider_factory
+        self._env_provider = env_provider or {}
+
+    # --- 入口 ---
+    async def run(self, request: dict[str, Any]) -> dict[str, Any]:
+        level = str(request.get("level") or TestLevel.AGENT_E2E.value)
+        timeout = float(request.get("timeout_seconds") or 40)
+        started = time.monotonic()
+        try:
+            if level == TestLevel.HEALTH.value:
+                payload = self._health(level)
+            elif level == TestLevel.PROVIDER.value:
+                payload = await self._provider_check(request, timeout)
+            elif level == TestLevel.MCP.value:
+                payload = await self._mcp_check(request, timeout)
+            else:
+                payload = await self._agent_run(request, timeout)
+        except Exception as exc:  # 结构化失败，不抛给控制通道
+            payload = {
+                "status": "failed",
+                "passed": False,
+                "errors": [f"{type(exc).__name__}: {exc}"],
+                "summary": "测试执行异常",
+                "model_calls": 0,
+                "tool_rounds": 0,
+            }
+        payload.setdefault("level", level)
+        payload["elapsed_ms"] = int((time.monotonic() - started) * 1000)
+        return payload
+
+    # --- L1 ---
+    def _health(self, level: str) -> dict[str, Any]:
+        config = self.store.effective_config()
+        errors: list[str] = []
+        if not config:
+            errors.append("没有已应用的配置（last_good 为空）")
+        else:
+            validator = Draft202012Validator(RUNTIME_CONFIG_SCHEMA)
+            errors.extend(
+                f"{'/'.join(str(p) for p in error.absolute_path) or '<root>'}: {error.message}"
+                for error in validator.iter_errors(config)
+            )
+            if not (config.get("provider") or {}).get("base_url"):
+                errors.append("provider.base_url 未配置")
+        summary = self.store.config_summary()
+        return {
+            "status": "succeeded" if not errors else "failed",
+            "passed": not errors,
+            "errors": errors,
+            "model_calls": 0,
+            "tool_rounds": 0,
+            "ttft_ms": None,
+            "ttfv_ms": None,
+            "total_ms": 0,
+            "finish_reason": "stop" if not errors else "config_invalid",
+            "summary": "配置已加载且 Provider 可用" if not errors else "配置检查未通过",
+            "config": summary,
+        }
+
+    # --- L2 ---
+    async def _provider_check(self, request: dict[str, Any], timeout: float) -> dict[str, Any]:
+        config = self.store.effective_config() or {}
+        provider = self._build_provider(config, timeout)
+        started = time.monotonic()
+        try:
+            response = await provider.complete(
+                _direct_request("请回复 pong", timeout=timeout)
+            )
+        finally:
+            await provider.aclose()
+        elapsed = int((time.monotonic() - started) * 1000)
+        content = (response.content or "").strip()
+        passed = bool(content)
+        return {
+            "status": "succeeded" if passed else "failed",
+            "passed": passed,
+            "errors": [] if passed else ["Provider 未返回内容"],
+            "model_calls": 1,
+            "tool_rounds": 0,
+            "ttft_ms": response.ttft_ms,
+            "ttfv_ms": response.ttft_ms,
+            "total_ms": elapsed,
+            "finish_reason": response.finish_reason,
+            "summary": f"Provider 连通（model={getattr(provider, 'model', '')}）",
+        }
+
+    # --- L3 ---
+    async def _mcp_check(self, request: dict[str, Any], timeout: float) -> dict[str, Any]:
+        url = self.mcp_url or str(request.get("mcp_url") or "")
+        if not url:
+            return {
+                "status": "failed", "passed": False,
+                "errors": ["未配置 MCP 端点"], "model_calls": 0, "tool_rounds": 0,
+                "finish_reason": "mcp_not_configured", "summary": "MCP 未配置",
+            }
+        client = McpHttpClient(url, timeout_seconds=timeout)
+        try:
+            spec_list = await client.list_tools()
+        except McpError as exc:
+            return {
+                "status": "failed", "passed": False, "errors": [str(exc)],
+                "model_calls": 0, "tool_rounds": 0, "finish_reason": "mcp_error",
+                "summary": "MCP 工具发现失败",
+            }
+        finally:
+            await client.aclose()
+        names = [spec.name for spec in spec_list]
+        passed = len(names) > 0
+        return {
+            "status": "succeeded" if passed else "failed",
+            "passed": passed,
+            "errors": [] if passed else ["MCP 未暴露任何工具"],
+            "model_calls": 0,
+            "tool_rounds": 1 if passed else 0,
+            "finish_reason": "stop",
+            "tools": names[:32],
+            "summary": f"MCP 可用，发现 {len(names)} 个工具",
+        }
+
+    # --- L4 ---
+    async def _agent_run(self, request: dict[str, Any], timeout: float) -> dict[str, Any]:
+        config = self.store.effective_config()
+        if not config:
+            return {
+                "status": "failed", "passed": False, "errors": ["没有可用配置"],
+                "model_calls": 0, "tool_rounds": 0, "finish_reason": "no_config",
+                "summary": "缺少配置，无法运行 Agent 测试",
+            }
+        runner_conf = config.get("runner") or {}
+        mode = ExecutionMode(str(request.get("mode") or runner_conf.get("mode") or "fast_tool"))
+        policy = str(request.get("tool_policy") or "mock_write_tools")
+        specs = _tool_specs(request.get("tools") or [])
+        provider = self._build_provider(config, timeout)
+        mcp_client = None
+        handlers: dict[str, Callable[[dict[str, Any]], Any]] = {}
+        if self.mcp_url:
+            mcp_client = McpHttpClient(self.mcp_url, timeout_seconds=timeout)
+            for spec in specs:
+                if spec.read_only:
+                    handlers[spec.name] = _mcp_handler(mcp_client, spec.name)
+        for spec in specs:
+            if not spec.read_only:
+                # 写工具默认 Mock：不执行真实副作用（TEST-002）
+                if policy == "mock_write_tools":
+                    handlers[spec.name] = _mock_write_handler(spec.name)
+                # read_only 策略下写工具不会进入 Schema（selector 过滤）
+        selector = ToolSelector(
+            read_only_only=(policy == "read_only"),
+            max_tools=16,
+            denied=(config.get("tools") or {}).get("denied") or (),
+            authorized=(config.get("tools") or {}).get("allowed") or None,
+        )
+        executor = MappingToolExecutor(handlers)
+        runner = FlashRunner(provider, tool_executor=executor, selector=selector)
+        messages = _build_messages(request)
+        run_request = RunRequest(
+            messages=messages,
+            mode=mode,
+            tool_specs=specs,
+            max_model_calls=runner_conf.get("max_model_calls"),
+            max_tool_rounds=runner_conf.get("max_tool_rounds"),
+            max_recovery_calls=runner_conf.get("max_recovery_calls", 0),
+            temperature=float((config.get("provider") or {}).get("temperature", 0.2)),
+            max_tokens=int((config.get("provider") or {}).get("max_tokens", 1024)),
+            timeout_seconds=timeout,
+            session_key=str(request.get("test_session_id") or ""),
+            metadata={"test": True},
+        )
+        try:
+            result = await runner.run(run_request)
+        finally:
+            await provider.aclose()
+            if mcp_client is not None:
+                await mcp_client.aclose()
+        trace = result.trace
+        payload = {
+            "status": "succeeded" if result.succeeded else "failed",
+            "passed": False,
+            "errors": [] if result.succeeded else [result.error or result.stop_reason.value],
+            "model_calls": trace.model_calls,
+            "tool_rounds": trace.tool_rounds,
+            "recovery_calls": trace.recovery_calls,
+            "ttft_ms": trace.ttft_ms,
+            "ttfv_ms": trace.ttfv_ms,
+            "total_ms": trace.total_ms,
+            "prompt_tokens": trace.prompt_tokens,
+            "completion_tokens": trace.completion_tokens,
+            "finish_reason": "stop" if result.succeeded else result.stop_reason.value,
+            "state": result.state.value,
+            "stop_reason": result.stop_reason.value,
+            "engine": result.engine,
+            "tools_used": result.tools_used,
+            "summary": (result.final_content or "")[:200],
+            "test_session_id": request.get("test_session_id"),
+        }
+        budget_model = runner_conf.get("max_model_calls") or 2
+        passed = (
+            result.succeeded
+            and trace.model_calls >= 1
+            and trace.model_calls <= int(budget_model)
+            and bool((result.final_content or "").strip())
+        )
+        payload["passed"] = passed
+        if not passed and not payload["errors"]:
+            payload["errors"] = ["测试判据未满足（完成度/预算/可见答案）"]
+        self.store.record_execution(
+            model_calls=trace.model_calls,
+            tool_rounds=trace.tool_rounds,
+            ttft_ms=trace.ttft_ms,
+            ttfv_ms=trace.ttfv_ms,
+            total_ms=trace.total_ms,
+            success=passed,
+            recovery_calls=trace.recovery_calls,
+        )
+        if request.get("test_session_id"):
+            self.store.append_session_turn(
+                str(request["test_session_id"]),
+                [
+                    {"role": "user", "content": str(request.get("prompt") or "")},
+                    {"role": "assistant", "content": result.final_content or ""},
+                ],
+                test=True,
+            )
+        if request.get("save_transcript"):
+            payload["transcript"] = [
+                {"role": m.get("role"), "content": (m.get("content") or "")[:500]}
+                for m in result.messages
+            ]
+        return payload
+
+    # --- Provider ---
+    def _build_provider(self, config: dict[str, Any], timeout: float) -> ChatProvider:
+        if self._provider_factory is not None:
+            return self._provider_factory(config, timeout)
+        provider_conf = config.get("provider") or {}
+        base_url = provider_conf.get("base_url") or self._env_provider.get("base_url")
+        model = provider_conf.get("model") or self._env_provider.get("model")
+        if not base_url or not model:
+            raise RuntimeError("provider 配置缺失")
+        return OpenAICompatibleProvider(
+            base_url=base_url,
+            model=model,
+            api_key=provider_conf.get("api_key") or self._env_provider.get("api_key", ""),
+            timeout_seconds=timeout,
+        )
+
+
+def _direct_request(prompt: str, *, timeout: float) -> Any:
+    from runtime.types import ModelCallRequest
+
+    return ModelCallRequest(
+        messages=[{"role": "user", "content": prompt}],
+        stream=False,
+    )
+
+
+def _build_messages(request: dict[str, Any]) -> list[dict[str, Any]]:
+    prompt = str(request.get("prompt") or "请回复 pong")
+    return [{"role": "user", "content": prompt}]
+
+
+def _tool_specs(raw: list[dict[str, Any]]) -> list[ToolSpec]:
+    specs: list[ToolSpec] = []
+    for item in raw[:32]:
+        name = str(item.get("name") or "")
+        if not name:
+            continue
+        specs.append(
+            ToolSpec(
+                name=name,
+                description=str(item.get("description") or ""),
+                parameters=item.get("parameters") or {"type": "object", "properties": {}},
+                read_only=bool(item.get("read_only", True)),
+            )
+        )
+    return specs
+
+
+def _mock_write_handler(name: str) -> Callable[[dict[str, Any]], Any]:
+    def handler(arguments: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "mocked": True,
+            "tool": name,
+            "side_effects": "suppressed",
+            "arguments": arguments,
+        }
+
+    return handler
+
+
+def _mcp_handler(client: McpHttpClient, name: str) -> Callable[[dict[str, Any]], Any]:
+    async def handler(arguments: dict[str, Any]) -> Any:
+        result: ToolResult = await client.call_tool(
+            ToolCall(id=f"test-{name}", name=name, arguments=arguments)
+        )
+        if result.is_error:
+            raise RuntimeError(result.content)
+        return result.content
+
+    return handler
+
+
+def sanitized_config(config: dict[str, Any] | None) -> dict[str, Any]:
+    """对外的配置视图：隐去任何疑似密钥字段（测试报告/日志安全）。"""
+    if not config:
+        return {}
+    payload = json.loads(json.dumps(config))
+    provider = payload.get("provider") or {}
+    if provider.get("api_key"):
+        provider["api_key"] = "***"
+    return payload

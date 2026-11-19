@@ -1,0 +1,478 @@
+"""Console 侧控制消息处理器（同步，运行在 `asyncio.to_thread` 中）。
+
+每个处理器都只写 SQLite 并以数据库为准（需求 §7.6）；返回给设备的 ACK/NACK
+载荷携带幂等所需的结果（例如 CONFIG_FETCH 的完整配置体）。
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from console.api.errors import ApiError
+from console.db.models import ConfigVersion, Operation, Runtime, TestRun
+from console.services import (
+    config_service,
+    operation_service,
+    runtime_service,
+    telemetry_service,
+    test_service,
+)
+from console.services.audit_service import record_audit
+from shared.protocols.envelope import (
+    Envelope,
+    EnvelopeError,
+    EnvelopeType,
+    ErrorCode,
+    build_ack,
+    make_envelope,
+    rfc3339,
+    utc_now,
+)
+
+logger = logging.getLogger("flashagent.console.control.handlers")
+
+PROTOCOL_HEARTBEAT_COMPONENTS = ("provider", "mcp", "channels", "runner")
+
+
+def handle_inbound(
+    db: Session, *, device_type: str, device_id: str, envelope: Envelope, settings: Any
+) -> Envelope:
+    handler = _HANDLERS.get(envelope.type)
+    if handler is None:
+        return _nack(
+            envelope,
+            ErrorCode.UNSUPPORTED_TYPE,
+            f"控制面不接受 {envelope.type.value}",
+            device_type=device_type,
+            device_id=device_id,
+        )
+    try:
+        return handler(
+            db, device_type=device_type, device_id=device_id, envelope=envelope,
+            settings=settings,
+        )
+    except EnvelopeError as exc:
+        return _nack(envelope, exc.code, exc.message, device_type=device_type, device_id=device_id)
+    except ApiError as exc:
+        return _nack(
+            envelope, exc.code, exc.message, device_type=device_type, device_id=device_id,
+            status=exc.status_code,
+        )
+    except Exception:  # pragma: no cover - 兜底
+        logger.exception("handler %s failed", envelope.type.value)
+        return _nack(
+            envelope, ErrorCode.INTERNAL_ERROR, "控制面处理消息失败",
+            device_type=device_type, device_id=device_id,
+        )
+
+
+# ---------------------------------------------------------------------------
+# HELLO / WELCOME
+# ---------------------------------------------------------------------------
+
+
+def _handle_hello(
+    db: Session, *, device_type: str, device_id: str, envelope: Envelope, settings: Any
+) -> Envelope:
+    payload = envelope.payload
+    claimed = payload.get("device_id")
+    if claimed and str(claimed) != device_id:
+        raise ApiError(401, "DEVICE_MISMATCH", "HELLO 声明的设备身份与凭证不一致")
+    protocol = str(payload.get("protocol_version") or envelope.protocol_version)
+    capabilities = [str(item)[:64] for item in (payload.get("capabilities") or [])][:32]
+    version = str(payload.get("version") or "")[:64]
+    now = rfc3339(utc_now())
+
+    if device_type == "runtime":
+        runtime = db.get(Runtime, device_id)
+        if runtime is None:
+            raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
+        if runtime.status == "revoked":
+            raise ApiError(403, "RUNTIME_REVOKED", "Runtime 已注销")
+        runtime.status = "online"
+        runtime.protocol_version = protocol[:32]
+        runtime.runtime_version = version
+        runtime.capabilities_json = json.dumps(capabilities, ensure_ascii=False)
+        runtime.last_seen_at = now
+        runtime.updated_at = now
+        if payload.get("applied_version_id"):
+            runtime.applied_version_id = str(payload["applied_version_id"])[:64]
+        if payload.get("last_good_version_id"):
+            runtime.last_good_version_id = str(payload["last_good_version_id"])[:64]
+        if payload.get("effective_config_sha256"):
+            runtime.effective_config_sha256 = str(payload["effective_config_sha256"])[:128]
+        db.add(runtime)
+        assignment = config_service.ensure_assignment(db, device_id)
+        assignment.updated_at = now
+        db.add(assignment)
+        db.flush()
+        config_service.ensure_runtime_desired(db, device_id)
+        manifest = config_service.desired_manifest(db, device_id)
+        record_audit(
+            db, action="runtime.control.hello", target_type="runtime", target_id=device_id,
+            outcome="success", actor_type="runtime",
+            detail={"version": version, "capabilities": capabilities,
+                    "applied_version_id": runtime.applied_version_id},
+        )
+    else:
+        from console.db.models import Node
+
+        node = db.get(Node, device_id)
+        if node is None:
+            raise ApiError(404, "NODE_NOT_FOUND", "Node 不存在")
+        if node.status == "revoked":
+            raise ApiError(403, "NODE_REVOKED", "Node 已注销")
+        node.status = "online"
+        node.protocol_version = protocol[:32]
+        node.version = version
+        node.capabilities_json = json.dumps(capabilities, ensure_ascii=False)
+        node.last_seen_at = now
+        node.updated_at = now
+        db.add(node)
+        db.flush()
+        manifest = None
+        record_audit(
+            db, action="node.control.hello", target_type="node", target_id=device_id,
+            outcome="success", actor_type="node", detail={"version": version},
+        )
+
+    welcome = make_envelope(
+        EnvelopeType.WELCOME,
+        payload={
+            "protocol_version": envelope.protocol_version,
+            "server_time": now,
+            "device_type": device_type,
+            "device_id": device_id,
+            "heartbeat_interval_seconds": settings.control_heartbeat_interval_seconds,
+            "offline_threshold_seconds": settings.control_offline_threshold_seconds,
+            "command_ttl_seconds": settings.control_command_ttl_seconds,
+            "desired": manifest,
+            "capabilities": capabilities,
+        },
+        node_id=device_id if device_type == "node" else envelope.node_id,
+        runtime_id=device_id if device_type == "runtime" else envelope.runtime_id,
+        correlation_id=envelope.correlation_id,
+        ttl_seconds=None,
+    )
+    return welcome
+
+
+# ---------------------------------------------------------------------------
+# HEARTBEAT
+# ---------------------------------------------------------------------------
+
+
+def _handle_heartbeat(
+    db: Session, *, device_type: str, device_id: str, envelope: Envelope, settings: Any
+) -> Envelope:
+    result = runtime_service.record_heartbeat(
+        db, device_type=device_type, device_id=device_id, payload=envelope.payload
+    )
+    desired = (
+        config_service.desired_manifest(db, device_id) if device_type == "runtime" else None
+    )
+    return _ack(
+        envelope, device_type=device_type, device_id=device_id,
+        result={
+            "server_time": rfc3339(utc_now()),
+            "reconcile_status": result.reconcile_status,
+            "applied_version_id": result.applied_version_id,
+            "desired_version_id": result.desired_version_id,
+            "desired": desired,
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# 配置双阶段
+# ---------------------------------------------------------------------------
+
+
+def _runtime_or_error(db: Session, device_id: str) -> Runtime:
+    runtime = db.get(Runtime, device_id)
+    if runtime is None:
+        raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
+    return runtime
+
+
+def _handle_config_fetch(
+    db: Session, *, device_type: str, device_id: str, envelope: Envelope, settings: Any
+) -> Envelope:
+    if device_type != "runtime":
+        raise ApiError(400, "NOT_APPLICABLE", "CONFIG_FETCH 只适用于 Runtime")
+    runtime = _runtime_or_error(db, device_id)
+    requested = str(envelope.payload.get("version_id") or runtime.desired_version_id or "")
+    if not requested:
+        raise ApiError(409, "NO_DESIRED_VERSION", "没有待下发的配置版本")
+    version = db.get(ConfigVersion, requested)
+    if version is None:
+        raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
+    if version.status != "published":
+        raise ApiError(409, "VERSION_NOT_PUBLISHED", "只能取已发布版本")
+    if runtime.desired_version_id and requested != runtime.desired_version_id:
+        raise ApiError(409, "VERSION_NOT_DESIRED", "请求的版本不是该 Runtime 的期望版本")
+    outcome = config_service.validate_effective_config(db, device_id)
+    if not outcome.valid:
+        raise ApiError(
+            409, "CONFIG_INVALID", "合并后的有效配置未通过 Schema 校验: "
+            + "; ".join(outcome.errors[:5])
+        )
+    manifest = config_service.desired_manifest(db, device_id) or {}
+    effective = config_service.effective_config(db, device_id)
+    return _ack(
+        envelope, device_type=device_type, device_id=device_id,
+        result={
+            "version_id": version.id,
+            "version_no": version.version_no,
+            "sha256": config_service.body_sha256(effective),
+            "version_sha256": version.body_sha256,
+            "schema_version": version.schema_version,
+            "change_class": manifest.get("change_class", "component_restart"),
+            "changed_paths": manifest.get("changed_paths", []),
+            "body": effective,
+            "fetched_at": rfc3339(utc_now()),
+        },
+    )
+
+
+def _handle_config_prepared(
+    db: Session, *, device_type: str, device_id: str, envelope: Envelope, settings: Any
+) -> Envelope:
+    version_id = _require_version_id(envelope)
+    version = db.get(ConfigVersion, version_id)
+    if version is None:
+        raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
+    manifest = config_service.desired_manifest(db, device_id) or {}
+    reported_class = str(envelope.payload.get("change_class") or "")
+    if reported_class and reported_class != manifest.get("change_class"):
+        raise ApiError(
+            409,
+            "CHANGE_CLASS_MISMATCH",
+            f"设备上报变更等级 {reported_class} 与服务端判定 {manifest.get('change_class')} 不一致",
+        )
+    config_service.mark_applying(db, device_id, version_id)
+    record_audit(
+        db, action="config.apply.prepared", target_type="config_version", target_id=version_id,
+        outcome="success", actor_type="runtime",
+        detail={"runtime_id": device_id},
+    )
+    return _ack(
+        envelope, device_type=device_type, device_id=device_id,
+        result={"version_id": version_id, "stage": "prepared"},
+    )
+
+
+def _handle_config_applied(
+    db: Session, *, device_type: str, device_id: str, envelope: Envelope, settings: Any
+) -> Envelope:
+    version_id = _require_version_id(envelope)
+    version = db.get(ConfigVersion, version_id)
+    if version is None:
+        raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
+    sha256 = str(envelope.payload.get("sha256") or "")
+    effective_body = config_service.effective_config(db, device_id)
+    expected = config_service.body_sha256(effective_body)
+    if not sha256 or sha256 != expected:
+        raise ApiError(409, "CONFIG_HASH_MISMATCH", "设备应用的配置哈希与有效配置不一致")
+    config_service.mark_applied(
+        db, device_id, version_id, sha256=sha256, applied_body_value=effective_body
+    )
+    operation_service.finish_config_operation(
+        db, device_id, version_id, ok=True, message="Runtime 上报 CONFIG_APPLIED"
+    )
+    record_audit(
+        db, action="config.apply.applied", target_type="config_version", target_id=version_id,
+        outcome="success", actor_type="runtime",
+        detail={"runtime_id": device_id, "sha256": sha256},
+    )
+    return _ack(
+        envelope, device_type=device_type, device_id=device_id,
+        result={"version_id": version_id, "applied_version_id": version_id},
+    )
+
+
+def _handle_config_failed(
+    db: Session, *, device_type: str, device_id: str, envelope: Envelope, settings: Any
+) -> Envelope:
+    version_id = _require_version_id(envelope)
+    error_code = str(envelope.payload.get("error_code") or "CONFIG_APPLY_FAILED")[:64]
+    message = str(envelope.payload.get("message") or "")[:500]
+    config_service.mark_failed(db, device_id, version_id, error_code=error_code, message=message)
+    operation_service.finish_config_operation(
+        db, device_id, version_id, ok=False, error_code=error_code, message=message
+    )
+    record_audit(
+        db, action="config.apply.failed", target_type="config_version", target_id=version_id,
+        outcome="failure", actor_type="runtime",
+        detail={"runtime_id": device_id, "error_code": error_code, "message": message},
+    )
+    return _ack(
+        envelope, device_type=device_type, device_id=device_id,
+        result={"version_id": version_id, "error_code": error_code},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Operation 进度
+# ---------------------------------------------------------------------------
+
+
+def _handle_operation_progress(
+    db: Session, *, device_type: str, device_id: str, envelope: Envelope, settings: Any
+) -> Envelope:
+    payload = envelope.payload
+    operation_id = str(payload.get("operation_id") or envelope.correlation_id or "")
+    if not operation_id:
+        raise ApiError(400, "INVALID_PAYLOAD", "OPERATION_PROGRESS 缺少 operation_id")
+    operation = db.get(Operation, operation_id)
+    if operation is None:
+        raise ApiError(404, "OPERATION_NOT_FOUND", "操作不存在")
+    if operation.node_id and device_type == "node" and operation.node_id != device_id:
+        raise ApiError(403, "FORBIDDEN", "Node 不属于该操作")
+    operation_service.record_progress(
+        db,
+        operation,
+        phase=str(payload.get("phase") or "unknown"),
+        status=str(payload.get("status") or "running"),
+        message=str(payload.get("message") or ""),
+    )
+    return _ack(
+        envelope, device_type=device_type, device_id=device_id,
+        result={"operation_id": operation.id, "status": operation.status,
+                "phase": operation.phase},
+    )
+
+
+# ---------------------------------------------------------------------------
+# 测试 Job
+# ---------------------------------------------------------------------------
+
+
+def _handle_test_progress(
+    db: Session, *, device_type: str, device_id: str, envelope: Envelope, settings: Any
+) -> Envelope:
+    run_id = str(envelope.payload.get("test_run_id") or envelope.correlation_id or "")
+    run = db.get(TestRun, run_id) if run_id else None
+    if run is None:
+        raise ApiError(404, "TEST_RUN_NOT_FOUND", "测试任务不存在")
+    if run.runtime_id != device_id:
+        raise ApiError(403, "FORBIDDEN", "测试任务不属于该 Runtime")
+    test_service.apply_progress(db, run, envelope.payload)
+    return _ack(
+        envelope, device_type=device_type, device_id=device_id,
+        result={"test_run_id": run.id, "status": run.status},
+    )
+
+
+def _handle_test_result(
+    db: Session, *, device_type: str, device_id: str, envelope: Envelope, settings: Any
+) -> Envelope:
+    run_id = str(envelope.payload.get("test_run_id") or envelope.correlation_id or "")
+    run = db.get(TestRun, run_id) if run_id else None
+    if run is None:
+        raise ApiError(404, "TEST_RUN_NOT_FOUND", "测试任务不存在")
+    if run.runtime_id != device_id:
+        raise ApiError(403, "FORBIDDEN", "测试任务不属于该 Runtime")
+    test_service.apply_result(db, run, envelope.payload)
+    record_audit(
+        db, action="test.run.finish", target_type="test_run", target_id=run.id,
+        outcome="success" if run.status == "succeeded" else "failure", actor_type="runtime",
+        detail={"level": run.level, "status": run.status, "metrics": json.loads(run.metrics_json)},
+    )
+    return _ack(
+        envelope, device_type=device_type, device_id=device_id,
+        result={"test_run_id": run.id, "status": run.status},
+    )
+
+
+# ---------------------------------------------------------------------------
+# 遥测
+# ---------------------------------------------------------------------------
+
+
+def _handle_metrics_batch(
+    db: Session, *, device_type: str, device_id: str, envelope: Envelope, settings: Any
+) -> Envelope:
+    if device_type != "runtime":
+        raise ApiError(400, "NOT_APPLICABLE", "METRICS_BATCH 只适用于 Runtime")
+    samples = envelope.payload.get("samples") or []
+    if not isinstance(samples, list):
+        raise ApiError(400, "INVALID_PAYLOAD", "samples 必须是数组")
+    result = telemetry_service.ingest_batch(
+        db,
+        runtime_id=device_id,
+        samples=samples,
+        bucket_seconds=settings.metrics_bucket_seconds,
+    )
+    return _ack(envelope, device_type=device_type, device_id=device_id, result=result)
+
+
+# ---------------------------------------------------------------------------
+# 辅助
+# ---------------------------------------------------------------------------
+_HANDLERS = {
+    EnvelopeType.HELLO: _handle_hello,
+    EnvelopeType.HEARTBEAT: _handle_heartbeat,
+    EnvelopeType.CONFIG_FETCH: _handle_config_fetch,
+    EnvelopeType.CONFIG_PREPARED: _handle_config_prepared,
+    EnvelopeType.CONFIG_APPLIED: _handle_config_applied,
+    EnvelopeType.CONFIG_FAILED: _handle_config_failed,
+    EnvelopeType.OPERATION_PROGRESS: _handle_operation_progress,
+    EnvelopeType.TEST_PROGRESS: _handle_test_progress,
+    EnvelopeType.TEST_RESULT: _handle_test_result,
+    EnvelopeType.METRICS_BATCH: _handle_metrics_batch,
+}
+
+
+def _require_version_id(envelope: Envelope) -> str:
+    version_id = str(envelope.payload.get("version_id") or "")
+    if not version_id:
+        raise ApiError(400, "INVALID_PAYLOAD", "缺少 version_id")
+    return version_id
+
+
+def _ack(
+    envelope: Envelope,
+    *,
+    device_type: str,
+    device_id: str,
+    result: dict[str, Any] | None = None,
+) -> Envelope:
+    return build_ack(
+        acked_message_id=envelope.message_id,
+        ok=True,
+        result=result,
+        node_id=device_id if device_type == "node" else envelope.node_id,
+        runtime_id=device_id if device_type == "runtime" else envelope.runtime_id,
+        correlation_id=envelope.correlation_id,
+    )
+
+
+def _nack(
+    envelope: Envelope,
+    code: ErrorCode | str,
+    message: str,
+    *,
+    device_type: str,
+    device_id: str,
+    status: int | None = None,
+) -> Envelope:
+    payload_extra: dict[str, Any] = {}
+    if status is not None:
+        payload_extra["http_status"] = status
+    ack = build_ack(
+        acked_message_id=envelope.message_id,
+        ok=False,
+        error_code=code,
+        message=message,
+        node_id=device_id if device_type == "node" else envelope.node_id,
+        runtime_id=device_id if device_type == "runtime" else envelope.runtime_id,
+        correlation_id=envelope.correlation_id,
+    )
+    if payload_extra:
+        ack = ack.model_copy(update={"payload": {**ack.payload, **payload_extra}})
+    return ack

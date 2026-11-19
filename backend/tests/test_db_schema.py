@@ -63,10 +63,11 @@ def test_migration_0001_creates_25_baseline_tables(db_path: Path, db_url: str) -
 def test_head_adds_user_sessions_table(db_path: Path, db_url: str) -> None:
     upgrade(db_url, "head")
     tables = _tables(db_path)
-    assert len(tables) == 26
+    assert len(tables) == 27
     assert "fa_user_sessions" in tables
+    assert "fa_control_messages" in tables
     with sqlite3.connect(db_path) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
 
 
 def test_migrated_schema_matches_ddl_baseline(db_path: Path, db_url: str, tmp_path: Path) -> None:
@@ -106,7 +107,7 @@ def test_downgrade_returns_to_empty_and_upgrade_again(db_path: Path, db_url: str
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 0
 
     upgrade(db_url, "head")
-    assert _tables(db_path) == EXPECTED_TABLES | {"fa_user_sessions"}
+    assert _tables(db_path) == EXPECTED_TABLES | {"fa_user_sessions", "fa_control_messages"}
 
 
 def test_pragmas_are_enforced_on_every_connection(db_url: str) -> None:
