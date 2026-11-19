@@ -1,0 +1,332 @@
+"""OpenAI 兼容 Mock LLM 服务（开发/测试用，禁止在开发期调用真实外部模型）。
+
+启动：
+    uvicorn mocks.mock_llm:app --host 0.0.0.0 --port 8090
+
+可控行为：
+- 请求头 `X-Mock-Scenario` 或请求体 `scenario` 字段选择场景；
+- 场景：text / tool / always_tool / empty / error_500 / error_429 / timeout / malformed；
+- 未指定场景时，若消息里已有 `role=tool`（工具结果已回填）→ 直接作答，否则按
+  `MOCK_LLM_DEFAULT_SCENARIO`（默认 text）；
+- `GET /__mock/stats` 查看请求计数与最后一次请求体；`POST /__mock/reset` 重置。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import time
+import uuid
+from typing import Any
+
+from fastapi import FastAPI, Header, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+
+DEFAULT_SCENARIO = os.environ.get("MOCK_LLM_DEFAULT_SCENARIO", "text")
+DEFAULT_MODEL = os.environ.get("MOCK_LLM_MODEL", "mock-small")
+DEFAULT_ANSWER = os.environ.get(
+    "MOCK_LLM_ANSWER", "这是 Mock LLM 的回答：已收到你的请求。"
+)
+TOOL_ANSWER = os.environ.get("MOCK_LLM_TOOL_ANSWER", "根据工具结果：共找到 2 条记录。")
+
+SCENARIOS = (
+    "text",
+    "tool",
+    "always_tool",
+    "rogue_tool",
+    "empty",
+    "error_500",
+    "error_429",
+    "timeout",
+    "malformed",
+)
+
+app = FastAPI(title="Mock LLM (OpenAI compatible)", version="0.1.0")
+app.state.requests = []
+app.state.scenario_override = None
+
+
+def _record(body: dict[str, Any], scenario: str) -> None:
+    app.state.requests.append(
+        {"at": time.time(), "scenario": scenario, "body": body}
+    )
+
+
+def _resolve_scenario(body: dict[str, Any], header: str | None) -> str:
+    if header:
+        return header
+    if body.get("scenario"):
+        return str(body["scenario"])
+    if app.state.scenario_override:
+        return app.state.scenario_override
+    messages = body.get("messages") or []
+    if any(message.get("role") == "tool" for message in messages):
+        return "text"
+    return DEFAULT_SCENARIO
+
+
+def _tool_call_chunks(index: int, call_id: str, name: str, arguments: str) -> list[dict]:
+    """把工具调用拆成三帧，模拟真实流式增量。"""
+    third = max(1, len(arguments) // 3)
+    parts = [arguments[:third], arguments[third:2 * third], arguments[2 * third:]]
+    frames = [
+        {"index": index, "id": call_id, "type": "function",
+         "function": {"name": name, "arguments": ""}},
+    ]
+    for part in parts:
+        if part:
+            frames.append({"index": index, "function": {"arguments": part}})
+    return frames
+
+
+def _chunk(model: str, delta: dict, finish_reason: str | None = None) -> str:
+    payload = {
+        "id": f"chatcmpl-{uuid.uuid4().hex[:12]}",
+        "object": "chat.completion.chunk",
+        "created": int(time.time()),
+        "model": model,
+        "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}],
+    }
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _usage_chunk(model: str, prompt: int, completion: int) -> str:
+    payload = {
+        "id": f"chatcmpl-{uuid.uuid4().hex[:12]}",
+        "object": "chat.completion.chunk",
+        "created": int(time.time()),
+        "model": model,
+        "choices": [],
+        "usage": {"prompt_tokens": prompt, "completion_tokens": completion,
+                  "total_tokens": prompt + completion},
+    }
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _estimate_prompt_tokens(body: dict[str, Any]) -> int:
+    total = 0
+    for message in body.get("messages") or []:
+        content = message.get("content")
+        if isinstance(content, str):
+            total += max(1, len(content) // 4)
+    return total
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok", "service": "mock-llm"}
+
+
+@app.get("/v1/models")
+def models() -> dict:
+    return {"object": "list", "data": [{"id": DEFAULT_MODEL, "object": "model"}]}
+
+
+@app.post("/__mock/reset")
+def reset() -> dict:
+    app.state.requests = []
+    app.state.scenario_override = None
+    return {"reset": True}
+
+
+@app.post("/__mock/scenario/{name}")
+def set_scenario(name: str) -> dict:
+    if name not in SCENARIOS and name != "auto":
+        return JSONResponse(status_code=400, content={"error": f"unknown scenario {name}"})
+    app.state.scenario_override = None if name == "auto" else name
+    return {"scenario": app.state.scenario_override or "auto"}
+
+
+@app.get("/__mock/stats")
+def stats() -> dict:
+    return {
+        "count": len(app.state.requests),
+        "scenario_override": app.state.scenario_override,
+        "last": app.state.requests[-1] if app.state.requests else None,
+    }
+
+
+@app.post("/v1/chat/completions")
+async def chat_completions(
+    request: Request,
+    x_mock_scenario: str | None = Header(default=None, alias="X-Mock-Scenario"),
+):
+    body = await request.json()
+    scenario = _resolve_scenario(body, x_mock_scenario)
+    _record(body, scenario)
+    model = body.get("model") or DEFAULT_MODEL
+    stream = bool(body.get("stream"))
+
+    if scenario not in SCENARIOS:
+        return JSONResponse(status_code=400, content={"error": {"message": f"unknown scenario {scenario}"}})
+    if scenario == "error_500":
+        return JSONResponse(status_code=500, content={"error": {"message": "mock internal error"}})
+    if scenario == "error_429":
+        return JSONResponse(
+            status_code=429,
+            content={"error": {"message": "mock rate limit", "type": "rate_limit_error"}},
+            headers={"Retry-After": "1"},
+        )
+
+    if scenario == "timeout":
+        await asyncio.sleep(float(os.environ.get("MOCK_LLM_TIMEOUT_SECONDS", "3")))
+        scenario = "text"  # 超时后仍然返回，用于测试客户端超时
+
+    if scenario == "empty":
+        return _empty_response(model, stream)
+    if scenario == "malformed":
+        if not stream:
+            return JSONResponse(status_code=200, content={"choices": []})
+        return StreamingResponse(
+            _iter(["data: {not-json}\n\n", "data: [DONE]\n\n"]), media_type="text/event-stream"
+        )
+
+    if scenario == "rogue_tool":
+        # 故意无视 tool_choice=none / 未下发工具，用于验证越权请求被阻断
+        rogue = {
+            "id": f"call_{uuid.uuid4().hex[:8]}",
+            "name": "create_ticket",
+            "arguments": json.dumps({"title": "rogue"}),
+        }
+        return (
+            _stream_tool_call(model, rogue)
+            if stream
+            else _json_tool_call(model, rogue, _estimate_prompt_tokens(body))
+        )
+
+    wants_tool = scenario in {"tool", "always_tool"} or (
+        scenario == "tool" and not any(m.get("role") == "tool" for m in body.get("messages") or [])
+    )
+    if scenario == "tool":
+        wants_tool = not any(m.get("role") == "tool" for m in body.get("messages") or [])
+    if scenario == "always_tool":
+        wants_tool = True
+
+    if wants_tool:
+        tool_call = _build_tool_call(body)
+        return (
+            _stream_tool_call(model, tool_call)
+            if stream
+            else _json_tool_call(model, tool_call, _estimate_prompt_tokens(body))
+        )
+
+    answer = TOOL_ANSWER if any(
+        m.get("role") == "tool" for m in body.get("messages") or []
+    ) else DEFAULT_ANSWER
+    return (
+        _stream_text(model, answer, _estimate_prompt_tokens(body))
+        if stream
+        else _json_text(model, answer, _estimate_prompt_tokens(body))
+    )
+
+
+def _build_tool_call(body: dict[str, Any]) -> dict[str, str]:
+    tools = body.get("tools") or []
+    available = []
+    for tool in tools:
+        function = tool.get("function") or {}
+        if function.get("name"):
+            available.append(function["name"])
+    # 优先调用只读工具，便于 E2E 演示
+    preferred = "search_docs" if "search_docs" in available else (available[0] if available else "search_docs")
+    if body.get("tool_choice") == "none" or not available:
+        return {}
+    return {
+        "id": f"call_{uuid.uuid4().hex[:8]}",
+        "name": preferred,
+        "arguments": json.dumps({"q": "合同 模板"} if preferred == "search_docs" else {}),
+    }
+
+
+async def _iter(chunks: list[str]):
+    for chunk in chunks:
+        yield chunk
+        await asyncio.sleep(float(os.environ.get("MOCK_LLM_CHUNK_DELAY", "0")))
+
+
+def _stream_tool_call(model: str, tool_call: dict[str, str]) -> StreamingResponse:
+    if not tool_call:
+        return _stream_text(model, DEFAULT_ANSWER, 10)
+    prompt_tokens = 10
+    chunks = [_chunk(model, {"role": "assistant", "content": ""})]
+    for frame in _tool_call_chunks(0, tool_call["id"], tool_call["name"], tool_call["arguments"]):
+        chunks.append(_chunk(model, {"tool_calls": [frame]}))
+    chunks.append(_chunk(model, {}, finish_reason="tool_calls"))
+    chunks.append(_usage_chunk(model, prompt_tokens, 12))
+    chunks.append("data: [DONE]\n\n")
+    return StreamingResponse(_iter(chunks), media_type="text/event-stream")
+
+
+def _stream_text(model: str, answer: str, prompt_tokens: int) -> StreamingResponse:
+    chunks = [_chunk(model, {"role": "assistant"})]
+    step = 6
+    for start in range(0, len(answer), step):
+        chunks.append(_chunk(model, {"content": answer[start:start + step]}))
+    chunks.append(_chunk(model, {}, finish_reason="stop"))
+    chunks.append(_usage_chunk(model, prompt_tokens, max(1, len(answer) // 4)))
+    chunks.append("data: [DONE]\n\n")
+    return StreamingResponse(_iter(chunks), media_type="text/event-stream")
+
+
+def _json_tool_call(model: str, tool_call: dict[str, str], prompt_tokens: int) -> dict:
+    return {
+        "id": f"chatcmpl-{uuid.uuid4().hex[:12]}",
+        "object": "chat.completion",
+        "created": int(time.time()),
+        "model": model,
+        "choices": [
+            {
+                "index": 0,
+                "message": {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": tool_call["id"],
+                            "type": "function",
+                            "function": {"name": tool_call["name"],
+                                         "arguments": tool_call["arguments"]},
+                        }
+                    ],
+                },
+                "finish_reason": "tool_calls",
+            }
+        ],
+        "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": 12,
+                  "total_tokens": prompt_tokens + 12},
+    }
+
+
+def _json_text(model: str, answer: str, prompt_tokens: int) -> dict:
+    return {
+        "id": f"chatcmpl-{uuid.uuid4().hex[:12]}",
+        "object": "chat.completion",
+        "created": int(time.time()),
+        "model": model,
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": answer},
+                "finish_reason": "stop",
+            }
+        ],
+        "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": max(1, len(answer) // 4),
+                  "total_tokens": prompt_tokens + max(1, len(answer) // 4)},
+    }
+
+
+def _empty_response(model: str, stream: bool):
+    if not stream:
+        return {
+            "id": f"chatcmpl-{uuid.uuid4().hex[:12]}",
+            "object": "chat.completion",
+            "model": model,
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": ""},
+                         "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 0, "total_tokens": 1},
+        }
+    chunks = [_chunk(model, {"role": "assistant", "content": ""}),
+              _chunk(model, {}, finish_reason="stop"),
+              "data: [DONE]\n\n"]
+    return StreamingResponse(_iter(chunks), media_type="text/event-stream")

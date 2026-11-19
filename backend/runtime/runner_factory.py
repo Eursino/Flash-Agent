@@ -1,0 +1,118 @@
+"""RunnerFactory：flash / native 切换与回退（FR-001）。
+
+- 默认 `flash`（生产主路径，预算严格可控）；
+- `native` 基于锁定 Commit 的 nanobot AgentRunner（对照与回退）；
+- native 不可用（未安装 / 构造失败）时自动回退 flash，并在结果 metadata 标注
+  `fallback_from` 与 `fallback_reason`，不隐藏降级事实。
+"""
+
+from __future__ import annotations
+
+from typing import Any, Protocol
+
+from runtime.compat.nanobot_adapter import NativeRunnerAdapter, RunnerUnavailable, nanobot_available
+from runtime.flash_runner import FlashRunner
+from runtime.provider import ChatProvider
+from runtime.tool_selector import ToolSelector
+from runtime.types import RunRequest, RunResult
+
+VALID_ENGINES = ("flash", "native")
+
+
+class Runner(Protocol):
+    engine: str
+
+    async def run(self, request: RunRequest) -> RunResult: ...
+
+
+class RunnerFactoryError(ValueError):
+    pass
+
+
+class RunnerFactory:
+    def __init__(
+        self,
+        *,
+        provider: ChatProvider | None = None,
+        tool_executor: Any = None,
+        selector: ToolSelector | None = None,
+        engine: str = "flash",
+        native_adapter: Runner | None = None,
+        native_kwargs: dict[str, Any] | None = None,
+    ) -> None:
+        if engine not in VALID_ENGINES:
+            raise RunnerFactoryError(f"未知 Runner: {engine}")
+        self.provider = provider
+        self.tool_executor = tool_executor
+        self.selector = selector
+        self.default_engine = engine
+        self._native_adapter = native_adapter
+        self._native_kwargs = native_kwargs or {}
+
+    # --- 可用性 ---
+    def available_engines(self) -> list[str]:
+        engines = ["flash"]
+        if self._native_adapter is not None or nanobot_available():
+            engines.append("native")
+        return engines
+
+    def _native(self) -> Runner:
+        if self._native_adapter is not None:
+            return self._native_adapter
+        if not nanobot_available():
+            raise RunnerUnavailable("nanobot 未安装，native 模式不可用")
+        return NativeRunnerAdapter(provider=self.provider, **self._native_kwargs)
+
+    def create(self, engine: str | None = None) -> Runner:
+        selected = engine or self.default_engine
+        if selected == "flash":
+            if self.provider is None:
+                raise RunnerFactoryError("flash 模式需要 provider")
+            return FlashRunner(
+                self.provider, tool_executor=self.tool_executor, selector=self.selector
+            )
+        if selected == "native":
+            return self._native()
+        raise RunnerFactoryError(f"未知 Runner: {selected}")
+
+    async def run(
+        self,
+        request: RunRequest,
+        *,
+        engine: str | None = None,
+        allow_fallback: bool = True,
+    ) -> RunResult:
+        selected = engine or self.default_engine
+        try:
+            runner = self.create(selected)
+        except RunnerUnavailable as exc:
+            if not allow_fallback:
+                raise
+            fallback = self.create(self._other(selected))
+            result = await fallback.run(request)
+            result.metadata = {
+                **result.metadata,
+                "fallback_from": selected,
+                "fallback_reason": str(exc),
+                "fallback_to": fallback.engine,
+            }
+            return result
+
+        try:
+            return await runner.run(request)
+        except RunnerUnavailable as exc:
+            if not allow_fallback:
+                raise
+            fallback = self.create(self._other(selected))
+            result = await fallback.run(request)
+            result.metadata = {
+                **result.metadata,
+                "fallback_from": selected,
+                "fallback_reason": str(exc),
+                "fallback_to": fallback.engine,
+            }
+            return result
+
+    @staticmethod
+    def _other(engine: str) -> str:
+        return "flash" if engine == "native" else "native"

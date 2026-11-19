@@ -1,0 +1,409 @@
+"""FlashRunner：确定性的快速执行内核（FR-002~FR-008）。
+
+设计要点：
+- **单次循环、显式预算**：每次 Provider 请求前预占预算，请求发出即 commit；
+- 不在 Provider 内部隐式重试；恢复请求（网络重试 / 空响应补答）显式计数；
+- `direct`：不下发工具 Schema、`tool_choice="none"`、恰好 1 次请求；
+- `fast_tool`：首轮可请求工具，回填后第二轮禁止新工具；
+- 任何预算/轮次耗尽都返回 `incomplete` + 结构化 `stop_reason`，绝不谎报成功。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from collections.abc import Awaitable, Callable
+from typing import Any, Protocol
+
+from runtime.budget import BudgetExhausted, StrictModelBudget
+from runtime.modes import ModePolicy, resolve_policy
+from runtime.provider import ChatProvider, ProviderError
+from runtime.tool_selector import ToolSelector
+from runtime.trace import TraceRecorder
+from runtime.types import (
+    BudgetKind,
+    ExecutionMode,
+    ModelCallRequest,
+    ModelCallResponse,
+    RunRequest,
+    RunResult,
+    StopReason,
+    TerminationState,
+    ToolCall,
+    ToolResult,
+    ToolSpec,
+)
+
+USER_MESSAGE_BUDGET = "本次执行已达到预算上限，任务未能完成。可缩小问题范围或申请更高预算后重试。"
+USER_MESSAGE_TOOL_BUDGET = "本次执行已达到工具调用轮次上限，任务未能完成。"
+USER_MESSAGE_PROVIDER = "模型服务暂时不可用，本次执行未完成。"
+USER_MESSAGE_TIMEOUT = "本次执行超时，任务未完成。"
+USER_MESSAGE_EMPTY = "模型未返回有效内容，本次执行未完成。"
+
+
+class ToolExecutor(Protocol):
+    async def execute(self, call: ToolCall) -> ToolResult: ...
+
+
+class MappingToolExecutor:
+    """把工具名映射到可调用对象（测试与本地 Mock MCP 使用）。"""
+
+    def __init__(self, handlers: dict[str, Callable[[dict[str, Any]], Any]]) -> None:
+        self.handlers = handlers
+
+    async def execute(self, call: ToolCall) -> ToolResult:
+        started = time.monotonic()
+        handler = self.handlers.get(call.name)
+        if handler is None:
+            return ToolResult(
+                call_id=call.id, name=call.name, content=f"未知工具: {call.name}",
+                is_error=True, error_code="TOOL_NOT_FOUND",
+                elapsed_ms=int((time.monotonic() - started) * 1000),
+            )
+        try:
+            value = handler(call.arguments)
+            if asyncio.iscoroutine(value):
+                value = await value
+            content = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+            return ToolResult(
+                call_id=call.id, name=call.name, content=content,
+                elapsed_ms=int((time.monotonic() - started) * 1000),
+            )
+        except Exception as exc:  # 工具异常不冒泡，转成结构化错误回填给模型
+            return ToolResult(
+                call_id=call.id, name=call.name, content=f"工具执行失败: {type(exc).__name__}",
+                is_error=True, error_code="TOOL_EXECUTION_FAILED",
+                elapsed_ms=int((time.monotonic() - started) * 1000),
+            )
+
+
+class FlashRunner:
+    engine = "flash"
+
+    def __init__(
+        self,
+        provider: ChatProvider,
+        *,
+        tool_executor: ToolExecutor | None = None,
+        selector: ToolSelector | None = None,
+        clock: Callable[[], float] | None = None,
+    ) -> None:
+        self.provider = provider
+        self.tool_executor = tool_executor or MappingToolExecutor({})
+        self.selector = selector or ToolSelector()
+        self._clock = clock
+
+    async def run(self, request: RunRequest) -> RunResult:
+        policy = resolve_policy(
+            request.mode,
+            max_model_calls=request.max_model_calls,
+            max_tool_rounds=request.max_tool_rounds,
+            max_recovery_calls=request.max_recovery_calls,
+        )
+        budget = StrictModelBudget(
+            max_model_calls=policy.max_model_calls,
+            max_tool_rounds=policy.max_tool_rounds,
+            max_recovery_calls=policy.max_recovery_calls,
+        )
+        trace = TraceRecorder(self._clock)
+        trace.start()
+
+        try:
+            if request.timeout_seconds and request.timeout_seconds > 0:
+                async with asyncio.timeout(request.timeout_seconds):
+                    return await self._run_loop(request, policy, budget, trace)
+            return await self._run_loop(request, policy, budget, trace)
+        except TimeoutError:
+            return self._result(
+                request, policy, budget, trace,
+                state=TerminationState.TIMEOUT, stop_reason=StopReason.TIMEOUT,
+                final_content=None, messages=list(request.messages),
+                user_message=USER_MESSAGE_TIMEOUT,
+            )
+        except asyncio.CancelledError:
+            return self._result(
+                request, policy, budget, trace,
+                state=TerminationState.CANCELLED, stop_reason=StopReason.CANCELLED,
+                final_content=None, messages=list(request.messages),
+                user_message="执行已取消。",
+            )
+        except Exception as exc:  # 兜底：不得把内部异常报告为成功
+            return self._result(
+                request, policy, budget, trace,
+                state=TerminationState.FAILED, stop_reason=StopReason.INTERNAL_ERROR,
+                final_content=None, messages=list(request.messages),
+                error=f"{type(exc).__name__}: {exc}",
+                user_message=USER_MESSAGE_PROVIDER,
+            )
+
+    # --- 主循环 ---
+    async def _run_loop(
+        self,
+        request: RunRequest,
+        policy: ModePolicy,
+        budget: StrictModelBudget,
+        trace: TraceRecorder,
+    ) -> RunResult:
+        messages: list[dict[str, Any]] = [dict(message) for message in request.messages]
+        tools_used: list[str] = []
+        tool_results: list[ToolResult] = []
+        round_index = 0
+
+        while True:
+            tool_schemas, tool_choice = self._tools_for_round(request, policy, round_index)
+
+            response, error, stop = await self._call_model(
+                request=request,
+                policy=policy,
+                budget=budget,
+                trace=trace,
+                messages=messages,
+                tools=tool_schemas,
+                tool_choice=tool_choice,
+            )
+            if stop is not None:
+                return self._result(
+                    request, policy, budget, trace,
+                    state=TerminationState.INCOMPLETE, stop_reason=stop,
+                    final_content=None, messages=messages,
+                    tools_used=tools_used, tool_results=tool_results,
+                    user_message=(
+                        USER_MESSAGE_TOOL_BUDGET
+                        if stop is StopReason.TOOL_BUDGET_EXHAUSTED
+                        else USER_MESSAGE_BUDGET
+                    ),
+                )
+            if error is not None:
+                return self._result(
+                    request, policy, budget, trace,
+                    state=TerminationState.FAILED, stop_reason=StopReason.PROVIDER_ERROR,
+                    final_content=None, messages=messages,
+                    tools_used=tools_used, tool_results=tool_results,
+                    error=f"{error.kind}: {error}",
+                    user_message=USER_MESSAGE_PROVIDER,
+                )
+            assert response is not None
+
+            if not response.tool_calls:
+                content = (response.content or "").strip()
+                if not content:
+                    return self._result(
+                        request, policy, budget, trace,
+                        state=TerminationState.INCOMPLETE, stop_reason=StopReason.MAX_ITERATIONS,
+                        final_content=response.content, messages=messages,
+                        tools_used=tools_used, tool_results=tool_results,
+                        user_message=USER_MESSAGE_EMPTY,
+                    )
+                messages.append({"role": "assistant", "content": response.content})
+                return self._result(
+                    request, policy, budget, trace,
+                    state=TerminationState.COMPLETED, stop_reason=StopReason.COMPLETED,
+                    final_content=response.content, messages=messages,
+                    tools_used=tools_used, tool_results=tool_results,
+                )
+
+            # 模型请求了工具：先判断当前轮是否允许工具
+            if not policy.allow_tools or (
+                policy.forbid_tools_after_first_round and round_index >= 1
+            ):
+                return self._result(
+                    request, policy, budget, trace,
+                    state=TerminationState.INCOMPLETE, stop_reason=StopReason.MAX_ITERATIONS,
+                    final_content=response.content, messages=messages,
+                    tools_used=tools_used, tool_results=tool_results,
+                    user_message="模型在禁止工具的阶段仍请求了工具调用，已终止以避免越权执行。",
+                )
+            try:
+                budget.start_tool_round()
+            except BudgetExhausted:
+                return self._result(
+                    request, policy, budget, trace,
+                    state=TerminationState.INCOMPLETE,
+                    stop_reason=StopReason.TOOL_BUDGET_EXHAUSTED,
+                    final_content=response.content, messages=messages,
+                    tools_used=tools_used, tool_results=tool_results,
+                    user_message=USER_MESSAGE_TOOL_BUDGET,
+                )
+
+            trace.begin_tool_round()
+            messages.append(_assistant_tool_call_message(response))
+            for call in response.tool_calls:
+                result = await self._execute_tool(call)
+                tool_results.append(result)
+                if not result.is_error:
+                    tools_used.append(call.name)
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call.id,
+                        "name": call.name,
+                        "content": result.content,
+                    }
+                )
+            trace.end_tool_round()
+            round_index += 1
+
+    def _tools_for_round(
+        self, request: RunRequest, policy: ModePolicy, round_index: int
+    ) -> tuple[list[dict[str, Any]] | None, str | dict | None]:
+        if not policy.allow_tools:
+            return None, "none"
+        if policy.forbid_tools_after_first_round and round_index >= 1:
+            return None, "none"
+        specs: list[ToolSpec] = self.selector.select(request.tool_specs)
+        if not specs:
+            # 没有可用工具时明确传 tool_choice=none，避免模型幻觉调用
+            return None, "none"
+        return [spec.to_openai() for spec in specs], policy.tool_choice
+
+    async def _execute_tool(self, call: ToolCall) -> ToolResult:
+        try:
+            self.selector.guard(call.name)
+        except PermissionError:
+            return ToolResult(
+                call_id=call.id, name=call.name, content="工具未授权，已拒绝执行",
+                is_error=True, error_code="TOOL_NOT_AUTHORIZED",
+            )
+        result = await self.tool_executor.execute(call)
+        return result
+
+    async def _call_model(
+        self,
+        *,
+        request: RunRequest,
+        policy: ModePolicy,
+        budget: StrictModelBudget,
+        trace: TraceRecorder,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None,
+        tool_choice: str | dict | None,
+    ) -> tuple[ModelCallResponse | None, ProviderError | None, StopReason | None]:
+        """执行一次逻辑模型调用（含受控恢复）。"""
+        attempt = 0
+        last_response: ModelCallResponse | None = None
+        while True:
+            is_recovery = attempt > 0
+            try:
+                reservation = budget.reserve_model_call(recovery=is_recovery)
+            except BudgetExhausted as exc:
+                if last_response is not None:
+                    return last_response, None, None
+                return (
+                    None,
+                    None,
+                    StopReason.RECOVERY_EXHAUSTED
+                    if exc.kind is BudgetKind.RECOVERY_CALLS
+                    else StopReason.BUDGET_EXHAUSTED,
+                )
+
+            trace.begin_request()
+            budget.record_physical_request()
+            if is_recovery:
+                trace.mark_recovery_call()
+            model_request = ModelCallRequest(
+                messages=messages,
+                tools=tools,
+                tool_choice=tool_choice,
+                temperature=request.temperature,
+                max_tokens=request.max_tokens,
+                stream=request.stream,
+            )
+            try:
+                response = await self.provider.complete(
+                    model_request,
+                    on_token=lambda text: trace.on_token(text, visible=True),
+                    on_reasoning=lambda text: trace.on_token(text, visible=False),
+                )
+            except ProviderError as exc:
+                budget.commit(reservation)  # 请求确实发出过
+                trace.end_request()
+                if exc.retryable and budget.can_call_model(recovery=True):
+                    attempt += 1
+                    continue
+                return None, exc, None
+            except Exception as exc:  # 未预期异常按 Provider 错误处理，不重试
+                budget.commit(reservation)
+                trace.end_request()
+                return None, ProviderError(f"{type(exc).__name__}: {exc}", kind="unexpected"), None
+
+            budget.commit(reservation)
+            trace.end_request()
+            trace.add_usage(response.usage)
+
+            # 空响应恢复（FR-007：独立恢复预算；Fast 默认 0 → 不重试）
+            if (
+                not response.content
+                and not response.tool_calls
+                and budget.can_call_model(recovery=True)
+            ):
+                last_response = response
+                attempt += 1
+                continue
+            return response, None, None
+
+    # --- 结果构造 ---
+    def _result(
+        self,
+        request: RunRequest,
+        policy: ModePolicy,
+        budget: StrictModelBudget,
+        trace: TraceRecorder,
+        *,
+        state: TerminationState,
+        stop_reason: StopReason,
+        final_content: str | None,
+        messages: list[dict[str, Any]],
+        tools_used: list[str] | None = None,
+        tool_results: list[ToolResult] | None = None,
+        error: str | None = None,
+        user_message: str = "",
+    ) -> RunResult:
+        metrics = trace.finish()
+        try:
+            budget.assert_physical_consistency()
+        except RuntimeError as exc:  # 隐式越界视为内部错误，标记为 failed
+            state = TerminationState.FAILED
+            stop_reason = StopReason.INTERNAL_ERROR
+            error = str(exc)
+        return RunResult(
+            state=state,
+            stop_reason=stop_reason,
+            final_content=final_content,
+            messages=messages,
+            mode=policy.mode,
+            trace=metrics,
+            budget=budget.snapshot(),
+            tools_used=tools_used or [],
+            tool_results=tool_results or [],
+            error=error,
+            user_message=user_message,
+            engine=self.engine,
+            metadata={
+                "policy": {
+                    "mode": policy.mode.value,
+                    "max_model_calls": policy.max_model_calls,
+                    "max_tool_rounds": policy.max_tool_rounds,
+                    "max_recovery_calls": policy.max_recovery_calls,
+                },
+                "session_key": request.session_key,
+            },
+        )
+
+
+def _assistant_tool_call_message(response: ModelCallResponse) -> dict[str, Any]:
+    return {
+        "role": "assistant",
+        "content": response.content or "",
+        "tool_calls": [
+            {
+                "id": call.id,
+                "type": "function",
+                "function": {
+                    "name": call.name,
+                    "arguments": json.dumps(call.arguments, ensure_ascii=False),
+                },
+            }
+            for call in response.tool_calls
+        ],
+    }

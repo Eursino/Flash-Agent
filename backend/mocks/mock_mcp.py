@@ -1,0 +1,209 @@
+"""Mock MCP Server（JSON-RPC 2.0 over HTTP，MCP 语义子集）。
+
+启动：
+    uvicorn mocks.mock_mcp:app --host 0.0.0.0 --port 8091
+
+工具：
+- `search_docs`  只读
+- `get_runtime_status` 只读
+- `create_ticket` 业务写（需要 `X-MCP-Write-Approval: true`，否则返回 isError）
+- `delete_ticket` 业务写（同上）
+
+服务端授权：`X-MCP-Allowed-Tools` 头可限定本次允许的工具集合，用于验证
+「未授权工具不进入模型 Schema / 不执行」（FR-010）。
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import time
+import uuid
+from typing import Any
+
+from fastapi import FastAPI, Header, Request
+from fastapi.responses import JSONResponse
+
+PROTOCOL_VERSION = "2025-06-18"
+
+app = FastAPI(title="Mock MCP Server", version="0.1.0")
+app.state.calls = []
+app.state.tickets = {}
+_ids = itertools.count(1)
+
+TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "search_docs",
+        "description": "在知识库中搜索文档（只读）",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"q": {"type": "string", "description": "查询词"}},
+            "required": ["q"],
+        },
+        "_meta": {"read_only": True, "risk_level": "read_only"},
+    },
+    {
+        "name": "get_runtime_status",
+        "description": "查询运行时状态（只读）",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"runtime_id": {"type": "string"}},
+            "required": ["runtime_id"],
+        },
+        "_meta": {"read_only": True, "risk_level": "read_only"},
+    },
+    {
+        "name": "create_ticket",
+        "description": "创建工单（业务写，需要审批）",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"title": {"type": "string"}, "body": {"type": "string"}},
+            "required": ["title"],
+        },
+        "_meta": {"read_only": False, "risk_level": "business_write"},
+    },
+    {
+        "name": "delete_ticket",
+        "description": "删除工单（业务写，需要审批）",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"ticket_id": {"type": "string"}},
+            "required": ["ticket_id"],
+        },
+        "_meta": {"read_only": False, "risk_level": "business_write"},
+    },
+]
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok", "service": "mock-mcp", "tools": len(TOOLS)}
+
+
+@app.get("/__mock/stats")
+def stats() -> dict:
+    return {"calls": app.state.calls, "count": len(app.state.calls),
+            "tickets": list(app.state.tickets.values())}
+
+
+@app.post("/__mock/reset")
+def reset() -> dict:
+    app.state.calls = []
+    app.state.tickets = {}
+    return {"reset": True}
+
+
+@app.post("/mcp")
+async def mcp_endpoint(
+    request: Request,
+    x_mcp_allowed_tools: str | None = Header(default=None, alias="X-MCP-Allowed-Tools"),
+    x_mcp_write_approval: str | None = Header(default=None, alias="X-MCP-Write-Approval"),
+):
+    try:
+        payload = await request.json()
+    except json.JSONDecodeError:
+        return _rpc_error(None, -32700, "Parse error")
+    if isinstance(payload, list):  # 批量请求
+        responses = [
+            await _dispatch(item, x_mcp_allowed_tools, x_mcp_write_approval)
+            for item in payload
+        ]
+        return JSONResponse(content=responses)
+    return JSONResponse(content=await _dispatch(payload, x_mcp_allowed_tools, x_mcp_write_approval))
+
+
+async def _dispatch(
+    payload: dict[str, Any], allowed_header: str | None, write_approval: str | None
+) -> dict[str, Any]:
+    request_id = payload.get("id")
+    method = payload.get("method", "")
+    params = payload.get("params") or {}
+    allowed = (
+        {item.strip() for item in allowed_header.split(",") if item.strip()}
+        if allowed_header
+        else None
+    )
+
+    if method == "initialize":
+        return _rpc_result(request_id, {
+            "protocolVersion": PROTOCOL_VERSION,
+            "serverInfo": {"name": "mock-mcp", "version": "0.1.0"},
+            "capabilities": {"tools": {"listChanged": False}},
+        })
+
+    if method in {"notifications/initialized", "ping"}:
+        return _rpc_result(request_id, {})
+
+    if method == "tools/list":
+        tools = [tool for tool in TOOLS if allowed is None or tool["name"] in allowed]
+        return _rpc_result(request_id, {"tools": tools})
+
+    if method == "tools/call":
+        name = params.get("name", "")
+        arguments = params.get("arguments") or {}
+        return _call_tool(request_id, name, arguments, allowed, write_approval)
+
+    return _rpc_error(request_id, -32601, f"Method not found: {method}")
+
+
+def _call_tool(
+    request_id: Any,
+    name: str,
+    arguments: dict[str, Any],
+    allowed: set[str] | None,
+    write_approval: str | None,
+) -> dict[str, Any]:
+    app.state.calls.append({"at": time.time(), "name": name, "arguments": arguments})
+    tool = next((item for item in TOOLS if item["name"] == name), None)
+    if tool is None:
+        return _rpc_result(request_id, _tool_content(f"未知工具: {name}", is_error=True))
+    if allowed is not None and name not in allowed:
+        return _rpc_result(
+            request_id, _tool_content(f"工具未授权: {name}", is_error=True,
+                                      error_code="TOOL_NOT_AUTHORIZED")
+        )
+    if not tool["_meta"]["read_only"] and write_approval != "true":
+        return _rpc_result(
+            request_id,
+            _tool_content("写工具需要审批（X-MCP-Write-Approval: true）", is_error=True,
+                          error_code="WRITE_APPROVAL_REQUIRED"),
+        )
+
+    if name == "search_docs":
+        query = str(arguments.get("q", ""))
+        result = {"query": query, "hits": 2,
+                  "items": [{"title": "合同模板 A", "score": 0.91},
+                            {"title": "合同模板 B", "score": 0.84}]}
+        return _rpc_result(request_id, _tool_content(json.dumps(result, ensure_ascii=False)))
+    if name == "get_runtime_status":
+        runtime_id = str(arguments.get("runtime_id", ""))
+        return _rpc_result(
+            request_id,
+            _tool_content(json.dumps({"runtime_id": runtime_id, "status": "online"})),
+        )
+    if name == "create_ticket":
+        ticket_id = f"T-{uuid.uuid4().hex[:6]}"
+        app.state.tickets[ticket_id] = {
+            "id": ticket_id, "title": arguments.get("title", ""), "status": "open"
+        }
+        return _rpc_result(request_id, _tool_content(json.dumps({"ticket_id": ticket_id})))
+    if name == "delete_ticket":
+        ticket_id = str(arguments.get("ticket_id", ""))
+        existed = app.state.tickets.pop(ticket_id, None) is not None
+        return _rpc_result(request_id, _tool_content(json.dumps({"deleted": existed})))
+    return _rpc_result(request_id, _tool_content("unreachable", is_error=True))
+
+
+def _tool_content(text: str, *, is_error: bool = False, error_code: str | None = None) -> dict:
+    result: dict[str, Any] = {"content": [{"type": "text", "text": text}], "isError": is_error}
+    if error_code:
+        result["structuredContent"] = {"error_code": error_code}
+    return result
+
+
+def _rpc_result(request_id: Any, result: dict[str, Any]) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": request_id, "result": result}
+
+
+def _rpc_error(request_id: Any, code: int, message: str) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
