@@ -1,20 +1,26 @@
 <script setup lang="ts">
-/** UI-09 MCP 管理：服务器 CRUD / 工具发现 / 风险分级 / 白名单 / 只读测试（CFG-005，§6.4） */
+/** UI-09 MCP 管理：服务器 CRUD / 工具发现 / 风险分级 / 白名单（CFG-005，§6.4）
+ * 契约对齐（B-05/M-04）：
+ * - V1 不交付 stdio（后端 field_validator 拒绝）：表单仅 http/sse；存量 stdio 编辑时强制迁移。
+ * - McpServerCreate 无 allowed_tools；白名单存于 settings.allowed_tools（后端 validate_mcp_settings），
+ *   经 PATCH {clear_tool_cache:false, settings:{allowed_tools}} 保存，输出 allowed_tools 由后端派生。
+ * - McpServerOut 无 etag/connection_status：更新不带 If-Match；鉴权态由 secret_configured 推导。
+ * - tools 可选（tool_cache 派生）：一律 ?? [] 防护。
+ * - 单工具测试端点未实现（M-05）：按钮禁用 + 「后端能力未就绪」提示，禁止 mock 假装。
+ */
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { mcpApi } from '@/api/modules/mcp'
 import { secretsApi } from '@/api/modules/secrets'
-import { ApiError } from '@/api/client'
 import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
-import { formatDateTime, formatDurationMs } from '@/utils/format'
+import { formatDateTime } from '@/utils/format'
 import { validateAllowedTools, validateMcpForm } from '@/utils/validation'
 import PageState from '@/components/PageState.vue'
-import type { McpServer, McpServerInput, McpSettings, McpTool, McpToolTestResult, Page, RiskLevel, SecretMeta } from '@/api/types'
+import type { McpServer, McpServerInput, McpServerPatch, McpSettings, McpTool, Page, RiskLevel, SecretMeta } from '@/api/types'
 
 const auth = useAuthStore()
 const canEdit = auth.hasPermission('configs:write')
-const canTest = auth.hasPermission('providers:read')
 
 const RISK_LABEL: Record<RiskLevel, string> = {
   read_only: '只读',
@@ -27,9 +33,16 @@ const RISK_TAG: Record<RiskLevel, 'success' | 'warning' | 'danger'> = {
   privileged: 'danger',
 }
 const TRANSPORT_LABEL: Record<string, string> = {
-  stdio: 'stdio（本地进程）',
+  stdio: 'stdio（V1 不交付）',
   http: 'Streamable HTTP',
   sse: 'SSE（已废弃）',
+}
+/** 后端 risk_level 为自由 string：窄化到展示映射，未知值兜底只读样式 */
+function riskLabel(r: string | undefined): string {
+  return RISK_LABEL[(r ?? 'read_only') as RiskLevel] ?? r ?? '未知'
+}
+function riskTag(r: string | undefined): 'success' | 'warning' | 'danger' | 'info' {
+  return RISK_TAG[(r ?? 'read_only') as RiskLevel] ?? 'info'
 }
 
 const list = useAsyncData<Page<McpServer>>(
@@ -54,22 +67,32 @@ const dialogVisible = ref(false)
 const editing = ref<McpServer | null>(null)
 const saving = ref(false)
 const formErrors = ref<Record<string, string>>({})
-const form = reactive({
+interface McpFormState {
+  name: string
+  transport: McpServerInput['transport']
+  endpoint: string
+  connect_timeout_ms: number
+  call_timeout_ms: number
+  risk_level: RiskLevel
+  secret_ref_id: string
+}
+const form = reactive<McpFormState>({
   name: '',
-  transport: 'stdio' as McpServerInput['transport'],
+  transport: 'http',
   endpoint: '',
-  command: '',
-  argsText: '',
   connect_timeout_ms: 5000,
   call_timeout_ms: 30000,
-  risk_level: 'read_only' as RiskLevel,
+  risk_level: 'read_only',
   secret_ref_id: '',
 })
+/** 存量 stdio 服务器编辑时需迁移传输（V1 不交付 stdio） */
+const stdioMigration = ref(false)
 
 function openCreate(): void {
   editing.value = null
+  stdioMigration.value = false
   Object.assign(form, {
-    name: '', transport: 'stdio', endpoint: '', command: '', argsText: '',
+    name: '', transport: 'http', endpoint: '',
     connect_timeout_ms: 5000, call_timeout_ms: 30000, risk_level: 'read_only', secret_ref_id: '',
   })
   formErrors.value = {}
@@ -78,15 +101,14 @@ function openCreate(): void {
 
 function openEdit(row: McpServer): void {
   editing.value = row
+  stdioMigration.value = row.transport === 'stdio'
   Object.assign(form, {
     name: row.name,
-    transport: row.transport,
+    transport: row.transport === 'stdio' ? 'http' : row.transport,
     endpoint: row.endpoint ?? '',
-    command: row.settings.command ?? '',
-    argsText: (row.settings.args ?? []).join(' '),
-    connect_timeout_ms: row.settings.connect_timeout_ms,
-    call_timeout_ms: row.settings.call_timeout_ms,
-    risk_level: row.risk_level,
+    connect_timeout_ms: Number(row.settings.connect_timeout_ms ?? 5000),
+    call_timeout_ms: Number(row.settings.call_timeout_ms ?? 30000),
+    risk_level: (row.risk_level as RiskLevel) ?? 'read_only',
     secret_ref_id: row.secret_ref_id ?? '',
   })
   formErrors.value = {}
@@ -94,21 +116,19 @@ function openEdit(row: McpServer): void {
 }
 
 async function save(): Promise<void> {
+  // settings 为整体替换语义（后端 update_mcp_server）：编辑时保留既有键（含 allowed_tools/write_approval）
   const settings: McpSettings = {
+    ...(editing.value?.settings ?? {}),
     connect_timeout_ms: form.connect_timeout_ms,
     call_timeout_ms: form.call_timeout_ms,
-    ...(form.transport === 'stdio'
-      ? { command: form.command.trim(), args: form.argsText.trim() ? form.argsText.trim().split(/\s+/) : [] }
-      : {}),
   }
   const input: McpServerInput = {
     name: form.name.trim(),
     transport: form.transport,
-    endpoint: form.transport === 'stdio' ? null : form.endpoint.trim(),
+    endpoint: form.endpoint.trim(),
     settings,
     risk_level: form.risk_level,
     secret_ref_id: form.secret_ref_id || null,
-    allowed_tools: editing.value?.allowed_tools ?? [],
   }
   const errors = validateMcpForm(input)
   formErrors.value = errors
@@ -116,7 +136,9 @@ async function save(): Promise<void> {
   saving.value = true
   try {
     if (editing.value) {
-      await mcpApi.update(editing.value.id, input, { ifMatch: editing.value.etag })
+      // McpServerPatch：无 etag（If-Match 不适用）；clear_tool_cache=false 保留工具发现缓存
+      const patch: McpServerPatch = { ...input, clear_tool_cache: false }
+      await mcpApi.update(editing.value.id, patch)
       ElMessage.success('MCP 服务器已更新')
     } else {
       await mcpApi.create(input)
@@ -125,13 +147,7 @@ async function save(): Promise<void> {
     dialogVisible.value = false
     await list.reload()
   } catch (e) {
-    if (e instanceof ApiError && e.code === 'ETAG_MISMATCH') {
-      ElMessage.error('数据已被他人修改，请刷新后重试')
-      dialogVisible.value = false
-      await list.reload()
-    } else {
-      ElMessage.error(errorMessage(e))
-    }
+    ElMessage.error(errorMessage(e))
   } finally {
     saving.value = false
   }
@@ -154,7 +170,7 @@ async function remove(row: McpServer): Promise<void> {
   }
 }
 
-// --- 工具抽屉：发现 / 白名单 / 测试 ---------------------------------------------
+// --- 工具抽屉：发现 / 白名单 ----------------------------------------------------
 const drawerVisible = ref(false)
 const drawerServer = ref<McpServer | null>(null)
 const discovering = ref(false)
@@ -166,7 +182,7 @@ const savingAllowed = ref(false)
 
 async function openTools(row: McpServer): Promise<void> {
   drawerServer.value = row
-  tools.value = row.tools
+  tools.value = row.tools ?? []
   allowedDraft.value = [...row.allowed_tools]
   allowedError.value = null
   discoverError.value = null
@@ -179,8 +195,10 @@ async function discover(): Promise<void> {
   discoverError.value = null
   try {
     const res = await mcpApi.discoverTools(drawerServer.value.id)
-    tools.value = res.tools
-    ElMessage.success(`发现 ${res.tools.length} 个工具`)
+    tools.value = res.tools ?? []
+    drawerServer.value = res
+    ElMessage.success(`发现 ${tools.value.length} 个工具`)
+    await list.reload()
   } catch (e) {
     discoverError.value = errorMessage(e)
   } finally {
@@ -195,73 +213,18 @@ async function saveAllowed(): Promise<void> {
   if (err) return
   savingAllowed.value = true
   try {
-    const updated = await mcpApi.update(
-      drawerServer.value.id,
-      { allowed_tools: allowedDraft.value },
-      { ifMatch: drawerServer.value.etag },
-    )
+    // 白名单经 settings.allowed_tools 保存（后端契约）；clear_tool_cache=false 保留发现缓存
+    const updated = await mcpApi.update(drawerServer.value.id, {
+      clear_tool_cache: false,
+      settings: { ...drawerServer.value.settings, allowed_tools: allowedDraft.value },
+    })
     drawerServer.value = updated
     ElMessage.success('工具白名单已保存（空白名单 = 不暴露任何工具）')
     await list.reload()
   } catch (e) {
-    if (e instanceof ApiError && e.code === 'ETAG_MISMATCH') {
-      ElMessage.error('数据已被他人修改，请重新打开工具面板')
-      drawerVisible.value = false
-      await list.reload()
-    } else {
-      ElMessage.error(errorMessage(e))
-    }
+    ElMessage.error(errorMessage(e))
   } finally {
     savingAllowed.value = false
-  }
-}
-
-// 单工具测试（默认只读；写工具必须显式选择并二次确认，MCP-006）
-const testVisible = ref(false)
-const testTool = ref<McpTool | null>(null)
-const testArgs = ref('{}')
-const testRunning = ref(false)
-const testResult = ref<McpToolTestResult | null>(null)
-const testError = ref<string | null>(null)
-
-function openTest(tool: McpTool): void {
-  testTool.value = tool
-  testArgs.value = '{}'
-  testResult.value = null
-  testError.value = null
-  testVisible.value = true
-}
-
-async function runToolTest(): Promise<void> {
-  if (!drawerServer.value || !testTool.value) return
-  let args: Record<string, unknown>
-  try {
-    const parsed: unknown = JSON.parse(testArgs.value)
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error()
-    args = parsed as Record<string, unknown>
-  } catch {
-    testError.value = '参数必须是 JSON 对象'
-    return
-  }
-  if (testTool.value.risk_level !== 'read_only') {
-    try {
-      await ElMessageBox.confirm(
-        `工具「${testTool.value.name}」为${RISK_LABEL[testTool.value.risk_level]}级别，测试将真实执行（Mock 环境）。确认继续？`,
-        '写工具测试确认',
-        { type: 'warning', confirmButtonText: '执行', cancelButtonText: '取消' },
-      )
-    } catch {
-      return
-    }
-  }
-  testRunning.value = true
-  testError.value = null
-  try {
-    testResult.value = await mcpApi.testTool(drawerServer.value.id, testTool.value.name, args)
-  } catch (e) {
-    testError.value = errorMessage(e)
-  } finally {
-    testRunning.value = false
   }
 }
 </script>
@@ -271,7 +234,7 @@ async function runToolTest(): Promise<void> {
     <div class="fa-page-header">
       <div>
         <h2 class="fa-page-title">MCP 管理</h2>
-        <p class="fa-page-desc">MCP 服务器、工具发现与风险分级白名单；写工具默认不进入测试（MCP-006 / SEC-004）</p>
+        <p class="fa-page-desc">MCP 服务器、工具发现与风险分级白名单；白名单外的工具不会暴露给 Runner（MCP-006 / SEC-004）</p>
       </div>
       <el-button v-if="canEdit" type="primary" @click="openCreate">新建 MCP 服务器</el-button>
     </div>
@@ -286,35 +249,36 @@ async function runToolTest(): Promise<void> {
     >
       <el-table :data="list.data.value?.items ?? []" stripe>
         <el-table-column prop="name" label="名称" min-width="140" />
-        <el-table-column label="传输" width="150">
+        <el-table-column label="传输" width="170">
           <template #default="{ row }">
             {{ TRANSPORT_LABEL[(row as McpServer).transport] }}
             <el-tooltip v-if="(row as McpServer).transport === 'sse'" content="SSE 传输已废弃，建议迁移到 Streamable HTTP" placement="top">
               <el-tag type="warning" size="small" style="margin-left: 4px">deprecated</el-tag>
             </el-tooltip>
+            <el-tag v-if="(row as McpServer).transport === 'stdio'" type="danger" size="small" style="margin-left: 4px">V1 不交付</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="端点 / 命令" min-width="220">
+        <el-table-column label="端点" min-width="220">
           <template #default="{ row }">
-            <span class="fa-mono">{{ (row as McpServer).transport === 'stdio' ? (row as McpServer).settings.command : (row as McpServer).endpoint }}</span>
+            <span class="fa-mono">{{ (row as McpServer).endpoint ?? '—' }}</span>
           </template>
         </el-table-column>
         <el-table-column label="风险级别" width="110">
           <template #default="{ row }">
-            <el-tag :type="RISK_TAG[(row as McpServer).risk_level]" size="small">{{ RISK_LABEL[(row as McpServer).risk_level] }}</el-tag>
+            <el-tag :type="riskTag((row as McpServer).risk_level)" size="small">{{ riskLabel((row as McpServer).risk_level) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="工具" width="130">
+        <el-table-column label="工具" width="140">
           <template #default="{ row }">
-            {{ (row as McpServer).tools.length }} 个 / 白名单 {{ (row as McpServer).allowed_tools.length }}
+            {{ ((row as McpServer).tools ?? []).length }} 个 / 白名单 {{ (row as McpServer).allowed_tools.length }}
           </template>
         </el-table-column>
-        <el-table-column label="连接状态" width="110">
+        <el-table-column label="鉴权 / 缓存" width="150">
           <template #default="{ row }">
-            <el-tag
-              :type="(row as McpServer).connection_status === 'connected' ? 'success' : (row as McpServer).connection_status === 'disconnected' ? 'danger' : 'info'"
-              size="small"
-            >{{ (row as McpServer).connection_status === 'connected' ? '已连接' : (row as McpServer).connection_status === 'disconnected' ? '已断开' : '未知' }}</el-tag>
+            <el-tag :type="(row as McpServer).secret_configured ? 'success' : 'info'" size="small">
+              {{ (row as McpServer).secret_configured ? 'Secret 已配置' : '无鉴权' }}
+            </el-tag>
+            <div class="fa-muted">工具缓存 v{{ (row as McpServer).tool_cache_version }}</div>
           </template>
         </el-table-column>
         <el-table-column label="更新时间" width="170">
@@ -340,32 +304,30 @@ async function runToolTest(): Promise<void> {
 
     <!-- 新建 / 编辑 -->
     <el-dialog v-model="dialogVisible" :title="editing ? '编辑 MCP 服务器' : '新建 MCP 服务器'" width="620px" destroy-on-close>
+      <el-alert
+        v-if="stdioMigration"
+        type="warning"
+        :closable="false"
+        title="该服务器为 stdio 传输：V1 不交付 stdio，保存时将迁移为所选 HTTP/SSE 传输"
+        style="margin-bottom: 12px"
+      />
       <el-form label-width="130px">
         <el-form-item label="名称" required :error="formErrors.name">
           <el-input v-model="form.name" maxlength="100" />
         </el-form-item>
         <el-form-item label="传输方式">
           <el-radio-group v-model="form.transport">
-            <el-radio value="stdio">stdio</el-radio>
             <el-radio value="http">Streamable HTTP</el-radio>
             <el-radio value="sse">SSE（废弃）</el-radio>
           </el-radio-group>
           <div v-if="form.transport === 'sse'" class="fa-muted">SSE 已废弃：仅兼容旧服务，新接入请用 Streamable HTTP</div>
         </el-form-item>
-        <template v-if="form.transport === 'stdio'">
-          <el-form-item label="启动命令" required :error="formErrors.command">
-            <el-input v-model="form.command" placeholder="例如 npx" class="fa-mono" />
-          </el-form-item>
-          <el-form-item label="参数（空格分隔）">
-            <el-input v-model="form.argsText" placeholder="-y @mock/mcp-server" class="fa-mono" />
-          </el-form-item>
-        </template>
-        <el-form-item v-else label="端点 URL" required :error="formErrors.endpoint">
+        <el-form-item label="端点 URL" required :error="formErrors.endpoint">
           <el-input v-model="form.endpoint" placeholder="http://127.0.0.1:9100/mcp（开发期 Mock）" class="fa-mono" />
         </el-form-item>
         <el-form-item label="连接超时" :error="formErrors.connect_timeout_ms">
-          <el-input-number v-model="form.connect_timeout_ms" :min="100" :max="60000" :step="100" />
-          <span class="fa-muted" style="margin-left: 8px">毫秒（100 ~ 60,000）</span>
+          <el-input-number v-model="form.connect_timeout_ms" :min="100" :max="120000" :step="100" />
+          <span class="fa-muted" style="margin-left: 8px">毫秒（100 ~ 120,000）</span>
         </el-form-item>
         <el-form-item label="调用超时" :error="formErrors.call_timeout_ms">
           <el-input-number v-model="form.call_timeout_ms" :min="100" :max="300000" :step="1000" />
@@ -412,13 +374,15 @@ async function runToolTest(): Promise<void> {
         </el-table-column>
         <el-table-column label="风险" width="100">
           <template #default="{ row }">
-            <el-tag :type="RISK_TAG[(row as McpTool).risk_level]" size="small">{{ RISK_LABEL[(row as McpTool).risk_level] }}</el-tag>
+            <el-tag :type="riskTag((row as McpTool).risk_level)" size="small">{{ riskLabel((row as McpTool).risk_level) }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="description" label="描述" min-width="180" show-overflow-tooltip />
         <el-table-column label="操作" width="80">
-          <template #default="{ row }">
-            <el-button v-if="canTest" link type="primary" @click="openTest((row as McpTool))">测试</el-button>
+          <template #default>
+            <el-tooltip content="后端能力未就绪：工具级测试端点未实现（M-05），暂不可用" placement="top">
+              <span><el-button link type="primary" disabled>测试</el-button></span>
+            </el-tooltip>
           </template>
         </el-table-column>
       </el-table>
@@ -429,41 +393,5 @@ async function runToolTest(): Promise<void> {
         </el-button>
       </div>
     </el-drawer>
-
-    <!-- 工具测试 -->
-    <el-dialog v-model="testVisible" :title="`测试工具：${testTool?.name ?? ''}`" width="560px" append-to-body>
-      <el-alert
-        v-if="testTool && testTool.risk_level !== 'read_only'"
-        type="warning"
-        :closable="false"
-        :title="`该工具为${RISK_LABEL[testTool.risk_level]}级别，执行前需二次确认`"
-        style="margin-bottom: 12px"
-      />
-      <el-input v-model="testArgs" type="textarea" :rows="4" class="fa-mono" placeholder="JSON 参数" />
-      <div v-if="testRunning" v-loading="true" style="min-height: 80px; margin-top: 12px" />
-      <template v-else>
-        <el-alert v-if="testError" type="error" :title="testError" :closable="false" style="margin-top: 12px" />
-        <template v-if="testResult">
-          <el-alert
-            :type="testResult.ok ? 'success' : 'error'"
-            :title="testResult.ok ? '调用成功' : '调用失败'"
-            :closable="false"
-            style="margin-top: 12px"
-          />
-          <el-descriptions :column="2" border style="margin-top: 12px">
-            <el-descriptions-item label="耗时">{{ formatDurationMs(testResult.duration_ms) }}</el-descriptions-item>
-            <el-descriptions-item label="结果分类">{{ testResult.result_category }}</el-descriptions-item>
-            <el-descriptions-item label="说明" :span="2">{{ testResult.message }}</el-descriptions-item>
-            <el-descriptions-item label="结果预览" :span="2">
-              <pre class="fa-mono" style="white-space: pre-wrap; margin: 0">{{ testResult.output_preview }}</pre>
-            </el-descriptions-item>
-          </el-descriptions>
-        </template>
-      </template>
-      <template #footer>
-        <el-button @click="testVisible = false">关闭</el-button>
-        <el-button type="primary" :loading="testRunning" @click="runToolTest">执行测试</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>

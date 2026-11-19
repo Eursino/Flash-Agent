@@ -20,6 +20,7 @@ import type {
   CreateSecretBindingRequest,
   CreateSecretRequest,
   McpServerInput,
+  McpServerPatch,
   McpTool,
   ProviderPresetInput,
   RotateSecretRequest,
@@ -507,14 +508,16 @@ export const resourceHandlers = [
     const body = (await request.json()) as McpServerInput
     const errors = validateMcpForm(body)
     if (Object.keys(errors).length > 0) return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
+    // 镜像后端 validate_mcp_settings：allowed_tools 存于 settings，输出派生
+    const settings = { allowed_tools: [] as string[], ...(body.settings ?? {}) }
     const server = {
       id: nextId('mcp'),
       name: body.name,
       transport: body.transport,
       endpoint: body.endpoint ?? null,
       risk_level: body.risk_level ?? 'read_only',
-      allowed_tools: [] as string[],
-      settings: body.settings ?? {},
+      allowed_tools: (settings.allowed_tools as string[]) ?? [],
+      settings,
       secret_ref_id: body.secret_ref_id ?? null,
       secret_configured: Boolean(body.secret_ref_id),
       tools: [] as McpTool[],
@@ -531,8 +534,19 @@ export const resourceHandlers = [
   http.patch(`${API}/mcp-servers/:id`, guarded('configs:write', async (ctx, { request, params }) => {
     const m = mcpServers.find((x) => x.id === params.id)
     if (!m) return fail(404, 'NOT_FOUND', 'MCP Server 不存在')
-    const body = (await request.json()) as Partial<McpServerInput>
-    const merged = { ...m, ...body, settings: { ...m.settings, ...(body.settings ?? {}) } }
+    // 镜像后端 McpServerPatch：仅已知字段；settings 整体替换语义；allowed_tools 由 settings 派生；无 etag
+    const body = (await request.json()) as McpServerPatch
+    const mergedSettings = { ...m.settings, ...(body.settings ?? {}) }
+    const merged = {
+      ...m,
+      ...(body.name !== undefined ? { name: body.name } : {}),
+      ...(body.transport !== undefined ? { transport: body.transport } : {}),
+      ...(body.endpoint !== undefined ? { endpoint: body.endpoint } : {}),
+      ...(body.risk_level !== undefined ? { risk_level: body.risk_level } : {}),
+      ...(body.secret_ref_id !== undefined ? { secret_ref_id: body.secret_ref_id } : {}),
+      settings: mergedSettings,
+      allowed_tools: (mergedSettings.allowed_tools as string[] | undefined) ?? [],
+    }
     const errors = validateMcpForm(merged as McpServerInput)
     if (Object.keys(errors).length > 0) return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
     const toolErr = validateAllowedTools(merged.allowed_tools, (merged.tools ?? []).map((t) => t.name))
@@ -541,6 +555,12 @@ export const resourceHandlers = [
       secret_configured: Boolean(m.secret_ref_id),
       updated_at: nowIso(),
     })
+    // clear_tool_cache=true：清空工具发现缓存（镜像后端 tool_cache 清理）
+    if (body.clear_tool_cache) {
+      m.tools = []
+      m.tool_cache_version = 0
+      m.tool_cache_discovered_at = null
+    }
     auditSuccess(ctx, 'mcp.update', 'mcp_server', m.id, {}, m.name)
     return ok(m, ctx.requestId)
   })),
