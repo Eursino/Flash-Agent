@@ -15,8 +15,10 @@ import SecretValueInput from '@/components/SecretValueInput.vue'
 import type {
   ConnectionTestResult,
   Page,
+  ProviderKind,
   ProviderPreset,
   ProviderPresetInput,
+  ReasoningEffort,
   SecretMeta,
 } from '@/api/types'
 
@@ -56,20 +58,24 @@ const form = reactive({
   name: '',
   base_url: '',
   model_id: '',
-  provider_kind: 'openai',
+  provider_kind: 'openai_compatible' as ProviderKind,
   secret_ref_id: '',
   context_window_tokens: 32768,
   timeout_ms: 120000,
   max_tokens: 4096,
   temperature: 0.7,
-  extra_body: '',
+  stream: true,
+  enable_thinking: false,
+  reasoning_effort: 'none' as ReasoningEffort,
+  extra_params: '',
 })
 
 function openCreate(): void {
   editing.value = null
   Object.assign(form, {
-    name: '', base_url: '', model_id: '', provider_kind: 'openai', secret_ref_id: '',
-    context_window_tokens: 32768, timeout_ms: 120000, max_tokens: 4096, temperature: 0.7, extra_body: '',
+    name: '', base_url: '', model_id: '', provider_kind: 'openai_compatible', secret_ref_id: '',
+    context_window_tokens: 32768, timeout_ms: 120000, max_tokens: 4096, temperature: 0.7,
+    stream: true, enable_thinking: false, reasoning_effort: 'none', extra_params: '',
   })
   formErrors.value = {}
   dialogVisible.value = true
@@ -87,24 +93,35 @@ function openEdit(row: ProviderPreset): void {
     timeout_ms: row.options.timeout_ms,
     max_tokens: row.options.max_tokens,
     temperature: row.options.temperature ?? 0.7,
-    extra_body: row.extra_body ? JSON.stringify(row.extra_body, null, 2) : '',
+    stream: row.options.stream,
+    enable_thinking: row.options.enable_thinking,
+    reasoning_effort: row.options.reasoning_effort,
+    extra_params: Object.keys(row.options.extra_params ?? {}).length > 0
+      ? JSON.stringify(row.options.extra_params, null, 2)
+      : '',
   })
   formErrors.value = {}
   dialogVisible.value = true
 }
 
 function buildInput(): ProviderPresetInput | null {
-  let extraBody: Record<string, unknown> | undefined
-  if (form.extra_body.trim()) {
+  let extraParams: Record<string, string | number | boolean> = {}
+  if (form.extra_params.trim()) {
     try {
-      const parsed: unknown = JSON.parse(form.extra_body)
+      const parsed: unknown = JSON.parse(form.extra_params)
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-        formErrors.value = { ...formErrors.value, extra_body: 'extra_body 必须是 JSON 对象' }
+        formErrors.value = { ...formErrors.value, extra_params: 'extra_params 必须是 JSON 对象' }
         return null
       }
-      extraBody = parsed as Record<string, unknown>
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v !== 'string' && typeof v !== 'number' && typeof v !== 'boolean') {
+          formErrors.value = { ...formErrors.value, extra_params: `参数 ${k} 的值只能是字符串/数字/布尔（PV-004 白名单映射）` }
+          return null
+        }
+      }
+      extraParams = parsed as Record<string, string | number | boolean>
     } catch {
-      formErrors.value = { ...formErrors.value, extra_body: 'extra_body 不是合法 JSON' }
+      formErrors.value = { ...formErrors.value, extra_params: 'extra_params 不是合法 JSON' }
       return null
     }
   }
@@ -119,10 +136,13 @@ function buildInput(): ProviderPresetInput | null {
       timeout_ms: form.timeout_ms,
       max_tokens: form.max_tokens,
       temperature: form.temperature,
+      stream: form.stream,
+      enable_thinking: form.enable_thinking,
+      reasoning_effort: form.reasoning_effort,
+      extra_params: extraParams,
     },
-    ...(extraBody ? { extra_body: extraBody } : {}),
   }
-  const errors = validateProviderForm({ ...input, extra_body: form.extra_body.trim() ? extraBody : undefined })
+  const errors = validateProviderForm(input)
   formErrors.value = errors
   return Object.keys(errors).length === 0 ? input : null
 }
@@ -250,7 +270,7 @@ const HEALTH_TAG: Record<string, 'success' | 'info' | 'warning'> = {
         </el-table-column>
         <el-table-column label="API Key" width="130">
           <template #default="{ row }">
-            <span v-if="row.secret_ref_id" class="fa-muted">{{ row.secret_ref_name ?? 'Secret 引用' }}（掩码）</span>
+            <span v-if="row.secret_ref_id" class="fa-muted">{{ row.secret_name ?? 'Secret 引用' }}（掩码）</span>
             <span v-else class="fa-muted">未配置</span>
           </template>
         </el-table-column>
@@ -259,8 +279,8 @@ const HEALTH_TAG: Record<string, 'success' | 'info' | 'warning'> = {
             <el-tag :type="HEALTH_TAG[row.health]" size="small">{{ HEALTH_LABEL[row.health] }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="最近测试" width="170">
-          <template #default="{ row }">{{ formatDateTime(row.last_test_at) }}</template>
+        <el-table-column label="更新时间" width="170">
+          <template #default="{ row }">{{ formatDateTime(row.updated_at) }}</template>
         </el-table-column>
         <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
@@ -296,36 +316,47 @@ const HEALTH_TAG: Record<string, 'success' | 'info' | 'warning'> = {
         </el-form-item>
         <el-form-item label="API 类型">
           <el-select v-model="form.provider_kind" style="width: 200px">
-            <el-option label="OpenAI 兼容" value="openai" />
-            <el-option label="Anthropic" value="anthropic" />
+            <el-option label="OpenAI 兼容" value="openai_compatible" />
+            <el-option label="自定义适配器" value="custom_adapter" />
           </el-select>
         </el-form-item>
         <el-form-item label="API Key Secret" :error="formErrors.secret_ref_id">
           <el-select v-model="form.secret_ref_id" clearable placeholder="选择 Secret 引用" style="width: 100%">
-            <el-option v-for="s in secrets" :key="s.id" :label="`${s.name}（${s.scope}）`" :value="s.id" />
+            <el-option v-for="s in secrets" :key="s.id" :label="s.name" :value="s.id" />
           </el-select>
           <div class="fa-muted">密钥在「Secret 管理」页写入；此处仅引用，不回显明文</div>
         </el-form-item>
-        <el-form-item label="上下文窗口" :error="formErrors['options.context_window_tokens']">
+        <el-form-item label="上下文窗口" :error="formErrors.context_window_tokens">
           <el-input-number v-model="form.context_window_tokens" :min="2048" :max="262144" :step="1024" />
           <span class="fa-muted" style="margin-left: 8px">2,048 ~ 262,144 tokens</span>
         </el-form-item>
-        <el-form-item label="请求超时" :error="formErrors['options.timeout_ms']">
+        <el-form-item label="请求超时" :error="formErrors.timeout_ms">
           <el-input-number v-model="form.timeout_ms" :min="1000" :max="600000" :step="1000" />
           <span class="fa-muted" style="margin-left: 8px">毫秒（1,000 ~ 600,000）</span>
         </el-form-item>
-        <el-form-item label="最大输出 tokens" :error="formErrors['options.max_tokens']">
+        <el-form-item label="最大输出 tokens" :error="formErrors.max_tokens">
           <el-input-number v-model="form.max_tokens" :min="1" :max="262144" />
         </el-form-item>
-        <el-form-item label="Temperature" :error="formErrors['options.temperature']">
+        <el-form-item label="Temperature" :error="formErrors.temperature">
           <el-input-number v-model="form.temperature" :min="0" :max="2" :step="0.1" :precision="2" />
         </el-form-item>
-        <el-form-item label="extra_body" :error="formErrors.extra_body">
+        <el-form-item label="流式输出">
+          <el-switch v-model="form.stream" />
+        </el-form-item>
+        <el-form-item label="思考模式">
+          <el-switch v-model="form.enable_thinking" />
+          <el-select v-if="form.enable_thinking" v-model="form.reasoning_effort" style="width: 140px; margin-left: 12px">
+            <el-option label="低" value="low" />
+            <el-option label="中" value="medium" />
+            <el-option label="高" value="high" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="extra_params" :error="formErrors.extra_params">
           <el-input
-            v-model="form.extra_body"
+            v-model="form.extra_params"
             type="textarea"
             :rows="3"
-            placeholder='可选 JSON 对象，例如 {"enable_thinking": false}'
+            placeholder='可选 JSON 对象（值仅限字符串/数字/布尔），例如 {"top_k": 20}'
             class="fa-mono"
           />
         </el-form-item>

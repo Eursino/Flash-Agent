@@ -10,7 +10,7 @@ import { useAuthStore } from '@/stores/auth'
 import { formatDateTime, formatDurationMs } from '@/utils/format'
 import { validateAllowedTools, validateMcpForm } from '@/utils/validation'
 import PageState from '@/components/PageState.vue'
-import type { McpServer, McpServerInput, McpTool, McpToolTestResult, Page, RiskLevel, SecretMeta } from '@/api/types'
+import type { McpServer, McpServerInput, McpSettings, McpTool, McpToolTestResult, Page, RiskLevel, SecretMeta } from '@/api/types'
 
 const auth = useAuthStore()
 const canEdit = auth.hasPermission('config:edit')
@@ -94,17 +94,18 @@ function openEdit(row: McpServer): void {
 }
 
 async function save(): Promise<void> {
+  const settings: McpSettings = {
+    connect_timeout_ms: form.connect_timeout_ms,
+    call_timeout_ms: form.call_timeout_ms,
+    ...(form.transport === 'stdio'
+      ? { command: form.command.trim(), args: form.argsText.trim() ? form.argsText.trim().split(/\s+/) : [] }
+      : {}),
+  }
   const input: McpServerInput = {
     name: form.name.trim(),
     transport: form.transport,
     endpoint: form.transport === 'stdio' ? null : form.endpoint.trim(),
-    settings: {
-      connect_timeout_ms: form.connect_timeout_ms,
-      call_timeout_ms: form.call_timeout_ms,
-      ...(form.transport === 'stdio'
-        ? { command: form.command.trim(), args: form.argsText.trim() ? form.argsText.trim().split(/\s+/) : [] }
-        : {}),
-    },
+    settings,
     risk_level: form.risk_level,
     secret_ref_id: form.secret_ref_id || null,
     allowed_tools: editing.value?.allowed_tools ?? [],
@@ -133,16 +134,6 @@ async function save(): Promise<void> {
     }
   } finally {
     saving.value = false
-  }
-}
-
-async function toggleEnabled(row: McpServer): Promise<void> {
-  try {
-    await mcpApi.update(row.id, { enabled: !row.enabled }, { ifMatch: row.etag })
-    ElMessage.success(row.enabled ? '已停用' : '已启用')
-    await list.reload()
-  } catch (e) {
-    ElMessage.error(errorMessage(e))
   }
 }
 
@@ -297,42 +288,42 @@ async function runToolTest(): Promise<void> {
         <el-table-column prop="name" label="名称" min-width="140" />
         <el-table-column label="传输" width="150">
           <template #default="{ row }">
-            {{ TRANSPORT_LABEL[row.transport] }}
-            <el-tooltip v-if="row.transport === 'sse'" content="SSE 传输已废弃，建议迁移到 Streamable HTTP" placement="top">
+            {{ TRANSPORT_LABEL[(row as McpServer).transport] }}
+            <el-tooltip v-if="(row as McpServer).transport === 'sse'" content="SSE 传输已废弃，建议迁移到 Streamable HTTP" placement="top">
               <el-tag type="warning" size="small" style="margin-left: 4px">deprecated</el-tag>
             </el-tooltip>
           </template>
         </el-table-column>
         <el-table-column label="端点 / 命令" min-width="220">
           <template #default="{ row }">
-            <span class="fa-mono">{{ row.transport === 'stdio' ? row.settings.command : row.endpoint }}</span>
+            <span class="fa-mono">{{ (row as McpServer).transport === 'stdio' ? (row as McpServer).settings.command : (row as McpServer).endpoint }}</span>
           </template>
         </el-table-column>
         <el-table-column label="风险级别" width="110">
           <template #default="{ row }">
-            <el-tag :type="RISK_TAG[(row.risk_level as RiskLevel)]" size="small">{{ RISK_LABEL[(row.risk_level as RiskLevel)] }}</el-tag>
+            <el-tag :type="RISK_TAG[(row as McpServer).risk_level]" size="small">{{ RISK_LABEL[(row as McpServer).risk_level] }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="工具" width="130">
           <template #default="{ row }">
-            {{ row.tools.length }} 个 / 白名单 {{ row.allowed_tools.length }}
+            {{ (row as McpServer).tools.length }} 个 / 白名单 {{ (row as McpServer).allowed_tools.length }}
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="90">
+        <el-table-column label="连接状态" width="110">
           <template #default="{ row }">
-            <el-tag :type="row.enabled ? 'success' : 'info'" size="small">{{ row.enabled ? '启用' : '停用' }}</el-tag>
+            <el-tag
+              :type="(row as McpServer).connection_status === 'connected' ? 'success' : (row as McpServer).connection_status === 'disconnected' ? 'danger' : 'info'"
+              size="small"
+            >{{ (row as McpServer).connection_status === 'connected' ? '已连接' : (row as McpServer).connection_status === 'disconnected' ? '已断开' : '未知' }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="最近发现" width="170">
-          <template #default="{ row }">{{ formatDateTime(row.last_discovery_at) }}</template>
+        <el-table-column label="更新时间" width="170">
+          <template #default="{ row }">{{ formatDateTime((row as McpServer).updated_at) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="230" fixed="right">
+        <el-table-column label="操作" width="180" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openTools((row as McpServer))">工具</el-button>
             <el-button v-if="canEdit" link type="primary" @click="openEdit((row as McpServer))">编辑</el-button>
-            <el-button v-if="canEdit" link :type="row.enabled ? 'warning' : 'success'" @click="toggleEnabled((row as McpServer))">
-              {{ row.enabled ? '停用' : '启用' }}
-            </el-button>
             <el-button v-if="canEdit" link type="danger" @click="remove((row as McpServer))">删除</el-button>
           </template>
         </el-table-column>
@@ -362,7 +353,7 @@ async function runToolTest(): Promise<void> {
           <div v-if="form.transport === 'sse'" class="fa-muted">SSE 已废弃：仅兼容旧服务，新接入请用 Streamable HTTP</div>
         </el-form-item>
         <template v-if="form.transport === 'stdio'">
-          <el-form-item label="启动命令" required :error="formErrors['settings.command']">
+          <el-form-item label="启动命令" required :error="formErrors.command">
             <el-input v-model="form.command" placeholder="例如 npx" class="fa-mono" />
           </el-form-item>
           <el-form-item label="参数（空格分隔）">
@@ -372,11 +363,11 @@ async function runToolTest(): Promise<void> {
         <el-form-item v-else label="端点 URL" required :error="formErrors.endpoint">
           <el-input v-model="form.endpoint" placeholder="http://127.0.0.1:9100/mcp（开发期 Mock）" class="fa-mono" />
         </el-form-item>
-        <el-form-item label="连接超时" :error="formErrors['settings.connect_timeout_ms']">
+        <el-form-item label="连接超时" :error="formErrors.connect_timeout_ms">
           <el-input-number v-model="form.connect_timeout_ms" :min="100" :max="60000" :step="100" />
           <span class="fa-muted" style="margin-left: 8px">毫秒（100 ~ 60,000）</span>
         </el-form-item>
-        <el-form-item label="调用超时" :error="formErrors['settings.call_timeout_ms']">
+        <el-form-item label="调用超时" :error="formErrors.call_timeout_ms">
           <el-input-number v-model="form.call_timeout_ms" :min="100" :max="300000" :step="1000" />
           <span class="fa-muted" style="margin-left: 8px">毫秒（100 ~ 300,000）</span>
         </el-form-item>
@@ -410,18 +401,18 @@ async function runToolTest(): Promise<void> {
         <el-table-column width="50">
           <template #default="{ row }">
             <el-checkbox
-              :model-value="allowedDraft.includes(row.name)"
+              :model-value="allowedDraft.includes((row as McpTool).name)"
               :disabled="!canEdit"
-              @change="(v: boolean) => { if (v) allowedDraft.push(row.name); else allowedDraft = allowedDraft.filter((n) => n !== row.name) }"
+              @change="(v: boolean) => { if (v) allowedDraft.push((row as McpTool).name); else allowedDraft = allowedDraft.filter((n) => n !== (row as McpTool).name) }"
             />
           </template>
         </el-table-column>
         <el-table-column prop="name" label="工具" min-width="160">
-          <template #default="{ row }"><span class="fa-mono">{{ row.name }}</span></template>
+          <template #default="{ row }"><span class="fa-mono">{{ (row as McpTool).name }}</span></template>
         </el-table-column>
         <el-table-column label="风险" width="100">
           <template #default="{ row }">
-            <el-tag :type="RISK_TAG[row.risk_level]" size="small">{{ RISK_LABEL[row.risk_level] }}</el-tag>
+            <el-tag :type="RISK_TAG[(row as McpTool).risk_level]" size="small">{{ RISK_LABEL[(row as McpTool).risk_level] }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="description" label="描述" min-width="180" show-overflow-tooltip />
@@ -460,12 +451,11 @@ async function runToolTest(): Promise<void> {
             style="margin-top: 12px"
           />
           <el-descriptions :column="2" border style="margin-top: 12px">
-            <el-descriptions-item label="耗时">{{ formatDurationMs(testResult.latency_ms) }}</el-descriptions-item>
-            <el-descriptions-item label="结果字节">{{ testResult.result_bytes }}</el-descriptions-item>
-            <el-descriptions-item label="截断">{{ testResult.truncated ? '是' : '否' }}</el-descriptions-item>
-            <el-descriptions-item label="错误码">{{ testResult.error_code ?? '—' }}</el-descriptions-item>
+            <el-descriptions-item label="耗时">{{ formatDurationMs(testResult.duration_ms) }}</el-descriptions-item>
+            <el-descriptions-item label="结果分类">{{ testResult.result_category }}</el-descriptions-item>
+            <el-descriptions-item label="说明" :span="2">{{ testResult.message }}</el-descriptions-item>
             <el-descriptions-item label="结果预览" :span="2">
-              <pre class="fa-mono" style="white-space: pre-wrap; margin: 0">{{ testResult.result_preview }}</pre>
+              <pre class="fa-mono" style="white-space: pre-wrap; margin: 0">{{ testResult.output_preview }}</pre>
             </el-descriptions-item>
           </el-descriptions>
         </template>
