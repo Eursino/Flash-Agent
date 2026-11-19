@@ -1,4 +1,9 @@
-/** 操作 / 测试 / 指标 / 日志 handlers */
+/** 操作 / 测试 / 指标 / 日志 handlers。
+ * [CONTRACT] 镜像后端真实契约：OperationDetailOut（params/result/events，无 *_name/request）、
+ * TestOut（mode 必有，无 runtime_name/created_by_name）、MetricOut（含 runtime_id，平铺信封）、
+ * RuntimeLogOut（ts/level/message/runtime_id/source/operation_id，平铺信封）。
+ * 后端缺口（不假装实现）：POST /nodes/{id}/operations、全局 GET /tests、POST /tests/{id}:cancel。
+ */
 import { http } from 'msw'
 import type {
   CreateOperationRequest,
@@ -12,7 +17,7 @@ import { hasRuntimeScope } from '@/utils/permissions'
 import { HIGH_RISK_OPERATIONS } from '@/utils/stateMachine'
 import { validateTestTimeout } from '@/utils/validation'
 import { API, auditSuccess, fail, guarded, ok, paginate } from '../helpers'
-import { nextId, nodes, nowIso, operations, runtimes, seededRandom, tests, uuid } from '../db'
+import { nextId, nowIso, operations, runtimes, seededRandom, tests } from '../db'
 import { advanceOperation, advanceTest, scheduleOperationPushes, scheduleTestPushes } from '../jobs'
 import { applyOperationSideEffects } from './config'
 
@@ -31,9 +36,7 @@ export const opsHandlers = [
     const opType = url.searchParams.get('operation_type')
     const page = paginate(operations, url, {
       filter: (o) =>
-        (!runtimeId ||
-          o.runtime_id === runtimeId ||
-          ((o.request.target_runtime_ids as string[] | undefined)?.includes(runtimeId) ?? false)) &&
+        (!runtimeId || o.runtime_id === runtimeId) &&
         (!status || o.status === status) &&
         (!opType || o.operation_type === opType),
       sortFields: { created_at: (o) => o.created_at },
@@ -54,8 +57,10 @@ export const opsHandlers = [
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     if (!hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', '超出角色资源范围')
-    const body = (await request.json()) as CreateOperationRequest & { simulate?: string }
-    if (!body.reason?.trim()) return fail(422, 'VALIDATION_ERROR', '操作必须填写原因（审计要求）')
+    const body = (await request.json()) as CreateOperationRequest
+    // 契约 OperationCreate 仅 operation_type + params；reason 经 params 携带（审计要求）
+    const reason = (body.params?.reason as string | undefined) ?? ''
+    if (!reason.trim()) return fail(422, 'VALIDATION_ERROR', '操作必须填写原因（审计要求）')
     if (rt.status === 'revoked') return fail(409, 'STATE', '已注销 Runtime 不可操作')
     const idem = request.headers.get('Idempotency-Key')
     if (!idem) return fail(422, 'IDEMPOTENCY_KEY_REQUIRED', '写操作必须携带 Idempotency-Key')
@@ -67,16 +72,12 @@ export const opsHandlers = [
     const op: Operation = {
       id: nextId('op'),
       runtime_id: rt.id,
-      runtime_name: rt.name,
       node_id: rt.node_id,
-      node_name: rt.node_name,
-      operation_type: body.type,
-      idempotency_key: idem,
+      operation_type: body.operation_type,
       status: 'queued',
       phase: '',
       requested_by: ctx.user.id,
-      requested_by_name: ctx.user.display_name,
-      request: { ...body, in_flight_tasks_at_request: rt.in_flight_tasks },
+      params: { ...(body.params ?? {}), in_flight_tasks_at_request: rt.in_flight_tasks ?? 0 },
       result: null,
       error_code: null,
       error_message: null,
@@ -88,73 +89,16 @@ export const opsHandlers = [
     operations.unshift(op)
     idempotencyStore.set(idem, op.id)
     scheduleOperationPushes(op)
-    auditSuccess(ctx, `runtime.${body.type}`, 'runtime', rt.id, {
+    auditSuccess(ctx, `runtime.${body.operation_type}`, 'runtime', rt.id, {
       operation_id: op.id,
-      reason: body.reason,
-      high_risk: HIGH_RISK_OPERATIONS.includes(body.type),
-      in_flight_tasks: rt.in_flight_tasks,
+      reason,
+      high_risk: HIGH_RISK_OPERATIONS.includes(body.operation_type),
+      in_flight_tasks: rt.in_flight_tasks ?? 0,
     }, rt.name)
     return ok(op, ctx.requestId)
   })),
 
-  http.post(`${API}/nodes/:id/operations`, guarded('runtimes:operate', async (ctx, { request, params }) => {
-    const node = nodes.find((n) => n.id === params.id)
-    if (!node) return fail(404, 'NOT_FOUND', 'Node 不存在')
-    const body = (await request.json()) as CreateOperationRequest
-    if (!body.reason?.trim()) return fail(422, 'VALIDATION_ERROR', '操作必须填写原因')
-    const idem = request.headers.get('Idempotency-Key')
-    if (!idem) return fail(422, 'IDEMPOTENCY_KEY_REQUIRED', '写操作必须携带 Idempotency-Key')
-    const cached = idempotencyStore.get(idem)
-    if (cached) {
-      const existing = operations.find((o) => o.id === cached)
-      if (existing) return ok(existing, ctx.requestId)
-    }
-    const op: Operation = {
-      id: nextId('op'),
-      runtime_id: null,
-      runtime_name: null,
-      node_id: node.id,
-      node_name: node.name,
-      operation_type: body.type,
-      idempotency_key: idem,
-      status: 'queued',
-      phase: '',
-      requested_by: ctx.user.id,
-      requested_by_name: ctx.user.display_name,
-      request: { ...body },
-      result: null,
-      error_code: null,
-      error_message: null,
-      created_at: nowIso(),
-      started_at: null,
-      finished_at: null,
-      events: [],
-    }
-    operations.unshift(op)
-    idempotencyStore.set(idem, op.id)
-    scheduleOperationPushes(op)
-    auditSuccess(ctx, `node.${body.type}`, 'node', node.id, { operation_id: op.id, reason: body.reason }, node.name)
-    return ok(op, ctx.requestId)
-  })),
-
-  // --- Tests --------------------------------------------------------------------
-  http.get(`${API}/tests`, guarded('tests:read', async ({ requestId }, { request }) => {
-    const url = new URL(request.url)
-    for (const t of tests) advanceTest(t)
-    const runtimeId = url.searchParams.get('runtime_id')
-    const level = url.searchParams.get('level')
-    const status = url.searchParams.get('status')
-    const page = paginate(tests, url, {
-      filter: (t) =>
-        (!runtimeId || t.runtime_id === runtimeId) &&
-        (!level || t.level === level) &&
-        (!status || t.status === status),
-      sortFields: { created_at: (t) => t.created_at },
-      defaultSort: 'created_at',
-    })
-    return ok(page, requestId)
-  })),
-
+  // --- Tests（全局列表 / 取消为后端缺口；仅 runtime 级发起 + 单查） ----------------
   http.get(`${API}/tests/:id`, guarded('tests:read', async ({ requestId }, { params }) => {
     const t = tests.find((x) => x.id === params.id)
     if (!t) return fail(404, 'NOT_FOUND', '测试不存在')
@@ -168,29 +112,24 @@ export const opsHandlers = [
     if (!hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', '超出角色资源范围')
     if (rt.status !== 'online' && rt.status !== 'degraded')
       return fail(409, 'STATE', 'Runtime 不在线，无法执行测试')
-    const body = (await request.json()) as CreateTestRequest & { simulate?: string }
+    const body = (await request.json()) as CreateTestRequest
     const timeoutErr = validateTestTimeout(body.timeout_seconds)
     if (timeoutErr) return fail(422, 'VALIDATION_ERROR', timeoutErr)
     if ((body.level === 'agent_e2e' || body.level === 'release_smoke') && !body.prompt?.trim())
       return fail(422, 'VALIDATION_ERROR', 'E2E/冒烟测试必须提供测试提示词')
-    if (body.level === 'mcp' && !body.mcp_server_id)
-      return fail(422, 'VALIDATION_ERROR', 'L3 测试必须选择 MCP Server')
     const test: TestRun = {
       id: nextId('test'),
       runtime_id: rt.id,
-      runtime_name: rt.name,
       level: body.level,
-      mode: body.mode,
+      mode: body.mode ?? 'direct',
       status: 'queued',
-      request: body,
+      request: { ...body },
       metrics: {
         model_calls: null, tool_rounds: null, ttft_ms: null, ttfv_ms: null, total_ms: null,
         prompt_tokens: null, completion_tokens: null, tokens_estimated: false,
-        tool_exec_ms: null, gateway_ack_ms: null, runner_overhead_ms: null,
       },
-      result: { passed: null, finish_reason: null, final_answer: '', errors: [], checks: [], tools: [], trace: [], baseline_diff: null },
+      result: { passed: null, finish_reason: null, final_answer: '', errors: [], checks: [], tools: [], trace: [] },
       created_by: ctx.user.id,
-      created_by_name: ctx.user.display_name,
       created_at: nowIso(),
       finished_at: null,
     }
@@ -200,19 +139,7 @@ export const opsHandlers = [
     return ok(test, ctx.requestId)
   })),
 
-  http.post(`${API}/tests/:id\\:cancel`, guarded('tests:write', async (ctx, { params }) => {
-    const t = tests.find((x) => x.id === params.id)
-    if (!t) return fail(404, 'NOT_FOUND', '测试不存在')
-    if (t.status !== 'queued' && t.status !== 'running')
-      return fail(409, 'STATE', '仅排队/进行中的测试可取消')
-    t.status = 'cancelled'
-    t.finished_at = nowIso()
-    t.result.finish_reason = 'cancelled'
-    auditSuccess(ctx, 'test.cancel', 'test', t.id, {}, t.runtime_name)
-    return ok(t, ctx.requestId)
-  })),
-
-  // --- Metrics ---------------------------------------------------------------------
+  // --- Metrics（MetricOut 平铺信封；含 runtime_id） -------------------------------
   http.get(`${API}/runtimes/:id/metrics`, guarded('metrics:read', async ({ requestId }, { request, params }) => {
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
@@ -228,6 +155,7 @@ export const opsHandlers = [
       const sampleCount = Math.floor(rand() * 40)
       const base = 300 + rand() * 200
       samples.push({
+        runtime_id: rt.id,
         bucket_start: bucketStart,
         sample_count: sampleCount,
         ttft_p95_ms: sampleCount ? Math.round(base) : null,
@@ -238,21 +166,22 @@ export const opsHandlers = [
         error_count: sampleCount ? Math.floor(sampleCount * rand() * 0.08) : 0,
       })
     }
-    return ok({
-      runtime_id: rt.id,
-      bucket_minutes: bucketMinutes,
-      sampling_note: `Mock 采样：${bucketMinutes} 分钟桶，P95 按桶内样本计算；TTFT=首 Token，TTFV=首个可见内容；Token 数来自 Provider usage，缺失时标记估算。`,
-      samples,
-    }, requestId)
+    return ok(
+      paginate(samples, url, {
+        sortFields: { bucket_start: (s) => s.bucket_start },
+        defaultSort: 'bucket_start',
+      }),
+      requestId,
+    )
   })),
 
-  // --- Logs（纯文本、已脱敏） -----------------------------------------------------------
+  // --- Logs（RuntimeLogOut 平铺信封；纯文本、已脱敏） ------------------------------
   http.get(`${API}/runtimes/:id/logs`, guarded('metrics:read', async ({ requestId }, { request, params }) => {
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     const url = new URL(request.url)
     const rand = seededRandom(`${rt.id}:logs`)
-    const components = ['runner', 'provider', 'mcp', 'channel', 'gateway']
+    const sources = ['runner', 'provider', 'mcp', 'channel', 'gateway']
     const levels: LogEntry['level'][] = ['info', 'info', 'info', 'debug', 'warn', 'error']
     const messages = [
       'message received from wecom channel, session isolated per user',
@@ -270,32 +199,27 @@ export const opsHandlers = [
     const now = Date.now()
     for (let i = 0; i < 240; i++) {
       all.push({
+        runtime_id: rt.id,
         ts: new Date(now - i * 45_000 - Math.floor(rand() * 20_000)).toISOString(),
         level: levels[Math.floor(rand() * levels.length)],
-        component: components[Math.floor(rand() * components.length)],
+        source: sources[Math.floor(rand() * sources.length)],
         message: messages[Math.floor(rand() * messages.length)],
-        trace_id: rand() > 0.5 ? uuid() : null,
-        request_id: rand() > 0.5 ? uuid() : null,
+        operation_id: null,
       })
     }
     const level = url.searchParams.get('level')
-    const component = url.searchParams.get('component')
     const keyword = url.searchParams.get('keyword')?.toLowerCase()
     const filtered = all.filter(
       (l) =>
         (!level || l.level === level) &&
-        (!component || l.component === component) &&
         (!keyword || l.message.toLowerCase().includes(keyword)),
     )
-    const page = Math.max(1, Number(url.searchParams.get('page') ?? 1))
-    const pageSize = Math.min(200, Math.max(1, Number(url.searchParams.get('page_size') ?? 50)))
-    return ok({
-      runtime_id: rt.id,
-      redacted: true,
-      items: filtered.slice((page - 1) * pageSize, page * pageSize),
-      total: filtered.length,
-      page,
-      page_size: pageSize,
-    }, requestId)
+    return ok(
+      paginate(filtered, url, {
+        sortFields: { ts: (l) => l.ts },
+        defaultSort: 'ts',
+      }),
+      requestId,
+    )
   })),
 ]
