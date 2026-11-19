@@ -87,6 +87,9 @@ const form = reactive<McpFormState>({
 })
 /** 存量 stdio 服务器编辑时需迁移传输（V1 不交付 stdio） */
 const stdioMigration = ref(false)
+/** URL 含 `//`：vue-tsc 3.3.14 模板静态属性 codegen 缺陷（vuejs/language-tools#6322），
+ *  移入 script 常量经 :placeholder 绑定规避，禁止降级 vue-tsc（M-01）。 */
+const MCP_ENDPOINT_PLACEHOLDER = 'http://127.0.0.1:9100/mcp（开发期 Mock）'
 
 function openCreate(): void {
   editing.value = null
@@ -323,7 +326,7 @@ async function saveAllowed(): Promise<void> {
           <div v-if="form.transport === 'sse'" class="fa-muted">SSE 已废弃：仅兼容旧服务，新接入请用 Streamable HTTP</div>
         </el-form-item>
         <el-form-item label="端点 URL" required :error="formErrors.endpoint">
-          <el-input v-model="form.endpoint" placeholder="http://127.0.0.1:9100/mcp（开发期 Mock）" class="fa-mono" />
+          <el-input v-model="form.endpoint" :placeholder="MCP_ENDPOINT_PLACEHOLDER" class="fa-mono" />
         </el-form-item>
         <el-form-item label="连接超时" :error="formErrors.connect_timeout_ms">
           <el-input-number v-model="form.connect_timeout_ms" :min="100" :max="120000" :step="100" />

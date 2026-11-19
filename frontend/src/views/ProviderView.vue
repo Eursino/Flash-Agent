@@ -1,18 +1,23 @@
 <script setup lang="ts">
-/** UI-07 Provider 管理：列表 / 新建 / 编辑 / 连接测试（CFG-003，§6.4 校验） */
+/** UI-07 Provider 管理：列表 / 新建 / 编辑（CFG-003，§6.4 校验）
+ * 契约对齐（B-05/M-04/M-10）：
+ * - ProviderPresetOut 无 etag/health/secret_name：PATCH 不带 If-Match；
+ *   鉴权态由 secret_configured 推导；健康状态依赖 :test-connection（后端缺口 M-10），列移除。
+ * - options/capabilities 为自由 dict：读取经 num/str 安全取值 + 默认值兜底。
+ * - 连接验证端点未实现（M-10）：测试按钮禁用 + 「后端能力未就绪」提示，禁止 mock 假装。
+ * - URL placeholder 含 `//`：vue-tsc 3.3.14 模板静态属性 codegen 缺陷
+ *   （vuejs/language-tools#6322），移入 script 常量经 :placeholder 绑定规避。
+ */
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { providersApi } from '@/api/modules/providers'
 import { secretsApi } from '@/api/modules/secrets'
-import { ApiError } from '@/api/client'
 import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
-import { formatDateTime, formatDurationMs } from '@/utils/format'
-import { validateProviderForm } from '@/utils/validation'
+import { formatDateTime } from '@/utils/format'
+import { num, str, validateProviderForm } from '@/utils/validation'
 import PageState from '@/components/PageState.vue'
-import StatusTag from '@/components/StatusTag.vue'
 import type {
-  ConnectionTestResult,
   Page,
   ProviderKind,
   ProviderPreset,
@@ -23,7 +28,6 @@ import type {
 
 const auth = useAuthStore()
 const canEdit = auth.hasPermission('configs:write')
-const canTest = auth.hasPermission('providers:read')
 
 const list = useAsyncData<Page<ProviderPreset>>(
   () => providersApi.list({ page: page.value, page_size: pageSize.value }),
@@ -55,6 +59,19 @@ async function search(): Promise<void> {
   await list.reload()
 }
 
+/** 自由 dict 安全取值：非法/缺失回退默认值（0 为合法数值，不能用 || 兜底） */
+function optNum(v: unknown, d: number): number {
+  const n = num(v)
+  return Number.isNaN(n) ? d : n
+}
+function optBool(v: unknown, d: boolean): boolean {
+  return typeof v === 'boolean' ? v : d
+}
+function optEffort(v: unknown): 'none' | ReasoningEffort {
+  const s = str(v)
+  return s === 'low' || s === 'medium' || s === 'high' ? s : 'none'
+}
+
 // --- 表单 -------------------------------------------------------------------
 const dialogVisible = ref(false)
 const editing = ref<ProviderPreset | null>(null)
@@ -72,9 +89,11 @@ const form = reactive({
   temperature: 0.7,
   stream: true,
   enable_thinking: false,
-  reasoning_effort: 'none' as ReasoningEffort,
+  reasoning_effort: 'none' as 'none' | ReasoningEffort,
   extra_params: '',
 })
+/** vuejs/language-tools#6322 规避：URL 不入模板静态属性 */
+const PROVIDER_BASE_URL_PLACEHOLDER = 'https://…/v1（开发期使用 Mock 端点）'
 
 function openCreate(): void {
   editing.value = null
@@ -89,21 +108,23 @@ function openCreate(): void {
 
 function openEdit(row: ProviderPreset): void {
   editing.value = row
+  const o = row.options
+  const ep = o.extra_params
   Object.assign(form, {
     name: row.name,
     base_url: row.base_url,
     model_id: row.model_id,
-    provider_kind: row.provider_kind,
+    provider_kind: row.provider_kind === 'custom_adapter' ? 'custom_adapter' : 'openai_compatible',
     secret_ref_id: row.secret_ref_id ?? '',
-    context_window_tokens: row.options.context_window_tokens,
-    timeout_ms: row.options.timeout_ms,
-    max_tokens: row.options.max_tokens,
-    temperature: row.options.temperature ?? 0.7,
-    stream: row.options.stream,
-    enable_thinking: row.options.enable_thinking,
-    reasoning_effort: row.options.reasoning_effort,
-    extra_params: Object.keys(row.options.extra_params ?? {}).length > 0
-      ? JSON.stringify(row.options.extra_params, null, 2)
+    context_window_tokens: optNum(o.context_window_tokens, 32768),
+    timeout_ms: optNum(o.timeout_ms, 120000),
+    max_tokens: optNum(o.max_tokens, 4096),
+    temperature: optNum(o.temperature, 0.7),
+    stream: optBool(o.stream, true),
+    enable_thinking: optBool(o.enable_thinking, false),
+    reasoning_effort: optEffort(o.reasoning_effort),
+    extra_params: ep !== null && typeof ep === 'object' && !Array.isArray(ep) && Object.keys(ep).length > 0
+      ? JSON.stringify(ep, null, 2)
       : '',
   })
   formErrors.value = {}
@@ -159,7 +180,8 @@ async function save(): Promise<void> {
   saving.value = true
   try {
     if (editing.value) {
-      await providersApi.update(editing.value.id, input, { ifMatch: editing.value.etag })
+      // ProviderPresetOut 无 etag：契约 PATCH 无 If-Match 头，直接提交
+      await providersApi.update(editing.value.id, input)
       ElMessage.success('Provider 已更新')
     } else {
       await providersApi.create(input)
@@ -168,13 +190,7 @@ async function save(): Promise<void> {
     dialogVisible.value = false
     await list.reload()
   } catch (e) {
-    if (e instanceof ApiError && e.code === 'ETAG_MISMATCH') {
-      ElMessage.error('数据已被他人修改，请刷新后重试')
-      dialogVisible.value = false
-      await list.reload()
-    } else {
-      ElMessage.error(errorMessage(e))
-    }
+    ElMessage.error(errorMessage(e))
   } finally {
     saving.value = false
   }
@@ -197,39 +213,6 @@ async function remove(row: ProviderPreset): Promise<void> {
   } catch (e) {
     ElMessage.error(errorMessage(e))
   }
-}
-
-// --- 连接测试 ----------------------------------------------------------------
-const testVisible = ref(false)
-const testing = ref(false)
-const testTarget = ref<ProviderPreset | null>(null)
-const testResult = ref<ConnectionTestResult | null>(null)
-const testError = ref<string | null>(null)
-
-async function runTest(row: ProviderPreset): Promise<void> {
-  testTarget.value = row
-  testResult.value = null
-  testError.value = null
-  testVisible.value = true
-  testing.value = true
-  try {
-    testResult.value = await providersApi.testConnection(row.id)
-  } catch (e) {
-    testError.value = errorMessage(e)
-  } finally {
-    testing.value = false
-  }
-}
-
-const HEALTH_LABEL: Record<string, string> = {
-  verified: '已验证',
-  unverified: '未验证',
-  unsupported: '不支持',
-}
-const HEALTH_TAG: Record<string, 'success' | 'info' | 'warning'> = {
-  verified: 'success',
-  unverified: 'info',
-  unsupported: 'warning',
 }
 </script>
 
@@ -272,17 +255,13 @@ const HEALTH_TAG: Record<string, 'success' | 'info' | 'warning'> = {
           <template #default="{ row }"><span class="fa-mono">{{ row.base_url }}</span></template>
         </el-table-column>
         <el-table-column label="上下文窗口" width="110">
-          <template #default="{ row }">{{ row.options.context_window_tokens.toLocaleString() }}</template>
+          <template #default="{ row }">{{ optNum(row.options.context_window_tokens, 0).toLocaleString() }}</template>
         </el-table-column>
         <el-table-column label="API Key" width="130">
           <template #default="{ row }">
-            <span v-if="row.secret_ref_id" class="fa-muted">{{ row.secret_name ?? 'Secret 引用' }}（掩码）</span>
-            <span v-else class="fa-muted">未配置</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="健康状态" width="100">
-          <template #default="{ row }">
-            <el-tag :type="HEALTH_TAG[row.health]" size="small">{{ HEALTH_LABEL[row.health] }}</el-tag>
+            <el-tag :type="row.secret_configured ? 'success' : 'info'" size="small">
+              {{ row.secret_configured ? 'Secret 已配置' : '未配置' }}
+            </el-tag>
           </template>
         </el-table-column>
         <el-table-column label="更新时间" width="170">
@@ -290,7 +269,9 @@ const HEALTH_TAG: Record<string, 'success' | 'info' | 'warning'> = {
         </el-table-column>
         <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="canTest" link type="primary" @click="runTest((row as ProviderPreset))">测试</el-button>
+            <el-tooltip content="后端能力未就绪：连接验证端点未实现（M-10），暂不可用" placement="top">
+              <span><el-button link type="primary" disabled>测试</el-button></span>
+            </el-tooltip>
             <el-button v-if="canEdit" link type="primary" @click="openEdit((row as ProviderPreset))">编辑</el-button>
             <el-button v-if="canEdit" link type="danger" @click="remove((row as ProviderPreset))">删除</el-button>
           </template>
@@ -315,7 +296,7 @@ const HEALTH_TAG: Record<string, 'success' | 'info' | 'warning'> = {
           <el-input v-model="form.name" placeholder="例如 qwen-flash-prod" maxlength="100" />
         </el-form-item>
         <el-form-item label="Base URL" required :error="formErrors.base_url">
-          <el-input v-model="form.base_url" placeholder="https://…/v1（开发期使用 Mock 端点）" />
+          <el-input v-model="form.base_url" :placeholder="PROVIDER_BASE_URL_PLACEHOLDER" />
         </el-form-item>
         <el-form-item label="模型 ID" required :error="formErrors.model_id">
           <el-input v-model="form.model_id" placeholder="例如 qwen-flash" maxlength="200" />
@@ -370,35 +351,6 @@ const HEALTH_TAG: Record<string, 'success' | 'info' | 'warning'> = {
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="saving" @click="save">保存</el-button>
-      </template>
-    </el-dialog>
-
-    <!-- 连接测试 -->
-    <el-dialog v-model="testVisible" :title="`连接测试：${testTarget?.name ?? ''}`" width="560px">
-      <div v-if="testing" v-loading="true" style="min-height: 120px" />
-      <el-alert v-else-if="testError" type="error" :title="testError" :closable="false" />
-      <template v-else-if="testResult">
-        <el-alert
-          :type="testResult.ok ? 'success' : 'error'"
-          :title="testResult.ok ? '连接成功' : '连接失败'"
-          :description="testResult.message"
-          :closable="false"
-          show-icon
-        />
-        <el-descriptions :column="2" border style="margin-top: 12px">
-          <el-descriptions-item label="延迟">{{ formatDurationMs(testResult.latency_ms) }}</el-descriptions-item>
-          <el-descriptions-item label="工具调用">
-            <StatusTag :display="{ label: testResult.tool_call_support === 'verified' ? '已验证' : testResult.tool_call_support === 'unsupported' ? '不支持' : '未验证', tag: testResult.tool_call_support === 'verified' ? 'success' : 'info' }" />
-          </el-descriptions-item>
-          <el-descriptions-item label="流式输出">{{ testResult.streaming_support === 'verified' ? '已验证' : '未验证' }}</el-descriptions-item>
-          <el-descriptions-item label="关闭思考">{{ testResult.thinking_disable_support === 'verified' ? '已验证' : '未验证' }}</el-descriptions-item>
-          <el-descriptions-item label="模型列表" :span="2">
-            <span class="fa-mono">{{ (testResult.model_list ?? []).join(', ') || '—' }}</span>
-          </el-descriptions-item>
-        </el-descriptions>
-      </template>
-      <template #footer>
-        <el-button @click="testVisible = false">关闭</el-button>
       </template>
     </el-dialog>
   </div>
