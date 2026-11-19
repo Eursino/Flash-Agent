@@ -157,3 +157,55 @@ B-03 POST /v1/execute    -> 200（真实执行，无 token）
 
 - `console/control/handlers.py`：`device_type == "runtime"` 时校验 `operation.runtime_id == device_id`，不一致 403。
 - 用例：`tests/test_review_fixes.py::test_operation_progress_rejects_cross_runtime`。
+
+---
+
+## 9. 收尾轮（第 4 轮）：C-02 残留根治 + 全量证据
+
+前几轮已把 B-01~03 / C-01~04 / M-01~11 的代码落地并提交（54830bb → d027c25），但
+`E2E run_story` 仍会在启动阶段偶发 `sqlite busy`（`GET /runtimes/{id}/state` 返回 503 → 故事中断）。
+本轮把这条残留根治，并补齐全部验收证据。
+
+### 9.1 根因（比审查报告 §C-02 描述的更深一层）
+
+写闸 + 读写分离本身没问题，问题出在**三个「先读后写」的调用点**：DEFERRED 事务已经取了读快照，
+再去取写锁时 SQLite 直接返回 `database is locked`（不是 busy 排队，`busy_timeout` 无效）。
+
+| # | 位置 | 现象 |
+|---|---|---|
+| 1 | `console/api/middleware.py` `AuthMiddleware.dispatch` | 先 `find_active_session`/`db.get` 开事务，再 `touch()` + `begin_immediate()` → `begin_immediate` 命中 "within a transaction" 直接返回 False，`commit` 时升级写锁 → **每个带 Cookie 的请求都可能 503** |
+| 2 | `config_service.reconcile_view` → `ensure_assignment` | `GET /runtimes/{id}/state`（只读接口）在请求事务里 `INSERT fa_config_assignments` → 503（E2E 实测每轮必现一次） |
+| 3 | `drift_service.inspect_runtime` → `_assignment` → `ensure_assignment` | `GET /drift`（只读接口）同样 INSERT → 锁竞争 |
+
+### 9.2 改动
+
+| 文件 | 内容 |
+|---|---|
+| `console/security/sessions.py` | 拆出纯判定 `touch_due()`（不修改对象、不发语句）；`touch()` 复用判定并注明「只能在写事务里调用」 |
+| `console/api/middleware.py` | `last_seen_at` 改为**独立会话 + BEGIN IMMEDIATE 早于任何 SELECT**（`_touch_last_seen`）；失败只告警跳过，不影响请求 |
+| `console/services/config_service.py` | 新增只读 `find_assignment()`；`ensure_assignment()` 复用它；`reconcile_view()` 不再落行，缺失时 `reconcile_status="pending"` |
+| `console/services/drift_service.py` | GET 路径改只读（`_assignment` → `find_assignment`，缺失按 pending）；`correct()`（POST）保留 `ensure_assignment` |
+| `console/api/errors.py` | 403 审计（SEC-005 证据）写事务前 `begin_immediate`；busy 日志加诊断摘要（异常类型/首行/SQL，仅服务端） |
+| `console/api/deps.py` | 只读请求写库的回归护栏：日志 `read request performed write path=...`（不改响应语义） |
+| `console/db/base.py` | 写闸诊断（持有者/长事务 WARN/`FA_DB_GATE_DEBUG`）；`flush()` 仅在确有待写对象时取闸；连接钩子移除 `PRAGMA journal_mode=WAL`（WAL 由 `_ensure_wal` 一次性设置，连接钩子里的该 PRAGMA 需要写锁，等于在闸外凭空插入写入者）；`DRIVER_BUSY_TIMEOUT_MS` 50→250ms |
+| `console/control/{hub,plane}.py`、`console/api/routes/control.py` | 后台写路径（WS 入站、消息留痕、tick 采集/清理/离线扫描、ACK/失败上报、设备鉴权与离线标记）统一先 `begin_immediate`；WS 握手/离线标记放到 `asyncio.to_thread`，避免写闸排队阻塞事件循环 |
+| `runtime/service.py` | 关机 drain 用 `get_running_loop()`（Python 3.13 非主线程 `get_event_loop()` 抛 RuntimeException） |
+| `tests/e2e/run_story.py` | ① `_state_ready` 非 200 继续轮询并打印状态码（原来会 `KeyError: 'data'` 掩盖 503）；② AT-001「Node Online」等待 30s 内**最终** Online（Node 与 Runtime 独立注册，瞬时断言偶发假失败）。两处只改等待方式，不放宽数据断言 |
+
+### 9.3 证据（全部本轮亲跑）
+
+| 项 | 结果 | 文件 |
+|---|---|---|
+| E2E `run_story` ×3 | **3/3 PASS，43/43**；`database is locked`=0、`IntegrityError`=0、`sqlite busy`=0、`read request performed write`=0 | `docs/evidence/e2e_story_final.log`、`e2e_story_run1.log`、`e2e_story_run2.log` |
+| 全量 pytest | **265 passed**，0 failed / 0 skipped，EXIT=0（205.46s） | `docs/evidence/pytest_full.log` |
+| 并发压测（16 读×30 + 1 写×20） | 读 p95 **0.3638s**、写 p95 **0.4461s**、0×5xx、锁错误 0 | `docs/evidence/concurrency_stress.json` |
+| 效果账本三态 + C-02 用例 | 13 passed（timeout/cancel/crash 各「只写一次」） | `docs/evidence/effects_ledger_and_c02_cases.log` |
+| B-01/02/03 修复后探针（本轮重跑） | 401 `INVALID_CREDENTIALS`；`/nodes` 仅 `node-a`；管理口 401 且 `backend_calls=[]` | `docs/evidence/b01_b02_b03_after.json` |
+| OpenAPI | **73 paths**，仓库与项目根两份逐字节一致 | `docs/contracts/openapi.json` |
+
+### 9.4 结论
+
+第 1 轮审查的 3 BLOCKER / 4 CRITICAL / 11 MAJOR 已全部处置完毕，验收证据齐备，
+审查报告已追加「§10 修复对照」章节（仓库 `docs/` 与 `/opt/data/projects/flash-agent/docs/` 同步）。
+遗留（不影响本轮验收）：`M-11` 部分字段缺基线列、备份演练/自助改密端点 P1 延后、审计哈希链未落库（MINOR-1）、
+只读请求写库护栏目前只告警（下一迭代可改 `PRAGMA query_only=ON` 强制）。

@@ -1,0 +1,28 @@
+........................................................................ [ 27%]
+........................................................................ [ 54%]
+........................................................................ [ 81%]
+.................................................                        [100%]
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+console/db/models.py:537
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/console/db/models.py:537: PytestCollectionWarning: cannot collect test class 'TestRun' because it has a __init__ constructor (from: tests/test_operation_jobs.py)
+    class TestRun(Base):
+
+tests/test_node_security.py::test_label_ownership_validation
+  tests/test_node_security.py:124: PytestWarning: The test <Function test_label_ownership_validation> is marked with '@pytest.mark.asyncio' but it is not an async function. Please remove the asyncio mark. If the test is not marked explicitly, check for global marks applied via 'pytestmark'.
+    def test_label_ownership_validation() -> None:
+
+tests/test_node_security.py::test_allowlist_parsing_and_check
+  tests/test_node_security.py:148: PytestWarning: The test <Function test_allowlist_parsing_and_check> is marked with '@pytest.mark.asyncio' but it is not an async function. Please remove the asyncio mark. If the test is not marked explicitly, check for global marks applied via 'pytestmark'.
+    def test_allowlist_parsing_and_check() -> None:
+
+tests/test_node_security.py::test_precheck_rejects_command_injection_and_unknown_runtime
+  tests/test_node_security.py:153: PytestWarning: The test <Function test_precheck_rejects_command_injection_and_unknown_runtime> is marked with '@pytest.mark.asyncio' but it is not an async function. Please remove the asyncio mark. If the test is not marked explicitly, check for global marks applied via 'pytestmark'.
+    def test_precheck_rejects_command_injection_and_unknown_runtime() -> None:
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+265 passed, 5 warnings in 205.46s (0:03:25)
+PYTEST_EXIT=0

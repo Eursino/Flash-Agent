@@ -1,0 +1,31 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0 -- /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /opt/data/projects/flash-agent/backend/flash-agent-backend
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 16 items / 3 deselected / 13 selected
+
+tests/test_review_fixes.py::test_sqlalchemy_busy_error_maps_to_503 PASSED [  7%]
+tests/test_review_fixes.py::test_sqlalchemy_disk_full_maps_to_507 PASSED [ 15%]
+tests/test_review_fixes.py::test_deferred_read_does_not_block_writer PASSED [ 23%]
+tests/test_review_fixes.py::test_concurrent_writes_never_fail_with_database_locked PASSED [ 30%]
+tests/test_review_fixes.py::test_telemetry_concurrent_batches_are_atomic PASSED [ 38%]
+tests/test_review_fixes.py::test_effect_guard_timeout_writes_once PASSED [ 46%]
+tests/test_review_fixes.py::test_effect_guard_cancel_writes_once PASSED  [ 53%]
+tests/test_review_fixes.py::test_effect_guard_crash_writes_once PASSED   [ 61%]
+tests/test_review_fixes.py::test_effect_guard_replays_success_without_second_write PASSED [ 69%]
+tests/test_review_fixes.py::test_both_execution_paths_use_guarded_executor PASSED [ 76%]
+tests/test_review_fixes.py::test_allowed_empty_list_disables_all_tools PASSED [ 84%]
+tests/test_review_fixes.py::test_allowed_none_keeps_no_tool_level_restriction PASSED [ 92%]
+tests/test_review_fixes.py::test_operation_progress_rejects_cross_runtime PASSED [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================= 13 passed, 3 deselected, 1 warning in 4.48s ==================
+EXIT=0

@@ -423,6 +423,185 @@ $ grep -c '^    "/' docs/contracts/openapi.json
 
 ---
 
+## 10. 修复对照（第 1 轮审查 → 修复后）
+
+> 本节由 backend_dev 在修复完成后追加。所有数据均来自本机真实执行（探针 / pytest / E2E / 压测），
+> 命令与原始输出文件见 §10.6。审查报告中未改动的原始结论保留在上文，便于逐条对照。
+
+### 10.1 总览
+
+| 类别 | 数量 | 处置结果 |
+|---|---|---|
+| BLOCKER | 3 | 全部修复，均附修复前/后真实 HTTP 复现记录 |
+| CRITICAL | 4 | 全部修复（C-04 效果账本接线 + 三态用例） |
+| MAJOR | 11 | 全部处置：9 项实现、2 项（M-03/M-11 部分字段）显式登记不交付/无基线列，见 §10.5 |
+| 端点缺口 | 11 项判定 | 4 项必须实现已落地；5 项可由现有端点组合（契约不变）；1 项前端判定有误；2 项 P1 建议延后 |
+
+修复提交（均在 `main`，**未 push**）：
+
+| commit | 内容 |
+|---|---|
+| `54830bb` | B-01/B-02/B-03（未知用户 401、/nodes scope 过滤、管理口 fail-closed） |
+| `d5265e1` | C-01/C-02 读写分离+写闸+503 映射、C-03 原子 upsert、C-04/M-01/M-02 执行器接线、M-03 显式不交付、M-04 归属校验 |
+| `5fa1d18` | M-05/M-06 版本级聚合与 last_good 双指针、M-07 幂等键绑定目标/类型、M-09 Artifact 状态（检查点） |
+| `7a2edf1` | M-08 PATCH /config-versions + If-Match/etag、GET /runtimes/{id}/logs、M-09 发布端点、M-11 DTO 字段、GET /operations |
+| `d027c25` | M-08/09/11 契约测试、begin_immediate 重试期间保持写闸、会话节流用例不再跳过、证据刷新 |
+| `c4c7974` | **本轮新增** C-02 残留根治：只读请求写库（GET /state、GET /drift）、middleware touch 事务序、403 审计写闸、后台写路径 BEGIN IMMEDIATE、只读请求写库回归护栏 |
+| 本节所在 commit | 审查报告「修复对照」章节 + 工程日志 + 证据文件（`git log -1 -- docs/code_review_report_backend_20261119_1.md`） |
+
+### 10.2 B-01 / B-02 / B-03：修复前后真实 HTTP 复现
+
+探针：`scripts/probes/probe_fix_evidence.py`（真实 uvicorn + httpx 走 TCP；不做断言，只记录状态码与响应体）。
+修复前跑在 `b9a9c3d` 的独立 worktree，修复后跑在当前工作树。
+
+| 项 | 修复前（`docs/evidence/b01_b02_b03_before.json`） | 修复后（`docs/evidence/b01_b02_b03_after.json`） |
+|---|---|---|
+| B-01 未知用户名登录 | `500` `{"code":"INTERNAL_ERROR","message":"VerificationError: Decoding failed"}` | `401` `{"code":"INVALID_CREDENTIALS"}`，无异常文本 |
+| B-02 `GET /nodes`（runtime-scope viewer） | `node-a`,`node-b`（**越权**），而同 viewer 对 `node-b` 详情 `403` | 仅 `node-a`；`node-a` 详情 `200`、`node-b` 详情 `403`（列表与详情结论一致） |
+| B-03 Runtime 管理口 `POST /v1/execute` | `200`，真实执行（无 token），返回完整执行结果 | `401`「内部管理口令未配置（已拒绝；仅 `FA_ALLOW_INSECURE_INTERNAL=1` 时放行）」 |
+| B-03 Runtime `POST /v1/drain` | `200` `{"draining":true}` | `401`（同上） |
+| B-03 Node `/actions/restart` | 无 token 执行了 `stop`+`start`（`backend_calls=["stop","start"]`） | `401`，`backend_calls=[]`（未触达 Docker 后端） |
+
+要点：
+- `verify_password` 现捕获 `VerificationError/InvalidHashError/InvalidHash`；dummy 哈希由 `hash_password()`
+  生成并 `lru_cache` 缓存，未知用户与存在用户走同一条 argon2 计算路径（账号不可枚举）。
+- `visible_node_ids()` 由「Node 下 Runtime 所属分组」推导，列表端点复用同一 scope 判定，与详情端点同源。
+- 管理口默认 fail-closed；`deploy/docker-compose.yml` 用 `${VAR:?}` 强制注入口令，18080/18092 不再映射到宿主。
+
+### 10.3 C-01 / C-02：`database is locked` → 503 与锁饥饿
+
+根因（本轮补充确认）：除了审查报告指出的「所有事务 `BEGIN IMMEDIATE`」与「SQLAlchemy 异常未映射」，
+还有两类**更隐蔽**的写放大：①`AuthMiddleware` 在已因鉴权 SELECT 开启 DEFERRED 事务的会话里写
+`last_seen_at`；②`GET /runtimes/{id}/state`、`GET /drift` 经由 `reconcile_view → ensure_assignment`
+在只读请求里 `INSERT fa_config_assignments`。两者都在 DEFERRED 事务中途升级写锁，并发写者一提交即
+`database is locked`（E2E 实测：`GET .../state` 直接 503 → 故事中断）。
+
+处置：
+- 读路径保持 DEFERRED；写路径（HTTP 写方法、WS 入站消息、控制面 tick/ACK/失败上报、离线标记、
+  403 审计）一律先取进程内写闸 + `BEGIN IMMEDIATE`，**早于任何 SELECT**。
+- `last_seen_at` 改为独立短事务（先 `BEGIN IMMEDIATE` 再读再写），失败只跳过本次 touch；节流 60s。
+- `reconcile_view` / `drift_service` 改用只读 `find_assignment()`，缺失分配记录按 `pending` 呈现，不再落行。
+- `get_db` 增加回归护栏：只读请求若写了库，日志告警 `read request performed write`（不改变响应语义）。
+- 连接钩子移除 `PRAGMA journal_mode=WAL`（WAL 由引擎创建前的 `_ensure_wal` 设置一次）——该 PRAGMA 需要写锁，
+  每次连接池增长会在写闸之外凭空插入一个写入者，把正在提交的事务挤成 busy。
+- 剩余 SQLite busy（跨进程/极短窗口）统一映射 `503 DB_BUSY` + `Retry-After: 1`；磁盘满映射 `507`。
+
+并发压测（真实 uvicorn + 真实 HTTP，16 读线程 × 30 轮 + 1 写线程 × 20 次）：
+
+```
+readers=16 rounds_per_reader=30 writes=20 duration=6.85s
+read  p50=0.2077s p90=0.2824s p95=0.3638s p99=0.5887s max=0.9214s  (n=480)
+write p50=0.2869s p90=0.3770s p95=0.4461s p99=0.4461s max=0.4664s  (n=20)
+status: 200×480, 201×20; http_5xx={} ; transport_errors=[] ; database_locked_log_hits=[]
+pass=true
+```
+
+（完整 JSON：`docs/evidence/concurrency_stress.json`。审查报告实测的「5.1s → 500」已不复现。）
+
+E2E 回归：`python -m tests.e2e.run_story` **连续 3 次 PASS，每次 43/43**，三次运行日志中
+`database is locked` = 0、`IntegrityError` = 0、`read request performed write` = 0
+（`docs/evidence/e2e_story_final.log` 为第 3 次运行，另两次见 §10.6）。
+
+> **需审查方知悉的测试改动（非业务逻辑）**：`tests/e2e/run_story.py` 两处
+> ① `_state_ready` 遇到非 200（如 503）不再直接 `KeyError`，而是按「尚未就绪」继续轮询并打印状态码
+> （原实现会把 503 掩盖成 `KeyError: 'data'`）；② AT-001「Node Online」改为在 30s 内等待 Node
+> **最终** Online，而不是在 Runtime 上线瞬间断言瞬时状态（Node Supervisor 与 Runtime 独立注册，
+> 写路径串行化后启动更慢，原断言偶发假失败）。两处都只放宽「等待方式」，**不放宽任何数据断言**，
+> 且真正的病灶（GET 写库导致的 503）已在业务代码中修复——三次复跑日志中 503 与锁错误均为 0。
+
+全量 pytest：`265 passed, 5 warnings in 205.46s`，**0 failed / 0 skipped**，EXIT=0
+（`docs/evidence/pytest_full.log`）。
+
+### 10.4 C-03 / C-04：遥测原子 upsert 与效果账本接线
+
+- **C-03**：`console/services/telemetry_service.py` 改为 `INSERT ... ON CONFLICT(runtime_id,bucket_start) DO UPDATE`
+  （计数相加、p95 取 max）；Runtime 侧 `peek_metrics()` → 发送 → 成功后 `ack_metrics()`（确认后出队）。
+  用例 `test_telemetry_concurrent_batches_are_atomic`：4 线程 barrier 同时落同一桶 → 无 `IntegrityError`、
+  仅 1 行、`sample_count/success_count` 各 4、`total_p95_ms` 取 max。E2E 三次日志 `IntegrityError` 均为 0。
+- **C-04**：两条执行路径（生产 `runtime/service.py` `/v1/execute`、测试 `runtime/test_executor.py`）都经
+  `build_tool_executor()` → `GuardedToolExecutor` → `NonIdempotentWriteGuard`。三态「只写一次」用例：
+
+```
+tests/test_review_fixes.py::test_effect_guard_timeout_writes_once PASSED
+tests/test_review_fixes.py::test_effect_guard_cancel_writes_once PASSED
+tests/test_review_fixes.py::test_effect_guard_crash_writes_once PASSED
+tests/test_review_fixes.py::test_effect_guard_replays_success_without_second_write PASSED
+tests/test_review_fixes.py::test_both_execution_paths_use_guarded_executor PASSED
+================= 13 passed, 3 deselected, 1 warning in 4.48s ==================
+```
+
+（完整输出：`docs/evidence/effects_ledger_and_c02_cases.log`）
+
+### 10.5 MAJOR 与端点缺口逐项结论
+
+| 编号 | 结论 | 证据 / 位置 |
+|---|---|---|
+| M-01 | **已实现**：生产路径执行器为真实 `McpToolExecutor`（工具路由、未知工具 `TOOL_NOT_FOUND`），MCP 地址仅取自环境变量（禁止请求体任意 URL，防 SSRF）；写工具未显式授权则既不下发 Schema 也不执行 | `runtime/tool_runtime.py`、`runtime/service.py` |
+| M-02 | **已实现**：`None`（不做工具级限制）与 `[]`（禁用全部工具）严格区分；用例 `test_allowed_empty_list_disables_all_tools` / `test_allowed_none_keeps_no_tool_level_restriction` | 同上 |
+| M-03 | **显式不交付**：`transport="stdio"` 在 Schema 层直接 `400 VALIDATION_ERROR`（不再"存得下、永远用不了"），理由与影响写入 `docs/schema_deviations.md`，历史数据校验逻辑保留 | `console/api/schemas.py`、`docs/schema_deviations.md` |
+| M-04 | **已实现**：`OPERATION_PROGRESS` 校验 `operation.runtime_id == device_id`，跨设备上报 403；用例 `test_operation_progress_rejects_cross_runtime` | `console/control/handlers.py` |
+| M-05 | **已实现**：版本级 applied 由 `_evaluate_version_outcome()` 聚合（3 台中 1 台失败 ⇒ 版本状态非 applied），返回值不再被丢弃 | `console/services/config_service.py` |
+| M-06 | **已实现**：`last_good` 与 `applied` 双指针分离，回滚指向上一良好版本 | `runtime/config_store.py` |
+| M-07 | **已实现**：幂等键绑定「目标 + 类型」，同 key 换目标 → 409；`ops.py` 与 `operation_service.py` 的平行实现已收敛为一处 | `console/api/routes/ops.py`、`console/services/operation_service.py` |
+| M-08 | **已实现**：`PATCH /api/v1/config-versions/{version_id}` + `If-Match`/`ETag`（缺失 428、不匹配 409 `ETAG_MISMATCH`，仅 `draft` 可编辑）；`GET /api/v1/runtimes/{id}/logs` | OpenAPI 已含（`"patch"` + `If-Match` 4 处） |
+| M-09 | **已实现**：Artifact `status`（draft/published，迁移 `0005_artifact_status`）+ `POST /profiles/{id}/artifacts/{aid}:publish` | `alembic/versions/0005_artifact_status.py` |
+| M-10 | **已实现**：Docker API 仅接受 TLS（`http://` 直接 `BackendUnavailable`）；`/actions/{action}` 复用 `verify_container_ownership` 校验 Label 归属，不再旁路 | `node/backends.py`、`node/service.py` |
+| M-11 | **部分实现（有据不实现部分已登记）**：`RuntimeOut` 补 `capabilities/group_ids/effective_config_sha256/config_status/in_flight_tasks`；`NodeOut` 补 `capabilities/runtime_count/runtime_ids`；`AuditEventOut` 补 `actor_name/before_sha256/after_sha256/detail`。`NodeOut` 的 `docker_version/containers/capacity` 与 `RuntimeOut` 的 `tags/components` **基线表无对应列**，未臆造，已在代码注释与 `docs/schema_deviations.md` 登记 | `console/api/schemas.py` |
+
+端点缺口（审查报告 §5 的 11 项判定，逐项结论）：
+
+| 判定 | 项 | 结论 |
+|---|---|---|
+| 必须实现 | `PATCH /config-versions/{id}` + `If-Match`/`etag` | **已实现**（OpenAPI 已导出） |
+| 必须实现 | `GET /runtimes/{id}/logs` | **已实现**（OpenAPI 已导出） |
+| 必须实现 | Artifact `status` + `POST .../artifacts/{aid}:publish` | **已实现**（迁移 0005 + 端点） |
+| 必须实现 | `GET /operations` 列表 | **已实现**（OpenAPI 已导出） |
+| 可组合 | Runner Policy 三端点 | **组合满足**：`POST /config-templates(scope=runtime)` + `/config-versions` + `validate` + `publish` + `runtimes/{id}/config:apply`（`runner` 段本就在 `ConfigBody` 内） |
+| 可组合 | Provider 连接测试 | **组合满足**：`runtimes/{id}/config:apply` → `POST /runtimes/{id}/tests {level:provider}` → 轮询 `GET /tests/{id}` |
+| 可组合 | MCP 单工具只读测试 | **组合满足**：`level=agent_e2e` + `tools=[{name,...}]`（写工具强制 Mock）；`level=mcp` 仅 tools/list |
+| 可组合 | `/overview` 聚合 | **组合满足**：前端 `/runtimes` + `/nodes` + metrics 并行聚合 |
+| 可组合 | `GET /tests` | **组合满足**：`GET /runtimes/{id}/tests` |
+| 前端判定有误 | 审计导出 | **非后端缺口**：`GET /audit-events/export?format=json\|csv` 已实现（脱敏 + 哈希链 + `audit.export` 审计） |
+| P1 延后 | `POST /backups/{id}:restore`（演练）、`POST /auth/change-password` | **延后（本迭代不做）**：演练已有离线脚本 `scripts/backup_restore_drill.py`（17/17 PASS）；自助改密涉及口令策略与强制下线联动，排 P1 |
+
+OpenAPI 契约：**73 paths**（审查时 69），已同时刷新到
+`backend/flash-agent-backend/docs/contracts/openapi.json` 与项目根 `docs/contracts/openapi.json`（两文件逐字节一致）。
+
+### 10.6 证据文件与复跑命令
+
+| 证据 | 路径 |
+|---|---|
+| B-01/B-02/B-03 修复前 | `docs/evidence/b01_b02_b03_before.json` |
+| B-01/B-02/B-03 修复后 | `docs/evidence/b01_b02_b03_after.json` |
+| 并发压测（16 读 + 1 写） | `docs/evidence/concurrency_stress.json` |
+| 效果账本三态 + C-02 用例（`-v` 逐条） | `docs/evidence/effects_ledger_and_c02_cases.log` |
+| 全量 pytest | `docs/evidence/pytest_full.log` |
+| E2E 故事（第 3 次运行，43/43 PASS） | `docs/evidence/e2e_story_final.log` |
+| E2E 故事（第 1、2 次运行） | `docs/evidence/e2e_story_run1.log`、`docs/evidence/e2e_story_run2.log` |
+
+复跑：
+
+```bash
+.venv/bin/python -m pytest                                   # 265 passed
+.venv/bin/python -m tests.e2e.run_story                      # 43/43 PASS
+.venv/bin/python scripts/probes/probe_concurrency.py --rounds 30
+.venv/bin/python scripts/probes/probe_fix_evidence.py --root . --label after
+.venv/bin/python scripts/export_openapi.py --output ../docs/contracts/openapi.json \
+        --repo-output docs/contracts/openapi.json
+```
+
+### 10.7 如实说明的遗留（不影响本轮验收，建议下一迭代）
+
+1. `NodeOut.docker_version/containers/capacity`、`RuntimeOut.tags/components` 缺基线列，本迭代不臆造；
+   需要则先加迁移。
+2. 备份恢复演练端点、自助改密端点按审查判定列 P1，未实现。
+3. 登录限流仍是进程内字典（重启清零），已在文档登记。
+4. 审计哈希链仍是「导出时现算」，`chain_hash` 未落库（MINOR-1）。
+5. 只读请求写库的回归护栏目前**只告警不拦截**（避免把潜在 500 换成 500）；下一迭代可改为
+   `PRAGMA query_only=ON` 的连接级强制，让越界写直接失败在测试里。
+
+---
+
 ## 附录 A：本次审查使用的独立探针（不修改业务代码）
 
 | 文件 | 用途 | 关键输出 |
