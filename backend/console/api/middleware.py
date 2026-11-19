@@ -3,21 +3,26 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 import uuid
 from collections.abc import Awaitable, Callable
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from console.api.errors import error_payload
-from console.db.base import begin_immediate
+from console.db.base import try_begin_immediate
 from console.db.models import User, UserSession
 from console.security.rbac import load_principal
 from console.security.sessions import find_active_session, touch, touch_due, verify_csrf
 
 logger = logging.getLogger("flashagent.console.api.middleware")
+
+#: N-01：会话活跃时间写只等这么久的写闸（秒），超时本次跳过。
+TOUCH_GATE_TIMEOUT_SECONDS = float(os.environ.get("FA_TOUCH_GATE_TIMEOUT", "0.2") or 0)
 
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
@@ -113,7 +118,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
             # （E2E 实测先读后写必然触发）。
             interval = float(getattr(self.settings, "session_touch_interval_seconds", 60) or 0)
             if touch_due(record, min_interval_seconds=interval):
-                self._touch_last_seen(factory, record.id, interval)
+                # N-01：取写闸/写库是**同步阻塞**调用，必须移出事件循环线程。
+                # 旧实现直接在 async dispatch 里同步等待写闸，2s 的写事务会把整个
+                # ASGI 事件循环停摆（/health 从 6ms 变成 1.68s）。
+                await run_in_threadpool(self._touch_last_seen, factory, record.id, interval)
         finally:
             db.close()
 
@@ -123,12 +131,14 @@ class AuthMiddleware(BaseHTTPMiddleware):
     def _touch_last_seen(factory, session_id: str, interval: float) -> None:  # noqa: ANN001
         """在独立事务里更新会话活跃时间（C-02）。
 
-        活跃时间只是审计信息：取锁失败或无行可更新时跳过本次更新，绝不因此
-        影响请求本身（读请求必须保持可用）。
+        活跃时间只是审计信息：写闸被长事务占用时**直接跳过**本次更新
+        （``try_begin_immediate`` 只等很短时间），绝不因此拖慢请求。
         """
         db = factory()
         try:
-            begin_immediate(db)
+            if not try_begin_immediate(db, timeout=TOUCH_GATE_TIMEOUT_SECONDS):
+                logger.debug("session touch skipped (write gate busy)")
+                return
             row = db.get(UserSession, session_id)
             if row is not None and touch(db, row, min_interval_seconds=interval):
                 db.commit()

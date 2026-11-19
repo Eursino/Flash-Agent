@@ -279,6 +279,8 @@ def record_heartbeat(
         status = "degraded"
 
     if device_type == "runtime":
+        from console.services import config_service
+
         runtime = db.get(Runtime, device_id)
         if runtime is None:
             raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
@@ -289,12 +291,16 @@ def record_heartbeat(
             runtime.runtime_version = str(payload["version"])[:64]
         if payload.get("applied_version_id"):
             runtime.applied_version_id = str(payload["applied_version_id"])[:64]
-        if payload.get("last_good_version_id"):
-            runtime.last_good_version_id = str(payload["last_good_version_id"])[:64]
         if payload.get("effective_config_sha256"):
             runtime.effective_config_sha256 = str(payload["effective_config_sha256"])[:128]
         db.add(runtime)
-        from console.services import config_service
+        # M-06：last_good 由设备在健康观察通过后自己推进（心跳上报），Console 只做校验落库，
+        # 不再无条件跟随 applied —— 否则回滚会回到刚应用坏的版本。
+        if payload.get("last_good_version_id"):
+            config_service.promote_last_good(
+                db, device_id, str(payload["last_good_version_id"])[:64],
+                reported_by_device=True,
+            )
 
         assignment = config_service.ensure_assignment(db, device_id)
         if assignment.reconcile_status != "failed":

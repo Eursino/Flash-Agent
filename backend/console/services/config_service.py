@@ -624,14 +624,16 @@ def mark_applying(db: Session, runtime_id: str, version_id: str) -> ConfigVersio
     version = db.get(ConfigVersion, version_id)
     if version is None:
         return None
-    if version.apply_status not in {"applied", "failed"}:
-        version.apply_status = "applying"
+    if version.apply_status == "rolled_back":
+        # 已回滚的版本不因一次迟到的 applying 回执复活；只有重新发布才会推进状态。
+        return version
     assignment = ensure_assignment(db, runtime_id)
     assignment.reconcile_status = "applying"
     assignment.updated_at = utc_now()
     db.add(assignment)
     db.add(version)
     db.flush()
+    _refresh_version_status(db, version)
     return version
 
 
@@ -651,8 +653,14 @@ def mark_applied(
     if version is None:
         raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
     now = utc_now()
+    previous_applied = runtime.applied_version_id
     runtime.applied_version_id = version.id
-    runtime.last_good_version_id = version.id
+    # M-06：last_good 是**独立指针** —— 「上一个经过健康观察确认良好的版本」。
+    # 应用新版本**绝不**直接改写 last_good，否则回滚会回到刚应用坏的版本（实测缺陷）。
+    # 唯一例外：该 Runtime 从未应用过任何版本（无「上一良好版本」可用），
+    # 此时把当前版本作为唯一可回退基线，避免回滚接口无目标可用。
+    if not previous_applied and not runtime.last_good_version_id:
+        runtime.last_good_version_id = version.id
     runtime.effective_config_sha256 = sha256 or version.body_sha256
     if applied_body_value is not None:
         runtime.applied_config_json = canonical_json(applied_body_value)
@@ -663,19 +671,63 @@ def mark_applied(
 
     assignment = ensure_assignment(db, runtime_id)
     assignment.applied_version_id = version.id
-    assignment.last_good_version_id = version.id
+    # 同上：分配记录的 last_good 与 applied 分离维护。
+    if not assignment.last_good_version_id:
+        assignment.last_good_version_id = version.id
     assignment.reconcile_status = "in_sync"
     assignment.last_error_code = None
     assignment.last_reconciled_at = now
     assignment.updated_at = now
     db.add(assignment)
 
-    version.apply_status = "applied"
-    version.applied_at = now
+    if not version.applied_at:
+        version.applied_at = now
     db.add(version)
     db.flush()
-    _evaluate_version_outcome(db, version.id)
+    # M-05：版本级 apply_status 是**全部目标 Runtime 的聚合结果**，不是单台上报的投影。
+    _refresh_version_status(db, version)
     return version
+
+
+def promote_last_good(
+    db: Session,
+    runtime_id: str,
+    version_id: str | None = None,
+    *,
+    reported_by_device: bool = False,
+) -> str | None:
+    """推进 last_good 指针（M-06）。
+
+    只有「健康观察通过」的版本才允许成为 last_good：
+
+    - 设备侧：应用成功后经过观察窗口由 Runtime 自己 ``confirm_healthy()`` 推进，并在
+      心跳里上报 ``last_good_version_id``；
+    - Console 侧：本函数校验申报值确实是该 Runtime 当前 applied 的已发布版本后落库
+      （``reported_by_device=True`` 时跳过 applied 相等校验，因为心跳与本地上报存在
+      秒级时序差，但版本必须存在且已发布）。
+    """
+    runtime = db.get(Runtime, runtime_id)
+    if runtime is None:
+        return None
+    target = version_id or runtime.applied_version_id
+    if not target:
+        return None
+    version = db.get(ConfigVersion, target)
+    if version is None or version.status != "published":
+        return None
+    if not reported_by_device and runtime.applied_version_id != target:
+        # 迟到的确认：该版本已被下一个版本替换，不能把 last_good 指回旧版本。
+        return None
+    runtime.last_good_version_id = target
+    runtime.updated_at = utc_now()
+    db.add(runtime)
+    assignment = ensure_assignment(db, runtime_id)
+    assignment.last_good_version_id = target
+    assignment.updated_at = utc_now()
+    db.add(assignment)
+    db.flush()
+    return target
+
 
 
 def mark_failed(
@@ -684,7 +736,6 @@ def mark_failed(
     version = db.get(ConfigVersion, version_id)
     if version is None:
         return None
-    version.apply_status = "failed"
     db.add(version)
     assignment = ensure_assignment(db, runtime_id)
     assignment.reconcile_status = "failed"
@@ -697,6 +748,8 @@ def mark_failed(
         runtime.updated_at = utc_now()
         db.add(runtime)
     db.flush()
+    # M-05：单台失败不直接决定版本终态，交给聚合（部分失败 ⇒ failed）。
+    _refresh_version_status(db, version)
     return version
 
 
@@ -710,17 +763,80 @@ def mark_rolled_back(db: Session, version_id: str) -> None:
     db.flush()
 
 
-def _evaluate_version_outcome(db: Session, version_id: str) -> str | None:
-    targets = db.scalars(
-        select(Runtime).where(Runtime.desired_version_id == version_id)
+def _version_target_runtimes(db: Session, version_id: str) -> list[Runtime]:
+    """版本的目标 Runtime 集合：desired 指向该版本的所有 Runtime（下发面）。"""
+    return list(
+        db.scalars(select(Runtime).where(Runtime.desired_version_id == version_id)).all()
+    )
+
+
+def _failed_target_ids(db: Session, version_id: str, targets: list[Runtime]) -> list[str]:
+    """本次下发已判定失败的目标（M-05 聚合用）。
+
+    判定依据是分配记录：``reconcile_status='failed'`` 且带错误码，并且该分配记录的
+    desired 仍指向本版本（或尚未写入 desired）。只用 Runtime 行判断会把「上一版本的
+    历史失败」误算进当前版本。
+    """
+    if not targets:
+        return []
+    ids = [target.id for target in targets]
+    rows = db.scalars(
+        select(ConfigAssignment).where(
+            ConfigAssignment.runtime_id.in_(ids),
+            ConfigAssignment.reconcile_status == "failed",
+        )
     ).all()
+    failed = []
+    for row in rows:
+        if row.desired_version_id not in {None, version_id}:
+            continue
+        if not row.last_error_code:
+            continue
+        failed.append(row.runtime_id)
+    return failed
+
+
+def _evaluate_version_outcome(db: Session, version_id: str) -> str | None:
+    """M-05：按**全部目标 Runtime** 聚合版本级应用结果。
+
+    - 全部目标 applied ⇒ ``applied``；
+    - 否则只要有目标失败 ⇒ ``failed``（部分失败按策略判失败，需人工/重试推进）；
+    - 其余（有人在途/部分已应用）⇒ ``applying``；
+    - 没有任何目标（版本未被下发或被回滚后无 desired）⇒ ``None``（保持现状）。
+    """
+    targets = _version_target_runtimes(db, version_id)
     if not targets:
         return None
-    if all(target.applied_version_id == version_id for target in targets):
+    applied = [target for target in targets if target.applied_version_id == version_id]
+    if len(applied) == len(targets):
         return "applied"
-    if any(target.applied_version_id == version_id for target in targets):
-        return "applying"
-    return None
+    if _failed_target_ids(db, version_id, targets):
+        return "failed"
+    return "applying"
+
+
+def _refresh_version_status(db: Session, version: ConfigVersion) -> str | None:
+    """把聚合结果写回版本（M-05：``_evaluate_version_outcome`` 的返回值不再被丢弃）。"""
+    outcome = _evaluate_version_outcome(db, version.id)
+    if outcome is None:
+        return None
+    if version.apply_status == "rolled_back":
+        # 已回滚是终态：迟到的回执不得把版本改回 applied/applying。
+        return "rolled_back"
+    if outcome == "applied":
+        if version.apply_status != "applied" or not version.applied_at:
+            version.applied_at = utc_now()
+        version.apply_status = "applied"
+    elif outcome == "failed":
+        version.apply_status = "failed"
+    else:
+        # 已 applied 的版本若因新增目标（如扩容后 desired 指向它）变为部分应用，
+        # 状态回落到 applying 是事实描述，而不是状态机倒退。
+        version.apply_status = "applying"
+    db.add(version)
+    db.flush()
+    return version.apply_status
+
 
 
 def reconcile_view(db: Session, runtime_id: str) -> dict[str, Any]:
@@ -829,9 +945,19 @@ def rollback_runtime(
         raise ApiError(409, "VERSION_NOT_PUBLISHED", "回滚目标必须是已发布版本")
     if current and current != target:
         current_version = db.get(ConfigVersion, current)
-        if current_version is not None and current_version.apply_status == "failed":
-            mark_rolled_back(db, current_version.id)
+        if current_version is not None:
+            # 回滚目标切片：仍在向该版本的 Runtime 决定它是「部分回滚」还是「全部回滚」。
+            remaining = [
+                rid for rid in (r.id for r in _version_target_runtimes(db, current_version.id))
+                if rid != runtime_id
+            ]
+            if not remaining:
+                mark_rolled_back(db, current_version.id)
+            elif current_version.apply_status == "applied":
+                _refresh_version_status(db, current_version)
     set_desired(db, runtime_id, target)
+    # M-06：回滚只改 desired；last_good 保持指向「真正验证良好的版本」，
+    # 待 Runtime 应用并回报后再由 promote_last_good 决定是否推进。
     return {
         "runtime_id": runtime_id,
         "from_version_id": current,

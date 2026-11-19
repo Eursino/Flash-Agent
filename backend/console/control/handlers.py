@@ -102,7 +102,11 @@ def _handle_hello(
         if payload.get("applied_version_id"):
             runtime.applied_version_id = str(payload["applied_version_id"])[:64]
         if payload.get("last_good_version_id"):
-            runtime.last_good_version_id = str(payload["last_good_version_id"])[:64]
+            # M-06：设备申报的 last_good 必须存在且已发布，Console 不盲信。
+            config_service.promote_last_good(
+                db, device_id, str(payload["last_good_version_id"])[:64],
+                reported_by_device=True,
+            )
         if payload.get("effective_config_sha256"):
             runtime.effective_config_sha256 = str(payload["effective_config_sha256"])[:128]
         db.add(runtime)

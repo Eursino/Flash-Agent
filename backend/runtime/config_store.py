@@ -36,6 +36,11 @@ class RuntimeStateStore:
         self._config_path = self.root / "config.json"
         self._credential_path = self.root / "credential.json"
         self._config: dict[str, Any] = self._load_config()
+        # M-06：健康观察窗口（秒）。应用成功后在窗口内无异常即由 confirm_healthy()
+        # 把该版本推进为 last_good；0 表示不做窗口等待（测试/显式确认场景）。
+        self.good_observation_seconds = float(
+            os.environ.get("FA_CONFIG_HEALTH_WINDOW_SECONDS", "30") or 0
+        )
         self.metrics_buffer: list[dict[str, Any]] = []
         self._metrics_seq = 0
         self.metrics_dropped = 0
@@ -81,19 +86,32 @@ class RuntimeStateStore:
         return self._config.get("last_error")
 
     def effective_config(self) -> dict[str, Any] | None:
-        """当前用于服务的配置：applied 优先，否则 last_good。"""
-        for key in ("applied", "last_good"):
-            entry = self._config.get(key)
-            if entry and isinstance(entry.get("body"), dict):
-                return entry["body"]
+        """当前用于服务的配置：applied 优先；applied 被判定异常时回退 last_good。"""
+        applied = self._config.get("applied")
+        if (
+            applied
+            and isinstance(applied.get("body"), dict)
+            and self._config.get("unhealthy_version_id") != applied.get("version_id")
+        ):
+            return applied["body"]
+        last_good = self._config.get("last_good")
+        if last_good and isinstance(last_good.get("body"), dict):
+            return last_good["body"]
+        if applied and isinstance(applied.get("body"), dict):
+            return applied["body"]
         return None
 
     def effective_sha256(self) -> str | None:
-        for key in ("applied", "last_good"):
-            entry = self._config.get(key)
-            if entry:
-                return entry.get("sha256")
-        return None
+        applied = self._config.get("applied")
+        if (
+            applied
+            and self._config.get("unhealthy_version_id") != applied.get("version_id")
+        ):
+            return applied.get("sha256")
+        last_good = self._config.get("last_good")
+        if last_good:
+            return last_good.get("sha256")
+        return (applied or {}).get("sha256")
 
     def applied_version_id(self) -> str | None:
         entry = self.applied or {}
@@ -113,6 +131,12 @@ class RuntimeStateStore:
         change_class: str,
         previous_version_id: str | None = None,
     ) -> dict[str, Any]:
+        """应用新配置（双阶段第二阶段落盘）。
+
+        M-06：``applied`` 与 ``last_good`` 是**两个指针**。落盘只推进 ``applied``；
+        ``last_good`` 只会在健康观察窗口确认后由 :meth:`confirm_healthy` 推进，
+        因此「应用了坏版本 → 回滚」时回退目标是真正的上一良好版本，而不是刚写下的坏版本。
+        """
         now = utc_now()
         entry = {
             "version_id": version_id,
@@ -122,8 +146,19 @@ class RuntimeStateStore:
             "body": body,
             "applied_at": now,
         }
+        previous_applied = self._config.get("applied") or {}
         self._config["applied"] = entry
-        self._config["last_good"] = entry
+        self._config.pop("unhealthy_version_id", None)
+        if not self._config.get("last_good"):
+            # 首次配置：没有「上一良好版本」可回退，以当前版本作为唯一基线并标记待确认。
+            self._config["last_good"] = {**entry, "promoted_at": None, "bootstrap": True}
+        self._config["pending_good_version_id"] = version_id
+        self._config["pending_good_since"] = now
+        self._config.pop("pending_good_deadline", None)
+        if self.good_observation_seconds > 0:
+            self._config["pending_good_deadline"] = (
+                datetime.now(timezone.utc).timestamp() + self.good_observation_seconds
+            )
         self._config["last_error"] = None
         history = self._config.setdefault("history", [])
         history.append(
@@ -132,13 +167,92 @@ class RuntimeStateStore:
                 "sha256": sha256,
                 "result": "applied",
                 "change_class": change_class,
-                "previous_version_id": previous_version_id,
+                "previous_version_id": previous_version_id
+                or (previous_applied.get("version_id") or None),
                 "at": now,
             }
         )
         self._config["history"] = history[-20:]
         self._atomic_write(self._config_path, self._config)
         return entry
+
+    # --- last_good 双指针（M-06） ---
+    @property
+    def pending_good_version_id(self) -> str | None:
+        return self._config.get("pending_good_version_id")
+
+    @property
+    def unhealthy_version_id(self) -> str | None:
+        return self._config.get("unhealthy_version_id")
+
+    def pending_good_ready(self, *, now_ts: float | None = None) -> bool:
+        """健康观察窗口是否已到期（未设置窗口时视为到期，由调用方显式确认）。"""
+        pending = self.pending_good_version_id
+        if not pending:
+            return False
+        if (self.applied or {}).get("version_id") != pending:
+            return False
+        deadline = self._config.get("pending_good_deadline")
+        if deadline is None:
+            return True
+        now_ts = datetime.now(timezone.utc).timestamp() if now_ts is None else now_ts
+        return now_ts >= float(deadline)
+
+    def confirm_healthy(self, version_id: str | None = None) -> dict[str, Any] | None:
+        """确认版本健康 → 推进 last_good（应用成功后经过观察窗口才调用）。"""
+        applied = self.applied or {}
+        target = version_id or applied.get("version_id")
+        if not target or not applied:
+            return None
+        if applied.get("version_id") != target:
+            # 迟到的确认：已被下一版本替换，不能把 last_good 指回旧版本。
+            return None
+        entry = {**applied, "promoted_at": utc_now()}
+        entry.pop("bootstrap", None)
+        self._config["last_good"] = entry
+        if self._config.get("pending_good_version_id") == target:
+            self._config.pop("pending_good_version_id", None)
+            self._config.pop("pending_good_since", None)
+            self._config.pop("pending_good_deadline", None)
+        if self._config.get("unhealthy_version_id") == target:
+            self._config.pop("unhealthy_version_id", None)
+        history = self._config.setdefault("history", [])
+        history.append({"version_id": target, "result": "last_good_promoted",
+                        "at": entry["promoted_at"]})
+        self._config["history"] = history[-20:]
+        self._atomic_write(self._config_path, self._config)
+        return entry
+
+    def mark_unhealthy(self, *, error_code: str = "RUNTIME_UNHEALTHY") -> None:
+        """版本已应用但运行异常：标记后 ``effective_config`` 回退到 last_good。"""
+        applied = self.applied or {}
+        if not applied.get("version_id"):
+            return
+        self._config["unhealthy_version_id"] = applied["version_id"]
+        self._config.pop("pending_good_version_id", None)
+        self._config.pop("pending_good_deadline", None)
+        history = self._config.setdefault("history", [])
+        history.append({"version_id": applied["version_id"], "result": "unhealthy",
+                        "error_code": error_code, "at": utc_now()})
+        self._config["history"] = history[-20:]
+        self._atomic_write(self._config_path, self._config)
+
+    def rollback_to_last_good(self) -> dict[str, Any] | None:
+        """本地回退：``applied`` 回到 last_good，供后续对账与重连使用。"""
+        last_good = self.last_good
+        if not last_good:
+            return None
+        self._config["applied"] = dict(last_good)
+        self._config.pop("unhealthy_version_id", None)
+        self._config.pop("pending_good_version_id", None)
+        self._config.pop("pending_good_deadline", None)
+        history = self._config.setdefault("history", [])
+        history.append({"version_id": last_good.get("version_id"),
+                        "result": "rolled_back_local", "at": utc_now()})
+        self._config["history"] = history[-20:]
+        self._atomic_write(self._config_path, self._config)
+        return self._config["applied"]
+
 
     def record_failure(
         self, *, version_id: str, error_code: str, message: str, sha256: str | None = None
@@ -168,6 +282,9 @@ class RuntimeStateStore:
             "applied_at": applied.get("applied_at"),
             "change_class": applied.get("change_class"),
             "last_good_version_id": last_good.get("version_id"),
+            "last_good_promoted_at": last_good.get("promoted_at"),
+            "pending_good_version_id": self.pending_good_version_id,
+            "unhealthy_version_id": self.unhealthy_version_id,
             "effective_config_sha256": self.effective_sha256(),
             "last_error": self.last_error,
         }

@@ -71,6 +71,8 @@ class RuntimeClientConfig:
     reconnect_base_seconds: float = 0.5
     reconnect_max_seconds: float = 30.0
     mcp_url: str = ""
+    #: M-06：应用成功后的健康观察窗口（秒）；窗口内无异常才把该版本推进为 last_good。
+    health_observation_seconds: float = 30.0
     capabilities: list[str] = field(
         default_factory=lambda: ["flash", "mcp", "config_two_phase", "telemetry", "fast_runner"]
     )
@@ -95,6 +97,9 @@ class RuntimeClientConfig:
             reconnect_base_seconds=float(os.environ.get("FA_RECONNECT_BASE_SECONDS", "0.5")),
             reconnect_max_seconds=float(os.environ.get("FA_RECONNECT_MAX_SECONDS", "30")),
             mcp_url=os.environ.get("FA_MOCK_MCP_URL", ""),
+            health_observation_seconds=float(
+                os.environ.get("FA_CONFIG_HEALTH_WINDOW_SECONDS", "30") or 0
+            ),
         )
 
     def ws_url(self) -> str:
@@ -469,6 +474,9 @@ class RuntimeControlClient:
                     ),
                 )
                 # 双阶段：PREPARED 之后才落盘；失败时 last_good 不变
+                self.store.good_observation_seconds = max(
+                    0.0, float(self.config.health_observation_seconds)
+                )
                 entry = self.store.apply_config(
                     version_id=version_id,
                     version_no=int(result.get("version_no") or 0),
@@ -480,6 +488,8 @@ class RuntimeControlClient:
                 self.applied_count += 1
                 await self._send_config_applied(ws, entry)
                 logger.info("config applied version=%s class=%s", version_id, change_class)
+                # M-06：last_good 只在健康观察窗口通过后推进，绝不在应用瞬间跟随 applied。
+                self._spawn(self._confirm_health_after_window(version_id))
             except (ConfigApplyError, asyncio.TimeoutError, Exception) as exc:  # noqa: BLE001
                 if isinstance(exc, asyncio.CancelledError):
                     raise
@@ -501,6 +511,32 @@ class RuntimeControlClient:
                         correlation_id=version_id,
                     ),
                 )
+
+    async def _confirm_health_after_window(self, version_id: str) -> None:
+        """M-06：健康观察窗口结束后把该版本推进为 last_good。
+
+        只有「应用成功 + 窗口内没有被替换/判定异常」的版本才会成为 last_good；
+        坏版本（应用后运行异常，由 :meth:`RuntimeStateStore.mark_unhealthy` 标记）
+        不会推进，回滚目标仍是上一个真正验证良好的版本。
+        """
+        window = max(0.0, float(self.config.health_observation_seconds))
+        try:
+            if window:
+                await asyncio.sleep(window)
+            if self.store.applied_version_id() != version_id:
+                return
+            if self.store.unhealthy_version_id == version_id:
+                logger.warning("config version %s marked unhealthy, last_good kept", version_id)
+                return
+            promoted = self.store.confirm_healthy(version_id)
+            if promoted is not None:
+                logger.info(
+                    "last_good promoted version=%s after %.1fs observation", version_id, window
+                )
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - 观察窗口失败不影响已应用配置
+            logger.warning("last_good promotion failed version=%s", version_id, exc_info=True)
 
     async def _send_config_applied(
         self, ws: Any, entry: dict[str, Any], *, idempotent: bool = False

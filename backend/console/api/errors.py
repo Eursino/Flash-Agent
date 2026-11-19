@@ -15,6 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DBAPIError as SqlalchemyDBAPIError
 from sqlalchemy.exc import OperationalError as SqlalchemyOperationalError
+from starlette.concurrency import run_in_threadpool
 
 from console.db.base import begin_immediate
 from console.db.storage import StorageFullError, is_busy_error, is_disk_full_error
@@ -104,7 +105,9 @@ def install_error_handlers(app: FastAPI, *, debug: bool = False) -> None:
     @app.exception_handler(AuthorizationError)
     async def _authorization_error(request: Request, exc: AuthorizationError) -> JSONResponse:
         # AT-012 / SEC-005：越权尝试必须留审计（即使响应 403）。
-        _record_denied(request, str(exc))
+        # N-01：审计写要取写闸（同步等待），必须放线程池执行 —— 旧实现在事件循环里
+        # 同步等待，长写事务期间会阻塞整个 ASGI 事件循环（/health 一起被拖慢）。
+        await run_in_threadpool(_record_denied, request, str(exc))
         return JSONResponse(
             status_code=403,
             content=error_payload(request, "FORBIDDEN", str(exc)),

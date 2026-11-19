@@ -306,6 +306,9 @@ class RuntimeContainer:
             reconnect_base_seconds=0.2,
             reconnect_max_seconds=2.0,
             mcp_url=self.mcp_url,
+            # M-06：E2E 把健康观察窗口压到 3s，便于验证「应用瞬间不推进 last_good，
+            # 窗口通过后才推进」的两段行为（生产默认 30s）。
+            health_observation_seconds=3.0,
         )
         self.client = RuntimeControlClient(config, store=self.store)
         app = create_runtime_app(store=self.store, client=self.client,

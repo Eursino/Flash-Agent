@@ -296,12 +296,21 @@ def _describe_holder() -> str:
     )
 
 
-def _acquire_write_gate(session: Session) -> None:
-    """取进程内写闸；超时则按「数据库繁忙」抛错（由 API 层映射 503）。"""
+def _acquire_write_gate(session: Session, *, timeout: float | None = None) -> bool:
+    """取进程内写闸；超时则按「数据库繁忙」抛错（由 API 层映射 503）。
+
+    ``timeout`` 给定时改为**尽力而为**语义：取不到返回 ``False``（调用方自行跳过），
+    用于可丢弃的审计写（会话活跃时间），避免这类写把请求线程长期堵在闸上。
+    """
     if session.info.get(_WRITE_GATE_KEY):
-        return
+        return True
+    wait = LOCK_RETRY_TOTAL_SECONDS + 1.0 if timeout is None else max(0.0, float(timeout))
     started = time.monotonic()
-    if not _WRITE_GATE.acquire(timeout=LOCK_RETRY_TOTAL_SECONDS + 1.0):
+    if not _WRITE_GATE.acquire(timeout=wait):
+        if timeout is not None:
+            _dbg("gate_skip", session=id(session), waited=f"{time.monotonic() - started:.3f}",
+                 holder=_describe_holder())
+            return False
         _dbg("gate_timeout", session=id(session), holder=_describe_holder(),
              waited=f"{time.monotonic() - started:.2f}")
         raise OperationalError(
@@ -321,6 +330,7 @@ def _acquire_write_gate(session: Session) -> None:
         at=time.monotonic(),
         hint=_stack_hint(),
     )
+    return True
 
 
 def _is_busy_error(exc: BaseException) -> bool:
@@ -443,6 +453,25 @@ def begin_immediate(session: Session) -> bool:
             # （实测：4 线程 × 4 事务在满负载的测试进程里偶发 6s 闸超时）。
             _acquire_write_gate(session)
             time.sleep(0.01 + (time.monotonic() % 0.01))
+
+
+def try_begin_immediate(session: Session, *, timeout: float = 0.25) -> bool:
+    """尽力取写闸并 ``BEGIN IMMEDIATE``；取不到不排队，直接返回 ``False``。
+
+    N-01：会话活跃时间这类**可丢弃**的审计写不能为了写一行而排队数秒，
+    否则会把调用线程与请求链拖慢。业务写仍然使用 :func:`begin_immediate`（必须成功）。
+    """
+    if session.info.get(_WRITE_GATE_KEY):
+        return False
+    if not _acquire_write_gate(session, timeout=timeout):
+        return False
+    try:
+        session.execute(text("BEGIN IMMEDIATE"))
+        return True
+    except OperationalError:
+        # 跨进程写锁被占：本次放弃（下一次请求还会尝试）。
+        _release_write_gate(session)
+        return False
 
 
 @event.listens_for(Session, "after_transaction_end")

@@ -254,6 +254,8 @@ async def run_story() -> dict[str, Any]:
                                             "scope_id": runtime_id, "body": runtime_body})
         assert runtime_template.status_code == 201, runtime_template.text
         runtime_template_id = runtime_template.json()["data"]["id"]
+        # M-06：发布前记录 last_good 基线，应用新版本瞬间它必须保持不变。
+        before_last_good = (await runtime_state())["last_good_version_id"]
         changed = await _publish_version(
             console, runtime_template_id, runtime_body, "max_model_calls 2 → 3"
         )
@@ -278,10 +280,22 @@ async def run_story() -> dict[str, Any]:
         evidence.check("AT-007 desired/applied 对账 in_sync",
                        applied_state["reconcile"]["reconcile_status"] == "in_sync",
                        applied_state["reconcile"])
-        evidence.check("AT-007 last_good 缓存已更新",
-                       applied_state["last_good_version_id"] == changed_version_id,
-                       applied_state["last_good_version_id"])
-        log("配置双阶段应用完成，对账 in_sync")
+        evidence.check("AT-007 last_good 仍指向上一良好版本（M-06 双指针）",
+                       applied_state["last_good_version_id"] == before_last_good
+                       and applied_state["last_good_version_id"] != changed_version_id,
+                       {"last_good": applied_state["last_good_version_id"],
+                        "label_before_publish": before_last_good,
+                        "applied": applied_state["applied_version_id"],
+                        "changed": changed_version_id})
+        # 健康观察窗口（harness 配 3s）通过后，Runtime 自己确认健康并上报，
+        # Console 才把 last_good 推进到新版本 —— 应用瞬间不会推进。
+        promoted = await wait_until(
+            lambda: _state_last_good(console, runtime_id, changed_version_id),
+            timeout=25, description="健康观察窗口后 last_good 推进",
+        )
+        evidence.check("AT-007 观察窗口通过后 last_good 推进到新版本",
+                       promoted["last_good_version_id"] == changed_version_id, promoted)
+        log("配置双阶段应用完成，对账 in_sync，last_good 经健康观察后推进")
 
         # ---------------------------------------------------------------- AT-008
         bad_created = await _api(
@@ -737,6 +751,21 @@ async def _state_applied(console: ConsoleHarness, runtime_id: str,
     if data["applied_version_id"] == version_id and (
         data["reconcile"] and data["reconcile"]["reconcile_status"] == "in_sync"
     ):
+        return data
+    return None
+
+
+async def _state_last_good(console: ConsoleHarness, runtime_id: str,
+                          version_id: str) -> Any:
+    """轮询：last_good 已推进到指定版本（M-06 健康观察窗口通过）。"""
+    try:
+        response = await _api(console, "GET", f"/api/v1/runtimes/{runtime_id}/state")
+    except (httpx.HTTPError, OSError):
+        return None
+    if response.status_code != 200:
+        return None
+    data = response.json()["data"]
+    if data["last_good_version_id"] == version_id and data["applied_version_id"] == version_id:
         return data
     return None
 
