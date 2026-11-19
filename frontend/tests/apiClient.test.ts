@@ -206,6 +206,9 @@ describe('错误信封 → ApiError（§7.2）', () => {
 
 describe('401 会话过期联动', () => {
   it('401 清空登录态并跳转 /login?expired=1', async () => {
+    // N-m5：路由适配器在 router 模块加载时注入（main.ts 启动即 import router）。
+    // 测试须在触发 401 前加载 router，镜像真实应用的初始化顺序，适配器才已绑定。
+    const { default: router } = await import('@/router')
     const auth = useAuthStore()
     auth.user = {
       id: 'u1',
@@ -227,12 +230,11 @@ describe('401 会话过期联动', () => {
     )
     const err = (await apiGet('/auth/me').catch((e: unknown) => e)) as ApiError
     expect(err.status).toBe(401)
-    // 拦截器内动态 import + 路由跳转为异步链路
+    // 拦截器回调 → auth.handleSessionExpired → 路由跳转为异步链路
     await vi.waitFor(() => {
       expect(auth.user).toBeNull()
       expect(auth.permissions).toEqual([])
     })
-    const { default: router } = await import('@/router')
     await vi.waitFor(() => {
       expect(router.currentRoute.value.path).toBe('/login')
       expect(router.currentRoute.value.query.expired).toBe('1')
