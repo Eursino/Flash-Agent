@@ -2,33 +2,41 @@
  * RBAC 权限矩阵与守卫纯逻辑（需求 §3.1、§6.1；UI-17 服务端二次授权）。
  * 前端隐藏按钮 ≠ 服务端授权：本模块只决定 UI 呈现，Mock/真实后端仍会 403。
  *
+ * 权限码与角色矩阵逐条镜像后端 shared/protocols/roles.py（Permission 枚举 +
+ * ROLE_PERMISSIONS），不再使用前端自造的 overview:view/runtime:view 等码。
  * 用户形状镜像后端 MeOut：roles 为角色码数组、grants 为作用域绑定、
  * permissions 为服务端展开的权威权限码列表（优先使用）。
  */
 import type { AuthMe, RoleCode, RuntimeInfo } from '@/api/types'
 
+/** 后端 Permission 枚举全集（26 项） */
 export const PERMISSIONS = [
-  'overview:view',
-  'runtime:view',
-  'runtime:register',
-  'runtime:delete',
-  'runtime:operate',
-  'node:view',
-  'node:register',
-  'config:view',
-  'config:edit',
-  'config:validate',
-  'config:publish',
-  'provider:test',
-  'test:run',
-  'test:view',
-  'operation:view',
-  'metrics:view',
-  'audit:view',
-  'backup:view',
-  'backup:create',
-  'user:manage',
-  'secret:manage',
+  'users:read',
+  'users:write',
+  'nodes:read',
+  'nodes:write',
+  'runtimes:read',
+  'runtimes:write',
+  'runtimes:operate',
+  'configs:read',
+  'configs:write',
+  'configs:publish',
+  'tests:read',
+  'tests:write',
+  'metrics:read',
+  'audit:read',
+  'backups:read',
+  'backups:write',
+  'secrets:read',
+  'secrets:write',
+  'providers:read',
+  'providers:write',
+  'profiles:read',
+  'profiles:write',
+  'mcp:read',
+  'mcp:write',
+  'channels:read',
+  'channels:write',
 ] as const
 
 export type Permission = (typeof PERMISSIONS)[number]
@@ -42,66 +50,55 @@ export const ROLE_LABELS: Record<RoleCode, string> = {
   viewer: '观察者',
 }
 
-/** 角色 → 权限码（需求 §3.1 逐条映射；仅作服务端 permissions 缺失时的回退） */
+/** 后端 _READ_ONLY 集合 */
+const READ_ONLY: readonly Permission[] = [
+  'nodes:read',
+  'runtimes:read',
+  'configs:read',
+  'tests:read',
+  'metrics:read',
+  'providers:read',
+  'profiles:read',
+  'mcp:read',
+  'channels:read',
+]
+
+/** 角色 → 权限码：逐条镜像后端 ROLE_PERMISSIONS（仅作服务端 permissions 缺失时的回退） */
 export const ROLE_PERMISSIONS: Record<RoleCode, readonly Permission[]> = {
   system_admin: PERMISSIONS,
   runtime_admin: [
-    'overview:view',
-    'runtime:view',
-    'runtime:register',
-    'runtime:delete',
-    'runtime:operate',
-    'node:view',
-    'node:register',
-    'config:view',
-    'config:edit',
-    'config:validate',
-    'config:publish',
-    'provider:test',
-    'test:run',
-    'test:view',
-    'operation:view',
-    'metrics:view',
+    'nodes:read',
+    'nodes:write',
+    'runtimes:read',
+    'runtimes:write',
+    'runtimes:operate',
+    'configs:read',
+    'configs:write',
+    'configs:publish',
+    'tests:read',
+    'tests:write',
+    'metrics:read',
+    'audit:read',
+    'providers:read',
+    'profiles:read',
+    'mcp:read',
+    'channels:read',
   ],
-  config_editor: [
-    'overview:view',
-    'runtime:view',
-    'node:view',
-    'config:view',
-    'config:edit',
-    'config:validate',
-    'provider:test',
-    'operation:view',
-    'metrics:view',
-  ],
+  // 配置编辑者：只读全集 + 配置写 + 测试写（不能发布/重建容器/管密钥）
+  config_editor: [...READ_ONLY, 'configs:write', 'tests:write'],
   tester: [
-    'overview:view',
-    'runtime:view',
-    'node:view',
-    'config:view',
-    'test:run',
-    'test:view',
-    'operation:view',
-    'metrics:view',
+    'runtimes:read',
+    'configs:read',
+    'tests:read',
+    'tests:write',
+    'metrics:read',
+    'providers:read',
+    'profiles:read',
+    'mcp:read',
   ],
-  auditor: [
-    'overview:view',
-    'runtime:view',
-    'node:view',
-    'config:view',
-    'operation:view',
-    'metrics:view',
-    'audit:view',
-    'backup:view',
-  ],
-  viewer: [
-    'overview:view',
-    'runtime:view',
-    'node:view',
-    'config:view',
-    'operation:view',
-    'metrics:view',
-  ],
+  auditor: [...READ_ONLY, 'audit:read', 'backups:read'],
+  // 观察者：只读全集去掉 configs:read（后端 VIEWER 矩阵）
+  viewer: READ_ONLY.filter((p) => p !== 'configs:read'),
 }
 
 /** 由角色码数组展开权限（回退算法；正常路径直接用服务端 permissions） */

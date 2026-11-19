@@ -1,8 +1,11 @@
 /** Runtime / 分组 / 注册 API（§7.3）—— 路径与负载镜像后端真实路由 */
 import { apiDelete, apiGet, apiList, apiPost } from '../client'
 import type {
+  Canary,
+  ConfigReconcile,
   CreateRuntimeGroupRequest,
   CreateRuntimeRequest,
+  DriftCorrectionRequest,
   EffectiveConfig,
   EnrollmentCreated,
   GroupCanaryRequest,
@@ -12,6 +15,7 @@ import type {
   RuntimeGroup,
   RuntimeInfo,
   RuntimeQuery,
+  RuntimeState,
 } from '../types'
 
 export const runtimesApi = {
@@ -21,15 +25,15 @@ export const runtimesApi = {
   remove: (id: string) => apiDelete<{ ok: boolean }>(`/runtimes/${id}`),
   /** 一次性注册 Token（POST /runtimes/{id}/enrollment，CM-001） */
   createEnrollment: (id: string) => apiPost<EnrollmentCreated>(`/runtimes/${id}/enrollment`),
-  state: (id: string) => apiGet<Record<string, unknown>>(`/runtimes/${id}/state`),
+  state: (id: string) => apiGet<RuntimeState>(`/runtimes/${id}/state`),
   upgradeReadiness: (id: string) => apiGet<Record<string, unknown>>(`/runtimes/${id}/upgrade-readiness`),
   metrics: (id: string, query: { page?: number; page_size?: number } = {}) =>
     apiList<MetricSample>(`/runtimes/${id}/metrics`, { ...query }),
   configDiff: (id: string, query: { left?: string; right?: string } = {}) =>
     apiGet<RuntimeConfigDiff>(`/runtimes/${id}/config:diff`, { ...query }),
   effectiveConfig: (id: string) => apiGet<EffectiveConfig>(`/runtimes/${id}/config:effective`),
-  configReconcile: (id: string) => apiGet<Record<string, unknown>>(`/runtimes/${id}/config:reconcile`),
-  configCorrect: (id: string, body: Record<string, unknown> = {}) =>
+  configReconcile: (id: string) => apiGet<ConfigReconcile>(`/runtimes/${id}/config:reconcile`),
+  configCorrect: (id: string, body: DriftCorrectionRequest) =>
     apiPost<Record<string, unknown>>(`/runtimes/${id}/config:correct`, body),
   groups: {
     list: (query: { page?: number; page_size?: number } = {}) =>
@@ -40,12 +44,16 @@ export const runtimesApi = {
     addMembers: (id: string, runtimeIds: string[]) =>
       apiPost<Record<string, unknown>>(`/runtime-groups/${id}/members`, { runtime_ids: runtimeIds }),
     removeMembers: (id: string, runtimeIds: string[]) =>
-      apiDelete<Record<string, unknown>>(
-        `/runtime-groups/${id}/members?runtime_ids=${encodeURIComponent(runtimeIds.join(','))}`,
-      ),
+      // 后端 DELETE /runtime-groups/{id}/members 接收 JSON body（RuntimeGroupMembers）
+      apiDelete<Record<string, unknown>>(`/runtime-groups/${id}/members`, undefined, {
+        runtime_ids: runtimeIds,
+      }),
     publish: (id: string, body: GroupPublishRequest) =>
       apiPost<Record<string, unknown>>(`/runtime-groups/${id}/publish`, body),
     canary: (id: string, body: GroupCanaryRequest) =>
-      apiPost<Record<string, unknown>>(`/runtime-groups/${id}/canary`, body),
+      apiPost<Canary>(`/runtime-groups/${id}/canary`, body),
   },
+  /** 灰度推进 / 状态（真实端点 /canary/{id}/advance、GET /canary/{id}） */
+  canaryAdvance: (canaryId: string) => apiPost<Canary>(`/canary/${canaryId}/advance`),
+  canaryGet: (canaryId: string) => apiGet<Canary>(`/canary/${canaryId}`),
 }

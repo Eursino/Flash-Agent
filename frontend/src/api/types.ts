@@ -1,12 +1,13 @@
 /**
  * FlashAgent Console API 契约类型。
  *
- * 权威来源：docs/contracts/openapi.json（后端实际实现，69 paths）+
- * backend console/api/schemas.py 的响应/请求模型。本文件逐字段镜像后端，
- * 不再保留前端自造的 [EXT] 扩展字段；后端未实现的能力以「显式降级」处理
- * （见各模块 UNAVAILABLE 守卫与 docs/fix_report_frontend_r1.md 缺口清单）。
+ * 权威来源：backend console/api/schemas.py + console/api/routes/*（后端实际实现）；
+ * docs/contracts/openapi.json（69 paths）用于路径/方法护栏（src/api/contract.ts）。
+ * 注意：openapi.json 个别 schema 滞后于后端代码（MetricOut/ArtifactOut/ConfigApplyRequest
+ * 等），本文件以后端代码为准，漂移清单见 docs/fix_report_frontend_r1.md。
  *
- * 机器可读契约护栏：src/api/contract.ts 以 openapi.d.ts 校验路径/方法漂移。
+ * 本文件逐字段镜像后端，不保留前端自造的 [EXT] 扩展字段；后端未实现的能力以
+ * 「显式降级」处理（见各模块 CapabilityUnavailableError 守卫与缺口清单）。
  */
 
 // ---------------------------------------------------------------------------
@@ -20,15 +21,15 @@ export interface ApiEnvelope<T> {
 }
 
 /**
- * 分页信封：total/page/page_size 与 data 平铺在同一层（后端 page()），
- * 不是 {data:{items,...}}。apiList 负责解包为前端统一的 Page<T>。
+ * 分页信封（B-01）：后端 page() 返回平铺 {items,total,page,page_size,request_id}，
+ * 不是 {data:{items,...}}，也不是 data:[]。apiList 负责解包为前端统一的 Page<T>。
  */
 export interface PageEnvelope<T> {
-  data: T[]
-  request_id: string
+  items: T[]
   total: number
   page: number
   page_size: number
+  request_id: string
 }
 
 /** 前端统一分页视图（由 PageEnvelope 归一化而来） */
@@ -100,7 +101,7 @@ export interface AuthMe {
   status: UserStatus
   roles: RoleCode[]
   grants: Grant[]
-  /** 服务端展开的权限码列表（前端用于菜单/按钮展示，服务端仍是权威） */
+  /** 服务端展开的权限码列表（如 runtimes:operate；前端用于菜单/按钮展示，服务端仍是权威） */
   permissions: string[]
 }
 
@@ -156,7 +157,7 @@ export interface NodeInfo {
 
 export interface CreateNodeRequest {
   name: string
-  host_label: string
+  host_label?: string
 }
 
 /** Runtime（RuntimeOut）—— 无 group_ids/tags/components/in_flight_tasks/node_name */
@@ -183,7 +184,7 @@ export interface RuntimeQuery extends PageQuery {
 
 export interface CreateRuntimeRequest {
   name: string
-  node_id?: string
+  node_id?: string | null
 }
 
 /** 一次性注册凭证（EnrollmentOut）：仅创建响应中出现一次（CM-001） */
@@ -200,13 +201,32 @@ export interface RuntimeGroup {
   id: string
   name: string
   description: string
+  member_count: number
+  member_ids: string[]
   created_at: string
-  updated_at: string
 }
 
 export interface CreateRuntimeGroupRequest {
   name: string
   description?: string
+}
+
+/** 灰度发布（CanaryOut） */
+export interface Canary {
+  id: string
+  group_id: string
+  config_version_id: string
+  status: string
+  phase: string
+  pilot_runtime_id?: string | null
+  members: string[]
+  results: Record<string, unknown>
+  applied_count: number
+  member_count: number
+  stop_reason?: string | null
+  created_by?: string | null
+  created_at: string
+  updated_at: string
 }
 
 // ---------------------------------------------------------------------------
@@ -242,7 +262,7 @@ export interface ProviderPresetInput {
 
 /**
  * [NOT_IMPLEMENTED] 连接验证端点后端未实现（M-05）。保留类型仅供降级 UI 展示，
- * API 层调用会抛出 UNAVAILABLE，禁止用 mock 假装该能力。
+ * API 层调用会抛出 CapabilityUnavailableError，禁止用 mock 假装该能力。
  */
 export interface ConnectionTestResult {
   ok: boolean
@@ -266,7 +286,7 @@ export interface Profile {
   updated_at: string
 }
 
-/** Artifact（ArtifactOut）：无 status/base_version 概念，发布走 :publish 端点（未实现） */
+/** Artifact（ArtifactOut）：path+version+sha256；body 列表默认不返回（include_body） */
 export interface ProfileArtifact {
   id: string
   profile_id: string
@@ -274,7 +294,7 @@ export interface ProfileArtifact {
   path: string
   version: number
   sha256: string
-  body: string
+  body: string | null
   created_by: string | null
   created_at: string
 }
@@ -374,7 +394,7 @@ export interface ChannelInput {
 // Secret（SEC-004）—— 镜像 SecretOut / SecretBindingOut
 // ---------------------------------------------------------------------------
 
-/** 密钥元数据（SecretOut）：configured 表示是否已配置；reveal 时 value 才出现 */
+/** 密钥元数据（SecretOut）：configured 表示是否已配置；仅 :reveal 响应携带 value */
 export interface SecretMeta {
   id: string
   name: string
@@ -385,8 +405,8 @@ export interface SecretMeta {
   created_at: string
   updated_at: string
   rotated_at: string | null
-  /** 仅 :reveal 响应携带明文（审计记录），列表/详情绝不返回 */
-  value?: string
+  /** 仅 :reveal 响应携带明文（审计记录），列表绝不返回 */
+  value?: string | null
 }
 
 /** 密钥绑定（SecretBindingOut） */
@@ -412,7 +432,7 @@ export interface RotateSecretRequest {
 
 export interface CreateSecretBindingRequest {
   secret_id: string
-  resource_type: string
+  resource_type: 'provider' | 'mcp' | 'channel' | 'runtime' | 'node' | 'memory'
   resource_id: string
   purpose: string
 }
@@ -422,8 +442,9 @@ export interface CreateSecretBindingRequest {
 // ---------------------------------------------------------------------------
 
 export type ConfigScopeType = 'global' | 'runtime_group' | 'runtime'
-export type ConfigVersionStatus = 'draft' | 'published'
-export type ApplyStatus = 'not_applied' | 'applying' | 'applied' | 'failed'
+/** 后端状态机：draft → validated → published（publish 前必须 validate） */
+export type ConfigVersionStatus = 'draft' | 'validated' | 'published'
+export type ApplyStatus = 'not_applied' | 'applying' | 'applied' | 'failed' | ''
 export type RunnerMode = 'direct' | 'fast_tool' | 'complex'
 export type ChangeType = 'hot_reload' | 'component_restart' | 'container_recreate'
 export type ReconcileStatus = 'in_sync' | 'pending' | 'applying' | 'drift' | 'failed' | 'unknown'
@@ -447,13 +468,13 @@ export interface ConfigBody {
   [key: string]: unknown
 }
 
-/** 配置模板（ConfigTemplateOut） */
+/** 配置模板（ConfigTemplateOut）：schema_version 为字符串（后端 str） */
 export interface ConfigTemplate {
   id: string
   name: string
   scope_type: ConfigScopeType
   scope_id: string
-  schema_version: number
+  schema_version: string
   body: ConfigBody
   created_by: string | null
   created_at: string
@@ -466,7 +487,7 @@ export interface ConfigVersion {
   template_id: string
   version_no: number
   status: ConfigVersionStatus
-  schema_version: number
+  schema_version: string
   body_sha256: string
   change_summary: string
   created_by: string | null
@@ -481,41 +502,74 @@ export interface ConfigVersion {
 export interface CreateConfigVersionRequest {
   template_id: string
   body: ConfigBody
-  change_summary: string
+  change_summary?: string
 }
 
-/** 校验结果（config_service.validate） */
+/** 校验结果（M-06）：镜像后端 ValidationOut {valid, errors:string[]} */
 export interface ValidateResult {
-  ok: boolean
-  errors: Array<{ path: string; message: string }>
-  warnings: Array<{ path: string; message: string }>
-  change_type?: ChangeType
-  changed_paths?: string[]
-  [key: string]: unknown
+  valid: boolean
+  errors: string[]
 }
 
-/** 下发（ConfigApplyIn） */
+/** 发布结果（M-06）：镜像后端 PublishOut {version, affected_runtime_ids} */
+export interface PublishResult {
+  version: ConfigVersion
+  affected_runtime_ids: string[]
+}
+
+/**
+ * 配置下发请求：镜像后端 ConfigApplyRequest（config_m2.py 实际负载）。
+ * openapi.json 该 schema 滞后（expected_* 字段），以后端代码为准。
+ */
 export interface ConfigApplyRequest {
   config_version_id: string
-  require_ready?: boolean
+  /** 乐观并发条件：当前 applied version_no 不匹配则 409 CONFIG_CONFLICT */
+  if_applied_version?: number | null
+  deployment_strategy?: 'rolling' | 'immediate'
+  dry_run?: boolean
 }
 
-/** 回滚（ConfigRollbackIn） */
+/** 配置下发结果：镜像后端 ConfigApplyOut（202 受理 / dry_run 200 预览） */
+export interface ConfigApplyResult {
+  accepted: boolean
+  operation_id: string | null
+  runtime_id: string
+  desired_version_id: string
+  desired_version_no: number
+  change_class: string
+  previous_applied_version_id?: string | null
+  replayed?: boolean
+  dry_run?: Record<string, unknown> | null
+}
+
+/** 配置回滚请求：镜像后端 ConfigRollbackRequest（target 缺省回 last_good） */
 export interface ConfigRollbackRequest {
-  target_version_id: string
-  reason: string
+  target_version_id?: string | null
+  reason?: string
 }
 
-/** 分组发布（GroupPublishIn） */
+/** 配置回滚结果：镜像后端 ConfigRollbackOut */
+export interface ConfigRollbackResult {
+  accepted: boolean
+  operation_id: string | null
+  runtime_id: string
+  from_version_id: string | null
+  target_version_id: string
+  target_version_no: number
+  change_class: string
+  replayed?: boolean
+}
+
+/** 分组发布（BatchPublishRequest） */
 export interface GroupPublishRequest {
   config_version_id: string
   require_ready?: boolean
 }
 
-/** 金丝雀发布（GroupCanaryIn） */
+/** 金丝雀发布（CanaryCreate） */
 export interface GroupCanaryRequest {
   config_version_id: string
-  pilot_runtime_id?: string
+  pilot_runtime_id?: string | null
 }
 
 export interface ConfigFieldDiff {
@@ -546,10 +600,67 @@ export interface ConfigPreview {
   [key: string]: unknown
 }
 
-/** [NOT_IMPLEMENTED] 三级继承来源展示端点后端未实现（M-06）。 */
+/** 三级继承有效配置：镜像后端 EffectiveConfigOut（GET /runtimes/{id}/config:effective） */
+export interface ConfigLayer {
+  scope_type: ConfigScopeType
+  scope_id: string
+  version_id: string | null
+  version_no: number | null
+  name: string
+}
+
 export interface EffectiveConfig {
   runtime_id: string
-  entries: Array<{ path: string; value: unknown; source: string }>
+  body: Record<string, unknown>
+  sha256: string
+  layers: ConfigLayer[]
+}
+
+/** 配置对账：镜像后端 ConfigReconcileOut */
+export interface ConfigReconcile {
+  runtime_id: string
+  desired_version_id: string | null
+  applied_version_id: string | null
+  last_good_version_id: string | null
+  effective_config_sha256: string | null
+  reconcile_status: ReconcileStatus
+  last_error_code: string | null
+  has_drift: boolean
+  last_reconciled_at: string | null
+  desired_manifest: Record<string, unknown> | null
+  evaluated_sha256: string
+}
+
+/** 漂移纠正请求：镜像后端 DriftCorrectionRequest */
+export interface DriftCorrectionRequest {
+  action: 'reapply' | 'accept_applied' | 'rollback'
+  target_version_id?: string | null
+}
+
+/** 配置导入请求：镜像后端 ConfigImportRequest */
+export interface ConfigImportRequest {
+  bundle: Record<string, unknown>
+  dry_run?: boolean
+}
+
+/** 指标清理请求：镜像后端 MetricsPurgeRequest */
+export interface MetricsPurgeRequest {
+  retention_days?: number
+}
+
+/** Runtime 状态快照：镜像后端 RuntimeStateOut */
+export interface RuntimeState {
+  runtime_id: string
+  status: DeviceStatus
+  control_connected: boolean
+  last_seen_at: string | null
+  runtime_version: string
+  capabilities: string[]
+  applied_version_id?: string | null
+  desired_version_id?: string | null
+  last_good_version_id?: string | null
+  effective_config_sha256?: string | null
+  reconcile?: ConfigReconcile | null
 }
 
 // ---------------------------------------------------------------------------
@@ -586,7 +697,7 @@ export interface OperationEvent {
   created_at: string
 }
 
-/** 操作参数白名单（ALLOWED_OPERATION_PARAMS） */
+/** 操作参数（params 为自由 dict，后端按 operation_type 白名单校验） */
 export interface OperationParams {
   grace_period_seconds?: number
   target_image?: string
@@ -594,6 +705,7 @@ export interface OperationParams {
   reason?: string
   require_healthy_after?: boolean
   skip_backup?: boolean
+  [key: string]: unknown
 }
 
 /** 操作（OperationOut 基础字段 + 详情扩展 params/result/events） */
@@ -645,7 +757,7 @@ export interface CreateTestRequest {
   tool_policy?: ToolPolicy
   timeout_seconds?: number
   save_transcript?: boolean
-  profile_id?: string
+  profile_id?: string | null
   tools?: Array<Record<string, unknown>>
 }
 
@@ -692,7 +804,6 @@ export interface TestRun {
 }
 
 export interface TestQuery extends PageQuery {
-  runtime_id?: string
   level?: TestLevel
   status?: TestStatus
 }
@@ -701,9 +812,8 @@ export interface TestQuery extends PageQuery {
 // 指标 / 日志（§10.1、UI-16）—— 镜像 MetricOut；日志端点未实现
 // ---------------------------------------------------------------------------
 
-/** 指标桶（MetricOut） */
+/** 指标桶（MetricOut）：无 id/created_at；openapi.json 该 schema 滞后，以代码为准 */
 export interface MetricSample {
-  id: string
   runtime_id: string
   bucket_start: string
   sample_count: number
@@ -713,11 +823,9 @@ export interface MetricSample {
   model_calls_avg: number | null
   success_count: number
   error_count: number
-  created_at: string
 }
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
-
 /** [NOT_IMPLEMENTED] 日志检索端点后端未实现（M-07）。 */
 export interface LogEntry {
   ts: string
@@ -742,7 +850,8 @@ export interface LogQuery extends PageQuery {
 
 export type AuditOutcome = 'allowed' | 'denied' | 'success' | 'failure'
 
-/** 审计事件（AuditEventOut）：无 actor_name/target_name */
+/** 审计事件（AuditEventOut）：无 actor_name/target_name；
+ * detail/哈希链字段后端未输出（M-12 缺口），存在时展示、缺失时降级。 */
 export interface AuditEvent {
   id: string
   actor_id: string | null
@@ -753,10 +862,10 @@ export interface AuditEvent {
   request_id: string | null
   ip_address: string | null
   outcome: AuditOutcome
-  detail: Record<string, unknown>
-  before_sha256: string | null
-  after_sha256: string | null
   created_at: string
+  detail?: Record<string, unknown> | null
+  before_sha256?: string | null
+  after_sha256?: string | null
 }
 
 export interface AuditQuery extends PageQuery {
@@ -770,14 +879,14 @@ export interface AuditQuery extends PageQuery {
 
 export type BackupStatus = 'running' | 'succeeded' | 'failed'
 
-/** 备份（BackupOut） */
+/** 备份（BackupOut）：started_at（非 created_at） */
 export interface Backup {
   id: string
   file_path: string
+  status: BackupStatus
   size_bytes: number | null
   checksum: string | null
-  status: BackupStatus
-  created_at: string
+  started_at: string
   completed_at: string | null
   error_message: string | null
 }

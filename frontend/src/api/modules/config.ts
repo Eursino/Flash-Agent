@@ -4,12 +4,14 @@
 import { apiGet, apiList, apiPost, CapabilityUnavailableError } from '../client'
 import type {
   ConfigApplyRequest,
+  ConfigApplyResult,
   ConfigRollbackRequest,
+  ConfigRollbackResult,
   ConfigTemplate,
   ConfigVersion,
   CreateConfigVersionRequest,
-  Operation,
   PageQuery,
+  PublishResult,
   ValidateResult,
 } from '../types'
 import type { RequestOptions } from '../client'
@@ -30,9 +32,10 @@ export const configApi = {
     create: (body: CreateConfigVersionRequest) => apiPost<ConfigVersion>('/config-versions', body),
     /** 校验：POST /config-versions/{id}/validate（斜杠，B-05） */
     validate: (id: string) => apiPost<ValidateResult>(`/config-versions/${id}/validate`),
-    /** 发布：POST /config-versions/{id}/publish（斜杠，无请求体，B-05） */
+    /** 发布：POST /config-versions/{id}/publish（斜杠，无请求体，B-05）；
+     * 前置条件：版本必须先 validate（status=validated），否则 409 */
     publish: (id: string, opts?: RequestOptions) =>
-      apiPost<Record<string, unknown>>(`/config-versions/${id}/publish`, undefined, opts),
+      apiPost<PublishResult>(`/config-versions/${id}/publish`, undefined, opts),
     /** 版本差异：GET /config-versions/diff?left=&right= */
     diff: (left: string, right: string) =>
       apiGet<Record<string, unknown>>('/config-versions/diff', { left, right }),
@@ -52,10 +55,11 @@ export const configApi = {
       throw new CapabilityUnavailableError('发布预览 :preview（改用 config:diff）')
     },
   },
+  /** 下发配置：返回 ConfigApplyOut（202 受理 / dry_run 200 预览），非 Operation */
   apply: (runtimeId: string, body: ConfigApplyRequest, opts?: RequestOptions) =>
-    apiPost<Operation>(`/runtimes/${runtimeId}/config:apply`, body, opts),
+    apiPost<ConfigApplyResult>(`/runtimes/${runtimeId}/config:apply`, body, opts),
   rollback: (runtimeId: string, body: ConfigRollbackRequest, opts?: RequestOptions) =>
-    apiPost<Operation>(`/runtimes/${runtimeId}/config:rollback`, body, opts),
+    apiPost<ConfigRollbackResult>(`/runtimes/${runtimeId}/config:rollback`, body, opts),
   /** 配置漂移 / 导出 / 导入（真实端点） */
   drift: (query: { include_in_sync?: boolean } = {}) =>
     apiGet<Record<string, unknown>>('/config-drift', { ...query }),

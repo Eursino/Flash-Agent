@@ -1,12 +1,13 @@
 /**
  * 统一 HTTP 客户端（src/api/ 封装，禁止组件内散落 axios 调用）。
- * - 成功信封 {data, request_id}；分页信封 {data:[], total, page, page_size, request_id}（平铺）
+ * - 成功信封 {data, request_id}；分页信封 {items, total, page, page_size, request_id}（平铺，B-01）
  * - 错误信封 {error:{code,message,details}, request_id}
  * - CSRF 双提交：优先读后端下发的 fa_csrf Cookie（刷新后仍在），回退 sessionStorage/内存
  * - 写操作自动附带 Idempotency-Key（后端 ops/tests 强制要求）；支持 If-Match
  * - Mock / 真实后端一键切换：VITE_USE_MOCK 显式优先；否则 VITE_API_BASE_URL 非空走真实后端
  */
 import axios, { AxiosError, type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios'
+import { assertContract, contractGuardEnabled } from './contract'
 import type { ApiEnvelope, ApiErrorEnvelope, Page, PageEnvelope } from './types'
 
 export const API_PREFIX = '/api/v1'
@@ -15,8 +16,11 @@ export const API_PREFIX = '/api/v1'
 export const CSRF_COOKIE_NAME = 'fa_csrf'
 const CSRF_STORAGE_KEY = 'fa_csrf_token'
 
-/** 是否启用 Mock 层（唯一开关，见 .env.example） */
+/** 是否启用 Mock 层（唯一开关，见 .env.example）。
+ * C-01：生产构建硬门控 —— PROD 下无论环境变量如何都禁用 MSW，
+ * 配合 main.ts 的动态 import 门控确保 mock 代码不进入生产包。 */
 export function useMock(): boolean {
+  if (import.meta.env.PROD) return false
   const explicit = import.meta.env.VITE_USE_MOCK
   if (explicit === 'true') return true
   if (explicit === 'false') return false
@@ -118,6 +122,10 @@ const SAFE_METHODS = ['get', 'head', 'options']
 
 http.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const method = (config.method ?? 'get').toLowerCase()
+  // M-03 契约漂移护栏：dev/test 下校验 method+path 必须命中 openapi.json
+  if (contractGuardEnabled() && config.url) {
+    assertContract(method, config.url)
+  }
   if (!SAFE_METHODS.includes(method)) {
     const token = getCsrfToken()
     if (token) config.headers.set('X-CSRF-Token', token)
@@ -178,11 +186,12 @@ export async function apiGet<T>(url: string, params?: Record<string, unknown>, o
 export async function apiList<T>(url: string, params?: Record<string, unknown>, opts?: RequestOptions): Promise<Page<T>> {
   const res = await http.get<PageEnvelope<T>>(url, { ...buildConfig(opts), params })
   const env = res.data
+  // B-01：后端 page() 平铺信封 {items,total,page,page_size,request_id}
   return {
-    items: Array.isArray(env.data) ? env.data : [],
+    items: Array.isArray(env.items) ? env.items : [],
     total: env.total ?? 0,
     page: env.page ?? 1,
-    page_size: env.page_size ?? (Array.isArray(env.data) ? env.data.length : 0),
+    page_size: env.page_size ?? (Array.isArray(env.items) ? env.items.length : 0),
   }
 }
 
@@ -201,7 +210,9 @@ export async function apiPatch<T>(url: string, body?: unknown, opts?: RequestOpt
   return unwrap(res.data)
 }
 
-export async function apiDelete<T>(url: string, opts?: RequestOptions): Promise<T> {
-  const res = await http.delete<ApiEnvelope<T>>(url, buildConfig(opts))
+export async function apiDelete<T>(url: string, opts?: RequestOptions, body?: unknown): Promise<T> {
+  // 部分 DELETE 端点携带 JSON body（如 /runtime-groups/{id}/members 的 RuntimeGroupMembers）
+  const config = buildConfig(opts)
+  const res = await http.delete<ApiEnvelope<T>>(url, body === undefined ? config : { ...config, data: body })
   return unwrap(res.data)
 }
