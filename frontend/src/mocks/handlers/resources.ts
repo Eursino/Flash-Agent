@@ -19,6 +19,7 @@ import type {
   CreateSecretBindingRequest,
   CreateSecretRequest,
   McpServerInput,
+  McpTool,
   ProviderPresetInput,
   RotateSecretRequest,
 } from '@/api/types'
@@ -152,7 +153,7 @@ export const resourceHandlers = [
     const body = (await request.json()) as CreateRuntimeRequest
     const node = nodes.find((n) => n.id === body.node_id)
     if (!node) return fail(422, 'VALIDATION_ERROR', '必须选择有效 Node')
-    const groupIds = body.group_ids ?? []
+    const groupIds: string[] = []
     const siblings = runtimes
       .filter((r) => r.node_id === body.node_id && (r.group_ids ?? []).some((g) => groupIds.includes(g)))
       .map((r) => r.name)
@@ -224,7 +225,7 @@ export const resourceHandlers = [
     if (!body.name?.trim()) return fail(422, 'VALIDATION_ERROR', '分组名称不能为空')
     if (runtimeGroups.some((g) => g.name === body.name.trim()))
       return fail(409, 'DUPLICATE', '同名分组已存在')
-    const memberIds = body.member_ids ?? []
+    const memberIds: string[] = []
     const group = {
       id: nextId('grp'),
       name: body.name.trim(),
@@ -279,12 +280,12 @@ export const resourceHandlers = [
     const preset = {
       id: nextId('prov'),
       name: body.name.trim(),
-      vendor: body.vendor,
+      vendor: body.provider_kind === 'custom_adapter' ? 'custom' : 'openai',
       provider_kind: body.provider_kind,
       base_url: body.base_url,
       model_id: body.model_id,
       options: body.options ?? {},
-      capabilities: body.capabilities ?? {},
+      capabilities: {},
       secret_ref_id: body.secret_ref_id ?? null,
       secret_configured: Boolean(body.secret_ref_id),
       created_at: nowIso(),
@@ -429,11 +430,11 @@ export const resourceHandlers = [
       transport: body.transport,
       endpoint: body.endpoint ?? null,
       risk_level: body.risk_level ?? 'read_only',
-      allowed_tools: body.allowed_tools ?? [],
+      allowed_tools: [] as string[],
       settings: body.settings ?? {},
       secret_ref_id: body.secret_ref_id ?? null,
       secret_configured: Boolean(body.secret_ref_id),
-      tools: [],
+      tools: [] as McpTool[],
       created_at: nowIso(),
       updated_at: nowIso(),
     }
