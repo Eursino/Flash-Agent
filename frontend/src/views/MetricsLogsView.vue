@@ -58,6 +58,32 @@ function barWidth(v: number | null): string {
   return `${Math.max((v / maxP95.value) * 100, 1)}%`
 }
 
+/** M-07：指标 CSV 导出——基于当前页数据前端生成（后端 metrics 无导出端点） */
+function exportMetricsCsv(): void {
+  const items = metrics.value?.items ?? []
+  if (items.length === 0) return
+  const columns: (keyof MetricSample)[] = [
+    'bucket_start', 'sample_count', 'ttft_p95_ms', 'ttfv_p95_ms',
+    'total_p95_ms', 'model_calls_avg', 'success_count', 'error_count',
+  ]
+  const esc = (v: unknown): string => {
+    const s = v === null || v === undefined ? '' : String(v)
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+  }
+  const lines = [
+    columns.join(','),
+    ...items.map((row) => columns.map((c) => esc(row[c])).join(',')),
+  ]
+  const blob = new Blob([`\ufeff${lines.join('\n')}`], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `metrics-${runtimeId.value || 'all'}-${new Date().toISOString().slice(0, 10)}.csv`
+  a.click()
+  URL.revokeObjectURL(url)
+  ElMessage.success(`已导出当前页 ${items.length} 条指标采样`)
+}
+
 // --- 日志 -------------------------------------------------------------------
 const logs = ref<LogsResponse | null>(null)
 const logsLoading = ref(false)
@@ -152,7 +178,16 @@ onMounted(async () => {
       </div>
 
       <el-card class="fa-card" style="margin-bottom: 16px">
-        <template #header>性能指标（P95）</template>
+        <template #header>
+        <div style="display: flex; justify-content: space-between; align-items: center">
+          <span>性能指标（P95）</span>
+          <el-button
+            size="small"
+            :disabled="!metrics || metrics.items.length === 0"
+            @click="exportMetricsCsv"
+          >导出 CSV（当前页）</el-button>
+        </div>
+      </template>
         <PageState :loading="metricsLoading" :error="metricsError" :empty="(metrics?.items.length ?? 0) === 0" empty-text="该时间段暂无采样数据" @retry="loadMetrics">
           <template v-if="metrics">
             <el-alert

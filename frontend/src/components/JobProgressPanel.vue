@@ -21,7 +21,7 @@ import type { Operation } from '@/api/types'
 const props = defineProps<{ operationId: string | null }>()
 const idRef = toRef(props, 'operationId')
 
-const { data, error, polling, pollsUsed, terminal, refresh } = useJobWatch<Operation>(
+const { data, error, polling, pollsUsed, terminal, refresh, renew } = useJobWatch<Operation>(
   idRef,
   (id) => operationsApi.get(id),
   (status) => isTerminalOperation(status),
@@ -88,6 +88,7 @@ function perLabel(status: string | undefined): string {
     <el-alert v-if="error" type="warning" :closable="false" show-icon class="job-error">
       {{ error }}
       <el-button link type="primary" @click="refresh">手动刷新</el-button>
+      <el-button v-if="!terminal" link type="primary" @click="renew">续期轮询</el-button>
     </el-alert>
 
     <template v-if="op">

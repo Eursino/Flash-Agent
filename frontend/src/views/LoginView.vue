@@ -13,7 +13,8 @@ const route = useRoute()
 
 const form = reactive({ username: '', password: '' })
 const loading = ref(false)
-const isMock = useMock()
+// MINOR-4：演示口令提示仅在 DEV 且 Mock 模式下渲染，绝不进入生产 UI
+const isDevMock = import.meta.env.DEV && useMock()
 
 async function submit(): Promise<void> {
   if (loading.value) return
@@ -65,7 +66,7 @@ async function submit(): Promise<void> {
           登录
         </el-button>
       </el-form>
-      <el-alert v-if="isMock" type="info" :closable="false" class="login-mock">
+      <el-alert v-if="isDevMock" type="info" :closable="false" class="login-mock">
         <template #title>Mock 演示模式</template>
         演示账号：admin / ops / editor / tester / auditor / viewer（口令见 .env 的
         VITE_DEMO_PASSWORD）。配置 VITE_API_BASE_URL 可一键切换真实后端。

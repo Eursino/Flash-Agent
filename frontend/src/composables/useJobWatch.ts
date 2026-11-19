@@ -18,6 +18,8 @@ export interface JobWatch<T extends { status: string }> {
   terminal: Ref<boolean>
   refresh: () => Promise<void>
   stop: () => void
+  /** 轮询达上限后手动续期（M-15）：重置计数并恢复轮询 */
+  renew: () => void
 }
 
 export function useJobWatch<T extends { id: string; status: string }>(
@@ -81,6 +83,18 @@ export function useJobWatch<T extends { id: string; status: string }>(
     unsub = null
   }
 
+  /** M-15：轮询上限到达后手动续期——重置计数、恢复轮询（终态/已停止时不可续期） */
+  function renew(): void {
+    if (stopped || terminal.value || !id.value) return
+    stopPolling()
+    pollsUsed.value = 0
+    error.value = null
+    polling.value = true
+    void refresh().then(() => {
+      if (!stopped) scheduleNext()
+    })
+  }
+
   watch(
     id,
     async (newId) => {
@@ -105,5 +119,5 @@ export function useJobWatch<T extends { id: string; status: string }>(
 
   onBeforeUnmount(stop)
 
-  return { data, error, polling, pollsUsed, terminal, refresh, stop }
+  return { data, error, polling, pollsUsed, terminal, refresh, stop, renew }
 }

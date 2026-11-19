@@ -3,7 +3,7 @@
  * AuditQuery 仅 action/outcome、BackupOut 用 started_at/file_path。
  * 后端缺口（不假装实现）：/overview 聚合（B-08，前端组合真实端点）、/backups/{id}:restore（M-12）。
  */
-import { http } from 'msw'
+import { http, HttpResponse } from 'msw'
 import type {
   AuditQuery,
   Backup,
@@ -146,14 +146,40 @@ export const adminHandlers = [
   ),
   http.get(
     `${API}/audit-events/export`,
-    guarded('audit:read', async (ctx) => {
-      // 契约导出端点：返回全量审计 CSV 文本（Mock 演示）
-      const header = 'created_at,actor_id,action,target_type,target_id,outcome'
-      const rows = auditEvents.map(
-        (e) =>
-          `${e.created_at},${e.actor_id},${e.action},${e.target_type},${e.target_id ?? ''},${e.outcome}`,
+    guarded('audit:read', async (ctx, { request }) => {
+      // [CONTRACT] 镜像 governance.py export_audit_events：
+      // format=csv → 裸 CSV 文本（text/csv）；format=json（默认）→ ok({items,count,masked,chain_version})。
+      // 服务端脱敏 + 哈希链版本；列序与后端 _EXPORT_COLUMNS 一致。
+      const url = new URL(request.url)
+      const outcome = url.searchParams.get('outcome')
+      let items = [...auditEvents]
+      if (outcome) items = items.filter((e) => e.outcome === outcome)
+      const columns = [
+        'id', 'created_at', 'actor_id', 'actor_type', 'action', 'target_type',
+        'target_id', 'outcome', 'request_id', 'ip_address', 'detail', 'chain_hash',
+      ]
+      const rowOf = (e: (typeof auditEvents)[number]): Record<string, unknown> => ({
+        ...(e as Record<string, unknown>),
+        actor_type: 'user',
+        chain_hash: (e as Record<string, unknown>).chain_hash ?? '',
+      })
+      if (url.searchParams.get('format') === 'csv') {
+        const esc = (v: unknown): string => {
+          const s = v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v)
+          return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+        }
+        const lines = [
+          columns.join(','),
+          ...items.map((e) => columns.map((c) => esc(rowOf(e)[c])).join(',')),
+        ]
+        return new HttpResponse(lines.join('\n'), {
+          headers: { 'Content-Type': 'text/csv; charset=utf-8' },
+        })
+      }
+      return ok(
+        { items: items.map(rowOf), count: items.length, masked: true, chain_version: 'sha256_v1' },
+        ctx.requestId,
       )
-      return ok({ content: [header, ...rows].join('\n'), format: 'csv' }, ctx.requestId)
     }),
   ),
 

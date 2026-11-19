@@ -3,11 +3,20 @@
 import { apiGet, apiList, apiPost, CapabilityUnavailableError } from '../client'
 import type { AuditEvent, AuditQuery, Backup, PageQuery } from '../types'
 
+/** 审计导出结果（format=json 信封；镜像 governance.py export_audit_events：
+ * 服务端脱敏 + 哈希链版本；format=csv 时为裸 CSV 文本，前端默认走 json 自行落盘） */
+export interface AuditExportResult {
+  items: Record<string, unknown>[]
+  count: number
+  masked: boolean
+  chain_version: string
+}
+
 export const auditApi = {
   list: (query: AuditQuery = {}) => apiList<AuditEvent>('/audit-events', { ...query }),
-  /** 真实端点：GET /audit-events/export（format/limit 查询参数） */
+  /** 真实端点：GET /audit-events/export（format/limit 查询参数；默认 json 信封） */
   export: (query: { action?: string; outcome?: string; limit?: number; format?: string } = {}) =>
-    apiGet<unknown>('/audit-events/export', { ...query }),
+    apiGet<AuditExportResult>('/audit-events/export', { ...query }),
 }
 
 export const backupsApi = {

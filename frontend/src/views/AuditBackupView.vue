@@ -76,6 +76,40 @@ function openDetail(e: AuditEvent): void {
   detailVisible.value = true
 }
 
+// --- M-13：审计导出（GET /audit-events/export，服务端脱敏 + 哈希链版本） ------
+const exportingAudit = ref(false)
+async function exportAudit(): Promise<void> {
+  exportingAudit.value = true
+  try {
+    // format=json 信封 {items,count,masked,chain_version}；CSV 由前端基于导出数据生成
+    const res = await auditApi.export({ outcome: outcomeFilter.value || undefined, limit: 5000 })
+    const columns = [
+      'id', 'created_at', 'actor_id', 'actor_type', 'action', 'target_type',
+      'target_id', 'outcome', 'request_id', 'ip_address', 'detail', 'chain_hash',
+    ]
+    const esc = (v: unknown): string => {
+      const s = v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v)
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+    }
+    const lines = [
+      columns.join(','),
+      ...res.items.map((row) => columns.map((c) => esc(row[c])).join(',')),
+    ]
+    const blob = new Blob([`\ufeff${lines.join('\n')}`], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `audit-export-${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+    ElMessage.success(`已导出 ${res.count} 条审计事件（服务端脱敏，哈希链 ${res.chain_version}）`)
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    exportingAudit.value = false
+  }
+}
+
 // --- 备份 -------------------------------------------------------------------
 const backupPage = ref(1)
 const backupList = useAsyncData<Page<Backup>>(
@@ -151,6 +185,13 @@ onMounted(async () => {
         <p class="fa-page-desc">审计事件只读、不可删除（SEC-005）；备份创建与恢复演练（UI-18，BKP-001～003）</p>
       </div>
       <el-button v-if="canCreateBackup && activeTab === 'backup'" type="primary" :loading="creatingBackup" @click="createBackup">创建备份</el-button>
+      <el-tooltip
+        v-if="canViewAudit && activeTab === 'audit'"
+        content="GET /audit-events/export：服务端脱敏导出（含哈希链版本），最多 5000 条，按当前结果筛选"
+        placement="bottom"
+      >
+        <el-button :loading="exportingAudit" @click="exportAudit">导出审计</el-button>
+      </el-tooltip>
     </div>
 
     <el-tabs v-model="activeTab">

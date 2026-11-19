@@ -160,10 +160,13 @@ export function canOperateRuntime(
   return hasPermission(user, permission) && hasRuntimeScope(user, runtime)
 }
 
-/** 菜单过滤：返回用户可见的路由权限集合 */
-export function filterMenuByPermissions<T extends { meta?: { permissions?: readonly Permission[] } }>(
+/** 菜单过滤：与 RouteMeta.permission（单数，router/index.ts）声明一致（MINOR-1），
+ * 避免复数 meta.permissions 误用致菜单泄露。 */
+export function filterMenuByPermissions<T extends { meta?: { permission?: Permission } }>(
   user: PermissionUser,
   routes: readonly T[],
 ): T[] {
-  return routes.filter((r) => canAccessRoute(user, r.meta?.permissions))
+  return routes.filter((r) =>
+    canAccessRoute(user, r.meta?.permission ? [r.meta.permission] : undefined),
+  )
 }

@@ -142,8 +142,10 @@ function drill(to: string): void {
           :class="`overview-card-${c.type}`"
           role="button"
           tabindex="0"
+          :aria-label="`${c.label}：${typeof c.value === 'number' ? formatNumber(c.value) : c.value}，回车下钻查看`"
           @click="drill(c.to)"
           @keyup.enter="drill(c.to)"
+          @keyup.space.prevent="drill(c.to)"
         >
           <div class="overview-card-value">{{ typeof c.value === 'number' ? formatNumber(c.value) : c.value }}</div>
           <div class="overview-card-label">{{ c.label }}</div>
@@ -169,7 +171,7 @@ function drill(to: string): void {
         <el-table :data="filteredRuntimes" size="small" border>
           <el-table-column prop="name" label="名称" min-width="150">
             <template #default="{ row }">
-              <el-button link type="primary" @click="router.push(`/runtimes/${row.id}`)">{{ row.name }}</el-button>
+              <el-button link type="primary" :aria-label="`查看 Runtime ${row.name} 详情`" @click="router.push(`/runtimes/${row.id}`)">{{ row.name }}</el-button>
             </template>
           </el-table-column>
           <el-table-column label="状态" width="100">
@@ -221,6 +223,12 @@ function drill(to: string): void {
 
   &:hover {
     box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+  }
+
+  /* MINOR-2：键盘焦点可见样式（可访问性） */
+  &:focus-visible {
+    outline: 2px solid var(--fa-primary);
+    outline-offset: 2px;
   }
 }
 .overview-card-value {

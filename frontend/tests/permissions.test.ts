@@ -176,9 +176,9 @@ describe('资源范围校验（grants：global / runtime / runtime_group）', ()
 
 describe('filterMenuByPermissions（菜单过滤）', () => {
   const routes = [
-    { name: 'overview', meta: { permissions: ['runtimes:read'] as const } },
-    { name: 'users', meta: { permissions: ['users:read'] as const } },
-    { name: 'secrets', meta: { permissions: ['secrets:read'] as const } },
+    { name: 'overview', meta: { permission: 'runtimes:read' as const } },
+    { name: 'users', meta: { permission: 'users:read' as const } },
+    { name: 'secrets', meta: { permission: 'secrets:read' as const } },
     { name: 'public-page' },
   ]
 
