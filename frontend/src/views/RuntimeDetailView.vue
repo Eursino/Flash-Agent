@@ -34,7 +34,7 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const runtimeId = computed(() => String(route.params.id ?? ''))
-const canOperate = auth.hasPermission('operations:execute')
+const canOperate = auth.hasPermission('runtimes:operate')
 
 const runtime = ref<RuntimeInfo | null>(null)
 const loading = ref(true)

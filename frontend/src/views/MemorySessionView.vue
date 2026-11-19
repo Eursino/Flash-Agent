@@ -9,7 +9,9 @@ import { providersApi } from '@/api/modules/providers'
 import { ApiError } from '@/api/client'
 import { errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
-import { CONFIG_VERSION_DISPLAY } from '@/utils/stateMachine'
+import { configVersionDisplay } from '@/utils/stateMachine'
+import { shortSha } from '@/utils/format'
+import { num } from '@/utils/validation'
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { ConfigBody, ConfigVersion, ProviderPreset, ValidateResult } from '@/api/types'
@@ -51,16 +53,25 @@ async function loadBody(): Promise<void> {
   bodyLoading.value = true
   bodyError.value = null
   try {
-    version.value = await configApi.versions.get(selectedId.value)
-    if (version.value.body) {
-      const b = version.value.body
-      Object.assign(sessionForm, b.session)
-      Object.assign(memoryForm, b.memory)
+    // 后端无 GET /config-versions/{id}（显式降级）：列表 ConfigVersionOut 已含 body，直接取列表项
+    const found = versions.value.find((v) => v.id === selectedId.value) ?? null
+    version.value = found
+    if (found?.body) {
+      const b = found.body
+      Object.assign(sessionForm, b.session ?? {})
+      Object.assign(memoryForm, b.memory ?? {})
       // 上下文窗口属于 Provider 预设（ConfigBody.provider 仅保存 preset_ref）
-      try {
-        providerPreset.value = await providersApi.get(b.provider.preset_ref)
-        contextWindow.value = providerPreset.value.options.context_window_tokens
-      } catch {
+      const presetRef = b.provider?.preset_ref
+      if (typeof presetRef === 'string' && presetRef) {
+        try {
+          providerPreset.value = await providersApi.get(presetRef)
+          // options 为自由 dict：num 安全取值，非法/缺失回落 32K
+          const cw = num(providerPreset.value.options.context_window_tokens)
+          contextWindow.value = Number.isFinite(cw) && cw > 0 ? cw : 32768
+        } catch {
+          providerPreset.value = null
+        }
+      } else {
         providerPreset.value = null
       }
     }
@@ -75,7 +86,7 @@ async function loadBody(): Promise<void> {
 const sessionForm = reactive({
   history_max_turns: 20,
   compression_threshold_tokens: 8192,
-  isolation: 'per_user_conversation' as ConfigBody['session']['isolation'],
+  isolation: 'per_user_conversation' as 'per_user_conversation' | 'per_conversation' | 'per_user',
   new_command_enabled: true,
 })
 const memoryForm = reactive({
@@ -138,18 +149,15 @@ async function save(): Promise<void> {
   saving.value = true
   try {
     if (version.value.status === 'draft') {
-      const updated = await configApi.versions.update(
-        version.value.id,
-        { body },
-        { ifMatch: version.value.etag },
-      )
+      // ConfigVersionPatch 乐观并发：If-Match = body_sha256 派生 etag（428/409）
+      const updated = await configApi.versions.update(version.value.id, { body }, version.value.etag)
       version.value = updated
       ElMessage.success('草稿已保存（不影响线上）')
     } else {
+      // ConfigVersionCreate 无 base_version_id：body 全量携带即“基于当前版本另存”
       const created = await configApi.versions.create({
         template_id: version.value.template_id,
         change_summary: 'Memory/Session 调整（控制台）',
-        base_version_id: version.value.id,
         body,
       })
       ElMessage.success(`已基于当前版本创建草稿 v${created.version_no}（不影响线上）`)
@@ -157,14 +165,15 @@ async function save(): Promise<void> {
       await loadVersions()
       await loadBody()
     }
-    // 上下文窗口变更同步回 Provider 预设（带 If-Match 防并发覆盖）
-    if (providerPreset.value && contextWindow.value !== providerPreset.value.options.context_window_tokens) {
+    // 上下文窗口变更同步回 Provider 预设（ProviderPresetOut 无 etag：PATCH 不带 If-Match）
+    if (
+      providerPreset.value &&
+      contextWindow.value !== num(providerPreset.value.options.context_window_tokens)
+    ) {
       try {
-        providerPreset.value = await providersApi.update(
-          providerPreset.value.id,
-          { options: { ...providerPreset.value.options, context_window_tokens: contextWindow.value } },
-          { ifMatch: providerPreset.value.etag },
-        )
+        providerPreset.value = await providersApi.update(providerPreset.value.id, {
+          options: { ...providerPreset.value.options, context_window_tokens: contextWindow.value },
+        })
       } catch (pe) {
         ElMessage.warning(`配置已保存，但 Provider 上下文窗口同步失败：${errorMessage(pe)}`)
       }
@@ -187,7 +196,7 @@ async function validate(): Promise<void> {
   validating.value = true
   try {
     validateResult.value = await configApi.versions.validate(version.value.id)
-    if (validateResult.value.ok) ElMessage.success('校验通过')
+    if (validateResult.value.valid) ElMessage.success('校验通过')
   } catch (e) {
     ElMessage.error(errorMessage(e))
   } finally {
@@ -218,11 +227,11 @@ onMounted(loadVersions)
         <el-option
           v-for="v in versions"
           :key="v.id"
-          :label="`v${v.version_no} ${v.template_name}（${CONFIG_VERSION_DISPLAY[v.status].label}）`"
+          :label="`v${v.version_no} ${v.change_summary || shortSha(v.body_sha256)}（${configVersionDisplay(v.status).label}）`"
           :value="v.id"
         />
       </el-select>
-      <StatusTag v-if="version" :display="CONFIG_VERSION_DISPLAY[version.status]" />
+      <StatusTag v-if="version" :display="configVersionDisplay(version.status)" />
       <el-button @click="loadVersions">刷新列表</el-button>
     </div>
 
@@ -302,14 +311,19 @@ onMounted(loadVersions)
             </el-space>
             <template v-if="validateResult">
               <el-alert
-                :type="validateResult.ok ? 'success' : 'error'"
-                :title="validateResult.ok ? '校验通过' : `校验发现 ${validateResult.errors.length} 个问题`"
+                :type="validateResult.valid ? 'success' : 'error'"
+                :title="validateResult.valid ? '校验通过' : `校验发现 ${validateResult.errors.length} 个问题`"
                 :closable="false"
                 style="margin-top: 12px"
               />
-              <el-table v-if="validateResult.errors.length" :data="validateResult.errors" size="small" style="margin-top: 8px">
-                <el-table-column prop="path" label="字段" width="220" />
-                <el-table-column prop="message" label="说明" />
+              <!-- ValidationOut.errors 为 string[]（M-06）：逐条展示 -->
+              <el-table
+                v-if="validateResult.errors.length"
+                :data="validateResult.errors.map((m: string) => ({ message: m }))"
+                size="small"
+                style="margin-top: 8px"
+              >
+                <el-table-column prop="message" label="校验问题" />
               </el-table>
             </template>
           </el-card>

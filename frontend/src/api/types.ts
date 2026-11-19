@@ -268,11 +268,18 @@ export type ChannelInput = S['ChannelCreate']
 /** [FE] 连接状态展示映射（后端无 connection_status 字段，B-09：由 secret_configured 推导） */
 export type ChannelConnectionStatus = 'configured' | 'unconfigured'
 
-/** [FE] Channel settings 表单模型（自由 dict 的约定键） */
+/** [FE] Channel settings 表单模型（自由 dict 的约定键，§6.4；后端 settings 为 Record<string, unknown>） */
 export interface ChannelSettings {
   webhook_url?: string
   corp_id?: string
   agent_id?: string
+  bot_id?: string
+  allow_from?: string[]
+  mention_required?: boolean
+  ack_message?: string
+  session_isolation?: 'per_user' | 'per_conversation'
+  max_message_length?: number
+  retry_max?: number
   [key: string]: unknown
 }
 
@@ -318,8 +325,23 @@ export type DeploymentStrategy = 'rolling' | 'immediate'
  */
 export interface ConfigBody {
   schema_version: string
+  /** §6 约定段（后端 dict[str,Any] + jsonschema 校验；此处为 FE 表单模型的类型化约定键） */
+  session?: {
+    history_max_turns?: number
+    compression_threshold_tokens?: number
+    isolation?: 'per_user_conversation' | 'per_conversation' | 'per_user'
+    new_command_enabled?: boolean
+    [key: string]: unknown
+  }
+  memory?: {
+    workspace_enabled?: boolean
+    shared_enabled?: boolean
+    shared_top_k?: number
+    shared_ttl_days?: number
+    [key: string]: unknown
+  }
+  provider?: { preset_ref?: string; [key: string]: unknown }
   runner?: Record<string, unknown>
-  provider?: Record<string, unknown>
   tools?: Record<string, unknown>
   [key: string]: unknown
 }

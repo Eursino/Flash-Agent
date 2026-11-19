@@ -1,14 +1,14 @@
 <script setup lang="ts">
 /** UI-18 审计与备份：审计事件只读检索（SEC-005：无删除/修改入口）；
  *  备份列表、创建备份（确认）、恢复演练（高危二次确认）。 */
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { auditApi, backupsApi } from '@/api/modules/audit'
 import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
 import PageState from '@/components/PageState.vue'
-import type { AuditEvent, AuditOutcome, Backup, BackupStatus, Page } from '@/api/types'
+import type { AuditEvent, AuditOutcome, Backup, Page } from '@/api/types'
 
 const auth = useAuthStore()
 const canViewAudit = auth.hasPermission('audit:read')
@@ -25,19 +25,37 @@ const dateRange = ref<[string, string] | null>(null)
 const auditPage = ref(1)
 const auditPageSize = ref(20)
 
+// AuditQuery 仅 action/outcome/page/page_size（M-04）：keyword/目标类型/时间范围为当前页本地过滤
 const auditList = useAsyncData<Page<AuditEvent>>(
   () => auditApi.list({
     page: auditPage.value, page_size: auditPageSize.value,
-    keyword: keyword.value || undefined,
     outcome: outcomeFilter.value || undefined,
-    target_type: targetFilter.value || undefined,
-    since: dateRange.value?.[0] ? new Date(dateRange.value[0]).toISOString() : undefined,
-    until: dateRange.value?.[1] ? new Date(dateRange.value[1]).toISOString() : undefined,
-    sort_by: 'created_at', sort_order: 'desc',
   }),
   (p) => p.items.length === 0,
 )
-watch([outcomeFilter, targetFilter, dateRange], () => { auditPage.value = 1; void auditList.reload() })
+
+const filteredAudit = computed(() => {
+  let items = auditList.data.value?.items ?? []
+  const kw = keyword.value.trim().toLowerCase()
+  if (kw) {
+    items = items.filter(
+      (e) => e.action.toLowerCase().includes(kw) || (e.target_id ?? '').toLowerCase().includes(kw),
+    )
+  }
+  if (targetFilter.value) items = items.filter((e) => e.target_type === targetFilter.value)
+  if (dateRange.value) {
+    const [s, t] = dateRange.value
+    const since = s ? new Date(s).getTime() : null
+    const until = t ? new Date(t).getTime() : null
+    items = items.filter((e) => {
+      const ts = new Date(e.created_at).getTime()
+      return (since === null || ts >= since) && (until === null || ts <= until)
+    })
+  }
+  return items
+})
+
+watch(outcomeFilter, () => { auditPage.value = 1; void auditList.reload() })
 
 function searchAudit(): void {
   auditPage.value = 1
@@ -61,16 +79,19 @@ function openDetail(e: AuditEvent): void {
 // --- 备份 -------------------------------------------------------------------
 const backupPage = ref(1)
 const backupList = useAsyncData<Page<Backup>>(
-  () => backupsApi.list({ page: backupPage.value, page_size: 20, sort_by: 'started_at', sort_order: 'desc' }),
+  () => backupsApi.list({ page: backupPage.value, page_size: 20 }),
   (p) => p.items.length === 0,
 )
 const creatingBackup = ref(false)
 
-const BACKUP_STATUS_LABEL: Record<BackupStatus, string> = {
-  running: '进行中', succeeded: '成功', failed: '失败', restored: '已恢复演练',
-}
-const BACKUP_STATUS_TAG: Record<BackupStatus, 'info' | 'success' | 'danger' | 'warning'> = {
-  running: 'info', succeeded: 'success', failed: 'danger', restored: 'warning',
+/** BackupOut.status 为自由 string：安全查表，未知值原样展示（M-08） */
+function backupStatusDisplay(status: string): { label: string; tag: 'info' | 'success' | 'danger' | 'warning' } {
+  switch (status) {
+    case 'running': return { label: '进行中', tag: 'info' }
+    case 'succeeded': return { label: '成功', tag: 'success' }
+    case 'failed': return { label: '失败', tag: 'danger' }
+    default: return { label: status, tag: 'warning' }
+  }
 }
 
 function formatSize(bytes: number | null): string {
@@ -100,22 +121,21 @@ async function createBackup(): Promise<void> {
   }
 }
 
-async function restoreBackup(b: Backup): Promise<void> {
+/** 备份校验（真实端点 GET /backups/{id}/verify） */
+async function verifyBackup(b: Backup): Promise<void> {
   try {
-    await ElMessageBox.confirm(
-      `高危操作：使用备份 ${b.file_path} 进行恢复演练。真实环境中恢复需要停机窗口并会覆盖当前数据；Mock 环境仅标记状态并写审计。确认继续？`,
-      '备份恢复演练（高危）',
-      { type: 'error', confirmButtonText: '确认恢复', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' },
+    const result = await backupsApi.verify(b.id)
+    await ElMessageBox.alert(
+      `校验结果：\n${JSON.stringify(result, null, 2)}`,
+      `备份校验：${b.file_path}`,
+      { confirmButtonText: '关闭' },
     )
-  } catch { return }
-  try {
-    await backupsApi.restore(b.id)
-    ElMessage.success('恢复演练完成（已写入审计）')
-    await backupList.reload()
   } catch (e) {
     ElMessage.error(errorMessage(e))
   }
 }
+
+// 恢复演练：后端无 /backups/{id}:restore（M-12 显式降级）——按钮禁用，禁止 mock 假装
 
 onMounted(async () => {
   if (canViewAudit) await auditList.reload()
@@ -138,7 +158,7 @@ onMounted(async () => {
         <el-alert v-if="!canViewAudit" type="warning" title="当前角色无审计查看权限（audit:read）" :closable="false" />
         <template v-else>
           <div class="fa-toolbar">
-            <el-input v-model="keyword" placeholder="动作 / 目标关键字" style="width: 200px" clearable @keyup.enter="searchAudit" />
+            <el-input v-model="keyword" placeholder="动作 / 目标 ID（当前页过滤）" style="width: 200px" clearable @keyup.enter="searchAudit" />
             <el-select v-model="outcomeFilter" clearable placeholder="结果" style="width: 110px">
               <el-option v-for="(label, o) in OUTCOME_LABEL" :key="o" :label="label" :value="o" />
             </el-select>
@@ -165,7 +185,7 @@ onMounted(async () => {
             <el-button @click="searchAudit">搜索</el-button>
           </div>
           <PageState :loading="auditList.loading.value" :error="auditList.error.value" :empty="auditList.isEmpty.value" empty-text="暂无审计事件" @retry="auditList.reload()">
-            <el-table :data="auditList.data.value?.items ?? []" border stripe size="small">
+            <el-table :data="filteredAudit" border stripe size="small">
               <el-table-column label="时间" width="170">
                 <template #default="{ row }">{{ formatDateTime(row.created_at) }}</template>
               </el-table-column>
@@ -174,7 +194,7 @@ onMounted(async () => {
               <el-table-column label="目标" min-width="160">
                 <template #default="{ row }">
                   <span class="fa-muted">{{ row.target_type }}</span>
-                  {{ row.target_name ?? row.target_id }}
+                  {{ row.target_id }}
                 </template>
               </el-table-column>
               <el-table-column label="结果" width="80">
@@ -214,8 +234,8 @@ onMounted(async () => {
               </el-table-column>
               <el-table-column label="状态" width="110">
                 <template #default="{ row }">
-                  <el-tag :type="BACKUP_STATUS_TAG[row.status as BackupStatus]" size="small">
-                    {{ BACKUP_STATUS_LABEL[row.status as BackupStatus] }}
+                  <el-tag :type="backupStatusDisplay(row.status).tag" size="small">
+                    {{ backupStatusDisplay(row.status).label }}
                   </el-tag>
                 </template>
               </el-table-column>
@@ -231,15 +251,13 @@ onMounted(async () => {
               <el-table-column label="完成时间" width="170">
                 <template #default="{ row }">{{ formatDateTime(row.completed_at) }}</template>
               </el-table-column>
-              <el-table-column v-if="canCreateBackup" label="操作" width="110" fixed="right">
+              <el-table-column v-if="canCreateBackup" label="操作" width="170" fixed="right">
                 <template #default="{ row }">
-                  <el-button
-                    v-if="row.status === 'succeeded'"
-                    link
-                    type="danger"
-                    @click="restoreBackup((row as Backup))"
-                  >恢复演练</el-button>
-                  <span v-else class="fa-muted">—</span>
+                  <el-button link type="primary" @click="verifyBackup((row as Backup))">校验</el-button>
+                  <!-- M-12 显式降级：恢复端点未实现 -->
+                  <el-tooltip content="后端能力未就绪：/backups/{id}:restore 未实现（M-12）" placement="top">
+                    <el-button link type="danger" disabled>恢复演练</el-button>
+                  </el-tooltip>
                 </template>
               </el-table-column>
             </el-table>
@@ -263,8 +281,8 @@ onMounted(async () => {
           <el-descriptions-item label="时间">{{ formatDateTime(detailEvent.created_at) }}</el-descriptions-item>
           <el-descriptions-item label="操作者">{{ detailEvent.actor_name ?? detailEvent.actor_id ?? '系统' }}</el-descriptions-item>
           <el-descriptions-item label="动作">{{ detailEvent.action }}</el-descriptions-item>
-          <el-descriptions-item label="目标">{{ detailEvent.target_type }} / {{ detailEvent.target_name ?? detailEvent.target_id }}</el-descriptions-item>
-          <el-descriptions-item label="结果">{{ OUTCOME_LABEL[detailEvent.outcome] }}</el-descriptions-item>
+          <el-descriptions-item label="目标">{{ detailEvent.target_type }} / {{ detailEvent.target_id }}</el-descriptions-item>
+          <el-descriptions-item label="结果">{{ OUTCOME_LABEL[detailEvent.outcome as AuditOutcome] ?? detailEvent.outcome }}</el-descriptions-item>
           <el-descriptions-item label="来源 IP">{{ detailEvent.ip_address ?? '—' }}</el-descriptions-item>
           <el-descriptions-item label="请求 ID">{{ detailEvent.request_id ?? '—' }}</el-descriptions-item>
         </el-descriptions>

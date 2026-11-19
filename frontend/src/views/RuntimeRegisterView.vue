@@ -24,9 +24,7 @@ const form = reactive({
   node_id: '',
   name: '',
   group_ids: [] as string[],
-  tags: [] as string[],
 })
-const tagInput = ref('')
 const creating = ref(false)
 const nameError = ref('')
 
@@ -75,12 +73,14 @@ async function createRuntime(): Promise<void> {
   if (!validate()) return
   creating.value = true
   try {
+    // RuntimeCreate 仅 {name, node_id?}（无 group_ids/tags）；分组成员经 /members 端点添加
     created.value = await runtimesApi.create({
       name: form.name.trim(),
       node_id: form.node_id,
-      group_ids: form.group_ids,
-      tags: form.tags,
     })
+    for (const gid of form.group_ids) {
+      await runtimesApi.groups.addMembers(gid, [created.value.id])
+    }
     existingNames.value.push(created.value.name)
     enrollment.value = await runtimesApi.createEnrollment(created.value.id)
     step.value = 1
@@ -90,12 +90,6 @@ async function createRuntime(): Promise<void> {
   } finally {
     creating.value = false
   }
-}
-
-function addTag(): void {
-  const t = tagInput.value.trim()
-  if (t && !form.tags.includes(t)) form.tags.push(t)
-  tagInput.value = ''
 }
 
 function onTokenSaved(): void {
@@ -108,7 +102,7 @@ async function detectOnce(): Promise<void> {
   detecting.value = true
   try {
     const fresh = await runtimesApi.get(created.value.id)
-    detectStatus.value = fresh.status
+    detectStatus.value = fresh.status as DeviceStatus
     created.value = fresh
     if (fresh.status === 'online' || fresh.status === 'degraded') {
       detecting.value = false
@@ -171,24 +165,6 @@ function finish(): void {
             <el-select v-model="form.group_ids" multiple placeholder="可多选" style="width: 100%">
               <el-option v-for="g in groups" :key="g.id" :label="g.name" :value="g.id" />
             </el-select>
-          </el-form-item>
-          <el-form-item label="标签">
-            <el-tag
-              v-for="t in form.tags"
-              :key="t"
-              closable
-              class="reg-tag"
-              @close="form.tags = form.tags.filter((x) => x !== t)"
-            >
-              {{ t }}
-            </el-tag>
-            <el-input
-              v-model="tagInput"
-              size="small"
-              style="width: 160px"
-              placeholder="输入后回车"
-              @keyup.enter="addTag"
-            />
           </el-form-item>
           <el-form-item>
             <el-button type="primary" :loading="creating" @click="createRuntime">创建并生成凭证</el-button>

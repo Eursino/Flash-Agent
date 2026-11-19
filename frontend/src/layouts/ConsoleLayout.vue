@@ -3,14 +3,13 @@
  * 控制台布局（§6.1 信息架构）：侧边菜单按权限过滤 + 顶栏用户区。
  * 桌面优先，最小 1280×720（全局样式约束）。
  */
-import { computed, reactive, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
-import { authApi } from '@/api/modules/auth'
 import { ROLE_LABELS } from '@/utils/permissions'
-import { errorMessage } from '@/composables/useAsyncData'
 import type { Permission } from '@/utils/permissions'
+import type { RoleCode } from '@/api/types'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -87,47 +86,15 @@ const activeMenu = computed(() => {
 })
 
 const roleText = computed(() =>
-  auth.user ? auth.user.roles.map((r) => ROLE_LABELS[r.role] ?? r.role).join(' / ') : '',
+  // MeOut.roles 为扁平角色码 string[]（B-02）；grants 才含作用域
+  auth.user ? auth.user.roles.map((r) => ROLE_LABELS[r as RoleCode] ?? r).join(' / ') : '',
 )
 
-// --- 修改密码（UI-01） ---
+// --- 修改密码（UI-01）—— 显式降级：后端无自助改密端点（仅管理员 PATCH /users/{id} 可重置） ---
 const pwdVisible = ref(false)
-const pwdForm = reactive({ old_password: '', new_password: '', confirm: '' })
-const pwdSaving = ref(false)
 
 function openPwd(): void {
-  pwdForm.old_password = ''
-  pwdForm.new_password = ''
-  pwdForm.confirm = ''
   pwdVisible.value = true
-}
-
-async function submitPwd(): Promise<void> {
-  if (!pwdForm.old_password || !pwdForm.new_password) {
-    ElMessage.warning('请填写完整密码信息')
-    return
-  }
-  if (pwdForm.new_password.length < 8) {
-    ElMessage.warning('新密码至少 8 位')
-    return
-  }
-  if (pwdForm.new_password !== pwdForm.confirm) {
-    ElMessage.warning('两次输入的新密码不一致')
-    return
-  }
-  pwdSaving.value = true
-  try {
-    await authApi.changePassword({
-      old_password: pwdForm.old_password,
-      new_password: pwdForm.new_password,
-    })
-    ElMessage.success('密码已更新')
-    pwdVisible.value = false
-  } catch (e) {
-    ElMessage.error(errorMessage(e))
-  } finally {
-    pwdSaving.value = false
-  }
 }
 
 async function logout(): Promise<void> {
@@ -204,20 +171,26 @@ async function logout(): Promise<void> {
     </el-container>
 
     <el-dialog v-model="pwdVisible" title="修改密码" width="420px" destroy-on-close>
-      <el-form label-width="90px">
+      <el-alert
+        type="warning"
+        :closable="false"
+        title="后端能力未就绪：暂无自助修改密码端点。请联系系统管理员在「用户与角色」中重置口令。"
+        style="margin-bottom: 12px"
+      />
+      <el-form label-width="90px" disabled>
         <el-form-item label="当前密码" required>
-          <el-input v-model="pwdForm.old_password" type="password" show-password autocomplete="current-password" />
+          <el-input type="password" show-password autocomplete="current-password" />
         </el-form-item>
         <el-form-item label="新密码" required>
-          <el-input v-model="pwdForm.new_password" type="password" show-password autocomplete="new-password" placeholder="至少 8 位" />
+          <el-input type="password" show-password autocomplete="new-password" placeholder="至少 8 位" />
         </el-form-item>
         <el-form-item label="确认新密码" required>
-          <el-input v-model="pwdForm.confirm" type="password" show-password autocomplete="new-password" />
+          <el-input type="password" show-password autocomplete="new-password" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="pwdVisible = false">取消</el-button>
-        <el-button type="primary" :loading="pwdSaving" @click="submitPwd">确认修改</el-button>
+        <el-button @click="pwdVisible = false">关闭</el-button>
+        <el-button type="primary" disabled>确认修改（后端能力未就绪）</el-button>
       </template>
     </el-dialog>
   </el-container>

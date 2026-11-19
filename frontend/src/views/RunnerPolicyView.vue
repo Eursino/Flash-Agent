@@ -1,14 +1,16 @@
 <script setup lang="ts">
-/** UI-12 Runner 策略：全局默认 + Runtime 覆盖（三级继承来源展示，CFG-004） */
-import { onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
-import { configApi } from '@/api/modules/config'
+/**
+ * UI-12 Runner 策略：全局默认 + Runtime 覆盖（三级继承，CFG-004）。
+ * 显式降级（M-09）：/runner-policy/* 全族后端未实现（API 层抛 CapabilityUnavailableError）。
+ * 本页保留 §6.4 字段表单作为只读预览（内置默认值），所有读写操作禁用并明示“后端能力未就绪”；
+ * 禁止用 mock 假装有该能力。Runtime 选择器仍走真实 GET /runtimes。
+ */
+import { onMounted, ref } from 'vue'
 import { runtimesApi } from '@/api/modules/runtimes'
-import { errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
-import { validateRunnerPolicy } from '@/utils/validation'
+import { deviceStatusDisplay } from '@/utils/stateMachine'
 import PageState from '@/components/PageState.vue'
-import type { RunnerMode, RunnerPolicy, RuntimeInfo } from '@/api/types'
+import type { RunnerMode, RuntimeInfo } from '@/api/types'
 
 const auth = useAuthStore()
 const canEdit = auth.hasPermission('configs:write')
@@ -19,12 +21,21 @@ const MODE_LABELS: Record<RunnerMode, string> = {
   complex: 'Complex（复杂多轮模式）',
 }
 
-// --- 全局默认策略 -------------------------------------------------------------
-const globalLoading = ref(false)
-const globalError = ref<string | null>(null)
-const globalSaving = ref(false)
-const globalErrors = ref<Record<string, string>>({})
-const globalPolicy = reactive<RunnerPolicy>({
+/** §6.4 字段预览模型（FE 本地，非后端契约；后端 /runner-policy 未实现） */
+interface PolicyPreview {
+  mode: RunnerMode
+  max_model_calls: number
+  max_tool_rounds: number
+  max_recovery_calls: number
+  max_visible_tools: number
+  enable_thinking: boolean
+  reasoning_effort: string
+  timeout_seconds: number
+  max_output_tokens: number
+  temperature: number
+}
+
+const DEFAULT_POLICY: PolicyPreview = {
   mode: 'fast_tool',
   max_model_calls: 6,
   max_tool_rounds: 3,
@@ -35,118 +46,30 @@ const globalPolicy = reactive<RunnerPolicy>({
   timeout_seconds: 120,
   max_output_tokens: 4096,
   temperature: 0.7,
-})
-const orgLimit = ref(20)
-
-async function loadGlobal(): Promise<void> {
-  globalLoading.value = true
-  globalError.value = null
-  try {
-    const p = await configApi.runner.getGlobal()
-    Object.assign(globalPolicy, p)
-  } catch (e) {
-    globalError.value = errorMessage(e)
-  } finally {
-    globalLoading.value = false
-  }
 }
 
-async function saveGlobal(): Promise<void> {
-  const errors = validateRunnerPolicy(globalPolicy, orgLimit.value)
-  globalErrors.value = errors
-  if (Object.keys(errors).length > 0) return
-  globalSaving.value = true
-  try {
-    const saved = await configApi.runner.saveGlobal({ ...globalPolicy })
-    Object.assign(globalPolicy, saved)
-    ElMessage.success('全局默认策略已保存（仅影响未设置覆盖的 Runtime）')
-  } catch (e) {
-    ElMessage.error(errorMessage(e))
-  } finally {
-    globalSaving.value = false
-  }
-}
+const globalPolicy = ref<PolicyPreview>({ ...DEFAULT_POLICY })
+const overridePolicy = ref<PolicyPreview>({ ...DEFAULT_POLICY })
 
-// --- Runtime 覆盖 -------------------------------------------------------------
+// --- Runtime 选择（真实端点） ---------------------------------------------------
 const runtimes = ref<RuntimeInfo[]>([])
+const runtimesLoading = ref(false)
+const runtimesError = ref<string | null>(null)
 const selectedRuntimeId = ref<string | null>(null)
-const overrideLoading = ref(false)
-const overrideError = ref<string | null>(null)
-const overrideSaving = ref(false)
-const overrideErrors = ref<Record<string, string>>({})
-const hasOverride = ref(false)
-const overridePolicy = reactive<RunnerPolicy>({ ...globalPolicy })
 
-const selectedRuntime = () => runtimes.value.find((r) => r.id === selectedRuntimeId.value) ?? null
-
-async function loadOverride(): Promise<void> {
-  if (!selectedRuntimeId.value) return
-  overrideLoading.value = true
-  overrideError.value = null
-  try {
-    const p = await configApi.runner.getOverride(selectedRuntimeId.value)
-    if (p) {
-      hasOverride.value = true
-      Object.assign(overridePolicy, p)
-    } else {
-      hasOverride.value = false
-      Object.assign(overridePolicy, globalPolicy)
-    }
-  } catch (e) {
-    overrideError.value = errorMessage(e)
-  } finally {
-    overrideLoading.value = false
-  }
-}
-
-watch(selectedRuntimeId, () => void loadOverride())
-
-/** direct 模式联动：max_tool_rounds 必须为 0（§6.4） */
-function onModeChange(policy: RunnerPolicy): void {
-  if (policy.mode === 'direct') policy.max_tool_rounds = 0
-}
-
-async function saveOverride(): Promise<void> {
-  if (!selectedRuntimeId.value) return
-  const errors = validateRunnerPolicy(overridePolicy, orgLimit.value)
-  overrideErrors.value = errors
-  if (Object.keys(errors).length > 0) return
-  overrideSaving.value = true
-  try {
-    const saved = await configApi.runner.saveOverride(selectedRuntimeId.value, { ...overridePolicy })
-    Object.assign(overridePolicy, saved)
-    hasOverride.value = true
-    ElMessage.success('Runtime 覆盖策略已保存')
-  } catch (e) {
-    ElMessage.error(errorMessage(e))
-  } finally {
-    overrideSaving.value = false
-  }
-}
-
-async function resetOverride(): Promise<void> {
-  if (!selectedRuntimeId.value) return
-  overrideSaving.value = true
-  try {
-    await configApi.runner.resetOverride(selectedRuntimeId.value)
-    hasOverride.value = false
-    Object.assign(overridePolicy, globalPolicy)
-    ElMessage.success('已恢复为全局默认策略')
-  } catch (e) {
-    ElMessage.error(errorMessage(e))
-  } finally {
-    overrideSaving.value = false
-  }
-}
-
-onMounted(async () => {
-  await loadGlobal()
+async function loadRuntimes(): Promise<void> {
+  runtimesLoading.value = true
+  runtimesError.value = null
   try {
     runtimes.value = (await runtimesApi.list({ page_size: 200 })).items
-  } catch {
-    runtimes.value = []
+  } catch (e) {
+    runtimesError.value = e instanceof Error ? e.message : 'Runtime 列表加载失败'
+  } finally {
+    runtimesLoading.value = false
   }
-})
+}
+
+onMounted(() => void loadRuntimes())
 </script>
 
 <template>
@@ -161,43 +84,48 @@ onMounted(async () => {
       </div>
     </div>
 
+    <el-alert
+      type="warning"
+      :closable="false"
+      title="后端能力未就绪：/runner-policy 系列端点尚未实现（M-09）。以下表单为需求 §6.4 字段的只读预览（内置默认值），保存/覆盖操作已禁用，待后端对齐后启用。"
+      style="margin-bottom: 16px"
+    />
+
     <el-row :gutter="16">
       <el-col :span="12">
         <el-card class="fa-card">
           <template #header>
             <div style="display: flex; justify-content: space-between; align-items: center">
-              <span>全局默认策略</span>
-              <el-tag type="info" size="small">来源：global_default</el-tag>
+              <span>全局默认策略（预览）</span>
+              <el-tag type="info" size="small">来源：builtin_default（预览）</el-tag>
             </div>
           </template>
-          <PageState :loading="globalLoading" :error="globalError" @retry="loadGlobal">
-            <el-form label-width="150px" :disabled="!canEdit">
-              <el-form-item label="运行模式" :error="globalErrors.mode">
-                <el-select v-model="globalPolicy.mode" style="width: 100%" @change="onModeChange(globalPolicy)">
-                  <el-option v-for="(label, m) in MODE_LABELS" :key="m" :label="label" :value="m" />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="最大模型调用数" :error="globalErrors.max_model_calls">
-                <el-input-number v-model="globalPolicy.max_model_calls" :min="1" :max="orgLimit" />
-                <span class="fa-muted" style="margin-left: 8px">1 ~ {{ orgLimit }}（组织上限）</span>
-              </el-form-item>
-              <el-form-item label="最大工具轮数" :error="globalErrors.max_tool_rounds">
-                <el-input-number v-model="globalPolicy.max_tool_rounds" :min="0" :max="10" :disabled="globalPolicy.mode === 'direct'" />
-              </el-form-item>
-              <el-form-item label="最大恢复调用数" :error="globalErrors.max_recovery_calls">
-                <el-input-number v-model="globalPolicy.max_recovery_calls" :min="0" :max="5" />
-              </el-form-item>
-              <el-form-item label="最大可见工具数" :error="globalErrors.max_visible_tools">
-                <el-input-number v-model="globalPolicy.max_visible_tools" :min="0" :max="50" />
-              </el-form-item>
-              <el-form-item label="组织调用上限">
-                <el-input-number v-model="orgLimit" :min="1" :max="20" />
-              </el-form-item>
-              <el-form-item v-if="canEdit">
-                <el-button type="primary" :loading="globalSaving" @click="saveGlobal">保存全局默认</el-button>
-              </el-form-item>
-            </el-form>
-          </PageState>
+          <el-form label-width="150px" disabled>
+            <el-form-item label="运行模式">
+              <el-select v-model="globalPolicy.mode" style="width: 100%">
+                <el-option v-for="(label, m) in MODE_LABELS" :key="m" :label="label" :value="m" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="最大模型调用数">
+              <el-input-number v-model="globalPolicy.max_model_calls" :min="1" :max="20" />
+              <span class="fa-muted" style="margin-left: 8px">1 ~ 20（组织上限）</span>
+            </el-form-item>
+            <el-form-item label="最大工具轮数">
+              <el-input-number v-model="globalPolicy.max_tool_rounds" :min="0" :max="10" />
+            </el-form-item>
+            <el-form-item label="最大恢复调用数">
+              <el-input-number v-model="globalPolicy.max_recovery_calls" :min="0" :max="5" />
+            </el-form-item>
+            <el-form-item label="最大可见工具数">
+              <el-input-number v-model="globalPolicy.max_visible_tools" :min="0" :max="50" />
+            </el-form-item>
+            <el-form-item label="超时（秒）">
+              <el-input-number v-model="globalPolicy.timeout_seconds" :min="1" :max="3600" />
+            </el-form-item>
+            <el-form-item v-if="canEdit">
+              <el-button type="primary" disabled>保存全局默认（后端能力未就绪）</el-button>
+            </el-form-item>
+          </el-form>
         </el-card>
       </el-col>
 
@@ -205,56 +133,58 @@ onMounted(async () => {
         <el-card class="fa-card">
           <template #header>
             <div style="display: flex; justify-content: space-between; align-items: center">
-              <span>Runtime 覆盖</span>
-              <el-tag :type="hasOverride ? 'warning' : 'info'" size="small">
-                来源：{{ hasOverride ? 'runtime_override' : 'global_default（继承）' }}
-              </el-tag>
+              <span>Runtime 覆盖（预览）</span>
+              <el-tag type="info" size="small">来源：global_default（继承预览）</el-tag>
             </div>
           </template>
-          <el-select
-            v-model="selectedRuntimeId"
-            placeholder="选择 Runtime"
-            filterable
-            style="width: 100%; margin-bottom: 12px"
-          >
-            <el-option v-for="r in runtimes" :key="r.id" :label="`${r.name}（${r.status}）`" :value="r.id" />
-          </el-select>
-          <el-empty v-if="!selectedRuntimeId" description="选择 Runtime 后查看 / 编辑其覆盖策略" :image-size="60" />
-          <PageState v-else :loading="overrideLoading" :error="overrideError" @retry="loadOverride">
+          <PageState :loading="runtimesLoading" :error="runtimesError" @retry="loadRuntimes">
+            <el-select
+              v-model="selectedRuntimeId"
+              placeholder="选择 Runtime（真实列表）"
+              filterable
+              clearable
+              style="width: 100%; margin-bottom: 12px"
+            >
+              <el-option
+                v-for="r in runtimes"
+                :key="r.id"
+                :label="`${r.name}（${deviceStatusDisplay(r.status).label}）`"
+                :value="r.id"
+              />
+            </el-select>
+          </PageState>
+          <el-empty v-if="!selectedRuntimeId" description="选择 Runtime 后预览其继承策略（覆盖读写未就绪）" :image-size="60" />
+          <template v-else>
             <el-alert
-              v-if="!hasOverride"
               type="info"
               :closable="false"
-              title="该 Runtime 未设置覆盖，当前展示继承自全局默认的值；保存后将创建覆盖。"
+              title="覆盖策略读取/保存端点未实现：当前展示继承自内置默认的预览值。"
               style="margin-bottom: 12px"
             />
-            <el-form label-width="150px" :disabled="!canEdit">
-              <el-form-item label="运行模式" :error="overrideErrors.mode">
-                <el-select v-model="overridePolicy.mode" style="width: 100%" @change="onModeChange(overridePolicy)">
+            <el-form label-width="150px" disabled>
+              <el-form-item label="运行模式">
+                <el-select v-model="overridePolicy.mode" style="width: 100%">
                   <el-option v-for="(label, m) in MODE_LABELS" :key="m" :label="label" :value="m" />
                 </el-select>
               </el-form-item>
-              <el-form-item label="最大模型调用数" :error="overrideErrors.max_model_calls">
-                <el-input-number v-model="overridePolicy.max_model_calls" :min="1" :max="orgLimit" />
+              <el-form-item label="最大模型调用数">
+                <el-input-number v-model="overridePolicy.max_model_calls" :min="1" :max="20" />
               </el-form-item>
-              <el-form-item label="最大工具轮数" :error="overrideErrors.max_tool_rounds">
-                <el-input-number v-model="overridePolicy.max_tool_rounds" :min="0" :max="10" :disabled="overridePolicy.mode === 'direct'" />
+              <el-form-item label="最大工具轮数">
+                <el-input-number v-model="overridePolicy.max_tool_rounds" :min="0" :max="10" />
               </el-form-item>
-              <el-form-item label="最大恢复调用数" :error="overrideErrors.max_recovery_calls">
+              <el-form-item label="最大恢复调用数">
                 <el-input-number v-model="overridePolicy.max_recovery_calls" :min="0" :max="5" />
               </el-form-item>
-              <el-form-item label="最大可见工具数" :error="overrideErrors.max_visible_tools">
+              <el-form-item label="最大可见工具数">
                 <el-input-number v-model="overridePolicy.max_visible_tools" :min="0" :max="50" />
               </el-form-item>
               <el-form-item v-if="canEdit">
-                <el-button type="primary" :loading="overrideSaving" @click="saveOverride">保存覆盖</el-button>
-                <el-button v-if="hasOverride" :loading="overrideSaving" @click="resetOverride">恢复全局默认</el-button>
+                <el-button type="primary" disabled>保存覆盖（后端能力未就绪）</el-button>
+                <el-button disabled>恢复全局默认（后端能力未就绪）</el-button>
               </el-form-item>
             </el-form>
-            <p v-if="selectedRuntime()" class="fa-muted">
-              目标：{{ selectedRuntime()?.name }}（{{ selectedRuntime()?.node_name }} / {{ selectedRuntime()?.runtime_version }}）
-            </p>
-          </PageState>
+          </template>
         </el-card>
       </el-col>
     </el-row>

@@ -62,6 +62,14 @@ export const APPLY_TRANSITIONS: Record<ApplyStatus, readonly ApplyStatus[]> = {
   rolled_back: ['applying'],
 }
 
+export const APPLY_DISPLAY: Record<ApplyStatus, StatusDisplay> = {
+  pending: { label: '待应用', tag: 'info' },
+  applying: { label: '应用中', tag: 'primary' },
+  applied: { label: '已应用', tag: 'success' },
+  failed: { label: '应用失败', tag: 'danger' },
+  rolled_back: { label: '已回滚', tag: 'warning' },
+}
+
 export const RECONCILE_DISPLAY: Record<ReconcileStatus, StatusDisplay> = {
   in_sync: { label: '已同步', tag: 'success' },
   pending: { label: '待下发', tag: 'info' },
@@ -219,4 +227,14 @@ export function operationDisplay(status: string | null | undefined): StatusDispl
 export function testDisplay(status: string | null | undefined): StatusDisplay {
   if (!status) return UNKNOWN_DISPLAY
   return TEST_DISPLAY[status as TestStatus] ?? { label: status, tag: 'info' }
+}
+
+export function configVersionDisplay(status: string | null | undefined): StatusDisplay {
+  if (!status) return UNKNOWN_DISPLAY
+  return CONFIG_VERSION_DISPLAY[status as ConfigVersionStatus] ?? { label: status, tag: 'info' }
+}
+
+export function applyStatusDisplay(status: string | null | undefined): StatusDisplay {
+  if (!status) return UNKNOWN_DISPLAY
+  return APPLY_DISPLAY[status as ApplyStatus] ?? { label: status, tag: 'info' }
 }

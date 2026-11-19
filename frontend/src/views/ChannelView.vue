@@ -2,7 +2,10 @@
 /**
  * UI-10 企微 Channel：机器人身份 / 凭证引用 / 消息策略 / 连接状态（WC-001~006，§6.4）。
  * Channel 定义在此维护；与 Runtime 的绑定通过配置版本 channels[].ref 完成（CFG-002）。
- * Bot Secret 只写不读回（SEC-004），列表仅展示掩码与引用名。
+ * Bot Secret 只写不读回（SEC-004）。
+ * 契约对齐（B-09）：ChannelOut lean —— settings 为自由 dict（str/strArr/num 安全取值）、
+ * 无 etag（PATCH 不带 If-Match）、无 connection_status/secret_name：
+ * 连接态由 secret_configured 推导（configured/unconfigured），Secret 列展示引用 ID。
  */
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -12,7 +15,7 @@ import { ApiError } from '@/api/client'
 import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
-import { validateChannelForm } from '@/utils/validation'
+import { num, str, strArr, validateChannelForm } from '@/utils/validation'
 import PageState from '@/components/PageState.vue'
 import type {
   Channel,
@@ -27,11 +30,10 @@ import type {
 const auth = useAuthStore()
 const canEdit = auth.hasPermission('configs:write')
 
+/** B-09：后端无 connection_status，由 secret_configured 推导 */
 const CONNECTION_DISPLAY: Record<ChannelConnectionStatus, { label: string; tag: 'success' | 'danger' | 'primary' | 'info' }> = {
-  connected: { label: '已连接', tag: 'success' },
-  disconnected: { label: '已断开', tag: 'danger' },
-  connecting: { label: '连接中', tag: 'primary' },
-  unknown: { label: '未知', tag: 'info' },
+  configured: { label: '凭证已配置', tag: 'success' },
+  unconfigured: { label: '未配置凭证', tag: 'danger' },
 }
 
 const CHANNEL_TYPE_LABELS: Record<ChannelType, string> = {
@@ -39,6 +41,13 @@ const CHANNEL_TYPE_LABELS: Record<ChannelType, string> = {
   web: 'Web',
   cli: 'CLI',
   other: '其他',
+}
+/** channel_type 为自由 string：安全查表，未知值原样展示 */
+function channelTypeLabel(t: string): string {
+  return CHANNEL_TYPE_LABELS[t as ChannelType] ?? t
+}
+function connectionOf(row: Channel): ChannelConnectionStatus {
+  return row.secret_configured ? 'configured' : 'unconfigured'
 }
 
 const list = useAsyncData<Page<Channel>>(
@@ -107,12 +116,24 @@ function openCreate(): void {
 
 function openEdit(row: Channel): void {
   editing.value = row
+  // settings 为自由 dict：按 §6.4 约定键安全取值回填（非法值回落默认）
+  const s = row.settings
   Object.assign(form, {
     name: row.name,
-    channel_type: row.channel_type,
+    channel_type: (row.channel_type as ChannelType) || 'wecom',
     secret_ref_id: row.secret_ref_id ?? '',
-    allowFromText: row.settings.allow_from.join('\n'),
-    settings: { ...row.settings },
+    allowFromText: strArr(s.allow_from).join('\n'),
+    settings: {
+      ...emptySettings(),
+      bot_id: str(s.bot_id),
+      corp_id: str(s.corp_id),
+      allow_from: strArr(s.allow_from),
+      mention_required: s.mention_required !== false,
+      ack_message: str(s.ack_message) || '收到，正在处理…',
+      session_isolation: s.session_isolation === 'per_conversation' ? 'per_conversation' : 'per_user',
+      max_message_length: Number.isFinite(num(s.max_message_length)) ? num(s.max_message_length) : 4096,
+      retry_max: Number.isFinite(num(s.retry_max)) ? num(s.retry_max) : 3,
+    } as ChannelSettings,
   })
   formErrors.value = {}
   dialogVisible.value = true
@@ -140,22 +161,17 @@ async function save(): Promise<void> {
   saving.value = true
   try {
     if (editing.value) {
-      await channelsApi.update(editing.value.id, input, { ifMatch: editing.value.etag })
+      // ChannelOut 无 etag：PATCH 不带 If-Match（B-09）
+      await channelsApi.update(editing.value.id, input)
       ElMessage.success('Channel 已更新（绑定 Runtime 需经配置版本发布生效）')
     } else {
       await channelsApi.create(input)
-      ElMessage.success('Channel 已创建（开发期为 Mock 企微网关）')
+      ElMessage.success('Channel 已创建')
     }
     dialogVisible.value = false
     await list.reload()
   } catch (e) {
-    if (e instanceof ApiError && e.code === 'ETAG_MISMATCH') {
-      ElMessage.error('数据已被他人修改，请刷新后重试')
-      dialogVisible.value = false
-      await list.reload()
-    } else {
-      ElMessage.error(errorMessage(e))
-    }
+    ElMessage.error(errorMessage(e))
   } finally {
     saving.value = false
   }
@@ -208,41 +224,41 @@ async function remove(row: Channel): Promise<void> {
       <el-table :data="list.data.value?.items ?? []" stripe>
         <el-table-column prop="name" label="名称" min-width="150" />
         <el-table-column label="类型" width="100">
-          <template #default="{ row }">{{ CHANNEL_TYPE_LABELS[(row as Channel).channel_type] }}</template>
+          <template #default="{ row }">{{ channelTypeLabel((row as Channel).channel_type) }}</template>
         </el-table-column>
         <el-table-column label="Bot / Corp ID" min-width="170">
           <template #default="{ row }">
-            <div class="fa-mono">{{ (row as Channel).settings.bot_id }}</div>
-            <div class="fa-muted fa-mono">{{ (row as Channel).settings.corp_id }}</div>
+            <div class="fa-mono">{{ str((row as Channel).settings.bot_id) || '—' }}</div>
+            <div class="fa-muted fa-mono">{{ str((row as Channel).settings.corp_id) || '—' }}</div>
           </template>
         </el-table-column>
         <el-table-column label="白名单" width="100">
           <template #default="{ row }">
-            <el-tooltip :content="(row as Channel).settings.allow_from.join(', ') || '空（拒绝所有）'" placement="top">
-              <span>{{ (row as Channel).settings.allow_from.length }} 个身份</span>
+            <el-tooltip :content="strArr((row as Channel).settings.allow_from).join(', ') || '空（拒绝所有）'" placement="top">
+              <span>{{ strArr((row as Channel).settings.allow_from).length }} 个身份</span>
             </el-tooltip>
           </template>
         </el-table-column>
         <el-table-column label="消息策略" min-width="150">
           <template #default="{ row }">
-            <div>{{ (row as Channel).settings.mention_required ? '群聊需 @ 触发' : '群聊全部消息' }}</div>
+            <div>{{ (row as Channel).settings.mention_required === false ? '群聊全部消息' : '群聊需 @ 触发' }}</div>
             <div class="fa-muted">
-              隔离：{{ (row as Channel).settings.session_isolation === 'per_user' ? '按用户' : '按会话' }}
+              隔离：{{ (row as Channel).settings.session_isolation === 'per_conversation' ? '按会话' : '按用户' }}
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="Secret" width="150">
+        <el-table-column label="Secret" width="170">
           <template #default="{ row }">
-            <span v-if="(row as Channel).secret_ref_id" class="fa-mono">
-              {{ (row as Channel).secret_name ?? '已配置' }}（掩码）
+            <span v-if="(row as Channel).secret_configured" class="fa-mono">
+              已配置{{ (row as Channel).secret_ref_id ? `（${(row as Channel).secret_ref_id}）` : '' }}
             </span>
             <span v-else class="fa-muted">未配置</span>
           </template>
         </el-table-column>
-        <el-table-column label="连接状态" width="100">
+        <el-table-column label="凭证状态" width="120">
           <template #default="{ row }">
-            <el-tag :type="CONNECTION_DISPLAY[(row as Channel).connection_status].tag" size="small">
-              {{ CONNECTION_DISPLAY[(row as Channel).connection_status].label }}
+            <el-tag :type="CONNECTION_DISPLAY[connectionOf(row as Channel)].tag" size="small">
+              {{ CONNECTION_DISPLAY[connectionOf(row as Channel)].label }}
             </el-tag>
           </template>
         </el-table-column>

@@ -1,9 +1,12 @@
 <script setup lang="ts">
 /**
  * Secret 管理（SEC-004）：默认掩码、只换不读回、绑定引用展示、删除引用检查。
- * 契约：SecretMeta 永不返回值；创建/轮换均为单向提交（CreateSecretRequest / RotateSecretRequest）。
+ * 契约对齐（B-06）：
+ *  - SecretCreate/SecretRotate 请求字段为 value（非 secret_value）；
+ *  - SecretOut 无 masked_value/bindings：值列固定掩码展示（明文仅 :reveal 响应携带，本页不揭示）；
+ *    绑定引用来自独立端点 GET /secret-bindings（按 secret_id 分组），无 resource_name → 展示 resource_id。
  */
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { secretsApi } from '@/api/modules/secrets'
 import { ApiError } from '@/api/client'
@@ -18,13 +21,17 @@ import type { Page, SecretBinding, SecretMeta } from '@/api/types'
 const auth = useAuthStore()
 const canManage = auth.hasPermission('secrets:read')
 
-const RESOURCE_TYPE_LABELS: Record<SecretBinding['resource_type'], string> = {
+const RESOURCE_TYPE_LABELS: Record<string, string> = {
   provider: 'Provider',
   mcp: 'MCP',
   channel: 'Channel',
   runtime: 'Runtime',
   node: 'Node',
   memory: 'Memory',
+}
+/** resource_type 为自由 string：安全查表，未知值原样展示 */
+function resourceTypeLabel(t: string): string {
+  return RESOURCE_TYPE_LABELS[t] ?? t
 }
 
 const list = useAsyncData<Page<SecretMeta>>(
@@ -34,8 +41,32 @@ const list = useAsyncData<Page<SecretMeta>>(
 const page = ref(1)
 const pageSize = ref(20)
 
+/** 绑定引用独立端点（SecretOut 无 bindings 字段，B-06） */
+const bindings = ref<SecretBinding[]>([])
+const bindingsBySecret = computed(() => {
+  const map = new Map<string, SecretBinding[]>()
+  for (const b of bindings.value) {
+    const arr = map.get(b.secret_id) ?? []
+    arr.push(b)
+    map.set(b.secret_id, arr)
+  }
+  return map
+})
+function bindingsOf(row: SecretMeta): SecretBinding[] {
+  return bindingsBySecret.value.get(row.id) ?? []
+}
+
+async function loadBindings(): Promise<void> {
+  try {
+    bindings.value = (await secretsApi.bindings.list({ page_size: 200 })).items
+  } catch {
+    /* 引用数据失败不阻塞列表 */
+  }
+}
+
 onMounted(async () => {
   await list.reload()
+  await loadBindings()
 })
 
 // --- 新建 -------------------------------------------------------------------
@@ -64,11 +95,13 @@ async function create(): Promise<void> {
   }
   creating.value = true
   try {
-    await secretsApi.create({ name: form.name.trim(), secret_value: form.value })
+    // SecretCreate 字段为 value（B-06）
+    await secretsApi.create({ name: form.name.trim(), value: form.value })
     ElMessage.success('Secret 已创建（明文不会再次展示）')
     createVisible.value = false
     form.value = ''
     await list.reload()
+    await loadBindings()
   } catch (e) {
     createError.value = errorMessage(e)
   } finally {
@@ -100,7 +133,8 @@ async function rotate(): Promise<void> {
   }
   rotating.value = true
   try {
-    await secretsApi.rotate(rotateTarget.value.id, { secret_value: rotateValue.value })
+    // SecretRotate 字段为 value（B-06）
+    await secretsApi.rotate(rotateTarget.value.id, { value: rotateValue.value })
     ElMessage.success('Secret 已轮换；旧值立即失效')
     rotateVisible.value = false
     rotateValue.value = ''
@@ -126,6 +160,7 @@ async function remove(row: SecretMeta): Promise<void> {
     await secretsApi.remove(row.id)
     ElMessage.success('已删除')
     await list.reload()
+    await loadBindings()
   } catch (e) {
     if (e instanceof ApiError && e.code === 'IN_USE') {
       ElMessage.error('该 Secret 仍被引用，请先解除引用后再删除')
@@ -157,12 +192,14 @@ async function remove(row: SecretMeta): Promise<void> {
         <el-table-column type="expand">
           <template #default="{ row }">
             <div style="padding: 8px 24px">
-              <div class="fa-muted" style="margin-bottom: 6px">绑定引用（{{ (row as SecretMeta).bindings.length }}）</div>
-              <el-table v-if="(row as SecretMeta).bindings.length > 0" :data="(row as SecretMeta).bindings" size="small">
+              <div class="fa-muted" style="margin-bottom: 6px">绑定引用（{{ bindingsOf(row as SecretMeta).length }}）</div>
+              <el-table v-if="bindingsOf(row as SecretMeta).length > 0" :data="bindingsOf(row as SecretMeta)" size="small">
                 <el-table-column label="资源类型" width="110">
-                  <template #default="{ row: b }">{{ RESOURCE_TYPE_LABELS[(b as SecretBinding).resource_type] }}</template>
+                  <template #default="{ row: b }">{{ resourceTypeLabel((b as SecretBinding).resource_type) }}</template>
                 </el-table-column>
-                <el-table-column prop="resource_name" label="资源名称" min-width="200" />
+                <el-table-column label="资源 ID" min-width="200">
+                  <template #default="{ row: b }"><span class="fa-mono">{{ (b as SecretBinding).resource_id }}</span></template>
+                </el-table-column>
                 <el-table-column prop="purpose" label="用途" width="140" />
               </el-table>
               <span v-else class="fa-muted">无绑定，可安全删除</span>
@@ -170,15 +207,19 @@ async function remove(row: SecretMeta): Promise<void> {
           </template>
         </el-table-column>
         <el-table-column prop="name" label="名称" min-width="160" />
-        <el-table-column label="值" width="120">
-          <template #default="{ row }"><span class="fa-mono">{{ (row as SecretMeta).masked_value }}</span></template>
+        <el-table-column label="值" width="140">
+          <template #default="{ row }">
+            <!-- SecretOut 不返回掩码值：固定掩码展示，明文永不读回（SEC-004） -->
+            <span class="fa-mono">••••••••</span>
+            <el-tag v-if="!(row as SecretMeta).configured" type="danger" size="small" style="margin-left: 6px">未配置</el-tag>
+          </template>
         </el-table-column>
         <el-table-column label="密钥版本" width="90">
           <template #default="{ row }">v{{ (row as SecretMeta).key_version }}</template>
         </el-table-column>
         <el-table-column prop="algorithm" label="算法" width="130" />
         <el-table-column label="引用数" width="80">
-          <template #default="{ row }">{{ (row as SecretMeta).bindings.length }}</template>
+          <template #default="{ row }">{{ bindingsOf(row as SecretMeta).length }}</template>
         </el-table-column>
         <el-table-column label="最近轮换" width="170">
           <template #default="{ row }">{{ formatDateTime((row as SecretMeta).rotated_at) }}</template>

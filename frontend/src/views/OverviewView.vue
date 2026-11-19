@@ -1,71 +1,116 @@
 <script setup lang="ts">
 /**
- * UI-02 工作台概览：状态与 API 一致（/overview 聚合），无虚假实时；
- * 支持按组过滤 Runtime 与指标下钻。
+ * UI-02 工作台概览（B-08 显式降级）：后端无 /overview 聚合端点 ——
+ * 本页由真实列表端点本地聚合：GET /runtimes、/nodes、/operations、/config-versions。
+ * 计数口径：各列表取前 200 条采样（页面明示），禁止 mock 假装有聚合能力。
+ * 在途任务数 = Σ RuntimeOut.in_flight_tasks（真实值，C-02 同源）。
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { overviewApi, type OverviewData } from '@/api/modules/overview'
 import { runtimesApi } from '@/api/modules/runtimes'
-import { useAsyncData } from '@/composables/useAsyncData'
-import { DEVICE_STATUS_DISPLAY } from '@/utils/stateMachine'
-import { formatDateTime, formatNumber } from '@/utils/format'
+import { nodesApi } from '@/api/modules/nodes'
+import { operationsApi } from '@/api/modules/operations'
+import { configApi } from '@/api/modules/config'
+import { errorMessage } from '@/composables/useAsyncData'
+import { deviceStatusDisplay, DEVICE_STATUS_DISPLAY } from '@/utils/stateMachine'
+import { formatDateTime, formatNumber, shortSha } from '@/utils/format'
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
-import type { DeviceStatus, RuntimeGroup, RuntimeInfo } from '@/api/types'
+import type { ConfigVersion, DeviceStatus, NodeInfo, Operation, RuntimeGroup, RuntimeInfo } from '@/api/types'
 
 const router = useRouter()
 
-const overview = useAsyncData<OverviewData>(() => overviewApi.get())
-const runtimeList = useAsyncData<{ items: RuntimeInfo[] }>(() =>
-  runtimesApi.list({ page_size: 200 }).then((p) => ({ items: p.items })),
-)
+const loading = ref(false)
+const loadError = ref<string | null>(null)
+const generatedAt = ref<string | null>(null)
+const runtimes = ref<RuntimeInfo[]>([])
+const runtimeTotal = ref(0)
+const nodes = ref<NodeInfo[]>([])
+const nodeTotal = ref(0)
+const operations = ref<Operation[]>([])
+const versions = ref<ConfigVersion[]>([])
 const groups = ref<RuntimeGroup[]>([])
 const groupFilter = ref('')
 
-onMounted(async () => {
-  await Promise.all([overview.reload(), runtimeList.reload()])
-  try {
-    groups.value = (await runtimesApi.groups.list()).items
-  } catch {
-    groups.value = []
+const SAMPLE_LIMIT = 200
+
+async function loadAll(): Promise<void> {
+  loading.value = true
+  loadError.value = null
+  const results = await Promise.allSettled([
+    runtimesApi.list({ page_size: SAMPLE_LIMIT }),
+    nodesApi.list({ page_size: SAMPLE_LIMIT }),
+    operationsApi.list({ page_size: SAMPLE_LIMIT }),
+    configApi.versions.list({ page_size: SAMPLE_LIMIT }),
+    runtimesApi.groups.list(),
+  ])
+  const [rt, nd, op, cv, gr] = results
+  if (rt.status === 'fulfilled') { runtimes.value = rt.value.items; runtimeTotal.value = rt.value.total }
+  if (nd.status === 'fulfilled') { nodes.value = nd.value.items; nodeTotal.value = nd.value.total }
+  if (op.status === 'fulfilled') operations.value = op.value.items
+  if (cv.status === 'fulfilled') versions.value = cv.value.items
+  if (gr.status === 'fulfilled') groups.value = gr.value.items
+  const failures = results.filter((r) => r.status === 'rejected') as PromiseRejectedResult[]
+  if (failures.length > 0) {
+    loadError.value = `部分数据加载失败：${failures.map((f) => errorMessage(f.reason)).join('；')}`
   }
-})
+  generatedAt.value = new Date().toISOString()
+  loading.value = false
+}
+
+onMounted(() => loadAll())
 
 const filteredRuntimes = computed(() => {
-  const items = runtimeList.data.value?.items ?? []
+  const items = runtimes.value
   if (!groupFilter.value) return items
-  return items.filter((r) => r.group_ids.includes(groupFilter.value))
+  return items.filter((r) => (r.group_ids ?? []).includes(groupFilter.value))
 })
 
-const cards = computed(() => {
-  const d = overview.data.value
-  if (!d) return []
-  return [
-    { label: 'Runtime 在线', value: d.runtime_by_status.online ?? 0, type: 'success' as const, to: '/runtimes?status=online' },
-    { label: 'Runtime 降级', value: d.runtime_by_status.degraded ?? 0, type: 'warning' as const, to: '/runtimes?status=degraded' },
-    { label: 'Runtime 离线', value: d.runtime_by_status.offline ?? 0, type: 'danger' as const, to: '/runtimes?status=offline' },
-    { label: 'Node 在线 / 总数', value: `${d.node_online} / ${d.node_total}`, type: 'primary' as const, to: '/nodes' },
-    { label: '在途任务', value: d.running_tasks, type: 'primary' as const, to: '/operations' },
-    { label: '24h 失败操作', value: d.failed_operations_24h, type: 'danger' as const, to: '/operations?status=failed' },
-    {
-      label: '24h 成功率',
-      value: d.success_rate_24h === null ? '—' : `${(d.success_rate_24h * 100).toFixed(1)}%`,
-      type: 'success' as const,
-      to: '/operations',
-    },
-    { label: '待发布任务', value: d.pending_publishes, type: 'warning' as const, to: '/config-publish' },
-  ]
+function countStatus(s: DeviceStatus): number {
+  return runtimes.value.filter((r) => r.status === s).length
+}
+
+const DAY_MS = 24 * 3600 * 1000
+const ops24h = computed(() => {
+  const cutoff = Date.now() - DAY_MS
+  return operations.value.filter((o) => Date.parse(o.created_at) >= cutoff)
 })
+const failed24h = computed(() => ops24h.value.filter((o) => o.status === 'failed').length)
+const successRate24h = computed<number | null>(() => {
+  const terminal = ops24h.value.filter((o) => o.status === 'succeeded' || o.status === 'failed')
+  if (terminal.length === 0) return null
+  return terminal.filter((o) => o.status === 'succeeded').length / terminal.length
+})
+const inFlightTotal = computed(() =>
+  runtimes.value.reduce((sum, r) => sum + (typeof r.in_flight_tasks === 'number' ? r.in_flight_tasks : 0), 0),
+)
+const pendingPublishes = computed(() => versions.value.filter((v) => v.apply_status === 'draft').length)
+
+const cards = computed(() => [
+  { label: 'Runtime 在线', value: countStatus('online'), type: 'success' as const, to: '/runtimes?status=online' },
+  { label: 'Runtime 降级', value: countStatus('degraded'), type: 'warning' as const, to: '/runtimes?status=degraded' },
+  { label: 'Runtime 离线', value: countStatus('offline'), type: 'danger' as const, to: '/runtimes?status=offline' },
+  {
+    label: 'Node 在线 / 总数',
+    value: `${nodes.value.filter((n) => n.status === 'online').length} / ${nodeTotal.value}`,
+    type: 'primary' as const,
+    to: '/nodes',
+  },
+  { label: '在途任务', value: inFlightTotal.value, type: 'primary' as const, to: '/operations' },
+  { label: '24h 失败操作', value: failed24h.value, type: 'danger' as const, to: '/operations?status=failed' },
+  {
+    label: '24h 成功率',
+    value: successRate24h.value === null ? '—' : `${(successRate24h.value * 100).toFixed(1)}%`,
+    type: 'success' as const,
+    to: '/operations',
+  },
+  { label: '待发布版本（draft）', value: pendingPublishes.value, type: 'warning' as const, to: '/config-publish' },
+])
 
 const statusOrder: DeviceStatus[] = ['online', 'degraded', 'offline', 'pending', 'revoked']
 
 function drill(to: string): void {
   void router.push(to)
-}
-
-async function refreshAll(): Promise<void> {
-  await Promise.all([overview.reload(), runtimeList.reload()])
 }
 </script>
 
@@ -75,13 +120,20 @@ async function refreshAll(): Promise<void> {
       <div>
         <h2 class="fa-page-title">工作台概览</h2>
         <p class="fa-page-desc">
-          数据来自 /overview 聚合接口 · 生成时间 {{ formatDateTime(overview.data.value?.generated_at) }}（非实时推送）
+          后端无 /overview 聚合端点：本页由 runtimes / nodes / operations / config-versions 真实列表本地聚合
+          （各取前 {{ SAMPLE_LIMIT }} 条采样）· 聚合时间 {{ formatDateTime(generatedAt) }}（非实时推送）
         </p>
       </div>
-      <el-button :icon="'Refresh'" @click="refreshAll">刷新</el-button>
+      <el-button :icon="'Refresh'" @click="loadAll">刷新</el-button>
     </div>
-
-    <PageState :loading="overview.loading.value" :error="overview.error.value" @retry="overview.reload()">
+    <el-alert
+      v-if="loadError"
+      type="warning"
+      :title="loadError"
+      :closable="false"
+      style="margin-bottom: 12px"
+    />
+    <PageState :loading="loading" :error="null" @retry="loadAll">
       <div class="overview-cards">
         <div
           v-for="c in cards"
@@ -98,22 +150,21 @@ async function refreshAll(): Promise<void> {
         </div>
       </div>
     </PageState>
-
     <el-card shadow="never" class="overview-section">
       <template #header>
         <div class="overview-section-head">
-          <span>Runtime 状态分布（按组过滤）</span>
+          <span>Runtime 状态分布（共 {{ runtimeTotal }} 个，按组过滤）</span>
           <el-select v-model="groupFilter" placeholder="全部资源组" clearable style="width: 220px">
             <el-option v-for="g in groups" :key="g.id" :label="g.name" :value="g.id" />
           </el-select>
         </div>
       </template>
       <PageState
-        :loading="runtimeList.loading.value"
-        :error="runtimeList.error.value"
+        :loading="loading"
+        :error="null"
         :empty="filteredRuntimes.length === 0"
         empty-text="该筛选条件下暂无 Runtime"
-        @retry="runtimeList.reload()"
+        @retry="loadAll"
       >
         <el-table :data="filteredRuntimes" size="small" border>
           <el-table-column prop="name" label="名称" min-width="150">
@@ -123,16 +174,21 @@ async function refreshAll(): Promise<void> {
           </el-table-column>
           <el-table-column label="状态" width="100">
             <template #default="{ row }">
-              <StatusTag :display="DEVICE_STATUS_DISPLAY[row.status as DeviceStatus]" />
+              <StatusTag :display="deviceStatusDisplay(row.status)" />
             </template>
           </el-table-column>
-          <el-table-column prop="node_name" label="Node" min-width="120" />
-          <el-table-column label="期望 / 实际版本" width="140">
+          <el-table-column label="Node" min-width="120">
+            <template #default="{ row }"><span class="fa-mono">{{ row.node_id ?? '—' }}</span></template>
+          </el-table-column>
+          <el-table-column label="期望 / 实际版本" width="150">
             <template #default="{ row }">
-              v{{ row.desired_version_no ?? '—' }} / v{{ row.applied_version_no ?? '—' }}
+              {{ row.desired_version_id ? shortSha(row.desired_version_id) : '—' }} /
+              {{ row.applied_version_id ? shortSha(row.applied_version_id) : '—' }}
             </template>
           </el-table-column>
-          <el-table-column prop="in_flight_tasks" label="在途任务" width="90" />
+          <el-table-column label="在途任务" width="90">
+            <template #default="{ row }">{{ row.in_flight_tasks ?? '未知' }}</template>
+          </el-table-column>
           <el-table-column label="Last Seen" width="170">
             <template #default="{ row }">{{ formatDateTime(row.last_seen_at) }}</template>
           </el-table-column>

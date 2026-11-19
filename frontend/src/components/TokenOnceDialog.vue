@@ -101,16 +101,17 @@ function close(): void {
         </div>
       </div>
       <div class="token-block">
-        <div class="token-label">部署命令示例（不含真实密钥）</div>
+        <!-- EnrollmentOut 无 deployment_command（lean 契约）：不伪造命令，展示注册目标并提示部署文档 -->
+        <div class="token-label">注册目标（后端未返回部署命令：请使用 Token 在目标主机完成接入，命令格式见部署文档）</div>
         <div class="token-row">
-          <pre class="token-command">{{ enrollment.deployment_command }}</pre>
-          <el-button size="small" plain @click="copy(enrollment.deployment_command)">
-            <el-icon><CopyDocument /></el-icon>复制
+          <code class="token-value">{{ enrollment.device_type === 'node' ? 'Node' : 'Runtime' }} · {{ enrollment.target_id }}</code>
+          <el-button size="small" plain @click="copy(enrollment.target_id)">
+            <el-icon><CopyDocument /></el-icon>复制目标 ID
           </el-button>
         </div>
       </div>
       <el-checkbox v-model="savedCheck" class="token-check">
-        我已将 Token 与部署命令保存到安全位置
+        我已将 Token 与注册目标信息保存到安全位置
       </el-checkbox>
     </template>
 

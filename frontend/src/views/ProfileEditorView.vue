@@ -105,7 +105,8 @@ async function loadArtifacts(): Promise<void> {
   artifactsLoading.value = true
   artifactsError.value = null
   try {
-    const page: Page<ProfileArtifact> = await profilesApi.artifacts(selectedProfileId.value)
+    // body 列表默认不返回（ArtifactOut.body 可选）：显式 include_body=true 供编辑器使用
+    const page: Page<ProfileArtifact> = await profilesApi.artifacts(selectedProfileId.value, { include_body: true })
     allArtifacts.value = page.items
     selectDefaultArtifact()
   } catch (e) {
@@ -120,7 +121,7 @@ function selectDefaultArtifact(): void {
   const target = list.find((a) => a.status === 'draft') ?? list[0] ?? null
   selectedArtifactId.value = target?.id ?? null
   if (target) {
-    editorContent.value = target.body
+    editorContent.value = target.body ?? ''
     editorPath.value = target.path
   } else {
     editorContent.value = ''
@@ -134,7 +135,7 @@ watch(activeKind, () => selectDefaultArtifact())
 
 function selectArtifact(a: ProfileArtifact): void {
   selectedArtifactId.value = a.id
-  editorContent.value = a.body
+  editorContent.value = a.body ?? ''
   editorPath.value = a.path
   dirty.value = false
   previewMode.value = false
@@ -155,11 +156,11 @@ async function saveDraft(): Promise<void> {
   }
   saving.value = true
   try {
+    // ArtifactCreate 仅 {kind, path, body}（无 base_version：版本号由后端递增）
     const created = await profilesApi.createArtifact(selectedProfileId.value, {
       kind: activeKind.value,
       path: editorPath.value.trim(),
       body: editorContent.value,
-      base_version: currentArtifact.value?.version,
     })
     ElMessage.success(`已创建草稿 v${created.version}（不影响线上）`)
     await loadArtifacts()

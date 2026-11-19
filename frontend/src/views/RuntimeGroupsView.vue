@@ -36,11 +36,14 @@ async function create(): Promise<void> {
   }
   saving.value = true
   try {
-    await runtimesApi.groups.create({
+    // RuntimeGroupCreate 仅 {name,description}（无 member_ids）；成员经 /members 端点添加
+    const created = await runtimesApi.groups.create({
       name: form.name.trim(),
       description: form.description,
-      member_ids: form.member_ids,
     })
+    if (form.member_ids.length > 0) {
+      await runtimesApi.groups.addMembers(created.id, form.member_ids)
+    }
     ElMessage.success('分组已创建')
     createVisible.value = false
     form.name = ''
