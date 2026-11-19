@@ -1,23 +1,30 @@
 /**
  * Mock 内存数据库与种子数据（开发期演示用，绝不访问真实外部服务）。
- * 数据结构与 SQLite DDL v1 对齐；所有时间为 UTC ISO 字符串。
+ * [CONTRACT] 实体形状镜像后端 OpenAPI v2 输出 Schema（src/api/generated/openapi.d.ts，
+ * 由 docs/contracts/openapi.json 重生成，73 paths / 99 routes）。
+ * 列表端点返回平铺 PageEnvelope；错误体 {code,message,details}；登录/me 为扁平 MeOut。
+ * 所有时间为 UTC ISO 字符串。展示用关联名（node_name 等）由 handler 即时 join，不入库。
  */
 import type {
   AuditEvent,
+  AuthMe,
   Backup,
   Channel,
   ConfigBody,
   ConfigTemplate,
   ConfigVersion,
+  Grant,
   McpServer,
   NodeInfo,
   Operation,
   Profile,
   ProfileArtifact,
   ProviderPreset,
+  RoleCode,
   RunnerPolicy,
   RuntimeGroup,
   RuntimeInfo,
+  SecretBinding,
   SecretMeta,
   TestRun,
   User,
@@ -91,16 +98,19 @@ export function seededRandom(seed: string): () => number {
 /** Mock 演示口令：仅来自环境变量（.env，见 .env.example），源码不硬编码任何口令 */
 export const DEMO_PASSWORD: string = import.meta.env.VITE_DEMO_PASSWORD ?? ''
 
+/** MockUser = UserOut + 演示口令哈希 + 扁平角色码/授权（MeOut 形状） */
 export interface MockUser extends User {
   password_sha256: string
+  roles: RoleCode[]
+  grants: Grant[]
 }
 
 function makeUser(
   id: string,
   username: string,
   displayName: string,
-  role: User['roles'][number]['role'],
-  scopeType: User['roles'][number]['scope_type'] = 'global',
+  role: RoleCode,
+  scopeType: Grant['scope_type'] = 'global',
   scopeId = '',
 ): MockUser {
   return {
@@ -108,7 +118,8 @@ function makeUser(
     username,
     display_name: displayName,
     status: 'active',
-    roles: [{ role, scope_type: scopeType, scope_id: scopeId }],
+    roles: [role],
+    grants: [{ scope_type: scopeType, scope_id: scopeId, role }],
     last_login_at: hoursAgo(2),
     created_at: hoursAgo(24 * 30),
     updated_at: hoursAgo(24),
@@ -132,12 +143,33 @@ export async function initUserPasswords(): Promise<void> {
   }
 }
 
+/** 剥离口令与角色/授权，返回 UserOut（用于用户管理列表，B-07） */
 export function publicUser(u: MockUser): User {
-  const { password_sha256: _pw, ...rest } = u
-  return rest
+  return {
+    id: u.id,
+    username: u.username,
+    display_name: u.display_name,
+    status: u.status,
+    last_login_at: u.last_login_at,
+    created_at: u.created_at,
+    updated_at: u.updated_at,
+  }
 }
 
-export function userPermissions(u: User): string[] {
+/** 扁平 MeOut：核心用户字段 + roles + grants + 服务端展开 permissions（登录/me 共用，B-02） */
+export function toMeOut(u: MockUser): AuthMe {
+  return {
+    id: u.id,
+    username: u.username,
+    display_name: u.display_name,
+    status: u.status,
+    roles: u.roles,
+    grants: u.grants,
+    permissions: expandPermissions(u.roles),
+  }
+}
+
+export function userPermissions(u: MockUser): string[] {
   return expandPermissions(u.roles)
 }
 
@@ -155,61 +187,37 @@ export interface MockSession {
 export const sessions = new Map<string, MockSession>()
 
 // ---------------------------------------------------------------------------
-// Node / Runtime / 分组
+// Node / Runtime / 分组（NodeOut / RuntimeOut / RuntimeGroupOut）
 // ---------------------------------------------------------------------------
 
 export const nodes: NodeInfo[] = [
   {
-    id: 'node-a',
-    name: 'prod-node-a',
-    host_label: '10.20.1.11',
-    status: 'online',
-    version: '1.0.0',
-    protocol_version: '1.0',
-    capabilities: ['docker', 'gpu:none', 'runtime_slots:8'],
-    docker_version: '26.1.4',
-    containers: { total: 6, running: 5, flashagent: 4 },
-    capacity: { cpu_cores: 16, memory_mb: 65536, disk_free_gb: 420, runtime_slots: 8, runtime_used: 4 },
-    last_seen_at: minutesAgo(0.5),
-    created_at: hoursAgo(24 * 20),
-    updated_at: minutesAgo(1),
+    id: 'node-a', name: 'prod-node-a', host_label: '10.20.1.11', status: 'online',
+    capabilities: ['docker:26.1.4', 'gpu:none', 'runtime_slots:8'],
+    last_seen_at: minutesAgo(0.5), version: '1.0.0', protocol_version: '1',
+    runtime_count: 4, runtime_ids: ['rt-fin-01', 'rt-fin-02', 'rt-dev-01', 'rt-dev-02'],
+    created_at: hoursAgo(24 * 20), updated_at: minutesAgo(1),
   },
   {
-    id: 'node-b',
-    name: 'prod-node-b',
-    host_label: '10.20.1.12',
-    status: 'online',
-    version: '1.0.0',
-    protocol_version: '1.0',
-    capabilities: ['docker', 'gpu:none', 'runtime_slots:8'],
-    docker_version: '26.1.4',
-    containers: { total: 4, running: 3, flashagent: 3 },
-    capacity: { cpu_cores: 16, memory_mb: 65536, disk_free_gb: 380, runtime_slots: 8, runtime_used: 3 },
-    last_seen_at: minutesAgo(0.8),
-    created_at: hoursAgo(24 * 20),
-    updated_at: minutesAgo(2),
+    id: 'node-b', name: 'prod-node-b', host_label: '10.20.1.12', status: 'online',
+    capabilities: ['docker:26.1.4', 'gpu:none', 'runtime_slots:8'],
+    last_seen_at: minutesAgo(0.8), version: '1.0.0', protocol_version: '1',
+    runtime_count: 3, runtime_ids: ['rt-fin-03', 'rt-sup-01', 'rt-sup-02'],
+    created_at: hoursAgo(24 * 20), updated_at: minutesAgo(2),
   },
   {
-    id: 'node-c',
-    name: 'staging-node-c',
-    host_label: '10.20.2.21',
-    status: 'offline',
-    version: '0.9.2',
-    protocol_version: '1.0',
-    capabilities: ['docker', 'runtime_slots:4'],
-    docker_version: '25.0.5',
-    containers: { total: 2, running: 0, flashagent: 1 },
-    capacity: { cpu_cores: 8, memory_mb: 32768, disk_free_gb: 120, runtime_slots: 4, runtime_used: 1 },
-    last_seen_at: hoursAgo(26),
-    created_at: hoursAgo(24 * 10),
-    updated_at: hoursAgo(26),
+    id: 'node-c', name: 'staging-node-c', host_label: '10.20.2.21', status: 'offline',
+    capabilities: ['docker:25.0.5', 'runtime_slots:4'],
+    last_seen_at: hoursAgo(26), version: '0.9.2', protocol_version: '1',
+    runtime_count: 1, runtime_ids: ['rt-old-01'],
+    created_at: hoursAgo(24 * 10), updated_at: hoursAgo(26),
   },
 ]
 
 export const runtimeGroups: RuntimeGroup[] = [
-  { id: 'grp-finance', name: '财务组', description: '财务报销/发票助手', member_count: 3, created_at: hoursAgo(24 * 15) },
-  { id: 'grp-support', name: '客服组', description: '售后客服助手', member_count: 2, created_at: hoursAgo(24 * 15) },
-  { id: 'grp-dev', name: '研发组', description: '研发效能助手', member_count: 2, created_at: hoursAgo(24 * 8) },
+  { id: 'grp-finance', name: '财务组', description: '财务报销/发票助手', member_count: 3, member_ids: ['rt-fin-01', 'rt-fin-02', 'rt-fin-03'], created_at: hoursAgo(24 * 15) },
+  { id: 'grp-support', name: '客服组', description: '售后客服助手', member_count: 2, member_ids: ['rt-sup-01', 'rt-sup-02'], created_at: hoursAgo(24 * 15) },
+  { id: 'grp-dev', name: '研发组', description: '研发效能助手', member_count: 2, member_ids: ['rt-dev-01', 'rt-dev-02'], created_at: hoursAgo(24 * 8) },
 ]
 
 function makeRuntime(
@@ -218,30 +226,24 @@ function makeRuntime(
   nodeId: string | null,
   status: RuntimeInfo['status'],
   groupIds: string[],
-  tags: string[],
   opts: Partial<RuntimeInfo> = {},
 ): RuntimeInfo {
-  const node = nodes.find((n) => n.id === nodeId)
   return {
     id,
     node_id: nodeId,
-    node_name: node?.name ?? null,
     name,
     status,
-    runtime_version: '1.0.0',
-    protocol_version: '1.0',
-    capabilities: ['stream', 'tools', 'vision:none'],
-    group_ids: groupIds,
-    tags,
     desired_version_id: 'cv-fin-v2',
     applied_version_id: 'cv-fin-v2',
-    last_good_version_id: 'cv-fin-v1',
-    desired_version_no: 2,
-    applied_version_no: 2,
-    effective_config_sha256: null,
-    in_flight_tasks: status === 'online' ? 1 : 0,
-    components: { provider: 'ok', channel: 'ok', mcp: 'ok' },
+    config_status: 'applied',
     last_seen_at: status === 'offline' ? hoursAgo(26) : minutesAgo(0.6),
+    runtime_version: '1.0.0',
+    protocol_version: '1',
+    effective_config_sha256: null,
+    capabilities: [],
+    last_good_version_id: 'cv-fin-v2',
+    group_ids: groupIds,
+    in_flight_tasks: status === 'online' ? 1 : 0,
     created_at: hoursAgo(24 * 12),
     updated_at: minutesAgo(5),
     ...opts,
@@ -249,154 +251,75 @@ function makeRuntime(
 }
 
 export const runtimes: RuntimeInfo[] = [
-  makeRuntime('rt-fin-01', 'finance-assistant-01', 'node-a', 'online', ['grp-finance'], ['prod', 'finance']),
-  makeRuntime('rt-fin-02', 'finance-assistant-02', 'node-a', 'online', ['grp-finance'], ['prod', 'finance'], {
-    desired_version_id: 'cv-fin-v3',
-    desired_version_no: 3,
-    applied_version_id: 'cv-fin-v2',
-    applied_version_no: 2,
-    in_flight_tasks: 2,
+  makeRuntime('rt-fin-01', 'finance-assistant-01', 'node-a', 'online', ['grp-finance']),
+  makeRuntime('rt-fin-02', 'finance-assistant-02', 'node-a', 'online', ['grp-finance'], {
+    desired_version_id: 'cv-fin-v3', applied_version_id: 'cv-fin-v2', config_status: 'drift', in_flight_tasks: 2,
   }),
-  makeRuntime('rt-fin-03', 'finance-assistant-03', 'node-b', 'degraded', ['grp-finance'], ['prod', 'finance'], {
-    components: { provider: 'ok', channel: 'degraded', mcp: 'ok' },
-    in_flight_tasks: 0,
+  makeRuntime('rt-fin-03', 'finance-assistant-03', 'node-b', 'degraded', ['grp-finance'], { in_flight_tasks: 0 }),
+  makeRuntime('rt-sup-01', 'support-assistant-01', 'node-b', 'online', ['grp-support'], {
+    desired_version_id: 'cv-sup-v1', applied_version_id: 'cv-sup-v1', last_good_version_id: 'cv-sup-v1',
   }),
-  makeRuntime('rt-sup-01', 'support-assistant-01', 'node-b', 'online', ['grp-support'], ['prod', 'support'], {
-    desired_version_id: 'cv-sup-v1',
-    applied_version_id: 'cv-sup-v1',
-    last_good_version_id: 'cv-sup-v1',
-    desired_version_no: 1,
-    applied_version_no: 1,
+  makeRuntime('rt-sup-02', 'support-assistant-02', 'node-b', 'offline', ['grp-support'], {
+    last_seen_at: hoursAgo(3), in_flight_tasks: 0,
   }),
-  makeRuntime('rt-sup-02', 'support-assistant-02', 'node-b', 'offline', ['grp-support'], ['prod', 'support'], {
-    last_seen_at: hoursAgo(3),
-    components: { provider: 'unknown', channel: 'unknown', mcp: 'unknown' },
-    in_flight_tasks: 0,
+  makeRuntime('rt-dev-01', 'dev-assistant-01', 'node-a', 'online', ['grp-dev'], {
+    desired_version_id: 'cv-dev-v1', applied_version_id: 'cv-dev-v1', last_good_version_id: 'cv-dev-v1',
   }),
-  makeRuntime('rt-dev-01', 'dev-assistant-01', 'node-a', 'online', ['grp-dev'], ['staging', 'dev'], {
-    desired_version_id: 'cv-dev-v1',
-    applied_version_id: 'cv-dev-v1',
-    last_good_version_id: 'cv-dev-v1',
-    desired_version_no: 1,
-    applied_version_no: 1,
+  makeRuntime('rt-dev-02', 'dev-assistant-02', 'node-a', 'pending', ['grp-dev'], {
+    desired_version_id: null, applied_version_id: null, config_status: 'pending', last_seen_at: null, in_flight_tasks: 0, last_good_version_id: null,
   }),
-  makeRuntime('rt-dev-02', 'dev-assistant-02', 'node-a', 'pending', ['grp-dev'], ['staging', 'dev'], {
-    node_id: 'node-a',
-    desired_version_id: null,
-    applied_version_id: null,
-    last_good_version_id: null,
-    desired_version_no: null,
-    applied_version_no: null,
-    last_seen_at: null,
-    components: { provider: 'unknown', channel: 'unknown', mcp: 'unknown' },
-    in_flight_tasks: 0,
-  }),
-  makeRuntime('rt-old-01', 'legacy-assistant-01', 'node-c', 'revoked', ['grp-dev'], ['retired'], {
-    last_seen_at: hoursAgo(24 * 6),
-    components: { provider: 'unknown', channel: 'unknown', mcp: 'unknown' },
-    in_flight_tasks: 0,
+  makeRuntime('rt-old-01', 'legacy-assistant-01', 'node-c', 'revoked', ['grp-dev'], {
+    last_seen_at: hoursAgo(24 * 6), in_flight_tasks: 0,
   }),
 ]
 
+/** Runtime 组件健康（RuntimeStateOut 演示数据；契约无独立字段，按 state 端点返回） */
+export const runtimeComponents = new Map<string, Record<string, string>>([
+  ['rt-fin-01', { provider: 'ok', channel: 'ok', mcp: 'ok' }],
+  ['rt-fin-02', { provider: 'ok', channel: 'ok', mcp: 'ok' }],
+  ['rt-fin-03', { provider: 'ok', channel: 'degraded', mcp: 'ok' }],
+  ['rt-sup-01', { provider: 'ok', channel: 'ok', mcp: 'ok' }],
+  ['rt-sup-02', { provider: 'unknown', channel: 'unknown', mcp: 'unknown' }],
+  ['rt-dev-01', { provider: 'ok', channel: 'ok', mcp: 'ok' }],
+  ['rt-dev-02', { provider: 'unknown', channel: 'unknown', mcp: 'unknown' }],
+  ['rt-old-01', { provider: 'unknown', channel: 'unknown', mcp: 'unknown' }],
+])
+
 // ---------------------------------------------------------------------------
-// Provider 预设（全部指向 Mock 端点，禁止真实外部服务）
+// Provider 预设（ProviderPresetOut；全部指向 Mock 端点，禁止真实外部服务）
 // ---------------------------------------------------------------------------
 
 export const providers: ProviderPreset[] = [
   {
-    id: 'prov-mock-qwen',
-    name: 'Mock Qwen-Max（OpenAI 兼容）',
-    base_url: 'http://127.0.0.1:9100/v1',
-    model_id: 'mock-qwen-max',
-    provider_kind: 'openai_compatible',
-    options: {
-      timeout_ms: 60000,
-      max_tokens: 4096,
-      temperature: 0.3,
-      context_window_tokens: 32768,
-      stream: true,
-      enable_thinking: false,
-      reasoning_effort: 'none',
-      extra_params: {},
-    },
-    secret_ref_id: 'sec-provider',
-    secret_name: 'provider-api-key',
-    health: 'verified',
-    created_at: hoursAgo(24 * 10),
-    updated_at: hoursAgo(5),
-    etag: 'etag-prov-1',
+    id: 'prov-mock-qwen', name: 'Mock Qwen-Max（OpenAI 兼容）', provider_kind: 'openai_compatible', vendor: 'openai',
+    base_url: 'http://127.0.0.1:9100/v1', model_id: 'mock-qwen-max',
+    options: { timeout_ms: 60000, max_tokens: 4096, temperature: 0.3, context_window_tokens: 32768, stream: true, enable_thinking: false, reasoning_effort: 'none', extra_params: {} },
+    capabilities: { stream: true, tools: true }, secret_configured: true, secret_ref_id: 'sec-provider',
+    created_at: hoursAgo(24 * 10), updated_at: hoursAgo(5),
   },
   {
-    id: 'prov-mock-gpt',
-    name: 'Mock GPT-4o（OpenAI 兼容）',
-    base_url: 'http://127.0.0.1:9101/v1',
-    model_id: 'mock-gpt-4o',
-    provider_kind: 'openai_compatible',
-    options: {
-      timeout_ms: 90000,
-      max_tokens: 8192,
-      temperature: 0.7,
-      context_window_tokens: 131072,
-      stream: true,
-      enable_thinking: false,
-      reasoning_effort: 'none',
-      extra_params: {},
-    },
-    secret_ref_id: 'sec-provider',
-    secret_name: 'provider-api-key',
-    health: 'unverified',
-    created_at: hoursAgo(24 * 9),
-    updated_at: hoursAgo(24),
-    etag: 'etag-prov-2',
+    id: 'prov-mock-gpt', name: 'Mock GPT-4o（OpenAI 兼容）', provider_kind: 'openai_compatible', vendor: 'openai',
+    base_url: 'http://127.0.0.1:9101/v1', model_id: 'mock-gpt-4o',
+    options: { timeout_ms: 90000, max_tokens: 8192, temperature: 0.7, context_window_tokens: 131072, stream: true, enable_thinking: false, reasoning_effort: 'none', extra_params: {} },
+    capabilities: { stream: true, tools: true }, secret_configured: true, secret_ref_id: 'sec-provider',
+    created_at: hoursAgo(24 * 9), updated_at: hoursAgo(24),
   },
   {
-    id: 'prov-custom',
-    name: '自建适配器示例（Custom Adapter）',
-    base_url: 'http://127.0.0.1:9102/adapter',
-    model_id: 'internal-llm-v2',
-    provider_kind: 'custom_adapter',
-    options: {
-      timeout_ms: 120000,
-      max_tokens: 2048,
-      temperature: 0.2,
-      context_window_tokens: 16384,
-      stream: false,
-      enable_thinking: false,
-      reasoning_effort: 'none',
-      extra_params: { top_k: 40 },
-    },
-    secret_ref_id: null,
-    secret_name: null,
-    health: 'unsupported',
-    created_at: hoursAgo(24 * 7),
-    updated_at: hoursAgo(48),
-    etag: 'etag-prov-3',
+    id: 'prov-custom', name: '自建适配器示例（Custom Adapter）', provider_kind: 'custom_adapter', vendor: 'custom',
+    base_url: 'http://127.0.0.1:9102/adapter', model_id: 'internal-llm-v2',
+    options: { timeout_ms: 120000, max_tokens: 2048, temperature: 0.2, context_window_tokens: 16384, stream: false, enable_thinking: false, reasoning_effort: 'none', extra_params: { top_k: 40 } },
+    capabilities: { stream: false, tools: false }, secret_configured: false, secret_ref_id: null,
+    created_at: hoursAgo(24 * 7), updated_at: hoursAgo(48),
   },
 ]
 
 // ---------------------------------------------------------------------------
-// Profile / 文档制品
+// Profile / 文档制品（ProfileOut / ArtifactOut）
 // ---------------------------------------------------------------------------
 
 export const profiles: Profile[] = [
-  {
-    id: 'prof-finance',
-    name: '财务助手',
-    slug: 'finance-assistant',
-    description: '发票查询、报销规则问答、预算核对',
-    created_by: 'usr-editor',
-    created_at: hoursAgo(24 * 12),
-    updated_at: hoursAgo(6),
-  },
-  {
-    id: 'prof-support',
-    name: '客服助手',
-    slug: 'support-assistant',
-    description: '售后工单查询与退换货政策问答',
-    created_by: 'usr-editor',
-    created_at: hoursAgo(24 * 11),
-    updated_at: hoursAgo(20),
-  },
+  { id: 'prof-finance', name: '财务助手', slug: 'finance-assistant', description: '发票查询、报销规则问答、预算核对', created_by: 'usr-editor', created_at: hoursAgo(24 * 12), updated_at: hoursAgo(6) },
+  { id: 'prof-support', name: '客服助手', slug: 'support-assistant', description: '售后工单查询与退换货政策问答', created_by: 'usr-editor', created_at: hoursAgo(24 * 11), updated_at: hoursAgo(20) },
 ]
 
 const SOUL_V1 = `# SOUL — 财务助手
@@ -461,169 +384,91 @@ description: 发票查询技能：按发票号/日期范围检索并汇总
 `
 
 export const artifacts: ProfileArtifact[] = [
-  {
-    id: 'art-fin-soul-1', profile_id: 'prof-finance', kind: 'SOUL', path: 'SOUL.md',
-    version: 1, sha256: '', body: SOUL_V1, status: 'published', created_by: 'usr-editor', created_at: hoursAgo(24 * 12),
-  },
-  {
-    id: 'art-fin-soul-2', profile_id: 'prof-finance', kind: 'SOUL', path: 'SOUL.md',
-    version: 2, sha256: '', body: SOUL_V2, status: 'draft', created_by: 'usr-editor', created_at: hoursAgo(6),
-  },
-  {
-    id: 'art-fin-agents-1', profile_id: 'prof-finance', kind: 'AGENTS', path: 'AGENTS.md',
-    version: 1, sha256: '', body: AGENTS_V1, status: 'published', created_by: 'usr-editor', created_at: hoursAgo(24 * 12),
-  },
-  {
-    id: 'art-fin-skill-1', profile_id: 'prof-finance', kind: 'SKILL', path: 'skills/invoice-lookup/SKILL.md',
-    version: 1, sha256: '', body: SKILL_V1, status: 'published', created_by: 'usr-editor', created_at: hoursAgo(24 * 10),
-  },
-  {
-    id: 'art-sup-soul-1', profile_id: 'prof-support', kind: 'SOUL', path: 'SOUL.md',
-    version: 1, sha256: '', body: '# SOUL — 客服助手\n\n你是售后客服助手，礼貌、准确、不承诺超出政策的赔付。\n', status: 'published', created_by: 'usr-editor', created_at: hoursAgo(24 * 11),
-  },
+  { id: 'art-fin-soul-1', profile_id: 'prof-finance', kind: 'SOUL', path: 'SOUL.md', version: 1, sha256: '', body: SOUL_V1, status: 'published', created_by: 'usr-editor', created_at: hoursAgo(24 * 12), published_at: hoursAgo(24 * 12) },
+  { id: 'art-fin-soul-2', profile_id: 'prof-finance', kind: 'SOUL', path: 'SOUL.md', version: 2, sha256: '', body: SOUL_V2, status: 'draft', created_by: 'usr-editor', created_at: hoursAgo(6), published_at: null },
+  { id: 'art-fin-agents-1', profile_id: 'prof-finance', kind: 'AGENTS', path: 'AGENTS.md', version: 1, sha256: '', body: AGENTS_V1, status: 'published', created_by: 'usr-editor', created_at: hoursAgo(24 * 12), published_at: hoursAgo(24 * 12) },
+  { id: 'art-fin-skill-1', profile_id: 'prof-finance', kind: 'SKILL', path: 'skills/invoice-lookup/SKILL.md', version: 1, sha256: '', body: SKILL_V1, status: 'published', created_by: 'usr-editor', created_at: hoursAgo(24 * 10), published_at: hoursAgo(24 * 10) },
+  { id: 'art-sup-soul-1', profile_id: 'prof-support', kind: 'SOUL', path: 'SOUL.md', version: 1, sha256: '', body: '# SOUL — 客服助手\n\n你是售后客服助手，礼貌、准确、不承诺超出政策的赔付。\n', status: 'published', created_by: 'usr-editor', created_at: hoursAgo(24 * 11), published_at: hoursAgo(24 * 11) },
 ]
 
 export async function initArtifactHashes(): Promise<void> {
-  for (const a of artifacts) a.sha256 = await sha256Hex(a.body)
+  for (const a of artifacts) a.sha256 = await sha256Hex(a.body ?? '')
 }
 
 // ---------------------------------------------------------------------------
-// MCP / Channel / Secret
+// MCP / Channel / Secret（McpServerOut / ChannelOut / SecretOut / SecretBindingOut）
 // ---------------------------------------------------------------------------
 
 export const mcpServers: McpServer[] = [
   {
-    id: 'mcp-fin',
-    name: '财务只读 MCP（Mock）',
-    transport: 'stdio',
-    endpoint: null,
-    settings: { command: 'python -m mock_mcp.finance', args: ['--readonly'], connect_timeout_ms: 5000, call_timeout_ms: 15000 },
-    risk_level: 'read_only',
-    secret_ref_id: null,
-    secret_name: null,
+    id: 'mcp-fin', name: '财务只读 MCP（Mock）', transport: 'http', endpoint: 'http://127.0.0.1:9201/mcp',
+    settings: { connect_timeout_ms: 5000, call_timeout_ms: 15000 }, risk_level: 'read_only',
     allowed_tools: ['query_invoice', 'query_balance', 'query_budget'],
+    secret_configured: false, secret_ref_id: null, tool_cache_version: 1, tool_cache_discovered_at: hoursAgo(12),
     tools: [
       { name: 'query_invoice', description: '按发票号或日期范围查询发票', risk_level: 'read_only', input_schema: { type: 'object', properties: { invoice_no: { type: 'string' } } } },
       { name: 'query_balance', description: '查询当前用户部门预算余额', risk_level: 'read_only' },
       { name: 'query_budget', description: '查询年度预算执行进度', risk_level: 'read_only' },
     ],
-    connection_status: 'connected',
-    created_at: hoursAgo(24 * 10),
-    updated_at: hoursAgo(12),
-    etag: 'etag-mcp-1',
+    created_at: hoursAgo(24 * 10), updated_at: hoursAgo(12),
   },
   {
-    id: 'mcp-crm',
-    name: 'CRM 工单 MCP（Mock，含写工具）',
-    transport: 'http',
-    endpoint: 'http://127.0.0.1:9200/mcp',
-    settings: { connect_timeout_ms: 5000, call_timeout_ms: 30000 },
-    risk_level: 'business_write',
-    secret_ref_id: 'sec-mcp',
-    secret_name: 'mcp-crm-token',
-    allowed_tools: ['query_ticket'],
+    id: 'mcp-crm', name: 'CRM 工单 MCP（Mock，含写工具）', transport: 'http', endpoint: 'http://127.0.0.1:9200/mcp',
+    settings: { connect_timeout_ms: 5000, call_timeout_ms: 30000 }, risk_level: 'business_write',
+    allowed_tools: ['query_ticket', 'create_ticket', 'refund_approve'],
+    secret_configured: true, secret_ref_id: 'sec-mcp', tool_cache_version: 2, tool_cache_discovered_at: hoursAgo(30),
     tools: [
       { name: 'query_ticket', description: '查询售后工单', risk_level: 'read_only' },
       { name: 'create_ticket', description: '创建售后工单', risk_level: 'business_write' },
       { name: 'refund_approve', description: '审批退款（特权）', risk_level: 'privileged' },
     ],
-    connection_status: 'connected',
-    created_at: hoursAgo(24 * 9),
-    updated_at: hoursAgo(30),
-    etag: 'etag-mcp-2',
+    created_at: hoursAgo(24 * 9), updated_at: hoursAgo(30),
   },
 ]
 
 export const channels: Channel[] = [
   {
-    id: 'chan-wecom',
-    name: '企微财务机器人（Mock）',
-    channel_type: 'wecom',
+    id: 'chan-wecom', name: '企微财务机器人（Mock）', channel_type: 'wecom',
     settings: {
-      bot_id: 'mock-bot-finance',
-      corp_id: 'ww-mock-corp',
-      allow_from: ['zhang.san', 'li.si', 'finance-group-01'],
-      mention_required: true,
-      ack_message: '收到，正在为您查询…',
-      session_isolation: 'per_user',
-      max_message_length: 4096,
-      retry_max: 3,
+      bot_id: 'mock-bot-finance', corp_id: 'ww-mock-corp', allow_from: ['zhang.san', 'li.si', 'finance-group-01'],
+      mention_required: true, ack_message: '收到，正在为您查询…', session_isolation: 'per_user', max_message_length: 4096, retry_max: 3,
     },
-    secret_ref_id: 'sec-wecom',
-    secret_name: 'wecom-bot-secret',
-    connection_status: 'connected',
-    created_at: hoursAgo(24 * 10),
-    updated_at: hoursAgo(8),
-    etag: 'etag-chan-1',
+    secret_configured: true, secret_ref_id: 'sec-wecom', created_at: hoursAgo(24 * 10), updated_at: hoursAgo(8),
   },
 ]
 
 export const secrets: SecretMeta[] = [
-  {
-    id: 'sec-provider', name: 'provider-api-key', key_version: 2, algorithm: 'AES-256-GCM',
-    rotated_at: hoursAgo(24 * 3), created_at: hoursAgo(24 * 20), updated_at: hoursAgo(24 * 3),
-    masked_value: '********',
-    bindings: [
-      { id: 'bind-1', resource_type: 'provider', resource_id: 'prov-mock-qwen', resource_name: 'Mock Qwen-Max（OpenAI 兼容）', purpose: 'api_key' },
-      { id: 'bind-2', resource_type: 'provider', resource_id: 'prov-mock-gpt', resource_name: 'Mock GPT-4o（OpenAI 兼容）', purpose: 'api_key' },
-    ],
-  },
-  {
-    id: 'sec-wecom', name: 'wecom-bot-secret', key_version: 1, algorithm: 'AES-256-GCM',
-    rotated_at: null, created_at: hoursAgo(24 * 10), updated_at: hoursAgo(24 * 10),
-    masked_value: '********',
-    bindings: [
-      { id: 'bind-3', resource_type: 'channel', resource_id: 'chan-wecom', resource_name: '企微财务机器人（Mock）', purpose: 'bot_secret' },
-    ],
-  },
-  {
-    id: 'sec-mcp', name: 'mcp-crm-token', key_version: 1, algorithm: 'AES-256-GCM',
-    rotated_at: null, created_at: hoursAgo(24 * 9), updated_at: hoursAgo(24 * 9),
-    masked_value: '********',
-    bindings: [
-      { id: 'bind-4', resource_type: 'mcp', resource_id: 'mcp-crm', resource_name: 'CRM 工单 MCP（Mock，含写工具）', purpose: 'bearer_token' },
-    ],
-  },
+  { id: 'sec-provider', name: 'provider-api-key', configured: true, fingerprint: 'sha256:9f2c…mock', algorithm: 'AES-256-GCM', key_version: 3, rotated_at: hoursAgo(24 * 3), value: null, created_at: hoursAgo(24 * 20), updated_at: hoursAgo(24 * 3) },
+  { id: 'sec-wecom', name: 'wecom-bot-secret', configured: true, fingerprint: 'sha256:a11b…mock', algorithm: 'AES-256-GCM', key_version: 1, rotated_at: null, value: null, created_at: hoursAgo(24 * 10), updated_at: hoursAgo(24 * 10) },
+  { id: 'sec-mcp', name: 'mcp-crm-token', configured: true, fingerprint: 'sha256:b22c…mock', algorithm: 'AES-256-GCM', key_version: 1, rotated_at: null, value: null, created_at: hoursAgo(24 * 9), updated_at: hoursAgo(24 * 9) },
+]
+
+/** Secret 绑定关系（SecretBindingOut；独立于 SecretOut，经 /secrets/{id}/bindings 返回） */
+export const secretBindings: SecretBinding[] = [
+  { id: 'bind-1', secret_id: 'sec-provider', resource_type: 'provider', resource_id: 'prov-mock-qwen', purpose: 'api_key', created_at: hoursAgo(24 * 10) },
+  { id: 'bind-2', secret_id: 'sec-provider', resource_type: 'provider', resource_id: 'prov-mock-gpt', purpose: 'api_key', created_at: hoursAgo(24 * 9) },
+  { id: 'bind-3', secret_id: 'sec-wecom', resource_type: 'channel', resource_id: 'chan-wecom', purpose: 'bot_secret', created_at: hoursAgo(24 * 10) },
+  { id: 'bind-4', secret_id: 'sec-mcp', resource_type: 'mcp', resource_id: 'mcp-crm', purpose: 'bearer_token', created_at: hoursAgo(24 * 9) },
 ]
 
 // ---------------------------------------------------------------------------
-// 配置模板 / 版本
+// 配置模板 / 版本（ConfigTemplateOut / ConfigVersionOut）
 // ---------------------------------------------------------------------------
 
 export function defaultConfigBody(): ConfigBody {
   return {
     schema_version: '1.0',
     runner: {
-      mode: 'fast_tool',
-      max_model_calls: 6,
-      max_tool_rounds: 1,
-      max_recovery_calls: 1,
-      max_visible_tools: 12,
-      enable_thinking: false,
-      reasoning_effort: 'none',
-      timeout_seconds: 120,
-      max_output_tokens: 4096,
-      temperature: 0.3,
+      mode: 'fast_tool', max_model_calls: 6, max_tool_rounds: 1, max_recovery_calls: 1, max_visible_tools: 12,
+      enable_thinking: false, reasoning_effort: 'none', timeout_seconds: 120, max_output_tokens: 4096, temperature: 0.3,
     },
     provider: { preset_ref: 'prov-mock-qwen' },
     profile_ref: 'prof-finance',
     mcp: { servers: [{ ref: 'mcp-fin', allowed_tools: ['query_invoice', 'query_balance'] }] },
     channels: [{ ref: 'chan-wecom' }],
-    session: {
-      history_max_turns: 20,
-      compression_threshold_tokens: 16000,
-      isolation: 'per_user_conversation',
-      new_command_enabled: true,
-    },
+    session: { history_max_turns: 20, compression_threshold_tokens: 16000, isolation: 'per_user_conversation', new_command_enabled: true },
     memory: { workspace_enabled: true, shared_enabled: true, shared_top_k: 5, shared_ttl_days: 30 },
-    context_budget: {
-      context_window_tokens: 32768,
-      history_window_tokens: 16384,
-      system_prompt_budget_tokens: 4096,
-      tool_schema_budget_tokens: 4096,
-      tool_result_max_tokens: 4096,
-      output_reserve_tokens: 4096,
-    },
+    context_budget: { context_window_tokens: 32768, history_window_tokens: 16384, system_prompt_budget_tokens: 4096, tool_schema_budget_tokens: 4096, tool_result_max_tokens: 4096, output_reserve_tokens: 4096 },
     logging: { level: 'info', telemetry_enabled: true },
     container: { image: 'registry.internal/flash-agent/runtime:1.0.0', cpu_limit: 2, memory_limit_mb: 2048 },
   }
@@ -636,55 +481,33 @@ function cloneBody(overrides: (b: ConfigBody) => void): ConfigBody {
 }
 
 /** 全局 Runner 策略（公司默认）与 Runtime 级覆盖（UI-12 继承展示） */
-export const runnerPolicyGlobal: RunnerPolicy = defaultConfigBody().runner
+export const runnerPolicyGlobal: RunnerPolicy = {
+  mode: 'fast_tool', max_model_calls: 6, max_tool_rounds: 1, max_recovery_calls: 1, max_visible_tools: 12,
+  enable_thinking: false, reasoning_effort: 'none', timeout_seconds: 120, max_output_tokens: 4096, temperature: 0.3,
+  tool_policy: 'read_only',
+}
 export const runnerOverrides = new Map<string, RunnerPolicy>()
 
 export const configTemplates: ConfigTemplate[] = [
+  { id: 'tpl-global', name: '公司默认配置', scope_type: 'global', scope_id: '', schema_version: '1.0', created_by: 'usr-admin', body: defaultConfigBody(), created_at: hoursAgo(24 * 15), updated_at: hoursAgo(24) },
   {
-    id: 'tpl-global', name: '公司默认配置', scope_type: 'global', scope_id: '', scope_name: '全公司',
-    schema_version: '1.0', body: defaultConfigBody(), created_at: hoursAgo(24 * 15), updated_at: hoursAgo(24),
-  },
-  {
-    id: 'tpl-fin', name: '财务组模板', scope_type: 'runtime_group', scope_id: 'grp-finance', scope_name: '财务组',
-    schema_version: '1.0',
-    body: cloneBody((b) => {
-      b.runner.max_model_calls = 8
-      b.runner.max_visible_tools = 8
-      b.session.history_max_turns = 30
-    }),
+    id: 'tpl-fin', name: '财务组模板', scope_type: 'runtime_group', scope_id: 'grp-finance', schema_version: '1.0', created_by: 'usr-editor',
+    body: cloneBody((b) => { (b.runner as Record<string, unknown>).max_model_calls = 8; (b.runner as Record<string, unknown>).max_visible_tools = 8; (b.session as Record<string, unknown>).history_max_turns = 30 }),
     created_at: hoursAgo(24 * 14), updated_at: hoursAgo(6),
   },
   {
-    id: 'tpl-sup', name: '客服组模板', scope_type: 'runtime_group', scope_id: 'grp-support', scope_name: '客服组',
-    schema_version: '1.0',
-    body: cloneBody((b) => {
-      b.profile_ref = 'prof-support'
-      b.mcp.servers = [{ ref: 'mcp-crm', allowed_tools: ['query_ticket'] }]
-      b.runner.mode = 'complex'
-      b.runner.max_model_calls = 12
-      b.runner.max_tool_rounds = 4
-    }),
+    id: 'tpl-sup', name: '客服组模板', scope_type: 'runtime_group', scope_id: 'grp-support', schema_version: '1.0', created_by: 'usr-editor',
+    body: cloneBody((b) => { b.profile_ref = 'prof-support'; b.mcp = { servers: [{ ref: 'mcp-crm', allowed_tools: ['query_ticket'] }] }; (b.runner as Record<string, unknown>).mode = 'complex'; (b.runner as Record<string, unknown>).max_model_calls = 12; (b.runner as Record<string, unknown>).max_tool_rounds = 4 }),
     created_at: hoursAgo(24 * 11), updated_at: hoursAgo(20),
   },
   {
-    id: 'tpl-dev', name: '研发组模板', scope_type: 'runtime_group', scope_id: 'grp-dev', scope_name: '研发组',
-    schema_version: '1.0',
-    body: cloneBody((b) => {
-      b.runner.mode = 'complex'
-      b.runner.max_model_calls = 16
-      b.runner.max_tool_rounds = 8
-      b.runner.max_visible_tools = 24
-      b.mcp.servers = [{ ref: 'mcp-crm', allowed_tools: ['query_ticket', 'create_ticket'] }]
-    }),
+    id: 'tpl-dev', name: '研发组模板', scope_type: 'runtime_group', scope_id: 'grp-dev', schema_version: '1.0', created_by: 'usr-editor',
+    body: cloneBody((b) => { (b.runner as Record<string, unknown>).mode = 'complex'; (b.runner as Record<string, unknown>).max_model_calls = 16; (b.runner as Record<string, unknown>).max_tool_rounds = 8; (b.runner as Record<string, unknown>).max_visible_tools = 24; b.mcp = { servers: [{ ref: 'mcp-crm', allowed_tools: ['query_ticket', 'create_ticket'] }] } }),
     created_at: hoursAgo(24 * 8), updated_at: hoursAgo(30),
   },
   {
-    id: 'tpl-rt-fin01', name: 'finance-assistant-01 覆盖', scope_type: 'runtime', scope_id: 'rt-fin-01', scope_name: 'finance-assistant-01',
-    schema_version: '1.0',
-    body: cloneBody((b) => {
-      b.runner.temperature = 0.1
-      b.logging.level = 'debug'
-    }),
+    id: 'tpl-rt-fin01', name: 'finance-assistant-01 覆盖', scope_type: 'runtime', scope_id: 'rt-fin-01', schema_version: '1.0', created_by: 'usr-editor',
+    body: cloneBody((b) => { (b.runner as Record<string, unknown>).temperature = 0.1; (b.logging as Record<string, unknown>).level = 'debug' }),
     created_at: hoursAgo(24 * 5), updated_at: hoursAgo(10),
   },
 ]
@@ -702,59 +525,39 @@ interface SeedVersion {
 
 const seedVersions: SeedVersion[] = [
   { id: 'cv-global-v1', template_id: 'tpl-global', version_no: 1, status: 'published', body: defaultConfigBody(), summary: '初始公司默认配置', created_by: 'usr-admin', age_hours: 24 * 15 },
-  { id: 'cv-global-v2', template_id: 'tpl-global', version_no: 2, status: 'published', body: cloneBody((b) => { b.session.history_max_turns = 24 }), summary: '历史轮次 20→24', created_by: 'usr-editor', age_hours: 24 },
-  { id: 'cv-fin-v1', template_id: 'tpl-fin', version_no: 1, status: 'published', body: cloneBody((b) => { b.runner.max_model_calls = 8; b.runner.max_visible_tools = 8; b.session.history_max_turns = 30 }), summary: '财务组初始模板', created_by: 'usr-editor', age_hours: 24 * 14 },
-  {
-    id: 'cv-fin-v2', template_id: 'tpl-fin', version_no: 2, status: 'published',
-    body: cloneBody((b) => { b.runner.max_model_calls = 8; b.runner.max_visible_tools = 8; b.session.history_max_turns = 30; b.runner.timeout_seconds = 90 }),
-    summary: '超时 120s→90s（热加载）', created_by: 'usr-editor', age_hours: 24 * 2,
-  },
-  {
-    id: 'cv-fin-v3', template_id: 'tpl-fin', version_no: 3, status: 'validated',
-    body: cloneBody((b) => { b.runner.max_model_calls = 10; b.runner.max_visible_tools = 8; b.session.history_max_turns = 30; b.runner.timeout_seconds = 90; b.provider.preset_ref = 'prov-mock-gpt' }),
-    summary: '切换 Provider 至 Mock GPT-4o + 预算 8→10（组件重启）', created_by: 'usr-editor', age_hours: 6,
-  },
-  {
-    id: 'cv-fin-v4', template_id: 'tpl-fin', version_no: 4, status: 'draft',
-    body: cloneBody((b) => { b.runner.max_model_calls = 10; b.runner.max_visible_tools = 8; b.session.history_max_turns = 30; b.runner.timeout_seconds = 90; b.provider.preset_ref = 'prov-mock-gpt'; b.container.image = 'registry.internal/flash-agent/runtime:1.1.0' }),
-    summary: '升级镜像 1.1.0（容器重建，草稿）', created_by: 'usr-editor', age_hours: 2,
-  },
-  { id: 'cv-sup-v1', template_id: 'tpl-sup', version_no: 1, status: 'published', body: cloneBody((b) => { b.profile_ref = 'prof-support'; b.mcp.servers = [{ ref: 'mcp-crm', allowed_tools: ['query_ticket'] }]; b.runner.mode = 'complex'; b.runner.max_model_calls = 12; b.runner.max_tool_rounds = 4 }), summary: '客服组初始模板', created_by: 'usr-editor', age_hours: 24 * 11 },
-  { id: 'cv-dev-v1', template_id: 'tpl-dev', version_no: 1, status: 'published', body: cloneBody((b) => { b.runner.mode = 'complex'; b.runner.max_model_calls = 16; b.runner.max_tool_rounds = 8; b.runner.max_visible_tools = 24; b.mcp.servers = [{ ref: 'mcp-crm', allowed_tools: ['query_ticket', 'create_ticket'] }] }), summary: '研发组初始模板', created_by: 'usr-editor', age_hours: 24 * 8 },
-  { id: 'cv-rt01-v1', template_id: 'tpl-rt-fin01', version_no: 1, status: 'published', body: cloneBody((b) => { b.runner.temperature = 0.1; b.logging.level = 'debug' }), summary: 'rt-fin-01 调试覆盖', created_by: 'usr-editor', age_hours: 24 * 5 },
+  { id: 'cv-global-v2', template_id: 'tpl-global', version_no: 2, status: 'published', body: cloneBody((b) => { (b.session as Record<string, unknown>).history_max_turns = 24 }), summary: '历史轮次 20→24', created_by: 'usr-editor', age_hours: 24 },
+  { id: 'cv-fin-v1', template_id: 'tpl-fin', version_no: 1, status: 'published', body: cloneBody((b) => { (b.runner as Record<string, unknown>).max_model_calls = 8; (b.runner as Record<string, unknown>).max_visible_tools = 8; (b.session as Record<string, unknown>).history_max_turns = 30 }), summary: '财务组初始模板', created_by: 'usr-editor', age_hours: 24 * 14 },
+  { id: 'cv-fin-v2', template_id: 'tpl-fin', version_no: 2, status: 'published', body: cloneBody((b) => { (b.runner as Record<string, unknown>).max_model_calls = 8; (b.runner as Record<string, unknown>).max_visible_tools = 8; (b.session as Record<string, unknown>).history_max_turns = 30; (b.runner as Record<string, unknown>).timeout_seconds = 90 }), summary: '超时 120s→90s（热加载）', created_by: 'usr-editor', age_hours: 24 * 2 },
+  { id: 'cv-fin-v3', template_id: 'tpl-fin', version_no: 3, status: 'validated', body: cloneBody((b) => { (b.runner as Record<string, unknown>).max_model_calls = 10; (b.runner as Record<string, unknown>).max_visible_tools = 8; (b.session as Record<string, unknown>).history_max_turns = 30; (b.runner as Record<string, unknown>).timeout_seconds = 90; b.provider = { preset_ref: 'prov-mock-gpt' } }), summary: '切换 Provider 至 Mock GPT-4o + 预算 8→10（组件重启）', created_by: 'usr-editor', age_hours: 6 },
+  { id: 'cv-fin-v4', template_id: 'tpl-fin', version_no: 4, status: 'draft', body: cloneBody((b) => { (b.runner as Record<string, unknown>).max_model_calls = 10; (b.runner as Record<string, unknown>).max_visible_tools = 8; (b.session as Record<string, unknown>).history_max_turns = 30; (b.runner as Record<string, unknown>).timeout_seconds = 90; b.provider = { preset_ref: 'prov-mock-gpt' }; b.container = { image: 'registry.internal/flash-agent/runtime:1.1.0', cpu_limit: 2, memory_limit_mb: 2048 } }), summary: '升级镜像 1.1.0（容器重建，草稿）', created_by: 'usr-editor', age_hours: 2 },
+  { id: 'cv-sup-v1', template_id: 'tpl-sup', version_no: 1, status: 'published', body: cloneBody((b) => { b.profile_ref = 'prof-support'; b.mcp = { servers: [{ ref: 'mcp-crm', allowed_tools: ['query_ticket'] }] }; (b.runner as Record<string, unknown>).mode = 'complex'; (b.runner as Record<string, unknown>).max_model_calls = 12; (b.runner as Record<string, unknown>).max_tool_rounds = 4 }), summary: '客服组初始模板', created_by: 'usr-editor', age_hours: 24 * 11 },
+  { id: 'cv-dev-v1', template_id: 'tpl-dev', version_no: 1, status: 'published', body: cloneBody((b) => { (b.runner as Record<string, unknown>).mode = 'complex'; (b.runner as Record<string, unknown>).max_model_calls = 16; (b.runner as Record<string, unknown>).max_tool_rounds = 8; (b.runner as Record<string, unknown>).max_visible_tools = 24; b.mcp = { servers: [{ ref: 'mcp-crm', allowed_tools: ['query_ticket', 'create_ticket'] }] } }), summary: '研发组初始模板', created_by: 'usr-editor', age_hours: 24 * 8 },
+  { id: 'cv-rt01-v1', template_id: 'tpl-rt-fin01', version_no: 1, status: 'published', body: cloneBody((b) => { (b.runner as Record<string, unknown>).temperature = 0.1; (b.logging as Record<string, unknown>).level = 'debug' }), summary: 'rt-fin-01 调试覆盖', created_by: 'usr-editor', age_hours: 24 * 5 },
 ]
 
 export const configVersions: ConfigVersion[] = []
 
 export async function initConfigVersions(): Promise<void> {
   for (const s of seedVersions) {
-    const tpl = configTemplates.find((t) => t.id === s.template_id)!
     const bodyText = JSON.stringify(s.body)
+    const hash = await sha256Hex(bodyText)
     configVersions.push({
       id: s.id,
       template_id: s.template_id,
-      template_name: tpl.name,
-      scope_type: tpl.scope_type,
-      scope_id: tpl.scope_id,
-      scope_name: tpl.scope_name,
       version_no: s.version_no,
       status: s.status,
-      schema_version: s.body.schema_version,
+      apply_status: s.status === 'published' ? 'applied' : 'not_applied',
+      schema_version: '1.0',
       body: s.body,
-      body_sha256: await sha256Hex(bodyText),
+      body_sha256: hash,
       change_summary: s.summary,
       created_by: s.created_by,
-      created_by_name: users.find((u) => u.id === s.created_by)?.display_name ?? null,
       created_at: hoursAgo(s.age_hours),
       published_at: s.status === 'published' ? hoursAgo(s.age_hours - 1) : null,
+      applied_at: s.status === 'published' ? hoursAgo(s.age_hours - 1.5) : null,
+      rolled_back_at: null,
       etag: `etag-${s.id}`,
     })
-  }
-  for (const rt of runtimes) {
-    if (rt.applied_version_id) {
-      const cv = configVersions.find((v) => v.id === rt.applied_version_id)
-      if (cv) rt.effective_config_sha256 = cv.body_sha256
-    }
   }
 }
 
@@ -766,14 +569,8 @@ export const operations: Operation[] = []
 export const tests: TestRun[] = []
 export const auditEvents: AuditEvent[] = []
 export const backups: Backup[] = [
-  {
-    id: 'bk-001', file_path: '/var/backups/flash-agent/fa-20260718.db.gz', status: 'succeeded',
-    size_bytes: 4_812_331, checksum: '9f2c…mock', started_at: hoursAgo(20), completed_at: hoursAgo(19.9), error_message: null,
-  },
-  {
-    id: 'bk-002', file_path: '/var/backups/flash-agent/fa-20260719.db.gz', status: 'succeeded',
-    size_bytes: 4_903_112, checksum: 'a11b…mock', started_at: hoursAgo(4), completed_at: hoursAgo(3.9), error_message: null,
-  },
+  { id: 'bk-001', status: 'succeeded', size_bytes: 4_812_331, file_path: '/var/backups/flash-agent/fa-20260718.db.gz', checksum: '9f2c…mock', error_message: null, started_at: hoursAgo(20), completed_at: hoursAgo(19.9) },
+  { id: 'bk-002', status: 'succeeded', size_bytes: 4_903_112, file_path: '/var/backups/flash-agent/fa-20260719.db.gz', checksum: 'a11b…mock', error_message: null, started_at: hoursAgo(4), completed_at: hoursAgo(3.9) },
 ]
 
 export function appendAudit(partial: Omit<AuditEvent, 'id' | 'created_at'>): AuditEvent {
@@ -791,22 +588,18 @@ function seedOperations(): void {
     return {
       id,
       runtime_id: runtimeId,
-      runtime_name: rt?.name ?? null,
       node_id: rt?.node_id ?? null,
-      node_name: rt?.node_name ?? null,
       operation_type: type,
-      idempotency_key: `seed-${id}`,
       status,
       phase: status === 'succeeded' ? 'done' : status === 'failed' ? 'failed' : 'health_check',
       requested_by: by,
-      requested_by_name: users.find((u) => u.id === by)?.display_name ?? null,
-      request: { reason: '演示历史操作' },
-      result: { summary, healthy_after: status === 'succeeded', per_runtime: [{ runtime_id: runtimeId, runtime_name: rt?.name ?? '', status: status === 'succeeded' ? 'applied' : 'failed', version_no: rt?.applied_version_no ?? null, error_code: status === 'failed' ? 'HEALTH_CHECK_FAILED' : null, message: summary }] },
       error_code: status === 'failed' ? 'HEALTH_CHECK_FAILED' : null,
       error_message: status === 'failed' ? '健康检查未在 60s 内通过' : null,
       created_at: minutesAgo(ageMin),
       started_at: minutesAgo(ageMin - 0.1),
       finished_at: minutesAgo(ageMin - 1),
+      params: { reason: '演示历史操作' },
+      result: { summary, healthy_after: status === 'succeeded', per_runtime: [{ runtime_id: runtimeId, status: status === 'succeeded' ? 'applied' : 'failed', error_code: status === 'failed' ? 'HEALTH_CHECK_FAILED' : null, message: summary }] },
       events: [
         { id: `${id}-e1`, sequence: 1, phase: 'accepted', status: 'accepted', message: '操作已接受', created_at: minutesAgo(ageMin) },
         { id: `${id}-e2`, sequence: 2, phase: 'done', status, message: summary, created_at: minutesAgo(ageMin - 1) },
@@ -827,20 +620,19 @@ function seedTests(): void {
     id: string, runtimeId: string, level: TestRun['level'], status: TestRun['status'],
     ageMin: number, ttft: number, ttfv: number, total: number,
   ): TestRun => {
-    const rt = runtimes.find((r) => r.id === runtimeId)!
     return {
       id,
       runtime_id: runtimeId,
-      runtime_name: rt.name,
       level,
+      level_label: level,
       mode: 'fast_tool',
       status,
+      created_by: 'usr-tester',
+      created_at: minutesAgo(ageMin),
+      finished_at: minutesAgo(ageMin - 0.2),
+      test_session_id: `sess-${id}`,
       request: { level, mode: 'fast_tool', prompt: '查询发票 INV-2026-0001 的状态', tool_policy: 'read_only', timeout_seconds: 120, save_transcript: true },
-      metrics: {
-        model_calls: 2, tool_rounds: 1, ttft_ms: ttft, ttfv_ms: ttfv, total_ms: total,
-        prompt_tokens: 1850, completion_tokens: 240, tokens_estimated: false,
-        tool_exec_ms: 320, gateway_ack_ms: 45, runner_overhead_ms: 18,
-      },
+      metrics: { model_calls: 2, tool_rounds: 1, ttft_ms: ttft, ttfv_ms: ttfv, total_ms: total, prompt_tokens: 1850, completion_tokens: 240, tokens_estimated: false, tool_exec_ms: 320, gateway_ack_ms: 45, runner_overhead_ms: 18 },
       result: {
         passed: status === 'succeeded',
         finish_reason: status === 'succeeded' ? 'complete' : 'error',
@@ -861,10 +653,6 @@ function seedTests(): void {
         ],
         baseline_diff: null,
       },
-      created_by: 'usr-tester',
-      created_by_name: '测试人员',
-      created_at: minutesAgo(ageMin),
-      finished_at: minutesAgo(ageMin - 0.2),
     }
   }
   tests.push(
@@ -895,20 +683,21 @@ function seedAudit(): void {
   actions.forEach(([action, targetType, targetId, msg, outcome], i) => {
     auditEvents.push({
       id: `audit-seed-${String(i + 1).padStart(2, '0')}`,
+      created_at: minutesAgo(30 * (i + 1)),
       actor_id: outcome === 'denied' ? 'usr-editor' : i % 3 === 0 ? 'usr-admin' : 'usr-ops',
-      actor_name: outcome === 'denied' ? '配置编辑者' : i % 3 === 0 ? '系统管理员' : '运行时管理员',
       actor_type: 'user',
+      actor_name: outcome === 'denied' ? '配置编辑者' : i % 3 === 0 ? '系统管理员' : '运行时管理员',
       action,
       target_type: targetType,
       target_id: targetId,
-      target_name: null,
-      request_id: uuid(),
+      outcome,
       ip_address: `10.20.3.${40 + i}`,
+      request_id: uuid(),
+      detail: { message: msg },
       before_sha256: null,
       after_sha256: null,
-      detail: { message: msg },
-      outcome,
-      created_at: minutesAgo(30 * (i + 1)),
+      prev_chain_hash: null,
+      chain_hash: null,
     })
   })
 }
