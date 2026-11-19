@@ -121,6 +121,7 @@ export const opsHandlers = [
       id: nextId('test'),
       runtime_id: rt.id,
       level: body.level,
+      level_label: body.level,
       mode: body.mode ?? 'direct',
       status: 'queued',
       request: { ...body },

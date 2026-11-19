@@ -74,7 +74,7 @@ export const adminHandlers = [
       const grants: Grant[] = (body.roles ?? []).map((role) => ({
         role: role as RoleCode,
         scope_type: scopeType,
-        scope_id: body.scope_id ?? null,
+        scope_id: body.scope_id ?? '',
       }))
       const user = {
         id: uuid(),
