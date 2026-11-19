@@ -2,9 +2,23 @@
  * 用户形状镜像后端 MeOut（扁平：roles 为角色码数组，permissions 为服务端展开）。 */
 import { defineStore } from 'pinia'
 import { authApi } from '@/api/modules/auth'
-import { clearCsrfToken, setCsrfToken, useMock } from '@/api/client'
+import { clearCsrfToken, setCsrfToken, setSessionExpiredHandler, useMock } from '@/api/client'
 import type { Permission } from '@/utils/permissions'
 import type { AuthMe } from '@/api/types'
+
+/**
+ * N-m5：路由适配器由 router/index.ts 注入（替代 stores → router 的动态 import）。
+ * 配合 client.ts 的 setSessionExpiredHandler 回调注入，
+ * 解除 client → stores → router 的动态导入三角（rollup 循环警告归零）。
+ */
+interface AuthRouterAdapter {
+  push(to: { path: string; query?: Record<string, string> }): Promise<unknown>
+  currentPath(): string
+}
+let routerAdapter: AuthRouterAdapter | null = null
+export function bindAuthRouter(adapter: AuthRouterAdapter): void {
+  routerAdapter = adapter
+}
 
 interface AuthState {
   user: AuthMe | null
@@ -57,24 +71,26 @@ export const useAuthStore = defineStore('auth', {
     async logout(): Promise<void> {
       try {
         await authApi.logout()
-      } finally {
-        this.user = null
-        this.permissions = []
-        this.expiresAt = null
-        clearCsrfToken()
-        const { default: router } = await import('@/router')
-        await router.push('/login')
+      } catch {
+        // 退出接口失败也清理本地态
       }
+      this.user = null
+      this.permissions = []
+      this.expiresAt = null
+      clearCsrfToken()
+      // N-m5：经注入的路由适配器跳转（无动态 import）
+      await routerAdapter?.push({ path: '/login' })
     },
-    /** axios 拦截器在 401 时调用：清空会话并跳转登录 */
+    /** 401 会话过期：清理本地态并跳转登录（携带 expired 提示） */
     async handleSessionExpired(): Promise<void> {
       if (!this.isAuthenticated) return
       this.user = null
       this.permissions = []
+      this.expiresAt = null
       clearCsrfToken()
-      const { default: router } = await import('@/router')
-      if (router.currentRoute.value.path !== '/login') {
-        await router.push({ path: '/login', query: { expired: '1' } })
+      // N-m5：经注入的路由适配器跳转（无动态 import）
+      if (routerAdapter && routerAdapter.currentPath() !== '/login') {
+        await routerAdapter.push({ path: '/login', query: { expired: '1' } })
       }
     },
     /** Mock 演示口令提示（仅 Mock 模式；来自环境变量，非硬编码） */
@@ -82,4 +98,10 @@ export const useAuthStore = defineStore('auth', {
       return useMock() ? (import.meta.env.VITE_DEMO_PASSWORD ?? '') : ''
     },
   },
+})
+
+// N-m5：注册 401 会话过期处理器（client 回调注入）。
+// 延迟到调用时才取 store，确保此时 pinia 已激活；模块被 import 即完成注册。
+setSessionExpiredHandler(() => {
+  void useAuthStore().handleSessionExpired()
 })

@@ -40,14 +40,14 @@ let detectTimer: ReturnType<typeof setTimeout> | null = null
 
 onMounted(async () => {
   try {
-    const [nodePage, groupPage, rtPage] = await Promise.all([
-      nodesApi.list({ page_size: 100 }),
-      runtimesApi.groups.list(),
-      runtimesApi.list({ page_size: 200 }),
+    const [nodeList, groupList, rtList] = await Promise.all([
+      nodesApi.listAll(),
+      runtimesApi.groups.listAll(),
+      runtimesApi.listAll(),
     ])
-    nodes.value = nodePage.items
-    groups.value = groupPage.items
-    existingNames.value = rtPage.items.map((r) => r.name)
+    nodes.value = nodeList
+    groups.value = groupList
+    existingNames.value = rtList.map((r) => r.name)
   } catch (e) {
     ElMessage.error(errorMessage(e))
   }

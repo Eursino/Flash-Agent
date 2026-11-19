@@ -2,7 +2,7 @@
 /**
  * UI-02 工作台概览（B-08 显式降级）：后端无 /overview 聚合端点 ——
  * 本页由真实列表端点本地聚合：GET /runtimes、/nodes、/operations、/config-versions。
- * 计数口径：各列表取前 200 条采样（页面明示），禁止 mock 假装有聚合能力。
+ * 计数口径：各列表取前 100 条采样（页面明示；B-12：契约 page_size 上限 100），禁止 mock 假装有聚合能力。
  * 在途任务数 = Σ RuntimeOut.in_flight_tasks（真实值，C-02 同源）。
  */
 import { computed, onMounted, ref } from 'vue'
@@ -32,7 +32,8 @@ const versions = ref<ConfigVersion[]>([])
 const groups = ref<RuntimeGroup[]>([])
 const groupFilter = ref('')
 
-const SAMPLE_LIMIT = 200
+// B-12：契约 page_size 上限 100（原 200 超限 → 真实后端 400）；采样口径页面明示
+const SAMPLE_LIMIT = 100
 
 async function loadAll(): Promise<void> {
   loading.value = true

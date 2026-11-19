@@ -137,6 +137,12 @@ http.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   return config
 })
 
+/** N-m5：会话过期处理器由 auth 层注册（回调注入，替代动态 import stores/auth，解除导入三角） */
+let sessionExpiredHandler: (() => void) | null = null
+export function setSessionExpiredHandler(handler: () => void): void {
+  sessionExpiredHandler = handler
+}
+
 http.interceptors.response.use(
   (response) => response,
   (error: AxiosError<ApiErrorEnvelope>) => {
@@ -149,10 +155,8 @@ http.interceptors.response.use(
       (error.response?.headers?.['x-request-id'] as string | undefined) ??
       ''
     if (status === 401) {
-      // 会话过期：交由 auth store 处理（动态 import 避免循环依赖）
-      void import('@/stores/auth').then(({ useAuthStore }) => {
-        useAuthStore().handleSessionExpired()
-      })
+      // N-m5：会话过期——交由 stores/auth 注册的处理器（回调注入，无动态 import）
+      sessionExpiredHandler?.()
     }
     return Promise.reject(new ApiError(status, body, requestId))
   },
@@ -178,26 +182,29 @@ function buildConfig(opts?: RequestOptions): AxiosRequestConfig {
   return { headers, signal: opts?.signal }
 }
 
-// B-10：写操作未显式传幂等键时自动生成 UUID v4（重试/双击安全），在拦截器统一兜底
-http.interceptors.request.use((config) => {
-  const method = (config.method ?? 'get').toLowerCase()
-  if (['post', 'put', 'patch', 'delete'].includes(method) && !config.headers['Idempotency-Key']) {
-    config.headers['Idempotency-Key'] = newIdempotencyKey()
-  }
-  return config
-})
+// N-m2：幂等键统一由上方请求拦截器兜底（B-10），此处原有重复拦截器已删除
 
 export async function apiGet<T>(url: string, params?: Record<string, unknown>, opts?: RequestOptions): Promise<T> {
   const res = await http.get<ApiEnvelope<T>>(url, { ...buildConfig(opts), params })
   return unwrap(res.data)
 }
 
+/** 分页契约上限（openapi.json：所有 page_size 参数 maximum=100；B-12） */
+export const MAX_PAGE_SIZE = 100
+
 /**
  * 列表查询（B-01）：后端分页信封 total/page/page_size 与 data 平铺，
  * 这里归一化为前端统一的 Page<T>（items/total/page/page_size）。
+ * B-12 契约护栏：page_size 超限（le=100）时截断到上限并告警——
+ * 真实后端对超限值返回 400 VALIDATION_ERROR；需要全量数据请用 apiListAll。
  */
 export async function apiList<T>(url: string, params?: Record<string, unknown>, opts?: RequestOptions): Promise<Page<T>> {
-  const res = await http.get<PageEnvelope<T>>(url, { ...buildConfig(opts), params })
+  let normalized = params
+  if (params && typeof params.page_size === 'number' && params.page_size > MAX_PAGE_SIZE) {
+    console.warn(`[api] ${url} page_size=${params.page_size} 超出契约上限 ${MAX_PAGE_SIZE}，已截断（B-12）`)
+    normalized = { ...params, page_size: MAX_PAGE_SIZE }
+  }
+  const res = await http.get<PageEnvelope<T>>(url, { ...buildConfig(opts), params: normalized })
   const env = res.data
   // B-01：后端 page() 平铺信封 {items,total,page,page_size,request_id}
   return {
@@ -206,6 +213,34 @@ export async function apiList<T>(url: string, params?: Record<string, unknown>, 
     page: env.page ?? 1,
     page_size: env.page_size ?? (Array.isArray(env.items) ? env.items.length : 0),
   }
+}
+
+/** 全量分页安全上限：最多 100 页 × 100 条 = 1 万条，防止异常 total 导致无限循环 */
+const MAX_LIST_PAGES = 100
+
+/**
+ * 全量列表（B-12）：下拉/引用数据等需要完整集合的场景使用。
+ * 按契约上限 page_size=100 逐页拉取直至取完（替代被契约禁止的单页 page_size=200）。
+ */
+export async function apiListAll<T>(
+  url: string,
+  params?: Record<string, unknown>,
+  opts?: RequestOptions,
+): Promise<T[]> {
+  const items: T[] = []
+  let page = 1
+  let total = Infinity
+  while (items.length < total && page <= MAX_LIST_PAGES) {
+    const res = await apiList<T>(url, { ...params, page, page_size: MAX_PAGE_SIZE }, opts)
+    total = res.total
+    if (!Array.isArray(res.items) || res.items.length === 0) break
+    items.push(...res.items)
+    page += 1
+  }
+  if (items.length < total) {
+    console.warn(`[api] ${url} 全量分页达到安全上限（${MAX_LIST_PAGES} 页），数据可能不完整`)
+  }
+  return items
 }
 
 export async function apiPost<T>(url: string, body?: unknown, opts?: RequestOptions): Promise<T> {

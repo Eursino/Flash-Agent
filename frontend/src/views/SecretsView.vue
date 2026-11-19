@@ -58,7 +58,7 @@ function bindingsOf(row: SecretMeta): SecretBinding[] {
 
 async function loadBindings(): Promise<void> {
   try {
-    bindings.value = (await secretsApi.bindings.list({ page_size: 200 })).items
+    bindings.value = await secretsApi.bindings.listAll()
   } catch {
     /* 引用数据失败不阻塞列表 */
   }

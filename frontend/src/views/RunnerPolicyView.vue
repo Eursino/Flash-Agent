@@ -61,7 +61,7 @@ async function loadRuntimes(): Promise<void> {
   runtimesLoading.value = true
   runtimesError.value = null
   try {
-    runtimes.value = (await runtimesApi.list({ page_size: 200 })).items
+    runtimes.value = await runtimesApi.listAll()
   } catch (e) {
     runtimesError.value = e instanceof Error ? e.message : 'Runtime 列表加载失败'
   } finally {

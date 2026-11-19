@@ -1,5 +1,5 @@
 /** Runtime / 分组 / 注册 API（§7.3）—— 路径与负载镜像后端真实路由 */
-import { apiDelete, apiGet, apiList, apiPost } from '../client'
+import { apiDelete, apiGet, apiList, apiListAll, apiPost } from '../client'
 import type {
   Canary,
   ConfigReconcile,
@@ -24,6 +24,8 @@ export const runtimesApi = {
     const { page, page_size } = query
     return apiList<RuntimeInfo>('/runtimes', { page, page_size })
   },
+  /** 全量 Runtime（B-12：下拉/引用数据，按契约上限 100 逐页取完） */
+  listAll: () => apiListAll<RuntimeInfo>('/runtimes'),
   get: (id: string) => apiGet<RuntimeInfo>(`/runtimes/${id}`),
   create: (body: CreateRuntimeRequest) => apiPost<RuntimeInfo>('/runtimes', body),
   remove: (id: string) => apiDelete<{ ok: boolean }>(`/runtimes/${id}`),
@@ -42,6 +44,8 @@ export const runtimesApi = {
   groups: {
     list: (query: { page?: number; page_size?: number } = {}) =>
       apiList<RuntimeGroup>('/runtime-groups', { page_size: 100, ...query }),
+    /** 全量分组（B-12：下拉引用，按契约上限 100 逐页取完） */
+    listAll: () => apiListAll<RuntimeGroup>('/runtime-groups'),
     get: (id: string) => apiGet<RuntimeGroup>(`/runtime-groups/${id}`),
     create: (body: CreateRuntimeGroupRequest) => apiPost<RuntimeGroup>('/runtime-groups', body),
     remove: (id: string) => apiDelete<{ ok: boolean }>(`/runtime-groups/${id}`),

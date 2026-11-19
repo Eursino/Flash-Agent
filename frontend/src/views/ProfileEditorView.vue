@@ -14,8 +14,10 @@ import DiffViewer from '@/components/DiffViewer.vue'
 import type { ArtifactKind, Page, Profile, ProfileArtifact } from '@/api/types'
 
 const auth = useAuthStore()
-const canEdit = auth.hasPermission('configs:write')
-const canPublish = auth.hasPermission('configs:publish')
+// B-11：镜像后端权限档 —— profile/artifact 读写均为 PROFILES_READ/PROFILES_WRITE
+//（后端 resources.py；仅 system_admin 拥有 profiles:write），不再误用 configs:*。
+const canEdit = auth.hasPermission('profiles:write')
+const canPublish = auth.hasPermission('profiles:write')
 
 const KIND_TABS: Array<{ kind: ArtifactKind; label: string; defaultPath: string }> = [
   { kind: 'SOUL', label: 'SOUL（人格）', defaultPath: 'SOUL.md' },
@@ -105,8 +107,9 @@ async function loadArtifacts(): Promise<void> {
   artifactsLoading.value = true
   artifactsError.value = null
   try {
-    // body 列表默认不返回（ArtifactOut.body 可选）：显式 include_body=true 供编辑器使用
-    const page: Page<ProfileArtifact> = await profilesApi.artifacts(selectedProfileId.value, { include_body: true })
+    // body 列表默认不返回（ArtifactOut.body 可选）：显式 include_body=true 供编辑器使用；
+    // latest_only=false：编辑器需要全部版本（版本历史/Diff/草稿行），后端默认 true 只给各 path 最新版。
+    const page: Page<ProfileArtifact> = await profilesApi.artifacts(selectedProfileId.value, { include_body: true, latest_only: false })
     allArtifacts.value = page.items
     selectDefaultArtifact()
   } catch (e) {

@@ -19,7 +19,7 @@ const runtimes = ref<RuntimeInfo[]>([])
 onMounted(async () => {
   await list.reload()
   try {
-    runtimes.value = (await runtimesApi.list({ page_size: 200 })).items
+    runtimes.value = await runtimesApi.listAll()
   } catch {
     runtimes.value = []
   }

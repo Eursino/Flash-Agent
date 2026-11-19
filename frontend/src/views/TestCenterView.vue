@@ -142,7 +142,7 @@ watch(detailVisible, (v) => { if (!v) { testWatch.stop(); detailId.value = null 
 
 onMounted(async () => {
   try {
-    runtimes.value = (await runtimesApi.list({ page_size: 200 })).items.filter((r) => r.status !== 'revoked')
+    runtimes.value = (await runtimesApi.listAll()).filter((r) => r.status !== 'revoked')
   } catch { runtimes.value = [] }
   await list.reload()
 })

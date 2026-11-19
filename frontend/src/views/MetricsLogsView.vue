@@ -151,7 +151,7 @@ function searchLogs(): void {
 onMounted(async () => {
   if (!canView) return
   try {
-    runtimes.value = (await runtimesApi.list({ page_size: 200 })).items
+    runtimes.value = await runtimesApi.listAll()
     runtimeId.value = runtimes.value[0]?.id ?? ''
   } catch (e) {
     ElMessage.error(errorMessage(e))

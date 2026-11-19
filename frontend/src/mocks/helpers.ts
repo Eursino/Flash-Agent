@@ -95,8 +95,41 @@ export function paginate<T>(
     defaultSort?: string
   } = {},
 ): Page<T> {
-  const page = Math.max(1, Number(url.searchParams.get('page') ?? 1))
-  const pageSize = Math.min(200, Math.max(1, Number(url.searchParams.get('page_size') ?? 20)))
+  const rawPage = Number(url.searchParams.get('page') ?? 1)
+  const rawPageSize = Number(url.searchParams.get('page_size') ?? 20)
+  // B-12：镜像契约 page ge=1 / page_size ge=1 le=100 —— 超限与真实后端一致返回
+  // 400 VALIDATION_ERROR（此前 mock 自身上限 200 掩盖了前端超限问题）。
+  // MSW v2 支持在 resolver 内 throw Response 直接作为响应。
+  if (!Number.isInteger(rawPage) || rawPage < 1) {
+    throw fail(400, 'VALIDATION_ERROR', '请求参数校验失败', {
+      fields: [
+        {
+          loc: ['query', 'page'],
+          type: Number.isInteger(rawPage) ? 'greater_than_equal' : 'int_parsing',
+          msg: Number.isInteger(rawPage)
+            ? 'Input should be greater than or equal to 1'
+            : 'Input should be a valid integer, unable to parse string as an integer',
+        },
+      ],
+    })
+  }
+  if (!Number.isInteger(rawPageSize) || rawPageSize < 1 || rawPageSize > 100) {
+    const type = !Number.isInteger(rawPageSize)
+      ? 'int_parsing'
+      : rawPageSize > 100
+        ? 'less_than_equal'
+        : 'greater_than_equal'
+    const msg = !Number.isInteger(rawPageSize)
+      ? 'Input should be a valid integer, unable to parse string as an integer'
+      : rawPageSize > 100
+        ? 'Input should be less than or equal to 100'
+        : 'Input should be greater than or equal to 1'
+    throw fail(400, 'VALIDATION_ERROR', '请求参数校验失败', {
+      fields: [{ loc: ['query', 'page_size'], type, msg }],
+    })
+  }
+  const page = rawPage
+  const pageSize = rawPageSize
   let filtered = opts.filter ? items.filter(opts.filter) : [...items]
   const sortBy = url.searchParams.get('sort_by') ?? opts.defaultSort
   const sortOrder = url.searchParams.get('sort_order') === 'asc' ? 1 : -1

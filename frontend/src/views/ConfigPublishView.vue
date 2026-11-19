@@ -83,7 +83,7 @@ async function loadRefs(): Promise<void> {
     templates.value = (await configApi.templates.list({ page_size: 100 })).items
   } catch { templates.value = [] }
   try {
-    runtimes.value = (await runtimesApi.list({ page_size: 200 })).items.filter((r) => r.status !== 'revoked')
+    runtimes.value = (await runtimesApi.listAll()).filter((r) => r.status !== 'revoked')
   } catch { runtimes.value = [] }
   try {
     groups.value = (await runtimesApi.groups.list()).items

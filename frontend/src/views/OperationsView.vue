@@ -80,7 +80,7 @@ const duration = computed(() => {
 
 onMounted(async () => {
   try {
-    runtimes.value = (await runtimesApi.list({ page_size: 200 })).items
+    runtimes.value = await runtimesApi.listAll()
   } catch { runtimes.value = [] }
   await list.reload()
   const q = route.query.job

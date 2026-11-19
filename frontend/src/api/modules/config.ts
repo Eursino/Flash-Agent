@@ -2,7 +2,7 @@
  * 2026-11-19 契约新增 PATCH /config-versions/{id}（If-Match 乐观锁，缺失 428/不匹配 409）。
  * 后端仍无 GET/DELETE /config-versions/{id}、无 :preview、无 /runner-policy（显式降级）。
  * 下发/回滚经 /runtimes/{id}/config:apply|:rollback（强制 Idempotency-Key）。 */
-import { apiGet, apiList, apiPatch, apiPost, CapabilityUnavailableError } from '../client'
+import { apiGet, apiList, apiListAll, apiPatch, apiPost, CapabilityUnavailableError } from '../client'
 import type {
   ConfigApplyRequest,
   ConfigApplyResult,
@@ -32,6 +32,9 @@ export const configApi = {
   versions: {
     list: (query: PageQuery & { template_id?: string } = {}) =>
       apiList<ConfigVersion>('/config-versions', { ...query }),
+    /** 全量版本（B-12：按契约上限 100 逐页取完） */
+    listAll: (query: PageQuery & { template_id?: string } = {}) =>
+      apiListAll<ConfigVersion>('/config-versions', { ...query }),
     create: (body: CreateConfigVersionRequest) => apiPost<ConfigVersion>('/config-versions', body),
     /** 校验：POST /config-versions/{id}/validate（斜杠，B-05） */
     validate: (id: string) => apiPost<ValidateResult>(`/config-versions/${id}/validate`),

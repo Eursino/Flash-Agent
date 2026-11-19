@@ -4,7 +4,7 @@
  * - meta.permission 声明页面所需权限码；服务端仍是权威，前端守卫仅做展示层拦截
  */
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
-import { useAuthStore } from '@/stores/auth'
+import { bindAuthRouter, useAuthStore } from '@/stores/auth'
 import type { Permission } from '@/utils/permissions'
 
 declare module 'vue-router' {
@@ -162,6 +162,12 @@ const routes: RouteRecordRaw[] = [
 const router = createRouter({
   history: createWebHistory(),
   routes,
+})
+
+// N-m5：向 auth store 注入路由适配器（替代其内部对 router 的动态 import）
+bindAuthRouter({
+  push: (to) => router.push(to),
+  currentPath: () => router.currentRoute.value.path,
 })
 
 router.beforeEach(async (to) => {

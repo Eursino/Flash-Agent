@@ -56,7 +56,7 @@ const secrets = ref<SecretMeta[]>([])
 onMounted(async () => {
   await list.reload()
   try {
-    secrets.value = (await secretsApi.list({ page_size: 200 })).items
+    secrets.value = await secretsApi.listAll()
   } catch {
     secrets.value = []
   }

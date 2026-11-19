@@ -61,6 +61,49 @@ function bodyReferences(body: ConfigBody, id: string): boolean {
   return JSON.stringify(body).includes(id)
 }
 
+// --- B-11/N-M2：artifact 校验镜像后端 resource_service（ME-003 防目录穿越） ------
+const ARTIFACT_KINDS = ['SOUL', 'AGENTS', 'SKILL', 'USER', 'MEMORY', 'OTHER']
+const MARKDOWN_KINDS = new Set(['SOUL', 'AGENTS', 'SKILL', 'USER', 'MEMORY'])
+const DEFAULT_ARTIFACT_PATHS: Record<string, string> = { SOUL: 'SOUL.md', AGENTS: 'AGENTS.md' }
+const MAX_ARTIFACT_BYTES = 256 * 1024
+
+/** 镜像 normalize_artifact_path：合法返回规范化路径，非法返回与后端同码的 400 响应 */
+function normalizeArtifactPath(kind: string, path: string | null | undefined): { path: string } | { error: Response } {
+  if (!ARTIFACT_KINDS.includes(kind))
+    return { error: fail(400, 'INVALID_ARTIFACT_KIND', "kind 必须是 ['AGENTS', 'MEMORY', 'OTHER', 'SKILL', 'SOUL', 'USER']") }
+  const candidate = (path || DEFAULT_ARTIFACT_PATHS[kind] || '').trim()
+  if (!candidate) return { error: fail(400, 'ARTIFACT_PATH_REQUIRED', 'artifact path 不能为空') }
+  if (candidate.length > 200) return { error: fail(400, 'ARTIFACT_PATH_TOO_LONG', 'artifact path 过长') }
+  if (candidate.includes('\\') || candidate.includes('\x00') || candidate.includes(':'))
+    return { error: fail(400, 'ARTIFACT_PATH_INVALID', 'path 不允许反斜杠/盘符/控制字符') }
+  if (candidate.startsWith('/') || candidate.startsWith('~'))
+    return { error: fail(400, 'ARTIFACT_PATH_ABSOLUTE', 'path 必须是相对路径') }
+  if (candidate.split('/').some((part) => part === '' || part === '.' || part === '..'))
+    return { error: fail(400, 'ARTIFACT_PATH_TRAVERSAL', 'path 不允许空片段、. 或 ..') }
+  if (!/^[A-Za-z0-9._/-]+$/.test(candidate))
+    return { error: fail(400, 'ARTIFACT_PATH_INVALID', 'path 含不允许的字符') }
+  if (MARKDOWN_KINDS.has(kind) && !candidate.endsWith('.md'))
+    return { error: fail(400, 'ARTIFACT_EXTENSION', `${kind} 只允许 .md 文件`) }
+  return { path: candidate }
+}
+
+/** 镜像 ArtifactCreate（pydantic）字段校验：kind Literal / path max 200 / body 1..262144 字符 */
+function validateArtifactCreate(body: CreateArtifactRequest): Response | null {
+  const fields: { loc: string[]; type: string; msg: string }[] = []
+  if (!ARTIFACT_KINDS.includes(body.kind))
+    fields.push({ loc: ['body', 'kind'], type: 'literal_error', msg: `Input should be ${ARTIFACT_KINDS.map((k) => `'${k}'`).join(', ')}` })
+  if (body.path != null && body.path.length > 200)
+    fields.push({ loc: ['body', 'path'], type: 'string_too_long', msg: 'String should have at most 200 characters' })
+  if (typeof body.body !== 'string')
+    fields.push({ loc: ['body', 'body'], type: 'string_type', msg: 'Input should be a valid string' })
+  else if (body.body.length < 1)
+    fields.push({ loc: ['body', 'body'], type: 'string_too_short', msg: 'String should have at least 1 character' })
+  else if (body.body.length > 262144)
+    fields.push({ loc: ['body', 'body'], type: 'string_too_long', msg: 'String should have at most 262144 characters' })
+  if (fields.length) return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', { fields })
+  return null
+}
+
 export const resourceHandlers = [
   // --- Nodes -----------------------------------------------------------------
   http.get(`${API}/nodes`, guarded('nodes:read', async ({ requestId }, { request }) => {
@@ -408,19 +451,19 @@ export const resourceHandlers = [
   })),
 
   // --- Profiles / Artifacts ------------------------------------------------------
-  http.get(`${API}/profiles`, guarded('configs:read', async ({ requestId }, { request }) => {
+  http.get(`${API}/profiles`, guarded('profiles:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
-    const page = paginate(profiles, url, { sortFields: { name: (p) => p.name }, defaultSort: 'name' })
+    const page = paginate(profiles, url, { sortFields: { name: (p) => p.name, created_at: (p) => p.created_at }, defaultSort: 'created_at' })
     return ok(page, requestId)
   })),
 
-  http.get(`${API}/profiles/:id`, guarded('configs:read', async ({ requestId }, { params }) => {
+  http.get(`${API}/profiles/:id`, guarded('profiles:read', async ({ requestId }, { params }) => {
     const p = profiles.find((x) => x.id === params.id)
-    if (!p) return fail(404, 'NOT_FOUND', 'Profile 不存在')
+    if (!p) return fail(404, 'PROFILE_NOT_FOUND', 'Profile 不存在')
     return ok(p, requestId)
   })),
 
-  http.post(`${API}/profiles`, guarded('configs:write', async (ctx, { request }) => {
+  http.post(`${API}/profiles`, guarded('profiles:write', async (ctx, { request }) => {
     const body = (await request.json()) as CreateProfileRequest
     if (!body.name?.trim() || !body.slug?.trim())
       return fail(422, 'VALIDATION_ERROR', '名称与 slug 不能为空')
@@ -439,34 +482,94 @@ export const resourceHandlers = [
     }
     profiles.push(profile)
     auditSuccess(ctx, 'profile.create', 'profile', profile.id, {}, profile.name)
-    return ok(profile, ctx.requestId)
+    return ok(profile, ctx.requestId, { status: 201 })
   })),
 
-  http.get(`${API}/profiles/:id/artifacts`, guarded('configs:read', async ({ requestId }, { request, params }) => {
+  // B-11/N-M2：镜像后端 PATCH /profiles/{id}（仅 name/description；profiles:write）
+  http.patch(`${API}/profiles/:id`, guarded('profiles:write', async (ctx, { request, params }) => {
+    const p = profiles.find((x) => x.id === params.id)
+    if (!p) return fail(404, 'PROFILE_NOT_FOUND', 'Profile 不存在')
+    const body = (await request.json()) as { name?: string; description?: string }
+    if (body.name !== undefined) p.name = body.name
+    if (body.description !== undefined) p.description = body.description
+    p.updated_at = nowIso()
+    auditSuccess(ctx, 'profile.update', 'profile', p.id, {}, p.name)
+    return ok(p, ctx.requestId)
+  })),
+
+  // B-11/N-M2：镜像后端 DELETE /profiles/{id}（仍有版本化文件 → 409 PROFILE_HAS_ARTIFACTS）
+  http.delete(`${API}/profiles/:id`, guarded('profiles:write', async (ctx, { params }) => {
+    const idx = profiles.findIndex((x) => x.id === params.id)
+    if (idx < 0) return fail(404, 'PROFILE_NOT_FOUND', 'Profile 不存在')
+    if (artifacts.some((a) => a.profile_id === params.id))
+      return fail(409, 'PROFILE_HAS_ARTIFACTS', 'Profile 仍有版本化文件，禁止删除')
+    const [removed] = profiles.splice(idx, 1)
+    auditSuccess(ctx, 'profile.delete', 'profile', removed.id, {}, removed.name)
+    return ok(removed, ctx.requestId)
+  })),
+
+  // B-11/N-M2：镜像后端 GET /profiles/{id}/artifacts ——
+  // kind/status 过滤、latest_only 默认 true（各 path 仅最新版本）、effective_only（仅已发布）、
+  // include_body 默认 false（列表不带 body）、page_size 默认 50、404 PROFILE_NOT_FOUND。
+  http.get(`${API}/profiles/:id/artifacts`, guarded('profiles:read', async ({ requestId }, { request, params }) => {
+    if (!profiles.some((p) => p.id === params.id))
+      return fail(404, 'PROFILE_NOT_FOUND', 'Profile 不存在')
     const url = new URL(request.url)
-    const list = artifacts.filter((a) => a.profile_id === params.id)
-    const page = paginate(list, url, {
-      sortFields: { version: (a) => a.version, created_at: (a) => a.created_at },
-      defaultSort: 'created_at',
-    })
+    if (!url.searchParams.has('page_size')) url.searchParams.set('page_size', '50')
+    const kind = url.searchParams.get('kind')
+    const status = url.searchParams.get('status')
+    const latestOnly = url.searchParams.get('latest_only') !== 'false'
+    const effectiveOnly = url.searchParams.get('effective_only') === 'true'
+    const includeBody = url.searchParams.get('include_body') === 'true'
+    let rows = artifacts.filter((a) => a.profile_id === params.id)
+    if (kind) rows = rows.filter((a) => a.kind === kind)
+    if (status) rows = rows.filter((a) => a.status === status)
+    if (effectiveOnly) rows = rows.filter((a) => a.status === 'published')
+    // 后端排序：kind, path, version desc；latest_only 按 (kind,path) 去重保留最高版本
+    rows = [...rows].sort(
+      (a, b) => a.kind.localeCompare(b.kind) || a.path.localeCompare(b.path) || b.version - a.version,
+    )
+    if (latestOnly) {
+      const seen = new Set<string>()
+      rows = rows.filter((a) => {
+        const key = `${a.kind}|${a.path}`
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+    }
+    const page = paginate(rows, url)
+    if (!includeBody) {
+      page.items = page.items.map((a) => {
+        const { body: _body, ...rest } = a
+        return rest as typeof a
+      })
+    }
     return ok(page, requestId)
   })),
 
-  http.post(`${API}/profiles/:id/artifacts`, guarded('configs:write', async (ctx, { request, params }) => {
+  // B-11/N-M2：镜像后端 POST /profiles/{id}/artifacts ——
+  // profiles:write；422 pydantic 字段校验 → 400 ARTIFACT_EMPTY/路径校验 → 413 超 256KB；201。
+  http.post(`${API}/profiles/:id/artifacts`, guarded('profiles:write', async (ctx, { request, params }) => {
     const profile = profiles.find((p) => p.id === params.id)
-    if (!profile) return fail(404, 'NOT_FOUND', 'Profile 不存在')
+    if (!profile) return fail(404, 'PROFILE_NOT_FOUND', 'Profile 不存在')
     const body = (await request.json()) as CreateArtifactRequest
-    if (!body.body?.trim()) return fail(422, 'VALIDATION_ERROR', '文档内容不能为空')
-    if (!body.path?.trim()) return fail(422, 'VALIDATION_ERROR', '路径不能为空')
+    const invalid = validateArtifactCreate(body)
+    if (invalid) return invalid
+    if (!body.body.trim()) return fail(400, 'ARTIFACT_EMPTY', 'artifact 内容不能为空')
+    if (new TextEncoder().encode(body.body).length > MAX_ARTIFACT_BYTES)
+      return fail(413, 'ARTIFACT_TOO_LARGE', 'artifact 内容超过 256KB')
+    const normalized = normalizeArtifactPath(body.kind, body.path)
+    if ('error' in normalized) return normalized.error
     const sameLine = artifacts.filter(
-      (a) => a.profile_id === profile.id && a.kind === body.kind && a.path === body.path,
+      (a) => a.profile_id === profile.id && a.kind === body.kind && a.path === normalized.path,
     )
     const version = sameLine.reduce((m, a) => Math.max(m, a.version), 0) + 1
     const artifact = {
       id: nextId('art'),
       profile_id: profile.id,
       kind: body.kind,
-      path: body.path,
+      path: normalized.path,
       version,
       sha256: await sha256Hex(body.body),
       body: body.body,
@@ -476,19 +579,27 @@ export const resourceHandlers = [
       created_at: nowIso(),
     }
     artifacts.push(artifact)
-    profile.updated_at = nowIso()
-    auditSuccess(ctx, 'artifact.create_draft', 'profile_artifact', artifact.id, { kind: body.kind, version }, profile.name)
+    auditSuccess(ctx, 'profile.artifact.create', 'profile_artifact', artifact.id, { kind: body.kind, version }, profile.name)
+    return ok(artifact, ctx.requestId, { status: 201 })
+  })),
+
+  // B-11 修复：镜像后端发布语义 —— POST /profiles/{pid}/artifacts/{aid}:publish，
+  // profiles:write（与创建草稿同档）；artifact 不属于该 profile → 404 ARTIFACT_NOT_FOUND；
+  // 重复发布幂等（刷新 published_at，重新确认为当前生效版本），无 409 状态限制。
+  http.post(`${API}/profiles/:id/artifacts/:artifactId\\:publish`, guarded('profiles:write', async (ctx, { params }) => {
+    const artifact = artifacts.find((a) => a.id === params.artifactId && a.profile_id === params.id)
+    if (!artifact) return fail(404, 'ARTIFACT_NOT_FOUND', '文件版本不存在')
+    artifact.status = 'published'
+    artifact.published_at = nowIso()
+    auditSuccess(ctx, 'profile.artifact.publish', 'profile_artifact', artifact.id, { version: artifact.version })
     return ok(artifact, ctx.requestId)
   })),
 
-  http.post(`${API}/profiles/:id/artifacts/:artifactId\\:publish`, guarded('configs:publish', async (ctx, { params }) => {
-    const artifact = artifacts.find((a) => a.id === params.artifactId && a.profile_id === params.id)
-    if (!artifact) return fail(404, 'NOT_FOUND', '文档制品不存在')
-    if (artifact.status !== 'draft') return fail(409, 'STATE', '仅草稿可发布')
-    artifact.status = 'published'
-    artifact.published_at = nowIso()
-    auditSuccess(ctx, 'artifact.publish', 'profile_artifact', artifact.id, { version: artifact.version })
-    return ok(artifact, ctx.requestId)
+  // B-11/N-M2：镜像后端 GET /profile-artifacts/{id}（指定版本，含 body；profiles:read）
+  http.get(`${API}/profile-artifacts/:id`, guarded('profiles:read', async ({ requestId }, { params }) => {
+    const artifact = artifacts.find((a) => a.id === params.id)
+    if (!artifact) return fail(404, 'ARTIFACT_NOT_FOUND', '文件版本不存在')
+    return ok(artifact, requestId)
   })),
 
   // --- MCP -----------------------------------------------------------------------
