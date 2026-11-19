@@ -51,9 +51,12 @@ def _secret_name(db: Session, secret_id: str | None) -> str | None:
 def export_bundle(db: Session) -> dict[str, Any]:
     profiles: list[dict[str, Any]] = []
     for profile in db.scalars(select(Profile).order_by(Profile.created_at)).all():
+        # M-09：导出 = 交付内容，只包含**已发布**（生效）的版本，草稿不外流。
         artifacts = [
             resource_service.artifact_payload(a, include_body=True)
-            for a in resource_service.list_artifacts(db, profile_id=profile.id, latest_only=True)
+            for a in resource_service.list_artifacts(
+                db, profile_id=profile.id, latest_only=True, published_only=True
+            )
         ]
         profiles.append({**resource_service.profile_payload(profile), "artifacts": artifacts})
 
@@ -172,10 +175,12 @@ def import_bundle(
         )
         created["profiles"].append(profile.slug)
         for artifact in entry.get("artifacts") or []:
+            # 导入即生效：备份恢复的语义是"回到备份时刻的线上状态"，因此直接写入
+            # published，否则恢复后会得到一堆草稿、Profile 实际不生效（M-09）。
             resource_service.create_artifact(
                 db, profile=profile, kind=str(artifact.get("kind") or "OTHER"),
                 path=artifact.get("path"), body=str(artifact.get("body") or ""),
-                created_by=created_by,
+                created_by=created_by, status="published",
             )
             created["artifacts"].append(f"{slug}:{artifact.get('kind')}:{artifact.get('path')}")
 

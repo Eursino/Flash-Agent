@@ -104,7 +104,11 @@ Node 通过 `FA_NODE_DOCKER_API`（Docker API over TCP）操作容器，未配�
 
 - `0001_initial` 与 `docs/schema_baseline_v1.sql` 逐句一致（测试比对 `sqlite_master`）。
 - `0002_user_sessions` 仅新增会话表（基线 25 表未改动），支持会话撤销与"强制退出"。
-- 每个连接的 PRAGMA：`journal_mode=WAL` / `synchronous=FULL` / `foreign_keys=ON` / `busy_timeout=5000`。
+- 每个连接的 PRAGMA：`journal_mode=WAL` / `synchronous=FULL` / `foreign_keys=ON`。
+  等待策略是**两层**（C-01/C-02 修复）：驱动层 `busy_timeout=50ms` 只做快速失败
+  （pysqlite 忙等不释放 GIL，长等待会把同进程其它线程一起卡住）；真正的排队在
+  `GatedSession` 写闸 + `begin_immediate()` 的重试循环里完成，总预算 5s，超时映射
+  为 503 `DATABASE_BUSY` 而不是 500。
 - 备份走 SQLite Online Backup API，恢复前留 `.pre-restore` 安全副本，恢复后重新做
   `integrity_check` + `foreign_key_check`。
 

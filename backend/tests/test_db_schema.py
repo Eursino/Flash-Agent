@@ -9,7 +9,12 @@ from pathlib import Path
 import pytest
 from sqlalchemy import inspect
 
-from console.db.base import create_db_engine, read_pragmas
+from console.db.base import (
+    DRIVER_BUSY_TIMEOUT_MS,
+    LOCK_RETRY_TOTAL_SECONDS,
+    create_db_engine,
+    read_pragmas,
+)
 from tests.conftest import downgrade, upgrade
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,7 +73,8 @@ def test_head_adds_user_sessions_table(db_path: Path, db_url: str) -> None:
     assert "fa_control_messages" in tables
     assert "fa_canary_releases" in tables
     with sqlite3.connect(db_path) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
+        # 0005 引入 artifact 草稿/发布状态，head 的 user_version 随之 +1
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 5
 
 
 def test_migrated_schema_matches_ddl_baseline(db_path: Path, db_url: str, tmp_path: Path) -> None:
@@ -138,7 +144,12 @@ def test_pragmas_are_enforced_on_every_connection(db_url: str) -> None:
     assert pragmas["journal_mode"].lower() == "wal"
     assert pragmas["synchronous"] == 2  # FULL
     assert pragmas["foreign_keys"] == 1
-    assert pragmas["busy_timeout"] == 5000
+    # C-02 双层排队：驱动层忙等只等 DRIVER_BUSY_TIMEOUT_MS（50ms，短等待可快速失败，
+    # 且不会长时间占 GIL），真正的排队在 GatedSession 写闸 + begin_immediate() 的重试
+    # 循环里完成（总预算 LOCK_RETRY_TOTAL_SECONDS=5s，跨进程亦然）。
+    # 因此这里断言的是"驱动层短等待"，而不是旧契约的 5000ms。
+    assert pragmas["busy_timeout"] == DRIVER_BUSY_TIMEOUT_MS
+    assert LOCK_RETRY_TOTAL_SECONDS >= 5.0
 
     # 新连接（连接池新建）也必须带同样 PRAGMA
     with engine.connect() as conn:

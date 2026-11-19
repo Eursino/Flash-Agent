@@ -305,8 +305,8 @@ def test_ready_reports_wal_and_schema(client: TestClient) -> None:
 
     assert database["busy_timeout"] == DRIVER_BUSY_TIMEOUT_MS
     assert database["table_count"] == 28
-    # user_version 跟随 Alembic head：0001(1) → 0002(2) → 0003 控制面(3)
-    assert database["user_version"] == 4
+    # user_version 跟随 Alembic head：0001(1) → 0002(2) → 0003 控制面(3) → 0004(4) → 0005(5)
+    assert database["user_version"] == 5
 
 
 def test_viewer_cannot_create_operation_even_with_key(client: TestClient, admin_headers) -> None:

@@ -140,6 +140,9 @@ def list_artifacts(
     kind: str | None = Query(None),
     latest_only: bool = Query(True),
     include_body: bool = Query(False),
+    status: str | None = Query(None, pattern="^(draft|published)$",
+                               description="M-09：按草稿/已发布过滤"),
+    effective_only: bool = Query(False, description="只返回每个 path 当前生效（最近发布）版本"),
     page_no: int = Query(1, alias="page", ge=1),
     page_size: int = Query(50, ge=1, le=100),
 ):
@@ -147,7 +150,8 @@ def list_artifacts(
     if db.get(Profile, profile_id) is None:
         raise ApiError(404, "PROFILE_NOT_FOUND", "Profile 不存在")
     rows = resource_service.list_artifacts(
-        db, profile_id=profile_id, kind=kind, latest_only=latest_only
+        db, profile_id=profile_id, kind=kind, latest_only=latest_only,
+        published_only=effective_only, status=status,
     )
     total = len(rows)
     window = rows[(page_no - 1) * page_size: page_no * page_size]
@@ -171,6 +175,28 @@ def create_artifact(profile_id: str, payload: ArtifactCreate, request: Request, 
            after={"profile_id": profile_id, "kind": artifact.kind, "path": artifact.path,
                   "version": artifact.version, "sha256": artifact.sha256})
     return ok(request, resource_service.artifact_payload(artifact))
+
+
+@router.post("/profiles/{profile_id}/artifacts/{artifact_id}:publish",
+             response_model=DataEnvelope[ArtifactOut], summary="发布文件版本（草稿 → 生效）")
+def publish_artifact(
+    profile_id: str, artifact_id: str, request: Request, db: DbSession, principal: PrincipalDep
+):
+    """M-09 / UI-08：把某个版本置为生效版本。
+
+    发布需要 ``PROFILES_WRITE``（与创建草稿同权限档）；``artifact`` 必须属于该
+    ``profile_id``，否则 404（不泄漏存在性）。重复发布幂等：刷新 ``published_at``。
+    """
+    principal.require_global(Permission.PROFILES_WRITE)
+    artifact = db.get(ProfileArtifact, artifact_id)
+    if artifact is None or artifact.profile_id != profile_id:
+        raise ApiError(404, "ARTIFACT_NOT_FOUND", "文件版本不存在")
+    published = resource_service.publish_artifact(db, artifact=artifact)
+    _audit(request, db, principal, "profile.artifact.publish", "profile_artifact", artifact.id,
+           after={"profile_id": profile_id, "kind": published.kind, "path": published.path,
+                  "version": published.version, "sha256": published.sha256,
+                  "status": published.status})
+    return ok(request, resource_service.artifact_payload(published))
 
 
 @router.get("/profile-artifacts/{artifact_id}", response_model=DataEnvelope[ArtifactOut],

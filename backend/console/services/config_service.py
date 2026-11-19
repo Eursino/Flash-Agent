@@ -156,6 +156,61 @@ def create_version(
     return version
 
 
+def update_version(
+    db: Session,
+    *,
+    version_id: str,
+    body: dict[str, Any] | None,
+    change_summary: str | None,
+    if_match: str | None,
+) -> ConfigVersion:
+    """草稿编辑（M-08 / 需求 §7.2「配置并发编辑用 If-Match/版本字段防丢失更新」）。
+
+    - 只有 ``draft`` 可改：已校验/已发布的版本必须走"新建版本"而不是原地改写，
+      否则已下发到设备的 sha 会与库内内容对不上；
+    - ``If-Match`` 必填（缺失 → 428），值为上一版的 ``etag``（=``body_sha256``），
+      不匹配 → 409 ``ETAG_MISMATCH``，避免两个编辑者互相覆盖；
+    - 编辑后 sha 变化，版本回到 ``draft``（若原本是 validated 也已被上面拒绝）。
+    """
+    version = db.get(ConfigVersion, version_id)
+    if version is None:
+        raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
+    if version.status != "draft":
+        raise ApiError(
+            409,
+            "VERSION_STATE_INVALID",
+            f"当前状态 {version.status} 不可编辑；请新建版本",
+        )
+    if not if_match or not if_match.strip():
+        raise ApiError(
+            428,
+            "PRECONDITION_REQUIRED",
+            "编辑配置草稿必须携带 If-Match（上一版 etag）",
+            details={"etag": version.body_sha256},
+        )
+    expected = if_match.strip().strip('"')
+    if expected != "*" and expected != version.body_sha256:
+        raise ApiError(
+            409,
+            "ETAG_MISMATCH",
+            "配置草稿已被其他编辑者修改，请重新拉取后再提交",
+            details={"current_etag": version.body_sha256, "if_match": expected},
+        )
+    if body is None and change_summary is None:
+        raise ApiError(400, "EMPTY_PATCH", "PATCH 至少要包含 body 或 change_summary 之一")
+    if body is not None:
+        if not isinstance(body, dict):
+            raise ApiError(400, "INVALID_BODY", "body 必须是对象")
+        version.body_json = canonical_json(body)
+        version.body_sha256 = body_sha256(body)
+        version.schema_version = CONFIG_SCHEMA_VERSION
+    if change_summary is not None:
+        version.change_summary = change_summary[:500]
+    db.add(version)
+    db.flush()
+    return version
+
+
 def validate_version(db: Session, version_id: str) -> ValidationOutcome:
     version = db.get(ConfigVersion, version_id)
     if version is None:
@@ -279,6 +334,8 @@ def version_payload(version: ConfigVersion, *, include_body: bool = True) -> dic
         "status": version_lifecycle(version),
         "schema_version": version.schema_version,
         "body_sha256": version.body_sha256,
+        # M-08：etag == body_sha256（内容变则变），配合 If-Match 防丢失更新。
+        "etag": version.body_sha256,
         "change_summary": version.change_summary,
         "created_by": version.created_by,
         "created_at": version.created_at,

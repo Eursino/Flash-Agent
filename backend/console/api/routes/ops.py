@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
 
@@ -18,8 +20,11 @@ from console.api.schemas import (
     OperationOut,
     PageEnvelope,
 )
-from console.db.models import AuditEvent, MetricSample, Operation, Runtime
-from console.security.rbac import resolve_runtime_scope_chain
+from console.db.models import AuditEvent, MetricSample, Operation, Runtime, User
+from console.security.rbac import (
+    resolve_runtime_scope_chain,
+    visible_runtime_ids,
+)
 from console.services import backup_service, operation_service
 from console.services.audit_service import record_audit
 from shared.protocols.roles import Permission
@@ -42,6 +47,70 @@ def _operation_dict(operation: Operation) -> dict:
         started_at=operation.started_at,
         finished_at=operation.finished_at,
     ).model_dump()
+
+
+def _actor_name(db, actor_id: str | None) -> str | None:  # noqa: ANN001
+    """M-11 / UI-18：审计列表需要展示"谁做的"，actor_id 对前端不可读。"""
+    if not actor_id:
+        return None
+    user = db.get(User, actor_id)
+    return user.username if user is not None else None
+
+
+def _audit_detail(detail_json: str | None) -> dict:
+    """``detail_json`` 是写入时已脱敏的摘要；坏值降级为空对象，不让列表 500。"""
+    if not detail_json:
+        return {}
+    try:
+        value = json.loads(detail_json)
+    except (TypeError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+@router.get("/operations", response_model=PageEnvelope[OperationOut], summary="Operation 列表")
+def list_operations(
+    request: Request,
+    db: DbSession,
+    principal: PrincipalDep,
+    runtime_id: str | None = Query(None, description="按 Runtime 过滤"),
+    status: str | None = Query(None, max_length=24),
+    operation_type: str | None = Query(None, max_length=24),
+    page_no: int = Query(1, alias="page", ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+):
+    """M-11 / UI-15：Operation 列表（前端"任务中心"需要，此前只能按 id 查单条）。
+
+    只返回调用者可见 Runtime 的 Operation；``runtime_id`` 指定范围外 Runtime 时
+    结果为空而不是 403——避免通过"空/非空"差异探测范围外资源是否存在。
+    """
+    principal.require(Permission.RUNTIMES_READ)
+    query = db.query(Operation)
+    if runtime_id:
+        try:
+            principal.require_scoped(
+                Permission.RUNTIMES_READ, resolve_runtime_scope_chain(db, runtime_id)
+            )
+        except PermissionError:
+            return page(request, [], total=0, page_no=page_no, page_size=page_size)
+        query = query.filter(Operation.runtime_id == runtime_id)
+    else:
+        allowed = visible_runtime_ids(db, principal)
+        if allowed is not None:
+            query = query.filter(Operation.runtime_id.in_(allowed or ["__none__"]))
+    if status:
+        query = query.filter(Operation.status == status)
+    if operation_type:
+        query = query.filter(Operation.operation_type == operation_type)
+    total = query.count()
+    items = (
+        query.order_by(Operation.created_at.desc())
+        .offset((page_no - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    return page(request, [_operation_dict(o) for o in items], total=total,
+                page_no=page_no, page_size=page_size)
 
 
 @router.post(
@@ -211,6 +280,13 @@ def list_audit_events(
             id=e.id, actor_id=e.actor_id, actor_type=e.actor_type, action=e.action,
             target_type=e.target_type, target_id=e.target_id, request_id=e.request_id,
             ip_address=e.ip_address, outcome=e.outcome, created_at=e.created_at,
+            # M-11 / UI-18：补齐操作者名称与变更摘要哈希。
+            # detail 是审计表里已脱敏的 detail_json（不含 Token/业务正文），
+            # 列表端点直接回放，便于前端"展开看变更"而无需再查库。
+            actor_name=_actor_name(db, e.actor_id),
+            before_sha256=e.before_sha256,
+            after_sha256=e.after_sha256,
+            detail=_audit_detail(e.detail_json),
         ).model_dump()
         for e in items
     ]

@@ -150,7 +150,13 @@ def create_artifact(
     path: str | None,
     body: str,
     created_by: str | None,
+    status: str = "draft",
 ) -> ProfileArtifact:
+    """新建版本。默认 ``draft``：**草稿不影响线上**（M-09 / UI-08）。
+
+    只有经过 ``publish_artifact`` 的版本才是"生效版本"；导入（restore）路径可以显式
+    传 ``status="published"`` 保留"导入即生效"的语义。
+    """
     normalized = normalize_artifact_path(kind, path)
     if not isinstance(body, str) or not body.strip():
         raise ApiError(400, "ARTIFACT_EMPTY", "artifact 内容不能为空")
@@ -169,6 +175,7 @@ def create_artifact(
     artifact = ProfileArtifact(
         id=str(uuid.uuid4()), profile_id=profile.id, kind=kind, path=normalized,
         version=version, sha256=_sha256(body), body=body, created_by=created_by,
+        status=status, published_at=utc_now() if status == "published" else None,
         created_at=utc_now(),
     )
     db.add(artifact)
@@ -176,11 +183,46 @@ def create_artifact(
     return artifact
 
 
+def publish_artifact(db: Session, *, artifact: ProfileArtifact) -> ProfileArtifact:
+    """把某个版本置为生效版本（M-09 / UI-08）。
+
+    "生效版本"定义 = 同 ``(profile_id, kind, path)`` 下 ``published_at`` 最新的一条，
+    因此这里不改动其它版本的状态（历史发布记录保留可审计），只推进本条的
+    ``published_at``。重复发布会刷新时间戳，语义上是"重新确认为当前生效版本"。
+    """
+    artifact.status = "published"
+    artifact.published_at = utc_now()
+    db.add(artifact)
+    db.flush()
+    return artifact
+
+
+def effective_artifact(
+    db: Session, *, profile_id: str, kind: str, path: str
+) -> ProfileArtifact | None:
+    """返回某路径当前**生效**的版本（最近一次发布），没有则 ``None``。"""
+    return db.scalar(
+        select(ProfileArtifact)
+        .where(
+            ProfileArtifact.profile_id == profile_id,
+            ProfileArtifact.kind == kind,
+            ProfileArtifact.path == path,
+            ProfileArtifact.status == "published",
+        )
+        .order_by(ProfileArtifact.published_at.desc(), ProfileArtifact.version.desc())
+    )
+
+
 def list_artifacts(db: Session, *, profile_id: str, kind: str | None = None,
-                   latest_only: bool = True) -> list[ProfileArtifact]:
+                   latest_only: bool = True, published_only: bool = False,
+                   status: str | None = None) -> list[ProfileArtifact]:
     query = select(ProfileArtifact).where(ProfileArtifact.profile_id == profile_id)
     if kind:
         query = query.where(ProfileArtifact.kind == kind)
+    if status:
+        query = query.where(ProfileArtifact.status == status)
+    if published_only:
+        query = query.where(ProfileArtifact.status == "published")
     rows = list(db.scalars(query.order_by(ProfileArtifact.kind, ProfileArtifact.path,
                                            ProfileArtifact.version.desc())).all())
     if not latest_only:
@@ -208,6 +250,9 @@ def artifact_payload(artifact: ProfileArtifact, *, include_body: bool = True) ->
     payload: dict[str, Any] = {
         "id": artifact.id, "profile_id": artifact.profile_id, "kind": artifact.kind,
         "path": artifact.path, "version": artifact.version, "sha256": artifact.sha256,
+        # M-09：草稿/发布状态与生效时间（UI-08 依赖这两个字段判断"是否影响线上"）
+        "status": artifact.status or "draft",
+        "published_at": artifact.published_at,
         "created_by": artifact.created_by, "created_at": artifact.created_at,
     }
     if include_body:

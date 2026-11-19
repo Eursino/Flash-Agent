@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Header, Query, Request, Response
 
 from console.api.deps import DbSession, PrincipalDep, client_ip, request_id
 from console.api.errors import ApiError
@@ -14,6 +14,7 @@ from console.api.schemas import (
     ConfigTemplateOut,
     ConfigVersionCreate,
     ConfigVersionOut,
+    ConfigVersionPatch,
     DataEnvelope,
     DiffOut,
     PageEnvelope,
@@ -179,6 +180,49 @@ def create_version(
                "sha256": version.body_sha256},
     )
     return ok(request, _version_dict(version))
+
+
+@router.patch("/config-versions/{version_id}", response_model=DataEnvelope[ConfigVersionOut],
+              summary="编辑配置草稿（If-Match 乐观锁）")
+def patch_version(
+    version_id: str,
+    payload: ConfigVersionPatch,
+    request: Request,
+    response: Response,
+    db: DbSession,
+    principal: PrincipalDep,
+    if_match: str | None = Header(None, alias="If-Match"),
+):
+    """M-08：草稿原地编辑，配合 ``If-Match``/``etag`` 防丢失更新（需求 §7.2）。
+
+    仅 ``draft`` 可编辑；``If-Match`` 必填，缺失 428、不匹配 409 ``ETAG_MISMATCH``。
+    响应体与新 ``ETag`` 头都返回编辑后的 sha，供前端下一次编辑使用。
+    """
+    principal.require(Permission.CONFIGS_WRITE)
+    version = db.get(ConfigVersion, version_id)
+    if version is None:
+        raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
+    template = db.get(ConfigTemplate, version.template_id)
+    if template is None:
+        raise ApiError(404, "TEMPLATE_NOT_FOUND", "配置模板不存在")
+    _require_template_scope(db, principal, template, Permission.CONFIGS_WRITE)
+    before_etag = version.body_sha256
+    updated = config_service.update_version(
+        db,
+        version_id=version_id,
+        body=payload.body,
+        change_summary=payload.change_summary,
+        if_match=if_match,
+    )
+    response.headers["ETag"] = updated.body_sha256
+    record_audit(
+        db, action="config.version.update", target_type="config_version", target_id=version_id,
+        outcome="success", actor_id=principal.user_id,
+        request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        before={"sha256": before_etag}, after={"sha256": updated.body_sha256},
+        detail={"change_summary": updated.change_summary[:200]},
+    )
+    return ok(request, _version_dict(updated))
 
 
 @router.post("/config-versions/{version_id}/validate", response_model=DataEnvelope[ValidationOut],
