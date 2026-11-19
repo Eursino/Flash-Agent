@@ -380,9 +380,14 @@ class NodeControlClient:
             if payload.get("reconcile"):
                 result = await self.supervisor.execute("reconcile")
             else:
-                result = await self.supervisor.execute(
-                    action, params={"grace_period_seconds": payload.get("grace_period_seconds")}
-                )
+                params: dict[str, Any] = {
+                    "grace_period_seconds": payload.get("grace_period_seconds")
+                }
+                for key in ("target_image", "backup_id", "reason",
+                            "require_healthy_after", "skip_backup"):
+                    if key in payload:
+                        params[key] = payload[key]
+                result = await self.supervisor.execute(action, params=params)
             self.executed_count += 1
             for report in result.phases:
                 progress = {

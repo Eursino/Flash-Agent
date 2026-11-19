@@ -311,6 +311,9 @@ class ControlPlane:
                 "reason": str(params.get("reason", ""))[:200],
                 "reconcile": operation.status == "unknown",
             }
+            for key in ("target_image", "backup_id"):
+                if params.get(key):
+                    payload[key] = str(params[key])[:300]
             specs.append(
                 CommandSpec(
                     kind="operation",

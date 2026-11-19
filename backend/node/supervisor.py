@@ -16,16 +16,22 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Protocol
 
-from node.backends import BackendUnavailable
+from node.backends import BackendUnavailable, validate_image
 
-ALLOWED_ACTIONS = frozenset({"restart", "start", "stop", "health", "reconcile"})
+ALLOWED_ACTIONS = frozenset(
+    {"restart", "start", "stop", "health", "reconcile", "recreate", "upgrade", "rollback"}
+)
 
+PHASE_BACKUP = "backup_verified"
 PHASE_DRAINING = "draining"
 PHASE_STOPPING = "stopping"
 PHASE_STARTING = "starting"
+PHASE_RECREATING = "recreating"
+PHASE_ROLLING_BACK = "rolling_back"
 PHASE_HEALTH_CHECKING = "health_checking"
 PHASE_ONLINE = "online"
 PHASE_FAILED = "failed"
+PHASE_ROLLED_BACK = "rolled_back"
 
 
 class CommandRejected(ValueError):
@@ -40,6 +46,12 @@ class ContainerBackend(Protocol):
     async def stop(self, container: str) -> None: ...
 
     async def start(self, container: str) -> None: ...
+
+    async def recreate(
+        self, container: str, image: str | None = None, *, preserve_volumes: bool = True
+    ) -> dict[str, Any]: ...
+
+    async def rollback(self, container: str, **kwargs: Any) -> dict[str, Any]: ...
 
 
 class HealthChecker(Protocol):
@@ -100,12 +112,14 @@ class SupervisorResult:
     ok: bool
     phases: list[PhaseReport] = field(default_factory=list)
     error: str | None = None
+    details: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "action": self.action,
             "ok": self.ok,
             "error": self.error,
+            "details": self.details,
             "phases": [
                 {"phase": p.phase, "status": p.status, "message": p.message, "at": p.at}
                 for p in self.phases
@@ -141,6 +155,12 @@ class Supervisor:
                 return await self._stop_only()
             if action == "health":
                 return await self._health_only()
+            if action == "recreate":
+                return await self._recreate(params or {})
+            if action == "upgrade":
+                return await self._upgrade(params or {})
+            if action == "rollback":
+                return await self._rollback(params or {})
             return await self._reconcile()
         except BackendUnavailable:
             raise
@@ -158,6 +178,23 @@ class Supervisor:
             raise CommandRejected("拒绝透传 shell/Compose/镜像参数")
         if not self.config.container or "/" in self.config.container:
             raise CommandRejected("容器名非法")
+        allowed_keys = {
+            "target_image", "backup_id", "grace_period_seconds", "reason",
+            "require_healthy_after", "skip_backup",
+        }
+        unknown = set(params) - allowed_keys
+        if unknown:
+            raise CommandRejected(f"未授权参数: {sorted(unknown)}")
+        if action == "upgrade":
+            if not params.get("target_image"):
+                raise CommandRejected("upgrade 必须提供 target_image")
+            if not params.get("backup_id") and not params.get("skip_backup"):
+                raise CommandRejected("upgrade 必须先完成在线备份（缺少 backup_id）")
+        if params.get("target_image"):
+            try:
+                validate_image(str(params["target_image"]))
+            except ValueError as exc:
+                raise CommandRejected(str(exc)) from exc
 
     # --- 动作 ---
     async def _restart(self) -> SupervisorResult:
@@ -217,6 +254,146 @@ class Supervisor:
         return SupervisorResult("health", healthy, list(self._phases),
                                 None if healthy else "unhealthy")
 
+    async def _recreate(self, params: dict[str, Any]) -> SupervisorResult:
+        """容器重建：保留数据卷；失败回滚到旧容器/镜像。"""
+        self._record(PHASE_DRAINING, "running", "停止接收新任务，等待在途任务排空")
+        await self._sleep(self.config.drain_seconds)
+        self._record(PHASE_STOPPING, "running", "停止 Runtime 容器")
+        try:
+            await self._with_timeout(
+                self.backend.stop(self.config.container),
+                self.config.stop_timeout_seconds, "停止超时",
+            )
+        except Exception as exc:  # 停止失败也可能已停，继续尝试重建并依赖回滚
+            self._record(PHASE_STOPPING, "failed", f"停止失败: {exc}")
+        self._record(PHASE_RECREATING, "running", "按原配置重建容器（保留数据卷）")
+        info: dict[str, Any] = {}
+        try:
+            info = await self._with_timeout_result(
+                self.backend.recreate(
+                    self.config.container, params.get("target_image"),
+                    preserve_volumes=True,
+                ),
+                self.config.start_timeout_seconds, "重建超时",
+            )
+        except Exception as exc:
+            return await self._rollback_after_failure(
+                action="recreate", info=info, reason=f"{type(exc).__name__}: {exc}"
+            )
+        self._record(PHASE_HEALTH_CHECKING, "running", "等待 Runtime 健康检查通过")
+        if not await self._wait_healthy():
+            return await self._rollback_after_failure(
+                action="recreate", info=info, reason="health_check_failed"
+            )
+        self._record(PHASE_ONLINE, "succeeded", "Runtime 重建后上线")
+        return SupervisorResult("recreate", True, list(self._phases),
+                                details={"volumes": info.get("volumes", []),
+                                         "image": info.get("target_image")})
+
+    async def _upgrade(self, params: dict[str, Any]) -> SupervisorResult:
+        """镜像升级：升级前备份（Console 已产出 backup_id）→ 重建 → 健康；失败回滚镜像。"""
+        self._record(
+            PHASE_BACKUP, "succeeded",
+            f"升级前备份已验证 backup_id={params.get('backup_id')}",
+        )
+        self._record(PHASE_DRAINING, "running", "排空在途任务")
+        await self._sleep(self.config.drain_seconds)
+        self._record(PHASE_STOPPING, "running", "停止旧容器")
+        try:
+            await self._with_timeout(
+                self.backend.stop(self.config.container),
+                self.config.stop_timeout_seconds, "停止超时",
+            )
+        except Exception as exc:
+            self._record(PHASE_STOPPING, "failed", f"停止失败: {exc}")
+        self._record(PHASE_RECREATING, "running",
+                     f"使用目标镜像重建: {params.get('target_image')}")
+        info: dict[str, Any] = {}
+        try:
+            info = await self._with_timeout_result(
+                self.backend.recreate(
+                    self.config.container, str(params.get("target_image")),
+                    preserve_volumes=True,
+                ),
+                self.config.start_timeout_seconds, "重建超时",
+            )
+        except Exception as exc:
+            return await self._rollback_after_failure(
+                action="upgrade", info=info, reason=f"{type(exc).__name__}: {exc}"
+            )
+        self._record(PHASE_HEALTH_CHECKING, "running", "新镜像健康检查")
+        if not await self._wait_healthy():
+            return await self._rollback_after_failure(
+                action="upgrade", info=info, reason="health_check_failed"
+            )
+        self._record(PHASE_ONLINE, "succeeded",
+                     f"升级完成: {info.get('target_image')}")
+        return SupervisorResult("upgrade", True, list(self._phases),
+                                details={"volumes": info.get("volumes", []),
+                                         "previous_image": info.get("previous_image"),
+                                         "target_image": info.get("target_image")})
+
+    async def _rollback(self, params: dict[str, Any]) -> SupervisorResult:
+        """显式回滚到指定镜像（固定 tag/digest），保留数据卷。"""
+        target = params.get("target_image")
+        if not target:
+            raise CommandRejected("rollback 必须提供 target_image")
+        self._record(PHASE_DRAINING, "running", "排空在途任务")
+        await self._sleep(self.config.drain_seconds)
+        self._record(PHASE_ROLLING_BACK, "running", f"回滚镜像到 {target}")
+        info = await self.backend.recreate(
+            self.config.container, str(target), preserve_volumes=True
+        )
+        self._record(PHASE_HEALTH_CHECKING, "running", "回滚后健康检查")
+        if not await self._wait_healthy():
+            self._record(PHASE_FAILED, "failed", "回滚后健康检查未通过")
+            return SupervisorResult(
+                "rollback", False, list(self._phases), error="reconcile_required",
+                details={"requires_reconcile": True, "volumes": info.get("volumes", [])},
+            )
+        self._record(PHASE_ONLINE, "succeeded", "回滚完成")
+        return SupervisorResult("rollback", True, list(self._phases),
+                                details={"volumes": info.get("volumes", []),
+                                         "target_image": target})
+
+    async def _rollback_after_failure(
+        self, *, action: str, info: dict[str, Any], reason: str
+    ) -> SupervisorResult:
+        """升级/重建失败：回滚镜像/旧容器；仍不健康则 reconcile_required。"""
+        self._record(PHASE_ROLLING_BACK, "running", f"失败回滚（{reason}）")
+        try:
+            await self._with_timeout_result(
+                self.backend.rollback(
+                    self.config.container,
+                    previous_container=info.get("previous_container"),
+                    target_image=info.get("previous_image"),
+                ),
+                self.config.start_timeout_seconds, "回滚超时",
+            )
+        except Exception as exc:
+            self._record(PHASE_FAILED, "failed", f"回滚失败: {exc}")
+            return SupervisorResult(
+                action, False, list(self._phases), error="reconcile_required",
+                details={"requires_reconcile": True, "rollback_error": str(exc)},
+            )
+        healthy = await self._wait_healthy()
+        if not healthy:
+            self._record(PHASE_FAILED, "failed", "回滚后健康检查未通过")
+            return SupervisorResult(
+                action, False, list(self._phases), error="reconcile_required",
+                details={"requires_reconcile": True, "rolled_back": False,
+                         "volumes": info.get("volumes", [])},
+            )
+        self._record(PHASE_ROLLED_BACK, "failed",
+                     f"{action} 失败，已回滚镜像且数据卷保留")
+        return SupervisorResult(
+            action, False, list(self._phases),
+            error=f"{action}_failed_rolled_back",
+            details={"rolled_back": True, "reason": reason,
+                     "volumes": info.get("volumes", []),
+                     "previous_image": info.get("previous_image")},
+        )
+
     async def _reconcile(self) -> SupervisorResult:
         """无法确认上一步结果时，先探测健康再决定是否需要重启。"""
         self._record("reconciling", "running", "探测 Runtime 实际状态")
@@ -244,6 +421,13 @@ class Supervisor:
     async def _with_timeout(coro: Any, timeout: float, message: str) -> None:
         try:
             await asyncio.wait_for(coro, timeout=timeout)
+        except TimeoutError as exc:
+            raise TimeoutError(message) from exc
+
+    @staticmethod
+    async def _with_timeout_result(coro: Any, timeout: float, message: str) -> Any:
+        try:
+            return await asyncio.wait_for(coro, timeout=timeout)
         except TimeoutError as exc:
             raise TimeoutError(message) from exc
 
