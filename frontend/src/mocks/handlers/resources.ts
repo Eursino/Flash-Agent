@@ -51,7 +51,7 @@ function ifMatchCheck(request: Request, etag: string): Response | null {
 
 export const resourceHandlers = [
   // --- Nodes -----------------------------------------------------------------
-  http.get(`${API}/nodes`, guarded('node:view', async ({ requestId }, { request }) => {
+  http.get(`${API}/nodes`, guarded('nodes:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     const status = url.searchParams.get('status')
     const keyword = url.searchParams.get('keyword')?.toLowerCase()
@@ -65,13 +65,13 @@ export const resourceHandlers = [
     return ok(page, requestId)
   })),
 
-  http.get(`${API}/nodes/:id`, guarded('node:view', async ({ requestId }, { params }) => {
+  http.get(`${API}/nodes/:id`, guarded('nodes:read', async ({ requestId }, { params }) => {
     const node = nodes.find((n) => n.id === params.id)
     if (!node) return fail(404, 'NOT_FOUND', 'Node 不存在')
     return ok(node, requestId)
   })),
 
-  http.post(`${API}/nodes`, guarded('node:register', async (ctx, { request }) => {
+  http.post(`${API}/nodes`, guarded('nodes:write', async (ctx, { request }) => {
     const body = (await request.json()) as CreateNodeRequest
     if (!body.name?.trim()) return fail(422, 'VALIDATION_ERROR', 'Node 名称不能为空')
     if (nodes.some((n) => n.name === body.name.trim()))
@@ -96,7 +96,7 @@ export const resourceHandlers = [
     return ok(node, ctx.requestId)
   })),
 
-  http.post(`${API}/nodes/:id/enrollment-token`, guarded('node:register', async (ctx, { params }) => {
+  http.post(`${API}/nodes/:id/enrollment-token`, guarded('nodes:write', async (ctx, { params }) => {
     const node = nodes.find((n) => n.id === params.id)
     if (!node) return fail(404, 'NOT_FOUND', 'Node 不存在')
     const token = `fa-enroll-${uuid()}`
@@ -112,7 +112,7 @@ export const resourceHandlers = [
   })),
 
   // --- Runtimes ---------------------------------------------------------------
-  http.get(`${API}/runtimes`, guarded('runtime:view', async ({ requestId }, { request }) => {
+  http.get(`${API}/runtimes`, guarded('runtimes:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     const status = url.searchParams.get('status')
     const groupId = url.searchParams.get('group_id')
@@ -137,13 +137,13 @@ export const resourceHandlers = [
     return ok(page, requestId)
   })),
 
-  http.get(`${API}/runtimes/:id`, guarded('runtime:view', async ({ requestId }, { params }) => {
+  http.get(`${API}/runtimes/:id`, guarded('runtimes:read', async ({ requestId }, { params }) => {
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     return ok(rt, requestId)
   })),
 
-  http.post(`${API}/runtimes`, guarded('runtime:register', async (ctx, { request }) => {
+  http.post(`${API}/runtimes`, guarded('runtimes:write', async (ctx, { request }) => {
     const body = (await request.json()) as CreateRuntimeRequest
     const node = nodes.find((n) => n.id === body.node_id)
     if (!node) return fail(422, 'VALIDATION_ERROR', '必须选择有效 Node')
@@ -181,7 +181,7 @@ export const resourceHandlers = [
     return ok(rt, ctx.requestId)
   })),
 
-  http.delete(`${API}/runtimes/:id`, guarded('runtime:delete', async (ctx, { params }) => {
+  http.delete(`${API}/runtimes/:id`, guarded('runtimes:write', async (ctx, { params }) => {
     const idx = runtimes.findIndex((r) => r.id === params.id)
     if (idx < 0) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     const rt = runtimes[idx]
@@ -193,7 +193,7 @@ export const resourceHandlers = [
     return ok({ ok: true }, ctx.requestId)
   })),
 
-  http.post(`${API}/runtimes/:id/enrollment`, guarded('runtime:register', async (ctx, { params }) => {
+  http.post(`${API}/runtimes/:id/enrollment`, guarded('runtimes:write', async (ctx, { params }) => {
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     if (!hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', '超出角色资源范围')
@@ -210,13 +210,13 @@ export const resourceHandlers = [
   })),
 
   // --- Runtime Groups ----------------------------------------------------------
-  http.get(`${API}/runtime-groups`, guarded('runtime:view', async ({ requestId }, { request }) => {
+  http.get(`${API}/runtime-groups`, guarded('runtimes:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     const page = paginate(runtimeGroups, url, { sortFields: { name: (g) => g.name }, defaultSort: 'name' })
     return ok(page, requestId)
   })),
 
-  http.post(`${API}/runtime-groups`, guarded('runtime:register', async (ctx, { request }) => {
+  http.post(`${API}/runtime-groups`, guarded('runtimes:write', async (ctx, { request }) => {
     const body = (await request.json()) as CreateRuntimeGroupRequest
     if (!body.name?.trim()) return fail(422, 'VALIDATION_ERROR', '分组名称不能为空')
     if (runtimeGroups.some((g) => g.name === body.name.trim()))
@@ -237,7 +237,7 @@ export const resourceHandlers = [
     return ok(group, ctx.requestId)
   })),
 
-  http.delete(`${API}/runtime-groups/:id`, guarded('runtime:register', async (ctx, { params }) => {
+  http.delete(`${API}/runtime-groups/:id`, guarded('runtimes:write', async (ctx, { params }) => {
     const idx = runtimeGroups.findIndex((g) => g.id === params.id)
     if (idx < 0) return fail(404, 'NOT_FOUND', '分组不存在')
     const group = runtimeGroups[idx]
@@ -249,19 +249,19 @@ export const resourceHandlers = [
   })),
 
   // --- Provider Presets ---------------------------------------------------------
-  http.get(`${API}/provider-presets`, guarded('config:view', async ({ requestId }, { request }) => {
+  http.get(`${API}/provider-presets`, guarded('configs:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     const page = paginate(providers, url, { sortFields: { name: (p) => p.name, created_at: (p) => p.created_at }, defaultSort: 'name' })
     return ok(page, requestId)
   })),
 
-  http.get(`${API}/provider-presets/:id`, guarded('config:view', async ({ requestId }, { params }) => {
+  http.get(`${API}/provider-presets/:id`, guarded('configs:read', async ({ requestId }, { params }) => {
     const p = providers.find((x) => x.id === params.id)
     if (!p) return fail(404, 'NOT_FOUND', 'Provider 预设不存在')
     return ok(p, requestId)
   })),
 
-  http.post(`${API}/provider-presets`, guarded('config:edit', async (ctx, { request }) => {
+  http.post(`${API}/provider-presets`, guarded('configs:write', async (ctx, { request }) => {
     const body = (await request.json()) as ProviderPresetInput
     const errors = validateProviderForm(body)
     if (Object.keys(errors).length > 0)
@@ -283,7 +283,7 @@ export const resourceHandlers = [
     return ok(preset, ctx.requestId)
   })),
 
-  http.patch(`${API}/provider-presets/:id`, guarded('config:edit', async (ctx, { request, params }) => {
+  http.patch(`${API}/provider-presets/:id`, guarded('configs:write', async (ctx, { request, params }) => {
     const p = providers.find((x) => x.id === params.id)
     if (!p) return fail(404, 'NOT_FOUND', 'Provider 预设不存在')
     const conflict = ifMatchCheck(request, p.etag)
@@ -302,7 +302,7 @@ export const resourceHandlers = [
     return ok(p, ctx.requestId)
   })),
 
-  http.delete(`${API}/provider-presets/:id`, guarded('config:edit', async (ctx, { params }) => {
+  http.delete(`${API}/provider-presets/:id`, guarded('configs:write', async (ctx, { params }) => {
     const idx = providers.findIndex((x) => x.id === params.id)
     if (idx < 0) return fail(404, 'NOT_FOUND', 'Provider 预设不存在')
     const p = providers[idx]
@@ -313,7 +313,7 @@ export const resourceHandlers = [
     return ok({ ok: true }, ctx.requestId)
   })),
 
-  http.post(`${API}/provider-presets/:id\\:test-connection`, guarded('provider:test', async (ctx, { params }) => {
+  http.post(`${API}/provider-presets/:id\\:test-connection`, guarded('providers:read', async (ctx, { params }) => {
     const p = providers.find((x) => x.id === params.id)
     if (!p) return fail(404, 'NOT_FOUND', 'Provider 预设不存在')
     const okConn = p.health !== 'unsupported'
@@ -330,19 +330,19 @@ export const resourceHandlers = [
   })),
 
   // --- Profiles / Artifacts ------------------------------------------------------
-  http.get(`${API}/profiles`, guarded('config:view', async ({ requestId }, { request }) => {
+  http.get(`${API}/profiles`, guarded('configs:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     const page = paginate(profiles, url, { sortFields: { name: (p) => p.name }, defaultSort: 'name' })
     return ok(page, requestId)
   })),
 
-  http.get(`${API}/profiles/:id`, guarded('config:view', async ({ requestId }, { params }) => {
+  http.get(`${API}/profiles/:id`, guarded('configs:read', async ({ requestId }, { params }) => {
     const p = profiles.find((x) => x.id === params.id)
     if (!p) return fail(404, 'NOT_FOUND', 'Profile 不存在')
     return ok(p, requestId)
   })),
 
-  http.post(`${API}/profiles`, guarded('config:edit', async (ctx, { request }) => {
+  http.post(`${API}/profiles`, guarded('configs:write', async (ctx, { request }) => {
     const body = (await request.json()) as CreateProfileRequest
     if (!body.name?.trim() || !body.slug?.trim())
       return fail(422, 'VALIDATION_ERROR', '名称与 slug 不能为空')
@@ -364,7 +364,7 @@ export const resourceHandlers = [
     return ok(profile, ctx.requestId)
   })),
 
-  http.get(`${API}/profiles/:id/artifacts`, guarded('config:view', async ({ requestId }, { request, params }) => {
+  http.get(`${API}/profiles/:id/artifacts`, guarded('configs:read', async ({ requestId }, { request, params }) => {
     const url = new URL(request.url)
     const list = artifacts.filter((a) => a.profile_id === params.id)
     const page = paginate(list, url, {
@@ -374,7 +374,7 @@ export const resourceHandlers = [
     return ok(page, requestId)
   })),
 
-  http.post(`${API}/profiles/:id/artifacts`, guarded('config:edit', async (ctx, { request, params }) => {
+  http.post(`${API}/profiles/:id/artifacts`, guarded('configs:write', async (ctx, { request, params }) => {
     const profile = profiles.find((p) => p.id === params.id)
     if (!profile) return fail(404, 'NOT_FOUND', 'Profile 不存在')
     const body = (await request.json()) as CreateArtifactRequest
@@ -402,7 +402,7 @@ export const resourceHandlers = [
     return ok(artifact, ctx.requestId)
   })),
 
-  http.post(`${API}/profiles/:id/artifacts/:artifactId\\:publish`, guarded('config:publish', async (ctx, { params }) => {
+  http.post(`${API}/profiles/:id/artifacts/:artifactId\\:publish`, guarded('configs:publish', async (ctx, { params }) => {
     const artifact = artifacts.find((a) => a.id === params.artifactId && a.profile_id === params.id)
     if (!artifact) return fail(404, 'NOT_FOUND', '文档制品不存在')
     if (artifact.status !== 'draft') return fail(409, 'STATE', '仅草稿可发布')
@@ -412,19 +412,19 @@ export const resourceHandlers = [
   })),
 
   // --- MCP -----------------------------------------------------------------------
-  http.get(`${API}/mcp-servers`, guarded('config:view', async ({ requestId }, { request }) => {
+  http.get(`${API}/mcp-servers`, guarded('configs:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     const page = paginate(mcpServers, url, { sortFields: { name: (m) => m.name }, defaultSort: 'name' })
     return ok(page, requestId)
   })),
 
-  http.get(`${API}/mcp-servers/:id`, guarded('config:view', async ({ requestId }, { params }) => {
+  http.get(`${API}/mcp-servers/:id`, guarded('configs:read', async ({ requestId }, { params }) => {
     const m = mcpServers.find((x) => x.id === params.id)
     if (!m) return fail(404, 'NOT_FOUND', 'MCP Server 不存在')
     return ok(m, requestId)
   })),
 
-  http.post(`${API}/mcp-servers`, guarded('config:edit', async (ctx, { request }) => {
+  http.post(`${API}/mcp-servers`, guarded('configs:write', async (ctx, { request }) => {
     const body = (await request.json()) as McpServerInput
     const errors = validateMcpForm(body)
     if (Object.keys(errors).length > 0) return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
@@ -443,7 +443,7 @@ export const resourceHandlers = [
     return ok(server, ctx.requestId)
   })),
 
-  http.patch(`${API}/mcp-servers/:id`, guarded('config:edit', async (ctx, { request, params }) => {
+  http.patch(`${API}/mcp-servers/:id`, guarded('configs:write', async (ctx, { request, params }) => {
     const m = mcpServers.find((x) => x.id === params.id)
     if (!m) return fail(404, 'NOT_FOUND', 'MCP Server 不存在')
     const conflict = ifMatchCheck(request, m.etag)
@@ -463,7 +463,7 @@ export const resourceHandlers = [
     return ok(m, ctx.requestId)
   })),
 
-  http.delete(`${API}/mcp-servers/:id`, guarded('config:edit', async (ctx, { params }) => {
+  http.delete(`${API}/mcp-servers/:id`, guarded('configs:write', async (ctx, { params }) => {
     const idx = mcpServers.findIndex((x) => x.id === params.id)
     if (idx < 0) return fail(404, 'NOT_FOUND', 'MCP Server 不存在')
     const m = mcpServers[idx]
@@ -474,7 +474,7 @@ export const resourceHandlers = [
     return ok({ ok: true }, ctx.requestId)
   })),
 
-  http.post(`${API}/mcp-servers/:id\\:discover-tools`, guarded('config:edit', async (ctx, { params }) => {
+  http.post(`${API}/mcp-servers/:id\\:discover-tools`, guarded('configs:write', async (ctx, { params }) => {
     const m = mcpServers.find((x) => x.id === params.id)
     if (!m) return fail(404, 'NOT_FOUND', 'MCP Server 不存在')
     m.connection_status = 'connected'
@@ -483,7 +483,7 @@ export const resourceHandlers = [
     return ok({ tools: m.tools }, ctx.requestId)
   })),
 
-  http.post(`${API}/mcp-servers/:id/tools/:toolName\\:test`, guarded('provider:test', async (ctx, { params }) => {
+  http.post(`${API}/mcp-servers/:id/tools/:toolName\\:test`, guarded('providers:read', async (ctx, { params }) => {
     const m = mcpServers.find((x) => x.id === params.id)
     if (!m) return fail(404, 'NOT_FOUND', 'MCP Server 不存在')
     const toolName = decodeURIComponent(String(params.toolName))
@@ -510,19 +510,19 @@ export const resourceHandlers = [
   })),
 
   // --- Channels ---------------------------------------------------------------------
-  http.get(`${API}/channels`, guarded('config:view', async ({ requestId }, { request }) => {
+  http.get(`${API}/channels`, guarded('configs:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     const page = paginate(channels, url, { sortFields: { name: (c) => c.name }, defaultSort: 'name' })
     return ok(page, requestId)
   })),
 
-  http.get(`${API}/channels/:id`, guarded('config:view', async ({ requestId }, { params }) => {
+  http.get(`${API}/channels/:id`, guarded('configs:read', async ({ requestId }, { params }) => {
     const c = channels.find((x) => x.id === params.id)
     if (!c) return fail(404, 'NOT_FOUND', 'Channel 不存在')
     return ok(c, requestId)
   })),
 
-  http.post(`${API}/channels`, guarded('config:edit', async (ctx, { request }) => {
+  http.post(`${API}/channels`, guarded('configs:write', async (ctx, { request }) => {
     const body = (await request.json()) as ChannelInput
     const errors = validateChannelForm(body.name ?? '', body.settings)
     if (Object.keys(errors).length > 0) return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
@@ -540,7 +540,7 @@ export const resourceHandlers = [
     return ok(channel, ctx.requestId)
   })),
 
-  http.patch(`${API}/channels/:id`, guarded('config:edit', async (ctx, { request, params }) => {
+  http.patch(`${API}/channels/:id`, guarded('configs:write', async (ctx, { request, params }) => {
     const c = channels.find((x) => x.id === params.id)
     if (!c) return fail(404, 'NOT_FOUND', 'Channel 不存在')
     const conflict = ifMatchCheck(request, c.etag)
@@ -558,7 +558,7 @@ export const resourceHandlers = [
     return ok(c, ctx.requestId)
   })),
 
-  http.delete(`${API}/channels/:id`, guarded('config:edit', async (ctx, { params }) => {
+  http.delete(`${API}/channels/:id`, guarded('configs:write', async (ctx, { params }) => {
     const idx = channels.findIndex((x) => x.id === params.id)
     if (idx < 0) return fail(404, 'NOT_FOUND', 'Channel 不存在')
     const c = channels[idx]
@@ -570,19 +570,19 @@ export const resourceHandlers = [
   })),
 
   // --- Secrets（值只写不读回） ----------------------------------------------------------
-  http.get(`${API}/secrets`, guarded('config:view', async ({ requestId }, { request }) => {
+  http.get(`${API}/secrets`, guarded('configs:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     const page = paginate(secrets, url, { sortFields: { name: (s) => s.name }, defaultSort: 'name' })
     return ok(page, requestId)
   })),
 
-  http.get(`${API}/secrets/:id`, guarded('config:view', async ({ requestId }, { params }) => {
+  http.get(`${API}/secrets/:id`, guarded('configs:read', async ({ requestId }, { params }) => {
     const s = secrets.find((x) => x.id === params.id)
     if (!s) return fail(404, 'NOT_FOUND', 'Secret 不存在')
     return ok(s, requestId)
   })),
 
-  http.post(`${API}/secrets`, guarded('secret:manage', async (ctx, { request }) => {
+  http.post(`${API}/secrets`, guarded('secrets:read', async (ctx, { request }) => {
     const body = (await request.json()) as CreateSecretRequest
     const nameErr = validateSecretName(body.name ?? '')
     const valueErr = validateSecretValue(body.secret_value ?? '')
@@ -606,7 +606,7 @@ export const resourceHandlers = [
     return ok(meta, ctx.requestId)
   })),
 
-  http.post(`${API}/secrets/:id\\:rotate`, guarded('secret:manage', async (ctx, { request, params }) => {
+  http.post(`${API}/secrets/:id\\:rotate`, guarded('secrets:read', async (ctx, { request, params }) => {
     const s = secrets.find((x) => x.id === params.id)
     if (!s) return fail(404, 'NOT_FOUND', 'Secret 不存在')
     const body = (await request.json()) as RotateSecretRequest
@@ -619,7 +619,7 @@ export const resourceHandlers = [
     return ok(s, ctx.requestId)
   })),
 
-  http.delete(`${API}/secrets/:id`, guarded('secret:manage', async (ctx, { params }) => {
+  http.delete(`${API}/secrets/:id`, guarded('secrets:read', async (ctx, { params }) => {
     const idx = secrets.findIndex((x) => x.id === params.id)
     if (idx < 0) return fail(404, 'NOT_FOUND', 'Secret 不存在')
     const s = secrets[idx]

@@ -80,7 +80,7 @@ function openDetail(row: NodeInfo): void {
 // --- 节点操作（离线禁止） ---
 const confirmVisible = ref(false)
 const opTarget = ref<NodeInfo | null>(null)
-const canOperate = computed(() => auth.hasPermission('runtime:operate'))
+const canOperate = computed(() => auth.hasPermission('runtimes:operate'))
 function operable(n: NodeInfo): boolean {
   return n.status === 'online' || n.status === 'degraded'
 }
@@ -112,7 +112,7 @@ async function onConfirm(payload: { reason: string }): Promise<void> {
         <h2 class="fa-page-title">Node / Supervisor</h2>
         <p class="fa-page-desc">节点登记、心跳与容量概览；离线节点禁止操作</p>
       </div>
-      <el-button v-if="auth.hasPermission('node:register')" type="primary" :icon="'Plus'" @click="createVisible = true">
+      <el-button v-if="auth.hasPermission('nodes:write')" type="primary" :icon="'Plus'" @click="createVisible = true">
         登记节点
       </el-button>
     </div>
@@ -161,7 +161,7 @@ async function onConfirm(payload: { reason: string }): Promise<void> {
             <template #default="{ row }">
               <el-button link type="primary" size="small" @click="openDetail((row as NodeInfo))">详情</el-button>
               <el-button
-                v-if="auth.hasPermission('node:register')"
+                v-if="auth.hasPermission('nodes:write')"
                 link
                 type="primary"
                 size="small"

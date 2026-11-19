@@ -21,7 +21,7 @@ import type {
 } from '@/api/types'
 
 const auth = useAuthStore()
-const canRun = auth.hasPermission('test:run')
+const canRun = auth.hasPermission('tests:write')
 
 const LEVELS: TestLevel[] = ['health', 'provider', 'mcp', 'agent_e2e', 'release_smoke']
 const MODE_LABELS: Record<RunnerMode, string> = {

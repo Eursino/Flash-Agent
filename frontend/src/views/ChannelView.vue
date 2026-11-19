@@ -25,7 +25,7 @@ import type {
 } from '@/api/types'
 
 const auth = useAuthStore()
-const canEdit = auth.hasPermission('config:edit')
+const canEdit = auth.hasPermission('configs:write')
 
 const CONNECTION_DISPLAY: Record<ChannelConnectionStatus, { label: string; tag: 'success' | 'danger' | 'primary' | 'info' }> = {
   connected: { label: '已连接', tag: 'success' },

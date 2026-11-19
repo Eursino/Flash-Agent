@@ -41,7 +41,7 @@ export const adminHandlers = [
   // ---- 用户与角色（UI-17，仅 system_admin） ----
   http.get(
     `${API}/users`,
-    guarded('user:manage', async (ctx, { request }) => {
+    guarded('users:read', async (ctx, { request }) => {
       const url = new URL(request.url)
       const keyword = (url.searchParams.get('keyword') ?? '').toLowerCase()
       const status = url.searchParams.get('status') ?? ''
@@ -59,7 +59,7 @@ export const adminHandlers = [
   ),
   http.post(
     `${API}/users`,
-    guarded('user:manage', async (ctx, { request }) => {
+    guarded('users:read', async (ctx, { request }) => {
       const body = (await request.json()) as CreateUserRequest
       if (!body.username || body.username.trim().length < 3) {
         return fail(422, 'VALIDATION_ERROR', '用户名至少 3 个字符')
@@ -88,7 +88,7 @@ export const adminHandlers = [
   ),
   http.patch(
     `${API}/users/:id`,
-    guarded('user:manage', async (ctx, { params, request }) => {
+    guarded('users:read', async (ctx, { params, request }) => {
       const user = users.find((u) => u.id === params.id)
       if (!user) return fail(404, 'NOT_FOUND', '用户不存在')
       const body = (await request.json()) as PatchUserRequest
@@ -121,7 +121,7 @@ export const adminHandlers = [
   // ---- 审计（UI-18；SEC-005：无删除/修改接口） ----
   http.get(
     `${API}/audit-events`,
-    guarded('audit:view', async (ctx, { request }) => {
+    guarded('audit:read', async (ctx, { request }) => {
       const url = new URL(request.url)
       const q: AuditQuery = {
         actor_id: url.searchParams.get('actor_id') ?? undefined,
@@ -156,7 +156,7 @@ export const adminHandlers = [
   // ---- 备份（UI-18；创建仅 system_admin，查看 auditor+） ----
   http.get(
     `${API}/backups`,
-    guarded('backup:view', async (ctx, { request }) => {
+    guarded('backups:read', async (ctx, { request }) => {
       const url = new URL(request.url)
       return ok(
         paginate(backups, url, {
@@ -169,7 +169,7 @@ export const adminHandlers = [
   ),
   http.post(
     `${API}/backups`,
-    guarded('backup:create', async (ctx) => {
+    guarded('backups:write', async (ctx) => {
       const started = nowIso()
       const checksum = await sha256Hex(`backup:${started}`)
       const backup: Backup = {
@@ -189,7 +189,7 @@ export const adminHandlers = [
   ),
   http.post(
     `${API}/backups/:id\\:restore`,
-    guarded('backup:create', async (ctx, { params }) => {
+    guarded('backups:write', async (ctx, { params }) => {
       const backup = backups.find((b) => b.id === params.id)
       if (!backup) return fail(404, 'NOT_FOUND', '备份不存在')
       if (backup.status !== 'succeeded' && backup.status !== 'restored') {
@@ -208,7 +208,7 @@ export const adminHandlers = [
   // ---- 总览（UI-02）[EXT]：聚合端点，数值全部派生自同一 Mock 状态 ----
   http.get(
     `${API}/overview`,
-    guarded('overview:view', async (ctx) => {
+    guarded('runtimes:read', async (ctx) => {
       operations.forEach((o) => {
         advanceOperation(o)
         applyOperationSideEffects(o)
@@ -255,7 +255,7 @@ export const adminHandlers = [
   // ---- 角色权限矩阵（UI-17 展示用）[EXT]：只读元数据 ----
   http.get(
     `${API}/demo/roles`,
-    guarded('user:manage', async (ctx) => {
+    guarded('users:read', async (ctx) => {
       const roles = VALID_ROLES.map((role) => ({
         role,
         label: ROLE_LABELS[role],

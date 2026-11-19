@@ -193,7 +193,7 @@ export function applyOperationSideEffects(op: Operation): void {
 
 export const configHandlers = [
   // --- 模板 -----------------------------------------------------------------
-  http.get(`${API}/config-templates`, guarded('config:view', async ({ requestId }, { request }) => {
+  http.get(`${API}/config-templates`, guarded('configs:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     const scopeType = url.searchParams.get('scope_type')
     const page = paginate(configTemplates, url, {
@@ -204,14 +204,14 @@ export const configHandlers = [
     return ok(page, requestId)
   })),
 
-  http.get(`${API}/config-templates/:id`, guarded('config:view', async ({ requestId }, { params }) => {
+  http.get(`${API}/config-templates/:id`, guarded('configs:read', async ({ requestId }, { params }) => {
     const t = configTemplates.find((x) => x.id === params.id)
     if (!t) return fail(404, 'NOT_FOUND', '配置模板不存在')
     return ok(t, requestId)
   })),
 
   // --- 版本 -----------------------------------------------------------------
-  http.get(`${API}/config-versions`, guarded('config:view', async ({ requestId }, { request }) => {
+  http.get(`${API}/config-versions`, guarded('configs:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     const templateId = url.searchParams.get('template_id')
     const status = url.searchParams.get('status')
@@ -223,13 +223,13 @@ export const configHandlers = [
     return ok(page, requestId)
   })),
 
-  http.get(`${API}/config-versions/:id`, guarded('config:view', async ({ requestId }, { params }) => {
+  http.get(`${API}/config-versions/:id`, guarded('configs:read', async ({ requestId }, { params }) => {
     const v = configVersions.find((x) => x.id === params.id)
     if (!v) return fail(404, 'NOT_FOUND', '配置版本不存在')
     return ok(v, requestId)
   })),
 
-  http.post(`${API}/config-versions`, guarded('config:edit', async (ctx, { request }) => {
+  http.post(`${API}/config-versions`, guarded('configs:write', async (ctx, { request }) => {
     const body = (await request.json()) as CreateConfigVersionRequest
     const tpl = configTemplates.find((t) => t.id === body.template_id)
     if (!tpl) return fail(422, 'VALIDATION_ERROR', '模板不存在')
@@ -262,7 +262,7 @@ export const configHandlers = [
     return ok(version, ctx.requestId)
   })),
 
-  http.patch(`${API}/config-versions/:id`, guarded('config:edit', async (ctx, { request, params }) => {
+  http.patch(`${API}/config-versions/:id`, guarded('configs:write', async (ctx, { request, params }) => {
     const v = configVersions.find((x) => x.id === params.id)
     if (!v) return fail(404, 'NOT_FOUND', '配置版本不存在')
     if (v.status !== 'draft') return fail(409, 'STATE', '仅草稿可编辑')
@@ -281,7 +281,7 @@ export const configHandlers = [
     return ok(v, ctx.requestId)
   })),
 
-  http.post(`${API}/config-versions/:id\\:validate`, guarded('config:validate', async (ctx, { params }) => {
+  http.post(`${API}/config-versions/:id\\:validate`, guarded('configs:write', async (ctx, { params }) => {
     const v = configVersions.find((x) => x.id === params.id)
     if (!v) return fail(404, 'NOT_FOUND', '配置版本不存在')
     const errors = validateConfigBody(v.body)
@@ -302,7 +302,7 @@ export const configHandlers = [
     }, ctx.requestId)
   })),
 
-  http.post(`${API}/config-versions/:id\\:publish`, guarded('config:publish', async (ctx, { request, params }) => {
+  http.post(`${API}/config-versions/:id\\:publish`, guarded('configs:publish', async (ctx, { request, params }) => {
     const v = configVersions.find((x) => x.id === params.id)
     if (!v) return fail(404, 'NOT_FOUND', '配置版本不存在')
     if (v.status !== 'validated') return fail(409, 'STATE', '仅已校验版本可发布（draft → validated → published）')
@@ -338,7 +338,7 @@ export const configHandlers = [
   })),
 
   // --- Runtime 级应用 / 回滚 ----------------------------------------------------
-  http.post(`${API}/runtimes/:id/config\\:apply`, guarded('config:publish', async (ctx, { request, params }) => {
+  http.post(`${API}/runtimes/:id/config\\:apply`, guarded('configs:publish', async (ctx, { request, params }) => {
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     if (!hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', '超出角色资源范围')
@@ -369,7 +369,7 @@ export const configHandlers = [
     return ok(op, ctx.requestId)
   })),
 
-  http.post(`${API}/runtimes/:id/config\\:rollback`, guarded('config:publish', async (ctx, { request, params }) => {
+  http.post(`${API}/runtimes/:id/config\\:rollback`, guarded('configs:publish', async (ctx, { request, params }) => {
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     if (!hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', '超出角色资源范围')
@@ -387,7 +387,7 @@ export const configHandlers = [
   })),
 
   // --- desired/applied diff 与 effective ------------------------------------------
-  http.get(`${API}/runtimes/:id/config\\:diff`, guarded('config:view', async ({ requestId }, { params }) => {
+  http.get(`${API}/runtimes/:id/config\\:diff`, guarded('configs:read', async ({ requestId }, { params }) => {
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     const desired = configVersions.find((v) => v.id === rt.desired_version_id) ?? null
@@ -418,14 +418,14 @@ export const configHandlers = [
     }, requestId)
   })),
 
-  http.get(`${API}/runtimes/:id/config\\:effective`, guarded('config:view', async ({ requestId }, { params }) => {
+  http.get(`${API}/runtimes/:id/config\\:effective`, guarded('configs:read', async ({ requestId }, { params }) => {
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     return ok({ runtime_id: rt.id, entries: buildEffective(rt.id) }, requestId)
   })),
 
   // --- 发布前预览：差异 + 影响范围 + 变更类型（UI-13，[EXT]） ---------------------
-  http.post(`${API}/config-versions/:id\\:preview`, guarded('config:view', async (ctx, { request, params }) => {
+  http.post(`${API}/config-versions/:id\\:preview`, guarded('configs:read', async (ctx, { request, params }) => {
     const v = configVersions.find((x) => x.id === params.id)
     if (!v) return fail(404, 'NOT_FOUND', '配置版本不存在')
     const body = (await request.json()) as { target_runtime_ids?: string[]; group_id?: string }
@@ -457,11 +457,11 @@ export const configHandlers = [
   })),
 
   // --- Runner 策略：全局 + Runtime 覆盖（UI-12） ---------------------------------
-  http.get(`${API}/runner-policy/global`, guarded('config:view', async ({ requestId }) => {
+  http.get(`${API}/runner-policy/global`, guarded('configs:read', async ({ requestId }) => {
     return ok(runnerPolicyGlobal, requestId)
   })),
 
-  http.put(`${API}/runner-policy/global`, guarded('config:edit', async (ctx, { request }) => {
+  http.put(`${API}/runner-policy/global`, guarded('configs:write', async (ctx, { request }) => {
     const policy = (await request.json()) as RunnerPolicy
     const errors = validateRunnerPolicy(policy)
     if (Object.keys(errors).length > 0)
@@ -471,13 +471,13 @@ export const configHandlers = [
     return ok(runnerPolicyGlobal, ctx.requestId)
   })),
 
-  http.get(`${API}/runtimes/:id/runner-policy`, guarded('config:view', async ({ requestId }, { params }) => {
+  http.get(`${API}/runtimes/:id/runner-policy`, guarded('configs:read', async ({ requestId }, { params }) => {
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     return ok(runnerOverrides.get(rt.id) ?? null, requestId)
   })),
 
-  http.put(`${API}/runtimes/:id/runner-policy`, guarded('config:edit', async (ctx, { request, params }) => {
+  http.put(`${API}/runtimes/:id/runner-policy`, guarded('configs:write', async (ctx, { request, params }) => {
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     if (!hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', '超出角色资源范围')
@@ -490,7 +490,7 @@ export const configHandlers = [
     return ok(policy, ctx.requestId)
   })),
 
-  http.delete(`${API}/runtimes/:id/runner-policy`, guarded('config:edit', async (ctx, { params }) => {
+  http.delete(`${API}/runtimes/:id/runner-policy`, guarded('configs:write', async (ctx, { params }) => {
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     if (!hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', '超出角色资源范围')

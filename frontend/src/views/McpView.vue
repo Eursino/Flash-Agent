@@ -13,8 +13,8 @@ import PageState from '@/components/PageState.vue'
 import type { McpServer, McpServerInput, McpSettings, McpTool, McpToolTestResult, Page, RiskLevel, SecretMeta } from '@/api/types'
 
 const auth = useAuthStore()
-const canEdit = auth.hasPermission('config:edit')
-const canTest = auth.hasPermission('provider:test')
+const canEdit = auth.hasPermission('configs:write')
+const canTest = auth.hasPermission('providers:read')
 
 const RISK_LABEL: Record<RiskLevel, string> = {
   read_only: '只读',

@@ -11,7 +11,7 @@ import PageState from '@/components/PageState.vue'
 import type { RunnerMode, RunnerPolicy, RuntimeInfo } from '@/api/types'
 
 const auth = useAuthStore()
-const canEdit = auth.hasPermission('config:edit')
+const canEdit = auth.hasPermission('configs:write')
 
 const MODE_LABELS: Record<RunnerMode, string> = {
   direct: 'Direct（单轮直答，无工具）',

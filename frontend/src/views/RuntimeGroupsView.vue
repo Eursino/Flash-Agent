@@ -80,7 +80,7 @@ async function remove(row: RuntimeGroup): Promise<void> {
         <p class="fa-page-desc">资源组用于配置模板继承与角色授权范围</p>
       </div>
       <el-button
-        v-if="auth.hasPermission('runtime:register')"
+        v-if="auth.hasPermission('runtimes:write')"
         type="primary"
         :icon="'Plus'"
         @click="createVisible = true"
@@ -104,7 +104,7 @@ async function remove(row: RuntimeGroup): Promise<void> {
           <el-table-column label="创建时间" width="170">
             <template #default="{ row }">{{ formatDateTime(row.created_at) }}</template>
           </el-table-column>
-          <el-table-column v-if="auth.hasPermission('runtime:delete')" label="操作" width="90">
+          <el-table-column v-if="auth.hasPermission('runtimes:write')" label="操作" width="90">
             <template #default="{ row }">
               <el-button link type="danger" size="small" @click="remove((row as RuntimeGroup))">删除</el-button>
             </template>

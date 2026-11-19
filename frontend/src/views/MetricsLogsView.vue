@@ -12,7 +12,7 @@ import PageState from '@/components/PageState.vue'
 import type { LogLevel, LogsResponse, MetricsResponse, RuntimeInfo } from '@/api/types'
 
 const auth = useAuthStore()
-const canView = auth.hasPermission('metrics:view')
+const canView = auth.hasPermission('metrics:read')
 
 const runtimes = ref<RuntimeInfo[]>([])
 const runtimeId = ref('')
@@ -114,7 +114,7 @@ onMounted(async () => {
       </div>
     </div>
 
-    <el-alert v-if="!canView" type="warning" title="当前角色无指标查看权限（metrics:view）" :closable="false" />
+    <el-alert v-if="!canView" type="warning" title="当前角色无指标查看权限（metrics:read）" :closable="false" />
     <template v-else>
       <div class="fa-toolbar">
         <el-select v-model="runtimeId" filterable placeholder="选择 Runtime" style="width: 240px">

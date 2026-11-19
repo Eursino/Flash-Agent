@@ -20,7 +20,7 @@ const idempotencyStore = new Map<string, string>()
 
 export const opsHandlers = [
   // --- Operations -------------------------------------------------------------
-  http.get(`${API}/operations`, guarded('operation:view', async ({ requestId }, { request }) => {
+  http.get(`${API}/operations`, guarded('runtimes:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     for (const op of operations) {
       advanceOperation(op)
@@ -42,7 +42,7 @@ export const opsHandlers = [
     return ok(page, requestId)
   })),
 
-  http.get(`${API}/operations/:id`, guarded('operation:view', async ({ requestId }, { params }) => {
+  http.get(`${API}/operations/:id`, guarded('runtimes:read', async ({ requestId }, { params }) => {
     const op = operations.find((o) => o.id === params.id)
     if (!op) return fail(404, 'NOT_FOUND', '操作不存在')
     advanceOperation(op)
@@ -50,7 +50,7 @@ export const opsHandlers = [
     return ok(op, requestId)
   })),
 
-  http.post(`${API}/runtimes/:id/operations`, guarded('runtime:operate', async (ctx, { request, params }) => {
+  http.post(`${API}/runtimes/:id/operations`, guarded('runtimes:operate', async (ctx, { request, params }) => {
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     if (!hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', '超出角色资源范围')
@@ -97,7 +97,7 @@ export const opsHandlers = [
     return ok(op, ctx.requestId)
   })),
 
-  http.post(`${API}/nodes/:id/operations`, guarded('runtime:operate', async (ctx, { request, params }) => {
+  http.post(`${API}/nodes/:id/operations`, guarded('runtimes:operate', async (ctx, { request, params }) => {
     const node = nodes.find((n) => n.id === params.id)
     if (!node) return fail(404, 'NOT_FOUND', 'Node 不存在')
     const body = (await request.json()) as CreateOperationRequest
@@ -138,7 +138,7 @@ export const opsHandlers = [
   })),
 
   // --- Tests --------------------------------------------------------------------
-  http.get(`${API}/tests`, guarded('test:view', async ({ requestId }, { request }) => {
+  http.get(`${API}/tests`, guarded('tests:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     for (const t of tests) advanceTest(t)
     const runtimeId = url.searchParams.get('runtime_id')
@@ -155,14 +155,14 @@ export const opsHandlers = [
     return ok(page, requestId)
   })),
 
-  http.get(`${API}/tests/:id`, guarded('test:view', async ({ requestId }, { params }) => {
+  http.get(`${API}/tests/:id`, guarded('tests:read', async ({ requestId }, { params }) => {
     const t = tests.find((x) => x.id === params.id)
     if (!t) return fail(404, 'NOT_FOUND', '测试不存在')
     advanceTest(t)
     return ok(t, requestId)
   })),
 
-  http.post(`${API}/runtimes/:id/tests`, guarded('test:run', async (ctx, { request, params }) => {
+  http.post(`${API}/runtimes/:id/tests`, guarded('tests:write', async (ctx, { request, params }) => {
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     if (!hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', '超出角色资源范围')
@@ -200,7 +200,7 @@ export const opsHandlers = [
     return ok(test, ctx.requestId)
   })),
 
-  http.post(`${API}/tests/:id\\:cancel`, guarded('test:run', async (ctx, { params }) => {
+  http.post(`${API}/tests/:id\\:cancel`, guarded('tests:write', async (ctx, { params }) => {
     const t = tests.find((x) => x.id === params.id)
     if (!t) return fail(404, 'NOT_FOUND', '测试不存在')
     if (t.status !== 'queued' && t.status !== 'running')
@@ -213,7 +213,7 @@ export const opsHandlers = [
   })),
 
   // --- Metrics ---------------------------------------------------------------------
-  http.get(`${API}/runtimes/:id/metrics`, guarded('metrics:view', async ({ requestId }, { request, params }) => {
+  http.get(`${API}/runtimes/:id/metrics`, guarded('metrics:read', async ({ requestId }, { request, params }) => {
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     const url = new URL(request.url)
@@ -247,7 +247,7 @@ export const opsHandlers = [
   })),
 
   // --- Logs（纯文本、已脱敏） -----------------------------------------------------------
-  http.get(`${API}/runtimes/:id/logs`, guarded('metrics:view', async ({ requestId }, { request, params }) => {
+  http.get(`${API}/runtimes/:id/logs`, guarded('metrics:read', async ({ requestId }, { request, params }) => {
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     const url = new URL(request.url)

@@ -47,64 +47,64 @@ describe('角色权限矩阵（§3.1）', () => {
   it('viewer 只有只读权限，无任何写权限', () => {
     const viewer = ROLE_PERMISSIONS.viewer
     for (const p of viewer) expect(p.endsWith(':view')).toBe(true)
-    expect(viewer).not.toContain('config:edit')
-    expect(viewer).not.toContain('runtime:operate')
-    expect(viewer).not.toContain('user:manage')
+    expect(viewer).not.toContain('configs:write')
+    expect(viewer).not.toContain('runtimes:operate')
+    expect(viewer).not.toContain('users:read')
   })
 
   it('auditor 可看审计/备份但不能管理用户或密钥', () => {
-    expect(ROLE_PERMISSIONS.auditor).toContain('audit:view')
-    expect(ROLE_PERMISSIONS.auditor).toContain('backup:view')
-    expect(ROLE_PERMISSIONS.auditor).not.toContain('user:manage')
-    expect(ROLE_PERMISSIONS.auditor).not.toContain('secret:manage')
-    expect(ROLE_PERMISSIONS.auditor).not.toContain('config:edit')
+    expect(ROLE_PERMISSIONS.auditor).toContain('audit:read')
+    expect(ROLE_PERMISSIONS.auditor).toContain('backups:read')
+    expect(ROLE_PERMISSIONS.auditor).not.toContain('users:read')
+    expect(ROLE_PERMISSIONS.auditor).not.toContain('secrets:read')
+    expect(ROLE_PERMISSIONS.auditor).not.toContain('configs:write')
   })
 
   it('tester 可执行测试但不能发布配置', () => {
-    expect(ROLE_PERMISSIONS.tester).toContain('test:run')
-    expect(ROLE_PERMISSIONS.tester).toContain('test:view')
-    expect(ROLE_PERMISSIONS.tester).not.toContain('config:publish')
+    expect(ROLE_PERMISSIONS.tester).toContain('tests:write')
+    expect(ROLE_PERMISSIONS.tester).toContain('tests:read')
+    expect(ROLE_PERMISSIONS.tester).not.toContain('configs:publish')
   })
 
   it('config_editor 可编辑/校验但不能发布（发布需 runtime_admin 以上）', () => {
-    expect(ROLE_PERMISSIONS.config_editor).toContain('config:edit')
-    expect(ROLE_PERMISSIONS.config_editor).toContain('config:validate')
-    expect(ROLE_PERMISSIONS.config_editor).not.toContain('config:publish')
+    expect(ROLE_PERMISSIONS.config_editor).toContain('configs:write')
+    expect(ROLE_PERMISSIONS.config_editor).toContain('configs:write')
+    expect(ROLE_PERMISSIONS.config_editor).not.toContain('configs:publish')
   })
 
   it('runtime_admin 可注册/操作 Runtime 与发布配置，但不管用户/密钥/审计', () => {
-    expect(ROLE_PERMISSIONS.runtime_admin).toContain('runtime:register')
-    expect(ROLE_PERMISSIONS.runtime_admin).toContain('runtime:operate')
-    expect(ROLE_PERMISSIONS.runtime_admin).toContain('config:publish')
-    expect(ROLE_PERMISSIONS.runtime_admin).not.toContain('user:manage')
-    expect(ROLE_PERMISSIONS.runtime_admin).not.toContain('secret:manage')
-    expect(ROLE_PERMISSIONS.runtime_admin).not.toContain('audit:view')
+    expect(ROLE_PERMISSIONS.runtime_admin).toContain('runtimes:write')
+    expect(ROLE_PERMISSIONS.runtime_admin).toContain('runtimes:operate')
+    expect(ROLE_PERMISSIONS.runtime_admin).toContain('configs:publish')
+    expect(ROLE_PERMISSIONS.runtime_admin).not.toContain('users:read')
+    expect(ROLE_PERMISSIONS.runtime_admin).not.toContain('secrets:read')
+    expect(ROLE_PERMISSIONS.runtime_admin).not.toContain('audit:read')
   })
 })
 
 describe('expandPermissions / hasPermission', () => {
   it('多角色绑定取并集且去重', () => {
     const perms = expandPermissions([binding('viewer'), binding('tester')])
-    expect(perms).toContain('test:run')
-    expect(perms).toContain('overview:view')
+    expect(perms).toContain('tests:write')
+    expect(perms).toContain('runtimes:read')
     expect(new Set(perms).size).toBe(perms.length)
   })
 
   it('空角色列表 → 无权限', () => {
     expect(expandPermissions([])).toEqual([])
-    expect(hasPermission(userWith(), 'overview:view')).toBe(false)
+    expect(hasPermission(userWith(), 'runtimes:read')).toBe(false)
   })
 
   it('null 用户一律拒绝', () => {
-    expect(hasPermission(null, 'overview:view')).toBe(false)
-    expect(canAccessRoute(null, ['overview:view'])).toBe(false)
+    expect(hasPermission(null, 'runtimes:read')).toBe(false)
+    expect(canAccessRoute(null, ['runtimes:read'])).toBe(false)
     expect(hasRuntimeScope(null, { id: 'r1', group_ids: [] })).toBe(false)
   })
 
   it('任一角色绑定命中即拥有权限', () => {
     const u = userWith(binding('viewer'), binding('auditor'))
-    expect(hasPermission(u, 'audit:view')).toBe(true)
-    expect(hasPermission(u, 'user:manage')).toBe(false)
+    expect(hasPermission(u, 'audit:read')).toBe(true)
+    expect(hasPermission(u, 'users:read')).toBe(false)
   })
 })
 
@@ -116,8 +116,8 @@ describe('canAccessRoute（路由 meta 权限）', () => {
 
   it('满足其一即可进入', () => {
     const u = userWith(binding('tester'))
-    expect(canAccessRoute(u, ['test:view', 'user:manage'])).toBe(true)
-    expect(canAccessRoute(u, ['user:manage', 'secret:manage'])).toBe(false)
+    expect(canAccessRoute(u, ['tests:read', 'users:read'])).toBe(true)
+    expect(canAccessRoute(u, ['users:read', 'secrets:read'])).toBe(false)
   })
 })
 
@@ -142,20 +142,20 @@ describe('资源范围校验（global / runtime_group / runtime）', () => {
 
   it('canOperateRuntime = 权限 ∧ 范围', () => {
     const scoped = userWith(binding('runtime_admin', 'runtime_group', 'g-a'))
-    expect(canOperateRuntime(scoped, runtime, 'runtime:operate')).toBe(true)
-    expect(canOperateRuntime(scoped, { id: 'rt-9', group_ids: [] }, 'runtime:operate')).toBe(false)
+    expect(canOperateRuntime(scoped, runtime, 'runtimes:operate')).toBe(true)
+    expect(canOperateRuntime(scoped, { id: 'rt-9', group_ids: [] }, 'runtimes:operate')).toBe(false)
     // 有范围但无权限（viewer 绑定到组）
     const readOnly = userWith(binding('viewer', 'runtime_group', 'g-a'))
-    expect(canOperateRuntime(readOnly, runtime, 'runtime:operate')).toBe(false)
-    expect(canOperateRuntime(readOnly, runtime, 'runtime:view')).toBe(true)
+    expect(canOperateRuntime(readOnly, runtime, 'runtimes:operate')).toBe(false)
+    expect(canOperateRuntime(readOnly, runtime, 'runtimes:read')).toBe(true)
   })
 })
 
 describe('filterMenuByPermissions（菜单过滤）', () => {
   const routes = [
-    { name: 'overview', meta: { permissions: ['overview:view'] as const } },
-    { name: 'users', meta: { permissions: ['user:manage'] as const } },
-    { name: 'secrets', meta: { permissions: ['secret:manage'] as const } },
+    { name: 'overview', meta: { permissions: ['runtimes:read'] as const } },
+    { name: 'users', meta: { permissions: ['users:read'] as const } },
+    { name: 'secrets', meta: { permissions: ['secrets:read'] as const } },
     { name: 'public-page' },
   ]
 

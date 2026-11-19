@@ -33,44 +33,44 @@ const groups: MenuGroup[] = [
     title: '运行时管理',
     icon: 'Monitor',
     items: [
-      { path: '/runtimes', title: 'Runtime 列表', permission: 'runtime:view', icon: 'Cpu' },
-      { path: '/runtime-groups', title: 'Runtime 分组', permission: 'runtime:view', icon: 'Collection' },
-      { path: '/nodes', title: 'Node / Supervisor', permission: 'node:view', icon: 'Box' },
+      { path: '/runtimes', title: 'Runtime 列表', permission: 'runtimes:read', icon: 'Cpu' },
+      { path: '/runtime-groups', title: 'Runtime 分组', permission: 'runtimes:read', icon: 'Collection' },
+      { path: '/nodes', title: 'Node / Supervisor', permission: 'nodes:read', icon: 'Box' },
     ],
   },
   {
     title: '配置中心',
     icon: 'Setting',
     items: [
-      { path: '/providers', title: '模型 Provider', permission: 'config:view', icon: 'Connection' },
-      { path: '/profiles', title: 'Profile / SOUL / Skill', permission: 'config:view', icon: 'Document' },
-      { path: '/mcp', title: 'MCP 管理', permission: 'config:view', icon: 'Tools' },
-      { path: '/channels', title: '企微 Channel', permission: 'config:view', icon: 'ChatDotRound' },
-      { path: '/memory-session', title: 'Session / Memory', permission: 'config:view', icon: 'Notebook' },
-      { path: '/runner-policy', title: 'Flash Runner 策略', permission: 'config:view', icon: 'Odometer' },
-      { path: '/config-publish', title: '配置发布中心', permission: 'config:view', icon: 'Upload' },
+      { path: '/providers', title: '模型 Provider', permission: 'configs:read', icon: 'Connection' },
+      { path: '/profiles', title: 'Profile / SOUL / Skill', permission: 'configs:read', icon: 'Document' },
+      { path: '/mcp', title: 'MCP 管理', permission: 'configs:read', icon: 'Tools' },
+      { path: '/channels', title: '企微 Channel', permission: 'configs:read', icon: 'ChatDotRound' },
+      { path: '/memory-session', title: 'Session / Memory', permission: 'configs:read', icon: 'Notebook' },
+      { path: '/runner-policy', title: 'Flash Runner 策略', permission: 'configs:read', icon: 'Odometer' },
+      { path: '/config-publish', title: '配置发布中心', permission: 'configs:read', icon: 'Upload' },
     ],
   },
   {
     title: '测试中心',
     icon: 'Aim',
-    items: [{ path: '/tests', title: 'Agent 测试（L1～L5）', permission: 'test:view', icon: 'VideoPlay' }],
+    items: [{ path: '/tests', title: 'Agent 测试（L1～L5）', permission: 'tests:read', icon: 'VideoPlay' }],
   },
   {
     title: '运维中心',
     icon: 'Operation',
     items: [
-      { path: '/operations', title: '运维操作中心', permission: 'operation:view', icon: 'List' },
-      { path: '/metrics-logs', title: '指标与日志', permission: 'metrics:view', icon: 'TrendCharts' },
+      { path: '/operations', title: '运维操作中心', permission: 'runtimes:read', icon: 'List' },
+      { path: '/metrics-logs', title: '指标与日志', permission: 'metrics:read', icon: 'TrendCharts' },
     ],
   },
   {
     title: '系统管理',
     icon: 'Lock',
     items: [
-      { path: '/users', title: '用户与角色', permission: 'user:manage', icon: 'User' },
-      { path: '/secrets', title: '密钥管理', permission: 'secret:manage', icon: 'Key' },
-      { path: '/audit-backup', title: '审计与备份', permission: 'audit:view', icon: 'Tickets' },
+      { path: '/users', title: '用户与角色', permission: 'users:read', icon: 'User' },
+      { path: '/secrets', title: '密钥管理', permission: 'secrets:read', icon: 'Key' },
+      { path: '/audit-backup', title: '审计与备份', permission: 'audit:read', icon: 'Tickets' },
     ],
   },
 ]
@@ -157,7 +157,7 @@ async function logout(): Promise<void> {
           active-text-color="#ffffff"
           class="console-menu"
         >
-          <el-menu-item index="/overview" v-if="auth.hasPermission('overview:view')">
+          <el-menu-item index="/overview" v-if="auth.hasPermission('runtimes:read')">
             <el-icon><DataBoard /></el-icon>
             <span>工作台概览</span>
           </el-menu-item>

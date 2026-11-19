@@ -15,7 +15,7 @@ import type {
 } from '@/api/types'
 
 const auth = useAuthStore()
-const canManage = auth.hasPermission('user:manage')
+const canManage = auth.hasPermission('users:read')
 const ROLE_CODES = Object.keys(ROLE_LABELS) as RoleCode[]
 const SCOPE_LABELS: Record<string, string> = {
   global: '全局', runtime_group: 'Runtime 组', runtime: '单个 Runtime',

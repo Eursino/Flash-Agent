@@ -16,9 +16,9 @@ import type { ConfigBody, ConfigVersion, ProviderPreset, ValidateResult } from '
 
 const auth = useAuthStore()
 const router = useRouter()
-const canEdit = auth.hasPermission('config:edit')
-const canValidate = auth.hasPermission('config:validate')
-const canPublish = auth.hasPermission('config:publish')
+const canEdit = auth.hasPermission('configs:write')
+const canValidate = auth.hasPermission('configs:write')
+const canPublish = auth.hasPermission('configs:publish')
 
 // --- 版本选择 ----------------------------------------------------------------
 const versionsLoading = ref(false)

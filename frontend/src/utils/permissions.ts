@@ -3,7 +3,7 @@
  * 前端隐藏按钮 ≠ 服务端授权：本模块只决定 UI 呈现，Mock/真实后端仍会 403。
  *
  * 权限码与角色矩阵逐条镜像后端 shared/protocols/roles.py（Permission 枚举 +
- * ROLE_PERMISSIONS），不再使用前端自造的 overview:view/runtime:view 等码。
+ * ROLE_PERMISSIONS），不再使用前端自造的 runtimes:read/runtimes:read 等码。
  * 用户形状镜像后端 MeOut：roles 为角色码数组、grants 为作用域绑定、
  * permissions 为服务端展开的权威权限码列表（优先使用）。
  */

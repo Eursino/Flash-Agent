@@ -173,7 +173,7 @@ describe('401 会话过期联动', () => {
       created_at: '',
       updated_at: '',
     }
-    auth.permissions = ['overview:view']
+    auth.permissions = ['runtimes:read']
     auth.ready = true
     setCsrfToken('old-token')
 

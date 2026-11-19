@@ -158,14 +158,14 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
       </div>
       <div class="rt-actions">
         <el-button
-          v-if="auth.hasPermission('runtime:operate')"
+          v-if="auth.hasPermission('runtimes:operate')"
           :disabled="selection.length === 0"
           @click="askBatchRestart"
         >
           批量重启（{{ selection.length }}）
         </el-button>
         <el-button
-          v-if="auth.hasPermission('runtime:register')"
+          v-if="auth.hasPermission('runtimes:write')"
           type="primary"
           :icon="'Plus'"
           @click="router.push('/runtimes/register')"
@@ -249,7 +249,7 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
             <template #default="{ row }">
               <el-button link type="primary" size="small" @click="router.push(`/runtimes/${row.id}`)">详情</el-button>
               <el-button
-                v-if="auth.hasPermission('runtime:register') && (row.status === 'pending' || row.status === 'offline')"
+                v-if="auth.hasPermission('runtimes:write') && (row.status === 'pending' || row.status === 'offline')"
                 link
                 type="primary"
                 size="small"
@@ -258,7 +258,7 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
                 注册凭证
               </el-button>
               <el-button
-                v-if="auth.hasPermission('runtime:operate') && row.status !== 'revoked'"
+                v-if="auth.hasPermission('runtimes:operate') && row.status !== 'revoked'"
                 link
                 type="warning"
                 size="small"
@@ -267,7 +267,7 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
                 重启
               </el-button>
               <el-button
-                v-if="auth.hasPermission('runtime:delete')"
+                v-if="auth.hasPermission('runtimes:write')"
                 link
                 type="danger"
                 size="small"

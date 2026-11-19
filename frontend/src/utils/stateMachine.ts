@@ -38,17 +38,16 @@ export const DEVICE_STATUS_DISPLAY: Record<DeviceStatus, StatusDisplay> = {
 // --- 配置版本生命周期（fa_config_versions.status） ---------------------------
 
 export const CONFIG_VERSION_TRANSITIONS: Record<ConfigVersionStatus, readonly ConfigVersionStatus[]> = {
-  draft: ['validated', 'retired'],
-  validated: ['published', 'retired'],
-  published: ['retired'],
-  retired: [],
+  // 后端状态机：draft → validated → published（无 retired；publish 前必须 validate）
+  draft: ['validated'],
+  validated: ['published'],
+  published: [],
 }
 
 export const CONFIG_VERSION_DISPLAY: Record<ConfigVersionStatus, StatusDisplay> = {
   draft: { label: '草稿', tag: 'info' },
   validated: { label: '已校验', tag: 'primary' },
   published: { label: '已发布', tag: 'success' },
-  retired: { label: '已废弃', tag: 'info' },
 }
 
 // --- 配置应用对账（desired/applied，§7.6 applying/applied/failed/rolled_back） ---

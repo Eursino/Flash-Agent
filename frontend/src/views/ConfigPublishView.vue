@@ -23,9 +23,9 @@ import type {
 
 const auth = useAuthStore()
 const route = useRoute()
-const canEdit = auth.hasPermission('config:edit')
-const canValidate = auth.hasPermission('config:validate')
-const canPublish = auth.hasPermission('config:publish')
+const canEdit = auth.hasPermission('configs:write')
+const canValidate = auth.hasPermission('configs:write')
+const canPublish = auth.hasPermission('configs:publish')
 
 // --- 列表 -------------------------------------------------------------------
 const statusFilter = ref('')

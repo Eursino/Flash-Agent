@@ -16,7 +16,7 @@ import SecretValueInput from '@/components/SecretValueInput.vue'
 import type { Page, SecretBinding, SecretMeta } from '@/api/types'
 
 const auth = useAuthStore()
-const canManage = auth.hasPermission('secret:manage')
+const canManage = auth.hasPermission('secrets:read')
 
 const RESOURCE_TYPE_LABELS: Record<SecretBinding['resource_type'], string> = {
   provider: 'Provider',

@@ -11,9 +11,9 @@ import PageState from '@/components/PageState.vue'
 import type { AuditEvent, AuditOutcome, Backup, BackupStatus, Page } from '@/api/types'
 
 const auth = useAuthStore()
-const canViewAudit = auth.hasPermission('audit:view')
-const canViewBackup = auth.hasPermission('backup:view')
-const canCreateBackup = auth.hasPermission('backup:create')
+const canViewAudit = auth.hasPermission('audit:read')
+const canViewBackup = auth.hasPermission('backups:read')
+const canCreateBackup = auth.hasPermission('backups:write')
 
 const activeTab = ref<'audit' | 'backup'>('audit')
 
@@ -135,7 +135,7 @@ onMounted(async () => {
 
     <el-tabs v-model="activeTab">
       <el-tab-pane label="审计事件" name="audit">
-        <el-alert v-if="!canViewAudit" type="warning" title="当前角色无审计查看权限（audit:view）" :closable="false" />
+        <el-alert v-if="!canViewAudit" type="warning" title="当前角色无审计查看权限（audit:read）" :closable="false" />
         <template v-else>
           <div class="fa-toolbar">
             <el-input v-model="keyword" placeholder="动作 / 目标关键字" style="width: 200px" clearable @keyup.enter="searchAudit" />
@@ -205,7 +205,7 @@ onMounted(async () => {
       </el-tab-pane>
 
       <el-tab-pane label="备份" name="backup">
-        <el-alert v-if="!canViewBackup" type="warning" title="当前角色无备份查看权限（backup:view）" :closable="false" />
+        <el-alert v-if="!canViewBackup" type="warning" title="当前角色无备份查看权限（backups:read）" :closable="false" />
         <template v-else>
           <PageState :loading="backupList.loading.value" :error="backupList.error.value" :empty="backupList.isEmpty.value" empty-text="暂无备份" @retry="backupList.reload()">
             <el-table :data="backupList.data.value?.items ?? []" border stripe>

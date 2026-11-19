@@ -118,7 +118,7 @@ async function onRestart(payload: { reason: string; grace_period_seconds: number
             <el-button @click="router.push(`/metrics-logs?runtime=${runtimeId}`)">指标 / 日志</el-button>
             <el-button @click="router.push('/config-publish')">配置发布</el-button>
             <el-button
-              v-if="auth.hasPermission('runtime:operate') && runtime.data.value.status !== 'revoked'"
+              v-if="auth.hasPermission('runtimes:operate') && runtime.data.value.status !== 'revoked'"
               type="warning"
               @click="confirmVisible = true"
             >

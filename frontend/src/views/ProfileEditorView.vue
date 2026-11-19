@@ -14,8 +14,8 @@ import DiffViewer from '@/components/DiffViewer.vue'
 import type { ArtifactKind, Page, Profile, ProfileArtifact } from '@/api/types'
 
 const auth = useAuthStore()
-const canEdit = auth.hasPermission('config:edit')
-const canPublish = auth.hasPermission('config:publish')
+const canEdit = auth.hasPermission('configs:write')
+const canPublish = auth.hasPermission('configs:publish')
 
 const KIND_TABS: Array<{ kind: ArtifactKind; label: string; defaultPath: string }> = [
   { kind: 'SOUL', label: 'SOUL（人格）', defaultPath: 'SOUL.md' },

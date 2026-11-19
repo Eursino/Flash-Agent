@@ -22,8 +22,8 @@ import type {
 } from '@/api/types'
 
 const auth = useAuthStore()
-const canEdit = auth.hasPermission('config:edit')
-const canTest = auth.hasPermission('provider:test')
+const canEdit = auth.hasPermission('configs:write')
+const canTest = auth.hasPermission('providers:read')
 
 const list = useAsyncData<Page<ProviderPreset>>(
   () => providersApi.list({ page: page.value, page_size: pageSize.value }),
