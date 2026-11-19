@@ -94,8 +94,11 @@ services:
       FA_PROVIDER_BASE_URL: http://mock-llm:8090/v1
       FA_PROVIDER_MODEL: mock-small
       FA_ALLOW_WRITE_TOOLS: "0"
-    ports:
-      - "${FA_RUNTIME_PORT:-18080}:8080"
+      # B-03：管理口口令强制注入（未设置时 compose 直接报错，绝不启动一个无鉴权的 Runtime）
+      FA_RUNTIME_INTERNAL_TOKEN: ${FA_RUNTIME_INTERNAL_TOKEN:?必须设置 FA_RUNTIME_INTERNAL_TOKEN（见 .env.example）}
+    # B-03：管理口不发布到宿主 —— 只允许 compose 内网（console/node）访问
+    expose:
+      - "8080"
     volumes:
       - runtime-data:/data
       - runtime-workspace:/workspace
@@ -116,14 +119,17 @@ services:
       FA_NODE_ID: ${FA_NODE_ID:-node-dev-1}
       FA_NODE_RUNTIME_CONTAINER: flash-agent-runtime
       FA_NODE_RUNTIME_HEALTH_URL: http://runtime:8080/health
-      # 通过 Docker API over TCP 操作容器；禁止 docker.sock
+      # 通过 Docker API over TLS 操作容器；禁止 docker.sock，也禁止明文 http://
       FA_NODE_DOCKER_API: ${FA_NODE_DOCKER_API:-}
+      # B-03：动作口令强制注入；Node 会据此拒绝任何无口令请求
+      FA_NODE_ACTION_TOKEN: ${FA_NODE_ACTION_TOKEN:?必须设置 FA_NODE_ACTION_TOKEN（见 .env.example）}
     depends_on:
       runtime:
         condition: service_started
     command: ["uvicorn", "node.service:app", "--host", "0.0.0.0", "--port", "8092"]
-    ports:
-      - "${FA_NODE_PORT:-18092}:8092"
+    # B-03：动作口不发布到宿主（仅 console 经内网/WSS 下发）
+    expose:
+      - "8092"
     tmpfs:
       - /tmp
     healthcheck:

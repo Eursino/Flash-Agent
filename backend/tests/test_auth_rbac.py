@@ -211,3 +211,63 @@ def test_password_hash_is_argon2id(app, client: TestClient) -> None:
         user = db.scalar(select(User).where(User.username == "admin"))
         assert user.password_hash.startswith("$argon2id$")
         assert ADMIN_PASSWORD not in user.password_hash
+
+
+# --- B-01：未知用户名不得 500，且不得泄漏异常文本（账号不可枚举）---
+def test_login_unknown_username_is_401_invalid_credentials(client: TestClient) -> None:
+    response = client.post(
+        "/api/v1/auth/login",
+        json={"username": "ghost-no-such-user", "password": "WhateverPassw0rd!1"},
+        headers={"Origin": ORIGIN},
+    )
+    assert response.status_code == 401, response.text
+    body = response.json()
+    assert body["error"]["code"] == "INVALID_CREDENTIALS"
+    raw = response.text
+    for leaked in ("VerificationError", "argon2", "Decoding failed", "Traceback"):
+        assert leaked not in raw
+
+
+def test_verify_password_swallows_malformed_hash() -> None:
+    from console.security.passwords import dummy_password_hash, verify_password
+
+    assert verify_password("$argon2id$v=19$m=65536,t=3,p=4$bad$bad", "x") is False
+    assert verify_password("not-a-hash", "x") is False
+    # dummy 哈希必须是 hash_password 真实生成的合法 argon2id 串
+    assert dummy_password_hash().startswith("$argon2id$")
+    assert verify_password(dummy_password_hash(), "definitely-wrong") is False
+
+
+def test_login_timing_unknown_vs_existing_user_within_ratio(app, client: TestClient) -> None:
+    """账号不存在与口令错误的耗时比必须落在 0.5～2.0（真实 Argon2 校验，非解码失败）。
+
+    直接计时 ``authenticate()``，避免 HTTP/审计/限流等噪声掩盖哈希层差异；
+    HTTP 层的 401 行为另见 ``test_login_unknown_username_is_401_invalid_credentials``。
+    """
+    import statistics
+    import time
+
+    from console.api.errors import ApiError
+    from console.services.auth_service import authenticate
+
+    factory = app.state.session_factory
+
+    def elapsed(username: str) -> float:
+        with factory() as db:
+            started = time.perf_counter()
+            try:
+                authenticate(db, username, "WrongPassword123!")
+            except ApiError as exc:
+                assert exc.status_code == 401
+            else:  # pragma: no cover - 口令错误必须 401
+                raise AssertionError("错误口令不应通过认证")
+            return time.perf_counter() - started
+
+    existing = [elapsed("admin") for _ in range(5)]
+    missing = [elapsed("ghost-timing-user") for _ in range(5)]
+    ratio = statistics.median(missing) / statistics.median(existing)
+    assert 0.5 <= ratio <= 2.0, (
+        f"耗时比异常 ratio={ratio:.2f} existing={statistics.median(existing):.4f}s "
+        f"missing={statistics.median(missing):.4f}s"
+    )
+    assert client  # 复用同一 app（fixture 依赖顺序显式化）

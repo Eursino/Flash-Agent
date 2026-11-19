@@ -103,6 +103,17 @@ async def test_docker_backend_refuses_socket() -> None:
 
 
 # --- HTTP 服务层 ---
+NODE_TEST_TOKEN = "test-node-action-token"
+
+
+@pytest.fixture()
+def node_action_token(monkeypatch):
+    """B-03：动作口默认 fail-closed，测试需显式注入口令。"""
+    monkeypatch.setenv("FA_NODE_ACTION_TOKEN", NODE_TEST_TOKEN)
+    monkeypatch.delenv("FA_ALLOW_INSECURE_INTERNAL", raising=False)
+    return {"X-Node-Token": NODE_TEST_TOKEN}
+
+
 def test_node_service_exposes_health_and_whitelist() -> None:
     from fastapi.testclient import TestClient
 
@@ -117,23 +128,152 @@ def test_node_service_exposes_health_and_whitelist() -> None:
         ]
 
 
-def test_node_service_rejects_non_whitelisted_action() -> None:
+def test_node_service_rejects_non_whitelisted_action(node_action_token) -> None:
     from fastapi.testclient import TestClient
 
     from node.service import app
 
     with TestClient(app) as client:
-        response = client.post("/actions/exec")
+        response = client.post("/actions/exec", headers=node_action_token)
         assert response.status_code == 400
         assert response.json()["error"]["code"] == "COMMAND_REJECTED"
 
 
-def test_node_service_refuses_container_action_without_backend() -> None:
+def test_node_service_refuses_container_action_without_backend(node_action_token, monkeypatch) -> None:
     from fastapi.testclient import TestClient
 
     from node.service import app
 
+    # 无后端时无法做归属 Label 校验 → 旁路动作 fail-closed（M-10）；
+    # 关闭校验后回到「未配置后端」的 503 分支，验证两层防线各自生效。
+    monkeypatch.setenv("FA_NODE_VERIFY_LABELS", "0")
     with TestClient(app) as client:
-        response = client.post("/actions/restart")
+        response = client.post("/actions/restart", headers=node_action_token)
         assert response.status_code == 503
         assert response.json()["error"]["code"] == "BACKEND_UNAVAILABLE"
+
+
+# --- B-03：管理口 fail-closed / M-10：旁路归属校验 ---
+def test_runtime_execute_requires_token_when_not_configured(monkeypatch, tmp_path) -> None:
+    from fastapi.testclient import TestClient
+
+    from runtime.service import create_app
+
+    monkeypatch.delenv("FA_RUNTIME_INTERNAL_TOKEN", raising=False)
+    monkeypatch.delenv("FA_ALLOW_INSECURE_INTERNAL", raising=False)
+    app = create_app(store=None, client=None, state_dir=str(tmp_path / "rt"))
+    with TestClient(app) as client:
+        response = client.post("/v1/execute", json={"messages": [{"role": "user", "content": "hi"}]})
+        assert response.status_code == 401, response.text
+        assert "未配置" in response.json()["detail"]
+        drain = client.post("/v1/drain", json={"resume": False})
+        assert drain.status_code == 401
+
+
+def test_runtime_execute_rejects_wrong_token(monkeypatch, tmp_path) -> None:
+    from fastapi.testclient import TestClient
+
+    from runtime.service import create_app
+
+    monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", "right-token")
+    app = create_app(store=None, client=None, state_dir=str(tmp_path / "rt"))
+    with TestClient(app) as client:
+        assert client.post("/v1/drain", json={"resume": False},
+                           headers={"X-Runtime-Token": "wrong"}).status_code == 401
+        ok = client.post("/v1/drain", json={"resume": True},
+                         headers={"X-Runtime-Token": "right-token"})
+        assert ok.status_code == 200
+
+
+def test_runtime_insecure_flag_must_be_explicit(monkeypatch, tmp_path) -> None:
+    from fastapi.testclient import TestClient
+
+    from runtime.service import create_app
+
+    monkeypatch.delenv("FA_RUNTIME_INTERNAL_TOKEN", raising=False)
+    monkeypatch.setenv("FA_ALLOW_INSECURE_INTERNAL", "1")
+    app = create_app(store=None, client=None, state_dir=str(tmp_path / "rt"))
+    with TestClient(app) as client:
+        # 显式放行：不再 401，参数校验通过后进入执行链（配置缺失 → 结构化失败而非 401）
+        response = client.post("/v1/drain", json={"resume": False})
+        assert response.status_code == 200
+
+
+def test_node_action_requires_token(monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from node.service import app
+
+    monkeypatch.delenv("FA_NODE_ACTION_TOKEN", raising=False)
+    monkeypatch.delenv("FA_ALLOW_INSECURE_INTERNAL", raising=False)
+    with TestClient(app) as client:
+        response = client.post("/actions/restart")
+        assert response.status_code == 401
+        assert "未配置" in response.json()["detail"]
+
+
+def test_node_action_rejects_wrong_token(monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from node.service import app
+
+    monkeypatch.setenv("FA_NODE_ACTION_TOKEN", "node-secret")
+    with TestClient(app) as client:
+        assert client.post("/actions/restart",
+                           headers={"X-Node-Token": "nope"}).status_code == 401
+
+
+def test_node_action_bypass_verifies_container_ownership(monkeypatch) -> None:
+    """M-10：HTTP 旁路也必须做归属 Label 校验（不能绕过 WSS 的检查）。"""
+    from fastapi.testclient import TestClient
+
+    import node.service as node_service
+    from node.supervisor import Supervisor
+
+    class InspectBackend(NoopBackend):
+        def __init__(self, labels):
+            super().__init__()
+            self.labels = labels
+
+        async def inspect(self, container: str):
+            return {"Config": {"Labels": self.labels}}
+
+    monkeypatch.setenv("FA_NODE_ACTION_TOKEN", NODE_TEST_TOKEN)
+    monkeypatch.setenv("FA_NODE_ID", "node-1")
+    monkeypatch.delenv("FA_NODE_RUNTIME_ID", raising=False)
+
+    # 1) 归属正确 → 放行
+    good = Supervisor(
+        SupervisorConfig(node_id="node-1", container="flash-agent-runtime",
+                         health_url="http://x/health"),
+        InspectBackend({"com.flashagent.managed": "true", "com.flashagent.node_id": "node-1",
+                        "com.flashagent.runtime_id": "rt-1"}),
+    )
+    app = node_service.create_app(supervisor=good, client=None)
+    with TestClient(app) as client:
+        response = client.post("/actions/health", headers={"X-Node-Token": NODE_TEST_TOKEN})
+        assert response.status_code == 200, response.text
+
+    # 2) 容器属于别的 Node → 拒绝
+    bad = Supervisor(
+        SupervisorConfig(node_id="node-1", container="flash-agent-runtime",
+                         health_url="http://x/health"),
+        InspectBackend({"com.flashagent.managed": "true", "com.flashagent.node_id": "node-2",
+                        "com.flashagent.runtime_id": "rt-1"}),
+    )
+    app_bad = node_service.create_app(supervisor=bad, client=None)
+    with TestClient(app_bad) as client:
+        rejected = client.post("/actions/health", headers={"X-Node-Token": NODE_TEST_TOKEN})
+        assert rejected.status_code == 400
+        assert rejected.json()["error"]["code"] == "COMMAND_REJECTED"
+        assert "归属校验失败" in rejected.json()["error"]["message"]
+        assert bad.backend.calls == []
+
+
+def test_docker_backend_requires_tls() -> None:
+    with pytest.raises(BackendUnavailable):
+        DockerApiBackend("http://docker:2375")
+    with pytest.raises(BackendUnavailable):
+        DockerApiBackend("docker:2376")
+    assert DockerApiBackend("tcp://docker:2376").base_url == "https://docker:2376"
+    assert DockerApiBackend("https://docker:2376/").base_url == "https://docker:2376"

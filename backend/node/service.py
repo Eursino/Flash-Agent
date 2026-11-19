@@ -20,11 +20,53 @@ from fastapi.responses import JSONResponse
 
 from node.backends import BackendUnavailable, resolve_backend
 from node.control_client import NodeClientConfig, NodeControlClient
+from node.ownership import verify_container_ownership
 from node.supervisor import ALLOWED_ACTIONS, CommandRejected, Supervisor, SupervisorConfig
+from shared.protocols.internal_auth import check_internal_token
 
 
 def _action_token() -> str:
     return os.environ.get("FA_NODE_ACTION_TOKEN", "")
+
+
+def _require_action_token(presented: str | None) -> None:
+    """B-03：动作口 fail-closed —— 口令缺失默认拒绝，不再短路校验。"""
+    allowed, reason = check_internal_token(_action_token(), presented)
+    if not allowed:
+        raise HTTPException(
+            status_code=401, detail=reason, headers={"WWW-Authenticate": "NodeToken"}
+        )
+
+
+def _verify_labels_enabled() -> bool:
+    return os.environ.get("FA_NODE_VERIFY_LABELS", "1").strip().lower() not in {"0", "false", "no"}
+
+
+def _expected_runtime_id() -> str | None:
+    """本 Node 应管理的 Runtime id；未配置时只校验 managed + node_id。"""
+    return os.environ.get("FA_NODE_RUNTIME_ID") or None
+
+
+async def _verify_action_ownership(supervisor: Supervisor) -> None:
+    """M-10：``/actions/{action}`` 是 WSS 之外的旁路，必须复用同一套归属校验。
+
+    WSS 路径（``node/control_client.py``）在下发动作前校验 Docker Label；HTTP 旁路
+    此前直接调 ``supervisor.execute``，等于绕过了归属校验。这里补齐，并且
+    「后端不支持 inspect」时 fail-closed（不能校验就不执行）。
+    """
+    if not _verify_labels_enabled():
+        return
+    inspect = getattr(supervisor.backend, "inspect", None)
+    if inspect is None:
+        raise CommandRejected("容器后端不支持归属 Label 校验，拒绝执行旁路动作")
+    detail = await inspect(supervisor.config.container)
+    result = verify_container_ownership(
+        detail,
+        node_id=supervisor.config.node_id or "",
+        runtime_id=_expected_runtime_id(),
+    )
+    if not result.ok:
+        raise CommandRejected("归属校验失败: " + "; ".join(result.errors))
 
 
 def _control_enabled() -> bool:
@@ -100,10 +142,9 @@ def create_app(
 
     @app.post("/actions/{action}")
     async def run_action(action: str, x_node_token: str | None = Header(default=None)):
-        token = _action_token()
-        if token and x_node_token != token:
-            raise HTTPException(status_code=401, detail="node action token 无效")
+        _require_action_token(x_node_token)
         try:
+            await _verify_action_ownership(app.state.supervisor)
             result = await app.state.supervisor.execute(action)
         except CommandRejected as exc:
             return JSONResponse(status_code=400, content={"error": {

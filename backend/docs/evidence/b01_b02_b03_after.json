@@ -1,0 +1,40 @@
+{
+  "label": "after",
+  "root": "/opt/data/projects/flash-agent/backend/flash-agent-backend",
+  "b01_unknown_user": {
+    "status": 401,
+    "body": "{\"error\":{\"code\":\"INVALID_CREDENTIALS\",\"message\":\"用户名或密码错误\",\"details\":{}},\"request_id\":\"0b58a9d6b5034ff1a86e9f34c66a0261\"}"
+  },
+  "b02_login": {
+    "status": 200
+  },
+  "b02_scope": {
+    "list_nodes_status": 200,
+    "list_node_names": [
+      "node-a"
+    ],
+    "detail_node_a": 200,
+    "detail_node_b": 403,
+    "detail_node_b_code": "FORBIDDEN",
+    "list_runtime_names": [
+      "runtime-a"
+    ]
+  },
+  "b03_runtime": {
+    "execute": {
+      "status": 401,
+      "body": "{\"detail\":\"内部管理口令未配置（已拒绝；仅 FA_ALLOW_INSECURE_INTERNAL=1 时放行）\"}"
+    },
+    "drain": {
+      "status": 401,
+      "body": "{\"detail\":\"内部管理口令未配置（已拒绝；仅 FA_ALLOW_INSECURE_INTERNAL=1 时放行）\"}"
+    }
+  },
+  "b03_node": {
+    "action": {
+      "status": 401,
+      "body": "{\"detail\":\"内部管理口令未配置（已拒绝；仅 FA_ALLOW_INSECURE_INTERNAL=1 时放行）\"}"
+    },
+    "backend_calls": []
+  }
+}

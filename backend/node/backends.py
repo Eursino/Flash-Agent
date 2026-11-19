@@ -30,10 +30,34 @@ class RecreateFailed(RuntimeError):
         super().__init__(message)
         self.info: dict[str, Any] = dict(info or {})
 
+
+def normalize_docker_api_url(base_url: str) -> str:
+    """M-10：Docker API 必须走 TLS，明文 TCP 一律拒绝。
+
+    - ``unix:`` / 任何 ``docker.sock``：拒绝（等价于交出宿主 root）；
+    - ``tcp://host:2376``：规范化成 ``https://host:2376``（DOCKER_HOST 习惯写法）；
+    - ``https://...``：放行；
+    - 其它（``http://``、裸 host）：拒绝 —— 明文 Docker API 可被任意中间人接管容器。
+    """
+    raw = (base_url or "").strip()
+    if not raw:
+        raise BackendUnavailable("未配置 Docker API 地址")
+    if raw.startswith("unix:") or "docker.sock" in raw:
+        raise BackendUnavailable(
+            "禁止使用 docker.sock；请配置 Docker API over TLS (DOCKER_HOST=tcp://host:2376)"
+        )
+    if raw.startswith("tcp://"):
+        raw = "https://" + raw[len("tcp://"):]
+    if not raw.startswith("https://"):
+        raise BackendUnavailable(
+            "Docker API 必须使用 TLS（https:// 或 tcp://host:2376）；拒绝明文 http:// 连接"
+        )
+    return raw.rstrip("/")
+
 __all__ = [
     "BackendUnavailable", "RecreateFailed", "DockerApiBackend", "NoopBackend",
     "UnavailableBackend", "IMAGE_PATTERN", "ImageRejected", "validate_image",
-    "resolve_backend", "build_backend_from_env",
+    "resolve_backend", "build_backend_from_env", "normalize_docker_api_url",
 ]
 
 
@@ -42,11 +66,7 @@ class DockerApiBackend:
 
     def __init__(self, base_url: str, *, timeout_seconds: float = 30.0,
                  client: httpx.AsyncClient | None = None) -> None:
-        if base_url.startswith("unix:") or "docker.sock" in base_url:
-            raise BackendUnavailable(
-                "禁止使用 docker.sock；请配置 Docker API over TCP (DOCKER_HOST=tcp://...)"
-            )
-        self.base_url = base_url.rstrip("/")
+        self.base_url = normalize_docker_api_url(base_url)
         self._client = client
         self._owns_client = client is None
         self.timeout_seconds = timeout_seconds

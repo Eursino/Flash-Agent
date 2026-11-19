@@ -26,6 +26,7 @@ from runtime.runner_factory import RunnerFactory
 from runtime.test_executor import sanitized_config
 from runtime.tool_selector import ToolSelector
 from runtime.types import ExecutionMode, RunRequest, ToolSpec
+from shared.protocols.internal_auth import check_internal_token
 
 logger = logging.getLogger("flashagent.runtime.service")
 
@@ -57,6 +58,17 @@ class DrainRequest(BaseModel):
 
 def _internal_token() -> str:
     return os.environ.get("FA_RUNTIME_INTERNAL_TOKEN", "")
+
+
+def _require_internal_token(presented: str | None) -> None:
+    """B-03：管理口 fail-closed —— 口令缺失默认拒绝，不再短路校验。"""
+    allowed, reason = check_internal_token(_internal_token(), presented)
+    if not allowed:
+        raise HTTPException(
+            status_code=401,
+            detail=reason,
+            headers={"WWW-Authenticate": "RuntimeToken"},
+        )
 
 
 def _control_enabled(store: RuntimeStateStore) -> bool:
@@ -176,9 +188,7 @@ def create_app(
         request: Request,
         x_runtime_token: str | None = Header(default=None),
     ):
-        token = _internal_token()
-        if token and x_runtime_token != token:
-            raise HTTPException(status_code=401, detail="runtime token 无效")
+        _require_internal_token(x_runtime_token)
         if app.state.draining:
             raise HTTPException(status_code=503, detail="runtime 正在排空，不接收新任务")
         app.state.inflight += 1
@@ -309,9 +319,7 @@ def create_app(
 
     @app.post("/v1/drain")
     def drain(payload: DrainRequest, x_runtime_token: str | None = Header(default=None)) -> dict:
-        token = _internal_token()
-        if token and x_runtime_token != token:
-            raise HTTPException(status_code=401, detail="runtime token 无效")
+        _require_internal_token(x_runtime_token)
         app.state.draining = not payload.resume
         return {
             "draining": app.state.draining,

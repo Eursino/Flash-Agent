@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
 from console.db.models import User
-from console.security.passwords import hash_password, needs_rehash, verify_password
+from console.security.passwords import hash_password, needs_rehash, verify_dummy_password, verify_password
 from console.security.rbac import Principal, grants_payload, permissions_payload
 from console.security.sessions import IssuedSession, create_session
 from console.services.audit_service import record_audit, utc_now
@@ -28,12 +28,10 @@ def authenticate(db: Session, username: str, password: str) -> User:
     """
     user = db.scalar(select(User).where(User.username == username))
     if user is None:
-        # 仍执行一次哈希校验，保持时序一致，降低用户名枚举风险
-        verify_password(
-            "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHRzb21lc2FsdA$"
-            "0m6nZ9m0mQ0m0m0m0m0m0m0m0m0m0m0m0m0m0m0m0m0m0",
-            password,
-        )
+        # B-01：仍执行一次**真实**的 Argon2 校验，保持时序一致，降低用户名枚举风险。
+        # dummy 哈希由 hash_password() 生成（合法参数），任何异常都在
+        # verify_password 内部收敛为 False，绝不会冒泡成 500。
+        verify_dummy_password(password)
         raise ApiError(401, "INVALID_CREDENTIALS", "用户名或密码错误")
     if not verify_password(user.password_hash, password):
         raise ApiError(401, "INVALID_CREDENTIALS", "用户名或密码错误")

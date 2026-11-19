@@ -36,6 +36,8 @@ from runtime.service import create_app as create_runtime_app
 
 ROOT = Path(__file__).resolve().parents[2]
 ORIGIN = "http://localhost:5173"
+# B-03：Runtime 管理口已改为 fail-closed，E2E 必须带上与进程环境一致的口令
+E2E_RUNTIME_TOKEN = "e2e-runtime-internal-token"
 ADMIN_PASSWORD = "E2eAdminPassw0rd!2026"
 RUNTIME_NAME = "合同助手01"
 NODE_NAME = "node-e2e-1"
@@ -291,6 +293,7 @@ class RuntimeContainer:
 
     async def start(self) -> None:
         self.state_dir.mkdir(parents=True, exist_ok=True)
+        os.environ.setdefault("FA_RUNTIME_INTERNAL_TOKEN", E2E_RUNTIME_TOKEN)
         self.store = RuntimeStateStore(self.state_dir)
         config = RuntimeClientConfig(
             console_url=self.console_url,
@@ -338,7 +341,10 @@ class RuntimeContainer:
 
     async def execute(self, payload: dict[str, Any]) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=60) as client:
-            response = await client.post(f"{self.http_url}/v1/execute", json=payload)
+            response = await client.post(
+                f"{self.http_url}/v1/execute", json=payload,
+                headers={"X-Runtime-Token": os.environ.get("FA_RUNTIME_INTERNAL_TOKEN", "")},
+            )
             response.raise_for_status()
             return response.json()
 

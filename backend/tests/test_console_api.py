@@ -120,6 +120,66 @@ def test_runtime_scope_isolation(client: TestClient, admin_headers, app) -> None
     assert "资源范围" in forbidden.json()["error"]["message"]
 
 
+def test_node_list_respects_runtime_scope(client: TestClient, admin_headers, app) -> None:
+    """B-02：列表与详情的 scope 结论必须一致 —— 看不到的 Node，详情也 403。"""
+    node_a = client.post("/api/v1/nodes", json={"name": "node-a"}, headers=admin_headers)
+    node_b = client.post("/api/v1/nodes", json={"name": "node-b"}, headers=admin_headers)
+    assert node_a.status_code == 201, node_a.text
+    assert node_b.status_code == 201, node_b.text
+    node_a_id, node_b_id = node_a.json()["data"]["id"], node_b.json()["data"]["id"]
+
+    runtime_a = _create_runtime(client, admin_headers, "rt-a", node_id=node_a_id)
+    runtime_b = _create_runtime(client, admin_headers, "rt-b", node_id=node_b_id)
+
+    with app.state.session_factory() as db:
+        db.add(RuntimeGroup(id="g-a", name="group-a", description="",
+                            created_at="2026-01-01T00:00:00Z"))
+        db.flush()
+        db.add(RuntimeGroupMember(group_id="g-a", runtime_id=runtime_a))
+        db.commit()
+
+    # 只授予 runtime-a（属于 node-a）的 viewer：范围外 node-b 不可见
+    created = client.post(
+        "/api/v1/users",
+        json={"username": "node-scoped", "password": "ScopedPassw0rd!1", "roles": ["viewer"],
+              "scope_type": "runtime", "scope_id": runtime_a},
+        headers=admin_headers,
+    )
+    assert created.status_code == 201, created.text
+
+    client.cookies.clear()
+    scoped_headers = auth_headers(login(client, "node-scoped", "ScopedPassw0rd!1"))
+
+    listing = client.get("/api/v1/nodes")
+    assert listing.status_code == 200, listing.text
+    rows = listing.json()["items"]
+    assert [item["id"] for item in rows] == [node_a_id]
+    assert all(item["id"] != node_b_id for item in rows)
+    assert listing.json()["total"] == 1
+
+    # 与详情端点结论一致：本范围 200，范围外 403
+    assert client.get(f"/api/v1/nodes/{node_a_id}").status_code == 200
+    forbidden = client.get(f"/api/v1/nodes/{node_b_id}")
+    assert forbidden.status_code == 403
+    assert "资源范围" in forbidden.json()["error"]["message"]
+
+    # Runtime 列表同样只含本范围
+    runtimes = client.get("/api/v1/runtimes").json()["items"]
+    assert [item["id"] for item in runtimes] == [runtime_a]
+    assert scoped_headers  # 使用了 CSRF 头辅助，确认登录态有效
+    assert runtime_b  # 范围外 runtime 存在，验证不是空数据集
+
+
+def test_node_list_global_admin_sees_all(client: TestClient, admin_headers) -> None:
+    """B-02 回归：全局权限主体不受过滤影响（None ≠ 空列表）。"""
+    for name in ("node-g1", "node-g2"):
+        assert client.post("/api/v1/nodes", json={"name": name},
+                           headers=admin_headers).status_code == 201
+    listing = client.get("/api/v1/nodes")
+    assert listing.status_code == 200
+    assert listing.json()["total"] == 2
+
+
 def test_operations_require_idempotency_and_replay(client: TestClient, admin_headers) -> None:
     runtime_id = _create_runtime(client, admin_headers, "rt-ops")
 

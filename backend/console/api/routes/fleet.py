@@ -41,22 +41,9 @@ def _runtime_dict(runtime: Runtime) -> dict:
     return RuntimeOut.model_validate(runtime).model_dump()
 
 
-def visible_runtime_ids(db, principal) -> list[str] | None:  # noqa: ANN001
-    """返回主体可见的 runtime id 列表；None 表示全局可见。"""
-    if principal.has_global_permission(Permission.RUNTIMES_READ):
-        return None
-    from console.db.models import RuntimeGroupMember
-
-    allowed: set[str] = set()
-    for grant in principal.grants:
-        if grant.scope_type == SCOPE_RUNTIME:
-            allowed.add(grant.scope_id)
-        elif grant.scope_type == "runtime_group":
-            group_runtimes = db.query(RuntimeGroupMember.runtime_id).filter(
-                RuntimeGroupMember.group_id == grant.scope_id
-            )
-            allowed |= {row[0] for row in group_runtimes}
-    return sorted(allowed)
+# 结构性 scope 过滤统一由 console.security.rbac 提供（B-02），
+# 路由只负责应用，避免「逐端点手写」导致的列表/详情结论不一致。
+from console.security.rbac import visible_node_ids, visible_runtime_ids  # noqa: E402
 
 
 # --- nodes ---
@@ -69,7 +56,11 @@ def list_nodes(
     page_size: int = Query(20, ge=1, le=100),
 ):
     principal.require(Permission.NODES_READ)
-    query = db.query(Node).order_by(Node.created_at)
+    query = db.query(Node)
+    allowed = visible_node_ids(db, principal)
+    if allowed is not None:
+        query = query.filter(Node.id.in_(allowed or ["__none__"]))
+    query = query.order_by(Node.created_at)
     total = query.count()
     items = query.offset((page_no - 1) * page_size).limit(page_size).all()
     return page(request, [_node_dict(n) for n in items], total=total,
