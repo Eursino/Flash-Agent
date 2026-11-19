@@ -458,15 +458,24 @@ async def test_native_adapter_marks_empty_content_incomplete() -> None:
     assert result.state is TerminationState.INCOMPLETE
 
 
-async def test_factory_falls_back_to_flash_when_native_unavailable() -> None:
+async def test_factory_falls_back_to_flash_when_native_unavailable(monkeypatch) -> None:
+    """nanobot 不可用时 native 必须回退 flash（FR-001）。
+
+    这里显式模拟「未安装」，不依赖运行环境是否装了 nanobot——
+    否则一旦在 CI/开发机装了 nanobot，这条回退契约就永远不会被测到。
+    """
+    import runtime.compat.nanobot_adapter as adapter_module
+    import runtime.runner_factory as factory_module
+
+    monkeypatch.setattr(adapter_module, "nanobot_available", lambda: False)
+    monkeypatch.setattr(factory_module, "nanobot_available", lambda: False)
+
     provider = ScriptedProvider([text_response("flash 回退答案")])
     factory = RunnerFactory(provider=provider, tool_executor=make_executor(), engine="native")
     result = await factory.run(
         RunRequest(messages=[{"role": "user", "content": "x"}], mode=ExecutionMode.FAST_TOOL),
         engine="native",
     )
-    if nanobot_available():
-        pytest.skip("本环境已安装 nanobot，无法测试不可用回退路径")
     assert result.engine == "flash"
     assert result.metadata["fallback_from"] == "native"
     assert "nanobot 未安装" in result.metadata["fallback_reason"]
@@ -490,9 +499,78 @@ async def test_factory_can_run_native_when_adapter_injected() -> None:
 
 
 @pytest.mark.skipif(not nanobot_available(), reason="需要安装锁定 Commit 的 nanobot")
-async def test_real_nanobot_adapter_is_constructible() -> None:  # pragma: no cover
-    from runtime.compat.nanobot_adapter import NativeRunnerAdapter as Adapter
+async def test_real_nanobot_chain_runs_through_compat_layer() -> None:
+    """真实链路：本仓库兼容层调用上游 AgentRunner/AgentRunSpec（不 mock 上游）。
 
-    adapter = Adapter(provider=None)
-    with pytest.raises(RunnerUnavailable):
-        adapter._build()
+    这条用例是 FR-001「native 可真实回退」的正面证据：
+    - 上游 nanobot 解析到 site-packages（表示来自锁定 Commit 的安装，而非本仓库补丁）；
+    - `_build()` 产出的 runner/spec 是上游真实类型；
+    - 用脚本化 Provider 跑完一轮真实 AgentRunner.run()，回到 FlashAgent RunResult。
+    """
+    from nanobot.agent.runner import AgentRunSpec, AgentRunner
+    from nanobot.agent.tools.registry import ToolRegistry
+    from nanobot.llm_usage.types import LLMUsage
+    from nanobot.providers.base import LLMProvider, LLMResponse
+
+    from runtime.compat.nanobot_adapter import NANOBOT_LOCKED_COMMIT, nanobot_version
+
+    assert nanobot_version() == "0.4.1"  # 锁定 Commit 607de63f 的发布版本
+    import nanobot
+
+    assert "site-packages" in nanobot.__file__, nanobot.__file__
+
+    class ScriptedNanobotProvider(LLMProvider):
+        """实现上游 LLMProvider 抽象：一次脚本化回复，供真实 AgentRunner 消费。"""
+
+        def __init__(self) -> None:
+            super().__init__(provider_name="flashagent-test")
+            self.calls: list[dict[str, Any]] = []
+
+        async def chat(  # type: ignore[override]
+            self,
+            messages: list[dict[str, Any]],
+            tools: list[dict[str, Any]] | None = None,
+            model: str | None = None,
+            max_tokens: int = 4096,
+            temperature: float = 0.7,
+            reasoning_effort: str | None = None,
+            tool_choice: str | dict[str, Any] | None = None,
+        ) -> LLMResponse:
+            self.calls.append({"messages": messages, "model": model, "tools": tools})
+            return LLMResponse(
+                content="真实 nanobot 链路回答",
+                finish_reason="stop",
+                usage=LLMUsage(
+                    input_tokens=7,
+                    output_tokens=5,
+                    total_tokens=12,
+                    reported_tokens=12,
+                    measured_output_tokens=5,
+                    timed_requests=1,
+                ),
+                ttft_ms=12,
+            )
+
+        def get_default_model(self) -> str:
+            return "native-test"
+
+    provider = ScriptedNanobotProvider()
+    adapter = NativeRunnerAdapter(
+        provider=provider, model="native-test", tool_registry=ToolRegistry()
+    )
+    runner, _spec_builder = adapter._build()
+    assert isinstance(runner, AgentRunner)
+
+    result = await adapter.run(
+        RunRequest(messages=[{"role": "user", "content": "你好"}], mode=ExecutionMode.DIRECT)
+    )
+    assert result.engine == "native"
+    assert result.state is TerminationState.COMPLETED, (result.error, result.metadata)
+    assert result.final_content == "真实 nanobot 链路回答"
+    assert result.metadata["native_commit"] == NANOBOT_LOCKED_COMMIT
+    assert result.metadata["observer_attached"] is True
+    assert result.metadata["physical_calls_observed"] == 1
+    assert result.trace.model_calls == 1
+    assert provider.calls, "上游 AgentRunner 未调用 Provider"
+    # 上游真实类型可用：AgentRunSpec 的构造契约仍然满足本仓库兼容层
+    assert AgentRunSpec is not None

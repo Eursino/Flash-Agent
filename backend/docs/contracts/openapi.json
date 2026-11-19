@@ -156,6 +156,366 @@
         "title": "BackupOut",
         "type": "object"
       },
+      "ConfigApplyOut": {
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "change_class": {
+            "title": "Change Class",
+            "type": "string"
+          },
+          "desired_version_id": {
+            "title": "Desired Version Id",
+            "type": "string"
+          },
+          "desired_version_no": {
+            "title": "Desired Version No",
+            "type": "integer"
+          },
+          "dry_run": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dry Run"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
+          },
+          "previous_applied_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Applied Version Id"
+          },
+          "replayed": {
+            "default": false,
+            "title": "Replayed",
+            "type": "boolean"
+          },
+          "runtime_id": {
+            "title": "Runtime Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "accepted",
+          "operation_id",
+          "runtime_id",
+          "desired_version_id",
+          "desired_version_no",
+          "change_class"
+        ],
+        "title": "ConfigApplyOut",
+        "type": "object"
+      },
+      "ConfigApplyRequest": {
+        "properties": {
+          "config_version_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Config Version Id",
+            "type": "string"
+          },
+          "deployment_strategy": {
+            "default": "rolling",
+            "enum": [
+              "rolling",
+              "immediate"
+            ],
+            "title": "Deployment Strategy",
+            "type": "string"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "if_applied_version": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "If Applied Version"
+          }
+        },
+        "required": [
+          "config_version_id"
+        ],
+        "title": "ConfigApplyRequest",
+        "type": "object"
+      },
+      "ConfigLayerOut": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "scope_id": {
+            "title": "Scope Id",
+            "type": "string"
+          },
+          "scope_type": {
+            "title": "Scope Type",
+            "type": "string"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
+          },
+          "version_no": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version No"
+          }
+        },
+        "required": [
+          "scope_type",
+          "scope_id",
+          "version_id",
+          "version_no",
+          "name"
+        ],
+        "title": "ConfigLayerOut",
+        "type": "object"
+      },
+      "ConfigReconcileOut": {
+        "properties": {
+          "applied_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied Version Id"
+          },
+          "desired_manifest": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desired Manifest"
+          },
+          "desired_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desired Version Id"
+          },
+          "effective_config_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Config Sha256"
+          },
+          "evaluated_sha256": {
+            "title": "Evaluated Sha256",
+            "type": "string"
+          },
+          "has_drift": {
+            "title": "Has Drift",
+            "type": "boolean"
+          },
+          "last_error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error Code"
+          },
+          "last_good_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Good Version Id"
+          },
+          "last_reconciled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Reconciled At"
+          },
+          "reconcile_status": {
+            "title": "Reconcile Status",
+            "type": "string"
+          },
+          "runtime_id": {
+            "title": "Runtime Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime_id",
+          "desired_version_id",
+          "applied_version_id",
+          "last_good_version_id",
+          "effective_config_sha256",
+          "reconcile_status",
+          "last_error_code",
+          "has_drift",
+          "last_reconciled_at",
+          "desired_manifest",
+          "evaluated_sha256"
+        ],
+        "title": "ConfigReconcileOut",
+        "type": "object"
+      },
+      "ConfigRollbackOut": {
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "change_class": {
+            "title": "Change Class",
+            "type": "string"
+          },
+          "from_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Version Id"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
+          },
+          "replayed": {
+            "default": false,
+            "title": "Replayed",
+            "type": "boolean"
+          },
+          "runtime_id": {
+            "title": "Runtime Id",
+            "type": "string"
+          },
+          "target_version_id": {
+            "title": "Target Version Id",
+            "type": "string"
+          },
+          "target_version_no": {
+            "title": "Target Version No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "accepted",
+          "operation_id",
+          "runtime_id",
+          "from_version_id",
+          "target_version_id",
+          "target_version_no",
+          "change_class"
+        ],
+        "title": "ConfigRollbackOut",
+        "type": "object"
+      },
+      "ConfigRollbackRequest": {
+        "properties": {
+          "reason": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Reason",
+            "type": "string"
+          },
+          "target_version_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Version Id"
+          }
+        },
+        "title": "ConfigRollbackRequest",
+        "type": "object"
+      },
       "ConfigTemplateCreate": {
         "properties": {
           "body": {
@@ -283,6 +643,22 @@
       },
       "ConfigVersionOut": {
         "properties": {
+          "applied_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          },
+          "apply_status": {
+            "default": "",
+            "title": "Apply Status",
+            "type": "string"
+          },
           "body": {
             "additionalProperties": true,
             "title": "Body",
@@ -325,6 +701,17 @@
               }
             ],
             "title": "Published At"
+          },
+          "rolled_back_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rolled Back At"
           },
           "schema_version": {
             "title": "Schema Version",
@@ -374,6 +761,57 @@
           "request_id"
         ],
         "title": "DataEnvelope[BackupOut]",
+        "type": "object"
+      },
+      "DataEnvelope_ConfigApplyOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ConfigApplyOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[ConfigApplyOut]",
+        "type": "object"
+      },
+      "DataEnvelope_ConfigReconcileOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ConfigReconcileOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[ConfigReconcileOut]",
+        "type": "object"
+      },
+      "DataEnvelope_ConfigRollbackOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ConfigRollbackOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[ConfigRollbackOut]",
         "type": "object"
       },
       "DataEnvelope_ConfigTemplateOut_": {
@@ -444,6 +882,23 @@
         "title": "DataEnvelope[DiffOut]",
         "type": "object"
       },
+      "DataEnvelope_EffectiveConfigOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EffectiveConfigOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[EffectiveConfigOut]",
+        "type": "object"
+      },
       "DataEnvelope_EnrollmentOut_": {
         "properties": {
           "data": {
@@ -512,6 +967,23 @@
         "title": "DataEnvelope[NodeOut]",
         "type": "object"
       },
+      "DataEnvelope_OperationDetailOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OperationDetailOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[OperationDetailOut]",
+        "type": "object"
+      },
       "DataEnvelope_OperationOut_": {
         "properties": {
           "data": {
@@ -578,6 +1050,40 @@
           "request_id"
         ],
         "title": "DataEnvelope[RuntimeRegistrationOut]",
+        "type": "object"
+      },
+      "DataEnvelope_RuntimeStateOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RuntimeStateOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[RuntimeStateOut]",
+        "type": "object"
+      },
+      "DataEnvelope_TestOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TestOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[TestOut]",
         "type": "object"
       },
       "DataEnvelope_UserOut_": {
@@ -702,6 +1208,38 @@
           "changes"
         ],
         "title": "DiffOut",
+        "type": "object"
+      },
+      "EffectiveConfigOut": {
+        "properties": {
+          "body": {
+            "additionalProperties": true,
+            "title": "Body",
+            "type": "object"
+          },
+          "layers": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigLayerOut"
+            },
+            "title": "Layers",
+            "type": "array"
+          },
+          "runtime_id": {
+            "title": "Runtime Id",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime_id",
+          "body",
+          "sha256",
+          "layers"
+        ],
+        "title": "EffectiveConfigOut",
         "type": "object"
       },
       "EnrollmentOut": {
@@ -1160,6 +1698,173 @@
         "title": "OperationCreate",
         "type": "object"
       },
+      "OperationDetailOut": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/OperationEventOut"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          },
+          "operation_type": {
+            "title": "Operation Type",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By"
+          },
+          "runtime_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Id"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "runtime_id",
+          "node_id",
+          "operation_type",
+          "status",
+          "phase",
+          "requested_by",
+          "error_code",
+          "error_message",
+          "created_at",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "OperationDetailOut",
+        "type": "object"
+      },
+      "OperationEventOut": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sequence",
+          "phase",
+          "status",
+          "message",
+          "created_at"
+        ],
+        "title": "OperationEventOut",
+        "type": "object"
+      },
       "OperationOut": {
         "properties": {
           "created_at": {
@@ -1529,6 +2234,42 @@
         "title": "PageEnvelope[RuntimeOut]",
         "type": "object"
       },
+      "PageEnvelope_TestOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TestOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "request_id"
+        ],
+        "title": "PageEnvelope[TestOut]",
+        "type": "object"
+      },
       "PageEnvelope_UserOut_": {
         "properties": {
           "items": {
@@ -1725,6 +2466,276 @@
           "device_credential"
         ],
         "title": "RuntimeRegistrationOut",
+        "type": "object"
+      },
+      "RuntimeStateOut": {
+        "properties": {
+          "applied_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied Version Id"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "control_connected": {
+            "title": "Control Connected",
+            "type": "boolean"
+          },
+          "desired_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desired Version Id"
+          },
+          "effective_config_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Config Sha256"
+          },
+          "last_good_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Good Version Id"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "reconcile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfigReconcileOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runtime_id": {
+            "title": "Runtime Id",
+            "type": "string"
+          },
+          "runtime_version": {
+            "title": "Runtime Version",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime_id",
+          "status",
+          "control_connected",
+          "last_seen_at",
+          "runtime_version"
+        ],
+        "title": "RuntimeStateOut",
+        "type": "object"
+      },
+      "TestCreate": {
+        "properties": {
+          "level": {
+            "enum": [
+              "health",
+              "provider",
+              "mcp",
+              "agent_e2e",
+              "release_smoke"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "mode": {
+            "default": "fast_tool",
+            "enum": [
+              "direct",
+              "fast_tool",
+              "complex"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "prompt": {
+            "default": "请回复 pong",
+            "maxLength": 4000,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "save_transcript": {
+            "default": false,
+            "title": "Save Transcript",
+            "type": "boolean"
+          },
+          "timeout_seconds": {
+            "default": 40,
+            "maximum": 300.0,
+            "minimum": 1.0,
+            "title": "Timeout Seconds",
+            "type": "integer"
+          },
+          "tool_policy": {
+            "default": "mock_write_tools",
+            "enum": [
+              "mock_write_tools",
+              "read_only"
+            ],
+            "title": "Tool Policy",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 32,
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "level"
+        ],
+        "title": "TestCreate",
+        "type": "object"
+      },
+      "TestOut": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "level_label": {
+            "default": "",
+            "title": "Level Label",
+            "type": "string"
+          },
+          "metrics": {
+            "additionalProperties": true,
+            "title": "Metrics",
+            "type": "object"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "request": {
+            "additionalProperties": true,
+            "title": "Request",
+            "type": "object"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "runtime_id": {
+            "title": "Runtime Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "test_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Session Id"
+          }
+        },
+        "required": [
+          "id",
+          "runtime_id",
+          "level",
+          "mode",
+          "status",
+          "created_at"
+        ],
+        "title": "TestOut",
         "type": "object"
       },
       "UserCreate": {
@@ -2830,6 +3841,60 @@
         ]
       }
     },
+    "/api/v1/nodes/{node_id}/enrollment": {
+      "post": {
+        "operationId": "issue_node_enrollment_api_v1_nodes__node_id__enrollment_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ttl_seconds",
+            "required": false,
+            "schema": {
+              "default": 3600,
+              "maximum": 86400,
+              "minimum": 60,
+              "title": "Ttl Seconds",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_EnrollmentOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "签发 Node 一次性注册凭证",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/v1/operations/{operation_id}": {
       "get": {
         "operationId": "get_operation_api_v1_operations__operation_id__get",
@@ -2849,7 +3914,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DataEnvelope_OperationOut_"
+                  "$ref": "#/components/schemas/DataEnvelope_OperationDetailOut_"
                 }
               }
             },
@@ -2866,9 +3931,67 @@
             "description": "Validation Error"
           }
         },
-        "summary": "操作详情",
+        "summary": "操作详情（含阶段事件）",
         "tags": [
           "ops"
+        ]
+      }
+    },
+    "/api/v1/operations/{operation_id}/reconcile": {
+      "post": {
+        "operationId": "reconcile_operation_api_v1_operations__operation_id__reconcile_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "title": "Operation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_dict_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "对结果不确定的 Operation 请求对账",
+        "tags": [
+          "jobs"
         ]
       }
     },
@@ -3046,6 +4169,300 @@
         "summary": "Runtime 详情",
         "tags": [
           "fleet"
+        ]
+      }
+    },
+    "/api/v1/runtimes/{runtime_id}/config:apply": {
+      "post": {
+        "operationId": "apply_config_api_v1_runtimes__runtime_id__config_apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime_id",
+            "required": true,
+            "schema": {
+              "title": "Runtime Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_ConfigApplyOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "对目标 Runtime 下发配置版本（需 Idempotency-Key）",
+        "tags": [
+          "config"
+        ]
+      }
+    },
+    "/api/v1/runtimes/{runtime_id}/config:diff": {
+      "get": {
+        "operationId": "runtime_config_diff_api_v1_runtimes__runtime_id__config_diff_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime_id",
+            "required": true,
+            "schema": {
+              "title": "Runtime Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "left",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Left"
+            }
+          },
+          {
+            "in": "query",
+            "name": "right",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Right"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_DiffOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "对账差异（默认 applied vs desired）",
+        "tags": [
+          "config"
+        ]
+      }
+    },
+    "/api/v1/runtimes/{runtime_id}/config:effective": {
+      "get": {
+        "operationId": "effective_config_api_v1_runtimes__runtime_id__config_effective_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime_id",
+            "required": true,
+            "schema": {
+              "title": "Runtime Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_EffectiveConfigOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "三级继承合并后的有效配置",
+        "tags": [
+          "config"
+        ]
+      }
+    },
+    "/api/v1/runtimes/{runtime_id}/config:reconcile": {
+      "get": {
+        "operationId": "reconcile_view_api_v1_runtimes__runtime_id__config_reconcile_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime_id",
+            "required": true,
+            "schema": {
+              "title": "Runtime Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_ConfigReconcileOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "desired/applied/last_good 对账",
+        "tags": [
+          "config"
+        ]
+      }
+    },
+    "/api/v1/runtimes/{runtime_id}/config:rollback": {
+      "post": {
+        "operationId": "rollback_config_api_v1_runtimes__runtime_id__config_rollback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime_id",
+            "required": true,
+            "schema": {
+              "title": "Runtime Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigRollbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_ConfigRollbackOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "回滚到 last_good 或指定已发布版本",
+        "tags": [
+          "config"
         ]
       }
     },
@@ -3233,6 +4650,221 @@
         "summary": "创建重启/重建/升级 Job（需 Idempotency-Key）",
         "tags": [
           "ops"
+        ]
+      }
+    },
+    "/api/v1/runtimes/{runtime_id}/state": {
+      "get": {
+        "operationId": "runtime_state_api_v1_runtimes__runtime_id__state_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime_id",
+            "required": true,
+            "schema": {
+              "title": "Runtime Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_RuntimeStateOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Runtime 控制面状态（在线/版本/对账）",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/v1/runtimes/{runtime_id}/tests": {
+      "get": {
+        "operationId": "list_tests_api_v1_runtimes__runtime_id__tests_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime_id",
+            "required": true,
+            "schema": {
+              "title": "Runtime Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageEnvelope_TestOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Runtime 测试历史",
+        "tags": [
+          "jobs"
+        ]
+      },
+      "post": {
+        "operationId": "create_test_api_v1_runtimes__runtime_id__tests_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime_id",
+            "required": true,
+            "schema": {
+              "title": "Runtime Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_TestOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "创建 L1~L4 测试 Job（需 Idempotency-Key）",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/v1/tests/{test_id}": {
+      "get": {
+        "operationId": "get_test_api_v1_tests__test_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "test_id",
+            "required": true,
+            "schema": {
+              "title": "Test Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_TestOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "测试详情与真实计数",
+        "tags": [
+          "jobs"
         ]
       }
     },
