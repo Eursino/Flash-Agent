@@ -368,6 +368,10 @@ class ProfileArtifact(Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     sha256: Mapped[str] = mapped_column(Text, nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
+    # 0005：草稿/发布状态（M-09 / UI-08）。只有 published 版本生效；
+    # 生效版本 = 同 (profile_id, kind, path) 下 published_at 最新的一条。
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="draft")
+    published_at: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[str | None] = mapped_column(
         Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
     )
@@ -379,6 +383,9 @@ class ProfileArtifact(Base):
         CheckConstraint(
             "kind IN ('SOUL','AGENTS','SKILL','USER','MEMORY','OTHER')",
             name="ck_fa_profile_artifacts_kind",
+        ),
+        CheckConstraint(
+            "status IN ('draft','published')", name="ck_fa_profile_artifacts_status"
         ),
         CheckConstraint("version >= 1", name="ck_fa_profile_artifacts_version"),
         Index("idx_profile_artifacts", "profile_id", "kind", "version"),

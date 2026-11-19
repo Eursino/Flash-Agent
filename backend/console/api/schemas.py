@@ -100,6 +100,11 @@ class NodeOut(BaseModel):
     version: str
     protocol_version: str
     last_seen_at: str | None = None
+    # M-11 / UI-04：Node 详情需要展示能力集与承载的 Runtime 数量。
+    # 基线表没有 address/labels/docker_version 列，未臆造；见 docs 报告 §5。
+    capabilities: list[str] = Field(default_factory=list)
+    runtime_count: int = 0
+    runtime_ids: list[str] = Field(default_factory=list)
     created_at: str
     updated_at: str
 
@@ -122,6 +127,13 @@ class RuntimeOut(BaseModel):
     applied_version_id: str | None = None
     last_good_version_id: str | None = None
     last_seen_at: str | None = None
+    # M-11 / UI-04/06：能力集、所属分组、生效配置摘要、在途任务数
+    # （在途 = 非终态 fa_operations + 非终态 fa_test_runs）。
+    capabilities: list[str] = Field(default_factory=list)
+    group_ids: list[str] = Field(default_factory=list)
+    effective_config_sha256: str | None = None
+    config_status: str = ""
+    in_flight_tasks: int = 0
     created_at: str
     updated_at: str
 
@@ -207,6 +219,8 @@ class ConfigVersionOut(BaseModel):
     apply_status: str = ""
     applied_at: str | None = None
     rolled_back_at: str | None = None
+    # M-08：乐观锁令牌，等于 body_sha256（内容变化即变化），用于 If-Match。
+    etag: str = ""
     body: dict[str, Any]
 
 
@@ -214,6 +228,13 @@ class ConfigVersionCreate(BaseModel):
     template_id: str = Field(min_length=1, max_length=64)
     body: dict[str, Any]
     change_summary: str = Field(default="", max_length=500)
+
+
+class ConfigVersionPatch(BaseModel):
+    """草稿编辑（M-08）：只允许改 body / change_summary，且仅限 draft。"""
+
+    body: dict[str, Any] | None = None
+    change_summary: str | None = Field(default=None, max_length=500)
 
 
 class ValidationOut(BaseModel):
@@ -334,6 +355,16 @@ class OperationDetailOut(OperationOut):
     result: dict[str, Any] | None = None
 
 
+class OperationListOut(BaseModel):
+    """``GET /operations`` 列表信封（M-11 / UI-15）：limit/offset 分页。"""
+
+    items: list[OperationOut]
+    total: int
+    limit: int
+    offset: int
+    request_id: str
+
+
 class TestCreate(BaseModel):
     level: Literal["health", "provider", "mcp", "agent_e2e", "release_smoke"]
     mode: Literal["direct", "fast_tool", "complex"] = "fast_tool"
@@ -378,6 +409,7 @@ class RuntimeStateOut(BaseModel):
 class AuditEventOut(BaseModel):
     id: str
     actor_id: str | None
+    actor_name: str | None = None
     actor_type: str
     action: str
     target_type: str
@@ -385,7 +417,29 @@ class AuditEventOut(BaseModel):
     request_id: str | None
     ip_address: str | None
     outcome: str
+    before_sha256: str | None = None
+    after_sha256: str | None = None
+    detail: dict[str, Any] = Field(default_factory=dict)
+    # 哈希链只在导出端点（/audit-events/export）按全量顺序计算；
+    # 列表端点不臆造链值（MINOR-1：链未落库，无法对单页自证）。
+    chain_hash: str | None = None
+    prev_chain_hash: str | None = None
     created_at: str
+
+
+class RuntimeLogOut(BaseModel):
+    """Runtime 日志/事件摘要（M-08 / UI-16）。
+
+    数据来源是已持久化的 ``fa_audit_events`` 与 ``fa_operation_events``；
+    只返回动作与结果摘要，不返回请求正文、Token 或配置内容。
+    """
+
+    ts: str
+    level: Literal["debug", "info", "warn", "error"]
+    message: str
+    runtime_id: str
+    source: str = "audit"
+    operation_id: str | None = None
 
 
 class MetricOut(BaseModel):
@@ -446,6 +500,9 @@ class ArtifactOut(BaseModel):
     path: str
     version: int
     sha256: str
+    # M-09 / UI-08：草稿不影响线上 —— 只有 published 版本生效。
+    status: Literal["draft", "published"] = "draft"
+    published_at: str | None = None
     body: str | None = None
     created_by: str | None = None
     created_at: str

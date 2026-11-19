@@ -2,10 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import uuid
-from datetime import datetime, timezone
-
 from fastapi import APIRouter, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
 
@@ -22,17 +18,13 @@ from console.api.schemas import (
     OperationOut,
     PageEnvelope,
 )
-from console.db.models import AuditEvent, MetricSample, Operation, OperationEvent, Runtime
+from console.db.models import AuditEvent, MetricSample, Operation, Runtime
 from console.security.rbac import resolve_runtime_scope_chain
 from console.services import backup_service, operation_service
 from console.services.audit_service import record_audit
 from shared.protocols.roles import Permission
 
 router = APIRouter(tags=["ops"])
-
-
-def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _operation_dict(operation: Operation) -> dict:
@@ -70,7 +62,7 @@ def create_operation(
     principal.require(Permission.RUNTIMES_OPERATE)
     if not idempotency_key or not idempotency_key.strip():
         raise ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "写操作必须携带 Idempotency-Key")
-    key = idempotency_key.strip()[:128]
+    key = idempotency_key.strip()[: operation_service.IDEMPOTENCY_KEY_MAX_LENGTH]
     runtime = db.get(Runtime, runtime_id)
     if runtime is None:
         raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
@@ -78,75 +70,62 @@ def create_operation(
         Permission.RUNTIMES_OPERATE, resolve_runtime_scope_chain(db, runtime_id)
     )
 
-    existing = (
-        db.query(Operation)
-        .filter(Operation.requested_by == principal.user_id, Operation.idempotency_key == key)
-        .first()
-    )
-    if existing is not None:
-        # 幂等重放：返回既有结果，不重复执行（AT-009 的基础）
-        response.status_code = 200
-        return ok(request, _operation_dict(existing))
-
     params = operation_service.normalize_operation_params(payload.operation_type, payload.params)
-    if payload.operation_type == "upgrade" and not params.get("skip_backup"):
-        # C-04：升级前必须先完成一次在线备份并校验，backup_id 随命令下发（失败即不创建 Operation）
-        backup = backup_service.run_backup(
-            db,
-            engine=request.app.state.engine,
-            backup_dir=request.app.state.settings.backup_dir,
-            label=f"pre-upgrade:{runtime_id}",
-            min_free=int(request.app.state.settings.min_free_disk_bytes),
-        )
-        params["backup_id"] = backup.id
-        record_audit(
-            db, action="backup.create", target_type="backup", target_id=backup.id,
-            outcome="success", actor_id=principal.user_id,
-            request_id=request_id(request) or None, ip_address=client_ip(request) or None,
-            after={"reason": "pre_upgrade", "runtime_id": runtime_id,
-                   "file_path": backup.file_path, "checksum": backup.checksum},
-        )
-    elif payload.operation_type == "upgrade" and params.get("skip_backup"):
+
+    def prepare_params(current: dict) -> dict:
+        """路由级副作用：升级前必须先完成一次在线备份并校验（C-04）。
+
+        M-07：幂等判定唯一入口是 ``operation_service.create_operation``，它只在新
+        Operation 真正创建时回调本函数——重放同 Key 不会重复备份，也不会重复审计。
+        """
+        if payload.operation_type != "upgrade":
+            return current
+        if not current.get("skip_backup"):
+            backup = backup_service.run_backup(
+                db,
+                engine=request.app.state.engine,
+                backup_dir=request.app.state.settings.backup_dir,
+                label=f"pre-upgrade:{runtime_id}",
+                min_free=int(request.app.state.settings.min_free_disk_bytes),
+            )
+            current = {**current, "backup_id": backup.id}
+            record_audit(
+                db, action="backup.create", target_type="backup", target_id=backup.id,
+                outcome="success", actor_id=principal.user_id,
+                request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+                after={"reason": "pre_upgrade", "runtime_id": runtime_id,
+                       "file_path": backup.file_path, "checksum": backup.checksum},
+            )
+            return current
         record_audit(
             db, action="operation.upgrade_skip_backup", target_type="runtime",
             target_id=runtime_id, outcome="success", actor_id=principal.user_id,
             request_id=request_id(request) or None, ip_address=client_ip(request) or None,
-            after={"reason": str(params.get("reason", ""))[:200]},
+            after={"reason": str(current.get("reason", ""))[:200]},
         )
+        return current
 
-    now = utc_now()
-    operation = Operation(
-        id=str(uuid.uuid4()),
+    operation, replayed = operation_service.create_operation(
+        db,
         runtime_id=runtime_id,
         node_id=runtime.node_id,
         operation_type=payload.operation_type,
         idempotency_key=key,
-        status="queued",
-        phase="queued",
         requested_by=principal.user_id,
-        request_json=json.dumps(params, ensure_ascii=False),
-        created_at=now,
+        params=params,
+        prepare_params=prepare_params,
     )
-    db.add(operation)
-    db.flush()
-    db.add(
-        OperationEvent(
-            id=str(uuid.uuid4()),
-            operation_id=operation.id,
-            sequence=1,
-            phase="queued",
-            status="queued",
-            message="已受理",
-            created_at=now,
-        )
-    )
-    db.flush()
+    if replayed:
+        # 幂等重放：返回既有结果（目标/类型已由 service 校验一致），不重复执行（AT-009）
+        response.status_code = 200
+        return ok(request, _operation_dict(operation))
+
     record_audit(
         db, action="operation.create", target_type="operation", target_id=operation.id,
         outcome="success", actor_id=principal.user_id,
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
         after={"type": operation.operation_type, "runtime_id": runtime_id,
-               "idempotency_key": key},
+               "node_id": operation.node_id, "idempotency_key": key},
     )
     return ok(request, _operation_dict(operation))
 

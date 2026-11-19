@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -41,6 +41,8 @@ ALLOWED_OPERATION_PARAMS = frozenset(
     }
 )
 IMAGE_OPERATIONS = frozenset({"recreate", "upgrade", "rollback"})
+# 幂等键落库长度上限：查询与写入必须使用同一个截断值，否则长 Key 永远查不到既有 Job
+IDEMPOTENCY_KEY_MAX_LENGTH = 128
 
 ALLOWED_TRANSITIONS: dict[str, set[str]] = {
     "queued": {"accepted", "running", "succeeded", "cancelled", "unknown", "failed"},
@@ -101,35 +103,96 @@ def create_operation(
     idempotency_key: str,
     requested_by: str | None,
     params: dict[str, Any],
+    prepare_params: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> tuple[Operation, bool]:
-    """创建（或幂等返回）Operation。返回 ``(operation, replayed)``。"""
+    """创建（或幂等返回）Operation。返回 ``(operation, replayed)``。
+
+    M-07 / OPS-003：幂等键绑定「目标 + 操作类型」。``(requested_by, idempotency_key)``
+    命中后必须比对 ``runtime_id`` / ``node_id`` / ``operation_type``，任一不一致即抛
+    409 ``IDEMPOTENCY_KEY_CONFLICT``——绝不把旧 Job 当作本次请求的结果静默返回。
+
+    这是幂等判定的**唯一**实现，所有写 Operation 的路由都必须走这里。
+    ``prepare_params`` 仅在**真正新建**时调用（如升级前备份这类路由级副作用），
+    因此幂等重放不会重复产生备份/审计；其返回值即落库的 ``request_json``。
+    """
     if operation_type not in OPERATION_TYPES:
         raise ApiError(400, "INVALID_OPERATION_TYPE", "不支持的操作类型")
+    key = (idempotency_key or "")[:IDEMPOTENCY_KEY_MAX_LENGTH]
     existing = db.scalar(
         select(Operation).where(
             Operation.requested_by == requested_by,
-            Operation.idempotency_key == idempotency_key,
+            Operation.idempotency_key == key,
         )
     )
     if existing is not None:
+        _assert_idempotent_target(
+            existing,
+            runtime_id=runtime_id,
+            node_id=node_id,
+            operation_type=operation_type,
+            idempotency_key=key,
+        )
         return existing, True
+    final_params = dict(params or {})
+    if prepare_params is not None:
+        final_params = dict(prepare_params(final_params) or {})
     now = utc_now()
     operation = Operation(
         id=str(uuid.uuid4()),
         runtime_id=runtime_id,
         node_id=node_id,
         operation_type=operation_type,
-        idempotency_key=idempotency_key[:128],
+        idempotency_key=key,
         status="queued",
         phase="queued",
         requested_by=requested_by,
-        request_json=json.dumps(params, ensure_ascii=False, default=str),
+        request_json=json.dumps(final_params, ensure_ascii=False, default=str),
         created_at=now,
     )
     db.add(operation)
     db.flush()
     append_event(db, operation, phase="queued", status="queued", message="已受理，等待下发")
     return operation, False
+
+
+def _assert_idempotent_target(
+    existing: Operation,
+    *,
+    runtime_id: str | None,
+    node_id: str | None,
+    operation_type: str,
+    idempotency_key: str,
+) -> None:
+    """校验同一 Idempotency-Key 的复用请求与既有 Operation 目标/类型一致（M-07）。"""
+    existing_target = {
+        "runtime_id": existing.runtime_id or None,
+        "node_id": existing.node_id or None,
+        "operation_type": existing.operation_type,
+    }
+    requested_target = {
+        "runtime_id": runtime_id or None,
+        "node_id": node_id or None,
+        "operation_type": operation_type,
+    }
+    conflicts = [
+        field
+        for field in ("runtime_id", "node_id", "operation_type")
+        if existing_target[field] != requested_target[field]
+    ]
+    if not conflicts:
+        return
+    raise ApiError(
+        409,
+        "IDEMPOTENCY_KEY_CONFLICT",
+        "同一 Idempotency-Key 已用于不同的目标或操作类型",
+        details={
+            "idempotency_key": idempotency_key,
+            "operation_id": existing.id,
+            "conflict_fields": conflicts,
+            "existing": existing_target,
+            "requested": requested_target,
+        },
+    )
 
 
 def append_event(
