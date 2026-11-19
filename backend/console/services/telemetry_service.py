@@ -5,7 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from console.db.models import MetricSample
@@ -39,41 +40,53 @@ def ingest_batch(
     samples: list[dict[str, Any]],
     bucket_seconds: int = 60,
 ) -> dict[str, Any]:
-    """把 Runtime 的批量样本按桶累加；返回接收数量与被拒绝数量。"""
+    """把 Runtime 的批量样本按桶累加；返回接收数量与被拒绝数量。
+
+    C-03：落库改为**原子 upsert**（``INSERT ... ON CONFLICT(runtime_id, bucket_start)
+    DO UPDATE``）。旧实现是「先 SELECT 未命中再 INSERT」，并发下两个批次会同时判定
+    未命中，后写者触发 ``UNIQUE constraint failed`` → ``IntegrityError`` → 紧随其后的
+    ``PendingRollbackError`` 让整批遥测 NACK（样本静默丢失）。
+    """
     accepted = 0
     rejected = 0
     for sample in samples[:MAX_BATCH_SAMPLES]:
         try:
             bucket = _bucket(sample.get("bucket_start"), bucket_seconds)
-            row = db.scalar(
-                select(MetricSample).where(
-                    MetricSample.runtime_id == runtime_id,
-                    MetricSample.bucket_start == bucket,
-                )
-            )
             count = max(0, int(sample.get("sample_count", 0)))
             success = max(0, int(sample.get("success_count", 0)))
             errors = max(0, int(sample.get("error_count", 0)))
-            if row is None:
-                row = MetricSample(
-                    runtime_id=runtime_id,
-                    bucket_start=bucket,
-                    sample_count=0,
-                    success_count=0,
-                    error_count=0,
-                    created_at=utc_now(),
-                )
-                db.add(row)
-            row.sample_count += count
-            row.success_count += success
-            row.error_count += errors
-            row.ttft_p95_ms = _max_opt(row.ttft_p95_ms, sample.get("ttft_p95_ms"))
-            row.ttfv_p95_ms = _max_opt(row.ttfv_p95_ms, sample.get("ttfv_p95_ms"))
-            row.total_p95_ms = _max_opt(row.total_p95_ms, sample.get("total_p95_ms"))
             avg = sample.get("model_calls_avg")
-            if avg is not None:
-                row.model_calls_avg = float(avg)
-            db.add(row)
+            stmt = sqlite_insert(MetricSample).values(
+                runtime_id=runtime_id,
+                bucket_start=bucket,
+                sample_count=count,
+                success_count=success,
+                error_count=errors,
+                ttft_p95_ms=_int_opt(sample.get("ttft_p95_ms")),
+                ttfv_p95_ms=_int_opt(sample.get("ttfv_p95_ms")),
+                total_p95_ms=_int_opt(sample.get("total_p95_ms")),
+                model_calls_avg=float(avg) if avg is not None else None,
+                created_at=utc_now(),
+            )
+            excluded = stmt.excluded
+            db.execute(
+                stmt.on_conflict_do_update(
+                    index_elements=[MetricSample.runtime_id, MetricSample.bucket_start],
+                    set_={
+                        "sample_count": MetricSample.sample_count + excluded.sample_count,
+                        "success_count": MetricSample.success_count + excluded.success_count,
+                        "error_count": MetricSample.error_count + excluded.error_count,
+                        "ttft_p95_ms": _max_nullable(MetricSample.ttft_p95_ms, excluded.ttft_p95_ms),
+                        "ttfv_p95_ms": _max_nullable(MetricSample.ttfv_p95_ms, excluded.ttfv_p95_ms),
+                        "total_p95_ms": _max_nullable(
+                            MetricSample.total_p95_ms, excluded.total_p95_ms
+                        ),
+                        "model_calls_avg": func.coalesce(
+                            excluded.model_calls_avg, MetricSample.model_calls_avg
+                        ),
+                    },
+                )
+            )
             accepted += 1
         except (TypeError, ValueError):
             rejected += 1
@@ -86,14 +99,20 @@ def ingest_batch(
     }
 
 
-def _max_opt(current: int | None, value: Any) -> int | None:
+def _int_opt(value: Any) -> int | None:
     if value is None:
-        return current
+        return None
     try:
-        candidate = int(value)
+        return int(value)
     except (TypeError, ValueError):
-        return current
-    return candidate if current is None else max(current, candidate)
+        return None
+
+
+def _max_nullable(current: Any, candidate: Any) -> Any:
+    """``max(a, b)`` 且忽略 NULL：``NULLIF(MAX(COALESCE(a,-1), COALESCE(b,-1)), -1)``。"""
+    return func.nullif(
+        func.max(func.coalesce(current, -1), func.coalesce(candidate, -1)), -1
+    )
 
 
 def purge_expired(

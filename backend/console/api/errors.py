@@ -13,6 +13,8 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DBAPIError as SqlalchemyDBAPIError
+from sqlalchemy.exc import OperationalError as SqlalchemyOperationalError
 
 from console.db.storage import StorageFullError, is_busy_error, is_disk_full_error
 from console.security.rbac import AuthorizationError
@@ -41,6 +43,39 @@ def error_payload(request: Request, code: str, message: str, details: dict[str, 
         "error": {"code": code, "message": message, "details": details or {}},
         "request_id": getattr(request.state, "request_id", ""),
     }
+
+
+def _database_error_response(request: Request, exc: BaseException) -> JSONResponse:
+    """把「磁盘满 / busy / 其它数据库错误」映射为稳定的 HTTP 语义（C-01）。
+
+    同时接受裸 ``sqlite3`` 异常与 SQLAlchemy 包装异常（判定走 ``storage.unwrap_sqlite_error``）。
+    """
+    request_id = getattr(request.state, "request_id", "")
+    if is_disk_full_error(exc):
+        logger.error("sqlite disk full request_id=%s path=%s", request_id, request.url.path)
+        return JSONResponse(
+            status_code=507,
+            content=error_payload(
+                request, "STORAGE_FULL", "磁盘已满，本次写入未生效（fail-closed）",
+                {"retryable": False},
+            ),
+        )
+    if is_busy_error(exc):
+        logger.warning("sqlite busy request_id=%s path=%s", request_id, request.url.path)
+        return JSONResponse(
+            status_code=503,
+            content=error_payload(
+                request, "DB_BUSY", "数据库繁忙，请稍后重试", {"retryable": True},
+            ),
+            headers={"Retry-After": "1"},
+        )
+    logger.error(
+        "database error request_id=%s path=%s error=%s",
+        request_id, request.url.path, type(exc).__name__,
+    )
+    return JSONResponse(
+        status_code=500, content=error_payload(request, "INTERNAL_ERROR", "数据库错误")
+    )
 
 
 def install_error_handlers(app: FastAPI, *, debug: bool = False) -> None:
@@ -98,31 +133,16 @@ def install_error_handlers(app: FastAPI, *, debug: bool = False) -> None:
 
     @app.exception_handler(sqlite3.OperationalError)
     async def _sqlite_error(request: Request, exc: sqlite3.OperationalError) -> JSONResponse:
-        if is_disk_full_error(exc):
-            logger.error("sqlite disk full request_id=%s path=%s",
-                         getattr(request.state, "request_id", ""), request.url.path)
-            return JSONResponse(
-                status_code=507,
-                content=error_payload(
-                    request, "STORAGE_FULL", "磁盘已满，本次写入未生效（fail-closed）",
-                    {"retryable": False},
-                ),
-            )
-        if is_busy_error(exc):
-            logger.warning("sqlite busy request_id=%s path=%s",
-                           getattr(request.state, "request_id", ""), request.url.path)
-            return JSONResponse(
-                status_code=503,
-                content=error_payload(
-                    request, "DB_BUSY", "数据库繁忙，请稍后重试", {"retryable": True},
-                ),
-                headers={"Retry-After": "1"},
-            )
-        logger.exception("sqlite error request_id=%s path=%s",
-                         getattr(request.state, "request_id", ""), request.url.path)
-        return JSONResponse(
-            status_code=500, content=error_payload(request, "INTERNAL_ERROR", "数据库错误")
-        )
+        return _database_error_response(request, exc)
+
+    @app.exception_handler(SqlalchemyOperationalError)
+    async def _sqlalchemy_operational_error(request: Request, exc: Exception) -> JSONResponse:
+        # C-01：SQLAlchemy 包装后的驱动异常（``exc.orig`` 才是 sqlite3 异常）
+        return _database_error_response(request, exc)
+
+    @app.exception_handler(SqlalchemyDBAPIError)
+    async def _sqlalchemy_dbapi_error(request: Request, exc: Exception) -> JSONResponse:
+        return _database_error_response(request, exc)
 
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception) -> JSONResponse:

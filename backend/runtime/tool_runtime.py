@@ -1,0 +1,202 @@
+"""工具执行器组合：MCP 路由 + 非幂等效果账本（C-04 / M-01 / M-02 / FR-010 / RT-007）。
+
+分层：
+
+1. :class:`McpToolExecutor` —— 按工具名路由到 MCP HTTP 客户端（真实调用），
+   未知工具明确返回 ``TOOL_NOT_FOUND``，不再静默成功；
+2. :class:`GuardedToolExecutor` —— 在任意执行器外套一层
+   :class:`runtime.effects.NonIdempotentWriteGuard`：写工具「崩溃/超时/取消后不重复写」，
+   已成功的写直接回放结果，结果未知则返回 ``EFFECT_OUTCOME_UNKNOWN``；
+3. :func:`build_mcp_executor` / :func:`build_tool_executor` —— 供 ``/v1/execute`` 与
+   ``RuntimeTestExecutor`` 两条生产/测试执行路径共用，避免出现"测试接线了、生产没接线"。
+
+工具授权口径（M-02）：
+- ``tools.allowed`` 为 ``None``（未配置）→ 不做工具级限制；
+- ``tools.allowed == []``（管理员意图"全部禁止"）→ **一个工具都不下发**，
+  绝不再用 ``or None`` 把空列表变成"不限制"（fail-open）。
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+from collections.abc import Awaitable, Callable, Iterable
+from pathlib import Path
+from typing import Any
+
+from runtime.effects import EffectLedger, NonIdempotentWriteGuard
+from runtime.flash_runner import MappingToolExecutor, ToolExecutor
+from runtime.mcp_client import McpError, McpHttpClient
+from runtime.types import ToolCall, ToolResult, ToolSpec
+
+logger = logging.getLogger("flashagent.runtime.tools")
+
+ALLOW_WRITE_TOOLS_ENV = "FA_ALLOW_WRITE_TOOLS"
+MCP_URL_ENVS = ("FA_MCP_URL", "FA_MOCK_MCP_URL")
+
+
+def resolve_mcp_url() -> str:
+    """MCP 端点只允许来自运行环境（不接受请求体里的任意 URL，避免 SSRF）。"""
+    for name in MCP_URL_ENVS:
+        value = (os.environ.get(name) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def write_tools_allowed() -> bool:
+    return os.environ.get(ALLOW_WRITE_TOOLS_ENV, "").strip().lower() in {"1", "true", "yes"}
+
+
+def resolve_authorized_tools(config: dict[str, Any] | None) -> frozenset[str] | None:
+    """``tools.allowed`` 的严格语义（M-02）：``None`` 与 ``[]`` 必须区分。
+
+    - 键不存在 / 值为 ``None`` → ``None``（不做工具级限制）；
+    - 显式空列表 → ``frozenset()``（禁止全部工具）。
+    """
+    tools_conf = (config or {}).get("tools")
+    if not isinstance(tools_conf, dict) or "allowed" not in tools_conf:
+        return None
+    allowed = tools_conf.get("allowed")
+    if allowed is None:
+        return None
+    return frozenset(str(item) for item in allowed)
+
+
+def resolve_denied_tools(config: dict[str, Any] | None) -> frozenset[str]:
+    tools_conf = (config or {}).get("tools")
+    if not isinstance(tools_conf, dict):
+        return frozenset()
+    denied = tools_conf.get("denied")
+    if not denied:
+        return frozenset()
+    return frozenset(str(item) for item in denied)
+
+
+class McpToolExecutor:
+    """把工具调用路由到 MCP HTTP 端点（FR-010 生产路径）。"""
+
+    def __init__(self, client: McpHttpClient, *, known_tools: Iterable[str] | None = None) -> None:
+        self.client = client
+        self.known_tools = set(known_tools) if known_tools is not None else None
+
+    async def execute(self, call: ToolCall) -> ToolResult:
+        if self.known_tools is not None and call.name not in self.known_tools:
+            return ToolResult(
+                call_id=call.id, name=call.name,
+                content=f"未知工具: {call.name}", is_error=True, error_code="TOOL_NOT_FOUND",
+            )
+        try:
+            return await self.client.call_tool(call)
+        except McpError as exc:
+            return ToolResult(
+                call_id=call.id, name=call.name, content=str(exc),
+                is_error=True, error_code="MCP_ERROR",
+            )
+
+
+class GuardedToolExecutor:
+    """在任意执行器外包裹非幂等效果账本（C-04）。"""
+
+    def __init__(
+        self,
+        inner: ToolExecutor,
+        guard: NonIdempotentWriteGuard,
+        *,
+        write_tools: Iterable[str],
+    ) -> None:
+        self.inner = inner
+        self.guard = guard
+        self.write_tools = frozenset(write_tools)
+
+    async def execute(self, call: ToolCall) -> ToolResult:
+        if call.name not in self.write_tools:
+            return await self.inner.execute(call)
+        return await self.guard.execute_guarded(
+            call, self.inner.execute, timeout_seconds=self.guard.default_timeout_seconds
+        )
+
+
+def load_effect_ledger(state_dir: str | Path | None) -> EffectLedger:
+    """账本落在 Runtime 状态目录（重启后仍生效）；无状态目录时退化为进程内账本。"""
+    if not state_dir:
+        return EffectLedger()
+    return EffectLedger(Path(state_dir) / "effects.json")
+
+
+def build_effect_guard(
+    state_dir: str | Path | None,
+    *,
+    write_tools: Iterable[str],
+    timeout_seconds: float = 30.0,
+) -> NonIdempotentWriteGuard:
+    write_names = frozenset(write_tools)
+    return NonIdempotentWriteGuard(
+        load_effect_ledger(state_dir),
+        is_write=lambda name: name in write_names,
+        default_timeout_seconds=timeout_seconds,
+    )
+
+
+async def build_mcp_executor(
+    *,
+    mcp_url: str,
+    timeout_seconds: float,
+    requested_tools: Iterable[str] | None = None,
+) -> tuple[McpHttpClient | None, McpToolExecutor | None, list[ToolSpec], set[str]]:
+    """连接 MCP 并返回 ``(client, executor, discovered_specs, write_tool_names)``。"""
+    if not mcp_url:
+        return None, None, [], set()
+    client = McpHttpClient(mcp_url, timeout_seconds=timeout_seconds)
+    try:
+        discovered = await client.list_tools()
+    except McpError as exc:
+        logger.warning("MCP 工具发现失败 url=%s error=%s", mcp_url, exc)
+        await client.aclose()
+        return None, None, [], set()
+    names = {spec.name for spec in discovered}
+    if requested_tools is not None:
+        names &= set(requested_tools)
+    write_names = {spec.name for spec in discovered if not spec.read_only} & names
+    return client, McpToolExecutor(client, known_tools=names), discovered, write_names
+
+
+def build_tool_executor(
+    *,
+    handlers: dict[str, Callable[[dict[str, Any]], Any]] | None = None,
+    mcp_executor: ToolExecutor | None = None,
+    write_tools: Iterable[str] = (),
+    state_dir: str | Path | None = None,
+    effect_timeout_seconds: float = 30.0,
+) -> ToolExecutor:
+    """组装真正用于执行的 ToolExecutor（两条路径共用）。
+
+    - ``mcp_executor`` 优先（真实 MCP 调用）；
+    - 否则退化为 ``MappingToolExecutor(handlers)``（测试/本地 Mock）；
+    - 统一在外层包 ``GuardedToolExecutor``，写工具永不重复执行。
+    """
+    inner: ToolExecutor = mcp_executor or MappingToolExecutor(handlers or {})
+    guard = build_effect_guard(
+        state_dir, write_tools=write_tools, timeout_seconds=effect_timeout_seconds
+    )
+    return GuardedToolExecutor(inner, guard, write_tools=write_tools)
+
+
+def describe_excluded(excluded: dict[str, str]) -> str:
+    return json.dumps(excluded, ensure_ascii=False, sort_keys=True)
+
+
+__all__ = [
+    "GuardedToolExecutor",
+    "McpToolExecutor",
+    "build_effect_guard",
+    "build_mcp_executor",
+    "build_tool_executor",
+    "describe_excluded",
+    "load_effect_ledger",
+    "resolve_authorized_tools",
+    "resolve_denied_tools",
+    "resolve_mcp_url",
+    "write_tools_allowed",
+]

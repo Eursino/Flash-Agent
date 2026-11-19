@@ -333,6 +333,11 @@ def _handle_operation_progress(
         raise ApiError(404, "OPERATION_NOT_FOUND", "操作不存在")
     if operation.node_id and device_type == "node" and operation.node_id != device_id:
         raise ApiError(403, "FORBIDDEN", "Node 不属于该操作")
+    # M-04：runtime 设备同样必须校验归属 —— 否则任何一台 Runtime 都能改写别的
+    # Runtime 的 restart/upgrade 进度与终态（record_progress 允许 succeeded/failed）。
+    if device_type == "runtime":
+        if operation.runtime_id != device_id:
+            raise ApiError(403, "FORBIDDEN", "Runtime 不属于该操作")
     operation_service.record_progress(
         db,
         operation,

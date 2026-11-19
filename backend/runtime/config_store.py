@@ -19,6 +19,9 @@ from typing import Any
 
 STATE_VERSION = 1
 
+#: 遥测缓冲上限（C-03）：超出时丢弃最旧的样本并计数，防止长时间断连把内存吃满。
+MAX_METRICS_BUFFER = 2000
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -34,6 +37,8 @@ class RuntimeStateStore:
         self._credential_path = self.root / "credential.json"
         self._config: dict[str, Any] = self._load_config()
         self.metrics_buffer: list[dict[str, Any]] = []
+        self._metrics_seq = 0
+        self.metrics_dropped = 0
 
     # --- 基础 IO ---
     def _atomic_write(self, path: Path, payload: dict[str, Any], mode: int | None = None) -> None:
@@ -261,8 +266,10 @@ class RuntimeStateStore:
         recovery_calls: int = 0,
     ) -> None:
         bucket = utc_now()[:16] + ":00Z"  # 分钟桶
+        self._metrics_seq += 1
         self.metrics_buffer.append(
             {
+                "_seq": self._metrics_seq,
                 "bucket_start": bucket,
                 "sample_count": 1,
                 "success_count": 1 if success else 0,
@@ -275,8 +282,35 @@ class RuntimeStateStore:
                 "recovery_calls": recovery_calls,
             }
         )
+        if len(self.metrics_buffer) > MAX_METRICS_BUFFER:
+            overflow = len(self.metrics_buffer) - MAX_METRICS_BUFFER
+            del self.metrics_buffer[:overflow]
+            self.metrics_dropped += overflow
+
+    def peek_metrics(self, limit: int = 100) -> list[dict[str, Any]]:
+        """读取待上报样本但**不出队**（C-03：确认后出队）。
+
+        控制面 NACK/断连时样本仍留在缓冲，下一轮重发；旧实现是"取出即丢弃"，
+        一次失败就永久丢数据。
+        """
+        return [dict(item) for item in self.metrics_buffer[:limit]]
+
+    def ack_metrics(self, samples: list[dict[str, Any]]) -> int:
+        """控制面确认后出队；返回移除条数。"""
+        seqs = {item.get("_seq") for item in samples if item.get("_seq") is not None}
+        if not seqs:
+            return 0
+        before = len(self.metrics_buffer)
+        self.metrics_buffer = [
+            item for item in self.metrics_buffer if item.get("_seq") not in seqs
+        ]
+        return before - len(self.metrics_buffer)
 
     def drain_metrics(self, limit: int = 100) -> list[dict[str, Any]]:
-        batch = self.metrics_buffer[:limit]
-        del self.metrics_buffer[: len(batch)]
+        """兼容旧调用的「取出即出队」；控制面请用 peek_metrics + ack_metrics。"""
+        batch = self.peek_metrics(limit)
+        self.ack_metrics(batch)
         return batch
+
+    def metrics_depth(self) -> int:
+        return len(self.metrics_buffer)

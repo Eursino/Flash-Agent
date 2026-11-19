@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     session_cookie_name: str = "fa_session"
     csrf_cookie_name: str = "fa_csrf"
     csrf_header_name: str = "X-CSRF-Token"
+    # C-02：会话活跃时间节流写（秒）；0 表示每个请求都写（不推荐）
+    session_touch_interval_seconds: float = 60.0
 
     # 安全
     allowed_origins: str = "http://localhost:5173,http://localhost:8000"

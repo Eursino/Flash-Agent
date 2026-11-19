@@ -299,7 +299,11 @@ def test_ready_reports_wal_and_schema(client: TestClient) -> None:
     database = ready.json()["database"]
     assert database["journal_mode"].lower() == "wal"
     assert database["foreign_keys"] == 1
-    assert database["busy_timeout"] == 5000
+    # C-02：驱动层忙等只保留很短的时间（pysqlite 忙等不释放 GIL，长忙等会拖死其它线程），
+    # 真正的排队交给 begin_immediate 里的 Python 重试（time.sleep 释放 GIL）。
+    from console.db.base import DRIVER_BUSY_TIMEOUT_MS
+
+    assert database["busy_timeout"] == DRIVER_BUSY_TIMEOUT_MS
     assert database["table_count"] == 28
     # user_version 跟随 Alembic head：0001(1) → 0002(2) → 0003 控制面(3)
     assert database["user_version"] == 4

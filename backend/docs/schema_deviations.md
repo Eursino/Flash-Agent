@@ -28,6 +28,15 @@
 3. 索引：`idx_config_apply_status`、`idx_control_messages_time`，用于对账查询与按保留期清理
    （`control_message_retention_seconds`，默认 3600s）。
 
+## 未交付能力（显式登记）
+
+- **MCP `stdio` 传输在 V1 不交付**（M-03）：`McpServerCreate` / `McpServerPatch` 的 `transport="stdio"`
+  在 Schema 层直接拒绝（400 `VALIDATION_ERROR`），不再出现「配置存得下但永远无法发现/调用」的假实现。
+  - 理由：stdio 需要进程托管、生命周期与凭证隔离，以及与 `nanobot` 上游 MCP 客户端的传输适配，
+    V1 交付窗口内无法同时满足安全（不在控制面拉起任意子进程）与可用性；HTTP/SSE 传输已完整可用。
+  - 影响：UI 新增 MCP 服务时只能选 `http` / `sse`；服务层 `validate_mcp_settings()` 仍保留
+    `command`/`args` 白名单校验，供后续实现 stdio 时复用（历史数据不会被写入非法配置）。
+
 ## 未改动清单
 
 - 基线 25 张表的列/约束/索引均未修改（`tests/test_db_schema.py` 断言 0001 与基线一致）。

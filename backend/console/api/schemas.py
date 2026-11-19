@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Generic, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 T = TypeVar("T")
 
@@ -515,6 +515,17 @@ class McpServerCreate(BaseModel):
     risk_level: Literal["read_only", "business_write", "privileged"] = "read_only"
     secret_ref_id: str | None = Field(default=None, max_length=64)
 
+    @field_validator("transport")
+    @classmethod
+    def _stdio_not_delivered(cls, value: str) -> str:
+        # M-03：stdio 传输 V1 不交付 —— 在 Schema 层显式禁用，而不是存下来却永远无法发现/调用。
+        # 理由与影响见 docs/schema_deviations.md。
+        if value == "stdio":
+            raise ValueError(
+                "MCP stdio 传输在 V1 不交付（见 docs/schema_deviations.md）；请使用 http 或 sse"
+            )
+        return value
+
 
 class McpServerPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=128)
@@ -524,6 +535,15 @@ class McpServerPatch(BaseModel):
     risk_level: Literal["read_only", "business_write", "privileged"] | None = None
     secret_ref_id: str | None = Field(default=None, max_length=64)
     clear_tool_cache: bool = False
+
+    @field_validator("transport")
+    @classmethod
+    def _stdio_not_delivered(cls, value: str | None) -> str | None:
+        if value == "stdio":
+            raise ValueError(
+                "MCP stdio 传输在 V1 不交付（见 docs/schema_deviations.md）；请使用 http 或 sse"
+            )
+        return value
 
 
 class ChannelOut(BaseModel):

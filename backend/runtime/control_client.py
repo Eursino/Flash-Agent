@@ -387,20 +387,28 @@ class RuntimeControlClient:
     async def _telemetry_loop(self, ws: Any) -> None:
         while True:
             await asyncio.sleep(max(0.2, self.config.telemetry_interval_seconds))
-            samples = self.store.drain_metrics(limit=100)
+            # C-03：先 peek 后 ack —— 只有控制面确认（ACK）后才出队；
+            # 发送失败/NACK 时样本留在缓冲，下一轮重发，不再"取出即丢弃"。
+            samples = self.store.peek_metrics(limit=100)
             if not samples:
                 continue
+            payload_samples = [
+                {key: value for key, value in sample.items() if not key.startswith("_")}
+                for sample in samples
+            ]
             try:
                 await self._request(
                     ws,
                     EnvelopeType.METRICS_BATCH,
-                    {"samples": samples, "sent_at": rfc3339(datetime.now(timezone.utc))},
+                    {"samples": payload_samples, "sent_at": rfc3339(datetime.now(timezone.utc))},
                     timeout=10,
                 )
             except (asyncio.CancelledError, Exception) as exc:  # noqa: BLE001
                 if isinstance(exc, asyncio.CancelledError):
                     raise
                 logger.debug("telemetry failed: %s", exc)
+                continue
+            self.store.ack_metrics(samples)
 
     # --- 配置双阶段 ---
     async def _apply_desired(

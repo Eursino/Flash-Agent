@@ -9,6 +9,7 @@ from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
+from console.db.base import begin_immediate
 from console.db.storage import StorageFullError, assert_engine_storage
 from console.security.rbac import Principal
 from shared.protocols.roles import Permission
@@ -33,6 +34,9 @@ def get_db(request: Request) -> Iterator[Session]:
     factory = request.app.state.session_factory
     db = factory()
     try:
+        if request.method in WRITE_METHODS:
+            # C-02：写请求在进入业务逻辑前显式取写锁（读请求保持 DEFERRED，不持写锁）
+            begin_immediate(db)
         yield db
         db.commit()
     except Exception:

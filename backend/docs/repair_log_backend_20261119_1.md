@@ -82,3 +82,78 @@ B-03 POST /v1/execute    -> 200（真实执行，无 token）
 - 既有 3 条 Node HTTP 用例改为显式注入口令（原先依赖"无口令即放行"的不安全默认）。
 - E2E harness 显式设置 `FA_RUNTIME_INTERNAL_TOKEN` 并携带 `X-Runtime-Token`。
 - 修复后真实 HTTP：`/v1/execute`、`/v1/drain`、`/actions/restart` 均 401 且 `backend_calls == []`（未触达容器）。
+
+## 4. C-01/C-02 `database is locked`→500、读事务持写锁
+
+### 改动
+| 文件 | 内容 |
+|---|---|
+| `console/db/storage.py` | 新增 `unwrap_sqlite_error()`：从 SQLAlchemy 包装异常取 `exc.orig`，`is_busy_error` / `is_disk_full_error` 不再只认裸 `sqlite3.OperationalError` |
+| `console/api/errors.py` | 抽出 `_database_error_response()`，同时注册 `sqlalchemy.exc.OperationalError` / `DBAPIError` 处理器 → busy=503 `DB_BUSY`（带 `Retry-After`）、磁盘满=507 `STORAGE_FULL` |
+| `console/db/base.py` | 连接 `isolation_level="DEFERRED"`（读路径不取写锁）；新增 `GatedSession`（会话级写闸）+ `begin_immediate()` 显式写路径；`session_scope(write=True)` |
+| `console/api/deps.py` | 写方法（POST/PATCH/PUT/DELETE）在业务逻辑前 `begin_immediate()` |
+| `console/api/middleware.py`、`console/config.py`、`console/security/sessions.py` | `last_seen_at` 节流写（`session_touch_interval_seconds`，默认 60s）；`touch()` 返回是否真的落库 |
+
+### 根因（比审查报告更深一层）
+1. 报告已指出：`BEGIN IMMEDIATE` 对所有事务生效 + 每请求写 `last_seen_at` → 读请求也持写锁；
+2. 本轮复现发现**第二层根因**：`busy_timeout` 的忙等发生在 pysqlite 的 C 层回调里**不释放 GIL**。
+   同一进程内 2 个写线程实测 `BEGIN IMMEDIATE` p50 = 10s（2×busy_timeout），16 读 + 1 写时
+   读请求 p90 = 10s、最大 27s —— 整个进程被持 GIL 的忙等线程拖住（dump 显示所有线程都卡在
+   `sqlite3_step`）。因此：
+   - 进程内用 `threading.Lock` 写闸把写事务排队（`lock.acquire` 释放 GIL），SQLite 的
+     `busy_timeout` 只用于跨进程竞争；
+   - 驱动层 `busy_timeout` 降到 50ms，跨进程竞争改由 `begin_immediate()` 内的 Python
+     重试（`time.sleep` 释放 GIL）+ 5s 总预算，超时按 503 返回而不是挂住。
+
+### 结论与证据
+- 真实 HTTP 压测（`scripts/probes/probe_concurrency.py`，真实 uvicorn + httpx，16 读线程 × 25 请求 + 1 写线程 15 次写）：
+  ```
+  read  n=400 p50=0.209s p95=0.383s p99=0.576s max=1.001s
+  write n=15  p50=0.300s p95=0.413s max=0.553s
+  status: {"200": 400, "201": 15}   http_5xx: {}   database_locked_log_hits: []
+  pass: true
+  ```
+  完整输出：`docs/evidence/concurrency_stress.json`。
+- 注入 busy 的用例：`tests/test_review_fixes.py::test_sqlalchemy_busy_error_maps_to_503`（503 + `Retry-After`）、
+  `::test_sqlalchemy_disk_full_maps_to_507`、`::test_storage_helpers_unwrap_sqlalchemy_error`；
+  并发写回归 `::test_concurrent_writes_never_fail_with_database_locked`（4 写线程 ×4 事务，0 锁错误）；
+  读不持写锁的结构性用例 `::test_deferred_read_does_not_block_writer`。
+- 说明：进程内「无间隔直连打库」的基准属于对抗性场景（见上），因此 pytest 只断言「零锁错误、
+  全部完成」，**对外 p95 与 0×5xx 以真实 HTTP 探针为准**。
+
+## 5. C-03 遥测 upsert 非原子导致 UNIQUE 冲突丢样本
+
+| 文件 | 内容 |
+|---|---|
+| `console/services/telemetry_service.py` | 改为 `INSERT ... ON CONFLICT(runtime_id, bucket_start) DO UPDATE`（计数相加、p95 取 max、`model_calls_avg` 取非空） |
+| `runtime/config_store.py` | `peek_metrics()` / `ack_metrics()`：**确认后出队**；缓冲上限 2000 + `metrics_dropped` 计数 |
+| `runtime/control_client.py` | 遥测循环改 peek → 发送 → 成功后 ack；发送失败保留样本重发 |
+
+- 用例：`tests/test_review_fixes.py::test_telemetry_concurrent_batches_are_atomic`（4 线程 barrier 同时落同一桶：
+  无 `IntegrityError`、只 1 行、`sample_count/success_count` 各 4、`total_p95_ms` 取 max）。
+
+## 6. C-04 / M-01 / M-02 执行器接线（效果账本 + 真实 MCP + `allowed=[]`）
+
+| 文件 | 内容 |
+|---|---|
+| `runtime/tool_runtime.py`（新增） | `McpToolExecutor`（工具路由 + 未知工具 `TOOL_NOT_FOUND`）、`GuardedToolExecutor`（外层包 `NonIdempotentWriteGuard`）、`build_mcp_executor()` / `build_tool_executor()`、`resolve_authorized_tools()`（`None` 与 `[]` 严格区分）、`resolve_denied_tools()`、`resolve_mcp_url()`、`write_tools_allowed()` |
+| `runtime/service.py` | `/v1/execute` 生产路径改为 `build_mcp_executor()` + `build_tool_executor()`（不再 `MappingToolExecutor({})`）；MCP 地址仅来自环境变量（禁止请求体任意 URL，防 SSRF）；写工具未显式授权时不下发 Schema 且不执行 |
+| `runtime/test_executor.py` | 测试执行路径同样 `build_tool_executor()`（真实写工具也过效果账本；Mock 写工具不计入账本） |
+
+- 用例：`::test_effect_guard_timeout_writes_once`、`::test_effect_guard_cancel_writes_once`、
+  `::test_effect_guard_crash_writes_once`（账本里留 `started`，重启后不重试）、
+  `::test_effect_guard_replays_success_without_second_write`、`::test_both_execution_paths_use_guarded_executor`；
+  M-02：`::test_allowed_empty_list_disables_all_tools`、`::test_allowed_none_keeps_no_tool_level_restriction`。
+
+## 7. M-03 MCP stdio 显式不交付
+
+- `console/api/schemas.py`：`McpServerCreate` / `McpServerPatch` 对 `transport="stdio"` 直接 400
+  `VALIDATION_ERROR`（不再"存得下、永远用不了"）；服务层命令/参数白名单校验保留（历史数据/后续实现复用）。
+- 用例：`tests/test_resources_api.py::test_mcp_discovery_cache_whitelist_and_risk`（stdio → 400）、
+  `::test_mcp_stdio_settings_validation_kept_for_legacy_rows`。
+- 文档：`docs/schema_deviations.md` 增补"V1 不交付 MCP stdio"的理由与影响。
+
+## 8. M-04 OPERATION_PROGRESS 缺 runtime 归属校验
+
+- `console/control/handlers.py`：`device_type == "runtime"` 时校验 `operation.runtime_id == device_id`，不一致 403。
+- 用例：`tests/test_review_fixes.py::test_operation_progress_rejects_cross_runtime`。

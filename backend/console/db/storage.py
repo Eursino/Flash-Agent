@@ -85,15 +85,32 @@ def assert_engine_storage(
     return assert_storage_writable(path, min_free=threshold)
 
 
+def unwrap_sqlite_error(exc: BaseException) -> sqlite3.Error | None:
+    """取出被 SQLAlchemy 包装的 sqlite3 异常（C-01）。
+
+    SQLAlchemy 把驱动异常包装成 ``sqlalchemy.exc.OperationalError``，它**不是**
+    ``sqlite3.OperationalError`` 的子类；只判 ``isinstance(exc, sqlite3.OperationalError)``
+    会让 busy/磁盘满 的专用映射全部变成死代码（最终落到 500）。这里统一解包 ``exc.orig``。
+    """
+    if isinstance(exc, sqlite3.Error):
+        return exc
+    original = getattr(exc, "orig", None)
+    if isinstance(original, sqlite3.Error):
+        return original
+    return None
+
+
 def is_disk_full_error(exc: BaseException) -> bool:
-    if not isinstance(exc, sqlite3.OperationalError):
+    error = unwrap_sqlite_error(exc)
+    if error is None:
         return False
-    message = str(exc).lower()
+    message = str(error).lower()
     return "disk is full" in message or "database or disk is full" in message or "enospc" in message
 
 
 def is_busy_error(exc: BaseException) -> bool:
-    if not isinstance(exc, sqlite3.OperationalError):
+    error = unwrap_sqlite_error(exc)
+    if error is None:
         return False
-    message = str(exc).lower()
+    message = str(error).lower()
     return "database is locked" in message or "database is busy" in message

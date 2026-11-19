@@ -15,9 +15,14 @@ from typing import Any, Callable
 from jsonschema import Draft202012Validator
 
 from runtime.config_store import RuntimeStateStore
-from runtime.flash_runner import FlashRunner, MappingToolExecutor
+from runtime.flash_runner import FlashRunner
 from runtime.mcp_client import McpError, McpHttpClient
 from runtime.provider import ChatProvider, OpenAICompatibleProvider
+from runtime.tool_runtime import (
+    build_tool_executor,
+    resolve_authorized_tools,
+    resolve_denied_tools,
+)
 from runtime.tool_selector import ToolSelector
 from runtime.types import ExecutionMode, RunRequest, ToolCall, ToolResult, ToolSpec
 from shared.protocols.config_schema import RUNTIME_CONFIG_SCHEMA
@@ -186,10 +191,22 @@ class RuntimeTestExecutor:
         selector = ToolSelector(
             read_only_only=(policy == "read_only"),
             max_tools=16,
-            denied=(config.get("tools") or {}).get("denied") or (),
-            authorized=(config.get("tools") or {}).get("allowed") or None,
+            denied=resolve_denied_tools(config),
+            authorized=resolve_authorized_tools(config),
         )
-        executor = MappingToolExecutor(handlers)
+        # C-04：测试执行路径同样包 NonIdempotentWriteGuard（真实执行写工具时最多成功一次）；
+        # 被 Mock 的写工具没有副作用，不计入效果账本（避免把 Mock 回放当成真实写入）。
+        real_write_tools = {
+            spec.name
+            for spec in specs
+            if not spec.read_only and spec.name in handlers and policy != "mock_write_tools"
+        }
+        executor = build_tool_executor(
+            handlers=handlers,
+            write_tools=real_write_tools,
+            state_dir=self.store.root,
+            effect_timeout_seconds=timeout,
+        )
         runner = FlashRunner(provider, tool_executor=executor, selector=selector)
         messages = _build_messages(request)
         run_request = RunRequest(

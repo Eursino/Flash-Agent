@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from console.api.errors import error_payload
+from console.db.base import begin_immediate
 from console.db.models import User
 from console.security.rbac import load_principal
 from console.security.sessions import find_active_session, touch, verify_csrf
@@ -102,8 +103,11 @@ class AuthMiddleware(BaseHTTPMiddleware):
             request.state.principal = load_principal(db, user)
             request.state.session_record = record
             request.state.user_id = user.id
-            touch(db, record)
-            db.commit()
+            # C-02：last_seen_at 节流写（默认 60s）—— 读请求不再每次都抢写锁
+            interval = float(getattr(self.settings, "session_touch_interval_seconds", 60) or 0)
+            if touch(db, record, min_interval_seconds=interval):
+                begin_immediate(db)
+                db.commit()
         finally:
             db.close()
 

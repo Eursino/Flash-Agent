@@ -20,10 +20,17 @@ from pydantic import BaseModel, Field
 from runtime.config_store import RuntimeStateStore
 from runtime.context_budget import ContextBudget, fit_context, is_reset_command
 from runtime.control_client import RuntimeClientConfig, RuntimeControlClient
-from runtime.flash_runner import MappingToolExecutor
 from runtime.provider import OpenAICompatibleProvider
 from runtime.runner_factory import RunnerFactory
 from runtime.test_executor import sanitized_config
+from runtime.tool_runtime import (
+    build_mcp_executor,
+    build_tool_executor,
+    resolve_authorized_tools,
+    resolve_denied_tools,
+    resolve_mcp_url,
+    write_tools_allowed,
+)
 from runtime.tool_selector import ToolSelector
 from runtime.types import ExecutionMode, RunRequest, ToolSpec
 from shared.protocols.internal_auth import check_internal_token
@@ -250,14 +257,32 @@ def create_app(
         )
         allowed_names = {item["function"]["name"] for item in fitted.tools}
         specs = [spec for spec in specs if spec.name in allowed_names]
+        # M-01：生产路径接入真实 MCP 只读工具（旧实现是空 MappingToolExecutor({})，
+        # 任何工具调用都只能拿到 TOOL_NOT_FOUND）；M-02：allowed 的 None/[] 严格区分。
+        mcp_client, mcp_executor, discovered, write_names = await build_mcp_executor(
+            mcp_url=resolve_mcp_url(),
+            timeout_seconds=payload.timeout_seconds,
+            requested_tools={spec.name for spec in specs} or None,
+        )
+        if mcp_executor is not None and not write_tools_allowed():
+            # 写工具未获显式授权：既不下发 Schema，也不允许执行（双重防线）
+            write_names = set()
+            mcp_write_names = {spec.name for spec in discovered if not spec.read_only}
+            specs = [spec for spec in specs if spec.name not in mcp_write_names]
+        tool_executor = build_tool_executor(
+            mcp_executor=mcp_executor,
+            write_tools=write_names,
+            state_dir=runtime_store.root,
+            effect_timeout_seconds=payload.timeout_seconds,
+        )
         try:
             factory = RunnerFactory(
                 provider=provider,
-                tool_executor=MappingToolExecutor({}),
+                tool_executor=tool_executor,
                 selector=ToolSelector(
-                    read_only_only=os.environ.get("FA_ALLOW_WRITE_TOOLS") != "1",
-                    denied=(config.get("tools") or {}).get("denied") or (),
-                    authorized=(config.get("tools") or {}).get("allowed") or None,
+                    read_only_only=not write_tools_allowed(),
+                    denied=resolve_denied_tools(config),
+                    authorized=resolve_authorized_tools(config),
                 ),
                 engine=runner_conf.get("engine") or os.environ.get("FA_RUNNER_MODE", "flash"),
             )
@@ -278,6 +303,8 @@ def create_app(
             )
         finally:
             await provider.aclose()
+            if mcp_client is not None:
+                await mcp_client.aclose()
         result.metadata["context"] = fitted.stats
         result.metadata["vendor_adaptation"] = provider.last_adaptation
         trace = result.trace

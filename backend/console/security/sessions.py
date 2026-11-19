@@ -88,9 +88,23 @@ def find_active_session(db: Session, raw_token: str | None) -> UserSession | Non
     return record
 
 
-def touch(db: Session, record: UserSession) -> None:
-    record.last_seen_at = _rfc3339(utc_now())
+def touch(db: Session, record: UserSession, *, min_interval_seconds: float = 0) -> bool:
+    """更新会话活跃时间；``min_interval_seconds`` 内不重复写（C-02 节流）。
+
+    每个请求都 ``UPDATE fa_user_sessions`` 会让读接口也参与写竞争，是
+    ``database is locked`` 的直接成因之一。返回值表示是否真的需要落库。
+    """
+    now = utc_now()
+    if min_interval_seconds > 0 and record.last_seen_at:
+        try:
+            elapsed = (now - parse_ts(record.last_seen_at)).total_seconds()
+        except (ValueError, TypeError):
+            elapsed = min_interval_seconds
+        if 0 <= elapsed < min_interval_seconds:
+            return False
+    record.last_seen_at = _rfc3339(now)
     db.add(record)
+    return True
 
 
 def revoke(db: Session, record: UserSession) -> None:

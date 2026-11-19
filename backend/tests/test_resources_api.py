@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from tests.conftest import ORIGIN, VIEWER_PASSWORD, auth_headers, login
@@ -167,39 +169,40 @@ def test_mcp_discovery_cache_whitelist_and_risk(client, admin_headers):
     second = client.post(f"/api/v1/mcp-servers/{server_id}/discover", headers=admin_headers)
     assert second.json()["data"]["tool_cache_version"] == 2
 
-    # stdio 发现明确不支持（不假装成功）
+    # M-03：stdio 传输在 V1 不交付 → Schema 层直接拒绝（不再"存得下、永远用不了"）
     stdio = client.post(
         "/api/v1/mcp-servers",
         json={"name": "stdio-mcp", "transport": "stdio",
               "settings": {"command": "python", "args": ["-m", "mocks.mock_mcp"]}},
         headers=admin_headers,
     )
-    assert stdio.status_code == 201
-    discover = client.post(
-        f"/api/v1/mcp-servers/{stdio.json()['data']['id']}/discover", headers=admin_headers
+    assert stdio.status_code == 400, stdio.text
+    assert stdio.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert "stdio" in json.dumps(stdio.json(), ensure_ascii=False)
+
+    patched_transport = client.patch(
+        f"/api/v1/mcp-servers/{server_id}", json={"transport": "stdio"}, headers=admin_headers
     )
-    assert discover.status_code == 400
-    assert discover.json()["error"]["code"] == "MCP_STDIO_DISCOVERY_UNAVAILABLE"
+    assert patched_transport.status_code == 400
+    assert patched_transport.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
-def test_mcp_settings_reject_shell_injection(client, admin_headers):
-    response = client.post(
-        "/api/v1/mcp-servers",
-        json={"name": "evil", "transport": "stdio",
-              "settings": {"command": "bash", "args": ["-c", "rm -rf /"]}},
-        headers=admin_headers,
-    )
-    assert response.status_code == 400
-    assert response.json()["error"]["code"] == "MCP_COMMAND_REJECTED"
+def test_mcp_stdio_settings_validation_kept_for_legacy_rows(client, admin_headers):
+    """M-03：即使 Schema 禁用 stdio，服务层的命令/参数白名单校验仍需保留（历史数据/内部调用）。"""
+    from console.api.errors import ApiError
+    from console.services.resource_service import validate_mcp_settings
 
-    args = client.post(
-        "/api/v1/mcp-servers",
-        json={"name": "evil2", "transport": "stdio",
-              "settings": {"command": "python", "args": ["-c", "x; rm -rf /"]}},
-        headers=admin_headers,
-    )
-    assert args.status_code == 400
-    assert args.json()["error"]["code"] == "MCP_ARGS_REJECTED"
+    with pytest.raises(ApiError) as command_rejected:
+        validate_mcp_settings("stdio", {"command": "bash", "args": ["-c", "rm -rf /"]})
+    assert command_rejected.value.code == "MCP_COMMAND_REJECTED"
+
+    with pytest.raises(ApiError) as args_rejected:
+        validate_mcp_settings("stdio", {"command": "python", "args": ["-c", "x; rm -rf /"]})
+    assert args_rejected.value.code == "MCP_ARGS_REJECTED"
+
+    # 合法 stdio 配置仍可通过服务层校验（供后续版本实现 stdio 时复用）
+    cleaned = validate_mcp_settings("stdio", {"command": "python", "args": ["-m", "mocks.mock_mcp"]})
+    assert cleaned["command"] == "python"
 
 
 def test_channel_settings_validation(client, admin_headers):

@@ -3,20 +3,32 @@
 Constraint：
 - Console 数据库只允许单一写入者（本地持久卷，禁止网络共享盘）；
 - 每个连接都必须设置 WAL / synchronous=FULL / foreign_keys=ON / busy_timeout=5000；
-- 写入序列化交给 SQLite 自身：所有事务以 ``BEGIN IMMEDIATE`` 开启。
+- **读写事务分离**（C-01/C-02）：读路径用 SQLite 默认的 ``DEFERRED``（WAL 下快照读不取写锁），
+  写路径在业务写入前显式 ``BEGIN IMMEDIATE`` 取写锁，由 SQLite 自己按 ``busy_timeout`` 排队。
 
-为什么用 ``BEGIN IMMEDIATE``
----------------------------
-WAL 模式下 ``BEGIN DEFERRED`` 的读快照在升级为写事务时，如果另一个连接已经写入，
-SQLite 必须返回 ``SQLITE_BUSY``（不能等待，否则会破坏快照隔离），于是出现
-``database is locked`` —— 这是控制面心跳/遥测高频写入时的经典故障。
+为什么读路径必须是 ``DEFERRED``
+-------------------------------
+旧实现对所有连接设置 ``isolation_level="IMMEDIATE"``：任何连接在第一条 DML 前都会
+``BEGIN IMMEDIATE``，再叠加「每个请求都 ``UPDATE fa_user_sessions.last_seen_at``」，
+读接口与心跳/遥测写事务互相抢写锁，``busy_timeout=5000`` 被击穿 → ``database is locked``。
+现在的做法：
 
-``BEGIN IMMEDIATE`` 在事务开始就取写锁，冲突时可以安全地按 ``busy_timeout`` 排队等待，
-由 SQLite 自己把并发写入串行化，不需要（也不能）在进程内用一把全局锁代替：
-进程内锁无法感知连接/线程的交叉持有（FastAPI 线程池会让 begin 与 commit 落在不同线程），
-自制的引用计数会让后来的线程绕过锁直接并发写入，反而制造 ``database is locked``。
+1. 驱动层 ``isolation_level="DEFERRED"``（读请求不持写锁）；
+2. 写请求在进入业务逻辑前由 :func:`begin_immediate` 显式 ``BEGIN IMMEDIATE``，
+   冲突时按 ``busy_timeout`` 排队等待，而不是在事务中途升级快照导致 ``SQLITE_BUSY``；
+3. 每个请求的 ``last_seen_at`` 改为节流写（默认 60s 一次）。
 
-事务均为毫秒级，管理面吞吐（每秒几十次）远未饱和；读请求在 WAL 下依旧走快照读。
+不能只在进程内加一把全局锁：进程内锁无法感知连接/线程的交叉持有（FastAPI 线程池会让
+begin 与 commit 落在不同线程），自制的引用计数会让后来的线程绕过锁直接并发写入。
+
+**进程内写闸（write gate）为什么必须加**
+--------------------------------------
+``busy_timeout`` 的等待发生在 pysqlite 的 C 层忙等回调里，**不释放 GIL**：两个线程同时写时，
+持锁线程会被持 GIL 的忙等线程卡住，直到 ``busy_timeout``（5s）到点，实测同一进程内
+2 个并发写事务 p50 高达 10～20s（2～4 倍 busy_timeout）。所以进程内必须先用一把
+``threading.RLock`` 把写事务排队（``lock.acquire`` 会释放 GIL，不阻碍持锁线程提交），
+``busy_timeout`` 只用于跨进程竞争。写闸在会话事务结束时（commit / rollback / close）
+由 Session 事件自动释放，不会因异常路径漏放。
 """
 
 from __future__ import annotations
@@ -29,13 +41,31 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine, event, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 BUSY_TIMEOUT_MS = 5000
 POOL_SIZE = 16
 MAX_OVERFLOW = 24
 POOL_TIMEOUT_SECONDS = 30
+
+#: 驱动层忙等上限（毫秒）。pysqlite 的 busy handler 在 C 层忙等**不释放 GIL**，
+#: 16 个读线程 + 1 个写线程时会把整个进程卡住数秒（实测 p90 10s = 2×5s）。
+#: 因此驱动层只留很短的忙等，真正的排队交给下面的 Python 重试（time.sleep 释放 GIL）。
+DRIVER_BUSY_TIMEOUT_MS = 50
+#: Python 侧锁重试总预算（秒）：跨进程竞争时按此预算重试，超时再返回 503。
+LOCK_RETRY_TOTAL_SECONDS = 5.0
+
+#: 进程内写闸（C-02）：同一进程只允许一个写事务在 SQLite 层排队，
+#: 避免 pysqlite 忙等回调（不释放 GIL）把持锁线程卡死数秒。
+#: 用普通 Lock（非 RLock）：允许不同线程释放，FastAPI 线程池里 begin/commit
+#: 可能落在不同线程上。
+_WRITE_GATE = threading.Lock()
+_WRITE_GATE_KEY = "fa_write_gate"
+#: 需要写闸的语句前缀（读语句一律不取写闸）。
+_WRITE_STATEMENT_PREFIXES = ("INSERT", "UPDATE", "DELETE", "REPLACE", "CREATE", "DROP", "ALTER",
+                             "VACUUM", "REINDEX")
 
 #: 事务追踪（FLASH_AGENT_DB_TRACE=1）：打印持有超过阈值的连接事务，定位锁竞争。
 _TRACE_ENABLED = os.environ.get("FLASH_AGENT_DB_TRACE") == "1"
@@ -102,9 +132,9 @@ class Base(DeclarativeBase):
 def _install_pragmas(engine: Engine) -> None:
     @event.listens_for(engine, "connect")
     def _set_sqlite_pragma(dbapi_connection, _record) -> None:  # noqa: ANN001
-        # 让驱动自己以 BEGIN IMMEDIATE 开启写事务：DML 前隐式取写锁，
-        # 冲突时按 busy_timeout 排队，避免 DEFERRED 快照升级导致的 database is locked。
-        dbapi_connection.isolation_level = "IMMEDIATE"
+        # C-02：读路径必须是 DEFERRED —— 读请求不得在事务开始即取写锁。
+        # 写路径由 begin_immediate() 在业务写入前显式 BEGIN IMMEDIATE（见模块 docstring）。
+        dbapi_connection.isolation_level = "DEFERRED"
         cursor = dbapi_connection.cursor()
         try:
             # journal_mode 是库级持久属性；并发下重复设置可能返回 SQLITE_BUSY，
@@ -115,14 +145,25 @@ def _install_pragmas(engine: Engine) -> None:
                 pass
             cursor.execute("PRAGMA synchronous=FULL")
             cursor.execute("PRAGMA foreign_keys=ON")
-            cursor.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+            cursor.execute(f"PRAGMA busy_timeout={DRIVER_BUSY_TIMEOUT_MS}")
         finally:
             cursor.close()
 
-    event.listen(engine, "begin", _trace_begin)
-    event.listen(engine, "after_cursor_execute", _trace_statement)
-    event.listen(engine, "commit", _trace_end)
-    event.listen(engine, "rollback", _trace_end)
+    @event.listens_for(engine, "begin")
+    def _on_begin(connection) -> None:  # noqa: ANN001
+        _trace_begin(connection)
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _on_statement(connection, cursor, statement, parameters, context, executemany):  # noqa: ANN001
+        _trace_statement(connection, cursor, statement, parameters, context, executemany)
+
+    def _release_connection_gate(connection, *_args: object) -> None:  # noqa: ANN001
+        _trace_end(connection)
+
+    event.listen(engine, "commit", _release_connection_gate)
+    event.listen(engine, "rollback", _release_connection_gate)
+    event.listen(engine, "close", _release_connection_gate)
+    event.listen(engine, "close_detached", _release_connection_gate)
 
 
 def _ensure_wal(database_url: str) -> None:
@@ -171,13 +212,130 @@ def create_db_engine(database_url: str) -> Engine:
 
 
 def create_session_factory(engine: Engine) -> sessionmaker[Session]:
-    return sessionmaker(bind=engine, expire_on_commit=False, autoflush=False, future=True)
+    return sessionmaker(
+        bind=engine, expire_on_commit=False, autoflush=False, future=True, class_=GatedSession
+    )
+
+
+def _acquire_write_gate(session: Session) -> None:
+    """取进程内写闸；超时则按「数据库繁忙」抛错（由 API 层映射 503）。"""
+    if session.info.get(_WRITE_GATE_KEY):
+        return
+    if not _WRITE_GATE.acquire(timeout=LOCK_RETRY_TOTAL_SECONDS + 1.0):
+        raise OperationalError(
+            "BEGIN IMMEDIATE", {}, sqlite3.OperationalError("database is locked")
+        )
+    session.info[_WRITE_GATE_KEY] = True
+
+
+def _is_busy_error(exc: BaseException) -> bool:
+    original = getattr(exc, "orig", exc)
+    message = str(original).lower()
+    return "database is locked" in message or "database is busy" in message
+
+
+def _release_write_gate(session: Session) -> None:
+    if session.info.pop(_WRITE_GATE_KEY, False):
+        try:
+            _WRITE_GATE.release()
+        except RuntimeError:  # pragma: no cover - 防御性：不重复释放
+            pass
+
+
+def _is_write_statement(statement: object) -> bool:
+    try:
+        head = str(statement).lstrip()[:10].upper()
+    except Exception:  # pragma: no cover - 非法语句交给 SQLAlchemy 报错
+        return False
+    return head.startswith(_WRITE_STATEMENT_PREFIXES)
+
+
+class GatedSession(Session):
+    """会话级写闸（C-02）：任何写操作前先排队，事务结束自动释放。
+
+    为什么在会话层而不是在 SQLite 层排队：pysqlite 的 ``busy_timeout`` 忙等回调
+    不释放 GIL，两个线程在 SQLite 层抢锁时会互相卡到 busy_timeout 到点（实测
+    2 个并发写事务 p50 = 10s）。``threading.Lock.acquire`` 会释放 GIL，持锁线程
+    可以正常跑完并在毫秒级释放。
+    """
+
+    def execute(self, statement, *args, **kwargs):  # noqa: ANN001, ANN201
+        if _is_write_statement(statement):
+            _acquire_write_gate(self)
+        return super().execute(statement, *args, **kwargs)
+
+    def flush(self, *args, **kwargs):  # noqa: ANN002, ANN003, ANN201
+        _acquire_write_gate(self)
+        return super().flush(*args, **kwargs)
+
+    def commit(self):  # noqa: ANN201
+        try:
+            return super().commit()
+        finally:
+            _release_write_gate(self)
+
+    def rollback(self):  # noqa: ANN201
+        try:
+            return super().rollback()
+        finally:
+            _release_write_gate(self)
+
+    def close(self):  # noqa: ANN201
+        try:
+            return super().close()
+        finally:
+            _release_write_gate(self)
+
+
+def begin_immediate(session: Session) -> bool:
+    """在写事务开始前显式 ``BEGIN IMMEDIATE``，取得 RESERVED 写锁（C-02）。
+
+    必须在**任何写入之前**调用：此时连接尚未开启写事务，SQLite 会按 busy_timeout
+    排队等待而不是在事务中途升级快照（那会直接 ``database is locked``）。
+    返回是否真正开启了事务；若会话已在事务中则返回 False（幂等）。
+
+    进程内先过写闸（见 :class:`GatedSession`）：pysqlite 的忙等回调不释放 GIL，
+    若让两个线程直接在 SQLite 层抢锁，持锁线程会被忙等线程卡住数秒。
+    """
+    if session.info.get(_WRITE_GATE_KEY):
+        return False
+    _acquire_write_gate(session)
+    deadline = time.monotonic() + LOCK_RETRY_TOTAL_SECONDS
+    while True:
+        try:
+            session.execute(text("BEGIN IMMEDIATE"))
+            return True
+        except OperationalError as exc:
+            if "within a transaction" in str(exc).lower():
+                _release_write_gate(session)
+                return False
+            if not _is_busy_error(exc) or time.monotonic() >= deadline:
+                _release_write_gate(session)
+                raise
+            # 跨进程竞争：驱动层忙等只有 DRIVER_BUSY_TIMEOUT_MS，这里用
+            # time.sleep 重试（释放 GIL，避免把同进程其它线程一起卡住）。
+            try:
+                session.rollback()
+            except Exception:  # noqa: BLE001 - 连接已失效时交给上层
+                pass
+            time.sleep(0.01 + (time.monotonic() % 0.01))
+
+
+@event.listens_for(Session, "after_transaction_end")
+@event.listens_for(Session, "after_soft_rollback")
+def _on_session_transaction_end(session: Session, *_args: object) -> None:
+    # 事务结束（commit / rollback / close 触发的 rollback）一律释放写闸，
+    # 确保异常与超时路径不会漏放导致进程内写死锁。
+    _release_write_gate(session)
 
 
 @contextmanager
-def session_scope(factory: sessionmaker[Session]) -> Iterator[Session]:
+def session_scope(factory: sessionmaker[Session], *, write: bool = False) -> Iterator[Session]:
+    """会话上下文；``write=True`` 时先取写锁（后台控制面写事务使用）。"""
     session = factory()
     try:
+        if write:
+            begin_immediate(session)
         yield session
         session.commit()
     except Exception:
