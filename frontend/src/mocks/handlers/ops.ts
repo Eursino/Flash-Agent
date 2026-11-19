@@ -98,7 +98,22 @@ export const opsHandlers = [
     return ok(op, ctx.requestId)
   })),
 
-  // --- Tests（全局列表 / 取消为后端缺口；仅 runtime 级发起 + 单查） ----------------
+  // --- Tests（per-runtime 列表 + 发起 + 单查；全局列表 / 取消为后端缺口） ---------
+  http.get(`${API}/runtimes/:id/tests`, guarded('tests:read', async ({ requestId }, { request, params }) => {
+    const rt = runtimes.find((r) => r.id === params.id)
+    if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
+    const url = new URL(request.url)
+    for (const t of tests) if (t.runtime_id === rt.id) advanceTest(t)
+    return ok(
+      paginate(tests, url, {
+        filter: (t) => t.runtime_id === rt.id,
+        sortFields: { created_at: (t) => t.created_at },
+        defaultSort: 'created_at',
+      }),
+      requestId,
+    )
+  })),
+
   http.get(`${API}/tests/:id`, guarded('tests:read', async ({ requestId }, { params }) => {
     const t = tests.find((x) => x.id === params.id)
     if (!t) return fail(404, 'NOT_FOUND', '测试不存在')
@@ -127,9 +142,9 @@ export const opsHandlers = [
       request: { ...body },
       metrics: {
         model_calls: null, tool_rounds: null, ttft_ms: null, ttfv_ms: null, total_ms: null,
-        prompt_tokens: null, completion_tokens: null, tokens_estimated: false,
+        recovery_calls: null, prompt_tokens: null, completion_tokens: null,
       },
-      result: { passed: null, finish_reason: null, final_answer: '', errors: [], checks: [], tools: [], trace: [] },
+      result: null,
       created_by: ctx.user.id,
       created_at: nowIso(),
       finished_at: null,

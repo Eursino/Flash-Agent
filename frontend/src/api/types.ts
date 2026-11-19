@@ -485,28 +485,37 @@ export type ToolPolicy = 'read_only' | 'mock_write_tools'
 /** [WIRE] 创建测试（TestCreate，B-10：客户端必须携带 Idempotency-Key） */
 export type CreateTestRequest = S['TestCreate']
 
-/** [FE] 测试指标（后端 metrics 为自由 dict，按 test_service 约定键窄化） */
+/** [FE] 测试指标（镜像后端 test_service.apply_result 实际写入键：
+ *  stage/model_calls/tool_rounds/ttft_ms/ttfv_ms/total_ms/recovery_calls/
+ *  prompt_tokens/completion_tokens/level/test_session_id） */
 export interface TestMetrics {
+  stage?: string
   model_calls?: number | null
   tool_rounds?: number | null
   ttft_ms?: number | null
   ttfv_ms?: number | null
   total_ms?: number | null
+  recovery_calls?: number | null
   prompt_tokens?: number | null
   completion_tokens?: number | null
-  tokens_estimated?: boolean
+  level?: string
+  test_session_id?: string | null
   [key: string]: unknown
 }
 
-/** [FE] 测试结果（后端 result 为自由 dict，按 test_service 约定键窄化） */
+/** [FE] 测试结果（镜像后端 apply_result 实际写入键；errors 为 string[]。
+ *  后端不返回 trace/checks/tools/final_answer/baseline_diff —— UI 显式降级，M-08） */
 export interface TestResult {
   passed?: boolean | null
   finish_reason?: string | null
-  final_answer?: string
-  errors?: Array<{ code: string; message: string; phase?: string }>
-  checks?: Array<{ name: string; passed: boolean; latency_ms?: number | null; message?: string }>
-  tools?: Array<Record<string, unknown>>
-  trace?: Array<Record<string, unknown>>
+  state?: string | null
+  stop_reason?: string | null
+  errors?: string[]
+  engine?: string | null
+  summary?: string
+  test_session_id?: string | null
+  /** save_transcript opt-in 时的脱敏摘要 */
+  transcript?: unknown
   [key: string]: unknown
 }
 
@@ -514,7 +523,7 @@ export interface TestResult {
 export type TestRun = Omit<S['TestOut'], 'request' | 'metrics' | 'result'> & {
   request?: Record<string, unknown>
   metrics?: TestMetrics
-  result?: TestResult
+  result?: TestResult | null
 }
 
 /**

@@ -9,7 +9,7 @@ import type {
   OperationStatus,
   TestRun,
 } from '@/api/types'
-import { nowIso, runtimes, uuid } from './db'
+import { nowIso, runtimes } from './db'
 
 /** Operation.params / TestRun.request 在契约中为自由 dict，安全取演示开关字段 */
 const opParams = (op: Operation): Record<string, unknown> =>
@@ -238,49 +238,27 @@ export function finalizeTest(test: TestRun): void {
     ttft_ms: ttft,
     ttfv_ms: ttfv,
     total_ms: total,
+    recovery_calls: 0,
     prompt_tokens: ok ? 1850 : 900,
     completion_tokens: ok ? 240 : 0,
-    tokens_estimated: false,
-    tool_exec_ms: ok ? 320 : null,
-    gateway_ack_ms: 45,
-    runner_overhead_ms: 18,
+    level,
+    test_session_id: test.test_session_id ?? null,
   }
 
-  const tools = level === 'mcp' || level === 'agent_e2e'
-    ? [{ tool_name: (testReq(test).tool_name as string | undefined) ?? 'query_invoice', duration_ms: 320, result_category: (ok ? 'ok' : 'timeout') as 'ok' | 'timeout', truncated_bytes: null }]
-    : []
-
-  const checks = level === 'health' || level === 'release_smoke'
-    ? [
-        { name: 'process_alive', passed: true, latency_ms: 3, message: 'ok' },
-        { name: 'provider_reachable', passed: ok, latency_ms: ok ? 120 : null, message: ok ? 'ok' : 'timeout（演示）' },
-        { name: 'mcp_connected', passed: true, latency_ms: 40, message: 'ok' },
-        { name: 'channel_connected', passed: ok, latency_ms: ok ? 60 : null, message: ok ? 'ok' : 'disconnected（演示）' },
-      ]
-    : []
-
+  // 镜像后端 test_service.apply_result：无 trace/checks/tools/final_answer/baseline_diff
   test.result = {
     passed: ok,
-    finish_reason: ok ? 'complete' : simulate === 'timeout' ? 'timeout' : 'error',
-    final_answer: ok
+    finish_reason: ok ? 'stop' : simulate === 'timeout' ? 'timeout' : 'error',
+    state: ok ? 'completed' : simulate === 'timeout' ? 'timed_out' : 'failed',
+    stop_reason: ok ? 'stop' : simulate === 'timeout' ? 'timeout' : 'error',
+    errors: ok ? [] : [simulate === 'timeout' ? '测试超时（演示开关）' : '模拟失败（演示开关）'],
+    engine: 'mock-runner',
+    summary: ok
       ? level === 'health'
         ? '健康检查全部通过。'
         : `【Mock 回答】已完成「${(testReq(test).prompt as string | undefined) ?? ''}」。发票 INV-2026-0001 状态：已入账，金额 ¥12,800.00。`
       : '',
-    errors: ok ? [] : [{ code: simulate === 'timeout' ? 'TEST_TIMEOUT' : 'MOCK_FAILURE', message: simulate === 'timeout' ? '测试超时（演示开关）' : '模拟失败（演示开关）', phase: 'model_call' }],
-    checks,
-    tools,
-    trace: ok
-      ? [
-          { span_id: uuid(), parent_id: null, name: 'runner.handle_message', kind: 'runner', start_ms: 0, duration_ms: total, status: 'ok', detail: '' },
-          { span_id: uuid(), parent_id: null, name: 'model.call#1', kind: 'model', start_ms: 20, duration_ms: 620, status: 'ok', detail: 'mock provider' },
-          ...(tools.length ? [{ span_id: uuid(), parent_id: null, name: `tool.${tools[0].tool_name}`, kind: 'tool' as const, start_ms: 660, duration_ms: 320, status: 'ok' as const, detail: '' }] : []),
-          { span_id: uuid(), parent_id: null, name: 'model.call#2', kind: 'model', start_ms: 1000, duration_ms: total - 1020, status: 'ok', detail: '' },
-        ]
-      : [],
-    baseline_diff: (testReq(test).compare_native as boolean | undefined) && ok
-      ? { ttft_ms_delta: -180, ttfv_ms_delta: -150, total_ms_delta: -900, model_calls_delta: -1 }
-      : null,
+    test_session_id: test.test_session_id ?? null,
   }
   emitJobEvent({
     type: 'test_progress',
