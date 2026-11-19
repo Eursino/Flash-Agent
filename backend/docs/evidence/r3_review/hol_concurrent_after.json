@@ -1,0 +1,26 @@
+{
+  "hold_seconds": 2.0,
+  "concurrency": 40,
+  "health_baseline_ms": {
+    "n": 30,
+    "p50": 2.704,
+    "p95": 4.56,
+    "max": 55.345
+  },
+  "health_during_ms": {
+    "n": 475,
+    "p50": 3.087,
+    "p95": 5.468,
+    "max": 215.649
+  },
+  "authed_ms": {
+    "n": 40,
+    "p50": 375.917,
+    "p95": 469.731,
+    "max": 568.061
+  },
+  "authed_status": [
+    200
+  ],
+  "verdict": "PASS"
+}
