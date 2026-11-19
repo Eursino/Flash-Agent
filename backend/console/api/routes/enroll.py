@@ -58,6 +58,8 @@ def enroll_runtime(payload: EnrollmentRequest, request: Request, db: DbSession):
         protocol_version=payload.protocol_version,
         capabilities=payload.capabilities,
     )
+    if runtime.status == "revoked":
+        raise ApiError(403, "RUNTIME_REVOKED", "Runtime 已注销，需重新授权注册")
     runtime.status = "online"
     runtime.last_seen_at = utc_now()
     db.add(runtime)

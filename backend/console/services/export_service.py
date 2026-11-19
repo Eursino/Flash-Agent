@@ -1,0 +1,252 @@
+"""配置导出（脱敏）/ 导入（CFG-009 / SEC-004）。
+
+导出内容：
+
+- Profiles + 每个文件的**最新版本**（body 明文，这是配置本身，不是密钥）；
+- Provider Presets（``secret_ref`` 只导出**名称**，绝不导出明文/密文）；
+- MCP Servers（settings 去除内部发现缓存，``secret_ref`` 名称）；
+- Channels（同上）；
+- Config Templates + 每个模板最新已发布版本 body。
+
+导入：
+
+- 只接受本模块定义的字段（未知字段忽略），逐项校验；
+- 若 ``secret_ref`` 名称不存在于目标库 → 该项导入成功但 secret_ref 置空并给出 warning，
+  绝不把占位符当成明文密钥存储；
+- 已存在（同名/slug）则跳过并记录，不覆盖线上配置。
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from console.api.errors import ApiError
+from console.db.models import (
+    Channel,
+    ConfigTemplate,
+    ConfigVersion,
+    McpServer,
+    Profile,
+    ProfileArtifact,
+    ProviderPreset,
+    Secret,
+)
+from console.services import config_service, resource_service
+
+EXPORT_SCHEMA_VERSION = "1.0"
+REDACTED = "***REDACTED***"
+
+
+def _secret_name(db: Session, secret_id: str | None) -> str | None:
+    if not secret_id:
+        return None
+    row = db.get(Secret, secret_id)
+    return row.name if row else None
+
+
+def export_bundle(db: Session) -> dict[str, Any]:
+    profiles: list[dict[str, Any]] = []
+    for profile in db.scalars(select(Profile).order_by(Profile.created_at)).all():
+        artifacts = [
+            resource_service.artifact_payload(a, include_body=True)
+            for a in resource_service.list_artifacts(db, profile_id=profile.id, latest_only=True)
+        ]
+        profiles.append({**resource_service.profile_payload(profile), "artifacts": artifacts})
+
+    providers = []
+    for preset in db.scalars(select(ProviderPreset).order_by(ProviderPreset.created_at)).all():
+        payload = resource_service.provider_payload(preset)
+        payload.pop("id", None)
+        payload.pop("created_at", None)
+        payload.pop("updated_at", None)
+        payload["secret_ref"] = _secret_name(db, preset.secret_ref_id)
+        payload.pop("secret_ref_id", None)
+        payload.pop("secret_configured", None)
+        providers.append(payload)
+
+    mcp_servers = []
+    for server in db.scalars(select(McpServer).order_by(McpServer.created_at)).all():
+        payload = resource_service.mcp_payload(server, include_tools=False)
+        payload.pop("id", None)
+        payload.pop("created_at", None)
+        payload.pop("updated_at", None)
+        payload.pop("tool_cache_version", None)
+        payload.pop("tool_cache_discovered_at", None)
+        payload["secret_ref"] = _secret_name(db, server.secret_ref_id)
+        payload.pop("secret_ref_id", None)
+        payload.pop("secret_configured", None)
+        mcp_servers.append(payload)
+
+    channels = []
+    for channel in db.scalars(select(Channel).order_by(Channel.created_at)).all():
+        payload = resource_service.channel_payload(channel)
+        payload.pop("id", None)
+        payload.pop("created_at", None)
+        payload.pop("updated_at", None)
+        payload["secret_ref"] = _secret_name(db, channel.secret_ref_id)
+        payload.pop("secret_ref_id", None)
+        payload.pop("secret_configured", None)
+        channels.append(payload)
+
+    templates = []
+    for template in db.scalars(select(ConfigTemplate).order_by(ConfigTemplate.created_at)).all():
+        published = db.scalar(
+            select(ConfigVersion)
+            .where(ConfigVersion.template_id == template.id, ConfigVersion.status == "published")
+            .order_by(ConfigVersion.version_no.desc())
+        )
+        templates.append(
+            {
+                "name": template.name,
+                "scope_type": template.scope_type,
+                "scope_id": template.scope_id,
+                "schema_version": template.schema_version,
+                "published_body": json.loads(published.body_json) if published else None,
+            }
+        )
+
+    return {
+        "export_schema_version": EXPORT_SCHEMA_VERSION,
+        "generated_at": resource_service.utc_now(),
+        "secrets": [
+            {"name": s.name, "key_version": s.key_version, "configured": True}
+            for s in db.scalars(select(Secret).order_by(Secret.created_at)).all()
+        ],
+        "profiles": profiles,
+        "provider_presets": providers,
+        "mcp_servers": mcp_servers,
+        "channels": channels,
+        "config_templates": templates,
+        "notes": "密钥明文与密文均不导出；provider.presets/mcp/channels 的 secret_ref 为名称引用",
+    }
+
+
+def _resolve_secret(db: Session, name: str | None) -> tuple[str | None, list[str]]:
+    if not name:
+        return None, []
+    row = db.scalar(select(Secret).where(Secret.name == name))
+    if row is None:
+        return None, [f"secret_ref '{name}' 在目标环境不存在，已置空"]
+    return row.id, []
+
+
+def _no_plaintext_secret(entry: dict[str, Any]) -> None:
+    for key in ("api_key", "value", "secret_value", "password", "token"):
+        if key in entry and entry[key] not in (None, "", REDACTED):
+            raise ApiError(
+                400, "IMPORT_CONTAINS_PLAINTEXT_SECRET",
+                f"导入包包含明文字段 {key!r}；密钥必须通过 SecretRef 管理",
+            )
+
+
+def import_bundle(
+    db: Session, bundle: dict[str, Any], *, created_by: str | None
+) -> dict[str, Any]:
+    if not isinstance(bundle, dict):
+        raise ApiError(400, "INVALID_BUNDLE", "导入包必须是 JSON 对象")
+    if bundle.get("export_schema_version") != EXPORT_SCHEMA_VERSION:
+        raise ApiError(
+            400, "UNSUPPORTED_BUNDLE_VERSION",
+            f"仅支持 export_schema_version={EXPORT_SCHEMA_VERSION}",
+        )
+    created: dict[str, list[str]] = {
+        "profiles": [], "artifacts": [], "provider_presets": [],
+        "mcp_servers": [], "channels": [], "config_templates": [],
+    }
+    skipped: list[dict[str, str]] = []
+    warnings: list[str] = []
+
+    for entry in bundle.get("profiles") or []:
+        _no_plaintext_secret(entry)
+        slug = str(entry.get("slug") or "")
+        if db.scalar(select(Profile).where(Profile.slug == slug)) is not None:
+            skipped.append({"type": "profile", "key": slug})
+            continue
+        profile = resource_service.create_profile(
+            db, name=str(entry.get("name") or slug), slug=slug,
+            description=str(entry.get("description") or ""), created_by=created_by,
+        )
+        created["profiles"].append(profile.slug)
+        for artifact in entry.get("artifacts") or []:
+            resource_service.create_artifact(
+                db, profile=profile, kind=str(artifact.get("kind") or "OTHER"),
+                path=artifact.get("path"), body=str(artifact.get("body") or ""),
+                created_by=created_by,
+            )
+            created["artifacts"].append(f"{slug}:{artifact.get('kind')}:{artifact.get('path')}")
+
+    for entry in bundle.get("provider_presets") or []:
+        _no_plaintext_secret(entry)
+        name = str(entry.get("name") or "")
+        if db.scalar(select(ProviderPreset).where(ProviderPreset.name == name)) is not None:
+            skipped.append({"type": "provider_preset", "key": name})
+            continue
+        secret_id, notes = _resolve_secret(db, entry.get("secret_ref"))
+        warnings.extend(notes)
+        preset = resource_service.create_provider_preset(
+            db, name=name, base_url=str(entry.get("base_url") or ""),
+            model_id=str(entry.get("model_id") or ""),
+            provider_kind=str(entry.get("provider_kind") or "openai_compatible"),
+            options=entry.get("options") or {}, secret_ref_id=secret_id,
+        )
+        created["provider_presets"].append(preset.name)
+
+    for entry in bundle.get("mcp_servers") or []:
+        _no_plaintext_secret(entry)
+        name = str(entry.get("name") or "")
+        if db.scalar(select(McpServer).where(McpServer.name == name)) is not None:
+            skipped.append({"type": "mcp_server", "key": name})
+            continue
+        secret_id, notes = _resolve_secret(db, entry.get("secret_ref"))
+        warnings.extend(notes)
+        server = resource_service.create_mcp_server(
+            db, name=name, transport=str(entry.get("transport") or "http"),
+            endpoint=entry.get("endpoint"), settings=entry.get("settings") or {},
+            risk_level=str(entry.get("risk_level") or "read_only"), secret_ref_id=secret_id,
+        )
+        created["mcp_servers"].append(server.name)
+
+    for entry in bundle.get("channels") or []:
+        _no_plaintext_secret(entry)
+        name = str(entry.get("name") or "")
+        if db.scalar(select(Channel).where(Channel.name == name)) is not None:
+            skipped.append({"type": "channel", "key": name})
+            continue
+        secret_id, notes = _resolve_secret(db, entry.get("secret_ref"))
+        warnings.extend(notes)
+        channel = resource_service.create_channel(
+            db, name=name, channel_type=str(entry.get("channel_type") or "other"),
+            settings=entry.get("settings") or {}, secret_ref_id=secret_id,
+        )
+        created["channels"].append(channel.name)
+
+    for entry in bundle.get("config_templates") or []:
+        name = str(entry.get("name") or "")
+        scope_type = str(entry.get("scope_type") or "global")
+        scope_id = str(entry.get("scope_id") or "")
+        exists = db.scalar(
+            select(ConfigTemplate).where(
+                ConfigTemplate.name == name,
+                ConfigTemplate.scope_type == scope_type,
+                ConfigTemplate.scope_id == scope_id,
+            )
+        )
+        if exists is not None:
+            skipped.append({"type": "config_template", "key": name})
+            continue
+        body = entry.get("published_body")
+        if not isinstance(body, dict) or not body:
+            skipped.append({"type": "config_template", "key": f"{name}:no-published-body"})
+            continue
+        template = config_service.create_template(
+            db, name=name, scope_type=scope_type, scope_id=scope_id, body=body,
+            created_by=created_by,
+        )
+        created["config_templates"].append(template.name)
+
+    return {"created": created, "skipped": skipped, "warnings": warnings,
+            "imported_at": resource_service.utc_now()}

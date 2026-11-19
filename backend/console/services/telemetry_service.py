@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import select
@@ -94,3 +94,41 @@ def _max_opt(current: int | None, value: Any) -> int | None:
     except (TypeError, ValueError):
         return current
     return candidate if current is None else max(current, candidate)
+
+
+def purge_expired(
+    db: Session, *, retention_days: int = 30, now: datetime | None = None
+) -> dict[str, Any]:
+    """按保留策略清理指标桶（B-07：容量受控，默认 30 天）。
+
+    返回删除数量与截止时间，便于审计与运维核对；保留期不允许小于 1 天，
+    防止误配置把刚写入的指标删光。
+    """
+    if retention_days < 1:
+        raise ValueError("retention_days 必须 >= 1")
+    reference = now or datetime.now(timezone.utc)
+    if reference.tzinfo is None:
+        reference = reference.replace(tzinfo=timezone.utc)
+    cutoff = reference - timedelta(days=retention_days)
+    cutoff_text = cutoff.isoformat().replace("+00:00", "Z")
+    deleted = (
+        db.query(MetricSample)
+        .filter(MetricSample.bucket_start < cutoff_text)
+        .delete(synchronize_session=False)
+    )
+    db.flush()
+    return {
+        "deleted": int(deleted or 0),
+        "cutoff": cutoff_text,
+        "retention_days": retention_days,
+        "purged_at": reference.isoformat().replace("+00:00", "Z"),
+    }
+
+
+def retention_stats(db: Session) -> dict[str, Any]:
+    total = db.query(MetricSample).count()
+    oldest = db.scalar(select(MetricSample.bucket_start).order_by(MetricSample.bucket_start))
+    newest = db.scalar(
+        select(MetricSample.bucket_start).order_by(MetricSample.bucket_start.desc())
+    )
+    return {"samples": total, "oldest_bucket": oldest, "newest_bucket": newest}

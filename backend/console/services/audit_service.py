@@ -62,3 +62,81 @@ def record_audit(
     db.add(event)
     db.flush()
     return event
+
+
+# ---------------------------------------------------------------------------
+# 导出（SEC-009）：脱敏 + 哈希链
+# ---------------------------------------------------------------------------
+_MASK = "***REDACTED***"
+_SENSITIVE_KEYS = frozenset(
+    {
+        "token", "access_token", "refresh_token", "enrollment_token", "secret",
+        "secret_value", "password", "api_key", "apikey", "authorization",
+        "credential", "device_credential", "value", "private_key",
+    }
+)
+
+
+def mask_value(value: Any) -> Any:
+    """递归脱敏：敏感键整体替换，其余保留（审计导出不含 Token/明文密钥）。"""
+    if isinstance(value, dict):
+        masked: dict[str, Any] = {}
+        for key, item in value.items():
+            if str(key).lower() in _SENSITIVE_KEYS:
+                masked[key] = _MASK
+            else:
+                masked[key] = mask_value(item)
+        return masked
+    if isinstance(value, list):
+        return [mask_value(item) for item in value[:100]]
+    return value
+
+
+def export_events_masked(
+    db: Session,
+    *,
+    action: str | None = None,
+    outcome: str | None = None,
+    limit: int = 5000,
+) -> list[dict[str, Any]]:
+    """按时间正序导出审计事件并附加哈希链，便于离线校验是否被篡改。
+
+    哈希链：``chain_hash = sha256(prev_chain + 事件规范化 JSON)``。链头为 64 个 0。
+    """
+    from sqlalchemy import select
+
+    query = select(AuditEvent).order_by(AuditEvent.created_at, AuditEvent.id).limit(limit)
+    if action:
+        query = query.where(AuditEvent.action == action)
+    if outcome:
+        query = query.where(AuditEvent.outcome == outcome)
+    rows = list(db.scalars(query).all())
+    previous = "0" * 64
+    exported: list[dict[str, Any]] = []
+    for row in rows:
+        try:
+            detail = mask_value(json.loads(row.detail_json or "{}"))
+        except ValueError:
+            detail = {}
+        payload = {
+            "id": row.id,
+            "actor_id": row.actor_id,
+            "actor_type": row.actor_type,
+            "action": row.action,
+            "target_type": row.target_type,
+            "target_id": row.target_id,
+            "request_id": row.request_id,
+            "ip_address": row.ip_address,
+            "before_sha256": row.before_sha256,
+            "after_sha256": row.after_sha256,
+            "outcome": row.outcome,
+            "created_at": row.created_at,
+            "detail": detail,
+        }
+        canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        chain = hashlib.sha256((previous + canonical).encode("utf-8")).hexdigest()
+        payload["chain_hash"] = chain
+        payload["prev_chain_hash"] = previous
+        previous = chain
+        exported.append(payload)
+    return exported

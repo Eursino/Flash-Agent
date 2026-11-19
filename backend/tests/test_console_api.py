@@ -240,9 +240,9 @@ def test_ready_reports_wal_and_schema(client: TestClient) -> None:
     assert database["journal_mode"].lower() == "wal"
     assert database["foreign_keys"] == 1
     assert database["busy_timeout"] == 5000
-    assert database["table_count"] == 27
+    assert database["table_count"] == 28
     # user_version 跟随 Alembic head：0001(1) → 0002(2) → 0003 控制面(3)
-    assert database["user_version"] == 3
+    assert database["user_version"] == 4
 
 
 def test_viewer_cannot_create_operation_even_with_key(client: TestClient, admin_headers) -> None:

@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     control_enabled: bool = True
     # 遥测聚合粒度（需求 §8.4：按分钟/5 分钟聚合）
     metrics_bucket_seconds: int = 60
+    metrics_retention_days: int = 30
+    # C-05：磁盘空间不足时 fail-closed（写请求直接 507，而不是假装成功）
+    min_free_disk_bytes: int = 50 * 1024 * 1024
+    storage_guard_enabled: bool = True
 
     @field_validator("control_heartbeat_interval_seconds", "control_offline_threshold_seconds")
     @classmethod

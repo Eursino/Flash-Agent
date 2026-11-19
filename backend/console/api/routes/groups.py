@@ -1,0 +1,234 @@
+"""Runtime 分组、批量发布、灰度发布、配置导出/导入（CM-006 / CFG-008 / CFG-009）。"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Header, Query, Request
+
+from console.api.deps import DbSession, PrincipalDep, client_ip, request_id
+from console.api.errors import ApiError
+from console.api.responses import ok, page
+from console.api.schemas import (
+    BatchPublishRequest,
+    CanaryCreate,
+    CanaryOut,
+    ConfigImportRequest,
+    DataEnvelope,
+    PageEnvelope,
+    RuntimeGroupCreate,
+    RuntimeGroupMembers,
+    RuntimeGroupOut,
+)
+from console.db.models import CanaryRelease, ConfigVersion, RuntimeGroup
+from console.services import canary_service, export_service
+from console.services.audit_service import record_audit
+from shared.protocols.roles import Permission
+
+router = APIRouter(tags=["groups"])
+
+
+def _require_idempotency(key: str | None) -> str:
+    if not key or not key.strip():
+        raise ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "该写操作必须携带 Idempotency-Key")
+    return key.strip()[:128]
+
+
+def _audit(request: Request, db, principal, action: str, target_type: str, target_id: str,  # noqa: ANN001
+           *, before=None, after=None, outcome: str = "success") -> None:
+    record_audit(
+        db, action=action, target_type=target_type, target_id=target_id, outcome=outcome,
+        actor_id=principal.user_id, request_id=request_id(request) or None,
+        ip_address=client_ip(request) or None, before=before, after=after,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Groups
+# ---------------------------------------------------------------------------
+@router.get("/runtime-groups", response_model=PageEnvelope[RuntimeGroupOut],
+            summary="Runtime 分组列表")
+def list_groups(
+    request: Request, db: DbSession, principal: PrincipalDep,
+    page_no: int = Query(1, alias="page", ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+):
+    principal.require(Permission.RUNTIMES_READ)
+    query = db.query(RuntimeGroup).order_by(RuntimeGroup.created_at)
+    total = query.count()
+    items = query.offset((page_no - 1) * page_size).limit(page_size).all()
+    return page(request, [canary_service.group_payload(db, g) for g in items],
+                total=total, page_no=page_no, page_size=page_size)
+
+
+@router.post("/runtime-groups", response_model=DataEnvelope[RuntimeGroupOut], status_code=201,
+             summary="创建 Runtime 分组")
+def create_group(payload: RuntimeGroupCreate, request: Request, db: DbSession,
+                 principal: PrincipalDep):
+    principal.require_global(Permission.RUNTIMES_WRITE)
+    group = canary_service.create_group(
+        db, name=payload.name, description=payload.description
+    )
+    _audit(request, db, principal, "runtime_group.create", "runtime_group", group.id,
+           after={"name": group.name})
+    return ok(request, canary_service.group_payload(db, group))
+
+
+@router.get("/runtime-groups/{group_id}", response_model=DataEnvelope[RuntimeGroupOut],
+            summary="分组详情")
+def get_group(group_id: str, request: Request, db: DbSession, principal: PrincipalDep):
+    principal.require(Permission.RUNTIMES_READ)
+    group = db.get(RuntimeGroup, group_id)
+    if group is None:
+        raise ApiError(404, "GROUP_NOT_FOUND", "分组不存在")
+    return ok(request, canary_service.group_payload(db, group))
+
+
+@router.delete("/runtime-groups/{group_id}", status_code=204, summary="删除分组")
+def delete_group(group_id: str, request: Request, db: DbSession, principal: PrincipalDep):
+    principal.require_global(Permission.RUNTIMES_WRITE)
+    group = db.get(RuntimeGroup, group_id)
+    if group is None:
+        raise ApiError(404, "GROUP_NOT_FOUND", "分组不存在")
+    if db.query(CanaryRelease).filter(CanaryRelease.group_id == group_id).count():
+        raise ApiError(409, "GROUP_HAS_CANARY", "分组存在灰度发布记录，禁止删除")
+    payload = canary_service.group_payload(db, group)
+    canary_service.remove_members(db, group_id, payload["member_ids"])
+    db.delete(group)
+    db.flush()
+    _audit(request, db, principal, "runtime_group.delete", "runtime_group", group_id,
+           before=payload)
+
+
+@router.post("/runtime-groups/{group_id}/members", response_model=DataEnvelope[dict],
+             summary="批量加入成员")
+def add_members(group_id: str, payload: RuntimeGroupMembers, request: Request, db: DbSession,
+                principal: PrincipalDep):
+    principal.require_global(Permission.RUNTIMES_WRITE)
+    group = db.get(RuntimeGroup, group_id)
+    if group is None:
+        raise ApiError(404, "GROUP_NOT_FOUND", "分组不存在")
+    result = canary_service.add_members(db, group, payload.runtime_ids)
+    _audit(request, db, principal, "runtime_group.members.add", "runtime_group", group_id,
+           after=result)
+    return ok(request, result)
+
+
+@router.delete("/runtime-groups/{group_id}/members", response_model=DataEnvelope[dict],
+               summary="批量移除成员")
+def remove_members(group_id: str, payload: RuntimeGroupMembers, request: Request,
+                   db: DbSession, principal: PrincipalDep):
+    principal.require_global(Permission.RUNTIMES_WRITE)
+    group = db.get(RuntimeGroup, group_id)
+    if group is None:
+        raise ApiError(404, "GROUP_NOT_FOUND", "分组不存在")
+    deleted = canary_service.remove_members(db, group_id, payload.runtime_ids)
+    _audit(request, db, principal, "runtime_group.members.remove", "runtime_group", group_id,
+           after={"removed": deleted})
+    return ok(request, {"removed": deleted})
+
+
+@router.post("/runtime-groups/{group_id}/publish", response_model=DataEnvelope[dict],
+             summary="批量配置发布（逐台记录结果）")
+def batch_publish(
+    group_id: str,
+    payload: BatchPublishRequest,
+    request: Request,
+    db: DbSession,
+    principal: PrincipalDep,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+):
+    principal.require_global(Permission.CONFIGS_PUBLISH)
+    _require_idempotency(idempotency_key)
+    group = db.get(RuntimeGroup, group_id)
+    if group is None:
+        raise ApiError(404, "GROUP_NOT_FOUND", "分组不存在")
+    version = db.get(ConfigVersion, payload.config_version_id)
+    if version is None:
+        raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
+    result = canary_service.batch_publish(
+        db, group, version, require_ready=payload.require_ready
+    )
+    _audit(request, db, principal, "config.batch_publish", "runtime_group", group_id,
+           after={"config_version_id": version.id, "summary": result["summary"]})
+    return ok(request, result)
+
+
+# ---------------------------------------------------------------------------
+# Canary
+# ---------------------------------------------------------------------------
+@router.post("/runtime-groups/{group_id}/canary", response_model=DataEnvelope[CanaryOut],
+             status_code=201, summary="创建灰度发布（1 台试点）")
+def create_canary(
+    group_id: str,
+    payload: CanaryCreate,
+    request: Request,
+    db: DbSession,
+    principal: PrincipalDep,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+):
+    principal.require_global(Permission.CONFIGS_PUBLISH)
+    _require_idempotency(idempotency_key)
+    group = db.get(RuntimeGroup, group_id)
+    if group is None:
+        raise ApiError(404, "GROUP_NOT_FOUND", "分组不存在")
+    canary = canary_service.create_canary(
+        db, group=group, version_id=payload.config_version_id,
+        pilot_runtime_id=payload.pilot_runtime_id, created_by=principal.user_id,
+    )
+    _audit(request, db, principal, "config.canary.create", "canary_release", canary.id,
+           after={"group_id": group_id, "version_id": payload.config_version_id,
+                  "pilot_runtime_id": canary.pilot_runtime_id})
+    return ok(request, canary_service.canary_payload(db, canary))
+
+
+@router.post("/canary/{canary_id}/advance", response_model=DataEnvelope[CanaryOut],
+             summary="推进灰度（试点验证后扩大到分组；失败停止）")
+def advance_canary(canary_id: str, request: Request, db: DbSession, principal: PrincipalDep):
+    principal.require_global(Permission.CONFIGS_PUBLISH)
+    canary = db.get(CanaryRelease, canary_id)
+    if canary is None:
+        raise ApiError(404, "CANARY_NOT_FOUND", "灰度发布不存在")
+    canary_service.advance(db, canary)
+    _audit(request, db, principal, "config.canary.advance", "canary_release", canary.id,
+           after={"status": canary.status, "stop_reason": canary.stop_reason})
+    return ok(request, canary_service.canary_payload(db, canary))
+
+
+@router.get("/canary/{canary_id}", response_model=DataEnvelope[CanaryOut], summary="灰度状态")
+def get_canary(canary_id: str, request: Request, db: DbSession, principal: PrincipalDep):
+    principal.require(Permission.CONFIGS_READ)
+    canary = db.get(CanaryRelease, canary_id)
+    if canary is None:
+        raise ApiError(404, "CANARY_NOT_FOUND", "灰度发布不存在")
+    return ok(request, canary_service.canary_payload(db, canary))
+
+
+# ---------------------------------------------------------------------------
+# Export / import（CFG-009）
+# ---------------------------------------------------------------------------
+@router.get("/config-export", response_model=DataEnvelope[dict], summary="配置导出（脱敏）")
+def export_config(request: Request, db: DbSession, principal: PrincipalDep):
+    principal.require_global(Permission.CONFIGS_READ)
+    bundle = export_service.export_bundle(db)
+    _audit(request, db, principal, "config.export", "config", "bundle",
+           after={"profiles": len(bundle["profiles"]),
+                  "provider_presets": len(bundle["provider_presets"]),
+                  "mcp_servers": len(bundle["mcp_servers"]),
+                  "channels": len(bundle["channels"])})
+    return ok(request, bundle)
+
+
+@router.post("/config-import", response_model=DataEnvelope[dict], summary="配置导入")
+def import_config(payload: ConfigImportRequest, request: Request, db: DbSession,
+                  principal: PrincipalDep):
+    principal.require_global(Permission.CONFIGS_WRITE)
+    result = export_service.import_bundle(
+        db, payload.bundle, created_by=principal.user_id
+    )
+    if payload.dry_run:
+        # dry-run 只校验：回滚本次事务写入（由 get_db 的 rollback 不可用，显式 rollback）
+        db.rollback()
+        return ok(request, {"dry_run": True, **result})
+    _audit(request, db, principal, "config.import", "config", "bundle",
+           after={"created": {k: len(v) for k, v in result["created"].items()},
+                  "skipped": len(result["skipped"]), "warnings": len(result["warnings"])})
+    return ok(request, {"dry_run": False, **result})

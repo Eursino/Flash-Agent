@@ -17,6 +17,8 @@ from console.api.routes import (
     control,
     enroll,
     fleet,
+    governance,
+    groups,
     health,
     jobs,
     ops,
@@ -100,6 +102,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(ops.router, prefix=api_prefix)
     app.include_router(resources.router, prefix=api_prefix)
     app.include_router(secrets.router, prefix=api_prefix)
+    app.include_router(groups.router, prefix=api_prefix)
+    app.include_router(governance.router, prefix=api_prefix)
     return app
 
 

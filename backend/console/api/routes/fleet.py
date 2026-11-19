@@ -183,14 +183,36 @@ def revoke_runtime(runtime_id: str, request: Request, db: DbSession, principal: 
     if runtime is None:
         raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
     principal.require_scoped(Permission.RUNTIMES_WRITE, resolve_runtime_scope_chain(db, runtime_id))
+    now = utc_now()
     runtime.status = "revoked"
-    runtime.updated_at = utc_now()
+    runtime.updated_at = now
     db.add(runtime)
+    # CM-007：注销后撤销全部有效凭证与未使用注册令牌，不能再接入
+    from console.db.models import DeviceCredential, EnrollmentToken
+
+    credentials = db.query(DeviceCredential).filter(
+        DeviceCredential.device_type == "runtime",
+        DeviceCredential.device_id == runtime_id,
+        DeviceCredential.status.in_(["active", "rotating"]),
+    ).all()
+    for credential in credentials:
+        credential.status = "revoked"
+        credential.revoked_at = now
+        db.add(credential)
+    tokens = db.query(EnrollmentToken).filter(
+        EnrollmentToken.device_type == "runtime",
+        EnrollmentToken.target_id == runtime_id,
+        EnrollmentToken.revoked_at.is_(None),
+    ).all()
+    for token in tokens:
+        token.revoked_at = now
+        db.add(token)
     db.flush()
     record_audit(
         db, action="runtime.revoke", target_type="runtime", target_id=runtime.id,
         outcome="success", actor_id=principal.user_id,
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        detail={"revoked_credentials": len(credentials), "revoked_enrollment_tokens": len(tokens)},
     )
     return ok(request, _runtime_dict(runtime))
 
@@ -256,6 +278,8 @@ def issue_enrollment(
     if runtime is None:
         raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
     principal.require_scoped(Permission.RUNTIMES_WRITE, resolve_runtime_scope_chain(db, runtime_id))
+    if runtime.status == "revoked":
+        raise ApiError(409, "RUNTIME_REVOKED", "Runtime 已注销；重新接入需重新授权注册")
     issued = runtime_service.issue_enrollment_token(
         db,
         device_type="runtime",

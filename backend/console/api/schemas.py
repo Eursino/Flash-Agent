@@ -587,3 +587,63 @@ class SecretBindingCreate(BaseModel):
     resource_type: Literal["provider", "mcp", "channel", "runtime", "node", "memory"]
     resource_id: str = Field(min_length=1, max_length=64)
     purpose: str = Field(min_length=1, max_length=128)
+
+
+# --- CM-006 / CFG-008 / CFG-009 / CFG-010 / RT-008 ---
+class RuntimeGroupOut(BaseModel):
+    id: str
+    name: str
+    description: str
+    member_count: int
+    member_ids: list[str]
+    created_at: str
+
+
+class RuntimeGroupCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    description: str = Field(default="", max_length=500)
+
+
+class RuntimeGroupMembers(BaseModel):
+    runtime_ids: list[str] = Field(min_length=1, max_length=200)
+
+
+class BatchPublishRequest(BaseModel):
+    config_version_id: str = Field(min_length=1, max_length=64)
+    require_ready: bool = True
+
+
+class CanaryCreate(BaseModel):
+    config_version_id: str = Field(min_length=1, max_length=64)
+    pilot_runtime_id: str | None = Field(default=None, max_length=64)
+
+
+class CanaryOut(BaseModel):
+    id: str
+    group_id: str
+    config_version_id: str
+    status: str
+    phase: str
+    pilot_runtime_id: str | None = None
+    members: list[str] = Field(default_factory=list)
+    results: dict[str, Any] = Field(default_factory=dict)
+    applied_count: int = 0
+    member_count: int = 0
+    stop_reason: str | None = None
+    created_by: str | None = None
+    created_at: str
+    updated_at: str
+
+
+class DriftCorrectionRequest(BaseModel):
+    action: Literal["reapply", "accept_applied", "rollback"]
+    target_version_id: str | None = Field(default=None, max_length=64)
+
+
+class MetricsPurgeRequest(BaseModel):
+    retention_days: int = Field(default=30, ge=1, le=3650)
+
+
+class ConfigImportRequest(BaseModel):
+    bundle: dict[str, Any]
+    dry_run: bool = False

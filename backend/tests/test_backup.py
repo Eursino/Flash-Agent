@@ -43,7 +43,7 @@ def test_backup_restore_roundtrip(db_url: str, db_path: Path, tmp_path: Path) ->
     assert result.size_bytes > 0
     assert len(result.checksum) == 64
 
-    report = verify_backup(result.file_path, expected_tables=27)
+    report = verify_backup(result.file_path, expected_tables=28)
     assert report["integrity"] == "ok"
     assert report["foreign_key_violations"] == 0
 
@@ -68,7 +68,7 @@ def test_backup_survives_wal_mode_with_open_connection(db_url: str, db_path: Pat
     with engine.connect() as conn:
         conn.exec_driver_sql("SELECT 1")
         result = create_backup(engine, tmp_path / "b")
-    verify_backup(result.file_path, expected_tables=27)
+    verify_backup(result.file_path, expected_tables=28)
     with sqlite3.connect(result.file_path) as conn:
         assert conn.execute("SELECT COUNT(*) FROM fa_users").fetchone()[0] == 1
     engine.dispose()
