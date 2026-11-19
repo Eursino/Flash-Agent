@@ -1,0 +1,40 @@
+# Console / Mock 服务镜像（同一镜像，不同 command）
+FROM python:3.13-slim AS base
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+RUN groupadd --system --gid 10001 flashagent \
+ && useradd --system --uid 10001 --gid flashagent --create-home flashagent
+
+WORKDIR /app
+
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY alembic.ini pyproject.toml ./
+COPY console ./console
+COPY runtime ./runtime
+COPY shared ./shared
+COPY node ./node
+COPY mocks ./mocks
+COPY scripts ./scripts
+COPY deploy ./deploy
+
+RUN mkdir -p /data /workspace/backups \
+ && chmod +x deploy/entrypoint-console.sh \
+ && chown -R flashagent:flashagent /app /data /workspace
+
+USER flashagent:flashagent
+
+ENV FA_ENV=development \
+    FA_DATABASE_URL=sqlite:////data/flash_agent_console.db \
+    FA_BACKUP_DIR=/data/backups
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
+    CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).status==200 else 1)"]
+
+CMD ["uvicorn", "console.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

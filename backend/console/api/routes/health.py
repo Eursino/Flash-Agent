@@ -32,7 +32,7 @@ def ready(request: Request):
                 row[0]
                 for row in conn.exec_driver_sql(
                     "SELECT name FROM sqlite_master WHERE type='table' "
-                    "AND name NOT LIKE 'sqlite_%'"
+                    "AND name NOT LIKE 'sqlite_%' AND name != 'alembic_version'"
                 )
             ]
         details = {

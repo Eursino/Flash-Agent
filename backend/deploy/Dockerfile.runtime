@@ -1,0 +1,35 @@
+# FlashAgent Runtime 镜像
+# 安全基线：非 root、无 docker.sock、只读根文件系统友好的持久卷 /data /workspace
+FROM python:3.13-slim AS base
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+RUN groupadd --system --gid 10001 flashagent \
+ && useradd --system --uid 10001 --gid flashagent --create-home flashagent
+
+WORKDIR /app
+
+# Runtime 不需要 Console 的 Web 依赖之外的额外包；复用同一 requirements 以保持版本一致
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY runtime ./runtime
+COPY shared ./shared
+
+RUN mkdir -p /data /workspace \
+ && chown -R flashagent:flashagent /app /data /workspace
+
+USER flashagent:flashagent
+
+ENV FA_RUNTIME_CONFIG_DIR=/data \
+    FA_RUNTIME_WORKSPACE=/workspace \
+    FA_RUNNER_MODE=flash
+
+EXPOSE 8080
+
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
+    CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2).status==200 else 1)"]
+
+CMD ["uvicorn", "runtime.service:app", "--host", "0.0.0.0", "--port", "8080"]

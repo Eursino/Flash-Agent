@@ -1,0 +1,28 @@
+# Node Supervisor 镜像
+# 注意：不挂载 /var/run/docker.sock；通过 FA_NODE_DOCKER_API（Docker API over TCP/TLS）操作容器
+FROM python:3.13-slim AS base
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+RUN groupadd --system --gid 10001 flashagent \
+ && useradd --system --uid 10001 --gid flashagent --create-home flashagent
+
+WORKDIR /app
+
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY node ./node
+COPY shared ./shared
+
+RUN chown -R flashagent:flashagent /app
+
+USER flashagent:flashagent
+
+ENV FA_NODE_RUNTIME_CONTAINER=flash-agent-runtime \
+    FA_NODE_RUNTIME_HEALTH_URL=http://runtime:8080/health
+
+# 默认只做一次健康探测（由调度方按需调用 restart/stop/start）
+CMD ["python", "-m", "node.supervisor", "health"]

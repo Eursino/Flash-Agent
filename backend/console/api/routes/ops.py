@@ -6,7 +6,7 @@ import json
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from console.api.deps import DbSession, PrincipalDep, client_ip, request_id
@@ -61,6 +61,7 @@ def create_operation(
     runtime_id: str,
     payload: OperationCreate,
     request: Request,
+    response: Response,
     db: DbSession,
     principal: PrincipalDep,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
@@ -83,6 +84,7 @@ def create_operation(
     )
     if existing is not None:
         # 幂等重放：返回既有结果，不重复执行（AT-009 的基础）
+        response.status_code = 200
         return ok(request, _operation_dict(existing))
 
     now = utc_now()

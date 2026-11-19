@@ -1,17 +1,125 @@
 # flash-agent-backend
 
-FlashAgent 项目后端仓库 —— Console API（FastAPI + SQLite/WAL）+ FlashAgent Runtime + Node Supervisor。
+FlashAgent 后端仓库：**Console API**（FastAPI + SQLite/WAL）、**Runtime**（flash 执行内核）、**Node Supervisor**。
+需求基线：`FA-PRD-SRS-001 v1.0`（`/opt/data/projects/flash-agent/docs/requirements.md`）。
 
 ## 项目上下文
 
-- 需求基线：/opt/data/projects/flash-agent/docs/requirements.md（FA-PRD-SRS-001 v1.0）
-- 开发计划：/opt/data/projects/flash-agent/docs/FlashAgent_DevelopmentPlan_v1.0.md
-- SQLite DDL：/opt/data/projects/flash-agent/docs/FlashAgent_Console_SQLite_schema_v1.sql
-- 上游基线：/opt/data/projects/flash-agent/upstream/UPSTREAM.md（nanobot Commit 607de63f，只读）
-- 工程日志：/opt/data/projects/flash-agent/docs/project_engineering_log.md
+- 需求基线：`/opt/data/projects/flash-agent/docs/requirements.md`（FA-PRD-SRS-001 v1.0）
+- 开发计划：`/opt/data/projects/flash-agent/docs/FlashAgent_DevelopmentPlan_v1.0.md`
+- SQLite DDL：`/opt/data/projects/flash-agent/docs/FlashAgent_Console_SQLite_schema_v1.sql`
+- 上游基线：`/opt/data/projects/flash-agent/upstream/UPSTREAM.md`（nanobot Commit 607de63f，只读）
+- 工程日志：`/opt/data/projects/flash-agent/docs/project_engineering_log.md`
 
-## 开发约定
+## 目录结构
 
-- 开发期使用 Mock LLM / Mock MCP / Mock 企微；真实端点在测试阶段由人类提供
-- 敏感配置一律 .env / SecretRef，不提交仓库
-- commit message 格式：[feat|fix|refactor|docs] 简要描述
+```
+console/            Console API（FastAPI）
+  api/              路由 / 依赖 / 中间件 / 错误与契约模型
+  db/               SQLAlchemy 2 模型、PRAGMA 基线、在线备份、引导数据
+  migrations/       Alembic（0001 = DDL 基线 25 表；0002 = 服务端会话表）
+  security/         Argon2id、会话 Cookie/CSRF、RBAC+scope、登录限流
+  services/         认证 / 运行时 / 配置中心 / 备份 / 审计
+runtime/            FlashAgent Runtime（flash 执行内核）
+  flash_runner.py   确定性执行循环（预算、工具批次、终止状态）
+  budget.py         StrictModelBudget（Provider 请求边界计数）
+  modes.py          direct / fast_tool / complex 策略与硬上限
+  tool_selector.py  按任务/授权筛选 MCP 工具（FR-010）
+  trace.py          TTFT / TTFV / 总耗时 / model_calls / tool_rounds
+  provider.py       OpenAI 兼容客户端（流式）+ 测试用 ScriptedProvider
+  mcp_client.py     MCP HTTP JSON-RPC 客户端（tools/list、tools/call）
+  compat/           nanobot 兼容隔离层（native 回退，惰性导入）
+  runner_factory.py flash / native 切换与回退
+  service.py        Runtime HTTP 服务（/health、/ready、/v1/execute）
+node/               Node Supervisor（白名单动作、重启阶段、无 docker.sock）
+shared/protocols/   API/WSS/配置 Schema 单一契约源（角色、信封、配置 Schema）
+mocks/              Mock LLM（OpenAI 兼容）与 Mock MCP（只读+写工具）
+deploy/             Dockerfile.console / Dockerfile.runtime / Dockerfile.node + compose
+scripts/            迁移引导、OpenAPI 导出、compose 冒烟
+tests/              单测与集成测试（pytest）
+docs/               兼容矩阵、DDL 基线副本、OpenAPI 契约副本、验收证据
+```
+
+## 本地开发
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+cp .env.example .env            # 修改 FA_SESSION_SECRET / 管理员口令
+
+# 迁移 + 引导（幂等）
+.venv/bin/python scripts/migrate_and_bootstrap.py \
+  --database-url sqlite:///./var/console.db \
+  --admin-username admin --admin-password 'AdminPassw0rd!2026'
+
+# 启动 Console
+.venv/bin/uvicorn console.main:app --reload --port 8000
+
+# 测试（全量）
+.venv/bin/python -m pytest
+```
+
+开发期一律使用 Mock：`mocks/mock_llm.py`（8090）、`mocks/mock_mcp.py`（8091）。
+**禁止**在开发/测试中调用真实外部 LLM 或企微服务。
+
+## Docker Compose（Dev，全 Mock）
+
+```bash
+cd deploy
+docker compose up -d --build                     # console + mock-llm + mock-mcp
+docker compose --profile full up -d --build      # 追加 runtime + node
+
+# 端口：console 18000 / mock-llm 18090 / mock-mcp 18091 / runtime 18080 / node 18092
+curl http://127.0.0.1:18000/ready
+```
+
+安全基线：三个镜像均以 uid/gid 10001 非 root 运行、`cap_drop: ALL`、
+`no-new-privileges`；Runtime 只挂载 `/data`、`/workspace`，**不挂载 docker.sock**；
+Node 通过 `FA_NODE_DOCKER_API`（Docker API over TCP）操作容器，未配置时拒绝容器动作。
+
+## 关键设计
+
+### 预算与终止状态（FR-002/004/005/006）
+
+| 模式 | max_model_calls | max_tool_rounds | max_recovery_calls | 工具 |
+|---|---|---|---|---|
+| `direct` | 1（硬上限） | 0 | 0 | 不下发 Schema，`tool_choice=none` |
+| `fast_tool` | 2（硬上限） | 1（硬上限） | 0（默认） | 首轮可调，回填后禁新工具 |
+| `complex` | 6（可覆盖，≤16） | 4（可覆盖，≤8） | 1（可覆盖） | 多批次 |
+
+- 计数发生在**请求发出之前**（reserve → commit），恢复类请求同时消耗
+  `model_calls` 与独立的 `recovery_calls`；`assert_physical_consistency()` 检测隐式越界。
+- 预算/轮次耗尽 → `state=incomplete` + `stop_reason=budget_exhausted|tool_budget_exhausted`，
+  `user_message` 给出用户可见说明，**不返回 completed**。
+
+### 认证与授权（SEC-001/002/006）
+
+- Argon2id（m=64MiB, t=3, p=4）；密码策略 12 位 + 至少三类字符。
+- 服务端会话（`fa_user_sessions`，只存 token SHA-256）：HTTP-only + Secure + SameSite=Lax Cookie；
+  CSRF 采用 double-submit（`fa_csrf` + `X-CSRF-Token`），并对写操作校验 `Origin`。
+- 6 角色 × 资源 scope 双重校验：路由层校验动作权限，服务层再按 runtime/group 范围校验；
+  非全局用户只能看到授权范围内的 Runtime。
+- 登录失败限流（默认 5 次 / 300 秒，进程内滑动窗口；多实例需替换为共享存储）。
+
+### 数据库（B-01）
+
+- `0001_initial` 与 `docs/schema_baseline_v1.sql` 逐句一致（测试比对 `sqlite_master`）。
+- `0002_user_sessions` 仅新增会话表（基线 25 表未改动），支持会话撤销与"强制退出"。
+- 每个连接的 PRAGMA：`journal_mode=WAL` / `synchronous=FULL` / `foreign_keys=ON` / `busy_timeout=5000`。
+- 备份走 SQLite Online Backup API，恢复前留 `.pre-restore` 安全副本，恢复后重新做
+  `integrity_check` + `foreign_key_check`。
+
+### nanobot 兼容（A-01/A-02）
+
+- 锁定 Commit `607de63f`，**上游目录只读**，无任何补丁（见 `docs/compat_matrix.md` §9.3）。
+- native 模式惰性导入 nanobot（未安装则 `RunnerUnavailable`，由 RunnerFactory 回退 flash，
+  结果 metadata 记录 `fallback_from` / `fallback_reason`，不隐藏降级）。
+- 上游 `stop_reason=max_iterations` 映射为 `incomplete/budget_exhausted`（上游无该状态）。
+
+## 已知限制 / 后续（M2）
+
+1. WSS 控制通道、配置双阶段应用、遥测批量上报、Supervisor 与 Console 的命令闭环尚未实现（M2）。
+2. 写工具审批流仅到"MCP 侧拒绝 + 只读限制"层级，二级审批在 M2。
+3. 登录限流为进程内实现；多实例部署需替换为共享存储。
+4. `native` 真实链路需在镜像中额外安装 nanobot（当前 flash 为零上游依赖）；本环境未安装，
+   仅通过注入式适配器验证映射契约。
+5. Secret 加密（AES-GCM）表结构已就绪，加解密服务与 key 轮换在 M2。

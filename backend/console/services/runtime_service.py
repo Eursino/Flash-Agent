@@ -161,25 +161,46 @@ def register_runtime(
     request_id: str = "",
     ip_address: str = "",
 ) -> tuple[Runtime, IssuedCredential]:
+    """把 Runtime 绑定到注册令牌的目标 ID。
+
+    `POST /runtimes` 是「预登记」，设备首次注册应**更新**这条记录而不是另建一条
+    （否则 UNIQUE(node_id,name) 或名称唯一性会冲突，且 ID 与令牌 target_id 不一致）。
+    """
     if node_id:
         node = db.get(Node, node_id)
         if node is None:
             raise ApiError(400, "NODE_NOT_FOUND", "指定的 Node 不存在")
-    existing = db.scalar(select(Runtime).where(Runtime.name == runtime_name))
-    if existing is not None:
-        raise ApiError(409, "RUNTIME_NAME_TAKEN", "Runtime 名称已存在")
     now = _rfc3339(utc_now())
-    runtime = Runtime(
-        id=enrollment.target_id,
-        node_id=node_id,
-        name=runtime_name,
-        status="pending",
-        runtime_version=runtime_version[:64],
-        protocol_version=protocol_version[:32],
-        capabilities_json=json.dumps(capabilities, ensure_ascii=False),
-        created_at=now,
-        updated_at=now,
+    runtime = db.get(Runtime, enrollment.target_id)
+    if runtime is None:
+        runtime = Runtime(
+            id=enrollment.target_id,
+            node_id=node_id,
+            name=runtime_name,
+            status="pending",
+            runtime_version="",
+            protocol_version="",
+            capabilities_json="[]",
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(runtime)
+        db.flush()
+    elif runtime.status == "revoked":
+        raise ApiError(409, "RUNTIME_REVOKED", "Runtime 已注销，不能重新注册")
+
+    conflict = db.scalar(
+        select(Runtime).where(Runtime.name == runtime_name, Runtime.id != runtime.id)
     )
+    if conflict is not None:
+        raise ApiError(409, "RUNTIME_NAME_TAKEN", "Runtime 名称已存在")
+
+    runtime.name = runtime_name
+    runtime.node_id = node_id or runtime.node_id
+    runtime.runtime_version = runtime_version[:64]
+    runtime.protocol_version = protocol_version[:32]
+    runtime.capabilities_json = json.dumps(capabilities, ensure_ascii=False)
+    runtime.updated_at = now
     db.add(runtime)
     db.flush()
     credential = issue_device_credential(db, device_type="runtime", device_id=runtime.id)

@@ -48,6 +48,7 @@ def enroll_runtime(payload: EnrollmentRequest, request: Request, db: DbSession):
     )
     if payload.node_id and db.get(Node, payload.node_id) is None:
         raise ApiError(400, "NODE_NOT_FOUND", "指定的 Node 不存在")
+    # 预登记的 Runtime 直接绑定注册信息；未预登记的按令牌目标 ID 新建
     runtime, credential = runtime_service.register_runtime(
         db,
         enrollment=enrollment,
@@ -57,6 +58,10 @@ def enroll_runtime(payload: EnrollmentRequest, request: Request, db: DbSession):
         protocol_version=payload.protocol_version,
         capabilities=payload.capabilities,
     )
+    runtime.status = "online"
+    runtime.last_seen_at = utc_now()
+    db.add(runtime)
+    db.flush()
     record_audit(
         db, action="runtime.enroll", target_type="runtime", target_id=runtime.id,
         outcome="success", actor_type="runtime",

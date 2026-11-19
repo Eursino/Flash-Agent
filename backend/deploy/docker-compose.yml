@@ -1,0 +1,140 @@
+# FlashAgent 开发环境（全 Mock，禁止接入真实外部模型/企微）
+
+name: flash-agent
+
+x-common-security: &common-security
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  console:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.console
+    <<: *common-security
+    environment:
+      FA_ENV: development
+      FA_LOG_LEVEL: INFO
+      FA_DATABASE_URL: sqlite:////data/flash_agent_console.db
+      FA_BACKUP_DIR: /data/backups
+      FA_SESSION_SECRET: ${FA_SESSION_SECRET:-dev-only-compose-secret-32-chars-min}
+      FA_COOKIE_SECURE: "false"
+      FA_ALLOWED_ORIGINS: http://localhost:5173,http://localhost:8000
+      FA_BOOTSTRAP_ADMIN_USERNAME: ${FA_BOOTSTRAP_ADMIN_USERNAME:-admin}
+      FA_BOOTSTRAP_ADMIN_PASSWORD: ${FA_BOOTSTRAP_ADMIN_PASSWORD:-}
+      FA_PROVIDER_BASE_URL: http://mock-llm:8090/v1
+      FA_PROVIDER_MODEL: mock-small
+    command: ["sh", "deploy/entrypoint-console.sh"]
+    ports:
+      - "${FA_CONSOLE_PORT:-18000}:8000"
+    volumes:
+      - console-data:/data
+    tmpfs:
+      - /tmp
+    depends_on:
+      mock-llm:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3).status==200 else 1)"]
+      interval: 15s
+      timeout: 4s
+      start_period: 25s
+      retries: 5
+
+  mock-llm:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.console
+    <<: *common-security
+    command: ["uvicorn", "mocks.mock_llm:app", "--host", "0.0.0.0", "--port", "8090"]
+    environment:
+      MOCK_LLM_DEFAULT_SCENARIO: text
+      MOCK_LLM_MODEL: mock-small
+    ports:
+      - "${FA_MOCK_LLM_PORT:-18090}:8090"
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=2).status==200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 5
+
+  mock-mcp:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.console
+    <<: *common-security
+    command: ["uvicorn", "mocks.mock_mcp:app", "--host", "0.0.0.0", "--port", "8091"]
+    ports:
+      - "${FA_MOCK_MCP_PORT:-18091}:8091"
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8091/health', timeout=2).status==200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 5
+
+  runtime:
+    profiles: ["full"]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.runtime
+    <<: *common-security
+    environment:
+      FA_RUNTIME_ID: ${FA_RUNTIME_ID:-runtime-dev-1}
+      FA_RUNTIME_CONFIG_DIR: /data
+      FA_RUNTIME_WORKSPACE: /workspace
+      FA_RUNNER_MODE: flash
+      FA_PROVIDER_BASE_URL: http://mock-llm:8090/v1
+      FA_PROVIDER_MODEL: mock-small
+      FA_ALLOW_WRITE_TOOLS: "0"
+    ports:
+      - "${FA_RUNTIME_PORT:-18080}:8080"
+    volumes:
+      - runtime-data:/data
+      - runtime-workspace:/workspace
+    tmpfs:
+      - /tmp
+    # 关键：不挂载 docker.sock
+    depends_on:
+      mock-llm:
+        condition: service_healthy
+
+  node:
+    profiles: ["full"]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.node
+    <<: *common-security
+    environment:
+      FA_NODE_ID: ${FA_NODE_ID:-node-dev-1}
+      FA_NODE_RUNTIME_CONTAINER: flash-agent-runtime
+      FA_NODE_RUNTIME_HEALTH_URL: http://runtime:8080/health
+      # 通过 Docker API over TCP 操作容器；禁止 docker.sock
+      FA_NODE_DOCKER_API: ${FA_NODE_DOCKER_API:-}
+    depends_on:
+      runtime:
+        condition: service_started
+    command: ["uvicorn", "node.service:app", "--host", "0.0.0.0", "--port", "8092"]
+    ports:
+      - "${FA_NODE_PORT:-18092}:8092"
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8092/health', timeout=2).status==200 else 1)"]
+      interval: 15s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+    # 无 docker.sock 挂载、无 privileged
+
+volumes:
+  console-data:
+  runtime-data:
+  runtime-workspace:
