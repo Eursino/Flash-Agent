@@ -1,69 +1,69 @@
 {
-  "started_at": "2026-11-19T12:01:10Z",
-  "finished_at": "2026-11-19T12:01:14Z",
+  "started_at": "2026-11-19T14:10:51Z",
+  "finished_at": "2026-11-19T14:11:01Z",
   "passed": true,
   "steps": [
     {
       "step": "Console 启动（SQLite 迁移 + 管理面 + Mock LLM/MCP）",
       "status": "ok",
-      "at": "2026-11-19T12:01:11Z",
+      "at": "2026-11-19T14:10:52Z",
       "detail": {
-        "console": "http://127.0.0.1:37681",
-        "mock_llm": "http://127.0.0.1:42248",
-        "mock_mcp": "http://127.0.0.1:39471"
+        "console": "http://127.0.0.1:36969",
+        "mock_llm": "http://127.0.0.1:46886",
+        "mock_mcp": "http://127.0.0.1:46268"
       }
     },
     {
       "step": "创建并发布公司默认配置（三级继承第 1 层）",
       "status": "ok",
-      "at": "2026-11-19T12:01:11Z",
+      "at": "2026-11-19T14:10:53Z",
       "detail": {
-        "template_id": "2127543a-eaa4-4737-aff6-0ddc63fb052c",
-        "version_id": "7bb0f4f6-5e50-4825-921c-13774d4afbe9",
+        "template_id": "373d6e93-807a-43bb-9e8d-8a567aee8eb9",
+        "version_id": "d3f0d7be-780d-459c-aa32-a699d49f9ad8",
         "max_model_calls": 2
       }
     },
     {
       "step": "Console 创建一次性注册 Token（Node + Runtime）",
       "status": "ok",
-      "at": "2026-11-19T12:01:11Z",
+      "at": "2026-11-19T14:10:53Z",
       "detail": {
-        "runtime_id": "282c920e-a48c-4835-8b57-cc3f372f064c",
-        "node_id": "393696d0-c609-437c-a10e-a4250c1e63a2"
+        "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
+        "node_id": "a1b4065e-07e8-4c58-b675-d9069d344e92"
       }
     },
     {
       "step": "启动 Node Supervisor 与 Runtime 容器",
       "status": "ok",
-      "at": "2026-11-19T12:01:11Z",
+      "at": "2026-11-19T14:10:53Z",
       "detail": {
-        "runtime_http": "http://127.0.0.1:60856",
-        "runtime_state_dir": "/dev/shm/flash-agent-e2e-agjy3qfg/runtime-state"
+        "runtime_http": "http://127.0.0.1:59781",
+        "runtime_state_dir": "/dev/shm/flash-agent-e2e-ds3bd__8/runtime-state"
       }
     },
     {
       "step": "创建 partial 层模板（继承验证）",
       "status": "ok",
-      "at": "2026-11-19T12:01:11Z",
+      "at": "2026-11-19T14:10:58Z",
       "detail": {
-        "template_id": "f73996c3-7edd-4a42-bb3a-525bc47d83d8",
-        "version_id": "767e481c-9c77-4bcd-95f6-934332b955b4"
+        "template_id": "2d51b0b8-519d-4cbe-8c33-c0c1df689155",
+        "version_id": "e771153f-c5cc-4ba5-acaf-046d28e83688"
       }
     },
     {
       "step": "修改 max_model_calls 并发布新版本",
       "status": "ok",
-      "at": "2026-11-19T12:01:11Z",
+      "at": "2026-11-19T14:10:58Z",
       "detail": {
-        "template_id": "4c3746d3-8b11-4c44-887f-73d6f94feddb",
-        "version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
+        "template_id": "d80ebf77-46f6-4c5e-abb4-52be897c0811",
+        "version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
         "change": "runner.max_model_calls: 2 → 3"
       }
     },
     {
       "step": "Runtime 本地执行并写入 Session（断连可用性预演）",
       "status": "ok",
-      "at": "2026-11-19T12:01:12Z",
+      "at": "2026-11-19T14:10:59Z",
       "detail": {
         "model_calls": 1,
         "session_messages": 2
@@ -72,21 +72,21 @@
     {
       "step": "E2E 故事完成",
       "status": "ok",
-      "at": "2026-11-19T12:01:14Z",
+      "at": "2026-11-19T14:11:01Z",
       "detail": {
-        "checks": 32
+        "checks": 43
       }
     }
   ],
   "checks": [
     {
-      "check": "Runtime 自动注册并 Online",
+      "check": "AT-001 Runtime 自动注册并 Online",
       "passed": true,
       "detail": {
-        "runtime_id": "282c920e-a48c-4835-8b57-cc3f372f064c",
+        "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
         "status": "online",
         "control_connected": true,
-        "last_seen_at": "2026-11-19T12:01:11.475189Z",
+        "last_seen_at": "2026-11-19T14:10:53.192075Z",
         "runtime_version": "0.1.0",
         "capabilities": [
           "flash",
@@ -95,60 +95,60 @@
           "telemetry",
           "fast_runner"
         ],
-        "applied_version_id": "7bb0f4f6-5e50-4825-921c-13774d4afbe9",
-        "desired_version_id": "7bb0f4f6-5e50-4825-921c-13774d4afbe9",
-        "last_good_version_id": "7bb0f4f6-5e50-4825-921c-13774d4afbe9",
-        "effective_config_sha256": "eea2b466c4260086fb63c963315b2909ac214444c9adedd57ad1284ff7d6a57d",
+        "applied_version_id": "d3f0d7be-780d-459c-aa32-a699d49f9ad8",
+        "desired_version_id": "d3f0d7be-780d-459c-aa32-a699d49f9ad8",
+        "last_good_version_id": "d3f0d7be-780d-459c-aa32-a699d49f9ad8",
+        "effective_config_sha256": "ff3b9122826ebea0f40b1ed53165118b0e08d1348f58eeb83589b4031d99cc83",
         "reconcile": {
-          "runtime_id": "282c920e-a48c-4835-8b57-cc3f372f064c",
-          "desired_version_id": "7bb0f4f6-5e50-4825-921c-13774d4afbe9",
-          "applied_version_id": "7bb0f4f6-5e50-4825-921c-13774d4afbe9",
-          "last_good_version_id": "7bb0f4f6-5e50-4825-921c-13774d4afbe9",
-          "effective_config_sha256": "eea2b466c4260086fb63c963315b2909ac214444c9adedd57ad1284ff7d6a57d",
+          "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
+          "desired_version_id": "d3f0d7be-780d-459c-aa32-a699d49f9ad8",
+          "applied_version_id": "d3f0d7be-780d-459c-aa32-a699d49f9ad8",
+          "last_good_version_id": "d3f0d7be-780d-459c-aa32-a699d49f9ad8",
+          "effective_config_sha256": "ff3b9122826ebea0f40b1ed53165118b0e08d1348f58eeb83589b4031d99cc83",
           "reconcile_status": "in_sync",
           "last_error_code": null,
           "has_drift": false,
-          "last_reconciled_at": "2026-11-19T12:01:11.475189Z",
+          "last_reconciled_at": "2026-11-19T14:10:53.192075Z",
           "desired_manifest": {
-            "version_id": "7bb0f4f6-5e50-4825-921c-13774d4afbe9",
+            "version_id": "d3f0d7be-780d-459c-aa32-a699d49f9ad8",
             "version_no": 1,
-            "sha256": "eea2b466c4260086fb63c963315b2909ac214444c9adedd57ad1284ff7d6a57d",
-            "version_sha256": "eea2b466c4260086fb63c963315b2909ac214444c9adedd57ad1284ff7d6a57d",
+            "sha256": "ff3b9122826ebea0f40b1ed53165118b0e08d1348f58eeb83589b4031d99cc83",
+            "version_sha256": "ff3b9122826ebea0f40b1ed53165118b0e08d1348f58eeb83589b4031d99cc83",
             "change_class": "hot_reload",
             "changed_paths": [],
-            "template_id": "2127543a-eaa4-4737-aff6-0ddc63fb052c",
+            "template_id": "373d6e93-807a-43bb-9e8d-8a567aee8eb9",
             "template_name": "company-default-e2e",
-            "published_at": "2026-11-19T12:01:11.310268Z"
+            "published_at": "2026-11-19T14:10:53.043349Z"
           },
-          "evaluated_sha256": "eea2b466c4260086fb63c963315b2909ac214444c9adedd57ad1284ff7d6a57d"
+          "evaluated_sha256": "ff3b9122826ebea0f40b1ed53165118b0e08d1348f58eeb83589b4031d99cc83"
         }
       }
     },
     {
-      "check": "Node Online",
+      "check": "AT-001 Node Online",
       "passed": true,
       "detail": [
         {
-          "id": "393696d0-c609-437c-a10e-a4250c1e63a2",
+          "id": "a1b4065e-07e8-4c58-b675-d9069d344e92",
           "name": "node-e2e-1",
           "host_label": "",
           "status": "online",
           "version": "0.1.0",
           "protocol_version": "1.0",
-          "last_seen_at": "2026-11-19T12:01:11.609388Z",
-          "created_at": "2026-11-19T12:01:11.323276Z",
-          "updated_at": "2026-11-19T12:01:11.609410Z"
+          "last_seen_at": "2026-11-19T14:10:58.342298Z",
+          "created_at": "2026-11-19T14:10:53.056206Z",
+          "updated_at": "2026-11-19T14:10:58.342298Z"
         }
       ]
     },
     {
-      "check": "初始配置 applied_version 上报",
+      "check": "AT-001 初始配置 applied_version 上报",
       "passed": true,
       "detail": {
-        "runtime_id": "282c920e-a48c-4835-8b57-cc3f372f064c",
+        "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
         "status": "online",
         "control_connected": true,
-        "last_seen_at": "2026-11-19T12:01:11.475189Z",
+        "last_seen_at": "2026-11-19T14:10:53.192075Z",
         "runtime_version": "0.1.0",
         "capabilities": [
           "flash",
@@ -157,43 +157,43 @@
           "telemetry",
           "fast_runner"
         ],
-        "applied_version_id": "7bb0f4f6-5e50-4825-921c-13774d4afbe9",
-        "desired_version_id": "7bb0f4f6-5e50-4825-921c-13774d4afbe9",
-        "last_good_version_id": "7bb0f4f6-5e50-4825-921c-13774d4afbe9",
-        "effective_config_sha256": "eea2b466c4260086fb63c963315b2909ac214444c9adedd57ad1284ff7d6a57d",
+        "applied_version_id": "d3f0d7be-780d-459c-aa32-a699d49f9ad8",
+        "desired_version_id": "d3f0d7be-780d-459c-aa32-a699d49f9ad8",
+        "last_good_version_id": "d3f0d7be-780d-459c-aa32-a699d49f9ad8",
+        "effective_config_sha256": "ff3b9122826ebea0f40b1ed53165118b0e08d1348f58eeb83589b4031d99cc83",
         "reconcile": {
-          "runtime_id": "282c920e-a48c-4835-8b57-cc3f372f064c",
-          "desired_version_id": "7bb0f4f6-5e50-4825-921c-13774d4afbe9",
-          "applied_version_id": "7bb0f4f6-5e50-4825-921c-13774d4afbe9",
-          "last_good_version_id": "7bb0f4f6-5e50-4825-921c-13774d4afbe9",
-          "effective_config_sha256": "eea2b466c4260086fb63c963315b2909ac214444c9adedd57ad1284ff7d6a57d",
+          "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
+          "desired_version_id": "d3f0d7be-780d-459c-aa32-a699d49f9ad8",
+          "applied_version_id": "d3f0d7be-780d-459c-aa32-a699d49f9ad8",
+          "last_good_version_id": "d3f0d7be-780d-459c-aa32-a699d49f9ad8",
+          "effective_config_sha256": "ff3b9122826ebea0f40b1ed53165118b0e08d1348f58eeb83589b4031d99cc83",
           "reconcile_status": "in_sync",
           "last_error_code": null,
           "has_drift": false,
-          "last_reconciled_at": "2026-11-19T12:01:11.475189Z",
+          "last_reconciled_at": "2026-11-19T14:10:53.192075Z",
           "desired_manifest": {
-            "version_id": "7bb0f4f6-5e50-4825-921c-13774d4afbe9",
+            "version_id": "d3f0d7be-780d-459c-aa32-a699d49f9ad8",
             "version_no": 1,
-            "sha256": "eea2b466c4260086fb63c963315b2909ac214444c9adedd57ad1284ff7d6a57d",
-            "version_sha256": "eea2b466c4260086fb63c963315b2909ac214444c9adedd57ad1284ff7d6a57d",
+            "sha256": "ff3b9122826ebea0f40b1ed53165118b0e08d1348f58eeb83589b4031d99cc83",
+            "version_sha256": "ff3b9122826ebea0f40b1ed53165118b0e08d1348f58eeb83589b4031d99cc83",
             "change_class": "hot_reload",
             "changed_paths": [],
-            "template_id": "2127543a-eaa4-4737-aff6-0ddc63fb052c",
+            "template_id": "373d6e93-807a-43bb-9e8d-8a567aee8eb9",
             "template_name": "company-default-e2e",
-            "published_at": "2026-11-19T12:01:11.310268Z"
+            "published_at": "2026-11-19T14:10:53.043349Z"
           },
-          "evaluated_sha256": "eea2b466c4260086fb63c963315b2909ac214444c9adedd57ad1284ff7d6a57d"
+          "evaluated_sha256": "ff3b9122826ebea0f40b1ed53165118b0e08d1348f58eeb83589b4031d99cc83"
         }
       }
     },
     {
-      "check": "Runtime 上报 CONFIG_APPLIED 且版本一致",
+      "check": "AT-007 Runtime 上报 CONFIG_APPLIED 且版本一致",
       "passed": true,
       "detail": {
-        "runtime_id": "282c920e-a48c-4835-8b57-cc3f372f064c",
+        "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
         "status": "online",
         "control_connected": true,
-        "last_seen_at": "2026-11-19T12:01:12.206174Z",
+        "last_seen_at": "2026-11-19T14:10:58.643794Z",
         "runtime_version": "0.1.0",
         "capabilities": [
           "flash",
@@ -202,87 +202,145 @@
           "telemetry",
           "fast_runner"
         ],
-        "applied_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "desired_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "last_good_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "effective_config_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
+        "applied_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "desired_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "last_good_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "effective_config_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
         "reconcile": {
-          "runtime_id": "282c920e-a48c-4835-8b57-cc3f372f064c",
-          "desired_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-          "applied_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-          "last_good_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-          "effective_config_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
+          "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
+          "desired_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+          "applied_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+          "last_good_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+          "effective_config_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
           "reconcile_status": "in_sync",
           "last_error_code": null,
           "has_drift": false,
-          "last_reconciled_at": "2026-11-19T12:01:12.206174Z",
+          "last_reconciled_at": "2026-11-19T14:10:58.594116Z",
           "desired_manifest": {
-            "version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
+            "version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
             "version_no": 1,
-            "sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
+            "sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
             "version_sha256": "19d1cfb0e8f7908bf797be7e8d14e04fd7c54d274a19d64938b75013433ac817",
             "change_class": "hot_reload",
             "changed_paths": [],
-            "template_id": "4c3746d3-8b11-4c44-887f-73d6f94feddb",
+            "template_id": "d80ebf77-46f6-4c5e-abb4-52be897c0811",
             "template_name": "合同助手01-配置",
-            "published_at": "2026-11-19T12:01:11.773019Z"
+            "published_at": "2026-11-19T14:10:58.531617Z"
           },
-          "evaluated_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c"
+          "evaluated_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee"
         }
       }
     },
     {
-      "check": "本地有效配置 max_model_calls=3",
+      "check": "AT-007 本地有效配置 max_model_calls=3",
       "passed": true,
       "detail": {
-        "applied_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
+        "applied_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
         "applied_version_no": 1,
-        "applied_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
-        "applied_at": "2026-11-19T12:01:12.192781Z",
+        "applied_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
+        "applied_at": "2026-11-19T14:10:58.579846Z",
         "change_class": "hot_reload",
-        "last_good_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "effective_config_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
+        "last_good_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "effective_config_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
         "last_error": null
       }
     },
     {
-      "check": "desired/applied 对账 in_sync",
+      "check": "AT-007 desired/applied 对账 in_sync",
       "passed": true,
       "detail": {
-        "runtime_id": "282c920e-a48c-4835-8b57-cc3f372f064c",
-        "desired_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "applied_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "last_good_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "effective_config_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
+        "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
+        "desired_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "applied_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "last_good_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "effective_config_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
         "reconcile_status": "in_sync",
         "last_error_code": null,
         "has_drift": false,
-        "last_reconciled_at": "2026-11-19T12:01:12.206174Z",
+        "last_reconciled_at": "2026-11-19T14:10:58.594116Z",
         "desired_manifest": {
-          "version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
+          "version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
           "version_no": 1,
-          "sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
+          "sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
           "version_sha256": "19d1cfb0e8f7908bf797be7e8d14e04fd7c54d274a19d64938b75013433ac817",
           "change_class": "hot_reload",
           "changed_paths": [],
-          "template_id": "4c3746d3-8b11-4c44-887f-73d6f94feddb",
+          "template_id": "d80ebf77-46f6-4c5e-abb4-52be897c0811",
           "template_name": "合同助手01-配置",
-          "published_at": "2026-11-19T12:01:11.773019Z"
+          "published_at": "2026-11-19T14:10:58.531617Z"
         },
-        "evaluated_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c"
+        "evaluated_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee"
       }
     },
     {
-      "check": "last_good 缓存已更新",
+      "check": "AT-007 last_good 缓存已更新",
       "passed": true,
-      "detail": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23"
+      "detail": "932cc872-1806-40f7-9fd9-aa6493973d53"
     },
     {
-      "check": "Agent 测试通过",
+      "check": "AT-008 非法 Schema 校验不通过（不应用）",
+      "passed": true,
+      "detail": "{\"data\":{\"valid\":false,\"errors\":[\"runner/max_model_calls: 0 is less than the minimum of 1\"]},\"request_id\":\"c4fbf09789d14ed48db90569b87cd502\"}"
+    },
+    {
+      "check": "AT-008 未通过校验的版本拒绝发布",
       "passed": true,
       "detail": {
-        "id": "74d4fea1-c792-4e7c-bf79-acc99c483965",
-        "runtime_id": "282c920e-a48c-4835-8b57-cc3f372f064c",
+        "status": 409,
+        "body": "{\"error\":{\"code\":\"VERSION_NOT_VALIDATED\",\"message\":\"只有已验证版本可以发布\",\"details\":{}},\"request_id\":\"0c3e579bcb3442978c70350f350a37a6\"}"
+      }
+    },
+    {
+      "check": "AT-008 Runtime 保持 last_good 版本继续服务",
+      "passed": true,
+      "detail": {
+        "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
+        "status": "online",
+        "control_connected": true,
+        "last_seen_at": "2026-11-19T14:10:58.643794Z",
+        "runtime_version": "0.1.0",
+        "capabilities": [
+          "flash",
+          "mcp",
+          "config_two_phase",
+          "telemetry",
+          "fast_runner"
+        ],
+        "applied_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "desired_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "last_good_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "effective_config_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
+        "reconcile": {
+          "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
+          "desired_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+          "applied_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+          "last_good_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+          "effective_config_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
+          "reconcile_status": "in_sync",
+          "last_error_code": null,
+          "has_drift": false,
+          "last_reconciled_at": "2026-11-19T14:10:58.594116Z",
+          "desired_manifest": {
+            "version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+            "version_no": 1,
+            "sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
+            "version_sha256": "19d1cfb0e8f7908bf797be7e8d14e04fd7c54d274a19d64938b75013433ac817",
+            "change_class": "hot_reload",
+            "changed_paths": [],
+            "template_id": "d80ebf77-46f6-4c5e-abb4-52be897c0811",
+            "template_name": "合同助手01-配置",
+            "published_at": "2026-11-19T14:10:58.531617Z"
+          },
+          "evaluated_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee"
+        }
+      }
+    },
+    {
+      "check": "AT-004 Agent 测试通过",
+      "passed": true,
+      "detail": {
+        "id": "75dd6e2e-e5e6-43ce-b152-aa13678e9439",
+        "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
         "level": "agent_e2e",
         "level_label": "L4 Agent 端到端",
         "mode": "fast_tool",
@@ -291,14 +349,14 @@
           "stage": "running",
           "model_calls": 2,
           "tool_rounds": 1,
-          "ttft_ms": 11,
-          "ttfv_ms": 11,
-          "total_ms": 57,
+          "ttft_ms": 3,
+          "ttfv_ms": 3,
+          "total_ms": 41,
           "recovery_calls": 0,
           "prompt_tokens": 43,
           "completion_tokens": 16,
           "level": "agent_e2e",
-          "test_session_id": "test:282c920e-a48c-4835-8b57-cc3f372f064c:74d4fea1-c792-4e7c-bf79-acc99c483965"
+          "test_session_id": "test:904e3853-efee-44ee-8ac4-0eaa365630bf:75dd6e2e-e5e6-43ce-b152-aa13678e9439"
         },
         "result": {
           "passed": true,
@@ -308,9 +366,9 @@
           "errors": [],
           "engine": "flash",
           "summary": "根据工具结果：共找到 2 条记录。",
-          "test_session_id": "test:282c920e-a48c-4835-8b57-cc3f372f064c:74d4fea1-c792-4e7c-bf79-acc99c483965"
+          "test_session_id": "test:904e3853-efee-44ee-8ac4-0eaa365630bf:75dd6e2e-e5e6-43ce-b152-aa13678e9439"
         },
-        "test_session_id": "test:282c920e-a48c-4835-8b57-cc3f372f064c:74d4fea1-c792-4e7c-bf79-acc99c483965",
+        "test_session_id": "test:904e3853-efee-44ee-8ac4-0eaa365630bf:75dd6e2e-e5e6-43ce-b152-aa13678e9439",
         "request": {
           "level": "agent_e2e",
           "level_label": "L4 Agent 端到端",
@@ -319,7 +377,7 @@
           "timeout_seconds": 30,
           "save_transcript": false,
           "profile_id": null,
-          "test_session_id": "test:282c920e-a48c-4835-8b57-cc3f372f064c:74d4fea1-c792-4e7c-bf79-acc99c483965",
+          "test_session_id": "test:904e3853-efee-44ee-8ac4-0eaa365630bf:75dd6e2e-e5e6-43ce-b152-aa13678e9439",
           "tools": [
             {
               "name": "search_docs",
@@ -336,60 +394,60 @@
             }
           ]
         },
-        "created_by": "bef65756-84ab-4e2a-a772-ac4ca61435d7",
-        "created_at": "2026-11-19T12:01:12.340049Z",
-        "finished_at": "2026-11-19T12:01:12.425273Z"
+        "created_by": "c4147d90-4a18-42db-85ef-2155cc64e101",
+        "created_at": "2026-11-19T14:10:58.793700Z",
+        "finished_at": "2026-11-19T14:10:58.883505Z"
       }
     },
     {
-      "check": "真实 model_calls == 2",
+      "check": "AT-004 真实 model_calls == 2",
       "passed": true,
       "detail": {
         "stage": "running",
         "model_calls": 2,
         "tool_rounds": 1,
-        "ttft_ms": 11,
-        "ttfv_ms": 11,
-        "total_ms": 57,
+        "ttft_ms": 3,
+        "ttfv_ms": 3,
+        "total_ms": 41,
         "recovery_calls": 0,
         "prompt_tokens": 43,
         "completion_tokens": 16,
         "level": "agent_e2e",
-        "test_session_id": "test:282c920e-a48c-4835-8b57-cc3f372f064c:74d4fea1-c792-4e7c-bf79-acc99c483965"
+        "test_session_id": "test:904e3853-efee-44ee-8ac4-0eaa365630bf:75dd6e2e-e5e6-43ce-b152-aa13678e9439"
       }
     },
     {
-      "check": "真实 tool_rounds == 1",
+      "check": "AT-004 真实 tool_rounds == 1",
       "passed": true,
       "detail": {
         "stage": "running",
         "model_calls": 2,
         "tool_rounds": 1,
-        "ttft_ms": 11,
-        "ttfv_ms": 11,
-        "total_ms": 57,
+        "ttft_ms": 3,
+        "ttfv_ms": 3,
+        "total_ms": 41,
         "recovery_calls": 0,
         "prompt_tokens": 43,
         "completion_tokens": 16,
         "level": "agent_e2e",
-        "test_session_id": "test:282c920e-a48c-4835-8b57-cc3f372f064c:74d4fea1-c792-4e7c-bf79-acc99c483965"
+        "test_session_id": "test:904e3853-efee-44ee-8ac4-0eaa365630bf:75dd6e2e-e5e6-43ce-b152-aa13678e9439"
       }
     },
     {
-      "check": "TTFT/TTFV 已采集",
+      "check": "观测：TTFT/TTFV 已采集",
       "passed": true,
       "detail": {
         "stage": "running",
         "model_calls": 2,
         "tool_rounds": 1,
-        "ttft_ms": 11,
-        "ttfv_ms": 11,
-        "total_ms": 57,
+        "ttft_ms": 3,
+        "ttfv_ms": 3,
+        "total_ms": 41,
         "recovery_calls": 0,
         "prompt_tokens": 43,
         "completion_tokens": 16,
         "level": "agent_e2e",
-        "test_session_id": "test:282c920e-a48c-4835-8b57-cc3f372f064c:74d4fea1-c792-4e7c-bf79-acc99c483965"
+        "test_session_id": "test:904e3853-efee-44ee-8ac4-0eaa365630bf:75dd6e2e-e5e6-43ce-b152-aa13678e9439"
       }
     },
     {
@@ -409,24 +467,110 @@
     {
       "check": "测试会话与生产 Session 隔离",
       "passed": true,
-      "detail": "test:282c920e-a48c-4835-8b57-cc3f372f064c:74d4fea1-c792-4e7c-bf79-acc99c483965"
+      "detail": "test:904e3853-efee-44ee-8ac4-0eaa365630bf:75dd6e2e-e5e6-43ce-b152-aa13678e9439"
+    },
+    {
+      "check": "AT-003 Direct 单次 LLM 且无工具调用",
+      "passed": true,
+      "detail": {
+        "trace": {
+          "ttft_ms": 17,
+          "ttfv_ms": 17,
+          "first_visible_answer_ms": 17,
+          "total_ms": 23,
+          "model_calls": 1,
+          "tool_rounds": 0,
+          "tool_exec_ms": 0,
+          "prompt_tokens": 2,
+          "completion_tokens": 6,
+          "usage_estimated": false,
+          "recovery_calls": 0,
+          "stream_segments": 0
+        },
+        "mcp_calls": 0
+      }
+    },
+    {
+      "check": "AT-005 工具风暴遵守预算（严格上限内停止，无越界）",
+      "passed": true,
+      "detail": {
+        "state": "completed",
+        "stop_reason": "completed",
+        "trace": {
+          "ttft_ms": 3,
+          "ttfv_ms": 3,
+          "first_visible_answer_ms": 18,
+          "total_ms": 19,
+          "model_calls": 2,
+          "tool_rounds": 1,
+          "tool_exec_ms": 0,
+          "prompt_tokens": 20,
+          "completion_tokens": 18,
+          "usage_estimated": false,
+          "recovery_calls": 0,
+          "stream_segments": 0
+        }
+      }
+    },
+    {
+      "check": "AT-006 空响应不无限重试（model_calls<=1 且未完成）",
+      "passed": true,
+      "detail": {
+        "state": "incomplete",
+        "trace": {
+          "ttft_ms": null,
+          "ttfv_ms": null,
+          "first_visible_answer_ms": null,
+          "total_ms": 25,
+          "model_calls": 1,
+          "tool_rounds": 0,
+          "tool_exec_ms": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "usage_estimated": false,
+          "recovery_calls": 0,
+          "stream_segments": 0
+        }
+      }
+    },
+    {
+      "check": "AT-006 格式错误受恢复预算控制（无隐式重试）",
+      "passed": true,
+      "detail": {
+        "state": "failed",
+        "stop_reason": "provider_error",
+        "trace": {
+          "ttft_ms": null,
+          "ttfv_ms": null,
+          "first_visible_answer_ms": null,
+          "total_ms": 12,
+          "model_calls": 1,
+          "tool_rounds": 0,
+          "tool_exec_ms": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "usage_estimated": false,
+          "recovery_calls": 0,
+          "stream_segments": 0
+        }
+      }
     },
     {
       "check": "Supervisor 重启成功",
       "passed": true,
       "detail": {
-        "id": "eeee4a45-fa22-4539-9c39-7ba170113a4b",
-        "runtime_id": "282c920e-a48c-4835-8b57-cc3f372f064c",
-        "node_id": "393696d0-c609-437c-a10e-a4250c1e63a2",
+        "id": "e544a67c-0745-4cba-ad02-bcf79825b775",
+        "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
+        "node_id": "a1b4065e-07e8-4c58-b675-d9069d344e92",
         "operation_type": "restart",
         "status": "succeeded",
         "phase": "online",
-        "requested_by": "bef65756-84ab-4e2a-a772-ac4ca61435d7",
+        "requested_by": "c4147d90-4a18-42db-85ef-2155cc64e101",
         "error_code": null,
         "error_message": null,
-        "created_at": "2026-11-19T12:01:12.584985Z",
-        "started_at": "2026-11-19T12:01:12.625967Z",
-        "finished_at": "2026-11-19T12:01:12.989846Z",
+        "created_at": "2026-11-19T14:10:59.238658Z",
+        "started_at": "2026-11-19T14:10:59.296140Z",
+        "finished_at": "2026-11-19T14:10:59.571910Z",
         "params": {
           "grace_period_seconds": 0,
           "require_healthy_after": true,
@@ -434,70 +578,71 @@
         },
         "events": [
           {
-            "id": "bc2538c8-8ffd-43f1-9cf8-fdc3deade895",
+            "id": "546898e1-e8c7-456f-8294-b3bd02351f82",
             "sequence": 1,
             "phase": "queued",
             "status": "queued",
             "message": "已受理",
-            "created_at": "2026-11-19T12:01:12.584985Z"
+            "created_at": "2026-11-19T14:10:59.238658Z"
           },
           {
-            "id": "044e830b-fddc-4585-8c22-7c222a004ec5",
+            "id": "7f6fe3dc-c316-4b85-bde9-e45ed188a3e4",
             "sequence": 2,
             "phase": "dispatched",
             "status": "accepted",
             "message": "Node 已接收操作命令",
-            "created_at": "2026-11-19T12:01:12.630119Z"
+            "created_at": "2026-11-19T14:10:59.300573Z"
           },
           {
-            "id": "696fe32e-5234-40f7-910d-d6f14c3fa487",
+            "id": "e3d92df5-ba54-4a10-b43f-e6c225d8f887",
             "sequence": 3,
             "phase": "draining",
             "status": "running",
             "message": "停止接收新任务，等待在途任务排空",
-            "created_at": "2026-11-19T12:01:12.968450Z"
+            "created_at": "2026-11-19T14:10:59.550097Z"
           },
           {
-            "id": "ffb7c88e-95f4-4846-9e00-ecb24804b318",
+            "id": "a6dd3f6d-1b43-48fb-86e6-83d3db95c617",
             "sequence": 4,
             "phase": "stopping",
             "status": "running",
             "message": "停止 Runtime 容器",
-            "created_at": "2026-11-19T12:01:12.977390Z"
+            "created_at": "2026-11-19T14:10:59.558008Z"
           },
           {
-            "id": "be28acaf-3196-4acc-9e52-6b1cd224ddf6",
+            "id": "ab598109-9789-4829-9379-97d88b5c0919",
             "sequence": 5,
             "phase": "starting",
             "status": "running",
             "message": "启动 Runtime 容器",
-            "created_at": "2026-11-19T12:01:12.981872Z"
+            "created_at": "2026-11-19T14:10:59.563280Z"
           },
           {
-            "id": "f027b3dc-200b-42d1-a638-9a38842c9d72",
+            "id": "b1554daf-56c3-4729-b6a0-347542ad5091",
             "sequence": 6,
             "phase": "health_checking",
             "status": "running",
             "message": "等待 Runtime 健康检查通过",
-            "created_at": "2026-11-19T12:01:12.986246Z"
+            "created_at": "2026-11-19T14:10:59.568014Z"
           },
           {
-            "id": "7ea32b3f-394e-4af7-babe-25b151d60a0d",
+            "id": "a3ec65b0-62a6-42a7-9ddc-f858cf70cfae",
             "sequence": 7,
             "phase": "online",
             "status": "succeeded",
             "message": "Runtime 重新上线",
-            "created_at": "2026-11-19T12:01:12.991070Z"
+            "created_at": "2026-11-19T14:10:59.573113Z"
           },
           {
-            "id": "178fe437-14c1-4ad5-b5d8-3df010c162d2",
+            "id": "8a461c4c-f14c-41f0-a495-9689241beee0",
             "sequence": 8,
             "phase": "completed",
             "status": "succeeded",
             "message": "[ignored-after-terminal] ok",
-            "created_at": "2026-11-19T12:01:12.995179Z"
+            "created_at": "2026-11-19T14:10:59.578533Z"
           }
-        ]
+        ],
+        "result": null
       }
     },
     {
@@ -582,10 +727,10 @@
       "check": "重启后重新 Online",
       "passed": true,
       "detail": {
-        "runtime_id": "282c920e-a48c-4835-8b57-cc3f372f064c",
+        "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
         "status": "online",
         "control_connected": true,
-        "last_seen_at": "2026-11-19T12:01:12.857497Z",
+        "last_seen_at": "2026-11-19T14:10:59.436882Z",
         "runtime_version": "0.1.0",
         "capabilities": [
           "flash",
@@ -594,32 +739,32 @@
           "telemetry",
           "fast_runner"
         ],
-        "applied_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "desired_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "last_good_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "effective_config_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
+        "applied_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "desired_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "last_good_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "effective_config_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
         "reconcile": {
-          "runtime_id": "282c920e-a48c-4835-8b57-cc3f372f064c",
-          "desired_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-          "applied_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-          "last_good_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-          "effective_config_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
+          "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
+          "desired_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+          "applied_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+          "last_good_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+          "effective_config_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
           "reconcile_status": "in_sync",
           "last_error_code": null,
           "has_drift": false,
-          "last_reconciled_at": "2026-11-19T12:01:12.857497Z",
+          "last_reconciled_at": "2026-11-19T14:10:59.436882Z",
           "desired_manifest": {
-            "version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
+            "version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
             "version_no": 1,
-            "sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
+            "sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
             "version_sha256": "19d1cfb0e8f7908bf797be7e8d14e04fd7c54d274a19d64938b75013433ac817",
             "change_class": "hot_reload",
             "changed_paths": [],
-            "template_id": "4c3746d3-8b11-4c44-887f-73d6f94feddb",
+            "template_id": "d80ebf77-46f6-4c5e-abb4-52be897c0811",
             "template_name": "合同助手01-配置",
-            "published_at": "2026-11-19T12:01:11.773019Z"
+            "published_at": "2026-11-19T14:10:58.531617Z"
           },
-          "evaluated_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c"
+          "evaluated_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee"
         }
       }
     },
@@ -627,10 +772,10 @@
       "check": "重启后 applied_version 保留",
       "passed": true,
       "detail": {
-        "runtime_id": "282c920e-a48c-4835-8b57-cc3f372f064c",
+        "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
         "status": "online",
         "control_connected": true,
-        "last_seen_at": "2026-11-19T12:01:12.857497Z",
+        "last_seen_at": "2026-11-19T14:10:59.436882Z",
         "runtime_version": "0.1.0",
         "capabilities": [
           "flash",
@@ -639,32 +784,32 @@
           "telemetry",
           "fast_runner"
         ],
-        "applied_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "desired_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "last_good_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "effective_config_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
+        "applied_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "desired_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "last_good_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "effective_config_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
         "reconcile": {
-          "runtime_id": "282c920e-a48c-4835-8b57-cc3f372f064c",
-          "desired_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-          "applied_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-          "last_good_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-          "effective_config_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
+          "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
+          "desired_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+          "applied_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+          "last_good_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+          "effective_config_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
           "reconcile_status": "in_sync",
           "last_error_code": null,
           "has_drift": false,
-          "last_reconciled_at": "2026-11-19T12:01:12.857497Z",
+          "last_reconciled_at": "2026-11-19T14:10:59.436882Z",
           "desired_manifest": {
-            "version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
+            "version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
             "version_no": 1,
-            "sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
+            "sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
             "version_sha256": "19d1cfb0e8f7908bf797be7e8d14e04fd7c54d274a19d64938b75013433ac817",
             "change_class": "hot_reload",
             "changed_paths": [],
-            "template_id": "4c3746d3-8b11-4c44-887f-73d6f94feddb",
+            "template_id": "d80ebf77-46f6-4c5e-abb4-52be897c0811",
             "template_name": "合同助手01-配置",
-            "published_at": "2026-11-19T12:01:11.773019Z"
+            "published_at": "2026-11-19T14:10:58.531617Z"
           },
-          "evaluated_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c"
+          "evaluated_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee"
         }
       }
     },
@@ -672,13 +817,13 @@
       "check": "重启后配置保留（max_model_calls=3）",
       "passed": true,
       "detail": {
-        "applied_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
+        "applied_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
         "applied_version_no": 1,
-        "applied_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
-        "applied_at": "2026-11-19T12:01:12.192781Z",
+        "applied_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
+        "applied_at": "2026-11-19T14:10:58.579846Z",
         "change_class": "hot_reload",
-        "last_good_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "effective_config_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
+        "last_good_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "effective_config_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
         "last_error": null
       }
     },
@@ -697,7 +842,7 @@
           }
         ],
         "session_key": "session-e2e-1",
-        "updated_at": "2026-11-19T12:01:12.538977Z"
+        "updated_at": "2026-11-19T14:10:59.191627Z"
       }
     },
     {
@@ -705,7 +850,7 @@
       "passed": true,
       "detail": {
         "status": 200,
-        "body": "{\"data\":{\"id\":\"eeee4a45-fa22-4539-9c39-7ba170113a4b\",\"runtime_id\":\"282c920e-a48c-4835-8b57-cc3f372f064c\",\"node_id\":\"393696d0-c609-437c-a10e-a4250c1e63a2\",\"operation_type\":\"restart\",\"status\":\"succeeded\",\"phase\":\"online\",\"requested_by\":\"bef65756-84ab-4e2a-a772-ac4ca61435d7\",\"error_code\":null,\"error_me"
+        "body": "{\"data\":{\"id\":\"e544a67c-0745-4cba-ad02-bcf79825b775\",\"runtime_id\":\"904e3853-efee-44ee-8ac4-0eaa365630bf\",\"node_id\":\"a1b4065e-07e8-4c58-b675-d9069d344e92\",\"operation_type\":\"restart\",\"status\":\"succeeded\",\"phase\":\"online\",\"requested_by\":\"c4147d90-4a18-42db-85ef-2155cc64e101\",\"error_code\":null,\"error_me"
       }
     },
     {
@@ -721,7 +866,7 @@
       "passed": true,
       "detail": {
         "status": 409,
-        "body": "{\"error\":{\"code\":\"ENROLLMENT_CONSUMED\",\"message\":\"注册令牌已被使用\",\"details\":{}},\"request_id\":\"f6de9a0f37594d15a0a44a4761f07598\"}"
+        "body": "{\"error\":{\"code\":\"ENROLLMENT_CONSUMED\",\"message\":\"注册令牌已被使用\",\"details\":{}},\"request_id\":\"8f9493d1b16e4114afdc3b67cdcacaad\"}"
       }
     },
     {
@@ -736,13 +881,13 @@
       "check": "AT-011 断连期间使用 last_good 配置",
       "passed": true,
       "detail": {
-        "applied_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
+        "applied_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
         "applied_version_no": 1,
-        "applied_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
-        "applied_at": "2026-11-19T12:01:12.192781Z",
+        "applied_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
+        "applied_at": "2026-11-19T14:10:58.579846Z",
         "change_class": "hot_reload",
-        "last_good_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "effective_config_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
+        "last_good_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "effective_config_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
         "last_error": null
       }
     },
@@ -750,10 +895,10 @@
       "check": "AT-011 Console 恢复后 Runtime 自动重连",
       "passed": true,
       "detail": {
-        "runtime_id": "282c920e-a48c-4835-8b57-cc3f372f064c",
+        "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
         "status": "online",
         "control_connected": true,
-        "last_seen_at": "2026-11-19T12:01:14.060728Z",
+        "last_seen_at": "2026-11-19T14:11:00.552807Z",
         "runtime_version": "0.1.0",
         "capabilities": [
           "flash",
@@ -762,61 +907,146 @@
           "telemetry",
           "fast_runner"
         ],
-        "applied_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "desired_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "last_good_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "effective_config_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
+        "applied_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "desired_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "last_good_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "effective_config_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
         "reconcile": {
-          "runtime_id": "282c920e-a48c-4835-8b57-cc3f372f064c",
-          "desired_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-          "applied_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-          "last_good_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-          "effective_config_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
+          "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
+          "desired_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+          "applied_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+          "last_good_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+          "effective_config_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
           "reconcile_status": "in_sync",
           "last_error_code": null,
           "has_drift": false,
-          "last_reconciled_at": "2026-11-19T12:01:14.060728Z",
+          "last_reconciled_at": "2026-11-19T14:11:00.552807Z",
           "desired_manifest": {
-            "version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
+            "version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
             "version_no": 1,
-            "sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
+            "sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
             "version_sha256": "19d1cfb0e8f7908bf797be7e8d14e04fd7c54d274a19d64938b75013433ac817",
             "change_class": "hot_reload",
             "changed_paths": [],
-            "template_id": "4c3746d3-8b11-4c44-887f-73d6f94feddb",
+            "template_id": "d80ebf77-46f6-4c5e-abb4-52be897c0811",
             "template_name": "合同助手01-配置",
-            "published_at": "2026-11-19T12:01:11.773019Z"
+            "published_at": "2026-11-19T14:10:58.531617Z"
           },
-          "evaluated_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c"
+          "evaluated_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee"
         }
+      }
+    },
+    {
+      "check": "AT-012 权限不足的 viewer 发布配置被 403 拒绝",
+      "passed": true,
+      "detail": {
+        "status": 403,
+        "body": "{\"error\":{\"code\":\"FORBIDDEN\",\"message\":\"缺少权限: configs:publish\",\"details\":{}},\"request_id\":\"90367f7112ab4603ad5095ba3e16d16c\"}"
+      }
+    },
+    {
+      "check": "AT-012 越权尝试已写审计（outcome=denied）",
+      "passed": true,
+      "detail": [
+        {
+          "id": "ea1a4c67-4bc3-4e72-a9c6-40b404c94ace",
+          "actor_id": "at-012-viewer",
+          "actor_type": "user",
+          "action": "authorization.denied",
+          "target_type": "http_request",
+          "target_id": "POST /api/v1/config-versions/932cc872-1806-40f7-9fd9-aa6493973d53/publish",
+          "request_id": "90367f7112ab4603ad5095ba3e16d16c",
+          "ip_address": "127.0.0.1",
+          "outcome": "denied",
+          "created_at": "2026-11-19T14:11:00.815381Z"
+        }
+      ]
+    },
+    {
+      "check": "AT-013 business_write 未审批被拒绝，且无业务写入",
+      "passed": true,
+      "detail": {
+        "is_error": true,
+        "structured": {
+          "error_code": "WRITE_APPROVAL_REQUIRED"
+        },
+        "tickets": []
       }
     },
     {
       "check": "Runtime 掉线后控制面标记 offline",
       "passed": true,
       "detail": {
-        "id": "282c920e-a48c-4835-8b57-cc3f372f064c",
-        "node_id": "393696d0-c609-437c-a10e-a4250c1e63a2",
+        "id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
+        "node_id": "a1b4065e-07e8-4c58-b675-d9069d344e92",
         "name": "合同助手01",
         "status": "offline",
         "runtime_version": "0.1.0",
         "protocol_version": "1.0",
-        "desired_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "applied_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "last_good_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "last_seen_at": "2026-11-19T12:01:14.060728Z",
-        "created_at": "2026-11-19T12:01:11.348421Z",
-        "updated_at": "2026-11-19T12:01:14.177835Z"
+        "desired_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "applied_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "last_good_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "last_seen_at": "2026-11-19T14:11:00.856568Z",
+        "created_at": "2026-11-19T14:10:53.081227Z",
+        "updated_at": "2026-11-19T14:11:00.871655Z"
+      }
+    },
+    {
+      "check": "AT-010 Runtime 崩溃后由 Node 远程恢复并健康检查通过",
+      "passed": true,
+      "detail": {
+        "operation": "succeeded",
+        "runtime": {
+          "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
+          "status": "online",
+          "control_connected": true,
+          "last_seen_at": "2026-11-19T14:11:01.137675Z",
+          "runtime_version": "0.1.0",
+          "capabilities": [
+            "flash",
+            "mcp",
+            "config_two_phase",
+            "telemetry",
+            "fast_runner"
+          ],
+          "applied_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+          "desired_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+          "last_good_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+          "effective_config_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
+          "reconcile": {
+            "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
+            "desired_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+            "applied_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+            "last_good_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+            "effective_config_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
+            "reconcile_status": "in_sync",
+            "last_error_code": null,
+            "has_drift": false,
+            "last_reconciled_at": "2026-11-19T14:11:01.137675Z",
+            "desired_manifest": {
+              "version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+              "version_no": 1,
+              "sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
+              "version_sha256": "19d1cfb0e8f7908bf797be7e8d14e04fd7c54d274a19d64938b75013433ac817",
+              "change_class": "hot_reload",
+              "changed_paths": [],
+              "template_id": "d80ebf77-46f6-4c5e-abb4-52be897c0811",
+              "template_name": "合同助手01-配置",
+              "published_at": "2026-11-19T14:10:58.531617Z"
+            },
+            "evaluated_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee"
+          }
+        }
       }
     }
   ],
   "artifacts": {
-    "runtime_state_dir": "/dev/shm/flash-agent-e2e-agjy3qfg/runtime-state",
-    "console_db": "/dev/shm/flash-agent-e2e-agjy3qfg/console/console.db",
-    "runtime_config_file": "/dev/shm/flash-agent-e2e-agjy3qfg/runtime-state/config.json",
+    "runtime_state_dir": "/dev/shm/flash-agent-e2e-ds3bd__8/runtime-state",
+    "console_db": "/dev/shm/flash-agent-e2e-ds3bd__8/console/console.db",
+    "runtime_config_file": "/dev/shm/flash-agent-e2e-ds3bd__8/runtime-state/config.json",
     "test_run": {
-      "id": "74d4fea1-c792-4e7c-bf79-acc99c483965",
-      "runtime_id": "282c920e-a48c-4835-8b57-cc3f372f064c",
+      "id": "75dd6e2e-e5e6-43ce-b152-aa13678e9439",
+      "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
       "level": "agent_e2e",
       "level_label": "L4 Agent 端到端",
       "mode": "fast_tool",
@@ -825,14 +1055,14 @@
         "stage": "running",
         "model_calls": 2,
         "tool_rounds": 1,
-        "ttft_ms": 11,
-        "ttfv_ms": 11,
-        "total_ms": 57,
+        "ttft_ms": 3,
+        "ttfv_ms": 3,
+        "total_ms": 41,
         "recovery_calls": 0,
         "prompt_tokens": 43,
         "completion_tokens": 16,
         "level": "agent_e2e",
-        "test_session_id": "test:282c920e-a48c-4835-8b57-cc3f372f064c:74d4fea1-c792-4e7c-bf79-acc99c483965"
+        "test_session_id": "test:904e3853-efee-44ee-8ac4-0eaa365630bf:75dd6e2e-e5e6-43ce-b152-aa13678e9439"
       },
       "result": {
         "passed": true,
@@ -842,9 +1072,9 @@
         "errors": [],
         "engine": "flash",
         "summary": "根据工具结果：共找到 2 条记录。",
-        "test_session_id": "test:282c920e-a48c-4835-8b57-cc3f372f064c:74d4fea1-c792-4e7c-bf79-acc99c483965"
+        "test_session_id": "test:904e3853-efee-44ee-8ac4-0eaa365630bf:75dd6e2e-e5e6-43ce-b152-aa13678e9439"
       },
-      "test_session_id": "test:282c920e-a48c-4835-8b57-cc3f372f064c:74d4fea1-c792-4e7c-bf79-acc99c483965",
+      "test_session_id": "test:904e3853-efee-44ee-8ac4-0eaa365630bf:75dd6e2e-e5e6-43ce-b152-aa13678e9439",
       "request": {
         "level": "agent_e2e",
         "level_label": "L4 Agent 端到端",
@@ -853,7 +1083,7 @@
         "timeout_seconds": 30,
         "save_transcript": false,
         "profile_id": null,
-        "test_session_id": "test:282c920e-a48c-4835-8b57-cc3f372f064c:74d4fea1-c792-4e7c-bf79-acc99c483965",
+        "test_session_id": "test:904e3853-efee-44ee-8ac4-0eaa365630bf:75dd6e2e-e5e6-43ce-b152-aa13678e9439",
         "tools": [
           {
             "name": "search_docs",
@@ -870,15 +1100,15 @@
           }
         ]
       },
-      "created_by": "bef65756-84ab-4e2a-a772-ac4ca61435d7",
-      "created_at": "2026-11-19T12:01:12.340049Z",
-      "finished_at": "2026-11-19T12:01:12.425273Z"
+      "created_by": "c4147d90-4a18-42db-85ef-2155cc64e101",
+      "created_at": "2026-11-19T14:10:58.793700Z",
+      "finished_at": "2026-11-19T14:10:58.883505Z"
     },
     "final_runtime_state": {
-      "runtime_id": "282c920e-a48c-4835-8b57-cc3f372f064c",
+      "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
       "status": "online",
       "control_connected": true,
-      "last_seen_at": "2026-11-19T12:01:14.060728Z",
+      "last_seen_at": "2026-11-19T14:11:00.552807Z",
       "runtime_version": "0.1.0",
       "capabilities": [
         "flash",
@@ -887,34 +1117,101 @@
         "telemetry",
         "fast_runner"
       ],
-      "applied_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-      "desired_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-      "last_good_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-      "effective_config_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
+      "applied_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+      "desired_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+      "last_good_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+      "effective_config_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
       "reconcile": {
-        "runtime_id": "282c920e-a48c-4835-8b57-cc3f372f064c",
-        "desired_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "applied_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "last_good_version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
-        "effective_config_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
+        "runtime_id": "904e3853-efee-44ee-8ac4-0eaa365630bf",
+        "desired_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "applied_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "last_good_version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
+        "effective_config_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
         "reconcile_status": "in_sync",
         "last_error_code": null,
         "has_drift": false,
-        "last_reconciled_at": "2026-11-19T12:01:14.060728Z",
+        "last_reconciled_at": "2026-11-19T14:11:00.552807Z",
         "desired_manifest": {
-          "version_id": "20cae6fa-02cd-4cc1-8a47-c71e4768ea23",
+          "version_id": "932cc872-1806-40f7-9fd9-aa6493973d53",
           "version_no": 1,
-          "sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c",
+          "sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee",
           "version_sha256": "19d1cfb0e8f7908bf797be7e8d14e04fd7c54d274a19d64938b75013433ac817",
           "change_class": "hot_reload",
           "changed_paths": [],
-          "template_id": "4c3746d3-8b11-4c44-887f-73d6f94feddb",
+          "template_id": "d80ebf77-46f6-4c5e-abb4-52be897c0811",
           "template_name": "合同助手01-配置",
-          "published_at": "2026-11-19T12:01:11.773019Z"
+          "published_at": "2026-11-19T14:10:58.531617Z"
         },
-        "evaluated_sha256": "1f33a6a4b28e75eeab34fcdeb3e30f543d9034a563bfd91780fb419e70687d3c"
+        "evaluated_sha256": "760b0a01ab0367fdd52ec9bd072bb606777a7cc16af695b2008d9d7d35478eee"
       }
     },
-    "mock_llm_requests": 4
+    "mock_llm_requests": 9
+  },
+  "at_matrix": {
+    "AT-001": {
+      "total": 3,
+      "failed": 0,
+      "passed": true
+    },
+    "AT-002": {
+      "total": 1,
+      "failed": 0,
+      "passed": true
+    },
+    "AT-003": {
+      "total": 1,
+      "failed": 0,
+      "passed": true
+    },
+    "AT-004": {
+      "total": 3,
+      "failed": 0,
+      "passed": true
+    },
+    "AT-005": {
+      "total": 1,
+      "failed": 0,
+      "passed": true
+    },
+    "AT-006": {
+      "total": 2,
+      "failed": 0,
+      "passed": true
+    },
+    "AT-007": {
+      "total": 4,
+      "failed": 0,
+      "passed": true
+    },
+    "AT-008": {
+      "total": 3,
+      "failed": 0,
+      "passed": true
+    },
+    "AT-009": {
+      "total": 2,
+      "failed": 0,
+      "passed": true
+    },
+    "AT-010": {
+      "total": 1,
+      "failed": 0,
+      "passed": true
+    },
+    "AT-011": {
+      "total": 3,
+      "failed": 0,
+      "passed": true
+    },
+    "AT-012": {
+      "total": 2,
+      "failed": 0,
+      "passed": true
+    },
+    "AT-013": {
+      "total": 1,
+      "failed": 0,
+      "passed": true
+    }
   }
 }

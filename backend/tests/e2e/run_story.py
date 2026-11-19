@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -42,6 +43,7 @@ from shared.protocols.config_schema import default_runtime_config
 
 ARTIFACT_DIR = Path(__file__).resolve().parent / "artifacts"
 SESSION_KEY = "session-e2e-1"
+ORIGIN = "http://localhost:5173"
 
 
 def _workspace_root() -> Path:
@@ -66,6 +68,10 @@ def _workspace_root() -> Path:
 
 def log(message: str) -> None:
     print(f"[e2e] {message}", flush=True)
+
+
+def utc_now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 async def _api(console: ConsoleHarness, method: str, path: str, **kwargs):
@@ -200,12 +206,20 @@ async def run_story() -> dict[str, Any]:
             lambda: _state_ready(console, runtime_id),
             timeout=40, description="Runtime online + 初始配置 applied",
         )
-        node_state = (await _api(console, "GET", "/api/v1/nodes")).json()["items"]
-        evidence.check("Runtime 自动注册并 Online", state["status"] == "online"
-                       and state["control_connected"], state)
-        evidence.check("Node Online", any(item["status"] == "online" for item in node_state),
-                       node_state)
-        evidence.check("初始配置 applied_version 上报",
+        async def _nodes_listed() -> list[dict[str, Any]] | None:
+            resp = await _api(console, "GET", "/api/v1/nodes")
+            body = resp.json()
+            if resp.status_code != 200:
+                log(f"nodes 列表非 200：{resp.status_code} {resp.text[:200]}")
+                return None
+            return body.get("items", [])
+
+        node_state = await wait_until(_nodes_listed, timeout=20, description="nodes 列表")
+        evidence.check("AT-001 Runtime 自动注册并 Online",
+                       state["status"] == "online" and state["control_connected"], state)
+        evidence.check("AT-001 Node Online",
+                       any(item["status"] == "online" for item in node_state), node_state)
+        evidence.check("AT-001 初始配置 applied_version 上报",
                        state["applied_version_id"] == initial_version_id, state)
         log(f"Runtime online，applied_version={state['applied_version_id']}")
 
@@ -246,19 +260,63 @@ async def run_story() -> dict[str, Any]:
             timeout=40, description="applied_version == 新版本",
         )
         config_view = await container.config_view()
-        evidence.check("Runtime 上报 CONFIG_APPLIED 且版本一致",
+        evidence.check("AT-007 Runtime 上报 CONFIG_APPLIED 且版本一致",
                        applied_state["applied_version_id"] == changed_version_id,
                        applied_state)
-        evidence.check("本地有效配置 max_model_calls=3",
+        evidence.check("AT-007 本地有效配置 max_model_calls=3",
                        config_view["config"]["runner"]["max_model_calls"] == 3,
                        config_view["summary"])
-        evidence.check("desired/applied 对账 in_sync",
+        evidence.check("AT-007 desired/applied 对账 in_sync",
                        applied_state["reconcile"]["reconcile_status"] == "in_sync",
                        applied_state["reconcile"])
-        evidence.check("last_good 缓存已更新",
+        evidence.check("AT-007 last_good 缓存已更新",
                        applied_state["last_good_version_id"] == changed_version_id,
                        applied_state["last_good_version_id"])
         log("配置双阶段应用完成，对账 in_sync")
+
+        # ---------------------------------------------------------------- AT-008
+        bad_created = await _api(
+            console, "POST", "/api/v1/config-templates",
+            json={"name": "at-008-invalid", "scope_type": "runtime", "scope_id": runtime_id,
+                  "body": {"runner": {"max_model_calls": 0}}},
+        )
+        assert bad_created.status_code == 201, bad_created.text
+        bad_template_id = bad_created.json()["data"]["id"]
+        bad_version_resp = await _api(
+            console, "POST", "/api/v1/config-versions",
+            json={"template_id": bad_template_id,
+                  "body": {"runner": {"max_model_calls": 0}},
+                  "change_summary": "AT-008 非法配置"},
+        )
+        assert bad_version_resp.status_code == 201, bad_version_resp.text
+        bad_version_id = bad_version_resp.json()["data"]["id"]
+        validated = await _api(
+            console, "POST", f"/api/v1/config-versions/{bad_version_id}/validate"
+        )
+        evidence.check(
+            "AT-008 非法 Schema 校验不通过（不应用）",
+            validated.status_code == 200 and validated.json()["data"]["valid"] is False,
+            validated.text[:300],
+        )
+        rejected = await _api(
+            console, "POST", f"/api/v1/config-versions/{bad_version_id}/publish"
+        )
+        evidence.check(
+            "AT-008 未通过校验的版本拒绝发布",
+            rejected.status_code == 409,
+            {"status": rejected.status_code, "body": rejected.text[:200]},
+        )
+        keep_last_good = await wait_until(
+            lambda: _state_reconnected(console, runtime_id, changed_version_id),
+            timeout=20, description="AT-008 last_good 保持",
+        )
+        evidence.check(
+            "AT-008 Runtime 保持 last_good 版本继续服务",
+            keep_last_good["applied_version_id"] == changed_version_id
+            and keep_last_good["status"] == "online",
+            keep_last_good,
+        )
+        log("AT-008 非法配置拒绝 + last_good 保持通过")
 
         # ---------------------------------------------------------------- 5
         await mocks.set_llm_scenario("tool")
@@ -294,11 +352,11 @@ async def run_story() -> dict[str, Any]:
 
         test_result = await wait_until(test_done, timeout=60, description="测试 Job 完成")
         metrics = test_result["metrics"]
-        evidence.check("Agent 测试通过", test_result["status"] == "succeeded"
+        evidence.check("AT-004 Agent 测试通过", test_result["status"] == "succeeded"
                        and test_result["result"].get("passed") is True, test_result)
-        evidence.check("真实 model_calls == 2", metrics.get("model_calls") == 2, metrics)
-        evidence.check("真实 tool_rounds == 1", metrics.get("tool_rounds") == 1, metrics)
-        evidence.check("TTFT/TTFV 已采集",
+        evidence.check("AT-004 真实 model_calls == 2", metrics.get("model_calls") == 2, metrics)
+        evidence.check("AT-004 真实 tool_rounds == 1", metrics.get("tool_rounds") == 1, metrics)
+        evidence.check("观测：TTFT/TTFV 已采集",
                        metrics.get("ttft_ms") is not None
                        and metrics.get("ttfv_ms") is not None, metrics)
         llm_calls = (await mocks.llm_stats())["count"] - llm_before
@@ -310,6 +368,68 @@ async def run_story() -> dict[str, Any]:
                        test_result.get("test_session_id"))
         log(f"测试完成：model_calls={metrics.get('model_calls')} "
             f"tool_rounds={metrics.get('tool_rounds')}")
+
+        # ---------------------------------------------------------------- AT-003/005/006
+        await mocks.set_llm_scenario("text")
+        mcp_before_direct = len(mocks.mcp_calls())
+        direct_run = await container.execute({
+            "messages": [{"role": "user", "content": "你好，请直接回答"}],
+            "mode": "direct", "session_key": "at-003", "timeout_seconds": 20,
+        })
+        evidence.check(
+            "AT-003 Direct 单次 LLM 且无工具调用",
+            bool(direct_run["succeeded"])
+            and direct_run["trace"]["model_calls"] == 1
+            and direct_run["trace"]["tool_rounds"] == 0
+            and len(mocks.mcp_calls()) == mcp_before_direct,
+            {"trace": direct_run.get("trace"),
+             "mcp_calls": len(mocks.mcp_calls()) - mcp_before_direct},
+        )
+
+        # 模型反复要求工具（always_tool）→ 必须在 max_tool_rounds 处严格停止
+        await mocks.set_llm_scenario("always_tool")
+        storm = await container.execute({
+            "messages": [{"role": "user", "content": "不停地调用工具"}],
+            "mode": "fast_tool", "session_key": "at-005", "timeout_seconds": 30,
+            "tools": [{"name": "search_docs", "description": "搜索",
+                       "parameters": {"type": "object", "properties": {"q": {"type": "string"}}},
+                       "read_only": True}],
+        })
+        evidence.check(
+            "AT-005 工具风暴遵守预算（严格上限内停止，无越界）",
+            storm["trace"]["model_calls"] <= 2
+            and storm["trace"]["tool_rounds"] <= 1,
+            {"state": storm.get("state"), "stop_reason": storm.get("stop_reason"),
+             "trace": storm.get("trace")},
+        )
+
+        # 空响应 / 格式错误：受恢复预算控制，无隐式无限重试
+        await mocks.set_llm_scenario("empty")
+        empty_run = await container.execute({
+            "messages": [{"role": "user", "content": "空响应测试"}],
+            "mode": "direct", "session_key": "at-006-empty", "timeout_seconds": 20,
+        })
+        evidence.check(
+            "AT-006 空响应不无限重试（model_calls<=1 且未完成）",
+            (not empty_run["succeeded"])
+            and empty_run["trace"]["model_calls"] <= 1,
+            {"state": empty_run.get("state"), "trace": empty_run.get("trace")},
+        )
+
+        await mocks.set_llm_scenario("malformed")
+        malformed_run = await container.execute({
+            "messages": [{"role": "user", "content": "格式错误测试"}],
+            "mode": "direct", "session_key": "at-006-malformed", "timeout_seconds": 20,
+        })
+        evidence.check(
+            "AT-006 格式错误受恢复预算控制（无隐式重试）",
+            (not malformed_run["succeeded"])
+            and malformed_run["trace"]["model_calls"] <= 1,
+            {"state": malformed_run.get("state"), "stop_reason": malformed_run.get("stop_reason"),
+             "trace": malformed_run.get("trace")},
+        )
+        await mocks.set_llm_scenario("text")
+        log("AT-003/AT-005/AT-006 通过")
 
         # ---------------------------------------------------------------- 6 Session
         await mocks.set_llm_scenario("text")
@@ -450,7 +570,76 @@ async def run_story() -> dict[str, Any]:
                        reconnect_state["control_connected"], reconnect_state)
         log("AT-011 Console 断连 Runtime 继续服务 + 自动重连通过")
 
-        # ---------------------------------------------------------------- 离线检测
+        # ---------------------------------------------------------------- AT-012/AT-013
+        from sqlalchemy import select as _select
+
+        from console.db.models import Role as _Role
+        from console.db.models import User as _User
+        from console.db.models import UserRole as _UserRole
+        from console.security.passwords import hash_password as _hash
+        from shared.protocols.roles import RoleCode as _RoleCode
+
+        viewer_password = "ViewerPassw0rd!2026"
+        with console.app.state.session_factory() as db:
+            viewer = _User(id="at-012-viewer", username="viewer", display_name="只读用户",
+                           password_hash=_hash(viewer_password), status="active",
+                           created_at=utc_now(), updated_at=utc_now())
+            db.add(viewer)
+            db.flush()
+            role = db.scalar(_select(_Role).where(_Role.code == _RoleCode.VIEWER.value))
+            db.add(_UserRole(user_id=viewer.id, role_id=role.id, scope_type="global", scope_id=""))
+            db.commit()
+        viewer_client = httpx.AsyncClient(base_url=console.base_url, timeout=20)
+        try:
+            viewer_login = await viewer_client.post(
+                "/api/v1/auth/login",
+                json={"username": "viewer", "password": viewer_password},
+                headers={"Origin": ORIGIN},
+            )
+            assert viewer_login.status_code == 200, viewer_login.text
+            viewer_headers = {"X-CSRF-Token": viewer_login.json()["data"]["csrf_token"],
+                              "Origin": ORIGIN}
+            denied = await viewer_client.post(
+                f"/api/v1/config-versions/{changed_version_id}/publish", headers=viewer_headers
+            )
+        finally:
+            await viewer_client.aclose()
+        evidence.check(
+            "AT-012 权限不足的 viewer 发布配置被 403 拒绝",
+            denied.status_code == 403, {"status": denied.status_code, "body": denied.text[:200]},
+        )
+        denied_audit = await _api(console, "GET",
+                                  "/api/v1/audit-events?action=authorization.denied")
+        denied_items = denied_audit.json()["items"]
+        evidence.check(
+            "AT-012 越权尝试已写审计（outcome=denied）",
+            bool(denied_items) and all(i["outcome"] == "denied" for i in denied_items),
+            denied_items[:2],
+        )
+
+        async with httpx.AsyncClient(timeout=10) as raw_client:
+            rpc = await raw_client.post(f"{mocks.mcp_url}/mcp", json={
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": "create_ticket", "arguments": {"title": "AT-013"}},
+            })
+        rpc_body = rpc.json()
+        rpc_result = (rpc_body.get("result") or {})
+        mcp_stats = await asyncio.to_thread(
+            httpx.get, f"{mocks.mcp_url}/__mock/stats", timeout=5
+        )
+        evidence.check(
+            "AT-013 business_write 未审批被拒绝，且无业务写入",
+            bool(rpc_result.get("isError"))
+            and (rpc_result.get("structuredContent") or {}).get("error_code")
+            == "WRITE_APPROVAL_REQUIRED"
+            and mcp_stats.json()["tickets"] == [],
+            {"is_error": rpc_result.get("isError"),
+             "structured": rpc_result.get("structuredContent"),
+             "tickets": mcp_stats.json()["tickets"]},
+        )
+        log("AT-012/AT-013 通过")
+
+        # ---------------------------------------------------------------- 离线检测 + AT-010
         # Runtime 彻底消失（容器停止）后，控制面应在离线阈值内把状态标记为 offline。
         await container.stop()
         offline_state = await wait_until(
@@ -461,6 +650,36 @@ async def run_story() -> dict[str, Any]:
                        offline_state["status"] == "offline",
                        offline_state)
         log("离线检测通过：控制面把掉线 Runtime 标记为 offline")
+
+        # AT-010：Runtime 已崩溃（容器停止）→ Node 远程重启并健康检查通过
+        crash_restart = await _api(
+            console, "POST", f"/api/v1/runtimes/{runtime_id}/operations",
+            json={"operation_type": "restart",
+                  "params": {"grace_period_seconds": 0, "reason": "AT-010 崩溃恢复"}},
+            headers={"Idempotency-Key": "at-010-restart"},
+        )
+        assert crash_restart.status_code == 201, crash_restart.text
+        crash_op_id = crash_restart.json()["data"]["id"]
+
+        async def _crash_op_done() -> dict[str, Any] | None:
+            response = await _api(console, "GET", f"/api/v1/operations/{crash_op_id}")
+            data = response.json()["data"]
+            return data if data["status"] in {"succeeded", "failed", "timed_out",
+                                              "reconcile_required", "unknown"} else None
+
+        crash_op = await wait_until(_crash_op_done, timeout=90, description="AT-010 崩溃恢复")
+        recovered = await wait_until(
+            lambda: _state_reconnected(console, runtime_id, changed_version_id),
+            timeout=60, description="AT-010 恢复后重新上线",
+        )
+        evidence.check(
+            "AT-010 Runtime 崩溃后由 Node 远程恢复并健康检查通过",
+            crash_op["status"] == "succeeded"
+            and recovered["status"] == "online"
+            and recovered["control_connected"],
+            {"operation": crash_op["status"], "runtime": recovered},
+        )
+        log("AT-010 崩溃恢复通过")
 
         # ---------------------------------------------------------------- 8 汇总
         evidence.artifacts = {
@@ -553,8 +772,36 @@ def write_evidence(evidence: dict[str, Any]) -> None:
         if len(detail) > 240:
             detail = detail[:240] + "…"
         lines.append(f"| {check['check']} | {'PASS' if check['passed'] else 'FAIL'} | `{detail}` |")
+
+    # P0 验收矩阵：按 AT-0xx 前缀聚合
+    matrix: dict[str, dict[str, Any]] = {}
+    for check in evidence["checks"]:
+        match = re.match(r"(AT-0\d\d)", check["check"])
+        if not match:
+            continue
+        code = match.group(1)
+        item = matrix.setdefault(code, {"total": 0, "failed": 0, "checks": []})
+        item["total"] += 1
+        item["checks"].append(check["check"])
+        if not check["passed"]:
+            item["failed"] += 1
+    evidence["at_matrix"] = {
+        code: {"total": v["total"], "failed": v["failed"],
+               "passed": v["failed"] == 0}
+        for code, v in sorted(matrix.items())
+    }
+    lines += ["", "## P0 验收矩阵（AT-001～AT-013）", "",
+              "| 用例 | 断言数 | 失败 | 结论 |", "|---|---|---|---|"]
+    for code, item in sorted(matrix.items()):
+        lines.append(f"| {code} | {item['total']} | {item['failed']} | "
+                     f"{'PASS' if item['failed'] == 0 else 'FAIL'} |")
+    missing = [f"AT-{i:03d}" for i in range(1, 14) if f"AT-{i:03d}" not in matrix]
+    if missing:
+        lines.append(f"\n> 未覆盖：{', '.join(missing)}")
     (ARTIFACT_DIR / "e2e_story_evidence.md").write_text("\n".join(lines) + "\n",
                                                         encoding="utf-8")
+    # 聚合结果必须回写 JSON，便于下游核对
+    dump_json(ARTIFACT_DIR / "e2e_story_evidence.json", evidence)
 
 
 def main() -> int:
