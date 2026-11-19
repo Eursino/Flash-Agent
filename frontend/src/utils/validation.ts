@@ -51,6 +51,18 @@ function inRange(v: number, min: number, max: number): boolean {
   return v >= min && v <= max
 }
 
+/** 契约自由 dict（Record<string, unknown>）字段安全取值：
+ * num 非数字返回 NaN（isInt/inRange 自然判错）；str/strArr 非法返回空值 */
+function num(v: unknown): number {
+  return typeof v === 'number' ? v : NaN
+}
+function str(v: unknown): string {
+  return typeof v === 'string' ? v : ''
+}
+function strArr(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+}
+
 // --- Runtime ------------------------------------------------------------------
 
 /** Runtime 名称：非空、≤100 字符、同节点同分组内唯一（§6.4） */
@@ -151,15 +163,19 @@ export function validateProviderForm(input: ProviderPresetInput): Record<string,
   if (urlErr) errors.base_url = urlErr
   const modelErr = validateModelId(input.model_id)
   if (modelErr) errors.model_id = modelErr
-  const cwErr = validateContextWindow(input.options.context_window_tokens)
+  // options 为契约自由 dict，安全取值后校验（M-05 类型对齐）
+  const opts = input.options ?? {}
+  const cw = num(opts.context_window_tokens)
+  const cwErr = validateContextWindow(cw)
   if (cwErr) errors.context_window_tokens = cwErr
-  const toErr = validateTimeoutMs(input.options.timeout_ms)
+  const toErr = validateTimeoutMs(num(opts.timeout_ms))
   if (toErr) errors.timeout_ms = toErr
-  const mtErr = validateMaxTokens(input.options.max_tokens)
+  const mt = num(opts.max_tokens)
+  const mtErr = validateMaxTokens(mt)
   if (mtErr) errors.max_tokens = mtErr
-  if (!mtErr && input.options.max_tokens > input.options.context_window_tokens)
+  if (!mtErr && !cwErr && mt > cw)
     errors.max_tokens = '最大输出 Token 不能大于 Context Window'
-  const tempErr = validateTemperature(input.options.temperature)
+  const tempErr = validateTemperature(num(opts.temperature))
   if (tempErr) errors.temperature = tempErr
   return errors
 }
@@ -211,19 +227,20 @@ export function validateRunnerPolicy(
   orgLimit: number = LIMITS.MAX_MODEL_CALLS_MAX,
 ): Record<string, string> {
   const errors: Record<string, string> = {}
-  const callsErr = validateMaxModelCalls(policy.max_model_calls, orgLimit)
+  // RunnerPolicy 数值字段契约为 unknown，安全取值后校验
+  const callsErr = validateMaxModelCalls(num(policy.max_model_calls), orgLimit)
   if (callsErr) errors.max_model_calls = callsErr
-  const roundsErr = validateMaxToolRounds(policy.max_tool_rounds, policy.mode)
+  const roundsErr = validateMaxToolRounds(num(policy.max_tool_rounds), policy.mode)
   if (roundsErr) errors.max_tool_rounds = roundsErr
-  const recoveryErr = validateMaxRecoveryCalls(policy.max_recovery_calls)
+  const recoveryErr = validateMaxRecoveryCalls(num(policy.max_recovery_calls))
   if (recoveryErr) errors.max_recovery_calls = recoveryErr
-  const toolsErr = validateMaxVisibleTools(policy.max_visible_tools)
+  const toolsErr = validateMaxVisibleTools(num(policy.max_visible_tools))
   if (toolsErr) errors.max_visible_tools = toolsErr
-  const timeoutErr = validateTestTimeout(policy.timeout_seconds)
+  const timeoutErr = validateTestTimeout(num(policy.timeout_seconds))
   if (timeoutErr) errors.timeout_seconds = timeoutErr
-  const tokensErr = validateMaxTokens(policy.max_output_tokens)
+  const tokensErr = validateMaxTokens(num(policy.max_output_tokens))
   if (tokensErr) errors.max_output_tokens = tokensErr
-  const tempErr = validateTemperature(policy.temperature)
+  const tempErr = validateTemperature(num(policy.temperature))
   if (tempErr) errors.temperature = tempErr
   return errors
 }
@@ -236,8 +253,9 @@ export function validateMcpForm(input: McpServerInput): Record<string, string> {
   else if (input.name.trim().length > LIMITS.RUNTIME_NAME_MAX)
     errors.name = `MCP 名称不能超过 ${LIMITS.RUNTIME_NAME_MAX} 个字符`
 
-  if (input.transport === 'stdio') {
-    if (!input.settings.command?.trim()) errors.command = 'stdio 传输必须填写启动命令'
+  // V1 不交付 stdio（前端表单仅 http/sse）；防御性拒绝契约 enum 中残留的 stdio
+  if ((input.transport as string) === 'stdio') {
+    errors.command = 'V1 不交付 stdio 传输，请使用 HTTP/SSE'
   } else {
     if (!input.endpoint?.trim()) {
       errors.endpoint = `${input.transport} 传输必须填写服务端点`
@@ -251,10 +269,11 @@ export function validateMcpForm(input: McpServerInput): Record<string, string> {
       }
     }
   }
-  const ct = input.settings.connect_timeout_ms
+  const settings = input.settings ?? {}
+  const ct = num(settings.connect_timeout_ms)
   if (!isInt(ct) || !inRange(ct, LIMITS.MCP_CONNECT_TIMEOUT_MIN, LIMITS.MCP_CONNECT_TIMEOUT_MAX))
     errors.connect_timeout_ms = `连接超时必须在 ${LIMITS.MCP_CONNECT_TIMEOUT_MIN}~${LIMITS.MCP_CONNECT_TIMEOUT_MAX} 毫秒之间`
-  const rt = input.settings.call_timeout_ms
+  const rt = num(settings.call_timeout_ms)
   if (!isInt(rt) || !inRange(rt, LIMITS.MCP_CALL_TIMEOUT_MIN, LIMITS.MCP_CALL_TIMEOUT_MAX))
     errors.call_timeout_ms = `调用超时必须在 ${LIMITS.MCP_CALL_TIMEOUT_MIN}~${LIMITS.MCP_CALL_TIMEOUT_MAX} 毫秒之间`
   return errors
@@ -278,10 +297,16 @@ export function validateChannelForm(
 ): Record<string, string> {
   const errors: Record<string, string> = {}
   if (!name.trim()) errors.name = 'Channel 名称不能为空'
-  if (!settings.bot_id.trim()) errors.bot_id = '企业微信 Bot ID 不能为空'
-  if (settings.allow_from.length === 0)
+  // settings 为契约自由 dict，安全取值后校验（B-09 类型对齐）
+  const botId = str(settings.bot_id)
+  const allowFrom = strArr(settings.allow_from)
+  const ackMessage = str(settings.ack_message)
+  const maxMessageLength = num(settings.max_message_length)
+  const retryMax = num(settings.retry_max)
+  if (!botId.trim()) errors.bot_id = '企业微信 Bot ID 不能为空'
+  if (allowFrom.length === 0)
     errors.allow_from = '必须配置用户/群白名单，禁止默认允许任意用户'
-  for (const id of settings.allow_from) {
+  for (const id of allowFrom) {
     if (id === '*' || id.includes('*')) {
       errors.allow_from = '白名单禁止使用通配符 *'
       break
@@ -291,11 +316,11 @@ export function validateChannelForm(
       break
     }
   }
-  if (settings.ack_message.length > LIMITS.ACK_MESSAGE_MAX)
+  if (ackMessage.length > LIMITS.ACK_MESSAGE_MAX)
     errors.ack_message = `确认消息不能超过 ${LIMITS.ACK_MESSAGE_MAX} 个字符`
-  if (!isInt(settings.max_message_length) || settings.max_message_length < 1 || settings.max_message_length > 20000)
+  if (!isInt(maxMessageLength) || maxMessageLength < 1 || maxMessageLength > 20000)
     errors.max_message_length = '最大消息长度必须在 1~20000 之间'
-  if (!isInt(settings.retry_max) || settings.retry_max < 0 || settings.retry_max > 10)
+  if (!isInt(retryMax) || retryMax < 0 || retryMax > 10)
     errors.retry_max = '重试次数必须在 0~10 之间'
   return errors
 }

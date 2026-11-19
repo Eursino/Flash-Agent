@@ -118,7 +118,9 @@ export function hasPermission(user: PermissionUser, permission: Permission): boo
   if (Array.isArray(user.permissions) && user.permissions.length > 0) {
     return user.permissions.includes(permission)
   }
-  return expandPermissions(user.roles ?? []).includes(permission)
+  // roles 契约为 string[]；仅保留已知角色码后回退展开（未知角色忽略）
+  const roles = (user.roles ?? []).filter((r): r is RoleCode => r in ROLE_PERMISSIONS)
+  return expandPermissions(roles).includes(permission)
 }
 
 /** 路由 meta 权限要求：满足其一即可进入 */
