@@ -1,0 +1,201 @@
+"""B-01 验收：迁移 0001 建 25 张基线表、升级/降级、PRAGMA、与 DDL 基线一致。"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from pathlib import Path
+
+import pytest
+from sqlalchemy import inspect
+
+from console.db.base import create_db_engine, read_pragmas
+from tests.conftest import downgrade, upgrade
+
+ROOT = Path(__file__).resolve().parents[1]
+BASELINE_SQL = ROOT / "docs" / "schema_baseline_v1.sql"
+
+EXPECTED_TABLES = {
+    "fa_users", "fa_roles", "fa_user_roles", "fa_nodes", "fa_config_templates",
+    "fa_config_versions", "fa_runtimes", "fa_runtime_groups", "fa_runtime_group_members",
+    "fa_enrollment_tokens", "fa_device_credentials", "fa_secrets", "fa_secret_bindings",
+    "fa_provider_presets", "fa_profiles", "fa_profile_artifacts", "fa_mcp_servers",
+    "fa_channels", "fa_config_assignments", "fa_operations", "fa_operation_events",
+    "fa_test_runs", "fa_metric_samples", "fa_audit_events", "fa_backups",
+}
+
+
+def _tables(db_file: Path) -> set[str]:
+    with sqlite3.connect(db_file) as conn:
+        return {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' "
+                "AND name NOT LIKE 'sqlite_%' AND name != 'alembic_version'"
+            )
+        }
+
+
+def _normalize(sql: str) -> str:
+    text = re.sub(r"\s+", " ", sql.strip()).lower()
+    text = text.replace("if not exists ", "")
+    return text.rstrip(" ;")
+
+
+def _schema(db_file: Path) -> dict[tuple[str, str], str]:
+    with sqlite3.connect(db_file) as conn:
+        rows = conn.execute(
+            "SELECT type, name, sql FROM sqlite_master "
+            "WHERE name NOT LIKE 'sqlite_autoindex_%' AND name NOT LIKE 'sqlite_%'"
+        ).fetchall()
+    return {(row[0], row[1]): _normalize(row[2] or "") for row in rows}
+
+
+def test_migration_0001_creates_25_baseline_tables(db_path: Path, db_url: str) -> None:
+    upgrade(db_url, "0001_initial")
+    tables = _tables(db_path)
+    assert len(tables) == 25, sorted(tables)
+    assert tables == EXPECTED_TABLES
+    with sqlite3.connect(db_path) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+
+
+def test_head_adds_user_sessions_table(db_path: Path, db_url: str) -> None:
+    upgrade(db_url, "head")
+    tables = _tables(db_path)
+    assert len(tables) == 26
+    assert "fa_user_sessions" in tables
+    with sqlite3.connect(db_path) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+
+
+def test_migrated_schema_matches_ddl_baseline(db_path: Path, db_url: str, tmp_path: Path) -> None:
+    """迁移产物必须与 docs/schema_baseline_v1.sql 逐句一致。"""
+    upgrade(db_url, "0001_initial")
+
+    baseline_db = tmp_path / "baseline.db"
+    with sqlite3.connect(baseline_db) as conn:
+        conn.executescript(BASELINE_SQL.read_text(encoding="utf-8"))
+
+    migrated = _schema(db_path)
+    baseline = _schema(baseline_db)
+    migrated = {key: value for key, value in migrated.items() if key[1] != "alembic_version"}
+
+    missing = sorted(set(baseline) - set(migrated))
+    extra = sorted(set(migrated) - set(baseline))
+    assert not missing, f"迁移缺少对象: {missing}"
+    assert not extra, f"迁移多出对象: {extra}"
+
+    diffs = {
+        key: (baseline[key], migrated[key])
+        for key in baseline
+        if baseline[key] != migrated[key]
+    }
+    assert not diffs, f"DDL 定义不一致: {list(diffs)[:5]}"
+
+
+def test_downgrade_returns_to_empty_and_upgrade_again(db_path: Path, db_url: str) -> None:
+    upgrade(db_url, "head")
+    downgrade(db_url, "0001_initial")
+    assert "fa_user_sessions" not in _tables(db_path)
+    assert _tables(db_path) == EXPECTED_TABLES
+
+    downgrade(db_url, "base")
+    assert _tables(db_path) == set()
+    with sqlite3.connect(db_path) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 0
+
+    upgrade(db_url, "head")
+    assert _tables(db_path) == EXPECTED_TABLES | {"fa_user_sessions"}
+
+
+def test_pragmas_are_enforced_on_every_connection(db_url: str) -> None:
+    upgrade(db_url, "head")
+    engine = create_db_engine(db_url)
+    pragmas = read_pragmas(engine)
+    assert pragmas["journal_mode"].lower() == "wal"
+    assert pragmas["synchronous"] == 2  # FULL
+    assert pragmas["foreign_keys"] == 1
+    assert pragmas["busy_timeout"] == 5000
+
+    # 新连接（连接池新建）也必须带同样 PRAGMA
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
+    engine.dispose()
+
+
+def test_foreign_keys_are_enforced(db_url: str) -> None:
+    upgrade(db_url, "head")
+    engine = create_db_engine(db_url)
+    with engine.begin() as conn:
+        with pytest.raises(Exception):
+            conn.exec_driver_sql(
+                "INSERT INTO fa_user_roles (user_id, role_id) VALUES ('nope','nope')"
+            )
+    engine.dispose()
+
+
+def test_indexes_exist(db_url: str) -> None:
+    upgrade(db_url, "head")
+    engine = create_db_engine(db_url)
+    con = sqlite3.connect(engine.url.database)
+    names = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+    con.close()
+    engine.dispose()
+    for expected in {
+        "idx_runtime_status", "idx_runtime_node", "idx_node_status", "idx_enroll_target",
+        "idx_device_status", "idx_config_status", "idx_config_reconcile",
+        "idx_operation_status", "idx_operation_runtime", "idx_operation_events",
+        "idx_test_runtime", "idx_metric_time", "idx_audit_time", "idx_audit_actor",
+        "idx_profile_artifacts", "idx_user_sessions_user",
+    }:
+        assert expected in names, expected
+
+
+def test_orm_metadata_matches_migrated_schema(db_url: str) -> None:
+    """ORM 模型与迁移产物列集合必须一致（防止模型漂移）。"""
+    from console.db import models  # noqa: F401
+    from console.db.base import Base
+
+    upgrade(db_url, "head")
+    engine = create_db_engine(db_url)
+    inspector = inspect(engine)
+
+    migrated_tables = set(inspector.get_table_names()) - {"alembic_version"}
+    assert migrated_tables == set(Base.metadata.tables), (
+        migrated_tables ^ set(Base.metadata.tables)
+    )
+    for table_name, table in Base.metadata.tables.items():
+        db_columns = {col["name"] for col in inspector.get_columns(table_name)}
+        orm_columns = {col.name for col in table.columns}
+        assert db_columns == orm_columns, table_name
+    engine.dispose()
+
+
+def test_check_constraints_reject_invalid_status(db_url: str) -> None:
+    upgrade(db_url, "head")
+    engine = create_db_engine(db_url)
+    with engine.begin() as conn:
+        with pytest.raises(Exception):
+            conn.exec_driver_sql(
+                "INSERT INTO fa_users (id, username, password_hash, status, created_at, updated_at)"
+                " VALUES ('u1','u1','h','bogus','now','now')"
+            )
+    engine.dispose()
+
+
+def test_username_is_case_insensitive_unique(db_url: str) -> None:
+    upgrade(db_url, "head")
+    engine = create_db_engine(db_url)
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            "INSERT INTO fa_users (id, username, password_hash, created_at, updated_at)"
+            " VALUES ('u1','Admin','h','now','now')"
+        )
+    with engine.begin() as conn:
+        with pytest.raises(Exception):
+            conn.exec_driver_sql(
+                "INSERT INTO fa_users (id, username, password_hash, created_at, updated_at)"
+                " VALUES ('u2','admin','h','now','now')"
+            )
+    engine.dispose()

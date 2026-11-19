@@ -1,0 +1,77 @@
+"""FastAPI 应用装配。"""
+
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from console.api.errors import install_error_handlers
+from console.api.middleware import AuthMiddleware, RequestContextMiddleware
+from console.api.routes import auth, configs, enroll, fleet, health, ops, users
+from console.config import Settings, get_settings
+from console.db.base import create_db_engine, create_session_factory
+from console.security.ratelimit import LoginRateLimiter
+
+logger = logging.getLogger("flashagent.console")
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    settings.assert_production_safety()
+
+    engine = create_db_engine(settings.database_url)
+    session_factory = create_session_factory(engine)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):  # noqa: ANN001, ANN202
+        logger.info("FlashAgent Console 启动 env=%s db=%s", settings.env, settings.database_url)
+        yield
+        engine.dispose()
+
+    app = FastAPI(
+        title="FlashAgent Console API",
+        version="0.1.0",
+        description="FlashAgent 管理控制面（FA-PRD-SRS-001 v1.0）",
+        lifespan=lifespan,
+        docs_url="/docs" if not settings.is_production else None,
+        redoc_url="/redoc" if not settings.is_production else None,
+        openapi_url="/openapi.json" if not settings.is_production else "/openapi.json",
+    )
+    app.state.settings = settings
+    app.state.engine = engine
+    app.state.session_factory = session_factory
+    app.state.login_limiter = LoginRateLimiter(
+        window_seconds=settings.login_rate_limit_window,
+        max_failures=settings.login_rate_limit_max,
+    )
+
+    install_error_handlers(app, debug=not settings.is_production)
+
+    # 顺序：先建立 request_id，再做认证（认证失败也能带 request_id）
+    app.add_middleware(AuthMiddleware, settings=settings)
+    app.add_middleware(RequestContextMiddleware)
+    if settings.origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.origins,
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+            allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key", "X-Request-ID"],
+            expose_headers=["X-Request-ID", "X-Response-Time-ms"],
+        )
+
+    api_prefix = "/api/v1"
+    app.include_router(health.router)
+    app.include_router(auth.router, prefix=api_prefix)
+    app.include_router(users.router, prefix=api_prefix)
+    app.include_router(fleet.router, prefix=api_prefix)
+    app.include_router(enroll.router, prefix=api_prefix)
+    app.include_router(configs.router, prefix=api_prefix)
+    app.include_router(ops.router, prefix=api_prefix)
+    return app
+
+
+app = create_app()

@@ -1,0 +1,662 @@
+"""Console SQLite 数据模型：DDL 基线 25 张 fa_ 表 + 会话表。
+
+字段、CHECK 约束、外键动作、索引与 docs/FlashAgent_Console_SQLite_schema_v1.sql
+保持一致；tests/test_db_schema.py 会对比迁移产物与 ORM 元数据的列集合。
+所有时间字段为 UTC RFC3339 文本，ID 由应用生成（UUID/ULID）。
+"""
+
+from __future__ import annotations
+
+from sqlalchemy import (
+    CheckConstraint,
+    Column,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    LargeBinary,
+    PrimaryKeyConstraint,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from console.db.base import Base
+
+
+def _text(pk: bool = False, nullable: bool = False, default: str | None = None) -> Mapped[str]:
+    kwargs: dict[str, object] = {"nullable": nullable}
+    if default is not None:
+        kwargs["server_default"] = default
+    if pk:
+        return mapped_column(Text, primary_key=True, **kwargs)  # type: ignore[return-value]
+    return mapped_column(Text, **kwargs)  # type: ignore[return-value]
+
+
+class User(Base):
+    __tablename__ = "fa_users"
+
+    id: Mapped[str] = _text(pk=True)
+    username: Mapped[str] = mapped_column(Text(collation="NOCASE"), nullable=False, unique=True)
+    display_name: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="active")
+    last_login_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("status IN ('active','disabled','locked')", name="ck_fa_users_status"),
+    )
+
+
+class Role(Base):
+    __tablename__ = "fa_roles"
+
+    id: Mapped[str] = _text(pk=True)
+    code: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    permissions_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="[]")
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("json_valid(permissions_json)", name="ck_fa_roles_permissions_json"),
+    )
+
+
+class UserRole(Base):
+    __tablename__ = "fa_user_roles"
+
+    user_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_users.id", ondelete="CASCADE"), nullable=False
+    )
+    role_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_roles.id", ondelete="CASCADE"), nullable=False
+    )
+    scope_type: Mapped[str] = mapped_column(Text, nullable=False, server_default="global")
+    scope_id: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+
+    __table_args__ = (
+        PrimaryKeyConstraint("user_id", "role_id", "scope_type", "scope_id"),
+        CheckConstraint(
+            "scope_type IN ('global','runtime_group','runtime')", name="ck_fa_user_roles_scope_type"
+        ),
+    )
+
+
+class Node(Base):
+    __tablename__ = "fa_nodes"
+
+    id: Mapped[str] = _text(pk=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    host_label: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
+    version: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    protocol_version: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    capabilities_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="[]")
+    last_seen_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending','online','degraded','offline','revoked')",
+            name="ck_fa_nodes_status",
+        ),
+        CheckConstraint("json_valid(capabilities_json)", name="ck_fa_nodes_capabilities_json"),
+        Index("idx_node_status", "status", "last_seen_at"),
+    )
+
+
+class ConfigTemplate(Base):
+    __tablename__ = "fa_config_templates"
+
+    id: Mapped[str] = _text(pk=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    scope_type: Mapped[str] = mapped_column(Text, nullable=False)
+    scope_id: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    schema_version: Mapped[str] = mapped_column(Text, nullable=False, server_default="1.0")
+    body_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("name", "scope_type", "scope_id", name="uq_fa_config_templates_name_scope"),
+        CheckConstraint(
+            "scope_type IN ('global','runtime_group','runtime')",
+            name="ck_fa_config_templates_scope_type",
+        ),
+        CheckConstraint("json_valid(body_json)", name="ck_fa_config_templates_body_json"),
+    )
+
+
+class ConfigVersion(Base):
+    __tablename__ = "fa_config_versions"
+
+    id: Mapped[str] = _text(pk=True)
+    template_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_config_templates.id", ondelete="RESTRICT"), nullable=False
+    )
+    version_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="draft")
+    schema_version: Mapped[str] = mapped_column(Text, nullable=False, server_default="1.0")
+    body_json: Mapped[str] = mapped_column(Text, nullable=False)
+    body_sha256: Mapped[str] = mapped_column(Text, nullable=False)
+    change_summary: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    created_by: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    published_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("template_id", "version_no", name="uq_fa_config_versions_template_version"),
+        CheckConstraint("version_no >= 1", name="ck_fa_config_versions_version_no"),
+        CheckConstraint(
+            "status IN ('draft','validated','published','retired')",
+            name="ck_fa_config_versions_status",
+        ),
+        CheckConstraint("json_valid(body_json)", name="ck_fa_config_versions_body_json"),
+        Index("idx_config_status", "template_id", "status", "version_no"),
+    )
+
+
+class Runtime(Base):
+    __tablename__ = "fa_runtimes"
+
+    id: Mapped[str] = _text(pk=True)
+    node_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_nodes.id", ondelete="RESTRICT"), nullable=True
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
+    runtime_version: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    protocol_version: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    capabilities_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="[]")
+    desired_version_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_config_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    applied_version_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_config_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    last_good_version_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_config_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    effective_config_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_seen_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("node_id", "name", name="uq_fa_runtimes_node_name"),
+        CheckConstraint(
+            "status IN ('pending','online','degraded','offline','revoked')",
+            name="ck_fa_runtimes_status",
+        ),
+        CheckConstraint("json_valid(capabilities_json)", name="ck_fa_runtimes_capabilities_json"),
+        Index("idx_runtime_status", "status", "last_seen_at"),
+        Index("idx_runtime_node", "node_id", "status"),
+    )
+
+
+class RuntimeGroup(Base):
+    __tablename__ = "fa_runtime_groups"
+
+    id: Mapped[str] = _text(pk=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    description: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class RuntimeGroupMember(Base):
+    __tablename__ = "fa_runtime_group_members"
+
+    group_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_runtime_groups.id", ondelete="CASCADE"), nullable=False
+    )
+    runtime_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_runtimes.id", ondelete="CASCADE"), nullable=False
+    )
+
+    __table_args__ = (PrimaryKeyConstraint("group_id", "runtime_id"),)
+
+
+class EnrollmentToken(Base):
+    __tablename__ = "fa_enrollment_tokens"
+
+    id: Mapped[str] = _text(pk=True)
+    device_type: Mapped[str] = mapped_column(Text, nullable=False)
+    target_id: Mapped[str] = mapped_column(Text, nullable=False)
+    token_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    expires_at: Mapped[str] = mapped_column(Text, nullable=False)
+    consumed_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    revoked_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("device_type IN ('node','runtime')", name="ck_fa_enrollment_tokens_device_type"),
+        Index("idx_enroll_target", "device_type", "target_id", "expires_at"),
+    )
+
+
+class DeviceCredential(Base):
+    __tablename__ = "fa_device_credentials"
+
+    id: Mapped[str] = _text(pk=True)
+    device_type: Mapped[str] = mapped_column(Text, nullable=False)
+    device_id: Mapped[str] = mapped_column(Text, nullable=False)
+    credential_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="active")
+    issued_at: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[str] = mapped_column(Text, nullable=False)
+    revoked_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_used_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("device_type IN ('node','runtime')", name="ck_fa_device_credentials_device_type"),
+        CheckConstraint(
+            "status IN ('active','rotating','revoked','expired')",
+            name="ck_fa_device_credentials_status",
+        ),
+        Index("idx_device_status", "device_type", "device_id", "status", "expires_at"),
+    )
+
+
+class Secret(Base):
+    __tablename__ = "fa_secrets"
+
+    id: Mapped[str] = _text(pk=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    encrypted_value: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    nonce: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    key_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    algorithm: Mapped[str] = mapped_column(Text, nullable=False, server_default="AES-256-GCM")
+    rotated_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (CheckConstraint("key_version >= 1", name="ck_fa_secrets_key_version"),)
+
+
+class SecretBinding(Base):
+    __tablename__ = "fa_secret_bindings"
+
+    id: Mapped[str] = _text(pk=True)
+    secret_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_secrets.id", ondelete="RESTRICT"), nullable=False
+    )
+    resource_type: Mapped[str] = mapped_column(Text, nullable=False)
+    resource_id: Mapped[str] = mapped_column(Text, nullable=False)
+    purpose: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("secret_id", "resource_type", "resource_id", "purpose",
+                         name="uq_fa_secret_bindings_target"),
+        CheckConstraint(
+            "resource_type IN ('provider','mcp','channel','runtime','node','memory')",
+            name="ck_fa_secret_bindings_resource_type",
+        ),
+    )
+
+
+class ProviderPreset(Base):
+    __tablename__ = "fa_provider_presets"
+
+    id: Mapped[str] = _text(pk=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    base_url: Mapped[str] = mapped_column(Text, nullable=False)
+    model_id: Mapped[str] = mapped_column(Text, nullable=False)
+    provider_kind: Mapped[str] = mapped_column(Text, nullable=False, server_default="openai_compatible")
+    options_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
+    secret_ref_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_secrets.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "provider_kind IN ('openai_compatible','custom_adapter')",
+            name="ck_fa_provider_presets_kind",
+        ),
+        CheckConstraint("json_valid(options_json)", name="ck_fa_provider_presets_options_json"),
+    )
+
+
+class Profile(Base):
+    __tablename__ = "fa_profiles"
+
+    id: Mapped[str] = _text(pk=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    slug: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    description: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    created_by: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class ProfileArtifact(Base):
+    __tablename__ = "fa_profile_artifacts"
+
+    id: Mapped[str] = _text(pk=True)
+    profile_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_profiles.id", ondelete="RESTRICT"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    path: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(Text, nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("profile_id", "kind", "path", "version",
+                         name="uq_fa_profile_artifacts_version"),
+        CheckConstraint(
+            "kind IN ('SOUL','AGENTS','SKILL','USER','MEMORY','OTHER')",
+            name="ck_fa_profile_artifacts_kind",
+        ),
+        CheckConstraint("version >= 1", name="ck_fa_profile_artifacts_version"),
+        Index("idx_profile_artifacts", "profile_id", "kind", "version"),
+    )
+
+
+class McpServer(Base):
+    __tablename__ = "fa_mcp_servers"
+
+    id: Mapped[str] = _text(pk=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    transport: Mapped[str] = mapped_column(Text, nullable=False)
+    endpoint: Mapped[str | None] = mapped_column(Text, nullable=True)
+    settings_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
+    risk_level: Mapped[str] = mapped_column(Text, nullable=False, server_default="read_only")
+    secret_ref_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_secrets.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("transport IN ('stdio','http','sse')", name="ck_fa_mcp_servers_transport"),
+        CheckConstraint(
+            "risk_level IN ('read_only','business_write','privileged')",
+            name="ck_fa_mcp_servers_risk_level",
+        ),
+        CheckConstraint("json_valid(settings_json)", name="ck_fa_mcp_servers_settings_json"),
+    )
+
+
+class Channel(Base):
+    __tablename__ = "fa_channels"
+
+    id: Mapped[str] = _text(pk=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    channel_type: Mapped[str] = mapped_column(Text, nullable=False)
+    settings_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
+    secret_ref_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_secrets.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "channel_type IN ('wecom','web','cli','other')", name="ck_fa_channels_type"
+        ),
+        CheckConstraint("json_valid(settings_json)", name="ck_fa_channels_settings_json"),
+    )
+
+
+class ConfigAssignment(Base):
+    __tablename__ = "fa_config_assignments"
+
+    id: Mapped[str] = _text(pk=True)
+    runtime_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_runtimes.id", ondelete="RESTRICT"), nullable=False, unique=True
+    )
+    desired_version_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_config_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    applied_version_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_config_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    last_good_version_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_config_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    reconcile_status: Mapped[str] = mapped_column(Text, nullable=False, server_default="in_sync")
+    last_error_code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_reconciled_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "reconcile_status IN ('in_sync','pending','applying','drift','failed','unknown')",
+            name="ck_fa_config_assignments_reconcile_status",
+        ),
+        Index("idx_config_reconcile", "reconcile_status", "updated_at"),
+    )
+
+
+class Operation(Base):
+    __tablename__ = "fa_operations"
+
+    id: Mapped[str] = _text(pk=True)
+    runtime_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_runtimes.id", ondelete="RESTRICT"), nullable=True
+    )
+    node_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_nodes.id", ondelete="RESTRICT"), nullable=True
+    )
+    operation_type: Mapped[str] = mapped_column(Text, nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="queued")
+    phase: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    requested_by: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
+    )
+    request_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
+    result_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    started_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    finished_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("requested_by", "idempotency_key", name="uq_fa_operations_idempotency"),
+        CheckConstraint(
+            "operation_type IN ('config_apply','config_rollback','restart','start','stop',"
+            "'recreate','upgrade','rollback')",
+            name="ck_fa_operations_type",
+        ),
+        CheckConstraint(
+            "status IN ('queued','accepted','running','succeeded','failed','timed_out',"
+            "'cancelled','unknown','reconcile_required')",
+            name="ck_fa_operations_status",
+        ),
+        CheckConstraint("json_valid(request_json)", name="ck_fa_operations_request_json"),
+        CheckConstraint(
+            "result_json IS NULL OR json_valid(result_json)", name="ck_fa_operations_result_json"
+        ),
+        Index("idx_operation_status", "status", "created_at"),
+        Index("idx_operation_runtime", "runtime_id", "created_at"),
+    )
+
+
+class OperationEvent(Base):
+    __tablename__ = "fa_operation_events"
+
+    id: Mapped[str] = _text(pk=True)
+    operation_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_operations.id", ondelete="RESTRICT"), nullable=False
+    )
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    phase: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("operation_id", "sequence", name="uq_fa_operation_events_sequence"),
+        CheckConstraint("sequence >= 1", name="ck_fa_operation_events_sequence"),
+        Index("idx_operation_events", "operation_id", "sequence"),
+    )
+
+
+class TestRun(Base):
+    __tablename__ = "fa_test_runs"
+
+    id: Mapped[str] = _text(pk=True)
+    runtime_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_runtimes.id", ondelete="RESTRICT"), nullable=False
+    )
+    level: Mapped[str] = mapped_column(Text, nullable=False)
+    mode: Mapped[str] = mapped_column(Text, nullable=False, server_default="fast_tool")
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="queued")
+    idempotency_key: Mapped[str] = mapped_column(Text, nullable=False)
+    request_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
+    metrics_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
+    result_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
+    created_by: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    finished_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("created_by", "idempotency_key", name="uq_fa_test_runs_idempotency"),
+        CheckConstraint(
+            "level IN ('health','provider','mcp','agent_e2e','release_smoke')",
+            name="ck_fa_test_runs_level",
+        ),
+        CheckConstraint(
+            "status IN ('queued','running','succeeded','failed','timed_out','cancelled')",
+            name="ck_fa_test_runs_status",
+        ),
+        CheckConstraint("json_valid(request_json)", name="ck_fa_test_runs_request_json"),
+        CheckConstraint("json_valid(metrics_json)", name="ck_fa_test_runs_metrics_json"),
+        CheckConstraint("json_valid(result_json)", name="ck_fa_test_runs_result_json"),
+        Index("idx_test_runtime", "runtime_id", "created_at"),
+    )
+
+
+class MetricSample(Base):
+    __tablename__ = "fa_metric_samples"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    runtime_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_runtimes.id", ondelete="RESTRICT"), nullable=False
+    )
+    bucket_start: Mapped[str] = mapped_column(Text, nullable=False)
+    sample_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    ttft_p95_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ttfv_p95_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    total_p95_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    model_calls_avg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    success_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    error_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("runtime_id", "bucket_start", name="uq_fa_metric_samples_bucket"),
+        CheckConstraint("sample_count >= 0", name="ck_fa_metric_samples_sample_count"),
+        Index("idx_metric_time", "runtime_id", "bucket_start"),
+    )
+
+
+class AuditEvent(Base):
+    __tablename__ = "fa_audit_events"
+
+    id: Mapped[str] = _text(pk=True)
+    actor_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
+    )
+    actor_type: Mapped[str] = mapped_column(Text, nullable=False, server_default="user")
+    action: Mapped[str] = mapped_column(Text, nullable=False)
+    target_type: Mapped[str] = mapped_column(Text, nullable=False)
+    target_id: Mapped[str] = mapped_column(Text, nullable=False)
+    request_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ip_address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    before_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
+    after_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
+    detail_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
+    outcome: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "actor_type IN ('user','runtime','node','system')", name="ck_fa_audit_events_actor_type"
+        ),
+        CheckConstraint(
+            "outcome IN ('allowed','denied','success','failure')", name="ck_fa_audit_events_outcome"
+        ),
+        CheckConstraint("json_valid(detail_json)", name="ck_fa_audit_events_detail_json"),
+        Index("idx_audit_time", "created_at"),
+        Index("idx_audit_actor", "actor_id", "created_at"),
+    )
+
+
+class Backup(Base):
+    __tablename__ = "fa_backups"
+
+    id: Mapped[str] = _text(pk=True)
+    file_path: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    checksum: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[str] = mapped_column(Text, nullable=False)
+    completed_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('running','succeeded','failed','restored')", name="ck_fa_backups_status"
+        ),
+    )
+
+
+class UserSession(Base):
+    """服务端会话（migration 0002）。
+
+    需求 SEC-001 要求「会话过期、强制退出」，需要可撤销的服务端状态；
+    基线 DDL 的 25 张表没有会话表，因此以独立迁移引入，不修改基线表结构。
+    只存 token 的 SHA-256 摘要，不存明文。
+    """
+
+    __tablename__ = "fa_user_sessions"
+
+    id: Mapped[str] = _text(pk=True)
+    user_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_users.id", ondelete="CASCADE"), nullable=False
+    )
+    token_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    csrf_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    user_agent: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    ip_address: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[str] = mapped_column(Text, nullable=False)
+    revoked_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_seen_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (Index("idx_user_sessions_user", "user_id", "expires_at"),)
+
+
+__all__ = [
+    "User", "Role", "UserRole", "Node", "ConfigTemplate", "ConfigVersion", "Runtime",
+    "RuntimeGroup", "RuntimeGroupMember", "EnrollmentToken", "DeviceCredential", "Secret",
+    "SecretBinding", "ProviderPreset", "Profile", "ProfileArtifact", "McpServer", "Channel",
+    "ConfigAssignment", "Operation", "OperationEvent", "TestRun", "MetricSample", "AuditEvent",
+    "Backup", "UserSession",
+]
