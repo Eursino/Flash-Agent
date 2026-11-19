@@ -435,6 +435,8 @@ export const resourceHandlers = [
       secret_ref_id: body.secret_ref_id ?? null,
       secret_configured: Boolean(body.secret_ref_id),
       tools: [] as McpTool[],
+      tool_cache_version: 0,
+      tool_cache_discovered_at: null,
       created_at: nowIso(),
       updated_at: nowIso(),
     }
