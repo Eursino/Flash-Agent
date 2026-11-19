@@ -19,7 +19,11 @@ import type {
 } from '../types'
 
 export const runtimesApi = {
-  list: (query: RuntimeQuery = {}) => apiList<RuntimeInfo>('/runtimes', { ...query }),
+  /** GET /runtimes 仅支持 page/page_size；status/node_id/keyword 为前端内存过滤（M-04） */
+  list: (query: RuntimeQuery = {}) => {
+    const { page, page_size } = query
+    return apiList<RuntimeInfo>('/runtimes', { page, page_size })
+  },
   get: (id: string) => apiGet<RuntimeInfo>(`/runtimes/${id}`),
   create: (body: CreateRuntimeRequest) => apiPost<RuntimeInfo>('/runtimes', body),
   remove: (id: string) => apiDelete<{ ok: boolean }>(`/runtimes/${id}`),

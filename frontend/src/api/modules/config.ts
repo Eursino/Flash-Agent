@@ -1,7 +1,8 @@
 /** 配置中心 API（§7.3）—— 路径修正：validate/publish 为斜杠（B-05）；
- * 后端无 GET/PATCH/DELETE /config-versions/{id}、无 :preview、无 /runner-policy（显式降级）。
+ * 2026-11-19 契约新增 PATCH /config-versions/{id}（If-Match 乐观锁，缺失 428/不匹配 409）。
+ * 后端仍无 GET/DELETE /config-versions/{id}、无 :preview、无 /runner-policy（显式降级）。
  * 下发/回滚经 /runtimes/{id}/config:apply|:rollback（强制 Idempotency-Key）。 */
-import { apiGet, apiList, apiPost, CapabilityUnavailableError } from '../client'
+import { apiGet, apiList, apiPatch, apiPost, CapabilityUnavailableError } from '../client'
 import type {
   ConfigApplyRequest,
   ConfigApplyResult,
@@ -11,7 +12,9 @@ import type {
   ConfigVersion,
   CreateConfigVersionRequest,
   PageQuery,
+  PatchConfigVersionRequest,
   PublishResult,
+  RuntimeConfigDiff,
   ValidateResult,
 } from '../types'
 import type { RequestOptions } from '../client'
@@ -36,17 +39,19 @@ export const configApi = {
      * 前置条件：版本必须先 validate（status=validated），否则 409 */
     publish: (id: string, opts?: RequestOptions) =>
       apiPost<PublishResult>(`/config-versions/${id}/publish`, undefined, opts),
-    /** 版本差异：GET /config-versions/diff?left=&right= */
+    /** 版本差异：GET /config-versions/diff?left=&right=（DiffOut） */
     diff: (left: string, right: string) =>
-      apiGet<Record<string, unknown>>('/config-versions/diff', { left, right }),
+      apiGet<RuntimeConfigDiff>('/config-versions/diff', { left, right }),
     /** [NOT_IMPLEMENTED] 后端无 GET /config-versions/{id} —— 显式降级 */
     get: async (_id: string): Promise<never> => {
       throw new CapabilityUnavailableError('版本详情 GET /config-versions/{id}')
     },
-    /** [NOT_IMPLEMENTED] 后端无 PATCH/DELETE /config-versions/{id} —— 显式降级 */
-    update: async (_id: string, _body: unknown): Promise<never> => {
-      throw new CapabilityUnavailableError('版本编辑 PATCH /config-versions/{id}')
-    },
+    /** 草稿编辑（PATCH /config-versions/{id}，2026-11-19 契约新增）。
+     * If-Match 必填（etag=版本 body_sha256）：缺失 428 PRECONDITION_REQUIRED /
+     * 不匹配 409 ETAG_MISMATCH。仅 draft 可编辑。 */
+    update: (id: string, body: PatchConfigVersionRequest, etag: string) =>
+      apiPatch<ConfigVersion>(`/config-versions/${id}`, body, { ifMatch: etag }),
+    /** [NOT_IMPLEMENTED] 后端无 DELETE /config-versions/{id} —— 显式降级 */
     remove: async (_id: string): Promise<never> => {
       throw new CapabilityUnavailableError('版本删除 DELETE /config-versions/{id}')
     },

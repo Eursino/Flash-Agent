@@ -299,6 +299,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/config-versions/{version_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * 编辑配置草稿（If-Match 乐观锁）
+         * @description M-08：草稿原地编辑，配合 ``If-Match``/``etag`` 防丢失更新（需求 §7.2）。
+         *
+         *     仅 ``draft`` 可编辑；``If-Match`` 必填，缺失 428、不匹配 409 ``ETAG_MISMATCH``。
+         *     响应体与新 ``ETag`` 头都返回编辑后的 sha，供前端下一次编辑使用。
+         */
+        patch: operations["patch_version_api_v1_config_versions__version_id__patch"];
+        trace?: never;
+    };
     "/api/v1/config-versions/{version_id}/publish": {
         parameters: {
             query?: never;
@@ -524,6 +547,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Operation 列表
+         * @description M-11 / UI-15：Operation 列表（前端"任务中心"需要，此前只能按 id 查单条）。
+         *
+         *     只返回调用者可见 Runtime 的 Operation；``runtime_id`` 指定范围外 Runtime 时
+         *     结果为空而不是 403——避免通过"空/非空"差异探测范围外资源是否存在。
+         */
+        get: operations["list_operations_api_v1_operations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/{operation_id}": {
         parameters: {
             query?: never;
@@ -624,6 +670,29 @@ export interface paths {
         put?: never;
         /** 创建新版本文件（SOUL/AGENTS/SKILL） */
         post: operations["create_artifact_api_v1_profiles__profile_id__artifacts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/profiles/{profile_id}/artifacts/{artifact_id}:publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 发布文件版本（草稿 → 生效）
+         * @description M-09 / UI-08：把某个版本置为生效版本。
+         *
+         *     发布需要 ``PROFILES_WRITE``（与创建草稿同权限档）；``artifact`` 必须属于该
+         *     ``profile_id``，否则 404（不泄漏存在性）。重复发布幂等：刷新 ``published_at``。
+         */
+        post: operations["publish_artifact_api_v1_profiles__profile_id__artifacts__artifact_id__publish_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -904,6 +973,30 @@ export interface paths {
         put?: never;
         /** 签发一次性注册凭证 */
         post: operations["issue_enrollment_api_v1_runtimes__runtime_id__enrollment_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runtimes/{runtime_id}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Runtime 日志/事件摘要
+         * @description M-08 / UI-16：Runtime 的脱敏日志摘要。
+         *
+         *     数据来源只有**已持久化的事件表**——``fa_audit_events``（按 target=runtime 命中）与
+         *     ``fa_operation_events``（该 Runtime 的 Operation 阶段流转）；不读取设备文件、
+         *     不返回请求正文、配置内容或任何凭据。若后续接入真实 stdout 采集，同结构扩展即可。
+         */
+        get: operations["runtime_logs_api_v1_runtimes__runtime_id__logs_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1235,8 +1328,16 @@ export interface components {
             path: string;
             /** Profile Id */
             profile_id: string;
+            /** Published At */
+            published_at?: string | null;
             /** Sha256 */
             sha256: string;
+            /**
+             * Status
+             * @default draft
+             * @enum {string}
+             */
+            status: "draft" | "published";
             /** Version */
             version: number;
         };
@@ -1246,16 +1347,30 @@ export interface components {
             action: string;
             /** Actor Id */
             actor_id: string | null;
+            /** Actor Name */
+            actor_name?: string | null;
             /** Actor Type */
             actor_type: string;
+            /** After Sha256 */
+            after_sha256?: string | null;
+            /** Before Sha256 */
+            before_sha256?: string | null;
+            /** Chain Hash */
+            chain_hash?: string | null;
             /** Created At */
             created_at: string;
+            /** Detail */
+            detail?: {
+                [key: string]: unknown;
+            };
             /** Id */
             id: string;
             /** Ip Address */
             ip_address: string | null;
             /** Outcome */
             outcome: string;
+            /** Prev Chain Hash */
+            prev_chain_hash?: string | null;
             /** Request Id */
             request_id: string | null;
             /** Target Id */
@@ -1597,6 +1712,11 @@ export interface components {
             created_at: string;
             /** Created By */
             created_by: string | null;
+            /**
+             * Etag
+             * @default
+             */
+            etag: string;
             /** Id */
             id: string;
             /** Published At */
@@ -1611,6 +1731,18 @@ export interface components {
             template_id: string;
             /** Version No */
             version_no: number;
+        };
+        /**
+         * ConfigVersionPatch
+         * @description 草稿编辑（M-08）：只允许改 body / change_summary，且仅限 draft。
+         */
+        ConfigVersionPatch: {
+            /** Body */
+            body?: {
+                [key: string]: unknown;
+            } | null;
+            /** Change Summary */
+            change_summary?: string | null;
         };
         /** DataEnvelope[ArtifactOut] */
         DataEnvelope_ArtifactOut_: {
@@ -2092,6 +2224,8 @@ export interface components {
         };
         /** NodeOut */
         NodeOut: {
+            /** Capabilities */
+            capabilities?: string[];
             /** Created At */
             created_at: string;
             /** Host Label */
@@ -2104,6 +2238,13 @@ export interface components {
             name: string;
             /** Protocol Version */
             protocol_version: string;
+            /**
+             * Runtime Count
+             * @default 0
+             */
+            runtime_count: number;
+            /** Runtime Ids */
+            runtime_ids?: string[];
             /** Status */
             status: string;
             /** Updated At */
@@ -2319,6 +2460,19 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** PageEnvelope[OperationOut] */
+        PageEnvelope_OperationOut_: {
+            /** Items */
+            items: components["schemas"]["OperationOut"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Request Id */
+            request_id: string;
+            /** Total */
+            total: number;
+        };
         /** PageEnvelope[ProfileOut] */
         PageEnvelope_ProfileOut_: {
             /** Items */
@@ -2349,6 +2503,19 @@ export interface components {
         PageEnvelope_RuntimeGroupOut_: {
             /** Items */
             items: components["schemas"]["RuntimeGroupOut"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Request Id */
+            request_id: string;
+            /** Total */
+            total: number;
+        };
+        /** PageEnvelope[RuntimeLogOut] */
+        PageEnvelope_RuntimeLogOut_: {
+            /** Items */
+            items: components["schemas"]["RuntimeLogOut"][];
             /** Page */
             page: number;
             /** Page Size */
@@ -2574,16 +2741,59 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * RuntimeLogOut
+         * @description Runtime 日志/事件摘要（M-08 / UI-16）。
+         *
+         *     数据来源是已持久化的 ``fa_audit_events`` 与 ``fa_operation_events``；
+         *     只返回动作与结果摘要，不返回请求正文、Token 或配置内容。
+         */
+        RuntimeLogOut: {
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "debug" | "info" | "warn" | "error";
+            /** Message */
+            message: string;
+            /** Operation Id */
+            operation_id?: string | null;
+            /** Runtime Id */
+            runtime_id: string;
+            /**
+             * Source
+             * @default audit
+             */
+            source: string;
+            /** Ts */
+            ts: string;
+        };
         /** RuntimeOut */
         RuntimeOut: {
             /** Applied Version Id */
             applied_version_id?: string | null;
+            /** Capabilities */
+            capabilities?: string[];
+            /**
+             * Config Status
+             * @default
+             */
+            config_status: string;
             /** Created At */
             created_at: string;
             /** Desired Version Id */
             desired_version_id?: string | null;
+            /** Effective Config Sha256 */
+            effective_config_sha256?: string | null;
+            /** Group Ids */
+            group_ids?: string[];
             /** Id */
             id: string;
+            /**
+             * In Flight Tasks
+             * @default 0
+             */
+            in_flight_tasks: number;
             /** Last Good Version Id */
             last_good_version_id?: string | null;
             /** Last Seen At */
@@ -3545,6 +3755,43 @@ export interface operations {
             };
         };
     };
+    patch_version_api_v1_config_versions__version_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfigVersionPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_ConfigVersionOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     publish_version_api_v1_config_versions__version_id__publish_post: {
         parameters: {
             query?: never;
@@ -4079,6 +4326,42 @@ export interface operations {
             };
         };
     };
+    list_operations_api_v1_operations_get: {
+        parameters: {
+            query?: {
+                /** @description 按 Runtime 过滤 */
+                runtime_id?: string | null;
+                status?: string | null;
+                operation_type?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageEnvelope_OperationOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_operation_api_v1_operations__operation_id__get: {
         parameters: {
             query?: never;
@@ -4342,6 +4625,10 @@ export interface operations {
                 kind?: string | null;
                 latest_only?: boolean;
                 include_body?: boolean;
+                /** @description M-09：按草稿/已发布过滤 */
+                status?: string | null;
+                /** @description 只返回每个 path 当前生效（最近发布）版本 */
+                effective_only?: boolean;
                 page?: number;
                 page_size?: number;
             };
@@ -4390,6 +4677,38 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_ArtifactOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_artifact_api_v1_profiles__profile_id__artifacts__artifact_id__publish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+                artifact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5189,6 +5508,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataEnvelope_EnrollmentOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    runtime_logs_api_v1_runtimes__runtime_id__logs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description 只返回该时间点之前的事件 */
+                before?: string | null;
+                level?: string | null;
+            };
+            header?: never;
+            path: {
+                runtime_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageEnvelope_RuntimeLogOut_"];
                 };
             };
             /** @description Validation Error */

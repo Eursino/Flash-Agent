@@ -23,7 +23,7 @@ export const useAuthStore = defineStore('auth', {
   getters: {
     isAuthenticated: (s) => s.user !== null,
     displayName: (s) => s.user?.display_name ?? '',
-    roleLabel: (s) => s.user?.roles.join(', ') ?? '',
+    roleLabel: (s) => (s.user?.roles ?? []).join(', '),
   },
   actions: {
     hasPermission(p: Permission): boolean {
@@ -38,7 +38,7 @@ export const useAuthStore = defineStore('auth', {
       try {
         const me = await authApi.me()
         this.user = me
-        this.permissions = me.permissions as Permission[]
+        this.permissions = (me.permissions ?? []) as Permission[]
       } catch {
         this.user = null
         this.permissions = []
@@ -49,7 +49,7 @@ export const useAuthStore = defineStore('auth', {
     async login(username: string, password: string): Promise<void> {
       const res = await authApi.login({ username, password })
       this.user = res.user
-      this.permissions = res.user.permissions as Permission[]
+      this.permissions = (res.user.permissions ?? []) as Permission[]
       this.expiresAt = res.expires_at
       setCsrfToken(res.csrf_token)
       this.ready = true

@@ -1,6 +1,6 @@
 /**
  * 自动生成（scripts/gen-contract.mjs）—— 请勿手改。
- * 来源：docs/contracts/openapi.json（95 条 path+method）。
+ * 来源：docs/contracts/openapi.json（99 条 path+method）。
  */
 export const CONTRACT_ROUTES = [
   { method: 'get', path: '/api/v1/audit-events/export' },
@@ -25,6 +25,7 @@ export const CONTRACT_ROUTES = [
   { method: 'post', path: '/api/v1/config-templates' },
   { method: 'post', path: '/api/v1/config-versions/{version_id}/publish' },
   { method: 'post', path: '/api/v1/config-versions/{version_id}/validate' },
+  { method: 'patch', path: '/api/v1/config-versions/{version_id}' },
   { method: 'get', path: '/api/v1/config-versions/diff' },
   { method: 'get', path: '/api/v1/config-versions' },
   { method: 'post', path: '/api/v1/config-versions' },
@@ -45,7 +46,9 @@ export const CONTRACT_ROUTES = [
   { method: 'post', path: '/api/v1/nodes' },
   { method: 'post', path: '/api/v1/operations/{operation_id}/reconcile' },
   { method: 'get', path: '/api/v1/operations/{operation_id}' },
+  { method: 'get', path: '/api/v1/operations' },
   { method: 'get', path: '/api/v1/profile-artifacts/{artifact_id}' },
+  { method: 'post', path: '/api/v1/profiles/{profile_id}/artifacts/{artifact_id}:publish' },
   { method: 'get', path: '/api/v1/profiles/{profile_id}/artifacts' },
   { method: 'post', path: '/api/v1/profiles/{profile_id}/artifacts' },
   { method: 'delete', path: '/api/v1/profiles/{profile_id}' },
@@ -73,6 +76,7 @@ export const CONTRACT_ROUTES = [
   { method: 'get', path: '/api/v1/runtimes/{runtime_id}/config:reconcile' },
   { method: 'post', path: '/api/v1/runtimes/{runtime_id}/config:rollback' },
   { method: 'post', path: '/api/v1/runtimes/{runtime_id}/enrollment' },
+  { method: 'get', path: '/api/v1/runtimes/{runtime_id}/logs' },
   { method: 'get', path: '/api/v1/runtimes/{runtime_id}/metrics' },
   { method: 'post', path: '/api/v1/runtimes/{runtime_id}/operations' },
   { method: 'get', path: '/api/v1/runtimes/{runtime_id}/state' },

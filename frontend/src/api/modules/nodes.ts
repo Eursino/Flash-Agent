@@ -3,8 +3,11 @@ import { apiGet, apiList, apiPost } from '../client'
 import type { CreateNodeRequest, EnrollmentCreated, NodeInfo, PageQuery } from '../types'
 
 export const nodesApi = {
-  list: (query: PageQuery & { status?: string; keyword?: string } = {}) =>
-    apiList<NodeInfo>('/nodes', { ...query }),
+  /** GET /nodes 仅支持 page/page_size；status/keyword 为前端内存过滤（M-04） */
+  list: (query: PageQuery & { status?: string; keyword?: string } = {}) => {
+    const { page, page_size } = query
+    return apiList<NodeInfo>('/nodes', { page, page_size })
+  },
   get: (id: string) => apiGet<NodeInfo>(`/nodes/${id}`),
   create: (body: CreateNodeRequest) => apiPost<NodeInfo>('/nodes', body),
   createEnrollment: (id: string) => apiPost<EnrollmentCreated>(`/nodes/${id}/enrollment`),

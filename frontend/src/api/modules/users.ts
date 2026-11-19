@@ -3,8 +3,11 @@ import { apiList, apiPatch, apiPost } from '../client'
 import type { CreateUserRequest, PageQuery, PatchUserRequest, User, UserStatus } from '../types'
 
 export const usersApi = {
-  list: (query: PageQuery & { keyword?: string; status?: UserStatus } = {}) =>
-    apiList<User>('/users', { ...query }),
+  /** GET /users 仅支持 page/page_size；keyword/status 为前端内存过滤（M-04） */
+  list: (query: PageQuery & { keyword?: string; status?: UserStatus } = {}) => {
+    const { page, page_size } = query
+    return apiList<User>('/users', { page, page_size })
+  },
   create: (body: CreateUserRequest) => apiPost<User>('/users', body),
   update: (id: string, body: PatchUserRequest) => apiPatch<User>(`/users/${id}`, body),
 }

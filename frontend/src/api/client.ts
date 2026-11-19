@@ -162,7 +162,9 @@ function unwrap<T>(envelope: ApiEnvelope<T>): T {
 }
 
 export interface RequestOptions {
+  /** 写操作幂等键；缺省时客户端自动生成 UUID v4（B-10） */
   idempotencyKey?: string
+  /** If-Match 乐观锁（配置草稿 PATCH 必填，缺失 428 / 不匹配 409 ETAG_MISMATCH） */
   ifMatch?: string
   signal?: AbortSignal
 }
