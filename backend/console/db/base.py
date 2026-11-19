@@ -33,10 +33,12 @@ begin 与 commit 落在不同线程），自制的引用计数会让后来的线
 
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 import threading
 import time
+import traceback
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -52,8 +54,9 @@ POOL_TIMEOUT_SECONDS = 30
 
 #: 驱动层忙等上限（毫秒）。pysqlite 的 busy handler 在 C 层忙等**不释放 GIL**，
 #: 16 个读线程 + 1 个写线程时会把整个进程卡住数秒（实测 p90 10s = 2×5s）。
-#: 因此驱动层只留很短的忙等，真正的排队交给下面的 Python 重试（time.sleep 释放 GIL）。
-DRIVER_BUSY_TIMEOUT_MS = 50
+#: 因此驱动层只留很短的忙等（250ms：够跨进程的短提交错开，又不至于 GIL 长阻塞），
+#: 真正的排队交给写闸与下面的 Python 重试（time.sleep 释放 GIL）。
+DRIVER_BUSY_TIMEOUT_MS = 250
 #: Python 侧锁重试总预算（秒）：跨进程竞争时按此预算重试，超时再返回 503。
 LOCK_RETRY_TOTAL_SECONDS = 5.0
 
@@ -63,6 +66,13 @@ LOCK_RETRY_TOTAL_SECONDS = 5.0
 #: 可能落在不同线程上。
 _WRITE_GATE = threading.Lock()
 _WRITE_GATE_KEY = "fa_write_gate"
+_WRITE_GATE_AT_KEY = "fa_write_gate_at"
+#: 写闸当前持有者（诊断用：超时报错里带上「谁持有、持有多久」）。
+_GATE_HOLDER: dict[str, object] = {}
+#: 会话是否执行过写操作（C-02 诊断：只读请求不得写库，见 get_db 的告警）。
+WRITE_SEEN_KEY = "fa_write_seen"
+#: 写闸持有超过该秒数时打 WARN（定位长事务；0 表示关闭）。
+GATE_SLOW_HOLD_WARN_SECONDS = float(os.environ.get("FA_GATE_SLOW_WARN", "2.0") or 0)
 #: 需要写闸的语句前缀（读语句一律不取写闸）。
 _WRITE_STATEMENT_PREFIXES = ("INSERT", "UPDATE", "DELETE", "REPLACE", "CREATE", "DROP", "ALTER",
                              "VACUUM", "REINDEX")
@@ -73,6 +83,9 @@ _TRACE_THRESHOLD_SECONDS = 1.0
 _trace_open: dict[int, tuple[float, str, str]] = {}
 _trace_guard = threading.Lock()
 _trace_started = False
+
+logger = logging.getLogger("flashagent.console.db.gate")
+_GATE_DEBUG = os.environ.get("FA_DB_GATE_DEBUG") == "1"
 
 
 def _trace_start_watchdog() -> None:
@@ -135,14 +148,15 @@ def _install_pragmas(engine: Engine) -> None:
         # C-02：读路径必须是 DEFERRED —— 读请求不得在事务开始即取写锁。
         # 写路径由 begin_immediate() 在业务写入前显式 BEGIN IMMEDIATE（见模块 docstring）。
         dbapi_connection.isolation_level = "DEFERRED"
+        _dbg("pool_connect", conn=id(dbapi_connection))
+        _register_conn(dbapi_connection)
         cursor = dbapi_connection.cursor()
         try:
-            # journal_mode 是库级持久属性；并发下重复设置可能返回 SQLITE_BUSY，
-            # 失败不影响正确性（库已是 WAL），因此不把连接判为失败。
-            try:
-                cursor.execute("PRAGMA journal_mode=WAL")
-            except sqlite3.OperationalError:
-                pass
+            # 注意：**不要**在这里执行 ``PRAGMA journal_mode=WAL``。
+            # journal_mode 是库级持久属性（引擎创建前由 ``_ensure_wal`` 设置一次），
+            # 而 ``PRAGMA journal_mode=WAL`` 在切换模式时需要写锁。连接池增长（启动/高并发
+            # 时新建连接）会并发执行本钩子，等于在写闸之外凭空插入无闸写入者：
+            # E2E 实测它会把正在提交的写事务挤成 ``database is locked``（每次新建连接必有）。
             cursor.execute("PRAGMA synchronous=FULL")
             cursor.execute("PRAGMA foreign_keys=ON")
             cursor.execute(f"PRAGMA busy_timeout={DRIVER_BUSY_TIMEOUT_MS}")
@@ -152,13 +166,18 @@ def _install_pragmas(engine: Engine) -> None:
     @event.listens_for(engine, "begin")
     def _on_begin(connection) -> None:  # noqa: ANN001
         _trace_begin(connection)
+        _dbg("conn_begin", conn=id(connection))
 
     @event.listens_for(engine, "before_cursor_execute")
     def _on_statement(connection, cursor, statement, parameters, context, executemany):  # noqa: ANN001
         _trace_statement(connection, cursor, statement, parameters, context, executemany)
+        if _GATE_DEBUG and _is_write_statement(statement):
+            head = " ".join(str(statement).split())[:50]
+            _dbg("write_sql", conn=id(connection), sql=head)
 
     def _release_connection_gate(connection, *_args: object) -> None:  # noqa: ANN001
         _trace_end(connection)
+        _dbg("conn_end", conn=id(connection))
 
     event.listen(engine, "commit", _release_connection_gate)
     event.listen(engine, "rollback", _release_connection_gate)
@@ -217,15 +236,91 @@ def create_session_factory(engine: Engine) -> sessionmaker[Session]:
     )
 
 
+def _dbg(kind: str, **fields: object) -> None:
+    """FA_DB_GATE_DEBUG=1 时打印事务/写闸事件（定位锁竞争；默认关闭）。"""
+    if not _GATE_DEBUG:
+        return
+    detail = " ".join(f"{key}={value}" for key, value in fields.items())
+    print(f"[dbg] {kind} t={time.monotonic():.3f} thread={threading.current_thread().name} {detail}",
+          flush=True)
+
+
+def _stack_hint(limit: int = 8) -> str:
+    """当前调用栈摘要（仅文件名:行号，供长事务诊断）。"""
+    frames = traceback.extract_stack(limit=limit + 1)[:-1]
+    return "<-".join(f"{Path(frame.filename).name}:{frame.lineno}" for frame in reversed(frames))
+
+
+#: FA_DB_GATE_DEBUG=1 时登记每条池连接的创建者，用于定位「谁占着写锁」。
+_CONN_REGISTRY: dict[int, dict[str, object]] = {}
+
+
+def _register_conn(connection: object) -> None:
+    if not _GATE_DEBUG:
+        return
+    _CONN_REGISTRY[id(connection)] = {
+        "conn": connection,
+        "thread": threading.current_thread().name,
+        "at": time.monotonic(),
+        "hint": _stack_hint(12),
+    }
+
+
+def _open_write_transactions() -> list[str]:
+    """列出当前仍处于写事务（``in_transaction``）的连接（仅调试模式）。"""
+    items: list[str] = []
+    for conn_id, info in list(_CONN_REGISTRY.items()):
+        connection = info.get("conn")
+        try:
+            in_tx = bool(getattr(connection, "in_transaction", False))
+        except Exception:  # pragma: no cover - 连接已失效
+            in_tx = False
+        if in_tx:
+            age = time.monotonic() - float(info.get("at") or 0)
+            items.append(
+                f"conn={conn_id} age={age:.2f}s thread={info.get('thread')} hint={info.get('hint')}"
+            )
+    return items
+
+
+def _describe_holder() -> str:
+    """写闸持有者描述（用于诊断闸超时；不含敏感信息）。"""
+    holder = dict(_GATE_HOLDER)
+    if not holder:
+        return "<none>"
+    started = holder.get("at")
+    held = time.monotonic() - started if isinstance(started, float) else 0.0
+    return (
+        f"thread={holder.get('thread')} held={held:.2f}s "
+        f"since_hint={holder.get('hint', '')}"
+    )
+
+
 def _acquire_write_gate(session: Session) -> None:
     """取进程内写闸；超时则按「数据库繁忙」抛错（由 API 层映射 503）。"""
     if session.info.get(_WRITE_GATE_KEY):
         return
+    started = time.monotonic()
     if not _WRITE_GATE.acquire(timeout=LOCK_RETRY_TOTAL_SECONDS + 1.0):
+        _dbg("gate_timeout", session=id(session), holder=_describe_holder(),
+             waited=f"{time.monotonic() - started:.2f}")
         raise OperationalError(
-            "BEGIN IMMEDIATE", {}, sqlite3.OperationalError("database is locked")
+            "BEGIN IMMEDIATE",
+            {},
+            sqlite3.OperationalError(
+                f"database is locked (write gate timeout; holder: {_describe_holder()})"
+            ),
         )
+    waited = time.monotonic() - started
+    if waited > 0.05:
+        _dbg("gate_wait", session=id(session), waited=f"{waited:.3f}")
     session.info[_WRITE_GATE_KEY] = True
+    session.info[_WRITE_GATE_AT_KEY] = time.monotonic()
+    _GATE_HOLDER.update(
+        thread=threading.current_thread().name,
+        at=time.monotonic(),
+        hint=_stack_hint(),
+    )
 
 
 def _is_busy_error(exc: BaseException) -> bool:
@@ -236,10 +331,24 @@ def _is_busy_error(exc: BaseException) -> bool:
 
 def _release_write_gate(session: Session) -> None:
     if session.info.pop(_WRITE_GATE_KEY, False):
+        held = 0.0
+        started = session.info.pop(_WRITE_GATE_AT_KEY, None)
+        if isinstance(started, float):
+            held = time.monotonic() - started
+        _GATE_HOLDER.pop("at", None)
         try:
             _WRITE_GATE.release()
         except RuntimeError:  # pragma: no cover - 防御性：不重复释放
             pass
+        if GATE_SLOW_HOLD_WARN_SECONDS and held > GATE_SLOW_HOLD_WARN_SECONDS:
+            logger.warning(
+                "write gate held %.2fs thread=%s session=%s hint=%s",
+                held,
+                threading.current_thread().name,
+                id(session),
+                _GATE_HOLDER.get("hint", ""),
+            )
+            _dbg("gate_slow", session=id(session), held=f"{held:.2f}")
 
 
 def _is_write_statement(statement: object) -> bool:
@@ -262,10 +371,17 @@ class GatedSession(Session):
     def execute(self, statement, *args, **kwargs):  # noqa: ANN001, ANN201
         if _is_write_statement(statement):
             _acquire_write_gate(self)
+            self.info[WRITE_SEEN_KEY] = True
+            _dbg("gate_write", session=id(self), sql=" ".join(str(statement).split())[:40])
         return super().execute(statement, *args, **kwargs)
 
     def flush(self, *args, **kwargs):  # noqa: ANN002, ANN003, ANN201
-        _acquire_write_gate(self)
+        explicit = args[0] if args else None
+        pending = bool(explicit) or bool(self.new or self.dirty or self.deleted)
+        if pending:
+            _acquire_write_gate(self)
+            self.info[WRITE_SEEN_KEY] = True
+        _dbg("gate_flush", session=id(self))
         return super().flush(*args, **kwargs)
 
     def commit(self):  # noqa: ANN201
@@ -273,18 +389,21 @@ class GatedSession(Session):
             return super().commit()
         finally:
             _release_write_gate(self)
+            _dbg("gate_commit_done", session=id(self))
 
     def rollback(self):  # noqa: ANN201
         try:
             return super().rollback()
         finally:
             _release_write_gate(self)
+            _dbg("gate_rollback_done", session=id(self))
 
     def close(self):  # noqa: ANN201
         try:
             return super().close()
         finally:
             _release_write_gate(self)
+            _dbg("gate_close_done", session=id(self))
 
 
 def begin_immediate(session: Session) -> bool:

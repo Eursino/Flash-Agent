@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DBAPIError as SqlalchemyDBAPIError
 from sqlalchemy.exc import OperationalError as SqlalchemyOperationalError
 
+from console.db.base import begin_immediate
 from console.db.storage import StorageFullError, is_busy_error, is_disk_full_error
 from console.security.rbac import AuthorizationError
 
@@ -45,6 +46,17 @@ def error_payload(request: Request, code: str, message: str, details: dict[str, 
     }
 
 
+def _busy_detail(exc: BaseException) -> str:
+    """busy 错误的诊断摘要（**只进服务端日志**，绝不返回客户端）。"""
+    original = getattr(exc, "orig", exc)
+    head = str(original).splitlines()[0] if str(original) else ""
+    parts = [type(original).__name__, head[:160]]
+    statement = getattr(exc, "statement", None)
+    if statement:
+        parts.append("sql=" + " ".join(str(statement).split())[:100])
+    return " | ".join(parts)
+
+
 def _database_error_response(request: Request, exc: BaseException) -> JSONResponse:
     """把「磁盘满 / busy / 其它数据库错误」映射为稳定的 HTTP 语义（C-01）。
 
@@ -61,7 +73,10 @@ def _database_error_response(request: Request, exc: BaseException) -> JSONRespon
             ),
         )
     if is_busy_error(exc):
-        logger.warning("sqlite busy request_id=%s path=%s", request_id, request.url.path)
+        logger.warning(
+            "sqlite busy request_id=%s path=%s detail=%s",
+            request_id, request.url.path, _busy_detail(exc),
+        )
         return JSONResponse(
             status_code=503,
             content=error_payload(
@@ -168,6 +183,9 @@ def _record_denied(request: Request, reason: str) -> None:
 
         db = factory()
         try:
+            # 写事务必须先取锁（C-02）：审计是 INSERT，deferred 首语句直接写会
+            # 在并发写者存在时忙等到超时，丢掉 SEC-005 的越权证据。
+            begin_immediate(db)
             record_audit(
                 db,
                 action="authorization.denied",

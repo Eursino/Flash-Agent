@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from console.control.hub import CommandTimeout, ControlHub, DeviceOffline
+from console.db.base import begin_immediate
 from console.db.models import (
     ConfigAssignment,
     ConfigVersion,
@@ -134,6 +135,11 @@ class ControlPlane:
         specs: list[CommandSpec] = []
         db = self.session_factory()
         try:
+            # C-01/C-02：tick 一定会写（离线扫描、消息清理、配置下发状态、测试重投）。
+            # 必须一开始就取写闸 + ``BEGIN IMMEDIATE``：若先做 SELECT 再在 flush 时升级，
+            # 会以 deferred 快照去抢写锁，与 API/心跳的写事务并发时直接
+            # ``database is locked``（E2E 实测 control plane tick failed）。
+            begin_immediate(db)
             self._sweep_offline(db)
             self._prune_messages(db)
             self._sweep_stale_operations(db)
@@ -397,6 +403,9 @@ class ControlPlane:
         message = str(payload.get("message") or "")
         db = self.session_factory()
         try:
+            # C-01/C-02：ACK 路径是写事务（Operation/TestRun/Assignment 状态迁移），
+            # 先取写闸 + BEGIN IMMEDIATE，避免 flush 时以 deferred 快照升级写锁。
+            begin_immediate(db)
             if spec.kind == "operation" and spec.operation_id:
                 operation = db.get(Operation, spec.operation_id)
                 if operation is None:
@@ -439,6 +448,8 @@ class ControlPlane:
     def _apply_failure(self, spec: CommandSpec, code: str, message: str) -> None:
         db = self.session_factory()
         try:
+            # C-01/C-02：同 _apply_ack —— 失败上报同样是写事务。
+            begin_immediate(db)
             if spec.kind == "operation" and spec.operation_id:
                 operation = db.get(Operation, spec.operation_id)
                 if operation is not None and operation.status not in operation_service.TERMINAL_STATUSES:

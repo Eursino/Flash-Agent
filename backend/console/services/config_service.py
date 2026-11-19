@@ -393,10 +393,21 @@ def transition_version(version: ConfigVersion, target: str) -> None:
         version.rolled_back_at = now
 
 
-def ensure_assignment(db: Session, runtime_id: str) -> ConfigAssignment:
-    assignment = db.scalar(
+def find_assignment(db: Session, runtime_id: str) -> ConfigAssignment | None:
+    """只读查找分配记录，**不存在时返回 None 且绝不写库**（GET 路径专用）。
+
+    GET 接口若顺带 INSERT（``ensure_assignment``），会把只读请求变成写请求：
+    请求事务已是 DEFERRED 快照，中途升级写锁会直接 ``database is locked``
+    （E2E 实测 ``GET /runtimes/{id}/state`` 与 ``GET /drift`` 各触发一次 503）。
+    分配记录的创建属于写路径（发布/应用/对账/注册）。
+    """
+    return db.scalar(
         select(ConfigAssignment).where(ConfigAssignment.runtime_id == runtime_id)
     )
+
+
+def ensure_assignment(db: Session, runtime_id: str) -> ConfigAssignment:
+    assignment = find_assignment(db, runtime_id)
     if assignment is not None:
         return assignment
     runtime = db.get(Runtime, runtime_id)
@@ -717,7 +728,8 @@ def reconcile_view(db: Session, runtime_id: str) -> dict[str, Any]:
     runtime = db.get(Runtime, runtime_id)
     if runtime is None:
         raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
-    assignment = ensure_assignment(db, runtime_id)
+    # C-02：GET 路径绝不写库 —— 缺失分配记录时按 pending 呈现（不落行）。
+    assignment = find_assignment(db, runtime_id)
     has_drift = bool(
         runtime.desired_version_id
         and runtime.applied_version_id != runtime.desired_version_id
@@ -728,10 +740,10 @@ def reconcile_view(db: Session, runtime_id: str) -> dict[str, Any]:
         "applied_version_id": runtime.applied_version_id,
         "last_good_version_id": runtime.last_good_version_id,
         "effective_config_sha256": runtime.effective_config_sha256,
-        "reconcile_status": assignment.reconcile_status,
-        "last_error_code": assignment.last_error_code,
+        "reconcile_status": assignment.reconcile_status if assignment is not None else "pending",
+        "last_error_code": assignment.last_error_code if assignment is not None else None,
         "has_drift": has_drift,
-        "last_reconciled_at": assignment.last_reconciled_at,
+        "last_reconciled_at": assignment.last_reconciled_at if assignment is not None else None,
         "desired_manifest": desired_manifest(db, runtime_id),
         "evaluated_sha256": body_sha256(effective_config(db, runtime_id)),
     }

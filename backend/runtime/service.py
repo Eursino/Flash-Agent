@@ -117,8 +117,12 @@ def create_app(
             import asyncio
 
             drain_timeout = float(os.environ.get("FA_DRAIN_TIMEOUT_SECONDS", "10"))
-            deadline = asyncio.get_event_loop().time() + drain_timeout
-            while app.state.inflight > 0 and asyncio.get_event_loop().time() < deadline:
+            # asyncio.get_event_loop() 在非主线程/无运行循环时会抛 RuntimeError
+            # （Python 3.13 实测关机路径报 "There is no current event loop in thread"），
+            # 这里用 get_running_loop()：lifespan 一定运行在事件循环内。
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + drain_timeout
+            while app.state.inflight > 0 and loop.time() < deadline:
                 await asyncio.sleep(0.05)
             app.state.shutdown_orphans = app.state.inflight
             if control_client is not None:

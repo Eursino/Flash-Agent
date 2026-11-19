@@ -88,21 +88,33 @@ def find_active_session(db: Session, raw_token: str | None) -> UserSession | Non
     return record
 
 
+def touch_due(record: UserSession, *, min_interval_seconds: float = 0) -> bool:
+    """只判断是否需要写 ``last_seen_at``，**不修改对象、不产生语句**（C-02 节流判定）。
+
+    调用方据此决定是否值得开一个写事务：读请求不应为了活跃时间而参与写竞争。
+    """
+    if min_interval_seconds <= 0 or not record.last_seen_at:
+        return True
+    try:
+        elapsed = (utc_now() - parse_ts(record.last_seen_at)).total_seconds()
+    except (ValueError, TypeError):
+        return True
+    return not (0 <= elapsed < min_interval_seconds)
+
+
 def touch(db: Session, record: UserSession, *, min_interval_seconds: float = 0) -> bool:
     """更新会话活跃时间；``min_interval_seconds`` 内不重复写（C-02 节流）。
 
     每个请求都 ``UPDATE fa_user_sessions`` 会让读接口也参与写竞争，是
     ``database is locked`` 的直接成因之一。返回值表示是否真的需要落库。
+
+    注意：本函数会修改 ORM 对象，**只能在已经开启写事务的会话里调用**。
+    若先读后写（DEFERRED 事务中途升级）会直接 ``database is locked`` ——
+    见 ``console/api/middleware.py`` 的独立 touch 事务。
     """
-    now = utc_now()
-    if min_interval_seconds > 0 and record.last_seen_at:
-        try:
-            elapsed = (now - parse_ts(record.last_seen_at)).total_seconds()
-        except (ValueError, TypeError):
-            elapsed = min_interval_seconds
-        if 0 <= elapsed < min_interval_seconds:
-            return False
-    record.last_seen_at = _rfc3339(now)
+    if not touch_due(record, min_interval_seconds=min_interval_seconds):
+        return False
+    record.last_seen_at = _rfc3339(utc_now())
     db.add(record)
     return True
 

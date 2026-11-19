@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator
 from typing import Annotated
 
@@ -9,10 +10,12 @@ from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
-from console.db.base import begin_immediate
+from console.db.base import WRITE_SEEN_KEY, begin_immediate
 from console.db.storage import StorageFullError, assert_engine_storage
 from console.security.rbac import Principal
 from shared.protocols.roles import Permission
+
+logger = logging.getLogger("flashagent.console.api.deps")
 
 WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
@@ -39,6 +42,13 @@ def get_db(request: Request) -> Iterator[Session]:
             begin_immediate(db)
         yield db
         db.commit()
+        if request.method not in WRITE_METHODS and db.info.get(WRITE_SEEN_KEY):
+            # C-02 回归护栏：只读请求写了库 → 事务会以 DEFERRED 快照中途升级写锁，
+            # 并发写者存在时直接 ``database is locked``（503）。这里只告警不改变响应，
+            # 便于在 E2E/回归日志里立刻发现新的「GET 写库」路径。
+            logger.warning(
+                "read request performed write path=%s method=%s", request.url.path, request.method
+            )
     except Exception:
         db.rollback()
         raise

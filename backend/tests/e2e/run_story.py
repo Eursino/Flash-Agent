@@ -214,7 +214,16 @@ async def run_story() -> dict[str, Any]:
                 return None
             return body.get("items", [])
 
-        node_state = await wait_until(_nodes_listed, timeout=20, description="nodes 列表")
+        async def _node_online() -> list[dict[str, Any]] | None:
+            # Node Supervisor 与 Runtime 各自独立注册，Node 的心跳/在线状态可能晚于
+            # Runtime 几秒（写路径串行化后启动更慢）。这里等待"最终 Online"而不是
+            # 在 Runtime 一上线就断言瞬时状态 —— 否则 AT-001 会偶发假失败。
+            items = await _nodes_listed()
+            if not items or not any(item.get("status") == "online" for item in items):
+                return None
+            return items
+
+        node_state = await wait_until(_node_online, timeout=30, description="Node online")
         evidence.check("AT-001 Runtime 自动注册并 Online",
                        state["status"] == "online" and state["control_connected"], state)
         evidence.check("AT-001 Node Online",
@@ -710,6 +719,11 @@ async def run_story() -> dict[str, Any]:
 
 async def _state_ready(console: ConsoleHarness, runtime_id: str) -> Any:
     response = await _api(console, "GET", f"/api/v1/runtimes/{runtime_id}/state")
+    if response.status_code != 200:
+        # 轮询期间的非 200（如 503 DB_BUSY）视为「尚未就绪」，继续等；
+        # 直接取 ["data"] 会抛 KeyError 掩盖真实状态码。
+        log(f"state 非 200：{response.status_code} {response.text[:160]}")
+        return None
     data = response.json()["data"]
     if data["status"] == "online" and data["control_connected"] and data["applied_version_id"]:
         return data

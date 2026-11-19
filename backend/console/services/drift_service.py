@@ -27,13 +27,15 @@ from console.db.models import ConfigAssignment, Runtime
 from console.services import config_service
 
 
-def _assignment(db: Session, runtime_id: str) -> ConfigAssignment:
-    return config_service.ensure_assignment(db, runtime_id)
+def _assignment(db: Session, runtime_id: str) -> ConfigAssignment | None:
+    """只读查找分配记录（GET 路径：绝不因读取而 INSERT，见 C-02）。"""
+    return config_service.find_assignment(db, runtime_id)
 
 
 def inspect_runtime(db: Session, runtime: Runtime) -> dict[str, Any]:
     view = config_service.reconcile_view(db, runtime.id)
     assignment = _assignment(db, runtime.id)
+    reconcile_status = assignment.reconcile_status if assignment is not None else "pending"
     reasons: list[str] = []
     if runtime.desired_version_id and runtime.applied_version_id != runtime.desired_version_id:
         reasons.append("desired_not_applied")
@@ -45,8 +47,8 @@ def inspect_runtime(db: Session, runtime: Runtime) -> dict[str, Any]:
     evaluated_sha = view.get("evaluated_sha256")
     if reported_sha and evaluated_sha and reported_sha != evaluated_sha:
         reasons.append("effective_changed_since_apply")
-    if assignment.reconcile_status in {"drift", "failed", "unknown"}:
-        reasons.append(f"reconcile_status:{assignment.reconcile_status}")
+    if reconcile_status in {"drift", "failed", "unknown"}:
+        reasons.append(f"reconcile_status:{reconcile_status}")
     return {
         "runtime_id": runtime.id,
         "runtime_name": runtime.name,
@@ -57,9 +59,9 @@ def inspect_runtime(db: Session, runtime: Runtime) -> dict[str, Any]:
         "reported_effective_sha256": reported_sha,
         "desired_sha256": desired_sha,
         "evaluated_sha256": evaluated_sha,
-        "reconcile_status": assignment.reconcile_status,
-        "last_error_code": assignment.last_error_code,
-        "last_reconciled_at": assignment.last_reconciled_at,
+        "reconcile_status": reconcile_status,
+        "last_error_code": assignment.last_error_code if assignment is not None else None,
+        "last_reconciled_at": assignment.last_reconciled_at if assignment is not None else None,
         "has_drift": bool(reasons),
         "reasons": reasons,
     }
@@ -88,7 +90,8 @@ def correct(
         raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
     if runtime.status == "revoked":
         raise ApiError(409, "RUNTIME_REVOKED", "已注销 Runtime 不能校正配置")
-    assignment = _assignment(db, runtime_id)
+    # 校正本身是写操作 → 允许按需创建分配记录（GET 路径不可用 ensure_*）。
+    assignment = config_service.ensure_assignment(db, runtime_id)
     before = inspect_runtime(db, runtime)
 
     if action == "reapply":

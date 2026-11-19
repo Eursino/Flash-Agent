@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -12,9 +13,11 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from console.api.errors import error_payload
 from console.db.base import begin_immediate
-from console.db.models import User
+from console.db.models import User, UserSession
 from console.security.rbac import load_principal
-from console.security.sessions import find_active_session, touch, verify_csrf
+from console.security.sessions import find_active_session, touch, touch_due, verify_csrf
+
+logger = logging.getLogger("flashagent.console.api.middleware")
 
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
@@ -103,12 +106,39 @@ class AuthMiddleware(BaseHTTPMiddleware):
             request.state.principal = load_principal(db, user)
             request.state.session_record = record
             request.state.user_id = user.id
-            # C-02：last_seen_at 节流写（默认 60s）—— 读请求不再每次都抢写锁
+            # C-02：last_seen_at 节流写（默认 60s）—— 读请求不再每次都抢写锁。
+            # 关键：写必须发生在**独立会话**里，且 BEGIN IMMEDIATE 必须早于任何
+            # SELECT。若在本会话（已因鉴权 SELECT 开启 DEFERRED 事务）里 touch，
+            # 事务中途升级写锁会直接 ``database is locked``，把只读请求变成 503
+            # （E2E 实测先读后写必然触发）。
             interval = float(getattr(self.settings, "session_touch_interval_seconds", 60) or 0)
-            if touch(db, record, min_interval_seconds=interval):
-                begin_immediate(db)
-                db.commit()
+            if touch_due(record, min_interval_seconds=interval):
+                self._touch_last_seen(factory, record.id, interval)
         finally:
             db.close()
 
         return await call_next(request)
+
+    @staticmethod
+    def _touch_last_seen(factory, session_id: str, interval: float) -> None:  # noqa: ANN001
+        """在独立事务里更新会话活跃时间（C-02）。
+
+        活跃时间只是审计信息：取锁失败或无行可更新时跳过本次更新，绝不因此
+        影响请求本身（读请求必须保持可用）。
+        """
+        db = factory()
+        try:
+            begin_immediate(db)
+            row = db.get(UserSession, session_id)
+            if row is not None and touch(db, row, min_interval_seconds=interval):
+                db.commit()
+            else:
+                db.rollback()
+        except Exception:  # noqa: BLE001 - 活跃时间失败不影响请求
+            logger.warning("session touch skipped (db busy or error)")
+            try:
+                db.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+        finally:
+            db.close()

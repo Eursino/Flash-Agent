@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
 from console.control import handlers
+from console.db.base import begin_immediate
 from console.db.models import ControlMessage
 from shared.protocols.envelope import (
     ErrorCode,
@@ -277,6 +278,11 @@ class ControlHub:
     def _dispatch(self, connection: DeviceConnection, envelope: Envelope) -> Envelope:
         db = self.session_factory()
         try:
+            # C-01/C-02：入站消息（HELLO / 心跳 / 遥测 / 任务进度）都是**写事务**。
+            # 必须先过写闸 + ``BEGIN IMMEDIATE``：deferred 事务在 flush 时才升级为写锁，
+            # 与 Console API 的写请求并发时会直接 ``database is locked``（E2E 实测
+            # HEARTBEAT 处理器抛异常）。先取锁则按 busy_timeout/重试预算排队。
+            begin_immediate(db)
             response = handlers.handle_inbound(
                 db,
                 device_type=connection.device_type,
@@ -316,6 +322,8 @@ class ControlHub:
     ) -> None:
         db = self.session_factory()
         try:
+            # C-01：同 _dispatch —— 写事务必须先取写闸，否则并发下丢幂等记录。
+            begin_immediate(db)
             db.add(
                 ControlMessage(
                     id=str(uuid.uuid4()),
