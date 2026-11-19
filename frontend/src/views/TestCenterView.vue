@@ -287,6 +287,13 @@ onMounted(async () => {
           <el-switch v-model="form.save_transcript" />
         </el-form-item>
       </el-form>
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        title="隔离测试会话（TEST-001）"
+        description="测试在独立 test_session_id 中执行，与线上企微会话数据完全隔离；写入型工具按所选策略 Mock 或禁用，默认不在生产执行业务写操作（TEST-006）。"
+      />
       <template #footer>
         <el-button @click="createVisible = false">取消</el-button>
         <el-button type="primary" :loading="creating" @click="submitCreate">发起测试</el-button>
@@ -300,6 +307,7 @@ onMounted(async () => {
       <template v-else>
         <div class="fa-toolbar">
           <StatusTag :display="TEST_DISPLAY[run.status]" />
+          <el-tag type="info" size="small" effect="plain">隔离测试会话（TEST-001）</el-tag>
           <span class="fa-muted">{{ TEST_LEVEL_LABELS[run.level] }} · {{ MODE_LABELS[run.mode] }} · {{ run.runtime_name }}</span>
           <el-tag v-if="testWatch.polling.value" type="info" size="small">轮询中（{{ testWatch.pollsUsed.value }}/150）</el-tag>
           <el-tag v-if="testWatch.terminal.value" type="success" size="small">已到终态</el-tag>
