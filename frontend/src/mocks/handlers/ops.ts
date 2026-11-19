@@ -129,7 +129,8 @@ export const opsHandlers = [
       return fail(409, 'STATE', 'Runtime 不在线，无法执行测试')
     const body = (await request.json()) as CreateTestRequest
     const timeoutErr = validateTestTimeout(body.timeout_seconds)
-    if (timeoutErr) return fail(422, 'VALIDATION_ERROR', timeoutErr)
+    // N-M1：契约 timeout_seconds le=300；后端 RequestValidationError → 400（实机验证），镜像之。
+    if (timeoutErr) return fail(400, 'VALIDATION_ERROR', timeoutErr)
     if ((body.level === 'agent_e2e' || body.level === 'release_smoke') && !body.prompt?.trim())
       return fail(422, 'VALIDATION_ERROR', 'E2E/冒烟测试必须提供测试提示词')
     const test: TestRun = {

@@ -104,7 +104,9 @@ function validateArtifactCreate(body: CreateArtifactRequest): Response | null {
   return null
 }
 
-/** 镜像 RuntimeGroupMembers（pydantic）：runtime_ids string[] minItems=1 maxItems=200 */
+/** 镜像 RuntimeGroupMembers（pydantic）：runtime_ids string[] minItems=1 maxItems=200。
+ *  后端 RequestValidationError 统一映射 400 VALIDATION_ERROR（console/api/errors.py:119，
+ *  实机验证空数组 → 400），故用 400 而非 422，与真实后端状态码一致。 */
 function validateMemberIds(v: unknown): Response | null {
   const fields: { loc: (string | number)[]; type: string; msg: string }[] = []
   if (!Array.isArray(v)) {
@@ -116,7 +118,7 @@ function validateMemberIds(v: unknown): Response | null {
   } else if (v.length > 200) {
     fields.push({ loc: ['body', 'runtime_ids'], type: 'too_long', msg: 'List should have at most 200 items after validation, not ' + v.length })
   }
-  if (fields.length) return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', { fields })
+  if (fields.length) return fail(400, 'VALIDATION_ERROR', '请求参数校验失败', { fields })
   return null
 }
 
@@ -321,7 +323,7 @@ export const resourceHandlers = [
 
   // --- 分组成员（MAJOR-2 / N-M2：镜像后端 POST/DELETE /runtime-groups/{id}/members） ----
   // 后端 groups.py：require_global(PERMISSION_RUNTIMES_WRITE)；404 GROUP_NOT_FOUND；
-  // body=RuntimeGroupMembers{runtime_ids: string[] min1 max200}（pydantic 违例 → 400/422）。
+  // body=RuntimeGroupMembers{runtime_ids: string[] min1 max200}（pydantic 违例 → 400，镜像后端）。
   // add_members → {added, already_member(sorted), missing}；remove_members → {removed: n}。
   // mock 成员关系双表示：group.member_ids/member_count 与 runtime.group_ids 需同步。
   http.post(`${API}/runtime-groups/:id/members`, guarded('runtimes:write', async (ctx, { params, request }) => {
