@@ -12,7 +12,7 @@ import type {
   PatchUserRequest,
   RoleCode,
 } from '@/api/types'
-import { ROLE_LABELS, ROLE_PERMISSIONS } from '@/utils/permissions'
+import { ROLE_LABELS } from '@/utils/permissions'
 import { API, auditSuccess, fail, guarded, ok, paginate, publicUserSafe } from '../helpers'
 import { auditEvents, backups, nowIso, sha256Hex, users, uuid } from '../db'
 
@@ -229,16 +229,6 @@ export const adminHandlers = [
     }),
   ),
 
-  // ---- 角色权限矩阵（UI-17 展示用）[EXT]：只读前端元数据，非后端能力 ----
-  http.get(
-    `${API}/demo/roles`,
-    guarded('users:read', async (ctx) => {
-      const roles = VALID_ROLES.map((role) => ({
-        role,
-        label: ROLE_LABELS[role],
-        permissions: ROLE_PERMISSIONS[role],
-      }))
-      return ok({ roles, demo_username: 'admin / ops / editor / tester / auditor / viewer' }, ctx.requestId)
-    }),
-  ),
+  // N-m3：原 GET /demo/roles（[EXT] 前端元数据，零业务引用）已删除——避免 Mock 假装能力。
+  // 角色权限矩阵展示如需恢复，应走真实授权端点或显式 [EXT] 且不被业务调用。
 ]

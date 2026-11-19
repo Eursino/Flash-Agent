@@ -203,11 +203,12 @@ describe('Runner 其余预算字段', () => {
     expect(validateMaxVisibleTools(50)).toBeNull()
     expect(validateMaxVisibleTools(51)).not.toBeNull()
   })
-  it('测试超时 1~600 秒', () => {
+  it('测试超时 1~300 秒（N-M1：契约 TestCreate.timeout_seconds le=300）', () => {
     expect(validateTestTimeout(1)).toBeNull()
-    expect(validateTestTimeout(600)).toBeNull()
+    expect(validateTestTimeout(300)).toBeNull()
     expect(validateTestTimeout(0)).not.toBeNull()
-    expect(validateTestTimeout(601)).not.toBeNull()
+    expect(validateTestTimeout(301)).not.toBeNull()
+    expect(validateTestTimeout(600)).not.toBeNull()
   })
 })
 

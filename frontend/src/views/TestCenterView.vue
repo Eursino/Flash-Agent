@@ -105,9 +105,12 @@ async function submitCreate(): Promise<void> {
   creating.value = true
   try {
     const { runtime_id, ...body } = form
+    // N-M1：契约 TestCreate.timeout_seconds le=300 —— 提交前兜底截断（表单 :max 已 300）
+    const timeoutClamped = Math.min(300, Math.max(1, Math.round(Number(body.timeout_seconds) || 40)))
     // B-10：Idempotency-Key 由 api client 对写操作自动附带
     const run = await testsApi.create(runtime_id, {
       ...body,
+      timeout_seconds: timeoutClamped,
       profile_id: form.profile_id || undefined,
     })
     ElMessage.success('测试已接受，Job 已创建')
@@ -274,7 +277,8 @@ onMounted(async () => {
           </el-select>
         </el-form-item>
         <el-form-item label="超时（秒）">
-          <el-input-number v-model="form.timeout_seconds" :min="1" :max="600" />
+          <!-- N-M1：契约 TestCreate.timeout_seconds le=300（原 600 超限 → 真实后端 400） -->
+          <el-input-number v-model="form.timeout_seconds" :min="1" :max="300" />
         </el-form-item>
         <el-form-item label="保存 Transcript">
           <el-switch v-model="form.save_transcript" />

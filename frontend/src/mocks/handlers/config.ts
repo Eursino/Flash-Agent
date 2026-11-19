@@ -216,11 +216,8 @@ export const configHandlers = [
     })
     return ok(page, requestId)
   })),
-  http.get(`${API}/config-templates/:id`, guarded('configs:read', async ({ requestId }, { params }) => {
-    const t = configTemplates.find((x) => x.id === params.id)
-    if (!t) return fail(404, 'NOT_FOUND', '配置模板不存在')
-    return ok(t, requestId)
-  })),
+  // N-m3：原 GET /config-templates/{id} 已删除——后端无此路由（模板仅列表/创建/删除），
+  // API 层已显式降级，此 handler 为死代码，避免 Mock 假装能力。
   http.post(`${API}/config-templates`, guarded('configs:write', async (ctx, { request }) => {
     const body = (await request.json()) as Record<string, unknown>
     const tpl = {

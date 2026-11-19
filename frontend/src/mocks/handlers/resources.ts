@@ -104,6 +104,22 @@ function validateArtifactCreate(body: CreateArtifactRequest): Response | null {
   return null
 }
 
+/** 镜像 RuntimeGroupMembers（pydantic）：runtime_ids string[] minItems=1 maxItems=200 */
+function validateMemberIds(v: unknown): Response | null {
+  const fields: { loc: (string | number)[]; type: string; msg: string }[] = []
+  if (!Array.isArray(v)) {
+    fields.push({ loc: ['body', 'runtime_ids'], type: 'list_type', msg: 'Input should be a valid list' })
+  } else if (v.some((x) => typeof x !== 'string')) {
+    fields.push({ loc: ['body', 'runtime_ids'], type: 'string_type', msg: 'Input should be a valid string' })
+  } else if (v.length < 1) {
+    fields.push({ loc: ['body', 'runtime_ids'], type: 'too_short', msg: 'List should have at least 1 item after validation, not 0' })
+  } else if (v.length > 200) {
+    fields.push({ loc: ['body', 'runtime_ids'], type: 'too_long', msg: 'List should have at most 200 items after validation, not ' + v.length })
+  }
+  if (fields.length) return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', { fields })
+  return null
+}
+
 export const resourceHandlers = [
   // --- Nodes -----------------------------------------------------------------
   http.get(`${API}/nodes`, guarded('nodes:read', async ({ requestId }, { request }) => {
@@ -301,6 +317,59 @@ export const resourceHandlers = [
     runtimeGroups.splice(idx, 1)
     auditSuccess(ctx, 'runtime_group.delete', 'runtime_group', group.id, {}, group.name)
     return ok({ ok: true }, ctx.requestId)
+  })),
+
+  // --- 分组成员（MAJOR-2 / N-M2：镜像后端 POST/DELETE /runtime-groups/{id}/members） ----
+  // 后端 groups.py：require_global(PERMISSION_RUNTIMES_WRITE)；404 GROUP_NOT_FOUND；
+  // body=RuntimeGroupMembers{runtime_ids: string[] min1 max200}（pydantic 违例 → 400/422）。
+  // add_members → {added, already_member(sorted), missing}；remove_members → {removed: n}。
+  // mock 成员关系双表示：group.member_ids/member_count 与 runtime.group_ids 需同步。
+  http.post(`${API}/runtime-groups/:id/members`, guarded('runtimes:write', async (ctx, { params, request }) => {
+    const group = runtimeGroups.find((g) => g.id === params.id)
+    if (!group) return fail(404, 'GROUP_NOT_FOUND', '分组不存在')
+    const body = (await request.json()) as { runtime_ids?: unknown }
+    const idsErr = validateMemberIds(body.runtime_ids)
+    if (idsErr) return idsErr
+    const ids = body.runtime_ids as string[]
+    const existing = new Set(group.member_ids)
+    const added: string[] = []
+    const missing: string[] = []
+    for (const rid of ids) {
+      if (existing.has(rid)) continue
+      const rt = runtimes.find((r) => r.id === rid)
+      if (!rt) { missing.push(rid); continue }
+      rt.group_ids = rt.group_ids ?? []
+      if (!rt.group_ids.includes(group.id)) rt.group_ids.push(group.id)
+      group.member_ids.push(rid)
+      added.push(rid)
+    }
+    group.member_count = group.member_ids.length
+    const result = {
+      added,
+      already_member: [...existing].filter((id) => ids.includes(id)).sort(),
+      missing,
+    }
+    auditSuccess(ctx, 'runtime_group.members.add', 'runtime_group', group.id, result, group.name)
+    return ok(result, ctx.requestId)
+  })),
+
+  http.delete(`${API}/runtime-groups/:id/members`, guarded('runtimes:write', async (ctx, { params, request }) => {
+    const group = runtimeGroups.find((g) => g.id === params.id)
+    if (!group) return fail(404, 'GROUP_NOT_FOUND', '分组不存在')
+    const body = (await request.json()) as { runtime_ids?: unknown }
+    const idsErr = validateMemberIds(body.runtime_ids)
+    if (idsErr) return idsErr
+    const ids = body.runtime_ids as string[]
+    let removed = 0
+    for (const rid of ids) {
+      const idx = group.member_ids.indexOf(rid)
+      if (idx >= 0) { group.member_ids.splice(idx, 1); removed += 1 }
+      const rt = runtimes.find((r) => r.id === rid)
+      if (rt?.group_ids) rt.group_ids = rt.group_ids.filter((g) => g !== group.id)
+    }
+    group.member_count = group.member_ids.length
+    auditSuccess(ctx, 'runtime_group.members.remove', 'runtime_group', group.id, { removed }, group.name)
+    return ok({ removed }, ctx.requestId)
   })),
 
   // --- Canary（镜像后端 canary_service：pilot → 25% → 50% → 100% → succeeded） ----
@@ -762,11 +831,8 @@ export const resourceHandlers = [
     return ok(page, requestId)
   })),
 
-  http.get(`${API}/secrets/:id`, guarded('configs:read', async ({ requestId }, { params }) => {
-    const s = secrets.find((x) => x.id === params.id)
-    if (!s) return fail(404, 'NOT_FOUND', 'Secret 不存在')
-    return ok(s, requestId)
-  })),
+  // N-m3：原 GET /secrets/{id} 已删除——后端无此路由（SecretOut 仅列表/创建/rotate/reveal/rekey），
+  // API 层 secretsApi.get 已显式降级 CapabilityUnavailableError，此 handler 为死代码。
 
   http.post(`${API}/secrets`, guarded('secrets:read', async (ctx, { request }) => {
     const body = (await request.json()) as CreateSecretRequest

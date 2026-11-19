@@ -88,7 +88,8 @@ function perLabel(status: string | undefined): string {
     <el-alert v-if="error" type="warning" :closable="false" show-icon class="job-error">
       {{ error }}
       <el-button link type="primary" @click="refresh">手动刷新</el-button>
-      <el-button v-if="!terminal" link type="primary" @click="renew">续期轮询</el-button>
+      <!-- N-m6：仅在轮询耗尽停止（polling=false）且未终态时显示续期，而非 !terminal 恒显示 -->
+      <el-button v-if="!terminal && !polling" link type="primary" @click="renew">续期轮询</el-button>
     </el-alert>
 
     <template v-if="op">
