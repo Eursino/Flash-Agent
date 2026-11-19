@@ -63,7 +63,7 @@ function search(): void {
 
 function onSort({ prop, order }: { prop: string | null; order: string | null }): void {
   if (!order) return
-  query.sort_by = prop
+  query.sort_by = prop ?? undefined
   query.sort_order = order === 'ascending' ? 'asc' : 'desc'
   void list.reload()
 }

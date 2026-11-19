@@ -26,6 +26,7 @@ import type {
   ConfigSource,
   EffectiveConfig,
   Operation,
+  OperationStatus,
   Page,
   RuntimeConfigDiff,
   RuntimeInfo,

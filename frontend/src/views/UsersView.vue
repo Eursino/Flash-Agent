@@ -56,7 +56,7 @@ onMounted(async () => {
 const createVisible = ref(false)
 const creating = ref(false)
 const createForm = reactive({
-  username: '', display_name: '',
+  username: '', display_name: '', password: '',
   roles: [{ role: 'viewer' as RoleCode, scope_type: 'global' as const, scope_id: '' }] as UserRoleBinding[],
 })
 
@@ -66,17 +66,20 @@ function addCreateRole(): void {
 
 async function submitCreate(): Promise<void> {
   if (createForm.username.trim().length < 3) { ElMessage.warning('用户名至少 3 个字符'); return }
+  if (createForm.password.length < 8) { ElMessage.warning('初始口令至少 8 个字符'); return }
   creating.value = true
   try {
     await usersApi.create({
       username: createForm.username.trim(),
       display_name: createForm.display_name.trim(),
+      password: createForm.password,
       roles: createForm.roles,
     })
-    ElMessage.success('用户已创建（初始口令经安全渠道线下分发）')
+    ElMessage.success('用户已创建')
     createVisible.value = false
     createForm.username = ''
     createForm.display_name = ''
+    createForm.password = ''
     createForm.roles = [{ role: 'viewer', scope_type: 'global', scope_id: '' }]
     await list.reload()
   } catch (e) {
@@ -218,6 +221,9 @@ async function toggleStatus(u: User): Promise<void> {
         <el-form-item label="用户名" required>
           <el-input v-model="createForm.username" placeholder="至少 3 个字符" maxlength="64" />
         </el-form-item>
+        <el-form-item label="初始口令" required>
+          <el-input v-model="createForm.password" type="password" show-password autocomplete="new-password" placeholder="至少 8 个字符" maxlength="128" />
+        </el-form-item>
         <el-form-item label="姓名">
           <el-input v-model="createForm.display_name" maxlength="100" />
         </el-form-item>
@@ -226,7 +232,7 @@ async function toggleStatus(u: User): Promise<void> {
             <el-select v-model="b.role" style="width: 160px">
               <el-option v-for="r in ROLE_CODES" :key="r" :label="ROLE_LABELS[r]" :value="r" />
             </el-select>
-            <el-select v-model="b.scope_type" style="width: 140px" @change="b.scope_id = null">
+            <el-select v-model="b.scope_type" style="width: 140px" @change="b.scope_id = ''">
               <el-option label="全局" value="global" />
               <el-option label="Runtime 组" value="runtime_group" />
               <el-option label="单 Runtime" value="runtime" />
@@ -256,7 +262,7 @@ async function toggleStatus(u: User): Promise<void> {
             <el-select v-model="b.role" style="width: 160px">
               <el-option v-for="r in ROLE_CODES" :key="r" :label="ROLE_LABELS[r]" :value="r" />
             </el-select>
-            <el-select v-model="b.scope_type" style="width: 140px" @change="b.scope_id = null">
+            <el-select v-model="b.scope_type" style="width: 140px" @change="b.scope_id = ''">
               <el-option label="全局" value="global" />
               <el-option label="Runtime 组" value="runtime_group" />
               <el-option label="单 Runtime" value="runtime" />

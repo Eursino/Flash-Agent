@@ -30,7 +30,11 @@ const globalPolicy = reactive<RunnerPolicy>({
   max_tool_rounds: 3,
   max_recovery_calls: 1,
   max_visible_tools: 20,
-  max_tool_result_bytes: 65536,
+  enable_thinking: false,
+  reasoning_effort: 'none',
+  timeout_seconds: 120,
+  max_output_tokens: 4096,
+  temperature: 0.7,
 })
 const orgLimit = ref(20)
 
@@ -186,10 +190,6 @@ onMounted(async () => {
               <el-form-item label="最大可见工具数" :error="globalErrors.max_visible_tools">
                 <el-input-number v-model="globalPolicy.max_visible_tools" :min="0" :max="50" />
               </el-form-item>
-              <el-form-item label="工具结果上限" :error="globalErrors.max_tool_result_bytes">
-                <el-input-number v-model="globalPolicy.max_tool_result_bytes" :min="1024" :max="1048576" :step="1024" />
-                <span class="fa-muted" style="margin-left: 8px">字节</span>
-              </el-form-item>
               <el-form-item label="组织调用上限">
                 <el-input-number v-model="orgLimit" :min="1" :max="20" />
               </el-form-item>
@@ -246,16 +246,13 @@ onMounted(async () => {
               <el-form-item label="最大可见工具数" :error="overrideErrors.max_visible_tools">
                 <el-input-number v-model="overridePolicy.max_visible_tools" :min="0" :max="50" />
               </el-form-item>
-              <el-form-item label="工具结果上限" :error="overrideErrors.max_tool_result_bytes">
-                <el-input-number v-model="overridePolicy.max_tool_result_bytes" :min="1024" :max="1048576" :step="1024" />
-              </el-form-item>
               <el-form-item v-if="canEdit">
                 <el-button type="primary" :loading="overrideSaving" @click="saveOverride">保存覆盖</el-button>
                 <el-button v-if="hasOverride" :loading="overrideSaving" @click="resetOverride">恢复全局默认</el-button>
               </el-form-item>
             </el-form>
             <p v-if="selectedRuntime()" class="fa-muted">
-              目标：{{ selectedRuntime()?.name }}（{{ selectedRuntime()?.node_name }} / {{ selectedRuntime()?.profile_name }}）
+              目标：{{ selectedRuntime()?.name }}（{{ selectedRuntime()?.node_name }} / {{ selectedRuntime()?.runtime_version }}）
             </p>
           </PageState>
         </el-card>

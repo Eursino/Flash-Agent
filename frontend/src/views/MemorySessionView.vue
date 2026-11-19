@@ -5,13 +5,14 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { configApi } from '@/api/modules/config'
+import { providersApi } from '@/api/modules/providers'
 import { ApiError } from '@/api/client'
 import { errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
 import { CONFIG_VERSION_DISPLAY } from '@/utils/stateMachine'
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
-import type { ConfigBody, ConfigVersion, ValidateResult } from '@/api/types'
+import type { ConfigBody, ConfigVersion, ProviderPreset, ValidateResult } from '@/api/types'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -25,6 +26,7 @@ const versionsError = ref<string | null>(null)
 const versions = ref<ConfigVersion[]>([])
 const selectedId = ref<string | null>(null)
 const version = ref<ConfigVersion | null>(null)
+const providerPreset = ref<ProviderPreset | null>(null)
 const bodyLoading = ref(false)
 const bodyError = ref<string | null>(null)
 
@@ -54,7 +56,13 @@ async function loadBody(): Promise<void> {
       const b = version.value.body
       Object.assign(sessionForm, b.session)
       Object.assign(memoryForm, b.memory)
-      contextWindow.value = b.provider.options.context_window_tokens
+      // 上下文窗口属于 Provider 预设（ConfigBody.provider 仅保存 preset_ref）
+      try {
+        providerPreset.value = await providersApi.get(b.provider.preset_ref)
+        contextWindow.value = providerPreset.value.options.context_window_tokens
+      } catch {
+        providerPreset.value = null
+      }
     }
   } catch (e) {
     bodyError.value = errorMessage(e)
@@ -121,7 +129,6 @@ function buildBody(): ConfigBody | null {
   const body = JSON.parse(JSON.stringify(version.value.body)) as ConfigBody
   body.session = { ...sessionForm }
   body.memory = { ...memoryForm }
-  body.provider.options.context_window_tokens = contextWindow.value
   return body
 }
 
@@ -149,6 +156,18 @@ async function save(): Promise<void> {
       selectedId.value = created.id
       await loadVersions()
       await loadBody()
+    }
+    // 上下文窗口变更同步回 Provider 预设（带 If-Match 防并发覆盖）
+    if (providerPreset.value && contextWindow.value !== providerPreset.value.options.context_window_tokens) {
+      try {
+        providerPreset.value = await providersApi.update(
+          providerPreset.value.id,
+          { options: { ...providerPreset.value.options, context_window_tokens: contextWindow.value } },
+          { ifMatch: providerPreset.value.etag },
+        )
+      } catch (pe) {
+        ElMessage.warning(`配置已保存，但 Provider 上下文窗口同步失败：${errorMessage(pe)}`)
+      }
     }
     validateResult.value = null
   } catch (e) {
@@ -199,7 +218,7 @@ onMounted(loadVersions)
         <el-option
           v-for="v in versions"
           :key="v.id"
-          :label="`v${v.version_no} ${v.name}（${CONFIG_VERSION_DISPLAY[v.status].label}）`"
+          :label="`v${v.version_no} ${v.template_name}（${CONFIG_VERSION_DISPLAY[v.status].label}）`"
           :value="v.id"
         />
       </el-select>

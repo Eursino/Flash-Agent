@@ -2,7 +2,7 @@
 /** UI-08 / UI-13 配置版本管理：创建草稿 → JSON 编辑 → 校验 → Compare → 发布（预览：差异+影响范围+变更类型+灰度策略）→ Rollback
  *  发布生成 config_apply Job，JobProgressPanel 跟踪至终态（§6.3）。 */
 import { onMounted, reactive, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { configApi } from '@/api/modules/config'
 import { runtimesApi } from '@/api/modules/runtimes'
@@ -17,13 +17,12 @@ import StatusTag from '@/components/StatusTag.vue'
 import DiffViewer from '@/components/DiffViewer.vue'
 import JobProgressPanel from '@/components/JobProgressPanel.vue'
 import type {
-  ChangeType, ConfigPreview, ConfigTemplate, ConfigVersion, DeploymentStrategy,
+  ChangeType, ConfigPreview, ConfigTemplate, ConfigVersion, ConfigVersionStatus, DeploymentStrategy,
   Page, PublishResult, RuntimeInfo, ValidateResult,
 } from '@/api/types'
 
 const auth = useAuthStore()
 const route = useRoute()
-const router = useRouter()
 const canEdit = auth.hasPermission('config:edit')
 const canValidate = auth.hasPermission('config:validate')
 const canPublish = auth.hasPermission('config:publish')
@@ -56,7 +55,7 @@ async function loadRefs(): Promise<void> {
     runtimes.value = (await runtimesApi.list({ page_size: 200 })).items.filter((r) => r.status !== 'revoked')
   } catch { runtimes.value = [] }
   try {
-    groups.value = (await runtimesApi.groups.list({ page_size: 100 })).items
+    groups.value = (await runtimesApi.groups.list()).items
   } catch { groups.value = [] }
 }
 
@@ -108,7 +107,7 @@ async function submitCreate(): Promise<void> {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       body: body as any,
       change_summary: createForm.change_summary.trim(),
-      base_version_id: createForm.base_version_id || null,
+      base_version_id: createForm.base_version_id || undefined,
     })
     ElMessage.success(`草稿 v${created.version_no} 已创建`)
     createVisible.value = false
@@ -307,7 +306,7 @@ async function submitPublish(): Promise<void> {
   try {
     const res = await configApi.versions.publish(publishVersion.value.id, {
       target_runtime_ids: publishForm.target_mode === 'runtime' ? publishForm.target_runtime_ids : [],
-      group_id: publishForm.target_mode === 'group' ? publishForm.group_id : null,
+      group_id: publishForm.target_mode === 'group' ? publishForm.group_id : undefined,
       strategy: publishForm.strategy,
       dry_run: publishForm.dry_run,
     })

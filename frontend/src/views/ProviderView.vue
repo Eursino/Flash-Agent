@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** UI-07 Provider 管理：列表 / 新建 / 编辑 / 连接测试（CFG-003，§6.4 校验） */
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { providersApi } from '@/api/modules/providers'
 import { secretsApi } from '@/api/modules/secrets'
@@ -11,7 +11,6 @@ import { formatDateTime, formatDurationMs } from '@/utils/format'
 import { validateProviderForm } from '@/utils/validation'
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
-import SecretValueInput from '@/components/SecretValueInput.vue'
 import type {
   ConnectionTestResult,
   Page,
@@ -27,12 +26,19 @@ const canEdit = auth.hasPermission('config:edit')
 const canTest = auth.hasPermission('provider:test')
 
 const list = useAsyncData<Page<ProviderPreset>>(
-  () => providersApi.list({ page: page.value, page_size: pageSize.value, keyword: keyword.value || undefined }),
+  () => providersApi.list({ page: page.value, page_size: pageSize.value }),
   (p) => p.items.length === 0,
 )
 const page = ref(1)
 const pageSize = ref(20)
 const keyword = ref('')
+/** PageQuery 无 keyword 参数：当前页内按名称/模型/Base URL 过滤 */
+const filteredItems = computed(() => {
+  const items = list.data.value?.items ?? []
+  const kw = keyword.value.trim().toLowerCase()
+  if (!kw) return items
+  return items.filter((p) => [p.name, p.model_id, p.base_url].some((s) => s.toLowerCase().includes(kw)))
+})
 const secrets = ref<SecretMeta[]>([])
 
 onMounted(async () => {
@@ -257,7 +263,7 @@ const HEALTH_TAG: Record<string, 'success' | 'info' | 'warning'> = {
       empty-text="暂无 Provider，点击右上角新建"
       @retry="list.reload"
     >
-      <el-table :data="list.data.value?.items ?? []" stripe>
+      <el-table :data="filteredItems" stripe>
         <el-table-column prop="name" label="名称" min-width="140" />
         <el-table-column prop="model_id" label="模型 ID" min-width="160">
           <template #default="{ row }"><span class="fa-mono">{{ row.model_id }}</span></template>

@@ -45,10 +45,10 @@ function searchAudit(): void {
 }
 
 const OUTCOME_TAG: Record<AuditOutcome, 'success' | 'danger' | 'warning'> = {
-  success: 'success', denied: 'danger', error: 'warning',
+  allowed: 'success', success: 'success', denied: 'danger', failure: 'warning',
 }
 const OUTCOME_LABEL: Record<AuditOutcome, string> = {
-  success: '成功', denied: '拒绝', error: '错误',
+  allowed: '允许', success: '成功', denied: '拒绝', failure: '失败',
 }
 
 const detailVisible = ref(false)

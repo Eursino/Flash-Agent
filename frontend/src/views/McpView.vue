@@ -403,7 +403,7 @@ async function runToolTest(): Promise<void> {
             <el-checkbox
               :model-value="allowedDraft.includes((row as McpTool).name)"
               :disabled="!canEdit"
-              @change="(v: boolean) => { if (v) allowedDraft.push((row as McpTool).name); else allowedDraft = allowedDraft.filter((n) => n !== (row as McpTool).name) }"
+              @change="(v: string | number | boolean) => { if (v === true) allowedDraft.push((row as McpTool).name); else allowedDraft = allowedDraft.filter((n) => n !== (row as McpTool).name) }"
             />
           </template>
         </el-table-column>
