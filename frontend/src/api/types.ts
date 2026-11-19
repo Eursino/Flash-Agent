@@ -460,7 +460,7 @@ export interface ConfigTemplate {
   updated_at: string
 }
 
-/** 配置版本（ConfigVersionOut）：无 etag/scope_*/template_name */
+/** 配置版本（ConfigVersionOut）：无 etag、scope 字段、template_name */
 export interface ConfigVersion {
   id: string
   template_id: string
