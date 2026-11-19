@@ -185,7 +185,9 @@ onMounted(async () => {
             size="small"
             :disabled="!metrics || metrics.items.length === 0"
             @click="exportMetricsCsv"
-          >导出 CSV（当前页）</el-button>
+          >
+导出 CSV（当前页）
+</el-button>
         </div>
       </template>
         <PageState :loading="metricsLoading" :error="metricsError" :empty="(metrics?.items.length ?? 0) === 0" empty-text="该时间段暂无采样数据" @retry="loadMetrics">

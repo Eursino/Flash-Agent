@@ -343,7 +343,7 @@ async function remove(row: ProviderPreset): Promise<void> {
             v-model="form.extra_params"
             type="textarea"
             :rows="3"
-            placeholder='可选 JSON 对象（值仅限字符串/数字/布尔），例如 {"top_k": 20}'
+            placeholder="可选 JSON 对象（值仅限字符串/数字/布尔），例如 {&quot;top_k&quot;: 20}"
             class="fa-mono"
           />
         </el-form-item>

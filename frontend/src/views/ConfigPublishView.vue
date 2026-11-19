@@ -520,7 +520,9 @@ onMounted(async () => {
             <el-button
               v-if="canPublish && row.status === 'published' && templateById.get(row.template_id)?.scope_type === 'runtime_group'"
               link type="warning" @click="openCanary((row as ConfigVersion))"
-            >灰度</el-button>
+            >
+灰度
+</el-button>
             <el-button v-if="canPublish && row.status === 'published'" link type="warning" @click="openRollback((row as ConfigVersion))">回滚</el-button>
             <el-tooltip v-if="canEdit && row.status === 'draft'" content="后端能力未就绪：DELETE /config-versions/{id} 未实现" placement="top">
               <el-button link type="danger" disabled>删除</el-button>
@@ -689,7 +691,9 @@ onMounted(async () => {
           :loading="publishing"
           :disabled="!!publishResult || publishTargets.length === 0"
           @click="submitPublish"
-        >确认发布</el-button>
+        >
+确认发布
+</el-button>
       </template>
     </el-dialog>
 

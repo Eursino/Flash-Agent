@@ -284,7 +284,9 @@ onMounted(async () => {
                   v-if="canPublish && currentArtifact && currentArtifact.status === 'draft'"
                   type="success"
                   @click="publishArtifact(currentArtifact)"
-                >发布此版本</el-button>
+                >
+发布此版本
+</el-button>
               </div>
 
               <el-form v-if="!previewMode" label-width="90px" style="margin-bottom: 8px">
