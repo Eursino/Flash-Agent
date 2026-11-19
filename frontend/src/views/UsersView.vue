@@ -2,8 +2,9 @@
 /**
  * UI-17 用户与角色：用户列表、创建（扁平全局角色码）、启用/停用；最后一个系统管理员保护（服务端 LAST_ADMIN）。
  * 契约对齐（B-07）：
- *  - UserCreate.roles 为 string[]（全局角色码，无作用域绑定）；
- *  - UserPatch 仅 {display_name, password, status}（无 roles）；
+ *  - UserCreate.roles 为 string[]（角色码）；scope_type/scope_id 为 @default 必填字段
+ *    （codegen 约定），创建时显式传 scope_type='global' / scope_id=''（全局角色）；
+ *  - UserPatch 仅 {display_name, password, status}（无 roles）；口令 minLength=12；
  *  - UserOut 不返回 roles/grants → 列表不展示角色列（后端未上报，不伪造）；
  *  - 作用域角色绑定管理（/users/{id}/grants）后端未实现 → 显式降级提示。
  * keyword/status 过滤为当前页本地过滤（GET /users 仅 page/page_size，M-04）。
@@ -66,7 +67,7 @@ const createForm = reactive({
 
 async function submitCreate(): Promise<void> {
   if (createForm.username.trim().length < 3) { ElMessage.warning('用户名至少 3 个字符'); return }
-  if (createForm.password.length < 8) { ElMessage.warning('初始口令至少 8 个字符'); return }
+  if (createForm.password.length < 12) { ElMessage.warning('初始口令至少 12 个字符（后端 minLength=12）'); return }
   if (createForm.roles.length === 0) { ElMessage.warning('至少选择一个角色'); return }
   creating.value = true
   try {
@@ -75,6 +76,9 @@ async function submitCreate(): Promise<void> {
       display_name: createForm.display_name.trim(),
       password: createForm.password,
       roles: createForm.roles,
+      // @default 字段在 codegen 中为必填：显式传全局作用域（B-07）
+      scope_type: 'global',
+      scope_id: '',
     })
     ElMessage.success('用户已创建')
     createVisible.value = false
@@ -106,8 +110,8 @@ function openEdit(u: User): void {
 
 async function submitEdit(): Promise<void> {
   if (!editUser.value) return
-  if (editPassword.value && editPassword.value.length < 8) {
-    ElMessage.warning('重置口令至少 8 个字符')
+  if (editPassword.value && editPassword.value.length < 12) {
+    ElMessage.warning('重置口令至少 12 个字符（后端 minLength=12）')
     return
   }
   editing.value = true
@@ -222,7 +226,7 @@ async function toggleStatus(u: User): Promise<void> {
           <el-input v-model="createForm.username" placeholder="至少 3 个字符" maxlength="64" />
         </el-form-item>
         <el-form-item label="初始口令" required>
-          <el-input v-model="createForm.password" type="password" show-password autocomplete="new-password" placeholder="至少 8 个字符" maxlength="128" />
+          <el-input v-model="createForm.password" type="password" show-password autocomplete="new-password" placeholder="至少 12 个字符" maxlength="256" />
         </el-form-item>
         <el-form-item label="姓名">
           <el-input v-model="createForm.display_name" maxlength="100" />
@@ -253,7 +257,7 @@ async function toggleStatus(u: User): Promise<void> {
           <el-input v-model="editDisplayName" maxlength="100" />
         </el-form-item>
         <el-form-item label="重置口令">
-          <el-input v-model="editPassword" type="password" show-password autocomplete="new-password" placeholder="留空则不修改；至少 8 个字符" maxlength="128" />
+          <el-input v-model="editPassword" type="password" show-password autocomplete="new-password" placeholder="留空则不修改；至少 12 个字符" maxlength="256" />
         </el-form-item>
       </el-form>
       <template #footer>

@@ -168,10 +168,9 @@ describe('401 会话过期联动', () => {
       username: 'admin',
       display_name: '管理员',
       status: 'active',
-      roles: [{ role: 'system_admin', scope_type: 'global', scope_id: '' }],
-      last_login_at: null,
-      created_at: '',
-      updated_at: '',
+      roles: ['system_admin'],
+      grants: [{ role: 'system_admin', scope_type: 'global', scope_id: '' }],
+      permissions: ['runtimes:read'],
     }
     auth.permissions = ['runtimes:read']
     auth.ready = true

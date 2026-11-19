@@ -140,7 +140,8 @@ describe('validateProviderForm（整体）', () => {
   })
   it('max_tokens 大于 context_window 报错', () => {
     const input = providerInput()
-    input.options.max_tokens = 65536
+    // options 为可选自由 dict（ProviderPresetCreate）：整体替换而非假定存在
+    input.options = { ...input.options, max_tokens: 65536 }
     const errors = validateProviderForm(input)
     expect(errors.max_tokens).toBeTruthy()
   })
@@ -222,6 +223,7 @@ function runnerPolicy(overrides: Partial<RunnerPolicy> = {}): RunnerPolicy {
     timeout_seconds: 120,
     max_output_tokens: 4096,
     temperature: 0.7,
+    tool_policy: 'read_only',
     ...overrides,
   }
 }
@@ -253,7 +255,6 @@ function mcpInput(overrides: Partial<McpServerInput> = {}): McpServerInput {
     settings: { connect_timeout_ms: 5000, call_timeout_ms: 30000 },
     risk_level: 'read_only',
     secret_ref_id: null,
-    allowed_tools: [],
     ...overrides,
   }
 }
@@ -262,11 +263,11 @@ describe('validateMcpForm（§6.4）', () => {
   it('合法 http 输入无错误', () => {
     expect(validateMcpForm(mcpInput())).toEqual({})
   })
-  it('stdio 必须填写启动命令', () => {
-    const errors = validateMcpForm(mcpInput({ transport: 'stdio', endpoint: null, settings: { connect_timeout_ms: 5000, call_timeout_ms: 30000 } }))
+  it('V1 不交付 stdio：防御性拒绝（契约 enum 残留 stdio，前端表单仅 http/sse）', () => {
+    const errors = validateMcpForm(mcpInput({ transport: 'stdio' as McpServerInput['transport'], endpoint: null }))
     expect(errors.command).toBeTruthy()
-    const ok = validateMcpForm(mcpInput({ transport: 'stdio', endpoint: null, settings: { command: 'npx mock-mcp', connect_timeout_ms: 5000, call_timeout_ms: 30000 } }))
-    expect(ok.command).toBeUndefined()
+    const withCmd = validateMcpForm(mcpInput({ transport: 'stdio' as McpServerInput['transport'], endpoint: null, settings: { command: 'npx mock-mcp', connect_timeout_ms: 5000, call_timeout_ms: 30000 } }))
+    expect(withCmd.command).toBeTruthy()
   })
   it('http/sse 必须填写合法 http(s) 端点', () => {
     expect(validateMcpForm(mcpInput({ endpoint: null })).endpoint).toBeTruthy()

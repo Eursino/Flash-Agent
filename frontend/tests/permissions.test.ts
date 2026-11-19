@@ -1,8 +1,11 @@
 /**
  * RBAC 权限矩阵单测（需求 §3.1 六角色、§6.1 菜单权限、UI-17 资源范围）。
+ * 契约对齐（B-02）：用户形状镜像 MeOut —— roles 为扁平角色码 string[]，
+ * grants 为 GrantOut[]（作用域绑定），permissions 为服务端展开的权威权限码（优先）。
+ * 角色矩阵逐条镜像后端 shared/protocols/roles.py（utils/permissions.ts）。
  */
 import { describe, expect, it } from 'vitest'
-import type { RoleCode, User, UserRoleBinding } from '@/api/types'
+import type { AuthMe, Grant, RoleCode } from '@/api/types'
 import {
   PERMISSIONS,
   ROLE_LABELS,
@@ -24,15 +27,21 @@ const ALL_ROLES: RoleCode[] = [
   'viewer',
 ]
 
-function binding(role: RoleCode, scope_type: UserRoleBinding['scope_type'] = 'global', scope_id = ''): UserRoleBinding {
+function grant(role: RoleCode, scope_type: Grant['scope_type'] = 'global', scope_id = ''): Grant {
   return { role, scope_type, scope_id }
 }
 
-function userWith(...roles: UserRoleBinding[]): Pick<User, 'roles'> {
-  return { roles }
+/** 仅角色码（无服务端 permissions）→ 走角色矩阵回退 */
+function userWith(...roles: RoleCode[]): Pick<AuthMe, 'roles' | 'grants'> {
+  return { roles, grants: roles.map((r) => grant(r)) }
 }
 
-describe('角色权限矩阵（§3.1）', () => {
+/** 带作用域绑定的用户（范围校验用） */
+function userWithGrants(...grants: Grant[]): Pick<AuthMe, 'roles' | 'grants'> {
+  return { roles: grants.map((g) => g.role as RoleCode), grants }
+}
+
+describe('角色权限矩阵（§3.1，镜像后端 roles.py）', () => {
   it('六个角色均有中文标签与权限定义', () => {
     for (const role of ALL_ROLES) {
       expect(ROLE_LABELS[role]).toBeTruthy()
@@ -44,9 +53,10 @@ describe('角色权限矩阵（§3.1）', () => {
     expect([...ROLE_PERMISSIONS.system_admin].sort()).toEqual([...PERMISSIONS].sort())
   })
 
-  it('viewer 只有只读权限，无任何写权限', () => {
+  it('viewer 只有只读权限（:read），无任何写权限，且无 configs:read（后端 VIEWER 矩阵）', () => {
     const viewer = ROLE_PERMISSIONS.viewer
-    for (const p of viewer) expect(p.endsWith(':view')).toBe(true)
+    for (const p of viewer) expect(p.endsWith(':read')).toBe(true)
+    expect(viewer).not.toContain('configs:read')
     expect(viewer).not.toContain('configs:write')
     expect(viewer).not.toContain('runtimes:operate')
     expect(viewer).not.toContain('users:read')
@@ -68,23 +78,23 @@ describe('角色权限矩阵（§3.1）', () => {
 
   it('config_editor 可编辑/校验但不能发布（发布需 runtime_admin 以上）', () => {
     expect(ROLE_PERMISSIONS.config_editor).toContain('configs:write')
-    expect(ROLE_PERMISSIONS.config_editor).toContain('configs:write')
     expect(ROLE_PERMISSIONS.config_editor).not.toContain('configs:publish')
+    expect(ROLE_PERMISSIONS.config_editor).not.toContain('secrets:read')
   })
 
-  it('runtime_admin 可注册/操作 Runtime 与发布配置，但不管用户/密钥/审计', () => {
+  it('runtime_admin 可注册/操作 Runtime 与发布配置，但不管用户/密钥', () => {
     expect(ROLE_PERMISSIONS.runtime_admin).toContain('runtimes:write')
     expect(ROLE_PERMISSIONS.runtime_admin).toContain('runtimes:operate')
     expect(ROLE_PERMISSIONS.runtime_admin).toContain('configs:publish')
+    expect(ROLE_PERMISSIONS.runtime_admin).toContain('audit:read')
     expect(ROLE_PERMISSIONS.runtime_admin).not.toContain('users:read')
     expect(ROLE_PERMISSIONS.runtime_admin).not.toContain('secrets:read')
-    expect(ROLE_PERMISSIONS.runtime_admin).not.toContain('audit:read')
   })
 })
 
-describe('expandPermissions / hasPermission', () => {
-  it('多角色绑定取并集且去重', () => {
-    const perms = expandPermissions([binding('viewer'), binding('tester')])
+describe('expandPermissions / hasPermission（扁平角色码，B-02）', () => {
+  it('多角色取并集且去重', () => {
+    const perms = expandPermissions(['viewer', 'tester'])
     expect(perms).toContain('tests:write')
     expect(perms).toContain('runtimes:read')
     expect(new Set(perms).size).toBe(perms.length)
@@ -98,54 +108,67 @@ describe('expandPermissions / hasPermission', () => {
   it('null 用户一律拒绝', () => {
     expect(hasPermission(null, 'runtimes:read')).toBe(false)
     expect(canAccessRoute(null, ['runtimes:read'])).toBe(false)
-    expect(hasRuntimeScope(null, { id: 'r1', group_ids: [] })).toBe(false)
+    expect(hasRuntimeScope(null, { id: 'r1' })).toBe(false)
   })
 
-  it('任一角色绑定命中即拥有权限', () => {
-    const u = userWith(binding('viewer'), binding('auditor'))
+  it('任一角色命中即拥有权限', () => {
+    const u = userWith('viewer', 'auditor')
     expect(hasPermission(u, 'audit:read')).toBe(true)
     expect(hasPermission(u, 'users:read')).toBe(false)
+  })
+
+  it('服务端 permissions 优先于角色矩阵回退', () => {
+    const u = { roles: ['viewer'], permissions: ['users:read'] }
+    expect(hasPermission(u, 'users:read')).toBe(true)
+    expect(hasPermission(u, 'runtimes:read')).toBe(false) // 服务端未授予即拒绝
+  })
+
+  it('未知角色码忽略（不崩溃）', () => {
+    expect(hasPermission({ roles: ['not_a_role'] }, 'runtimes:read')).toBe(false)
   })
 })
 
 describe('canAccessRoute（路由 meta 权限）', () => {
   it('无权限要求的路由登录即可访问', () => {
-    expect(canAccessRoute(userWith(binding('viewer')), undefined)).toBe(true)
-    expect(canAccessRoute(userWith(binding('viewer')), [])).toBe(true)
+    expect(canAccessRoute(userWith('viewer'), undefined)).toBe(true)
+    expect(canAccessRoute(userWith('viewer'), [])).toBe(true)
   })
 
   it('满足其一即可进入', () => {
-    const u = userWith(binding('tester'))
+    const u = userWith('tester')
     expect(canAccessRoute(u, ['tests:read', 'users:read'])).toBe(true)
     expect(canAccessRoute(u, ['users:read', 'secrets:read'])).toBe(false)
   })
 })
 
-describe('资源范围校验（global / runtime_group / runtime）', () => {
-  const runtime = { id: 'rt-1', group_ids: ['g-a', 'g-b'] }
+describe('资源范围校验（grants：global / runtime / runtime_group）', () => {
+  const runtime = { id: 'rt-1' }
+
+  it('无 grants（全局用户）覆盖所有 Runtime', () => {
+    expect(hasRuntimeScope(userWith('runtime_admin'), runtime)).toBe(true)
+  })
 
   it('global 绑定覆盖所有 Runtime', () => {
-    expect(hasRuntimeScope(userWith(binding('runtime_admin', 'global')), runtime)).toBe(true)
+    expect(hasRuntimeScope(userWithGrants(grant('runtime_admin', 'global')), runtime)).toBe(true)
   })
 
   it('runtime 绑定仅覆盖对应 Runtime', () => {
-    const u = userWith(binding('runtime_admin', 'runtime', 'rt-1'))
+    const u = userWithGrants(grant('runtime_admin', 'runtime', 'rt-1'))
     expect(hasRuntimeScope(u, runtime)).toBe(true)
-    expect(hasRuntimeScope(u, { id: 'rt-2', group_ids: ['g-a'] })).toBe(false)
+    expect(hasRuntimeScope(u, { id: 'rt-2' })).toBe(false)
   })
 
-  it('runtime_group 绑定仅覆盖组内 Runtime', () => {
-    const u = userWith(binding('config_editor', 'runtime_group', 'g-b'))
+  it('runtime_group 绑定交由服务端权威校验（RuntimeOut 不含 group_ids，客户端放行）', () => {
+    const u = userWithGrants(grant('config_editor', 'runtime_group', 'g-b'))
     expect(hasRuntimeScope(u, runtime)).toBe(true)
-    expect(hasRuntimeScope(u, { id: 'rt-3', group_ids: ['g-x'] })).toBe(false)
   })
 
   it('canOperateRuntime = 权限 ∧ 范围', () => {
-    const scoped = userWith(binding('runtime_admin', 'runtime_group', 'g-a'))
+    const scoped = userWithGrants(grant('runtime_admin', 'runtime', 'rt-1'))
     expect(canOperateRuntime(scoped, runtime, 'runtimes:operate')).toBe(true)
-    expect(canOperateRuntime(scoped, { id: 'rt-9', group_ids: [] }, 'runtimes:operate')).toBe(false)
-    // 有范围但无权限（viewer 绑定到组）
-    const readOnly = userWith(binding('viewer', 'runtime_group', 'g-a'))
+    expect(canOperateRuntime(scoped, { id: 'rt-9' }, 'runtimes:operate')).toBe(false)
+    // 有范围但无权限（viewer 绑定到 Runtime）
+    const readOnly = userWithGrants(grant('viewer', 'runtime', 'rt-1'))
     expect(canOperateRuntime(readOnly, runtime, 'runtimes:operate')).toBe(false)
     expect(canOperateRuntime(readOnly, runtime, 'runtimes:read')).toBe(true)
   })
@@ -160,7 +183,7 @@ describe('filterMenuByPermissions（菜单过滤）', () => {
   ]
 
   it('system_admin 看到全部菜单', () => {
-    const u = userWith(binding('system_admin'))
+    const u = userWith('system_admin')
     expect(filterMenuByPermissions(u, routes).map((r) => r.name)).toEqual([
       'overview',
       'users',
@@ -170,7 +193,7 @@ describe('filterMenuByPermissions（菜单过滤）', () => {
   })
 
   it('auditor 看不到用户/密钥管理菜单', () => {
-    const u = userWith(binding('auditor'))
+    const u = userWith('auditor')
     expect(filterMenuByPermissions(u, routes).map((r) => r.name)).toEqual(['overview', 'public-page'])
   })
 

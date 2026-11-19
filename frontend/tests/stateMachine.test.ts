@@ -50,22 +50,21 @@ describe('Runtime/Node 设备状态机', () => {
   })
 })
 
-describe('配置版本生命周期（draft→validated→published→retired）', () => {
+describe('配置版本生命周期（draft→validated→published，后端状态机无 retired）', () => {
   it('草稿不能直接发布（必须先校验）', () => {
     expect(canTransition(CONFIG_VERSION_TRANSITIONS, 'draft', 'published')).toBe(false)
     expect(canTransition(CONFIG_VERSION_TRANSITIONS, 'draft', 'validated')).toBe(true)
     expect(canTransition(CONFIG_VERSION_TRANSITIONS, 'validated', 'published')).toBe(true)
   })
-  it('published 只能废弃；retired 为终态', () => {
-    expect(canTransition(CONFIG_VERSION_TRANSITIONS, 'published', 'retired')).toBe(true)
+  it('published 为终态（回滚走独立 :rollback 操作，不改版本状态）', () => {
+    expect(CONFIG_VERSION_TRANSITIONS.published).toEqual([])
     expect(canTransition(CONFIG_VERSION_TRANSITIONS, 'published', 'draft')).toBe(false)
-    expect(CONFIG_VERSION_TRANSITIONS.retired).toEqual([])
   })
-  it('展示标签：草稿/已校验/已发布/已废弃', () => {
+  it('展示标签：草稿/已校验/已发布', () => {
     const labels = (Object.keys(CONFIG_VERSION_DISPLAY) as ConfigVersionStatus[]).map(
       (s) => CONFIG_VERSION_DISPLAY[s].label,
     )
-    expect(labels).toEqual(['草稿', '已校验', '已发布', '已废弃'])
+    expect(labels).toEqual(['草稿', '已校验', '已发布'])
   })
 })
 

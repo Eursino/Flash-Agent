@@ -5,7 +5,7 @@
  */
 import { setActivePinia, createPinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { RoleCode, User, UserRoleBinding } from '@/api/types'
+import type { AuthMe, Grant, RoleCode } from '@/api/types'
 import { expandPermissions } from '@/utils/permissions'
 
 vi.mock('@/api/modules/auth', () => ({
@@ -13,7 +13,6 @@ vi.mock('@/api/modules/auth', () => ({
     me: vi.fn(),
     login: vi.fn(),
     logout: vi.fn(),
-    changePassword: vi.fn(),
   },
 }))
 
@@ -21,29 +20,28 @@ import router from '@/router'
 import { useAuthStore } from '@/stores/auth'
 import { authApi } from '@/api/modules/auth'
 
-function binding(role: RoleCode): UserRoleBinding {
+function binding(role: RoleCode): Grant {
   return { role, scope_type: 'global', scope_id: '' }
 }
 
-function makeUser(roles: UserRoleBinding[]): User {
+/** MeOut 扁平形状（B-02）：roles 角色码数组 + grants 作用域绑定 + permissions 服务端展开 */
+function makeMe(roles: RoleCode[]): AuthMe {
   return {
     id: 'u-test',
     username: 'test-user',
     display_name: '测试用户',
     status: 'active',
     roles,
-    last_login_at: null,
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-01-01T00:00:00Z',
+    grants: roles.map(binding),
+    permissions: expandPermissions(roles),
   }
 }
 
 /** 直接注入登录态（权限按后端同款算法展开） */
 function loginAs(...roles: RoleCode[]): void {
   const auth = useAuthStore()
-  const bindings = roles.map(binding)
-  auth.user = makeUser(bindings)
-  auth.permissions = expandPermissions(bindings)
+  auth.user = makeMe(roles)
+  auth.permissions = expandPermissions(roles)
   auth.ready = true
 }
 
@@ -73,13 +71,8 @@ describe('未登录重定向', () => {
     expect(router.currentRoute.value.query.redirect).toBe('/runtimes')
   })
 
-  it('会话恢复：ready=false 时守卫调用 auth/me 重建登录态', async () => {
-    const user = makeUser([binding('viewer')])
-    vi.mocked(authApi.me).mockResolvedValue({
-      user,
-      permissions: expandPermissions(user.roles),
-      csrf_token: 'csrf-test',
-    })
+  it('会话恢复：ready=false 时守卫调用 auth/me 重建登录态（MeOut 扁平，B-02）', async () => {
+    vi.mocked(authApi.me).mockResolvedValue(makeMe(['viewer']))
     await router.push('/overview')
     expect(authApi.me).toHaveBeenCalledTimes(1)
     expect(router.currentRoute.value.name).toBe('overview')
