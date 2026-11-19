@@ -1,6 +1,12 @@
 <script setup lang="ts">
 /**
- * UI-03 Runtime 列表：搜索 / 筛选 / 标签 / 排序 / 分页 / 批量操作。
+ * UI-03 Runtime 列表：搜索 / 筛选 / 分组 / 排序 / 分页 / 批量操作。
+ * 契约对齐（M-04/B-04）：
+ * - GET /runtimes 仅支持 page/page_size：keyword/status/group 为**当前页本地过滤**，
+ *   排序为当前页本地排序（后端无 sort 参数），UI 明示「当前页」。
+ * - RuntimeOut lean：无 tags/node_name/版本号 → 分组列展示 group_ids，
+ *   Node 列展示 node_id，期望/实际展示版本 ID 短码。
+ * - 重启负载 OperationCreate{operation_type,params}；写操作 Idempotency-Key（B-10）。
  * 危险操作走确认对话框 → 创建 Job → 跳转运维中心跟踪。
  */
 import { computed, onMounted, reactive, ref } from 'vue'
@@ -10,8 +16,8 @@ import { runtimesApi } from '@/api/modules/runtimes'
 import { operationsApi } from '@/api/modules/operations'
 import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
-import { DEVICE_STATUS_DISPLAY } from '@/utils/stateMachine'
-import { formatDateTime, newIdempotencyKey, relativeTime } from '@/utils/format'
+import { DEVICE_STATUS_DISPLAY, deviceStatusDisplay } from '@/utils/stateMachine'
+import { formatDateTime, newIdempotencyKey, relativeTime, shortSha } from '@/utils/format'
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import OperationConfirmDialog from '@/components/OperationConfirmDialog.vue'
@@ -22,30 +28,48 @@ import type {
   Page,
   RuntimeGroup,
   RuntimeInfo,
-  RuntimeQuery,
 } from '@/api/types'
 
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
 
-const query = reactive<RuntimeQuery & { page: number; page_size: number }>({
-  page: 1,
-  page_size: 20,
+const page = ref(1)
+const pageSize = ref(20)
+/** 本地过滤/排序状态（后端 GET /runtimes 仅分页，M-04） */
+const filters = reactive({
   keyword: '',
   status: (route.query.status as DeviceStatus) || undefined,
-  group_id: undefined,
-  tag: undefined,
-  sort_by: 'created_at',
-  sort_order: 'desc',
+  group_id: undefined as string | undefined,
+  sort_by: 'created_at' as string | undefined,
+  sort_order: 'desc' as 'asc' | 'desc',
 })
 
 const list = useAsyncData<Page<RuntimeInfo>>(
-  () => runtimesApi.list({ ...query }),
+  () => runtimesApi.list({ page: page.value, page_size: pageSize.value }),
   (p) => p.items.length === 0,
 )
 const groups = ref<RuntimeGroup[]>([])
 const selection = ref<RuntimeInfo[]>([])
+
+/** 当前页本地过滤 + 排序（后端不支持服务端过滤/排序） */
+const filteredItems = computed(() => {
+  let items = list.data.value?.items ?? []
+  const kw = filters.keyword.trim().toLowerCase()
+  if (kw) items = items.filter((r) => r.name.toLowerCase().includes(kw) || r.id.toLowerCase().includes(kw))
+  if (filters.status) items = items.filter((r) => r.status === filters.status)
+  if (filters.group_id) items = items.filter((r) => (r.group_ids ?? []).includes(filters.group_id as string))
+  const by = filters.sort_by
+  if (by) {
+    const dir = filters.sort_order === 'asc' ? 1 : -1
+    items = [...items].sort((a, b) => {
+      const av = (a as unknown as Record<string, unknown>)[by]
+      const bv = (b as unknown as Record<string, unknown>)[by]
+      return String(av ?? '').localeCompare(String(bv ?? '')) * dir
+    })
+  }
+  return items
+})
 
 onMounted(async () => {
   await list.reload()
@@ -57,22 +81,15 @@ onMounted(async () => {
 })
 
 function search(): void {
-  query.page = 1
+  page.value = 1
   void list.reload()
 }
 
 function onSort({ prop, order }: { prop: string | null; order: string | null }): void {
   if (!order) return
-  query.sort_by = prop ?? undefined
-  query.sort_order = order === 'ascending' ? 'asc' : 'desc'
-  void list.reload()
+  filters.sort_by = prop ?? undefined
+  filters.sort_order = order === 'ascending' ? 'asc' : 'desc'
 }
-
-const allTags = computed(() => {
-  const set = new Set<string>()
-  for (const r of list.data.value?.items ?? []) r.tags.forEach((t) => set.add(t))
-  return [...set]
-})
 
 // --- 注册凭证（一次性） ---
 const tokenVisible = ref(false)
@@ -109,13 +126,12 @@ async function onConfirm(payload: { reason: string; grace_period_seconds: number
   try {
     let firstJobId = ''
     for (const rt of targets) {
+      // OperationCreate{operation_type, params}（B-04）+ Idempotency-Key（B-10）
       const op = await operationsApi.createForRuntime(
         rt.id,
         {
-          type: 'restart',
-          reason: payload.reason,
-          grace_period_seconds: payload.grace_period_seconds,
-          require_healthy_after: true,
+          operation_type: 'restart',
+          params: { ...payload, require_healthy_after: true },
         },
         { idempotencyKey: newIdempotencyKey() },
       )
@@ -154,7 +170,7 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
     <div class="fa-page-header">
       <div>
         <h2 class="fa-page-title">Runtime 列表</h2>
-        <p class="fa-page-desc">共 {{ list.data.value?.total ?? 0 }} 个 Runtime · 支持排序与分页</p>
+        <p class="fa-page-desc">共 {{ list.data.value?.total ?? 0 }} 个 Runtime · 筛选/排序作用于当前页（后端仅支持分页）</p>
       </div>
       <div class="rt-actions">
         <el-button
@@ -178,21 +194,18 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
     <el-card shadow="never">
       <div class="rt-filters">
         <el-input
-          v-model="query.keyword"
+          v-model="filters.keyword"
           placeholder="搜索名称 / ID…"
           clearable
           style="width: 220px"
           @keyup.enter="search"
           @clear="search"
         />
-        <el-select v-model="query.status" placeholder="状态" clearable style="width: 130px" @change="search">
+        <el-select v-model="filters.status" placeholder="状态" clearable style="width: 130px">
           <el-option v-for="(d, s) in DEVICE_STATUS_DISPLAY" :key="s" :label="d.label" :value="s" />
         </el-select>
-        <el-select v-model="query.group_id" placeholder="资源组" clearable style="width: 170px" @change="search">
+        <el-select v-model="filters.group_id" placeholder="资源组" clearable style="width: 170px">
           <el-option v-for="g in groups" :key="g.id" :label="g.name" :value="g.id" />
-        </el-select>
-        <el-select v-model="query.tag" placeholder="标签" clearable style="width: 150px" @change="search">
-          <el-option v-for="t in allTags" :key="t" :label="t" :value="t" />
         </el-select>
         <el-button type="primary" plain @click="search">查询</el-button>
       </div>
@@ -205,7 +218,7 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
         @retry="list.reload()"
       >
         <el-table
-          :data="list.data.value?.items ?? []"
+          :data="filteredItems"
           border
           size="default"
           @sort-change="onSort"
@@ -220,20 +233,23 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
           </el-table-column>
           <el-table-column prop="status" label="状态" width="95" sortable="custom">
             <template #default="{ row }">
-              <StatusTag :display="DEVICE_STATUS_DISPLAY[row.status as DeviceStatus]" />
+              <StatusTag :display="deviceStatusDisplay(row.status)" />
             </template>
           </el-table-column>
-          <el-table-column label="标签" min-width="130">
+          <el-table-column label="分组" min-width="130">
             <template #default="{ row }">
-              <el-tag v-for="t in row.tags" :key="t" size="small" type="info" class="rt-tag">{{ t }}</el-tag>
-              <span v-if="row.tags.length === 0" class="rt-muted">—</span>
+              <el-tag v-for="g in row.group_ids ?? []" :key="g" size="small" type="info" class="rt-tag">{{ g }}</el-tag>
+              <span v-if="(row.group_ids ?? []).length === 0" class="rt-muted">—</span>
             </template>
           </el-table-column>
-          <el-table-column prop="node_name" label="Node" min-width="110" />
-          <el-table-column label="期望 / 实际" width="105">
+          <el-table-column label="Node" min-width="110">
+            <template #default="{ row }"><span class="fa-mono">{{ row.node_id ?? '—' }}</span></template>
+          </el-table-column>
+          <el-table-column label="期望 / 实际" width="150">
             <template #default="{ row }">
-              <span :class="{ 'rt-drift': row.desired_version_no !== row.applied_version_no }">
-                v{{ row.desired_version_no ?? '—' }} / v{{ row.applied_version_no ?? '—' }}
+              <span :class="{ 'rt-drift': row.desired_version_id !== row.applied_version_id }">
+                {{ row.desired_version_id ? shortSha(row.desired_version_id) : '—' }} /
+                {{ row.applied_version_id ? shortSha(row.applied_version_id) : '—' }}
               </span>
             </template>
           </el-table-column>
@@ -279,8 +295,8 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
           </el-table-column>
         </el-table>
         <el-pagination
-          v-model:current-page="query.page"
-          v-model:page-size="query.page_size"
+          v-model:current-page="page"
+          v-model:page-size="pageSize"
           :total="list.data.value?.total ?? 0"
           :page-sizes="[10, 20, 50]"
           layout="total, sizes, prev, pager, next"

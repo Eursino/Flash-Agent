@@ -24,7 +24,12 @@ const submitting = ref(false)
 
 const highRisk = computed(() => HIGH_RISK_OPERATIONS.includes(props.operationType))
 const typeLabel = computed(() => OPERATION_TYPE_LABELS[props.operationType] ?? props.operationType)
-const inFlight = computed(() => props.runtime?.in_flight_tasks ?? 0)
+// C-02：在途任务数取 RuntimeOut.in_flight_tasks 真实值；未上报（null/缺失）
+// 显式展示「未知」，禁止恒 0 误导操作者。
+const inFlight = computed<number | null>(() => {
+  const n = props.runtime?.in_flight_tasks
+  return typeof n === 'number' ? n : null
+})
 
 const impactText = computed(() => {
   switch (props.operationType)
@@ -96,8 +101,9 @@ defineExpose({
         {{ node.name }}（{{ node.host_label }}）
       </el-descriptions-item>
       <el-descriptions-item v-if="runtime" label="在途任务数">
-        <el-tag v-if="inFlight > 0" type="warning" size="small">{{ inFlight }} 个在途任务将被中断</el-tag>
-        <el-tag v-else type="success" size="small">0（无在途任务）</el-tag>
+        <el-tag v-if="inFlight !== null && inFlight > 0" type="warning" size="small">{{ inFlight }} 个在途任务将被中断</el-tag>
+        <el-tag v-else-if="inFlight === 0" type="success" size="small">0（无在途任务）</el-tag>
+        <el-tag v-else type="info" size="small">未知（后端未上报，请谨慎评估影响）</el-tag>
       </el-descriptions-item>
       <el-descriptions-item v-if="runtime" label="当前状态">
         {{ runtime.status }}

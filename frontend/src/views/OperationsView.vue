@@ -1,6 +1,9 @@
 <script setup lang="ts">
 /** UI-15 Job / 操作状态页：操作列表 + 详情（阶段事件时间线、逐 Runtime 结果、健康检查结论）；
- *  WebSocket 事件 + 有界轮询兜底；「未知」状态显式提示（OPS-005）。 */
+ *  WebSocket 事件 + 有界轮询兜底；「未知」状态显式提示（OPS-005）。
+ *  契约对齐（M-04）：GET /operations 仅 runtime_id/status/operation_type/page/page_size（无排序参数）；
+ *  OperationOut lean：requested_by/runtime_id/node_id（无 *_name/idempotency_key），
+ *  Runtime 名称由已加载列表 join 推导；status 安全查表。 */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { operationsApi } from '@/api/modules/operations'
@@ -10,7 +13,7 @@ import { useJobWatch } from '@/composables/useJobWatch'
 import { formatDateTime, formatDurationMs } from '@/utils/format'
 import {
   OPERATION_DISPLAY, OPERATION_TYPE_LABELS, isTerminalOperation,
-  isUncertainOperation, phaseLabel,
+  isUncertainOperation, operationDisplay, phaseLabel,
 } from '@/utils/stateMachine'
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
@@ -32,11 +35,16 @@ const list = useAsyncData<Page<Operation>>(
     runtime_id: runtimeFilter.value || undefined,
     status: statusFilter.value || undefined,
     operation_type: typeFilter.value || undefined,
-    sort_by: 'created_at', sort_order: 'desc',
   }),
   (p) => p.items.length === 0,
 )
 watch([runtimeFilter, statusFilter, typeFilter], () => { page.value = 1; void list.reload() })
+
+/** OperationOut 无 runtime_name：用已加载 Runtime 列表 join，回退 ID */
+function runtimeLabel(id: string | null | undefined): string {
+  if (!id) return '—'
+  return runtimes.value.find((r) => r.id === id)?.name ?? id
+}
 
 // --- 详情 -------------------------------------------------------------------
 const detailVisible = ref(false)
@@ -44,11 +52,19 @@ const detailId = ref<string | null>(null)
 const detailWatch = useJobWatch<Operation>(
   detailId,
   (id) => operationsApi.get(id),
-  (status) => isTerminalOperation(status as OperationStatus),
+  (status) => isTerminalOperation(status),
   'operation_progress',
 )
 const op = computed(() => detailWatch.data.value)
 const uncertain = computed(() => (op.value ? isUncertainOperation(op.value.status) : false))
+const healthyAfter = computed<boolean | null>(() => {
+  const h = op.value?.result?.healthy_after
+  return typeof h === 'boolean' ? h : null
+})
+const resultSummary = computed(() => {
+  const s = op.value?.result?.summary
+  return typeof s === 'string' ? s : ''
+})
 
 function openDetail(id: string): void {
   detailId.value = id
@@ -81,7 +97,6 @@ onMounted(async () => {
       </div>
       <el-button @click="list.reload()">刷新</el-button>
     </div>
-
     <div class="fa-toolbar">
       <el-select v-model="runtimeFilter" clearable filterable placeholder="按 Runtime" style="width: 200px">
         <el-option v-for="r in runtimes" :key="r.id" :label="r.name" :value="r.id" />
@@ -100,15 +115,20 @@ onMounted(async () => {
           <template #default="{ row }">{{ OPERATION_TYPE_LABELS[row.operation_type] ?? row.operation_type }}</template>
         </el-table-column>
         <el-table-column label="目标" min-width="150">
-          <template #default="{ row }">{{ row.runtime_name ?? row.node_name ?? '—' }}</template>
+          <template #default="{ row }">
+            <span v-if="row.runtime_id">{{ runtimeLabel(row.runtime_id) }}</span>
+            <span v-else class="fa-mono">{{ row.node_id ?? '—' }}</span>
+          </template>
         </el-table-column>
         <el-table-column label="状态" width="110">
-          <template #default="{ row }"><StatusTag :display="OPERATION_DISPLAY[row.status as OperationStatus]" /></template>
+          <template #default="{ row }"><StatusTag :display="operationDisplay(row.status)" /></template>
         </el-table-column>
         <el-table-column label="阶段" width="140">
           <template #default="{ row }">{{ phaseLabel(row.phase) }}</template>
         </el-table-column>
-        <el-table-column prop="requested_by_name" label="发起人" width="110" />
+        <el-table-column label="发起人" width="110">
+          <template #default="{ row }">{{ row.requested_by ?? '—' }}</template>
+        </el-table-column>
         <el-table-column label="创建时间" width="170">
           <template #default="{ row }">{{ formatDateTime(row.created_at) }}</template>
         </el-table-column>
@@ -142,17 +162,19 @@ onMounted(async () => {
           style="margin-bottom: 12px"
         />
         <div class="fa-toolbar">
-          <StatusTag :display="OPERATION_DISPLAY[op.status]" />
+          <StatusTag :display="operationDisplay(op.status)" />
           <span>{{ OPERATION_TYPE_LABELS[op.operation_type] ?? op.operation_type }}</span>
-          <span class="fa-muted">{{ op.runtime_name ?? op.node_name ?? '' }}</span>
+          <span class="fa-muted">{{ op.runtime_id ? runtimeLabel(op.runtime_id) : (op.node_id ?? '') }}</span>
           <el-tag v-if="detailWatch.polling.value" type="info" size="small">轮询中（{{ detailWatch.pollsUsed.value }}/150）</el-tag>
           <span class="fa-muted">耗时 {{ formatDurationMs(duration) }}</span>
         </div>
         <JobProgressPanel :operation-id="detailId" />
         <el-descriptions :column="2" border size="small" style="margin-top: 12px">
           <el-descriptions-item label="Job ID">{{ op.id }}</el-descriptions-item>
-          <el-descriptions-item label="幂等键">{{ op.idempotency_key }}</el-descriptions-item>
-          <el-descriptions-item label="发起人">{{ op.requested_by_name ?? '—' }}</el-descriptions-item>
+          <el-descriptions-item label="目标">
+            <span class="fa-mono">{{ op.runtime_id ?? op.node_id ?? '—' }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="发起人">{{ op.requested_by ?? '—' }}</el-descriptions-item>
           <el-descriptions-item label="创建时间">{{ formatDateTime(op.created_at) }}</el-descriptions-item>
           <el-descriptions-item label="开始时间">{{ formatDateTime(op.started_at) }}</el-descriptions-item>
           <el-descriptions-item label="结束时间">{{ formatDateTime(op.finished_at) }}</el-descriptions-item>
@@ -161,11 +183,11 @@ onMounted(async () => {
         </el-descriptions>
         <template v-if="op.result">
           <el-divider content-position="left">结果</el-divider>
-          <p>{{ op.result.summary }}</p>
-          <p v-if="op.result.healthy_after !== null">
+          <p v-if="resultSummary">{{ resultSummary }}</p>
+          <p v-if="healthyAfter !== null">
             <span class="fa-muted">操作后健康检查：</span>
-            <el-tag :type="op.result.healthy_after ? 'success' : 'danger'" size="small">
-              {{ op.result.healthy_after ? '通过' : '未通过' }}
+            <el-tag :type="healthyAfter ? 'success' : 'danger'" size="small">
+              {{ healthyAfter ? '通过' : '未通过' }}
             </el-tag>
           </p>
         </template>

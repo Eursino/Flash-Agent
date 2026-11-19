@@ -1,6 +1,12 @@
 <script setup lang="ts">
 /** UI-16 指标与日志：Runtime 级 TTFT/TTFV/总耗时 P95 趋势（表格 + 简易条形图）、
- *  采样口径说明；日志只读、已脱敏、纯文本渲染（绝不按 HTML 渲染，SEC-006）。 */
+ *  采样口径说明；日志只读、已脱敏、纯文本渲染（绝不按 HTML 渲染，SEC-006）。
+ *  契约对齐（M-07）：
+ *  - GET /runtimes/{id}/metrics 仅分页（Page<MetricOut>），无 hours/bucket_minutes 参数，
+ *    桶聚合由后端完成；sampling_note 为前端静态口径说明。
+ *  - GET /runtimes/{id}/logs 参数 limit/before/level（无分页/keyword）：
+ *    「加载更早」用 before=最早一条 ts 游标；关键字为当前批本地过滤。
+ *  - RuntimeLogOut：ts/level/message/source/operation_id（无 component/redacted 标志）。 */
 import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { observabilityApi } from '@/api/modules/observability'
@@ -9,15 +15,15 @@ import { errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime, formatDurationMs } from '@/utils/format'
 import PageState from '@/components/PageState.vue'
-import type { LogLevel, LogsResponse, MetricsResponse, RuntimeInfo } from '@/api/types'
+import type { LogEntry, LogLevel, LogsResponse, MetricSample, MetricsResponse, RuntimeInfo } from '@/api/types'
 
 const auth = useAuthStore()
 const canView = auth.hasPermission('metrics:read')
 
 const runtimes = ref<RuntimeInfo[]>([])
 const runtimeId = ref('')
-const hours = ref(24)
-const bucketMinutes = ref(60)
+const metricsPage = ref(1)
+const metricsPageSize = ref(50)
 
 // --- 指标 -------------------------------------------------------------------
 const metrics = ref<MetricsResponse | null>(null)
@@ -30,7 +36,7 @@ async function loadMetrics(): Promise<void> {
   metricsError.value = null
   try {
     metrics.value = await observabilityApi.metrics(runtimeId.value, {
-      hours: hours.value, bucket_minutes: bucketMinutes.value,
+      page: metricsPage.value, page_size: metricsPageSize.value,
     })
   } catch (e) {
     metricsError.value = errorMessage(e)
@@ -40,7 +46,7 @@ async function loadMetrics(): Promise<void> {
 }
 
 const maxP95 = computed(() => {
-  const samples = metrics.value?.samples ?? []
+  const samples: MetricSample[] = metrics.value?.items ?? []
   return Math.max(
     ...samples.map((s) => Math.max(s.ttft_p95_ms ?? 0, s.ttfv_p95_ms ?? 0, s.total_p95_ms ?? 0)),
     1,
@@ -58,19 +64,30 @@ const logsLoading = ref(false)
 const logsError = ref<string | null>(null)
 const logLevel = ref<LogLevel | ''>('')
 const logKeyword = ref('')
-const logPage = ref(1)
-const logPageSize = ref(50)
+const logLimit = ref(100)
+/** before 游标：加载更早一批（后端无分页，M-07） */
+const logBefore = ref<string | null>(null)
+const logHistory = ref<LogEntry[]>([])
 
-async function loadLogs(): Promise<void> {
+async function loadLogs(appendOlder = false): Promise<void> {
   if (!runtimeId.value) return
   logsLoading.value = true
   logsError.value = null
   try {
-    logs.value = await observabilityApi.logs(runtimeId.value, {
-      page: logPage.value, page_size: logPageSize.value,
+    const resp = await observabilityApi.logs(runtimeId.value, {
+      limit: logLimit.value,
+      before: appendOlder ? logBefore.value : null,
       level: logLevel.value || undefined,
-      keyword: logKeyword.value || undefined,
     })
+    if (appendOlder) {
+      logHistory.value = [...logHistory.value, ...resp.items]
+      logs.value = { ...resp, items: [...(logs.value?.items ?? []), ...resp.items] }
+    } else {
+      logHistory.value = resp.items
+      logs.value = resp
+    }
+    const oldest = resp.items.at(-1)
+    logBefore.value = oldest?.ts ?? null
   } catch (e) {
     logsError.value = errorMessage(e)
   } finally {
@@ -78,19 +95,30 @@ async function loadLogs(): Promise<void> {
   }
 }
 
+/** 关键字为当前已加载批次的本地过滤（后端 logs 无 keyword 参数） */
+const filteredLogs = computed(() => {
+  const items = logs.value?.items ?? []
+  const kw = logKeyword.value.trim().toLowerCase()
+  if (!kw) return items
+  return items.filter((e) => e.message.toLowerCase().includes(kw) || e.source.toLowerCase().includes(kw))
+})
+const hasOlder = computed(() => logBefore.value !== null && (logs.value?.items.length ?? 0) >= logLimit.value)
+
 const LEVEL_TAG: Record<LogLevel, 'info' | 'warning' | 'danger' | 'primary'> = {
   debug: 'info', info: 'primary', warn: 'warning', error: 'danger',
 }
 
 watch(runtimeId, () => {
-  logPage.value = 1
+  logBefore.value = null
+  logHistory.value = []
+  metricsPage.value = 1
   void loadMetrics()
   void loadLogs()
 })
-watch([logLevel], () => { logPage.value = 1; void loadLogs() })
+watch([logLevel, logLimit], () => { logBefore.value = null; void loadLogs() })
 
 function searchLogs(): void {
-  logPage.value = 1
+  logBefore.value = null
   void loadLogs()
 }
 
@@ -120,24 +148,20 @@ onMounted(async () => {
         <el-select v-model="runtimeId" filterable placeholder="选择 Runtime" style="width: 240px">
           <el-option v-for="r in runtimes" :key="r.id" :label="r.name" :value="r.id" />
         </el-select>
-        <el-select v-model="hours" style="width: 130px" @change="loadMetrics">
-          <el-option :label="'近 6 小时'" :value="6" />
-          <el-option :label="'近 24 小时'" :value="24" />
-          <el-option :label="'近 7 天'" :value="168" />
-        </el-select>
-        <el-select v-model="bucketMinutes" style="width: 130px" @change="loadMetrics">
-          <el-option :label="'5 分钟桶'" :value="5" />
-          <el-option :label="'1 小时桶'" :value="60" />
-        </el-select>
         <el-button @click="loadMetrics(); loadLogs()">刷新</el-button>
       </div>
 
       <el-card class="fa-card" style="margin-bottom: 16px">
         <template #header>性能指标（P95）</template>
-        <PageState :loading="metricsLoading" :error="metricsError" :empty="(metrics?.samples.length ?? 0) === 0" empty-text="该时间段暂无采样数据" @retry="loadMetrics">
+        <PageState :loading="metricsLoading" :error="metricsError" :empty="(metrics?.items.length ?? 0) === 0" empty-text="该时间段暂无采样数据" @retry="loadMetrics">
           <template v-if="metrics">
-            <el-alert type="info" :title="metrics.sampling_note" :closable="false" style="margin-bottom: 12px" />
-            <el-table :data="metrics.samples" size="small" border max-height="360">
+            <el-alert
+              type="info"
+              title="采样口径：P95 由后端按时间桶聚合（前端仅分页展示）；TTFT=首 token 延迟，TTFV=首可见输出延迟，总耗时含工具调用。"
+              :closable="false"
+              style="margin-bottom: 12px"
+            />
+            <el-table :data="metrics.items" size="small" border max-height="360">
               <el-table-column label="时间桶" width="170">
                 <template #default="{ row }">{{ formatDateTime(row.bucket_start) }}</template>
               </el-table-column>
@@ -177,6 +201,16 @@ onMounted(async () => {
                 </template>
               </el-table-column>
             </el-table>
+            <el-pagination
+              v-model:current-page="metricsPage"
+              v-model:page-size="metricsPageSize"
+              :total="metrics.total"
+              :page-sizes="[20, 50, 100]"
+              layout="total, sizes, prev, pager, next"
+              style="margin-top: 12px; justify-content: flex-end"
+              @current-change="loadMetrics()"
+              @size-change="metricsPage = 1; loadMetrics()"
+            />
           </template>
         </PageState>
       </el-card>
@@ -185,7 +219,7 @@ onMounted(async () => {
         <template #header>
           <div style="display: flex; justify-content: space-between; align-items: center">
             <span>运行日志</span>
-            <el-tag v-if="logs?.redacted" type="success" size="small">已脱敏</el-tag>
+            <el-tag type="info" size="small">只读 · 纯文本渲染（SEC-006）</el-tag>
           </div>
         </template>
         <div class="fa-toolbar">
@@ -195,28 +229,29 @@ onMounted(async () => {
             <el-option label="warn" value="warn" />
             <el-option label="error" value="error" />
           </el-select>
-          <el-input v-model="logKeyword" placeholder="关键字过滤" style="width: 240px" clearable @keyup.enter="searchLogs" />
+          <el-select v-model="logLimit" style="width: 130px">
+            <el-option :label="'最近 50 条'" :value="50" />
+            <el-option :label="'最近 100 条'" :value="100" />
+            <el-option :label="'最近 200 条'" :value="200" />
+          </el-select>
+          <el-input v-model="logKeyword" placeholder="关键字过滤（当前批）" style="width: 240px" clearable @keyup.enter="searchLogs" />
           <el-button @click="searchLogs">搜索</el-button>
         </div>
-        <PageState :loading="logsLoading" :error="logsError" :empty="(logs?.items.length ?? 0) === 0" empty-text="暂无日志" @retry="loadLogs">
+        <PageState :loading="logsLoading" :error="logsError" :empty="filteredLogs.length === 0" empty-text="暂无日志" @retry="loadLogs()">
           <template v-if="logs">
             <div class="fa-mono" style="font-size: 12px; max-height: 420px; overflow: auto; background: var(--el-fill-color-lighter); border-radius: 6px; padding: 12px">
-              <div v-for="(entry, i) in logs.items" :key="i" style="margin-bottom: 4px; display: flex; gap: 8px">
+              <div v-for="(entry, i) in filteredLogs" :key="i" style="margin-bottom: 4px; display: flex; gap: 8px">
                 <span class="fa-muted" style="white-space: nowrap">{{ formatDateTime(entry.ts) }}</span>
                 <el-tag :type="LEVEL_TAG[entry.level]" size="small" style="flex-shrink: 0">{{ entry.level }}</el-tag>
-                <span class="fa-muted" style="flex-shrink: 0">[{{ entry.component }}]</span>
+                <span class="fa-muted" style="flex-shrink: 0">[{{ entry.source }}]</span>
                 <!-- 纯文本插值渲染：日志内容绝不按 HTML 解析（SEC-006） -->
                 <span style="word-break: break-all">{{ entry.message }}</span>
               </div>
             </div>
-            <el-pagination
-              v-model:current-page="logPage"
-              v-model:page-size="logPageSize"
-              :total="logs.total"
-              layout="total, prev, pager, next"
-              style="margin-top: 12px; justify-content: flex-end"
-              @current-change="loadLogs"
-            />
+            <div style="margin-top: 12px; display: flex; justify-content: flex-end; gap: 8px; align-items: center">
+              <span class="fa-muted">已加载 {{ logs.items.length }} 条</span>
+              <el-button v-if="hasOlder" :loading="logsLoading" @click="loadLogs(true)">加载更早</el-button>
+            </div>
           </template>
         </PageState>
       </el-card>

@@ -158,8 +158,9 @@ export function canTransition<T extends string>(
   return (transitions[from] ?? []).includes(to)
 }
 
-export function isTerminalOperation(status: OperationStatus): boolean {
-  return OPERATION_TERMINAL.includes(status)
+/** 后端 OperationOut.status 为自由 string（非枚举），入参放宽避免越界（M-04） */
+export function isTerminalOperation(status: string): boolean {
+  return (OPERATION_TERMINAL as readonly string[]).includes(status)
 }
 
 export function isTerminalTest(status: TestStatus): boolean {
@@ -167,7 +168,7 @@ export function isTerminalTest(status: TestStatus): boolean {
 }
 
 /** 操作是否处于“不确定”状态（OPS-007：不得显示为成功） */
-export function isUncertainOperation(status: OperationStatus): boolean {
+export function isUncertainOperation(status: string): boolean {
   return status === 'unknown' || status === 'reconcile_required'
 }
 
@@ -192,4 +193,30 @@ export const OPERATION_PHASE_LABELS: Record<string, string> = {
 
 export function phaseLabel(phase: string): string {
   return OPERATION_PHASE_LABELS[phase] ?? phase
+}
+
+// --- lean 契约安全展示（M-04）------------------------------------------------
+// 后端 Out 的 status/config_status 为自由 string（非枚举），展示层一律经
+// 安全查表：未知值原样展示 + info 标签，禁止 Record<枚举> 直接索引越界。
+
+const UNKNOWN_DISPLAY: StatusDisplay = { label: '未知', tag: 'info' }
+
+export function deviceStatusDisplay(status: string | null | undefined): StatusDisplay {
+  if (!status) return UNKNOWN_DISPLAY
+  return DEVICE_STATUS_DISPLAY[status as DeviceStatus] ?? { label: status, tag: 'info' }
+}
+
+export function reconcileDisplay(status: string | null | undefined): StatusDisplay {
+  if (!status) return UNKNOWN_DISPLAY
+  return RECONCILE_DISPLAY[status as ReconcileStatus] ?? { label: status, tag: 'info' }
+}
+
+export function operationDisplay(status: string | null | undefined): StatusDisplay {
+  if (!status) return UNKNOWN_DISPLAY
+  return OPERATION_DISPLAY[status as OperationStatus] ?? { label: status, tag: 'info' }
+}
+
+export function testDisplay(status: string | null | undefined): StatusDisplay {
+  if (!status) return UNKNOWN_DISPLAY
+  return TEST_DISPLAY[status as TestStatus] ?? { label: status, tag: 'info' }
 }

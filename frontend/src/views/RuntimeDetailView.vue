@@ -1,315 +1,351 @@
 <script setup lang="ts">
-/**
- * UI-04 Runtime 详情：状态/能力/版本/组件健康 + 配置期望/实际差异 + 三级继承来源。
- * 重启等危险操作 → 确认对话框 → Job 跟踪页。
+/** UI-04 Runtime 详情：概览 / 配置（diff + 三级继承有效配置）/ 最近操作 / 重启
+ * 契约对齐（M-04/B-04/M-06）：
+ * - RuntimeOut lean：无 node_name/tags/components/版本号；node 展示 node_id，
+ *   版本展示 ID 短码（完整 ID tooltip），组件健康后端未上报 → 显式「未上报」。
+ * - diff → DiffOut{left,right,changes}：left/right 为 applied/desired 版本 ID，
+ *   changes.entries 为 JsonDiffEntry[]（自由 dict 窄化取值）。
+ * - effective → EffectiveConfigOut{body,layers,runtime_id,sha256}：
+ *   layers 为三级继承层（scope_type/name/version_no），body 为生效配置 dict。
+ * - 重启负载 → OperationCreate{operation_type,params}（B-04）。
+ * - status/config_status 为自由 string：经 stateMachine 安全查表展示。
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { runtimesApi } from '@/api/modules/runtimes'
 import { operationsApi } from '@/api/modules/operations'
-import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
+import { errorMessage } from '@/composables/useAsyncData'
+import { formatDateTime, shortSha } from '@/utils/format'
+import { formatDiffValue, type JsonDiffEntry } from '@/utils/diff'
 import {
-  DEVICE_STATUS_DISPLAY,
-  RECONCILE_DISPLAY,
-  OPERATION_DISPLAY,
   OPERATION_TYPE_LABELS,
+  deviceStatusDisplay,
+  operationDisplay,
+  reconcileDisplay,
 } from '@/utils/stateMachine'
-import { formatDateTime, formatNumber, newIdempotencyKey, shortSha } from '@/utils/format'
-import { formatDiffValue } from '@/utils/diff'
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import OperationConfirmDialog from '@/components/OperationConfirmDialog.vue'
-import type {
-  ComponentHealth,
-  ConfigSource,
-  EffectiveConfig,
-  Operation,
-  OperationStatus,
-  Page,
-  RuntimeConfigDiff,
-  RuntimeInfo,
-} from '@/api/types'
+import type { ConfigSource, EffectiveConfig, Operation, RuntimeConfigDiff, RuntimeInfo } from '@/api/types'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const runtimeId = computed(() => String(route.params.id ?? ''))
+const canOperate = auth.hasPermission('operations:execute')
 
-const runtime = useAsyncData<RuntimeInfo>(() => runtimesApi.get(runtimeId.value))
-const diff = useAsyncData<RuntimeConfigDiff>(() => runtimesApi.configDiff(runtimeId.value))
-const effective = useAsyncData<EffectiveConfig>(() => runtimesApi.effectiveConfig(runtimeId.value))
-const history = useAsyncData<Page<Operation>>(() =>
-  operationsApi.list({ runtime_id: runtimeId.value, page_size: 10 }),
-)
+const runtime = ref<RuntimeInfo | null>(null)
+const loading = ref(true)
+const loadError = ref('')
+const loadErrorCode = ref<string | null>(null)
+const operations = ref<Operation[]>([])
 
-const tab = ref('overview')
+const activeTab = ref('overview')
+const diff = ref<RuntimeConfigDiff | null>(null)
+const diffLoading = ref(false)
+const effective = ref<EffectiveConfig | null>(null)
+const effectiveLoading = ref(false)
 
-async function loadAll(): Promise<void> {
-  await Promise.all([runtime.reload(), diff.reload(), effective.reload(), history.reload()])
-}
-onMounted(loadAll)
-watch(runtimeId, loadAll)
+/** DiffOut.changes 为自由 dict：按约定窄化 entries（非法形状 → 空列表，不虚构） */
+const diffEntries = computed<JsonDiffEntry[]>(() => {
+  const raw = diff.value?.changes?.entries
+  if (!Array.isArray(raw)) return []
+  return raw.filter(
+    (e): e is JsonDiffEntry =>
+      typeof e === 'object' && e !== null
+      && typeof (e as JsonDiffEntry).path === 'string'
+      && ['added', 'removed', 'changed', 'unchanged'].includes((e as JsonDiffEntry).type),
+  )
+})
 
-const COMPONENT_LABEL: Record<ComponentHealth, string> = {
-  ok: '正常',
-  degraded: '降级',
-  down: '不可用',
-  unknown: '未知',
-}
-const COMPONENT_TAG: Record<ComponentHealth, 'success' | 'warning' | 'danger' | 'info'> = {
-  ok: 'success',
-  degraded: 'warning',
-  down: 'danger',
-  unknown: 'info',
-}
-const SOURCE_LABEL: Record<ConfigSource, string> = {
-  company_default: '公司默认',
-  group_template: '组模板',
-  runtime_override: 'Runtime 覆盖',
-}
-const SOURCE_TAG: Record<ConfigSource, 'info' | 'primary' | 'warning'> = {
-  company_default: 'info',
-  group_template: 'primary',
-  runtime_override: 'warning',
-}
+/** 生效配置 body 扁平化为 path → 值（三级继承结果展示） */
+const effectiveRows = computed(() => {
+  const body = effective.value?.body ?? {}
+  const rows: { path: string; value: string }[] = []
+  const walk = (v: unknown, base: string): void => {
+    if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
+      for (const [k, val] of Object.entries(v)) walk(val, base ? `${base}.${k}` : k)
+      return
+    }
+    rows.push({ path: base, value: formatDiffValue(v) })
+  }
+  walk(body, '')
+  return rows
+})
 
-// --- 重启 ---
-const confirmVisible = ref(false)
-async function onRestart(payload: { reason: string; grace_period_seconds: number }): Promise<void> {
+async function load(): Promise<void> {
+  loading.value = true
+  loadError.value = ''
   try {
-    const op = await operationsApi.createForRuntime(
-      runtimeId.value,
-      {
-        type: 'restart',
-        reason: payload.reason,
-        grace_period_seconds: payload.grace_period_seconds,
-        require_healthy_after: true,
-      },
-      { idempotencyKey: newIdempotencyKey() },
-    )
+    runtime.value = await runtimesApi.get(runtimeId.value)
+    const ops = await operationsApi.list({ runtime_id: runtimeId.value, page_size: 10 })
+    operations.value = ops.items
+  } catch (e) {
+    loadError.value = errorMessage(e)
+    loadErrorCode.value = (e as { code?: string }).code ?? null
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadDiff(): Promise<void> {
+  diffLoading.value = true
+  try {
+    diff.value = await runtimesApi.configDiff(runtimeId.value)
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    diffLoading.value = false
+  }
+}
+
+async function loadEffective(): Promise<void> {
+  effectiveLoading.value = true
+  try {
+    effective.value = await runtimesApi.effectiveConfig(runtimeId.value)
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    effectiveLoading.value = false
+  }
+}
+
+function onTabChange(tab: string | number): void {
+  if (tab === 'config' && !diff.value && !diffLoading.value) {
+    void loadDiff()
+    void loadEffective()
+  }
+}
+
+// --- 重启（§6.3：确认框展示在途任务数，原因必填，二次确认） -------------------
+const confirmVisible = ref(false)
+
+async function onRestartConfirmed(payload: { reason: string; grace_period_seconds: number }): Promise<void> {
+  try {
+    // OperationCreate{operation_type, params}（B-04：扁平字段后端不识别）
+    const op = await operationsApi.createForRuntime(runtimeId.value, {
+      operation_type: 'restart',
+      params: { ...payload, require_healthy_after: true },
+    })
     confirmVisible.value = false
-    ElMessage.success('重启 Job 已创建，跳转跟踪直至健康检查通过')
-    void router.push(`/operations?job=${op.id}`)
+    ElMessage.success('重启任务已创建')
+    void router.push({ name: 'job-progress', params: { id: op.id } })
   } catch (e) {
     ElMessage.error(errorMessage(e))
   }
 }
+
+const SOURCE_LABEL: Record<ConfigSource, string> = {
+  global: '公司默认',
+  runtime_group: '组模板',
+  runtime: 'Runtime 覆盖',
+  effective: '生效',
+}
+const DIFF_TYPE_LABEL: Record<string, { label: string; tag: 'success' | 'danger' | 'warning' | 'info' }> = {
+  added: { label: '新增', tag: 'success' },
+  removed: { label: '移除', tag: 'danger' },
+  changed: { label: '变更', tag: 'warning' },
+  unchanged: { label: '未变', tag: 'info' },
+}
+
+onMounted(load)
 </script>
 
 <template>
   <div class="fa-page">
-    <PageState :loading="runtime.loading.value" :error="runtime.error.value" @retry="runtime.reload()">
-      <template v-if="runtime.data.value">
-        <div class="fa-page-header">
-          <div>
-            <h2 class="fa-page-title">
-              {{ runtime.data.value.name }}
-              <StatusTag :display="DEVICE_STATUS_DISPLAY[runtime.data.value.status]" />
-            </h2>
-            <p class="fa-page-desc">
-              {{ runtime.data.value.id }} · Node：{{ runtime.data.value.node_name ?? '未绑定' }} ·
-              运行时版本 {{ runtime.data.value.runtime_version }}
-            </p>
-          </div>
-          <div class="rd-actions">
-            <el-button @click="router.push(`/tests?runtime=${runtimeId}`)">发起测试</el-button>
-            <el-button @click="router.push(`/metrics-logs?runtime=${runtimeId}`)">指标 / 日志</el-button>
-            <el-button @click="router.push('/config-publish')">配置发布</el-button>
-            <el-button
-              v-if="auth.hasPermission('runtimes:operate') && runtime.data.value.status !== 'revoked'"
-              type="warning"
-              @click="confirmVisible = true"
-            >
-              重启
-            </el-button>
-          </div>
-        </div>
+    <div class="fa-page-header">
+      <div>
+        <h2 class="fa-page-title">
+          <el-button link @click="router.push({ name: 'runtimes' })">←</el-button>
+          {{ runtime?.name ?? 'Runtime 详情' }}
+          <StatusTag v-if="runtime" :display="deviceStatusDisplay(runtime.status)" />
+        </h2>
+        <p class="fa-page-desc fa-mono">{{ runtimeId }}</p>
+      </div>
+      <div class="fa-toolbar">
+        <el-button @click="router.push({ name: 'runtime-metrics', params: { id: runtimeId } })">指标与日志</el-button>
+        <el-button
+          v-if="canOperate"
+          type="danger"
+          :disabled="!runtime || runtime.status === 'revoked'"
+          @click="confirmVisible = true"
+        >
+          重启 Runtime
+        </el-button>
+      </div>
+    </div>
 
-        <el-tabs v-model="tab">
-          <el-tab-pane label="概览" name="overview">
-            <el-descriptions :column="2" border>
-              <el-descriptions-item label="期望版本">
-                v{{ runtime.data.value.desired_version_no ?? '—' }}
-                <span class="rd-sha">{{ shortSha(runtime.data.value.effective_config_sha256) }}</span>
-              </el-descriptions-item>
-              <el-descriptions-item label="实际版本">
-                v{{ runtime.data.value.applied_version_no ?? '—' }}
-              </el-descriptions-item>
-              <el-descriptions-item label="Last Good 版本">
-                {{ runtime.data.value.last_good_version_id ? shortSha(runtime.data.value.last_good_version_id) : '—' }}
-              </el-descriptions-item>
-              <el-descriptions-item label="在途任务">
-                {{ formatNumber(runtime.data.value.in_flight_tasks) }}
-              </el-descriptions-item>
-              <el-descriptions-item label="能力">
-                <el-tag v-for="c in runtime.data.value.capabilities" :key="c" size="small" class="rd-cap">{{ c }}</el-tag>
-              </el-descriptions-item>
-              <el-descriptions-item label="标签">
-                <el-tag v-for="t in runtime.data.value.tags" :key="t" size="small" type="info" class="rd-cap">{{ t }}</el-tag>
-                <span v-if="runtime.data.value.tags.length === 0">—</span>
-              </el-descriptions-item>
-              <el-descriptions-item label="Last Seen">{{ formatDateTime(runtime.data.value.last_seen_at) }}</el-descriptions-item>
-              <el-descriptions-item label="创建时间">{{ formatDateTime(runtime.data.value.created_at) }}</el-descriptions-item>
-            </el-descriptions>
-
-            <h4 class="rd-subtitle">组件健康（模型 / Channel / MCP）</h4>
-            <div class="rd-components">
-              <div v-for="(health, key) in runtime.data.value.components" :key="key" class="rd-component">
-                <span class="rd-component-name">{{ key === 'provider' ? '模型 Provider' : key === 'channel' ? '企微 Channel' : 'MCP' }}</span>
-                <el-tag :type="COMPONENT_TAG[health]" size="small">{{ COMPONENT_LABEL[health] }}</el-tag>
-              </div>
-            </div>
-          </el-tab-pane>
-
-          <el-tab-pane label="配置差异（期望 / 实际）" name="diff">
-            <PageState :loading="diff.loading.value" :error="diff.error.value" @retry="diff.reload()">
-              <template v-if="diff.data.value">
-                <div class="rd-diff-head">
-                  <StatusTag :display="RECONCILE_DISPLAY[diff.data.value.reconcile_status]" />
-                  <span>期望：{{ diff.data.value.desired ? `v${diff.data.value.desired.version_no}` : '无' }}</span>
-                  <span>实际：{{ diff.data.value.applied ? `v${diff.data.value.applied.version_no}` : '无' }}</span>
-                  <span>Last Good：{{ diff.data.value.last_good ? `v${diff.data.value.last_good.version_no}` : '无' }}</span>
-                  <el-tag v-if="diff.data.value.last_error_code" type="danger" size="small">
-                    {{ diff.data.value.last_error_code }}
-                  </el-tag>
-                </div>
-                <el-alert
-                  v-if="diff.data.value.field_diffs.length === 0"
-                  type="success"
-                  :closable="false"
-                  show-icon
-                >
-                  期望配置与实际配置一致，无漂移字段。
-                </el-alert>
-                <el-table v-else :data="diff.data.value.field_diffs" border size="small">
-                  <el-table-column prop="path" label="字段路径" min-width="220" />
-                  <el-table-column label="期望值（desired）" min-width="180">
-                    <template #default="{ row }"><code>{{ formatDiffValue(row.desired) }}</code></template>
-                  </el-table-column>
-                  <el-table-column label="实际值（applied）" min-width="180">
-                    <template #default="{ row }"><code>{{ formatDiffValue(row.applied) }}</code></template>
-                  </el-table-column>
-                </el-table>
+    <PageState :loading="loading" :error="loadError" :error-code="loadErrorCode" @retry="load">
+      <el-tabs v-model="activeTab" @tab-change="onTabChange">
+        <!-- 概览 -->
+        <el-tab-pane label="概览" name="overview">
+          <el-descriptions v-if="runtime" :column="2" border>
+            <el-descriptions-item label="所属 Node">
+              <span class="fa-mono">{{ runtime.node_id ?? '—（未绑定）' }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="Runtime 版本">
+              {{ runtime.runtime_version || '—' }}
+              <span v-if="runtime.protocol_version" class="fa-muted">（协议 {{ runtime.protocol_version }}）</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="期望版本">
+              <el-tooltip v-if="runtime.desired_version_id" :content="runtime.desired_version_id" placement="top">
+                <span class="fa-mono">{{ shortSha(runtime.desired_version_id) }}</span>
+              </el-tooltip>
+              <span v-else>—</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="已应用版本">
+              <el-tooltip v-if="runtime.applied_version_id" :content="runtime.applied_version_id" placement="top">
+                <span class="fa-mono">{{ shortSha(runtime.applied_version_id) }}</span>
+              </el-tooltip>
+              <span v-else>—</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="配置状态">
+              <StatusTag :display="reconcileDisplay(runtime.config_status)" />
+            </el-descriptions-item>
+            <el-descriptions-item label="在途任务数">{{ runtime.in_flight_tasks }}</el-descriptions-item>
+            <el-descriptions-item label="有效配置 SHA-256">
+              <span class="fa-mono">{{ shortSha(runtime.effective_config_sha256) }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="最近心跳">{{ formatDateTime(runtime.last_seen_at) }}</el-descriptions-item>
+            <el-descriptions-item label="能力">
+              <template v-if="(runtime.capabilities ?? []).length > 0">
+                <el-tag v-for="c in runtime.capabilities ?? []" :key="c" size="small" class="rt-tag">{{ c }}</el-tag>
               </template>
-            </PageState>
-          </el-tab-pane>
+              <span v-else class="fa-muted">未上报</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="所属分组">
+              <template v-if="(runtime.group_ids ?? []).length > 0">
+                <el-tag v-for="g in runtime.group_ids ?? []" :key="g" size="small" type="info" class="rt-tag">{{ g }}</el-tag>
+              </template>
+              <span v-else class="fa-muted">—</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="创建时间">{{ formatDateTime(runtime.created_at) }}</el-descriptions-item>
+            <el-descriptions-item label="更新时间">{{ formatDateTime(runtime.updated_at) }}</el-descriptions-item>
+          </el-descriptions>
 
-          <el-tab-pane label="生效配置（三级继承来源）" name="effective">
-            <PageState
-              :loading="effective.loading.value"
-              :error="effective.error.value"
-              :empty="(effective.data.value?.entries.length ?? 0) === 0"
-              @retry="effective.reload()"
-            >
-              <el-alert type="info" :closable="false" class="rd-source-tip">
-                config source 继承规则：公司默认 → 组模板 → Runtime 覆盖（后者覆盖前者同名字段）。
+          <h3 class="rt-section-title">组件健康（模型 / Channel / MCP）</h3>
+          <!-- M-04：RuntimeOut/RuntimeStateOut 均无 components 字段，后端未上报 → 显式提示，禁止虚构 -->
+          <el-alert type="info" :closable="false" show-icon>
+            组件健康明细后端未上报（RuntimeOut 不含 components 字段）；待后端补充后自动展示，当前仅整体状态与配置对账状态可用。
+          </el-alert>
+        </el-tab-pane>
+
+        <!-- 配置：desired/applied diff + 三级继承有效配置 -->
+        <el-tab-pane label="配置" name="config">
+          <h3 class="rt-section-title">desired / applied 差异</h3>
+          <div v-loading="diffLoading">
+            <template v-if="diff">
+              <p class="fa-muted">
+                左（已应用）：<span class="fa-mono">{{ diff.left ? shortSha(diff.left) : '—' }}</span>
+                → 右（期望）：<span class="fa-mono">{{ diff.right ? shortSha(diff.right) : '—' }}</span>
+              </p>
+              <el-alert v-if="diffEntries.length === 0" type="success" :closable="false">
+                期望配置与已应用配置一致，无差异。
               </el-alert>
-              <el-table :data="effective.data.value?.entries ?? []" border size="small">
-                <el-table-column prop="path" label="字段路径" min-width="220" />
-                <el-table-column label="生效值" min-width="180">
-                  <template #default="{ row }"><code>{{ formatDiffValue(row.value) }}</code></template>
+              <el-table v-else :data="diffEntries" stripe>
+                <el-table-column prop="path" label="字段路径" min-width="220">
+                  <template #default="{ row }"><span class="fa-mono">{{ row.path }}</span></template>
                 </el-table-column>
-                <el-table-column label="来源（config source）" width="150">
+                <el-table-column label="变更" width="90">
                   <template #default="{ row }">
-                    <el-tag :type="SOURCE_TAG[row.source as ConfigSource]" size="small">
-                      {{ SOURCE_LABEL[row.source as ConfigSource] }}
+                    <el-tag :type="(DIFF_TYPE_LABEL[row.type]?.tag ?? 'info')" size="small">
+                      {{ DIFF_TYPE_LABEL[row.type]?.label ?? row.type }}
                     </el-tag>
                   </template>
                 </el-table-column>
-                <el-table-column prop="source_name" label="来源名称" min-width="140" />
-                <el-table-column label="来源版本" width="90">
-                  <template #default="{ row }">{{ row.source_version_no !== null ? `v${row.source_version_no}` : '—' }}</template>
+                <el-table-column label="已应用值" min-width="180">
+                  <template #default="{ row }"><span class="fa-mono">{{ formatDiffValue(row.oldValue) }}</span></template>
+                </el-table-column>
+                <el-table-column label="期望值" min-width="180">
+                  <template #default="{ row }"><span class="fa-mono">{{ formatDiffValue(row.newValue) }}</span></template>
                 </el-table-column>
               </el-table>
-            </PageState>
-          </el-tab-pane>
+            </template>
+            <el-empty v-else-if="!diffLoading" description="差异加载失败或暂无数据" />
+          </div>
 
-          <el-tab-pane label="操作历史" name="history">
-            <PageState
-              :loading="history.loading.value"
-              :error="history.error.value"
-              :empty="(history.data.value?.items.length ?? 0) === 0"
-              empty-text="暂无操作记录"
-              @retry="history.reload()"
-            >
-              <el-table :data="history.data.value?.items ?? []" border size="small">
-                <el-table-column label="类型" width="110">
-                  <template #default="{ row }">{{ OPERATION_TYPE_LABELS[row.operation_type] ?? row.operation_type }}</template>
+          <h3 class="rt-section-title">三级继承有效配置</h3>
+          <div v-loading="effectiveLoading">
+            <template v-if="effective">
+              <p class="fa-muted">
+                生效配置 SHA-256：<span class="fa-mono">{{ shortSha(effective.sha256) }}</span>
+              </p>
+              <el-table :data="effective.layers" stripe size="small" style="margin-bottom: 12px">
+                <el-table-column label="继承层" width="140">
+                  <template #default="{ row }">{{ SOURCE_LABEL[(row.scope_type as ConfigSource)] ?? row.scope_type }}</template>
                 </el-table-column>
-                <el-table-column label="状态" width="100">
-                  <template #default="{ row }"><StatusTag :display="OPERATION_DISPLAY[(row.status as OperationStatus)]" /></template>
+                <el-table-column prop="name" label="配置名称" min-width="160" />
+                <el-table-column label="版本" width="100">
+                  <template #default="{ row }">{{ row.version_no !== null ? `v${row.version_no}` : '—' }}</template>
                 </el-table-column>
-                <el-table-column prop="requested_by_name" label="发起人" width="120" />
-                <el-table-column prop="created_at" label="时间" width="170">
-                  <template #default="{ row }">{{ formatDateTime(row.created_at) }}</template>
-                </el-table-column>
-                <el-table-column label="操作" width="100">
-                  <template #default="{ row }">
-                    <el-button link type="primary" size="small" @click="router.push(`/operations?job=${row.id}`)">
-                      查看 Job
-                    </el-button>
-                  </template>
+                <el-table-column label="作用域 ID" min-width="160">
+                  <template #default="{ row }"><span class="fa-mono">{{ row.scope_id }}</span></template>
                 </el-table-column>
               </el-table>
-            </PageState>
-          </el-tab-pane>
-        </el-tabs>
-      </template>
+              <el-table :data="effectiveRows" stripe size="small">
+                <el-table-column prop="path" label="字段路径" min-width="240">
+                  <template #default="{ row }"><span class="fa-mono">{{ row.path }}</span></template>
+                </el-table-column>
+                <el-table-column prop="value" label="生效值" min-width="240">
+                  <template #default="{ row }"><span class="fa-mono">{{ row.value }}</span></template>
+                </el-table-column>
+              </el-table>
+            </template>
+            <el-empty v-else-if="!effectiveLoading" description="有效配置加载失败或暂无数据" />
+          </div>
+        </el-tab-pane>
+
+        <!-- 最近操作 -->
+        <el-tab-pane label="最近操作" name="operations">
+          <el-table :data="operations" stripe>
+            <el-table-column label="类型" width="120">
+              <template #default="{ row }">{{ OPERATION_TYPE_LABELS[row.operation_type] ?? row.operation_type }}</template>
+            </el-table-column>
+            <el-table-column label="状态" width="110">
+              <template #default="{ row }"><StatusTag :display="operationDisplay(row.status)" /></template>
+            </el-table-column>
+            <el-table-column label="发起人" width="140">
+              <template #default="{ row }">{{ row.requested_by ?? '—' }}</template>
+            </el-table-column>
+            <el-table-column label="创建时间" width="170">
+              <template #default="{ row }">{{ formatDateTime(row.created_at) }}</template>
+            </el-table-column>
+            <el-table-column label="错误" min-width="200">
+              <template #default="{ row }">
+                <span v-if="row.error_code" class="fa-mono">{{ row.error_code }} {{ row.error_message ?? '' }}</span>
+                <span v-else>—</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="" width="90">
+              <template #default="{ row }">
+                <el-button link type="primary" @click="router.push({ name: 'job-progress', params: { id: row.id } })">
+                  详情
+                </el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+      </el-tabs>
     </PageState>
 
     <OperationConfirmDialog
       v-model="confirmVisible"
       operation-type="restart"
-      :runtime="runtime.data.value"
+      :runtime="runtime"
       :node="null"
-      @confirm="onRestart"
+      @confirm="onRestartConfirmed"
     />
   </div>
 </template>
 
 <style scoped lang="scss">
-.rd-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+.rt-section-title {
+  margin: 20px 0 12px;
+  font-size: 15px;
 }
-.rd-sha {
-  margin-left: 8px;
-  color: var(--fa-text-secondary);
-  font-size: 12px;
-}
-.rd-cap {
-  margin-right: 4px;
-}
-.rd-subtitle {
-  margin: 16px 0 8px;
-}
-.rd-components {
-  display: flex;
-  gap: 24px;
-}
-.rd-component {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: #fff;
-  border: 1px solid var(--fa-border);
-  border-radius: 8px;
-  padding: 10px 16px;
-}
-.rd-component-name {
-  font-weight: 600;
-}
-.rd-diff-head {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-bottom: 12px;
-  flex-wrap: wrap;
-}
-.rd-source-tip {
-  margin-bottom: 10px;
+.rt-tag {
+  margin-right: 6px;
 }
 </style>
