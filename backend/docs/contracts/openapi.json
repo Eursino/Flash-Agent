@@ -85,8 +85,28 @@
             "title": "Profile Id",
             "type": "string"
           },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
           "sha256": {
             "title": "Sha256",
+            "type": "string"
+          },
+          "status": {
+            "default": "draft",
+            "enum": [
+              "draft",
+              "published"
+            ],
+            "title": "Status",
             "type": "string"
           },
           "version": {
@@ -123,13 +143,62 @@
             ],
             "title": "Actor Id"
           },
+          "actor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Name"
+          },
           "actor_type": {
             "title": "Actor Type",
             "type": "string"
           },
+          "after_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Sha256"
+          },
+          "before_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Sha256"
+          },
+          "chain_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chain Hash"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "title": "Detail",
+            "type": "object"
           },
           "id": {
             "title": "Id",
@@ -149,6 +218,17 @@
           "outcome": {
             "title": "Outcome",
             "type": "string"
+          },
+          "prev_chain_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Chain Hash"
           },
           "request_id": {
             "anyOf": [
@@ -1114,6 +1194,11 @@
             ],
             "title": "Created By"
           },
+          "etag": {
+            "default": "",
+            "title": "Etag",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -1171,6 +1256,37 @@
           "body"
         ],
         "title": "ConfigVersionOut",
+        "type": "object"
+      },
+      "ConfigVersionPatch": {
+        "description": "草稿编辑（M-08）：只允许改 body / change_summary，且仅限 draft。",
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "change_summary": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Summary"
+          }
+        },
+        "title": "ConfigVersionPatch",
         "type": "object"
       },
       "DataEnvelope_ArtifactOut_": {
@@ -2495,6 +2611,13 @@
       },
       "NodeOut": {
         "properties": {
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -2525,6 +2648,18 @@
           "protocol_version": {
             "title": "Protocol Version",
             "type": "string"
+          },
+          "runtime_count": {
+            "default": 0,
+            "title": "Runtime Count",
+            "type": "integer"
+          },
+          "runtime_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Runtime Ids",
+            "type": "array"
           },
           "status": {
             "title": "Status",
@@ -3200,6 +3335,42 @@
         "title": "PageEnvelope[NodeOut]",
         "type": "object"
       },
+      "PageEnvelope_OperationOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OperationOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "request_id"
+        ],
+        "title": "PageEnvelope[OperationOut]",
+        "type": "object"
+      },
       "PageEnvelope_ProfileOut_": {
         "properties": {
           "items": {
@@ -3306,6 +3477,42 @@
           "request_id"
         ],
         "title": "PageEnvelope[RuntimeGroupOut]",
+        "type": "object"
+      },
+      "PageEnvelope_RuntimeLogOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeLogOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "request_id"
+        ],
+        "title": "PageEnvelope[RuntimeLogOut]",
         "type": "object"
       },
       "PageEnvelope_RuntimeOut_": {
@@ -3938,6 +4145,57 @@
         "title": "RuntimeGroupOut",
         "type": "object"
       },
+      "RuntimeLogOut": {
+        "description": "Runtime 日志/事件摘要（M-08 / UI-16）。\n\n数据来源是已持久化的 ``fa_audit_events`` 与 ``fa_operation_events``；\n只返回动作与结果摘要，不返回请求正文、Token 或配置内容。",
+        "properties": {
+          "level": {
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "error"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
+          },
+          "runtime_id": {
+            "title": "Runtime Id",
+            "type": "string"
+          },
+          "source": {
+            "default": "audit",
+            "title": "Source",
+            "type": "string"
+          },
+          "ts": {
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "level",
+          "message",
+          "runtime_id"
+        ],
+        "title": "RuntimeLogOut",
+        "type": "object"
+      },
       "RuntimeOut": {
         "properties": {
           "applied_version_id": {
@@ -3950,6 +4208,18 @@
               }
             ],
             "title": "Applied Version Id"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "config_status": {
+            "default": "",
+            "title": "Config Status",
+            "type": "string"
           },
           "created_at": {
             "title": "Created At",
@@ -3966,9 +4236,32 @@
             ],
             "title": "Desired Version Id"
           },
+          "effective_config_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Config Sha256"
+          },
+          "group_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Group Ids",
+            "type": "array"
+          },
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "in_flight_tasks": {
+            "default": 0,
+            "title": "In Flight Tasks",
+            "type": "integer"
           },
           "last_good_version_id": {
             "anyOf": [
@@ -5767,6 +6060,75 @@
         ]
       }
     },
+    "/api/v1/config-versions/{version_id}": {
+      "patch": {
+        "description": "M-08：草稿原地编辑，配合 ``If-Match``/``etag`` 防丢失更新（需求 §7.2）。\n\n仅 ``draft`` 可编辑；``If-Match`` 必填，缺失 428、不匹配 409 ``ETAG_MISMATCH``。\n响应体与新 ``ETag`` 头都返回编辑后的 sha，供前端下一次编辑使用。",
+        "operationId": "patch_version_api_v1_config_versions__version_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigVersionPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_ConfigVersionOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "编辑配置草稿（If-Match 乐观锁）",
+        "tags": [
+          "config"
+        ]
+      }
+    },
     "/api/v1/config-versions/{version_id}/publish": {
       "post": {
         "operationId": "publish_version_api_v1_config_versions__version_id__publish_post",
@@ -6489,6 +6851,115 @@
         ]
       }
     },
+    "/api/v1/operations": {
+      "get": {
+        "description": "M-11 / UI-15：Operation 列表（前端\"任务中心\"需要，此前只能按 id 查单条）。\n\n只返回调用者可见 Runtime 的 Operation；``runtime_id`` 指定范围外 Runtime 时\n结果为空而不是 403——避免通过\"空/非空\"差异探测范围外资源是否存在。",
+        "operationId": "list_operations_api_v1_operations_get",
+        "parameters": [
+          {
+            "description": "按 Runtime 过滤",
+            "in": "query",
+            "name": "runtime_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "按 Runtime 过滤",
+              "title": "Runtime Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 24,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "operation_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 24,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Operation Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageEnvelope_OperationOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Operation 列表",
+        "tags": [
+          "ops"
+        ]
+      }
+    },
     "/api/v1/operations/{operation_id}": {
       "get": {
         "operationId": "get_operation_api_v1_operations__operation_id__get",
@@ -6908,6 +7379,37 @@
             }
           },
           {
+            "description": "M-09：按草稿/已发布过滤",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(draft|published)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "M-09：按草稿/已发布过滤",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "只返回每个 path 当前生效（最近发布）版本",
+            "in": "query",
+            "name": "effective_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "只返回每个 path 当前生效（最近发布）版本",
+              "title": "Effective Only",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "query",
             "name": "page",
             "required": false,
@@ -7004,6 +7506,58 @@
           }
         },
         "summary": "创建新版本文件（SOUL/AGENTS/SKILL）",
+        "tags": [
+          "resources"
+        ]
+      }
+    },
+    "/api/v1/profiles/{profile_id}/artifacts/{artifact_id}:publish": {
+      "post": {
+        "description": "M-09 / UI-08：把某个版本置为生效版本。\n\n发布需要 ``PROFILES_WRITE``（与创建草稿同权限档）；``artifact`` 必须属于该\n``profile_id``，否则 404（不泄漏存在性）。重复发布幂等：刷新 ``published_at``。",
+        "operationId": "publish_artifact_api_v1_profiles__profile_id__artifacts__artifact_id__publish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_ArtifactOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "发布文件版本（草稿 → 生效）",
         "tags": [
           "resources"
         ]
@@ -8209,6 +8763,97 @@
           }
         },
         "summary": "签发一次性注册凭证",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/v1/runtimes/{runtime_id}/logs": {
+      "get": {
+        "description": "M-08 / UI-16：Runtime 的脱敏日志摘要。\n\n数据来源只有**已持久化的事件表**——``fa_audit_events``（按 target=runtime 命中）与\n``fa_operation_events``（该 Runtime 的 Operation 阶段流转）；不读取设备文件、\n不返回请求正文、配置内容或任何凭据。若后续接入真实 stdout 采集，同结构扩展即可。",
+        "operationId": "runtime_logs_api_v1_runtimes__runtime_id__logs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime_id",
+            "required": true,
+            "schema": {
+              "title": "Runtime Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "只返回该时间点之前的事件",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "只返回该时间点之前的事件",
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "level",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(debug|info|warn|error)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Level"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageEnvelope_RuntimeLogOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Runtime 日志/事件摘要",
         "tags": [
           "fleet"
         ]

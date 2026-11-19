@@ -318,6 +318,11 @@ def begin_immediate(session: Session) -> bool:
                 session.rollback()
             except Exception:  # noqa: BLE001 - 连接已失效时交给上层
                 pass
+            # rollback 会触发 after_soft_rollback 释放写闸（那是为了异常路径不漏放）。
+            # 但重试本身就是「还在排队」，必须把闸重新拿回来：否则本线程会在没有闸的
+            # 情况下再次 BEGIN IMMEDIATE，与其它线程交替持锁，形成级联等待直到预算耗尽
+            # （实测：4 线程 × 4 事务在满负载的测试进程里偶发 6s 闸超时）。
+            _acquire_write_gate(session)
             time.sleep(0.01 + (time.monotonic() % 0.01))
 
 

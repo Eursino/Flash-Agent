@@ -3,7 +3,7 @@
   "root": "/opt/data/projects/flash-agent/backend/flash-agent-backend",
   "b01_unknown_user": {
     "status": 401,
-    "body": "{\"error\":{\"code\":\"INVALID_CREDENTIALS\",\"message\":\"用户名或密码错误\",\"details\":{}},\"request_id\":\"0b58a9d6b5034ff1a86e9f34c66a0261\"}"
+    "body": "{\"error\":{\"code\":\"INVALID_CREDENTIALS\",\"message\":\"用户名或密码错误\",\"details\":{}},\"request_id\":\"78d89ca8b56e4d47ba6c8248c65e29e4\"}"
   },
   "b02_login": {
     "status": 200

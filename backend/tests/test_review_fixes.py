@@ -186,20 +186,33 @@ def test_concurrent_writes_never_fail_with_database_locked(client, app) -> None:
     assert len(durations) == writers * txns, f"写事务完成数不足: {len(durations)}"
 
 
-def test_session_touch_is_throttled(app) -> None:
+def test_session_touch_is_throttled(seeded) -> None:
+    """C-02：``last_seen_at`` 必须节流，否则每个读请求都参与写竞争。"""
+    from console.db.models import UserSession
     from console.security import sessions
 
-    factory = app.state.session_factory
+    factory = seeded.state.session_factory
     with factory() as db:
+        admin = db.execute(text("SELECT id FROM fa_users WHERE username = 'admin'")).first()
+        assert admin is not None, "bootstrap 必须已创建 admin"
         record = db.execute(
-            text("SELECT id, last_seen_at FROM fa_user_sessions LIMIT 1")
+            text("SELECT id FROM fa_user_sessions LIMIT 1")
         ).first()
         if record is None:
-            pytest.skip("没有现成会话行")
-        from console.db.models import UserSession
+            # 本测试不依赖登录副作用：显式建一条会话行，避免"没有会话行就跳过"
+            issued = sessions.create_session(
+                db, user_id=admin[0], ttl_seconds=3600, user_agent="pytest"
+            )
+            db.commit()
+            session_id = issued.session_id
+        else:
+            session_id = record[0]
 
-        row = db.get(UserSession, record[0])
-        assert sessions.touch(db, row, min_interval_seconds=60) is False  # 刚写过
+        row = db.get(UserSession, session_id)
+        assert row is not None
+        # 刚写过 → 节流窗口内不写
+        assert sessions.touch(db, row, min_interval_seconds=60) is False
+        # min_interval=0 → 每次都写（显式要求刷新时）
         assert sessions.touch(db, row, min_interval_seconds=0) is True
 
 
