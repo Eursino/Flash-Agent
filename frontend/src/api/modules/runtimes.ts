@@ -1,11 +1,13 @@
-/** Runtime / 分组 / 注册 API（§7.3） */
-import { apiDelete, apiGet, apiPost } from '../client'
+/** Runtime / 分组 / 注册 API（§7.3）—— 路径与负载镜像后端真实路由 */
+import { apiDelete, apiGet, apiList, apiPost } from '../client'
 import type {
   CreateRuntimeGroupRequest,
   CreateRuntimeRequest,
   EffectiveConfig,
   EnrollmentCreated,
-  Page,
+  GroupCanaryRequest,
+  GroupPublishRequest,
+  MetricSample,
   RuntimeConfigDiff,
   RuntimeGroup,
   RuntimeInfo,
@@ -13,18 +15,37 @@ import type {
 } from '../types'
 
 export const runtimesApi = {
-  list: (query: RuntimeQuery = {}) => apiGet<Page<RuntimeInfo>>('/runtimes', { ...query }),
+  list: (query: RuntimeQuery = {}) => apiList<RuntimeInfo>('/runtimes', { ...query }),
   get: (id: string) => apiGet<RuntimeInfo>(`/runtimes/${id}`),
   create: (body: CreateRuntimeRequest) => apiPost<RuntimeInfo>('/runtimes', body),
   remove: (id: string) => apiDelete<{ ok: boolean }>(`/runtimes/${id}`),
-  /** 一次性注册 Token：仅本响应返回，之后不回显（CM-001；§7.3 POST /runtimes/{id}/enrollment） */
-  createEnrollment: (id: string) =>
-    apiPost<EnrollmentCreated>(`/runtimes/${id}/enrollment`),
-  configDiff: (id: string) => apiGet<RuntimeConfigDiff>(`/runtimes/${id}/config:diff`),
+  /** 一次性注册 Token（POST /runtimes/{id}/enrollment，CM-001） */
+  createEnrollment: (id: string) => apiPost<EnrollmentCreated>(`/runtimes/${id}/enrollment`),
+  state: (id: string) => apiGet<Record<string, unknown>>(`/runtimes/${id}/state`),
+  upgradeReadiness: (id: string) => apiGet<Record<string, unknown>>(`/runtimes/${id}/upgrade-readiness`),
+  metrics: (id: string, query: { page?: number; page_size?: number } = {}) =>
+    apiList<MetricSample>(`/runtimes/${id}/metrics`, { ...query }),
+  configDiff: (id: string, query: { left?: string; right?: string } = {}) =>
+    apiGet<RuntimeConfigDiff>(`/runtimes/${id}/config:diff`, { ...query }),
   effectiveConfig: (id: string) => apiGet<EffectiveConfig>(`/runtimes/${id}/config:effective`),
+  configReconcile: (id: string) => apiGet<Record<string, unknown>>(`/runtimes/${id}/config:reconcile`),
+  configCorrect: (id: string, body: Record<string, unknown> = {}) =>
+    apiPost<Record<string, unknown>>(`/runtimes/${id}/config:correct`, body),
   groups: {
-    list: () => apiGet<Page<RuntimeGroup>>('/runtime-groups', { page_size: 100 }),
+    list: (query: { page?: number; page_size?: number } = {}) =>
+      apiList<RuntimeGroup>('/runtime-groups', { page_size: 100, ...query }),
+    get: (id: string) => apiGet<RuntimeGroup>(`/runtime-groups/${id}`),
     create: (body: CreateRuntimeGroupRequest) => apiPost<RuntimeGroup>('/runtime-groups', body),
     remove: (id: string) => apiDelete<{ ok: boolean }>(`/runtime-groups/${id}`),
+    addMembers: (id: string, runtimeIds: string[]) =>
+      apiPost<Record<string, unknown>>(`/runtime-groups/${id}/members`, { runtime_ids: runtimeIds }),
+    removeMembers: (id: string, runtimeIds: string[]) =>
+      apiDelete<Record<string, unknown>>(
+        `/runtime-groups/${id}/members?runtime_ids=${encodeURIComponent(runtimeIds.join(','))}`,
+      ),
+    publish: (id: string, body: GroupPublishRequest) =>
+      apiPost<Record<string, unknown>>(`/runtime-groups/${id}/publish`, body),
+    canary: (id: string, body: GroupCanaryRequest) =>
+      apiPost<Record<string, unknown>>(`/runtime-groups/${id}/canary`, body),
   },
 }

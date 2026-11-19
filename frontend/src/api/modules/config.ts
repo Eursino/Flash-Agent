@@ -1,19 +1,15 @@
-/** 配置中心 API（§7.3：模板/版本/校验/发布/应用/回滚；UI-12 Runner 策略；UI-13 发布预览） */
-import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../client'
+/** 配置中心 API（§7.3）—— 路径修正：validate/publish 为斜杠（B-05）；
+ * 后端无 GET/PATCH/DELETE /config-versions/{id}、无 :preview、无 /runner-policy（显式降级）。
+ * 下发/回滚经 /runtimes/{id}/config:apply|:rollback（强制 Idempotency-Key）。 */
+import { apiGet, apiList, apiPost, CapabilityUnavailableError } from '../client'
 import type {
   ConfigApplyRequest,
-  ConfigPreview,
   ConfigRollbackRequest,
   ConfigTemplate,
   ConfigVersion,
   CreateConfigVersionRequest,
   Operation,
-  Page,
   PageQuery,
-  PatchConfigVersionRequest,
-  PublishRequest,
-  PublishResult,
-  RunnerPolicy,
   ValidateResult,
 } from '../types'
 import type { RequestOptions } from '../client'
@@ -21,37 +17,66 @@ import type { RequestOptions } from '../client'
 export const configApi = {
   templates: {
     list: (query: PageQuery & { scope_type?: string } = {}) =>
-      apiGet<Page<ConfigTemplate>>('/config-templates', { ...query }),
-    get: (id: string) => apiGet<ConfigTemplate>(`/config-templates/${id}`),
+      apiList<ConfigTemplate>('/config-templates', { ...query }),
+    create: (body: Record<string, unknown>) => apiPost<ConfigTemplate>('/config-templates', body),
+    /** [NOT_IMPLEMENTED] 后端无 GET /config-templates/{id} —— 显式降级 */
+    get: async (_id: string): Promise<never> => {
+      throw new CapabilityUnavailableError('模板详情 GET /config-templates/{id}')
+    },
   },
   versions: {
-    list: (query: PageQuery & { template_id?: string; status?: string } = {}) =>
-      apiGet<Page<ConfigVersion>>('/config-versions', { ...query }),
-    get: (id: string) => apiGet<ConfigVersion>(`/config-versions/${id}`),
+    list: (query: PageQuery & { template_id?: string } = {}) =>
+      apiList<ConfigVersion>('/config-versions', { ...query }),
     create: (body: CreateConfigVersionRequest) => apiPost<ConfigVersion>('/config-versions', body),
-    update: (id: string, body: PatchConfigVersionRequest, opts?: RequestOptions) =>
-      apiPatch<ConfigVersion>(`/config-versions/${id}`, body, opts),
-    remove: (id: string) => apiDelete<{ deleted: boolean }>(`/config-versions/${id}`),
-    validate: (id: string) => apiPost<ValidateResult>(`/config-versions/${id}:validate`),
-    /** 发布前预览：差异 + 影响范围 + 变更类型（UI-13，[EXT]） */
-    preview: (id: string, body: { runtime_id?: string; group_id?: string; target_runtime_ids?: string[] }) =>
-      apiPost<ConfigPreview>(`/config-versions/${id}:preview`, body),
-    publish: (id: string, body: PublishRequest, opts?: RequestOptions) =>
-      apiPost<PublishResult>(`/config-versions/${id}:publish`, body, opts),
+    /** 校验：POST /config-versions/{id}/validate（斜杠，B-05） */
+    validate: (id: string) => apiPost<ValidateResult>(`/config-versions/${id}/validate`),
+    /** 发布：POST /config-versions/{id}/publish（斜杠，无请求体，B-05） */
+    publish: (id: string, opts?: RequestOptions) =>
+      apiPost<Record<string, unknown>>(`/config-versions/${id}/publish`, undefined, opts),
+    /** 版本差异：GET /config-versions/diff?left=&right= */
+    diff: (left: string, right: string) =>
+      apiGet<Record<string, unknown>>('/config-versions/diff', { left, right }),
+    /** [NOT_IMPLEMENTED] 后端无 GET /config-versions/{id} —— 显式降级 */
+    get: async (_id: string): Promise<never> => {
+      throw new CapabilityUnavailableError('版本详情 GET /config-versions/{id}')
+    },
+    /** [NOT_IMPLEMENTED] 后端无 PATCH/DELETE /config-versions/{id} —— 显式降级 */
+    update: async (_id: string, _body: unknown): Promise<never> => {
+      throw new CapabilityUnavailableError('版本编辑 PATCH /config-versions/{id}')
+    },
+    remove: async (_id: string): Promise<never> => {
+      throw new CapabilityUnavailableError('版本删除 DELETE /config-versions/{id}')
+    },
+    /** [NOT_IMPLEMENTED] 无独立 :preview；发布前差异请用 apply dry_run 或 config:diff */
+    preview: async (_id: string, _body: unknown): Promise<never> => {
+      throw new CapabilityUnavailableError('发布预览 :preview（改用 config:diff）')
+    },
   },
   apply: (runtimeId: string, body: ConfigApplyRequest, opts?: RequestOptions) =>
     apiPost<Operation>(`/runtimes/${runtimeId}/config:apply`, body, opts),
   rollback: (runtimeId: string, body: ConfigRollbackRequest, opts?: RequestOptions) =>
     apiPost<Operation>(`/runtimes/${runtimeId}/config:rollback`, body, opts),
-  /** Runner 策略（UI-12）：全局默认 + Runtime 级覆盖（与 Mock 契约一致） */
+  /** 配置漂移 / 导出 / 导入（真实端点） */
+  drift: (query: { include_in_sync?: boolean } = {}) =>
+    apiGet<Record<string, unknown>>('/config-drift', { ...query }),
+  export: () => apiGet<unknown>('/config-export'),
+  import: (body: Record<string, unknown>) => apiPost<Record<string, unknown>>('/config-import', body),
+  /** [NOT_IMPLEMENTED] /runner-policy 系列后端未实现（M-09）—— 显式降级 */
   runner: {
-    getGlobal: () => apiGet<RunnerPolicy>('/runner-policy/global'),
-    saveGlobal: (policy: RunnerPolicy) => apiPut<RunnerPolicy>('/runner-policy/global', policy),
-    getOverride: (runtimeId: string) =>
-      apiGet<RunnerPolicy | null>(`/runtimes/${runtimeId}/runner-policy`),
-    saveOverride: (runtimeId: string, policy: RunnerPolicy) =>
-      apiPut<RunnerPolicy>(`/runtimes/${runtimeId}/runner-policy`, policy),
-    resetOverride: (runtimeId: string) =>
-      apiDelete<{ deleted: boolean }>(`/runtimes/${runtimeId}/runner-policy`),
+    getGlobal: async (): Promise<never> => {
+      throw new CapabilityUnavailableError('Runner 全局策略 /runner-policy/global')
+    },
+    saveGlobal: async (_policy: unknown): Promise<never> => {
+      throw new CapabilityUnavailableError('Runner 全局策略保存 /runner-policy/global')
+    },
+    getOverride: async (_runtimeId: string): Promise<never> => {
+      throw new CapabilityUnavailableError('Runner 覆盖策略 /runtimes/{id}/runner-policy')
+    },
+    saveOverride: async (_runtimeId: string, _policy: unknown): Promise<never> => {
+      throw new CapabilityUnavailableError('Runner 覆盖策略保存 /runtimes/{id}/runner-policy')
+    },
+    resetOverride: async (_runtimeId: string): Promise<never> => {
+      throw new CapabilityUnavailableError('Runner 覆盖策略重置 /runtimes/{id}/runner-policy')
+    },
   },
 }

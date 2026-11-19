@@ -1,10 +1,10 @@
-/** Channel API（§7.3） */
-import { apiDelete, apiGet, apiPatch, apiPost } from '../client'
-import type { Channel, ChannelInput, Page, PageQuery } from '../types'
+/** Channel API（§7.3）—— settings 为自由 dict；列表解包平铺信封（B-01/B-09）。 */
+import { apiDelete, apiGet, apiList, apiPatch, apiPost } from '../client'
+import type { Channel, ChannelInput, PageQuery } from '../types'
 import type { RequestOptions } from '../client'
 
 export const channelsApi = {
-  list: (query: PageQuery = {}) => apiGet<Page<Channel>>('/channels', { ...query }),
+  list: (query: PageQuery = {}) => apiList<Channel>('/channels', { ...query }),
   get: (id: string) => apiGet<Channel>(`/channels/${id}`),
   create: (body: ChannelInput) => apiPost<Channel>('/channels', body),
   update: (id: string, body: Partial<ChannelInput>, opts?: RequestOptions) =>
