@@ -393,3 +393,48 @@ RESULT 403_audit=PASS
 ---
 
 *审查人：backend_reviewer（后端代码审查工程师）· 本轮仅审查、未修改任何业务代码；未执行 push。*
+
+---
+
+## 11. 第 2 轮修复对照（开发方回填，2026-11-19）
+
+> 本章节由 backend_dev 在第 2 轮修复后追加；上文 §1~§10 为审查方原始结论，未改动。
+> 每条结论都对应本轮**真实执行**的输出（证据文件与用例名可复跑），未跑通的不写成已修复。
+> 完整的修复过程、根因与未修项理由见 `docs/repair_log_backend_20261119_2.md`。
+
+### 11.1 逐项对照
+
+| 编号 | 审查结论 | 本轮处置 | 可复跑证据 |
+|---|---|---|---|
+| M-05 | ❌ 未修复（1/3 应用即 applied） | ✅ 已修复：`mark_*` 统一走 `_refresh_version_status()`，版本级状态 = 全部目标 Runtime 聚合（全 applied ⇒ applied；任一失败 ⇒ failed；部分在途 ⇒ applying；无目标 ⇒ 保持） | `docs/evidence/m05_m06_evidence.json`（`applying → applying → applied`、`failed`、重试 `applied`）；`tests/test_review_r2_fixes.py::test_m05_partial_apply_is_not_version_applied` / `test_m05_partial_failure_marks_version_failed` / `test_m05_single_target_still_applies` |
+| M-06 | ❌ 未修复（last_good ≡ applied，回滚回坏版本） | ✅ 已修复：双指针分离 + 健康观察窗口。Console `mark_applied` 不再写 `last_good`（仅首版设基线），新增 `promote_last_good()`；Runtime `apply_config` 只写 `applied`，新增 `confirm_healthy()` / `mark_unhealthy()` / `rollback_to_last_good()`，控制客户端在窗口（`FA_CONFIG_HEALTH_WINDOW_SECONDS`，默认 30s）后推进并随心跳上报 | 同上（坏版本 → `last_good` 不变 → 回滚目标 = 上一良好版本）；E2E `AT-007` 两条断言；`test_m06_*`（4 个） |
+| N-01 | 🔴 MAJOR：写闸在事件循环同步等待，`/health` 6ms → 1.68s | ✅ 已修复：`AuthMiddleware` 的 last_seen 写与 403 审计改 `run_in_threadpool`；可丢弃写改用 `try_begin_immediate(timeout=0.2)`（取不到即跳过）；业务写仍走 `begin_immediate` | `docs/evidence/n01_write_gate_hol_before.json`：`/health` 写事务期间 p95 **1862.888ms**（基线 3.156ms，590×）→ `..._after.json`：p95 **3.314ms**（1.0×）；`test_n01_*`（3 个） |
+| N-02 | MINOR：`sse` 放行但未实现 | ✅ Schema 层同时拒绝 `stdio`/`sse`；文档更正「HTTP/SSE 已完整可用」的错误表述 | `test_minor_n02_sse_transport_rejected`；`docs/schema_deviations.md` |
+| N-03 | MINOR：`schema_deviations.md` 缺 0004/0005 与未交付列 | ✅ 补 0004/0005 章节 + 「未交付列」表（`docker_version/containers/capacity/tags/components`） | `docs/schema_deviations.md` |
+| N-04 | MINOR：§10.5 与代码事实不符 | ✅ 已更正：第 1 轮报告 §10.5 的 M-05/M-06 行标注「表述不成立」并指向本轮实现；第 1 轮修复日志 §9.4 加更正块；本文件 §11 记录真实状态 | `docs/code_review_report_backend_20261119_1.md` §10.5、`docs/repair_log_backend_20261119_1.md` §9.4 |
+| N-05 | MINOR：`effective_artifact()` 无调用方 | ✅ 简处：发布端点调用它确认「本次发布确为生效版本」并写入审计（`effective_artifact_id/effective_version`），不再是死代码；到 Runtime 的投递链路仍属后续迭代 | `console/api/routes/resources.py`、`test_artifact_publish_gates_effective_version` |
+| N-06 | MINOR：Hub 内存注册表重启影响未进部署文档 | ✅ `docs/deployment.md` §8.1 补「重启后 offline 抖动属预期 / unknown Operation 需人工 reconcile / Runtime 侧不受影响」 | `docs/deployment.md` |
+| N-07 | MINOR：compose 未注入 `FA_MASTER_KEY` | ✅ compose 用 `${FA_MASTER_KEY:?...}` 强制注入 + `.env.example` 补主密钥与轮换变量 | `deploy/docker-compose.yml`、`.env.example` |
+| N-08 | MINOR：列表端点 N+1 | ✅ `_nodes_payload` / `_runtimes_payload` 批量：Node 1 次查询、Runtime 固定 5 次聚合（分组/desired 版本/2×计数），与页大小无关；单对象路径复用批量实现保证一致性 | `console/api/routes/fleet.py`、`tests/test_console_api.py`、`tests/test_m08_m11_contract.py` 回归通过 |
+| N-09 | MINOR：E2E 关闭噪声 + 测试卫生 | ✅ uvicorn 启动后补装关闭噪声过滤器（CancelledError 7 条 → 0 条）；移除 `tests/test_node_security.py` 模块级 `pytestmark`（3 条 PytestWarning 消失）；`TestRun.__test__ = False`（collection warning 消失） | `docs/evidence/e2e_story_r2.log`（`CancelledError` 计数 0）、`docs/evidence/pytest_full_r2.log`（仅 1 条第三方弃用警告） |
+| N-10 | MINOR：效果账本无容量上限 | ✅ `MAX_EFFECT_ENTRIES`（默认 2000，可配）只淘汰终态条目，`started/unknown` 全保留（避免"效果未知"被误判为未执行） | `test_n10_effect_ledger_capacity_prunes_only_terminal` |
+| MINOR-2 | ⚠️ 部分修（仍允许 previous > current） | ✅ `FA_MASTER_KEY_PREVIOUS_VERSION` 必须严格小于当前版本 | `test_minor_2_master_key_previous_must_be_lower` |
+| MINOR-7 | ❌ drift/readiness 无 scope | ✅ `/config-drift` 按 `visible_runtime_ids` 裁剪并重算计数；`/runtimes/{id}/upgrade-readiness` 补 404 + `require_scoped` | `console/api/routes/governance.py` |
+| MINOR-9 | ❌ README 过期 | ✅ 更正「本环境未安装 nanobot」（venv 为 0.4.1）与 M2 已完成事项 | `README.md` §已知限制 |
+| MINOR-11 | ❌ `openapi_url` 三目冗余 | ✅ 生产环境 `openapi_url=None`（不再暴露 `/openapi.json`） | `console/main.py` |
+
+### 11.2 回归（本轮亲自执行）
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| 全量 pytest | **278 passed / 0 failed / 0 skipped**，EXIT=0（177.97s） | `docs/evidence/pytest_full_r2.log` |
+| E2E `run_story` | **44/44 PASS**，`RESULT: PASS`，0 次 `database is locked`，0 条关闭噪声 | `docs/evidence/e2e_story_r2.log`、`tests/e2e/artifacts/e2e_story_evidence.json` |
+| M-05/M-06 专项探针 | `M-05=PASS`、`M-06=PASS` | `docs/evidence/m05_m06_evidence.json` |
+| N-01 前后对照 | 1862.888ms → 3.314ms（p95，2s 写事务期间 `/health`） | `docs/evidence/n01_write_gate_hol_{before,after}.json` |
+
+### 11.3 仍未处理（如实登记，不谎报）
+
+第 1 轮遗留 MINOR 中，以下 6 项**本轮未修**（理由见 `docs/repair_log_backend_20261119_2.md` §6）：
+MINOR-1（审计哈希链未落库锚定）、MINOR-3（登录限流进程内）、MINOR-4（`session_secret` 未参与会话签名）、
+MINOR-5（bootstrap 口令强度）、MINOR-6（MCP discovery SSRF 面）、MINOR-8（`provider.base_url` 静默回退）。
+另有 2 项能力延后：Console 重启后自动对账（现人工 `reconcile`）、Artifact 到 Runtime 的投递链路。

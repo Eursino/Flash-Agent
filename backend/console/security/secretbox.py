@@ -85,6 +85,12 @@ def load_master_keys(environ: dict[str, str] | None = None) -> dict[int, MasterK
         previous_version = int(env.get("FA_MASTER_KEY_PREVIOUS_VERSION", "0") or 0)
         if previous_version <= 0 or previous_version == current_version:
             raise SecretKeyUnavailable("FA_MASTER_KEY_PREVIOUS_VERSION 非法")
+        if previous_version > current_version:
+            # MINOR-2：上一版密钥的版本号必须**严格小于**当前版本，否则 current_key()
+            # 的 max(resolved) 会选中上一版密钥去加密新数据（变相把旧密钥当主密钥用）。
+            raise SecretKeyUnavailable(
+                "FA_MASTER_KEY_PREVIOUS_VERSION 必须小于 FA_MASTER_KEY_VERSION"
+            )
         keys[previous_version] = MasterKey(
             previous_version, _derive(previous_raw, previous_version)
         )

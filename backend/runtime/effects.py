@@ -27,6 +27,11 @@ STATUS_SUCCEEDED = "succeeded"
 STATUS_FAILED = "failed"
 STATUS_UNKNOWN = "unknown"
 
+#: N-10：账本容量上限。只有**终态**（succeeded/failed）条目会被淘汰；
+#: started/unknown 表示"效果未知"，必须保留（否则重启后会被当成未执行而重复执行）。
+MAX_EFFECT_ENTRIES = int(os.environ.get("FA_EFFECT_LEDGER_MAX_ENTRIES", "2000") or 2000)
+_PRUNEABLE_STATUSES = frozenset({STATUS_SUCCEEDED, STATUS_FAILED})
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -58,6 +63,7 @@ class EffectLedger:
     def __init__(self, path: str | Path | None = None) -> None:
         self.path = Path(path) if path is not None else None
         self._entries: dict[str, EffectEntry] = {}
+        self.pruned_entries = 0
         if self.path is not None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self._load()
@@ -75,7 +81,22 @@ class EffectLedger:
             except TypeError:
                 continue
 
+    def _prune(self) -> None:
+        """容量上限（N-10）：只淘汰最旧的**终态**条目，未知/进行中的条目全部保留。"""
+        if len(self._entries) <= MAX_EFFECT_ENTRIES:
+            return
+        candidates = [entry for entry in self._entries.values()
+                      if entry.status in _PRUNEABLE_STATUSES]
+        overflow = len(self._entries) - MAX_EFFECT_ENTRIES
+        if overflow <= 0:
+            return
+        candidates.sort(key=lambda entry: (entry.updated_at or "", entry.key))
+        for entry in candidates[:overflow]:
+            self._entries.pop(entry.key, None)
+            self.pruned_entries += 1
+
     def _persist(self) -> None:
+        self._prune()
         if self.path is None:
             return
         payload = {"version": 1, "entries": {k: v.as_dict() for k, v in self._entries.items()}}

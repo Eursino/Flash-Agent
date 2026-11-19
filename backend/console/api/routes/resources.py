@@ -192,10 +192,18 @@ def publish_artifact(
     if artifact is None or artifact.profile_id != profile_id:
         raise ApiError(404, "ARTIFACT_NOT_FOUND", "文件版本不存在")
     published = resource_service.publish_artifact(db, artifact=artifact)
+    # N-05：发布后用「生效版本」查询确认本次发布确实成为该路径的生效版本
+    #（同 (profile_id, kind, path) 下 published_at 最新的一条），并写进审计 before/after，
+    # 让"草稿不影响线上"的语义有真实调用点而不是死代码。
+    effective = resource_service.effective_artifact(
+        db, profile_id=profile_id, kind=published.kind, path=published.path
+    )
     _audit(request, db, principal, "profile.artifact.publish", "profile_artifact", artifact.id,
            after={"profile_id": profile_id, "kind": published.kind, "path": published.path,
                   "version": published.version, "sha256": published.sha256,
-                  "status": published.status})
+                  "status": published.status,
+                  "effective_artifact_id": effective.id if effective else None,
+                  "effective_version": effective.version if effective else None})
     return ok(request, resource_service.artifact_payload(published))
 
 

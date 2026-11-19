@@ -422,3 +422,55 @@ def test_n01_touch_is_persisted_when_gate_free(seeded) -> None:
         with factory() as db:
             row = db.get(UserSession, session_id)
             assert row is not None and row.last_seen_at
+
+
+# ---------------------------------------------------------------------------
+# MINOR 清账：N-02（sse 拒绝）、MINOR-2（主密钥版本顺序）、N-10（账本容量上限）
+# ---------------------------------------------------------------------------
+def test_minor_n02_sse_transport_rejected(app) -> None:
+    """N-02：sse 与 stdio 一样在 Schema 层拒绝，避免「存得下但用不了」。"""
+    from console.api.schemas import McpServerCreate, McpServerPatch
+
+    for transport in ("stdio", "sse"):
+        with pytest.raises(Exception) as excinfo:
+            McpServerCreate(name="mcp", transport=transport, endpoint="http://x/mcp")
+        assert "不交付" in str(excinfo.value)
+        with pytest.raises(Exception):
+            McpServerPatch(transport=transport)
+
+
+def test_minor_2_master_key_previous_must_be_lower() -> None:
+    """MINOR-2：previous_version > current_version 必须拒绝（否则旧密钥成为 current_key）。"""
+    from console.security.secretbox import SecretKeyUnavailable, load_master_keys
+
+    good = load_master_keys({
+        "FA_MASTER_KEY": "k" * 32, "FA_MASTER_KEY_VERSION": "2",
+        "FA_MASTER_KEY_PREVIOUS": "p" * 32, "FA_MASTER_KEY_PREVIOUS_VERSION": "1",
+    })
+    assert sorted(good) == [1, 2]
+    with pytest.raises(SecretKeyUnavailable):
+        load_master_keys({
+            "FA_MASTER_KEY": "k" * 32, "FA_MASTER_KEY_VERSION": "1",
+            "FA_MASTER_KEY_PREVIOUS": "p" * 32, "FA_MASTER_KEY_PREVIOUS_VERSION": "3",
+        })
+
+
+def test_n10_effect_ledger_capacity_prunes_only_terminal(tmp_path: Path) -> None:
+    """N-10：账本超过上限时只淘汰终态条目，未知效果条目必须保留。"""
+    from runtime import effects
+
+    ledger = effects.EffectLedger(tmp_path / "effects.json")
+    original = effects.MAX_EFFECT_ENTRIES
+    effects.MAX_EFFECT_ENTRIES = 3
+    try:
+        ledger.begin("unknown-1", "create_ticket")  # started：效果未知，必须保留
+        ledger.succeed("done-1", tool="create_ticket", content="ok")
+        ledger.fail("done-2", tool="create_ticket", error_code="X", content="bad")
+        ledger.succeed("done-3", tool="create_ticket", content="ok")
+        ledger.succeed("done-4", tool="create_ticket", content="ok")
+        assert ledger.get("unknown-1") is not None
+        assert ledger.pruned_entries >= 1
+        assert len(ledger._entries) == 3
+        assert ledger.get("unknown-1").status == "started"
+    finally:
+        effects.MAX_EFFECT_ENTRIES = original

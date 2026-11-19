@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import socket
 import time
@@ -65,8 +66,42 @@ async def wait_until(predicate, *, timeout: float = 30.0, interval: float = 0.1,
     raise TimeoutError(f"等待超时（{description}），最后值={last!r}")
 
 
+class _ShutdownNoiseFilter(logging.Filter):
+    """N-09：过滤关闭阶段正常的 ``CancelledError`` traceback。
+
+    Starlette 的 lifespan 在进程退出时会把 ``asyncio.CancelledError`` 打成 ERROR + 完整
+    traceback（每次 E2E 约 7 条），会掩盖真实错误。这里只丢弃 ``exc_info`` 是
+    CancelledError 的记录，其它错误照常输出。
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:  # noqa: D102
+        if record.exc_info and isinstance(record.exc_info[1], asyncio.CancelledError):
+            return False
+        # uvicorn 的 lifespan 关闭分支把 traceback 直接拼进 message（exc_info 为空），
+        # 这里按文本特征丢弃「关闭阶段 lifespan CancelledError」，其余错误照常输出。
+        message = record.getMessage()
+        if "CancelledError" in message and "lifespan" in message:
+            return False
+        return True
+
+
+_NOISE_FILTER_INSTALLED = False
+
+
+def _install_shutdown_noise_filter() -> None:
+    """幂等安装：uvicorn 启动时用 dictConfig 重建 logger，会丢掉之前的 filter，
+    因此本函数在 ``start``/``stop`` 时都会再检查一次。"""
+    global _NOISE_FILTER_INSTALLED
+    for name in ("uvicorn.error", "uvicorn.access", "asyncio"):
+        logger = logging.getLogger(name)
+        if not any(isinstance(item, _ShutdownNoiseFilter) for item in logger.filters):
+            logger.addFilter(_ShutdownNoiseFilter())
+    _NOISE_FILTER_INSTALLED = True
+
+
 class UvicornServer:
     def __init__(self, app, port: int) -> None:
+        _install_shutdown_noise_filter()
         self.app = app
         self.port = port
         self.server: uvicorn.Server | None = None
@@ -80,8 +115,11 @@ class UvicornServer:
         self.server = uvicorn.Server(config)
         self.task = asyncio.create_task(self.server.serve(), name=f"uvicorn-{self.port}")
         await wait_until(lambda: self.server.started, timeout=20, description="uvicorn 启动")
+        # uvicorn 在 serve() 里用 dictConfig 重建 logger，启动后补装关闭噪声过滤器。
+        _install_shutdown_noise_filter()
 
     async def stop(self) -> None:
+        _install_shutdown_noise_filter()
         if self.server is not None:
             self.server.should_exit = True
             self.server.force_exit = True

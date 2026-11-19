@@ -20,6 +20,7 @@ from console.api.schemas import (
 from console.db.models import Runtime
 from console.services import drift_service, readiness_service, telemetry_service
 from console.services.audit_service import export_events_masked, record_audit
+from console.security.rbac import resolve_runtime_scope_chain, visible_runtime_ids
 from shared.protocols.roles import Permission
 
 router = APIRouter(tags=["governance"])
@@ -31,7 +32,16 @@ def config_drift(
     include_in_sync: bool = Query(False),
 ):
     principal.require(Permission.CONFIGS_READ)
-    return ok(request, drift_service.scan(db, include_in_sync=include_in_sync))
+    result = drift_service.scan(db, include_in_sync=include_in_sync)
+    # MINOR-7：drift 列表必须按调用者可见范围裁剪 —— 否则 runtime-scope 的账号
+    # 能看到全部 Runtime 的配置漂移（列表与详情结论不一致，等价于 B-02 的泄露面）。
+    allowed = visible_runtime_ids(db, principal)
+    if allowed is not None:
+        visible = set(allowed)
+        result["items"] = [item for item in result["items"] if item["runtime_id"] in visible]
+        result["drift_count"] = sum(1 for item in result["items"] if item["has_drift"])
+        result["scanned"] = len(result["items"])
+    return ok(request, result)
 
 
 @router.post("/runtimes/{runtime_id}/config:correct", response_model=DataEnvelope[dict],
@@ -58,6 +68,12 @@ def correct_drift(runtime_id: str, payload: DriftCorrectionRequest, request: Req
 def upgrade_readiness(runtime_id: str, request: Request, db: DbSession,
                       principal: PrincipalDep):
     principal.require(Permission.RUNTIMES_READ)
+    # MINOR-7：详情类接口必须做 scope 校验（与 GET /runtimes/{id} 一致）。
+    if db.get(Runtime, runtime_id) is None:
+        raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
+    principal.require_scoped(
+        Permission.RUNTIMES_READ, resolve_runtime_scope_chain(db, runtime_id)
+    )
     return ok(request, readiness_service.evaluate(db, runtime_id))
 
 

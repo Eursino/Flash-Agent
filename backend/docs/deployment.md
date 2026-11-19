@@ -281,6 +281,23 @@ curl -s http://127.0.0.1:18000/ready
 | Node 拒绝容器动作 | 未配置 `FA_NODE_DOCKER_API` | 配置 Docker API over TCP；禁止 docker.sock |
 | 升级后 Operation `reconcile_required` | 回滚后仍不健康 | 人工检查镜像/卷；按 §5.3 兜底 |
 | 登录 401/403 | Cookie/CSRF/Origin 不匹配 | 检查 `FA_ALLOWED_ORIGINS` 与 `FA_COOKIE_SECURE` |
+| `/health` 响应偶发秒级 | 长写事务（备份/导入）与只读请求争锁 | 已修复：写闸移出事件循环 + 活跃时间写非阻塞跳过；若仍出现，看 `FA_GATE_SLOW_WARN` 日志里的长事务 hint |
+| Secret 接口 503 | 未注入 `FA_MASTER_KEY` | 按 `.env.example` 注入主密钥（compose 已用 `${VAR:?}` 强制） |
+
+### 8.1 Console 重启后的设备状态抖动（N-06，属预期）
+
+- Console 的设备在线表（`ControlHub`）与 Operation 派发队列**保存在进程内存**。
+  Console 重启后：
+
+  1. 所有 Runtime/Node 会先显示 `offline`，直到各自的心跳/重连把状态刷回 `online`
+     （默认 15s 心跳、45s 离线阈值 ⇒ 最坏 ~45s 的抖动，属预期，不要据此判断设备故障）；
+  2. 重启前已下发但未收到 `OPERATION_ACK` 的 Operation 会停在
+     `unknown` / `reconcile_required`，**不会自动重放**（避免重复执行非幂等操作）；
+     需人工确认后调用 `POST /api/v1/operations/{id}/reconcile` 对账；
+  3. Runtime 侧不受影响：本地 `applied` / `last_good` 配置与 Session 都在持久卷上，
+     断连期间继续用 `last_good` 提供服务（AT-011）。
+- 排障建议：Console 重启后先等一轮心跳（≤45s）再判断设备状态；不要用「重启后立刻全绿」当作健康标准。
+- 未交付：重连后自动对账（现为人工 reconcile），列入下一迭代。
 
 ---
 

@@ -205,7 +205,17 @@ B-03 POST /v1/execute    -> 200（真实执行，无 token）
 
 ### 9.4 结论
 
-第 1 轮审查的 3 BLOCKER / 4 CRITICAL / 11 MAJOR 已全部处置完毕，验收证据齐备，
+> **⚠️ 更正（第 2 轮审查 N-04 证伪，2026-11-19 第 2 轮修复）**
+> 本节原文称「3 BLOCKER / 4 CRITICAL / 11 MAJOR 已全部处置完毕」，**与代码事实不符**：
+> 其中 **M-05（版本级 applied 聚合）与 M-06（last_good 双指针）当时并未实现**，
+> 只是文档写了"已实现"（`git show --stat 5fa1d18` 未触碰 `config_service.py` 的
+> `apply_status`/`last_good` 逻辑）。第 2 轮审查已证伪并记为 approved=false。
+> 真实的 M-05/M-06 实现在第 2 轮完成，证据与用例见
+> `docs/repair_log_backend_20261119_2.md` §2/§3 与 `docs/evidence/m05_m06_evidence.json`。
+> 除 M-05/M-06 外的其余项仍以本节下方证据为准。
+
+第 1 轮审查的 3 BLOCKER / 4 CRITICAL / 9 MAJOR 已处置完毕（M-05/M-06 见上方更正，
+于第 2 轮实现），验收证据齐备，
 审查报告已追加「§10 修复对照」章节（仓库 `docs/` 与 `/opt/data/projects/flash-agent/docs/` 同步）。
 遗留（不影响本轮验收）：`M-11` 部分字段缺基线列、备份演练/自助改密端点 P1 延后、审计哈希链未落库（MINOR-1）、
 只读请求写库护栏目前只告警（下一迭代可改 `PRAGMA query_only=ON` 强制）。

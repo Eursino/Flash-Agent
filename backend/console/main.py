@@ -62,7 +62,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
         docs_url="/docs" if not settings.is_production else None,
         redoc_url="/redoc" if not settings.is_production else None,
-        openapi_url="/openapi.json" if not settings.is_production else "/openapi.json",
+        # MINOR-11：生产环境不暴露 OpenAPI 文档（原实现两个分支同值，等于生产也开放）。
+        openapi_url="/openapi.json" if not settings.is_production else None,
     )
     app.state.settings = settings
     app.state.engine = engine

@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Query, Request
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from console.api.deps import DbSession, PrincipalDep, client_ip, request_id
@@ -56,17 +57,40 @@ def _json_list(raw: str | None) -> list[str]:
     return [str(item) for item in value] if isinstance(value, list) else []
 
 
+def _nodes_payload(nodes: list[Node], db: Session) -> list[dict]:
+    """M-11 / UI-04 批量版（N-08）：一次查询取回所有 Node 承载的 Runtime。
+
+    ``capabilities`` 早已在库内，只是此前未出参；``runtime_ids`` 供 UI 展示与跳转。
+    """
+    if not nodes:
+        return []
+    node_ids = [node.id for node in nodes]
+    rows = (
+        db.query(Runtime.id, Runtime.node_id)
+        .filter(Runtime.node_id.in_(node_ids))
+        .order_by(Runtime.id)
+        .all()
+    )
+    runtime_ids_by_node: dict[str, list[str]] = {}
+    for runtime_id, node_id in rows:
+        runtime_ids_by_node.setdefault(node_id, []).append(runtime_id)
+    payload: list[dict] = []
+    for node in nodes:
+        runtime_ids = runtime_ids_by_node.get(node.id, [])
+        payload.append(
+            NodeOut.model_validate(node).model_dump()
+            | {
+                "capabilities": _json_list(node.capabilities_json),
+                "runtime_count": len(runtime_ids),
+                "runtime_ids": runtime_ids,
+            }
+        )
+    return payload
+
+
 def _node_dict(node: Node, db: Session) -> dict:
-    """M-11 / UI-04：补充能力集与承载的 Runtime（``capabilities`` 早已在库内，仅未出参）。"""
-    runtime_ids = [
-        row[0]
-        for row in db.query(Runtime.id).filter(Runtime.node_id == node.id).order_by(Runtime.id)
-    ]
-    return NodeOut.model_validate(node).model_dump() | {
-        "capabilities": _json_list(node.capabilities_json),
-        "runtime_count": len(runtime_ids),
-        "runtime_ids": runtime_ids,
-    }
+    """单对象包装（详情/创建路径），复用批量实现保证列表与详情字段一致。"""
+    return _nodes_payload([node], db)[0]
 
 
 #: 非终态 Operation：这些状态的任务仍在设备上"在途"，重启会造成中断（UI-04 安全提示）。
@@ -75,46 +99,82 @@ _OPEN_OPERATION_STATUSES = ("queued", "accepted", "running", "unknown", "reconci
 _OPEN_TEST_STATUSES = ("queued", "running")
 
 
-def _runtime_dict(runtime: Runtime, db: Session) -> dict:
-    """M-11 / UI-04/06：补齐能力集、分组、生效配置摘要与在途任务数。
+def _runtimes_payload(runtimes: list[Runtime], db: Session) -> list[dict]:
+    """M-11 / UI-04/06 批量版（N-08）：固定 5 次聚合查询，与页大小无关。
 
-    ``in_flight_tasks`` 是"重启/升级前必须确认"的安全信息（前端 C-02 的根因），
-    因此按「非终态 Operation + 非终态 TestRun」实时统计，不做缓存。
+    旧实现每行 5 次查询（``page_size=100`` ⇒ 500+ 次），SQLite 本地尚可，但属可预期扩展瓶颈。
+    ``in_flight_tasks`` 仍是实时统计（重启前必须确认的安全信息），只是改为一次分组计数。
     """
-    group_ids = [
-        row[0]
-        for row in db.query(RuntimeGroupMember.group_id)
-        .filter(RuntimeGroupMember.runtime_id == runtime.id)
+    if not runtimes:
+        return []
+    runtime_ids = [runtime.id for runtime in runtimes]
+
+    group_rows = (
+        db.query(RuntimeGroupMember.runtime_id, RuntimeGroupMember.group_id)
+        .filter(RuntimeGroupMember.runtime_id.in_(runtime_ids))
         .order_by(RuntimeGroupMember.group_id)
-    ]
-    desired = (
-        db.get(ConfigVersion, runtime.desired_version_id) if runtime.desired_version_id else None
+        .all()
     )
-    if desired is None:
-        config_status = "unmanaged"
-    elif runtime.effective_config_sha256 == desired.body_sha256:
-        config_status = "applied"
-    elif desired.apply_status == "failed":
-        config_status = "failed"
-    else:
-        config_status = "pending"
-    open_operations = (
-        db.query(Operation.id)
-        .filter(Operation.runtime_id == runtime.id, Operation.status.in_(_OPEN_OPERATION_STATUSES))
-        .count()
+    group_ids_by_runtime: dict[str, list[str]] = {}
+    for runtime_id, group_id in group_rows:
+        group_ids_by_runtime.setdefault(runtime_id, []).append(group_id)
+
+    version_ids = {runtime.desired_version_id for runtime in runtimes if runtime.desired_version_id}
+    versions: dict[str, ConfigVersion] = {}
+    if version_ids:
+        versions = {
+            version.id: version
+            for version in db.query(ConfigVersion).filter(ConfigVersion.id.in_(version_ids)).all()
+        }
+
+    operation_counts = dict(
+        db.query(Operation.runtime_id, func.count(Operation.id))
+        .filter(
+            Operation.runtime_id.in_(runtime_ids),
+            Operation.status.in_(_OPEN_OPERATION_STATUSES),
+        )
+        .group_by(Operation.runtime_id)
+        .all()
     )
-    open_tests = (
-        db.query(TestRun.id)
-        .filter(TestRun.runtime_id == runtime.id, TestRun.status.in_(_OPEN_TEST_STATUSES))
-        .count()
+    test_counts = dict(
+        db.query(TestRun.runtime_id, func.count(TestRun.id))
+        .filter(
+            TestRun.runtime_id.in_(runtime_ids),
+            TestRun.status.in_(_OPEN_TEST_STATUSES),
+        )
+        .group_by(TestRun.runtime_id)
+        .all()
     )
-    return RuntimeOut.model_validate(runtime).model_dump() | {
-        "capabilities": _json_list(runtime.capabilities_json),
-        "group_ids": group_ids,
-        "effective_config_sha256": runtime.effective_config_sha256,
-        "config_status": config_status,
-        "in_flight_tasks": open_operations + open_tests,
-    }
+
+    payload: list[dict] = []
+    for runtime in runtimes:
+        desired = versions.get(runtime.desired_version_id) if runtime.desired_version_id else None
+        if desired is None:
+            config_status = "unmanaged"
+        elif runtime.effective_config_sha256 == desired.body_sha256:
+            config_status = "applied"
+        elif desired.apply_status == "failed":
+            config_status = "failed"
+        else:
+            config_status = "pending"
+        payload.append(
+            RuntimeOut.model_validate(runtime).model_dump()
+            | {
+                "capabilities": _json_list(runtime.capabilities_json),
+                "group_ids": group_ids_by_runtime.get(runtime.id, []),
+                "effective_config_sha256": runtime.effective_config_sha256,
+                "config_status": config_status,
+                "in_flight_tasks": operation_counts.get(runtime.id, 0)
+                + test_counts.get(runtime.id, 0),
+            }
+        )
+    return payload
+
+
+def _runtime_dict(runtime: Runtime, db: Session) -> dict:
+    """单对象包装（详情/创建路径）。"""
+    return _runtimes_payload([runtime], db)[0]
+
 
 
 # 结构性 scope 过滤统一由 console.security.rbac 提供（B-02），
@@ -139,7 +199,7 @@ def list_nodes(
     query = query.order_by(Node.created_at)
     total = query.count()
     items = query.offset((page_no - 1) * page_size).limit(page_size).all()
-    return page(request, [_node_dict(n, db) for n in items], total=total,
+    return page(request, _nodes_payload(items, db), total=total,
                 page_no=page_no, page_size=page_size)
 
 
@@ -196,7 +256,7 @@ def list_runtimes(
         query = query.filter(Runtime.id.in_(allowed or ["__none__"]))
     total = query.count()
     items = query.order_by(Runtime.created_at).offset((page_no - 1) * page_size).limit(page_size).all()
-    return page(request, [_runtime_dict(r, db) for r in items], total=total,
+    return page(request, _runtimes_payload(items, db), total=total,
                 page_no=page_no, page_size=page_size)
 
 

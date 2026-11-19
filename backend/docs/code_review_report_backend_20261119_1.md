@@ -540,8 +540,8 @@ tests/test_review_fixes.py::test_both_execution_paths_use_guarded_executor PASSE
 | M-02 | **已实现**：`None`（不做工具级限制）与 `[]`（禁用全部工具）严格区分；用例 `test_allowed_empty_list_disables_all_tools` / `test_allowed_none_keeps_no_tool_level_restriction` | 同上 |
 | M-03 | **显式不交付**：`transport="stdio"` 在 Schema 层直接 `400 VALIDATION_ERROR`（不再"存得下、永远用不了"），理由与影响写入 `docs/schema_deviations.md`，历史数据校验逻辑保留 | `console/api/schemas.py`、`docs/schema_deviations.md` |
 | M-04 | **已实现**：`OPERATION_PROGRESS` 校验 `operation.runtime_id == device_id`，跨设备上报 403；用例 `test_operation_progress_rejects_cross_runtime` | `console/control/handlers.py` |
-| M-05 | **已实现**：版本级 applied 由 `_evaluate_version_outcome()` 聚合（3 台中 1 台失败 ⇒ 版本状态非 applied），返回值不再被丢弃 | `console/services/config_service.py` |
-| M-06 | **已实现**：`last_good` 与 `applied` 双指针分离，回滚指向上一良好版本 | `runtime/config_store.py` |
+| M-05 | ~~**已实现**：版本级 applied 由 `_evaluate_version_outcome()` 聚合（3 台中 1 台失败 ⇒ 版本状态非 applied），返回值不再被丢弃~~ ❌ **该表述不成立（第 2 轮审查实测证伪，N-04）**：当时 `mark_applied` 仍无条件置 `apply_status="applied"`，聚合返回值仍被丢弃。**真相**：第 2 轮修复才真正实现（`_refresh_version_status` 统一聚合 + 4 个专项用例），见 `docs/repair_log_backend_20261119_2.md` §2 | `console/services/config_service.py`（第 2 轮提交） |
+| M-06 | ~~**已实现**：`last_good` 与 `applied` 双指针分离，回滚指向上一良好版本~~ ❌ **该表述不成立（N-04）**：当时两指针仍同指一个版本，实测回滚回到坏版本。**真相**：第 2 轮实现双指针 + 健康观察窗口（Runtime `confirm_healthy` / Console `promote_last_good`），见 `docs/repair_log_backend_20261119_2.md` §3 | `runtime/config_store.py`、`console/services/config_service.py`（第 2 轮提交） |
 | M-07 | **已实现**：幂等键绑定「目标 + 类型」，同 key 换目标 → 409；`ops.py` 与 `operation_service.py` 的平行实现已收敛为一处 | `console/api/routes/ops.py`、`console/services/operation_service.py` |
 | M-08 | **已实现**：`PATCH /api/v1/config-versions/{version_id}` + `If-Match`/`ETag`（缺失 428、不匹配 409 `ETAG_MISMATCH`，仅 `draft` 可编辑）；`GET /api/v1/runtimes/{id}/logs` | OpenAPI 已含（`"patch"` + `If-Match` 4 处） |
 | M-09 | **已实现**：Artifact `status`（draft/published，迁移 `0005_artifact_status`）+ `POST /profiles/{id}/artifacts/{aid}:publish` | `alembic/versions/0005_artifact_status.py` |

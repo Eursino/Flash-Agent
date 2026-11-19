@@ -20,6 +20,9 @@ services:
       FA_DATABASE_URL: sqlite:////data/flash_agent_console.db
       FA_BACKUP_DIR: /data/backups
       FA_SESSION_SECRET: ${FA_SESSION_SECRET:-dev-only-compose-secret-32-chars-min}
+      # N-07：主密钥必须由部署方注入（Secret 接口依赖它；缺失即 503 而非静默降级）。
+      FA_MASTER_KEY: ${FA_MASTER_KEY:?必须设置 FA_MASTER_KEY（见 .env.example）}
+      FA_MASTER_KEY_VERSION: ${FA_MASTER_KEY_VERSION:-1}
       FA_COOKIE_SECURE: "false"
       FA_ALLOWED_ORIGINS: http://localhost:5173,http://localhost:8000
       FA_BOOTSTRAP_ADMIN_USERNAME: ${FA_BOOTSTRAP_ADMIN_USERNAME:-admin}

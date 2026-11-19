@@ -119,11 +119,16 @@ Node 通过 `FA_NODE_DOCKER_API`（Docker API over TCP）操作容器，未配�
   结果 metadata 记录 `fallback_from` / `fallback_reason`，不隐藏降级）。
 - 上游 `stop_reason=max_iterations` 映射为 `incomplete/budget_exhausted`（上游无该状态）。
 
-## 已知限制 / 后续（M2）
+## 已知限制 / 后续
 
-1. WSS 控制通道、配置双阶段应用、遥测批量上报、Supervisor 与 Console 的命令闭环尚未实现（M2）。
-2. 写工具审批流仅到"MCP 侧拒绝 + 只读限制"层级，二级审批在 M2。
-3. 登录限流为进程内实现；多实例部署需替换为共享存储。
-4. `native` 真实链路需在镜像中额外安装 nanobot（当前 flash 为零上游依赖）；本环境未安装，
-   仅通过注入式适配器验证映射契约。
-5. Secret 加密（AES-GCM）表结构已就绪，加解密服务与 key 轮换在 M2。
+1. M2/M3 已实现：WSS 控制通道、配置双阶段应用、遥测批量上报、Supervisor/Node 与 Console 的命令闭环、
+   Operation/Test Job、灰度发布与 Artifact 草稿/发布（详见 `docs/m2_acceptance.md`、工程日志）。
+2. 写工具审批流：MCP 侧拒绝 + 只读限制 + `business_write` 需审批标识已落地；完整二级人工审批流属后续迭代。
+3. 登录限流为进程内实现；多实例部署需替换为共享存储（已在 `docs/repair_log_backend_20261119_1.md` §10.7 登记）。
+4. `native` 真实链路：venv 内已安装锁定基线 `nanobot 0.4.1`（`nanobot_ai-0.4.1.dist-info`），
+   RunnerFactory 默认仍走 `flash`（零上游运行时依赖），native 通过注入式适配器验证映射契约；
+   生产镜像是否启用 native 由 `FA_RUNNER_MODE` 决定。
+5. Secret 加密（AES-GCM + HKDF 版本派生）已交付；生产必须通过 `FA_MASTER_KEY` 注入主密钥
+   （compose 已用 `${VAR:?}` 强制），轮换见 `.env.example` 注释。
+6. MCP 传输只交付 `http`（streamable HTTP）；`stdio` / `sse` 在 Schema 层显式拒绝，
+   理由见 `docs/schema_deviations.md`「未交付能力」。

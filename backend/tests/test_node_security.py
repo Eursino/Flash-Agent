@@ -19,7 +19,9 @@ from node.ownership import (
 from node.supervisor import Supervisor, SupervisorConfig
 from shared.protocols.envelope import Envelope, EnvelopeType
 
-pytestmark = pytest.mark.asyncio
+# N-09：本模块的同步用例不需要 asyncio 标记；async 用例由 pyproject 的
+# ``asyncio_mode = "auto"`` 自动收集。原先的模块级 ``pytestmark = pytest.mark.asyncio``
+# 会给同步用例挂上无效标记（3 条 PytestWarning），已移除。
 
 
 class FakeWS:

@@ -575,11 +575,16 @@ class McpServerCreate(BaseModel):
     @field_validator("transport")
     @classmethod
     def _stdio_not_delivered(cls, value: str) -> str:
-        # M-03：stdio 传输 V1 不交付 —— 在 Schema 层显式禁用，而不是存下来却永远无法发现/调用。
-        # 理由与影响见 docs/schema_deviations.md。
+        # M-03 / N-02：stdio 与 sse 传输 V1 都不交付 —— 在 Schema 层显式禁用，
+        # 而不是存下来却永远无法发现/调用。理由与影响见 docs/schema_deviations.md。
         if value == "stdio":
             raise ValueError(
-                "MCP stdio 传输在 V1 不交付（见 docs/schema_deviations.md）；请使用 http 或 sse"
+                "MCP stdio 传输在 V1 不交付（见 docs/schema_deviations.md）；请使用 http"
+            )
+        if value == "sse":
+            raise ValueError(
+                "MCP sse 传输在 V1 不交付（Runtime 侧只有 streamable HTTP 实现，见 "
+                "docs/schema_deviations.md）；请使用 http"
             )
         return value
 
@@ -598,7 +603,12 @@ class McpServerPatch(BaseModel):
     def _stdio_not_delivered(cls, value: str | None) -> str | None:
         if value == "stdio":
             raise ValueError(
-                "MCP stdio 传输在 V1 不交付（见 docs/schema_deviations.md）；请使用 http 或 sse"
+                "MCP stdio 传输在 V1 不交付（见 docs/schema_deviations.md）；请使用 http"
+            )
+        if value == "sse":
+            raise ValueError(
+                "MCP sse 传输在 V1 不交付（Runtime 侧只有 streamable HTTP 实现，见 "
+                "docs/schema_deviations.md）；请使用 http"
             )
         return value
 

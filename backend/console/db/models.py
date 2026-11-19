@@ -537,6 +537,10 @@ class OperationEvent(Base):
 class TestRun(Base):
     __tablename__ = "fa_test_runs"
 
+    # N-09：类名以 Test 开头会被 pytest 当成测试类收集（PytestCollectionWarning），
+    # 这是 ORM 模型，显式声明不参与收集。
+    __test__ = False
+
     id: Mapped[str] = _text(pk=True)
     runtime_id: Mapped[str] = mapped_column(
         Text, ForeignKey("fa_runtimes.id", ondelete="RESTRICT"), nullable=False
