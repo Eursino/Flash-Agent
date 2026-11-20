@@ -1,0 +1,251 @@
+{
+  "create": {
+    "status": 201,
+    "body": {
+      "data": {
+        "id": "b820b905-0690-424e-bd27-f35cadc35b5d",
+        "name": "p3-preset",
+        "base_url": "http://127.0.0.1:9/v1",
+        "model_id": "m",
+        "provider_kind": "openai_compatible",
+        "vendor": "openai_compatible",
+        "options": {
+          "vendor": "openai_compatible",
+          "timeout_ms": 5000,
+          "max_tokens": 1024,
+          "temperature": 0.2,
+          "context_window_tokens": 32768,
+          "stream": true,
+          "extra_params": {},
+          "capabilities": {
+            "vendor": "openai_compatible",
+            "label": "OpenAI 兼容通用端点",
+            "streaming": "verified",
+            "tool_calls": "verified",
+            "thinking_disable": "unsupported",
+            "reasoning_effort": "unverified",
+            "extra_params": [
+              "frequency_penalty",
+              "logit_bias",
+              "presence_penalty",
+              "reasoning_effort",
+              "response_format",
+              "seed",
+              "top_p"
+            ],
+            "notes": "通用端点不假设非标准字段"
+          }
+        },
+        "capabilities": {
+          "vendor": "openai_compatible",
+          "label": "OpenAI 兼容通用端点",
+          "streaming": "verified",
+          "tool_calls": "verified",
+          "thinking_disable": "unsupported",
+          "reasoning_effort": "unverified",
+          "extra_params": [
+            "frequency_penalty",
+            "logit_bias",
+            "presence_penalty",
+            "reasoning_effort",
+            "response_format",
+            "seed",
+            "top_p"
+          ],
+          "notes": "通用端点不假设非标准字段"
+        },
+        "secret_ref_id": null,
+        "secret_configured": false,
+        "created_at": "2026-11-20T15:44:13.383343Z",
+        "updated_at": "2026-11-20T15:44:13.383343Z"
+      },
+      "request_id": "a7775e36b4aa435a836ce1a099511dfe"
+    }
+  },
+  "patch_name_only": {
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "INVALID_PROVIDER_OPTION",
+        "message": "未知选项: ['capabilities']；支持的标准配置项: ['context_window_tokens', 'enable_thinking', 'extra_params', 'max_tokens', 'reasoning_effort', 'stream', 'temperature', 'timeout_ms', 'vendor']",
+        "details": {}
+      },
+      "request_id": "a8ef7357de51446292ed0fd0f0f292b5"
+    }
+  },
+  "readback_options": {
+    "vendor": "openai_compatible",
+    "timeout_ms": 5000,
+    "max_tokens": 1024,
+    "temperature": 0.2,
+    "context_window_tokens": 32768,
+    "stream": true,
+    "extra_params": {},
+    "capabilities": {
+      "vendor": "openai_compatible",
+      "label": "OpenAI 兼容通用端点",
+      "streaming": "verified",
+      "tool_calls": "verified",
+      "thinking_disable": "unsupported",
+      "reasoning_effort": "unverified",
+      "extra_params": [
+        "frequency_penalty",
+        "logit_bias",
+        "presence_penalty",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "top_p"
+      ],
+      "notes": "通用端点不假设非标准字段"
+    }
+  },
+  "patch_readback_options": {
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "INVALID_PROVIDER_OPTION",
+        "message": "未知选项: ['capabilities']；支持的标准配置项: ['context_window_tokens', 'enable_thinking', 'extra_params', 'max_tokens', 'reasoning_effort', 'stream', 'temperature', 'timeout_ms', 'vendor']",
+        "details": {}
+      },
+      "request_id": "b89015d04ca5413ab7b978d62e7acc13"
+    }
+  },
+  "patch_single_option": {
+    "status": 200,
+    "body": {
+      "data": {
+        "id": "b820b905-0690-424e-bd27-f35cadc35b5d",
+        "name": "p3-preset",
+        "base_url": "http://127.0.0.1:9/v1",
+        "model_id": "m",
+        "provider_kind": "openai_compatible",
+        "vendor": "openai_compatible",
+        "options": {
+          "vendor": "openai_compatible",
+          "timeout_ms": 120000,
+          "max_tokens": 1024,
+          "temperature": 0.2,
+          "context_window_tokens": 65536,
+          "stream": true,
+          "extra_params": {},
+          "capabilities": {
+            "vendor": "openai_compatible",
+            "label": "OpenAI 兼容通用端点",
+            "streaming": "verified",
+            "tool_calls": "verified",
+            "thinking_disable": "unsupported",
+            "reasoning_effort": "unverified",
+            "extra_params": [
+              "frequency_penalty",
+              "logit_bias",
+              "presence_penalty",
+              "reasoning_effort",
+              "response_format",
+              "seed",
+              "top_p"
+            ],
+            "notes": "通用端点不假设非标准字段"
+          }
+        },
+        "capabilities": {
+          "vendor": "openai_compatible",
+          "label": "OpenAI 兼容通用端点",
+          "streaming": "verified",
+          "tool_calls": "verified",
+          "thinking_disable": "unsupported",
+          "reasoning_effort": "unverified",
+          "extra_params": [
+            "frequency_penalty",
+            "logit_bias",
+            "presence_penalty",
+            "reasoning_effort",
+            "response_format",
+            "seed",
+            "top_p"
+          ],
+          "notes": "通用端点不假设非标准字段"
+        },
+        "secret_ref_id": null,
+        "secret_configured": false,
+        "created_at": "2026-11-20T15:44:13.383343Z",
+        "updated_at": "2026-11-20T15:44:13.468441Z"
+      },
+      "request_id": "d978341d3c044a68949290c34f1f20bb"
+    }
+  },
+  "base_url_with_query": {
+    "status": 201,
+    "body": {
+      "data": {
+        "id": "cb6e49a7-f09c-4f1e-aa03-ff3016e9c286",
+        "name": "p3-weird",
+        "base_url": "http://127.0.0.1:9/v1?x=1",
+        "model_id": "m",
+        "provider_kind": "openai_compatible",
+        "vendor": "openai_compatible",
+        "options": {
+          "vendor": "openai_compatible",
+          "timeout_ms": 120000,
+          "max_tokens": 1024,
+          "temperature": 0.2,
+          "context_window_tokens": 32768,
+          "stream": true,
+          "extra_params": {},
+          "capabilities": {
+            "vendor": "openai_compatible",
+            "label": "OpenAI 兼容通用端点",
+            "streaming": "verified",
+            "tool_calls": "verified",
+            "thinking_disable": "unsupported",
+            "reasoning_effort": "unverified",
+            "extra_params": [
+              "frequency_penalty",
+              "logit_bias",
+              "presence_penalty",
+              "reasoning_effort",
+              "response_format",
+              "seed",
+              "top_p"
+            ],
+            "notes": "通用端点不假设非标准字段"
+          }
+        },
+        "capabilities": {
+          "vendor": "openai_compatible",
+          "label": "OpenAI 兼容通用端点",
+          "streaming": "verified",
+          "tool_calls": "verified",
+          "thinking_disable": "unsupported",
+          "reasoning_effort": "unverified",
+          "extra_params": [
+            "frequency_penalty",
+            "logit_bias",
+            "presence_penalty",
+            "reasoning_effort",
+            "response_format",
+            "seed",
+            "top_p"
+          ],
+          "notes": "通用端点不假设非标准字段"
+        },
+        "secret_ref_id": null,
+        "secret_configured": false,
+        "created_at": "2026-11-20T15:44:13.486506Z",
+        "updated_at": "2026-11-20T15:44:13.486506Z"
+      },
+      "request_id": "2b7cb4172bd94f94a3b0ed1966990d93"
+    }
+  },
+  "discover_base_url_with_query": {
+    "status": 502,
+    "body": {
+      "error": {
+        "code": "PROVIDER_DISCOVERY_NETWORK_ERROR",
+        "message": "无法连接上游 http://127.0.0.1:9/v1?x=1/models（ConnectError）：请检查 Base URL、网络与代理设置",
+        "details": {}
+      },
+      "request_id": "07e7c80adc98453abf6d29d103382bf1"
+    }
+  }
+}

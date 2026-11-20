@@ -1,0 +1,84 @@
+{
+  "create_scoped_editor": {
+    "status": 201,
+    "body": {
+      "data": {
+        "id": "25be369e242d47e5b028c788e84b974a",
+        "username": "scope_editor",
+        "display_name": "scope_editor",
+        "status": "active",
+        "last_login_at": null,
+        "created_at": "2026-11-20T15:45:35.737096Z",
+        "updated_at": "2026-11-20T15:45:35.737096Z"
+      },
+      "request_id": "4561c0f0e7e74313953e225b65ff1d96"
+    }
+  },
+  "scoped_me": {
+    "status": 200,
+    "body": {
+      "data": {
+        "id": "25be369e242d47e5b028c788e84b974a",
+        "username": "scope_editor",
+        "display_name": "scope_editor",
+        "status": "active",
+        "roles": [
+          "config_editor"
+        ],
+        "grants": [
+          {
+            "role": "config_editor",
+            "scope_type": "runtime_group",
+            "scope_id": "group-under-test"
+          }
+        ],
+        "permissions": [
+          "channels:read",
+          "configs:read",
+          "configs:write",
+          "mcp:read",
+          "metrics:read",
+          "nodes:read",
+          "profiles:read",
+          "providers:read",
+          "runtimes:read",
+          "tests:read",
+          "tests:write"
+        ]
+      },
+      "request_id": "e475fdd816ee4756b4035eead6c464c9"
+    }
+  },
+  "scoped_discover": {
+    "status": 502,
+    "body": {
+      "error": {
+        "code": "PROVIDER_DISCOVERY_NETWORK_ERROR",
+        "message": "无法连接上游 http://127.0.0.1:9/v1/models（ConnectError）：请检查 Base URL、网络与代理设置",
+        "details": {}
+      },
+      "request_id": "5570e9fb3f784d0fa743cc6bd5042c8b"
+    }
+  },
+  "scoped_create_preset": {
+    "status": 403,
+    "body": {
+      "error": {
+        "code": "FORBIDDEN",
+        "message": "需要全局范围权限: providers:write",
+        "details": {}
+      },
+      "request_id": "9358ebadfed24b9482648a1018396d73"
+    }
+  },
+  "scoped_list_presets": {
+    "status": 200,
+    "body": {
+      "items": [],
+      "total": 0,
+      "page": 1,
+      "page_size": 5,
+      "request_id": "23d9325762cf4f1b926520f295b9debd"
+    }
+  }
+}

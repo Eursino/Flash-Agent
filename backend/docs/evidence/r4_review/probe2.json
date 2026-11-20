@@ -1,0 +1,175 @@
+{
+  "secret_list_no_plaintext": {
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": "54a24fea-a685-420b-8d52-27116b31f545",
+          "name": "probe2.key",
+          "algorithm": "AES-256-GCM",
+          "key_version": 1,
+          "fingerprint": "5140f7bf57f7",
+          "configured": true,
+          "rotated_at": null,
+          "created_at": "2026-11-20T15:43:39.035567Z",
+          "updated_at": "2026-11-20T15:43:39.035567Z",
+          "value": null
+        }
+      ],
+      "total": 1,
+      "page": 1,
+      "page_size": 20,
+      "request_id": "1294d5384de74c9c884c0a4a3a5a5bea"
+    }
+  },
+  "preset_reuses_secret": {
+    "status": 200,
+    "body": {
+      "data": {
+        "base_url": "http://127.0.0.1:39864/echo/v1",
+        "preset_id": "47167633-656d-419e-bb7d-c3c3eb0d23c0",
+        "auth_mode": "preset_secret_ref",
+        "models": [
+          {
+            "id": "auth:Bearer pp3",
+            "owned_by": null,
+            "created": null
+          }
+        ],
+        "count": 1,
+        "upstream_status": 200
+      },
+      "request_id": "2f816c26a5494b0ca3ed5c287b50f003"
+    }
+  },
+  "preset_without_secret": {
+    "status": 200,
+    "body": {
+      "data": {
+        "base_url": "http://127.0.0.1:39864/echo/v1",
+        "preset_id": "678091e1-18bb-4b76-8d77-c9d712d9178b",
+        "auth_mode": "none",
+        "models": [
+          {
+            "id": "auth:none",
+            "owned_by": null,
+            "created": null
+          }
+        ],
+        "count": 1,
+        "upstream_status": 200
+      },
+      "request_id": "cc15c85604954b53bd72b28fd14791c9"
+    }
+  },
+  "preset_plus_secret_ref": {
+    "status": 200,
+    "body": {
+      "data": {
+        "base_url": "http://127.0.0.1:39864/echo/v1",
+        "preset_id": "47167633-656d-419e-bb7d-c3c3eb0d23c0",
+        "auth_mode": "secret_ref",
+        "models": [
+          {
+            "id": "auth:Bearer pp3",
+            "owned_by": null,
+            "created": null
+          }
+        ],
+        "count": 1,
+        "upstream_status": 200
+      },
+      "request_id": "0e28613a55514fa3b762e8dc9d180676"
+    }
+  },
+  "api_key_too_long": {
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "请求参数校验失败",
+        "details": {
+          "fields": [
+            {
+              "loc": [
+                "body",
+                "api_key"
+              ],
+              "type": "string_too_long",
+              "msg": "String should have at most 8192 characters"
+            }
+          ]
+        }
+      },
+      "request_id": "2c160cf2f62a4cbcbd7aa8d7bad4414e"
+    }
+  },
+  "api_key_echoed": false,
+  "write_path_userinfo": {
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "INVALID_URL",
+        "message": "base_url 不允许内嵌用户名/密码，请使用 secret_ref_id",
+        "details": {}
+      },
+      "request_id": "20871ab912ca4823b8c9c0f056a0f2a9"
+    }
+  },
+  "delete_bound_secret": {
+    "status": 204,
+    "body": ""
+  },
+  "discover_after_secret_delete": {
+    "status": 200,
+    "body": {
+      "data": {
+        "base_url": "http://127.0.0.1:39864/echo/v1",
+        "preset_id": "99e78747-8d52-45ad-afdb-3d92bb9feb62",
+        "auth_mode": "none",
+        "models": [
+          {
+            "id": "auth:none",
+            "owned_by": null,
+            "created": null
+          }
+        ],
+        "count": 1,
+        "upstream_status": 200
+      },
+      "request_id": "3b583a6e68444e828865c39cfc97fd47"
+    }
+  },
+  "list_options_keys": [
+    [
+      "capabilities",
+      "context_window_tokens",
+      "extra_params",
+      "max_tokens",
+      "stream",
+      "temperature",
+      "timeout_ms",
+      "vendor"
+    ],
+    [
+      "capabilities",
+      "context_window_tokens",
+      "extra_params",
+      "max_tokens",
+      "stream",
+      "temperature",
+      "timeout_ms",
+      "vendor"
+    ],
+    [
+      "capabilities",
+      "context_window_tokens",
+      "extra_params",
+      "max_tokens",
+      "stream",
+      "temperature",
+      "timeout_ms",
+      "vendor"
+    ]
+  ]
+}
