@@ -20,7 +20,7 @@ from console.db.models import Secret, SecretBinding
 from console.security import secretbox
 from console.security.secretbox import SecretDecryptError, SecretKeyUnavailable
 
-MIN_SECRET_LENGTH = 8
+MIN_SECRET_LENGTH = 1
 MAX_SECRET_LENGTH = 8192
 
 
@@ -34,7 +34,20 @@ def _fingerprint(name: str) -> str:
 
 
 def _validate_value(value: str) -> str:
-    if not isinstance(value, str) or len(value) < MIN_SECRET_LENGTH:
+    """CR-001：密钥**没有最小长度限制**（短密钥/简单密钥合法）。
+
+    仍然拒绝空值：空字符串不是"密钥"，也无法区分"空密钥"和"写漏了"；
+    无密钥场景（本地模型）的正确做法是不绑定 ``secret_ref_id``。上限保留，
+    防止把超大文件塞进密文列。
+    """
+    if not isinstance(value, str):
+        raise ApiError(400, "SECRET_VALUE_REQUIRED", "密钥值必须是字符串")
+    if value == "":
+        raise ApiError(
+            400, "SECRET_VALUE_REQUIRED",
+            "密钥值不能为空；无密钥场景（如本地模型）请不绑定 secret_ref_id",
+        )
+    if len(value) < MIN_SECRET_LENGTH:  # pragma: no cover - 常量为 1，仅防御
         raise ApiError(400, "SECRET_TOO_SHORT", f"密钥至少 {MIN_SECRET_LENGTH} 个字符")
     if len(value) > MAX_SECRET_LENGTH:
         raise ApiError(400, "SECRET_TOO_LONG", f"密钥最长 {MAX_SECRET_LENGTH} 个字符")

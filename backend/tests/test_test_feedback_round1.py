@@ -1,20 +1,20 @@
-"""BUG-001 / CR-001 / CR-002 / CR-003 回归用例（测试反馈第 1 轮）。
+"""BUG-001 / CR-001 / CR-002 回归用例（测试反馈第 1 轮）。
 
 - BUG-001：ProviderPreset 的 PV-003 标准配置项（context_window_tokens / timeout_ms）
   是**一等字段**，不能落进 PV-004 额外参数白名单被判"未知选项"；
 - CR-001：Provider 允许无密钥，密钥无最小长度限制；
-- CR-002：context_window_tokens 上限 1M（2048~1048576）；
-- CR-003：模型发现端点（代理上游 OpenAI 兼容 GET /v1/models）。
+- CR-002：context_window_tokens 上限 1M（2048~1048576）。
+
+CR-003（模型发现端点）用例见 ``tests/test_provider_discovery.py``。
 """
 
 from __future__ import annotations
 
 import json
 
-import httpx
 import pytest
 
-from tests.conftest import ADMIN_PASSWORD, ORIGIN, auth_headers, login
+from tests.conftest import ADMIN_PASSWORD, ORIGIN
 
 # 前端 ProviderView.buildInput() 的真实负载（BUG-001 现场）
 FRONTEND_PAYLOAD = {
@@ -46,7 +46,7 @@ def _preset_body(**overrides) -> dict:
 # BUG-001
 # ---------------------------------------------------------------------------
 def test_bug001_frontend_payload_accepted_and_canonical(client, admin_headers):
-    """前端真实负载必须被接受，且 response 保持规范字段名。"""
+    """前端真实负载必须被接受，且响应保持规范字段名。"""
     response = client.post("/api/v1/provider-presets", json=FRONTEND_PAYLOAD, headers=admin_headers)
     assert response.status_code == 201, response.text
     data = response.json()["data"]
@@ -101,6 +101,52 @@ def test_bug001_unknown_option_lists_supported_fields(client, admin_headers):
     assert error["code"] == "INVALID_PROVIDER_OPTION"
     assert "shell_command" in error["message"]
     assert "context_window_tokens" in error["message"]
+
+
+def test_bug001_patch_accepts_canonical_options(client, admin_headers):
+    """PATCH 走同一条校验链：规范字段可更新，别名同样可读。"""
+    created = client.post(
+        "/api/v1/provider-presets",
+        json=_preset_body(name="patch-canonical"), headers=admin_headers,
+    )
+    assert created.status_code == 201, created.text
+    preset_id = created.json()["data"]["id"]
+    patched = client.patch(
+        f"/api/v1/provider-presets/{preset_id}",
+        json={"options": {"context_window_tokens": 1048576, "timeout_ms": 600000}},
+        headers=admin_headers,
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["data"]["options"]["context_window_tokens"] == 1048576
+    assert patched.json()["data"]["options"]["timeout_ms"] == 600000
+
+
+def test_bug001_legacy_stored_options_read_as_canonical(client, admin_headers):
+    """历史行（存的是 context_window/timeout_seconds）读出来必须是规范字段。"""
+    from console.db.models import ProviderPreset
+
+    factory = client.app.state.session_factory
+    with factory() as session:
+        session.add(
+            ProviderPreset(
+                id="legacy-preset-1", name="legacy-stored",
+                base_url="http://llama.local:8080/v1", model_id="qwen2.5-27b",
+                provider_kind="openai_compatible",
+                options_json=json.dumps({"vendor": "llama_cpp", "context_window": 16384,
+                                         "timeout_seconds": 30}),
+                secret_ref_id=None,
+                created_at="2026-01-01T00:00:00Z", updated_at="2026-01-01T00:00:00Z",
+            )
+        )
+        session.commit()
+
+    response = client.get("/api/v1/provider-presets/legacy-preset-1", headers=admin_headers)
+    assert response.status_code == 200, response.text
+    options = response.json()["data"]["options"]
+    assert options["context_window_tokens"] == 16384
+    assert options["timeout_ms"] == 30000
+    assert "context_window" not in options
+    assert "timeout_seconds" not in options
 
 
 # ---------------------------------------------------------------------------
@@ -172,11 +218,13 @@ def test_cr001_secret_any_length(client, admin_headers, monkeypatch, value):
         headers=admin_headers,
     )
     assert response.status_code == 201, response.text
-    assert value not in response.text  # 不回显明文
+    # 明文不回显：响应里没有 value 字段值
+    assert response.json()["data"].get("value") is None
+    assert f'"value": "{value}"' not in response.text
 
 
 def test_cr001_empty_secret_value_rejected_with_guidance(client, admin_headers, monkeypatch):
-    """空字符串不是"无密钥"：应显式提示不绑定密钥引用，而不是长度错误。"""
+    """空字符串不是"无密钥"：显式提示不绑定密钥引用，而不是长度错误。"""
     monkeypatch.setenv("FA_MASTER_KEY", "unit-test-master-key-with-32-characters!!")
     from console.security import secretbox
 
@@ -188,6 +236,24 @@ def test_cr001_empty_secret_value_rejected_with_guidance(client, admin_headers, 
     error = response.json()["error"]
     assert error["code"] == "SECRET_VALUE_REQUIRED"
     assert "不绑定" in error["message"]
+
+
+def test_cr001_secret_rotate_allows_short_value(client, admin_headers, monkeypatch):
+    monkeypatch.setenv("FA_MASTER_KEY", "unit-test-master-key-with-32-characters!!")
+    from console.security import secretbox
+
+    secretbox.reset_key_cache()
+    created = client.post(
+        "/api/v1/secrets", json={"name": "rotate.short", "value": "long-enough-value"},
+        headers=admin_headers,
+    )
+    assert created.status_code == 201, created.text
+    secret_id = created.json()["data"]["id"]
+    rotated = client.post(
+        f"/api/v1/secrets/{secret_id}/rotate", json={"value": "x"}, headers=admin_headers,
+    )
+    assert rotated.status_code == 200, rotated.text
+    assert rotated.json()["data"]["rotated_at"]
 
 
 def test_cr001_provider_without_secret(client, admin_headers):
@@ -235,7 +301,9 @@ def test_cr001_provider_with_one_char_secret(client, admin_headers, monkeypatch)
     assert created.status_code == 201, created.text
     data = created.json()["data"]
     assert data["secret_configured"] is True
-    assert "k" not in json.dumps(data.get("options"))  # 密钥不进 options
+    # 密钥只以引用形式存在，不进 options、不回显
+    assert "secret_value" not in data
+    assert "value" not in data.get("options", {})
 
 
 def test_cr001_unknown_secret_ref_rejected(client, admin_headers):
@@ -248,325 +316,8 @@ def test_cr001_unknown_secret_ref_rejected(client, admin_headers):
     assert response.json()["error"]["code"] == "SECRET_NOT_FOUND"
 
 
-# ---------------------------------------------------------------------------
-# CR-003：模型发现端点
-# ---------------------------------------------------------------------------
-def _install_transport(client, handler) -> None:
-    """注入 httpx.MockTransport：只替换「到上游的网络层」，Console 路由/鉴权/审计全真实。"""
-    client.app.state.provider_discovery_transport = httpx.MockTransport(handler)
-
-
-def _models_handler(seen: list[httpx.Request], models: list[dict] | None = None):
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        payload = models or [
-            {"id": "mock-small", "object": "model", "owned_by": "mock"},
-            {"id": "qwen2.5-27b", "object": "model", "owned_by": "mock"},
-        ]
-        return httpx.Response(200, json={"object": "list", "data": payload})
-
-    return handler
-
-
-def test_cr003_discover_models_without_key(client, admin_headers):
-    seen: list[httpx.Request] = []
-    _install_transport(client, _models_handler(seen))
-    response = client.post(
-        "/api/v1/provider-presets/discover-models",
-        json={"base_url": "http://mock-llm:8090/v1", "timeout_ms": 5000},
-        headers=admin_headers,
-    )
-    assert response.status_code == 200, response.text
-    data = response.json()["data"]
-    assert [m["id"] for m in data["models"]] == ["mock-small", "qwen2.5-27b"]
-    assert data["count"] == 2
-    assert data["auth_mode"] == "none"
-    # 无密钥时绝不发送 Authorization 头
-    assert len(seen) == 1
-    assert "authorization" not in {k.lower() for k in seen[0].headers}
-    assert str(seen[0].url) == "http://mock-llm:8090/v1/models"
-
-
-def test_cr003_discover_models_with_inline_short_key(client, admin_headers):
-    seen: list[httpx.Request] = []
-    _install_transport(client, _models_handler(seen))
-    response = client.post(
-        "/api/v1/provider-presets/discover-models",
-        json={"base_url": "http://mock-llm:8090/v1", "api_key": "k"},
-        headers=admin_headers,
-    )
-    assert response.status_code == 200, response.text
-    assert response.json()["data"]["auth_mode"] == "inline"
-    assert seen[0].headers["authorization"] == "Bearer k"
-    # 明文密钥不得回显
-    assert "Bearer k" not in response.text
-
-
-def test_cr003_discover_models_with_secret_ref(client, admin_headers, monkeypatch):
-    monkeypatch.setenv("FA_MASTER_KEY", "unit-test-master-key-with-32-characters!!")
-    from console.security import secretbox
-
-    secretbox.reset_key_cache()
-    secret = client.post(
-        "/api/v1/secrets", json={"name": "disc.key", "value": "k"}, headers=admin_headers,
-    )
-    secret_id = secret.json()["data"]["id"]
-
-    seen: list[httpx.Request] = []
-    _install_transport(client, _models_handler(seen))
-    response = client.post(
-        "/api/v1/provider-presets/discover-models",
-        json={"base_url": "http://mock-llm:8090/v1", "secret_ref_id": secret_id},
-        headers=admin_headers,
-    )
-    assert response.status_code == 200, response.text
-    assert response.json()["data"]["auth_mode"] == "secret_ref"
-    assert seen[0].headers["authorization"] == "Bearer k"
-
-
-def test_cr003_discover_models_by_preset(client, admin_headers, monkeypatch):
-    monkeypatch.setenv("FA_MASTER_KEY", "unit-test-master-key-with-32-characters!!")
-    from console.security import secretbox
-
-    secretbox.reset_key_cache()
-    secret = client.post(
-        "/api/v1/secrets", json={"name": "preset.key", "value": "k"}, headers=admin_headers,
-    )
-    secret_id = secret.json()["data"]["id"]
-    preset = client.post(
-        "/api/v1/provider-presets",
-        json={**_preset_body(name="discover-by-preset"), "secret_ref_id": secret_id},
-        headers=admin_headers,
-    )
-    assert preset.status_code == 201, preset.text
-    preset_id = preset.json()["data"]["id"]
-
-    seen: list[httpx.Request] = []
-    _install_transport(client, _models_handler(seen))
-    response = client.post(
-        "/api/v1/provider-presets/discover-models",
-        json={"preset_id": preset_id},
-        headers=admin_headers,
-    )
-    assert response.status_code == 200, response.text
-    data = response.json()["data"]
-    assert data["preset_id"] == preset_id
-    assert data["base_url"] == "http://mock-llm:8090/v1"
-    assert data["auth_mode"] == "preset_secret_ref"
-    assert seen[0].headers["authorization"] == "Bearer k"
-
-
-def test_cr003_discover_models_requires_base_url_or_preset(client, admin_headers):
-    response = client.post(
-        "/api/v1/provider-presets/discover-models", json={}, headers=admin_headers,
-    )
-    assert response.status_code == 400
-    assert response.json()["error"]["code"] == "DISCOVERY_TARGET_REQUIRED"
-
-
-@pytest.mark.parametrize(
-    "status_code,error_code,http_status",
-    [
-        (401, "PROVIDER_DISCOVERY_UNAUTHORIZED", 400),
-        (403, "PROVIDER_DISCOVERY_UNAUTHORIZED", 400),
-        (500, "PROVIDER_DISCOVERY_UPSTREAM_ERROR", 502),
-        (429, "PROVIDER_DISCOVERY_UPSTREAM_ERROR", 502),
-    ],
-)
-def test_cr003_discover_models_upstream_errors(
-    client, admin_headers, status_code, error_code, http_status
-):
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(status_code, json={"error": {"message": "upstream says no"}})
-
-    _install_transport(client, handler)
-    response = client.post(
-        "/api/v1/provider-presets/discover-models",
-        json={"base_url": "http://mock-llm:8090/v1", "api_key": "super-secret-key"},
-        headers=admin_headers,
-    )
-    assert response.status_code == http_status, response.text
-    error = response.json()["error"]
-    assert error["code"] == error_code
-    assert f"HTTP {status_code}" in error["message"]
-    assert "super-secret-key" not in response.text
-
-
-@pytest.mark.parametrize(
-    "exc",
-    [
-        httpx.ConnectError("connection refused"),
-        httpx.ConnectTimeout("connect timeout"),
-    ],
-)
-def test_cr003_discover_models_network_errors(client, admin_headers, exc):
-    def handler(request: httpx.Request) -> httpx.Response:
-        raise exc
-
-    _install_transport(client, handler)
-    response = client.post(
-        "/api/v1/provider-presets/discover-models",
-        json={"base_url": "http://dead-host:9/v1", "timeout_ms": 2000},
-        headers=admin_headers,
-    )
-    assert response.status_code == 502, response.text
-    assert response.json()["error"]["code"] == "PROVIDER_DISCOVERY_NETWORK_ERROR"
-
-
-def test_cr003_discover_models_read_timeout(client, admin_headers):
-    def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ReadTimeout("read timed out")
-
-    _install_transport(client, handler)
-    response = client.post(
-        "/api/v1/provider-presets/discover-models",
-        json={"base_url": "http://slow-host:9/v1", "timeout_ms": 1000},
-        headers=admin_headers,
-    )
-    assert response.status_code == 504, response.text
-    assert response.json()["error"]["code"] == "PROVIDER_DISCOVERY_TIMEOUT"
-
-
-@pytest.mark.parametrize(
-    "body",
-    [
-        "<html>not json</html>",
-        {"object": "list"},
-        {"data": "not-a-list"},
-        {"data": [{"object": "model"}, "junk"]},
-    ],
-)
-def test_cr003_discover_models_incompatible_upstream(client, admin_headers, body):
-    def handler(request: httpx.Request) -> httpx.Response:
-        if isinstance(body, str):
-            return httpx.Response(200, text=body, headers={"content-type": "text/html"})
-        return httpx.Response(200, json=body)
-
-    _install_transport(client, handler)
-    response = client.post(
-        "/api/v1/provider-presets/discover-models",
-        json={"base_url": "http://mock-llm:8090/v1"},
-        headers=admin_headers,
-    )
-    assert response.status_code == 502, response.text
-    assert response.json()["error"]["code"] == "PROVIDER_DISCOVERY_INCOMPATIBLE"
-
-
-def test_cr003_discover_models_permission_config_editor(client, seeded):
-    """config_editor+ 可用；tester/viewer 无写权限被拒。"""
-    from console.db.models import Role, User, UserRole
-    from console.security.passwords import hash_password
-    from shared.protocols.roles import RoleCode
-
-    factory = client.app.state.session_factory
-    with factory() as session:
-        for username, role_code in (("editor", RoleCode.CONFIG_EDITOR), ("tester", RoleCode.TESTER)):
-            role = session.query(Role).filter(Role.code == role_code.value).one()
-            session.add(
-                User(
-                    id=f"user-{username}", username=username, display_name=username,
-                    password_hash=hash_password("EditorPassw0rd!2026"), status="active",
-                    created_at="2026-01-01T00:00:00Z", updated_at="2026-01-01T00:00:00Z",
-                )
-            )
-            session.flush()
-            session.add(
-                UserRole(user_id=f"user-{username}", role_id=role.id, scope_type="global",
-                         scope_id="")
-            )
-        session.commit()
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"object": "list", "data": [{"id": "m1"}]})
-
-    _install_transport(client, handler)
-
-    editor_headers = auth_headers(login(client, "editor", "EditorPassw0rd!2026"))
-    allowed = client.post(
-        "/api/v1/provider-presets/discover-models",
-        json={"base_url": "http://mock-llm:8090/v1"},
-        headers=editor_headers,
-    )
-    assert allowed.status_code == 200, allowed.text
-
-    tester_headers = auth_headers(login(client, "tester", "EditorPassw0rd!2026"))
-    denied = client.post(
-        "/api/v1/provider-presets/discover-models",
-        json={"base_url": "http://mock-llm:8090/v1"},
-        headers=tester_headers,
-    )
-    assert denied.status_code == 403, denied.text
-
-
-def test_cr003_discover_models_audited_without_secret(client, admin_headers):
-    seen: list[httpx.Request] = []
-    _install_transport(client, _models_handler(seen))
-    response = client.post(
-        "/api/v1/provider-presets/discover-models",
-        json={"base_url": "http://mock-llm:8090/v1", "api_key": "very-secret-key-value"},
-        headers=admin_headers,
-    )
-    assert response.status_code == 200, response.text
-    events = client.get(
-        "/api/v1/audit-events?action=provider.preset.discover_models&page_size=20",
-        headers=admin_headers,
-    )
-    assert events.status_code == 200
-    items = events.json()["items"]
-    assert items, "模型发现必须写审计"
-    event = items[0]
-    assert event["outcome"] == "success"
-    assert event["detail"]["model_count"] == 2
-    assert event["detail"]["auth_mode"] == "inline"
-    assert "very-secret-key-value" not in json.dumps(event, ensure_ascii=False)
-
-
-def test_cr003_discover_models_failure_audited(client, admin_headers):
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(401, json={"error": {"message": "nope"}})
-
-    _install_transport(client, handler)
-    client.post(
-        "/api/v1/provider-presets/discover-models",
-        json={"base_url": "http://mock-llm:8090/v1", "api_key": "bad-key-value"},
-        headers=admin_headers,
-    )
-    events = client.get(
-        "/api/v1/audit-events?action=provider.preset.discover_models&page_size=20",
-        headers=admin_headers,
-    )
-    items = events.json()["items"]
-    assert any(e["outcome"] == "failure" and e["detail"].get("error_code")
-               == "PROVIDER_DISCOVERY_UNAUTHORIZED" for e in items)
-
-
-def test_cr003_discover_models_rejects_userinfo_url(client, admin_headers):
-    response = client.post(
-        "/api/v1/provider-presets/discover-models",
-        json={"base_url": "http://user:pass@mock-llm:8090/v1"},
-        headers=admin_headers,
-    )
-    assert response.status_code == 400
-    assert response.json()["error"]["code"] == "INVALID_URL"
-
-
-def test_cr003_discover_models_custom_adapter_kind_still_uses_models_path(
-    client, admin_headers
-):
-    """base_url 已含 /v1 时不得重复拼接；末尾斜杠被归一。"""
-    seen: list[httpx.Request] = []
-    _install_transport(client, _models_handler(seen))
-    response = client.post(
-        "/api/v1/provider-presets/discover-models",
-        json={"base_url": "http://mock-llm:8090/v1/"},
-        headers=admin_headers,
-    )
-    assert response.status_code == 200, response.text
-    assert str(seen[0].url) == "http://mock-llm:8090/v1/models"
-
-
 def test_admin_login_headers_still_work(client, admin_headers):
-    """冒烟：确认本文件夹具与全局 conftest 一致（防止跨文件按错误方式登录）。"""
+    """冒烟：确认本文件夹具与全局 conftest 一致。"""
     me = client.get("/api/v1/auth/me", headers={**admin_headers, "Origin": ORIGIN})
     assert me.status_code == 200
     assert me.json()["data"]["username"] == "admin"

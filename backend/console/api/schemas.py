@@ -711,11 +711,13 @@ class SecretOut(BaseModel):
 
 class SecretCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:/-]+$")
-    value: str = Field(min_length=8, max_length=8192)
+    # CR-001：不设最小长度（短密钥合法）；空值由服务端以 SECRET_VALUE_REQUIRED 提示，
+    # 无密钥场景请不绑定 secret_ref_id 而不是存空密钥。
+    value: str = Field(max_length=8192)
 
 
 class SecretRotate(BaseModel):
-    value: str = Field(min_length=8, max_length=8192)
+    value: str = Field(max_length=8192)
 
 
 class SecretBindingOut(BaseModel):
