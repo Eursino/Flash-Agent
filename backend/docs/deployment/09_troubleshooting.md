@@ -314,10 +314,14 @@ compose 创建的卷通常没问题（镜像里已 `chown` 过 `/data`），**�
 | 现象 | 原因 | 处理 |
 |---|---|---|
 | 页面空白，控制台报 404 资源 | nginx 没配 SPA fallback | `try_files $uri $uri/ /index.html` |
-| 登录成功但马上 401 | 跨域导致 Cookie 不发送 | 前后端同源部署 |
-| 写操作 403 | 缺 CSRF 头或 Origin 不在白名单 | 检查 `FA_ALLOWED_ORIGINS` |
-| 控制台出现 `mockServiceWorker` 日志 | 用了 dev 构建产物 | 用 `npm run build` 的 `dist/`（生产包已剔除 MSW） |
-| 页面数据"不自动刷新" | 事件通道 V1 不交付 | 预期行为（轮询） |
+| 登录成功但马上 401 | 跨**站**导致 Cookie 不发送，或 Secure 与协议不匹配 | 前后端同源部署（详见 03 章 §5/§9.2） |
+| 写操作 403 `CSRF_INVALID` | 缺 `X-CSRF-Token` 或值过期 | UI 自动带；curl 从登录响应提取（03 章 §6） |
+| 写操作 403 `ORIGIN_NOT_ALLOWED` | Origin 不在白名单（同源 POST 也带 Origin） | 检查 `FA_ALLOWED_ORIGINS` 含实际访问源 |
+| 控制台出现 `mockServiceWorker` 日志 | 用了 dev 构建产物 | 用 `npm run build` 的 `dist/`（生产包三层门控剔除 MSW） |
+| 页面数据"不自动刷新" | 事件通道 V1 不交付 | 预期行为（有界轮询，03 章 §7） |
+| JS 报 MIME 错误 / API 返回 HTML | 静态托管缺 mime.types / 反代未配 | 03 章 §9.4 / §2.1 |
+
+> 前端部署故障的完整排查手册（白屏/401/403/MIME/WS/缓存）见 `03_frontend.md` §9。
 
 ---
 

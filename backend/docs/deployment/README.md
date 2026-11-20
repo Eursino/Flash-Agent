@@ -13,7 +13,7 @@
 | [00_overview.md](00_overview.md) | 架构、验收拓扑（1 Console + 2 Node + 3 Runtime）、端口清单、网络/防火墙、资源建议 | **先看这个** |
 | [01_prerequisites.md](01_prerequisites.md) | OS/Docker/Compose 版本、**Docker Hub 不可达时的镜像获取方案**、目录规划 | 装机器 |
 | [02_console.md](02_console.md) | Console 构建、**完整环境变量清单**、主密钥注入、SQLite 卷、Alembic、管理员、TLS、健康检查 | 部署 Console |
-| [03_frontend.md](03_frontend.md) | 前端构建（生产无 MSW 验证）、nginx、API/WSS 反代、同源 Cookie/CSRF | 部署前端 |
+| [03_frontend.md](03_frontend.md) | 前端构建（生产无 MSW 三层门控验证）、4 个 VITE_* 变量、nginx/缓存策略、API/WSS 反代、同源/跨源 Cookie/CSRF 边界、浏览器兼容与最小分辨率、前端故障排查手册（frontend_dev 审校 + 端到端实测） | 部署前端 |
 | [04_node_supervisor.md](04_node_supervisor.md) | Node 部署、enrollment、**Docker API TLS**、Label 白名单、安全约束 | 部署 2 个 Node |
 | [05_runtime.md](05_runtime.md) | Runtime 部署、一次性令牌注册全流程、`/data` `/workspace`、非 root、配置与 last_good | 部署 3 个 Runtime |
 | [06_registration_walkthrough.md](06_registration_walkthrough.md) | **端到端演练**（命令 + 实测输出）：登录 → 2 Node → 3 Runtime → 配置 → L1~L4 → 重启 | 第一次跑通 |
