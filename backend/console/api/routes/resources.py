@@ -293,8 +293,11 @@ def discover_provider_models(
     principal: PrincipalDep,
 ):
     # 配置编辑者（config_editor）就能做连接发现：这是"编辑草稿/测试连接"的组成部分，
-    # 因此接受 providers:write 或 configs:write 任一。
-    principal.require_any(Permission.PROVIDERS_WRITE, Permission.CONFIGS_WRITE)
+    # 因此接受 providers:write 或 configs:write 任一 —— 但**必须是全局范围**
+    # （MINOR-01）：ProviderPreset 是全局资源，其余写端点一律 require_global；
+    # 用 scope-blind 判定会让 group-scope 编辑者拿到"让 Console 向外发一次任意
+    # HTTP GET"的全局能力，与 SSRF 边界叠加即成为网络探测原语。
+    principal.require_any_global(Permission.PROVIDERS_WRITE, Permission.CONFIGS_WRITE)
     settings = request.app.state.settings
     preset_id = (payload.preset_id or "").strip() or None
     audit_target = preset_id or "inline"

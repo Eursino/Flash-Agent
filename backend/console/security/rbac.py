@@ -82,6 +82,16 @@ class Principal:
                 "缺少任一所需权限: " + ", ".join(permission.value for permission in permissions)
             )
 
+    def require_any_global(self, *permissions: Permission) -> None:
+        # MINOR-01：``require_any`` 只看角色、忽略 grant 的 scope_type/scope_id，
+        # 会让 group-scope 编辑者拿到全局能力（例如让 Console 向外发起任意 HTTP
+        # 连接）。全局资源（ProviderPreset 等）必须用这个版本。
+        if not any(self.has_global_permission(permission) for permission in permissions):
+            raise AuthorizationError(
+                "需要以下任一权限的全局范围: "
+                + ", ".join(permission.value for permission in permissions)
+            )
+
     def require_scoped(self, permission: Permission, scope_chain: list[tuple[str, str]]) -> None:
         if not self.has_scoped_permission(permission, scope_chain):
             raise AuthorizationError(
