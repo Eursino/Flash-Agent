@@ -1,0 +1,44 @@
+{
+ "aside": {
+  "color": "rgb(30, 41, 59)",
+  "backgroundColor": "rgb(255, 255, 255)"
+ },
+ "brand": {
+  "color": "rgb(30, 41, 59)",
+  "backgroundColor": "rgba(0, 0, 0, 0)"
+ },
+ "menuItem": {
+  "color": "rgb(29, 78, 216)",
+  "backgroundColor": "rgb(239, 246, 255)"
+ },
+ "activeItem": {
+  "color": "rgb(29, 78, 216)",
+  "backgroundColor": "rgb(239, 246, 255)"
+ },
+ "subTitle": {
+  "color": "rgb(51, 65, 85)",
+  "backgroundColor": "rgba(0, 0, 0, 0)"
+ },
+ "cssVars": [
+  [
+   "--fa-sidebar-bg",
+   "#ffffff"
+  ],
+  [
+   "--fa-sidebar-active",
+   "#eff6ff"
+  ],
+  [
+   "--fa-text",
+   "#1e293b"
+  ],
+  [
+   "--fa-text-secondary",
+   "#475569"
+  ],
+  [
+   "--el-color-primary",
+   "#2563eb"
+  ]
+ ]
+}

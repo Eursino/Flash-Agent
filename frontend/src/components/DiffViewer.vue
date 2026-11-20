@@ -174,7 +174,8 @@ const JSON_TYPE_TAG: Record<string, 'success' | 'danger' | 'warning' | 'info'> =
 }
 .diff-lineno {
   width: 44px;
-  color: #94a3b8;
+  // BUG-002 同类修复：#94a3b8 白底仅 2.6:1，改用次要文字令牌（7.6:1）
+  color: var(--fa-text-secondary);
   text-align: right;
   user-select: none;
 }

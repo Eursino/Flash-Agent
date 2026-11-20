@@ -148,7 +148,8 @@ function close(): void {
   word-break: break-all;
 }
 .token-expired {
-  color: #94a3b8;
+  // BUG-002 同类修复：#94a3b8 白底仅 2.6:1；过期态仍由删除线表达
+  color: #64748b;
   text-decoration: line-through;
 }
 .token-command {

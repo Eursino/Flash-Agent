@@ -1,0 +1,20 @@
+{
+ "inlineBg": "rgb(248, 250, 252)",
+ "items": [
+  {
+   "text": "Runtime 列表",
+   "color": "rgb(51, 65, 85)",
+   "bg": "rgba(0, 0, 0, 0)"
+  },
+  {
+   "text": "Runtime 分组",
+   "color": "rgb(51, 65, 85)",
+   "bg": "rgba(0, 0, 0, 0)"
+  },
+  {
+   "text": "Node / Supervisor",
+   "color": "rgb(51, 65, 85)",
+   "bg": "rgba(0, 0, 0, 0)"
+  }
+ ]
+}

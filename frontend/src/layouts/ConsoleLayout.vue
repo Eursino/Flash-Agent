@@ -120,8 +120,8 @@ async function logout(): Promise<void> {
           :default-active="activeMenu"
           router
           background-color="transparent"
-          text-color="#cbd5e1"
-          active-text-color="#ffffff"
+          text-color="#334155"
+          active-text-color="#1d4ed8"
           class="console-menu"
         >
           <el-menu-item index="/overview" v-if="auth.hasPermission('runtimes:read')">
@@ -202,6 +202,7 @@ async function logout(): Promise<void> {
 }
 .console-aside {
   background: var(--fa-sidebar-bg);
+  border-right: 1px solid var(--fa-border);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -210,22 +211,44 @@ async function logout(): Promise<void> {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #fff;
+  // BUG-002：白底侧边栏配深色品牌标题（原 #fff 在浅色底上不可读）
+  color: var(--fa-text);
   font-weight: 600;
   font-size: 15px;
   padding: 16px 18px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--fa-border);
 }
 .console-menu {
   border-right: none;
+  // BUG-002：菜单文字/hover/选中统一走深色令牌（变量已在 index.scss :root 定义）
+  --el-menu-text-color: var(--fa-sidebar-text);
+  --el-menu-active-color: var(--fa-sidebar-active-text);
+  --el-menu-hover-bg-color: var(--fa-sidebar-hover);
+  --el-menu-bg-color: var(--fa-sidebar-bg);
 
   :deep(.el-menu-item.is-active) {
     background: var(--fa-sidebar-active);
     border-radius: 6px;
+    font-weight: 600;
   }
   :deep(.el-menu-item:hover),
   :deep(.el-sub-menu__title:hover) {
-    background: rgba(255, 255, 255, 0.06);
+    background: var(--fa-sidebar-hover);
+  }
+  // 展开的子菜单（inline）：浅灰底区分层级，文字保持深色；折叠态仅剩图标，
+  // 颜色同样取自 --el-menu-text-color（深色），无浅色残留。
+  :deep(.el-menu--inline) {
+    background: var(--fa-sidebar-inline);
+
+    .el-menu-item {
+      background: transparent;
+    }
+    .el-menu-item:hover {
+      background: var(--fa-sidebar-hover);
+    }
+    .el-menu-item.is-active {
+      background: var(--fa-sidebar-active);
+    }
   }
 }
 .console-header {

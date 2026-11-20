@@ -1,0 +1,89 @@
+WCAG 2.1 对比度审计（BUG-002 及同类问题）
+算法: 相对亮度 sRGB 线性化 + (L1+0.05)/(L2+0.05)；AA 正文阈值 4.5:1
+
+== 修复前（现状破损，变量未定义→透明底/浅色字）==
+pair                                                                   ratio  AA-normal(4.5)  AA-large(3.0)
+CURRENT menu text #cbd5e1 on page-bg #f1f5f9                            1.36  FAIL          FAIL
+CURRENT active text #ffffff on page-bg #f1f5f9                          1.10  FAIL          FAIL
+CURRENT brand #ffffff on page-bg #f1f5f9                                1.10  FAIL          FAIL
+CURRENT menu text #cbd5e1 on white                                      1.48  FAIL          FAIL
+NEW menu text #334155 on sidebar #ffffff                               10.35  PASS          PASS
+NEW menu text #334155 on hover #f1f5f9                                  9.45  PASS          PASS
+NEW active text #1d4ed8 on active-bg #eff6ff                            6.16  PASS          PASS
+NEW brand #1e293b on #ffffff                                           14.63  PASS          PASS
+NEW submenu title #334155 on inline #f8fafc                             9.90  PASS          PASS
+fa-text-secondary #64748b on #ffffff                                    4.76  PASS          PASS
+fa-text-secondary #64748b on page-bg #f1f5f9                            4.34  FAIL          PASS
+fa-text-secondary #64748b on card #f8fafc                               4.55  PASS          PASS
+candidate #475569 on #ffffff                                            7.58  PASS          PASS
+candidate #475569 on #f1f5f9                                            6.92  PASS          PASS
+candidate #475569 on #f8fafc                                            7.24  PASS          PASS
+EP text primary #303133 on #ffffff                                     13.02  PASS          PASS
+EP text regular #606266 on #ffffff                                      6.11  PASS          PASS
+EP text secondary #909399 on #ffffff                                    3.08  FAIL          PASS
+EP text secondary #909399 on #f1f5f9                                    2.81  FAIL          FAIL
+EP info tag text #909399 on info-light-9 #f4f4f5                        2.80  FAIL          FAIL
+candidate EP secondary #6b7280 on #ffffff                               4.83  PASS          PASS
+candidate EP secondary #6b7280 on #f1f5f9                               4.41  FAIL          PASS
+candidate EP secondary #64748b on #f4f4f5 (info tag)                    4.33  FAIL          PASS
+candidate EP secondary #5c6675 on #f4f4f5                               5.29  PASS          PASS
+primary #2563eb on #ffffff                                              5.17  PASS          PASS
+primary #2563eb on #eff6ff                                              4.75  PASS          PASS
+success #16a34a on #ffffff                                              3.30  FAIL          PASS
+warning #d97706 on #ffffff                                              3.19  FAIL          PASS
+danger #dc2626 on #ffffff                                               4.83  PASS          PASS
+EP success #67c23a on #ffffff                                           2.24  FAIL          FAIL
+EP warning #e6a23c on #ffffff                                           2.19  FAIL          FAIL
+EP danger #f56c6c on #ffffff                                            2.90  FAIL          FAIL
+login subtitle #64748b on white card                                    4.76  PASS          PASS
+login footer #94a3b8 on dark #0f172a                                    6.96  PASS          PASS
+
+== 状态色候选（白底 + EP light-9 淡底）==
+success #15803d on white                                      5.02  PASS
+success #15803d on success-light-9 #f0f9eb                    4.65  PASS
+success #16a34a on #f0f9eb                                    3.05  FAIL
+warning #b45309 on white                                      5.02  PASS
+warning #b45309 on warning-light-9 #fdf6ec                    4.68  PASS
+danger #dc2626 on white                                       4.83  PASS
+danger #dc2626 on danger-light-9 #fef0f0                      4.35  FAIL
+danger #b91c1c on #fef0f0                                     5.83  PASS
+info #475569 on info-light-9 #f4f4f5                          6.89  PASS
+info #475569 on white                                         7.58  PASS
+primary #2563eb on primary-light-9 #ecf5ff                    4.69  PASS
+EP secondary->#475569 on #f4f4f5                              6.89  PASS
+fa-warning #b45309 on #fffbeb (alert warning bg)              4.84  PASS
+fa-success #15803d on #f0fdf4                                 4.79  PASS
+
+== 最终落地配色核验 ==
+white btn text on primary #2563eb                        5.17  PASS
+white btn text on hover light-3=#1d4ed8                  6.70  PASS
+white btn text on active dark-2=#1e4fbc                  7.24  PASS
+primary text on primary-light-9 #e9effd (tag)            4.49  FAIL
+white on success #15803d (dark tag)                      5.02  PASS
+white on warning #b45309 (dark tag)                      5.02  PASS
+white on danger #b91c1c (dark tag)                       6.47  PASS
+diff-lineno #475569 on white                             7.58  PASS
+diff-lineno #475569 on added-bg #f0fdf4                  7.24  PASS
+diff-lineno #475569 on removed-bg #fef2f2                6.93  PASS
+token-expired #64748b on white                           4.76  PASS
+token-command #e2e8f0 on #0f172a                        14.48  PASS
+submenu inline text #334155 on #f8fafc                   9.90  PASS
+active submenu title #1d4ed8 on white                    6.70  PASS
+menu hover text #334155 on #f1f5f9                       9.45  PASS
+EP regular #606266 on fill-light #f5f7fa                 5.69  PASS
+SOME FAIL
+
+== 结论与说明 ==
+1. 上节 "primary text on primary-light-9 #e9effd 4.49 FAIL" 为探索期被否决的候选色，
+   未落地。最终实现保留 Element Plus 原生 light-9 #ecf5ff（不覆盖该变量），实测如下：
+   shipped: primary #2563eb on EP light-9 #ecf5ff (plain tag)    4.69  PASS
+   shipped: success #15803d on EP success-light-9 #f0f9eb        4.65  PASS
+   shipped: warning #b45309 on EP warning-light-9 #fdf6ec        4.68  PASS
+   shipped: danger #b91c1c on EP danger-light-9 #fef0f0          5.83  PASS
+   shipped: info #475569 on EP info-light-9 #f4f4f5              6.89  PASS
+2. 修复后浏览器实测（after_computed_styles.json）：侧边栏白底 #ffffff，菜单文字 #334155，
+   选中项 #1d4ed8 on #eff6ff（6.16:1），品牌标题 #1e293b，展开子菜单 #334155 on #f8fafc（9.90:1）。
+3. 修复前实测（before_computed_styles.json）：--fa-sidebar-bg/--fa-sidebar-active/--fa-text 均为空串，
+   侧边栏背景 rgba(0,0,0,0)（透明，露出 #f1f5f9 页面底），菜单/品牌文字 #ffffff 或 #cbd5e1，
+   对比度 1.1~1.4:1，即人类反馈的"浅色字+浅色底看不清"。
+4. 占位符/禁用态文字（EP #a8abb2）属 WCAG 1.4.3 豁免的非活动控件提示，未调整。

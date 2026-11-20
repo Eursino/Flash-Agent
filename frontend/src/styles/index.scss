@@ -1,23 +1,64 @@
 /** 全局样式：桌面优先（最小 1280×720，需求 §2.3 / §6.3） */
 
 // ---- 设计变量 ----
+// BUG-002（测试反馈第1轮）：侧边栏改为白底深字。此前 --fa-sidebar-bg/--fa-text
+// 等变量被 ConsoleLayout 引用但从未在 :root 定义，var() 落空导致侧边栏透明底
+// （露出浅色页面底）+ 浅色菜单字，对比度仅 1.1~1.4:1，完全不可读。
+// 全部前景/背景组合按 WCAG 2.1 AA（正文 ≥4.5:1）核验，审计结果见
+// docs/evidence/frontend_round1/wcag_contrast_audit.txt。
 $fa-primary: #2563eb;
-$fa-sidebar-bg: #0f172a;
-$fa-sidebar-text: #cbd5e1;
-$fa-sidebar-active: #1d4ed8;
+$fa-primary-dark: #1d4ed8;
+$fa-sidebar-bg: #ffffff;
+$fa-sidebar-text: #334155;
+$fa-sidebar-hover: #f1f5f9;
+$fa-sidebar-inline: #f8fafc;
+$fa-sidebar-active: #eff6ff;
+$fa-sidebar-active-text: #1d4ed8;
 $fa-page-bg: #f1f5f9;
 $fa-border: #e2e8f0;
 $fa-text: #1e293b;
-$fa-text-secondary: #64748b;
-$fa-danger: #dc2626;
-$fa-warning: #d97706;
-$fa-success: #16a34a;
+// #64748b 在页面灰底 #f1f5f9 上仅 4.34:1（AA 不达标），统一加深为 slate-600
+$fa-text-secondary: #475569;
+// 状态色作为文字/标签前景同样须过 AA：原 #16a34a/#d97706/#dc2626 在白底
+// 仅 3.1~4.8:1，EP 浅 tint 底上更低；统一取 700 档深色（白底 5.0~6.5:1）
+$fa-danger: #b91c1c;
+$fa-warning: #b45309;
+$fa-success: #15803d;
 
 :root {
   --fa-primary: #{$fa-primary};
   --fa-page-bg: #{$fa-page-bg};
   --fa-border: #{$fa-border};
+  --fa-text: #{$fa-text};
   --fa-text-secondary: #{$fa-text-secondary};
+  --fa-success: #{$fa-success};
+  --fa-warning: #{$fa-warning};
+  --fa-danger: #{$fa-danger};
+  // BUG-002 根因修复：补齐此前被引用但从未定义的变量
+  --fa-sidebar-bg: #{$fa-sidebar-bg};
+  --fa-sidebar-text: #{$fa-sidebar-text};
+  --fa-sidebar-hover: #{$fa-sidebar-hover};
+  --fa-sidebar-inline: #{$fa-sidebar-inline};
+  --fa-sidebar-active: #{$fa-sidebar-active};
+  --fa-sidebar-active-text: #{$fa-sidebar-active-text};
+
+  // Element Plus 主题对齐（同类对比度问题一并修）：
+  // - EP 默认 primary #409eff 白字仅 3.0:1 → 对齐品牌蓝 #2563eb（5.17:1）；
+  //   hover(light-3)/active(dark-2) 取更深色阶，白字在悬停/按下态仍 ≥4.5:1；
+  //   light-9 保留 EP 原值 #ecf5ff（primary 文字其上 4.65:1，达标）。
+  // - success/warning/danger/error/info 基色加深：plain 标签、el-text、
+  //   表单校验错误文案（--el-color-error）均为浅底深字场景，原值 2.2~3.1:1 不达标。
+  // - 次要文字 #909399（白底 3.08:1）→ slate-600。
+  // 占位符/禁用态文字（#a8abb2）属 WCAG 豁免的非活动控件提示，未调整。
+  --el-color-primary: #{$fa-primary};
+  --el-color-primary-light-3: #{$fa-primary-dark};
+  --el-color-primary-dark-2: #1e4fbc;
+  --el-color-success: #{$fa-success};
+  --el-color-warning: #{$fa-warning};
+  --el-color-danger: #{$fa-danger};
+  --el-color-error: #{$fa-danger};
+  --el-color-info: #{$fa-text-secondary};
+  --el-text-color-secondary: #{$fa-text-secondary};
 }
 
 * {
@@ -211,6 +252,7 @@ body {
   width: 220px;
   flex: none;
   background: $fa-sidebar-bg;
+  border-right: 1px solid $fa-border;
   color: $fa-sidebar-text;
   display: flex;
   flex-direction: column;
@@ -220,15 +262,15 @@ body {
     padding: 18px 16px;
     font-size: 16px;
     font-weight: 700;
-    color: #fff;
+    color: $fa-text;
     letter-spacing: 0.5px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    border-bottom: 1px solid $fa-border;
 
     .fa-logo-sub {
       display: block;
       font-size: 11px;
       font-weight: 400;
-      color: $fa-sidebar-text;
+      color: $fa-text-secondary;
       margin-top: 2px;
     }
   }
@@ -237,14 +279,15 @@ body {
     border-right: none;
     background: transparent;
     --el-menu-text-color: #{$fa-sidebar-text};
-    --el-menu-hover-bg-color: rgba(255, 255, 255, 0.06);
-    --el-menu-active-color: #fff;
+    --el-menu-hover-bg-color: #{$fa-sidebar-hover};
+    --el-menu-active-color: #{$fa-sidebar-active-text};
     --el-menu-bg-color: transparent;
   }
 
   .el-menu-item.is-active {
     background: $fa-sidebar-active;
-    color: #fff;
+    color: $fa-sidebar-active-text;
+    font-weight: 600;
   }
 
   .el-sub-menu__title {

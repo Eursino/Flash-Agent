@@ -1,0 +1,42 @@
+{
+ "aside": {
+  "color": "rgb(30, 41, 59)",
+  "backgroundColor": "rgba(0, 0, 0, 0)"
+ },
+ "brand": {
+  "color": "rgb(255, 255, 255)",
+  "backgroundColor": "rgba(0, 0, 0, 0)"
+ },
+ "menuItem": {
+  "color": "rgb(255, 255, 255)",
+  "backgroundColor": "rgba(0, 0, 0, 0)"
+ },
+ "activeItem": {
+  "color": "rgb(255, 255, 255)",
+  "backgroundColor": "rgba(0, 0, 0, 0)"
+ },
+ "subTitle": {
+  "color": "rgb(203, 213, 225)",
+  "backgroundColor": "rgba(0, 0, 0, 0)"
+ },
+ "cssVars": [
+  [
+   "--fa-sidebar-bg",
+   ""
+  ],
+  [
+   "--fa-sidebar-active",
+   ""
+  ],
+  [
+   "--fa-text",
+   ""
+  ],
+  [
+   "--fa-text-secondary",
+   "#64748b"
+  ]
+ ],
+ "menuItemText": "工作台概览",
+ "activeText": "工作台概览"
+}

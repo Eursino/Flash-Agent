@@ -1,0 +1,85 @@
+{
+ "inlineBg": "rgba(0, 0, 0, 0)",
+ "items": [
+  {
+   "text": "Runtime 列表",
+   "color": "rgb(203, 213, 225)",
+   "bg": "rgba(0, 0, 0, 0)"
+  },
+  {
+   "text": "Runtime 分组",
+   "color": "rgb(203, 213, 225)",
+   "bg": "rgba(0, 0, 0, 0)"
+  },
+  {
+   "text": "Node / Supervisor",
+   "color": "rgb(203, 213, 225)",
+   "bg": "rgba(0, 0, 0, 0)"
+  },
+  {
+   "text": "模型 Provider",
+   "color": "rgb(203, 213, 225)",
+   "bg": "rgba(0, 0, 0, 0)"
+  },
+  {
+   "text": "Profile / SOUL / Skill",
+   "color": "rgb(203, 213, 225)",
+   "bg": "rgba(0, 0, 0, 0)"
+  },
+  {
+   "text": "MCP 管理",
+   "color": "rgb(203, 213, 225)",
+   "bg": "rgba(0, 0, 0, 0)"
+  },
+  {
+   "text": "企微 Channel",
+   "color": "rgb(203, 213, 225)",
+   "bg": "rgba(0, 0, 0, 0)"
+  },
+  {
+   "text": "Session / Memory",
+   "color": "rgb(203, 213, 225)",
+   "bg": "rgba(0, 0, 0, 0)"
+  },
+  {
+   "text": "Flash Runner 策略",
+   "color": "rgb(203, 213, 225)",
+   "bg": "rgba(0, 0, 0, 0)"
+  },
+  {
+   "text": "配置发布中心",
+   "color": "rgb(203, 213, 225)",
+   "bg": "rgba(0, 0, 0, 0)"
+  },
+  {
+   "text": "Agent 测试（L1～L5）",
+   "color": "rgb(203, 213, 225)",
+   "bg": "rgba(0, 0, 0, 0)"
+  },
+  {
+   "text": "运维操作中心",
+   "color": "rgb(203, 213, 225)",
+   "bg": "rgba(0, 0, 0, 0)"
+  },
+  {
+   "text": "指标与日志",
+   "color": "rgb(203, 213, 225)",
+   "bg": "rgba(0, 0, 0, 0)"
+  },
+  {
+   "text": "用户与角色",
+   "color": "rgb(203, 213, 225)",
+   "bg": "rgba(0, 0, 0, 0)"
+  },
+  {
+   "text": "密钥管理",
+   "color": "rgb(203, 213, 225)",
+   "bg": "rgba(0, 0, 0, 0)"
+  },
+  {
+   "text": "审计与备份",
+   "color": "rgb(203, 213, 225)",
+   "bg": "rgba(0, 0, 0, 0)"
+  }
+ ]
+}
