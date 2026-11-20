@@ -1,0 +1,24 @@
+{
+  "task": "t_1881feb0 R3-M1 + 3 MINOR 清理",
+  "date": "2026-11-20",
+  "mode": "Mock 演示模式（VITE_USE_MOCK=true，vite dev http://localhost:5173）",
+  "login": "admin（演示账号，口令为仓库公开演示 fixture）",
+  "navigation": "SPA 路由（$router.push，与点击菜单等价；整页刷新会重置 MSW 内存库属既有演示限制，不在本轮范围）",
+  "list_pages": [
+    {"path": "/overview", "evidence": "本地聚合 runtimes/nodes/operations 列表：8 Runtime（4在线/1降级/1离线）、3 Node（2在线）、5 在途任务"},
+    {"path": "/runtimes", "rows": 8, "empty_block": false},
+    {"path": "/nodes", "rows": 3, "empty_block": false},
+    {"path": "/runtime-groups", "rows": 3, "empty_block": false},
+    {"path": "/providers", "rows": 3, "empty_block": false},
+    {"path": "/profiles", "rows": 1, "empty_block": false},
+    {"path": "/secrets", "rows": 3, "empty_block": false},
+    {"path": "/mcp", "rows": 2, "empty_block": false},
+    {"path": "/channels", "rows": 1, "empty_block": false},
+    {"path": "/tests", "rows": 4, "note": "选择 finance-assistant-01（rt-fin-01，种子 4 条）；按 Runtime 维度列表为契约设计；support-assistant-02 无种子测试显示空态属正常"},
+    {"path": "/operations", "rows": 5, "empty_block": false},
+    {"path": "/users", "rows": 7, "empty_block": false},
+    {"path": "/audit-backup", "rows": 15, "empty_block": false, "note": "审计 10 + 备份 5 双表格"}
+  ],
+  "screenshots": ["browser_runtimes_list.png", "browser_operations_list.png", "browser_tests_list.png"],
+  "conclusion": "R3-M1 修复后 Mock 演示模式全部列表页渲染真实种子数据，无静默为空"
+}
