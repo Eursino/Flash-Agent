@@ -69,6 +69,11 @@ options = {"vendor":"openai_compatible","timeout_ms":120000,"max_tokens":4096,
 证据文件：`/opt/data/profiles/backend_dev/cache/scratch/evidence/{before,after}/evidence.json`
 （`before`: status 400；`after`: status 201；同一份脚本、同一份前端负载）。
 
+复现脚本已入库可复跑：`scripts/evidence/test_feedback_round1_repro.py --label before|after`
+（真实 uvicorn Console + 真实 Mock LLM 子进程；入库路径下重跑 `from_repo` 得到
+201/201/201/201/200/200/200/502 的同一组结果）。上游错误分类证据脚本：
+`scripts/evidence/test_feedback_round1_upstream.py`。
+
 ---
 
 ## 2. CR-001：密钥策略放宽
