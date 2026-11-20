@@ -290,21 +290,27 @@ def create_app(
                 ),
                 engine=runner_conf.get("engine") or os.environ.get("FA_RUNNER_MODE", "flash"),
             )
-            result = await factory.run(
-                RunRequest(
-                    messages=fitted.messages,
-                    mode=payload.mode,
-                    tool_specs=specs,
-                    max_model_calls=payload.max_model_calls
-                    or runner_conf.get("max_model_calls"),
-                    max_tool_rounds=payload.max_tool_rounds or runner_conf.get("max_tool_rounds"),
-                    max_recovery_calls=runner_conf.get("max_recovery_calls", 0),
-                    temperature=float(provider_conf.get("temperature", 0.2)),
-                    max_tokens=int(provider_conf.get("max_tokens", 1024)),
-                    session_key=payload.session_key,
-                    timeout_seconds=payload.timeout_seconds,
+            try:
+                result = await factory.run(
+                    RunRequest(
+                        messages=fitted.messages,
+                        mode=payload.mode,
+                        tool_specs=specs,
+                        max_model_calls=payload.max_model_calls
+                        or runner_conf.get("max_model_calls"),
+                        max_tool_rounds=payload.max_tool_rounds or runner_conf.get("max_tool_rounds"),
+                        max_recovery_calls=runner_conf.get("max_recovery_calls", 0),
+                        temperature=float(provider_conf.get("temperature", 0.2)),
+                        max_tokens=int(provider_conf.get("max_tokens", 1024)),
+                        session_key=payload.session_key,
+                        timeout_seconds=payload.timeout_seconds,
+                    )
                 )
-            )
+            except Exception:
+                # N-11：运行期异常（端点不可达/鉴权失败等）也计入健康信号，
+                # 连续失败达阈值即把当前 applied 版本标记为异常并回退 last_good。
+                runtime_store.note_execution_result(success=False)
+                raise
         finally:
             await provider.aclose()
             if mcp_client is not None:
@@ -321,6 +327,15 @@ def create_app(
             success=result.succeeded,
             recovery_calls=trace.recovery_calls,
         )
+        # N-11：把执行结果作为显式健康信号（成功清零、连续失败标记 unhealthy）。
+        unhealthy_code = runtime_store.note_execution_result(success=result.succeeded)
+        if unhealthy_code:
+            logger.warning(
+                "config version %s marked unhealthy after %d consecutive failures (%s)",
+                runtime_store.applied_version_id(),
+                runtime_store.execution_failure_streak,
+                unhealthy_code,
+            )
         if payload.session_key:
             runtime_store.append_session_turn(
                 payload.session_key,

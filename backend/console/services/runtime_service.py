@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import secrets
 import uuid
 from dataclasses import dataclass
@@ -26,6 +27,8 @@ from console.db.models import (
     RuntimeGroupMember,
 )
 from shared.protocols.roles import SCOPE_RUNTIME, SCOPE_RUNTIME_GROUP
+
+logger = logging.getLogger("flashagent.console.runtime")
 
 
 def utc_now() -> datetime:
@@ -273,9 +276,10 @@ def record_heartbeat(
     if status not in {"online", "degraded", "offline"}:
         status = "online"
     components = payload.get("components") or {}
-    if isinstance(components, dict) and any(
+    components_unhealthy = isinstance(components, dict) and any(
         str(value) in {"error", "unhealthy", "failed"} for value in components.values()
-    ):
+    )
+    if components_unhealthy:
         status = "degraded"
 
     if device_type == "runtime":
@@ -296,11 +300,21 @@ def record_heartbeat(
         db.add(runtime)
         # M-06：last_good 由设备在健康观察通过后自己推进（心跳上报），Console 只做校验落库，
         # 不再无条件跟随 applied —— 否则回滚会回到刚应用坏的版本。
-        if payload.get("last_good_version_id"):
-            config_service.promote_last_good(
-                db, device_id, str(payload["last_good_version_id"])[:64],
-                reported_by_device=True,
-            )
+        reported_last_good = payload.get("last_good_version_id")
+        if reported_last_good:
+            reported_last_good = str(reported_last_good)[:64]
+            reported_applied = runtime.applied_version_id
+            if components_unhealthy and reported_last_good == reported_applied:
+                # N-11：组件级异常时拒绝把同一版本推进为 last_good（只置 degraded），
+                # 防止「应用成功但运行异常」的版本被设备端误报为良好基线。
+                logger.warning(
+                    "runtime %s 组件异常，拒绝推进 last_good=%s",
+                    device_id, reported_last_good,
+                )
+            else:
+                config_service.promote_last_good(
+                    db, device_id, reported_last_good, reported_by_device=True,
+                )
 
         assignment = config_service.ensure_assignment(db, device_id)
         if assignment.reconcile_status != "failed":

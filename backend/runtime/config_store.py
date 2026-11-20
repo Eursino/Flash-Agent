@@ -27,6 +27,17 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def _int_env(name: str, default: int) -> int:
+    """读取非负整数环境变量；非法值回落到默认值（配置错误不应让进程启动失败）。"""
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return default
+
+
 class RuntimeStateStore:
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root)
@@ -41,6 +52,10 @@ class RuntimeStateStore:
         self.good_observation_seconds = float(
             os.environ.get("FA_CONFIG_HEALTH_WINDOW_SECONDS", "30") or 0
         )
+        # N-11：连续执行失败阈值 —— 达到阈值即把当前 applied 版本标记为异常
+        # （0 表示关闭该健康信号）。生产路径由 ``note_execution_result`` 接入。
+        self.health_failure_threshold = _int_env("FA_CONFIG_HEALTH_FAILURE_THRESHOLD", 3)
+        self._execution_failures = 0
         self.metrics_buffer: list[dict[str, Any]] = []
         self._metrics_seq = 0
         self.metrics_dropped = 0
@@ -149,6 +164,8 @@ class RuntimeStateStore:
         previous_applied = self._config.get("applied") or {}
         self._config["applied"] = entry
         self._config.pop("unhealthy_version_id", None)
+        # N-11：新版本重新开始计数，避免旧版本的连续失败串味。
+        self._execution_failures = 0
         if not self._config.get("last_good"):
             # 首次配置：没有「上一良好版本」可回退，以当前版本作为唯一基线并标记待确认。
             self._config["last_good"] = {**entry, "promoted_at": None, "bootstrap": True}
@@ -184,6 +201,11 @@ class RuntimeStateStore:
     @property
     def unhealthy_version_id(self) -> str | None:
         return self._config.get("unhealthy_version_id")
+
+    @property
+    def execution_failure_streak(self) -> int:
+        """当前版本的连续执行失败次数（N-11 健康信号的可观测口径）。"""
+        return self._execution_failures
 
     def pending_good_ready(self, *, now_ts: float | None = None) -> bool:
         """健康观察窗口是否已到期（未设置窗口时视为到期，由调用方显式确认）。"""
@@ -237,6 +259,27 @@ class RuntimeStateStore:
         self._config["history"] = history[-20:]
         self._atomic_write(self._config_path, self._config)
 
+    def note_execution_result(self, *, success: bool) -> str | None:
+        """N-11：把运行期执行结果接入健康信号。
+
+        连续失败达到 :attr:`health_failure_threshold` 时把当前 ``applied`` 版本标记为异常
+        （``effective_config`` 立即回退 last_good，观察窗口也不再推进 last_good）；
+        成功一次即清零，阈值 ``<= 0`` 表示关闭该信号。返回触发的错误码或 ``None``。
+        """
+        if success:
+            self._execution_failures = 0
+            return None
+        if self.health_failure_threshold <= 0:
+            return None
+        self._execution_failures += 1
+        if self._execution_failures < self.health_failure_threshold:
+            return None
+        applied_version = self.applied_version_id()
+        if not applied_version or self.unhealthy_version_id == applied_version:
+            return None
+        self.mark_unhealthy(error_code="RUNNER_EXECUTION_FAILURES")
+        return "RUNNER_EXECUTION_FAILURES"
+
     def rollback_to_last_good(self) -> dict[str, Any] | None:
         """本地回退：``applied`` 回到 last_good，供后续对账与重连使用。"""
         last_good = self.last_good
@@ -285,6 +328,8 @@ class RuntimeStateStore:
             "last_good_promoted_at": last_good.get("promoted_at"),
             "pending_good_version_id": self.pending_good_version_id,
             "unhealthy_version_id": self.unhealthy_version_id,
+            "execution_failure_streak": self._execution_failures,
+            "health_failure_threshold": self.health_failure_threshold,
             "effective_config_sha256": self.effective_sha256(),
             "last_error": self.last_error,
         }

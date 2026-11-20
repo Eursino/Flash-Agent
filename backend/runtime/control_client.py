@@ -253,8 +253,9 @@ class RuntimeControlClient:
                     self.runtime_id, self._heartbeat_interval,
                 )
                 desired = welcome.payload.get("desired")
-                if desired:
-                    self._spawn(self._apply_desired(ws, desired, correlation_id="welcome"))
+                # N-11：欢迎包里的 desired 可能正是磁盘上待复核的 pending 版本，
+                # 因此先走 desired（幂等时只回报 APPLIED），再复核观察窗口。
+                self._spawn(self._bootstrap_after_welcome(ws, desired))
                 self._heartbeat_task = asyncio.create_task(self._heartbeat_loop(ws))
                 self._telemetry_task = asyncio.create_task(self._telemetry_loop(ws))
                 await self._rx_task
@@ -342,12 +343,7 @@ class RuntimeControlClient:
     # --- HELLO / 心跳 / 遥测 ---
     async def _send_hello(self, ws: Any) -> None:
         summary = self.store.config_summary()
-        config = self.store.effective_config()
-        components = {
-            "provider": "ok" if (config or {}).get("provider") else "unconfigured",
-            "mcp": "ok" if self.config.mcp_url else "unconfigured",
-            "runner": str((config or {}).get("runner", {}).get("engine", "flash")),
-        }
+        components = self._components()
         payload = {
             "device_id": self.runtime_id,
             "runtime_id": self.runtime_id,
@@ -512,22 +508,70 @@ class RuntimeControlClient:
                     ),
                 )
 
-    async def _confirm_health_after_window(self, version_id: str) -> None:
-        """M-06：健康观察窗口结束后把该版本推进为 last_good。
+    async def _bootstrap_after_welcome(
+        self, ws: Any, desired: dict[str, Any] | None
+    ) -> None:
+        """连上控制面后的启动序列：先收敛 desired，再复核磁盘上的观察窗口（N-11）。"""
+        if desired:
+            await self._apply_desired(ws, desired, correlation_id="welcome")
+        await self._resume_pending_health()
 
-        只有「应用成功 + 窗口内没有被替换/判定异常」的版本才会成为 last_good；
-        坏版本（应用后运行异常，由 :meth:`RuntimeStateStore.mark_unhealthy` 标记）
-        不会推进，回滚目标仍是上一个真正验证良好的版本。
+    async def _resume_pending_health(self) -> None:
+        """N-11：重连/重启后复核 ``pending_good_*``。
+
+        旧实现里窗口过期只靠内存里的定时任务，Runtime 在窗口内重启就再也不会推进
+        ``last_good``；这里在每次连上控制面后重算：已到期就立即确认，未到期则按剩余
+        窗口继续等待。
+        """
+        pending = self.store.pending_good_version_id
+        if not pending or self.store.applied_version_id() != pending:
+            return
+        if self.store.unhealthy_version_id == pending:
+            logger.warning(
+                "pending version %s marked unhealthy, last_good kept", pending
+            )
+            return
+        if self.store.pending_good_ready():
+            promoted = self.store.confirm_healthy(pending)
+            if promoted is not None:
+                logger.info(
+                    "last_good promoted version=%s after restart/reconnect", pending
+                )
+            return
+        self._spawn(self._confirm_health_after_window(pending))
+
+    async def _confirm_health_after_window(self, version_id: str) -> None:
+        """M-06 / N-11：健康观察窗口结束后把该版本推进为 last_good。
+
+        只有「应用成功 + 窗口到期 + 窗口内没有被替换/判定异常」的版本才会成为 last_good；
+        坏版本（应用后运行异常，由 :meth:`RuntimeStateStore.note_execution_result` /
+        :meth:`RuntimeStateStore.mark_unhealthy` 标记）不会推进，回滚目标仍是上一个
+        真正验证良好的版本。窗口是否到期统一由 ``pending_good_ready()`` 判定。
         """
         window = max(0.0, float(self.config.health_observation_seconds))
+        loop = asyncio.get_running_loop()
+        give_up_at = loop.time() + window + 5.0
+        poll = min(1.0, max(0.05, window / 10)) if window else 0.0
         try:
-            if window:
-                await asyncio.sleep(window)
-            if self.store.applied_version_id() != version_id:
-                return
-            if self.store.unhealthy_version_id == version_id:
-                logger.warning("config version %s marked unhealthy, last_good kept", version_id)
-                return
+            while True:
+                if self.store.applied_version_id() != version_id:
+                    return
+                if self.store.unhealthy_version_id == version_id:
+                    logger.warning(
+                        "config version %s marked unhealthy, last_good kept", version_id
+                    )
+                    return
+                if self.store.pending_good_version_id != version_id:
+                    return
+                if self.store.pending_good_ready():
+                    break
+                if loop.time() >= give_up_at:
+                    logger.warning(
+                        "health window for version %s not reached, last_good kept",
+                        version_id,
+                    )
+                    return
+                await asyncio.sleep(poll or 0.05)
             promoted = self.store.confirm_healthy(version_id)
             if promoted is not None:
                 logger.info(
@@ -662,10 +706,16 @@ class RuntimeControlClient:
 
     def _components(self) -> dict[str, str]:
         config = self.store.effective_config() or {}
+        # N-11：当前 applied 版本被判定运行异常时，runner 组件上报 ``unhealthy``，
+        # Console 据此把 Runtime 置 degraded，并拒绝把该版本推进为 last_good。
+        unhealthy = (
+            self.store.unhealthy_version_id is not None
+            and self.store.unhealthy_version_id == self.store.applied_version_id()
+        )
         return {
             "provider": "ok" if (config.get("provider") or {}).get("base_url") else "unconfigured",
             "mcp": "ok" if self.config.mcp_url else "unconfigured",
-            "runner": "ok",
+            "runner": "unhealthy" if unhealthy else "ok",
         }
 
     def snapshot(self) -> dict[str, Any]:
