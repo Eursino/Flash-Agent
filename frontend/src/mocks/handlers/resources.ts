@@ -36,7 +36,7 @@ import {
 } from '@/utils/validation'
 import { hasRuntimeScope } from '@/utils/permissions'
 import { registerEnrollmentToken } from './device'
-import { API, auditSuccess, fail, guarded, ok, paginate } from '../helpers'
+import { API, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import {
   artifacts,
   canaries,
@@ -135,7 +135,7 @@ export const resourceHandlers = [
       sortFields: { name: (n) => n.name, created_at: (n) => n.created_at, status: (n) => n.status },
       defaultSort: 'name',
     })
-    return ok(page, requestId)
+    return okPage(page, requestId)
   })),
 
   http.get(`${API}/nodes/:id`, guarded('nodes:read', async ({ requestId }, { params }) => {
@@ -204,7 +204,7 @@ export const resourceHandlers = [
       },
       defaultSort: 'name',
     })
-    return ok(page, requestId)
+    return okPage(page, requestId)
   })),
 
   http.get(`${API}/runtimes/:id`, guarded('runtimes:read', async ({ requestId }, { params }) => {
@@ -281,7 +281,7 @@ export const resourceHandlers = [
   http.get(`${API}/runtime-groups`, guarded('runtimes:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     const page = paginate(runtimeGroups, url, { sortFields: { name: (g) => g.name }, defaultSort: 'name' })
-    return ok(page, requestId)
+    return okPage(page, requestId)
   })),
 
   http.post(`${API}/runtime-groups`, guarded('runtimes:write', async (ctx, { request }) => {
@@ -459,7 +459,7 @@ export const resourceHandlers = [
   http.get(`${API}/provider-presets`, guarded('configs:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     const page = paginate(providers, url, { sortFields: { name: (p) => p.name, created_at: (p) => p.created_at }, defaultSort: 'name' })
-    return ok(page, requestId)
+    return okPage(page, requestId)
   })),
 
   http.get(`${API}/provider-presets/:id`, guarded('configs:read', async ({ requestId }, { params }) => {
@@ -525,7 +525,7 @@ export const resourceHandlers = [
   http.get(`${API}/profiles`, guarded('profiles:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     const page = paginate(profiles, url, { sortFields: { name: (p) => p.name, created_at: (p) => p.created_at }, defaultSort: 'created_at' })
-    return ok(page, requestId)
+    return okPage(page, requestId)
   })),
 
   http.get(`${API}/profiles/:id`, guarded('profiles:read', async ({ requestId }, { params }) => {
@@ -616,7 +616,7 @@ export const resourceHandlers = [
         return rest as typeof a
       })
     }
-    return ok(page, requestId)
+    return okPage(page, requestId)
   })),
 
   // B-11/N-M2：镜像后端 POST /profiles/{id}/artifacts ——
@@ -677,7 +677,7 @@ export const resourceHandlers = [
   http.get(`${API}/mcp-servers`, guarded('configs:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     const page = paginate(mcpServers, url, { sortFields: { name: (m) => m.name }, defaultSort: 'name' })
-    return ok(page, requestId)
+    return okPage(page, requestId)
   })),
 
   http.get(`${API}/mcp-servers/:id`, guarded('configs:read', async ({ requestId }, { params }) => {
@@ -772,7 +772,7 @@ export const resourceHandlers = [
   http.get(`${API}/channels`, guarded('configs:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     const page = paginate(channels, url, { sortFields: { name: (c) => c.name }, defaultSort: 'name' })
-    return ok(page, requestId)
+    return okPage(page, requestId)
   })),
 
   http.get(`${API}/channels/:id`, guarded('configs:read', async ({ requestId }, { params }) => {
@@ -830,7 +830,7 @@ export const resourceHandlers = [
   http.get(`${API}/secrets`, guarded('configs:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     const page = paginate(secrets, url, { sortFields: { name: (s) => s.name }, defaultSort: 'name' })
-    return ok(page, requestId)
+    return okPage(page, requestId)
   })),
 
   // N-m3：原 GET /secrets/{id} 已删除——后端无此路由（SecretOut 仅列表/创建/rotate/reveal/rekey），
@@ -910,7 +910,7 @@ export const resourceHandlers = [
     const secretId = url.searchParams.get('secret_id')
     const list = secretBindings.filter((b) => !secretId || b.secret_id === secretId)
     const page = paginate(list, url, { sortFields: { created_at: (b) => b.created_at }, defaultSort: 'created_at' })
-    return ok(page, requestId)
+    return okPage(page, requestId)
   })),
 
   http.post(`${API}/secret-bindings`, guarded('configs:write', async (ctx, { request }) => {

@@ -13,7 +13,7 @@ import type {
   RoleCode,
 } from '@/api/types'
 import { ROLE_LABELS } from '@/utils/permissions'
-import { API, auditSuccess, fail, guarded, ok, paginate, publicUserSafe } from '../helpers'
+import { API, auditSuccess, fail, guarded, ok, okPage, paginate, publicUserSafe } from '../helpers'
 import { auditEvents, backups, nowIso, sha256Hex, users, uuid } from '../db'
 
 const VALID_ROLES = Object.keys(ROLE_LABELS) as RoleCode[]
@@ -52,7 +52,7 @@ export const adminHandlers = [
             u.username.toLowerCase().includes(keyword) ||
             u.display_name.toLowerCase().includes(keyword)),
       })
-      return ok({ ...page, items: page.items.map(publicUserSafe) }, ctx.requestId)
+      return okPage({ ...page, items: page.items.map(publicUserSafe) }, ctx.requestId)
     }),
   ),
   http.post(
@@ -141,7 +141,7 @@ export const adminHandlers = [
           return true
         },
       })
-      return ok(page, ctx.requestId)
+      return okPage(page, ctx.requestId)
     }),
   ),
   http.get(
@@ -188,7 +188,7 @@ export const adminHandlers = [
     `${API}/backups`,
     guarded('backups:read', async (ctx, { request }) => {
       const url = new URL(request.url)
-      return ok(
+      return okPage(
         paginate(backups, url, {
           sortFields: { started_at: (b) => b.started_at },
           defaultSort: 'started_at',

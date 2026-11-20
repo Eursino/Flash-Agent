@@ -12,6 +12,17 @@ export function ok<T>(data: T, requestId = uuid(), init?: ResponseInit): Respons
   return HttpResponse.json({ data, request_id: requestId }, init)
 }
 
+/**
+ * R3-M1：列表端点专用平铺信封 —— 镜像真实后端 page() 的
+ * {items, total, page, page_size, request_id}（B-01 契约）。
+ * 单资源端点继续用 ok() 的 {data, request_id}；apiList 在 Mock/真实两种模式下
+ * 读同一平铺结构。此前列表误用 ok() 包成 {data:{items}}，导致 Mock 演示模式
+ * 所有列表页静默为空（apiList 读顶层 items 读不到）。
+ */
+export function okPage<T>(page: Page<T>, requestId = uuid(), init?: ResponseInit): Response {
+  return HttpResponse.json({ ...page, request_id: requestId }, init)
+}
+
 export function fail(
   status: number,
   code: string,

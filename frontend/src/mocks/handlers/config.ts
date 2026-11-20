@@ -29,7 +29,7 @@ import { classifyConfigChange } from '@/utils/configChange'
 import { changedOnly, diffJson } from '@/utils/diff'
 import { hasRuntimeScope } from '@/utils/permissions'
 import { num, validateRunnerPolicy } from '@/utils/validation'
-import { API, auditSuccess, fail, guarded, ok, paginate } from '../helpers'
+import { API, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import {
   configTemplates,
   configVersions,
@@ -214,7 +214,7 @@ export const configHandlers = [
       sortFields: { name: (t) => t.name },
       defaultSort: 'name',
     })
-    return ok(page, requestId)
+    return okPage(page, requestId)
   })),
   // N-m3：原 GET /config-templates/{id} 已删除——后端无此路由（模板仅列表/创建/删除），
   // API 层已显式降级，此 handler 为死代码，避免 Mock 假装能力。
@@ -246,7 +246,7 @@ export const configHandlers = [
       sortFields: { version_no: (v) => v.version_no, created_at: (v) => v.created_at },
       defaultSort: 'created_at',
     })
-    return ok(page, requestId)
+    return okPage(page, requestId)
   })),
   http.post(`${API}/config-versions`, guarded('configs:write', async (ctx, { request }) => {
     const body = (await request.json()) as CreateConfigVersionRequest

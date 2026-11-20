@@ -16,7 +16,7 @@ import type {
 import { hasRuntimeScope } from '@/utils/permissions'
 import { HIGH_RISK_OPERATIONS } from '@/utils/stateMachine'
 import { validateTestTimeout } from '@/utils/validation'
-import { API, auditSuccess, fail, guarded, ok, paginate } from '../helpers'
+import { API, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import { nextId, nowIso, operations, runtimes, seededRandom, tests } from '../db'
 import { advanceOperation, advanceTest, scheduleOperationPushes, scheduleTestPushes } from '../jobs'
 import { applyOperationSideEffects } from './config'
@@ -42,7 +42,7 @@ export const opsHandlers = [
       sortFields: { created_at: (o) => o.created_at },
       defaultSort: 'created_at',
     })
-    return ok(page, requestId)
+    return okPage(page, requestId)
   })),
 
   http.get(`${API}/operations/:id`, guarded('runtimes:read', async ({ requestId }, { params }) => {
@@ -104,7 +104,7 @@ export const opsHandlers = [
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     const url = new URL(request.url)
     for (const t of tests) if (t.runtime_id === rt.id) advanceTest(t)
-    return ok(
+    return okPage(
       paginate(tests, url, {
         filter: (t) => t.runtime_id === rt.id,
         sortFields: { created_at: (t) => t.created_at },
@@ -183,7 +183,7 @@ export const opsHandlers = [
         error_count: sampleCount ? Math.floor(sampleCount * rand() * 0.08) : 0,
       })
     }
-    return ok(
+    return okPage(
       paginate(samples, url, {
         sortFields: { bucket_start: (s) => s.bucket_start },
         defaultSort: 'bucket_start',
@@ -231,7 +231,7 @@ export const opsHandlers = [
         (!level || l.level === level) &&
         (!keyword || l.message.toLowerCase().includes(keyword)),
     )
-    return ok(
+    return okPage(
       paginate(filtered, url, {
         sortFields: { ts: (l) => l.ts },
         defaultSort: 'ts',
