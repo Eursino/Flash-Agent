@@ -1,0 +1,33 @@
+
+### views 注入 page_size: 200 -> exit=1
+    × 源码静态扫描：api/modules 与 views 中所有 page_size 字面量 ≤100 32ms
+    Tests  1 failed | 13 passed (14)
+    ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+    FAIL  tests/contractParams.test.ts > B-12 page_size 契约上限 100 > 源码静态扫描：api/modules 与 views 中所有 page_size 字面量 ≤100
+
+### publish 改回臆造路径 -> exit=1
+    × profilesApi.publishArtifact 实际发出的请求命中契约路径 11ms
+    Tests  1 failed | 13 passed (14)
+    ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+    FAIL  tests/contractParams.test.ts > B-11 Artifact 发布路径命中契约 > profilesApi.publishArtifact 实际发出的请求命中契约路径
+
+### 表单 :max 改回 600 -> exit=1
+    × TestCenterView 表单 :max="300"，无残留 :max="600" 12ms
+    Tests  1 failed | 13 passed (14)
+    ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+    FAIL  tests/contractParams.test.ts > N-M1 测试超时上限 300（契约 TestCreate.timeout_seconds le=300） > TestCenterView 表单 :max="300"，无残留 :max="600"
+
+### 删除 mock members POST handler 注册 -> exit=1
+    × resources.ts 注册 POST 与 DELETE /runtime-groups/:id/members 8ms
+    Tests  1 failed | 13 passed (14)
+    ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+    FAIL  tests/contractParams.test.ts > N-M2 runtime-groups members handler 已注册 > resources.ts 注册 POST 与 DELETE /runtime-groups/:id/members
+
+### 盲区验证：page_size 经由变量传入 250（无字面量）（字面量 250） -> exit=1
+    × 源码静态扫描：api/modules 与 views 中所有 page_size 字面量 ≤100 30ms
+    Tests  1 failed | 13 passed (14)
+    ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+    FAIL  tests/contractParams.test.ts > B-12 page_size 契约上限 100 > 源码静态扫描：api/modules 与 views 中所有 page_size 字面量 ≤100
+
+### 盲区验证：page_size 由 ref(250) 间接传入（静态扫描不可见） -> exit=0
+    Tests  14 passed (14)

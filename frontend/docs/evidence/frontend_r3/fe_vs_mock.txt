@@ -1,0 +1,10 @@
+FE 调用端点(去重): 80
+
+--- FE 调用但 Mock 无 handler (5) ---
+  GET /runtime-groups/{} <- runtimes.ts
+  GET /runtimes/{}/state <- runtimes.ts
+  POST /operations/{}/reconcile <- operations.ts
+  POST /profiles/{}/artifacts/{}{} <- profiles.ts
+  POST /secrets/{}{} <- secrets.ts
+
+--- FE 调用但不在契约 (0) ---

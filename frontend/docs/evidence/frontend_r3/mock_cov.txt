@@ -1,0 +1,25 @@
+contract endpoints: 95
+mock endpoints: 86
+
+--- contract 有而 mock 无 (14) ---
+  GET /health
+  GET /maintenance/metrics
+  GET /ready
+  GET /runtime-groups/{}
+  GET /runtimes/{}/config{}
+  GET /runtimes/{}/state
+  GET /runtimes/{}/upgrade-readiness
+  POST /maintenance/metrics{}
+  POST /operations/{}/reconcile
+  POST /profiles/{}/artifacts/{}{}
+  POST /runtime-groups/{}/publish
+  POST /runtimes/{}/config{}
+  POST /secrets/{}{}
+  POST /secrets{}
+
+--- mock 有而 contract 无 (5) ---
+  GET /runtimes/{}/config\{} ['config.ts', 'config.ts', 'config.ts']
+  POST /profiles/{}/artifacts/{}\{} ['resources.ts']
+  POST /runtimes/{}/config\{} ['config.ts', 'config.ts', 'config.ts']
+  POST /secrets/{}\{} ['resources.ts']
+  POST /secrets\{} ['resources.ts']

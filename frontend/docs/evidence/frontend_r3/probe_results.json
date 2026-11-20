@@ -1,0 +1,153 @@
+{
+ "base": "http://127.0.0.1:8199",
+ "total": 42,
+ "passed": 42,
+ "failed": [],
+ "boundary_summary": [
+  {
+   "endpoint": "/audit-events",
+   "ps100": 200,
+   "ps101": 400,
+   "ok100": true,
+   "ok101": true,
+   "err101": "{\"code\": \"VALIDATION_ERROR\", \"message\": \"请求参数校验失败\", \"details\": {\"fields\": [{\"loc\": [\"query\", \"page_size\"], \"type\": \"less_than_equal\", \"msg\": \"Input should be less than or equal to 100\"}]}}"
+  },
+  {
+   "endpoint": "/backups",
+   "ps100": 200,
+   "ps101": 400,
+   "ok100": true,
+   "ok101": true,
+   "err101": "{\"code\": \"VALIDATION_ERROR\", \"message\": \"请求参数校验失败\", \"details\": {\"fields\": [{\"loc\": [\"query\", \"page_size\"], \"type\": \"less_than_equal\", \"msg\": \"Input should be less than or equal to 100\"}]}}"
+  },
+  {
+   "endpoint": "/channels",
+   "ps100": 200,
+   "ps101": 400,
+   "ok100": true,
+   "ok101": true,
+   "err101": "{\"code\": \"VALIDATION_ERROR\", \"message\": \"请求参数校验失败\", \"details\": {\"fields\": [{\"loc\": [\"query\", \"page_size\"], \"type\": \"less_than_equal\", \"msg\": \"Input should be less than or equal to 100\"}]}}"
+  },
+  {
+   "endpoint": "/config-templates",
+   "ps100": 200,
+   "ps101": 400,
+   "ok100": true,
+   "ok101": true,
+   "err101": "{\"code\": \"VALIDATION_ERROR\", \"message\": \"请求参数校验失败\", \"details\": {\"fields\": [{\"loc\": [\"query\", \"page_size\"], \"type\": \"less_than_equal\", \"msg\": \"Input should be less than or equal to 100\"}]}}"
+  },
+  {
+   "endpoint": "/config-versions",
+   "ps100": 200,
+   "ps101": 400,
+   "ok100": true,
+   "ok101": true,
+   "err101": "{\"code\": \"VALIDATION_ERROR\", \"message\": \"请求参数校验失败\", \"details\": {\"fields\": [{\"loc\": [\"query\", \"page_size\"], \"type\": \"less_than_equal\", \"msg\": \"Input should be less than or equal to 100\"}]}}"
+  },
+  {
+   "endpoint": "/mcp-servers",
+   "ps100": 200,
+   "ps101": 400,
+   "ok100": true,
+   "ok101": true,
+   "err101": "{\"code\": \"VALIDATION_ERROR\", \"message\": \"请求参数校验失败\", \"details\": {\"fields\": [{\"loc\": [\"query\", \"page_size\"], \"type\": \"less_than_equal\", \"msg\": \"Input should be less than or equal to 100\"}]}}"
+  },
+  {
+   "endpoint": "/nodes",
+   "ps100": 200,
+   "ps101": 400,
+   "ok100": true,
+   "ok101": true,
+   "err101": "{\"code\": \"VALIDATION_ERROR\", \"message\": \"请求参数校验失败\", \"details\": {\"fields\": [{\"loc\": [\"query\", \"page_size\"], \"type\": \"less_than_equal\", \"msg\": \"Input should be less than or equal to 100\"}]}}"
+  },
+  {
+   "endpoint": "/operations",
+   "ps100": 200,
+   "ps101": 400,
+   "ok100": true,
+   "ok101": true,
+   "err101": "{\"code\": \"VALIDATION_ERROR\", \"message\": \"请求参数校验失败\", \"details\": {\"fields\": [{\"loc\": [\"query\", \"page_size\"], \"type\": \"less_than_equal\", \"msg\": \"Input should be less than or equal to 100\"}]}}"
+  },
+  {
+   "endpoint": "/profiles",
+   "ps100": 200,
+   "ps101": 400,
+   "ok100": true,
+   "ok101": true,
+   "err101": "{\"code\": \"VALIDATION_ERROR\", \"message\": \"请求参数校验失败\", \"details\": {\"fields\": [{\"loc\": [\"query\", \"page_size\"], \"type\": \"less_than_equal\", \"msg\": \"Input should be less than or equal to 100\"}]}}"
+  },
+  {
+   "endpoint": "/profiles/91670946-b2c5-4333-adfb-6c9789ee78b1/artifacts",
+   "ps100": 200,
+   "ps101": 400,
+   "ok100": true,
+   "ok101": true,
+   "err101": "{\"code\": \"VALIDATION_ERROR\", \"message\": \"请求参数校验失败\", \"details\": {\"fields\": [{\"loc\": [\"query\", \"page_size\"], \"type\": \"less_than_equal\", \"msg\": \"Input should be less than or equal to 100\"}]}}"
+  },
+  {
+   "endpoint": "/provider-presets",
+   "ps100": 200,
+   "ps101": 400,
+   "ok100": true,
+   "ok101": true,
+   "err101": "{\"code\": \"VALIDATION_ERROR\", \"message\": \"请求参数校验失败\", \"details\": {\"fields\": [{\"loc\": [\"query\", \"page_size\"], \"type\": \"less_than_equal\", \"msg\": \"Input should be less than or equal to 100\"}]}}"
+  },
+  {
+   "endpoint": "/runtime-groups",
+   "ps100": 200,
+   "ps101": 400,
+   "ok100": true,
+   "ok101": true,
+   "err101": "{\"code\": \"VALIDATION_ERROR\", \"message\": \"请求参数校验失败\", \"details\": {\"fields\": [{\"loc\": [\"query\", \"page_size\"], \"type\": \"less_than_equal\", \"msg\": \"Input should be less than or equal to 100\"}]}}"
+  },
+  {
+   "endpoint": "/runtimes",
+   "ps100": 200,
+   "ps101": 400,
+   "ok100": true,
+   "ok101": true,
+   "err101": "{\"code\": \"VALIDATION_ERROR\", \"message\": \"请求参数校验失败\", \"details\": {\"fields\": [{\"loc\": [\"query\", \"page_size\"], \"type\": \"less_than_equal\", \"msg\": \"Input should be less than or equal to 100\"}]}}"
+  },
+  {
+   "endpoint": "/runtimes/a4017382-e440-434c-b802-2fdf56fa7e1f/metrics",
+   "ps100": 200,
+   "ps101": 400,
+   "ok100": true,
+   "ok101": true,
+   "err101": "{\"code\": \"VALIDATION_ERROR\", \"message\": \"请求参数校验失败\", \"details\": {\"fields\": [{\"loc\": [\"query\", \"page_size\"], \"type\": \"less_than_equal\", \"msg\": \"Input should be less than or equal to 100\"}]}}"
+  },
+  {
+   "endpoint": "/runtimes/a4017382-e440-434c-b802-2fdf56fa7e1f/tests",
+   "ps100": 200,
+   "ps101": 400,
+   "ok100": true,
+   "ok101": true,
+   "err101": "{\"code\": \"VALIDATION_ERROR\", \"message\": \"请求参数校验失败\", \"details\": {\"fields\": [{\"loc\": [\"query\", \"page_size\"], \"type\": \"less_than_equal\", \"msg\": \"Input should be less than or equal to 100\"}]}}"
+  },
+  {
+   "endpoint": "/secret-bindings",
+   "ps100": 200,
+   "ps101": 400,
+   "ok100": true,
+   "ok101": true,
+   "err101": "{\"code\": \"VALIDATION_ERROR\", \"message\": \"请求参数校验失败\", \"details\": {\"fields\": [{\"loc\": [\"query\", \"page_size\"], \"type\": \"less_than_equal\", \"msg\": \"Input should be less than or equal to 100\"}]}}"
+  },
+  {
+   "endpoint": "/secrets",
+   "ps100": 200,
+   "ps101": 400,
+   "ok100": true,
+   "ok101": true,
+   "err101": "{\"code\": \"VALIDATION_ERROR\", \"message\": \"请求参数校验失败\", \"details\": {\"fields\": [{\"loc\": [\"query\", \"page_size\"], \"type\": \"less_than_equal\", \"msg\": \"Input should be less than or equal to 100\"}]}}"
+  },
+  {
+   "endpoint": "/users",
+   "ps100": 200,
+   "ps101": 400,
+   "ok100": true,
+   "ok101": true,
+   "err101": "{\"code\": \"VALIDATION_ERROR\", \"message\": \"请求参数校验失败\", \"details\": {\"fields\": [{\"loc\": [\"query\", \"page_size\"], \"type\": \"less_than_equal\", \"msg\": \"Input should be less than or equal to 100\"}]}}"
+  }
+ ],
+ "all_pass": true
+}
