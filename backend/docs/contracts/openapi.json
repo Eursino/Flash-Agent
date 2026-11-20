@@ -1629,6 +1629,23 @@
         "title": "DataEnvelope[ProfileOut]",
         "type": "object"
       },
+      "DataEnvelope_ProviderModelsOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ProviderModelsOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[ProviderModelsOut]",
+        "type": "object"
+      },
       "DataEnvelope_ProviderPresetOut_": {
         "properties": {
           "data": {
@@ -1904,6 +1921,41 @@
           "changes"
         ],
         "title": "DiffOut",
+        "type": "object"
+      },
+      "DiscoveredModel": {
+        "properties": {
+          "created": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "owned_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owned By"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "DiscoveredModel",
         "type": "object"
       },
       "DriftCorrectionRequest": {
@@ -3803,6 +3855,131 @@
         "title": "ProfilePatch",
         "type": "object"
       },
+      "ProviderDiscoverModelsRequest": {
+        "description": "发现请求：未保存的 ``base_url`` + 密钥，或已存 ``preset_id``（复用其 Base URL/密钥）。",
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "maxLength": 8192,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "一次性 inline 密钥：只用于本次上游请求，不落库、不写日志、不回显",
+            "title": "Api Key"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "未保存场景的 Base URL（含版本段，如 http://llm:8000/v1）",
+            "title": "Base Url"
+          },
+          "preset_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "已存 Provider Preset，复用其 base_url 与 secret_ref",
+            "title": "Preset Id"
+          },
+          "secret_ref_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "已存密钥引用；缺省表示无密钥（本地模型）",
+            "title": "Secret Ref Id"
+          },
+          "timeout_ms": {
+            "anyOf": [
+              {
+                "maximum": 600000.0,
+                "minimum": 1000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "上游请求超时（毫秒）；缺省用服务端配置",
+            "title": "Timeout Ms"
+          }
+        },
+        "title": "ProviderDiscoverModelsRequest",
+        "type": "object"
+      },
+      "ProviderModelsOut": {
+        "properties": {
+          "auth_mode": {
+            "enum": [
+              "none",
+              "inline",
+              "secret_ref",
+              "preset_secret_ref"
+            ],
+            "title": "Auth Mode",
+            "type": "string"
+          },
+          "base_url": {
+            "title": "Base Url",
+            "type": "string"
+          },
+          "count": {
+            "default": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/DiscoveredModel"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "preset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset Id"
+          },
+          "upstream_status": {
+            "default": 200,
+            "title": "Upstream Status",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "base_url",
+          "auth_mode"
+        ],
+        "title": "ProviderModelsOut",
+        "type": "object"
+      },
       "ProviderPresetCreate": {
         "properties": {
           "base_url": {
@@ -3825,6 +4002,66 @@
           },
           "options": {
             "additionalProperties": true,
+            "description": "PV-003 标准配置项（一等字段）；PV-004 额外透传参数放进 extra_params 白名单。",
+            "properties": {
+              "context_window_tokens": {
+                "default": 32768,
+                "description": "上下文窗口（tokens），2048~1048576（CR-002 上限 1M）",
+                "maximum": 1048576.0,
+                "minimum": 2048.0,
+                "type": "integer"
+              },
+              "enable_thinking": {
+                "type": "boolean"
+              },
+              "extra_params": {
+                "description": "PV-004 白名单额外透传参数；受管字段一律拒绝",
+                "type": "object"
+              },
+              "max_tokens": {
+                "default": 1024,
+                "maximum": 131072.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              "reasoning_effort": {
+                "enum": [
+                  "none",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              "stream": {
+                "default": true,
+                "type": "boolean"
+              },
+              "temperature": {
+                "default": 0.2,
+                "maximum": 2.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              "timeout_ms": {
+                "default": 120000,
+                "description": "上游请求超时（毫秒），1000~600000",
+                "maximum": 600000.0,
+                "minimum": 1000.0,
+                "type": "integer"
+              },
+              "vendor": {
+                "description": "供应商；省略则按 base_url/model_id 自动推断",
+                "enum": [
+                  "llama_cpp",
+                  "vllm",
+                  "strata",
+                  "openai_compatible",
+                  "generic"
+                ],
+                "type": "string"
+              }
+            },
             "title": "Options",
             "type": "object"
           },
@@ -3985,7 +4222,68 @@
                 "type": "null"
               }
             ],
-            "title": "Options"
+            "description": "PV-003 标准配置项（一等字段）；PV-004 额外透传参数放进 extra_params 白名单。",
+            "properties": {
+              "context_window_tokens": {
+                "default": 32768,
+                "description": "上下文窗口（tokens），2048~1048576（CR-002 上限 1M）",
+                "maximum": 1048576.0,
+                "minimum": 2048.0,
+                "type": "integer"
+              },
+              "enable_thinking": {
+                "type": "boolean"
+              },
+              "extra_params": {
+                "description": "PV-004 白名单额外透传参数；受管字段一律拒绝",
+                "type": "object"
+              },
+              "max_tokens": {
+                "default": 1024,
+                "maximum": 131072.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              "reasoning_effort": {
+                "enum": [
+                  "none",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              "stream": {
+                "default": true,
+                "type": "boolean"
+              },
+              "temperature": {
+                "default": 0.2,
+                "maximum": 2.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              "timeout_ms": {
+                "default": 120000,
+                "description": "上游请求超时（毫秒），1000~600000",
+                "maximum": 600000.0,
+                "minimum": 1000.0,
+                "type": "integer"
+              },
+              "vendor": {
+                "description": "供应商；省略则按 base_url/model_id 自动推断",
+                "enum": [
+                  "llama_cpp",
+                  "vllm",
+                  "strata",
+                  "openai_compatible",
+                  "generic"
+                ],
+                "type": "string"
+              }
+            },
+            "title": "Options",
+            "type": "object"
           },
           "provider_kind": {
             "anyOf": [
@@ -4538,7 +4836,6 @@
           },
           "value": {
             "maxLength": 8192,
-            "minLength": 8,
             "title": "Value",
             "type": "string"
           }
@@ -4624,7 +4921,6 @@
         "properties": {
           "value": {
             "maxLength": 8192,
-            "minLength": 8,
             "title": "Value",
             "type": "string"
           }
@@ -7653,6 +7949,47 @@
           }
         },
         "summary": "创建模型预设",
+        "tags": [
+          "resources"
+        ]
+      }
+    },
+    "/api/v1/provider-presets/discover-models": {
+      "post": {
+        "operationId": "discover_provider_models_api_v1_provider_presets_discover_models_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderDiscoverModelsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_ProviderModelsOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "连接上游并加载模型 ID 列表（PV-005 / CR-003）",
         "tags": [
           "resources"
         ]

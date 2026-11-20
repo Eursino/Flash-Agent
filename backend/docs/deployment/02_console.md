@@ -135,6 +135,7 @@ INFO:     Application startup complete.
 | `FA_PROVIDER_BASE_URL` | 否 | `http://mock-llm:8090/v1` | 仅开发默认值；真实模型请用配置中心（07 章） |
 | `FA_PROVIDER_MODEL` | 否 | `mock-small` | 同上 |
 | `FA_PROVIDER_API_KEY` | 否 | 空 | **不要**用它配真实密钥；真实密钥用 SecretRef（07 章） |
+| `FA_PROVIDER_DISCOVERY_TIMEOUT_MS` | 否 | `5000` | CR-003 模型发现代理的默认上游超时（毫秒，1000~600000），请求体 `timeout_ms` 可覆盖 |
 | `FA_RUNNER_MODE` | 否 | `flash` | `flash` / `native` |
 
 ### 2.7 诊断（一般不需要改）

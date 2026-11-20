@@ -95,18 +95,39 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/provider-preset
     "base_url":"http://mock-llm:8090/v1",
     "model_id":"mock-small",
     "provider_kind":"openai_compatible",
-    "options":{"temperature":0.2,"max_tokens":1024},
+    "options":{"temperature":0.2,"max_tokens":1024,
+               "context_window_tokens":32768,"timeout_ms":120000},
     "secret_ref_id":"<secret_id>"
   }'
 ```
+
+> **无密钥 Provider（本地模型，CR-001）**：`secret_ref_id` 可以省略或传 `null`，
+> 上游不需要 `Authorization` 时也能正常保存与调用；密钥本身**没有最小长度限制**
+> （1 个字符也合法），但仍拒绝空字符串（空值请改用"不绑定密钥"）。
+
+`options` 的 **PV-003 标准配置项是一等字段**（BUG-001 修复后的规范名）：
+
+| 字段 | 范围 | 默认 |
+|---|---|---|
+| `context_window_tokens` | 2048~1048576（CR-002：上限 1M） | 32768 |
+| `timeout_ms` | 1000~600000（毫秒） | 120000 |
+| `max_tokens` | 1~131072 | 1024 |
+| `temperature` | 0~2 | 0.2 |
+| `stream` / `enable_thinking` | bool | `true` / 未设置 |
+| `reasoning_effort` | none/low/medium/high | 未设置 |
+| `vendor` | llama_cpp/vllm/strata/openai_compatible/generic | 按 base_url 推断 |
+| `extra_params` | PV-004 白名单 | `{}` |
+
+历史字段名 `context_window` / `timeout_seconds` 仍可作为**入参**被接受并归一
+（秒→毫秒），但响应里只出现规范名；两者取值冲突会 400 拒绝。
 
 实测响应（`options` 会被规范化并补全能力矩阵）：
 
 ```json
 {"id":"5fae9140-...","name":"mock-small-preset",
  "vendor":"openai_compatible",
- "options":{"temperature":0.2,"max_tokens":1024,"context_window":32768,"stream":true,
-            "timeout_seconds":30.0,"extra_params":{},
+ "options":{"vendor":"openai_compatible","context_window_tokens":32768,"timeout_ms":120000,
+            "max_tokens":1024,"temperature":0.2,"stream":true,"extra_params":{},
             "capabilities":{"vendor":"openai_compatible","label":"OpenAI 兼容通用端点",
                             "streaming":"verified","tool_calls":"verified",
                             "thinking_disable":"unsupported","reasoning_effort":"unverified"}},
@@ -116,7 +137,48 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/provider-preset
 `capabilities` 的含义是**"不支持就明说不支持"**（需求 FR-009）：UI 不应把
 `thinking_disable=unsupported` 渲染成可开关项。
 
-### 2.3 切换真实模型（生产，需要出网）
+### 2.3 模型发现（CR-003 / PV-005）
+
+填好 Base URL + 密钥（或留空）后，可让 Console 代理上游 `GET {base_url}/models`
+加载模型列表（权限：`providers:write` 或 `configs:write`，即 config_editor 及以上）：
+
+```bash
+# 未保存场景：base_url + 无密钥（本地模型）
+curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/provider-presets/discover-models \
+  -H 'Content-Type: application/json' -H 'Origin: http://localhost:5173' -H "X-CSRF-Token: $CSRF" \
+  -d '{"base_url":"http://mock-llm:8090/v1","timeout_ms":5000}'
+
+# 已保存场景：直接引用 preset（复用其 base_url 与 secret_ref）
+curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/provider-presets/discover-models \
+  -H 'Content-Type: application/json' -H 'Origin: http://localhost:5173' -H "X-CSRF-Token: $CSRF" \
+  -d '{"preset_id":"<preset_id>"}'
+```
+
+实测响应：
+
+```json
+{"base_url":"http://mock-llm:8090/v1","preset_id":null,"auth_mode":"none",
+ "models":[{"id":"mock-small","owned_by":"mock","created":1700000000}],
+ "count":1,"upstream_status":200}
+```
+
+约定与错误分类（前端按错误码提示，不要只显示"连接失败"）：
+
+| 情形 | HTTP | 错误码 |
+|---|---|---|
+| 上游不可达 / DNS / 连接被拒 | 502 | `PROVIDER_DISCOVERY_NETWORK_ERROR` |
+| 上游超时（`timeout_ms` 可覆盖，默认 `FA_PROVIDER_DISCOVERY_TIMEOUT_MS`=5000） | 504 | `PROVIDER_DISCOVERY_TIMEOUT` |
+| 上游 401/403（密钥错误或缺失） | 400 | `PROVIDER_DISCOVERY_UNAUTHORIZED` |
+| 上游 404（Base URL 版本段不对）或非 JSON / 缺 `data` | 502 | `PROVIDER_DISCOVERY_INCOMPATIBLE` |
+| 上游其它 4xx/5xx | 502 | `PROVIDER_DISCOVERY_UPSTREAM_ERROR` |
+| `base_url` 与 `preset_id` 同时给 / 都不给 | 400 | `DISCOVERY_TARGET_CONFLICT` / `DISCOVERY_TARGET_REQUIRED` |
+| `api_key` 与 `secret_ref_id` 同时给 | 400 | `DISCOVERY_CREDENTIAL_CONFLICT` |
+
+安全边界：inline `api_key` 只用于当次上游请求（不落库、不写日志、不回显），
+审计只记 `base_url` / `auth_mode` / `model_count` / 错误码；Base URL 拒绝内嵌
+`user:pass@`、不跟随上游重定向、响应体 1 MB 上限、模型条目上限 500。
+
+### 2.4 切换真实模型（生产，需要出网）
 
 ```json
 "provider": {
@@ -451,6 +513,7 @@ FA_STORAGE_GUARD_ENABLED=true
 FA_PROVIDER_BASE_URL=http://mock-llm:8090/v1
 FA_PROVIDER_MODEL=mock-small
 FA_PROVIDER_API_KEY=
+FA_PROVIDER_DISCOVERY_TIMEOUT_MS=5000   # CR-003 模型发现默认上游超时（毫秒，1000~600000）
 FA_RUNNER_MODE=flash
 
 # ===== Runtime =====
