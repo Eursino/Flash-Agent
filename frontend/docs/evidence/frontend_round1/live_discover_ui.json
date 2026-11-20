@@ -1,0 +1,45 @@
+{
+  "label": "frontend_round1_live_discover_UI",
+  "generated_at": "2026-11-20T15:32:18Z",
+  "chain": "真实浏览器（Browser Use/CDP）→ vite dev(5173, VITE_USE_MOCK=false, VITE_API_BASE_URL=http://localhost:48566) → 真实 uvicorn Console(48566, Alembic SQLite) → 真实 Mock LLM 多实例；跨源 CORS+Cookie+CSRF 全链路",
+  "login": {
+    "user": "admin",
+    "result": "200 → /overview"
+  },
+  "cases": [
+    {
+      "name": "ui_discover_success_no_key",
+      "ok": true,
+      "base_url": "http://127.0.0.1:51027/v1",
+      "ui_status": "SUCCESS: 已加载 3 个模型（鉴权方式：无密钥）",
+      "dropdown_model_ids": [
+        "mock-small",
+        "local-ft-7b",
+        "mock-qwen-max"
+      ],
+      "screenshot": "live_ui_discover_success.png"
+    },
+    {
+      "name": "ui_select_model_and_create",
+      "ok": true,
+      "detail": "下拉选中 mock-small → 保存 → ElMessage 'Provider 已创建'，列表出现 live-ui-no-key 行（BUG-001 新契约负载 options.context_window_tokens/timeout_ms UI→真实后端 201）",
+      "screenshot": "live_ui_create_success.png"
+    },
+    {
+      "name": "ui_discover_fail_unauthorized",
+      "ok": true,
+      "base_url": "http://127.0.0.1:34146/v1（需鉴权，密钥留空）",
+      "ui_status": "ERROR: 加载失败：[PROVIDER_DISCOVERY_UNAUTHORIZED] 上游拒绝了鉴权（HTTP 401）：请检查 API Key 是否正确或是否被吊销",
+      "screenshot": "live_ui_discover_fail_unauthorized.png"
+    },
+    {
+      "name": "ui_discover_fail_network",
+      "ok": true,
+      "base_url": "http://127.0.0.1:59999/v1（不可达）",
+      "ui_status": "ERROR: 加载失败：[PROVIDER_DISCOVERY_NETWORK_ERROR] 无法连接上游 http://127.0.0.1:59999/v1/models（ConnectError）：请检查 Base URL、网络与代理设置",
+      "screenshot": "live_ui_discover_fail_network.png"
+    }
+  ],
+  "api_level_evidence": "live_discover_api.json（18 例：inline/preset/secret_ref 成功 + 401/空列表/非兼容/超时/网络错误/目标冲突 + RBAC + 审计无密钥材料）",
+  "all_ok": true
+}
