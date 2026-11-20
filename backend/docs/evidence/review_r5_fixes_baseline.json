@@ -1,0 +1,124 @@
+{
+  "root": "/tmp/fa_base_r5",
+  "cases": {
+    "create_first_attempt": {
+      "status": 400,
+      "error": {
+        "code": "INVALID_PROVIDER_OPTION",
+        "message": "未知选项: ['context_window_tokens', 'timeout_ms']",
+        "details": {}
+      }
+    },
+    "create": {
+      "status": 201,
+      "options": {
+        "vendor": "openai_compatible",
+        "timeout_seconds": 30.0,
+        "max_tokens": 4096,
+        "temperature": 0.7,
+        "context_window": 32768,
+        "stream": true,
+        "extra_params": {},
+        "capabilities": {
+          "vendor": "openai_compatible",
+          "label": "OpenAI 兼容通用端点",
+          "streaming": "verified",
+          "tool_calls": "verified",
+          "thinking_disable": "unsupported",
+          "reasoning_effort": "unverified",
+          "extra_params": [
+            "frequency_penalty",
+            "logit_bias",
+            "presence_penalty",
+            "reasoning_effort",
+            "response_format",
+            "seed",
+            "top_p"
+          ],
+          "notes": "通用端点不假设非标准字段"
+        }
+      }
+    },
+    "create_options_has_capabilities": true,
+    "patch_name_only": {
+      "status": 400,
+      "name": null,
+      "context_window_tokens": null,
+      "error": {
+        "code": "INVALID_PROVIDER_OPTION",
+        "message": "未知选项: ['capabilities']",
+        "details": {}
+      }
+    },
+    "patch_base_url_only": {
+      "status": 400,
+      "base_url": null,
+      "context_window_tokens": null
+    },
+    "patch_get_roundtrip": {
+      "status": 400,
+      "error": {
+        "code": "INVALID_PROVIDER_OPTION",
+        "message": "未知选项: ['capabilities']",
+        "details": {}
+      }
+    },
+    "patch_single_option": {
+      "status": 200,
+      "max_tokens": 512,
+      "context_window_tokens": null,
+      "timeout_ms": null,
+      "options_equal_to_get": true
+    },
+    "group_scope_editor_discover": {
+      "status": 405,
+      "error": null
+    },
+    "discover_metadata_ip": {
+      "base_url": "http://169.254.169.254/latest/meta-data",
+      "status": 405,
+      "error_code": null,
+      "message": null,
+      "elapsed_ms": 8.27
+    },
+    "discover_ipv6_link_local": {
+      "base_url": "http://[fe80::1]/v1",
+      "status": 405,
+      "error_code": null,
+      "message": null,
+      "elapsed_ms": 8.01
+    },
+    "discover_query_string": {
+      "base_url": "http://127.0.0.1:9/v1?x=1",
+      "status": 405,
+      "error_code": null,
+      "message": null,
+      "elapsed_ms": 7.43
+    },
+    "create_secret": {
+      "status": 400,
+      "body": "{\"error\":{\"code\":\"VALIDATION_ERROR\",\"message\":\"请求参数校验失败\",\"details\":{\"fields\":[{\"loc\":[\"body\",\"value\"],\"type\":\"string_too_short\",\"msg\":\"String should have at least 8 characters\"}]}},\"request_id\":\"1abe4ec171f14b60ab651b3edcbbcac2\"}"
+    },
+    "delete_referenced_secret": {
+      "skipped": "secret create failed",
+      "status": 400,
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "请求参数校验失败",
+        "details": {
+          "fields": [
+            {
+              "loc": [
+                "body",
+                "value"
+              ],
+              "type": "string_too_short",
+              "msg": "String should have at least 8 characters"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "login_status": 200
+}
