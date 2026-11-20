@@ -144,8 +144,8 @@ DB 层核对（单测 `test_major01_get_then_patch_roundtrip`）：`fa_provider_
 
 | 项 | 命令 | 结果 |
 |---|---|---|
-| 全量单测 | `.venv/bin/python -m pytest -o addopts="" -q` | **359 passed, 1 warning in 293.36 s**，EXIT=0（基线 335 + 新增 24） |
-| E2E 故事 | `.venv/bin/python -m tests.e2e.run_story` | **44 `[PASS]` / 0 `[FAIL]` / `RESULT: PASS`**，EXIT=0 |
+| 全量单测 | `.venv/bin/python -m pytest -o addopts="" -q` | **359 passed, 1 warning in 293.36 s**，EXIT=0（基线 335 + 新增 24）；提交后在 HEAD 复跑 **359 passed in 255.10 s**，EXIT=0 |
+| E2E 故事 | `.venv/bin/python -m tests.e2e.run_story` | **44 `[PASS]` / 0 `[FAIL]` / `RESULT: PASS`**，EXIT=0（提交后 HEAD 复跑同结果） |
 | 本轮新增用例 | `.venv/bin/python -m pytest -q tests/test_review_r5_fixes.py` | **24 passed** |
 | 真实链路探针 | `.venv/bin/python scripts/probes/probe_review_r5_fixes.py --out docs/evidence/review_r5_fixes.json` | 见 §2.3 / §4 |
 
