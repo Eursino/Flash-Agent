@@ -20,13 +20,13 @@ import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import urlparse
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
 from console.db.models import Channel, McpServer, Profile, ProfileArtifact, ProviderPreset, Secret
+from console.services.url_policy import validate_outbound_url
 from shared.protocols.providers import (
     CONTEXT_WINDOW_TOKENS_DEFAULT,
     CONTEXT_WINDOW_TOKENS_RANGE,
@@ -275,18 +275,15 @@ def artifact_payload(artifact: ProfileArtifact, *, include_body: bool = True) ->
 # 规范名与取值范围在 ``shared.protocols.providers`` 单一定义（Console 校验 + OpenAPI 同源）。
 _PROVIDER_OPTION_KEYS = frozenset(PROVIDER_OPTION_FIELDS)
 
+#: 只读派生键：由 ``capabilities_matrix(vendor)`` 算出，不是客户可写配置项。
+#: MAJOR-01：历史行与 ``GET`` 载荷里都带着它，校验前必须剔除，否则 API 自己产出的
+#: 载荷会被自己拒绝（``PATCH`` 只改名 → 400「未知选项: ['capabilities']」）。
+_PROVIDER_DERIVED_KEYS = frozenset({"capabilities"})
 
 
 def _validate_url(value: str, field: str) -> str:
-    if len(value) > 500:
-        raise ApiError(400, "URL_TOO_LONG", f"{field} 过长")
-    parsed = urlparse(value)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise ApiError(400, "INVALID_URL", f"{field} 必须是 http(s) URL")
-    if parsed.username or parsed.password:
-        # 凭据只能走 secret_ref_id；URL 内嵌 userinfo 既会进日志，也会被上游忽略
-        raise ApiError(400, "INVALID_URL", f"{field} 不允许内嵌用户名/密码，请使用 secret_ref_id")
-    return value.rstrip("/")
+    # 统一走 url_policy：scheme / userinfo / query / 链路本地与云元数据地址（MINOR-02/05）。
+    return validate_outbound_url(value, field)
 
 
 def validate_provider_base_url(value: str) -> str:
@@ -313,6 +310,8 @@ def validate_provider_options(
         options, _aliases = canonicalize_provider_options(options)
     except ProviderSpecError as exc:
         raise ApiError(400, "INVALID_PROVIDER_OPTION", str(exc)) from exc
+    # MAJOR-01：capabilities 是只读派生字段，不参与白名单校验，也绝不落库。
+    options = {k: v for k, v in options.items() if k not in _PROVIDER_DERIVED_KEYS}
     unknown = set(options) - set(_PROVIDER_OPTION_KEYS)
     if unknown:
         raise ApiError(
@@ -354,7 +353,8 @@ def validate_provider_options(
         cleaned["extra_params"] = validate_extra_params(vendor, options.get("extra_params"))
     except ProviderSpecError as exc:
         raise ApiError(400, "PROVIDER_EXTRA_PARAM_REJECTED", str(exc)) from exc
-    cleaned["capabilities"] = capabilities_matrix(vendor)
+    # 注意：不在这里写 capabilities —— 它是 vendor 的派生只读属性，由
+    # ``provider_payload`` 统一算出，落库只会制造「读出来再写回去被拒」的往返缺陷。
     return cleaned
 
 
@@ -379,15 +379,37 @@ def create_provider_preset(
     return preset
 
 
+def _stored_provider_options(preset: ProviderPreset) -> dict[str, Any]:
+    """库内 options 的规范化视图（历史别名归一、剔除只读派生键）。"""
+    try:
+        options, _aliases = canonicalize_provider_options(json_load(preset.options_json, {}))
+    except ProviderSpecError:
+        options = json_load(preset.options_json, {}) or {}
+    return {k: v for k, v in options.items() if k not in _PROVIDER_DERIVED_KEYS}
+
+
 def update_provider_preset(db: Session, preset: ProviderPreset, **changes: Any) -> ProviderPreset:
-    base_url = changes.get("base_url", preset.base_url)
+    # MAJOR-01：PATCH 是**部分更新**——只有显式提交的字段才参与校验与落库：
+    # - 未提交 ``options``：直接复用库内选项（它们来自创建/上次 PATCH 的同一条校验链），
+    #   不再重跑额外参数白名单。重校验只会因旧的 ``capabilities`` 键、vendor 与
+    #   extra_params 的历史漂移而误报 400，让「只改名 / 只改 base_url / GET→PATCH
+    #   回读"全部失败；
+    # - 提交 ``options``：在库内选项之上浅合并（提交键覆盖），避免「PATCH 一个
+    #   max_tokens 把 context_window_tokens 打回默认值」。
+    base_url = validate_provider_base_url(changes.get("base_url", preset.base_url))
     model_id = changes.get("model_id", preset.model_id)
     provider_kind = changes.get("provider_kind", preset.provider_kind)
-    options = changes.get("options", json_load(preset.options_json, {}))
-    base_url = validate_provider_base_url(base_url)
-    cleaned = validate_provider_options(
-        db, base_url=base_url, model_id=model_id, provider_kind=provider_kind, options=options
-    )
+    stored = _stored_provider_options(preset)
+    if "options" in changes:
+        submitted = changes.get("options") or {}
+        if not isinstance(submitted, dict):
+            raise ApiError(400, "INVALID_PROVIDER_OPTION", "options 必须是 JSON 对象")
+        cleaned = validate_provider_options(
+            db, base_url=base_url, model_id=model_id, provider_kind=provider_kind,
+            options={**stored, **submitted},
+        )
+    else:
+        cleaned = stored
     preset.name = changes.get("name", preset.name)
     preset.base_url = base_url.rstrip("/")
     preset.model_id = model_id
@@ -404,19 +426,18 @@ def update_provider_preset(db: Session, preset: ProviderPreset, **changes: Any) 
 def provider_payload(preset: ProviderPreset) -> dict[str, Any]:
     # 历史行可能存的是别名键（context_window/timeout_seconds）：读路径同样归一，
     # 保证对外契约只暴露 PV-003 规范字段。
-    try:
-        options, _aliases = canonicalize_provider_options(json_load(preset.options_json, {}))
-    except ProviderSpecError:
-        options = json_load(preset.options_json, {})
+    options = _stored_provider_options(preset)
+    # capabilities 由 vendor 派生（只读）：GET 载荷里保留该键以维持既有契约，
+    # 但写入侧一律忽略它（见 _PROVIDER_DERIVED_KEYS），所以 GET→PATCH 往返可用。
+    capabilities = capabilities_matrix(options.get("vendor", "generic"))
+    options_payload = {**options, "capabilities": capabilities}
     return {
         "id": preset.id, "name": preset.name, "base_url": preset.base_url,
         "model_id": preset.model_id, "provider_kind": preset.provider_kind,
-        "vendor": options.get("vendor", "generic"), "options": options,
+        "vendor": options.get("vendor", "generic"), "options": options_payload,
         "secret_ref_id": preset.secret_ref_id,
         "secret_configured": bool(preset.secret_ref_id),
-        "capabilities": options.get("capabilities") or capabilities_matrix(
-            options.get("vendor", "generic")
-        ),
+        "capabilities": capabilities,
         "created_at": preset.created_at, "updated_at": preset.updated_at,
     }
 
