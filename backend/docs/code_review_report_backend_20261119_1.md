@@ -434,7 +434,7 @@ $ grep -c '^    "/' docs/contracts/openapi.json
 |---|---|---|
 | BLOCKER | 3 | 全部修复，均附修复前/后真实 HTTP 复现记录 |
 | CRITICAL | 4 | 全部修复（C-04 效果账本接线 + 三态用例） |
-| MAJOR | 11 | 全部处置：9 项实现、2 项（M-03/M-11 部分字段）显式登记不交付/无基线列，见 §10.5 |
+| MAJOR | 11 | 全部处置：9 项实现、2 项（M-03/M-11 部分字段）显式登记不交付/无基线列，见 §10.5。⚠️ **更正（第 3 轮审查 N-12）**：本行原写「全部处置」容易被读成 M-05/M-06 此时已实现；实际 M-05/M-06 在 `5fa1d18` 只是检查点，**第 2 轮才真正实现**，以 §10.5 更正块与 `docs/repair_log_backend_20261119_2.md` §2/§3 为准 |
 | 端点缺口 | 11 项判定 | 4 项必须实现已落地；5 项可由现有端点组合（契约不变）；1 项前端判定有误；2 项 P1 建议延后 |
 
 修复提交（均在 `main`，**未 push**）：
@@ -443,7 +443,7 @@ $ grep -c '^    "/' docs/contracts/openapi.json
 |---|---|
 | `54830bb` | B-01/B-02/B-03（未知用户 401、/nodes scope 过滤、管理口 fail-closed） |
 | `d5265e1` | C-01/C-02 读写分离+写闸+503 映射、C-03 原子 upsert、C-04/M-01/M-02 执行器接线、M-03 显式不交付、M-04 归属校验 |
-| `5fa1d18` | M-05/M-06 版本级聚合与 last_good 双指针、M-07 幂等键绑定目标/类型、M-09 Artifact 状态（检查点） |
+| `5fa1d18` | ~~M-05/M-06 版本级聚合与 last_good 双指针~~ ❌ **该表述不成立（第 2 轮 N-04 证伪、第 3 轮 N-12 同步更正）**：该提交未触碰 `config_service.py` 的 `apply_status` / `last_good`，M-05/M-06 **第 2 轮才真正实现**（`a9bec8f`）；实际内容为 M-07 幂等键绑定目标/类型、M-09 Artifact 状态（检查点） |
 | `7a2edf1` | M-08 PATCH /config-versions + If-Match/etag、GET /runtimes/{id}/logs、M-09 发布端点、M-11 DTO 字段、GET /operations |
 | `d027c25` | M-08/09/11 契约测试、begin_immediate 重试期间保持写闸、会话节流用例不再跳过、证据刷新 |
 | `c4c7974` | **本轮新增** C-02 残留根治：只读请求写库（GET /state、GET /drift）、middleware touch 事务序、403 审计写闸、后台写路径 BEGIN IMMEDIATE、只读请求写库回归护栏 |

@@ -126,6 +126,13 @@ MINOR-6 MCP discovery SSRF 面、MINOR-8 `provider.base_url` 静默回退 ——
   窗口（`FA_CONFIG_HEALTH_WINDOW_SECONDS`，默认 30s）内版本未被替换且未被标记异常 ⇒ 推进 `last_good`。
 - 心跳照常上报 `last_good_version_id`，因此 Console 侧的 `last_good` 由**设备健康证据**驱动。
 
+> **补充（第 3 轮审查 N-11 清理轮）**：本节落地时 `mark_unhealthy()` 与
+> `pending_good_ready()` 只有测试调用方，窗口的「健康输入」实际只有进程存活。清理轮已补齐生产接线：
+> `runtime/service.py` 的 `/v1/execute` 把执行结果交给 `RuntimeStateStore.note_execution_result()`
+> （连续失败达 `FA_CONFIG_HEALTH_FAILURE_THRESHOLD`，默认 3 ⇒ `mark_unhealthy`）+ 窗口判定改用
+> `pending_good_ready()` + 重连后 `_resume_pending_health()` 复核 + 心跳组件异常时 Console 拒绝推进
+> `last_good`。详见 `docs/repair_log_backend_20261119_3_cleanup.md`。
+
 ### 证据（`docs/evidence/m05_m06_evidence.json`）
 
 ```json
@@ -232,6 +239,13 @@ sqlite3.OperationalError: database is locked
 
 ## 7. 提交记录（本地 commit，未 push）
 
-```
-（见 kanban_complete 的 metadata.commits；每批修复单独 commit）
-```
+| commit | 时间（UTC） | 内容 |
+|---|---|---|
+| `a9bec8f` | 2026-11-19 21:51 | **M-05/M-06/N-01 必修项**：版本级 `apply_status` 按全部目标聚合（`config_service._refresh_version_status`）；`last_good` 双指针 + 健康观察窗口（Runtime `apply_config`/`confirm_healthy`/`mark_unhealthy`/`rollback_to_last_good`，Console `promote_last_good` 校验、`rollback_runtime` 指向上一良好版本）；写闸移出事件循环（`middleware.try_begin_immediate(timeout=0.2)` + `run_in_threadpool`）。带 `tests/test_review_r2_fixes.py`（424 行）与 N-01 before/after 探针 |
+| `aaadfae` | 2026-11-19 22:03 | **N-02~N-10 + MINOR-2/7/9/11 清账**：sse 拒绝与 `schema_deviations` 补齐、`effective_artifact()` 接线、Hub 重启影响进部署文档、compose 强制 `FA_MASTER_KEY`、列表 N+1 批量化、E2E 关闭噪声过滤、效果账本容量上限；文档诚信更正（第 1 轮报告 §10.5 + 修复日志 §9.4）与本轮修复日志 |
+| `e2339ca` | 2026-11-19 22:31 | **canary flake 真根因**：`tests/test_groups_canary.py` 第 5 处写库块补 `begin_immediate`；刷新 R2 证据（`pytest_full_r2.log`、`e2e_story_r2.log`、`m05_m06_evidence.json`、`n01_write_gate_hol_after.json`） |
+| `238a76e` | 2026-11-19 22:31 | 第 2 轮审查报告 §11.2 回归数据更新为收尾轮实测 + canary flake 修复记录 |
+
+说明：以上 4 个 commit 全部只提交在本地 `main`，**未 push**；第 3 轮审查报告由审查方在
+`0756a59` 单独提交。第 3 轮审查通过后的 N-11/N-12/N-13 清理提交见
+`docs/repair_log_backend_20261119_3_cleanup.md`。
