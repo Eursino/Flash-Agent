@@ -1,0 +1,428 @@
+# 02 · Console 部署
+
+Console 是整个系统的单点：管理面 API、SQLite、WSS 控制面、审计与备份都在这里。
+
+- 单实例部署（SQLite 只允许一个写入者），**不要水平扩容**
+- 数据库必须落在本地持久盘
+- 主密钥必须由部署方从容器外注入（SEC-004）
+
+---
+
+## 1. 构建镜像
+
+### 1.1 标准构建（需要能访问 Docker Hub 拉 `python:3.13-slim`）
+
+```bash
+cd backend/flash-agent-backend
+docker build -f deploy/Dockerfile.console -t flash-agent-console:0.1.0 .
+```
+
+镜像特征（来自 `deploy/Dockerfile.console`）：
+
+| 项 | 值 |
+|---|---|
+| 基础镜像 | `python:3.13-slim` |
+| 用户 | `flashagent`（uid/gid **10001**，非 root） |
+| 工作目录 | `/app` |
+| 预建目录 | `/data`（数据库/备份）、`/workspace/backups` |
+| 默认环境 | `FA_ENV=development`、`FA_DATABASE_URL=sqlite:////data/flash_agent_console.db`、`FA_BACKUP_DIR=/data/backups` |
+| 监听 | `uvicorn console.main:app --host 0.0.0.0 --port 8000 --proxy-headers` |
+| 健康检查 | `GET /health` |
+
+Console 镜像同时被 Mock LLM / Mock MCP 复用（只换 `command`）。
+Docker Hub 不可达时的替代构建方式见 `01_prerequisites.md` §4。
+
+### 1.2 启动方式（compose）
+
+```bash
+cd backend/flash-agent-backend
+cp deploy/.env.example deploy/.env          # 见 §3 填写
+docker-compose -f deploy/docker-compose.yml up -d
+docker-compose -f deploy/docker-compose.yml ps
+```
+
+Console 容器的入口脚本是 `deploy/entrypoint-console.sh`，它做三件事：
+
+1. 执行 Alembic 迁移到 head（幂等：`alembic upgrade head`）
+2. 幂等引导角色 + 初始管理员
+3. `exec uvicorn ...` 启动 API
+
+**迁移失败则容器直接退出**，不会带着半迁移的库对外服务。
+
+实测启动日志（本次验证，`table_count` 见 §6）：
+
+```
+[entrypoint] 执行数据库迁移...
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态
+迁移完成：roles_created=6 admin_created=True admin=admin
+[entrypoint] 启动 Console API...
+INFO:     Application startup complete.
+```
+
+---
+
+## 2. 环境变量完整清单
+
+「必填」= 缺失会导致启动失败或功能不可用（含安全上不可接受）。
+
+### 2.1 基础
+
+| 变量 | 必填 | 默认 | 说明 |
+|---|---|---|---|
+| `FA_ENV` | 建议 | `development` | `production`/`prod` 会触发**安全强校验**：拒绝 `dev-only`/`insecure` 的会话密钥、要求 `FA_COOKIE_SECURE=true`，并关闭 `/docs`、`/redoc`、`/openapi.json` |
+| `FA_LOG_LEVEL` | 否 | `INFO` | 日志级别 |
+| `FA_MAX_REQUEST_BODY_BYTES` | 否 | `1048576` | 单请求体上限（1 MiB） |
+
+### 2.2 存储
+
+| 变量 | 必填 | 默认 | 说明 |
+|---|---|---|---|
+| `FA_DATABASE_URL` | **是** | `sqlite:///./var/flash_agent_console.db` | 容器内应为 `sqlite:////data/flash_agent_console.db`（4 个斜杠 = 绝对路径） |
+| `FA_BACKUP_DIR` | **是** | `./var/backups` | 容器内应为 `/data/backups`，**与库同卷** |
+| `FA_MIN_FREE_DISK_BYTES` | 否 | `52428800`（50 MiB） | `/ready` 就绪阈值 + 备份前空间闸门 |
+| `FA_MIN_FREE_DISK_MB` | 否 | `64` | **写请求**空间预检阈值（MB，独立于上一项） |
+| `FA_STORAGE_GUARD_ENABLED` | 否 | `true` | 写前空间预检开关；仅排障时临时关停 |
+
+### 2.3 会话 / Cookie / CSRF
+
+| 变量 | 必填 | 默认 | 说明 |
+|---|---|---|---|
+| `FA_SESSION_SECRET` | **是** | `dev-only-insecure-secret-change-me` | 会话签名密钥，**≥ 32 字符**（更短直接启动失败）；生产禁止含 `dev-only`/`insecure` |
+| `FA_SESSION_TTL_SECONDS` | 否 | `28800`（8h） | 会话有效期 |
+| `FA_COOKIE_SECURE` | 生产**是** | `false` | TLS 环境必须 `true` |
+| `FA_COOKIE_DOMAIN` | 否 | 空 | 同源部署留空；跨子域时填写 |
+| `FA_SESSION_COOKIE_NAME` | 否 | `fa_session` | 会话 Cookie 名（HttpOnly） |
+| `FA_CSRF_COOKIE_NAME` | 否 | `fa_csrf` | CSRF 双提交 Cookie 名（**非** HttpOnly，前端要读） |
+| `FA_CSRF_HEADER_NAME` | 否 | `X-CSRF-Token` | 写请求必须携带的 CSRF 头 |
+| `FA_SESSION_TOUCH_INTERVAL_SECONDS` | 否 | `60` | 会话活跃时间节流写（0 = 每请求都写，不推荐） |
+| `FA_ALLOWED_ORIGINS` | **是** | `http://localhost:5173,http://localhost:8000` | 允许的前端 Origin（逗号分隔）。**写请求的 Origin 校验**与 CORS 都用它 |
+| `FA_LOGIN_RATE_LIMIT_WINDOW` | 否 | `300` | 登录失败计数窗口（秒） |
+| `FA_LOGIN_RATE_LIMIT_MAX` | 否 | `5` | 窗口内最大失败次数，超出返回 `429 RATE_LIMITED` |
+
+### 2.4 引导 / 主密钥
+
+| 变量 | 必填 | 默认 | 说明 |
+|---|---|---|---|
+| `FA_BOOTSTRAP_ADMIN_USERNAME` | 建议 | 空 | 首次引导的管理员名（实测 `admin`） |
+| `FA_BOOTSTRAP_ADMIN_PASSWORD` | 首次**是** | 空 | 首次引导口令；**引导成功后请从环境移除** |
+| `FA_MASTER_KEY` | **是** | 空 | 密钥加密主密钥，**≥ 32 字符**（或 32 字节 base64）。由部署方注入，禁止写入数据库/备份/仓库；缺失时 `/secrets` 相关接口返回 `503 SECRET_BACKEND_UNAVAILABLE` |
+| `FA_MASTER_KEY_VERSION` | 否 | `1` | 当前主密钥版本号 |
+| `FA_MASTER_KEY_PREVIOUS` | 否 | 空 | 轮换期间的上一版主密钥（解密旧数据用） |
+| `FA_MASTER_KEY_PREVIOUS_VERSION` | 否 | 空 | 必须 **> 0 且 < 当前版本号**，否则启动即报错 |
+
+### 2.5 控制通道 / 遥测
+
+| 变量 | 必填 | 默认 | 说明 |
+|---|---|---|---|
+| `FA_CONTROL_ENABLED` | 否 | `true` | WSS 控制面总开关 |
+| `FA_CONTROL_HEARTBEAT_INTERVAL_SECONDS` | 否 | `15` | 心跳（必须 > 0） |
+| `FA_CONTROL_OFFLINE_THRESHOLD_SECONDS` | 否 | `45` | 离线判定阈值（必须 > 0）；建议 ≥ 3 × 心跳 |
+| `FA_CONTROL_TICK_INTERVAL_SECONDS` | 否 | `0.5` | 控制面调度 tick |
+| `FA_CONTROL_COMMAND_TTL_SECONDS` | 否 | `60` | 命令 TTL（过期不再下发） |
+| `FA_CONTROL_MESSAGE_RETENTION_SECONDS` | 否 | `3600` | 控制消息去重/幂等记录保留时长 |
+| `FA_CONTROL_MAX_ATTEMPTS` | 否 | `2` | 单命令最大尝试次数 |
+| `FA_METRICS_BUCKET_SECONDS` | 否 | `60` | 遥测聚合粒度 |
+| `FA_METRICS_RETENTION_DAYS` | 否 | `30` | 指标保留天数 |
+
+### 2.6 开发期模型默认值（Console 侧）
+
+| 变量 | 必填 | 默认 | 说明 |
+|---|---|---|---|
+| `FA_PROVIDER_BASE_URL` | 否 | `http://mock-llm:8090/v1` | 仅开发默认值；真实模型请用配置中心（07 章） |
+| `FA_PROVIDER_MODEL` | 否 | `mock-small` | 同上 |
+| `FA_PROVIDER_API_KEY` | 否 | 空 | **不要**用它配真实密钥；真实密钥用 SecretRef（07 章） |
+| `FA_RUNNER_MODE` | 否 | `flash` | `flash` / `native` |
+
+### 2.7 诊断（一般不需要改）
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `FA_GATE_SLOW_WARN` | `2.0` | 写闸持有超过该秒数时打印慢事务告警 |
+| `FA_TOUCH_GATE_TIMEOUT` | `0.2` | 会话活跃时间写的非阻塞等待上限 |
+| `FA_DB_GATE_DEBUG` | `0` | 设为 `1` 打印写闸调试日志 |
+| `FLASH_AGENT_DB_TRACE` | `0` | 设为 `1` 打印 SQL 追踪（**含敏感数据，生产禁用**） |
+
+---
+
+## 3. 主密钥外部注入（SEC-004）
+
+原则：**主密钥只存在容器外的环境变量/密钥管理里**，不落库、不进备份、不进镜像、不进 compose 文件。
+
+### 3.1 推荐：从文件读入环境（避免出现在 `docker inspect` 的明文里）
+
+```bash
+# 一次性生成（root only）
+sudo sh -c 'openssl rand -base64 48 > /opt/flash-agent/secrets/master.key'
+sudo sh -c 'openssl rand -hex 32 > /opt/flash-agent/secrets/session.secret'
+sudo chmod 600 /opt/flash-agent/secrets/*.key /opt/flash-agent/secrets/*.secret
+```
+
+启动时注入：
+
+```bash
+export FA_MASTER_KEY="$(sudo cat /opt/flash-agent/secrets/master.key)"
+export FA_SESSION_SECRET="$(sudo cat /opt/flash-agent/secrets/session.secret)"
+docker-compose -f deploy/docker-compose.yml up -d
+```
+
+### 3.2 compose 已内置的强制检查
+
+`deploy/docker-compose.yml` 对主密钥用的是 `${FA_MASTER_KEY:?必须设置 FA_MASTER_KEY}`：
+**变量为空时 compose 直接报错退出**，不会启动一个"密钥功能静默降级"的 Console。
+
+```bash
+$ docker-compose -f deploy/docker-compose.yml up -d
+... 必须设置 FA_MASTER_KEY（见 .env.example）
+```
+
+### 3.3 轮换流程
+
+```bash
+# 当前 v1 → 新 v2
+export FA_MASTER_KEY_PREVIOUS="$FA_MASTER_KEY_V1"
+export FA_MASTER_KEY_PREVIOUS_VERSION=1
+export FA_MASTER_KEY="$FA_MASTER_KEY_V2"
+export FA_MASTER_KEY_VERSION=2
+# 重启 Console，然后调用 rekey 把旧密文全部迁到 v2
+curl -X POST http://console/api/v1/secrets:rekey -H "X-CSRF-Token: $CSRF" -H "Origin: $ORIGIN"
+```
+
+> 校验规则（代码强制）：`FA_MASTER_KEY_PREVIOUS_VERSION` 必须 > 0 且 **严格小于** 当前版本号。
+> 违反会让 `current_key()` 选错密钥去加密新数据，因此直接拒绝启动。
+
+---
+
+## 4. SQLite 持久卷
+
+```yaml
+services:
+  console:
+    volumes:
+      - console-data:/data     # 库 + 备份都在这里
+    tmpfs:
+      - /tmp                   # 临时目录走内存，避免落盘残留
+volumes:
+  console-data:
+```
+
+要点：
+
+1. **禁止把 `/data` 放在 NFS/SMB/云盘多挂载**：SQLite WAL 依赖本地文件锁，网络盘会导致
+   `database is locked` 甚至库损坏。这是硬约束，不是建议。
+2. 备份目录 `FA_BACKUP_DIR` 与库**同卷**，并额外做异地同步（见 08 章）。
+3. 卷内关键文件：`flash_agent_console.db`、`flash_agent_console.db-wal`、`flash_agent_console.db-shm`。
+   备份/恢复时三个文件要一起考虑（在线备份 API 会处理，手工拷文件不行）。
+
+检查卷：
+
+```bash
+docker volume inspect flash-agent_console-data
+docker exec flash-agent-console-1 ls -la /data
+```
+
+---
+
+## 5. Alembic 迁移
+
+迁移链（HEAD 共 5 个版本，跑完 **28 张表**）：
+
+| revision | 内容 |
+|---|---|
+| `0001_initial` | DDL 基线（25 张 `fa_` 表） |
+| `0002_user_sessions` | 会话表 `fa_user_sessions` |
+| `0003_control_plane` | 控制面：配置应用状态 + 控制消息去重表 |
+| `0004_m3_resources` | 灰度发布表 + 审计追加保护 + 指标索引 |
+| `0005_artifact_status` | Artifact 草稿/发布状态 |
+
+### 5.1 正常路径
+
+容器入口已自动执行，无需手工操作。
+
+### 5.2 手工执行（排障 / 单独跑迁移容器）
+
+```bash
+docker exec -it flash-agent-console-1 python scripts/migrate_and_bootstrap.py \
+  --database-url "$FA_DATABASE_URL" \
+  --admin-username "$FA_BOOTSTRAP_ADMIN_USERNAME" \
+  --admin-password "$FA_BOOTSTRAP_ADMIN_PASSWORD"
+# 输出：迁移完成：roles_created=6 admin_created=True admin=admin
+```
+
+不带管理员口令时只迁移不建管理员：
+
+```bash
+docker exec -it flash-agent-console-1 python scripts/migrate_and_bootstrap.py \
+  --database-url "$FA_DATABASE_URL"
+# 警告：未提供管理员口令，仅执行迁移与角色初始化（stderr）
+```
+
+### 5.3 迁移与就绪的关系
+
+`/ready` 会检查表数量，不足时返回 **503 `status=migrating`**，编排器据此不接流量。
+因此「容器起来了但 `/ready` 一直 503」通常就是迁移没跑完/失败。
+
+---
+
+## 6. 健康检查端点
+
+| 端点 | 用途 | 正常返回 |
+|---|---|---|
+| `GET /health` | 存活探针 | `200 {"status":"ok","version":"0.1.0"}` |
+| `GET /ready` | 就绪探针（PRAGMA、表数量、磁盘） | `200`，见下 |
+
+实测 `/ready`（本次验证）：
+
+```json
+{
+  "status": "ok",
+  "version": "0.1.0",
+  "database": {
+    "journal_mode": "wal",
+    "synchronous": 2,
+    "foreign_keys": 1,
+    "busy_timeout": 250,
+    "user_version": 5,
+    "table_count": 28
+  },
+  "storage": {
+    "path": "/data/flash_agent_console.db",
+    "free_bytes": 12916625408,
+    "min_free_bytes": 52428800,
+    "writable": true,
+    "guard_enabled": true
+  }
+}
+```
+
+`/ready` 返回 503 的三种情况：
+
+| `status` | 含义 | 处理 |
+|---|---|---|
+| `migrating` | 表数量少于期望（迁移未完成） | 执行 §5.2 |
+| `storage_full` | 可用空间低于 `FA_MIN_FREE_DISK_BYTES` | 清理空间（见 08 章） |
+| `unavailable` | 数据库不可用（只给出异常类名，不泄露堆栈） | 看容器日志 |
+
+> `table_count` 的判断是**下限**判断（`len(tables) < EXPECTED_TABLES` 才 503），
+> 代码常量当前是 27，而完整迁移链产出 28 张表 —— 多的那张不会让就绪失败。
+> 运维上请以「`user_version=5` 且 `table_count=28`」为"迁移到头"的判据。
+
+---
+
+## 7. TLS / 反向代理
+
+Console 自身只监听 HTTP（8000），**TLS 在反向代理终止**。uvicorn 以 `--proxy-headers` 启动，
+会信任 `X-Forwarded-*`。
+
+生产必配：
+
+```bash
+FA_ENV=production
+FA_COOKIE_SECURE=true                 # 否则启动即报错
+FA_ALLOWED_ORIGINS=https://fa.example.com   # 必须是浏览器的真实 Origin，含协议
+```
+
+nginx 片段（与 03 章的前端配置合并即为一套）：
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name fa.example.com;
+
+    ssl_certificate     /etc/nginx/certs/fa.crt;
+    ssl_certificate_key /etc/nginx/certs/fa.key;
+
+    # 前端静态资源
+    root /opt/flash-agent/frontend-dist;
+    index index.html;
+    location / { try_files $uri $uri/ /index.html; }
+
+    # 管理面 API
+    location /api/ {
+        proxy_pass http://127.0.0.1:18000;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        client_max_body_size 2m;          # 略大于 FA_MAX_REQUEST_BODY_BYTES
+    }
+}
+```
+
+注意事项：
+
+1. **Cookie 与 CSRF 依赖同源**：前端与 `/api` 必须在**同一个 Origin**（同域名同端口）。
+   跨域部署会同时踩 CSRF 双提交 Cookie 的 `SameSite` 与 Origin 校验，不建议。
+2. `FA_ALLOWED_ORIGINS` 必须写成浏览器的真实 Origin（`https://fa.example.com`），不要带尾斜杠。
+3. 若反向代理改了路径前缀（如 `/console/api`），前端 `VITE_API_BASE_URL` 与后端路由都会对不上，禁止。
+
+---
+
+## 8. 初始管理员安全创建
+
+`scripts/migrate_and_bootstrap.py` 是幂等的：已存在同名管理员时不会重置口令。
+
+推荐流程：
+
+```bash
+# 1) 生成一次性强口令（不要写进仓库/工单）
+ADMIN_PW="$(openssl rand -base64 24)"
+
+# 2) 首次启动时通过环境注入（compose 已支持）
+FA_BOOTSTRAP_ADMIN_USERNAME=admin FA_BOOTSTRAP_ADMIN_PASSWORD="$ADMIN_PW" \
+  docker-compose -f deploy/docker-compose.yml up -d console
+
+# 3) 确认引导结果
+docker logs flash-agent-console-1 | grep 迁移完成
+# 迁移完成：roles_created=6 admin_created=True admin=admin
+
+# 4) 立刻把口令从环境里摘掉并重启（避免长期留在 docker inspect 中）
+docker-compose -f deploy/docker-compose.yml up -d --force-recreate console
+```
+
+引导会自动创建 6 个角色：
+`system_admin` / `runtime_admin` / `config_editor` / `tester` / `auditor` / `viewer`，
+并把管理员绑到 `system_admin`（global scope）。
+
+> 口令哈希使用 Argon2id（`console/security/passwords.py`），不是 MD5/SHA。
+> 登录失败限流：`FA_LOGIN_RATE_LIMIT_MAX` 次 / `FA_LOGIN_RATE_LIMIT_WINDOW` 秒，超限 `429`。
+
+---
+
+## 9. 部署验收（Console 单机）
+
+```bash
+# 1) 容器健康
+docker-compose -f deploy/docker-compose.yml ps
+
+# 2) 存活 + 就绪（宿主机执行；若你在别的容器里执行请见 00 章 §3 说明）
+curl -s http://127.0.0.1:18000/health
+curl -s http://127.0.0.1:18000/ready
+
+# 3) 登录拿 CSRF
+curl -s -c /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/auth/login \
+  -H 'Content-Type: application/json' -H 'Origin: http://localhost:5173' \
+  -d '{"username":"admin","password":"'"$ADMIN_PW"'"}'
+
+# 4) 当前用户
+curl -s -b /tmp/fa.cookies http://127.0.0.1:18000/api/v1/auth/me
+```
+
+全部符合预期即 Console 部署完成，继续 `03_frontend.md`。
+
+---
+
+## 代码依据
+
+- 全部环境变量默认值与校验：`console/config.py`
+- 入口脚本：`deploy/entrypoint-console.sh`
+- 迁移：`console/migrations/versions/0001..0005`、`scripts/migrate_and_bootstrap.py`
+- 角色初始化：`console/db/bootstrap.py`、`shared/protocols/roles.py`
+- 主密钥加载与轮换约束：`console/security/secretbox.py`
+- 会话/CSRF/Origin 校验：`console/api/middleware.py`、`console/api/routes/auth.py`
+- 健康/就绪探针：`console/api/routes/health.py`
+- 磁盘阈值：`console/config.py`（`min_free_disk_bytes`）、`console/db/storage.py`（`FA_MIN_FREE_DISK_MB`）

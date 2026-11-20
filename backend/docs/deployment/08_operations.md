@@ -1,0 +1,423 @@
+# 08 · 运维手册（备份 / 升级 / 日志 / 监控 / 磁盘满）
+
+---
+
+## 1. 备份
+
+### 1.1 在线备份 API（推荐）
+
+SQLite 用 **Online Backup API**，WAL 活跃时也能拿到一致快照，不需要停机。
+
+```bash
+curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/backups \
+  -H 'Origin: http://localhost:5173' -H "X-CSRF-Token: $CSRF"
+```
+
+实测 201 响应：
+
+```json
+{"id":"77595f77-0398-4c75-8a78-8d92bfaabdab",
+ "file_path":"/data/backups/flash_agent_console-20261120T013252Z-71c7fe53.db",
+ "status":"succeeded",
+ "size_bytes":634880,
+ "checksum":"b3cc2a387565d5b29f15ccf578237a1441478c49db499ae4792c3a4f11b7c9b2",
+ "started_at":"2026-11-20T01:32:52.390958Z",
+ "completed_at":"2026-11-20T01:32:52.405588Z"}
+```
+
+文件名格式：`flash_agent_console-<UTC时间戳>-<随机短码>.db`。
+
+### 1.2 校验
+
+```bash
+curl -s -b /tmp/fa.cookies \
+  http://127.0.0.1:18000/api/v1/backups/77595f77-0398-4c75-8a78-8d92bfaabdab/verify
+```
+
+实测：
+
+```json
+{"integrity":"ok",
+ "foreign_key_violations":0,
+ "tables":["fa_audit_events","fa_backups","fa_canary_releases","fa_channels",
+           "fa_config_assignments","fa_config_templates","fa_config_versions",
+           "fa_control_messages","fa_device_credentials","fa_enrollment_tokens",
+           "fa_mcp_servers","fa_metric_samples","fa_nodes","fa_operation_events",
+           "fa_operations","fa_profile_artifacts","fa_profiles","fa_provider_presets",
+           "fa_roles","fa_runtime_group_members","fa_runtime_groups","fa_runtimes",
+           "fa_secret_bindings","fa_secrets","fa_test_runs","fa_user_roles",
+           "fa_user_sessions","fa_users"]}
+```
+
+判据：`integrity=ok`、`foreign_key_violations=0`、表数量 28。
+
+### 1.3 备份策略建议
+
+| 项 | 建议 |
+|---|---|
+| 频率 | 变更前（升级会自动备份）+ 每日定时 |
+| 保留 | 本地 7 天；异地 30 天 |
+| 异地 | `rsync /data/backups/ backup-host:/fa-backups/`（**同卷不算备份**） |
+| 恢复演练 | 每季度按 §1.5 跑一次 |
+
+定时任务示例（宿主机 crontab）：
+
+```cron
+0 3 * * * /opt/flash-agent/bin/backup.sh >> /opt/flash-agent/logs/backup.log 2>&1
+```
+
+`backup.sh` 里用服务账号的会话 Cookie 调 API（或用带权限的专用账号），失败要告警。
+
+### 1.4 恢复（就地）
+
+1. **停止 Console**（避免连接池持有即将被替换的文件句柄）
+2. 用备份恢复（自动保留 `.pre-restore` 安全副本）
+3. 启动 Console，检查 `/ready`
+4. 抽查数据
+
+```bash
+docker stop flash-agent-console-1
+
+docker run --rm -v flash-agent_console-data:/data --entrypoint python \
+  flash-agent-console:0.1.0 -c "
+from console.db.backup import restore_backup
+print(restore_backup('/data/backups/<file>.db', '/data/flash_agent_console.db'))"
+
+docker start flash-agent-console-1
+curl -s http://127.0.0.1:18000/ready
+```
+
+> **必须重启进程**：旧连接持有失效文件句柄，不重启会报 `disk I/O error`。
+> 这一步在演练脚本里被显式验证过（见 §1.5）。
+
+### 1.5 备份/恢复演练（17 项断言，实测通过）
+
+```bash
+# 注意：容器内已设置 FA_DATABASE_URL 时必须先清掉，否则 alembic 会去迁移主库而不是演练库
+docker exec flash-agent-console-1 env -u FA_DATABASE_URL \
+  python scripts/backup_restore_drill.py \
+  --workdir /tmp/fa-drill --report /tmp/drill.json
+```
+
+实测输出（17/17 PASS）：
+
+```
+[PASS] 迁移到 head 后表齐全（>= 26 张 fa_ 表）
+[PASS] 引导后存在管理员账号
+[PASS] 在线备份文件已生成
+[PASS] 备份 integrity_check = ok
+[PASS] 备份表数量与源库一致
+[PASS] 备份后变更已写入（用户数 +1）
+[PASS] 恢复后 integrity_check = ok
+[PASS] 恢复后外键无违规
+[PASS] 恢复后 .pre-restore 安全副本存在
+[PASS] 恢复后回到备份时点（用户数回退）
+[PASS] 恢复后新增用户消失
+[PASS] 恢复后恢复 WAL 模式
+[PASS] 恢复后管理员仍可查询
+[PASS] 空机器：备份可独立校验通过
+[PASS] 空机器：表数量与源库一致
+[PASS] 空机器：可直接启动（表齐全 + 可读）
+[PASS] 恢复后每张表行数与备份完全一致
+{"passed": true, "workdir": "/tmp/fa-drill2"}
+```
+
+> **已知脚本坑（实测量到）**：直接 `docker exec ... python scripts/backup_restore_drill.py` 会失败：
+> ```
+> [FAIL] 演练未抛异常 → OperationalError: no such table: fa_roles
+> ```
+> 原因是 `console/migrations/env.py` 优先读环境变量 `FA_DATABASE_URL`，容器里它指向**主库**，
+> 于是迁移跑在主库上（已是 head，无操作），演练用的新库没有任何表。
+> 用 `env -u FA_DATABASE_URL` 解除该变量即可（上面命令已包含）。
+
+### 1.6 空机器恢复（灾难恢复）
+
+```bash
+# 新机器：先起 console（空卷）→ 停 → 覆盖库 → 再起
+docker-compose -f deploy/docker-compose.yml up -d console
+docker-compose -f deploy/docker-compose.yml stop console
+docker run --rm -v flash-agent_console-data:/data -v /opt/fa-backups:/backup \
+  --entrypoint cp flash-agent-console:0.1.0 \
+  /backup/<file>.db /data/flash_agent_console.db
+docker-compose -f deploy/docker-compose.yml start console
+curl -s http://127.0.0.1:18000/ready     # 应为 status=ok, table_count=28
+```
+
+备份文件本身是完整库（含 schema 与 `alembic_version`），**不需要先跑迁移**。
+
+---
+
+## 2. 升级与回滚
+
+### 2.1 升级 Runtime 镜像（管理面驱动）
+
+```bash
+curl -s -b /tmp/fa.cookies -X POST \
+  http://127.0.0.1:18000/api/v1/runtimes/$RT1/operations \
+  -H 'Content-Type: application/json' -H 'Origin: http://localhost:5173' \
+  -H "X-CSRF-Token: $CSRF" -H "Idempotency-Key: upgrade-$RT1-$(date +%s)" \
+  -d '{"operation_type":"upgrade","params":{"target_image":"flash-agent-runtime:0.2.0"}}'
+```
+
+规则（代码强制）：
+
+| 规则 | 违反时 |
+|---|---|
+| `target_image` 必须是固定 tag 或 `sha256` digest | `400 INVALID_IMAGE`（实测：`必须使用固定 tag 或 sha256 digest（禁止 latest）`）|
+| 必须带 `Idempotency-Key` | `400 IDEMPOTENCY_KEY_REQUIRED`（实测）|
+| `upgrade` 前自动做一次在线备份，`backup_id` 写进 `params` | 备份失败则 Operation 不创建 |
+| `skip_backup:true` 必须同时给 `reason` | `400 BACKUP_SKIP_REASON_REQUIRED` |
+| 参数白名单：`grace_period_seconds / target_image / backup_id / reason / require_healthy_after / skip_backup` | `400 INVALID_OPERATION_PARAMS` |
+
+阶段事件（`GET /api/v1/operations/{id}`）：
+
+```
+queued → backup_verified → draining → stopping → recreating → health_checking → online
+```
+
+失败分支：
+
+| 失败点 | 结果 |
+|---|---|
+| 备份失败 | Operation 不创建（507/500） |
+| 新容器创建失败 | 旧容器改回原名并启动，`rolled_back` |
+| 新镜像健康检查失败 | 自动回滚旧镜像，`error=upgrade_failed_rolled_back` |
+| 回滚后仍不健康 | `reconcile_required`（不谎报成功，需人工介入） |
+
+**数据卷始终保留**：重建时原样复制 `HostConfig.Binds`，Operation 详情 `result.volumes` 可核对。
+
+### 2.2 实测：Node 未配置 Docker API 时的真实结局
+
+这是测试服务器最容易遇到的情况 —— 装了 Node 但没配 `FA_NODE_DOCKER_API`：
+
+```json
+{"status":"failed","phase":"rejected",
+ "params":{"target_image":"flash-agent-runtime:0.1.0","backup_id":"798db466-..."},
+ "events":[{"phase":"queued","message":"已受理，等待下发"},
+           {"phase":"rejected","message":"Node 拒绝执行：容器后端不支持归属 Label 校验"}]}
+```
+
+要点：**升级前备份已经做了**（`params.backup_id` 有值），失败原因写得很明确。
+按 04 章 §4 配好 TLS Docker API 再重试即可。
+
+### 2.3 显式回滚
+
+```bash
+curl -s -b /tmp/fa.cookies -X POST \
+  http://127.0.0.1:18000/api/v1/runtimes/$RT1/operations \
+  -H 'Content-Type: application/json' -H 'Origin: http://localhost:5173' \
+  -H "X-CSRF-Token: $CSRF" -H "Idempotency-Key: rollback-$RT1-$(date +%s)" \
+  -d '{"operation_type":"rollback","params":{"target_image":"flash-agent-runtime:0.1.0"}}'
+```
+
+### 2.4 手工兜底（管理面不可用时）
+
+```bash
+docker stop fa-runtime-1
+docker run -d --name fa-runtime-1 --network flash-agent_default \
+  --label com.flashagent.managed=true \
+  --label com.flashagent.node_id=<node_id> \
+  --label com.flashagent.runtime_id=<runtime_id> \
+  -e FA_RUNTIME_ID=<runtime_id> -e FA_CONSOLE_URL=http://console:8000 \
+  -e FA_RUNTIME_STATE_DIR=/data -e FA_RUNTIME_INTERNAL_TOKEN=<原值> \
+  -v fa-rt-1-data:/data -v fa-rt-1-workspace:/workspace \
+  flash-agent-runtime:0.1.0        # 卷名保持不变，数据不丢
+```
+
+### 2.5 Console 升级
+
+Console 无状态（状态都在 `/data`），升级 = 换镜像重建：
+
+```bash
+# 1) 升级前备份
+curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/backups -H "X-CSRF-Token: $CSRF" -H 'Origin: http://localhost:5173'
+
+# 2) 换镜像（compose 里改 image tag 或重新 build）
+docker-compose -f deploy/docker-compose.yml up -d console     # 入口会自动迁移
+
+# 3) 验证
+curl -s http://127.0.0.1:18000/ready
+```
+
+迁移是幂等的，向前兼容的迁移会在启动时自动执行；**回滚 Console 代码不会自动回滚 schema**，
+所以升级前必须确认备份可用（SQLite 迁移大多只加不删，但不要赌）。
+
+### 2.6 灰度（多 Runtime）
+
+分组 + 灰度接口：
+
+```bash
+# 建组、加成员
+curl -s -X POST http://127.0.0.1:18000/api/v1/runtime-groups -d '{"name":"canary-a"}' ...
+curl -s -X POST http://127.0.0.1:18000/api/v1/runtime-groups/<gid>/members -d '{"runtime_ids":[...]}' ...
+
+# 组内发布 / 灰度推进
+curl -s -X POST http://127.0.0.1:18000/api/v1/runtime-groups/<gid>/publish ...
+curl -s -X POST http://127.0.0.1:18000/api/v1/runtime-groups/<gid>/canary -d '{"percent":20}' ...
+curl -s -X POST http://127.0.0.1:18000/api/v1/canary/<canary_id>/advance ...
+```
+
+建议节奏：20% → 观察 L1~L4 与指标 → 50% → 100%。任何一批 `last_good` 没推进就停。
+
+---
+
+## 3. 日志
+
+| 组件 | 位置 | 说明 |
+|---|---|---|
+| Console | 容器 stdout/stderr（`docker logs`） | uvicorn access log + 应用日志（`FA_LOG_LEVEL`） |
+| Runtime | 容器 stdout/stderr | 控制通道、配置应用、执行错误 |
+| Node | 容器 stdout/stderr | 动作执行、拒绝原因 |
+| 审计事件 | **数据库** `fa_audit_events` | 登录、配置发布、密钥 reveal、Operation、备份等，追加式（不可改） |
+| 备份记录 | 数据库 `fa_backups` | 每次备份的文件路径、校验和、状态 |
+
+生产建议接集中日志：
+
+```bash
+docker-compose -f deploy/docker-compose.yml logs -f --tail=100 console
+docker logs -f flash-agent-runtime-1
+docker logs -f flash-agent-node-a
+```
+
+审计查询与导出：
+
+```bash
+# 查询最近审计
+curl -s -b /tmp/fa.cookies "http://127.0.0.1:18000/api/v1/audit-events?page_size=20"
+
+# 导出（脱敏 + 哈希链；JSON 或 CSV）
+curl -s -b /tmp/fa.cookies "http://127.0.0.1:18000/api/v1/audit-events/export?format=json" -o audit.json
+curl -s -b /tmp/fa.cookies "http://127.0.0.1:18000/api/v1/audit-events/export.csv" -o audit.csv
+```
+
+实测审计动作示例：
+
+```json
+[{"action":"backup.create","outcome":"success","target_type":"backup"},
+ {"action":"provider.preset.create","outcome":"success","target_type":"provider_preset"},
+ {"action":"secret.reveal","outcome":"success","target_type":"secret"},
+ {"action":"secret.create","outcome":"success","target_type":"secret"},
+ {"action":"auth.login","outcome":"success","target_type":"user"}]
+```
+
+日志里**不会**出现明文密钥：`reveal` 只记录"发生了 reveal"（name + key_version）。
+
+---
+
+## 4. 监控指标
+
+| 来源 | 端点 | 内容 |
+|---|---|---|
+| Console 存活 | `GET /health` | 200 = 进程活着 |
+| Console 就绪 | `GET /ready` | 200 = 可接流量；503 = migrating / storage_full / unavailable |
+| Runtime 遥测 | `GET /api/v1/runtimes/{id}/metrics` | 聚合指标（按 `FA_METRICS_BUCKET_SECONDS` 分桶） |
+| 指标存储统计 | `GET /api/v1/maintenance/metrics` | 样本数、最老/最新桶、保留天数 |
+| Runtime 状态 | `GET /api/v1/runtimes/{id}/state` | 在线、applied/desired/last_good、drift |
+| 配置漂移 | `GET /api/v1/config-drift` | 全量漂移列表 |
+| 升级就绪 | `GET /api/v1/runtimes/{id}/upgrade-readiness` | blocker 列表（如企微能力缺失） |
+| Node 状态 | `GET /api/v1/nodes` | online 数、每个 Node 承载 Runtime 数 |
+
+实测指标存储统计：
+
+```json
+{"samples":1,"oldest_bucket":"2026-11-20T01:30:00Z","newest_bucket":"2026-11-20T01:30:00Z","retention_days":30}
+```
+
+建议告警规则（最小集）：
+
+| 告警 | 条件 |
+|---|---|
+| Console 不就绪 | `/ready` 连续 3 次非 200 |
+| 设备离线 | 某 Runtime/Node `status != online` 持续 > 5 分钟 |
+| 配置漂移 | `/config-drift` 条目 > 0 持续 > 10 分钟 |
+| 磁盘水位 | 剩余 < 2 × `FA_MIN_FREE_DISK_BYTES` |
+| 备份失败 | 最近一次备份 `status != succeeded` |
+| 登录爆破 | `auth.login` outcome=failure 突增，或出现 `RATE_LIMITED` |
+
+清理指标（保留期内的数据不会自动删，需显式触发）：
+
+```bash
+curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/maintenance/metrics:purge \
+  -H 'Origin: http://localhost:5173' -H "X-CSRF-Token: $CSRF" -d '{"older_than_days":30}'
+```
+
+---
+
+## 5. 磁盘满 fail-closed 行为
+
+原则：**宁可拒绝写入，也不写坏库 / 不谎报成功**。
+
+| 场景 | 行为 |
+|---|---|
+| 写请求前空间不足 | `507 STORAGE_FULL`，`details.retryable=false`，不落任何数据 |
+| 运行期 SQLite 报 `disk is full` | 映射为 `507 STORAGE_FULL`，明确"本次写入未生效" |
+| `database is locked` | `503 DB_BUSY` + `Retry-After: 1`（可重试，事务已回滚） |
+| 在线备份空间不足 | 备份不创建，`507 STORAGE_FULL`（不留半截文件） |
+| 磁盘满时的读请求 / `/health` | 正常工作（便于导出与排障） |
+| 磁盘满时的 `/ready` | `503`，`status=storage_full`（编排器摘流量） |
+
+两个阈值别混：
+
+| 变量 | 默认 | 用在哪 |
+|---|---|---|
+| `FA_MIN_FREE_DISK_BYTES` | 50 MiB | `/ready` 就绪判断、备份前空间闸门 |
+| `FA_MIN_FREE_DISK_MB` | 64 MiB | 写请求前的空间预检 |
+
+处置步骤：
+
+```bash
+df -h /var/lib/docker
+# 1) 清理旧备份（保留最近 7 天）
+find /var/lib/docker/volumes/flash-agent_console-data/_data/backups -name '*.db' -mtime +7 -delete
+# 2) 确认空间
+df -h /var/lib/docker
+# 3) 重新发起被拒绝的写操作（预检通过后自动恢复，无需重启）
+```
+
+仅排障时可临时 `FA_STORAGE_GUARD_ENABLED=false` 关闭预检（**不推荐**，会写坏库）。
+
+---
+
+## 6. Console 重启后的状态抖动（预期行为）
+
+- 设备在线表（`ControlHub`）与 Operation 派发队列**保存在 Console 进程内存**；
+- 重启后：所有设备先显示 `offline`，直到心跳/重连把它们刷回 `online`
+  （默认 15s 心跳、45s 离线阈值 ⇒ 最坏 ~45s 抖动）；
+- 重启前已下发但未收到 `OPERATION_ACK` 的 Operation 会停在 `unknown` / `reconcile_required`，
+  **不会自动重放**（避免重复执行非幂等操作），需人工 `POST /api/v1/operations/{id}/reconcile`；
+- Runtime 侧不受影响：`config.json` 里的 `applied` / `last_good` 与 Session 都在持久卷上，
+  断连期间继续用 `last_good` 提供服务。
+
+实测时间线（Console 容器重建，每 5s 采样）：
+
+```
+01:31:07  重建开始
+01:31:24  node-a=online node-b=offline rt-1=online rt-2=offline rt-3=online
+01:31:30  node-a=offline node-b=offline rt-1=offline rt-2=offline rt-3=online
+01:31:41  node-a=online node-b=offline rt-1=online rt-2=online rt-3=online
+01:32:06  node-a=online node-b=online rt-1=online rt-2=online rt-3=online   ← 59 秒全部恢复
+```
+
+**排障建议**：Console 重启后先等一轮心跳（≤45s）再判断设备状态，不要把"重启后立刻全绿"当健康标准。
+
+---
+
+## 7. 已知行为差异（实测记录，交付前请知悉）
+
+| 现象 | 实测 | 说明 |
+|---|---|---|
+| `config:apply` 的 Operation 状态 | 返回 `202 accepted`；Runtime 侧配置**已成功应用**（`applied=v2`、`reconcile_status=in_sync`），但该 Operation 记录结束时显示 `failed / phase=failed`（"控制面处理失败"） | **判断配置是否生效请用 `GET /runtimes/{id}/state` 与 `config:diff`**，不要只看 Operation 状态。该不一致本次仅观测到一次，未定位根因，已记入遗留项 |
+| `upgrade` 在 Node 未配 Docker API 时 | Operation `failed / phase=rejected`，消息"Node 拒绝执行：容器后端不支持归属 Label 校验"；备份已提前完成 | 属预期 fail-closed；按 04 章配 TLS Docker API |
+| 演练脚本在容器内直接运行 | 失败 `no such table: fa_roles` | 用 `env -u FA_DATABASE_URL`（§1.5） |
+
+---
+
+## 代码依据
+
+- 备份/恢复/校验：`console/db/backup.py`、`console/services/backup_service.py`、`console/api/routes/ops.py`
+- 演练脚本：`scripts/backup_restore_drill.py`
+- Operation 状态机/参数白名单/镜像校验：`console/services/operation_service.py`、`shared/protocols/images.py`
+- 升级失败与回滚：`node/supervisor.py`（phase 常量）、`node/backends.py`
+- 控制面调度与超时对账：`console/control/plane.py`
+- 磁盘保护：`console/db/storage.py`、`console/config.py`
+- 审计导出：`console/services/audit_service.py`、`console/api/routes/governance.py`

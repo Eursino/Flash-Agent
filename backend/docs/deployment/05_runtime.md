@@ -1,0 +1,392 @@
+# 05 · Runtime 部署
+
+Runtime 是真正跑 Agent 的进程：本地 Session、配置双阶段应用、遥测上报、断连降级。
+本套拓扑需要 **3 个 Runtime 实例**。
+
+- 一次性 Enrollment Token 注册 → 之后用设备凭证连 WSS
+- `/data`（状态/凭证/配置）与 `/workspace`（工作区）必须持久化
+- 非 root 运行（uid 10001）
+- **不挂 `docker.sock`、不 privileged**：Runtime 不管理容器
+
+---
+
+## 1. 镜像
+
+| 项 | 值 |
+|---|---|
+| 镜像 | `flash-agent-runtime:0.1.0`（`deploy/Dockerfile.runtime`） |
+| 用户 | uid/gid 10001 |
+| 工作目录 | `/app` |
+| 目录 | `/data`（状态）、`/workspace`（工作区） |
+| 监听 | `uvicorn runtime.service:app --host 0.0.0.0 --port 8080` |
+| 健康检查 | `GET /health` |
+
+```bash
+cd backend/flash-agent-backend
+docker build -f deploy/Dockerfile.runtime -t flash-agent-runtime:0.1.0 .
+```
+
+镜像里只含 `runtime/` 与 `shared/`，**不含** console/mocks —— Runtime 无法访问管理面代码与数据库。
+
+---
+
+## 2. 环境变量清单
+
+### 2.1 身份与连接
+
+| 变量 | 必填 | 默认 | 说明 |
+|---|---|---|---|
+| `FA_RUNTIME_ID` | **是** | 空 | Runtime 在 Console 的 id（预登记时生成） |
+| `FA_RUNTIME_NAME` | 否 | `FA_RUNTIME_ID` | 注册时上报的展示名 |
+| `FA_CONSOLE_URL` | **是** | `http://127.0.0.1:8000` | Console 基址（注册用 HTTP，WSS 由此推导） |
+| `FA_CONSOLE_WS_URL` | 否 | 空 | 覆盖 WSS 基址；为空则 `http→ws` / `https→wss` |
+| `FA_ENROLLMENT_TOKEN` | 首次**是** | 空 | 一次性注册令牌；注册成功后凭证落盘，可移除 |
+| `FA_RUNTIME_STATE_DIR` | **是** | `./var/runtime` | 状态目录。**容器部署必须 `/data`**（镜像里的 `FA_RUNTIME_CONFIG_DIR=/data` 代码不读，别被名字误导） |
+| `FA_RUNTIME_WORKSPACE` | **是** | `/workspace` | 工作区 |
+| `FA_NODE_ID` | 否 | 空 | 注册时绑定到哪个 Node（用于归属/操作路由） |
+| `FA_CONTROL_ENABLED` | 否 | 自动 | 显式 `0/false` 关闭控制通道；未设置时"有 token 或已有凭证"就开启 |
+
+### 2.2 控制通道行为
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `FA_HEARTBEAT_INTERVAL_SECONDS` | `15` | 心跳间隔（需 ≤ Console 的离线阈值/3） |
+| `FA_TELEMETRY_INTERVAL_SECONDS` | `5` | 遥测批量上报间隔 |
+| `FA_RECONNECT_BASE_SECONDS` | `0.5` | 断线重连初始退避 |
+| `FA_RECONNECT_MAX_SECONDS` | `30` | 断线重连最大退避 |
+| `FA_CONFIG_HEALTH_WINDOW_SECONDS` | `30` | 应用成功后的健康观察窗口；窗口内无异常才把该版本推进为 `last_good`（0 = 立即确认） |
+| `FA_CONFIG_HEALTH_FAILURE_THRESHOLD` | `3` | 连续执行失败达到该次数 → 标记当前版本 unhealthy 并回退本地 `last_good`（0 = 关闭该信号） |
+| `FA_DRAIN_TIMEOUT_SECONDS` | `10` | 停机排空在途任务的最长等待 |
+
+### 2.3 管理口与执行
+
+| 变量 | 必填 | 默认 | 说明 |
+|---|---|---|---|
+| `FA_RUNTIME_INTERNAL_TOKEN` | **是** | 空 | `/v1/execute`、`/v1/drain` 的口令（请求头 `X-Runtime-Token`）。**未配置时一律 401（fail-closed）** |
+| `FA_RUNNER_MODE` | 否 | `flash` | `flash` / `native`（未安装 nanobot 时自动回退并标注） |
+| `FA_ALLOW_WRITE_TOOLS` | 否 | `0` | 是否允许真实写工具（测试环境保持 `0`） |
+| `FA_MOCK_MCP_URL` / `FA_MCP_URL` | 否 | 空 | MCP 端点（前者优先） |
+| `FA_PROVIDER_BASE_URL` / `FA_PROVIDER_MODEL` / `FA_PROVIDER_API_KEY` | 否 | 空 | **仅本地兜底**；正常应由控制面下发配置（§6） |
+| `FA_EFFECT_LEDGER_MAX_ENTRIES` | `2000` | 副作用账本内存上限 |
+| `FA_ALLOW_INSECURE_INTERNAL` | 空 | **仅本地开发**：`1` 时允许无口令访问管理口。生产禁止 |
+
+---
+
+## 3. 一次性 Token 注册全流程
+
+### 3.1 Console 侧：预登记 Runtime
+
+```bash
+curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/runtimes \
+  -H 'Content-Type: application/json' -H 'Origin: http://localhost:5173' -H "X-CSRF-Token: $CSRF" \
+  -d '{"name":"rt-1","node_id":"0bdd4f56-79f5-417b-95b6-7602071ff537"}'
+```
+
+实测响应：`status=pending`，`id` 即 `FA_RUNTIME_ID`。
+
+### 3.2 Console 侧：签发一次性令牌
+
+```bash
+curl -s -b /tmp/fa.cookies -X POST \
+  "http://127.0.0.1:18000/api/v1/runtimes/a22e5536-9bbd-4cb9-bc9b-4b65aa52be7f/enrollment" \
+  -H 'Origin: http://localhost:5173' -H "X-CSRF-Token: $CSRF"
+```
+
+拿到 `enrollment_token`（只显示一次，有效期默认 1h，可传 `ttl_seconds`）。
+
+### 3.3 启动 Runtime 容器
+
+```bash
+# 1) 独立数据卷 + 修正属主（uid 10001）
+docker volume create fa-rt-1-data
+docker run --rm -u root -v fa-rt-1-data:/data --entrypoint sh flash-agent-runtime:0.1.0 \
+  -c "chown -R 10001:10001 /data"
+
+# 2) 启动（注意：Label 三个都要有，Node 靠它做归属校验）
+docker run -d --name fa-runtime-1 --network flash-agent_default \
+  --label com.flashagent.managed=true \
+  --label com.flashagent.node_id=0bdd4f56-79f5-417b-95b6-7602071ff537 \
+  --label com.flashagent.runtime_id=a22e5536-9bbd-4cb9-bc9b-4b65aa52be7f \
+  -e FA_RUNTIME_ID=a22e5536-9bbd-4cb9-bc9b-4b65aa52be7f \
+  -e FA_RUNTIME_NAME=rt-1 \
+  -e FA_CONSOLE_URL=http://console:8000 \
+  -e FA_ENROLLMENT_TOKEN=<上一步的令牌> \
+  -e FA_RUNTIME_STATE_DIR=/data \
+  -e FA_RUNTIME_WORKSPACE=/workspace \
+  -e FA_RUNTIME_INTERNAL_TOKEN=<openssl rand -hex 32> \
+  -e FA_PROVIDER_BASE_URL=http://mock-llm:8090/v1 \
+  -e FA_PROVIDER_MODEL=mock-small \
+  -e FA_MOCK_MCP_URL=http://mock-mcp:8091 \
+  -e FA_CONFIG_HEALTH_WINDOW_SECONDS=5 \
+  -v fa-rt-1-data:/data \
+  -v fa-rt-1-workspace:/workspace \
+  flash-agent-runtime:0.1.0
+```
+
+### 3.4 被注册链路做了什么
+
+```
+Runtime 启动
+  └─(1) POST /api/v1/enroll/runtime  {enrollment_token, runtime_name, node_id, ...}
+         Console: 校验令牌（一次性）→ 绑定预登记行 → status=online
+                  → 签发 device_credential（明文只返回一次）
+                  → ensure_runtime_desired()：确保有可下发的默认配置
+  └─(2) credential 写入 /data/credential.json (0600)
+  └─(3) WSS 连接 /api/v1/control/connect/runtime
+         请求头 X-Device-Credential: <凭证>
+         → HELLO / WELCOME（协商心跳与协议版本）
+         → 收到 CONFIG_DESIRED → CONFIG_FETCH → 应用 → CONFIG_APPLIED
+```
+
+实测（3 个 Runtime 全部自动上线并应用默认配置）：
+
+```json
+{"runtimes":[
+  {"name":"rt-1","status":"online","applied":"fa061d21-...","desired":"fa061d21-...","last_good":"fa061d21-..."},
+  {"name":"rt-2","status":"online","applied":"fa061d21-...","desired":"fa061d21-...","last_good":"fa061d21-..."},
+  {"name":"rt-3","status":"online","applied":"fa061d21-...","desired":"fa061d21-...","last_good":"fa061d21-..."}
+]}
+```
+
+> 令牌是一次性的：重复使用会得到 `409 ENROLLMENT_CONSUMED`。
+> 需要重新接入时，在 Console 对该 Runtime 重新签发令牌，或（已注册过）直接用持久化的凭证启动。
+
+---
+
+## 4. `/data` 与 `/workspace` 卷
+
+| 路径 | 内容 | 丢了会怎样 |
+|---|---|---|
+| `/data/config.json` | 当前 `applied` 配置 + `last_good` + 版本号（0600） | 断连期间无法用 last_good 服务；重启后要重新下发配置 |
+| `/data/credential.json` | 设备凭证（0600） | 必须重新签发 Enrollment Token 注册 |
+| `/data/sessions/` | 生产会话状态 | 会话上下文丢失 |
+| `/data/test_sessions/` | L1–L4 测试会话（与生产隔离） | 仅丢历史测试记录 |
+| `/workspace` | Agent 文件/产物 | 业务产物丢失 |
+
+实测目录权限：
+
+```bash
+$ docker exec fa-runtime-1 ls -la /data
+drwxr-xr-x 4 flashagent flashagent   85 .
+-rw------- 1 flashagent flashagent 2308 config.json
+-rw------- 1 flashagent flashagent  225 credential.json
+drwxr-xr-x 2 flashagent flashagent   32 sessions
+drwxr-xr-x 2 flashagent flashagent   39 test_sessions
+```
+
+**要点**：`config.json` / `credential.json` 是 0600，只有 uid 10001 可读。
+不要用 root 手工改它们（改完属主错位会导致 Runtime 启动失败）。
+
+---
+
+## 5. 非 root 运行
+
+镜像已 `USER flashagent:flashagent`（10001），compose 额外加了
+`cap_drop: ALL` + `no-new-privileges: true`。
+
+检查：
+
+```bash
+docker exec fa-runtime-1 id
+# uid=10001(flashagent) gid=10001(flashagent) groups=10001(flashagent)
+
+docker inspect fa-runtime-1 --format '{{.HostConfig.CapDrop}} {{.HostConfig.SecurityOpt}}'
+# [ALL] [no-new-privileges:true]
+
+docker inspect fa-runtime-1 --format '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{"\n"}}{{end}}'
+# 只应看到 /data 与 /workspace
+```
+
+**禁止**：
+- `--privileged`
+- 挂载 `/var/run/docker.sock`
+- 挂载宿主机根目录
+
+---
+
+## 6. 配置应用与 `last_good`
+
+Runtime 的配置生命周期（双阶段 + 健康观察）：
+
+```
+CONFIG_DESIRED (Console 推)
+   ↓
+CONFIG_FETCH   (Runtime 拉取版本与 manifest)
+   ↓
+CONFIG_PREPARED(本地校验 schema + 落盘 pending)
+   ↓
+应用（热重载/需要重启的变更由 Console 分类）
+   ↓
+CONFIG_APPLIED → applied_version_id 更新
+   ↓ 观察窗口 FA_CONFIG_HEALTH_WINDOW_SECONDS
+   ↓ 窗口内无异常（且连续失败未达阈值）
+last_good_version_id 推进到该版本
+```
+
+关键语义：
+
+| 概念 | 含义 | 存放 |
+|---|---|---|
+| `desired_version_id` | Console 希望它跑的版本 | Console DB |
+| `applied_version_id` | Runtime 实际加载成功的版本 | Runtime `config.json` + Console 状态 |
+| `last_good_version_id` | **最后一次被证明健康**的版本 | Runtime `config.json` + Console 状态 |
+
+- **`last_good` 独立于 `applied`**：应用了一个坏版本，`applied` 会指向坏版本、但 `last_good` 仍是上一个好版本；
+- 连续执行失败达到 `FA_CONFIG_HEALTH_FAILURE_THRESHOLD`（默认 3）→ 标记 unhealthy 并**本地回退到 last_good**；
+- **Console 断连时 Runtime 继续用 last_good 提供服务**（AT-011），这是设计的核心容灾行为。
+
+验证：
+
+```bash
+# Runtime 侧
+docker exec fa-runtime-1 python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8080/health').read().decode())"
+# {"status":"ok","component":"runtime","version":"0.1.0",
+#  "applied_version_id":"166ae1cf-...","last_good_version_id":"166ae1cf-...","config_loaded":true}
+
+# Console 侧（对账视图）
+curl -s -b /tmp/fa.cookies \
+  http://127.0.0.1:18000/api/v1/runtimes/a22e5536-9bbd-4cb9-bc9b-4b65aa52be7f/state | python3 -m json.tool
+```
+
+`/state` 里的 `reconcile` 字段是权威对账结果：
+
+```json
+"reconcile": {
+  "desired_version_id": "166ae1cf-...",
+  "applied_version_id": "166ae1cf-...",
+  "last_good_version_id": "fa061d21-...",
+  "effective_config_sha256": "f47eec6c...",
+  "reconcile_status": "in_sync",
+  "has_drift": false
+}
+```
+
+`has_drift=true` 或 `reconcile_status!=in_sync` 时，用
+`GET /api/v1/runtimes/{id}/config:reconcile` 与 `config:diff` 定位差异。
+
+---
+
+## 7. 多 Runtime 实例区分
+
+3 个实例的差异点（缺一个就会互相顶掉）：
+
+| 项 | 必须唯一 | 说明 |
+|---|---|---|
+| 容器名 | ✅ | `fa-runtime-1/2/3` |
+| `FA_RUNTIME_ID` | ✅ | Console 里的 id，重复会导致凭证错绑 |
+| `/data` 卷 | ✅ | 共用卷会让凭证/配置互相覆盖 |
+| `/workspace` 卷 | ✅ | 除非你确实想共享工作区 |
+| `com.flashagent.runtime_id` Label | ✅ | Node 归属校验依据 |
+| `FA_RUNTIME_INTERNAL_TOKEN` | 建议 | 可按实例不同（口令泄漏影响面更小） |
+| `com.flashagent.node_id` Label | 按拓扑 | 必须等于 Console 里该 Runtime 绑定的 `node_id` |
+
+**一个 Node 管几个 Runtime？** 当前实现里 `FA_NODE_RUNTIME_CONTAINER` 是**单个容器名**，
+即一个 Node 进程默认只对一个 Runtime 容器执行动作。测试拓扑 2 Node / 3 Runtime 时：
+
+- 方案 A（本次实测采用）：Node A 管 rt-1、Node B 管 rt-2，rt-3 仅注册上线（由 Console 直接下发配置，
+  不需要 Node 动作）；
+- 方案 B：每台宿主机跑一个 Node 进程，`FA_NODE_RUNTIME_CONTAINER` 各自指向本机容器；
+- 需要"一个 Node 管多个 Runtime 并支持升级/回滚"时，属**能力缺口**（见 §9），不要靠改 `runtime_id` Label 绕过。
+
+实测 3 个 Runtime 同时在线、配置一致：
+
+```json
+{"runtime_statuses":[
+  {"name":"rt-1","status":"online","applied":"166ae1cf-...","last_good":"166ae1cf-..."},
+  {"name":"rt-2","status":"online","applied":"166ae1cf-...","last_good":"166ae1cf-..."},
+  {"name":"rt-3","status":"online","applied":"166ae1cf-...","last_good":"166ae1cf-..."}
+]}
+```
+
+---
+
+## 8. 重启验证（凭证明细，实测）
+
+断连/重启后应满足：**不重新注册也能上线，且配置不丢**。
+
+```bash
+# 1) 删容器但保留卷（模拟"重建"）
+docker rm -f fa-runtime-1
+
+# 2) 重新启动，注意：不带 FA_ENROLLMENT_TOKEN
+docker run -d --name fa-runtime-1 --network flash-agent_default \
+  --label com.flashagent.managed=true \
+  --label com.flashagent.node_id=0bdd4f56-79f5-417b-95b6-7602071ff537 \
+  --label com.flashagent.runtime_id=a22e5536-9bbd-4cb9-bc9b-4b65aa52be7f \
+  -e FA_RUNTIME_ID=a22e5536-9bbd-4cb9-bc9b-4b65aa52be7f \
+  -e FA_CONSOLE_URL=http://console:8000 \
+  -e FA_RUNTIME_STATE_DIR=/data \
+  -e FA_RUNTIME_INTERNAL_TOKEN=<原值> \
+  -v fa-rt-1-data:/data flash-agent-runtime:0.1.0
+
+# 3) 检查
+docker exec fa-runtime-1 python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8080/health').read().decode())"
+```
+
+实测输出（未提供 Enrollment Token，仍恢复为同一配置）：
+
+```json
+{"status":"ok","component":"runtime","version":"0.1.0",
+ "applied_version_id":"166ae1cf-b0f3-4f40-88f7-21751ee52746",
+ "last_good_version_id":"166ae1cf-b0f3-4f40-88f7-21751ee52746",
+ "config_loaded":true}
+```
+
+Console 侧同时恢复 `online`：
+
+```json
+{"name":"rt-1","status":"online","applied":"166ae1cf-...","desired":"166ae1cf-...","last_good":"166ae1cf-..."}
+```
+
+---
+
+## 9. Runtime 侧能力边界（V1 不交付）
+
+| 能力 | 现状 | 影响 |
+|---|---|---|
+| MCP `stdio` 传输 | **不交付**（Schema 层直接拒绝 `transport=stdio`/`sse`） | 只能接 http MCP |
+| 自动对账 Console 重启前的在途 Operation | **不交付**（需人工 `POST /operations/{id}/reconcile`） | 重启后 `unknown` 状态需要人确认 |
+| 单 Node 管理多 Runtime 的镜像升级/回滚 | **不交付**（`FA_NODE_RUNTIME_CONTAINER` 单值） | 多 Runtime 的升级需逐台 Node 或走方案 B |
+| 真实外部模型/企微生产接入 | 测试环境只允许 Mock | 见 07 章说明 |
+
+---
+
+## 10. Runtime 验证清单
+
+```bash
+# 1) 进程健康
+docker exec fa-runtime-1 python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8080/health').read().decode())"
+
+# 2) 控制通道状态
+docker exec fa-runtime-1 python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8080/v1/control').read().decode())"
+
+# 3) 生效配置摘要
+docker exec fa-runtime-1 python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8080/v1/config').read().decode())"
+
+# 4) 管理口 fail-closed：不带 X-Runtime-Token 必须 401
+docker exec fa-runtime-1 python -c "
+import urllib.request,urllib.error,json
+req=urllib.request.Request('http://127.0.0.1:8080/v1/execute',data=json.dumps({'messages':[{'role':'user','content':'hi'}]}).encode(),method='POST',headers={'Content-Type':'application/json'})
+try:
+    urllib.request.urlopen(req); print('FAIL')
+except urllib.error.HTTPError as e: print('OK status=',e.code)"
+
+# 5) Console 侧
+curl -s -b /tmp/fa.cookies http://127.0.0.1:18000/api/v1/runtimes | python3 -m json.tool
+```
+
+> `/v1/config`、`/v1/control`、`/v1/sessions/{key}` 是**只读本地可观测端点，不校验口令**（设计如此）。
+> 这也是 8080 绝不能发布到宿主的原因之一。
+
+---
+
+## 代码依据
+
+- 服务与端点：`runtime/service.py`
+- 客户端配置与环境变量：`runtime/control_client.py`（`RuntimeClientConfig.from_env`）
+- 状态存储（凭证/配置/last_good/健康窗口/失败阈值）：`runtime/config_store.py`
+- 控制通道握手与配置双阶段：`runtime/control_client.py`
+- 管理口 fail-closed：`shared/protocols/internal_auth.py`
+- MCP 传输限制：`console/api/schemas.py`（`McpServerCreate` 的 validator）
+- 注册端点：`console/api/routes/enroll.py`（`/enroll/runtime`）、`console/api/routes/fleet.py`（`/runtimes`、`/runtimes/{id}/enrollment`）
+- 镜像：`deploy/Dockerfile.runtime`
