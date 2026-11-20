@@ -119,8 +119,49 @@ def health() -> dict:
 
 
 @app.get("/v1/models")
-def models() -> dict:
-    return {"object": "list", "data": [{"id": DEFAULT_MODEL, "object": "model"}]}
+def models(
+    scenario: str | None = None,
+    x_mock_scenario: str | None = Header(default=None, alias="X-Mock-Scenario"),
+    authorization: str | None = Header(default=None),
+) -> Any:
+    """OpenAI 兼容模型清单（CR-003 模型发现用）。
+
+    可控行为（供真实 HTTP 集成验证，不依赖任何 mock 内部调用）：
+
+    - ``MOCK_LLM_MODELS``：逗号分隔的 model id 列表（默认只含 ``MOCK_LLM_MODEL``）；
+    - ``MOCK_LLM_REQUIRE_KEY=1``：缺少 ``Authorization`` 时返回 401（模拟需要密钥的上游）；
+    - ``MOCK_LLM_MODELS_SCENARIO`` / ``?scenario=`` / ``X-Mock-Scenario``：
+      ``error_401`` / ``error_500`` / ``incompatible``（返回 HTML）/ ``empty`` / ``timeout``。
+    """
+    chosen = scenario or x_mock_scenario or os.environ.get("MOCK_LLM_MODELS_SCENARIO", "ok")
+    if os.environ.get("MOCK_LLM_REQUIRE_KEY", "").lower() in {"1", "true", "yes"} and (
+        not authorization or not authorization.lower().startswith("bearer ")
+    ):
+        return JSONResponse(status_code=401, content={"error": {"message": "missing api key"}})
+    if chosen == "error_401":
+        return JSONResponse(status_code=401, content={"error": {"message": "invalid api key"}})
+    if chosen == "error_500":
+        return JSONResponse(status_code=500, content={"error": {"message": "mock internal error"}})
+    if chosen == "incompatible":
+        return JSONResponse(
+            status_code=200, content={"message": "this endpoint is not openai compatible"},
+        )
+    if chosen == "empty":
+        return {"object": "list", "data": []}
+    if chosen == "timeout":
+        time.sleep(float(os.environ.get("MOCK_LLM_TIMEOUT_SECONDS", "3")))
+    ids = [
+        item.strip()
+        for item in os.environ.get("MOCK_LLM_MODELS", DEFAULT_MODEL).split(",")
+        if item.strip()
+    ] or [DEFAULT_MODEL]
+    return {
+        "object": "list",
+        "data": [
+            {"id": model_id, "object": "model", "created": 1700000000, "owned_by": "mock"}
+            for model_id in ids
+        ],
+    }
 
 
 @app.post("/__mock/reset")

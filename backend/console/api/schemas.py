@@ -604,6 +604,44 @@ class ProviderPresetPatch(BaseModel):
     secret_ref_id: str | None = Field(default=None, max_length=64)
 
 
+# --- CR-003 / PV-005：模型发现（代理上游 OpenAI 兼容 GET /models） ---
+class ProviderDiscoverModelsRequest(BaseModel):
+    """发现请求：未保存的 ``base_url`` + 密钥，或已存 ``preset_id``（复用其 Base URL/密钥）。"""
+
+    base_url: str | None = Field(
+        default=None, max_length=500,
+        description="未保存场景的 Base URL（含版本段，如 http://llm:8000/v1）",
+    )
+    preset_id: str | None = Field(
+        default=None, max_length=64, description="已存 Provider Preset，复用其 base_url 与 secret_ref",
+    )
+    secret_ref_id: str | None = Field(
+        default=None, max_length=64, description="已存密钥引用；缺省表示无密钥（本地模型）",
+    )
+    api_key: str | None = Field(
+        default=None, max_length=8192, repr=False,
+        description="一次性 inline 密钥：只用于本次上游请求，不落库、不写日志、不回显",
+    )
+    timeout_ms: int | None = Field(
+        default=None, ge=1000, le=600000, description="上游请求超时（毫秒）；缺省用服务端配置",
+    )
+
+
+class DiscoveredModel(BaseModel):
+    id: str
+    owned_by: str | None = None
+    created: int | None = None
+
+
+class ProviderModelsOut(BaseModel):
+    base_url: str
+    preset_id: str | None = None
+    auth_mode: Literal["none", "inline", "secret_ref", "preset_secret_ref"]
+    models: list[DiscoveredModel] = Field(default_factory=list)
+    count: int = 0
+    upstream_status: int = 200
+
+
 class McpServerOut(BaseModel):
     id: str
     name: str

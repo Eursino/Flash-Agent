@@ -75,6 +75,13 @@ class Principal:
         if not self.has_global_permission(permission):
             raise AuthorizationError(f"需要全局范围权限: {permission.value}")
 
+    def require_any(self, *permissions: Permission) -> None:
+        """满足任一权限即可（用于"配置编辑者或资源写入者"这类并列授权）。"""
+        if not any(self.has_permission(permission) for permission in permissions):
+            raise AuthorizationError(
+                "缺少任一所需权限: " + ", ".join(permission.value for permission in permissions)
+            )
+
     def require_scoped(self, permission: Permission, scope_chain: list[tuple[str, str]]) -> None:
         if not self.has_scoped_permission(permission, scope_chain):
             raise AuthorizationError(

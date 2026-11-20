@@ -283,7 +283,15 @@ def _validate_url(value: str, field: str) -> str:
     parsed = urlparse(value)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ApiError(400, "INVALID_URL", f"{field} 必须是 http(s) URL")
+    if parsed.username or parsed.password:
+        # 凭据只能走 secret_ref_id；URL 内嵌 userinfo 既会进日志，也会被上游忽略
+        raise ApiError(400, "INVALID_URL", f"{field} 不允许内嵌用户名/密码，请使用 secret_ref_id")
     return value.rstrip("/")
+
+
+def validate_provider_base_url(value: str) -> str:
+    """供 Provider 写入与 CR-003 模型发现共用的 Base URL 校验。"""
+    return _validate_url(value, "base_url")
 
 
 def _require_secret(db: Session, secret_ref_id: str | None) -> str | None:
@@ -356,7 +364,7 @@ def create_provider_preset(
 ) -> ProviderPreset:
     if db.scalar(select(ProviderPreset).where(ProviderPreset.name == name)) is not None:
         raise ApiError(409, "PROVIDER_NAME_TAKEN", "Provider Preset 名称已存在")
-    _validate_url(base_url, "base_url")
+    base_url = validate_provider_base_url(base_url)
     cleaned = validate_provider_options(
         db, base_url=base_url, model_id=model_id, provider_kind=provider_kind, options=options
     )
@@ -376,7 +384,7 @@ def update_provider_preset(db: Session, preset: ProviderPreset, **changes: Any) 
     model_id = changes.get("model_id", preset.model_id)
     provider_kind = changes.get("provider_kind", preset.provider_kind)
     options = changes.get("options", json_load(preset.options_json, {}))
-    _validate_url(base_url, "base_url")
+    base_url = validate_provider_base_url(base_url)
     cleaned = validate_provider_options(
         db, base_url=base_url, model_id=model_id, provider_kind=provider_kind, options=options
     )

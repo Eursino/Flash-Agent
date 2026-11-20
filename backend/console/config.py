@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     provider_base_url: str = "http://mock-llm:8090/v1"
     provider_model: str = "mock-small"
     provider_api_key: str = ""
+    # CR-003：模型发现代理的默认上游超时（毫秒，可被请求级 timeout_ms 覆盖）
+    provider_discovery_timeout_ms: int = 5000
     runner_mode: str = "flash"
 
     # 管理控制通道（需求 §7.5：15s 心跳 / 45s 离线阈值，均可配置）

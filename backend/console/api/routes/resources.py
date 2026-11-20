@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from fastapi import APIRouter, Query, Request
@@ -34,16 +35,20 @@ from console.api.schemas import (
     ProfileCreate,
     ProfileOut,
     ProfilePatch,
+    ProviderDiscoverModelsRequest,
+    ProviderModelsOut,
     ProviderPresetCreate,
     ProviderPresetOut,
     ProviderPresetPatch,
 )
-from console.db.models import Channel, McpServer, Profile, ProfileArtifact, ProviderPreset
-from console.services import resource_service
+from console.db.models import Channel, McpServer, Profile, ProfileArtifact, ProviderPreset, Secret
+from console.services import provider_discovery, resource_service, secret_service
 from console.services.audit_service import record_audit
 from shared.protocols.roles import Permission
 
 router = APIRouter(tags=["resources"])
+
+logger = logging.getLogger("flashagent.console")
 
 
 def _audit(request: Request, db, principal, action: str, target_type: str, target_id: str,
@@ -233,6 +238,103 @@ def list_provider_presets(
     items = query.offset((page_no - 1) * page_size).limit(page_size).all()
     return page(request, [resource_service.provider_payload(p) for p in items],
                 total=total, page_no=page_no, page_size=page_size)
+
+
+def _resolve_discovery_target(
+    db, payload: ProviderDiscoverModelsRequest,  # noqa: ANN001
+) -> tuple[str, str | None, str, str | None]:
+    """解析发现目标：``(base_url, api_key, auth_mode, preset_id)``。
+
+    规则（禁止歧义）：
+    - ``preset_id`` 与 ``base_url`` 互斥；
+    - ``api_key`` 与 ``secret_ref_id`` 互斥（避免"到底用了哪个密钥"说不清）；
+    - 只给 ``secret_ref_id`` → 解密密文走现有 AES-GCM 链路；都不给 → 无密钥模式。
+    """
+    preset_id = (payload.preset_id or "").strip() or None
+    base_url = (payload.base_url or "").strip() or None
+    if preset_id and base_url:
+        raise ApiError(400, "DISCOVERY_TARGET_CONFLICT",
+                       "preset_id 与 base_url 只能二选一（preset 已含 Base URL）")
+    if not preset_id and not base_url:
+        raise ApiError(400, "DISCOVERY_TARGET_REQUIRED",
+                       "必须提供 base_url 或 preset_id 之一")
+    if payload.api_key and payload.secret_ref_id:
+        raise ApiError(400, "DISCOVERY_CREDENTIAL_CONFLICT",
+                       "api_key 与 secret_ref_id 只能二选一")
+
+    preset_secret_ref: str | None = None
+    if preset_id:
+        preset = db.get(ProviderPreset, preset_id)
+        if preset is None:
+            raise ApiError(404, "PROVIDER_NOT_FOUND", "模型预设不存在")
+        base_url = preset.base_url
+        preset_secret_ref = preset.secret_ref_id
+
+    base_url = resource_service.validate_provider_base_url(base_url or "")
+
+    if payload.api_key:
+        return base_url, payload.api_key, "inline", preset_id
+    secret_ref_id = payload.secret_ref_id or preset_secret_ref
+    if secret_ref_id:
+        secret = db.get(Secret, secret_ref_id)
+        if secret is None:
+            raise ApiError(400, "SECRET_NOT_FOUND", "secret_ref_id 指向的密钥不存在")
+        api_key = secret_service.decrypt_secret(secret) or None
+        mode = "secret_ref" if payload.secret_ref_id else "preset_secret_ref"
+        return base_url, api_key, mode, preset_id
+    return base_url, None, "none", preset_id
+
+
+@router.post("/provider-presets/discover-models",
+             response_model=DataEnvelope[ProviderModelsOut],
+             summary="连接上游并加载模型 ID 列表（PV-005 / CR-003）")
+def discover_provider_models(
+    payload: ProviderDiscoverModelsRequest, request: Request, db: DbSession,
+    principal: PrincipalDep,
+):
+    # 配置编辑者（config_editor）就能做连接发现：这是"编辑草稿/测试连接"的组成部分，
+    # 因此接受 providers:write 或 configs:write 任一。
+    principal.require_any(Permission.PROVIDERS_WRITE, Permission.CONFIGS_WRITE)
+    settings = request.app.state.settings
+    preset_id = (payload.preset_id or "").strip() or None
+    audit_target = preset_id or "inline"
+    try:
+        base_url, api_key, auth_mode, preset_id = _resolve_discovery_target(db, payload)
+        timeout_ms = payload.timeout_ms or settings.provider_discovery_timeout_ms
+        models, upstream_status = provider_discovery.discover_models(
+            base_url=base_url,
+            api_key=api_key,
+            timeout_ms=timeout_ms,
+            transport=getattr(request.app.state, "provider_discovery_transport", None),
+        )
+    except ApiError as exc:
+        # 失败同样留痕（不含任何密钥材料；detail 里只有错误码与 HTTP 状态）。
+        # 注意：请求以异常结束时依赖层会 rollback，所以失败审计必须显式提交。
+        try:
+            record_audit(
+                db, action="provider.preset.discover_models", target_type="provider_preset",
+                target_id=audit_target, outcome="failure",
+                actor_id=principal.user_id, request_id=request_id(request) or None,
+                ip_address=client_ip(request) or None,
+                detail={"error_code": exc.code, "http_status": exc.status_code},
+            )
+            db.commit()
+        except Exception:  # noqa: BLE001 - 审计失败不得改变错误响应
+            logger.warning("discover failure audit write failed", exc_info=True)
+            db.rollback()
+        raise
+    record_audit(
+        db, action="provider.preset.discover_models", target_type="provider_preset",
+        target_id=audit_target, outcome="success",
+        actor_id=principal.user_id, request_id=request_id(request) or None,
+        ip_address=client_ip(request) or None,
+        detail={"base_url": base_url, "auth_mode": auth_mode,
+                "model_count": len(models), "upstream_status": upstream_status},
+    )
+    return ok(request, {
+        "base_url": base_url, "preset_id": preset_id, "auth_mode": auth_mode,
+        "models": models, "count": len(models), "upstream_status": upstream_status,
+    })
 
 
 @router.post("/provider-presets", response_model=DataEnvelope[ProviderPresetOut],
