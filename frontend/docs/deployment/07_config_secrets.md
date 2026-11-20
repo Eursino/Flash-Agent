@@ -1,0 +1,505 @@
+# 07 · 配置、密钥与资源清单
+
+本章覆盖四件事：**模型 Provider**、**MCP Server**、**企微 Channel**、**密钥（SecretRef）注入**，
+最后给一份完整的 `.env.example`。
+
+> 测试环境原则：**只允许 Mock LLM / Mock MCP**，不要接真实外部模型与真实企微。
+> 真实接入所需的能力缺口在本章 §6 明确标注。
+
+---
+
+## 1. 配置分层与下发模型
+
+配置分三层继承（scope 由窄到宽）：
+
+| scope | 谁创建 | 作用范围 |
+|---|---|---|
+| `runtime` | 针对单个 Runtime | 只影响该 Runtime（优先级最高） |
+| `runtime_group` | 针对分组 | 影响组内 Runtime |
+| `global` | 公司默认（首次使用自动创建 `company-default`） | 全部 Runtime（优先级最低） |
+
+一条配置的生命周期：
+
+```
+config-template（模板，绑定 scope）
+   └─ config-version（草稿 draft）
+        ├─ validate（JSON Schema 校验）
+        ├─ publish（发布 published）
+        └─ config:apply（下发到某个 Runtime，202 + Operation）
+             └─ WSS CONFIG_DESIRED → Runtime 拉取 → 应用 → APPLIED
+```
+
+配置体 Schema（`shared/protocols/config_schema.py`，`additionalProperties: false`）：
+
+```json
+{
+  "schema_version": "1.0",
+  "runner": {
+    "engine": "flash",                 // flash | native
+    "mode": "fast_tool",               // direct | fast_tool | complex
+    "max_model_calls": 2,              // 1..64
+    "max_tool_rounds": 1,              // 0..16
+    "max_recovery_calls": 0,           // 0..8（恢复预算，独立于主预算）
+    "finalize_on_exhaustion": false,
+    "timeout_seconds": 30              // 1..600
+  },
+  "provider": {
+    "base_url": "http://mock-llm:8090/v1",
+    "model": "mock-small",
+    "temperature": 0.2,                // 0..2
+    "max_tokens": 1024,                // 1..32768
+    "vendor": "openai_compatible",     // llama_cpp | vllm | strata | openai_compatible | generic
+    "context_window": 32768,           // 1024..1048576
+    "stream": true,
+    "enable_thinking": false,          // 不支持时 UI 必须显示"不支持"
+    "reasoning_effort": "none",        // none | low | medium | high
+    "extra_params": {},
+    "api_key_ref": "my-provider-key"   // 见 §5：V1 只是占位，运行时不解析
+  },
+  "tools": {
+    "allowed": [],
+    "denied": [],
+    "max_tools_per_request": 16
+  }
+}
+```
+
+**明文密钥不能写进配置体**（实测）：
+
+```json
+{"valid": false,
+ "errors": ["provider: Additional properties are not allowed ('api_key' was unexpected)"]}
+```
+
+---
+
+## 2. 模型 Provider 配置
+
+### 2.1 方式 A：直接改配置版本（最简单，测试环境够用）
+
+按 `06` 章 §9 的流程：改 `provider.base_url` / `provider.model` → validate → publish → `config:apply`。
+
+测试环境指向 Mock LLM（compose 内网地址）：
+
+```json
+"provider": {"base_url": "http://mock-llm:8090/v1", "model": "mock-small"}
+```
+
+### 2.2 方式 B：Provider 预设（供 UI 复用，带能力矩阵）
+
+```bash
+curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/provider-presets \
+  -H 'Content-Type: application/json' -H 'Origin: http://localhost:5173' -H "X-CSRF-Token: $CSRF" \
+  -d '{
+    "name":"mock-small-preset",
+    "base_url":"http://mock-llm:8090/v1",
+    "model_id":"mock-small",
+    "provider_kind":"openai_compatible",
+    "options":{"temperature":0.2,"max_tokens":1024},
+    "secret_ref_id":"<secret_id>"
+  }'
+```
+
+实测响应（`options` 会被规范化并补全能力矩阵）：
+
+```json
+{"id":"5fae9140-...","name":"mock-small-preset",
+ "vendor":"openai_compatible",
+ "options":{"temperature":0.2,"max_tokens":1024,"context_window":32768,"stream":true,
+            "timeout_seconds":30.0,"extra_params":{},
+            "capabilities":{"vendor":"openai_compatible","label":"OpenAI 兼容通用端点",
+                            "streaming":"verified","tool_calls":"verified",
+                            "thinking_disable":"unsupported","reasoning_effort":"unverified"}},
+ "secret_ref_id":"c0c544ec-...","secret_configured":true}
+```
+
+`capabilities` 的含义是**"不支持就明说不支持"**（需求 FR-009）：UI 不应把
+`thinking_disable=unsupported` 渲染成可开关项。
+
+### 2.3 切换真实模型（生产，需要出网）
+
+```json
+"provider": {
+  "base_url": "https://api.example-llm.com/v1",
+  "model": "your-model-id",
+  "temperature": 0.3,
+  "max_tokens": 2048,
+  "vendor": "openai_compatible",
+  "context_window": 32768,
+  "stream": true
+}
+```
+
+API Key 的注入方式见 §5（**当前只能通过 Runtime 环境变量**，这是 V1 的边界）。
+
+---
+
+## 3. MCP Server 配置
+
+### 3.1 支持范围（先说限制）
+
+| 传输 | 状态 |
+|---|---|
+| `http` | ✅ 支持（建 + 工具发现） |
+| `stdio` | ❌ **V1 不交付**（Schema 层直接拒绝） |
+| `sse` | ❌ **V1 不交付**（Schema 层直接拒绝） |
+
+实测拒绝行为：
+
+```json
+{"error":{"code":"VALIDATION_ERROR",
+          "details":{"fields":[{"loc":["body","transport"],
+            "msg":"Value error, MCP stdio 传输在 V1 不交付（见 docs/schema_deviations.md）；请使用 http"}]}}}
+```
+
+### 3.2 创建 http MCP Server
+
+```bash
+curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/mcp-servers \
+  -H 'Content-Type: application/json' -H 'Origin: http://localhost:5173' -H "X-CSRF-Token: $CSRF" \
+  -d '{"name":"mock-mcp-http","transport":"http","endpoint":"http://mock-mcp:8091/mcp",
+       "risk_level":"read_only","settings":{"allowed_tools":[],"write_approval":false}}'
+```
+
+实测 201：
+
+```json
+{"id":"4c0e2ff8-...","name":"mock-mcp-http","transport":"http",
+ "endpoint":"http://mock-mcp:8091/mcp","risk_level":"read_only",
+ "settings":{"allowed_tools":[],"write_approval":false},
+ "allowed_tools":[],"tools":[],"tool_cache_version":0}
+```
+
+### 3.3 工具发现
+
+```bash
+curl -s -b /tmp/fa.cookies -X POST \
+  http://127.0.0.1:18000/api/v1/mcp-servers/<server_id>/discover \
+  -H 'Origin: http://localhost:5173' -H "X-CSRF-Token: $CSRF"
+```
+
+- 结果按 `tool_cache_version` 缓存，发现失败**不覆盖**旧缓存（返回 `502 MCP_DISCOVERY_FAILED`）；
+- `risk_level`：`read_only` / `business_write` / `privileged`；写工具默认需要审批。
+
+`settings` 允许的键：`allowed_tools`、`write_approval`、`connect_timeout_ms`、`call_timeout_ms`、
+`discover_cache_ttl_seconds`、`env`、`working_dir` 等（其余键会被拒绝）。
+
+---
+
+## 4. 企微 Channel 配置
+
+### 4.1 允许的 settings 键（**严格白名单**，写错键直接 400）
+
+| channel_type | 允许的 settings 键 |
+|---|---|
+| `wecom` | `bot_id`、`app_id`、`agent_id`、`long_connection_url`、`allowed_users`、`allowed_groups`、`require_mention`、`ack_message`、`max_segment_chars`、`write_approval_required`、`dedupe_ttl_seconds`、`reconnect_max_seconds` |
+| `web` | `allowed_users`、`require_mention`、`ack_message`、`max_segment_chars` |
+| `cli` | `ack_message`、`max_segment_chars` |
+| `other` | `allowed_users`、`require_mention`、`ack_message`、`max_segment_chars` |
+
+错误示范（实测）：
+
+```bash
+-d '{"name":"wecom-bad","channel_type":"wecom","settings":{"corp_id":"x"}}'
+# {"error":{"code":"INVALID_CHANNEL_SETTING","message":"未知设置: ['corp_id']"}}
+```
+
+`long_connection_url` **必须是 http(s) URL**（不是 `wss://`）：
+
+```bash
+# 错：wss://... → {"error":{"code":"INVALID_URL","message":"long_connection_url 必须是 http(s) URL"}}
+# 对：https://...
+```
+
+### 4.2 正确创建示例（实测 201）
+
+```bash
+curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/channels \
+  -H 'Content-Type: application/json' -H 'Origin: http://localhost:5173' -H "X-CSRF-Token: $CSRF" \
+  -d '{
+    "name":"wecom-test",
+    "channel_type":"wecom",
+    "settings":{
+      "bot_id":"bot-docs-demo",
+      "app_id":"ww-docs-demo",
+      "agent_id":"1000002",
+      "long_connection_url":"https://qyapi.weixin.qq.com/cgi-bin/websocket",
+      "allowed_users":["zhangsan"],
+      "require_mention":true,
+      "write_approval_required":true
+    },
+    "secret_ref_id":"<secret_id>"
+  }'
+```
+
+实测响应：
+
+```json
+{"id":"b62d8263-...","name":"wecom-test","channel_type":"wecom",
+ "settings":{"allowed_users":["zhangsan"],"require_mention":true,"write_approval_required":true,
+             "bot_id":"bot-docs-demo","app_id":"ww-docs-demo","agent_id":"1000002",
+             "long_connection_url":"https://qyapi.weixin.qq.com/cgi-bin/websocket"},
+ "secret_ref_id":"c0c544ec-...","secret_configured":true}
+```
+
+> 就绪检查（readiness）里有一条：**登记了企微 Channel 但 Runtime 未声明 `wecom_ws` 能力 → blocker**。
+> 测试环境不接真实企微时，不要登记 wecom Channel，否则升级就绪评估会一直有阻塞项。
+
+---
+
+## 5. SecretRef 密钥注入（测试凭证 → 加密存储）
+
+### 5.1 设计
+
+| 项 | 说明 |
+|---|---|
+| 加密算法 | AES-256-GCM（每次加密新随机 nonce） |
+| 主密钥 | 环境变量 `FA_MASTER_KEY`（≥32 字符），**不落库/不进备份** |
+| 落库内容 | 密文 + nonce + `key_version` + 算法名 |
+| 列表/导出 | 只返回 `name`/`algorithm`/`key_version`/`fingerprint`/`configured`，**永不返回明文** |
+| 取明文 | 仅 `POST /api/v1/secrets/{id}:reveal`（`system_admin` + 写审计 `secret.reveal`） |
+| 引用方式 | 资源清单里的 `secret_ref_id`（provider-preset / mcp-server / channel） |
+
+### 5.2 从测试凭证文件注入
+
+```bash
+# 1) 凭证放文件，不要放命令行历史
+install -m 600 /dev/null /opt/flash-agent/secrets/provider.key
+printf '%s' '<你的测试 API Key>' > /opt/flash-agent/secrets/provider.key
+
+# 2) 通过 API 加密入库（值只在请求体里出现一次）
+curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/secrets \
+  -H 'Content-Type: application/json' -H 'Origin: http://localhost:5173' -H "X-CSRF-Token: $CSRF" \
+  -d "{\"name\":\"provider-key\",\"value\":\"$(cat /opt/flash-agent/secrets/provider.key)\"}"
+
+# 3) 立刻删除明文文件
+shred -u /opt/flash-agent/secrets/provider.key 2>/dev/null || rm -f /opt/flash-agent/secrets/provider.key
+```
+
+实测 201 响应（**没有 `value` 字段**）：
+
+```json
+{"id":"c0c544ec-...","name":"docs-provider-key-...","algorithm":"AES-256-GCM",
+ "key_version":1,"fingerprint":"855d93e9bed2","configured":true,
+ "rotated_at":null,"created_at":"2026-11-20T01:32:52.326570Z","value":null}
+```
+
+### 5.3 验证脱敏与取明文
+
+```bash
+# 列表：value 必须为 null
+curl -s -b /tmp/fa.cookies http://127.0.0.1:18000/api/v1/secrets
+
+# 取明文（system_admin + 审计）
+curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/secrets/<secret_id>:reveal \
+  -H 'Origin: http://localhost:5173' -H "X-CSRF-Token: $CSRF"
+```
+
+实测验证结论：
+
+| 检查 | 结果 |
+|---|---|
+| 列表 `value` | `null`（脱敏）|
+| reveal 返回值长度 | 22 = 原文长度 22 |
+| reveal 返回值 SHA-256 | 与原文一致（`api_sha_match=True`）|
+| 审计 | 产生 `secret.reveal` 事件 |
+
+> 提示：`reveal` 是我们自己用 sha256 比对确认的 —— 终端/日志里看到的密钥样式字符串可能被
+> 中间层脱敏，**不要用"肉眼看长度"来判断是否完整**。
+
+### 5.4 轮换与 rekey
+
+```bash
+# 单条轮换
+curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/secrets/<id>/rotate \
+  -H 'Content-Type: application/json' -H 'Origin: http://localhost:5173' -H "X-CSRF-Token: $CSRF" \
+  -d '{"value":"<新密钥>"}'
+
+# 主密钥轮换后，把全部密文迁移到新版本
+curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/secrets:rekey \
+  -H 'Origin: http://localhost:5173' -H "X-CSRF-Token: $CSRF"
+```
+
+主密钥轮换的完整步骤见 `02_console.md` §3.3。
+
+### 5.5 绑定关系（secret-bindings）
+
+`secret_ref_id` 是"资源引用密钥"，另有显式的绑定表用于更细的用途绑定：
+
+```bash
+curl -s -X POST http://127.0.0.1:18000/api/v1/secret-bindings \
+  -H 'Content-Type: application/json' -H 'Origin: http://localhost:5173' -H "X-CSRF-Token: $CSRF" \
+  -d '{"secret_id":"<id>","resource_type":"runtime","resource_id":"<runtime_id>","purpose":"provider_api_key"}'
+```
+
+删除密钥前必须先解绑（否则 `409 SECRET_IN_USE`）。
+
+### 5.6 ⚠️ 能力边界：`api_key_ref` 在 V1 未接线
+
+实测结论：
+
+| 检查 | 结果 |
+|---|---|
+| 配置体写 `provider.api_key_ref` | Schema 校验通过（字段已预留） |
+| 配置体写 `provider.api_key` | **被拒绝**（`additionalProperties: false`） |
+| Runtime 取密钥的实际代码路径 | `provider.api_key`（schema 不允许）→ 回退 `FA_PROVIDER_API_KEY` 环境变量 |
+
+也就是说：**目前模型 API Key 只能通过 Runtime 的 `FA_PROVIDER_API_KEY` 环境变量注入**，
+`api_key_ref` 还只是一个占位字段。这属于 V1 缺口，请不要在文档/交付里声称"SecretRef 自动下发到模型调用"。
+
+在测试服务器上正确的做法（仍然算"不落盘明文"）：
+
+```bash
+# 从文件读入环境变量启动 Runtime（不回显、不进命令行历史）
+export FA_PROVIDER_API_KEY="$(cat /opt/flash-agent/secrets/provider.key)"
+docker run -d ... -e FA_PROVIDER_API_KEY="$FA_PROVIDER_API_KEY" flash-agent-runtime:0.1.0
+```
+
+---
+
+## 6. 未交付能力清单（不要按"已支持"去用）
+
+| 能力 | 状态 | 依据 |
+|---|---|---|
+| MCP `stdio` / `sse` 传输 | ❌ V1 不交付 | `console/api/schemas.py`（`McpServerCreate` validator） |
+| 配置体 `api_key_ref` 自动解析 | ❌ 未接线 | `shared/protocols/config_schema.py` 有字段；`runtime/*` 只读 `provider.api_key` / env |
+| 浏览器侧 `/api/v1/ws/events` | ❌ 不交付 | 前端降级为轮询（`src/utils/jobEvents.ts`） |
+| 真实企微长连接（生产接入） | 测试环境不接 | Channel 只做配置登记；Runtime 侧 `runtime/channels/wecom.py` 仅 Mock 场景验证 |
+| 企微 `corp_id` 等非白名单键 | ❌ 不支持 | 白名单校验（实测 `INVALID_CHANNEL_SETTING`） |
+
+---
+
+## 7. 完整 `.env.example`
+
+两份文件分工明确：**compose 变量**（`deploy/.env`）控制容器编排；**应用变量**（`.env`）控制进程行为。
+生产建议把所有真实取值放在外部 `--env-file` 里，仓库只留空模板。
+
+### 7.1 `deploy/.env`（compose 层）
+
+```bash
+# ---- 必填（缺失时 compose 直接报错）----
+FA_RUNTIME_INTERNAL_TOKEN=            # openssl rand -hex 32
+FA_NODE_ACTION_TOKEN=                 # openssl rand -hex 32
+FA_MASTER_KEY=                        # openssl rand -base64 48（≥32 字符）
+
+# ---- 可选覆盖 ----
+FA_MASTER_KEY_VERSION=1
+FA_SESSION_SECRET=                    # openssl rand -hex 32（≥32 字符）
+FA_BOOTSTRAP_ADMIN_USERNAME=admin
+FA_BOOTSTRAP_ADMIN_PASSWORD=
+FA_CONSOLE_PORT=18000
+FA_MOCK_LLM_PORT=18090
+FA_MOCK_MCP_PORT=18091
+FA_RUNTIME_ID=runtime-dev-1
+FA_NODE_ID=node-dev-1
+
+# ---- Node 操作容器用的 Docker API（必须 TLS）----
+FA_NODE_DOCKER_API=
+
+# ---- 仅本地开发/单测可放行无口令内部管理口（生产禁止）----
+# FA_ALLOW_INSECURE_INTERNAL=1
+```
+
+### 7.2 `.env`（应用层，Console/Runtime/Node 共用一份模板）
+
+```bash
+# ===== Console =====
+FA_ENV=development                     # production 会触发安全强校验
+FA_LOG_LEVEL=INFO
+FA_DATABASE_URL=sqlite:////data/flash_agent_console.db
+FA_BACKUP_DIR=/data/backups
+FA_SESSION_SECRET=                     # ≥32 字符，生产随机
+FA_SESSION_TTL_SECONDS=28800
+FA_COOKIE_SECURE=false                 # TLS 环境必须 true
+FA_COOKIE_DOMAIN=
+FA_SESSION_COOKIE_NAME=fa_session
+FA_CSRF_COOKIE_NAME=fa_csrf
+FA_CSRF_HEADER_NAME=X-CSRF-Token
+FA_SESSION_TOUCH_INTERVAL_SECONDS=60
+FA_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:8000
+FA_LOGIN_RATE_LIMIT_WINDOW=300
+FA_LOGIN_RATE_LIMIT_MAX=5
+FA_MAX_REQUEST_BODY_BYTES=1048576
+
+# 引导（首次）
+FA_BOOTSTRAP_ADMIN_USERNAME=admin
+FA_BOOTSTRAP_ADMIN_PASSWORD=
+
+# 主密钥（SEC-004：必须外部注入）
+FA_MASTER_KEY=
+FA_MASTER_KEY_VERSION=1
+FA_MASTER_KEY_PREVIOUS=
+FA_MASTER_KEY_PREVIOUS_VERSION=
+
+# 控制通道
+FA_CONTROL_ENABLED=true
+FA_CONTROL_HEARTBEAT_INTERVAL_SECONDS=15
+FA_CONTROL_OFFLINE_THRESHOLD_SECONDS=45
+FA_CONTROL_TICK_INTERVAL_SECONDS=0.5
+FA_CONTROL_COMMAND_TTL_SECONDS=60
+FA_CONTROL_MESSAGE_RETENTION_SECONDS=3600
+FA_CONTROL_MAX_ATTEMPTS=2
+FA_METRICS_BUCKET_SECONDS=60
+FA_METRICS_RETENTION_DAYS=30
+
+# 磁盘保护
+FA_MIN_FREE_DISK_BYTES=52428800        # 50 MiB：/ready + 备份闸门
+FA_MIN_FREE_DISK_MB=64                 # 64 MiB：写请求预检
+FA_STORAGE_GUARD_ENABLED=true
+
+# 开发期模型默认（真实配置走控制面）
+FA_PROVIDER_BASE_URL=http://mock-llm:8090/v1
+FA_PROVIDER_MODEL=mock-small
+FA_PROVIDER_API_KEY=
+FA_RUNNER_MODE=flash
+
+# ===== Runtime =====
+FA_RUNTIME_ID=
+FA_RUNTIME_NAME=
+FA_CONSOLE_URL=http://console:8000
+FA_CONSOLE_WS_URL=
+FA_ENROLLMENT_TOKEN=
+FA_RUNTIME_STATE_DIR=/data             # 必须 /data（不是 FA_RUNTIME_CONFIG_DIR！）
+FA_RUNTIME_WORKSPACE=/workspace
+FA_RUNTIME_INTERNAL_TOKEN=             # /v1/execute 口令，缺失即 401
+FA_HEARTBEAT_INTERVAL_SECONDS=15
+FA_TELEMETRY_INTERVAL_SECONDS=5
+FA_RECONNECT_BASE_SECONDS=0.5
+FA_RECONNECT_MAX_SECONDS=30
+FA_CONFIG_HEALTH_WINDOW_SECONDS=30
+FA_CONFIG_HEALTH_FAILURE_THRESHOLD=3
+FA_DRAIN_TIMEOUT_SECONDS=10
+FA_ALLOW_WRITE_TOOLS=0
+FA_MOCK_MCP_URL=http://mock-mcp:8091
+FA_EFFECT_LEDGER_MAX_ENTRIES=2000
+
+# ===== Node =====
+FA_NODE_ID=
+FA_NODE_NAME=
+FA_NODE_HOST_LABEL=
+FA_NODE_ENROLLMENT_TOKEN=
+FA_NODE_STATE_DIR=/data
+FA_NODE_ACTION_TOKEN=                  # /actions 口令，缺失即 401
+FA_NODE_RUNTIME_CONTAINER=flash-agent-runtime
+FA_NODE_RUNTIME_HEALTH_URL=http://runtime:8080/health
+FA_NODE_RUNTIME_ID=
+FA_NODE_ALLOWED_RUNTIMES=
+FA_NODE_VERIFY_LABELS=1
+FA_NODE_DOCKER_API=                    # 必须 tcp://host:2376 或 https://...
+
+# 仅本地开发：放行无口令内部管理口（生产禁止）
+# FA_ALLOW_INSECURE_INTERNAL=1
+```
+
+---
+
+## 代码依据
+
+- 配置 Schema：`shared/protocols/config_schema.py`
+- 配置发布/下发：`console/api/routes/configs.py`、`console/api/routes/config_m2.py`、`console/services/config_service.py`
+- Provider 预设：`console/api/routes/resources.py`、`console/services/resource_service.py`
+- MCP 限制与发现：`console/api/schemas.py`、`console/api/routes/resources.py`
+- Channel 白名单：`console/services/resource_service.py`（`_CHANNEL_SETTINGS`）
+- 密钥服务：`console/services/secret_service.py`、`console/security/secretbox.py`
+- Runtime 取密钥路径：`runtime/service.py`（`provider_conf.get("api_key")`）、`runtime/test_executor.py`
+- 就绪检查中的企微能力项：`console/services/readiness_service.py`
