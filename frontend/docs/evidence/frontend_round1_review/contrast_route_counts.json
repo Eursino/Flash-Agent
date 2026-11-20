@@ -1,0 +1,8 @@
+{
+ "routes": 17,
+ "violations_total": 24,
+ "placeholder_color_a8abb2": 23,
+ "disabled_controls": 5,
+ "non_exempt_violations": 1
+}
+other: [{"text": "保存全局默认（后端能力未就绪）", "color": "rgb(255, 255, 255)", "bg": "rgb(160, 207, 255)", "ratio": 1.63, "size": 14, "disabled": true}]

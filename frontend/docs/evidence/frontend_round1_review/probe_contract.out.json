@@ -1,0 +1,44 @@
+{
+ "login": {
+  "status": 200,
+  "user": "admin"
+ },
+ "ctx_1048576": {
+  "status": 201,
+  "code": null,
+  "message": null,
+  "stored_ctx": 1048576
+ },
+ "ctx_1048577": {
+  "status": 400,
+  "code": "INVALID_PROVIDER_OPTION",
+  "message": "context_window_tokens 必须在 2048~1048576",
+  "stored_ctx": null
+ },
+ "discover_401": {
+  "status": 400,
+  "code": "PROVIDER_DISCOVERY_UNAUTHORIZED",
+  "message": "上游拒绝了鉴权（HTTP 401）：请检查 API Key 是否正确或是否被吊销",
+  "details": {}
+ },
+ "discover_network": {
+  "status": 502,
+  "code": "PROVIDER_DISCOVERY_NETWORK_ERROR",
+  "message": "无法连接上游 http://127.0.0.1:59999/v1/models（ConnectError）：请检查 Base URL、网络与代理设置",
+  "details": {}
+ },
+ "discover_ok": {
+  "status": 200,
+  "count": 3,
+  "auth_mode": "none",
+  "model_ids": [
+   "mock-small",
+   "local-ft-7b",
+   "mock-qwen-max"
+  ]
+ },
+ "secret_1char": {
+  "status": 201,
+  "code": null
+ }
+}

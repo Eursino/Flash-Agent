@@ -1,0 +1,222 @@
+{
+ "/overview": [
+  {
+   "text": "全部资源组",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": false
+  }
+ ],
+ "/runtimes": [
+  {
+   "text": "批量重启（0）",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": true
+  },
+  {
+   "text": "状态",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": false
+  },
+  {
+   "text": "资源组",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": false
+  }
+ ],
+ "/runtime-groups": [],
+ "/nodes": [
+  {
+   "text": "状态",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": false
+  }
+ ],
+ "/providers": [],
+ "/profiles": [],
+ "/mcp": [],
+ "/channels": [],
+ "/memory-session": [
+  {
+   "text": "请选择",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": false
+  }
+ ],
+ "/runner-policy": [
+  {
+   "text": "Fast Tool（快速工具模式）",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(245, 247, 250)",
+   "ratio": 2.14,
+   "size": 14,
+   "disabled": true
+  },
+  {
+   "text": "保存全局默认（后端能力未就绪）",
+   "color": "rgb(255, 255, 255)",
+   "bg": "rgb(160, 207, 255)",
+   "ratio": 1.63,
+   "size": 14,
+   "disabled": true
+  },
+  {
+   "text": "选择 Runtime（真实列表）",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": false
+  }
+ ],
+ "/config-publish": [
+  {
+   "text": "按模板筛选",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": false
+  },
+  {
+   "text": "按状态筛选（当前页）",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": false
+  }
+ ],
+ "/tests": [
+  {
+   "text": "选择 Runtime（必选）",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": false
+  },
+  {
+   "text": "按级别（当前页）",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": false
+  },
+  {
+   "text": "按状态（当前页）",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": false
+  },
+  {
+   "text": "刷新",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": true
+  }
+ ],
+ "/operations": [
+  {
+   "text": "按 Runtime",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": false
+  },
+  {
+   "text": "按类型",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": false
+  },
+  {
+   "text": "按状态",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": false
+  }
+ ],
+ "/metrics-logs": [
+  {
+   "text": "选择 Runtime",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": false
+  },
+  {
+   "text": "导出 CSV（当前页）",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 12,
+   "disabled": true
+  },
+  {
+   "text": "日志级别",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": false
+  }
+ ],
+ "/users": [
+  {
+   "text": "状态",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": false
+  }
+ ],
+ "/secrets": [],
+ "/audit-backup": [
+  {
+   "text": "结果",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": false
+  },
+  {
+   "text": "目标类型",
+   "color": "rgb(168, 171, 178)",
+   "bg": "rgb(255, 255, 255)",
+   "ratio": 2.3,
+   "size": 14,
+   "disabled": false
+  }
+ ]
+}

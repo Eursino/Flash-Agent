@@ -1,0 +1,21 @@
+# 独立复跑门禁（frontend/flash-agent-frontend @ 02d07e1)
+
+## npm run build (vue-tsc --noEmit && vite build)
+(!) Some chunks are larger than 500 kB after minification. Consider:
+✓ built in 11.63s
+BUILD_EXIT=0
+
+## npx vitest run
+ Test Files  11 passed (11)
+      Tests  236 passed (236)
+   Duration  5.20s (transform 3.79s, setup 0ms, import 4.98s, tests 4.50s, environment 9.05s)
+VITEST_EXIT=0
+
+## npm run lint (eslint .)
+(no output = clean)
+LINT_EXIT=0
+
+## 生产构建 MSW 残留扫描
+grep -rc msw dist/ => 67 个文件命中，全部为 0
+dist/mockServiceWorker.js 存在? no
+element-plus chunk: 1,074.24 │

@@ -1,0 +1,16 @@
+menu normal                #334155 on #ffffff: 10.35
+menu hover                 #334155 on #f1f5f9: 9.45
+menu active                #1d4ed8 on #eff6ff: 6.16
+brand                      #1e293b on #ffffff: 14.63
+secondary on white         #475569 on #ffffff: 7.58
+secondary on page          #475569 on #f1f5f9: 6.92
+danger                     #b91c1c on #ffffff: 6.47
+warning                    #b45309 on #ffffff: 5.02
+success                    #15803d on #ffffff: 5.02
+primary                    #2563eb on #ffffff: 5.17
+primary on light-9         #2563eb on #ecf5ff: 4.69
+success on light-9         #15803d on #f0f9eb: 4.65
+warning on light-9         #b45309 on #fdf6ec: 4.68
+danger on light-9          #b91c1c on #fef0f0: 5.83
+info on light-9            #475569 on #f4f4f5: 6.89
+EP placeholder (exempt)    #a8abb2 on #ffffff: 2.30
