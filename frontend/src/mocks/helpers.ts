@@ -183,6 +183,31 @@ export function auditSuccess(
   })
 }
 
+/** 失败审计（PV-005 discover-models 成功/失败均留痕；detail 只放错误码，不放密钥材料）。
+ * 字段形状与 guarded() 的 denied 审计一致（镜像 AuditEventOut）。 */
+export function auditFailure(
+  ctx: AuthContext,
+  action: string,
+  targetType: string,
+  targetId: string,
+  detail: Record<string, unknown> = {},
+): void {
+  appendAudit({
+    actor_id: ctx.user.id,
+    actor_name: ctx.user.display_name,
+    actor_type: 'user',
+    action,
+    target_type: targetType,
+    target_id: targetId,
+    request_id: ctx.requestId,
+    ip_address: '10.20.3.100',
+    before_sha256: null,
+    after_sha256: null,
+    detail,
+    outcome: 'failure',
+  })
+}
+
 /** 公开用户视图（UserOut，剥离口令与角色/授权；B-07） */
 export function publicUserSafe(u: MockUser): User {
   return publicUser(u)

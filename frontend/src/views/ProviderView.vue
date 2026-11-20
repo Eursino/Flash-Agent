@@ -4,21 +4,26 @@
  * - ProviderPresetOut 无 etag/health/secret_name：PATCH 不带 If-Match；
  *   鉴权态由 secret_configured 推导；健康状态依赖 :test-connection（后端缺口 M-10），列移除。
  * - options/capabilities 为自由 dict：读取经 num/str 安全取值 + 默认值兜底。
- * - 连接验证端点未实现（M-10）：测试按钮禁用 + 「后端能力未就绪」提示，禁止 mock 假装。
+ * - CR-003（PV-005）：模型发现走 discover-models —— 表单「连接并加载模型列表」+
+ *   model_id 下拉选择（allow-create 手输兜底）+ 加载中/失败/空列表状态明示；
+ *   列表「测试」按钮以 preset_id 模式做连接验证（承接原 M-10 缺口）。
  * - URL placeholder 含 `//`：vue-tsc 3.3.14 模板静态属性 codegen 缺陷
  *   （vuejs/language-tools#6322），移入 script 常量经 :placeholder 绑定规避。
  */
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { ApiError } from '@/api/client'
 import { providersApi } from '@/api/modules/providers'
 import { secretsApi } from '@/api/modules/secrets'
 import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
-import { num, str, validateProviderForm } from '@/utils/validation'
+import { LIMITS, num, str, validateProviderForm } from '@/utils/validation'
 import PageState from '@/components/PageState.vue'
 import type {
+  DiscoveredModel,
   Page,
+  ProviderDiscoverModelsInput,
   ProviderKind,
   ProviderPreset,
   ProviderPresetInput,
@@ -103,6 +108,7 @@ function openCreate(): void {
     stream: true, enable_thinking: false, reasoning_effort: 'none', extra_params: '',
   })
   formErrors.value = {}
+  resetDiscovery()
   dialogVisible.value = true
 }
 
@@ -128,7 +134,94 @@ function openEdit(row: ProviderPreset): void {
       : '',
   })
   formErrors.value = {}
+  resetDiscovery()
   dialogVisible.value = true
+}
+
+// --- CR-003 模型发现（PV-005） -------------------------------------------------
+/** idle=未连接 loading=连接中 success=已加载 empty=上游空列表 error=失败（原因明示） */
+type DiscoverStatus = 'idle' | 'loading' | 'success' | 'empty' | 'error'
+const discovering = ref(false)
+const discoverStatus = ref<DiscoverStatus>('idle')
+const discoveredModels = ref<DiscoveredModel[]>([])
+const discoverError = ref('')
+const discoverInfo = ref('')
+let discoverSeq = 0
+
+const AUTH_MODE_LABEL: Record<string, string> = {
+  none: '无密钥', inline: '内联密钥', secret_ref: 'Secret 引用', preset_secret_ref: '预设 Secret 引用',
+}
+
+function resetDiscovery(): void {
+  discoverSeq += 1 // 作废在途响应：目标变化/关闭弹窗后旧结果不得覆盖
+  discovering.value = false
+  discoverStatus.value = 'idle'
+  discoveredModels.value = []
+  discoverError.value = ''
+  discoverInfo.value = ''
+}
+
+// BaseURL / Secret 变化即重置发现状态，避免展示旧目标的模型列表
+watch(() => [form.base_url, form.secret_ref_id], resetDiscovery)
+watch(dialogVisible, (visible) => { if (!visible) resetDiscovery() })
+
+/** 错误原因明示：错误码 + 后端分类文案（禁止「连接失败」一句糊过去） */
+function discoverErrorText(e: unknown): string {
+  if (e instanceof ApiError) return `[${e.code}] ${e.message}`
+  return errorMessage(e)
+}
+
+async function loadModels(): Promise<void> {
+  const baseUrl = form.base_url.trim()
+  if (!baseUrl || discovering.value) return
+  const seq = ++discoverSeq
+  discovering.value = true
+  discoverStatus.value = 'loading'
+  discoverError.value = ''
+  discoverInfo.value = ''
+  discoveredModels.value = []
+  // 模式选择：编辑已存预设且 BaseURL/Secret 未变 → preset_id（复用已存密文，
+  // 规避「Secret 只写不读回」限制）；否则 base_url + secret_ref_id（留空=无密钥本地模型）
+  const preset = editing.value
+  const unchanged = preset !== null && baseUrl === preset.base_url && form.secret_ref_id === (preset.secret_ref_id ?? '')
+  const body: ProviderDiscoverModelsInput = unchanged && preset
+    ? { preset_id: preset.id }
+    : { base_url: baseUrl, secret_ref_id: form.secret_ref_id || null }
+  if (form.timeout_ms >= LIMITS.TIMEOUT_MS_MIN && form.timeout_ms <= LIMITS.TIMEOUT_MS_MAX)
+    body.timeout_ms = form.timeout_ms
+  try {
+    const result = await providersApi.discoverModels(body)
+    if (seq !== discoverSeq) return
+    discoveredModels.value = result.models ?? []
+    if (discoveredModels.value.length === 0) {
+      discoverStatus.value = 'empty'
+    } else {
+      discoverStatus.value = 'success'
+      const mode = AUTH_MODE_LABEL[result.auth_mode] ?? result.auth_mode
+      discoverInfo.value = `已加载 ${result.count ?? discoveredModels.value.length} 个模型（鉴权方式：${mode}）`
+    }
+  } catch (e) {
+    if (seq !== discoverSeq) return
+    discoverStatus.value = 'error'
+    discoverError.value = discoverErrorText(e)
+  } finally {
+    if (seq === discoverSeq) discovering.value = false
+  }
+}
+
+/** 列表「测试」：preset_id 模式连接验证（承接原 M-10 禁用按钮） */
+const testingId = ref<string | null>(null)
+async function testConnection(row: ProviderPreset): Promise<void> {
+  if (testingId.value) return
+  testingId.value = row.id
+  try {
+    const result = await providersApi.discoverModels({ preset_id: row.id })
+    ElMessage.success(`连接成功：发现 ${result.count ?? result.models?.length ?? 0} 个模型（${row.name}）`)
+  } catch (e) {
+    ElMessage.error(`连接失败：${discoverErrorText(e)}`)
+  } finally {
+    testingId.value = null
+  }
 }
 
 function buildInput(): ProviderPresetInput | null {
@@ -271,9 +364,15 @@ async function remove(row: ProviderPreset): Promise<void> {
         </el-table-column>
         <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
-            <el-tooltip content="后端能力未就绪：连接验证端点未实现（M-10），暂不可用" placement="top">
-              <span><el-button link type="primary" disabled>测试</el-button></span>
-            </el-tooltip>
+            <el-button
+              link
+              type="primary"
+              :loading="testingId === (row as ProviderPreset).id"
+              :disabled="testingId !== null && testingId !== (row as ProviderPreset).id"
+              @click="testConnection((row as ProviderPreset))"
+            >
+测试
+</el-button>
             <el-button v-if="canEdit" link type="primary" @click="openEdit((row as ProviderPreset))">编辑</el-button>
             <el-button v-if="canEdit" link type="danger" @click="remove((row as ProviderPreset))">删除</el-button>
           </template>
@@ -301,7 +400,33 @@ async function remove(row: ProviderPreset): Promise<void> {
           <el-input v-model="form.base_url" :placeholder="PROVIDER_BASE_URL_PLACEHOLDER" />
         </el-form-item>
         <el-form-item label="模型 ID" required :error="formErrors.model_id">
-          <el-input v-model="form.model_id" placeholder="例如 qwen-flash" maxlength="200" />
+          <div class="fa-model-discover">
+            <el-select
+              v-model="form.model_id"
+              filterable
+              allow-create
+              default-first-option
+              :loading="discovering"
+              placeholder="从发现的模型中选择，或直接输入模型 ID 后回车"
+              style="width: 100%"
+            >
+              <el-option v-for="m in discoveredModels" :key="m.id" :label="m.id" :value="m.id" />
+            </el-select>
+            <el-button
+              type="primary"
+              plain
+              :loading="discovering"
+              :disabled="!form.base_url.trim()"
+              @click="loadModels"
+            >
+连接并加载模型列表
+</el-button>
+            <div v-if="discoverStatus === 'loading'" class="fa-muted">正在连接上游并加载模型列表…</div>
+            <div v-else-if="discoverStatus === 'error'" class="fa-discover-error">加载失败：{{ discoverError }}</div>
+            <div v-else-if="discoverStatus === 'empty'" class="fa-discover-warning">上游返回空模型列表，请手动输入模型 ID</div>
+            <div v-else-if="discoverStatus === 'success'" class="fa-discover-success">{{ discoverInfo }}</div>
+            <div v-else class="fa-muted">填好 Base URL 与密钥（本地模型可留空）后点击连接上游加载可选模型；也支持手动输入</div>
+          </div>
         </el-form-item>
         <el-form-item label="API 类型">
           <el-select v-model="form.provider_kind" style="width: 200px">
@@ -358,3 +483,36 @@ async function remove(row: ProviderPreset): Promise<void> {
     </el-dialog>
   </div>
 </template>
+
+<style scoped lang="scss">
+/* CR-003 模型发现：下拉 + 连接按钮 + 状态行（状态色走主题变量，浅色主题对比度达标） */
+.fa-model-discover {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+
+  .el-button {
+    align-self: flex-start;
+  }
+}
+
+.fa-discover-error {
+  color: var(--fa-danger);
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.fa-discover-warning {
+  color: var(--fa-warning);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.fa-discover-success {
+  color: var(--fa-success);
+  font-size: 12px;
+  line-height: 1.5;
+}
+</style>

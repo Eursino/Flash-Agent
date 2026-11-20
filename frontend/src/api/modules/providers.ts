@@ -1,6 +1,6 @@
-/** Provider 预设 API（§7.3）—— :test-connection 仍未实现（M-10），显式降级；
- * 连接发现走 CR-003 新端点 discover-models（PV-005）。 */
-import { apiDelete, apiGet, apiList, apiPatch, apiPost, CapabilityUnavailableError } from '../client'
+/** Provider 预设 API（§7.3）—— 连接验证/模型发现统一走 CR-003 新端点
+ * discover-models（PV-005）；旧 :test-connection 缺口（M-10）由该端点承接。 */
+import { apiDelete, apiGet, apiList, apiPatch, apiPost } from '../client'
 import type {
   PageQuery,
   ProviderDiscoverModelsInput,
@@ -22,9 +22,4 @@ export const providersApi = {
    * 失败由后端分类：400 鉴权/参数、502 网络/不兼容/上游错误、504 超时。 */
   discoverModels: (body: ProviderDiscoverModelsInput) =>
     apiPost<ProviderModelsResult>('/provider-presets/discover-models', body),
-  /** [NOT_IMPLEMENTED] 后端无 :test-connection —— 显式降级（M-10）；
-   * 连接验证交互请改用 discoverModels（preset_id 模式）。 */
-  testConnection: async (_id: string): Promise<never> => {
-    throw new CapabilityUnavailableError('Provider 连接验证 :test-connection')
-  },
 }

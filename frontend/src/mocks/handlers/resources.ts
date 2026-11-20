@@ -5,7 +5,8 @@
  *  - ProviderPresetOut/McpServerOut/ChannelOut 无 etag/health/connection_status/secret_name（B-09 由 secret_configured 推导）。
  *  - SecretOut（B-06）：configured/fingerprint，无 masked_value/bindings；请求字段为 value；绑定独立 /secret-bindings。
  *  - 路由：mcp discover 为 /discover（斜杠）、secret rotate 为 /rotate（斜杠）、reveal/rekey 为冒号、node enrollment 为 /enrollment。
- * 后端缺口（不假装实现，模块已降级 M-10）：provider test-connection、mcp 工具级 test。
+ * 后端缺口（不假装实现，模块已降级 M-10）：mcp 工具级 test。
+ * provider 连接验证已由 CR-003 discover-models（PV-005）承接，不再依赖 :test-connection。
  */
 import { http } from 'msw'
 import type {
@@ -19,13 +20,16 @@ import type {
   CreateRuntimeRequest,
   CreateSecretBindingRequest,
   CreateSecretRequest,
+  DiscoveredModel,
   McpServerInput,
   McpServerPatch,
   McpTool,
+  ProviderDiscoverModelsInput,
   ProviderPresetInput,
   RotateSecretRequest,
 } from '@/api/types'
 import {
+  LIMITS,
   validateAllowedTools,
   validateChannelForm,
   validateMcpForm,
@@ -36,7 +40,7 @@ import {
 } from '@/utils/validation'
 import { hasRuntimeScope } from '@/utils/permissions'
 import { registerEnrollmentToken } from './device'
-import { API, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
+import { API, auditFailure, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import {
   artifacts,
   canaries,
@@ -55,6 +59,14 @@ import {
   sha256Hex,
   uuid,
 } from '../db'
+
+/** CR-003 模拟上游模型目录：形状镜像 Mock LLM GET /v1/models 的 data 条目
+ * （id/created/owned_by）；id 与种子 Provider 的 model_id 对应。 */
+const MOCK_DISCOVERED_MODELS: DiscoveredModel[] = [
+  { id: 'mock-qwen-max', created: 1700000000, owned_by: 'mock' },
+  { id: 'mock-qwen-plus', created: 1700000000, owned_by: 'mock' },
+  { id: 'mock-gpt-4o', created: 1700000000, owned_by: 'mock' },
+]
 
 /** 配置 body 为自由 dict（仅 runner/provider/tools 为约定段），引用检查以序列化包含判断（mock 启发式）。 */
 function bodyReferences(body: ConfigBody, id: string): boolean {
@@ -492,6 +504,125 @@ export const resourceHandlers = [
     providers.push(preset)
     auditSuccess(ctx, 'provider.create', 'provider', preset.id, {}, preset.name)
     return ok(preset, ctx.requestId)
+  })),
+
+  // --- CR-003（PV-005）：Provider 模型发现 ------------------------------------------
+  // 镜像后端 routes/resources.py::discover_provider_models + _resolve_discovery_target
+  // + services/provider_discovery.py：
+  //  - 请求校验（pydantic → 400 VALIDATION_ERROR）、目标/凭据互斥、preset/secret 解析；
+  //  - 错误分类：400 鉴权/参数、502 网络/不兼容/上游错误、504 超时（错误码与文案同后端）；
+  //  - 成功/失败均审计 provider.preset.discover_models（detail 无任何密钥材料）。
+  // 权限镜像 require_any(providers:write, configs:write)：mock 角色矩阵中仅 system_admin
+  // 有 providers:write 且其同时有 configs:write，故 guarded('configs:write') 等价。
+  // MSW 无法真实外呼：上游结果按 hostname 场景标记确定性模拟（标记名与 Mock LLM
+  // ?scenario= 同名，供演示失败路径）；其余校验/解析/信封/审计与真实后端同构。
+  http.post(`${API}/provider-presets/discover-models`, guarded('configs:write', async (ctx, { request }) => {
+    const body = (await request.json()) as ProviderDiscoverModelsInput
+    const auditTarget = (typeof body.preset_id === 'string' && body.preset_id.trim()) || 'inline'
+    const failDiscover = (status: number, code: string, message: string, details?: Record<string, unknown>): Response => {
+      auditFailure(ctx, 'provider.preset.discover_models', 'provider_preset', auditTarget, { error_code: code, http_status: status })
+      return fail(status, code, message, details)
+    }
+
+    // 1) schema 级校验（镜像 pydantic：maxLength/integer/range → 400 VALIDATION_ERROR）
+    const fields: Array<{ loc: string[]; type: string; msg: string }> = []
+    const strField = (v: unknown, name: string, max: number): string => {
+      if (v == null) return ''
+      if (typeof v !== 'string') {
+        fields.push({ loc: ['body', name], type: 'string_type', msg: 'Input should be a valid string' })
+        return ''
+      }
+      if (v.length > max)
+        fields.push({ loc: ['body', name], type: 'string_too_long', msg: `String should have at most ${max} characters` })
+      return v
+    }
+    const apiKey = strField(body.api_key, 'api_key', 8192)
+    let baseUrl = strField(body.base_url, 'base_url', 500).trim()
+    const presetId = strField(body.preset_id, 'preset_id', 64).trim()
+    const secretRefId = strField(body.secret_ref_id, 'secret_ref_id', 64).trim()
+    let timeoutMs = 5000 // DEFAULT_DISCOVERY_TIMEOUT_MS（后端 settings.provider_discovery_timeout_ms）
+    if (body.timeout_ms != null) {
+      if (!Number.isInteger(body.timeout_ms)) {
+        fields.push({ loc: ['body', 'timeout_ms'], type: 'int_parsing', msg: 'Input should be a valid integer, unable to parse string as an integer' })
+      } else if (body.timeout_ms < LIMITS.TIMEOUT_MS_MIN || body.timeout_ms > LIMITS.TIMEOUT_MS_MAX) {
+        const low = body.timeout_ms < LIMITS.TIMEOUT_MS_MIN
+        fields.push({
+          loc: ['body', 'timeout_ms'],
+          type: low ? 'greater_than_equal' : 'less_than_equal',
+          msg: `Input should be ${low ? 'greater than or equal to 1000' : 'less than or equal to 600000'}`,
+        })
+      } else {
+        timeoutMs = body.timeout_ms
+      }
+    }
+    if (fields.length > 0) return failDiscover(400, 'VALIDATION_ERROR', '请求参数校验失败', { fields })
+
+    // 2) 目标/凭据解析（镜像 _resolve_discovery_target）
+    if (presetId && baseUrl) return failDiscover(400, 'DISCOVERY_TARGET_CONFLICT', 'preset_id 与 base_url 只能二选一（preset 已含 Base URL）')
+    if (!presetId && !baseUrl) return failDiscover(400, 'DISCOVERY_TARGET_REQUIRED', '必须提供 base_url 或 preset_id 之一')
+    if (apiKey && secretRefId) return failDiscover(400, 'DISCOVERY_CREDENTIAL_CONFLICT', 'api_key 与 secret_ref_id 只能二选一')
+    let presetSecretRef: string | null = null
+    if (presetId) {
+      const preset = providers.find((p) => p.id === presetId)
+      if (!preset) return failDiscover(404, 'PROVIDER_NOT_FOUND', '模型预设不存在')
+      baseUrl = preset.base_url
+      presetSecretRef = preset.secret_ref_id ?? null
+    }
+
+    // 3) URL 校验（镜像 resource_service._validate_url：http(s)、无内嵌凭据、去尾斜杠）
+    let parsed: URL
+    try {
+      parsed = new URL(baseUrl)
+    } catch {
+      return failDiscover(400, 'INVALID_URL', 'base_url 必须是 http(s) URL')
+    }
+    if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.host)
+      return failDiscover(400, 'INVALID_URL', 'base_url 必须是 http(s) URL')
+    if (parsed.username || parsed.password)
+      return failDiscover(400, 'INVALID_URL', 'base_url 不允许内嵌用户名/密码，请使用 secret_ref_id')
+    baseUrl = baseUrl.replace(/\/+$/, '')
+
+    // 4) 凭据模式（inline / secret_ref / preset_secret_ref / none）
+    let authMode: 'none' | 'inline' | 'secret_ref' | 'preset_secret_ref'
+    if (apiKey) {
+      authMode = 'inline'
+    } else {
+      const ref = secretRefId || presetSecretRef
+      if (ref) {
+        if (!secrets.some((s) => s.id === ref)) return failDiscover(400, 'SECRET_NOT_FOUND', 'secret_ref_id 指向的密钥不存在')
+        authMode = secretRefId ? 'secret_ref' : 'preset_secret_ref'
+      } else {
+        authMode = 'none'
+      }
+    }
+
+    // 5) 上游模拟（hostname 场景标记 → 后端错误分类；无标记 → 成功目录）
+    const host = parsed.hostname.toLowerCase()
+    const url = `${baseUrl}/models`
+    if (host.includes('error-401'))
+      return failDiscover(400, 'PROVIDER_DISCOVERY_UNAUTHORIZED', '上游拒绝了鉴权（HTTP 401）：请检查 API Key 是否正确或是否被吊销')
+    if (host.includes('error-404'))
+      return failDiscover(502, 'PROVIDER_DISCOVERY_INCOMPATIBLE', '上游没有 /models 端点（HTTP 404）：请确认 Base URL 是否包含正确的版本段（如 /v1）')
+    if (host.includes('error-500'))
+      return failDiscover(502, 'PROVIDER_DISCOVERY_UPSTREAM_ERROR', '上游返回 HTTP 500：请查看上游服务日志')
+    if (host.includes('not-json'))
+      return failDiscover(502, 'PROVIDER_DISCOVERY_INCOMPATIBLE', '上游返回的不是 JSON（可能不是 OpenAI 兼容端点）')
+    if (host.includes('incompatible'))
+      return failDiscover(502, 'PROVIDER_DISCOVERY_INCOMPATIBLE', `上游响应缺少 data 数组（${url}），可能不是 OpenAI 兼容端点`)
+    if (host.includes('empty'))
+      return failDiscover(502, 'PROVIDER_DISCOVERY_INCOMPATIBLE', `上游未返回任何可用 model id（${url}）`)
+    if (host.includes('timeout'))
+      return failDiscover(504, 'PROVIDER_DISCOVERY_TIMEOUT', `上游 ${url} 在 ${timeoutMs}ms 内没有响应，请检查服务负载或调大超时`)
+    if (host.includes('unreachable'))
+      return failDiscover(502, 'PROVIDER_DISCOVERY_NETWORK_ERROR', `无法连接上游 ${url}（ConnectError）：请检查 Base URL、网络与代理设置`)
+    const models = MOCK_DISCOVERED_MODELS
+    auditSuccess(ctx, 'provider.preset.discover_models', 'provider_preset', auditTarget, {
+      base_url: baseUrl, auth_mode: authMode, model_count: models.length, upstream_status: 200,
+    })
+    return ok({
+      base_url: baseUrl, preset_id: presetId || null, auth_mode: authMode,
+      models, count: models.length, upstream_status: 200,
+    }, ctx.requestId)
   })),
 
   http.patch(`${API}/provider-presets/:id`, guarded('configs:write', async (ctx, { request, params }) => {
