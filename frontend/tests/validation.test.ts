@@ -114,22 +114,25 @@ describe('Provider 字段校验', () => {
   })
 })
 
+/** 完整规范 options（BUG-001：openapi-typescript 将带默认值字段生成为必填） */
+const BASE_OPTIONS: NonNullable<ProviderPresetInput['options']> = {
+  timeout_ms: 30000,
+  max_tokens: 4096,
+  temperature: 0.7,
+  context_window_tokens: 32768,
+  stream: true,
+  enable_thinking: false,
+  reasoning_effort: 'none',
+  extra_params: {},
+}
+
 function providerInput(overrides: Partial<ProviderPresetInput> = {}): ProviderPresetInput {
   return {
     name: 'mock-provider',
     base_url: 'https://mock.local/v1',
     model_id: 'mock-model',
     provider_kind: 'openai_compatible',
-    options: {
-      timeout_ms: 30000,
-      max_tokens: 4096,
-      temperature: 0.7,
-      context_window_tokens: 32768,
-      stream: true,
-      enable_thinking: false,
-      reasoning_effort: 'none',
-      extra_params: {},
-    },
+    options: { ...BASE_OPTIONS },
     secret_ref_id: null,
     ...overrides,
   }
@@ -141,17 +144,17 @@ describe('validateProviderForm（整体）', () => {
   })
   it('max_tokens 大于 context_window 报错', () => {
     const input = providerInput()
-    // options 为可选自由 dict（ProviderPresetCreate）：整体替换而非假定存在
-    input.options = { ...input.options, max_tokens: 65536 }
+    // options 一等字段（BUG-001）：基于完整规范 options 整体替换
+    input.options = { ...BASE_OPTIONS, max_tokens: 65536 }
     const errors = validateProviderForm(input)
     expect(errors.max_tokens).toBeTruthy()
   })
   it('max_tokens 契约上限 131072（BUG-001 契约对齐）', () => {
     const ok = providerInput()
-    ok.options = { ...ok.options, context_window_tokens: 1048576, max_tokens: 131072 }
+    ok.options = { ...BASE_OPTIONS, context_window_tokens: 1048576, max_tokens: 131072 }
     expect(validateProviderForm(ok)).toEqual({})
     const bad = providerInput()
-    bad.options = { ...bad.options, context_window_tokens: 1048576, max_tokens: 131073 }
+    bad.options = { ...BASE_OPTIONS, context_window_tokens: 1048576, max_tokens: 131073 }
     expect(validateProviderForm(bad).max_tokens).toBeTruthy()
   })
   it('无密钥 Provider 合法（CR-001：secret_ref_id 留空）', () => {

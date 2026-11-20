@@ -11,10 +11,16 @@ import { errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
 import { configVersionDisplay } from '@/utils/stateMachine'
 import { shortSha } from '@/utils/format'
-import { num } from '@/utils/validation'
+import { num, str } from '@/utils/validation'
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { ConfigBody, ConfigVersion, ProviderPreset, ValidateResult } from '@/api/types'
+
+/** 自由 dict 安全取值：非法/缺失回退默认值（0 为合法数值，不能用 || 兜底） */
+function optNum(v: unknown, d: number): number {
+  const n = num(v)
+  return Number.isNaN(n) ? d : n
+}
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -171,8 +177,28 @@ async function save(): Promise<void> {
       contextWindow.value !== num(providerPreset.value.options.context_window_tokens)
     ) {
       try {
+        const o = providerPreset.value.options
+        const effort = str(o.reasoning_effort)
+        const vendor = str(o.vendor)
         providerPreset.value = await providersApi.update(providerPreset.value.id, {
-          options: { ...providerPreset.value.options, context_window_tokens: contextWindow.value },
+          // BUG-001 契约对齐：options 一等字段且后端 PATCH 整体替换（不合并），
+          // 必须携带完整规范 options（现值 + 默认兜底）；openapi-typescript 将带默认值
+          // 字段生成为必填，仅展开自由 dict 无法通过类型检查。
+          options: {
+            context_window_tokens: contextWindow.value,
+            timeout_ms: optNum(o.timeout_ms, 120000),
+            max_tokens: optNum(o.max_tokens, 4096),
+            temperature: optNum(o.temperature, 0.2),
+            stream: typeof o.stream === 'boolean' ? o.stream : true,
+            enable_thinking: typeof o.enable_thinking === 'boolean' ? o.enable_thinking : false,
+            reasoning_effort: effort === 'low' || effort === 'medium' || effort === 'high' ? effort : 'none',
+            // 契约裸 object 生成 Record<string, never> 过严：断言回实际值域（同 ProviderView）
+            extra_params: (o.extra_params ?? {}) as Record<string, never>,
+            ...(vendor === 'llama_cpp' || vendor === 'vllm' || vendor === 'strata' ||
+            vendor === 'openai_compatible' || vendor === 'generic'
+              ? { vendor }
+              : {}),
+          },
         })
       } catch (pe) {
         ElMessage.warning(`配置已保存，但 Provider 上下文窗口同步失败：${errorMessage(pe)}`)

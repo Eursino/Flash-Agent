@@ -166,7 +166,9 @@ function buildInput(): ProviderPresetInput | null {
       stream: form.stream,
       enable_thinking: form.enable_thinking,
       reasoning_effort: form.reasoning_effort,
-      extra_params: extraParams,
+      // extra_params 契约为裸 object（PV-004 白名单自由 dict）：openapi-typescript 生成
+      // Record<string, never> 过严，此处断言回实际值域（值仅限标量，上方已逐键校验）
+      extra_params: extraParams as Record<string, never>,
     },
   }
   const errors = validateProviderForm(input)

@@ -170,6 +170,16 @@ export type ProviderPreset = S['ProviderPresetOut']
 /** [WIRE] 创建预设（ProviderPresetCreate） */
 export type ProviderPresetInput = S['ProviderPresetCreate']
 
+/** [WIRE] 模型发现请求（ProviderDiscoverModelsRequest，CR-003）：
+ * 未保存 base_url + api_key/secret_ref_id，或已存 preset_id；两组互斥（后端 400 裁决） */
+export type ProviderDiscoverModelsInput = S['ProviderDiscoverModelsRequest']
+
+/** [WIRE] 模型发现结果（ProviderModelsOut）：auth_mode none/inline/secret_ref/preset_secret_ref */
+export type ProviderModelsResult = S['ProviderModelsOut']
+
+/** [WIRE] 上游模型条目（DiscoveredModel）：id 必有，created/owned_by 可空 */
+export type DiscoveredModel = S['DiscoveredModel']
+
 /** [FE] options.reasoning_effort 展示枚举（自由 dict 内的约定键） */
 export type ReasoningEffort = 'low' | 'medium' | 'high'
 

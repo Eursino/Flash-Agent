@@ -166,8 +166,8 @@ export function validateProviderForm(input: ProviderPresetInput): Record<string,
   if (urlErr) errors.base_url = urlErr
   const modelErr = validateModelId(input.model_id)
   if (modelErr) errors.model_id = modelErr
-  // options 为契约自由 dict，安全取值后校验（M-05 类型对齐）
-  const opts = input.options ?? {}
+  // options 为契约一等字段（BUG-001），读取仍安全取值（历史行可能缺键/别名键）
+  const opts: Record<string, unknown> = input.options ?? {}
   const cw = num(opts.context_window_tokens)
   const cwErr = validateContextWindow(cw)
   if (cwErr) errors.context_window_tokens = cwErr

@@ -717,6 +717,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/provider-presets/discover-models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 连接上游并加载模型 ID 列表（PV-005 / CR-003） */
+        post: operations["discover_provider_models_api_v1_provider_presets_discover_models_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/provider-presets/{preset_id}": {
         parameters: {
             query?: never;
@@ -1864,6 +1881,12 @@ export interface components {
             /** Request Id */
             request_id: string;
         };
+        /** DataEnvelope[ProviderModelsOut] */
+        DataEnvelope_ProviderModelsOut_: {
+            data: components["schemas"]["ProviderModelsOut"];
+            /** Request Id */
+            request_id: string;
+        };
         /** DataEnvelope[ProviderPresetOut] */
         DataEnvelope_ProviderPresetOut_: {
             data: components["schemas"]["ProviderPresetOut"];
@@ -1968,6 +1991,15 @@ export interface components {
             left: string;
             /** Right */
             right: string;
+        };
+        /** DiscoveredModel */
+        DiscoveredModel: {
+            /** Created */
+            created?: number | null;
+            /** Id */
+            id: string;
+            /** Owned By */
+            owned_by?: string | null;
         };
         /** DriftCorrectionRequest */
         DriftCorrectionRequest: {
@@ -2626,6 +2658,61 @@ export interface components {
             /** Name */
             name?: string | null;
         };
+        /**
+         * ProviderDiscoverModelsRequest
+         * @description 发现请求：未保存的 ``base_url`` + 密钥，或已存 ``preset_id``（复用其 Base URL/密钥）。
+         */
+        ProviderDiscoverModelsRequest: {
+            /**
+             * Api Key
+             * @description 一次性 inline 密钥：只用于本次上游请求，不落库、不写日志、不回显
+             */
+            api_key?: string | null;
+            /**
+             * Base Url
+             * @description 未保存场景的 Base URL（含版本段，如 http://llm:8000/v1）
+             */
+            base_url?: string | null;
+            /**
+             * Preset Id
+             * @description 已存 Provider Preset，复用其 base_url 与 secret_ref
+             */
+            preset_id?: string | null;
+            /**
+             * Secret Ref Id
+             * @description 已存密钥引用；缺省表示无密钥（本地模型）
+             */
+            secret_ref_id?: string | null;
+            /**
+             * Timeout Ms
+             * @description 上游请求超时（毫秒）；缺省用服务端配置
+             */
+            timeout_ms?: number | null;
+        };
+        /** ProviderModelsOut */
+        ProviderModelsOut: {
+            /**
+             * Auth Mode
+             * @enum {string}
+             */
+            auth_mode: "none" | "inline" | "secret_ref" | "preset_secret_ref";
+            /** Base Url */
+            base_url: string;
+            /**
+             * Count
+             * @default 0
+             */
+            count: number;
+            /** Models */
+            models?: components["schemas"]["DiscoveredModel"][];
+            /** Preset Id */
+            preset_id?: string | null;
+            /**
+             * Upstream Status
+             * @default 200
+             */
+            upstream_status: number;
+        };
         /** ProviderPresetCreate */
         ProviderPresetCreate: {
             /** Base Url */
@@ -2634,8 +2721,38 @@ export interface components {
             model_id: string;
             /** Name */
             name: string;
-            /** Options */
+            /**
+             * Options
+             * @description PV-003 标准配置项（一等字段）；PV-004 额外透传参数放进 extra_params 白名单。
+             */
             options?: {
+                /**
+                 * @description 上下文窗口（tokens），2048~1048576（CR-002 上限 1M）
+                 * @default 32768
+                 */
+                context_window_tokens: number;
+                enable_thinking?: boolean;
+                /** @description PV-004 白名单额外透传参数；受管字段一律拒绝 */
+                extra_params?: Record<string, never>;
+                /** @default 1024 */
+                max_tokens: number;
+                /** @enum {string} */
+                reasoning_effort?: "none" | "low" | "medium" | "high";
+                /** @default true */
+                stream: boolean;
+                /** @default 0.2 */
+                temperature: number;
+                /**
+                 * @description 上游请求超时（毫秒），1000~600000
+                 * @default 120000
+                 */
+                timeout_ms: number;
+                /**
+                 * @description 供应商；省略则按 base_url/model_id 自动推断
+                 * @enum {string}
+                 */
+                vendor?: "llama_cpp" | "vllm" | "strata" | "openai_compatible" | "generic";
+            } & {
                 [key: string]: unknown;
             };
             /**
@@ -2689,8 +2806,38 @@ export interface components {
             model_id?: string | null;
             /** Name */
             name?: string | null;
-            /** Options */
+            /**
+             * Options
+             * @description PV-003 标准配置项（一等字段）；PV-004 额外透传参数放进 extra_params 白名单。
+             */
             options?: {
+                /**
+                 * @description 上下文窗口（tokens），2048~1048576（CR-002 上限 1M）
+                 * @default 32768
+                 */
+                context_window_tokens: number;
+                enable_thinking?: boolean;
+                /** @description PV-004 白名单额外透传参数；受管字段一律拒绝 */
+                extra_params?: Record<string, never>;
+                /** @default 1024 */
+                max_tokens: number;
+                /** @enum {string} */
+                reasoning_effort?: "none" | "low" | "medium" | "high";
+                /** @default true */
+                stream: boolean;
+                /** @default 0.2 */
+                temperature: number;
+                /**
+                 * @description 上游请求超时（毫秒），1000~600000
+                 * @default 120000
+                 */
+                timeout_ms: number;
+                /**
+                 * @description 供应商；省略则按 base_url/model_id 自动推断
+                 * @enum {string}
+                 */
+                vendor?: "llama_cpp" | "vllm" | "strata" | "openai_compatible" | "generic";
+            } | {
                 [key: string]: unknown;
             } | null;
             /** Provider Kind */
@@ -4779,6 +4926,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataEnvelope_ProviderPresetOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discover_provider_models_api_v1_provider_presets_discover_models_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderDiscoverModelsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_ProviderModelsOut_"];
                 };
             };
             /** @description Validation Error */
