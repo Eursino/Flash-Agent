@@ -6,6 +6,14 @@ from typing import Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from shared.protocols.providers import (
+    CONTEXT_WINDOW_TOKENS_DEFAULT,
+    CONTEXT_WINDOW_TOKENS_RANGE,
+    TIMEOUT_MS_DEFAULT,
+    TIMEOUT_MS_RANGE,
+    VENDORS,
+)
+
 T = TypeVar("T")
 
 
@@ -529,12 +537,59 @@ class ProviderPresetOut(BaseModel):
     updated_at: str
 
 
+# BUG-001 / PV-003：ProviderPreset 标准配置项为**一等字段**，契约里显式列出字段名与
+# 取值范围（与 ``shared.protocols.providers`` 的常量同源）。服务端仍是校验权威：
+# 未知键 → 400 INVALID_PROVIDER_OPTION（错误信息会回列支持的标准配置项）。
+# 历史别名 ``context_window`` / ``timeout_seconds`` 仅作为入参兼容接受，
+# 不写入响应，也不在契约中声明为可用字段。
+PROVIDER_OPTIONS_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "description": "PV-003 标准配置项（一等字段）；PV-004 额外透传参数放进 extra_params 白名单。",
+    "properties": {
+        "vendor": {
+            "type": "string",
+            "enum": list(VENDORS),
+            "description": "供应商；省略则按 base_url/model_id 自动推断",
+        },
+        "context_window_tokens": {
+            "type": "integer",
+            "minimum": CONTEXT_WINDOW_TOKENS_RANGE[0],
+            "maximum": CONTEXT_WINDOW_TOKENS_RANGE[1],
+            "default": CONTEXT_WINDOW_TOKENS_DEFAULT,
+            "description": "上下文窗口（tokens），2048~1048576（CR-002 上限 1M）",
+        },
+        "timeout_ms": {
+            "type": "integer",
+            "minimum": TIMEOUT_MS_RANGE[0],
+            "maximum": TIMEOUT_MS_RANGE[1],
+            "default": TIMEOUT_MS_DEFAULT,
+            "description": "上游请求超时（毫秒），1000~600000",
+        },
+        "max_tokens": {"type": "integer", "minimum": 1, "maximum": 131072, "default": 1024},
+        "temperature": {"type": "number", "minimum": 0, "maximum": 2, "default": 0.2},
+        "stream": {"type": "boolean", "default": True},
+        "enable_thinking": {"type": "boolean"},
+        "reasoning_effort": {
+            "type": "string",
+            "enum": ["none", "low", "medium", "high"],
+        },
+        "extra_params": {
+            "type": "object",
+            "description": "PV-004 白名单额外透传参数；受管字段一律拒绝",
+        },
+    },
+}
+
+
 class ProviderPresetCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     base_url: str = Field(min_length=1, max_length=500)
     model_id: str = Field(min_length=1, max_length=200)
     provider_kind: Literal["openai_compatible", "custom_adapter"] = "openai_compatible"
-    options: dict[str, Any] = Field(default_factory=dict)
+    options: dict[str, Any] = Field(
+        default_factory=dict, json_schema_extra=PROVIDER_OPTIONS_JSON_SCHEMA
+    )
+    # CR-001：Provider 允许无密钥（本地模型）——secret_ref_id 可省略/为 null
     secret_ref_id: str | None = Field(default=None, max_length=64)
 
 
@@ -543,7 +598,9 @@ class ProviderPresetPatch(BaseModel):
     base_url: str | None = Field(default=None, min_length=1, max_length=500)
     model_id: str | None = Field(default=None, min_length=1, max_length=200)
     provider_kind: Literal["openai_compatible", "custom_adapter"] | None = None
-    options: dict[str, Any] | None = None
+    options: dict[str, Any] | None = Field(
+        default=None, json_schema_extra=PROVIDER_OPTIONS_JSON_SCHEMA
+    )
     secret_ref_id: str | None = Field(default=None, max_length=64)
 
 

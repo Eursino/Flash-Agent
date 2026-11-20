@@ -28,7 +28,15 @@ from sqlalchemy.orm import Session
 from console.api.errors import ApiError
 from console.db.models import Channel, McpServer, Profile, ProfileArtifact, ProviderPreset, Secret
 from shared.protocols.providers import (
+    CONTEXT_WINDOW_TOKENS_DEFAULT,
+    CONTEXT_WINDOW_TOKENS_RANGE,
+    OPTION_CONTEXT_WINDOW_TOKENS,
+    OPTION_TIMEOUT_MS,
+    PROVIDER_OPTION_FIELDS,
+    TIMEOUT_MS_DEFAULT,
+    TIMEOUT_MS_RANGE,
     ProviderSpecError,
+    canonicalize_provider_options,
     capabilities_matrix,
     detect_vendor,
     normalize_vendor,
@@ -263,12 +271,10 @@ def artifact_payload(artifact: ProfileArtifact, *, include_body: bool = True) ->
 # ---------------------------------------------------------------------------
 # Provider Preset
 # ---------------------------------------------------------------------------
-_PROVIDER_OPTION_KEYS = frozenset(
-    {
-        "vendor", "timeout_seconds", "max_tokens", "temperature", "context_window",
-        "stream", "enable_thinking", "reasoning_effort", "extra_params",
-    }
-)
+# BUG-001 / PV-003：ProviderPreset 的标准配置项是**一等字段**，不是 PV-004 额外透传参数。
+# 规范名与取值范围在 ``shared.protocols.providers`` 单一定义（Console 校验 + OpenAPI 同源）。
+_PROVIDER_OPTION_KEYS = frozenset(PROVIDER_OPTION_FIELDS)
+
 
 
 def _validate_url(value: str, field: str) -> str:
@@ -292,10 +298,19 @@ def validate_provider_options(
     db: Session, *, base_url: str, model_id: str, provider_kind: str,
     options: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    options = dict(options or {})
+    # BUG-001：先把 PV-003 标准字段的历史别名（context_window / timeout_seconds）
+    # 归一为规范名，再做白名单校验 —— 这两个字段属于一等配置项，绝不能被当作
+    # PV-004「额外透传参数」拒绝。
+    try:
+        options, _aliases = canonicalize_provider_options(options)
+    except ProviderSpecError as exc:
+        raise ApiError(400, "INVALID_PROVIDER_OPTION", str(exc)) from exc
     unknown = set(options) - set(_PROVIDER_OPTION_KEYS)
     if unknown:
-        raise ApiError(400, "INVALID_PROVIDER_OPTION", f"未知选项: {sorted(unknown)}")
+        raise ApiError(
+            400, "INVALID_PROVIDER_OPTION",
+            f"未知选项: {sorted(unknown)}；支持的标准配置项: {sorted(_PROVIDER_OPTION_KEYS)}",
+        )
     vendor = normalize_vendor(
         options.get("vendor") or detect_vendor(base_url=base_url, model=model_id)
     )
@@ -311,10 +326,14 @@ def validate_provider_options(
             raise ApiError(400, "INVALID_PROVIDER_OPTION", f"{key} 必须在 {low}~{high}")
         cleaned[key] = parsed
 
-    _range("timeout_seconds", float, 1, 600, 30.0)
+    _range(OPTION_TIMEOUT_MS, int, *TIMEOUT_MS_RANGE, TIMEOUT_MS_DEFAULT)
     _range("max_tokens", int, 1, 131072, 1024)
     _range("temperature", float, 0.0, 2.0, 0.2)
-    _range("context_window", int, 1024, 1048576, 32768)
+    # CR-002：2048~1048576（1M）
+    _range(
+        OPTION_CONTEXT_WINDOW_TOKENS, int, *CONTEXT_WINDOW_TOKENS_RANGE,
+        CONTEXT_WINDOW_TOKENS_DEFAULT,
+    )
     cleaned["stream"] = bool(options.get("stream", True))
     if "enable_thinking" in options and options["enable_thinking"] is not None:
         cleaned["enable_thinking"] = bool(options["enable_thinking"])
@@ -375,7 +394,12 @@ def update_provider_preset(db: Session, preset: ProviderPreset, **changes: Any) 
 
 
 def provider_payload(preset: ProviderPreset) -> dict[str, Any]:
-    options = json_load(preset.options_json, {})
+    # 历史行可能存的是别名键（context_window/timeout_seconds）：读路径同样归一，
+    # 保证对外契约只暴露 PV-003 规范字段。
+    try:
+        options, _aliases = canonicalize_provider_options(json_load(preset.options_json, {}))
+    except ProviderSpecError:
+        options = json_load(preset.options_json, {})
     return {
         "id": preset.id, "name": preset.name, "base_url": preset.base_url,
         "model_id": preset.model_id, "provider_kind": preset.provider_kind,

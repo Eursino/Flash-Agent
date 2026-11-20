@@ -147,8 +147,83 @@ _DETECT_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
+# ---------------------------------------------------------------------------
+# PV-003：ProviderPreset 一等配置字段（Console 校验与 OpenAPI 契约的单一来源）
+# ---------------------------------------------------------------------------
+#: 规范字段名（需求 §6.4 / PV-003）。写入与对外返回只能是这些键。
+OPTION_VENDOR = "vendor"
+OPTION_CONTEXT_WINDOW_TOKENS = "context_window_tokens"
+OPTION_TIMEOUT_MS = "timeout_ms"
+OPTION_MAX_TOKENS = "max_tokens"
+OPTION_TEMPERATURE = "temperature"
+OPTION_STREAM = "stream"
+OPTION_ENABLE_THINKING = "enable_thinking"
+OPTION_REASONING_EFFORT = "reasoning_effort"
+OPTION_EXTRA_PARAMS = "extra_params"
+
+#: 规范字段集合（PV-003 标准配置项 + PV-004 白名单额外参数容器）
+PROVIDER_OPTION_FIELDS: tuple[str, ...] = (
+    OPTION_VENDOR,
+    OPTION_CONTEXT_WINDOW_TOKENS,
+    OPTION_TIMEOUT_MS,
+    OPTION_MAX_TOKENS,
+    OPTION_TEMPERATURE,
+    OPTION_STREAM,
+    OPTION_ENABLE_THINKING,
+    OPTION_REASONING_EFFORT,
+    OPTION_EXTRA_PARAMS,
+)
+
+#: 历史字段名 → 规范名。仅用于**入参**与历史数据读取兼容，不出现在对外契约里。
+#: BUG-001 的根因就是这两项被当成 PV-004「额外透传参数」判成未知选项。
+OPTION_ALIASES: dict[str, str] = {
+    "context_window": OPTION_CONTEXT_WINDOW_TOKENS,
+    "timeout_seconds": OPTION_TIMEOUT_MS,
+}
+
+#: CR-002：上下文窗口 2048~1048576（1M）
+CONTEXT_WINDOW_TOKENS_RANGE: tuple[int, int] = (2048, 1048576)
+CONTEXT_WINDOW_TOKENS_DEFAULT = 32768
+#: 超时 1s~10min（毫秒）
+TIMEOUT_MS_RANGE: tuple[int, int] = (1000, 600000)
+TIMEOUT_MS_DEFAULT = 120000
+
+_ALIAS_TO_MS = frozenset({OPTION_TIMEOUT_MS})
+
+
 class ProviderSpecError(ValueError):
     """参数不合规（映射为 400）。"""
+
+
+def canonicalize_provider_options(
+    options: dict[str, Any] | None,
+) -> tuple[dict[str, Any], list[str]]:
+    """把 ProviderPreset options 归一为规范字段名。
+
+    返回 ``(规范化后的 options, 实际用到的别名列表)``：
+
+    - ``context_window`` → ``context_window_tokens``；
+    - ``timeout_seconds`` → ``timeout_ms``（秒 → 毫秒）；
+    - 同一语义同时给出别名与规范名且取值不一致时抛 :class:`ProviderSpecError`，
+      避免静默采用其中一个（例如 30 秒 与 120000 毫秒并存）。
+    """
+    normalized: dict[str, Any] = {}
+    aliases_used: list[str] = []
+    for key, value in dict(options or {}).items():
+        canonical = OPTION_ALIASES.get(key, key)
+        if key != canonical:
+            aliases_used.append(key)
+            if canonical in _ALIAS_TO_MS and isinstance(value, (int, float)) and not isinstance(
+                value, bool
+            ):
+                value = int(round(float(value) * 1000))
+        if canonical in normalized and normalized[canonical] != value:
+            raise ProviderSpecError(
+                f"{key} 与规范字段 {canonical} 取值冲突（{value!r} != {normalized[canonical]!r}）"
+            )
+        normalized[canonical] = value
+    return normalized, aliases_used
+
 
 
 def normalize_vendor(value: str | None) -> str:
