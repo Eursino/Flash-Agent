@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
-from console.db.models import Secret, SecretBinding
+from console.db.models import Channel, McpServer, ProviderPreset, Secret, SecretBinding
 from console.security import secretbox
 from console.security.secretbox import SecretDecryptError, SecretKeyUnavailable
 
@@ -129,6 +129,29 @@ def rekey_all(db: Session) -> dict[str, Any]:
     return {"rekeyed": rotated, "skipped": skipped, "key_version": target_version}
 
 
+def secret_referrers(db: Session, secret_id: str) -> list[dict[str, str]]:
+    """列出直接引用该密钥的资源（MINOR-06）。
+
+    这些 FK 都是 ``ondelete="SET NULL"``：删除密钥会**静默解绑**，Provider 此后的
+    ``discover-models`` 会降级成 ``auth_mode=none``，需要鉴权的上游直接 401。
+    所以删除前显式检查，不做静默降级。
+    """
+    references: list[dict[str, str]] = []
+    for model, resource_type in (
+        (ProviderPreset, "provider"),
+        (McpServer, "mcp"),
+        (Channel, "channel"),
+    ):
+        rows = db.execute(
+            select(model.id, model.name).where(model.secret_ref_id == secret_id)
+        ).all()
+        references.extend(
+            {"resource_type": resource_type, "resource_id": resource_id, "name": name}
+            for resource_id, name in rows
+        )
+    return references
+
+
 def delete_secret(db: Session, secret_id: str) -> None:
     secret = db.get(Secret, secret_id)
     if secret is None:
@@ -142,6 +165,14 @@ def delete_secret(db: Session, secret_id: str) -> None:
             "SECRET_IN_USE",
             "密钥仍被资源绑定，先解除绑定再删除",
             details={"bindings": len(bindings)},
+        )
+    references = secret_referrers(db, secret_id)
+    if references:
+        raise ApiError(
+            409,
+            "SECRET_IN_USE",
+            "密钥仍被 Provider / MCP / 通道引用，先解除引用再删除",
+            details={"references": references, "references_count": len(references)},
         )
     db.delete(secret)
     db.flush()

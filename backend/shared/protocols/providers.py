@@ -208,6 +208,9 @@ def canonicalize_provider_options(
       避免静默采用其中一个（例如 30 秒 与 120000 毫秒并存）。
     """
     normalized: dict[str, Any] = {}
+    # MINOR-07：记录每个规范键来自哪个原始键名，冲突文案才能定位到底哪两个键打架
+    # （否则别名与规范名同时给出时，文案会把两个键写成同一个名字）。
+    origin: dict[str, str] = {}
     aliases_used: list[str] = []
     for key, value in dict(options or {}).items():
         canonical = OPTION_ALIASES.get(key, key)
@@ -219,9 +222,11 @@ def canonicalize_provider_options(
                 value = int(round(float(value) * 1000))
         if canonical in normalized and normalized[canonical] != value:
             raise ProviderSpecError(
-                f"{key} 与规范字段 {canonical} 取值冲突（{value!r} != {normalized[canonical]!r}）"
+                f"{key!r} 与 {origin[canonical]!r} 归一后同为 {canonical}，"
+                f"取值冲突（{value!r} != {normalized[canonical]!r}）"
             )
         normalized[canonical] = value
+        origin[canonical] = key
     return normalized, aliases_used
 
 

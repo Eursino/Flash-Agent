@@ -14,12 +14,14 @@ Console 代表前端代理调用上游 OpenAI 兼容 ``GET {base_url}/models``�
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
 import httpx
 
 from console.api.errors import ApiError
+from console.services.url_policy import validate_outbound_url
 from shared.protocols.providers import TIMEOUT_MS_RANGE
 
 logger = logging.getLogger("flashagent.console")
@@ -87,6 +89,48 @@ def _parse_models(payload: Any, url: str) -> list[dict[str, Any]]:
     return models
 
 
+def _raise_for_upstream_status(status: int, url: str) -> None:
+    """把上游 HTTP 状态分类成可执行的错误码（在读取正文之前判定）。"""
+    # MINOR-04：3xx 单独分类——Console 明确不跟随重定向（SSRF 收敛），
+    # 提示必须说明「请直接填写最终 Base URL」，而不是落到"不是 JSON"。
+    if 300 <= status < 400:
+        raise ApiError(
+            502, "PROVIDER_DISCOVERY_UPSTREAM_ERROR",
+            f"上游返回重定向（HTTP {status}），Console 不跟随重定向，"
+            f"请直接填写最终 Base URL（当前请求 {url}）",
+        )
+    if status in {401, 403}:
+        raise ApiError(
+            400, "PROVIDER_DISCOVERY_UNAUTHORIZED",
+            f"上游拒绝了鉴权（HTTP {status}）：请检查 API Key 是否正确或是否被吊销",
+        )
+    if status == 404:
+        raise ApiError(
+            502, "PROVIDER_DISCOVERY_INCOMPATIBLE",
+            f"上游没有 /models 端点（HTTP 404）：请确认 Base URL 是否包含正确的版本段（如 /v1）",
+        )
+    if status >= 400:
+        raise ApiError(
+            502, "PROVIDER_DISCOVERY_UPSTREAM_ERROR",
+            f"上游返回 HTTP {status}：请查看上游服务日志",
+        )
+
+
+def _read_limited_body(response: httpx.Response, url: str) -> bytes:
+    """流式读取正文并累加计数：超过 ``MAX_RESPONSE_BYTES`` 立刻停止，不占满内存。"""
+    chunks: list[bytes] = []
+    total = 0
+    for chunk in response.iter_bytes():
+        total += len(chunk)
+        if total > MAX_RESPONSE_BYTES:
+            raise ApiError(
+                502, "PROVIDER_DISCOVERY_INCOMPATIBLE",
+                f"上游响应超过 {MAX_RESPONSE_BYTES} 字节，疑似不是模型清单（{url}）",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def discover_models(
     *,
     base_url: str,
@@ -104,6 +148,8 @@ def discover_models(
         raise ApiError(
             400, "INVALID_PROVIDER_OPTION", f"timeout_ms 必须在 {low}~{high}"
         )
+    # 出站前再校验一次：写入路径已校验，但历史行/直连调用方可能带 query、元数据地址
+    base_url = validate_outbound_url(base_url, "base_url")
     url = models_endpoint(base_url)
     headers = {"Accept": "application/json"}
     if api_key:
@@ -117,7 +163,14 @@ def discover_models(
             follow_redirects=False,
             limits=httpx.Limits(max_connections=2, max_keepalive_connections=0),
         ) as client:
-            response = client.get(url, headers=headers)
+            # MINOR-03：边下边计数，超限立刻停止读取（不再先把整个响应体读进内存）；
+            # 状态码在读取正文前判定，错误响应体不需要下载。
+            with client.stream("GET", url, headers=headers) as response:
+                status = response.status_code
+                _raise_for_upstream_status(status, url)
+                raw = _read_limited_body(response, url)
+    except ApiError:
+        raise
     except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ProxyError, httpx.NetworkError) as exc:
         raise _network_error(url, exc) from exc
     except httpx.TimeoutException as exc:
@@ -130,31 +183,8 @@ def discover_models(
     except httpx.HTTPError as exc:  # 兜底：仍归为网络层问题，不泄漏内部细节
         raise _network_error(url, exc) from exc
 
-    status = response.status_code
-    if status in {401, 403}:
-        raise ApiError(
-            400, "PROVIDER_DISCOVERY_UNAUTHORIZED",
-            f"上游拒绝了鉴权（HTTP {status}）：请检查 API Key 是否正确或是否被吊销",
-        )
-    if status == 404:
-        raise ApiError(
-            502, "PROVIDER_DISCOVERY_INCOMPATIBLE",
-            f"上游没有 /models 端点（HTTP 404）：请确认 Base URL 是否包含正确的版本段（如 /v1）",
-        )
-    if status >= 400:
-        raise ApiError(
-            502, "PROVIDER_DISCOVERY_UPSTREAM_ERROR",
-            f"上游返回 HTTP {status}：请查看上游服务日志",
-        )
-
-    raw = response.content or b""
-    if len(raw) > MAX_RESPONSE_BYTES:
-        raise ApiError(
-            502, "PROVIDER_DISCOVERY_INCOMPATIBLE",
-            f"上游响应超过 {MAX_RESPONSE_BYTES} 字节，疑似不是模型清单",
-        )
     try:
-        payload = response.json()
+        payload = json.loads(raw)
     except ValueError as exc:
         raise ApiError(
             502, "PROVIDER_DISCOVERY_INCOMPATIBLE",
