@@ -17,6 +17,7 @@ export const operationsApi = {
   createForNode: async (_nodeId: string, _body: CreateOperationRequest, _opts?: RequestOptions): Promise<never> => {
     throw new CapabilityUnavailableError('Node 级操作 /nodes/{id}/operations')
   },
-  reconcile: (id: string, opts?: RequestOptions) =>
-    apiPost<Operation>(`/operations/${id}/reconcile`, undefined, opts),
+  // R3-m2：原 reconcile（POST /operations/{id}/reconcile）为契约内端点，但视图 0 调用
+  // 且 Mock 无 handler（演示时必 404）——按审查建议删除（同 N-m4 先例）；
+  // 需要时按 docs/contracts/openapi.json 重建并同步补 Mock handler。
 }

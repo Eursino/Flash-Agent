@@ -12,11 +12,12 @@
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { ref } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
-import { apiList, apiListAll, MAX_PAGE_SIZE } from '@/api/client'
+import { ApiError, apiList, apiListAll, http as httpClient, MAX_PAGE_SIZE } from '@/api/client'
 import { matchContractPath } from '@/api/contract'
 import { profilesApi } from '@/api/modules/profiles'
 import { paginate } from '@/mocks/helpers'
@@ -166,5 +167,99 @@ describe('N-M2 runtime-groups members handler 已注册', () => {
     const text = readFileSync(`${SRC}/mocks/handlers/resources.ts`, 'utf8')
     expect(text).toContain('http.post(`${API}/runtime-groups/:id/members`')
     expect(text).toContain('http.delete(`${API}/runtime-groups/:id/members`')
+  })
+})
+
+describe('R3-m1 page_size 运行期值域护栏（拦截器断言，覆盖静态扫描盲区）', () => {
+  // 第 3 轮变异测试实证：静态扫描只识别字面量，page_size: bigPage.value（ref(250)）
+  // 逃逸且 14/14 全绿。运行期护栏在拦截器层断言，任何赋值形态都逃不掉。
+  it('间接赋值盲区复现：page_size=ref(250).value 直连 http → 400 VALIDATION_ERROR', async () => {
+    const bigPage = ref(250)
+    const err = (await httpClient
+      .get('/runtimes', { params: { page_size: bigPage.value } })
+      .catch((e: unknown) => e)) as ApiError
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err.status).toBe(400)
+    expect(err.code).toBe('VALIDATION_ERROR')
+    expect(err.message).toBe('请求参数校验失败')
+  })
+
+  it('apiList 路径不受影响：ref(250) 仍被先行截断到 100（B-12 语义保持）', async () => {
+    let seen = ''
+    server.use(
+      http.get('*/api/v1/runtimes', ({ request }) => {
+        seen = new URL(request.url).searchParams.get('page_size') ?? ''
+        return HttpResponse.json({ items: [], total: 0, page: 1, page_size: 100, request_id: 'r' })
+      }),
+    )
+    const bigPage = ref(250)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await apiList('/runtimes', { page_size: bigPage.value })
+    expect(seen).toBe('100')
+    warn.mockRestore()
+  })
+
+  it.each([101, 200, 0, -1, 1.5])('直连 http page_size=%s → 400 VALIDATION_ERROR（镜像后端）', async (v) => {
+    const err = (await httpClient
+      .get('/runtimes', { params: { page_size: v } })
+      .catch((e: unknown) => e)) as ApiError
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err.status).toBe(400)
+    expect(err.code).toBe('VALIDATION_ERROR')
+  })
+
+  it('边界内 page_size=100 正常放行（请求真实到达 handler）', async () => {
+    let reached = false
+    server.use(
+      http.get('*/api/v1/runtimes', () => {
+        reached = true
+        return HttpResponse.json({ items: [], total: 0, page: 1, page_size: 100, request_id: 'r' })
+      }),
+    )
+    await httpClient.get('/runtimes', { params: { page_size: 100 } })
+    expect(reached).toBe(true)
+  })
+
+  it('不携带 page_size 的请求不受护栏影响', async () => {
+    let reached = false
+    server.use(
+      http.get('*/api/v1/runtimes', () => {
+        reached = true
+        return HttpResponse.json({ items: [], total: 0, page: 1, page_size: 20, request_id: 'r' })
+      }),
+    )
+    await httpClient.get('/runtimes', { params: { keyword: 'fin' } })
+    expect(reached).toBe(true)
+  })
+})
+
+describe('R3-m3 profilesApi.artifacts 合成 Page 的 page_size 语义', () => {
+  function artifactsHandler(total: number) {
+    const all = Array.from({ length: total }, (_, i) => ({ id: `a-${i}`, version_no: i + 1 }))
+    return http.get('*/api/v1/profiles/:pid/artifacts', ({ request }) => {
+      const u = new URL(request.url)
+      const page = Number(u.searchParams.get('page') ?? 1)
+      const size = Number(u.searchParams.get('page_size') ?? 20)
+      const start = (page - 1) * size
+      return HttpResponse.json({
+        items: all.slice(start, start + size), total, page, page_size: size, request_id: 'r',
+      })
+    })
+  }
+
+  it('空列表：page_size 固定 100（不再是 0）', async () => {
+    server.use(artifactsHandler(0))
+    const page = await profilesApi.artifacts('p1')
+    expect(page.items).toHaveLength(0)
+    expect(page.total).toBe(0)
+    expect(page.page_size).toBe(MAX_PAGE_SIZE)
+  })
+
+  it('超过单页容量（150 条）：page_size 固定 100（不再是 150），items 全量取回', async () => {
+    server.use(artifactsHandler(150))
+    const page = await profilesApi.artifacts('p1')
+    expect(page.items).toHaveLength(150)
+    expect(page.total).toBe(150)
+    expect(page.page_size).toBe(MAX_PAGE_SIZE)
   })
 })

@@ -9,13 +9,11 @@ import type {
   EffectiveConfig,
   EnrollmentCreated,
   GroupCanaryRequest,
-  GroupPublishRequest,
   MetricSample,
   RuntimeConfigDiff,
   RuntimeGroup,
   RuntimeInfo,
   RuntimeQuery,
-  RuntimeState,
 } from '../types'
 
 export const runtimesApi = {
@@ -31,8 +29,10 @@ export const runtimesApi = {
   remove: (id: string) => apiDelete<{ ok: boolean }>(`/runtimes/${id}`),
   /** 一次性注册 Token（POST /runtimes/{id}/enrollment，CM-001） */
   createEnrollment: (id: string) => apiPost<EnrollmentCreated>(`/runtimes/${id}/enrollment`),
-  state: (id: string) => apiGet<RuntimeState>(`/runtimes/${id}/state`),
-  upgradeReadiness: (id: string) => apiGet<Record<string, unknown>>(`/runtimes/${id}/upgrade-readiness`),
+  // R3-m2：原 state（GET /runtimes/{id}/state）与 upgradeReadiness
+  // （GET /runtimes/{id}/upgrade-readiness）为契约内端点，但全视图 0 调用且 Mock 无
+  // handler（演示时必 404）——按审查建议删除（同 N-m4 先例）；需要时按
+  // docs/contracts/openapi.json 重建并同步补 Mock handler。
   metrics: (id: string, query: { page?: number; page_size?: number } = {}) =>
     apiList<MetricSample>(`/runtimes/${id}/metrics`, { ...query }),
   configDiff: (id: string, query: { left?: string; right?: string } = {}) =>
@@ -46,7 +46,7 @@ export const runtimesApi = {
       apiList<RuntimeGroup>('/runtime-groups', { page_size: 100, ...query }),
     /** 全量分组（B-12：下拉引用，按契约上限 100 逐页取完） */
     listAll: () => apiListAll<RuntimeGroup>('/runtime-groups'),
-    get: (id: string) => apiGet<RuntimeGroup>(`/runtime-groups/${id}`),
+    // R3-m2：原 get（GET /runtime-groups/{id}）视图 0 调用且 Mock 无 handler，已删除
     create: (body: CreateRuntimeGroupRequest) => apiPost<RuntimeGroup>('/runtime-groups', body),
     remove: (id: string) => apiDelete<{ ok: boolean }>(`/runtime-groups/${id}`),
     addMembers: (id: string, runtimeIds: string[]) =>
@@ -56,8 +56,8 @@ export const runtimesApi = {
       apiDelete<Record<string, unknown>>(`/runtime-groups/${id}/members`, undefined, {
         runtime_ids: runtimeIds,
       }),
-    publish: (id: string, body: GroupPublishRequest) =>
-      apiPost<Record<string, unknown>>(`/runtime-groups/${id}/publish`, body),
+    // R3-m2：原 publish（POST /runtime-groups/{id}/publish）视图 0 调用且 Mock 无
+    // handler，已删除；需要时按 openapi.json 重建并同步补 Mock handler。
     canary: (id: string, body: GroupCanaryRequest) =>
       apiPost<Canary>(`/runtime-groups/${id}/canary`, body),
   },

@@ -120,12 +120,49 @@ export const http = axios.create({
 
 const SAFE_METHODS = ['get', 'head', 'options']
 
+/**
+ * R3-m1：page_size 运行期值域护栏。
+ * 静态扫描（tests/contractParams.test.ts）只识别字面量 page_size: <数字>，
+ * 间接赋值（如 page_size: bigPage.value，ref(250)）会逃逸——第 3 轮变异测试实证。
+ * 故在拦截器层断言：任何携带 page_size 的请求必须为 1..MAX_PAGE_SIZE 的整数，
+ * 违例抛出与真实后端同形的 400 VALIDATION_ERROR（后端本就会拒绝，客户端提前失败）。
+ * apiList 已先行截断超限值（B-12），本护栏兜底直连 http 调用与间接变量路径。
+ */
+function assertPageSize(params: unknown): void {
+  if (!params || typeof params !== 'object' || Array.isArray(params)) return
+  const v = (params as Record<string, unknown>).page_size
+  if (v === undefined || v === null) return
+  const n = typeof v === 'number' ? v : Number(v)
+  if (Number.isInteger(n) && n >= 1 && n <= MAX_PAGE_SIZE) return
+  const type = !Number.isInteger(n)
+    ? 'int_parsing'
+    : n > MAX_PAGE_SIZE
+      ? 'less_than_equal'
+      : 'greater_than_equal'
+  const msg = !Number.isInteger(n)
+    ? 'Input should be a valid integer, unable to parse string as an integer'
+    : n > MAX_PAGE_SIZE
+      ? `Input should be less than or equal to ${MAX_PAGE_SIZE}`
+      : 'Input should be greater than or equal to 1'
+  throw new ApiError(
+    400,
+    {
+      code: 'VALIDATION_ERROR',
+      message: '请求参数校验失败',
+      details: { fields: [{ loc: ['query', 'page_size'], type, msg }] },
+    },
+    '',
+  )
+}
+
 http.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const method = (config.method ?? 'get').toLowerCase()
   // M-03 契约漂移护栏：dev/test 下校验 method+path 必须命中 openapi.json
   if (contractGuardEnabled() && config.url) {
     assertContract(method, config.url)
   }
+  // R3-m1 值域护栏：常开（镜像后端 400；apiList 路径已预先截断，不受影响）
+  assertPageSize(config.params)
   if (!SAFE_METHODS.includes(method)) {
     const token = getCsrfToken()
     if (token) config.headers.set('X-CSRF-Token', token)

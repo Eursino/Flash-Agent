@@ -6,7 +6,7 @@
  *   draft→published，重复发布已发布版本幂等（刷新 published_at）；
  *   旧实现误用 /profile-artifacts/{id}:publish（契约不存在 → 真实后端 405）
  */
-import { apiDelete, apiGet, apiList, apiListAll, apiPatch, apiPost } from '../client'
+import { apiDelete, apiGet, apiList, apiListAll, apiPatch, apiPost, MAX_PAGE_SIZE } from '../client'
 import type { Page, PageQuery, Profile, ProfileArtifact } from '../types'
 
 export interface ProfileQuery extends PageQuery {
@@ -28,10 +28,12 @@ export const profilesApi = {
   /**
    * artifact 版本列表（B-12）：按契约上限 page_size=100 全量分页取回所有版本，
    * 避免单页截断；返回聚合 Page 形状保持调用方兼容。
+   * R3-m3：合成 Page 的 page_size 固定为 MAX_PAGE_SIZE（契约语义=单页容量上限），
+   * 不再用 items.length（可能 0 或 >100，与契约 page_size 语义不符）。
    */
   artifacts: async (profileId: string, query: ArtifactQuery = {}): Promise<Page<ProfileArtifact>> => {
     const items = await apiListAll<ProfileArtifact>(`/profiles/${profileId}/artifacts`, { ...query })
-    return { items, total: items.length, page: 1, page_size: items.length }
+    return { items, total: items.length, page: 1, page_size: MAX_PAGE_SIZE }
   },
   getArtifact: (id: string) => apiGet<ProfileArtifact>(`/profile-artifacts/${id}`),
   createArtifact: (profileId: string, body: Record<string, unknown>) =>

@@ -15,7 +15,7 @@
 import { setActivePinia, createPinia } from 'pinia'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { setupServer } from 'msw/node'
-import { ApiError, apiGet, apiList, apiListAll, apiPost, http } from '@/api/client'
+import { apiGet, apiList, apiListAll, apiPost, http } from '@/api/client'
 import { authHandlers } from '@/mocks/handlers/auth'
 import { resourceHandlers } from '@/mocks/handlers/resources'
 import { configHandlers } from '@/mocks/handlers/config'
@@ -106,13 +106,12 @@ describe('R3-M1 Mock 模式列表渲染数据链路（真实 handlers × 真实 
     expect(p100.page_size).toBe(100)
   })
 
-  it('Mock 镜像契约上限：绕过 apiList 直接请求 page_size=101 → 400 VALIDATION_ERROR', async () => {
-    const err = (await http
-      .get('/runtimes', { params: { page_size: 101 } })
-      .catch((e: unknown) => e)) as ApiError
-    expect(err).toBeInstanceOf(ApiError)
-    expect(err.status).toBe(400)
-    expect(err.code).toBe('VALIDATION_ERROR')
+  it('apiList 超限截断在 Mock 模式端到端可用（page_size=200 → 实际请求 100，列表有数据）', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const page = await apiList<RuntimeInfo>('/runtimes', { page: 1, page_size: 200 })
+    expect(page.page_size).toBe(100)
+    expect(page.items.length).toBeGreaterThan(0)
+    warn.mockRestore()
   })
 
   it('单资源端点仍为 {data} 信封（ok() 语义不变，详情类页面不受影响）', async () => {
