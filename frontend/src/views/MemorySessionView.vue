@@ -284,7 +284,7 @@ onMounted(loadVersions)
             <template #header>上下文预算（16K / 32K 提示）</template>
             <el-form label-width="150px" :disabled="!canEdit">
               <el-form-item label="上下文窗口">
-                <el-input-number v-model="contextWindow" :min="2048" :max="262144" :step="1024" />
+                <el-input-number v-model="contextWindow" :min="2048" :max="1048576" :step="1024" />
               </el-form-item>
               <el-form-item label="快捷预算">
                 <el-button :type="contextWindow === 16384 ? 'primary' : 'default'" @click="applyBudgetPreset(16384)">16K 预算</el-button>

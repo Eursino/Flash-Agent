@@ -16,11 +16,13 @@ export const LIMITS = {
   PROVIDER_NAME_MAX: 100,
   MODEL_ID_MAX: 200,
   CONTEXT_WINDOW_MIN: 2048,
-  CONTEXT_WINDOW_MAX: 262144,
+  /** CR-002：上限 262144 → 1048576（1M），与后端 ProviderPreset options 契约一致 */
+  CONTEXT_WINDOW_MAX: 1048576,
   TIMEOUT_MS_MIN: 1000,
   TIMEOUT_MS_MAX: 600000,
   MAX_TOKENS_MIN: 1,
-  MAX_TOKENS_MAX: 262144,
+  /** 契约对齐：后端 options.max_tokens 上限 131072（原前端 262144 宽于契约） */
+  MAX_TOKENS_MAX: 131072,
   TEMPERATURE_MIN: 0,
   TEMPERATURE_MAX: 2,
   MAX_MODEL_CALLS_MIN: 1,
@@ -38,8 +40,8 @@ export const LIMITS = {
   MCP_CONNECT_TIMEOUT_MAX: 60000,
   MCP_CALL_TIMEOUT_MIN: 100,
   MCP_CALL_TIMEOUT_MAX: 300000,
-  SECRET_MIN: 8,
-  SECRET_MAX: 4096,
+  /** CR-001：密钥无最小长度限制（后端 MIN_SECRET_LENGTH=1，空值 400 SECRET_VALUE_REQUIRED） */
+  SECRET_MAX: 8192,
   ACK_MESSAGE_MAX: 200,
   WECOM_IDENTITY_PATTERN: /^[A-Za-z0-9_\-.@]{1,64}$/,
 } as const
@@ -330,7 +332,7 @@ export function validateChannelForm(
 
 export function validateSecretValue(value: string): string | null {
   if (!value || !value.trim()) return 'Secret 值不能为空'
-  if (value.length < LIMITS.SECRET_MIN) return `Secret 至少 ${LIMITS.SECRET_MIN} 个字符`
+  // CR-001：无最小长度限制（1 字符合法）；无密钥本地模型不创建 Secret，Provider 不绑定即可
   if (value.length > LIMITS.SECRET_MAX) return `Secret 不能超过 ${LIMITS.SECRET_MAX} 个字符`
   return null
 }

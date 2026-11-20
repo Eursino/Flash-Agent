@@ -90,11 +90,12 @@ describe('Provider 字段校验', () => {
     expect(validateModelId('m'.repeat(200))).toBeNull()
     expect(validateModelId('m'.repeat(201))).not.toBeNull()
   })
-  it('context_window_tokens 2048~262144 整数', () => {
+  it('context_window_tokens 2048~1048576 整数（CR-002 上限 1M）', () => {
     expect(validateContextWindow(2048)).toBeNull()
     expect(validateContextWindow(262144)).toBeNull()
+    expect(validateContextWindow(1048576)).toBeNull()
     expect(validateContextWindow(2047)).not.toBeNull()
-    expect(validateContextWindow(262145)).not.toBeNull()
+    expect(validateContextWindow(1048577)).not.toBeNull()
     expect(validateContextWindow(4096.5)).not.toBeNull()
   })
   it('timeout_ms 1000~600000', () => {
@@ -144,6 +145,17 @@ describe('validateProviderForm（整体）', () => {
     input.options = { ...input.options, max_tokens: 65536 }
     const errors = validateProviderForm(input)
     expect(errors.max_tokens).toBeTruthy()
+  })
+  it('max_tokens 契约上限 131072（BUG-001 契约对齐）', () => {
+    const ok = providerInput()
+    ok.options = { ...ok.options, context_window_tokens: 1048576, max_tokens: 131072 }
+    expect(validateProviderForm(ok)).toEqual({})
+    const bad = providerInput()
+    bad.options = { ...bad.options, context_window_tokens: 1048576, max_tokens: 131073 }
+    expect(validateProviderForm(bad).max_tokens).toBeTruthy()
+  })
+  it('无密钥 Provider 合法（CR-001：secret_ref_id 留空）', () => {
+    expect(validateProviderForm(providerInput({ secret_ref_id: null }))).toEqual({})
   })
   it('多字段错误按 path 汇总', () => {
     const errors = validateProviderForm(
@@ -341,16 +353,17 @@ describe('validateChannelForm（§6.4：禁止默认任意用户）', () => {
 
 // --- Secret / 登录 -------------------------------------------------------------------
 
-describe('validateSecretValue（§6.4：只写不读回，长度 8~4096）', () => {
-  it('合法值通过', () => {
-    expect(validateSecretValue('sk-mock-12345678')).toBeNull()
-    expect(validateSecretValue('x'.repeat(4096))).toBeNull()
+describe('validateSecretValue（SEC-004 只写不读回；CR-001 无最小长度，1~8192）', () => {
+  it('合法值通过（含 1 字符短密钥）', () => {
+    expect(validateSecretValue('***')).toBeNull()
+    expect(validateSecretValue('a')).toBeNull()
+    expect(validateSecretValue('short')).toBeNull()
+    expect(validateSecretValue('x'.repeat(8192))).toBeNull()
   })
-  it('空/过短/过长拒绝', () => {
+  it('空/超长拒绝（无最小长度限制）', () => {
     expect(validateSecretValue('')).not.toBeNull()
     expect(validateSecretValue('   ')).not.toBeNull()
-    expect(validateSecretValue('short')).not.toBeNull()
-    expect(validateSecretValue('x'.repeat(4097))).not.toBeNull()
+    expect(validateSecretValue('x'.repeat(8193))).not.toBeNull()
   })
   it('名称非空且 ≤100', () => {
     expect(validateSecretName('provider-key')).toBeNull()
@@ -382,7 +395,9 @@ describe('LIMITS 与需求 §6.4 对齐', () => {
     expect(LIMITS.MAX_TOOL_ROUNDS_MAX).toBe(10)
     expect(LIMITS.MAX_VISIBLE_TOOLS_MAX).toBe(50)
     expect(LIMITS.CONTEXT_WINDOW_MIN).toBe(2048)
-    expect(LIMITS.CONTEXT_WINDOW_MAX).toBe(262144)
+    expect(LIMITS.CONTEXT_WINDOW_MAX).toBe(1048576)
+    expect(LIMITS.MAX_TOKENS_MAX).toBe(131072)
+    expect(LIMITS.SECRET_MAX).toBe(8192)
     expect(LIMITS.RUNTIME_NAME_MAX).toBe(100)
     expect(LIMITS.MODEL_ID_MAX).toBe(200)
   })

@@ -249,9 +249,10 @@ async function remove(row: SecretMeta): Promise<void> {
           <el-input v-model="form.name" maxlength="100" placeholder="例如 qwen-api-key" />
         </el-form-item>
         <el-form-item label="密钥值" required>
-          <SecretValueInput v-model="form.value" placeholder="8 ~ 4096 字符" />
+          <SecretValueInput v-model="form.value" placeholder="1 ~ 8192 字符（无最小长度限制）" />
         </el-form-item>
       </el-form>
+      <el-alert type="info" :closable="false" title="无密钥的本地模型无需创建 Secret：在 Provider 表单将 API Key Secret 留空即可" style="margin-bottom: 12px" />
       <el-alert v-if="createError" type="error" :title="createError" :closable="false" />
       <template #footer>
         <el-button @click="createVisible = false">取消</el-button>
@@ -262,7 +263,7 @@ async function remove(row: SecretMeta): Promise<void> {
     <!-- 轮换 -->
     <el-dialog v-model="rotateVisible" :title="`轮换 Secret：${rotateTarget?.name ?? ''}`" width="520px" destroy-on-close>
       <el-alert type="info" :closable="false" title="只换不读回：无法查看旧值，输入新值后立即生效" style="margin-bottom: 12px" />
-      <SecretValueInput v-model="rotateValue" placeholder="新密钥值（8 ~ 4096 字符）" />
+      <SecretValueInput v-model="rotateValue" placeholder="新密钥值（1 ~ 8192 字符，无最小长度限制）" />
       <el-alert v-if="rotateError" type="error" :title="rotateError" :closable="false" style="margin-top: 12px" />
       <template #footer>
         <el-button @click="rotateVisible = false">取消</el-button>

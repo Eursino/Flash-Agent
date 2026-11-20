@@ -311,18 +311,19 @@ async function remove(row: ProviderPreset): Promise<void> {
           <el-select v-model="form.secret_ref_id" clearable placeholder="选择 Secret 引用" style="width: 100%">
             <el-option v-for="s in secrets" :key="s.id" :label="s.name" :value="s.id" />
           </el-select>
-          <div class="fa-muted">密钥在「Secret 管理」页写入；此处仅引用，不回显明文</div>
+          <div class="fa-muted">密钥在「Secret 管理」页写入；此处仅引用，不回显明文。无密钥的本地模型可留空（不选择 Secret）</div>
         </el-form-item>
         <el-form-item label="上下文窗口" :error="formErrors.context_window_tokens">
-          <el-input-number v-model="form.context_window_tokens" :min="2048" :max="262144" :step="1024" />
-          <span class="fa-muted" style="margin-left: 8px">2,048 ~ 262,144 tokens</span>
+          <el-input-number v-model="form.context_window_tokens" :min="2048" :max="1048576" :step="1024" />
+          <span class="fa-muted" style="margin-left: 8px">2,048 ~ 1,048,576 tokens</span>
         </el-form-item>
         <el-form-item label="请求超时" :error="formErrors.timeout_ms">
           <el-input-number v-model="form.timeout_ms" :min="1000" :max="600000" :step="1000" />
           <span class="fa-muted" style="margin-left: 8px">毫秒（1,000 ~ 600,000）</span>
         </el-form-item>
         <el-form-item label="最大输出 tokens" :error="formErrors.max_tokens">
-          <el-input-number v-model="form.max_tokens" :min="1" :max="262144" />
+          <el-input-number v-model="form.max_tokens" :min="1" :max="131072" />
+          <span class="fa-muted" style="margin-left: 8px">1 ~ 131,072</span>
         </el-form-item>
         <el-form-item label="Temperature" :error="formErrors.temperature">
           <el-input-number v-model="form.temperature" :min="0" :max="2" :step="0.1" :precision="2" />
