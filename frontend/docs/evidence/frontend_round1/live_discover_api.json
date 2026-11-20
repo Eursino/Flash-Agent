@@ -1,0 +1,442 @@
+{
+  "label": "frontend_round1_live_discover",
+  "generated_at": "2026-11-20T15:12:36Z",
+  "chain": "真实 uvicorn Console（Alembic SQLite）+ 真实 Mock LLM 多实例（httpx 真实 HTTP，非 mock 内部调用）",
+  "console": "http://127.0.0.1:48566",
+  "llm_ok": "http://127.0.0.1:51027/v1",
+  "llm_auth": "http://127.0.0.1:34146/v1",
+  "llm_empty": "http://127.0.0.1:52662/v1",
+  "all_ok": true,
+  "cases": [
+    {
+      "name": "discover_inline_no_key",
+      "ok": true,
+      "request": {
+        "base_url": "http://127.0.0.1:51027/v1",
+        "timeout_ms": 5000
+      },
+      "status": 200,
+      "expect_status": 200,
+      "expect_code": null,
+      "error_code": null,
+      "message": null,
+      "request_id": "177d44f37c084b7ca3ea5ea2f481a01c",
+      "data_summary": {
+        "auth_mode": "none",
+        "count": 3,
+        "base_url": "http://127.0.0.1:51027/v1",
+        "preset_id": null,
+        "upstream_status": 200,
+        "model_ids": [
+          "mock-small",
+          "local-ft-7b",
+          "mock-qwen-max"
+        ]
+      }
+    },
+    {
+      "name": "discover_inline_with_key",
+      "ok": true,
+      "request": {
+        "base_url": "http://127.0.0.1:34146/v1",
+        "api_key": "[REDACTED]"
+      },
+      "status": 200,
+      "expect_status": 200,
+      "expect_code": null,
+      "error_code": null,
+      "message": null,
+      "request_id": "c24dccbaae0b484fa8744516bbe49737",
+      "data_summary": {
+        "auth_mode": "inline",
+        "count": 2,
+        "base_url": "http://127.0.0.1:34146/v1",
+        "preset_id": null,
+        "upstream_status": 200,
+        "model_ids": [
+          "mock-small",
+          "secure-ft-13b"
+        ]
+      }
+    },
+    {
+      "name": "bug001_frontend_payload_create",
+      "ok": true,
+      "request": {
+        "name": "live-local-no-key",
+        "base_url": "http://127.0.0.1:51027/v1",
+        "model_id": "mock-small",
+        "provider_kind": "openai_compatible",
+        "secret_ref_id": null,
+        "options": {
+          "context_window_tokens": 32768,
+          "timeout_ms": 120000,
+          "max_tokens": 4096,
+          "temperature": 0.7,
+          "stream": true,
+          "enable_thinking": false,
+          "reasoning_effort": "none",
+          "extra_params": {}
+        }
+      },
+      "status": 201,
+      "expect_status": 201,
+      "expect_code": null,
+      "error_code": null,
+      "message": null,
+      "request_id": "7a64b580c16047d4861290d886db5acd",
+      "data_summary": {
+        "base_url": "http://127.0.0.1:51027/v1",
+        "secret_configured": false,
+        "id": "aad1554d-6850-4f61-862c-42f2988b31e3",
+        "name": "live-local-no-key",
+        "options": {
+          "vendor": "openai_compatible",
+          "timeout_ms": 120000,
+          "max_tokens": 4096,
+          "temperature": 0.7,
+          "context_window_tokens": 32768,
+          "stream": true,
+          "enable_thinking": false,
+          "reasoning_effort": "none",
+          "extra_params": {},
+          "capabilities": {
+            "vendor": "openai_compatible",
+            "label": "OpenAI 兼容通用端点",
+            "streaming": "verified",
+            "tool_calls": "verified",
+            "thinking_disable": "unsupported",
+            "reasoning_effort": "unverified",
+            "extra_params": [
+              "frequency_penalty",
+              "logit_bias",
+              "presence_penalty",
+              "reasoning_effort",
+              "response_format",
+              "seed",
+              "top_p"
+            ],
+            "notes": "通用端点不假设非标准字段"
+          }
+        }
+      }
+    },
+    {
+      "name": "discover_preset_no_key",
+      "ok": true,
+      "request": {
+        "preset_id": "aad1554d-6850-4f61-862c-42f2988b31e3"
+      },
+      "status": 200,
+      "expect_status": 200,
+      "expect_code": null,
+      "error_code": null,
+      "message": null,
+      "request_id": "1ebdab27042f404f970875a815eecb93",
+      "data_summary": {
+        "auth_mode": "none",
+        "count": 3,
+        "base_url": "http://127.0.0.1:51027/v1",
+        "preset_id": "aad1554d-6850-4f61-862c-42f2988b31e3",
+        "upstream_status": 200,
+        "model_ids": [
+          "mock-small",
+          "local-ft-7b",
+          "mock-qwen-max"
+        ]
+      }
+    },
+    {
+      "name": "cr001_one_char_secret",
+      "ok": true,
+      "request": {
+        "name": "live.short",
+        "value": "[REDACTED]"
+      },
+      "status": 201,
+      "expect_status": 201,
+      "expect_code": null,
+      "error_code": null,
+      "message": null,
+      "request_id": "fdceeeeeb0f0484d9f6b089d1eb917f7",
+      "data_summary": {
+        "id": "382068e8-95f7-40af-86bf-e93c85f338f5",
+        "name": "live.short"
+      }
+    },
+    {
+      "name": "secret_for_preset",
+      "ok": true,
+      "request": {
+        "name": "live.provider",
+        "value": "[REDACTED]"
+      },
+      "status": 201,
+      "expect_status": 201,
+      "expect_code": null,
+      "error_code": null,
+      "message": null,
+      "request_id": "e8c94df4bd724be9bfe29583f76883b5",
+      "data_summary": {
+        "id": "d60e2042-d858-463d-af90-02263aa4fe1a",
+        "name": "live.provider"
+      }
+    },
+    {
+      "name": "create_provider_with_secret",
+      "ok": true,
+      "request": {
+        "name": "live-with-secret",
+        "secret_ref_id": "d60e2042-d858-463d-af90-02263aa4fe1a"
+      },
+      "status": 201,
+      "expect_status": 201,
+      "expect_code": null,
+      "error_code": null,
+      "message": null,
+      "request_id": "f46a31dd37b7480cb73ee5e106ddf6fa",
+      "data_summary": {
+        "base_url": "http://127.0.0.1:34146/v1",
+        "secret_configured": true,
+        "id": "b39e88e6-940b-4c9f-a041-318a282d6159",
+        "name": "live-with-secret",
+        "options": {
+          "vendor": "openai_compatible",
+          "timeout_ms": 120000,
+          "max_tokens": 1024,
+          "temperature": 0.2,
+          "context_window_tokens": 32768,
+          "stream": true,
+          "extra_params": {},
+          "capabilities": {
+            "vendor": "openai_compatible",
+            "label": "OpenAI 兼容通用端点",
+            "streaming": "verified",
+            "tool_calls": "verified",
+            "thinking_disable": "unsupported",
+            "reasoning_effort": "unverified",
+            "extra_params": [
+              "frequency_penalty",
+              "logit_bias",
+              "presence_penalty",
+              "reasoning_effort",
+              "response_format",
+              "seed",
+              "top_p"
+            ],
+            "notes": "通用端点不假设非标准字段"
+          }
+        }
+      }
+    },
+    {
+      "name": "discover_preset_secret_ref",
+      "ok": true,
+      "request": {
+        "preset_id": "b39e88e6-940b-4c9f-a041-318a282d6159"
+      },
+      "status": 200,
+      "expect_status": 200,
+      "expect_code": null,
+      "error_code": null,
+      "message": null,
+      "request_id": "85f3aec5d1424e67b09e67f9b997da6d",
+      "data_summary": {
+        "auth_mode": "preset_secret_ref",
+        "count": 2,
+        "base_url": "http://127.0.0.1:34146/v1",
+        "preset_id": "b39e88e6-940b-4c9f-a041-318a282d6159",
+        "upstream_status": 200,
+        "model_ids": [
+          "mock-small",
+          "secure-ft-13b"
+        ]
+      }
+    },
+    {
+      "name": "cr002_1m_context",
+      "ok": true,
+      "request": {
+        "options": {
+          "context_window_tokens": 1048576
+        }
+      },
+      "status": 201,
+      "expect_status": 201,
+      "expect_code": null,
+      "error_code": null,
+      "message": null,
+      "request_id": "27b742d25b184aadb4e4cf8d180a7cec",
+      "data_summary": {
+        "base_url": "http://127.0.0.1:51027/v1",
+        "secret_configured": false,
+        "id": "ffd4bc79-daf4-4c81-b9e4-329596e9e215",
+        "name": "live-ctx-1m",
+        "options": {
+          "vendor": "openai_compatible",
+          "timeout_ms": 5000,
+          "max_tokens": 1024,
+          "temperature": 0.2,
+          "context_window_tokens": 1048576,
+          "stream": true,
+          "extra_params": {},
+          "capabilities": {
+            "vendor": "openai_compatible",
+            "label": "OpenAI 兼容通用端点",
+            "streaming": "verified",
+            "tool_calls": "verified",
+            "thinking_disable": "unsupported",
+            "reasoning_effort": "unverified",
+            "extra_params": [
+              "frequency_penalty",
+              "logit_bias",
+              "presence_penalty",
+              "reasoning_effort",
+              "response_format",
+              "seed",
+              "top_p"
+            ],
+            "notes": "通用端点不假设非标准字段"
+          }
+        }
+      }
+    },
+    {
+      "name": "discover_401_unauthorized",
+      "ok": true,
+      "request": {
+        "base_url": "http://127.0.0.1:34146/v1"
+      },
+      "status": 400,
+      "expect_status": 400,
+      "expect_code": "PROVIDER_DISCOVERY_UNAUTHORIZED",
+      "error_code": "PROVIDER_DISCOVERY_UNAUTHORIZED",
+      "message": "上游拒绝了鉴权（HTTP 401）：请检查 API Key 是否正确或是否被吊销",
+      "request_id": "163f226bdfdd42d1a68f4b1359e452dd"
+    },
+    {
+      "name": "discover_empty_list",
+      "ok": true,
+      "request": {
+        "base_url": "http://127.0.0.1:52662/v1"
+      },
+      "status": 502,
+      "expect_status": 502,
+      "expect_code": "PROVIDER_DISCOVERY_INCOMPATIBLE",
+      "error_code": "PROVIDER_DISCOVERY_INCOMPATIBLE",
+      "message": "上游未返回任何可用 model id（http://127.0.0.1:52662/v1/models）",
+      "request_id": "e2261cf12fcf4ebfa6714d18d6c47266"
+    },
+    {
+      "name": "discover_incompatible",
+      "ok": true,
+      "request": {
+        "base_url": "http://127.0.0.1:49195/v1"
+      },
+      "status": 502,
+      "expect_status": 502,
+      "expect_code": "PROVIDER_DISCOVERY_INCOMPATIBLE",
+      "error_code": "PROVIDER_DISCOVERY_INCOMPATIBLE",
+      "message": "上游响应缺少 data 数组（http://127.0.0.1:49195/v1/models），可能不是 OpenAI 兼容端点",
+      "request_id": "a6d165e4ec484a4e893cf7837e34914e"
+    },
+    {
+      "name": "discover_timeout",
+      "ok": true,
+      "request": {
+        "base_url": "http://127.0.0.1:39156/v1",
+        "timeout_ms": 1000
+      },
+      "status": 504,
+      "expect_status": 504,
+      "expect_code": "PROVIDER_DISCOVERY_TIMEOUT",
+      "error_code": "PROVIDER_DISCOVERY_TIMEOUT",
+      "message": "上游 http://127.0.0.1:39156/v1/models 在 1000ms 内没有响应，请检查服务负载或调大超时",
+      "request_id": "abdc744da46145febd38535402d8c8b8"
+    },
+    {
+      "name": "discover_network_error",
+      "ok": true,
+      "request": {
+        "base_url": "http://127.0.0.1:50274/v1"
+      },
+      "status": 502,
+      "expect_status": 502,
+      "expect_code": "PROVIDER_DISCOVERY_NETWORK_ERROR",
+      "error_code": "PROVIDER_DISCOVERY_NETWORK_ERROR",
+      "message": "无法连接上游 http://127.0.0.1:50274/v1/models（ConnectError）：请检查 Base URL、网络与代理设置",
+      "request_id": "3ce9dba451a2454b88bdb5d482ddb43b"
+    },
+    {
+      "name": "discover_target_conflict",
+      "ok": true,
+      "request": {
+        "preset_id": "x",
+        "base_url": "http://127.0.0.1:51027/v1"
+      },
+      "status": 400,
+      "expect_status": 400,
+      "expect_code": "DISCOVERY_TARGET_CONFLICT",
+      "error_code": "DISCOVERY_TARGET_CONFLICT",
+      "message": "preset_id 与 base_url 只能二选一（preset 已含 Base URL）",
+      "request_id": "bc995f0bda0844e588b31462a4f260cd"
+    },
+    {
+      "name": "rbac_config_editor_allowed",
+      "ok": true,
+      "request": {
+        "base_url": "http://127.0.0.1:51027/v1",
+        "as": "config_editor"
+      },
+      "status": 200,
+      "expect_status": 200,
+      "expect_code": null,
+      "error_code": null,
+      "message": null,
+      "request_id": "8d36f2d7b3644d7bb97c120939ecc943",
+      "data_summary": {
+        "auth_mode": "none",
+        "count": 3,
+        "base_url": "http://127.0.0.1:51027/v1",
+        "preset_id": null,
+        "upstream_status": 200,
+        "model_ids": [
+          "mock-small",
+          "local-ft-7b",
+          "mock-qwen-max"
+        ]
+      }
+    },
+    {
+      "name": "rbac_viewer_forbidden",
+      "ok": true,
+      "request": {
+        "base_url": "http://127.0.0.1:51027/v1",
+        "as": "viewer"
+      },
+      "status": 403,
+      "expect_status": 403,
+      "expect_code": "FORBIDDEN",
+      "error_code": "FORBIDDEN",
+      "message": "缺少任一所需权限: providers:write, configs:write",
+      "request_id": "562ba99585014ca8bf498f5dc23a26bc"
+    },
+    {
+      "name": "audit_success_failure_no_key_material",
+      "ok": true,
+      "event_count": 11,
+      "outcomes": [
+        "failure",
+        "success"
+      ],
+      "key_material_leak_free": true,
+      "failure_error_codes": [
+        "DISCOVERY_TARGET_CONFLICT",
+        "PROVIDER_DISCOVERY_INCOMPATIBLE",
+        "PROVIDER_DISCOVERY_NETWORK_ERROR",
+        "PROVIDER_DISCOVERY_TIMEOUT",
+        "PROVIDER_DISCOVERY_UNAUTHORIZED"
+      ]
+    }
+  ]
+}
