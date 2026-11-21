@@ -1,0 +1,92 @@
+F..F.                                                                    [100%]
+=================================== FAILURES ===================================
+___________________ test_config_status_applied_with_channels ___________________
+
+client = <starlette.testclient.TestClient object at 0x7f933d8541a0>
+admin_headers = {'X-CSRF-Token': 'Wx95nDzU-PPgACGZQcBNv60L8uczDfwCEkD7L0xr-NM', 'Origin': 'http://localhost:5173'}
+app = <fastapi.applications.FastAPI object at 0x7f933d84da90>
+
+    def test_config_status_applied_with_channels(client, admin_headers, app):
+        """channels 存在（有效配置哈希 ≠ 版本 body 哈希）时 config_status 必须是 applied。"""
+        runtime_id = make_runtime(app)
+        ensure_company_default(app)
+        add_channel(app, runtime_id)
+        version_id = publish_version(app, runtime_id, default_runtime_config())
+        effective_sha, version_sha = apply_version(app, runtime_id, version_id)
+    
+        # 前置事实：两个哈希确实不同（这正是旧实现「恒 pending」的成因）
+        assert effective_sha != version_sha
+    
+        item = fleet_runtime(client, admin_headers, runtime_id)
+>       assert item["config_status"] == "applied", item
+E       AssertionError: {'id': 'a320f5f4-3eb3-4192-9475-709982fbf325', 'node_id': None, 'name': 'rt-def013', 'status': 'online', ...}
+E       assert 'pending' == 'applied'
+E         
+E         - applied
+E         + pending
+
+tests/test_def013_fleet_config_status.py:115: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+____________ test_noop_rollback_reaches_terminal_state_immediately _____________
+
+client = <starlette.testclient.TestClient object at 0x7f933d5443e0>
+app = <fastapi.applications.FastAPI object at 0x7f933badde50>
+admin_headers = {'X-CSRF-Token': 'QUK-I7wio_bn8Jib48V5XqAQaKB-Tkry0sOWiOFMBuw', 'Origin': 'http://localhost:5173'}
+
+    def test_noop_rollback_reaches_terminal_state_immediately(
+        client: TestClient, app, admin_headers: dict[str, str]
+    ) -> None:
+        """回滚到当前已应用版本 → 202 且操作立即 succeeded（不等 120s 补偿扫描）。"""
+        runtime_id = _make_runtime(app)
+        version_id = _publish(app, runtime_id, max_model_calls=3)
+        with app.state.session_factory() as db:
+            config_service.set_desired(db, runtime_id, version_id)
+            config_service.mark_applied(db, runtime_id, version_id)
+            db.commit()
+    
+        response = client.post(
+            f"/api/v1/runtimes/{runtime_id}/config:rollback",
+            json={"reason": "info06-noop", "target_version_id": version_id},
+            headers={**admin_headers, "Idempotency-Key": f"info06-{uuid.uuid4()}"},
+        )
+        assert response.status_code == 202, response.text
+        operation_id = response.json()["data"]["operation_id"]
+    
+        with app.state.session_factory() as db:
+            operation = db.get(Operation, operation_id)
+            assert operation is not None
+>           assert operation.status == "succeeded", operation.status
+E           AssertionError: accepted
+E           assert 'accepted' == 'succeeded'
+E             
+E             - succeeded
+E             + accepted
+
+tests/test_info06_noop_rollback.py:80: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+=============================== warnings summary ===============================
+../../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_def013_fleet_config_status.py::test_config_status_applied_with_channels
+FAILED tests/test_info06_noop_rollback.py::test_noop_rollback_reaches_terminal_state_immediately
+2 failed, 3 passed, 1 warning in 10.64s
