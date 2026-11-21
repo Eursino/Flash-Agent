@@ -1,0 +1,117 @@
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+Traceback (most recent call last):
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py", line 1977, in _exec_single_context
+    self.dialect.do_execute(
+    ~~~~~~~~~~~~~~~~~~~~~~~^
+        cursor, str_statement, effective_parameters, context
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/default.py", line 1192, in do_execute
+    cursor.execute(statement, parameters)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+sqlite3.OperationalError: no such table: fa_roles
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/scripts/migrate_and_bootstrap.py", line 86, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/scripts/migrate_and_bootstrap.py", line 72, in main
+    report = bootstrap(
+        session,
+        admin_username=args.admin_username,
+        admin_password=args.admin_password,
+    )
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/console/db/bootstrap.py", line 87, in bootstrap
+    roles_created = seed_roles(session)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/console/db/bootstrap.py", line 36, in seed_roles
+    existing = session.scalar(select(Role).where(Role.code == code.value))
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/orm/session.py", line 2616, in scalar
+    return self._execute_internal(
+           ~~~~~~~~~~~~~~~~~~~~~~^
+        statement,
+        ^^^^^^^^^^
+    ...<4 lines>...
+        **kw,
+        ^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/orm/session.py", line 2445, in _execute_internal
+    compile_state_cls.orm_execute_statement(
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        self,
+        ^^^^^
+    ...<4 lines>...
+        conn,
+        ^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/orm/context.py", line 357, in orm_execute_statement
+    result = conn.execute(
+        statement, params or {}, execution_options=execution_options
+    )
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py", line 1494, in execute
+    return meth(
+        self,
+        distilled_parameters,
+        execution_options or NO_OPTIONS,
+    )
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/sql/elements.py", line 534, in _execute_on_connection
+    return connection._execute_clauseelement(
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        self, distilled_params, execution_options
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py", line 1714, in _execute_clauseelement
+    ret = self._execute_context(
+        dialect,
+    ...<9 lines>...
+        param_dict=param_dict,
+    )
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py", line 1868, in _execute_context
+    return self._exec_single_context(
+           ~~~~~~~~~~~~~~~~~~~~~~~~~^
+        dialect, context, statement, parameters
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py", line 1996, in _exec_single_context
+    self._handle_dbapi_exception(
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        e, str_statement, effective_parameters, cursor, context
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py", line 2351, in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py", line 1977, in _exec_single_context
+    self.dialect.do_execute(
+    ~~~~~~~~~~~~~~~~~~~~~~~^
+        cursor, str_statement, effective_parameters, context
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/default.py", line 1192, in do_execute
+    cursor.execute(statement, parameters)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) no such table: fa_roles
+[SQL: SELECT fa_roles.id, fa_roles.code, fa_roles.name, fa_roles.permissions_json, fa_roles.created_at 
+FROM fa_roles 
+WHERE fa_roles.code = ?]
+[parameters: ('system_admin',)]
+(Background on this error at: https://sqlalche.me/e/21/e3q8)
+exit=1
+work=/tmp/def012-url.qvTKUm
+total 448
+-rw-r--r-- 1 hermes hermes   4096 Nov 21 11:15 cli.db
+-rw-r--r-- 1 hermes hermes 454656 Nov 21 11:15 env.db

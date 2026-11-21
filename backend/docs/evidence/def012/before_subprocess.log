@@ -1,0 +1,112 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+rootdir: /opt/data/projects/flash-agent/backend/flash-agent-backend
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 5 items
+
+tests/test_script_entrypoints.py FF...                                   [100%]
+
+=================================== FAILURES ===================================
+______________ test_migrate_and_bootstrap_runs_without_pythonpath ______________
+
+    def test_migrate_and_bootstrap_runs_without_pythonpath() -> None:
+        """entrypoint 的真实调用：无 PYTHONPATH、cwd=/app、直接执行脚本文件。"""
+        workdir = _local_temp_dir()
+        if workdir is None:
+            pytest.skip("本机没有可用于热库的本地盘临时目录（fsguard 会拒绝网络盘）")
+        assert workdir is not None  # 供类型检查器收窄（pytest.skip 会抛异常）
+        try:
+            db_path = workdir / "console.db"
+            proc = _run(
+                [
+                    sys.executable,
+                    "scripts/migrate_and_bootstrap.py",
+                    "--database-url",
+                    f"sqlite:///{db_path}",
+                    "--admin-username",
+                    "admin",
+                    "--admin-password",
+                    "Passw0rd!2026",
+                ]
+            )
+            combined = f"{proc.stdout}\n{proc.stderr}"
+>           assert "ModuleNotFoundError" not in combined, combined[-4000:]
+E           AssertionError: 
+E             Traceback (most recent call last):
+E               File "/opt/data/projects/flash-agent/backend/flash-agent-backend/scripts/migrate_and_bootstrap.py", line 77, in <module>
+E                 raise SystemExit(main())
+E                                  ~~~~^^
+E               File "/opt/data/projects/flash-agent/backend/flash-agent-backend/scripts/migrate_and_bootstrap.py", line 43, in main
+E                 from console.db.fsguard import StorageFilesystemError, assert_database_storage_local
+E             ModuleNotFoundError: No module named 'console'
+E             
+E           assert 'ModuleNotFoundError' not in "\nTraceback... 'console'\n"
+E             
+E             'ModuleNotFoundError' is contained here:
+E               age_local
+E               ModuleNotFoundError: No module named 'console'
+
+tests/test_script_entrypoints.py:103: AssertionError
+_____________________ test_cli_database_url_wins_over_env ______________________
+
+    def test_cli_database_url_wins_over_env() -> None:
+        """``--database-url`` 必须压过 ``FA_DATABASE_URL``（env.py 优先级陷阱）。
+    
+        镜像里 ``FA_DATABASE_URL`` 恒有值（Dockerfile ENV）。若脚本只写 alembic.ini，
+        env.py 会按「``-x db_url`` > FA_DATABASE_URL > ini」取到 env 的值：迁移写入 A 库、
+        bootstrap 写 B 库 → ``no such table: fa_roles``（docker 跑人类复现命令时实测）。
+        """
+        workdir = _local_temp_dir()
+        if workdir is None:
+            pytest.skip("本机没有可用于热库的本地盘临时目录（fsguard 会拒绝网络盘）")
+        assert workdir is not None
+        cli_db = workdir / "cli.db"
+        env_db = workdir / "env.db"
+        try:
+            env = _entrypoint_env()
+            env["FA_DATABASE_URL"] = f"sqlite:///{env_db}"
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "scripts/migrate_and_bootstrap.py",
+                    "--database-url",
+                    f"sqlite:///{cli_db}",
+                    "--admin-username",
+                    "admin",
+                    "--admin-password",
+                    "Passw0rd!2026",
+                ],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=300,
+            )
+            combined = f"{proc.stdout}\n{proc.stderr}"
+>           assert proc.returncode == 0, f"exit={proc.returncode}\n{combined[-4000:]}"
+E           AssertionError: exit=1
+E             
+E             Traceback (most recent call last):
+E               File "/opt/data/projects/flash-agent/backend/flash-agent-backend/scripts/migrate_and_bootstrap.py", line 77, in <module>
+E                 raise SystemExit(main())
+E                                  ~~~~^^
+E               File "/opt/data/projects/flash-agent/backend/flash-agent-backend/scripts/migrate_and_bootstrap.py", line 43, in main
+E                 from console.db.fsguard import StorageFilesystemError, assert_database_storage_local
+E             ModuleNotFoundError: No module named 'console'
+E             
+E           assert 1 == 0
+E            +  where 1 = CompletedProcess(args=['/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/bin/python', 'scripts/migrate...uard import StorageFilesystemError, assert_database_storage_local\nModuleNotFoundError: No module named \'console\'\n').returncode
+
+tests/test_script_entrypoints.py:145: AssertionError
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_script_entrypoints.py::test_migrate_and_bootstrap_runs_without_pythonpath
+FAILED tests/test_script_entrypoints.py::test_cli_database_url_wins_over_env
+==================== 2 failed, 3 passed, 1 warning in 4.58s ====================

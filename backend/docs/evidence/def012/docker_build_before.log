@@ -1,0 +1,214 @@
+DEPRECATED: The legacy builder is deprecated and will be removed in a future release.
+            Install the buildx component to build images with BuildKit:
+            https://docs.docker.com/go/buildx/
+
+Sending build context to Docker daemon  1.344MB
+Step 1/20 : FROM python:3.13-slim AS base
+ ---> c0e8df938051
+Step 2/20 : ENV PYTHONDONTWRITEBYTECODE=1     PYTHONUNBUFFERED=1     PIP_NO_CACHE_DIR=1
+ ---> Running in d774e0f1958a
+ ---> Removed intermediate container d774e0f1958a
+ ---> 804749d55cf3
+Step 3/20 : RUN groupadd --system --gid 10001 flashagent  && useradd --system --uid 10001 --gid flashagent --create-home flashagent
+ ---> Running in bcbe622a2fde
+[91museradd warning: flashagent's uid 10001 is greater than SYS_UID_MAX 999
+[0m ---> Removed intermediate container bcbe622a2fde
+ ---> 070b455c571c
+Step 4/20 : WORKDIR /app
+ ---> Running in 4c647fb30e16
+ ---> Removed intermediate container 4c647fb30e16
+ ---> 7c0cb2c30988
+Step 5/20 : COPY requirements.txt ./
+ ---> fc6b9f203208
+Step 6/20 : RUN pip install --no-cache-dir -r requirements.txt
+ ---> Running in 074098b2df9d
+[91mWARNING: Retrying (Retry(total=4, connect=None, read=None, redirect=None, status=None)) after connection broken by 'NewConnectionError("HTTPSConnection(host='pypi.org', port=443): Failed to establish a new connection: [Errno 101] Network is unreachable")': /simple/fastapi/
+[0mCollecting fastapi>=0.115 (from -r requirements.txt (line 1))
+  Downloading fastapi-0.165.0-py3-none-any.whl.metadata (27 kB)
+Collecting uvicorn>=0.30 (from uvicorn[standard]>=0.30->-r requirements.txt (line 2))
+  Downloading uvicorn-0.54.0-py3-none-any.whl.metadata (6.6 kB)
+Collecting sqlalchemy>=2.0 (from -r requirements.txt (line 3))
+  Downloading sqlalchemy-2.1.9-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (9.7 kB)
+Collecting alembic>=1.13 (from -r requirements.txt (line 4))
+  Downloading alembic-1.20.1-py3-none-any.whl.metadata (7.3 kB)
+Collecting pydantic>=2.9 (from -r requirements.txt (line 5))
+  Downloading pydantic-2.14.4-py3-none-any.whl.metadata (143 kB)
+Collecting pydantic-settings>=2.5 (from -r requirements.txt (line 6))
+  Downloading pydantic_settings-2.16.3-py3-none-any.whl.metadata (4.0 kB)
+Collecting argon2-cffi>=23.1 (from -r requirements.txt (line 7))
+  Downloading argon2_cffi-25.1.0-py3-none-any.whl.metadata (4.1 kB)
+Collecting python-multipart>=0.0.9 (from -r requirements.txt (line 8))
+  Downloading python_multipart-0.0.34-py3-none-any.whl.metadata (6.3 kB)
+Collecting httpx>=0.28 (from -r requirements.txt (line 9))
+  Downloading httpx-0.28.1-py3-none-any.whl.metadata (7.1 kB)
+Collecting jsonschema>=4.21 (from -r requirements.txt (line 10))
+  Downloading jsonschema-4.26.0-py3-none-any.whl.metadata (7.6 kB)
+Collecting cryptography>=42.0 (from -r requirements.txt (line 11))
+  Downloading cryptography-50.0.2-cp311-abi3-manylinux_2_34_x86_64.whl.metadata (4.4 kB)
+Collecting PyYAML>=6.0 (from -r requirements.txt (line 12))
+  Downloading pyyaml-6.0.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (2.3 kB)
+Collecting pytest>=8.0 (from -r requirements.txt (line 13))
+  Downloading pytest-9.2.0-py3-none-any.whl.metadata (7.9 kB)
+Collecting pytest-asyncio>=0.23 (from -r requirements.txt (line 14))
+  Downloading pytest_asyncio-1.5.0-py3-none-any.whl.metadata (4.4 kB)
+Collecting starlette>=1.6.0 (from fastapi>=0.115->-r requirements.txt (line 1))
+  Downloading starlette-1.10.0-py3-none-any.whl.metadata (6.6 kB)
+Collecting anyio>=4.1.0 (from fastapi>=0.115->-r requirements.txt (line 1))
+  Downloading anyio-4.16.0-py3-none-any.whl.metadata (4.7 kB)
+Collecting typing-extensions>=4.8.0 (from fastapi>=0.115->-r requirements.txt (line 1))
+  Downloading typing_extensions-4.16.0-py3-none-any.whl.metadata (3.3 kB)
+Collecting typing-inspection>=0.4.2 (from fastapi>=0.115->-r requirements.txt (line 1))
+  Downloading typing_inspection-0.4.5-py3-none-any.whl.metadata (2.6 kB)
+Collecting annotated-doc>=0.0.2 (from fastapi>=0.115->-r requirements.txt (line 1))
+  Downloading annotated_doc-0.0.7-py3-none-any.whl.metadata (6.4 kB)
+Collecting opentelemetry-api>=1.44.0 (from fastapi>=0.115->-r requirements.txt (line 1))
+  Downloading opentelemetry_api-1.45.2-py3-none-any.whl.metadata (1.4 kB)
+Collecting click>=7.0 (from uvicorn>=0.30->uvicorn[standard]>=0.30->-r requirements.txt (line 2))
+  Downloading click-8.5.1-py3-none-any.whl.metadata (2.6 kB)
+Collecting h11>=0.8 (from uvicorn>=0.30->uvicorn[standard]>=0.30->-r requirements.txt (line 2))
+  Downloading h11-0.16.0-py3-none-any.whl.metadata (8.3 kB)
+Collecting Mako (from alembic>=1.13->-r requirements.txt (line 4))
+  Downloading mako-1.4.3-py3-none-any.whl.metadata (2.9 kB)
+Collecting annotated-types>=0.6.0 (from pydantic>=2.9->-r requirements.txt (line 5))
+  Downloading annotated_types-0.8.0-py3-none-any.whl.metadata (15 kB)
+Collecting pydantic-core==2.50.5 (from pydantic>=2.9->-r requirements.txt (line 5))
+  Downloading pydantic_core-2.50.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (6.6 kB)
+Collecting python-dotenv>=1.2.2 (from pydantic-settings>=2.5->-r requirements.txt (line 6))
+  Downloading python_dotenv-1.2.4-py3-none-any.whl.metadata (29 kB)
+Collecting argon2-cffi-bindings (from argon2-cffi>=23.1->-r requirements.txt (line 7))
+  Downloading argon2_cffi_bindings-26.2.0-cp310-abi3-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl.metadata (7.6 kB)
+Collecting certifi (from httpx>=0.28->-r requirements.txt (line 9))
+  Downloading certifi-2026.11.20-py3-none-any.whl.metadata (2.5 kB)
+Collecting httpcore==1.* (from httpx>=0.28->-r requirements.txt (line 9))
+  Downloading httpcore-1.0.9-py3-none-any.whl.metadata (21 kB)
+Collecting idna (from httpx>=0.28->-r requirements.txt (line 9))
+  Downloading idna-3.20-py3-none-any.whl.metadata (7.2 kB)
+Collecting attrs>=22.2.0 (from jsonschema>=4.21->-r requirements.txt (line 10))
+  Downloading attrs-26.1.0-py3-none-any.whl.metadata (8.8 kB)
+Collecting jsonschema-specifications>=2023.03.6 (from jsonschema>=4.21->-r requirements.txt (line 10))
+  Downloading jsonschema_specifications-2025.9.1-py3-none-any.whl.metadata (2.9 kB)
+Collecting referencing>=0.28.4 (from jsonschema>=4.21->-r requirements.txt (line 10))
+  Downloading referencing-0.37.0-py3-none-any.whl.metadata (2.8 kB)
+Collecting rpds-py>=0.25.0 (from jsonschema>=4.21->-r requirements.txt (line 10))
+  Downloading rpds_py-2026.9.1-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (4.1 kB)
+Collecting cffi>=2.0.0 (from cryptography>=42.0->-r requirements.txt (line 11))
+  Downloading cffi-2.1.1-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (2.5 kB)
+Collecting iniconfig>=2 (from pytest>=8.0->-r requirements.txt (line 13))
+  Downloading iniconfig-2.3.1-py3-none-any.whl.metadata (2.8 kB)
+Collecting packaging>=24 (from pytest>=8.0->-r requirements.txt (line 13))
+  Downloading packaging-26.3-py3-none-any.whl.metadata (3.5 kB)
+Collecting pluggy<2,>=1.6 (from pytest>=8.0->-r requirements.txt (line 13))
+  Downloading pluggy-1.7.0-py3-none-any.whl.metadata (5.0 kB)
+Collecting pygments>=2.15 (from pytest>=8.0->-r requirements.txt (line 13))
+  Downloading pygments-2.21.0-py3-none-any.whl.metadata (2.5 kB)
+Collecting pycparser (from cffi>=2.0.0->cryptography>=42.0->-r requirements.txt (line 11))
+  Downloading pycparser-3.12-py3-none-any.whl.metadata (9.7 kB)
+Collecting httptools>=0.8.0 (from uvicorn[standard]>=0.30->-r requirements.txt (line 2))
+  Downloading httptools-0.9.0-cp313-cp313-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl.metadata (3.5 kB)
+Collecting uvloop>=0.15.1 (from uvicorn[standard]>=0.30->-r requirements.txt (line 2))
+  Downloading uvloop-0.23.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (5.1 kB)
+Collecting watchfiles>=0.20 (from uvicorn[standard]>=0.30->-r requirements.txt (line 2))
+  Downloading watchfiles-1.3.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (4.9 kB)
+Collecting websockets>=13.0 (from uvicorn[standard]>=0.30->-r requirements.txt (line 2))
+  Downloading websockets-17.4-cp313-cp313-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl.metadata (6.3 kB)
+Collecting MarkupSafe>=2.0 (from Mako->alembic>=1.13->-r requirements.txt (line 4))
+  Downloading markupsafe-3.0.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (2.7 kB)
+Downloading fastapi-0.165.0-py3-none-any.whl (159 kB)
+Downloading uvicorn-0.54.0-py3-none-any.whl (87 kB)
+Downloading sqlalchemy-2.1.9-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (4.7 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4.7/4.7 MB 106.7 kB/s  0:01:00
+Downloading alembic-1.20.1-py3-none-any.whl (270 kB)
+Downloading pydantic-2.14.4-py3-none-any.whl (494 kB)
+Downloading pydantic_core-2.50.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (2.3 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2.3/2.3 MB 801.6 kB/s  0:00:03
+Downloading pydantic_settings-2.16.3-py3-none-any.whl (82 kB)
+Downloading argon2_cffi-25.1.0-py3-none-any.whl (14 kB)
+Downloading python_multipart-0.0.34-py3-none-any.whl (32 kB)
+Downloading httpx-0.28.1-py3-none-any.whl (73 kB)
+Downloading httpcore-1.0.9-py3-none-any.whl (78 kB)
+Downloading jsonschema-4.26.0-py3-none-any.whl (90 kB)
+Downloading cryptography-50.0.2-cp311-abi3-manylinux_2_34_x86_64.whl (4.8 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4.8/4.8 MB 1.9 MB/s  0:00:02
+Downloading pyyaml-6.0.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (838 kB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 838.5/838.5 kB 1.0 MB/s  0:00:00
+Downloading pytest-9.2.0-py3-none-any.whl (411 kB)
+Downloading pluggy-1.7.0-py3-none-any.whl (27 kB)
+Downloading pytest_asyncio-1.5.0-py3-none-any.whl (17 kB)
+Downloading annotated_doc-0.0.7-py3-none-any.whl (5.3 kB)
+Downloading annotated_types-0.8.0-py3-none-any.whl (13 kB)
+Downloading anyio-4.16.0-py3-none-any.whl (134 kB)
+Downloading attrs-26.1.0-py3-none-any.whl (67 kB)
+Downloading cffi-2.1.1-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (221 kB)
+Downloading click-8.5.1-py3-none-any.whl (126 kB)
+Downloading h11-0.16.0-py3-none-any.whl (37 kB)
+Downloading idna-3.20-py3-none-any.whl (69 kB)
+Downloading iniconfig-2.3.1-py3-none-any.whl (7.6 kB)
+Downloading jsonschema_specifications-2025.9.1-py3-none-any.whl (18 kB)
+Downloading opentelemetry_api-1.45.2-py3-none-any.whl (60 kB)
+Downloading packaging-26.3-py3-none-any.whl (129 kB)
+Downloading pygments-2.21.0-py3-none-any.whl (1.3 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.3/1.3 MB 139.3 kB/s  0:00:08
+Downloading python_dotenv-1.2.4-py3-none-any.whl (23 kB)
+Downloading referencing-0.37.0-py3-none-any.whl (26 kB)
+Downloading rpds_py-2026.9.1-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (370 kB)
+Downloading starlette-1.10.0-py3-none-any.whl (80 kB)
+Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
+Downloading typing_inspection-0.4.5-py3-none-any.whl (14 kB)
+Downloading httptools-0.9.0-cp313-cp313-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (520 kB)
+Downloading uvloop-0.23.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (4.5 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4.5/4.5 MB 277.8 kB/s  0:00:18
+Downloading watchfiles-1.3.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (458 kB)
+Downloading websockets-17.4-cp313-cp313-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (226 kB)
+Downloading argon2_cffi_bindings-26.2.0-cp310-abi3-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl (26 kB)
+Downloading certifi-2026.11.20-py3-none-any.whl (127 kB)
+Downloading mako-1.4.3-py3-none-any.whl (80 kB)
+Downloading markupsafe-3.0.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (23 kB)
+Downloading pycparser-3.12-py3-none-any.whl (62 kB)
+Installing collected packages: websockets, uvloop, typing-extensions, rpds-py, PyYAML, python-multipart, python-dotenv, pygments, pycparser, pluggy, packaging, MarkupSafe, iniconfig, idna, httptools, h11, click, certifi, attrs, annotated-types, annotated-doc, uvicorn, typing-inspection, sqlalchemy, referencing, pytest, pydantic-core, opentelemetry-api, Mako, httpcore, cffi, anyio, watchfiles, starlette, pytest-asyncio, pydantic, jsonschema-specifications, httpx, cryptography, argon2-cffi-bindings, alembic, pydantic-settings, jsonschema, fastapi, argon2-cffi
+
+Successfully installed Mako-1.4.3 MarkupSafe-3.0.4 PyYAML-6.0.4 alembic-1.20.1 annotated-doc-0.0.7 annotated-types-0.8.0 anyio-4.16.0 argon2-cffi-25.1.0 argon2-cffi-bindings-26.2.0 attrs-26.1.0 certifi-2026.11.20 cffi-2.1.1 click-8.5.1 cryptography-50.0.2 fastapi-0.165.0 h11-0.16.0 httpcore-1.0.9 httptools-0.9.0 httpx-0.28.1 idna-3.20 iniconfig-2.3.1 jsonschema-4.26.0 jsonschema-specifications-2025.9.1 opentelemetry-api-1.45.2 packaging-26.3 pluggy-1.7.0 pycparser-3.12 pydantic-2.14.4 pydantic-core-2.50.5 pydantic-settings-2.16.3 pygments-2.21.0 pytest-9.2.0 pytest-asyncio-1.5.0 python-dotenv-1.2.4 python-multipart-0.0.34 referencing-0.37.0 rpds-py-2026.9.1 sqlalchemy-2.1.9 starlette-1.10.0 typing-extensions-4.16.0 typing-inspection-0.4.5 uvicorn-0.54.0 uvloop-0.23.0 watchfiles-1.3.0 websockets-17.4
+[91mWARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+[0m ---> Removed intermediate container 074098b2df9d
+ ---> fac874d85b18
+Step 7/20 : COPY alembic.ini pyproject.toml ./
+ ---> 94b71bf12bbf
+Step 8/20 : COPY console ./console
+ ---> 3479f2563a60
+Step 9/20 : COPY runtime ./runtime
+ ---> cba6ca1e157f
+Step 10/20 : COPY shared ./shared
+ ---> 22ce0c758734
+Step 11/20 : COPY node ./node
+ ---> 98b72b0c811f
+Step 12/20 : COPY mocks ./mocks
+ ---> 9e1ed1dc9fba
+Step 13/20 : COPY scripts ./scripts
+ ---> ab8324b7d400
+Step 14/20 : COPY deploy ./deploy
+ ---> b470808b8fce
+Step 15/20 : RUN mkdir -p /data /workspace/backups  && chmod +x deploy/entrypoint-console.sh  && chown -R flashagent:flashagent /app /data /workspace
+ ---> Running in 5222f73e6083
+ ---> Removed intermediate container 5222f73e6083
+ ---> b85992c20a62
+Step 16/20 : USER flashagent:flashagent
+ ---> Running in d321f84aebba
+ ---> Removed intermediate container d321f84aebba
+ ---> f04fd640f770
+Step 17/20 : ENV FA_ENV=development     FA_DATABASE_URL=sqlite:////data/flash_agent_console.db     FA_BACKUP_DIR=/data/backups
+ ---> Running in 24354397fe1a
+ ---> Removed intermediate container 24354397fe1a
+ ---> c01e2247ad63
+Step 18/20 : EXPOSE 8000
+ ---> Running in c66193a3c1e4
+ ---> Removed intermediate container c66193a3c1e4
+ ---> 857d04929a4a
+Step 19/20 : HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3     CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).status==200 else 1)"]
+ ---> Running in e89d8141cb9a
+ ---> Removed intermediate container e89d8141cb9a
+ ---> ce651f8fe8d7
+Step 20/20 : CMD ["uvicorn", "console.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+ ---> Running in 14f132f054e4
+ ---> Removed intermediate container 14f132f054e4
+ ---> e9a23acb4db5
+Successfully built e9a23acb4db5
+Successfully tagged fa-def012-console:before

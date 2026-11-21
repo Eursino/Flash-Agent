@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/app/scripts/migrate_and_bootstrap.py", line 77, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "/app/scripts/migrate_and_bootstrap.py", line 43, in main
+    from console.db.fsguard import StorageFilesystemError, assert_database_storage_local
+ModuleNotFoundError: No module named 'console'
+container_exit=1

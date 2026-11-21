@@ -17,11 +17,25 @@ from alembic.config import Config
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# DEF-012：本脚本以「直接执行」方式运行（entrypoint：`python scripts/migrate_and_bootstrap.py`），
+# 此时 sys.path[0] 是 <repo>/scripts（镜像内 /app/scripts），**不含仓库根 / /app**，
+# 之后任何 `from console.*` 都会 ModuleNotFoundError（旧版首次 import 在 alembic 之后，
+# env.py 已把 console 灌进 sys.modules，所以长期未暴露；fsguard 提前到迁移之前即崩）。
+# 这里显式插入 ROOT：优先级高于 Dockerfile ENV / 外部 PYTHONPATH，任何启动方式都生效。
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+
 
 def alembic_config(database_url: str) -> Config:
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(ROOT / "console" / "migrations"))
     cfg.set_main_option("sqlalchemy.url", database_url)
+    # env.py 的 URL 优先级是 `-x db_url` > FA_DATABASE_URL 环境变量 > alembic.ini。
+    # 镜像里 FA_DATABASE_URL 恒有值（Dockerfile ENV），只设 ini 会被环境变量**静默覆盖**：
+    # 迁移落到 env 指向的库、bootstrap 写 --database-url 指向的库 → "no such table: fa_roles"
+    # （docker 复现人类命令 sqlite:////tmp/t.db 时实测命中）。显式 -x 让 CLI 参数真正优先。
+    cfg.cmd_opts = argparse.Namespace(x=[f"db_url={database_url}"])
     return cfg
 
 
