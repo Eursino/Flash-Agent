@@ -332,6 +332,9 @@ class RuntimeContainer:
     async def start(self) -> None:
         self.state_dir.mkdir(parents=True, exist_ok=True)
         os.environ.setdefault("FA_RUNTIME_INTERNAL_TOKEN", E2E_RUNTIME_TOKEN)
+        # DEF-003：E2E 没有真实的 Provider 端点（配置里的 provider 是 compose 服务名），
+        # 显式关闭 last_good 提升前的主动探测；探测逻辑由 test_def003_last_good_probe 取证。
+        os.environ.setdefault("FA_LAST_GOOD_PROBE", "0")
         self.store = RuntimeStateStore(self.state_dir)
         config = RuntimeClientConfig(
             console_url=self.console_url,

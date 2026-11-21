@@ -19,6 +19,18 @@ ADMIN_PASSWORD = "AdminPassw0rd!2026"
 VIEWER_PASSWORD = "ViewerPassw0rd!2026"
 
 
+@pytest.fixture(autouse=True)
+def _default_probe_off(monkeypatch: pytest.MonkeyPatch):
+    """单测默认关闭 last_good 主动探测（DEF-003）。
+
+    单测里的 Provider 都是不可达的假地址（``mock-llm:8090`` 等），开启探测会让所有
+    历史 last_good 用例失败。探测本身由 ``tests/test_def003_last_good_probe.py`` 用
+    真实本地 HTTP 端点取证；E2E 同理在 harness 里显式关闭。生产默认开启。
+    """
+    monkeypatch.setenv("FA_LAST_GOOD_PROBE", "0")
+    yield
+
+
 def alembic_config(database_url: str) -> Config:
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(ROOT / "console" / "migrations"))

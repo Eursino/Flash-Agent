@@ -22,6 +22,7 @@ from console.db.models import (
     Runtime,
     RuntimeGroupMember,
 )
+from console.services import provider_health
 from shared.protocols import config_merge
 from shared.protocols.config_schema import (
     CONFIG_SCHEMA_VERSION,
@@ -759,12 +760,58 @@ def mark_applied(
     return version
 
 
+def config_for_version(db: Session, runtime_id: str, version_id: str) -> dict[str, Any] | None:
+    """某个版本的「若应用它」有效配置（其余层按当前 desired 解析）。
+
+    用于 last_good 提升前的主动健康探测（DEF-003）：探的必须是**目标版本**真实的
+    Provider 配置，而不是「最新已发布」。
+    """
+    version = db.get(ConfigVersion, version_id)
+    if version is None:
+        return None
+    layers = runtime_layers(db, runtime_id)
+    target_layers: list[config_merge.ConfigLayer] = []
+    replaced = False
+    for layer in layers:
+        layer_version = db.get(ConfigVersion, layer.version_id) if layer.version_id else None
+        if layer_version is not None and layer_version.template_id == version.template_id:
+            target_layers.append(
+                config_merge.ConfigLayer(
+                    scope_type=layer.scope_type,
+                    scope_id=layer.scope_id,
+                    body=json.loads(version.body_json),
+                    version_id=version.id,
+                    version_no=version.version_no,
+                    name=layer.name,
+                )
+            )
+            replaced = True
+        else:
+            target_layers.append(layer)
+    if not replaced:
+        template = db.get(ConfigTemplate, version.template_id)
+        if template is None:
+            return None
+        target_layers.append(
+            config_merge.ConfigLayer(
+                scope_type=template.scope_type,
+                scope_id=template.scope_id,
+                body=json.loads(version.body_json),
+                version_id=version.id,
+                version_no=version.version_no,
+                name=template.name,
+            )
+        )
+    return config_merge.resolve_effective_config(target_layers)
+
+
 def promote_last_good(
     db: Session,
     runtime_id: str,
     version_id: str | None = None,
     *,
     reported_by_device: bool = False,
+    verify_health: bool = True,
 ) -> str | None:
     """推进 last_good 指针（M-06）。
 
@@ -775,6 +822,12 @@ def promote_last_good(
     - Console 侧：本函数校验申报值确实是该 Runtime 当前 applied 的已发布版本后落库
       （``reported_by_device=True`` 时跳过 applied 相等校验，因为心跳与本地上报存在
       秒级时序差，但版本必须存在且已发布）。
+
+    DEF-003：设备侧 5s 观察窗只证明「进程没崩」，连不上的 Provider 也会被申报为
+    last_good，从而把坏配置固化成回滚基线。因此推进前 Console 必须**主动探测**目标
+    版本 Provider 的可达性；探测失败保持上一 last_good、置 ``LAST_GOOD_PROBE_FAILED``
+    告警并返回 None。探测本身受 ``provider_health.probe_enabled()`` 控制（E2E/单测
+    可显式关闭；生产默认开启）与 TTL 缓存保护（只在指针变化时触发）。
     """
     runtime = db.get(Runtime, runtime_id)
     if runtime is None:
@@ -788,11 +841,35 @@ def promote_last_good(
     if not reported_by_device and runtime.applied_version_id != target:
         # 迟到的确认：该版本已被下一个版本替换，不能把 last_good 指回旧版本。
         return None
+    if runtime.last_good_version_id == target:
+        # 指针没变：不重复探测（心跳每次都会上报 last_good，探测只应在变更时发生）。
+        return target
+    if verify_health and provider_health.probe_enabled():
+        # DEF-003：last_good 提升前**主动健康探测**目标版本的 Provider。
+        # 设备侧 5s 观察窗只能证明进程没崩：连不上的 Provider 会被固化成回滚基线。
+        body = config_for_version(db, runtime_id, target) or {}
+        provider = body.get("provider") if isinstance(body, dict) else None
+        if isinstance(provider, dict) and provider.get("base_url"):
+            result = provider_health.probe_provider(provider)
+            if not result.ok:
+                logger.warning(
+                    "拒绝提升 last_good: runtime=%s version=%s Provider 健康探测失败: %s",
+                    runtime_id, target, result.detail,
+                )
+                assignment = ensure_assignment(db, runtime_id)
+                assignment.last_error_code = "LAST_GOOD_PROBE_FAILED"
+                assignment.updated_at = utc_now()
+                db.add(assignment)
+                db.flush()
+                return None
     runtime.last_good_version_id = target
     runtime.updated_at = utc_now()
     db.add(runtime)
     assignment = ensure_assignment(db, runtime_id)
     assignment.last_good_version_id = target
+    if assignment.last_error_code == "LAST_GOOD_PROBE_FAILED":
+        # 探测恢复后清掉告警码，避免对账页长期挂着已解决的错误。
+        assignment.last_error_code = None
     assignment.updated_at = utc_now()
     db.add(assignment)
     db.flush()
