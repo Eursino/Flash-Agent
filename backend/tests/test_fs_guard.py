@@ -9,12 +9,15 @@ control plane tick 失败 → L1~L4 全超时。新版本启动时检测 ``statf
 
 from __future__ import annotations
 
+import ctypes
+import struct
 from pathlib import Path
 
 import pytest
 
 from console.db import fsguard
 from console.db.fsguard import (
+    MEMORY_SKIP_REASON,
     NETWORK_FILESYSTEM_TYPES,
     StorageFilesystemError,
     assert_database_storage_local,
@@ -24,6 +27,7 @@ from console.db.fsguard import (
     guard_enabled,
     is_network_filesystem,
     main,
+    parse_guard_switch,
     probe_path,
 )
 
@@ -64,11 +68,12 @@ def _clean_env(monkeypatch):
 
 
 def test_database_path_parsing() -> None:
-    assert database_path("sqlite:////data/flash_agent_console.db") is not None
     assert str(database_path("sqlite:////data/x.db")) == "/data/x.db"
     assert database_path("sqlite:///:memory:") is None
     assert database_path("sqlite:///file:x?mode=memory&cache=shared") is None
-    assert database_path("postgresql://localhost/x") is None
+    # 非 SQLite 方言不再"当作内存库放行"，而是 fail-closed（复审 MAJOR-02）
+    with pytest.raises(StorageFilesystemError):
+        database_path("postgresql://localhost/x")
 
 
 def test_probe_path_uses_nearest_existing_ancestor(tmp_path) -> None:
@@ -94,6 +99,119 @@ def test_every_known_network_type_is_flagged(f_type: int) -> None:
 @pytest.mark.parametrize("f_type", [EXT4, XFS, BTRFS, TMPFS, OVERLAYFS, ZFS, 0x12345678])
 def test_local_and_unknown_types_are_allowed(f_type: int) -> None:
     assert is_network_filesystem(f_type) is False
+
+
+# ---------------------------------------------------------------- MAJOR-02 URI 形式
+#
+# 复审 MAJOR-02：旧实现只认 ``sqlite:///`` 前缀，``sqlite:///file:/path?uri=true``
+# 被判成"内存/非 sqlite"→ 直接 SKIP 放行，守卫探测的是 CWD（容器内 /app，本地 overlay），
+# 真实 DB 却落网络盘。下面把各 URI 形式的**解析结果**和**探测目标**都钉住。
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("sqlite:////data/x.db", Path("/data/x.db")),  # 普通绝对路径
+        ("sqlite+pysqlite:////data/x.db", Path("/data/x.db")),  # 显式驱动
+        ("sqlite:///file:/data/x.db?uri=true", Path("/data/x.db")),  # file: URI（绕过写法）
+        ("sqlite:///file:///data/x.db?uri=true", Path("/data/x.db")),  # 空 authority
+        ("sqlite:///file://localhost/data/x.db?uri=true", Path("/data/x.db")),  # localhost
+        ("sqlite:///file:/data/a%20b.db?uri=true", Path("/data/a b.db")),  # 百分号编码
+        ("sqlite:///file:/data/x.db", Path("/data/x.db")),  # 无 uri=true 也按 URI 解析
+    ],
+)
+def test_database_path_absolute_forms(url: str, expected: Path) -> None:
+    assert database_path(url) == expected
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("sqlite:///var/x.db", Path.cwd() / "var" / "x.db"),
+        ("sqlite:///./var/x.db", Path.cwd() / "var" / "x.db"),
+        ("sqlite:///file:rel/x.db?uri=true", Path.cwd() / "rel" / "x.db"),
+        ("sqlite:///file:./rel/x.db?mode=rwc&uri=true", Path.cwd() / "rel" / "x.db"),
+    ],
+)
+def test_database_path_relative_forms_resolve_against_cwd(url: str, expected: Path) -> None:
+    """相对路径按 CWD 解析（pysqlite 的真实语义），不是按 URL 文本原样拼。"""
+    assert database_path(url) == expected
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "sqlite://",  # 无数据库名
+        "sqlite:///:memory:",
+        "sqlite:///file::memory:?cache=shared&uri=true",
+        "sqlite:///file:memdb1?mode=memory&cache=shared&uri=true",
+    ],
+)
+def test_memory_databases_are_explicitly_exempt(url: str) -> None:
+    """内存库豁免是**显式**策略：返回 None，且 reason 可判读（不是"解析失败"）。"""
+    assert database_path(url) is None
+    info = assert_database_storage_local(url, enabled=True)
+    assert info["checked"] is False
+    assert info["reason"] == MEMORY_SKIP_REASON
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "",  # 宿主机把容器内变量展开成空串 —— 正是 MAJOR-01 的现场
+        "   ",
+        "not a url at all",
+        "postgresql://localhost/x",
+        "sqlite:///file://remote/data/x.db?uri=true",  # 非法 authority
+    ],
+)
+def test_unparseable_urls_fail_closed(url: str) -> None:
+    """解析不了 → 拒绝（fail-closed），绝不退化成 SKIP 放行。"""
+    with pytest.raises(StorageFilesystemError):
+        database_path(url)
+    with pytest.raises(StorageFilesystemError):
+        assert_database_storage_local(url, enabled=True)
+
+
+def test_file_uri_bypass_probes_real_db_dir_not_cwd(monkeypatch, tmp_path) -> None:
+    """MAJOR-02 复现用例：CWD 本地、真实 DB 在网络盘 → 必须拒绝。"""
+    real_dir = tmp_path / "nfs"
+    real_dir.mkdir()
+    cwd = str(Path.cwd())
+    calls: list[str] = []
+
+    def _statfs(path):  # noqa: ANN001, ANN202
+        calls.append(str(path))
+        return OVERLAYFS if str(path) == cwd else NFS
+
+    monkeypatch.setattr(fsguard, "statfs_f_type", _statfs)
+    url = f"sqlite:///file:{real_dir / 'console.db'}?uri=true"
+    with pytest.raises(StorageFilesystemError) as excinfo:
+        assert_database_storage_local(url, enabled=True)
+    assert str(real_dir) in str(excinfo.value)
+    assert "NFS" in str(excinfo.value)
+    # 关键：探的是真实 DB 目录，CWD 从未被探测（旧实现恰好相反）
+    assert calls == [str(real_dir)]
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "sqlite:///{path}",  # 普通绝对路径
+        "sqlite:///file:{path}?uri=true",  # file: URI 形式
+        "sqlite+pysqlite:///{path}",
+    ],
+)
+def test_all_url_forms_probe_target_dir(monkeypatch, tmp_path, template: str) -> None:
+    """各 URI 形式在真实 DB 目录上探测到网络盘时也必须拒绝。"""
+    statfs = fake_statfs(NFS)
+    monkeypatch.setattr(fsguard, "statfs_f_type", statfs)
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    url = template.format(path=data_dir / "console.db")
+    with pytest.raises(StorageFilesystemError):
+        assert_database_storage_local(url, enabled=True)
+    assert statfs.calls == [str(data_dir)]
 
 
 # ---------------------------------------------------------------- statfs 各类型
@@ -276,4 +394,86 @@ def test_cli_exit_codes(monkeypatch, capsys, tmp_path) -> None:
 
 def test_cli_skip_for_memory_db(capsys) -> None:
     assert main(["--database-url", "sqlite:///:memory:"]) == 0
-    assert "[fsguard] SKIP" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "[fsguard] SKIP" in out
+    # SKIP 必须能判读为"内存库豁免"，不能被运维当成检查通过
+    assert MEMORY_SKIP_REASON in out
+    assert "内存库豁免" in out
+
+
+# ---------------------------------------------------------------- 复审 MINOR
+
+
+def test_cli_empty_url_is_error_not_skip(capsys) -> None:
+    """MAJOR-01 的现场：宿主机把 `$FA_DATABASE_URL` 展开成空串。
+
+    旧实现打印 `SKIP` 且 exit 0（自查形同虚设）；现在必须是 ERROR + exit 1，
+    这样即使有人照抄旧命令，也会当场失败而不是静默通过。
+    """
+    assert main(["--database-url", ""]) == 1
+    captured = capsys.readouterr()
+    assert "[fsguard] ERROR" in captured.err
+    assert "<空>" in captured.out
+
+
+def test_cli_file_uri_refused(monkeypatch, capsys, tmp_path) -> None:
+    monkeypatch.setattr(fsguard, "statfs_f_type", fake_statfs(NFS))
+    code = main(["--database-url", f"sqlite:///file:{tmp_path / 'x.db'}?uri=true"])
+    assert code == 1
+    assert "NFS" in capsys.readouterr().err
+
+
+def test_non_linux_platform_is_fail_closed(monkeypatch, tmp_path) -> None:
+    """MINOR-03：macOS/BSD 的 statfs 首字段不是 f_type → 不得静默放行。"""
+    monkeypatch.setattr(fsguard, "platform_supported", lambda: False)
+    with pytest.raises(OSError) as excinfo:
+        fsguard.statfs_f_type(tmp_path)
+    assert "statfs" in str(excinfo.value)
+    with pytest.raises(StorageFilesystemError) as excinfo2:
+        assert_local_filesystem(tmp_path / "console.db", enabled=True)
+    assert "无法检测" in str(excinfo2.value)
+
+
+def test_f_type_read_is_unsigned() -> None:
+    """MINOR-02：32 位平台上 CIFS/SMB2 最高位为 1，必须按无符号读。"""
+    if ctypes.sizeof(ctypes.c_ulong) != 4:  # pragma: no cover - 本机为 64 位
+        pytest.skip("64 位平台上 c_long/c_ulong 读数一致，无法复现符号位问题")
+    buffer = ctypes.create_string_buffer(struct.pack("<I", 0xFF534D42), 4)
+    assert ctypes.c_ulong.from_buffer(buffer).value == 0xFF534D42
+    assert ctypes.c_long.from_buffer(buffer).value < 0  # 旧实现漏拦的原因
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("1", True), ("TRUE", True), ("0", False), ("off", False), ("", None), ("garbage", None)],
+)
+def test_parse_guard_switch(raw: str, expected: bool | None) -> None:
+    assert parse_guard_switch(raw) is expected
+
+
+@pytest.mark.parametrize(("raw", "expected"), [("", True), ("garbage", True), ("0", False), ("no", False)])
+def test_settings_accepts_empty_or_invalid_guard_switch(monkeypatch, caplog, raw: str, expected: bool) -> None:
+    """MINOR-04：`FA_DB_FS_GUARD_ENABLED=` / 非法值不得让 import 期 ValidationError 炸进程。"""
+    from console import config as config_module
+    from console.config import Settings
+
+    # alembic fileConfig 会把已有 logger 置 disabled（同 _clean_env 的说明）
+    config_module.logger.disabled = False
+    monkeypatch.delenv("FA_DB_FS_GUARD_ENABLED", raising=False)
+    with caplog.at_level("WARNING", logger="flashagent.console.config"):
+        parsed = Settings(db_fs_guard_enabled=raw)
+    assert parsed.db_fs_guard_enabled is expected
+    if expected is True:
+        assert any("FA_DB_FS_GUARD_ENABLED" in record.message for record in caplog.records)
+
+
+def test_migrate_script_refuses_network_db_before_alembic(monkeypatch, tmp_path, capsys) -> None:
+    """MINOR-05：迁移脚本自身也要有守卫（`docker run <image>` / 人工执行路径）。"""
+    from scripts import migrate_and_bootstrap
+
+    monkeypatch.setattr(fsguard, "statfs_f_type", fake_statfs(NFS))
+    nfs_dir = tmp_path / "nfs"
+    nfs_dir.mkdir()
+    code = migrate_and_bootstrap.main(["--database-url", f"sqlite:///{nfs_dir / 'console.db'}"])
+    assert code == 2
+    assert "[fsguard] ERROR" in capsys.readouterr().err

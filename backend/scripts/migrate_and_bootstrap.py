@@ -36,6 +36,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--revision", default="head")
     args = parser.parse_args(argv)
 
+    # 迁移前存储检测（复审 MINOR-05）：镜像默认 CMD 是 uvicorn，只有 compose 的
+    # command 才走 entrypoint；`docker run <image>`、k8s manifest 或人工执行本脚本时
+    # 此前没有任何"迁移前"保护 —— 迁移会先把库/WAL 写到网络盘，lifespan 才拦。
+    # 这里复用同一守卫（FA_DB_FS_GUARD_ENABLED=0 仍是逃生阀）。
+    from console.db.fsguard import StorageFilesystemError, assert_database_storage_local
+
+    try:
+        assert_database_storage_local(args.database_url)
+    except StorageFilesystemError as exc:
+        print(f"[fsguard] ERROR {exc}", file=sys.stderr)
+        return 2
+
     if not args.admin_password:
         print("警告：未提供管理员口令，仅执行迁移与角色初始化", file=sys.stderr)
 

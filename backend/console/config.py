@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 from functools import lru_cache
 from pathlib import Path
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from console.db.fsguard import parse_guard_switch
+
+logger = logging.getLogger("flashagent.console.config")
 
 
 class Settings(BaseSettings):
@@ -78,6 +83,31 @@ class Settings(BaseSettings):
     def _secret_strength(cls, value: str) -> str:
         if len(value) < 32:
             raise ValueError("FA_SESSION_SECRET 至少 32 个字符")
+        return value
+
+    @field_validator("db_fs_guard_enabled", mode="before")
+    @classmethod
+    def _fs_guard_switch(cls, value: object) -> object:
+        """空值/非法值 → WARNING + 按「开启」处理（复审 MINOR-04）。
+
+        起因：compose 里写 ``FA_DB_FS_GUARD_ENABLED=``（占位未填）会让 pydantic 在
+        模块导入期抛 ``ValidationError``，进程直接起不来，且报错是 pydantic 内部文案。
+        这里复用 ``fsguard.parse_guard_switch``，与运行期 ``guard_enabled()`` 的语义
+        （无法识别 → 开启，fail-closed）保持一致；显式关闭仍是 ``0/false/no/off``。
+        """
+        if isinstance(value, bool):
+            return value
+        if value is None:
+            return True
+        if isinstance(value, str):
+            parsed = parse_guard_switch(value)
+            if parsed is not None:
+                return parsed
+            logger.warning(
+                "FA_DB_FS_GUARD_ENABLED=%r 无法识别，按「开启」处理（存储守卫 fail-closed）",
+                value,
+            )
+            return True
         return value
 
     @property
