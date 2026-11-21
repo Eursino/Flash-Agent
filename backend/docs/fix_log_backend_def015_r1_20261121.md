@@ -105,6 +105,36 @@ except BaseException as exc:        # 含 CancelledError（Runtime 超时/停机
 
 证据：`docs/evidence/def015/fix_r1/mutation_check*.log`。
 
+### 3.1 独立探针（与审查方同一套真实装配）
+
+`docs/evidence/def015/fix_r1/probe_after_fix.py`（真实 `runtime.service.create_app` → 真实
+`_channel_command` 闭包 → 真实 `ChannelManager`/`WeComChannel`/`ApprovalStore`）→
+`RESULT: PASS`，`probe_after_fix_stdout.txt`：
+
+```
+wecom-broken handle: approval_required 31a3ce31-…
+  approve#1 raised: RuntimeError runner 临时故障
+  A#1 stored: {'status': 'approved', 'executed': False, 'claimed': False, 'failed': True}
+  A#1 派生 status: failed
+  approve#retry: {"ok": true, "result": {"status": "executed", ...}}      ← runner 恢复后重试成功
+wecom-norunner handle: approval_required 3f72c1fd-…
+  approve#1: {"ok": false, "result": {"status": "no_runner", ... "item": {..."status":"failed"}}}
+  B#1 stored: {'status': 'approved', 'executed': False, 'claimed': False, 'failed': True}
+  approve#retry: {"ok": true, "result": {"status": "executed", ...}}      ← 接入 runner 后重试成功
+  A 落盘重载: {'executed': True, 'claimed': True, 'failed': False}        ← 成功终态落盘
+```
+
+审查方原探针（未修改脚本）在修复后的输出对比
+（`probe_reviewer_failpaths_after_fix_stdout.txt`）：
+
+| 输出项 | 修复前（R1 证据） | 修复后（本次亲跑） |
+|---|---|---|
+| runner 异常后 `stored.claimed` | `True` | **`False`**（已释放） |
+| runner 异常后派生 `status` | `approved` | **`failed`** |
+| 重试（runner 仍坏） | `in_progress` → 永久 409 | 再次抛出 `RuntimeError`（仍可重试，不再是 in_progress） |
+| no_runner 后重试 | `in_progress` → 永久 409 | 仍 `no_runner`（503 语义），runner 接上即成功（见上 §3.1 探针） |
+
+
 ## 4. 契约（两副本逐字节）
 
 ```

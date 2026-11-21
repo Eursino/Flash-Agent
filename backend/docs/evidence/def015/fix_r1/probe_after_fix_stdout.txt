@@ -1,0 +1,13 @@
+wecom-broken handle: approval_required 31a3ce31-4a2b-44ed-839f-d08ed08fcc45
+  approve#1 raised: RuntimeError runner 临时故障
+  A#1 stored: {'status': 'approved', 'executed': False, 'claimed': False, 'failed': True}
+  A#1 派生 status: failed
+  approve#retry: {"ok": true, "result": {"status": "executed", "approval_id": "31a3ce31-4a2b-44ed-839f-d08ed08fcc45", "item": {"id": "31a3ce31-4a2b-44ed-839f-d08ed08fcc45", "status": "executed", "executed": true, "use
+wecom-norunner handle: approval_required 3f72c1fd-f175-47e8-96fa-591bb35e4748
+  approve#1: {"ok": false, "result": {"status": "no_runner", "approval_id": "3f72c1fd-f175-47e8-96fa-591bb35e4748", "item": {"id": "3f72c1fd-f175-47e8-96fa-591bb35e4748", "status": "failed", "executed": false, "us
+  B#1 stored: {'status': 'approved', 'executed': False, 'claimed': False, 'failed': True}
+  B#1 派生 status: failed
+  approve#retry: {"ok": true, "result": {"status": "executed", "approval_id": "3f72c1fd-f175-47e8-96fa-591bb35e4748", "item": {"id": "3f72c1fd-f175-47e8-96fa-591bb35e4748", "status": "executed", "executed": true, "use
+  A 落盘重载: {'executed': True, 'claimed': True, 'failed': False}
+
+RESULT: PASS（A: 释放→failed→重试成功仅一次；B: 503 后可重试成功）
