@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -28,6 +29,8 @@ from shared.protocols.config_schema import (
     default_runtime_config,
 )
 from shared.protocols.roles import SCOPE_RUNTIME, SCOPE_RUNTIME_GROUP, VALID_SCOPE_TYPES
+
+logger = logging.getLogger("flashagent.console.config")
 
 
 def utc_now() -> str:
@@ -489,15 +492,46 @@ def runtime_scope_templates(db: Session, runtime_id: str) -> dict[str, list[Conf
     return buckets
 
 
-def runtime_layers(db: Session, runtime_id: str) -> list[config_merge.ConfigLayer]:
+def _pinned_version(db: Session, runtime: Runtime | None, *, source: str) -> ConfigVersion | None:
+    """Runtime 当前「指针」指向的版本（desired / applied）。
+
+    DEF-001/DEF-002 根因：分层解析一律取「模板的最新已发布版本」，于是回滚把
+    ``desired_version_id`` 改到 v1，但 ``config:effective`` / ``desired_manifest`` /
+    漂移计算 / ``CONFIG_FETCH`` 下发的 body 仍是 v4（最新已发布）→ 指针=v1、内容=v4，
+    Runtime 落盘的是坏版本，reconcile 还报 in_sync。
+    现在分层解析先看指针：指针指向的版本优先于「最新已发布」。
+    """
+    if runtime is None:
+        return None
+    version_id = runtime.desired_version_id if source == "desired" else runtime.applied_version_id
+    if not version_id:
+        return None
+    return db.get(ConfigVersion, version_id)
+
+
+def runtime_layers(
+    db: Session, runtime_id: str, *, source: str = "desired"
+) -> list[config_merge.ConfigLayer]:
+    """Runtime 命中的三层有效配置。
+
+    ``source="desired"``（默认）：指针版本优先（回滚/应用后即生效），其余层取最新已发布；
+    ``source="applied"``：以 Runtime 实际 applied 版本为准（漂移/对账用）。
+    """
+    runtime = db.get(Runtime, runtime_id)
+    pinned = _pinned_version(db, runtime, source=source)
     buckets = runtime_scope_templates(db, runtime_id)
     if not buckets["global"]:
         ensure_company_default(db)
         buckets = runtime_scope_templates(db, runtime_id)
     layers: list[config_merge.ConfigLayer] = []
+    pinned_used = False
     for scope_type in ("global", "runtime_group", "runtime"):
         for template in buckets[scope_type]:
-            version = _latest_published(db, template)
+            if pinned is not None and pinned.template_id == template.id:
+                version = pinned
+                pinned_used = True
+            else:
+                version = _latest_published(db, template)
             if version is None:
                 continue
             layers.append(
@@ -510,17 +544,53 @@ def runtime_layers(db: Session, runtime_id: str) -> list[config_merge.ConfigLaye
                     name=template.name,
                 )
             )
+    if pinned is not None and not pinned_used:
+        # 指针指向的模板不在该 Runtime 的命中范围（例如跨范围回滚）：显式补一层，
+        # 保证「指针版本 == 生效内容」而不是静默丢弃指针（回滚静默失效的另一条路径）。
+        template = db.get(ConfigTemplate, pinned.template_id)
+        if template is not None:
+            logger.warning(
+                "runtime %s %s version %s belongs to out-of-scope template %s; appending layer",
+                runtime_id, source, pinned.id, template.id,
+            )
+            layers.append(
+                config_merge.ConfigLayer(
+                    scope_type=template.scope_type,
+                    scope_id=template.scope_id,
+                    body=json.loads(pinned.body_json),
+                    version_id=pinned.id,
+                    version_no=pinned.version_no,
+                    name=template.name,
+                )
+            )
     return layers
 
 
 def effective_config_detail(db: Session, runtime_id: str) -> dict[str, Any]:
     layers = runtime_layers(db, runtime_id)
     body = config_merge.resolve_effective_config(layers)
+    runtime = db.get(Runtime, runtime_id)
+    desired_sha = body_sha256(body)
+    # 实际 applied 内容（Runtime 回报的 applied_config_json 优先，其次 applied 版本 body），
+    # 供对账/漂移与人工核验使用：绝不拿「最新已发布」冒充「已生效」。
+    reported = applied_body(db, runtime_id)
+    applied_sha = body_sha256(reported) if reported is not None else None
     return {
         "runtime_id": runtime_id,
         "body": body,
-        "sha256": body_sha256(body),
+        "sha256": desired_sha,
         "layers": [layer.as_dict() for layer in layers],
+        # 显式标注「这份生效配置是以哪个版本指针为锚解析出来的」，便于取证与回归。
+        "source": "desired",
+        "desired_version_id": runtime.desired_version_id if runtime is not None else None,
+        "applied_version_id": runtime.applied_version_id if runtime is not None else None,
+        "applied_sha256": applied_sha,
+        "in_sync": bool(
+            runtime is not None
+            and runtime.applied_version_id is not None
+            and runtime.applied_version_id == runtime.desired_version_id
+            and (applied_sha is None or applied_sha == desired_sha)
+        ),
     }
 
 

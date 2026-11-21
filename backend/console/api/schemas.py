@@ -323,6 +323,13 @@ class EffectiveConfigOut(BaseModel):
     body: dict[str, Any]
     sha256: str
     layers: list[ConfigLayerOut]
+    # DEF-001/DEF-002：显式标注解析锚点（desired 指针）与实际 applied 内容，
+    # 避免「指针=v1、内容=v4」这种同源错误数据再次出现时被静默接受。
+    source: str = "desired"
+    desired_version_id: str | None = None
+    applied_version_id: str | None = None
+    applied_sha256: str | None = None
+    in_sync: bool = False
 
 
 # --- operations / tests / metrics / audit / backups ---
