@@ -439,3 +439,98 @@ async def test_approval_decision_semantics_are_truthful(tmp_path):
     assert (await channel.approve("no-such-id", approved=True, decided_by="ops"))["status"] \
         == "not_found"
 
+
+# ---------------------------------------------------------------------------
+# MAJOR-01（DEF-015 R1）：执行失败必须释放领取权，状态如实 failed，且可再次批准
+# ---------------------------------------------------------------------------
+def test_approval_state_reports_failed_without_lying():
+    """派生状态：``failed`` 如实呈现，``executed`` 优先（成功不被旧失败标记污染）。"""
+    from runtime.channels.wecom import approval_payload
+
+    failed = approval_payload({"id": "a-f", "status": "approved", "executed": False,
+                               "failed": True})
+    assert failed["status"] == "failed"
+    assert failed["executed"] is False
+    executed = approval_payload({"id": "a-e", "status": "approved", "executed": True,
+                                 "failed": True})
+    assert executed["status"] == "executed", "已执行成功优先于残留失败标记"
+
+
+@pytest.mark.asyncio
+async def test_runner_exception_releases_claim_and_retry_executes_once(tmp_path):
+    """runner 抛错 → claim 释放 + status=failed（不再骗成 approved/in_progress）→ 重试只执行一次。"""
+    calls: list[str] = []
+    should_fail = {"on": True}
+
+    async def runner(session_key: str, text: str) -> str:
+        calls.append(text)
+        if should_fail["on"]:
+            raise RuntimeError("runner boom")
+        return "工单已创建：T-100"
+
+    channel = WeComChannel(_config(), runner=runner, state_dir=tmp_path)
+    created = await channel.handle(_msg(msg_id="write-f1", text="帮我创建一张工单"))
+    approval_id = created.approval_id
+    assert approval_id
+
+    with pytest.raises(RuntimeError):
+        await channel.approve(approval_id, approved=True, decided_by="admin")
+
+    stored = channel.approvals.get(approval_id)
+    assert stored is not None
+    assert stored["claimed"] is False and stored["claimed_at"] is None, "失败必须释放执行权"
+    assert stored["executed"] is False and stored["failed"] is True
+    assert stored["failed_at"] and stored["failed_error"] == "runner_RuntimeError"
+    # 列表/审批响应如实呈现 failed（旧实现报 approved，重试判 in_progress）
+    from runtime.channels.wecom import approval_payload
+
+    assert approval_payload(stored)["status"] == "failed"
+
+    # 落盘一致：重新加载仍是 failed 且未占用 claim（无需手工改 json）
+    from runtime.channels.wecom import ApprovalStore
+
+    reloaded = ApprovalStore(tmp_path / "wecom_approvals.json").get(approval_id)
+    assert reloaded is not None
+    assert reloaded["claimed"] is False and reloaded["failed"] is True
+    assert reloaded["executed"] is False
+
+    # runner 恢复后再次批准：成功执行且业务写只有一次
+    should_fail["on"] = False
+    retried = await channel.approve(approval_id, approved=True, decided_by="ops")
+    assert retried["status"] == "executed", retried
+    assert retried["item"]["status"] == "executed" and retried["item"]["executed"] is True
+    assert stored["failed"] is False, "执行成功后清除失败标记"
+    # 第三个请求：幂等重放，不再执行
+    replay = await channel.approve(approval_id, approved=True, decided_by="ops")
+    assert replay["status"] == "already_executed"
+    assert calls == ["帮我创建一张工单", "帮我创建一张工单"], "成功执行只有一次"
+
+
+@pytest.mark.asyncio
+async def test_no_runner_releases_claim_so_approval_is_retryable(tmp_path):
+    """no_runner（可重试语义）必须释放 claim，接入 runner 后重试成功。"""
+    channel = WeComChannel(_config(), runner=None, state_dir=tmp_path)
+    created = await channel.handle(_msg(msg_id="write-n1", text="帮我创建一张工单"))
+    approval_id = created.approval_id
+    assert approval_id
+
+    first = await channel.approve(approval_id, approved=True, decided_by="admin")
+    assert first["status"] == "no_runner"
+    assert first["item"]["status"] == "failed", "runner 不可用应如实 failed，而非 approved"
+    stored = channel.approvals.get(approval_id)
+    assert stored is not None
+    assert stored["claimed"] is False and stored["claimed_at"] is None
+    assert stored["failed"] is True and stored["failed_error"] == "runner_unavailable"
+
+    calls: list[str] = []
+
+    async def runner(session_key: str, text: str) -> str:
+        calls.append(text)
+        return "工单已创建：T-200"
+
+    channel.runner = runner
+    retried = await channel.approve(approval_id, approved=True, decided_by="admin")
+    assert retried["status"] == "executed", retried
+    assert calls == ["帮我创建一张工单"]
+    assert stored["executed"] is True and stored["failed"] is False
+

@@ -347,3 +347,154 @@ def test_approve_and_list_report_runtime_offline(app, client, admin_headers):
         assert approved.json()["error"]["code"] == "CHANNEL_RUNTIME_OFFLINE"
     finally:
         app.state.hub = original
+
+
+# ---------------------------------------------------------------------------
+# MAJOR-01（DEF-015 R1）：执行失败路径 —— 502/503 后 release，列表如实 failed，可重试
+# ---------------------------------------------------------------------------
+FAILED_ITEM = {**PENDING, "status": "failed", "decided_at": "2026-11-21T16:41:00Z",
+               "decided_by": "admin"}
+
+
+def _audit_events(app, action: str = "channel.approve") -> list[dict[str, Any]]:
+    from sqlalchemy import select
+
+    from console.db.models import AuditEvent
+
+    with app.state.session_factory() as session:
+        events = session.scalars(select(AuditEvent).where(AuditEvent.action == action)).all()
+    return [
+        {"outcome": event.outcome,
+         "detail": json.loads(event.detail_json or "{}")}
+        for event in events
+    ]
+
+
+def test_approve_runner_failure_is_failed_in_list_and_retryable(app, client, admin_headers):
+    """runner 抛错 → 502 ``COMMAND_REJECTED`` + 审计失败 → 列表 ``failed`` → 再次批准执行成功。"""
+    _seed_channel(app)
+    hub = FakeHub([
+        # 真实 Runtime NACK（runner 抛错被 control_client 转 COMMAND_REJECTED，无 result）
+        {"ok": False, "error_code": "COMMAND_REJECTED",
+         "message": "通道命令执行失败: RuntimeError"},
+        # 列表：该项如实 failed（旧实现报 approved，再批准永远 409 in_progress）
+        _approvals_ack([FAILED_ITEM, PENDING]),
+        _approvals_ack([FAILED_ITEM, PENDING]),
+        # 重试 → 执行成功；第三次为幂等重放
+        _approve_ack("executed", EXECUTED, segments=["已创建"], reply="已创建"),
+        _approve_ack("already_executed", EXECUTED, replayed=True),
+    ])
+    original = app.state.hub
+    app.state.hub = hub
+    try:
+        failed = client.post(
+            f"/api/v1/channels/{CHANNEL_ID}/approve",
+            json={"approval_id": APPROVAL_ID, "approved": True},
+            headers=admin_headers,
+        )
+        assert failed.status_code == 502, failed.text
+        assert failed.json()["error"]["code"] == "COMMAND_REJECTED"
+
+        listed = client.get(f"/api/v1/channels/{CHANNEL_ID}/approvals", headers=admin_headers)
+        assert listed.status_code == 200, listed.text
+        by_id = {item["id"]: item for item in listed.json()["items"]}
+        assert by_id[APPROVAL_ID]["status"] == "failed"
+        assert by_id[APPROVAL_ID]["executed"] is False
+        filtered = client.get(
+            f"/api/v1/channels/{CHANNEL_ID}/approvals?status=failed", headers=admin_headers
+        )
+        assert filtered.status_code == 200, filtered.text
+        assert [item["id"] for item in filtered.json()["items"]] == [APPROVAL_ID]
+
+        retried = client.post(
+            f"/api/v1/channels/{CHANNEL_ID}/approve",
+            json={"approval_id": APPROVAL_ID, "approved": True},
+            headers=admin_headers,
+        )
+        assert retried.status_code == 200, retried.text
+        assert retried.json()["data"]["status"] == "executed"
+        assert retried.json()["data"]["executed"] is True
+
+        replay = client.post(
+            f"/api/v1/channels/{CHANNEL_ID}/approve",
+            json={"approval_id": APPROVAL_ID, "approved": True},
+            headers=admin_headers,
+        )
+        assert replay.status_code == 200, replay.text
+        assert replay.json()["data"]["status"] == "already_executed"
+        assert len(hub.calls) == 5
+    finally:
+        app.state.hub = original
+
+    # MINOR-01：未映射错误码（COMMAND_REJECTED）的失败也必须写审计
+    events = _audit_events(app)
+    failures = [event for event in events if event["outcome"] == "failure"]
+    assert failures, "runner 失败必须留痕"
+    assert failures[0]["detail"]["error_code"] == "COMMAND_REJECTED"
+    assert failures[0]["detail"]["approval_id"] == APPROVAL_ID
+    assert failures[0]["detail"]["decided_by"] == "admin"
+    assert {event["outcome"] for event in events} == {"failure", "success"}
+
+
+def test_approve_no_runner_is_503_and_retryable(app, client, admin_headers):
+    """runner 不可用 → 503 ``APPROVAL_RUNNER_UNAVAILABLE``（可重试语义）→ 重试执行成功。"""
+    _seed_channel(app)
+    hub = FakeHub([
+        {
+            "ok": False,
+            "error_code": "APPROVAL_RUNNER_UNAVAILABLE",
+            "message": "",
+            "result": {"ok": False, "error_code": "APPROVAL_RUNNER_UNAVAILABLE",
+                       "result": {"status": "no_runner", "approval_id": APPROVAL_ID,
+                                  "item": FAILED_ITEM}},
+        },
+        _approvals_ack([FAILED_ITEM]),
+        _approve_ack("executed", EXECUTED, segments=["已创建"], reply="已创建"),
+    ])
+    original = app.state.hub
+    app.state.hub = hub
+    try:
+        unavailable = client.post(
+            f"/api/v1/channels/{CHANNEL_ID}/approve",
+            json={"approval_id": APPROVAL_ID, "approved": True},
+            headers=admin_headers,
+        )
+        assert unavailable.status_code == 503, unavailable.text
+        assert unavailable.json()["error"]["code"] == "APPROVAL_RUNNER_UNAVAILABLE"
+
+        listed = client.get(f"/api/v1/channels/{CHANNEL_ID}/approvals", headers=admin_headers)
+        assert listed.json()["items"][0]["status"] == "failed"
+
+        retried = client.post(
+            f"/api/v1/channels/{CHANNEL_ID}/approve",
+            json={"approval_id": APPROVAL_ID, "approved": True},
+            headers=admin_headers,
+        )
+        assert retried.status_code == 200, retried.text
+        assert retried.json()["data"]["status"] == "executed"
+    finally:
+        app.state.hub = original
+
+    events = _audit_events(app)
+    assert [event["outcome"] for event in events] == ["failure", "success"]
+    assert events[0]["detail"]["error_code"] == "APPROVAL_RUNNER_UNAVAILABLE"
+
+
+def test_approve_blank_approval_id_is_400_validation_error(app, client, admin_headers):
+    """MINOR-04：空白串 approval_id 是参数错误（400），不得下发 Runtime 变成 502。"""
+    _seed_channel(app)
+    hub = FakeHub()
+    original = app.state.hub
+    app.state.hub = hub
+    try:
+        blank = client.post(
+            f"/api/v1/channels/{CHANNEL_ID}/approve",
+            json={"approval_id": "   ", "approved": True},
+            headers=admin_headers,
+        )
+        assert blank.status_code == 400, blank.text
+        assert blank.json()["error"]["code"] == "VALIDATION_ERROR"
+        assert hub.calls == []
+    finally:
+        app.state.hub = original
+

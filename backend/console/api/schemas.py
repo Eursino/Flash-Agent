@@ -799,17 +799,23 @@ class ChannelCommandOut(BaseModel):
 
 
 # --- DEF-015：企微写审批控制面（WC-006） ---
+#: 审批派生状态（与 Runtime ``APPROVAL_STATES`` 同源）：``failed`` 表示最近一次执行
+#: 尝试失败且已释放领取权（可再次批准），成功执行后由 ``executed`` 覆盖。
+ApprovalState = Literal["pending", "approved", "rejected", "executed", "failed"]
+
+
 class ChannelApprovalOut(BaseModel):
     """审批项（Runtime ``approvals`` 动作与 Console 列表共用结构）。
 
-    ``status`` 是派生状态：``executed`` 优先于存储状态（存储里已执行项仍记为
-    ``approved``），因此前端/运维可直接按 ``status`` 判定最终执行状态。
+    ``status`` 是派生状态：``executed`` 优先于 ``failed``，``failed`` 优先于存储状态
+    （存储里已执行项仍记为 ``approved``，执行失败项也仍是 ``approved``），因此前端/运维
+    可直接按 ``status`` 判定最终执行状态。
     """
 
     model_config = ConfigDict(extra="allow")
 
     id: str
-    status: str = Field(description="pending | approved | rejected | executed（executed 优先）")
+    status: ApprovalState = Field(description="pending | approved | rejected | executed | failed")
     executed: bool = False
     user_id: str = ""
     chat_type: str = "single"
@@ -836,6 +842,15 @@ class ChannelApproveRequest(BaseModel):
         default=None, max_length=128, description="兼容占位：服务端以当前登录用户名为准"
     )
     timeout_seconds: float = Field(default=60.0, ge=1, le=600)
+
+    @field_validator("approval_id")
+    @classmethod
+    def _approval_id_not_blank(cls, value: str) -> str:
+        """MINOR-04：空白串属于参数错误（400），不能下发 Runtime 后变成 502。"""
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("approval_id 不能为空白字符串")
+        return stripped
 
 
 class ChannelApproveOut(BaseModel):

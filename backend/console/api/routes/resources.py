@@ -869,12 +869,12 @@ def _target_hint(db, channel: Channel, runtime_id: str | None) -> str:  # noqa: 
 
 
 @router.get("/channels/{channel_id}/approvals", response_model=PageEnvelope[ChannelApprovalOut],
-            summary="写审批列表（WC-006：pending/approved/rejected/executed）")
+            summary="写审批列表（WC-006：pending/approved/rejected/executed/failed）")
 async def channel_approvals(
     channel_id: str, request: Request, db: DbSession, principal: PrincipalDep,
     status: str | None = Query(
-        default=None, pattern="^(pending|approved|rejected|executed)$",
-        description="按派生状态过滤（executed 优先于 approved）",
+        default=None, pattern="^(pending|approved|rejected|executed|failed)$",
+        description="按派生状态过滤（executed 优先于 failed，failed 优先于 approved）",
     ),
     page_no: int = Query(1, alias="page", ge=1),
     page_size: int = Query(50, ge=1, le=100),
@@ -917,6 +917,9 @@ async def channel_approve(
     - ``decided_by`` 一律取**当前登录用户名**，body 里的同名参数不采信（防冒名）；
     - 执行权由 Runtime 的原子 ``claim`` 保证：并发/重复批准最多执行一次，重放返回
       ``already_executed``（200，不重复执行），已决策项返回 409 ``ALREADY_DECIDED``；
+    - 执行失败（runner 抛错 → 502 / runner 不可用 → 503）时 Runtime **立即释放领取权**
+      并把该项派生状态置为 ``failed``（列表可见），修好后可**再次批准**，不会永久占着
+      claim 报 ``in_progress``；
     - 审批 id 不存在 → 404 ``APPROVAL_NOT_FOUND``（不泄漏其它通道的审批）。
     """
     principal.require_global(Permission.CHANNELS_WRITE)
@@ -937,9 +940,9 @@ async def channel_approve(
         )
     except ApiError as exc:
         mapped = _APPROVE_ERROR_STATUS.get(exc.code)
-        if mapped is None:
-            raise
-        # 失败也要留痕：请求以异常结束时依赖层会 rollback，审计必须显式提交。
+        # MINOR-01：失败一律留痕，包含未映射的错误码（如 runner 异常导致的
+        # ``COMMAND_REJECTED``、``APPROVAL_DECISION_FAILED``）—— 这类失败最需要审计。
+        # 请求以异常结束时依赖层会 rollback，审计必须显式提交。
         _audit(request, db, principal, "channel.approve", "channel_approval",
                payload.approval_id, outcome="failure",
                after={"channel_id": channel.id, "runtime_id": _target_hint(db, channel, runtime_id),
@@ -948,6 +951,8 @@ async def channel_approve(
                        "approved": bool(payload.approved), "error_code": exc.code,
                        "decided_by": decided_by})
         db.commit()
+        if mapped is None:
+            raise
         raise ApiError(mapped, exc.code, exc.message, details=exc.details) from exc
 
     outcome = dict(command_result.get("result") or {})
@@ -992,12 +997,3 @@ async def channel_approve(
         code = "ALREADY_DECIDED" if status_value == "already_decided" else "APPROVAL_IN_PROGRESS"
         raise ApiError(http_status, code, body["message"], details=body)
     return ok(request, body)
-
-
-def target_hint(db, channel: Channel, runtime_id: str | None) -> str:  # noqa: ANN001
-    """审计用 Runtime 目标（解析失败时不改变主错误响应）。"""
-    try:
-        return _resolve_channel_runtime(db, runtime_id, channel)
-    except ApiError:
-        return runtime_id or channel.runtime_id or ""
-

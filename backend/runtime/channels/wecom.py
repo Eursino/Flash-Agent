@@ -232,6 +232,11 @@ class ApprovalStore:
             # 期间都通过 ``executed=False`` 检查而重复执行业务写。
             "claimed": False,
             "claimed_at": None,
+            # MAJOR-01：执行失败（runner 抛错/不可用）时释放领取权并标记 failed，
+            # 让列表如实呈现「执行失败、可再次批准」，而不是报成 approved/in_progress。
+            "failed": False,
+            "failed_at": None,
+            "failed_error": None,
             "result": None,
         }
         self._items[approval_id] = item
@@ -263,6 +268,10 @@ class ApprovalStore:
     def mark_executed(self, approval_id: str, result: dict[str, Any]) -> None:
         item = self._items[approval_id]
         item["executed"] = True
+        # 执行成功即清除失败标记：``failed`` 只描述「最近一次执行尝试失败」。
+        item["failed"] = False
+        item["failed_at"] = None
+        item["failed_error"] = None
         item["result"] = result
         self._persist()
 
@@ -280,15 +289,44 @@ class ApprovalStore:
         self._persist()
         return True
 
+    def release(self, approval_id: str, *, error: str = "") -> dict[str, Any]:
+        """释放执行权并标记本次执行失败（MAJOR-01：失败路径不得永久占用 claim）。
+
+        语义：``claimed=False`` 且 ``failed=True`` 落盘；``claimed_at`` 清空、失败原因
+        记在 ``failed_error``（不对外暴露）。释放后该项在派生状态上为 ``failed``，
+        可再次批准（``claim()`` 只拦 ``executed``/``claimed``，存储状态仍是 ``approved``）。
+        """
+        item = self._items.get(approval_id)
+        if item is None:
+            raise KeyError(approval_id)
+        if item.get("executed"):
+            # 已执行成功是终态，不允许被失败路径覆盖。
+            return item
+        item["claimed"] = False
+        item["claimed_at"] = None
+        item["failed"] = True
+        item["failed_at"] = utc_now()
+        item["failed_error"] = error or None
+        self._persist()
+        return item
+
 
 #: 审批项对外的字段集（DEF-015：Runtime ``approvals`` 动作与 Console 列表/详情同源）。
-APPROVAL_STATES = ("pending", "approved", "rejected", "executed")
+#: ``failed`` 表示「最近一次执行尝试失败且已释放领取权」（可再次批准，成功后被
+#: ``executed`` 覆盖）。
+APPROVAL_STATES = ("pending", "approved", "rejected", "executed", "failed")
 
 
 def approval_state(item: dict[str, Any]) -> str:
-    """派生对外状态：已执行优先于存储状态（存储里已执行项仍记为 ``approved``）。"""
+    """派生对外状态：已执行优先于失败，失败优先于存储状态。
+
+    存储里已执行项仍记为 ``approved``，执行失败项也仍是 ``approved``（审批已通过），
+    因此对外状态必须由 ``executed``/``failed`` 标记推导，不能直接回读存储状态。
+    """
     if item.get("executed"):
         return "executed"
+    if item.get("failed"):
+        return "failed"
     status = str(item.get("status") or "pending")
     return status if status in APPROVAL_STATES else "pending"
 
@@ -296,8 +334,10 @@ def approval_state(item: dict[str, Any]) -> str:
 def approval_payload(item: dict[str, Any]) -> dict[str, Any]:
     """审批项的对外结构（``GET /channels/{id}/approvals`` 与 ``approve`` 响应共用）。
 
-    只暴露控制面需要的字段；``status`` 是派生状态（``pending|approved|rejected|executed``），
-    ``executed`` 单独给出，保证 WC-006「明确最终执行状态」可判定。
+    只暴露控制面需要的字段；``status`` 是派生状态
+    （``pending|approved|rejected|executed|failed``），``executed`` 单独给出，保证 WC-006
+    「明确最终执行状态」可判定。``failed`` 表示最近一次执行尝试失败且已释放领取权
+    （可再次批准），成功执行后由 ``executed`` 覆盖。
     """
     return {
         "id": str(item.get("id") or ""),
@@ -495,11 +535,20 @@ class WeComChannel:
                     "item": approval_payload(item), "replayed": True}
         callback = runner or self.runner
         if callback is None:
+            # MAJOR-01：runner 不可用不是「执行中」。必须立即释放领取权并标 failed，
+            # 否则重试永远命中 claim=False → in_progress（409），审批永久卡死。
+            released = self.approvals.release(approval_id, error="runner_unavailable")
             return {"status": "no_runner", "approval_id": approval_id,
-                    "item": approval_payload(item)}
-        result = callback(item["session_key"], item["text"])
-        if asyncio.iscoroutine(result):
-            result = await result
+                    "item": approval_payload(released)}
+        try:
+            result = callback(item["session_key"], item["text"])
+            if asyncio.iscoroutine(result):
+                result = await result
+        except BaseException as exc:  # noqa: BLE001 - 含超时/取消（CancelledError）
+            # MAJOR-01：执行失败同样释放领取权并如实标 failed（列表可见、可再次批准）。
+            # 重新抛出以保留 Runtime NACK（Console 502 COMMAND_REJECTED）与调用栈。
+            self.approvals.release(approval_id, error=f"runner_{type(exc).__name__}")
+            raise
         reply = str(result or "")
         segments = chunk_message(reply, max_chars=self.config.max_segment_chars)
         outcome = {"status": "executed", "reply": reply, "segments": segments}
