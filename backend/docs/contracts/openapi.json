@@ -486,6 +486,232 @@
         "title": "CanaryOut",
         "type": "object"
       },
+      "ChannelApprovalOut": {
+        "additionalProperties": true,
+        "description": "审批项（Runtime ``approvals`` 动作与 Console 列表共用结构）。\n\n``status`` 是派生状态：``executed`` 优先于存储状态（存储里已执行项仍记为\n``approved``），因此前端/运维可直接按 ``status`` 判定最终执行状态。",
+        "properties": {
+          "chat_id": {
+            "default": "",
+            "title": "Chat Id",
+            "type": "string"
+          },
+          "chat_type": {
+            "default": "single",
+            "title": "Chat Type",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
+          "executed": {
+            "default": false,
+            "title": "Executed",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "msg_id": {
+            "default": "",
+            "title": "Msg Id",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "session_key": {
+            "default": "",
+            "title": "Session Key",
+            "type": "string"
+          },
+          "status": {
+            "description": "pending | approved | rejected | executed（executed 优先）",
+            "title": "Status",
+            "type": "string"
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          },
+          "user_id": {
+            "default": "",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "ChannelApprovalOut",
+        "type": "object"
+      },
+      "ChannelApproveOut": {
+        "additionalProperties": true,
+        "description": "审批决策结果：``status`` ∈ executed|rejected|already_executed。",
+        "properties": {
+          "action": {
+            "default": "approve",
+            "title": "Action",
+            "type": "string"
+          },
+          "approval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChannelApprovalOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "channel_name": {
+            "default": "",
+            "title": "Channel Name",
+            "type": "string"
+          },
+          "delivery": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery"
+          },
+          "executed": {
+            "default": false,
+            "title": "Executed",
+            "type": "boolean"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "runtime_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "approval_id",
+          "status"
+        ],
+        "title": "ChannelApproveOut",
+        "type": "object"
+      },
+      "ChannelApproveRequest": {
+        "description": "批准/拒绝写任务（``approved=false`` 即拒绝）。\n\n``decided_by`` 仅为兼容占位：控制面一律以当前登录用户名记录决策人，\nbody 里的值不采信（防止冒名审批）。",
+        "properties": {
+          "approval_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "兼容占位：服务端以当前登录用户名为准",
+            "title": "Decided By"
+          },
+          "timeout_seconds": {
+            "default": 60.0,
+            "maximum": 600.0,
+            "minimum": 1.0,
+            "title": "Timeout Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "approval_id",
+          "approved"
+        ],
+        "title": "ChannelApproveRequest",
+        "type": "object"
+      },
       "ChannelCommandOut": {
         "additionalProperties": true,
         "description": "通道命令结果（``connect`` / ``test`` / ``send`` / ``state`` 共用信封）。",
@@ -1701,6 +1927,23 @@
           "request_id"
         ],
         "title": "DataEnvelope[CanaryOut]",
+        "type": "object"
+      },
+      "DataEnvelope_ChannelApproveOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ChannelApproveOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[ChannelApproveOut]",
         "type": "object"
       },
       "DataEnvelope_ChannelCommandOut_": {
@@ -3626,6 +3869,42 @@
           "request_id"
         ],
         "title": "PageEnvelope[BackupOut]",
+        "type": "object"
+      },
+      "PageEnvelope_ChannelApprovalOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChannelApprovalOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "request_id"
+        ],
+        "title": "PageEnvelope[ChannelApprovalOut]",
         "type": "object"
       },
       "PageEnvelope_ChannelOut_": {
@@ -6834,6 +7113,189 @@
           }
         },
         "summary": "更新 Channel 配置",
+        "tags": [
+          "resources"
+        ]
+      }
+    },
+    "/api/v1/channels/{channel_id}/approvals": {
+      "get": {
+        "description": "列出该通道的写审批项（含已决策/已执行，便于确认最终执行状态）。\n\n``write_approval_required=false`` 时 Runtime 不会产生审批项，这里返回空列表 —— 不改\n变免审批通道的既有行为（fail-closed 语义也不受影响：审批项只看 Runtime 侧真实状态）。",
+        "operationId": "channel_approvals_api_v1_channels__channel_id__approvals_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "title": "Channel Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "按派生状态过滤（executed 优先于 approved）",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(pending|approved|rejected|executed)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "按派生状态过滤（executed 优先于 approved）",
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "指定 Runtime（默认取通道归属实例）",
+            "in": "query",
+            "name": "runtime_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "指定 Runtime（默认取通道归属实例）",
+              "title": "Runtime Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageEnvelope_ChannelApprovalOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "写审批列表（WC-006：pending/approved/rejected/executed）",
+        "tags": [
+          "resources"
+        ]
+      }
+    },
+    "/api/v1/channels/{channel_id}/approve": {
+      "post": {
+        "description": "批准（``approved=true``）或拒绝（``approved=false``）一条写审批。\n\n安全/一致性约束：\n- 需要 ``channels:write`` **且全局范围**，POST 由中间件强制 CSRF（double-submit）；\n- ``decided_by`` 一律取**当前登录用户名**，body 里的同名参数不采信（防冒名）；\n- 执行权由 Runtime 的原子 ``claim`` 保证：并发/重复批准最多执行一次，重放返回\n  ``already_executed``（200，不重复执行），已决策项返回 409 ``ALREADY_DECIDED``；\n- 审批 id 不存在 → 404 ``APPROVAL_NOT_FOUND``（不泄漏其它通道的审批）。",
+        "operationId": "channel_approve_api_v1_channels__channel_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "title": "Channel Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "指定 Runtime（默认取通道归属实例）",
+            "in": "query",
+            "name": "runtime_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "指定 Runtime（默认取通道归属实例）",
+              "title": "Runtime Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_ChannelApproveOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          },
+          "404": {
+            "description": "APPROVAL_NOT_FOUND（审批 id 不存在/不属于该通道）"
+          },
+          "409": {
+            "description": "ALREADY_DECIDED / APPROVAL_IN_PROGRESS"
+          },
+          "503": {
+            "description": "APPROVAL_RUNNER_UNAVAILABLE / CHANNEL_RUNTIME_OFFLINE"
+          }
+        },
+        "summary": "批准/拒绝写任务（WC-006：审批后只执行一次，返回最终状态）",
         "tags": [
           "resources"
         ]
