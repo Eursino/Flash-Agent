@@ -85,6 +85,21 @@ describe('validateBaseUrl（DEF-007：镜像后端 url_policy，http(s) 放行 +
     expect(validateBaseUrl('not a url')).not.toBeNull()
     expect(validateBaseUrl('http://')).not.toBeNull()
   })
+  it('错误文案与后端逐字一致（MINOR-01：http(s) 标签 + urlparse 宽松解析分支 + host 原始字面量）', () => {
+    // scheme 分支：后端 validate_outbound_url 固定 http(s)，非 http/https
+    expect(validateBaseUrl('ftp://mock-llm:8090/v1')).toBe('base_url 必须是 http(s) URL')
+    expect(validateBaseUrl('ws://example.com')).toBe('base_url 必须是 http(s) URL')
+    // 解析失败分支：urlparse 对无 scheme/无 host 输入不抛错 → scheme 文案
+    expect(validateBaseUrl('not a url at all')).toBe('base_url 必须是 http(s) URL')
+    expect(validateBaseUrl('http://')).toBe('base_url 必须是 http(s) URL')
+    // SSRF 文案 host 取原始字面量（去方括号、不做 WHATWG IPv6 重序列化）
+    expect(validateBaseUrl('http://[fe80::1]/v1'))
+      .toBe('base_url 指向链路本地/云元数据地址（fe80::1），已拒绝')
+    expect(validateBaseUrl('http://[::ffff:169.254.169.254]/v1'))
+      .toBe('base_url 指向链路本地/云元数据地址（::ffff:169.254.169.254），已拒绝')
+    expect(validateBaseUrl('http://169.254.169.254/latest/meta-data'))
+      .toBe('base_url 指向链路本地/云元数据地址（169.254.169.254），已拒绝')
+  })
   it('内嵌用户名/密码拒绝（凭据只走 secret_ref_id）', () => {
     expect(validateBaseUrl('https://user:pass@api.example.com/v1')).not.toBeNull()
     expect(validateBaseUrl('https://user@api.example.com/v1')).not.toBeNull()

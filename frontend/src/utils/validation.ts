@@ -101,7 +101,7 @@ export function validateRuntimeName(
 export function validateBaseUrl(url: string): string | null {
   const trimmed = url.trim()
   if (!trimmed) return 'Base URL 不能为空'
-  return validateUrlPolicy(trimmed, { schemes: ['http', 'https'], allowQuery: false, fieldLabel: 'base_url' })
+  return validateUrlPolicy(trimmed, { schemes: ['http', 'https'], allowQuery: false, fieldLabel: 'base_url', schemeLabel: 'http(s)' })
 }
 
 export function validateProviderName(name: string): string | null {
