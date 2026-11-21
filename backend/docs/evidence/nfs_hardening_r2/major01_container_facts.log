@@ -1,0 +1,7 @@
+# 前置：容器内变量与 /data 文件系统（真实容器 fa-r2-check，镜像 fa-review-check:r1 + 本轮 fsguard.py）
+$ docker exec fa-r2-check printenv FA_DATABASE_URL
+sqlite:////data/flash_agent_console.db
+$ docker exec fa-r2-check df -hT /data | tail -1
+overlay        overlay   36G   24G   12G  67% /
+$ docker exec fa-r2-check pwd
+/app

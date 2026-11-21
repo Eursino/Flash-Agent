@@ -1,0 +1,5 @@
+# B) 修正写法：容器内 sh 展开
+$ docker exec fa-r2-check sh -c 'python -m console.db.fsguard --database-url "$FA_DATABASE_URL"'
+[fsguard] 校验 URL=sqlite:////data/flash_agent_console.db
+[fsguard] OK 热库路径=/data 文件系统=overlayfs (f_type=0x794c7630)
+EXIT=0

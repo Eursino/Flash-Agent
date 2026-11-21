@@ -1,0 +1,4 @@
+# 旧实现（4129c96）复现：cwd=/opt/data (ext4)，DB 真实位置在网络盘
+$ python fsguard_old.py --database-url sqlite:///file:/opt/data/projects/flash-agent/backend/flash-agent-backend/var/nfs_target.db?uri=true
+[fsguard] OK 热库路径=. 文件系统=ext2/ext3/ext4 (f_type=0x0000ef53)
+EXIT=0
