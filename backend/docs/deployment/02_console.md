@@ -41,17 +41,21 @@ docker-compose -f deploy/docker-compose.yml up -d
 docker-compose -f deploy/docker-compose.yml ps
 ```
 
-Console 容器的入口脚本是 `deploy/entrypoint-console.sh`，它做三件事：
+Console 容器的入口脚本是 `deploy/entrypoint-console.sh`，它做四件事：
 
+0. **检查热库存储类型**（`python -m console.db.fsguard`）——热库在 NFS/SMB/FUSE 等网络盘上
+   直接退出，连迁移都不写网络盘（见 §4.1）
 1. 执行 Alembic 迁移到 head（幂等：`alembic upgrade head`）
 2. 幂等引导角色 + 初始管理员
-3. `exec uvicorn ...` 启动 API
+3. `exec uvicorn ...` 启动 API（启动事件里再校验一次存储类型）
 
 **迁移失败则容器直接退出**，不会带着半迁移的库对外服务。
 
 实测启动日志（本次验证，`table_count` 见 §6）：
 
 ```
+[entrypoint] 检查热库存储类型（本地盘硬约束）...
+[fsguard] OK 热库路径=/data/flash_agent_console.db 文件系统=ext2/ext3/ext4 (f_type=0x0000ef53)
 [entrypoint] 执行数据库迁移...
 INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
 INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions
@@ -86,6 +90,7 @@ INFO:     Application startup complete.
 | `FA_MIN_FREE_DISK_BYTES` | 否 | `52428800`（50 MiB） | `/ready` 就绪阈值 + 备份前空间闸门 |
 | `FA_MIN_FREE_DISK_MB` | 否 | `64` | **写请求**空间预检阈值（MB，独立于上一项） |
 | `FA_STORAGE_GUARD_ENABLED` | 否 | `true` | 写前空间预检开关；仅排障时临时关停 |
+| `FA_DB_FS_GUARD_ENABLED` | 否 | `true` | **启动期存储类型守卫**：热库所在文件系统为 NFS/SMB/FUSE/Ceph/Lustre… 时**拒绝启动**（fail-closed，见 §4.1）。仅供确认安全的特殊环境（如本地 fuse-overlayfs）排障关闭，置 `0` 会打印 WARNING |
 
 ### 2.3 会话 / Cookie / CSRF
 
@@ -142,6 +147,7 @@ INFO:     Application startup complete.
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
+| `FA_WRITE_GATE_TIMEOUT_MS` | `6000` | 进程内写闸等待预算（毫秒，100~600000）。**仅用于慢速本地盘调优，不构成对 NFS 的支持**（机理见 §4.1）；超出范围按边界裁剪并告警，非法值回落 6000 |
 | `FA_GATE_SLOW_WARN` | `2.0` | 写闸持有超过该秒数时打印慢事务告警 |
 | `FA_TOUCH_GATE_TIMEOUT` | `0.2` | 会话活跃时间写的非阻塞等待上限 |
 | `FA_DB_GATE_DEBUG` | `0` | 设为 `1` 打印写闸调试日志 |
@@ -224,6 +230,53 @@ volumes:
 docker volume inspect flash-agent_console-data
 docker exec flash-agent-console-1 ls -la /data
 ```
+
+### 4.1 硬约束的由来：2026-11-21 测试服务器事故（Console 热库放 NFS 上）
+
+人类在测试服务器部署 `6edca1ce` 版本时发生事故，现象与结论：
+
+1. Console 的 `/data` 实际落在 **NFS** 上，真实并发写流量（心跳 + 配置下发 + L1~L4 派发）；
+2. 同一次写入在 NFS 上实测约 **2.8s**，本地盘约 **0.3s**（约 10 倍）；
+3. 写事务在进程内写闸（`console/db/base.py`）排队，累计等待击穿 **6s 写闸预算**，日志出现
+   `write gate timeout`，holder 栈为
+   `db/base.py:331 <- db/base.py:431 <- control/plane.py:408`（ACK 写事务）与
+   `db/base.py:331 <- db/base.py:431 <- control/hub.py:285`（入站消息/心跳写事务）；
+4. 写闸超时逐次抛错 → **control plane tick 失败** → Console `/ready` 不再健康，L1~L4 全部超时；
+5. 回滚旧版 `0.1.0` 后，同一个 NFS 上跑了 17h 零错误 —— 旧版没有写闸、写路径也更轻。
+
+**所以：旧版能跑 ≠ 新版能跑。** 网络盘的延迟与锁语义不满足 SQLite WAL 的假设，
+这不是"慢一点"的量级问题：调大 `FA_WRITE_GATE_TIMEOUT_MS` 只会把故障从
+"写闸超时"变成"请求长时间挂起"，正确的解只有一个 —— 热库放本地盘。
+
+新版本对此是 **fail-closed**（不允许"带病启动"）：
+
+| 环节 | 行为 |
+|---|---|
+| 容器 entrypoint（迁移之前） | `python -m console.db.fsguard --database-url "$FA_DATABASE_URL"`，网络盘直接退出，**不会先把库/迁移写到网络盘** |
+| uvicorn 启动（lifespan） | 再校验一次，失败即 `Application startup failed`（容器退出，不会半死不活） |
+| 判定依据 | `statfs(2)` 的 `f_type`：NFS `0x6969`、SMB/CIFS（`0xFF534D42`/`0xFE534D42`/`0x517B`）、FUSE `0x65735546`、Ceph `0x00C36400`、Lustre `0x0BD00BD0`、AFS、9P、CODA、GPFS |
+| 未知类型 | 按本地盘放行（Linux 本地文件系统无法穷举，只能显式列出已知网络盘） |
+| 逃生阀 | `FA_DB_FS_GUARD_ENABLED=0`（默认 `true`），启动打印 WARNING；只在确认安全的特殊环境（如本地 `fuse-overlayfs`）用 |
+
+错误信息会直接指出文档位置与处理办法，形如：
+
+```
+[fsguard] ERROR Console 热库位于网络文件系统 NFS（path=/data，f_type=0x00006969），拒绝启动。
+硬约束：Console 的 SQLite 热库（含 -wal/-shm）必须位于本地持久盘。
+...
+处理：把 FA_DATABASE_URL 指向本地卷（docker 本地卷 / 宿主机本地目录）后重启。
+```
+
+随时可自查（宿主机或容器内）：
+
+```bash
+docker exec flash-agent-console-1 python -m console.db.fsguard \
+  --database-url "$FA_DATABASE_URL"
+# 期望：[fsguard] OK 热库路径=/data/flash_agent_console.db 文件系统=ext2/ext3/ext4 (f_type=0x0000ef53)
+```
+
+> 允许放网络盘的东西：**备份产物**。在线备份 API 导出的 `.db` 是普通文件快照，放 NFS/对象存储没问题
+> （见 08 章 §1）。不允许的是 **热库本身**以及它的 `-wal`/`-shm`。
 
 ---
 
@@ -427,3 +480,5 @@ curl -s -b /tmp/fa.cookies http://127.0.0.1:18000/api/v1/auth/me
 - 会话/CSRF/Origin 校验：`console/api/middleware.py`、`console/api/routes/auth.py`
 - 健康/就绪探针：`console/api/routes/health.py`
 - 磁盘阈值：`console/config.py`（`min_free_disk_bytes`）、`console/db/storage.py`（`FA_MIN_FREE_DISK_MB`）
+- 存储类型守卫（NFS/SMB/FUSE 拒绝启动）：`console/db/fsguard.py`、`console/main.py`（lifespan）、`deploy/entrypoint-console.sh`
+- 写闸预算：`console/db/base.py`（`FA_WRITE_GATE_TIMEOUT_MS`，默认 6000ms）

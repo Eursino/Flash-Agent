@@ -224,23 +224,104 @@ docker run -d --name fa-runtime-1 --network flash-agent_default \
   flash-agent-runtime:0.1.0        # 卷名保持不变，数据不丢
 ```
 
-### 2.5 Console 升级
+### 2.5 Console 升级（标准规程）
 
-Console 无状态（状态都在 `/data`），升级 = 换镜像重建：
+Console 是唯一写入者，还带**进程内写闸**和**启动期存储守卫**。升级 = 换镜像重建，但
+**必须先优雅停止旧容器，再启动新容器**。
+
+> 禁止在**正在运行**的 Console 上直接 `docker-compose up -d`（配置/镜像变更会触发
+> recreate，等于 SIGKILL 掉旧容器）或 `docker restart` 换镜像：旧容器可能在迁移/提交
+> 数据库时被杀，留下**卡死的写闸**与半截 WAL，新容器随后报 `database is locked` /
+> `write gate timeout`，表现为"升级后 Console 一直不健康、L1~L4 全超时"。
+> 2026-11-21 测试服务器事故（NFS 热库 + 写闸预算击穿）的复盘见 02 章 §4.1。
+
+#### 2.5.1 升级前检查（每次都要做）
 
 ```bash
-# 1) 升级前备份
-curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/backups -H "X-CSRF-Token: $CSRF" -H 'Origin: http://localhost:5173'
+# 1) 备份（在线备份 API；产物可以落 NFS/对象存储，热库不行）
+curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/backups \
+  -H "X-CSRF-Token: $CSRF" -H 'Origin: http://localhost:5173'
 
-# 2) 换镜像（compose 里改 image tag 或重新 build）
-docker-compose -f deploy/docker-compose.yml up -d console     # 入口会自动迁移
+# 2) 热库必须在本地盘（输出 OK 才继续；ERROR 说明 /data 挂在 NFS，先按 02 章 §4 挪本地盘）
+docker exec flash-agent-console-1 python -m console.db.fsguard \
+  --database-url "$FA_DATABASE_URL"
 
-# 3) 验证
+# 3) 记录回滚基线：当前镜像 tag/digest 与 /ready 输出
+docker inspect --format '{{.Config.Image}} {{.Image}}' flash-agent-console-1
+curl -s http://127.0.0.1:18000/ready
+
+# 4) 确认窗口内没有正在执行的 Operation / 备份任务
+curl -s -b /tmp/fa.cookies http://127.0.0.1:18000/api/v1/operations
+```
+
+#### 2.5.2 标准升级步骤（优雅停止 → 起新容器）
+
+```bash
+# 1) 先优雅停止（-t 90：给写事务提交/WAL checkpoint/生命周期钩子留足时间）
+docker stop -t 90 flash-agent-console-1
+docker ps -a --filter name=console     # 确认状态是 Exited，而不是 Restarting
+
+# 2) 换镜像（compose 里改 image tag 或重新 build）；此时容器已停，
+#    up -d 是"启动新容器"，不是"强杀正在跑的容器"
+docker-compose -f deploy/docker-compose.yml up -d --no-deps console
+
+# 3) 验证（entrypoint 会先做存储检测，再 alembic 迁移）
+docker logs --tail 50 flash-agent-console-1 | grep -E "fsguard|迁移完成|startup complete"
 curl -s http://127.0.0.1:18000/ready
 ```
 
-迁移是幂等的，向前兼容的迁移会在启动时自动执行；**回滚 Console 代码不会自动回滚 schema**，
-所以升级前必须确认备份可用（SQLite 迁移大多只加不删，但不要赌）。
+等待 `/ready` 返回 `200` 且 `user_version` / `table_count` 符合预期（02 章 §6）才算完成。
+`/ready` 一直 503 `migrating` 说明迁移没跑完，按 09 章 §2.2 处理，不要反复 `restart`。
+
+**禁止清单：**
+
+| 禁止做法 | 真实后果 |
+|---|---|
+| 在运行中的 Console 上 `docker-compose up -d`（触发 recreate） | 旧容器被 SIGKILL；可能丢写、留半截 WAL，新容器 `database is locked` |
+| `docker restart` 换镜像 / `--force-recreate` | 没有优雅停止窗口，同上 |
+| 升级同时把 `FA_DATABASE_URL` 改到新路径 | 新库是空的，旧数据"消失"；先按 2.5.3 迁移数据 |
+| 升级前不备份就赌"迁移只加不删" | 回滚代码不回滚 schema，恢复只能靠备份 |
+
+#### 2.5.3 数据库迁移 / 拷贝（含把热库从 NFS 挪到本地盘）
+
+**先停服，再拷库**，二选一：
+
+```bash
+# 方案 A：停服后整目录拷贝"三件套"（.db + -wal + -shm 必须一起拷）
+docker stop -t 90 flash-agent-console-1
+cp -a /旧卷/flash_agent_console.db      /本地盘/flash_agent_console.db
+cp -a /旧卷/flash_agent_console.db-wal  /本地盘/flash_agent_console.db-wal
+cp -a /旧卷/flash_agent_console.db-shm  /本地盘/flash_agent_console.db-shm
+
+# 方案 B：停服后先把 WAL 归零，再只拷 .db
+sqlite3 /旧卷/flash_agent_console.db 'PRAGMA wal_checkpoint(TRUNCATE);'
+cp -a /旧卷/flash_agent_console.db /本地盘/flash_agent_console.db
+```
+
+规则：
+
+1. **禁止热拷 NFS 上的活 WAL**：服务在跑时拷 `.db`，或只拷 `.db` 不带 `-wal`/`-shm`，
+   拿到的都不是一致快照 —— 恢复后表现为数据回退甚至库损坏。
+2. 迁移/恢复后先校验再起服务：
+   `PRAGMA integrity_check`（期望 `ok`）、`user_version`、`table_count`（02 章 §6）。
+3. **热库（含 `-wal`/`-shm`）永远放本地盘**；备份目标可以是 NFS/对象存储
+   （在线备份 API 的产物是普通文件快照，见本章 §1）。
+4. 新版本启动时会用 `console.db.fsguard` 再拦一次：热库在 NFS/SMB/FUSE 上直接拒绝启动
+   （02 章 §4.1），属预期行为，不要用 `FA_DB_FS_GUARD_ENABLED=0` 绕过。
+
+#### 2.5.4 回滚
+
+```bash
+# 同一套"先停再起"：先优雅停止，再换回旧镜像
+docker stop -t 90 flash-agent-console-1
+# compose 里改回旧 image tag（或 docker tag 回旧镜像）
+docker-compose -f deploy/docker-compose.yml up -d --no-deps console
+curl -s http://127.0.0.1:18000/ready
+```
+
+**回滚 Console 代码不会自动回滚 schema**：迁移大多只加不删，但不要赌。回滚后核对
+`/ready` 的 `user_version` / `table_count` 是否与 2.5.1 记录的基线一致；不一致就用备份恢复
+（本章 §1.4 / §1.6），不要手工改 schema。
 
 ### 2.6 灰度（多 Runtime）
 
@@ -420,4 +501,5 @@ df -h /var/lib/docker
 - 升级失败与回滚：`node/supervisor.py`（phase 常量）、`node/backends.py`
 - 控制面调度与超时对账：`console/control/plane.py`
 - 磁盘保护：`console/db/storage.py`、`console/config.py`
+- 热库存储类型守卫 / 写闸预算：`console/db/fsguard.py`、`console/db/base.py`（`FA_WRITE_GATE_TIMEOUT_MS`）
 - 审计导出：`console/services/audit_service.py`、`console/api/routes/governance.py`
