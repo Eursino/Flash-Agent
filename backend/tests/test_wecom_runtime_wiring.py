@@ -188,6 +188,10 @@ def test_channel_settings_contract_covers_adapter_fields():
     wecom = CHANNEL_SETTINGS["wecom"]
     missing = adapter_keys - set(wecom)
     assert not missing, f"白名单缺少适配器键: {sorted(missing)}"
+    # 反向也对齐：除显式标记 deprecated 的历史键外，白名单不得有适配器不消费的键
+    active = {key for key, spec in wecom.items() if not spec.deprecated}
+    assert active == adapter_keys, f"白名单与适配器不一致: {sorted(active ^ adapter_keys)}"
+    assert {key for key, spec in wecom.items() if spec.deprecated} == {"app_id", "agent_id"}
     # 全部键都能被适配器正确消费（默认值 + 键名一致）
     cfg = WeComConfig.from_settings(
         {key: spec.default for key, spec in wecom.items()}, runtime_id="rt"

@@ -43,6 +43,7 @@ class SettingSpec:
     range_error: str | None = None
     length_error: str | None = None
     secret: bool = False
+    deprecated: bool = False
     labels: dict[str, Any] = field(default_factory=dict)
 
     def json_schema(self) -> dict[str, Any]:
@@ -75,6 +76,8 @@ class SettingSpec:
             schema["x-allowed-schemes"] = list(self.schemes)
         schema["description"] = self.description
         schema["default"] = self.default
+        if self.deprecated:
+            schema["deprecated"] = True
         if self.labels:
             schema["x-labels"] = dict(self.labels)
         return schema
@@ -98,6 +101,8 @@ class SettingSpec:
             payload["schemes"] = list(self.schemes)
         if self.secret:
             payload["secret_reference"] = True
+        if self.deprecated:
+            payload["deprecated"] = True
         return payload
 
 
@@ -108,12 +113,12 @@ _WECOM: dict[str, SettingSpec] = {
         labels={"title": "机器人 ID"},
     ),
     "app_id": SettingSpec(
-        "string", "", "企微应用 ID（自建应用模式历史字段，长连接模式可为空）",
-        max_length=128, length_error="app_id 过长",
+        "string", "", "企微应用 ID（历史字段，长连接模式不消费；保留仅为兼容旧配置）",
+        max_length=128, length_error="app_id 过长", deprecated=True,
     ),
     "agent_id": SettingSpec(
-        "string", "", "企微应用 AgentId（自建应用模式历史字段，长连接模式可为空）",
-        max_length=128, length_error="agent_id 过长",
+        "string", "", "企微应用 AgentId（历史字段，长连接模式不消费；保留仅为兼容旧配置）",
+        max_length=128, length_error="agent_id 过长", deprecated=True,
     ),
     "long_connection_url": SettingSpec(
         "endpoint", "", "长连接网关地址（ws/wss）；留空表示运行时不做长连接（仅出站）",

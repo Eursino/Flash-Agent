@@ -807,6 +807,7 @@ class ChannelSettingSpecOut(BaseModel):
     max_items: int | None = None
     schemes: list[str] | None = None
     secret_reference: bool | None = None
+    deprecated: bool | None = None
 
 
 class ChannelTypeSettingsOut(BaseModel):
