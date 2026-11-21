@@ -116,11 +116,14 @@ describe('normalizeChannelSettings（镜像后端写入端语义）', () => {
       .toEqual({ long_connection_url: 'ws://mock-wecom:8091/ws' })
     expect(normalizeChannelSettings('wecom', { outbound_url: '' })).toEqual({ outbound_url: '' })
     expect(() => normalizeChannelSettings('wecom', { long_connection_url: 'http://x/ws' }))
-      .toThrowError('channel endpoint 仅允许 ws/wss 协议')
-    expect(() => normalizeChannelSettings('wecom', { outbound_url: 'http://u:p@host/x' }))
+      .toThrowError('channel endpoint 必须是 ws/wss URL')
+    expect(() => normalizeChannelSettings('wecom', { outbound_url: 'http://u:***@host/x' }))
       .toThrowError('channel endpoint 不允许内嵌用户名/密码')
+    expect(() => normalizeChannelSettings('wecom', { outbound_url: 'http://169.254.169.254/x' }))
+      .toThrowError('channel endpoint 指向链路本地/云元数据地址（169.254.169.254），已拒绝')
     try {
-      normalizeChannelSettings('wecom', { outbound_url: 'http://169.254.169.254/x' })
+      normalizeChannelSettings('wecom', { outbound_url: 'http://metadata.google.internal/x' })
+      throw new Error('should have thrown')
     } catch (e) {
       expect((e as ChannelSettingError).code).toBe('INVALID_URL')
     }
