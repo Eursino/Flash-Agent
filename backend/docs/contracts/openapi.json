@@ -488,7 +488,7 @@
       },
       "ChannelApprovalOut": {
         "additionalProperties": true,
-        "description": "审批项（Runtime ``approvals`` 动作与 Console 列表共用结构）。\n\n``status`` 是派生状态：``executed`` 优先于存储状态（存储里已执行项仍记为\n``approved``），因此前端/运维可直接按 ``status`` 判定最终执行状态。",
+        "description": "审批项（Runtime ``approvals`` 动作与 Console 列表共用结构）。\n\n``status`` 是派生状态：``executed`` 优先于 ``failed``，``failed`` 优先于存储状态\n（存储里已执行项仍记为 ``approved``，执行失败项也仍是 ``approved``），因此前端/运维\n可直接按 ``status`` 判定最终执行状态。",
         "properties": {
           "chat_id": {
             "default": "",
@@ -565,7 +565,14 @@
             "type": "string"
           },
           "status": {
-            "description": "pending | approved | rejected | executed（executed 优先）",
+            "description": "pending | approved | rejected | executed | failed",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "executed",
+              "failed"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -7133,21 +7140,21 @@
             }
           },
           {
-            "description": "按派生状态过滤（executed 优先于 approved）",
+            "description": "按派生状态过滤（executed 优先于 failed，failed 优先于 approved）",
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "pattern": "^(pending|approved|rejected|executed)$",
+                  "pattern": "^(pending|approved|rejected|executed|failed)$",
                   "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "description": "按派生状态过滤（executed 优先于 approved）",
+              "description": "按派生状态过滤（executed 优先于 failed，failed 优先于 approved）",
               "title": "Status"
             }
           },
@@ -7215,7 +7222,7 @@
             "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
-        "summary": "写审批列表（WC-006：pending/approved/rejected/executed）",
+        "summary": "写审批列表（WC-006：pending/approved/rejected/executed/failed）",
         "tags": [
           "resources"
         ]
@@ -7223,7 +7230,7 @@
     },
     "/api/v1/channels/{channel_id}/approve": {
       "post": {
-        "description": "批准（``approved=true``）或拒绝（``approved=false``）一条写审批。\n\n安全/一致性约束：\n- 需要 ``channels:write`` **且全局范围**，POST 由中间件强制 CSRF（double-submit）；\n- ``decided_by`` 一律取**当前登录用户名**，body 里的同名参数不采信（防冒名）；\n- 执行权由 Runtime 的原子 ``claim`` 保证：并发/重复批准最多执行一次，重放返回\n  ``already_executed``（200，不重复执行），已决策项返回 409 ``ALREADY_DECIDED``；\n- 审批 id 不存在 → 404 ``APPROVAL_NOT_FOUND``（不泄漏其它通道的审批）。",
+        "description": "批准（``approved=true``）或拒绝（``approved=false``）一条写审批。\n\n安全/一致性约束：\n- 需要 ``channels:write`` **且全局范围**，POST 由中间件强制 CSRF（double-submit）；\n- ``decided_by`` 一律取**当前登录用户名**，body 里的同名参数不采信（防冒名）；\n- 执行权由 Runtime 的原子 ``claim`` 保证：并发/重复批准最多执行一次，重放返回\n  ``already_executed``（200，不重复执行），已决策项返回 409 ``ALREADY_DECIDED``；\n- 执行失败（runner 抛错 → 502 / runner 不可用 → 503）时 Runtime **立即释放领取权**\n  并把该项派生状态置为 ``failed``（列表可见），修好后可**再次批准**，不会永久占着\n  claim 报 ``in_progress``；\n- 审批 id 不存在 → 404 ``APPROVAL_NOT_FOUND``（不泄漏其它通道的审批）。",
         "operationId": "channel_approve_api_v1_channels__channel_id__approve_post",
         "parameters": [
           {
