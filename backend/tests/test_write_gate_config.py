@@ -59,6 +59,38 @@ def test_invalid_value_falls_back_to_default(monkeypatch, caplog) -> None:
     assert any("FA_WRITE_GATE_TIMEOUT_MS" in record.message for record in caplog.records)
 
 
+@pytest.mark.parametrize("raw", ["inf", "-inf", "+inf", "1e999", "-1e999", "nan", "NaN"])
+def test_non_finite_value_falls_back_to_default(monkeypatch, caplog, raw: str) -> None:
+    """复审 MINOR-01：``int(float('inf'))`` 抛 OverflowError 会让每个写请求 500。"""
+    monkeypatch.setenv("FA_WRITE_GATE_TIMEOUT_MS", raw)
+    with caplog.at_level("WARNING", logger="flashagent.console.db.gate"):
+        assert base.write_gate_timeout_ms() == base.DEFAULT_WRITE_GATE_TIMEOUT_MS
+    assert any("不是有限数值" in record.message for record in caplog.records)
+
+
+def test_non_finite_does_not_break_best_effort_path(app, monkeypatch) -> None:
+    """尽力而为路径（显式 timeout）完全不读该配置，非法值也不能抛错。"""
+    monkeypatch.setenv("FA_WRITE_GATE_TIMEOUT_MS", "inf")
+    session = app.state.session_factory()
+    assert base._WRITE_GATE.acquire(timeout=1.0)
+    try:
+        assert base.try_begin_immediate(session, timeout=0.05) is False
+    finally:
+        base._WRITE_GATE.release()
+        session.close()
+
+
+def test_non_finite_does_not_break_gated_write_path(app, monkeypatch) -> None:
+    """写闸主路径：inf 配置下取闸必须正常（回落 6000ms），而不是 OverflowError。"""
+    monkeypatch.setenv("FA_WRITE_GATE_TIMEOUT_MS", "inf")
+    session = app.state.session_factory()
+    try:
+        assert base._acquire_write_gate(session) is True
+    finally:
+        base._release_write_gate(session)
+        session.close()
+
+
 def test_below_minimum_clamped(monkeypatch, caplog) -> None:
     monkeypatch.setenv("FA_WRITE_GATE_TIMEOUT_MS", "1")
     with caplog.at_level("WARNING", logger="flashagent.console.db.gate"):

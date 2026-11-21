@@ -34,6 +34,7 @@ begin 与 commit 落在不同线程），自制的引用计数会让后来的线
 from __future__ import annotations
 
 import logging
+import math
 import os
 import sqlite3
 import threading
@@ -46,6 +47,8 @@ from pathlib import Path
 from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+from console.db import fsguard
 
 BUSY_TIMEOUT_MS = 5000
 POOL_SIZE = 16
@@ -197,12 +200,18 @@ def _install_pragmas(engine: Engine) -> None:
 
 
 def _ensure_wal(database_url: str) -> None:
-    """在引擎创建前把库切换为 WAL（幂等；失败不阻断，连接事件会再尝试）。"""
-    path = database_url.split("sqlite:///")[-1]
-    if not path or path.startswith(":memory:"):
+    """在引擎创建前把库切换为 WAL（幂等；失败不阻断，连接事件会再尝试）。
+
+    路径解析统一走 :func:`console.db.fsguard.database_path`：``file:`` URI 形式
+    （``sqlite:///file:/data/x.db?uri=true``）此前被 ``split("sqlite:///")`` 取成
+    ``file:/data/x.db``，会被当成**相对文件名**在 CWD 里凭空建一个空库
+    （与复审 MAJOR-02 同源：守卫与写路径都读错了真实 DB 位置）。
+    """
+    path = fsguard.database_path(database_url)
+    if path is None:  # 内存库（:memory: / mode=memory）
         return
     try:
-        connection = sqlite3.connect(path, timeout=BUSY_TIMEOUT_MS / 1000)
+        connection = sqlite3.connect(str(path), timeout=BUSY_TIMEOUT_MS / 1000)
     except sqlite3.Error:
         return
     try:
@@ -319,12 +328,15 @@ def write_gate_timeout_ms() -> int:
     """写闸等待预算（毫秒）；非法值回落默认并告警，超范围按边界裁剪。
 
     每次读取环境变量（不缓存），便于测试与运维现场调整后重启生效。
+
+    ``inf``/``-inf``/``1e999``/``nan`` 这类**非有限值**必须显式拒绝：``int(float('inf'))``
+    抛 ``OverflowError``，只捕 ``ValueError`` 会让每个写请求 500（复审 MINOR-01）。
     """
     raw = os.environ.get("FA_WRITE_GATE_TIMEOUT_MS")
     if raw is None or not raw.strip():
         return DEFAULT_WRITE_GATE_TIMEOUT_MS
     try:
-        value = int(float(raw.strip()))
+        parsed = float(raw.strip())
     except ValueError:
         _warn_once(
             "invalid",
@@ -333,6 +345,15 @@ def write_gate_timeout_ms() -> int:
             DEFAULT_WRITE_GATE_TIMEOUT_MS,
         )
         return DEFAULT_WRITE_GATE_TIMEOUT_MS
+    if not math.isfinite(parsed):
+        _warn_once(
+            "not-finite",
+            "FA_WRITE_GATE_TIMEOUT_MS=%r 不是有限数值，回落默认 %d ms",
+            raw,
+            DEFAULT_WRITE_GATE_TIMEOUT_MS,
+        )
+        return DEFAULT_WRITE_GATE_TIMEOUT_MS
+    value = int(parsed)
     if value < MIN_WRITE_GATE_TIMEOUT_MS:
         _warn_once(
             "min",
@@ -365,8 +386,12 @@ def _acquire_write_gate(session: Session, *, timeout: float | None = None) -> bo
     """
     if session.info.get(_WRITE_GATE_KEY):
         return True
-    budget = write_gate_timeout_seconds()
-    wait = budget if timeout is None else max(0.0, float(timeout))
+    if timeout is None:
+        wait = write_gate_timeout_seconds()
+    else:
+        # 尽力而为路径（可丢弃的审计写）：完全不读 FA_WRITE_GATE_TIMEOUT_MS，
+        # 因此该配置的非法值也不可能在这条路径上抛错（复审 MINOR-01）。
+        wait = max(0.0, float(timeout))
     started = time.monotonic()
     if not _WRITE_GATE.acquire(timeout=wait):
         if timeout is not None:
@@ -379,7 +404,7 @@ def _acquire_write_gate(session: Session, *, timeout: float | None = None) -> bo
             "BEGIN IMMEDIATE",
             {},
             sqlite3.OperationalError(
-                f"database is locked (write gate timeout after {budget:.2f}s; "
+                f"database is locked (write gate timeout after {wait:.2f}s; "
                 f"FA_WRITE_GATE_TIMEOUT_MS; holder: {_describe_holder()})"
             ),
         )
