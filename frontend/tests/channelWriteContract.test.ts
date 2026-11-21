@@ -13,7 +13,7 @@
 import { setActivePinia, createPinia } from 'pinia'
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { setupServer } from 'msw/node'
-import { apiGet, apiPatch, apiPost, ApiError } from '@/api/client'
+import { apiGet, apiPatch, apiPost, apiDelete, ApiError } from '@/api/client'
 import { authHandlers } from '@/mocks/handlers/auth'
 import { resourceHandlers } from '@/mocks/handlers/resources'
 import { configHandlers } from '@/mocks/handlers/config'
@@ -276,6 +276,14 @@ describe('MSW 集成：POST/PATCH /channels 写入侧契约', () => {
     // 改为全新名称成功
     const renamed = await apiPatch<Channel>(`/channels/${created.id}`, { name: '契约对齐-改名2' })
     expect(renamed.name).toBe('契约对齐-改名2')
+  })
+  it('GET/PATCH/DELETE 未知通道 → 404 CHANNEL_NOT_FOUND（MINOR-03：实机错误码，非 NOT_FOUND）', async () => {
+    const errGet = await expectApiError(apiGet('/channels/chan-does-not-exist'), 404, 'CHANNEL_NOT_FOUND')
+    expect(errGet.message).toBe('Channel 不存在')
+    const errPatch = await expectApiError(apiPatch('/channels/chan-does-not-exist', { name: 'x' }), 404, 'CHANNEL_NOT_FOUND')
+    expect(errPatch.message).toBe('Channel 不存在')
+    const errDel = await expectApiError(apiDelete('/channels/chan-does-not-exist'), 404, 'CHANNEL_NOT_FOUND')
+    expect(errDel.message).toBe('Channel 不存在')
   })
 })
 

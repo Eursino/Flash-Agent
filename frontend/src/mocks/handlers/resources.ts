@@ -962,7 +962,7 @@ export const resourceHandlers = [
 
   http.get(`${API}/channels/:id`, guarded('channels:read', async ({ requestId }, { params }) => {
     const c = channels.find((x) => x.id === params.id)
-    if (!c) return fail(404, 'NOT_FOUND', 'Channel 不存在')
+    if (!c) return fail(404, 'CHANNEL_NOT_FOUND', 'Channel 不存在')
     return ok(c, requestId)
   })),
 
@@ -1015,7 +1015,7 @@ export const resourceHandlers = [
 
   http.patch(`${API}/channels/:id`, guarded('channels:write', async (ctx, { request, params }) => {
     const c = channels.find((x) => x.id === params.id)
-    if (!c) return fail(404, 'NOT_FOUND', 'Channel 不存在')
+    if (!c) return fail(404, 'CHANNEL_NOT_FOUND', 'Channel 不存在')
     const body = (await request.json()) as Partial<ChannelInput>
     // 镜像 update_channel：pydantic 字段校验 → 400 VALIDATION_ERROR（实机口径）；
     // settings 整体替换（非 merge）并按新类型重新归一化；未提供 settings 时也按新类型归一化现有值；
@@ -1068,7 +1068,7 @@ export const resourceHandlers = [
 
   http.delete(`${API}/channels/:id`, guarded('channels:write', async (ctx, { params }) => {
     const idx = channels.findIndex((x) => x.id === params.id)
-    if (idx < 0) return fail(404, 'NOT_FOUND', 'Channel 不存在')
+    if (idx < 0) return fail(404, 'CHANNEL_NOT_FOUND', 'Channel 不存在')
     const c = channels[idx]
     if (configVersions.some((v) => v.status !== 'retired' && bodyReferences(v.body, c.id)))
       return fail(409, 'IN_USE', 'Channel 仍被配置版本引用，不可删除')
