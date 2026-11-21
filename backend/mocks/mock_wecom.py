@@ -65,6 +65,7 @@ def reset_state() -> None:
     state.dropped = 0
     state.kicks = 0
     state.rejected = []
+    state.frames = []
     state.errors = []
 
 
@@ -103,6 +104,7 @@ def state_snapshot() -> dict:
         "dropped": state.dropped,
         "kicks": state.kicks,
         "rejected": list(state.rejected),
+        "frames": list(state.frames),
         "errors": list(state.errors),
         "bot_id": state.bot_id,
         "silent_ping": state.silent_ping,
@@ -264,12 +266,43 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 state.rejected.append({"reason": "non_object_frame"})
                 continue
             cmd = str(data.get("cmd") or "")
-            req_id = _req_id(data)
+            headers = data.get("headers")
+            header_req_id = (
+                str(headers.get("req_id") or "") if isinstance(headers, dict) else ""
+            )
+            req_id = header_req_id or _req_id(data)
+            state.frames.append({
+                "cmd": cmd, "req_id": req_id, "header_req_id": bool(header_req_id),
+            })
             body: dict[str, Any] = (
                 data.get("body") if isinstance(data.get("body"), dict) else {}
             )
 
+            # 真实网关的帧标识在 ``headers.req_id``：只把 req_id 放在顶层、或完全缺省
+            # 的实现在这里被证伪（不再容忍字段位置错误）。
+            if not header_req_id:
+                state.rejected.append({"cmd": cmd, "req_id": req_id,
+                                       "reason": "missing_headers_req_id"})
+                await conn.send({
+                    "cmd": cmd or "unknown",
+                    "headers": {"req_id": req_id},
+                    "errcode": 40003,
+                    "errmsg": "headers.req_id required",
+                })
+                continue
+
             if cmd == "aibot_subscribe":
+                # 真实订阅帧必须同时携带 bot_id 与 secret（值可为空=开发期开放模式，
+                # 但**键**必须在；漏字段的实现会被拒）。
+                if "bot_id" not in body or "secret" not in body:
+                    state.errors.append("subscribe_missing_credentials")
+                    await conn.send({
+                        "cmd": "aibot_subscribe",
+                        "headers": {"req_id": req_id},
+                        "errcode": 40001,
+                        "errmsg": "bot_id and secret required",
+                    })
+                    continue
                 expected_secret = state.secret
                 # 空 bot_id / 空 secret = 开发期开放模式（不校验值）；设置了值则必须完全匹配
                 # （用于验证订阅确实携带了 bot_id/secret）。
@@ -346,6 +379,29 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     })
                     continue
                 text = ""
+                msgtype = str(body.get("msgtype") or "")
+                # 回包体必须是 ``{"msgtype": ..., "<msgtype>": {...}}``：缺 msgtype 或
+                # text 结构错误的实现会被真实网关拒绝，这里同样证伪。
+                if not msgtype:
+                    state.rejected.append({"cmd": cmd, "req_id": req_id,
+                                           "reason": "missing_msgtype"})
+                    await conn.send({
+                        "cmd": "aibot_respond_msg",
+                        "headers": {"req_id": req_id},
+                        "errcode": 40000,
+                        "errmsg": "msgtype required",
+                    })
+                    continue
+                if msgtype == "text" and not isinstance(body.get("text"), dict):
+                    state.rejected.append({"cmd": cmd, "req_id": req_id,
+                                           "reason": "invalid_text_body"})
+                    await conn.send({
+                        "cmd": "aibot_respond_msg",
+                        "headers": {"req_id": req_id},
+                        "errcode": 40000,
+                        "errmsg": "text.content required",
+                    })
+                    continue
                 if isinstance(body.get("text"), dict):
                     text = str(body["text"].get("content") or "")
                 state.replies.append({
@@ -372,6 +428,16 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         "headers": {"req_id": req_id},
                         "errcode": 40000,
                         "errmsg": "chatid required",
+                    })
+                    continue
+                if not body.get("msgtype"):
+                    state.rejected.append({"cmd": cmd, "req_id": req_id,
+                                           "reason": "missing_msgtype"})
+                    await conn.send({
+                        "cmd": "aibot_send_msg",
+                        "headers": {"req_id": req_id},
+                        "errcode": 40000,
+                        "errmsg": "msgtype required",
                     })
                     continue
                 state.outbound.append({

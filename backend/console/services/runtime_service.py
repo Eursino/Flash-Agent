@@ -14,6 +14,7 @@ import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -27,6 +28,9 @@ from console.db.models import (
     RuntimeGroupMember,
 )
 from shared.protocols.roles import SCOPE_RUNTIME, SCOPE_RUNTIME_GROUP
+
+if TYPE_CHECKING:  # pragma: no cover - 仅类型检查（运行期用函数内局部 import 避免环）
+    from console.services import config_service as _config_service
 
 logger = logging.getLogger("flashagent.console.runtime")
 
@@ -268,7 +272,8 @@ class HeartbeatResult:
 
 
 def record_heartbeat(
-    db: Session, *, device_type: str, device_id: str, payload: dict
+    db: Session, *, device_type: str, device_id: str, payload: dict,
+    last_good_probe: _config_service.LastGoodProbe | None = None,
 ) -> HeartbeatResult:
     """更新在线状态、版本与组件健康；返回对账所需字段。"""
     now = _rfc3339(utc_now())
@@ -314,6 +319,7 @@ def record_heartbeat(
             else:
                 config_service.promote_last_good(
                     db, device_id, reported_last_good, reported_by_device=True,
+                    probe=last_good_probe,
                 )
 
         assignment = config_service.ensure_assignment(db, device_id)

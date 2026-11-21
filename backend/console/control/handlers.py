@@ -37,9 +37,13 @@ logger = logging.getLogger("flashagent.console.control.handlers")
 
 PROTOCOL_HEARTBEAT_COMPONENTS = ("provider", "mcp", "channels", "runner")
 
+#: 会申报 ``last_good_version_id`` 的入站消息（MINOR-04 预检结果只在两者间传递）。
+_LAST_GOOD_MESSAGE_TYPES = frozenset({EnvelopeType.HELLO, EnvelopeType.HEARTBEAT})
+
 
 def handle_inbound(
-    db: Session, *, device_type: str, device_id: str, envelope: Envelope, settings: Any
+    db: Session, *, device_type: str, device_id: str, envelope: Envelope, settings: Any,
+    last_good_probe: config_service.LastGoodProbe | None = None,
 ) -> Envelope:
     handler = _HANDLERS.get(envelope.type)
     if handler is None:
@@ -50,10 +54,14 @@ def handle_inbound(
             device_type=device_type,
             device_id=device_id,
         )
+    extra: dict[str, Any] = {}
+    if last_good_probe is not None and envelope.type in _LAST_GOOD_MESSAGE_TYPES:
+        # MINOR-04：把写闸之外算好的 last_good 预检结果带进处理器，避免写事务内探测。
+        extra["last_good_probe"] = last_good_probe
     try:
         return handler(
             db, device_type=device_type, device_id=device_id, envelope=envelope,
-            settings=settings,
+            settings=settings, **extra,
         )
     except EnvelopeError as exc:
         return _nack(envelope, exc.code, exc.message, device_type=device_type, device_id=device_id)
@@ -76,7 +84,8 @@ def handle_inbound(
 
 
 def _handle_hello(
-    db: Session, *, device_type: str, device_id: str, envelope: Envelope, settings: Any
+    db: Session, *, device_type: str, device_id: str, envelope: Envelope, settings: Any,
+    last_good_probe: config_service.LastGoodProbe | None = None,
 ) -> Envelope:
     payload = envelope.payload
     claimed = payload.get("device_id")
@@ -105,7 +114,7 @@ def _handle_hello(
             # M-06：设备申报的 last_good 必须存在且已发布，Console 不盲信。
             config_service.promote_last_good(
                 db, device_id, str(payload["last_good_version_id"])[:64],
-                reported_by_device=True,
+                reported_by_device=True, probe=last_good_probe,
             )
         if payload.get("effective_config_sha256"):
             runtime.effective_config_sha256 = str(payload["effective_config_sha256"])[:128]
@@ -171,10 +180,12 @@ def _handle_hello(
 
 
 def _handle_heartbeat(
-    db: Session, *, device_type: str, device_id: str, envelope: Envelope, settings: Any
+    db: Session, *, device_type: str, device_id: str, envelope: Envelope, settings: Any,
+    last_good_probe: config_service.LastGoodProbe | None = None,
 ) -> Envelope:
     result = runtime_service.record_heartbeat(
-        db, device_type=device_type, device_id=device_id, payload=envelope.payload
+        db, device_type=device_type, device_id=device_id, payload=envelope.payload,
+        last_good_probe=last_good_probe,
     )
     desired = (
         config_service.desired_manifest(db, device_id) if device_type == "runtime" else None

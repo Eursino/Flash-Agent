@@ -30,6 +30,7 @@ from mocks.mock_wecom import app as mock_wecom_app
 from mocks.mock_wecom import reset_state as reset_mock_state
 from runtime.channels.manager import ChannelManager
 from runtime.channels.transports import WeComBotTransport
+from runtime.channels.wecom_protocol import text_body
 from runtime.config_store import RuntimeStateStore
 from runtime.control_client import RuntimeClientConfig
 from runtime.service import create_app as create_runtime_app
@@ -842,6 +843,90 @@ async def test_transport_send_message_and_heartbeat(wecom_server):
         assert transport.pongs >= 1
         records = wecom_server.outbound_records()
         assert records[-1]["chatid"] == "zhangsan"
+    finally:
+        await transport.close()
+
+
+async def test_protocol_frame_sequence_and_header_req_id(tmp_path, wecom_server):
+    """协议帧序列：subscribe（headers.req_id）→ ping → 原 req_id 的 respond。
+
+    Mock 只接受 ``headers.req_id``：实现若把 req_id 放错位置会在这里被证伪。
+    """
+    transport = WeComBotTransport(
+        wecom_server.ws_url, bot_id="bot-1", secret="dev-secret", heartbeat_seconds=1.0,
+    )
+    await transport.connect()
+    try:
+        await transport.heartbeat()
+        pushed = wecom_server.push(text="帧序列", user_id="zhangsan", msg_id="m-frame-1")
+        callback = await asyncio.wait_for(transport.recv(), timeout=5)
+        assert callback.req_id == pushed["req_id"]
+        await transport.respond(callback.req_id, text_body("收到"))
+    finally:
+        await transport.close()
+
+    frames = wecom_server.state()["frames"]
+    assert frames and frames[0]["cmd"] == "aibot_subscribe", frames
+    assert frames[0]["header_req_id"] is True
+    assert all(frame["header_req_id"] for frame in frames), frames
+    ping_index = next(
+        index for index, frame in enumerate(frames) if frame["cmd"] == "ping"
+    )
+    respond_index = next(
+        index for index, frame in enumerate(frames)
+        if frame["cmd"] == "aibot_respond_msg"
+    )
+    assert ping_index < respond_index, frames
+    assert frames[respond_index]["req_id"] == pushed["req_id"], frames
+    assert wecom_server.state()["rejected"] == []
+
+
+async def test_mock_rejects_frame_without_headers_req_id(wecom_server):
+    """真实网关的 req_id 在 headers；只放顶层的实现必须被拒绝（协议级证伪）。"""
+    websockets = pytest.importorskip("websockets")
+    async with websockets.connect(wecom_server.ws_url, ping_interval=None) as ws:
+        await ws.send(json.dumps({
+            "cmd": "aibot_subscribe",
+            "req_id": "aibot_subscribe_top_level_only",
+            "body": {"bot_id": "bot-1", "secret": "dev-secret"},
+        }))
+        ack = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
+    assert ack["errcode"] == 40003
+    state = wecom_server.state()
+    assert state["rejected"][-1]["reason"] == "missing_headers_req_id"
+    assert state["subscribes"] == 0
+
+
+async def test_mock_rejects_subscribe_without_credentials(wecom_server):
+    """订阅帧缺 bot_id/secret 键 → 40001（真实鉴权字段不可缺省）。"""
+    websockets = pytest.importorskip("websockets")
+    async with websockets.connect(wecom_server.ws_url, ping_interval=None) as ws:
+        await ws.send(json.dumps({
+            "cmd": "aibot_subscribe",
+            "headers": {"req_id": "aibot_subscribe_missing"},
+            "body": {"bot_id": "bot-1"},
+        }))
+        ack = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
+    assert ack["errcode"] == 40001
+    assert "subscribe_missing_credentials" in wecom_server.state()["errors"]
+
+
+async def test_mock_rejects_reply_body_without_msgtype(tmp_path, wecom_server):
+    """回包体必须带 msgtype（真实协议形态）；结构不对 → RESPOND_REJECTED。"""
+    from runtime.channels.wecom_protocol import RespondError
+
+    transport = WeComBotTransport(
+        wecom_server.ws_url, bot_id="bot-1", secret="dev-secret", heartbeat_seconds=1.0,
+    )
+    await transport.connect()
+    try:
+        pushed = wecom_server.push(text="结构校验", user_id="zhangsan", msg_id="m-body-1")
+        callback = await asyncio.wait_for(transport.recv(), timeout=5)
+        assert callback.req_id == pushed["req_id"]
+        with pytest.raises(RespondError) as excinfo:
+            await transport.respond(callback.req_id, {"text": {"content": "缺少 msgtype"}})
+        assert "RESPOND_REJECTED" in str(getattr(excinfo.value, "code", excinfo.value))
+        assert wecom_server.state()["rejected"][-1]["reason"] == "missing_msgtype"
     finally:
         await transport.close()
 

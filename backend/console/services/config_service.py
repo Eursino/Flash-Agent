@@ -52,6 +52,24 @@ class ValidationOutcome:
     errors: list[str]
 
 
+@dataclass(slots=True)
+class LastGoodProbe:
+    """``last_good`` 提升前的**预检结果**（MINOR-04）。
+
+    探测（HTTP 网络 I/O）必须在写闸/写事务**之外**完成：心跳与 HELLO 都在写事务里
+    调用 ``promote_last_good``，若在事务内探测 Provider（默认 1500ms、可到 10s），
+    期间持写闸会阻塞全部写入。调用方先用只读会话调用
+    :func:`prepare_last_good_probe` 拿结果，再把结果传进 :func:`promote_last_good`。
+
+    ``ok is None`` 表示无需探测（探测关闭 / 无 provider / last_good 指针未变），
+    不是「未探测成功」——避免把「无需探测」误判成失败。
+    """
+
+    target: str
+    ok: bool | None = None
+    detail: str = ""
+
+
 def validate_config_body(body: dict[str, Any], *, partial: bool = True) -> ValidationOutcome:
     """校验配置。
 
@@ -511,7 +529,7 @@ def _pinned_version(db: Session, runtime: Runtime | None, *, source: str) -> Con
 
 
 def runtime_layers(
-    db: Session, runtime_id: str, *, source: str = "desired"
+    db: Session, runtime_id: str, *, source: str = "desired", ensure_defaults: bool = True
 ) -> list[config_merge.ConfigLayer]:
     """Runtime 命中的三层有效配置。
 
@@ -521,7 +539,9 @@ def runtime_layers(
     runtime = db.get(Runtime, runtime_id)
     pinned = _pinned_version(db, runtime, source=source)
     buckets = runtime_scope_templates(db, runtime_id)
-    if not buckets["global"]:
+    if not buckets["global"] and ensure_defaults:
+        # 懒创建公司默认模板是**写操作**（会取写闸）。只读预检路径显式关闭，
+        # 避免「在写闸之外预检」反而先取一次写闸（MINOR-04）。
         ensure_company_default(db)
         buckets = runtime_scope_templates(db, runtime_id)
     layers: list[config_merge.ConfigLayer] = []
@@ -832,7 +852,9 @@ def mark_applied(
     return version
 
 
-def config_for_version(db: Session, runtime_id: str, version_id: str) -> dict[str, Any] | None:
+def config_for_version(
+    db: Session, runtime_id: str, version_id: str, *, ensure_defaults: bool = True
+) -> dict[str, Any] | None:
     """某个版本的「若应用它」有效配置（其余层按当前 desired 解析）。
 
     用于 last_good 提升前的主动健康探测（DEF-003）：探的必须是**目标版本**真实的
@@ -841,7 +863,7 @@ def config_for_version(db: Session, runtime_id: str, version_id: str) -> dict[st
     version = db.get(ConfigVersion, version_id)
     if version is None:
         return None
-    layers = runtime_layers(db, runtime_id)
+    layers = runtime_layers(db, runtime_id, ensure_defaults=ensure_defaults)
     target_layers: list[config_merge.ConfigLayer] = []
     replaced = False
     for layer in layers:
@@ -877,6 +899,47 @@ def config_for_version(db: Session, runtime_id: str, version_id: str) -> dict[st
     return config_merge.resolve_effective_config(target_layers)
 
 
+def prepare_last_good_probe(
+    db: Session,
+    runtime_id: str,
+    version_id: str | None = None,
+    *,
+    reported_by_device: bool = False,
+    verify_health: bool = True,
+) -> LastGoodProbe | None:
+    """在**写事务之外**预检「该版本能否提升为 last_good」（MINOR-04）。
+
+    只读：解析目标版本的真实 body 并探测 Provider 可达性，不写任何行。返回值交给
+    :func:`promote_last_good` 的 ``probe`` 参数，避免心跳/HELLO 的写事务里再做网络
+    I/O（默认 1500ms、可配到 10s，持写闸期间会阻塞全部写入）。
+
+    ``None`` 表示这条上报不需要探测（Runtime/版本不存在、未发布、迟到确认或指针
+    已是目标版本）；``LastGoodProbe.ok is None`` 表示「无需探测」（探测关闭 / 无
+    provider / 指针未变），两种「没有失败」都不应被当作探测失败。
+    """
+    runtime = db.get(Runtime, runtime_id)
+    if runtime is None:
+        return None
+    target = version_id or runtime.applied_version_id
+    if not target:
+        return None
+    version = db.get(ConfigVersion, target)
+    if version is None or version.status != "published":
+        return None
+    if not reported_by_device and runtime.applied_version_id != target:
+        return None
+    if runtime.last_good_version_id == target:
+        return LastGoodProbe(target, None, "unchanged")
+    if not (verify_health and provider_health.probe_enabled()):
+        return LastGoodProbe(target, None, "probe_disabled")
+    body = config_for_version(db, runtime_id, target, ensure_defaults=False) or {}
+    provider = body.get("provider") if isinstance(body, dict) else None
+    if not (isinstance(provider, dict) and provider.get("base_url")):
+        return LastGoodProbe(target, None, "no_provider")
+    result = provider_health.probe_provider(provider)
+    return LastGoodProbe(target, result.ok, result.detail)
+
+
 def promote_last_good(
     db: Session,
     runtime_id: str,
@@ -884,6 +947,7 @@ def promote_last_good(
     *,
     reported_by_device: bool = False,
     verify_health: bool = True,
+    probe: LastGoodProbe | None = None,
 ) -> str | None:
     """推进 last_good 指针（M-06）。
 
@@ -900,6 +964,9 @@ def promote_last_good(
     版本 Provider 的可达性；探测失败保持上一 last_good、置 ``LAST_GOOD_PROBE_FAILED``
     告警并返回 None。探测本身受 ``provider_health.probe_enabled()`` 控制（E2E/单测
     可显式关闭；生产默认开启）与 TTL 缓存保护（只在指针变化时触发）。
+
+    MINOR-04：热路径（HELLO/心跳）的调用方必须先用 :func:`prepare_last_good_probe`
+    在写闸之外算好 ``probe`` 再传进来；只有缺省（管理面/单测直连）才回退到同步探测。
     """
     runtime = db.get(Runtime, runtime_id)
     if runtime is None:
@@ -919,21 +986,29 @@ def promote_last_good(
     if verify_health and provider_health.probe_enabled():
         # DEF-003：last_good 提升前**主动健康探测**目标版本的 Provider。
         # 设备侧 5s 观察窗只能证明进程没崩：连不上的 Provider 会被固化成回滚基线。
-        body = config_for_version(db, runtime_id, target) or {}
-        provider = body.get("provider") if isinstance(body, dict) else None
-        if isinstance(provider, dict) and provider.get("base_url"):
-            result = provider_health.probe_provider(provider)
-            if not result.ok:
-                logger.warning(
-                    "拒绝提升 last_good: runtime=%s version=%s Provider 健康探测失败: %s",
-                    runtime_id, target, result.detail,
-                )
-                assignment = ensure_assignment(db, runtime_id)
-                assignment.last_error_code = "LAST_GOOD_PROBE_FAILED"
-                assignment.updated_at = utc_now()
-                db.add(assignment)
-                db.flush()
-                return None
+        # MINOR-04：优先用调用方在写闸之外算好的预检结果（ok=None 表示无需探测），
+        # 缺省才回退同步探测（管理面/单测直连，不在心跳热路径上）。
+        if probe is not None and probe.target == target:
+            probe_ok, probe_detail = probe.ok, probe.detail
+        else:
+            body = config_for_version(db, runtime_id, target) or {}
+            provider = body.get("provider") if isinstance(body, dict) else None
+            if isinstance(provider, dict) and provider.get("base_url"):
+                result = provider_health.probe_provider(provider)
+                probe_ok, probe_detail = result.ok, result.detail
+            else:
+                probe_ok, probe_detail = None, "no_provider"
+        if probe_ok is False:
+            logger.warning(
+                "拒绝提升 last_good: runtime=%s version=%s Provider 健康探测失败: %s",
+                runtime_id, target, probe_detail,
+            )
+            assignment = ensure_assignment(db, runtime_id)
+            assignment.last_error_code = "LAST_GOOD_PROBE_FAILED"
+            assignment.updated_at = utc_now()
+            db.add(assignment)
+            db.flush()
+            return None
     runtime.last_good_version_id = target
     runtime.updated_at = utc_now()
     db.add(runtime)

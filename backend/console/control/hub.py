@@ -275,7 +275,37 @@ class ControlHub:
         await self._send(connection, nack)
 
     # --- DB 辅助（在线程池中执行） ---
+    def _prepare_last_good(self, connection: DeviceConnection, envelope: Envelope) -> Any:
+        """在**写事务/写闸之外**完成 last_good 的 Provider 探测（MINOR-04）。
+
+        只读会话 + 无 ``begin_immediate``：心跳/HELLO 的写事务里绝不再做网络 I/O，
+        否则探测期间持写闸会把所有写入一起阻塞。异常一律降级为 ``None``（退回
+        ``promote_last_good`` 原有语义，不改变推进结果）。
+        """
+        from console.services import config_service
+
+        if connection.device_type != "runtime":
+            return None
+        if envelope.type not in {EnvelopeType.HELLO, EnvelopeType.HEARTBEAT}:
+            return None
+        reported = envelope.payload.get("last_good_version_id")
+        if not reported:
+            return None
+        db = self.session_factory()
+        try:
+            return config_service.prepare_last_good_probe(
+                db, connection.device_id, str(reported)[:64], reported_by_device=True,
+            )
+        except Exception:  # pragma: no cover - 预检失败不阻断心跳/HELLO
+            logger.warning(
+                "last_good 预检失败 device=%s（退回处理器内探测）", connection.device_id,
+            )
+            return None
+        finally:
+            db.close()
+
     def _dispatch(self, connection: DeviceConnection, envelope: Envelope) -> Envelope:
+        probe = self._prepare_last_good(connection, envelope)
         db = self.session_factory()
         try:
             # C-01/C-02：入站消息（HELLO / 心跳 / 遥测 / 任务进度）都是**写事务**。
@@ -289,6 +319,7 @@ class ControlHub:
                 device_id=connection.device_id,
                 envelope=envelope,
                 settings=self.settings,
+                last_good_probe=probe,
             )
             db.commit()
             return response
