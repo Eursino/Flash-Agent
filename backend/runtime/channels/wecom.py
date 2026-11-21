@@ -31,6 +31,7 @@ from runtime.channels.wecom_protocol import (
     AuthenticationError,
     Callback,
     HeartbeatTimeout,
+    ProtocolError,
     RespondError,
     extract_text,
     mentions_bot,
@@ -610,7 +611,14 @@ class WeComLongConnection:
             if not segment:
                 continue
             try:
-                await transport.respond(req_id, stream_body(segment))
+                body = stream_body(segment)
+            except ProtocolError as exc:
+                # 本地构造就非法（如单帧超 20480 字节）：同样是「这一条回复」的失败，
+                # 不是链路失败，绝不断开长连接。
+                self._record_respond_failure(exc)
+                return "rejected"
+            try:
+                await transport.respond(req_id, body)
             except RespondError as exc:
                 # ack 层失败：网关明确拒收或超时 → 本条回复放弃，连接保持。
                 self._record_respond_failure(exc)

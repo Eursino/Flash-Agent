@@ -70,6 +70,13 @@ def add_channel(app, runtime_id: str, name: str = "wecom-def013") -> None:
         db.commit()
 
 
+def ensure_company_default(app) -> None:
+    """先把「公司默认」模板落定并提交，避免用例中途触发懒创建与后台写入竞争。"""
+    with app.state.session_factory() as db:
+        config_service.ensure_company_default(db)
+        db.commit()
+
+
 def apply_version(app, runtime_id: str, version_id: str) -> tuple[str, str]:
     """按控制面真实路径应用：设备回传的是**有效配置**（含 channels）哈希。"""
     with app.state.session_factory() as db:
@@ -96,6 +103,7 @@ def fleet_runtime(client, headers, runtime_id: str) -> dict:
 def test_config_status_applied_with_channels(client, admin_headers, app):
     """channels 存在（有效配置哈希 ≠ 版本 body 哈希）时 config_status 必须是 applied。"""
     runtime_id = make_runtime(app)
+    ensure_company_default(app)
     add_channel(app, runtime_id)
     version_id = publish_version(app, runtime_id, default_runtime_config())
     effective_sha, version_sha = apply_version(app, runtime_id, version_id)
@@ -119,9 +127,14 @@ def test_config_status_applied_with_channels(client, admin_headers, app):
 def test_config_status_pending_when_desired_not_applied(client, admin_headers, app):
     """口径统一后仍要区分「未应用」：desired 换版未应用 → pending。"""
     runtime_id = make_runtime(app, "rt-def013-pending")
+    ensure_company_default(app)
     add_channel(app, runtime_id)
     v1 = publish_version(app, runtime_id, default_runtime_config())
-    apply_version(app, runtime_id, v1)
+    with app.state.session_factory() as db:
+        # 只走「已应用 v1」的指针与哈希，不重算三级合并（避免与后台懒创建竞争）
+        config_service.set_desired(db, runtime_id, v1)
+        config_service.mark_applied(db, runtime_id, v1)
+        db.commit()
 
     with app.state.session_factory() as db:
         body = default_runtime_config()
