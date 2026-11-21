@@ -276,12 +276,14 @@ async def test_long_connection_responds_with_original_req_id_and_dedupes(tmp_pat
     connection = WeComLongConnection(channel, lambda: first_transport, sleep=_noop_sleep)
     assert await connection.run_once(max_frames=1) == 1
     assert len(calls) == 1
-    # 回包必须使用原回调 req_id（每段一帧），消息体是真实协议的 msgtype/text 结构
+    # 回包必须使用原回调 req_id（每段一帧），消息体是官方协议的 **stream** 结构
+    # （DEF-014：msgtype=text 只是欢迎语，回给消息回调会被网关 40008 拒收）
     assert {item[0] for item in first_transport.responses} == {"aibot_callback_abc"}
-    assert [item[1]["text"]["content"] for item in first_transport.responses] == [
+    assert [item[1]["stream"]["content"] for item in first_transport.responses] == [
         "已收到，处理中…", "答复",
     ]
-    assert all(item[1]["msgtype"] == "text" for item in first_transport.responses)
+    assert all(item[1]["msgtype"] == "stream" for item in first_transport.responses)
+    assert all(item[1]["stream"]["finish"] is True for item in first_transport.responses)
     # 同一条消息被重投（不同 req_id、同 msgid）→ 不重复执行、不回包
     duplicate = _callback(req_id="aibot_callback_def", msg_id="reconnect-1",
                           text="断线前消息")

@@ -18,10 +18,25 @@
   msgtype(text|image|voice|file|mixed) / text.content / voice.content / ...``；
   事件回调用 ``aibot_event_callback``，``body.event.eventtype``（如
   ``disconnected_event`` = 同 bot 新连接把自己踢下线）；
-- **回包**：``cmd="aibot_respond_msg"``，``headers.req_id`` 必须是**原回调的 req_id**，
-  ``body`` 为回复消息体（``{"msgtype":"text","text":{"content": ...}}``），服务端回 ack；
+- **回包（DEF-014 核心）**：``cmd="aibot_respond_msg"``，``headers.req_id`` 必须是
+  **原回调的 req_id**，``body.msgtype`` **只能是** :data:`REPLY_MSG_TYPES`
+  （``stream`` / ``stream_with_template_card`` / ``template_card`` / 媒体
+  ``file|image|voice|video``）。**``msgtype="text"`` 不是合法回包类型** —— 它只用于
+  ``aibot_respond_welcome_msg``（欢迎语）；把 text 回给消息回调会被网关以
+  ``errcode=40008 invalid message type`` 拒收（真实连线实测，见 DEF-014）。
+  普通文本回复 = **流式回复**：``body={"msgtype":"stream","stream":{"id":...,
+  "finish":true,"content":...}}``（官方 SDK ``reply_stream`` / Node
+  ``StreamReplyBody``）；``id`` 首次生成，结束帧必须 ``finish=true``，单帧
+  ``content`` ≤ 20480 字节；
 - **主动发送**：``cmd="aibot_send_msg"``，``body={"chatid": ..., msgtype...}``，
-  req_id 由客户端生成。
+  req_id 由客户端生成；``msgtype`` **只能是** :data:`SEND_MSG_TYPES`
+  （``markdown`` / ``template_card`` / 媒体），同样没有 ``text``。
+
+出处（逐条可复核）：``wecom-aibot-python-sdk==1.0.1`` ``aibot/types.py:65-93``
+（WsCmd）、``aibot/client.py:111-169``（reply / reply_stream）、``:171-186``
+（reply_welcome 才是 text）、``:286-302``（send_message 用 markdown/template_card）；
+``@wecom/aibot-node-sdk@1.0.6`` ``dist/types/api.d.ts:36,77-119,364-418``
+（StreamReplyBody / WelcomeTextReplyBody / SendMsgBody 三个独立联合类型）。
 
 协议层只做帧构造/解析与错误分类，不依赖 Runtime 的其他模块；``WeComBotTransport``
 （``runtime.channels.transports``）在其上实现连接、订阅、心跳与 req_id 关联。
@@ -43,8 +58,26 @@ CMD_SUBSCRIBE = "aibot_subscribe"
 CMD_MSG_CALLBACK = "aibot_msg_callback"
 CMD_EVENT_CALLBACK = "aibot_event_callback"
 CMD_RESPOND = "aibot_respond_msg"
+CMD_RESPOND_WELCOME = "aibot_respond_welcome_msg"
 CMD_SEND = "aibot_send_msg"
 CMD_PING = "ping"
+
+#: ``aibot_respond_msg``（消息回包）允许的 ``msgtype``。**没有 text**：官方把 text
+#: 只给欢迎语（``aibot_respond_welcome_msg``）用，回 text 会被网关 40008 拒收。
+#: 来源：官方 SDK 1.0.1 ``aibot/client.py:129-258``（stream / template_card /
+#: stream_with_template_card）、Node 1.0.6 ``dist/types/api.d.ts:77-119``；
+#: 媒体类型 ``file|image|voice|video`` 见同文件 ``:394-418``（主动发送 + 被动回复共用）。
+REPLY_MSG_TYPES = frozenset(
+    {"stream", "stream_with_template_card", "template_card", "file", "image", "voice", "video"}
+)
+#: ``aibot_send_msg``（主动发送）允许的 ``msgtype``；同样没有 text。
+SEND_MSG_TYPES = frozenset({"markdown", "template_card", "file", "image", "voice", "video"})
+#: 欢迎语回包（``aibot_respond_welcome_msg``）允许的 ``msgtype``。
+WELCOME_MSG_TYPES = frozenset({"text", "template_card"})
+#: 单帧流式内容上限（官方：最长不超过 20480 个字节，必须 utf8）。
+STREAM_CONTENT_MAX_BYTES = 20480
+#: 企微错误码：消息类型非法（回包 msgtype 不在协议允许集合内）。
+ERRCODE_INVALID_MESSAGE_TYPE = 40008
 
 SUBSCRIBE_REQ_PREFIX = "aibot_subscribe"
 PING_REQ_PREFIX = "ping"
@@ -141,8 +174,90 @@ def send_msg_frame(
 
 
 def text_body(content: str) -> dict[str, Any]:
-    """文本回包体（真实协议要求 ``msgtype`` + 同名对象）。"""
+    """**欢迎语**回包体（``aibot_respond_welcome_msg`` 专用：``msgtype=text``）。
+
+    DEF-014：``msgtype=text`` **不能**用于 ``aibot_respond_msg``（消息回包），真实网关
+    会以 ``errcode=40008 invalid message type`` 拒收。消息回包请改用
+    :func:`stream_body`（正式回复）/:func:`markdown_body`（主动发送）。
+    """
     return {"msgtype": "text", "text": {"content": content}}
+
+
+def stream_body(
+    content: str, *, stream_id: str | None = None, finish: bool = True
+) -> dict[str, Any]:
+    """消息回包体（``aibot_respond_msg`` 的正式回复）：``msgtype=stream``。
+
+    官方 SDK 的普通文本回复就是流式回复（``client.py:129-169``）：首次回复生成
+    ``stream.id``，结束帧 ``finish=true``；同一 ``id`` 重复回复表示「刷新同一条消息」，
+    不同 ``id`` 就是另一条消息（本 Runtime 用「一段一个 stream」表达分段回复，段序即
+    消息顺序）。
+    """
+    if not isinstance(content, str):
+        raise ProtocolError("流式回复 content 必须是字符串", code="REPLY_BODY_INVALID")
+    encoded = content.encode("utf-8")
+    if len(encoded) > STREAM_CONTENT_MAX_BYTES:
+        raise ProtocolError(
+            f"单帧流式回复超长 {len(encoded)} > {STREAM_CONTENT_MAX_BYTES} 字节",
+            code="REPLY_BODY_TOO_LARGE",
+        )
+    return {
+        "msgtype": "stream",
+        "stream": {
+            "id": stream_id or generate_req_id("stream"),
+            "finish": bool(finish),
+            "content": content,
+        },
+    }
+
+
+def markdown_body(content: str) -> dict[str, Any]:
+    """主动发送体（``aibot_send_msg``）：``msgtype=markdown``（官方只允许 markdown/
+    template_card/媒体，没有 text —— ``client.py:286-302``）。"""
+    return {"msgtype": "markdown", "markdown": {"content": content}}
+
+
+def reply_body_error(body: dict[str, Any]) -> str | None:
+    """校验回包/发送体是否落在官方协议允许的形态内（返回错误原因，``None`` = 合法）。
+
+    协议层只判**类型与结构**（真实网关 40008 的判定面），不做业务解释：
+    - ``msgtype`` 必须在 :data:`REPLY_MSG_TYPES`；
+    - ``stream`` 必须是 ``{id: 非空 str, finish: bool, content: str}``；
+    - ``template_card`` / ``stream_with_template_card`` 必须带 ``template_card`` 对象。
+    """
+    if not isinstance(body, dict):
+        return "reply_body_not_object"
+    msgtype = body.get("msgtype")
+    if not isinstance(msgtype, str) or not msgtype:
+        return "missing_msgtype"
+    if msgtype not in REPLY_MSG_TYPES:
+        return f"invalid_message_type:{msgtype}"
+    if msgtype in {"stream", "stream_with_template_card"}:
+        stream = body.get("stream")
+        if not isinstance(stream, dict):
+            return "missing_stream"
+        if not isinstance(stream.get("id"), str) or not stream["id"]:
+            return "missing_stream_id"
+        if not isinstance(stream.get("finish"), bool):
+            return "missing_stream_finish"
+        if not isinstance(stream.get("content"), str):
+            return "missing_stream_content"
+    if msgtype in {"template_card", "stream_with_template_card"}:
+        if not isinstance(body.get("template_card"), dict):
+            return "missing_template_card"
+    return None
+
+
+def send_body_error(body: dict[str, Any]) -> str | None:
+    """校验主动发送体（``aibot_send_msg``）：``msgtype`` 必须在 :data:`SEND_MSG_TYPES`。"""
+    if not isinstance(body, dict):
+        return "send_body_not_object"
+    msgtype = body.get("msgtype")
+    if not isinstance(msgtype, str) or not msgtype:
+        return "missing_msgtype"
+    if msgtype not in SEND_MSG_TYPES:
+        return f"invalid_message_type:{msgtype}"
+    return None
 
 
 def frame_req_id(raw: dict[str, Any]) -> str:

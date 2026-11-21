@@ -1,0 +1,230 @@
+.....F.......F.....................FFF................                   [100%]
+=================================== FAILURES ===================================
+_______________ test_manager_keeps_replying_with_official_stream _______________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-367/test_manager_keeps_replying_wi0')
+wecom_server = <tests.test_wecom_runtime_wiring.MockWeComServer object at 0x7fd213c0c770>
+
+    async def test_manager_keeps_replying_with_official_stream(tmp_path, wecom_server):
+        """修复态（不变异）：两条消息都拿到官方 stream 回包，通道零重连。"""
+        calls: list[str] = []
+    
+        async def runner(session_key: str, text: str) -> str:
+            calls.append(text)
+            return "答复"
+    
+        manager = make_manager(tmp_path, runner=runner)
+        try:
+            await manager.apply_config(channel_config(long_connection_url=wecom_server.ws_url))
+            await wait_for(lambda: manager.state("wecom-main")["connected"], label="连接")
+            wecom_server.push(text="第一条", user_id="zhangsan", msg_id="d14-ok-mgr-1")
+            wecom_server.push(text="第二条", user_id="zhangsan", msg_id="d14-ok-mgr-2")
+>           await wait_for(lambda: len(wecom_server.state()["replies"]) >= 2, label="两条回包")
+
+tests/test_def014_wecom_reply_protocol.py:269: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+predicate = <function test_manager_keeps_replying_with_official_stream.<locals>.<lambda> at 0x7fd212a4a7a0>
+timeout = 10.0, interval = 0.05, label = '两条回包'
+
+    async def wait_for(predicate, *, timeout: float = 10.0, interval: float = 0.05, label: str = ""):
+        deadline = time.monotonic() + timeout
+        last = None
+        while time.monotonic() < deadline:
+            value = predicate()
+            if asyncio.iscoroutine(value):
+                value = await value
+            last = value
+            if value:
+                return value
+            await asyncio.sleep(interval)
+>       raise AssertionError(f"等待超时：{label}（最后值={last!r}）")
+E       AssertionError: 等待超时：两条回包（最后值=False）
+
+tests/test_wecom_runtime_wiring.py:120: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  flashagent.runtime.channels.wecom:wecom.py:628 wecom respond rejected failures=1 error=RESPOND_REJECTED: 回包 ack 失败 errcode=40008 errmsg=invalid message type (invalid_message_type:text) (长连接保持，不断开)
+WARNING  flashagent.runtime.channels.wecom:wecom.py:628 wecom respond rejected failures=2 error=RESPOND_REJECTED: 回包 ack 失败 errcode=40008 errmsg=invalid message type (invalid_message_type:text) (长连接保持，不断开)
+________ test_long_connection_responds_with_original_req_id_and_dedupes ________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-367/test_long_connection_responds_0')
+
+    @pytest.mark.asyncio
+    async def test_long_connection_responds_with_original_req_id_and_dedupes(tmp_path):
+        calls = []
+    
+        async def runner(session_key: str, text: str) -> str:
+            calls.append(text)
+            return "答复"
+    
+        channel = WeComChannel(_config(), runner=runner, state_dir=tmp_path)
+        callback = _callback(req_id="aibot_callback_abc", msg_id="reconnect-1", text="断线前消息")
+        first_transport = FakeTransport([callback])
+        connection = WeComLongConnection(channel, lambda: first_transport, sleep=_noop_sleep)
+        assert await connection.run_once(max_frames=1) == 1
+        assert len(calls) == 1
+        # 回包必须使用原回调 req_id（每段一帧），消息体是官方协议的 **stream** 结构
+        # （DEF-014：msgtype=text 只是欢迎语，回给消息回调会被网关 40008 拒收）
+        assert {item[0] for item in first_transport.responses} == {"aibot_callback_abc"}
+>       assert [item[1]["stream"]["content"] for item in first_transport.responses] == [
+                ^^^^^^^^^^^^^^^^^
+            "已收到，处理中…", "答复",
+        ]
+E       KeyError: 'stream'
+
+tests/test_wecom_channel.py:282: KeyError
+_____________ test_inbound_callback_responds_with_original_req_id ______________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-367/test_inbound_callback_responds0')
+wecom_server = <tests.test_wecom_runtime_wiring.MockWeComServer object at 0x7fd20a72f950>
+
+    async def test_inbound_callback_responds_with_original_req_id(tmp_path, wecom_server):
+        calls: list[tuple[str, str]] = []
+    
+        async def runner(session_key: str, text: str) -> str:
+            calls.append((session_key, text))
+            return "答" * 300  # 300 字 / 120 = 3 段
+    
+        manager = make_manager(tmp_path, runner=runner)
+        try:
+            await manager.apply_config(channel_config(
+                long_connection_url=wecom_server.ws_url, max_segment_chars=120,
+            ))
+            await wait_for(lambda: manager.state("wecom-main")["connected"], label="连接")
+            pushed = wecom_server.push(text="你好", user_id="zhangsan", msg_id="m-seg-1")
+    
+>           replies = await wait_for(lambda: wecom_server.replies_for("m-seg-1"), label="回包")
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_wecom_runtime_wiring.py:616: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+predicate = <function test_inbound_callback_responds_with_original_req_id.<locals>.<lambda> at 0x7fd2093ad620>
+timeout = 10.0, interval = 0.05, label = '回包'
+
+    async def wait_for(predicate, *, timeout: float = 10.0, interval: float = 0.05, label: str = ""):
+        deadline = time.monotonic() + timeout
+        last = None
+        while time.monotonic() < deadline:
+            value = predicate()
+            if asyncio.iscoroutine(value):
+                value = await value
+            last = value
+            if value:
+                return value
+            await asyncio.sleep(interval)
+>       raise AssertionError(f"等待超时：{label}（最后值={last!r}）")
+E       AssertionError: 等待超时：回包（最后值=[]）
+
+tests/test_wecom_runtime_wiring.py:120: AssertionError
+----------------------------- Captured stderr call -----------------------------
+WARNI [flashagent.runtime.channels.wecom] wecom respond rejected failures=1 error=RESPOND_REJECTED: 回包 ack 失败 errcode=40008 errmsg=invalid message type (invalid_message_type:text) (长连接保持，不断开)
+------------------------------ Captured log call -------------------------------
+WARNING  flashagent.runtime.channels.wecom:wecom.py:628 wecom respond rejected failures=1 error=RESPOND_REJECTED: 回包 ack 失败 errcode=40008 errmsg=invalid message type (invalid_message_type:text) (长连接保持，不断开)
+__________________ test_duplicate_callback_is_not_reprocessed __________________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-367/test_duplicate_callback_is_not0')
+wecom_server = <tests.test_wecom_runtime_wiring.MockWeComServer object at 0x7fd20a6c4350>
+
+    async def test_duplicate_callback_is_not_reprocessed(tmp_path, wecom_server):
+        calls: list[str] = []
+    
+        async def runner(session_key: str, text: str) -> str:
+            calls.append(text)
+            return "收到"
+    
+        manager = make_manager(tmp_path, runner=runner)
+        try:
+            await manager.apply_config(channel_config(
+                long_connection_url=wecom_server.ws_url,
+            ))
+            await wait_for(lambda: manager.state("wecom-main")["connected"], label="连接")
+            # 同一 msgid 重投两次（不同 req_id，模拟服务端补发）
+            wecom_server.push(text="重复消息", user_id="zhangsan", msg_id="dup-1", duplicate=1)
+    
+>           await wait_for(lambda: wecom_server.replies_for("dup-1"), label="首次回包")
+
+tests/test_wecom_runtime_wiring.py:647: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+predicate = <function test_duplicate_callback_is_not_reprocessed.<locals>.<lambda> at 0x7fd208d2f060>
+timeout = 10.0, interval = 0.05, label = '首次回包'
+
+    async def wait_for(predicate, *, timeout: float = 10.0, interval: float = 0.05, label: str = ""):
+        deadline = time.monotonic() + timeout
+        last = None
+        while time.monotonic() < deadline:
+            value = predicate()
+            if asyncio.iscoroutine(value):
+                value = await value
+            last = value
+            if value:
+                return value
+            await asyncio.sleep(interval)
+>       raise AssertionError(f"等待超时：{label}（最后值={last!r}）")
+E       AssertionError: 等待超时：首次回包（最后值=[]）
+
+tests/test_wecom_runtime_wiring.py:120: AssertionError
+----------------------------- Captured stderr call -----------------------------
+WARNI [flashagent.runtime.channels.wecom] wecom respond rejected failures=1 error=RESPOND_REJECTED: 回包 ack 失败 errcode=40008 errmsg=invalid message type (invalid_message_type:text) (长连接保持，不断开)
+------------------------------ Captured log call -------------------------------
+WARNING  flashagent.runtime.channels.wecom:wecom.py:628 wecom respond rejected failures=1 error=RESPOND_REJECTED: 回包 ack 失败 errcode=40008 errmsg=invalid message type (invalid_message_type:text) (长连接保持，不断开)
+_____________ test_write_task_requires_approval_then_executes_once _____________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-367/test_write_task_requires_appro1')
+wecom_server = <tests.test_wecom_runtime_wiring.MockWeComServer object at 0x7fd20827e990>
+
+    async def test_write_task_requires_approval_then_executes_once(tmp_path, wecom_server):
+        calls: list[str] = []
+    
+        async def runner(session_key: str, text: str) -> str:
+            calls.append(text)
+            return "工单已创建 T-100"
+    
+        manager = make_manager(tmp_path, runner=runner)
+        try:
+            await manager.apply_config(channel_config(
+                long_connection_url=wecom_server.ws_url, write_approval_required=True,
+            ))
+            await wait_for(lambda: manager.state("wecom-main")["connected"], label="连接")
+            wecom_server.push(text="帮我创建一张工单", user_id="zhangsan", msg_id="w-1")
+>           replies = await wait_for(lambda: wecom_server.replies_for("w-1"), label="审批挂起回包")
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_wecom_runtime_wiring.py:669: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+predicate = <function test_write_task_requires_approval_then_executes_once.<locals>.<lambda> at 0x7fd2093ad580>
+timeout = 10.0, interval = 0.05, label = '审批挂起回包'
+
+    async def wait_for(predicate, *, timeout: float = 10.0, interval: float = 0.05, label: str = ""):
+        deadline = time.monotonic() + timeout
+        last = None
+        while time.monotonic() < deadline:
+            value = predicate()
+            if asyncio.iscoroutine(value):
+                value = await value
+            last = value
+            if value:
+                return value
+            await asyncio.sleep(interval)
+>       raise AssertionError(f"等待超时：{label}（最后值={last!r}）")
+E       AssertionError: 等待超时：审批挂起回包（最后值=[]）
+
+tests/test_wecom_runtime_wiring.py:120: AssertionError
+----------------------------- Captured stderr call -----------------------------
+WARNI [flashagent.runtime.channels.wecom] wecom respond rejected failures=1 error=RESPOND_REJECTED: 回包 ack 失败 errcode=40008 errmsg=invalid message type (invalid_message_type:text) (长连接保持，不断开)
+------------------------------ Captured log call -------------------------------
+WARNING  flashagent.runtime.channels.wecom:wecom.py:628 wecom respond rejected failures=1 error=RESPOND_REJECTED: 回包 ack 失败 errcode=40008 errmsg=invalid message type (invalid_message_type:text) (长连接保持，不断开)
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_def014_wecom_reply_protocol.py::test_manager_keeps_replying_with_official_stream
+FAILED tests/test_wecom_channel.py::test_long_connection_responds_with_original_req_id_and_dedupes
+FAILED tests/test_wecom_runtime_wiring.py::test_inbound_callback_responds_with_original_req_id
+FAILED tests/test_wecom_runtime_wiring.py::test_duplicate_callback_is_not_reprocessed
+FAILED tests/test_wecom_runtime_wiring.py::test_write_task_requires_approval_then_executes_once

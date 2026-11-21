@@ -9,8 +9,13 @@
   （``msgid/aibotid/chattype/from.userid/chatid/create_time/msgtype/text.content``），
   req_id 由 Mock 生成并登记；
 - ``aibot_respond_msg``：**req_id 必须是已推送回调的原 req_id**，否则回 ``errcode=40003``
-  并记入 ``rejected`` —— 不按协议回包的实现会当场暴露；
-- ``aibot_send_msg``：主动发送（``body.chatid`` + 消息体），记为 ws 出站；
+  并记入 ``rejected``；``body`` 必须落在官方允许的**回包类型**内（DEF-014）：
+  ``stream`` / ``stream_with_template_card`` / ``template_card`` / 媒体
+  ``file|image|voice|video``。**``msgtype=text`` 等非法类型回 ``errcode=40008
+  invalid message type``**（真实网关实测码）—— 旧 Mock 放过 text 才让「回包被拒 + 断连」
+  的真实缺陷漏网，这里按官方协议证伪；``stream`` 还必须带 ``id/finish/content``；
+- ``aibot_send_msg``：主动发送（``body.chatid`` + 消息体），``msgtype`` 只能是
+  ``markdown`` / ``template_card`` / 媒体（同样没有 ``text``），非法 → 40008；
 - 同 bot_id 第二次订阅：向旧连接推 ``aibot_event_callback`` 的 ``disconnected_event``
   后关闭它（真实企微的互踢行为，用来验证「不重连」）；
 - 辅助端点：``/__mock/push`` / ``/__mock/drop`` / ``/__mock/config`` / ``/__mock/outbound`` /
@@ -27,6 +32,12 @@ import uuid
 from typing import Any
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+
+from runtime.channels.wecom_protocol import (
+    ERRCODE_INVALID_MESSAGE_TYPE,
+    reply_body_error,
+    send_body_error,
+)
 
 app = FastAPI(title="Mock WeCom AI Bot Gateway (aibot long connection)", version="0.2.0")
 
@@ -379,31 +390,24 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     })
                     continue
                 text = ""
-                msgtype = str(body.get("msgtype") or "")
-                # 回包体必须是 ``{"msgtype": ..., "<msgtype>": {...}}``：缺 msgtype 或
-                # text 结构错误的实现会被真实网关拒绝，这里同样证伪。
-                if not msgtype:
+                # DEF-014：回包类型必须是官方允许的回包 msgtype（stream/template_card/
+                # 媒体…），text 等非法类型 → 40008 invalid message type（真实网关同码）。
+                body_error = reply_body_error(body)
+                if body_error is not None:
                     state.rejected.append({"cmd": cmd, "req_id": req_id,
-                                           "reason": "missing_msgtype"})
+                                           "reason": body_error})
                     await conn.send({
                         "cmd": "aibot_respond_msg",
                         "headers": {"req_id": req_id},
-                        "errcode": 40000,
-                        "errmsg": "msgtype required",
+                        "errcode": ERRCODE_INVALID_MESSAGE_TYPE,
+                        "errmsg": f"invalid message type ({body_error})",
                     })
                     continue
-                if msgtype == "text" and not isinstance(body.get("text"), dict):
-                    state.rejected.append({"cmd": cmd, "req_id": req_id,
-                                           "reason": "invalid_text_body"})
-                    await conn.send({
-                        "cmd": "aibot_respond_msg",
-                        "headers": {"req_id": req_id},
-                        "errcode": 40000,
-                        "errmsg": "text.content required",
-                    })
-                    continue
-                if isinstance(body.get("text"), dict):
-                    text = str(body["text"].get("content") or "")
+                stream = body.get("stream")
+                if isinstance(stream, dict):
+                    text = str(stream.get("content") or "")
+                elif isinstance(body.get("markdown"), dict):
+                    text = str(body["markdown"].get("content") or "")
                 state.replies.append({
                     "req_id": req_id,
                     "msgid": pending.get("msgid"),
@@ -430,14 +434,16 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         "errmsg": "chatid required",
                     })
                     continue
-                if not body.get("msgtype"):
+                # DEF-014：主动发送同样只能 markdown/template_card/媒体（没有 text）。
+                send_error = send_body_error(body)
+                if send_error is not None:
                     state.rejected.append({"cmd": cmd, "req_id": req_id,
-                                           "reason": "missing_msgtype"})
+                                           "reason": send_error})
                     await conn.send({
                         "cmd": "aibot_send_msg",
                         "headers": {"req_id": req_id},
-                        "errcode": 40000,
-                        "errmsg": "msgtype required",
+                        "errcode": ERRCODE_INVALID_MESSAGE_TYPE,
+                        "errmsg": f"invalid message type ({send_error})",
                     })
                     continue
                 state.outbound.append({

@@ -30,7 +30,7 @@ from mocks.mock_wecom import app as mock_wecom_app
 from mocks.mock_wecom import reset_state as reset_mock_state
 from runtime.channels.manager import ChannelManager
 from runtime.channels.transports import WeComBotTransport
-from runtime.channels.wecom_protocol import text_body
+from runtime.channels.wecom_protocol import stream_body, text_body
 from runtime.config_store import RuntimeStateStore
 from runtime.control_client import RuntimeClientConfig
 from runtime.service import create_app as create_runtime_app
@@ -618,7 +618,9 @@ async def test_inbound_callback_responds_with_original_req_id(tmp_path, wecom_se
         assert joined == "答" * 300, f"len={len(joined)} texts={[len(i['text']) for i in replies]}"
         assert [item["text"] for item in replies] == ["答" * 120, "答" * 120, "答" * 60]
         assert {item["req_id"] for item in replies} == set(pushed["req_ids"])
-        assert all(item["msgtype"] == "text" for item in replies)
+        # DEF-014：消息回调的正式回复类型是 stream（text 会被真实网关 40008 拒收）
+        assert all(item["msgtype"] == "stream" for item in replies)
+        assert all(item["body"]["stream"]["finish"] is True for item in replies)
         # 协议级 Mock 会拒绝未知 req_id：这里必须没有任何 rejected
         assert wecom_server.state()["rejected"] == []
         assert calls and calls[0][0].startswith("rt-wecom|wecom|zhangsan|dm:zhangsan")
@@ -725,8 +727,8 @@ async def test_outbound_send_over_long_connection_uses_aibot_send_msg(tmp_path, 
         records = wecom_server.outbound_records()
         assert records and records[-1]["gateway"] == "ws"
         assert records[-1]["chatid"] == "group-1"
-        assert records[-1]["body"]["msgtype"] == "text"
-        assert records[-1]["body"]["text"]["content"] == "群里的播报"
+        assert records[-1]["body"]["msgtype"] == "markdown"
+        assert records[-1]["body"]["markdown"]["content"] == "群里的播报"
         assert wecom_server.state()["rejected"] == []
     finally:
         await manager.aclose()
@@ -889,7 +891,7 @@ async def test_transport_send_message_and_heartbeat(wecom_server):
     await transport.connect()
     try:
         ack = await transport.send_message("zhangsan", {
-            "msgtype": "text", "text": {"content": "主动发送"},
+            "msgtype": "markdown", "markdown": {"content": "主动发送"},
         })
         assert ack.get("errcode") == 0
         await transport.heartbeat()
@@ -914,7 +916,7 @@ async def test_protocol_frame_sequence_and_header_req_id(tmp_path, wecom_server)
         pushed = wecom_server.push(text="帧序列", user_id="zhangsan", msg_id="m-frame-1")
         callback = await asyncio.wait_for(transport.recv(), timeout=5)
         assert callback.req_id == pushed["req_id"]
-        await transport.respond(callback.req_id, text_body("收到"))
+        await transport.respond(callback.req_id, stream_body("收到"))
     finally:
         await transport.close()
 

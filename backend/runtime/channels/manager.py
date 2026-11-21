@@ -45,7 +45,7 @@ from runtime.channels.wecom import (
 )
 from runtime.channels.wecom_protocol import (
     DEFAULT_BOT_WS_URL,
-    text_body,
+    markdown_body,
 )
 from runtime.config_store import RuntimeStateStore
 
@@ -362,6 +362,9 @@ class ChannelManager:
             "heartbeats": connection.heartbeats if connection else 0,
             "inbound_handled": record.inbound_handled,
             "outbound_sent": record.outbound_sent,
+            # DEF-014：回包被网关拒收的次数（拒收不再断开长连接，只计数 + 可观测）
+            "respond_failures": connection.respond_failures if connection else 0,
+            "last_respond_error": connection.last_respond_error if connection else None,
             "recent_reconnect_delays": list(record.reconnect_delays),
             "credential": "configured" if record.credential else
                           ("missing" if record.status == STATUS_CREDENTIAL_MISSING else "none"),
@@ -482,9 +485,10 @@ class ChannelManager:
                 }
                 result = await outbound.send(payload)
             else:
-                # 真实协议主动发送：aibot_send_msg + 文本消息体（不需要回调 req_id）。
+                # 真实协议主动发送：aibot_send_msg + **markdown** 消息体（官方允许的
+                # 主动发送类型是 markdown/template_card/媒体，没有 text；DEF-014）。
                 result = await self._send_over_connection(
-                    record, target_chat, text_body(segment)
+                    record, target_chat, markdown_body(segment)
                 )
             sent.append({"segment_index": index, **result})
             if result.get("status") not in {"sent", "ok"}:

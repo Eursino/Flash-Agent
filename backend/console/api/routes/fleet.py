@@ -149,9 +149,28 @@ def _runtimes_payload(runtimes: list[Runtime], db: Session) -> list[dict]:
     payload: list[dict] = []
     for runtime in runtimes:
         desired = versions.get(runtime.desired_version_id) if runtime.desired_version_id else None
+        # DEF-013（口径统一）：「是否已应用期望版本」以**版本指针**为锚 ——
+        # ``applied_version_id == desired_version_id`` 与 Runtime 在 HELLO/心跳里上报的
+        # applied_version_id 同源，也正是 ``reconcile_view.has_drift`` /
+        # ``effective_config_detail.in_sync`` 的指针判定口径。
+        #
+        # 旧实现拿 ``runtime.effective_config_sha256``（设备**有效配置**哈希：三级继承
+        # 合并 + ``channels`` 运行态资源）直接比 ``desired.body_sha256``（**版本 body
+        # 快照**哈希）：只要存在通道就永远不等，fleet 列表恒 ``pending``，而同口径的
+        # drift 扫描（``applied_hash_mismatch``/``effective_changed_since_apply``）与
+        # ``in_sync`` 都已经是 false —— 两个结论互相矛盾（DEF-013 实测）。
+        #
+        # 内容级一致性（哈希不符 = 内容漂移）仍由 drift 扫描单列，不在列表状态里重复
+        # 判定：它是「内容是否与你以为的一致」，与「这个版本应用了没有」是两个问题，
+        # 混在一起既不准也不便宜（列表里逐台重算三级合并会回到 N+1）。
+        applied = bool(
+            desired is not None
+            and runtime.applied_version_id
+            and runtime.applied_version_id == desired.id
+        )
         if desired is None:
             config_status = "unmanaged"
-        elif runtime.effective_config_sha256 == desired.body_sha256:
+        elif applied:
             config_status = "applied"
         elif desired.apply_status == "failed":
             config_status = "failed"

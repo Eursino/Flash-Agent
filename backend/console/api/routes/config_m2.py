@@ -240,9 +240,22 @@ def rollback_config(
         config_version_id=result["target_version_id"],
         target_version_id=result["target_version_id"],
     )
-    operation_service.transition(
-        db, operation, "accepted", phase="config_pending", message="等待 Runtime 应用回滚配置"
+    # INFO-06：「回滚到当前已应用版本」是**空操作** —— Runtime 无需重新应用，也就永远
+    # 不会上报 CONFIG_APPLIED，旧实现只能靠 2×TTL（120s）的补偿扫描收敛为 succeeded。
+    # 目标与当前 applied/desired 一致时直接给终态，避免 in_flight_tasks 假性挂 2 分钟。
+    already_applied = (
+        runtime.applied_version_id == result["target_version_id"]
+        and runtime.desired_version_id == result["target_version_id"]
     )
+    if already_applied:
+        operation_service.transition(
+            db, operation, "succeeded", phase="applied",
+            message="回滚目标与当前已应用版本一致，无需重新下发",
+        )
+    else:
+        operation_service.transition(
+            db, operation, "accepted", phase="config_pending", message="等待 Runtime 应用回滚配置"
+        )
     record_audit(
         db, action="config.rollback.request", target_type="runtime", target_id=runtime_id,
         outcome="success", actor_id=principal.user_id,

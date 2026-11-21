@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import time
 import uuid
@@ -33,9 +34,11 @@ from runtime.channels.wecom_protocol import (
     RespondError,
     extract_text,
     mentions_bot,
-    text_body,
+    stream_body,
 )
 from shared.protocols.channel_schema import apply_channel_defaults
+
+logger = logging.getLogger("flashagent.runtime.channels.wecom")
 
 WRITE_HINTS = ("创建", "新建", "提交", "修改", "删除", "写入", "create", "update", "delete",
                "submit", "insert", "patch", "write")
@@ -515,6 +518,9 @@ class WeComLongConnection:
         self.processed = 0
         self.heartbeats = 0
         self.last_error: str | None = None
+        #: 回包被网关拒收/超时的次数（DEF-014：不再因此断开长连接）
+        self.respond_failures = 0
+        self.last_respond_error: str | None = None
         self.last_result: HandleResult | None = None
         #: 当前存活传输（出站发送复用同一条长连接；断开时置空）
         self.transport: LongConnectionTransport | None = None
@@ -569,7 +575,10 @@ class WeComLongConnection:
                 message = inbound_from_callback(callback)
                 result = await self.channel.handle(message)
                 self.last_result = result
-                if not await self._respond(transport, callback.req_id, result.segments):
+                # DEF-014：回包被拒（40008 等 ack 层错误）只记错误 + 计数，**不断开**
+                # 长连接；只有发送通道本身不可用（link_down）才结束本轮去重连。
+                outcome = await self._respond(transport, callback.req_id, result.segments)
+                if outcome == "link_down":
                     break
                 self.processed += 1
                 frames += 1
@@ -585,20 +594,41 @@ class WeComLongConnection:
 
     async def _respond(
         self, transport: LongConnectionTransport, req_id: str, segments: list[str]
-    ) -> bool:
-        """按真实协议逐段回包：每段都是 ``aibot_respond_msg`` + 原回调 req_id。"""
+    ) -> str:
+        """按真实协议逐段回包：每段都是 ``aibot_respond_msg`` + 原回调 req_id。
+
+        返回回包结果分类（DEF-014）：
+
+        - ``"ok"``：所有段都被网关接受；
+        - ``"rejected"``：网关拒收/ack 超时（如 errcode=40008 类型非法）。**这是这一条
+          回复的失败，不是链路失败** —— 记录错误 + 计数后继续收发，绝不因此断开长连接
+          （旧实现把 CONFIG/回复失败当断链，实测「人类发一条消息 → 通道断开」）；
+        - ``"link_down"``：发送通道本身已不可用（非 ack 层的异常，如连接被关），
+          交由调用方结束本轮 run_once 并重连。
+        """
         for segment in segments:
             if not segment:
                 continue
             try:
-                await transport.respond(req_id, text_body(segment))
+                await transport.respond(req_id, stream_body(segment))
             except RespondError as exc:
-                self.last_error = f"{exc.code}: {str(exc)[:160]}"
-                return False
-            except Exception as exc:  # noqa: BLE001 - 回包失败等价于链路不可用
+                # ack 层失败：网关明确拒收或超时 → 本条回复放弃，连接保持。
+                self._record_respond_failure(exc)
+                return "rejected"
+            except Exception as exc:  # noqa: BLE001 - 发送通道故障等价于链路不可用
                 self.last_error = f"{type(exc).__name__}: {str(exc)[:160]}"
-                return False
-        return True
+                return "link_down"
+        return "ok"
+
+    def _record_respond_failure(self, exc: BaseException) -> None:
+        code = getattr(exc, "code", "RESPOND_FAILED")
+        self.respond_failures += 1
+        self.last_respond_error = f"{code}: {str(exc)[:160]}"
+        self.last_error = self.last_respond_error
+        logger.warning(
+            "wecom respond rejected failures=%d error=%s (长连接保持，不断开)",
+            self.respond_failures, self.last_respond_error,
+        )
 
     async def run_forever(self) -> None:
         backoff = 1.0
