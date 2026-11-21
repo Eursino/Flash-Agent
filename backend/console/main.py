@@ -28,6 +28,7 @@ from console.api.routes import (
 )
 from console.config import Settings, get_settings
 from console.control import ControlHub, ControlPlane
+from console.db import fsguard
 from console.db.base import create_db_engine, create_session_factory
 from console.security.ratelimit import LoginRateLimiter
 
@@ -45,6 +46,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):  # noqa: ANN001, ANN202
+        # fail-closed：热库（SQLite WAL）落在 NFS/SMB/FUSE 等网络盘上直接拒绝启动。
+        # 放在启动事件而不是模块导入期：导入 ``console.main`` 不应触发 IO/环境判定，
+        # 真正的启动（uvicorn / 容器 entrypoint / TestClient 上下文）才做检测。
+        # 容器 entrypoint 还会在 alembic 迁移之前先跑一次 CLI 检测（连迁移都不写网络盘）。
+        fsguard.assert_database_storage_local(
+            settings.database_url, enabled=settings.db_fs_guard_enabled
+        )
         logger.info("FlashAgent Console 启动 env=%s db=%s", settings.env, settings.database_url)
         if settings.control_enabled:
             await plane.start()

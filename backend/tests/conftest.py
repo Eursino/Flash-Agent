@@ -73,6 +73,11 @@ def settings(migrated_db: str, storage_dirs: dict[str, Path]):
         login_rate_limit_max=5,
         bootstrap_admin_username="admin",
         bootstrap_admin_password=ADMIN_PASSWORD,
+        # 存储类型守卫关闭：本工作区 /opt/data/projects 与 /opt/data/profiles 本身挂在
+        # nfs4 上（单测临时库也落在 NFS），开启会让每个用例的 Console 启动失败。
+        # 守卫逻辑与「NFS 拒绝启动」行为由 tests/test_fs_guard.py 用 mock statfs 覆盖；
+        # 生产/测试服务器的本地盘部署不关这个开关。
+        db_fs_guard_enabled=False,
     )
 
 

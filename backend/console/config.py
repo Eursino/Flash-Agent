@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     # C-05：磁盘空间不足时 fail-closed（写请求直接 507，而不是假装成功）
     min_free_disk_bytes: int = 50 * 1024 * 1024
     storage_guard_enabled: bool = True
+    # 存储类型守卫：热库落在网络文件系统（NFS/SMB/FUSE…）时拒绝启动（fail-closed）。
+    # 见 console/db/fsguard.py；仅在确认安全的特殊环境下才可关闭。
+    db_fs_guard_enabled: bool = True
 
     @field_validator("control_heartbeat_interval_seconds", "control_offline_threshold_seconds")
     @classmethod
