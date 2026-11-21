@@ -1,0 +1,15 @@
+DEF-015 R1 MAJOR-01 修复 —— 全量 pytest（一次）
+
+命令（在 backend/flash-agent-backend 下）：
+  .venv/bin/python -m pytest -o addopts="" \
+      --junitxml=docs/evidence/def015/fix_r1/pytest_full.xml \
+      > docs/evidence/def015/fix_r1/pytest_full.log 2>&1
+
+结果（junit 权威计数，testsuite 根属性）：
+  tests=609  failures=0  errors=0  skipped=1  time=427.304s
+  → 608 passed / 1 skipped，exit=0，耗时 428.48s（0:07:08）
+  日志末行：608 passed, 1 skipped, 1 warning in 428.48s (0:07:08)
+  exit 文件：pytest_full.exit（exit=0 at 2026-11-21T18:20:17+00:00）
+
+对比基线（R1 审查）：tests=603 / failures=0 / skipped=1（602 passed）
+本次新增 6 条用例（3 条 Runtime 通道级 + 3 条 Console 控制面级），全绿。

@@ -1,0 +1,2 @@
+4302bb1e967da37e3cf5a9bbd5242829d59ac1cbc106eee4bca3bf26fa5215dc  ../../docs/contracts/openapi.json
+4302bb1e967da37e3cf5a9bbd5242829d59ac1cbc106eee4bca3bf26fa5215dc  docs/contracts/openapi.json
