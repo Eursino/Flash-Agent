@@ -1,0 +1,72 @@
+/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+PASS 未认证 GET approvals → 401 :: {"http": 401}
+PASS viewer(channels:read) 可见 5 条 pending :: {"http": 200, "total": 5}
+PASS 平铺分页信封 wire keys :: {"keys": ["items", "page", "page_size", "request_id", "total"]}
+PASS wire 字段集 == approval_payload（不暴露 claimed/failed_error/channel_id） :: {"sample_keys": ["chat_id", "chat_type", "created_at", "decided_at", "decided_by", "executed", "id", "msg_id", "result", "session_key", "status", "text", "user_id"]}
+PASS 列表 reverse（最新在前，镜像 _approval_items） :: {"order": ["03d7c17c-414d-4ce8-bbed-d8807921b30f", "0e71d8ae-0623-4449-9db0-7f2faef27e16", "40041609-11b2-424c-89ad-13c6fea086b6", "201c028e-232a-4acb-8dfb-9a3cb8d3282a", "e4bdd435-4cea-4e66-9845-88f53b28ef0e"]}
+PASS 列表含 user_id/chat_id/text/created_at（单聊 chat_id 为空串是真实行为） :: {"sample": {"user_id": "ZhuJun", "chat_id": "", "chat_type": "single", "text": "更新任务 UI-WRITE-E 的截止时间", "created_at": "2026-11-21T19:42:12.553415Z"}}
+PASS tester 无 channels:read → 403 文案逐字 :: {"http": 403, "body": {"error": {"code": "FORBIDDEN", "message": "缺少权限: channels:read", "details": {}}, "request_id": "57560d5c14884325a974f12dd29b5b63"}}
+PASS viewer 决策 → 403 全局范围文案逐字 :: {"http": 403, "body": {"error": {"code": "FORBIDDEN", "message": "需要全局范围权限: channels:write", "details": {}}, "request_id": "f6cf4a093fed4d49aebd5303ff111fd0"}}
+PASS admin 无 CSRF → 403 :: {"http": 403, "code": "CSRF_INVALID"}
+PASS CSRF 拦截后未执行 :: {"runner_calls": 1}
+PASS 批准 pending → 200 executed + 文案 :: {"http": 200, "status": "executed", "msg": "审批通过，任务已执行（只执行一次）"}
+PASS 批准只执行一次（runner +1） :: {"delta": 1}
+PASS decided_by 取登录用户名（防冒名） :: {"decided_by": "admin"}
+PASS 批准返回 delivery（真实发送路径） :: {"delivery_ok": false}
+PASS 列表派生 executed 优先于存储 approved :: {"03d7c17c-414d-4ce8-bbed-d8807921b30f": "pending", "0e71d8ae-0623-4449-9db0-7f2faef27e16": "pending", "40041609-11b2-424c-89ad-13c6fea086b6": "pending", "201c028e-232a-4acb-8dfb-9a3cb8d3282a": "pending", "e4bdd435-4cea-4e66-9845-88f53b28ef0e": "executed"}
+PASS 重复批准 → 200 already_executed 幂等不重放执行 :: {"http": 200, "status": "already_executed", "delta": 0}
+PASS 已执行项再拒绝 → 409 ALREADY_DECIDED :: {"http": 409, "body": {"error": {"code": "ALREADY_DECIDED", "message": "该审批已被决策，本次未改变状态", "details": {"ok": true, "action": "approve", "approval_id": "e4bdd435-4cea-4e66-9845-88f53b28ef0e", "status": "already_decided", "executed": true, "runtime_id": "rt-def015", "channel_name": "wecom-def015", "app
+PASS 拒绝 pending → 200 rejected 无执行 :: {"http": 200, "status": "rejected"}
+PASS 拒绝后批准 → 409 终态不可翻转 :: {"http": 409}
+PASS 未知 approval_id → 404 APPROVAL_NOT_FOUND :: {"http": 404}
+PASS 未知 channel → 404 CHANNEL_NOT_FOUND :: {"http": 404}
+PASS 跨通道审批 id → 404 不越权 :: {"http": 404}
+PASS 免审批通道列表为空（行为不变） :: {"http": 200, "total": 0}
+PASS status=pending 过滤（5-2=3） :: {"total": 3}
+PASS status=executed 过滤 :: {"total": 1}
+PASS status=rejected 过滤 :: {"total": 1}
+PASS 分页 page_size=2 / total=5 :: {"total": 5, "len": 2}
+PASS 分页尾页 page=3 余 1 条 :: {"len": 1}
+PASS page_size 默认 50 :: {"page_size": 50}
+PASS 非法 status → 400 :: {"http": 400, "code": "VALIDATION_ERROR"}
+PASS Query 越界 page=0 → 400 :: {"http": 400}
+PASS Query 越界 page_size=0 → 400 :: {"http": 400}
+PASS Query 越界 page_size=101 → 400 :: {"http": 400}
+PASS 空白 approval_id → 400（MINOR-04 不下发 Runtime） :: {"http": 400, "body": {"error": {"code": "VALIDATION_ERROR", "message": "请求参数校验失败", "details": {"fields": [{"loc": ["body", "approval_id"], "type": "value_error", "msg": "Value error, approval_id 不能为空白字符串"}]}}, "request_id": "3386b055696946929db12a853bb3245e"}}
+PASS approval_id >64 → 400 :: {"http": 400}
+PASS Body 校验 ['approval_id', 'approved'] → 400 :: {"http": 400}
+PASS Body 校验 ['approval_id', 'approved', 'timeout_seconds'] → 400 :: {"http": 400}
+PASS Body 校验 ['approval_id', 'approved', 'timeout_seconds'] → 400 :: {"http": 400}
+PASS Body 校验 ['approved'] → 400 :: {"http": 400}
+PASS approval_id strip 后正常决策（MINOR-04） :: {"http": 200, "status": "executed"}
+PASS runtime_id 与归属不一致 → 409 CHANNEL_RUNTIME_MISMATCH :: {"http": 409, "body": {"error": {"code": "CHANNEL_RUNTIME_MISMATCH", "message": "通道归属 Runtime rt-def015，与指定的 rt-offline 不一致", "details": {}}, "request_id": "19554bd0a7f0450385b195f05ef3f0ef"}}
+PASS 显式指定归属 runtime → 200 :: {"http": 200}
+PASS 未知 runtime → 404 RUNTIME_NOT_FOUND :: {"http": 404}
+PASS 离线通道 GET → 503 CHANNEL_RUNTIME_OFFLINE :: {"http": 503, "body": {"error": {"code": "CHANNEL_RUNTIME_OFFLINE", "message": "Runtime rt-offline 控制连接不可用，无法下发通道命令", "details": {}}, "request_id": "339af9b44ca840c3b0c4fcc9532404dd"}}
+PASS 离线通道 POST → 503 未执行 :: {"http": 503}
+PASS ch-fail 初始 1 条 pending :: {"total": 1}
+PASS runner 抛错 → 502 COMMAND_REJECTED（NACK 保留） :: {"http": 502, "body": {"error": {"code": "COMMAND_REJECTED", "message": "通道命令执行失败: RuntimeError", "details": {"runtime_id": "rt-def015", "action": "approve", "result": {}}}, "request_id": "60f1fe5ff2864cbfa804f5c10be0656a"}}
+PASS 失败尝试计入 runner 调用 :: {"delta": 1}
+PASS 失败后派生状态 failed（列表可见，MAJOR-01） :: {"status": "failed", "executed": false}
+PASS failed 不暴露 failed_error/claimed :: {"keys": ["chat_id", "chat_type", "created_at", "decided_at", "decided_by", "executed", "id", "msg_id", "result", "session_key", "status", "text", "user_id"]}
+PASS status=failed 过滤命中 :: {"total": 1}
+PASS failed 项再次批准 → 200 executed（重试不卡 in_progress） :: {"http": 200, "status": "executed"}
+PASS 重试成功后派生 executed 覆盖 failed :: {"status": "executed"}
+PASS failed→executed 后拒绝 → 409（终态） :: {"http": 409}
+PASS runner 不可用 → 503 APPROVAL_RUNNER_UNAVAILABLE :: {"http": 503, "body": {"error": {"code": "APPROVAL_RUNNER_UNAVAILABLE", "message": "通道命令失败", "details": {"runtime_id": "rt-def015", "action": "approve", "result": {"ok": false, "result": {"status": "no_runner", "approval_id": "e3adccfc-c0df-49f4-a747-12132f3b9ace", "item": {"id": "e3adccfc-c0df-49f4
+PASS no_runner 失败后同样 failed 可重试（claim 已释放） :: {"status": "failed"}
+PASS 决策审计 channel.approve 成功/失败均留痕且含 channel_id/approval_id :: {"count": 13, "outcomes": ["failure", "success"], "bad": 0}
+PASS runtime 终态对账：executed×2 / rejected×1 / pending×2，决策人=admin :: {"e4bdd435-4cea-4e66-9845-88f53b28ef0e": ["executed", true, "admin"], "201c028e-232a-4acb-8dfb-9a3cb8d3282a": ["rejected", false, "admin"], "40041609-11b2-424c-89ad-13c6fea086b6": ["pending", false, null], "0e71d8ae-0623-4449-9db0-7f2faef27e16": ["executed", true, "admin"], "03d7c17c-414d-4ce8-bbed-
+PASS 审批落盘与内存一致（重启可恢复） :: {"03d7c17c-414d-4ce8-bbed-d8807921b30f": ["pending", false], "0e71d8ae-0623-4449-9db0-7f2faef27e16": ["approved", true], "201c028e-232a-4acb-8dfb-9a3cb8d3282a": ["rejected", false], "40041609-11b2-424c-89ad-13c6fea086b6": ["pending", false], "e4bdd435-4cea-4e66-9845-88f53b28ef0e": ["approved", true]
+PASS runner 总执行次数对账（free 1 + 批准 2 + 失败尝试 1 + 重试 1 = 5） :: {"calls": 5}
+
+TOTAL=60 FAILED=0

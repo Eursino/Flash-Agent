@@ -118,7 +118,7 @@ async function decide(row: ChannelApproval, approved: boolean): Promise<void> {
     : '拒绝'
   try {
     await ElMessageBox.confirm(
-      `确认${action}该写任务？\n用户 ${row.user_id} · 会话 ${row.chat_id}\n内容：${row.text}`,
+      `确认${action}该写任务？\n用户 ${row.user_id} · 会话 ${row.chat_id || row.user_id}\n内容：${row.text}`,
       `${action}写审批`,
       {
         type: approved ? 'warning' : 'info',
@@ -279,7 +279,7 @@ onMounted(() => {
           </el-table-column>
           <el-table-column label="会话" min-width="140" show-overflow-tooltip>
             <template #default="{ row }">
-              <span class="fa-mono">{{ (row as ChannelApproval).chat_id }}</span>
+              <span class="fa-mono">{{ (row as ChannelApproval).chat_id || (row as ChannelApproval).user_id }}</span>
               <el-tag size="small" type="info" effect="plain" style="margin-left: 6px">
                 {{ (row as ChannelApproval).chat_type }}
               </el-tag>

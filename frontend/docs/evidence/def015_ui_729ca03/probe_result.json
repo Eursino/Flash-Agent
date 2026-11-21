@@ -1,0 +1,698 @@
+{
+  "checks": [
+    {
+      "check": "未认证 GET approvals → 401",
+      "ok": true,
+      "detail": {
+        "http": 401
+      }
+    },
+    {
+      "check": "viewer(channels:read) 可见 5 条 pending",
+      "ok": true,
+      "detail": {
+        "http": 200,
+        "total": 5
+      }
+    },
+    {
+      "check": "平铺分页信封 wire keys",
+      "ok": true,
+      "detail": {
+        "keys": [
+          "items",
+          "page",
+          "page_size",
+          "request_id",
+          "total"
+        ]
+      }
+    },
+    {
+      "check": "wire 字段集 == approval_payload（不暴露 claimed/failed_error/channel_id）",
+      "ok": true,
+      "detail": {
+        "sample_keys": [
+          "chat_id",
+          "chat_type",
+          "created_at",
+          "decided_at",
+          "decided_by",
+          "executed",
+          "id",
+          "msg_id",
+          "result",
+          "session_key",
+          "status",
+          "text",
+          "user_id"
+        ]
+      }
+    },
+    {
+      "check": "列表 reverse（最新在前，镜像 _approval_items）",
+      "ok": true,
+      "detail": {
+        "order": [
+          "03d7c17c-414d-4ce8-bbed-d8807921b30f",
+          "0e71d8ae-0623-4449-9db0-7f2faef27e16",
+          "40041609-11b2-424c-89ad-13c6fea086b6",
+          "201c028e-232a-4acb-8dfb-9a3cb8d3282a",
+          "e4bdd435-4cea-4e66-9845-88f53b28ef0e"
+        ]
+      }
+    },
+    {
+      "check": "列表含 user_id/chat_id/text/created_at（单聊 chat_id 为空串是真实行为）",
+      "ok": true,
+      "detail": {
+        "sample": {
+          "user_id": "ZhuJun",
+          "chat_id": "",
+          "chat_type": "single",
+          "text": "更新任务 UI-WRITE-E 的截止时间",
+          "created_at": "2026-11-21T19:42:12.553415Z"
+        }
+      }
+    },
+    {
+      "check": "tester 无 channels:read → 403 文案逐字",
+      "ok": true,
+      "detail": {
+        "http": 403,
+        "body": {
+          "error": {
+            "code": "FORBIDDEN",
+            "message": "缺少权限: channels:read",
+            "details": {}
+          },
+          "request_id": "57560d5c14884325a974f12dd29b5b63"
+        }
+      }
+    },
+    {
+      "check": "viewer 决策 → 403 全局范围文案逐字",
+      "ok": true,
+      "detail": {
+        "http": 403,
+        "body": {
+          "error": {
+            "code": "FORBIDDEN",
+            "message": "需要全局范围权限: channels:write",
+            "details": {}
+          },
+          "request_id": "f6cf4a093fed4d49aebd5303ff111fd0"
+        }
+      }
+    },
+    {
+      "check": "admin 无 CSRF → 403",
+      "ok": true,
+      "detail": {
+        "http": 403,
+        "code": "CSRF_INVALID"
+      }
+    },
+    {
+      "check": "CSRF 拦截后未执行",
+      "ok": true,
+      "detail": {
+        "runner_calls": 1
+      }
+    },
+    {
+      "check": "批准 pending → 200 executed + 文案",
+      "ok": true,
+      "detail": {
+        "http": 200,
+        "status": "executed",
+        "msg": "审批通过，任务已执行（只执行一次）"
+      }
+    },
+    {
+      "check": "批准只执行一次（runner +1）",
+      "ok": true,
+      "detail": {
+        "delta": 1
+      }
+    },
+    {
+      "check": "decided_by 取登录用户名（防冒名）",
+      "ok": true,
+      "detail": {
+        "decided_by": "admin"
+      }
+    },
+    {
+      "check": "批准返回 delivery（真实发送路径）",
+      "ok": true,
+      "detail": {
+        "delivery_ok": false
+      }
+    },
+    {
+      "check": "列表派生 executed 优先于存储 approved",
+      "ok": true,
+      "detail": {
+        "03d7c17c-414d-4ce8-bbed-d8807921b30f": "pending",
+        "0e71d8ae-0623-4449-9db0-7f2faef27e16": "pending",
+        "40041609-11b2-424c-89ad-13c6fea086b6": "pending",
+        "201c028e-232a-4acb-8dfb-9a3cb8d3282a": "pending",
+        "e4bdd435-4cea-4e66-9845-88f53b28ef0e": "executed"
+      }
+    },
+    {
+      "check": "重复批准 → 200 already_executed 幂等不重放执行",
+      "ok": true,
+      "detail": {
+        "http": 200,
+        "status": "already_executed",
+        "delta": 0
+      }
+    },
+    {
+      "check": "已执行项再拒绝 → 409 ALREADY_DECIDED",
+      "ok": true,
+      "detail": {
+        "http": 409,
+        "body": {
+          "error": {
+            "code": "ALREADY_DECIDED",
+            "message": "该审批已被决策，本次未改变状态",
+            "details": {
+              "ok": true,
+              "action": "approve",
+              "approval_id": "e4bdd435-4cea-4e66-9845-88f53b28ef0e",
+              "status": "already_decided",
+              "executed": true,
+              "runtime_id": "rt-def015",
+              "channel_name": "wecom-def015",
+              "approval": {
+                "id": "e4bdd435-4cea-4e66-9845-88f53b28ef0e",
+                "status": "executed",
+                "executed": true,
+                "user_id": "ZhuJun",
+                "chat_type": "single",
+                "chat_id": "",
+                "msg_id": "m-0",
+                "text": "新建一个测试任务：UI-WRITE-A 报销汇总",
+                "session_key": "rt-def015|wecom|ZhuJun|dm:ZhuJun",
+                "created_at": "2026-11-21T19:42:12.547869Z",
+                "decided_at": "2026-11-21T19:42:14.292227Z",
+                "decided_by": "admin",
+                "result": {
+                  "status": "executed",
+                  "reply": "测试任务已创建：新建一个测试任务：UI-WRITE-A 报销汇总",
+                  "segments": [
+                    "测试任务已创建：新建一个测试任务：UI-WRITE-A 报销汇总"
+                  ]
+                }
+              },
+              "delivery": null,
+              "message": "该审批已被决策，本次未改变状态"
+            }
+          },
+          "request_id": "7a67fac0a2ad48faa22249537e19d495"
+        }
+      }
+    },
+    {
+      "check": "拒绝 pending → 200 rejected 无执行",
+      "ok": true,
+      "detail": {
+        "http": 200,
+        "status": "rejected"
+      }
+    },
+    {
+      "check": "拒绝后批准 → 409 终态不可翻转",
+      "ok": true,
+      "detail": {
+        "http": 409
+      }
+    },
+    {
+      "check": "未知 approval_id → 404 APPROVAL_NOT_FOUND",
+      "ok": true,
+      "detail": {
+        "http": 404
+      }
+    },
+    {
+      "check": "未知 channel → 404 CHANNEL_NOT_FOUND",
+      "ok": true,
+      "detail": {
+        "http": 404
+      }
+    },
+    {
+      "check": "跨通道审批 id → 404 不越权",
+      "ok": true,
+      "detail": {
+        "http": 404
+      }
+    },
+    {
+      "check": "免审批通道列表为空（行为不变）",
+      "ok": true,
+      "detail": {
+        "http": 200,
+        "total": 0
+      }
+    },
+    {
+      "check": "status=pending 过滤（5-2=3）",
+      "ok": true,
+      "detail": {
+        "total": 3
+      }
+    },
+    {
+      "check": "status=executed 过滤",
+      "ok": true,
+      "detail": {
+        "total": 1
+      }
+    },
+    {
+      "check": "status=rejected 过滤",
+      "ok": true,
+      "detail": {
+        "total": 1
+      }
+    },
+    {
+      "check": "分页 page_size=2 / total=5",
+      "ok": true,
+      "detail": {
+        "total": 5,
+        "len": 2
+      }
+    },
+    {
+      "check": "分页尾页 page=3 余 1 条",
+      "ok": true,
+      "detail": {
+        "len": 1
+      }
+    },
+    {
+      "check": "page_size 默认 50",
+      "ok": true,
+      "detail": {
+        "page_size": 50
+      }
+    },
+    {
+      "check": "非法 status → 400",
+      "ok": true,
+      "detail": {
+        "http": 400,
+        "code": "VALIDATION_ERROR"
+      }
+    },
+    {
+      "check": "Query 越界 page=0 → 400",
+      "ok": true,
+      "detail": {
+        "http": 400
+      }
+    },
+    {
+      "check": "Query 越界 page_size=0 → 400",
+      "ok": true,
+      "detail": {
+        "http": 400
+      }
+    },
+    {
+      "check": "Query 越界 page_size=101 → 400",
+      "ok": true,
+      "detail": {
+        "http": 400
+      }
+    },
+    {
+      "check": "空白 approval_id → 400（MINOR-04 不下发 Runtime）",
+      "ok": true,
+      "detail": {
+        "http": 400,
+        "body": {
+          "error": {
+            "code": "VALIDATION_ERROR",
+            "message": "请求参数校验失败",
+            "details": {
+              "fields": [
+                {
+                  "loc": [
+                    "body",
+                    "approval_id"
+                  ],
+                  "type": "value_error",
+                  "msg": "Value error, approval_id 不能为空白字符串"
+                }
+              ]
+            }
+          },
+          "request_id": "3386b055696946929db12a853bb3245e"
+        }
+      }
+    },
+    {
+      "check": "approval_id >64 → 400",
+      "ok": true,
+      "detail": {
+        "http": 400
+      }
+    },
+    {
+      "check": "Body 校验 ['approval_id', 'approved'] → 400",
+      "ok": true,
+      "detail": {
+        "http": 400
+      }
+    },
+    {
+      "check": "Body 校验 ['approval_id', 'approved', 'timeout_seconds'] → 400",
+      "ok": true,
+      "detail": {
+        "http": 400
+      }
+    },
+    {
+      "check": "Body 校验 ['approval_id', 'approved', 'timeout_seconds'] → 400",
+      "ok": true,
+      "detail": {
+        "http": 400
+      }
+    },
+    {
+      "check": "Body 校验 ['approved'] → 400",
+      "ok": true,
+      "detail": {
+        "http": 400
+      }
+    },
+    {
+      "check": "approval_id strip 后正常决策（MINOR-04）",
+      "ok": true,
+      "detail": {
+        "http": 200,
+        "status": "executed"
+      }
+    },
+    {
+      "check": "runtime_id 与归属不一致 → 409 CHANNEL_RUNTIME_MISMATCH",
+      "ok": true,
+      "detail": {
+        "http": 409,
+        "body": {
+          "error": {
+            "code": "CHANNEL_RUNTIME_MISMATCH",
+            "message": "通道归属 Runtime rt-def015，与指定的 rt-offline 不一致",
+            "details": {}
+          },
+          "request_id": "19554bd0a7f0450385b195f05ef3f0ef"
+        }
+      }
+    },
+    {
+      "check": "显式指定归属 runtime → 200",
+      "ok": true,
+      "detail": {
+        "http": 200
+      }
+    },
+    {
+      "check": "未知 runtime → 404 RUNTIME_NOT_FOUND",
+      "ok": true,
+      "detail": {
+        "http": 404
+      }
+    },
+    {
+      "check": "离线通道 GET → 503 CHANNEL_RUNTIME_OFFLINE",
+      "ok": true,
+      "detail": {
+        "http": 503,
+        "body": {
+          "error": {
+            "code": "CHANNEL_RUNTIME_OFFLINE",
+            "message": "Runtime rt-offline 控制连接不可用，无法下发通道命令",
+            "details": {}
+          },
+          "request_id": "339af9b44ca840c3b0c4fcc9532404dd"
+        }
+      }
+    },
+    {
+      "check": "离线通道 POST → 503 未执行",
+      "ok": true,
+      "detail": {
+        "http": 503
+      }
+    },
+    {
+      "check": "ch-fail 初始 1 条 pending",
+      "ok": true,
+      "detail": {
+        "total": 1
+      }
+    },
+    {
+      "check": "runner 抛错 → 502 COMMAND_REJECTED（NACK 保留）",
+      "ok": true,
+      "detail": {
+        "http": 502,
+        "body": {
+          "error": {
+            "code": "COMMAND_REJECTED",
+            "message": "通道命令执行失败: RuntimeError",
+            "details": {
+              "runtime_id": "rt-def015",
+              "action": "approve",
+              "result": {}
+            }
+          },
+          "request_id": "60f1fe5ff2864cbfa804f5c10be0656a"
+        }
+      }
+    },
+    {
+      "check": "失败尝试计入 runner 调用",
+      "ok": true,
+      "detail": {
+        "delta": 1
+      }
+    },
+    {
+      "check": "失败后派生状态 failed（列表可见，MAJOR-01）",
+      "ok": true,
+      "detail": {
+        "status": "failed",
+        "executed": false
+      }
+    },
+    {
+      "check": "failed 不暴露 failed_error/claimed",
+      "ok": true,
+      "detail": {
+        "keys": [
+          "chat_id",
+          "chat_type",
+          "created_at",
+          "decided_at",
+          "decided_by",
+          "executed",
+          "id",
+          "msg_id",
+          "result",
+          "session_key",
+          "status",
+          "text",
+          "user_id"
+        ]
+      }
+    },
+    {
+      "check": "status=failed 过滤命中",
+      "ok": true,
+      "detail": {
+        "total": 1
+      }
+    },
+    {
+      "check": "failed 项再次批准 → 200 executed（重试不卡 in_progress）",
+      "ok": true,
+      "detail": {
+        "http": 200,
+        "status": "executed"
+      }
+    },
+    {
+      "check": "重试成功后派生 executed 覆盖 failed",
+      "ok": true,
+      "detail": {
+        "status": "executed"
+      }
+    },
+    {
+      "check": "failed→executed 后拒绝 → 409（终态）",
+      "ok": true,
+      "detail": {
+        "http": 409
+      }
+    },
+    {
+      "check": "runner 不可用 → 503 APPROVAL_RUNNER_UNAVAILABLE",
+      "ok": true,
+      "detail": {
+        "http": 503,
+        "body": {
+          "error": {
+            "code": "APPROVAL_RUNNER_UNAVAILABLE",
+            "message": "通道命令失败",
+            "details": {
+              "runtime_id": "rt-def015",
+              "action": "approve",
+              "result": {
+                "ok": false,
+                "result": {
+                  "status": "no_runner",
+                  "approval_id": "e3adccfc-c0df-49f4-a747-12132f3b9ace",
+                  "item": {
+                    "id": "e3adccfc-c0df-49f4-a747-12132f3b9ace",
+                    "status": "failed",
+                    "executed": false,
+                    "user_id": "ZhuJun",
+                    "chat_type": "single",
+                    "chat_id": "",
+                    "msg_id": "m-norun",
+                    "text": "新建一个测试任务：NO-RUNNER",
+                    "session_key": "rt-def015|wecom|ZhuJun|dm:ZhuJun",
+                    "created_at": "2026-11-21T19:42:12.556100Z",
+                    "decided_at": "2026-11-21T19:42:14.801477Z",
+                    "decided_by": "admin",
+                    "result": null
+                  }
+                },
+                "error_code": "APPROVAL_RUNNER_UNAVAILABLE"
+              }
+            }
+          },
+          "request_id": "4cc3eac37609454a81103742c82c9212"
+        }
+      }
+    },
+    {
+      "check": "no_runner 失败后同样 failed 可重试（claim 已释放）",
+      "ok": true,
+      "detail": {
+        "status": "failed"
+      }
+    },
+    {
+      "check": "决策审计 channel.approve 成功/失败均留痕且含 channel_id/approval_id",
+      "ok": true,
+      "detail": {
+        "count": 13,
+        "outcomes": [
+          "failure",
+          "success"
+        ],
+        "bad": 0
+      }
+    },
+    {
+      "check": "runtime 终态对账：executed×2 / rejected×1 / pending×2，决策人=admin",
+      "ok": true,
+      "detail": {
+        "e4bdd435-4cea-4e66-9845-88f53b28ef0e": [
+          "executed",
+          true,
+          "admin"
+        ],
+        "201c028e-232a-4acb-8dfb-9a3cb8d3282a": [
+          "rejected",
+          false,
+          "admin"
+        ],
+        "40041609-11b2-424c-89ad-13c6fea086b6": [
+          "pending",
+          false,
+          null
+        ],
+        "0e71d8ae-0623-4449-9db0-7f2faef27e16": [
+          "executed",
+          true,
+          "admin"
+        ],
+        "03d7c17c-414d-4ce8-bbed-d8807921b30f": [
+          "pending",
+          false,
+          null
+        ]
+      }
+    },
+    {
+      "check": "审批落盘与内存一致（重启可恢复）",
+      "ok": true,
+      "detail": {
+        "03d7c17c-414d-4ce8-bbed-d8807921b30f": [
+          "pending",
+          false
+        ],
+        "0e71d8ae-0623-4449-9db0-7f2faef27e16": [
+          "approved",
+          true
+        ],
+        "201c028e-232a-4acb-8dfb-9a3cb8d3282a": [
+          "rejected",
+          false
+        ],
+        "40041609-11b2-424c-89ad-13c6fea086b6": [
+          "pending",
+          false
+        ],
+        "e4bdd435-4cea-4e66-9845-88f53b28ef0e": [
+          "approved",
+          true
+        ]
+      }
+    },
+    {
+      "check": "runner 总执行次数对账（free 1 + 批准 2 + 失败尝试 1 + 重试 1 = 5）",
+      "ok": true,
+      "detail": {
+        "calls": 5
+      }
+    }
+  ],
+  "runner_calls": [
+    {
+      "channel": "wecom-free",
+      "session_key": "rt-def015|wecom|ZhuJun|dm:ZhuJun",
+      "text": "新建一个测试任务：FREE-WRITE"
+    },
+    {
+      "channel": "wecom-def015",
+      "session_key": "rt-def015|wecom|ZhuJun|dm:ZhuJun",
+      "text": "新建一个测试任务：UI-WRITE-A 报销汇总"
+    },
+    {
+      "channel": "wecom-def015",
+      "session_key": "rt-def015|wecom|ZhuJun|dm:ZhuJun",
+      "text": "新建一个测试任务：UI-WRITE-D 发票明细"
+    },
+    {
+      "channel": "wecom-fail",
+      "session_key": "rt-def015|wecom|ZhuJun|dm:ZhuJun",
+      "text": "新建一个测试任务：FAIL-RETRY"
+    },
+    {
+      "channel": "wecom-fail",
+      "session_key": "rt-def015|wecom|ZhuJun|dm:ZhuJun",
+      "text": "新建一个测试任务：FAIL-RETRY"
+    }
+  ]
+}
