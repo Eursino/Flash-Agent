@@ -280,3 +280,12 @@ export interface SendMediaMsgBody {
         description?: string;
     };
 }
+
+
+## 收尾会话独立复核（2026-11-21，重新下载官方 tarball）
+# 重新下载 https://files.pythonhosted.org/packages/source/w/wecom_aibot_python_sdk/wecom_aibot_python_sdk-1.0.1.tar.gz
+# sha256(tarball)=c012d331b25b9471cc4f5c869bab9697ac66d3ef4083beeb6042da3de698d821
+# aibot/client.py:129-169 reply_stream -> {"msgtype": "stream", "stream": {"id","finish","content"}}（回文本用它）
+# aibot/client.py:171-186 reply_welcome -> WsCmd.RESPONSE_WELCOME（text 仅欢迎语）
+# aibot/client.py:286-302 send_message 文档串：主动发送支持 markdown 或 template_card（无 text）
+# 全文件 msgtype 字面量只有 stream / template_card / stream_with_template_card（grep -n msgtype client.py）
