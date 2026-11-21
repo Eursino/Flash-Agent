@@ -1639,6 +1639,8 @@ export interface components {
             channel_type: "wecom" | "web" | "cli" | "other";
             /** Name */
             name: string;
+            /** Runtime Id */
+            runtime_id?: string | null;
             /** Secret Ref Id */
             secret_ref_id?: string | null;
             /** Settings */
@@ -1656,6 +1658,8 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Runtime Id */
+            runtime_id?: string | null;
             /**
              * Secret Configured
              * @default false
@@ -1676,6 +1680,8 @@ export interface components {
             channel_type?: ("wecom" | "web" | "cli" | "other") | null;
             /** Name */
             name?: string | null;
+            /** Runtime Id */
+            runtime_id?: string | null;
             /** Secret Ref Id */
             secret_ref_id?: string | null;
             /** Settings */

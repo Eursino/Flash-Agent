@@ -19,6 +19,16 @@
  *   凭据与链路本地/元数据 host，错误码 URL_TOO_LONG / INVALID_URL；
  * - reconnect_max_seconds 仅 1~30（DEF-008 定稿收紧）；
  * - app_id/agent_id 已 deprecated（长连接模式不消费），表单不再采集。
+ *
+ * 写入侧契约（后端企微 MAJOR-02/03 修复后，repair_log_backend_20261121_wecom_major §5）：
+ * - Channel 增 runtime_id 归属（nullable ≤64）：创建时省略/null 且恰好 1 个 Runtime
+ *   → 自动归属；0 个 → 留空；>1 个 → 400 CHANNEL_RUNTIME_REQUIRED；显式 id 不存在
+ *   → 404 RUNTIME_NOT_FOUND（console/services/resource_service.py）；
+ * - 通道总数上限 MAX_CHANNELS=16（≡ 生效配置 channels.maxItems 单源），超限
+ *   400 CHANNEL_LIMIT_EXCEEDED；
+ * - 同一 wecom bot_id 跨通道唯一（strip 后比较），冲突 409 CHANNEL_BOT_CONFLICT；
+ * - GET /config:effective 的 channels 段按 Runtime 归属过滤，历史 NULL 归属仅由
+ *   兜底承接者（最早创建的 Runtime）接收（config_service.channels_section）。
  */
 import { MAX_URL_LENGTH, validateUrlPolicy } from './urlPolicy'
 
@@ -61,11 +71,11 @@ const WECOM_KEYS: Record<string, ChannelSettingSpec> = {
   },
   long_connection_url: {
     type: 'endpoint', default: '', description: '长连接网关地址（ws/wss）；留空表示运行时不做长连接（仅出站）',
-    max_length: 500, schemes: ['ws', 'wss'], type_error: 'long_connection_url 必须是 ws(s) URL',
+    max_length: 500, schemes: ['ws', 'wss'], type_error: 'long_connection_url 必须是 ws/wss URL',
   },
   outbound_url: {
     type: 'endpoint', default: '', description: '出站发送地址（http/https POST）；留空表示走长连接回帧',
-    max_length: 500, schemes: ['http', 'https'], type_error: 'outbound_url 必须是 http(s) URL',
+    max_length: 500, schemes: ['http', 'https'], type_error: 'outbound_url 必须是 http/https URL',
   },
   secret_env: {
     type: 'string', default: 'FA_WECOM_BOT_SECRET',
@@ -225,7 +235,8 @@ function coerceNumber(key: string, spec: ChannelSettingSpec, value: unknown): nu
 /**
  * 镜像 _coerce_endpoint + Console validate_channel_endpoint_url：
  * strip → 长度（URL_TOO_LONG）→ 空返回 '' → scheme/host/凭据/SSRF（INVALID_URL）。
- * 允许 query/fragment（?bot_id=），错误文案 field=channel endpoint。
+ * 允许 query/fragment（?bot_id=）。MINOR-02：后端把键名传入校验器
+ * （field = key），400 消息首段指名出错字段（如 long_connection_url）。
  */
 function coerceEndpoint(key: string, spec: ChannelSettingSpec, value: unknown): string {
   const text = String(value).trim()
@@ -234,12 +245,12 @@ function coerceEndpoint(key: string, spec: ChannelSettingSpec, value: unknown): 
   }
   if (!text) return ''
   if (text.length > MAX_URL_LENGTH) {
-    throw new ChannelSettingError('URL_TOO_LONG', 'channel endpoint 过长')
+    throw new ChannelSettingError('URL_TOO_LONG', `${key} 过长`)
   }
   const err = validateUrlPolicy(text, {
     schemes: spec.schemes ?? ['http', 'https'],
     allowQuery: true,
-    fieldLabel: 'channel endpoint',
+    fieldLabel: key,
     userinfoHint: 'secret_env',
   })
   if (err) throw new ChannelSettingError('INVALID_URL', err)
@@ -347,4 +358,162 @@ export function channelSettingsSchemaPayload(): Record<string, unknown> {
       message: "未知设置: ['<key>']",
     },
   }
+}
+
+// ---------------------------------------------------------------------------
+// 写入侧契约镜像（MAJOR-02 runtime 归属 / MAJOR-03 上限 16 / bot_id 唯一）
+// 权威源：backend console/services/resource_service.py + config_service.py
+// ---------------------------------------------------------------------------
+
+/**
+ * 通道总数上限（MAJOR-03）。单源：backend shared/protocols/config_schema.py
+ * MAX_CHANNELS ≡ 生效配置 JSON Schema channels.maxItems；OpenAPI POST /channels
+ * 400 CHANNEL_LIMIT_EXCEEDED 与其同源。修改必须与后端同步。
+ */
+export const MAX_CHANNELS = 16
+
+/** 镜像后端 ApiError 的写入侧错误（code + HTTP status，文案逐字一致） */
+export class ChannelWriteError extends Error {
+  code: string
+  status: number
+  constructor(status: number, code: string, message: string) {
+    super(message)
+    this.status = status
+    this.code = code
+  }
+}
+
+/** 归属解析所需的最小 Runtime 形状（mock db / API 列表均满足） */
+export interface RuntimeScopeRef {
+  id: string
+  created_at: string
+}
+
+/** 镜像 _resolve_channel_runtime_scope 的排序：order_by(created_at, id) 取最早 */
+function sortedRuntimes(runtimes: readonly RuntimeScopeRef[]): RuntimeScopeRef[] {
+  return [...runtimes].sort((a, b) =>
+    a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+}
+
+/**
+ * 镜像 _resolve_channel_runtime_scope（MAJOR-02）：
+ * - 显式 runtime_id：必须存在，否则 404 RUNTIME_NOT_FOUND；
+ * - 省略/null：0 个 Runtime → null（合法）；恰好 1 个 → 自动归属；
+ *   >1 个 → 400 CHANNEL_RUNTIME_REQUIRED。
+ * 注意 PATCH 显式给 null 会**重新触发**自动归属解析（后端 `if "runtime_id" in changes`）。
+ */
+export function resolveChannelRuntimeScope(
+  runtimeId: string | null | undefined,
+  runtimes: readonly RuntimeScopeRef[],
+): string | null {
+  if (runtimeId) {
+    if (!runtimes.some((r) => r.id === runtimeId)) {
+      throw new ChannelWriteError(404, 'RUNTIME_NOT_FOUND', `Runtime ${runtimeId} 不存在`)
+    }
+    return runtimeId
+  }
+  if (runtimes.length === 0) return null
+  if (runtimes.length === 1) return runtimes[0].id
+  throw new ChannelWriteError(
+    400,
+    'CHANNEL_RUNTIME_REQUIRED',
+    '存在多个 Runtime，创建通道必须显式指定 runtime_id（同一 bot_id 只允许一个 Runtime 建连）',
+  )
+}
+
+/** bot_id 唯一性校验所需的最小通道形状 */
+export interface BotConflictChannelRef {
+  id: string
+  name: string
+  channel_type: string
+  runtime_id?: string | null
+  settings?: Record<string, unknown> | null
+}
+
+/**
+ * 镜像 _assert_bot_id_available（MAJOR-01/02）：仅 wecom；bot_id strip 后非空才检查；
+ * 与其它通道（排除自身）冲突 → 409 CHANNEL_BOT_CONFLICT，文案含占用者名称与归属。
+ */
+export function assertBotIdAvailable(opts: {
+  channelType: string
+  settings: Record<string, unknown> | null | undefined
+  runtimeId: string | null
+  excludeId?: string | null
+  channels: readonly BotConflictChannelRef[]
+}): void {
+  if (opts.channelType !== 'wecom') return
+  const botId = String(opts.settings?.bot_id ?? '').trim()
+  if (!botId) return
+  for (const row of opts.channels) {
+    if (opts.excludeId && row.id === opts.excludeId) continue
+    if (row.channel_type !== 'wecom') continue
+    if (String(row.settings?.bot_id ?? '').trim() !== botId) continue
+    const owner = row.runtime_id ?? '未归属（历史）'
+    throw new ChannelWriteError(
+      409,
+      'CHANNEL_BOT_CONFLICT',
+      `bot_id ${botId} 已被通道 ${row.name}（runtime=${owner}）占用；同一 bot_id 只允许一个 Runtime 建连`,
+    )
+  }
+}
+
+/** 镜像 MAJOR-03 上限校验：总数 ≥ MAX_CHANNELS → 400 CHANNEL_LIMIT_EXCEEDED */
+export function assertChannelLimit(total: number): void {
+  if (total >= MAX_CHANNELS) {
+    throw new ChannelWriteError(
+      400,
+      'CHANNEL_LIMIT_EXCEEDED',
+      `通道数量已达上限 ${MAX_CHANNELS}（与生效配置 channels.maxItems 同源）`,
+    )
+  }
+}
+
+/** 镜像 legacy_channel_owner：历史 NULL 归属通道的兜底承接者 = 最早创建的 Runtime */
+export function legacyChannelOwner(runtimes: readonly RuntimeScopeRef[]): string | null {
+  const sorted = sortedRuntimes(runtimes)
+  return sorted.length > 0 ? sorted[0].id : null
+}
+
+/** channels_section 条目形状（生效配置 channels 段；secret_ref 未绑定时整键省略） */
+export interface EffectiveChannelEntry {
+  id: string
+  name: string
+  channel_type: string
+  enabled: true
+  settings: Record<string, unknown>
+  secret_ref?: string
+  secret_ref_name?: string
+}
+
+/**
+ * 镜像 config_service.channels_section（DEF-008 / MAJOR-02）：
+ * 只下发 runtime_id 命中项 + 历史未归属项（仅当该 Runtime 是兜底承接者）；
+ * 排序 order_by(created_at, id)；BotSecret 明文永不进入配置体（仅 SecretRef 引用）。
+ */
+export function channelsSectionForRuntime(
+  runtimeId: string,
+  channels: readonly (BotConflictChannelRef & { created_at: string; secret_ref_id?: string | null })[],
+  runtimes: readonly RuntimeScopeRef[],
+  secretNames: Record<string, string> = {},
+): EffectiveChannelEntry[] {
+  const owner = legacyChannelOwner(runtimes)
+  const rows = channels
+    .filter((c) => c.runtime_id === runtimeId || (c.runtime_id == null && owner === runtimeId))
+    .sort((a, b) =>
+      a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  return rows.map((row) => {
+    const entry: EffectiveChannelEntry = {
+      id: row.id,
+      name: row.name,
+      channel_type: row.channel_type,
+      enabled: true,
+      settings: row.settings ?? {},
+    }
+    if (row.secret_ref_id) {
+      entry.secret_ref = row.secret_ref_id
+      const name = secretNames[row.secret_ref_id]
+      if (name) entry.secret_ref_name = name
+    }
+    return entry
+  })
 }

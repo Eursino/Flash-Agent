@@ -13,8 +13,11 @@ import type {
 import {
   CHANNEL_SETTINGS_CONTRACT,
   ChannelSettingError,
+  ChannelWriteError,
   normalizeChannelSettings,
+  resolveChannelRuntimeScope,
   type ChannelType,
+  type RuntimeScopeRef,
 } from './channelContract'
 import { validateUrlPolicy } from './urlPolicy'
 
@@ -290,17 +293,30 @@ const CHANNEL_NAME_MAX = 128
  * （channelContract.normalizeChannelSettings），错误按键回填表单。
  * 语义以后端为准：白名单空=不限制；未知键/超范围在提交前即拦截。
  * bot_id 必填为 wecom 的 UI 级要求（长连接身份），后端允许空。
+ *
+ * MAJOR-02：传入 runtimeScope 时同步校验归属（resolveChannelRuntimeScope），
+ * 多 Runtime 未显式选择 → CHANNEL_RUNTIME_REQUIRED、显式 id 不存在 → RUNTIME_NOT_FOUND，
+ * 错误回填到 runtime_id 字段，避免提交后才报 400/404。
  */
 export function validateChannelForm(
   name: string,
   settings: ChannelSettings,
   channelType: ChannelType = 'wecom',
+  runtimeScope?: { runtimeId: string | null; runtimes: readonly RuntimeScopeRef[] },
 ): Record<string, string> {
   const errors: Record<string, string> = {}
   const trimmedName = name.trim()
   if (!trimmedName) errors.name = 'Channel 名称不能为空'
   else if (trimmedName.length > CHANNEL_NAME_MAX)
     errors.name = `Channel 名称不能超过 ${CHANNEL_NAME_MAX} 个字符`
+
+  if (runtimeScope) {
+    try {
+      resolveChannelRuntimeScope(runtimeScope.runtimeId, runtimeScope.runtimes)
+    } catch (e) {
+      if (e instanceof ChannelWriteError) errors.runtime_id = e.message
+    }
+  }
 
   const specs = CHANNEL_SETTINGS_CONTRACT[channelType]
   // 未知键：后端 400 INVALID_CHANNEL_SETTING，前端提前拦截并明示

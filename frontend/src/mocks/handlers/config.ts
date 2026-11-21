@@ -26,11 +26,13 @@ import type {
   ValidateResult,
 } from '@/api/types'
 import { classifyConfigChange } from '@/utils/configChange'
+import { channelsSectionForRuntime } from '@/utils/channelContract'
 import { changedOnly, diffJson } from '@/utils/diff'
 import { hasRuntimeScope } from '@/utils/permissions'
 import { num, validateRunnerPolicy } from '@/utils/validation'
 import { API, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import {
+  channels,
   configTemplates,
   configVersions,
   nextId,
@@ -38,6 +40,7 @@ import {
   operations,
   providers,
   runtimes,
+  secrets,
   sha256Hex,
   uuid,
 } from '../db'
@@ -428,6 +431,13 @@ export const configHandlers = [
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     const { body, layers } = buildEffective(rt.id)
+    // DEF-008 / MAJOR-02：Channel 是资源表里的运行态配置，不是模板字段——
+    // 按 Runtime 归属下发（只下发命中项 + 兜底承接者的历史未归属项）；
+    // 有登记就覆盖模板残留，没有登记则显式剔除 channels 键（镜像 effective_config_detail）
+    const secretNames = Object.fromEntries(secrets.map((s) => [s.id, s.name]))
+    const section = channelsSectionForRuntime(rt.id, channels, runtimes, secretNames)
+    if (section.length > 0) body.channels = section
+    else delete body.channels
     const desiredSha = await sha256Hex(JSON.stringify(body))
     // 镜像后端 effective_config_detail（DEF-001/002）：显式标注解析锚点与 applied 内容
     const appliedVersion = configVersions.find((v) => v.id === rt.applied_version_id) ?? null

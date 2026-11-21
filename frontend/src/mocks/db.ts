@@ -439,12 +439,18 @@ export const channels: Channel[] = [
       require_mention: true, ack_message: '收到，正在为您查询…', max_segment_chars: 1200,
       write_approval_required: true, dedupe_ttl_seconds: 300, reconnect_max_seconds: 30, heartbeat_seconds: 15,
     },
-    secret_configured: true, secret_ref_id: 'sec-wecom', created_at: hoursAgo(24 * 10), updated_at: hoursAgo(8),
+    secret_configured: true, secret_ref_id: 'sec-wecom',
+    // MAJOR-02：显式归属 rt-fin-01（wecom 长连接由该 Runtime 建连）
+    runtime_id: 'rt-fin-01',
+    created_at: hoursAgo(24 * 10), updated_at: hoursAgo(8),
   },
   {
     id: 'chan-cli', name: 'CLI 调试通道（Mock）', channel_type: 'cli',
     settings: { ack_message: '', max_segment_chars: 1200 },
-    secret_configured: false, secret_ref_id: null, created_at: hoursAgo(24 * 6), updated_at: hoursAgo(20),
+    secret_configured: false, secret_ref_id: null,
+    // runtime_id=null 历史形态：生效配置由最早创建 Runtime（created_at,id 排序）兜底承接
+    runtime_id: null,
+    created_at: hoursAgo(24 * 6), updated_at: hoursAgo(20),
   },
 ]
 

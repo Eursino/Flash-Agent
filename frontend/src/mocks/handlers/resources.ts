@@ -38,10 +38,14 @@ import {
   validateSecretValue,
 } from '@/utils/validation'
 import {
+  assertBotIdAvailable,
+  assertChannelLimit,
   CHANNEL_TYPES,
   ChannelSettingError,
+  ChannelWriteError,
   channelSettingsSchemaPayload,
   normalizeChannelSettings,
+  resolveChannelRuntimeScope,
 } from '@/utils/channelContract'
 import { hasRuntimeScope } from '@/utils/permissions'
 import { registerEnrollmentToken } from './device'
@@ -924,7 +928,9 @@ export const resourceHandlers = [
   http.post(`${API}/channels`, guarded('channels:write', async (ctx, { request }) => {
     const body = (await request.json()) as ChannelInput
     // 镜像 ChannelCreate + create_channel：name 1~128、类型 enum、重名 409、
-    // settings 契约归一化（未知键 400 INVALID_CHANNEL_SETTING）、SecretRef 存在性 400
+    // settings 契约归一化（未知键 400 INVALID_CHANNEL_SETTING）、SecretRef 存在性 400；
+    // MAJOR-03 总数上限 16（400 CHANNEL_LIMIT_EXCEEDED）；MAJOR-02 归属解析
+    //（404 RUNTIME_NOT_FOUND / 400 CHANNEL_RUNTIME_REQUIRED）+ bot_id 唯一（409）
     const name = body.name ?? ''
     if (name.length < 1 || name.length > 128) return fail(422, 'VALIDATION_ERROR', 'name 长度必须在 1~128')
     const channelType = body.channel_type ?? 'wecom'
@@ -942,19 +948,34 @@ export const resourceHandlers = [
     const secretRefId = body.secret_ref_id ?? null
     if (secretRefId && !secrets.some((s) => s.id === secretRefId))
       return fail(400, 'SECRET_NOT_FOUND', 'secret_ref_id 指向的密钥不存在')
-    const channel = {
-      id: nextId('chan'),
-      name,
-      channel_type: channelType,
-      settings: cleaned,
-      secret_ref_id: secretRefId,
-      secret_configured: Boolean(secretRefId),
-      created_at: nowIso(),
-      updated_at: nowIso(),
+    // pydantic 层：runtime_id 仅 string|null 且 ≤64（超长/异型 422）
+    if (
+      body.runtime_id !== undefined && body.runtime_id !== null
+      && (typeof body.runtime_id !== 'string' || body.runtime_id.length > 64)
+    )
+      return fail(422, 'VALIDATION_ERROR', 'runtime_id 必须是 ≤64 字符的字符串或 null')
+    try {
+      assertChannelLimit(channels.length)
+      const runtimeId = resolveChannelRuntimeScope(body.runtime_id ?? null, runtimes)
+      assertBotIdAvailable({ channelType, settings: cleaned, runtimeId, channels })
+      const channel = {
+        id: nextId('chan'),
+        name,
+        channel_type: channelType,
+        settings: cleaned,
+        secret_ref_id: secretRefId,
+        secret_configured: Boolean(secretRefId),
+        runtime_id: runtimeId,
+        created_at: nowIso(),
+        updated_at: nowIso(),
+      }
+      channels.push(channel)
+      auditSuccess(ctx, 'channel.create', 'channel', channel.id, {}, channel.name)
+      return ok(channel, ctx.requestId, { status: 201 })
+    } catch (e) {
+      if (e instanceof ChannelWriteError) return fail(e.status, e.code, e.message)
+      throw e
     }
-    channels.push(channel)
-    auditSuccess(ctx, 'channel.create', 'channel', channel.id, {}, channel.name)
-    return ok(channel, ctx.requestId, { status: 201 })
   })),
 
   http.patch(`${API}/channels/:id`, guarded('channels:write', async (ctx, { request, params }) => {
@@ -962,7 +983,8 @@ export const resourceHandlers = [
     if (!c) return fail(404, 'NOT_FOUND', 'Channel 不存在')
     const body = (await request.json()) as Partial<ChannelInput>
     // 镜像 update_channel：name 1~128、类型 enum；settings 整体替换（非 merge）
-    // 并按新类型重新归一化；未提供 settings 时也按新类型归一化现有值
+    // 并按新类型重新归一化；未提供 settings 时也按新类型归一化现有值；
+    // MAJOR-02：仅当 payload 含 runtime_id 时重新解析归属（含 null），否则保持原值
     if (body.name !== undefined && (body.name.length < 1 || body.name.length > 128))
       return fail(422, 'VALIDATION_ERROR', 'name 长度必须在 1~128')
     const channelType = body.channel_type ?? c.channel_type
@@ -978,12 +1000,33 @@ export const resourceHandlers = [
     const secretRefId = body.secret_ref_id !== undefined ? body.secret_ref_id : c.secret_ref_id
     if (secretRefId && !secrets.some((s) => s.id === secretRefId))
       return fail(400, 'SECRET_NOT_FOUND', 'secret_ref_id 指向的密钥不存在')
+    let runtimeId = c.runtime_id ?? null
+    if (Object.prototype.hasOwnProperty.call(body, 'runtime_id')) {
+      if (
+        body.runtime_id !== null
+        && (typeof body.runtime_id !== 'string' || body.runtime_id.length > 64)
+      )
+        return fail(422, 'VALIDATION_ERROR', 'runtime_id 必须是 ≤64 字符的字符串或 null')
+      try {
+        runtimeId = resolveChannelRuntimeScope(body.runtime_id ?? null, runtimes)
+      } catch (e) {
+        if (e instanceof ChannelWriteError) return fail(e.status, e.code, e.message)
+        throw e
+      }
+    }
+    try {
+      assertBotIdAvailable({ channelType, settings: cleaned, runtimeId, excludeId: c.id, channels })
+    } catch (e) {
+      if (e instanceof ChannelWriteError) return fail(e.status, e.code, e.message)
+      throw e
+    }
     Object.assign(c, {
       name: body.name ?? c.name,
       channel_type: channelType,
       settings: cleaned,
       secret_ref_id: secretRefId,
       secret_configured: Boolean(secretRefId),
+      runtime_id: runtimeId,
       updated_at: nowIso(),
     })
     auditSuccess(ctx, 'channel.update', 'channel', c.id, {}, c.name)

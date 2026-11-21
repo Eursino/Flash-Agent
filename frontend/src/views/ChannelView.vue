@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 企微 Channel 管理（§6.4、UI-10；DEF-009 契约对齐）。
+ * 企微 Channel 管理（§6.4、UI-10；DEF-009 契约对齐 + MAJOR-02/03 归属/上限）。
  * settings 逐键对齐后端权威契约（src/utils/channelContract.ts ≡ OpenAPI
  * x-channel-settings-contract）：wecom 长连接身份 bot_id + secret_env +
  * allowed_users/allowed_groups 白名单 + require_mention/max_segment_chars 等。
@@ -9,17 +9,26 @@
  * 白名单语义以后端为准：空 = 不限制（非 fail-closed）。
  * 连接状态由 secret_configured 推导（B-09：后端无 connection_status 字段）。
  * 列表查询仅 page/page_size（后端 GET /channels 无 keyword 参数，勿私加）。
+ *
+ * MAJOR-02：创建/编辑需选择归属 Runtime（runtime_id nullable ≤64）——
+ * 0 个 Runtime 留空合法；恰好 1 个可自动归属；多个必须显式选择（后端 400
+ * CHANNEL_RUNTIME_REQUIRED）。MAJOR-03：通道总数上限 16，达到上限前端提示
+ * 并禁用新建；服务端 400 CHANNEL_LIMIT_EXCEEDED / 409 CHANNEL_BOT_CONFLICT
+ * 等错误码在保存失败时明示（降级处理，不静默）。
  */
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { channelsApi } from '@/api/modules/channels'
 import { secretsApi } from '@/api/modules/secrets'
-import type { Channel, ChannelSettings, SecretMeta } from '@/api/types'
+import { runtimesApi } from '@/api/modules/runtimes'
+import { ApiError } from '@/api/client'
+import type { Channel, ChannelInput, ChannelSettings, RuntimeInfo, SecretMeta } from '@/api/types'
 import { num, str, strArr, validateChannelForm } from '@/utils/validation'
 import {
   CHANNEL_SETTINGS_CONTRACT,
   CHANNEL_TYPES,
   channelDefaults,
+  MAX_CHANNELS,
   type ChannelType,
 } from '@/utils/channelContract'
 
@@ -28,6 +37,10 @@ const rows = ref<Channel[]>([])
 const total = ref(0)
 const query = reactive({ page: 1, page_size: 20 })
 const secrets = ref<SecretMeta[]>([])
+const runtimes = ref<RuntimeInfo[]>([])
+
+/** MAJOR-03：总数达到上限 → 提示 + 禁用新建（服务端仍会 400 兜底） */
+const limitReached = computed(() => total.value >= MAX_CHANNELS)
 
 const dialogVisible = ref(false)
 const editingId = ref<string | null>(null)
@@ -37,7 +50,11 @@ const form = reactive({
   name: '',
   channel_type: 'wecom' as ChannelType,
   secret_ref_id: '',
+  /** 归属 Runtime（'' = 省略 runtime_id，走后端自动归属规则） */
+  runtime_id: '',
 })
+/** 编辑态原归属：PATCH 仅在归属变化时提交 runtime_id（未变化不触发后端重解析） */
+const originalRuntimeId = ref<string | null>(null)
 // settings 独立 ref（含索引签名的契约 dict）：模板 v-model 直接 settings.<key>
 const settings = ref<ChannelSettings>(channelDefaults('wecom') as ChannelSettings)
 // 白名单文本域独立 ref（vue-tsc 3.3.14：reactive 属性 + textarea + v-if 组合会误报 .value）
@@ -49,14 +66,38 @@ function hasKey(key: string): boolean {
   return key in CHANNEL_SETTINGS_CONTRACT[form.channel_type]
 }
 
+/** 归属展示：id → Runtime 名称；null → 未归属（历史形态） */
+function runtimeLabel(id: string | null | undefined): string {
+  if (!id) return '未归属'
+  return runtimes.value.find((r) => r.id === id)?.name ?? id
+}
+
+/** 自动归属选项文案（随后端 0/1/多 Runtime 规则变化） */
+const autoRuntimeLabel = computed(() => {
+  if (runtimes.value.length === 0) return '自动（当前无 Runtime，归属留空）'
+  if (runtimes.value.length === 1) return `自动（归属 ${runtimes.value[0].name}）`
+  return '自动（多 Runtime 时不可用，须显式选择）'
+})
+
+/** 归属提示文案（镜像后端 _resolve_channel_runtime_scope 语义） */
+const runtimeHint = computed(() => {
+  if (runtimes.value.length === 0) {
+    return '当前没有已注册 Runtime：归属留空合法（历史形态），登记 Runtime 后可再指定。'
+  }
+  if (runtimes.value.length === 1) {
+    return `恰好 1 个 Runtime：留空将自动归属到「${runtimes.value[0].name}」。`
+  }
+  return '存在多个 Runtime：必须显式选择归属（同一 bot_id 只允许一个 Runtime 建连，后端 400 CHANNEL_RUNTIME_REQUIRED）。'
+})
+
 async function load(): Promise<void> {
   loading.value = true
   try {
     const page = await channelsApi.list({ page: query.page, page_size: query.page_size })
     rows.value = page.items
     total.value = page.total
-  } catch {
-    /* 拦截器已提示 */
+  } catch (e) {
+    ElMessage.error(e instanceof ApiError ? `[${e.code}] ${e.message}` : 'Channel 列表加载失败')
   } finally {
     loading.value = false
   }
@@ -66,13 +107,22 @@ async function loadSecrets(): Promise<void> {
   try {
     secrets.value = await secretsApi.listAll()
   } catch {
-    /* 拦截器已提示 */
+    /* 密钥列表失败不阻塞通道管理；表单内下拉为空仍可不绑定 */
+  }
+}
+
+async function loadRuntimes(): Promise<void> {
+  try {
+    runtimes.value = await runtimesApi.listAll()
+  } catch {
+    /* Runtime 列表失败不阻塞；归属校验由后端兜底（400/404 明示） */
   }
 }
 
 onMounted(() => {
   void load()
   void loadSecrets()
+  void loadRuntimes()
 })
 
 function parseList(text: string): string[] {
@@ -110,6 +160,8 @@ function openCreate(): void {
   form.name = ''
   form.channel_type = 'wecom'
   form.secret_ref_id = ''
+  form.runtime_id = ''
+  originalRuntimeId.value = null
   settings.value = channelDefaults('wecom') as ChannelSettings
   allowedUsersText.value = ''
   allowedGroupsText.value = ''
@@ -125,6 +177,8 @@ function openEdit(row: Channel): void {
     : 'other'
   form.channel_type = t
   form.secret_ref_id = row.secret_ref_id ?? ''
+  form.runtime_id = row.runtime_id ?? ''
+  originalRuntimeId.value = row.runtime_id ?? null
   // 契约键回填（默认值兜底）；历史遗留未知键剔除，避免编辑提交触发 400
   const specs = CHANNEL_SETTINGS_CONTRACT[t]
   const merged = { ...channelDefaults(t), ...row.settings }
@@ -139,27 +193,52 @@ function openEdit(row: Channel): void {
 
 async function submit(): Promise<void> {
   const payloadSettings = buildSettings()
-  formErrors.value = validateChannelForm(form.name, payloadSettings, form.channel_type)
+  // MAJOR-02：归属仅在创建或归属变化时校验/提交——编辑未触碰归属时省略
+  // runtime_id，后端保持原值（显式 null 会重新触发自动归属解析，多 Runtime 下 400）
+  const selectedRuntime = form.runtime_id || null
+  const runtimeChanged = !editingId.value || selectedRuntime !== originalRuntimeId.value
+  formErrors.value = validateChannelForm(
+    form.name,
+    payloadSettings,
+    form.channel_type,
+    runtimeChanged ? { runtimeId: selectedRuntime, runtimes: runtimes.value } : undefined,
+  )
   if (Object.keys(formErrors.value).length > 0) return
   submitting.value = true
   try {
-    const payload = {
-      name: form.name.trim(),
-      channel_type: form.channel_type,
-      settings: payloadSettings,
-      secret_ref_id: form.secret_ref_id || null,
-    }
     if (editingId.value) {
+      const payload: Partial<ChannelInput> = {
+        name: form.name.trim(),
+        channel_type: form.channel_type,
+        settings: payloadSettings,
+        secret_ref_id: form.secret_ref_id || null,
+      }
+      if (runtimeChanged) payload.runtime_id = selectedRuntime
       await channelsApi.update(editingId.value, payload)
       ElMessage.success('Channel 已更新')
     } else {
-      await channelsApi.create(payload)
+      await channelsApi.create({
+        name: form.name.trim(),
+        channel_type: form.channel_type,
+        settings: payloadSettings,
+        secret_ref_id: form.secret_ref_id || null,
+        runtime_id: selectedRuntime,
+      })
       ElMessage.success('Channel 已创建')
     }
     dialogVisible.value = false
     await load()
-  } catch {
-    /* 拦截器已提示 */
+  } catch (e) {
+    // 降级处理：后端 400/404/409（CHANNEL_LIMIT_EXCEEDED / CHANNEL_RUNTIME_REQUIRED /
+    // RUNTIME_NOT_FOUND / CHANNEL_BOT_CONFLICT / INVALID_CHANNEL_SETTING 等）明示错误码与文案
+    if (e instanceof ApiError) {
+      ElMessage.error(`[${e.code}] ${e.message}`)
+      if (e.code === 'CHANNEL_RUNTIME_REQUIRED' || e.code === 'RUNTIME_NOT_FOUND') {
+        formErrors.value = { ...formErrors.value, runtime_id: e.message }
+      }
+    } else {
+      ElMessage.error('保存失败，请重试')
+    }
   } finally {
     submitting.value = false
   }
@@ -179,8 +258,8 @@ async function remove(row: Channel): Promise<void> {
     await channelsApi.remove(row.id)
     ElMessage.success('已删除')
     await load()
-  } catch {
-    /* 拦截器已提示 */
+  } catch (e) {
+    ElMessage.error(e instanceof ApiError ? `[${e.code}] ${e.message}` : '删除失败，请重试')
   }
 }
 
@@ -211,14 +290,34 @@ function formatTime(iso: string): string {
       <div>
         <div class="fa-page-title">企微 Channel</div>
         <div class="fa-page-desc">
-          长连接身份（Bot ID + SecretRef）+ 用户/群白名单 + 消息策略；设置键与后端
+          长连接身份（Bot ID + SecretRef）+ 归属 Runtime + 用户/群白名单 + 消息策略；设置键与后端
           settings-schema 契约逐键对齐（DEF-009）。白名单留空 = 不限制（后端语义）。
+          通道总数上限 {{ MAX_CHANNELS }}（MAJOR-03，与生效配置 channels.maxItems 同源）。
         </div>
       </div>
-      <el-button type="primary" @click="openCreate">
-        <el-icon style="margin-right: 4px"><Plus /></el-icon>新建 Channel
-      </el-button>
+      <el-tooltip
+        :disabled="!limitReached"
+        :content="`通道数量已达上限 ${MAX_CHANNELS}，请先删除不再使用的通道`"
+        placement="top"
+      >
+        <!-- 达上限禁用新建：外层 span 保证 disabled 按钮仍可触发 tooltip -->
+        <span>
+          <el-button type="primary" :disabled="limitReached" @click="openCreate">
+            <el-icon style="margin-right: 4px"><Plus /></el-icon>新建 Channel
+          </el-button>
+        </span>
+      </el-tooltip>
     </div>
+
+    <el-alert
+      v-if="limitReached"
+      type="warning"
+      :closable="false"
+      show-icon
+      style="margin-bottom: 12px"
+      :title="`通道数量已达上限 ${MAX_CHANNELS}（与生效配置 channels.maxItems 同源）`"
+      description="后端对超限创建返回 400 CHANNEL_LIMIT_EXCEEDED；如需新增，请先删除不再使用的通道。"
+    />
 
     <div class="fa-card">
       <el-table v-loading="loading" :data="rows" stripe>
@@ -228,6 +327,13 @@ function formatTime(iso: string): string {
             <el-tag size="small" :type="channelTypeTag((row as Channel).channel_type)">
               {{ (row as Channel).channel_type }}
             </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="归属 Runtime" min-width="150" show-overflow-tooltip>
+          <template #default="{ row }">
+            <!-- MAJOR-02：runtime_id 归属；null = 未归属（历史形态，兜底承接者接收） -->
+            <el-tag v-if="!(row as Channel).runtime_id" size="small" type="info" effect="plain">未归属</el-tag>
+            <span v-else>{{ runtimeLabel((row as Channel).runtime_id) }}</span>
           </template>
         </el-table-column>
         <el-table-column label="Bot ID" min-width="150" show-overflow-tooltip>
@@ -312,6 +418,14 @@ function formatTime(iso: string): string {
             <el-option label="其他（other）" value="other" />
           </el-select>
         </el-form-item>
+        <el-form-item label="归属 Runtime" :error="formErrors.runtime_id">
+          <!-- MAJOR-02：'' = 省略 runtime_id（后端自动归属：0 个留空 / 1 个自动 / 多个 400） -->
+          <el-select v-model="form.runtime_id" style="width: 100%" data-test="runtime-select">
+            <el-option :label="autoRuntimeLabel" value="" />
+            <el-option v-for="r in runtimes" :key="r.id" :label="`${r.name}（${r.id}）`" :value="r.id" />
+          </el-select>
+          <div class="fa-muted">{{ runtimeHint }}</div>
+        </el-form-item>
         <el-form-item label="Bot Secret 引用" :error="formErrors.secret_ref_id">
           <el-select v-model="form.secret_ref_id" clearable placeholder="选择密钥（可留空）" style="width: 100%">
             <el-option v-for="s in secrets" :key="s.id" :label="s.name" :value="s.id" />
@@ -331,7 +445,7 @@ function formatTime(iso: string): string {
           <el-input v-model="settings.long_connection_url" placeholder="ws://mock-wecom:8091/ws（留空=不做长连接，仅出站）" maxlength="500" class="fa-mono" />
         </el-form-item>
         <el-form-item v-if="hasKey('outbound_url')" label="出站地址" :error="formErrors.outbound_url">
-          <el-input v-model="settings.outbound_url" placeholder="http(s)://host/path（留空走长连接内出站）" maxlength="500" class="fa-mono" />
+          <el-input v-model="settings.outbound_url" placeholder="http/https://host/path（留空走长连接内出站）" maxlength="500" class="fa-mono" />
         </el-form-item>
 
         <!-- 白名单（wecom/web/other；cli 无此键） -->
