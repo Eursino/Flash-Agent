@@ -1,0 +1,33 @@
+{
+ "valid_docker_service": {
+  "baseUrlError": null,
+  "allErrors": [
+   "名称: 预设名称不能为空",
+   "模型 ID: Model ID 不能为空"
+  ]
+ },
+ "ftp_protocol": {
+  "baseUrlError": "base_url 必须是 http/https URL",
+  "allErrors": [
+   "名称: 预设名称不能为空",
+   "Base URL: base_url 必须是 http/https URL",
+   "模型 ID: Model ID 不能为空"
+  ]
+ },
+ "garbage": {
+  "baseUrlError": "base_url 不是合法 URL",
+  "allErrors": [
+   "名称: 预设名称不能为空",
+   "Base URL: base_url 不是合法 URL",
+   "模型 ID: Model ID 不能为空"
+  ]
+ },
+ "private_ip": {
+  "baseUrlError": "",
+  "allErrors": [
+   "名称: 预设名称不能为空",
+   "Base URL: ",
+   "模型 ID: Model ID 不能为空"
+  ]
+ }
+}

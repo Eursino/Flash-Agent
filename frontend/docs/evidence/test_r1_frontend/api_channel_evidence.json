@@ -1,0 +1,904 @@
+[
+  {
+    "case": "settings-schema 获取",
+    "request": {
+      "method": "GET",
+      "path": "/channels/settings-schema",
+      "body": null
+    },
+    "response_status": 200,
+    "response": {
+      "data": {
+        "channel_types": {
+          "wecom": {
+            "keys": {
+              "bot_id": {
+                "type": "string",
+                "default": "",
+                "description": "企微智能机器人 BotID（长连接身份，非密钥）",
+                "minimum": null,
+                "maximum": null,
+                "max_length": 128,
+                "max_items": null,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "string",
+                  "maxLength": 128,
+                  "description": "企微智能机器人 BotID（长连接身份，非密钥）",
+                  "default": "",
+                  "x-labels": {
+                    "title": "机器人 ID"
+                  }
+                }
+              },
+              "app_id": {
+                "type": "string",
+                "default": "",
+                "description": "企微应用 ID（历史字段，长连接模式不消费；保留仅为兼容旧配置）",
+                "minimum": null,
+                "maximum": null,
+                "max_length": 128,
+                "max_items": null,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": true,
+                "schema": {
+                  "type": "string",
+                  "maxLength": 128,
+                  "description": "企微应用 ID（历史字段，长连接模式不消费；保留仅为兼容旧配置）",
+                  "default": "",
+                  "deprecated": true
+                }
+              },
+              "agent_id": {
+                "type": "string",
+                "default": "",
+                "description": "企微应用 AgentId（历史字段，长连接模式不消费；保留仅为兼容旧配置）",
+                "minimum": null,
+                "maximum": null,
+                "max_length": 128,
+                "max_items": null,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": true,
+                "schema": {
+                  "type": "string",
+                  "maxLength": 128,
+                  "description": "企微应用 AgentId（历史字段，长连接模式不消费；保留仅为兼容旧配置）",
+                  "default": "",
+                  "deprecated": true
+                }
+              },
+              "long_connection_url": {
+                "type": "endpoint",
+                "default": "",
+                "description": "长连接网关地址（ws/wss）；留空表示运行时不做长连接（仅出站）",
+                "minimum": null,
+                "maximum": null,
+                "max_length": 500,
+                "max_items": null,
+                "schemes": [
+                  "ws",
+                  "wss"
+                ],
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "string",
+                  "format": "uri",
+                  "x-allowed-schemes": [
+                    "ws",
+                    "wss"
+                  ],
+                  "description": "长连接网关地址（ws/wss）；留空表示运行时不做长连接（仅出站）",
+                  "default": ""
+                }
+              },
+              "outbound_url": {
+                "type": "endpoint",
+                "default": "",
+                "description": "出站发送地址（http/https POST）；留空表示走长连接回帧",
+                "minimum": null,
+                "maximum": null,
+                "max_length": 500,
+                "max_items": null,
+                "schemes": [
+                  "http",
+                  "https"
+                ],
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "string",
+                  "format": "uri",
+                  "x-allowed-schemes": [
+                    "http",
+                    "https"
+                  ],
+                  "description": "出站发送地址（http/https POST）；留空表示走长连接回帧",
+                  "default": ""
+                }
+              },
+              "secret_env": {
+                "type": "string",
+                "default": "FA_WECOM_BOT_SECRET",
+                "description": "BotSecret 所在环境变量名（SecretRef 注入点）；留空表示不注入凭据（仅限 Mock）",
+                "minimum": null,
+                "maximum": null,
+                "max_length": 64,
+                "max_items": null,
+                "schemes": null,
+                "secret_reference": true,
+                "deprecated": null,
+                "schema": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "description": "BotSecret 所在环境变量名（SecretRef 注入点）；留空表示不注入凭据（仅限 Mock）",
+                  "default": "FA_WECOM_BOT_SECRET"
+                }
+              },
+              "allowed_users": {
+                "type": "string_list",
+                "default": [],
+                "description": "允许触发的企微 userid 白名单；空表示不限制用户",
+                "minimum": null,
+                "maximum": null,
+                "max_length": null,
+                "max_items": 500,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "maxItems": 500,
+                  "description": "允许触发的企微 userid 白名单；空表示不限制用户",
+                  "default": []
+                }
+              },
+              "allowed_groups": {
+                "type": "string_list",
+                "default": [],
+                "description": "允许触发的群 chat_id 白名单；空表示不限制群",
+                "minimum": null,
+                "maximum": null,
+                "max_length": null,
+                "max_items": 500,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "maxItems": 500,
+                  "description": "允许触发的群 chat_id 白名单；空表示不限制群",
+                  "default": []
+                }
+              },
+              "require_mention": {
+                "type": "boolean",
+                "default": true,
+                "description": "群聊必须 @机器人 才响应",
+                "minimum": null,
+                "maximum": null,
+                "max_length": null,
+                "max_items": null,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "boolean",
+                  "description": "群聊必须 @机器人 才响应",
+                  "default": true
+                }
+              },
+              "ack_message": {
+                "type": "string",
+                "default": "",
+                "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+                "minimum": null,
+                "maximum": null,
+                "max_length": 200,
+                "max_items": null,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+                  "default": ""
+                }
+              },
+              "max_segment_chars": {
+                "type": "integer",
+                "default": 1200,
+                "description": "单条回复最大字符数，超出按此分段（WC-005）",
+                "minimum": 100.0,
+                "maximum": 4096.0,
+                "max_length": null,
+                "max_items": null,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 4096,
+                  "description": "单条回复最大字符数，超出按此分段（WC-005）",
+                  "default": 1200
+                }
+              },
+              "write_approval_required": {
+                "type": "boolean",
+                "default": true,
+                "description": "写类任务需人工审批后才执行（WC-006）",
+                "minimum": null,
+                "maximum": null,
+                "max_length": null,
+                "max_items": null,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "boolean",
+                  "description": "写类任务需人工审批后才执行（WC-006）",
+                  "default": true
+                }
+              },
+              "dedupe_ttl_seconds": {
+                "type": "integer",
+                "default": 300,
+                "description": "msg_id 去重窗口（秒），断线补发不重复响应（WC-002）",
+                "minimum": 30.0,
+                "maximum": 86400.0,
+                "max_length": null,
+                "max_items": null,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 30,
+                  "maximum": 86400,
+                  "description": "msg_id 去重窗口（秒），断线补发不重复响应（WC-002）",
+                  "default": 300
+                }
+              },
+              "reconnect_max_seconds": {
+                "type": "number",
+                "default": 30.0,
+                "description": "断线重连指数退避上限（秒，硬上限 30）",
+                "minimum": 1.0,
+                "maximum": 30.0,
+                "max_length": null,
+                "max_items": null,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "number",
+                  "minimum": 1,
+                  "maximum": 30,
+                  "description": "断线重连指数退避上限（秒，硬上限 30）",
+                  "default": 30.0
+                }
+              },
+              "heartbeat_seconds": {
+                "type": "number",
+                "default": 15.0,
+                "description": "长连接心跳间隔（秒）",
+                "minimum": 5.0,
+                "maximum": 120.0,
+                "max_length": null,
+                "max_items": null,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "number",
+                  "minimum": 5,
+                  "maximum": 120,
+                  "description": "长连接心跳间隔（秒）",
+                  "default": 15.0
+                }
+              }
+            },
+            "defaults": {
+              "bot_id": "",
+              "app_id": "",
+              "agent_id": "",
+              "long_connection_url": "",
+              "outbound_url": "",
+              "secret_env": "FA_WECOM_BOT_SECRET",
+              "allowed_users": [],
+              "allowed_groups": [],
+              "require_mention": true,
+              "ack_message": "",
+              "max_segment_chars": 1200,
+              "write_approval_required": true,
+              "dedupe_ttl_seconds": 300,
+              "reconnect_max_seconds": 30.0,
+              "heartbeat_seconds": 15.0
+            }
+          },
+          "web": {
+            "keys": {
+              "allowed_users": {
+                "type": "string_list",
+                "default": [],
+                "description": "允许触发的企微 userid 白名单；空表示不限制用户",
+                "minimum": null,
+                "maximum": null,
+                "max_length": null,
+                "max_items": 500,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "maxItems": 500,
+                  "description": "允许触发的企微 userid 白名单；空表示不限制用户",
+                  "default": []
+                }
+              },
+              "require_mention": {
+                "type": "boolean",
+                "default": true,
+                "description": "群聊必须 @机器人 才响应",
+                "minimum": null,
+                "maximum": null,
+                "max_length": null,
+                "max_items": null,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "boolean",
+                  "description": "群聊必须 @机器人 才响应",
+                  "default": true
+                }
+              },
+              "ack_message": {
+                "type": "string",
+                "default": "",
+                "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+                "minimum": null,
+                "maximum": null,
+                "max_length": 200,
+                "max_items": null,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+                  "default": ""
+                }
+              },
+              "max_segment_chars": {
+                "type": "integer",
+                "default": 1200,
+                "description": "单条回复最大字符数，超出按此分段（WC-005）",
+                "minimum": 100.0,
+                "maximum": 4096.0,
+                "max_length": null,
+                "max_items": null,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 4096,
+                  "description": "单条回复最大字符数，超出按此分段（WC-005）",
+                  "default": 1200
+                }
+              }
+            },
+            "defaults": {
+              "allowed_users": [],
+              "require_mention": true,
+              "ack_message": "",
+              "max_segment_chars": 1200
+            }
+          },
+          "cli": {
+            "keys": {
+              "ack_message": {
+                "type": "string",
+                "default": "",
+                "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+                "minimum": null,
+                "maximum": null,
+                "max_length": 200,
+                "max_items": null,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+                  "default": ""
+                }
+              },
+              "max_segment_chars": {
+                "type": "integer",
+                "default": 1200,
+                "description": "单条回复最大字符数，超出按此分段（WC-005）",
+                "minimum": 100.0,
+                "maximum": 4096.0,
+                "max_length": null,
+                "max_items": null,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 4096,
+                  "description": "单条回复最大字符数，超出按此分段（WC-005）",
+                  "default": 1200
+                }
+              }
+            },
+            "defaults": {
+              "ack_message": "",
+              "max_segment_chars": 1200
+            }
+          },
+          "other": {
+            "keys": {
+              "allowed_users": {
+                "type": "string_list",
+                "default": [],
+                "description": "允许触发的企微 userid 白名单；空表示不限制用户",
+                "minimum": null,
+                "maximum": null,
+                "max_length": null,
+                "max_items": 500,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "maxItems": 500,
+                  "description": "允许触发的企微 userid 白名单；空表示不限制用户",
+                  "default": []
+                }
+              },
+              "require_mention": {
+                "type": "boolean",
+                "default": true,
+                "description": "群聊必须 @机器人 才响应",
+                "minimum": null,
+                "maximum": null,
+                "max_length": null,
+                "max_items": null,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "boolean",
+                  "description": "群聊必须 @机器人 才响应",
+                  "default": true
+                }
+              },
+              "ack_message": {
+                "type": "string",
+                "default": "",
+                "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+                "minimum": null,
+                "maximum": null,
+                "max_length": 200,
+                "max_items": null,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+                  "default": ""
+                }
+              },
+              "max_segment_chars": {
+                "type": "integer",
+                "default": 1200,
+                "description": "单条回复最大字符数，超出按此分段（WC-005）",
+                "minimum": 100.0,
+                "maximum": 4096.0,
+                "max_length": null,
+                "max_items": null,
+                "schemes": null,
+                "secret_reference": null,
+                "deprecated": null,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 4096,
+                  "description": "单条回复最大字符数，超出按此分段（WC-005）",
+                  "default": 1200
+                }
+              }
+            },
+            "defaults": {
+              "allowed_users": [],
+              "require_mention": true,
+              "ack_message": "",
+              "max_segment_chars": 1200
+            }
+          }
+        },
+        "unknown_key_behavior": {
+          "status": 400,
+          "code": "INVALID_CHANNEL_SETTING",
+          "message": "未知设置: ['<key>']"
+        }
+      },
+      "request_id": "c5a16af4969c42808de181c33db32002"
+    },
+    "expected_status": 200,
+    "pass": true
+  },
+  {
+    "case": "创建 wecom 通道（13 契约键）",
+    "request": {
+      "method": "POST",
+      "path": "/channels",
+      "body": {
+        "name": "R1取证-企微通道-1795246316",
+        "channel_type": "wecom",
+        "settings": {
+          "bot_id": "bot-r1-evidence",
+          "secret_env": "FA_WECOM_BOT_SECRET",
+          "long_connection_url": "ws://127.0.0.1:8091/ws",
+          "outbound_url": "http://127.0.0.1:8090/v1",
+          "allowed_users": [
+            "zhang.san",
+            "li.si"
+          ],
+          "allowed_groups": [
+            "finance-group-01"
+          ],
+          "require_mention": true,
+          "ack_message": "收到，正在处理",
+          "max_segment_chars": 1200,
+          "write_approval_required": true,
+          "dedupe_ttl_seconds": 300,
+          "reconnect_max_seconds": 30,
+          "heartbeat_seconds": 15
+        }
+      }
+    },
+    "response_status": 201,
+    "response": {
+      "data": {
+        "id": "dbf2b2a5-118b-4fe9-837d-474f582e2d46",
+        "name": "R1取证-企微通道-1795246316",
+        "channel_type": "wecom",
+        "settings": {
+          "bot_id": "bot-r1-evidence",
+          "secret_env": "FA_WECOM_BOT_SECRET",
+          "long_connection_url": "ws://127.0.0.1:8091/ws",
+          "outbound_url": "http://127.0.0.1:8090/v1",
+          "allowed_users": [
+            "zhang.san",
+            "li.si"
+          ],
+          "allowed_groups": [
+            "finance-group-01"
+          ],
+          "require_mention": true,
+          "ack_message": "收到，正在处理",
+          "max_segment_chars": 1200,
+          "write_approval_required": true,
+          "dedupe_ttl_seconds": 300,
+          "reconnect_max_seconds": 30.0,
+          "heartbeat_seconds": 15.0
+        },
+        "secret_ref_id": null,
+        "secret_configured": false,
+        "created_at": "2026-11-21T07:31:56.197187Z",
+        "updated_at": "2026-11-21T07:31:56.197187Z"
+      },
+      "request_id": "32770f66c905404abc9e0a262a094658"
+    },
+    "expected_status": 201,
+    "pass": true
+  },
+  {
+    "case": "编辑通道（全量键，整体替换语义）",
+    "request": {
+      "method": "PATCH",
+      "path": "/channels/dbf2b2a5-118b-4fe9-837d-474f582e2d46",
+      "body": {
+        "settings": {
+          "bot_id": "bot-r1-evidence",
+          "secret_env": "FA_WECOM_BOT_SECRET",
+          "long_connection_url": "ws://127.0.0.1:8091/ws",
+          "outbound_url": "http://127.0.0.1:8090/v1",
+          "allowed_users": [
+            "zhang.san",
+            "wang.wu"
+          ],
+          "allowed_groups": [
+            "finance-group-01"
+          ],
+          "require_mention": true,
+          "ack_message": "已收到，马上处理",
+          "max_segment_chars": 2048,
+          "write_approval_required": true,
+          "dedupe_ttl_seconds": 300,
+          "reconnect_max_seconds": 30,
+          "heartbeat_seconds": 15
+        }
+      }
+    },
+    "response_status": 200,
+    "response": {
+      "data": {
+        "id": "dbf2b2a5-118b-4fe9-837d-474f582e2d46",
+        "name": "R1取证-企微通道-1795246316",
+        "channel_type": "wecom",
+        "settings": {
+          "bot_id": "bot-r1-evidence",
+          "secret_env": "FA_WECOM_BOT_SECRET",
+          "long_connection_url": "ws://127.0.0.1:8091/ws",
+          "outbound_url": "http://127.0.0.1:8090/v1",
+          "allowed_users": [
+            "zhang.san",
+            "wang.wu"
+          ],
+          "allowed_groups": [
+            "finance-group-01"
+          ],
+          "require_mention": true,
+          "ack_message": "已收到，马上处理",
+          "max_segment_chars": 2048,
+          "write_approval_required": true,
+          "dedupe_ttl_seconds": 300,
+          "reconnect_max_seconds": 30.0,
+          "heartbeat_seconds": 15.0
+        },
+        "secret_ref_id": null,
+        "secret_configured": false,
+        "created_at": "2026-11-21T07:31:56.197187Z",
+        "updated_at": "2026-11-21T07:31:56.207791Z"
+      },
+      "request_id": "bc7ae3cd121d4c89b2637c4c4230c7a0"
+    },
+    "expected_status": 200,
+    "pass": true
+  },
+  {
+    "case": "部分键 PATCH → 整体替换（仅剩 ack_message）",
+    "request": {
+      "method": "PATCH",
+      "path": "/channels/dbf2b2a5-118b-4fe9-837d-474f582e2d46",
+      "body": {
+        "settings": {
+          "ack_message": "partial"
+        }
+      }
+    },
+    "response_status": 200,
+    "response": {
+      "data": {
+        "id": "dbf2b2a5-118b-4fe9-837d-474f582e2d46",
+        "name": "R1取证-企微通道-1795246316",
+        "channel_type": "wecom",
+        "settings": {
+          "ack_message": "partial"
+        },
+        "secret_ref_id": null,
+        "secret_configured": false,
+        "created_at": "2026-11-21T07:31:56.197187Z",
+        "updated_at": "2026-11-21T07:31:56.218041Z"
+      },
+      "request_id": "5833740fb2d34bba8d16bdbcdf8ed53b"
+    },
+    "expected_status": 200,
+    "pass": true
+  },
+  {
+    "case": "恢复全量 settings",
+    "request": {
+      "method": "PATCH",
+      "path": "/channels/dbf2b2a5-118b-4fe9-837d-474f582e2d46",
+      "body": {
+        "settings": {
+          "bot_id": "bot-r1-evidence",
+          "secret_env": "FA_WECOM_BOT_SECRET",
+          "long_connection_url": "ws://127.0.0.1:8091/ws",
+          "outbound_url": "http://127.0.0.1:8090/v1",
+          "allowed_users": [
+            "zhang.san",
+            "wang.wu"
+          ],
+          "allowed_groups": [
+            "finance-group-01"
+          ],
+          "require_mention": true,
+          "ack_message": "已收到，马上处理",
+          "max_segment_chars": 2048,
+          "write_approval_required": true,
+          "dedupe_ttl_seconds": 300,
+          "reconnect_max_seconds": 30,
+          "heartbeat_seconds": 15
+        }
+      }
+    },
+    "response_status": 200,
+    "response": {
+      "data": {
+        "id": "dbf2b2a5-118b-4fe9-837d-474f582e2d46",
+        "name": "R1取证-企微通道-1795246316",
+        "channel_type": "wecom",
+        "settings": {
+          "bot_id": "bot-r1-evidence",
+          "secret_env": "FA_WECOM_BOT_SECRET",
+          "long_connection_url": "ws://127.0.0.1:8091/ws",
+          "outbound_url": "http://127.0.0.1:8090/v1",
+          "allowed_users": [
+            "zhang.san",
+            "wang.wu"
+          ],
+          "allowed_groups": [
+            "finance-group-01"
+          ],
+          "require_mention": true,
+          "ack_message": "已收到，马上处理",
+          "max_segment_chars": 2048,
+          "write_approval_required": true,
+          "dedupe_ttl_seconds": 300,
+          "reconnect_max_seconds": 30.0,
+          "heartbeat_seconds": 15.0
+        },
+        "secret_ref_id": null,
+        "secret_configured": false,
+        "created_at": "2026-11-21T07:31:56.197187Z",
+        "updated_at": "2026-11-21T07:31:56.227953Z"
+      },
+      "request_id": "66963a093cf34ba9b30013e83463e190"
+    },
+    "expected_status": 200,
+    "pass": true
+  },
+  {
+    "case": "负例 reconnect_max_seconds=31 → 400",
+    "request": {
+      "method": "PATCH",
+      "path": "/channels/dbf2b2a5-118b-4fe9-837d-474f582e2d46",
+      "body": {
+        "settings": {
+          "reconnect_max_seconds": 31
+        }
+      }
+    },
+    "response_status": 400,
+    "response": {
+      "error": {
+        "code": "INVALID_CHANNEL_SETTING",
+        "message": "reconnect_max_seconds 必须在 1~30（需求硬上限 30 秒）",
+        "details": {}
+      },
+      "request_id": "c7d9bce8ef5743aa9ecb0949640271f4"
+    },
+    "expected_status": 400,
+    "pass": true
+  },
+  {
+    "case": "负例 旧键 allow_from → 400",
+    "request": {
+      "method": "PATCH",
+      "path": "/channels/dbf2b2a5-118b-4fe9-837d-474f582e2d46",
+      "body": {
+        "settings": {
+          "allow_from": [
+            "x"
+          ]
+        }
+      }
+    },
+    "response_status": 400,
+    "response": {
+      "error": {
+        "code": "INVALID_CHANNEL_SETTING",
+        "message": "未知设置: ['allow_from']",
+        "details": {}
+      },
+      "request_id": "0555f6c25b044b579a3657b0b8fc325c"
+    },
+    "expected_status": 400,
+    "pass": true
+  },
+  {
+    "case": "负例 long_connection_url http → 400",
+    "request": {
+      "method": "PATCH",
+      "path": "/channels/dbf2b2a5-118b-4fe9-837d-474f582e2d46",
+      "body": {
+        "settings": {
+          "long_connection_url": "http://x/ws"
+        }
+      }
+    },
+    "response_status": 400,
+    "response": {
+      "error": {
+        "code": "INVALID_URL",
+        "message": "channel endpoint 必须是 ws/wss URL",
+        "details": {}
+      },
+      "request_id": "fe5fa286b28c45ddadd677ec8026706c"
+    },
+    "expected_status": 400,
+    "pass": true
+  },
+  {
+    "case": "回读通道详情",
+    "request": {
+      "method": "GET",
+      "path": "/channels/dbf2b2a5-118b-4fe9-837d-474f582e2d46",
+      "body": null
+    },
+    "response_status": 200,
+    "response": {
+      "data": {
+        "id": "dbf2b2a5-118b-4fe9-837d-474f582e2d46",
+        "name": "R1取证-企微通道-1795246316",
+        "channel_type": "wecom",
+        "settings": {
+          "bot_id": "bot-r1-evidence",
+          "secret_env": "FA_WECOM_BOT_SECRET",
+          "long_connection_url": "ws://127.0.0.1:8091/ws",
+          "outbound_url": "http://127.0.0.1:8090/v1",
+          "allowed_users": [
+            "zhang.san",
+            "wang.wu"
+          ],
+          "allowed_groups": [
+            "finance-group-01"
+          ],
+          "require_mention": true,
+          "ack_message": "已收到，马上处理",
+          "max_segment_chars": 2048,
+          "write_approval_required": true,
+          "dedupe_ttl_seconds": 300,
+          "reconnect_max_seconds": 30.0,
+          "heartbeat_seconds": 15.0
+        },
+        "secret_ref_id": null,
+        "secret_configured": false,
+        "created_at": "2026-11-21T07:31:56.197187Z",
+        "updated_at": "2026-11-21T07:31:56.227953Z"
+      },
+      "request_id": "dd63b816c8544cbdb275bae5224f18a1"
+    },
+    "expected_status": 200,
+    "pass": true
+  }
+]

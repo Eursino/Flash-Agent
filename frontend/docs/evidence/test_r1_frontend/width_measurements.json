@@ -1,0 +1,38 @@
+{
+ "channels_1024x768": {
+  "viewport": 1024,
+  "docScrollWidth": 1024,
+  "docClientWidth": 1024,
+  "bodyScrollWidth": 1024,
+  "mainScrollWidth": 794,
+  "mainClientWidth": 794,
+  "horizontalOverflow": false
+ },
+ "channels_1280x720": {
+  "viewport": 1280,
+  "docScrollWidth": 1280,
+  "docClientWidth": 1280,
+  "bodyScrollWidth": 1280,
+  "mainScrollWidth": 1050,
+  "mainClientWidth": 1050,
+  "horizontalOverflow": false
+ },
+ "channels_1440x900": {
+  "viewport": 1440,
+  "docScrollWidth": 1440,
+  "docClientWidth": 1440,
+  "bodyScrollWidth": 1440,
+  "mainScrollWidth": 1210,
+  "mainClientWidth": 1210,
+  "horizontalOverflow": false
+ },
+ "providers_1024x768": {
+  "viewport": 1024,
+  "docScrollWidth": 1024,
+  "docClientWidth": 1024,
+  "bodyScrollWidth": 1024,
+  "mainScrollWidth": 794,
+  "mainClientWidth": 794,
+  "horizontalOverflow": false
+ }
+}

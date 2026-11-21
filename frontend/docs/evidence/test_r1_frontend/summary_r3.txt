@@ -1,0 +1,3 @@
+build EXIT=0
+vitest EXIT=0
+lint EXIT=0
