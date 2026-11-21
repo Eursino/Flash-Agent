@@ -1,0 +1,45 @@
+/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+PASS runtime._channel_command 已装配 :: {}
+PASS fail-closed：写任务挂起为 approval_required :: {"status": "approval_required", "id": "c595d8a8-a648-4b12-befe-a25465bb62c5"}
+PASS write_approval_required=false 行为不变（无审批项且直接执行） :: {"status": "replied", "count": 0}
+PASS runtime 拒绝空 approval_id :: {"ok": false, "error_code": "APPROVAL_ID_REQUIRED", "action": "approve"}
+PASS runtime approvals 返回 items/count 且含派生 status :: {"count": 3, "statuses": ["pending", "pending", "pending"]}
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+PASS 未认证 GET approvals → 401 :: {"http": 401, "body": {"error": {"code": "UNAUTHENTICATED", "message": "未登录或会话已失效", "details": {}}, "request_id": "0fde8db9bc31496b9c57ac6869576725"}}
+PASS viewer(channels:read) 可见 pending 列表 :: {"http": 200, "total": 3, "statuses": ["pending", "pending", "pending"], "raw": null}
+PASS viewer 决策 → 403（缺 channels:write） :: {"http": 403, "body": {"error": {"code": "FORBIDDEN", "message": "需要全局范围权限: channels:write", "details": {}}, "request_id": "cb4f79d59afa4f5fbc9062f97bacd194"}}
+PASS admin 无 CSRF → 403 CSRF_INVALID :: {"http": 403, "body": {"error": {"code": "CSRF_INVALID", "message": "CSRF 校验失败", "details": {}}, "request_id": "f5589d3f273f4601aaa3ea259247e274"}}
+PASS CSRF 拦截后未执行 :: {"runner_calls": 1, "note": "仅 free 通道一次"}
+PASS 批准 pending → 200 executed :: {"http": 200, "status": "executed", "executed": true, "msg": "审批通过，任务已执行（只执行一次）"}
+PASS 批准只执行一次（runner 调用 +1） :: {"delta": 1}
+PASS decided_by 取登录用户名（body 冒名被忽略） :: {"decided_by": "admin"}
+PASS 列表派生状态 executed 优先于 approved :: {"e6086c8d-2bab-48e9-98ca-5629cb42a167": "pending", "8b267070-3ae8-41cc-b1b6-8b924dc02c0b": "pending", "c595d8a8-a648-4b12-befe-a25465bb62c5": "executed"}
+PASS 重复批准 → 200 already_executed 且不再执行 :: {"http": 200, "status": "already_executed", "delta": 0}
+PASS 已执行项再拒绝 → 409 ALREADY_DECIDED :: {"http": 409, "body": {"error": {"code": "ALREADY_DECIDED", "message": "该审批已被决策，本次未改变状态", "details": {"ok": true, "action": "approve", "approval_id": "c595d8a8-a648-4b12-befe-a25465bb62c5", "status": "already_decided", "executed": true, "runtime_id": "rt-review", "channel_name": "wecom-review", "approval": {"id": "c595d8a8-a648-4b12-befe-a25465bb62c5", "status": "executed", "executed": true, "user
+PASS 拒绝 pending → 200 rejected（无执行） :: {"http": 200, "status": "rejected"}
+PASS 拒绝后批准 → 409 ALREADY_DECIDED（终态不可翻转） :: {"http": 409, "body": {"error": {"code": "ALREADY_DECIDED", "message": "该审批已被决策，本次未改变状态", "details": {"ok": true, "action": "approve", "approval_id": "8b267070-3ae8-41cc-b1b6-8b924dc02c0b", "status": "already_decided", "executed": false, "runtime_id": "rt-review", "channel_name": "wecom-review", "approval": {"id": "8b267070-3ae8-41cc-b1b6-8b924dc02c0b", "status": "rejected", "executed": false, "us
+PASS 未知 approval_id → 404 APPROVAL_NOT_FOUND :: {"http": 404, "body": {"error": {"code": "APPROVAL_NOT_FOUND", "message": "通道命令失败", "details": {"runtime_id": "rt-review", "action": "approve", "result": {"ok": false, "result": {"status": "not_found", "approval_id": "no-such-approval"}, "error_code": "APPROVAL_NOT_FOUND"}}}, "request_id": "c2b903a5a4bd46fca93b3a306d2b2a91"}}
+PASS 未知 channel → 404 CHANNEL_NOT_FOUND :: {"http": 404, "body": {"error": {"code": "CHANNEL_NOT_FOUND", "message": "Channel 不存在", "details": {}}, "request_id": "56d9bdff67a24a49878a1e7601276a78"}}
+PASS write_approval_required=false 通道列表为空 :: {"http": 200, "data": {"items": [], "total": 0, "page": 1, "page_size": 50, "request_id": "ea3fe601c98a477ea33a9463a4652b01"}}
+PASS 跨通道审批 id → 404（不越权） :: {"http": 404, "body": {"error": {"code": "APPROVAL_NOT_FOUND", "message": "通道命令失败", "details": {"runtime_id": "rt-review", "action": "approve", "result": {"ok": false, "result": {"status": "not_found", "approval_id": "e6086c8d-2bab-48e9-98ca-5629cb42a167"}, "error_code": "APPROVAL_NOT_FOUND"}}}, "request_id": "7bac26afa79c4c438a2e4c72cef1653e"}}
+PASS status=pending 过滤 :: {"total": 1}
+PASS status=rejected 过滤 :: {"total": 1}
+PASS 分页 page_size=2/total=3 :: {"total": 3, "len": 2}
+PASS 非法 status 参数 → 400（项目统一校验错误码） :: {"http": 400, "body": {"error": {"code": "VALIDATION_ERROR", "message": "请求参数校验失败", "details": {"fields": [{"loc": ["query", "status"], "type": "string_pattern_mismatch", "msg": "String should match pattern '^(pending|approved|rejected|executed|failed)$'"}]}}, "request_id": "4f6f0566d019405981af86c269cb5681"}}
+PASS Runtime 离线 GET → 503 CHANNEL_RUNTIME_OFFLINE :: {"http": 503, "body": {"error": {"code": "CHANNEL_RUNTIME_OFFLINE", "message": "Runtime rt-review 控制连接不可用，无法下发通道命令", "details": {}}, "request_id": "d0781c36cbd14f76993feb024fda38ad"}}
+PASS Runtime 离线 POST → 503 且未执行 :: {"http": 503, "body": {"error": {"code": "CHANNEL_RUNTIME_OFFLINE", "message": "Runtime rt-review 控制连接不可用，无法下发通道命令", "details": {}}, "request_id": "2ccf08e6939e4769b805f7333679ed08"}}
+AUDIT_ROWS_JSON=[{"outcome": "success", "target": "c595d8a8-a648-4b12-befe-a25465bb62c5", "detail": {"channel_id": "ch-review", "approval_id": "c595d8a8-a648-4b12-befe-a25465bb62c5", "approved": true, "status": "executed", "executed": true, "decided_by": "admin", "runtime_id": "rt-review"}}, {"outcome": "success", "target": "c595d8a8-a648-4b12-befe-a25465bb62c5", "detail": {"channel_id": "ch-review", "approval_id": "c595d8a8-a648-4b12-befe-a25465bb62c5", "approved": true, "status": "already_executed", "executed": true, "decided_by": "admin", "runtime_id": "rt-review"}}, {"outcome": "failure", "target": "c595d8a8-a648-4b12-befe-a25465bb62c5", "detail": {"channel_id": "ch-review", "approval_id": "c595d8a8-a648-4b12-befe-a25465bb62c5", "approved": false, "status": "already_decided", "executed": true, "decided_by": "admin", "runtime_id": "rt-review"}}, {"outcome": "success", "target": "8b267070-3ae8-41cc-b1b6-8b924dc02c0b", "detail": {"channel_id": "ch-review", "approval_id": "8b267070-3ae8-41cc-b1b6-8b924dc02c0b", "approved": false, "status": "rejected", "executed": false, "decided_by": "admin", "runtime_id": "rt-review"}}, {"outcome": "failure", "target": "8b267070-3ae8-41cc-b1b6-8b924dc02c0b", "detail": {"channel_id": "ch-review", "approval_id": "8b267070-3ae8-41cc-b1b6-8b924dc02c0b", "approved": true, "status": "already_decided", "executed": false, "decided_by": "admin", "runtime_id": "rt-review"}}, {"outcome": "failure", "target": "no-such-approval", "detail": {"channel_id": "ch-review", "approval_id": "no-such-approval", "approved": true, "error_code": "APPROVAL_NOT_FOUND", "decided_by": "admin"}}, {"outcome": "failure", "target": "e6086c8d-2bab-48e9-98ca-5629cb42a167", "detail": {"channel_id": "ch-free", "approval_id": "e6086c8d-2bab-48e9-98ca-5629cb42a167", "approved": true, "error_code": "APPROVAL_NOT_FOUND", "decided_by": "admin"}}, {"outcome": "failure", "target": "e6086c8d-2bab-48e9-98ca-5629cb42a167", "detail": {"channel_id": "ch-review", "approval_id": "e6086c8d-2bab-48e9-98ca-5629cb42a167", "approved": true, "error_code": "CHANNEL_RUNTIME_OFFLINE", "decided_by": "admin"}}]
+PASS 决策写审计 channel.approve（修复后应为 8 条：MINOR-01 补记离线/未映射失败） :: {"count": 8, "outcomes": ["failure", "failure", "failure", "failure", "failure", "success", "success", "success"], "bad": []}
+PASS runtime 终态：executed/rejected/pending 各归位，决策人=admin :: {"c595d8a8-a648-4b12-befe-a25465bb62c5": ["executed", true, "admin"], "8b267070-3ae8-41cc-b1b6-8b924dc02c0b": ["rejected", false, "admin"], "e6086c8d-2bab-48e9-98ca-5629cb42a167": ["pending", false, null]}
+PASS 审批落盘与内存一致（重启后可恢复） :: {"8b267070-3ae8-41cc-b1b6-8b924dc02c0b": ["rejected", false], "c595d8a8-a648-4b12-befe-a25465bb62c5": ["approved", true], "e6086c8d-2bab-48e9-98ca-5629cb42a167": ["pending", false]}
+PASS runner 总计执行 = 2（free 直接执行一次 + 批准一次） :: {"calls": [{"session_key": "rt-review|wecom|ZhuJun|dm:ZhuJun", "text": "新建一个测试任务：FREE-WRITE"}, {"session_key": "rt-review|wecom|ZhuJun|dm:ZhuJun", "text": "新建一个测试任务：R2-WRITE-A"}]}
+
+TOTAL=32 FAILED=0

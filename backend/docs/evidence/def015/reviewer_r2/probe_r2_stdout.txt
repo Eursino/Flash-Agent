@@ -1,0 +1,29 @@
+PASS runtime._channel_command 已装配 :: {}
+PASS A1 runner 异常如实冒泡（保留 NACK→502 语义） :: {"raised": "RuntimeError: runner 临时故障"}
+PASS A2 失败后 claim 已释放（claimed=False） :: {"status": "approved", "executed": false, "claimed": false, "failed": true}
+PASS A3 失败后标记 failed=True 且未执行 :: {"status": "approved", "executed": false, "claimed": false, "failed": true}
+PASS A4 派生状态如实 failed（不再报 approved/in_progress） :: {"listed": "failed"}
+PASS A5 落盘持久化（重载后 claimed=False/failed=True） :: {"status": "approved", "executed": false, "claimed": false, "failed": true}
+PASS A6 对外 payload 不泄漏 failed_error :: {}
+PASS A7 重试不再 in_progress，直接 executed :: {"ok": true, "result": {"status": "executed", "approval_id": "a7cc59c8-98cc-4529-ac82-9cfd42e921e6", "item": {"id": "a7cc59c8-98cc-4529-ac82-9cfd42e921e6", "status": "executed", "executed": true, "user_id": "ZhuJun", "chat_type": "single", "chat_id": "", "msg_id": "m-a1", "text": "新建一个测试任务：X", "session_key": "rt-r2|wecom|ZhuJun|dm:ZhuJun", "created_at": "2026-11-21T18:23:33.301499Z", "decided_at":
+PASS A8 业务写仅执行一次 :: {"writes": 1}
+PASS A9 成功后 failed 清除、executed 落盘 :: {"status": "approved", "executed": true, "claimed": true, "failed": false}
+PASS A10 成功后派生状态 executed，列表可见 :: {"listed": "executed"}
+PASS A11 重放仍 already_executed 且不重复执行 :: {"status": "already_executed", "writes": 1}
+PASS B1 no_runner 返回可重试错误码（APPROVAL_RUNNER_UNAVAILABLE） :: {"ok": false, "result": {"status": "no_runner", "approval_id": "14cb9097-2fb1-419b-b7cb-3b7d418c714f", "item": {"id": "14cb9097-2fb1-419b-b7cb-3b7d418c714f", "status": "failed", "executed": false, "user_id": "ZhuJun", "chat_type": "single", "chat_id": "", "msg_id": "m-b1", "text": "新建一个测试任务：X", "session_key": "rt-r2|wecom|ZhuJun|dm:ZhuJun", "created_at": "2026-11-21T18:23:33.319999Z", "decided_at"
+PASS B2 no_runner 后 claim 已释放且状态 failed :: {"store": {"status": "approved", "executed": false, "claimed": false, "failed": true}, "item_status": "failed"}
+PASS B3 no_runner 落盘可恢复（重载 claimed=False） :: {"status": "approved", "executed": false, "claimed": false, "failed": true}
+PASS B4 接入 runner 后重试成功 executed（不再永久 409） :: {"ok": true, "result": {"status": "executed", "approval_id": "14cb9097-2fb1-419b-b7cb-3b7d418c714f", "item": {"id": "14cb9097-2fb1-419b-b7cb-3b7d418c714f", "status": "executed", "executed": true, "user_id": "ZhuJun", "chat_type": "single", "chat_id": "", "msg_id": "m-b1", "text": "新建一个测试任务：X", "session_key": "rt-r2|wecom|ZhuJun|dm:ZhuJun", "created_at": "2026-11-21T18:23:33.319999Z", "decided_at":
+PASS C1 连续三次 runner 失败，claim 每次都释放 :: {"claimed_after_each": [false, false, false]}
+PASS C2 连续失败后仍能成功执行一次 :: {"ok": true, "result": {"status": "executed", "approval_id": "8260d89b-d0bb-4017-9616-6b3474063096", "item": {"id": "8260d89b-d0bb-4017-9616-6b3474063096", "status": "executed", "executed": true, "user_id": "ZhuJun", "chat_type": "single", "chat_id": "", "msg_id": "m-c1", "text": "新建一个测试任务：X", "session_key": "rt-r2|wecom|ZhuJun|dm:ZhuJun", "created_at": "2026-11-21T18:23:33.338442Z", "decided_at":
+PASS D1 3 个并发批准只执行一次（原子 claim 未弱化） :: {"statuses": ["executed", "in_progress", "in_progress"], "writes": 1}
+PASS D2 并发后存储 executed=True/claimed=True :: {"status": "approved", "executed": true, "claimed": true, "failed": false}
+PASS E1 首次失败后 claim 释放 :: {"status": "approved", "executed": false, "claimed": false, "failed": true}
+PASS E2 失败后 2 个并发重试只执行一次（不引入双重执行） :: {"statuses": ["executed", "in_progress"], "writes": 1}
+PASS F1 failed 项再拒绝如实返回 already_decided（不谎报 rejected） :: {"ok": true, "result": {"status": "already_decided", "approval_id": "1db547f8-ba6b-4656-9be5-df22ff733914", "item": {"id": "1db547f8-ba6b-4656-9be5-df22ff733914", "status": "failed", "executed": false, "user_id": "ZhuJun", "chat_type": "single", "chat_id": "", "msg_id": "m-f1", "text": "新建一个测试任务：X", "session_key": "rt-r2|wecom|ZhuJun|dm:ZhuJun", "created_at": "2026-11-21T18:23:34.096394Z", "decide
+PASS F2 failed 项仍可再批准（未被拒绝动作破坏） :: {"status": "approved", "executed": false, "claimed": false, "failed": true}
+PASS G1 写任务必须先审批、不预执行（fail-closed） :: {"status": "approval_required", "writes": 0}
+PASS G2 非写任务仍直接执行（不误拦） :: {"status": "replied", "writes": 1}
+
+TOTAL 26 checks, PASS 26, FAIL 0
+RESULT: PASS
