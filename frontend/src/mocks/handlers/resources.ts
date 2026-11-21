@@ -11,6 +11,7 @@
 import { http } from 'msw'
 import type {
   GroupCanaryRequest,
+  Channel,
   ChannelInput,
   ConfigBody,
   CreateArtifactRequest,
@@ -47,12 +48,15 @@ import {
   normalizeChannelSettings,
   resolveChannelRuntimeScope,
 } from '@/utils/channelContract'
-import { hasRuntimeScope } from '@/utils/permissions'
+import { hasGlobalPermission, hasRuntimeScope } from '@/utils/permissions'
 import { registerEnrollmentToken } from './device'
 import { API, auditFailure, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import {
+  approvalDerivedStatus,
+  approvalOut,
   artifacts,
   canaries,
+  channelApprovals,
   channels,
   configVersions,
   mcpServers,
@@ -182,6 +186,120 @@ function validateChannelPydantic(body: Partial<ChannelInput>, patch: boolean): R
     fields.push({ loc: ['body', 'settings'], type: 'dict_type', msg: 'Input should be a valid dictionary' })
   if (fields.length) return fail(400, 'VALIDATION_ERROR', '请求参数校验失败', { fields: fields.slice(0, 20) })
   return null
+}
+
+// --- DEF-015 写审批镜像（console/api/routes/resources.py + runtime/channels/wecom.py） ---
+
+/** GET approvals 的 status Query pattern（与契约同源） */
+const APPROVAL_STATUS_PATTERN = /^(pending|approved|rejected|executed|failed)$/
+
+/** 决策结果文案逐字镜像后端 _APPROVE_MESSAGES */
+const APPROVE_MESSAGES: Record<string, string> = {
+  executed: '审批通过，任务已执行（只执行一次）',
+  rejected: '已拒绝该写任务，未执行业务写',
+  already_executed: '该审批此前已执行，本次未重复执行',
+  already_decided: '该审批已被决策，本次未改变状态',
+  in_progress: '该审批正在执行中，本次未重复执行',
+}
+
+/** 镜像 _resolve_channel_runtime：显式 runtime_id > 通道归属 > 第一个在线 Runtime。
+ *  返回目标 Runtime 或错误 Response（404/409 文案逐字镜像）。 */
+function resolveApprovalRuntime(channel: Channel, requested: string | null) {
+  if (requested) {
+    const rt = runtimes.find((r) => r.id === requested)
+    if (!rt) return fail(404, 'RUNTIME_NOT_FOUND', 'Runtime 不存在')
+    if (channel.runtime_id && channel.runtime_id !== requested)
+      return fail(409, 'CHANNEL_RUNTIME_MISMATCH',
+        `通道归属 Runtime ${channel.runtime_id}，与指定的 ${requested} 不一致`)
+    return rt
+  }
+  if (channel.runtime_id) {
+    const rt = runtimes.find((r) => r.id === channel.runtime_id)
+    if (!rt)
+      return fail(409, 'CHANNEL_RUNTIME_NOT_FOUND',
+        `通道归属的 Runtime ${channel.runtime_id} 不存在，请先修正通道归属`)
+    return rt
+  }
+  const sorted = [...runtimes].sort((a, b) => a.created_at.localeCompare(b.created_at))
+  const rt = sorted.find((r) => r.status === 'online' || r.status === 'degraded') ?? sorted[0]
+  if (!rt) return fail(409, 'CHANNEL_RUNTIME_NOT_FOUND', '没有可下发通道命令的 Runtime')
+  return rt
+}
+
+/** 镜像 hub.is_online 检查：非 online/degraded → 503 CHANNEL_RUNTIME_OFFLINE（文案逐字）。 */
+function approvalOfflineGuard(rt: { id: string; status: string }): Response | null {
+  if (rt.status !== 'online' && rt.status !== 'degraded')
+    return fail(503, 'CHANNEL_RUNTIME_OFFLINE', `Runtime ${rt.id} 控制连接不可用，无法下发通道命令`)
+  return null
+}
+
+/** 镜像 GET approvals 的 FastAPI Query 校验（先于 handler：status pattern / page ge=1 /
+ *  page_size 1~100 默认 50）→ 400 VALIDATION_ERROR，fields 形状与实机一致。 */
+function validateApprovalsQuery(url: URL): { pageNo: number; pageSize: number; status: string | null } | Response {
+  const fields: { loc: (string | number)[]; type: string; msg: string }[] = []
+  const status = url.searchParams.get('status')
+  if (status !== null && !APPROVAL_STATUS_PATTERN.test(status))
+    fields.push({
+      loc: ['query', 'status'], type: 'string_pattern_mismatch',
+      msg: `String should match pattern '${APPROVAL_STATUS_PATTERN.source}'`,
+    })
+  const intQuery = (key: string, fallback: number, ge: number, le?: number): number => {
+    const raw = url.searchParams.get(key)
+    const value = raw === null ? fallback : Number(raw)
+    if (!Number.isInteger(value)) {
+      fields.push({ loc: ['query', key], type: 'int_parsing', msg: 'Input should be a valid integer, unable to parse string as an integer' })
+      return fallback
+    }
+    if (value < ge)
+      fields.push({ loc: ['query', key], type: 'greater_than_equal', msg: `Input should be greater than or equal to ${ge}` })
+    if (le !== undefined && value > le)
+      fields.push({ loc: ['query', key], type: 'less_than_equal', msg: `Input should be less than or equal to ${le}` })
+    return value
+  }
+  const pageNo = intQuery('page', 1, 1)
+  const pageSize = intQuery('page_size', 50, 1, 100)
+  if (fields.length) return fail(400, 'VALIDATION_ERROR', '请求参数校验失败', { fields })
+  return { pageNo, pageSize, status }
+}
+
+/** 镜像 ChannelApproveRequest pydantic 校验（先于 require_global/channel 查找）：
+ *  approval_id 1~64 + 空白串 value_error（MINOR-04，strip 后下发）；approved 必填 bool；
+ *  decided_by 可空 ≤128（服务端不采信）；timeout_seconds 1~600 默认 60。 */
+function validateApproveBody(raw: unknown): { approvalId: string; approved: boolean; timeoutSeconds: number } | Response {
+  const fields: { loc: (string | number)[]; type: string; msg: string }[] = []
+  const body = (raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw))
+    fields.push({ loc: ['body'], type: 'dict_type', msg: 'Input should be a valid dictionary' })
+  // approval_id：Field 约束先于 field_validator（pydantic v2 顺序）
+  const aid = body.approval_id
+  let approvalId = ''
+  if (aid === undefined) fields.push({ loc: ['body', 'approval_id'], type: 'missing', msg: 'Field required' })
+  else if (typeof aid !== 'string') fields.push({ loc: ['body', 'approval_id'], type: 'string_type', msg: 'Input should be a valid string' })
+  else if (aid.length < 1) fields.push({ loc: ['body', 'approval_id'], type: 'string_too_short', msg: 'String should have at least 1 character' })
+  else if (aid.length > 64) fields.push({ loc: ['body', 'approval_id'], type: 'string_too_long', msg: 'String should have at most 64 characters' })
+  else if (!aid.trim()) fields.push({ loc: ['body', 'approval_id'], type: 'value_error', msg: 'Value error, approval_id 不能为空白字符串' })
+  else approvalId = aid.trim()
+  // approved：必填 bool（JSON 模式不做字符串强转）
+  const approved = body.approved
+  if (approved === undefined) fields.push({ loc: ['body', 'approved'], type: 'missing', msg: 'Field required' })
+  else if (typeof approved !== 'boolean') fields.push({ loc: ['body', 'approved'], type: 'bool_type', msg: 'Input should be a valid boolean' })
+  // decided_by：可选 str|null ≤128
+  const db = body.decided_by
+  if (db !== undefined && db !== null) {
+    if (typeof db !== 'string') fields.push({ loc: ['body', 'decided_by'], type: 'string_type', msg: 'Input should be a valid string' })
+    else if (db.length > 128) fields.push({ loc: ['body', 'decided_by'], type: 'string_too_long', msg: 'String should have at most 128 characters' })
+  }
+  // timeout_seconds：float ge=1 le=600 默认 60
+  const ts = body.timeout_seconds
+  let timeoutSeconds = 60
+  if (ts !== undefined) {
+    if (typeof ts !== 'number' || Number.isNaN(ts)) fields.push({ loc: ['body', 'timeout_seconds'], type: 'float_type', msg: 'Input should be a valid number' })
+    else if (ts < 1) fields.push({ loc: ['body', 'timeout_seconds'], type: 'greater_than_equal', msg: 'Input should be greater than or equal to 1' })
+    else if (ts > 600) fields.push({ loc: ['body', 'timeout_seconds'], type: 'less_than_equal', msg: 'Input should be less than or equal to 600' })
+    else timeoutSeconds = ts
+  }
+  if (fields.length) return fail(400, 'VALIDATION_ERROR', '请求参数校验失败', { fields: fields.slice(0, 20) })
+  return { approvalId, approved: approved as boolean, timeoutSeconds }
 }
 
 export const resourceHandlers = [
@@ -1075,6 +1193,132 @@ export const resourceHandlers = [
     channels.splice(idx, 1)
     auditSuccess(ctx, 'channel.delete', 'channel', c.id, {}, c.name)
     return ok({ ok: true }, ctx.requestId)
+  })),
+
+  // --- DEF-015 写审批控制面（WC-006）：列表 + 批准/拒绝 ------------------------------
+  // 镜像 console/api/routes/resources.py channel_approvals：channels:read（scope 即可）；
+  // Query 校验先于 channel 查找；Runtime 离线 503；派生状态过滤 + reverse（最新在前）；
+  // 平铺 PageEnvelope，page_size 默认 50（与后端 Query 默认一致）。
+  http.get(`${API}/channels/:id/approvals`, guarded('channels:read', async ({ requestId }, { params, request }) => {
+    const url = new URL(request.url)
+    const query = validateApprovalsQuery(url)
+    if (query instanceof Response) return query
+    const c = channels.find((x) => x.id === params.id)
+    if (!c) return fail(404, 'CHANNEL_NOT_FOUND', 'Channel 不存在')
+    const target = resolveApprovalRuntime(c, url.searchParams.get('runtime_id'))
+    if (target instanceof Response) return target
+    const offline = approvalOfflineGuard(target)
+    if (offline) return offline
+    // 镜像 _approval_items：按派生状态过滤后 reverse（Console 先看待办）
+    let items = channelApprovals.filter((a) => a.channel_id === c.id).map(approvalOut)
+    if (query.status) items = items.filter((a) => a.status === query.status)
+    items.reverse()
+    const total = items.length
+    const window = items.slice((query.pageNo - 1) * query.pageSize, query.pageNo * query.pageSize)
+    return okPage({ items: window, total, page: query.pageNo, page_size: query.pageSize }, requestId)
+  })),
+
+  // 镜像 channel_approve：require_global(channels:write)（403 文案逐字）；body pydantic
+  // 校验先于权限/查找；decided_by 取登录用户名（body 不采信）；状态机镜像 Runtime
+  // ApprovalStore（decide 仅 pending 生效 / claim 原子领取 / executed 幂等重放 /
+  // failed 可重试）；409 details 携带完整 body；成功/失败均审计 channel.approve。
+  // mock runner 恒成功：failed 种子项镜像「执行失败已释放 claim」的落盘形态，再次批准
+  // 即重试成功（MAJOR-01 修复语义）；runner 崩溃/no_runner 的活体失败路径由真实后端探针覆盖。
+  http.post(`${API}/channels/:id/approve`, guarded('channels:write', async (ctx, { params, request }) => {
+    let raw: unknown
+    try {
+      raw = await request.json()
+    } catch {
+      raw = null
+    }
+    const parsed = validateApproveBody(raw)
+    if (parsed instanceof Response) return parsed
+    if (!hasGlobalPermission(ctx.user.grants, 'channels:write'))
+      return fail(403, 'FORBIDDEN', '需要全局范围权限: channels:write')
+    const c = channels.find((x) => x.id === params.id)
+    if (!c) return fail(404, 'CHANNEL_NOT_FOUND', 'Channel 不存在')
+    const url = new URL(request.url)
+    const target = resolveApprovalRuntime(c, url.searchParams.get('runtime_id'))
+    if (target instanceof Response) return target
+    const offline = approvalOfflineGuard(target)
+    if (offline) return offline
+    const decidedBy = ctx.user.username
+    const auditDetail = {
+      channel_id: c.id, approval_id: parsed.approvalId,
+      approved: parsed.approved, decided_by: decidedBy,
+    }
+    // Runtime 侧决策（镜像 wecom.approve + ApprovalStore.decide/claim/mark_executed）
+    const item = channelApprovals.find((a) => a.channel_id === c.id && a.id === parsed.approvalId)
+    if (!item) {
+      // _dispatch_channel_command：runtime 失败无 message → 兜底「通道命令失败」；
+      // _APPROVE_ERROR_STATUS 映射 APPROVAL_NOT_FOUND → 404；MINOR-01 失败留痕
+      const result = { ok: false, error_code: 'APPROVAL_NOT_FOUND', action: 'approve' }
+      auditFailure(ctx, 'channel.approve', 'channel_approval', parsed.approvalId,
+        { ...auditDetail, runtime_id: target.id, error_code: 'APPROVAL_NOT_FOUND' })
+      return fail(404, 'APPROVAL_NOT_FOUND', '通道命令失败',
+        { runtime_id: target.id, action: 'approve', result })
+    }
+    let statusValue: string
+    let delivery: Record<string, unknown> | null = null
+    if (!parsed.approved) {
+      // 拒绝只对派生 pending 生效；failed/executed/rejected 再拒绝 → already_decided
+      if (approvalDerivedStatus(item) !== 'pending') {
+        statusValue = 'already_decided'
+      } else {
+        item.status = 'rejected'
+        item.decided_at = nowIso()
+        item.decided_by = decidedBy
+        statusValue = 'rejected'
+      }
+    } else {
+      // decide：仅 pending → approved（终态不可翻转）
+      if (item.status === 'pending') {
+        item.status = 'approved'
+        item.decided_at = nowIso()
+        item.decided_by = decidedBy
+      }
+      // claim：executed/claimed/非 approved 一律领取失败
+      if (item.executed || item.claimed || item.status !== 'approved') {
+        statusValue = item.status !== 'approved' ? 'already_decided'
+          : item.executed ? 'already_executed' : 'in_progress'
+      } else {
+        item.claimed = true
+        // mock runner 成功路径：mark_executed（executed=true、failed 清除、result 落盘）
+        const reply = `已执行写任务：${item.text}`
+        item.executed = true
+        item.failed = false
+        item.failed_error = null
+        item.result = { status: 'executed', reply, segments: [reply] }
+        statusValue = 'executed'
+        // manager.approve 执行成功后经 send 投递（delivery 镜像投递结果）
+        delivery = {
+          ok: true, action: 'send', chat_type: item.chat_type,
+          chat_id: item.chat_id, user_id: item.user_id, segments: [reply],
+        }
+      }
+    }
+    const approval = approvalOut(item)
+    const body = {
+      ok: true,
+      action: 'approve',
+      approval_id: parsed.approvalId,
+      status: statusValue,
+      executed: statusValue === 'executed' || approval.executed,
+      runtime_id: target.id,
+      channel_name: c.name,
+      approval,
+      delivery,
+      message: APPROVE_MESSAGES[statusValue] ?? '',
+    }
+    const httpStatus = statusValue === 'already_decided' || statusValue === 'in_progress' ? 409 : 200
+    const detail = { ...auditDetail, runtime_id: target.id, status: statusValue, executed: body.executed }
+    if (httpStatus === 200) auditSuccess(ctx, 'channel.approve', 'channel_approval', parsed.approvalId, detail)
+    else auditFailure(ctx, 'channel.approve', 'channel_approval', parsed.approvalId, detail)
+    if (httpStatus === 409) {
+      const code = statusValue === 'already_decided' ? 'ALREADY_DECIDED' : 'APPROVAL_IN_PROGRESS'
+      return fail(409, code, body.message, body)
+    }
+    return ok(body, ctx.requestId)
   })),
 
   // --- Secrets（值只写不读回，B-06） ---------------------------------------------------

@@ -11,6 +11,7 @@ import type {
   Backup,
   Canary,
   Channel,
+  ChannelApproval,
   ConfigBody,
   ConfigTemplate,
   ConfigVersion,
@@ -452,7 +453,111 @@ export const channels: Channel[] = [
     runtime_id: null,
     created_at: hoursAgo(24 * 6), updated_at: hoursAgo(20),
   },
+  {
+    // DEF-015：Runtime 离线镜像通道——approvals/approve 均应 503 CHANNEL_RUNTIME_OFFLINE
+    id: 'chan-wecom-offline', name: '企微客服机器人（Mock·Runtime离线）', channel_type: 'wecom',
+    settings: {
+      bot_id: 'mock-bot-support', app_id: '', agent_id: '',
+      long_connection_url: 'ws://mock-wecom:8092/ws', outbound_url: '',
+      secret_env: 'FA_WECOM_SUPPORT_SECRET',
+      allowed_users: [], allowed_groups: [],
+      require_mention: false, ack_message: '', max_segment_chars: 1200,
+      write_approval_required: true, dedupe_ttl_seconds: 300, reconnect_max_seconds: 30, heartbeat_seconds: 15,
+    },
+    secret_configured: false, secret_ref_id: null,
+    runtime_id: 'rt-sup-02', // 种子状态 offline → 控制面离线语义
+    created_at: hoursAgo(24 * 4), updated_at: hoursAgo(3),
+  },
 ]
+
+// ---------------------------------------------------------------------------
+// 写审批（DEF-015 / WC-006）——镜像 Runtime ApprovalStore 状态机
+// ---------------------------------------------------------------------------
+
+/** 存储形态镜像 runtime/channels/wecom.py ApprovalStore：status 为存储状态
+ * （pending/approved/rejected），executed/failed/claimed 为执行标记；
+ * 对外 status 由 approvalDerivedStatus 派生（executed > failed > 存储状态）。 */
+export interface MockChannelApproval {
+  id: string
+  channel_id: string
+  status: 'pending' | 'approved' | 'rejected'
+  executed: boolean
+  claimed: boolean
+  failed: boolean
+  failed_error: string | null
+  user_id: string
+  chat_id: string
+  chat_type: 'single' | 'group'
+  text: string
+  msg_id: string
+  session_key: string
+  created_at: string
+  decided_at: string | null
+  decided_by: string | null
+  result: Record<string, unknown> | null
+}
+
+const mkApproval = (
+  id: string, channelId: string, text: string, ageMin: number,
+  extra: Partial<MockChannelApproval> = {},
+): MockChannelApproval => ({
+  id, channel_id: channelId, status: 'pending', executed: false, claimed: false,
+  failed: false, failed_error: null,
+  user_id: 'zhang.san', chat_id: 'finance-group-01', chat_type: 'group',
+  text, msg_id: `msg-${id}`, session_key: `wecom:${channelId}:finance-group-01`,
+  created_at: minutesAgo(ageMin), decided_at: null, decided_by: null, result: null,
+  ...extra,
+})
+
+export const channelApprovals: MockChannelApproval[] = [
+  // chan-wecom（rt-fin-01 online）：五态种子，最新在前由 handler reverse 保证
+  mkApproval('apr-wecom-001', 'chan-wecom', '帮我把本月报销汇总提交给财务共享中心', 42),
+  mkApproval('apr-wecom-002', 'chan-wecom', '删除测试发票记录 INV-2026-0001', 95),
+  mkApproval('apr-wecom-003', 'chan-wecom', '把季度报表发送到管理群', 24 * 60, {
+    status: 'approved', executed: true, decided_at: minutesAgo(24 * 60 - 5), decided_by: 'admin',
+    result: { status: 'executed', reply: '已将季度报表发送到管理群。', segments: ['已将季度报表发送到管理群。'] },
+  }),
+  mkApproval('apr-wecom-004', 'chan-wecom', '修改供应商付款账户信息', 24 * 30, {
+    status: 'rejected', decided_at: minutesAgo(24 * 30 - 8), decided_by: 'admin',
+  }),
+  // MAJOR-01 修复语义镜像：执行失败项 claimed 已释放、failed=true，可再次批准重试
+  mkApproval('apr-wecom-005', 'chan-wecom', '批量导出本月发票明细到共享盘', 180, {
+    status: 'approved', failed: true, failed_error: 'runner_TimeoutError',
+    decided_at: minutesAgo(175), decided_by: 'admin',
+  }),
+  // chan-wecom-offline（rt-sup-02 offline）：列表/批准均应 503
+  mkApproval('apr-offline-001', 'chan-wecom-offline', '更新客户工单状态为已解决', 60, {
+    user_id: 'wang.wu', chat_id: 'support-group-01', chat_type: 'group',
+    session_key: 'wecom:chan-wecom-offline:support-group-01',
+  }),
+]
+
+/** 派生对外状态（逐字镜像 runtime approval_state）：executed > failed > 存储状态。 */
+export function approvalDerivedStatus(item: MockChannelApproval): ChannelApproval['status'] {
+  if (item.executed) return 'executed'
+  if (item.failed) return 'failed'
+  return item.status
+}
+
+/** 对外审批项（镜像 approval_payload：不暴露 claimed/failed_error 内部标记）。 */
+export function approvalOut(item: MockChannelApproval): ChannelApproval {
+  return {
+    id: item.id,
+    channel_id: item.channel_id,
+    status: approvalDerivedStatus(item),
+    executed: item.executed,
+    user_id: item.user_id,
+    chat_id: item.chat_id,
+    chat_type: item.chat_type,
+    text: item.text,
+    msg_id: item.msg_id,
+    session_key: item.session_key,
+    created_at: item.created_at,
+    decided_at: item.decided_at,
+    decided_by: item.decided_by,
+    result: item.result,
+  }
+}
 
 export const secrets: SecretMeta[] = [
   { id: 'sec-provider', name: 'provider-api-key', configured: true, fingerprint: 'sha256:9f2c…mock', algorithm: 'AES-256-GCM', key_version: 3, rotated_at: hoursAgo(24 * 3), value: null, created_at: hoursAgo(24 * 20), updated_at: hoursAgo(24 * 3) },
