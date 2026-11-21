@@ -1,0 +1,47 @@
+/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+PASS 0006 upgrade: fa_channels.runtime_id 存在 | ['id', 'name', 'channel_type', 'settings_json', 'secret_ref_id', 'created_at', 'updated_at', 'runtime_id']
+PASS 0006 upgrade: user_version=6 | 6
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade 0006_channel_runtime_scope -> 0005_artifact_status, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+PASS 0006 downgrade: runtime_id 列已移除 | ['id', 'name', 'channel_type', 'settings_json', 'secret_ref_id', 'created_at', 'updated_at']
+PASS 0006 downgrade: user_version=5 且索引移除 | [5, []]
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+PASS 0006 再次 upgrade: runtime_id 恢复 | ['id', 'name', 'channel_type', 'settings_json', 'secret_ref_id', 'created_at', 'updated_at', 'runtime_id']
+PASS admin 登录 | 200
+PASS 单 Runtime：不传 runtime_id 创建 201 | 201
+PASS 单 Runtime 自动归属 rt-only | rt-only
+PASS 响应只含 secret_ref_id/secret_configured，无密钥字段 | ['channel_type', 'created_at', 'id', 'name', 'runtime_id', 'secret_configured', 'secret_ref_id', 'settings', 'updated_at']
+PASS 多 Runtime 未指定 → 400 CHANNEL_RUNTIME_REQUIRED | [400, {'error': {'code': 'CHANNEL_RUNTIME_REQUIRED', 'message': '存在多个 Runtime，创建通道必须显式指定 runtime_id（同一 bot_id 只允许一个 Runtime 建连）', 'details': {}}, 'request_id': 'd7e01ee4a21c4f13bb403bfe89731d52'}]
+PASS runtime 不存在 → 404 RUNTIME_NOT_FOUND | [404, {'error': {'code': 'RUNTIME_NOT_FOUND', 'message': 'Runtime rt-ghost 不存在', 'details': {}}, 'request_id': '94ee9bc1d33b4bffa4bab3b145a58a0f'}]
+PASS 同 bot_id 跨 Runtime → 409 CHANNEL_BOT_CONFLICT | [409, {'error': {'code': 'CHANNEL_BOT_CONFLICT', 'message': 'bot_id bot-only 已被通道 wecom-only（runtime=rt-only）占用；同一 bot_id 只允许一个 Runtime 建连', 'details': {}}, 'request_id': '46526f2d3f284b8786d9ce69576034e3'}]
+PASS 显式归属 rt-second 创建 201 | 201
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-only/config:effective method=GET
+PASS rt-only 生效配置只含自身通道 | ['wecom-only']
+PASS rt-second 生效配置只含自身通道 | ['wecom-second']
+PASS MINOR-01 heartbeat_seconds=nan → 400 INVALID_CHANNEL_SETTING | [400, 'heartbeat_seconds 必须是数字']
+PASS MINOR-02 http(s) 端点 → 400 且首段为字段名 | [400, 'long_connection_url 必须是 ws/wss URL']
+PASS reconnect_max_seconds=31 → 400 | [400, 'INVALID_CHANNEL_SETTING']
+PASS settings-schema wecom：15 键（13 有效 + 2 deprecated） | [15, 13]
+PASS app_id/agent_id 标记 deprecated | ['agent_id', 'app_id']
+PASS long_connection_url 契约限定 ws/wss | ['ws', 'wss']
+PASS MAX_CHANNELS 与 schema maxItems 同源 | [16, 16]
+PASS 库内通道数=16（=16） | 16
+PASS 第 17 个 → 400 CHANNEL_LIMIT_EXCEEDED | [400, {'error': {'code': 'CHANNEL_LIMIT_EXCEEDED', 'message': '通道数量已达上限 16（与生效配置 channels.maxItems 同源）', 'details': {}}, 'request_id': '926a122bcd22476a8eb55423e613d44c'}]
+PASS 16 通道时 validate_effective_config 合法 | []
+PASS rt-only 生效配置通道数=15（不含 rt-second） | 15
+PASS CONFIG_FETCH 返回期望版本 | 23e50267-be3a-4de8-bec8-d5548e45e7a9
+PASS CONFIG_FETCH body.channels=15（按归属下发） | 15
+PASS 未认证 GET /channels → 401 | 401
+RESULT: {"checks": [{"ok": true, "label": "0006 upgrade: fa_channels.runtime_id 存在", "detail": ["id", "name", "channel_type", "settings_json", "secret_ref_id", "created_at", "updated_at", "runtime_id"]}, {"ok": true, "label": "0006 upgrade: user_version=6", "detail": 6}, {"ok": true, "label": "0006 downgrade: runtime_id 列已移除", "detail": ["id", "name", "channel_type", "settings_json", "secret_ref_id", "created_at", "updated_at"]}, {"ok": true, "label": "0006 downgrade: user_version=5 且索引移除", "detail": [5, []]}, {"ok": true, "label": "0006 再次 upgrade: runtime_id 恢复", "detail": ["id", "name", "channel_type", "settings_json", "secret_ref_id", "created_at", "updated_at", "runtime_id"]}, {"ok": true, "label": "admin 登录", "detail": 200}, {"ok": true, "label": "单 Runtime：不传 runtime_id 创建 201", "detail": 201}, {"ok": true, "label": "单 Runtime 自动归属 rt-only", "detail": "rt-only"}, {"ok": true, "label": "响应只含 secret_ref_id/secret_configured，无密钥字段", "detail": ["channel_type", "created_at", "id", "name", "runtime_id", "secret_configured", "secret_ref_id", "settings", "updated_at"]}, {"ok": true, "label": "多 Runtime 未指定 → 400 CHANNEL_RUNTIME_REQUIRED", "detail": [400, {"error": {"code": "CHANNEL_RUNTIME_REQUIRED", "message": "存在多个 Runtime，创建通道必须显式指定 runtime_id（同一 bot_id 只允许一个 Runtime 建连）", "details": {}}, "request_id": "d7e01ee4a21c4f13bb403bfe89731d52"}]}, {"ok": true, "label": "runtime 不存在 → 404 RUNTIME_NOT_FOUND", "detail": [404, {"error": {"code": "RUNTIME_NOT_FOUND", "message": "Runtime rt-ghost 不存在", "details": {}}, "request_id": "94ee9bc1d33b4bffa4bab3b145a58a0f"}]}, {"ok": true, "label": "同 bot_id 跨 Runtime → 409 CHANNEL_BOT_CONFLICT", "detail": [409, {"error": {"code": "CHANNEL_BOT_CONFLICT", "message": "bot_id bot-only 已被通道 wecom-only（runtime=rt-only）占用；同一 bot_id 只允许一个 Runtime 建连", "details": {}}, "request_id": "46526f2d3f284b8786d9ce69576034e3"}]}, {"ok": true, "label": "显式归属 rt-second 创建 201", "detail": 201}, {"ok": true, "label": "rt-only 生效配置只含自身通道", "detail": ["wecom-only"]}, {"ok": true, "label": "rt-second 生效配置只含自身通道", "detail": ["wecom-second"]}, {"ok": true, "label": "MINOR-01 heartbeat_seconds=nan → 400 INVALID_CHANNEL_SETTING", "detail": [400, "heartbeat_seconds 必须是数字"]}, {"ok": true, "label": "MINOR-02 http(s) 端点 → 400 且首段为字段名", "detail": [400, "long_connection_url 必须是 ws/wss URL"]}, {"ok": true, "label": "reconnect_max_seconds=31 → 400", "detail": [400, "INVALID_CHANNEL_SETTING"]}, {"ok": true, "label": "settings-schema wecom：15 键（13 有效 + 2 deprecated）", "detail": [15, 13]}, {"ok": true, "label": "app_id/agent_id 标记 deprecated", "detail": ["agent_id", "app_id"]}, {"ok": true, "label": "long_connection_url 契约限定 ws/wss", "detail": ["ws", "wss"]}, {"ok": true, "label": "MAX_CHANNELS 与 schema maxItems 同源", "detail": [16, 16]}, {"ok": true, "label": "库内通道数=16（=16）", "detail": 16}, {"ok": true, "label": "第 17 个 → 400 CHANNEL_LIMIT_EXCEEDED", "detail": [400, {"error": {"code": "CHANNEL_LIMIT_EXCEEDED", "message": "通道数量已达上限 16（与生效配置 channels.maxItems 同源）", "details": {}}, "request_id": "926a122bcd22476a8eb55423e613d44c"}]}, {"ok": true, "label": "16 通道时 validate_effective_config 合法", "detail": []}, {"ok": true, "label": "rt-only 生效配置通道数=15（不含 rt-second）", "detail": 15}, {"ok": true, "label": "CONFIG_FETCH 返回期望版本", "detail": "23e50267-be3a-4de8-bec8-d5548e45e7a9"}, {"ok": true, "label": "CONFIG_FETCH body.channels=15（按归属下发）", "detail": 15}, {"ok": true, "label": "未认证 GET /channels → 401", "detail": 401}], "ok": true, "max_channels": 16}

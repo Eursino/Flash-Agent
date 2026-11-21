@@ -1,0 +1,127 @@
+FF.                                                                      [100%]
+=================================== FAILURES ===================================
+________________ test_protocol_frame_sequence_and_header_req_id ________________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_reviewer/cache/scratch/pytest-of-hermes/pytest-23/test_protocol_frame_sequence_a0')
+wecom_server = <tests.test_wecom_runtime_wiring.MockWeComServer object at 0x7fe9e4251400>
+
+    async def test_protocol_frame_sequence_and_header_req_id(tmp_path, wecom_server):
+        """协议帧序列：subscribe（headers.req_id）→ ping → 原 req_id 的 respond。
+    
+        Mock 只接受 ``headers.req_id``：实现若把 req_id 放错位置会在这里被证伪。
+        """
+        transport = WeComBotTransport(
+            wecom_server.ws_url, bot_id="bot-1", secret="dev-secret", heartbeat_seconds=1.0,
+        )
+>       await transport.connect()
+
+tests/test_wecom_runtime_wiring.py:911: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <runtime.channels.transports.WeComBotTransport object at 0x7fe9e33f9d30>
+
+    async def connect(self) -> None:
+        """建立 ws 连接并完成 ``aibot_subscribe`` 鉴权（失败抛 ``AuthenticationError``）。"""
+        self._closed = False
+        self.kicked = False
+        try:
+            self._ws = await ws_connect(
+                self.url,
+                open_timeout=self.open_timeout,
+                # 心跳由本层按协议显式发送（cmd=ping），关闭库内置 ping
+                ping_interval=None,
+                max_size=self.max_size,
+            )
+        except Exception as exc:  # noqa: BLE001 - 连接失败交由上层退避
+            self.last_error = f"{type(exc).__name__}: {str(exc)[:120]}"
+            raise
+        self._pump_task = asyncio.create_task(self._pump(), name="wecom-bot-recv")
+        req_id = generate_req_id(SUBSCRIBE_REQ_PREFIX)
+        future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+        self._pending[req_id] = future
+        try:
+            await self._send_raw(subscribe_frame(self.bot_id, self._secret, req_id=req_id))
+            try:
+                ack = await asyncio.wait_for(future, timeout=self.subscribe_timeout)
+            except asyncio.TimeoutError as exc:
+                raise AuthenticationError("aibot_subscribe 等待 ack 超时") from exc
+        except Exception:
+            await self.close()
+            raise
+        finally:
+            self._pending.pop(req_id, None)
+        code = frame_errcode(ack)
+        if code is not None and code != 0:
+            self.last_error = f"AUTH_ERROR:{code}"
+>           raise AuthenticationError(
+                f"aibot_subscribe 被拒 errcode={code} errmsg={ack.get('errmsg') or ''}",
+                code="AUTHENTICATION_FAILED",
+            )
+E           runtime.channels.wecom_protocol.AuthenticationError: aibot_subscribe 被拒 errcode=40001 errmsg=bot_id and secret required
+
+runtime/channels/transports.py:162: AuthenticationError
+__________________ test_transport_send_message_and_heartbeat ___________________
+
+wecom_server = <tests.test_wecom_runtime_wiring.MockWeComServer object at 0x7fe9e28782d0>
+
+    async def test_transport_send_message_and_heartbeat(wecom_server):
+        transport = WeComBotTransport(
+            wecom_server.ws_url, bot_id="bot-1", secret="", heartbeat_seconds=1.0,
+        )
+>       await transport.connect()
+
+tests/test_wecom_runtime_wiring.py:889: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <runtime.channels.transports.WeComBotTransport object at 0x7fe9e329bed0>
+
+    async def connect(self) -> None:
+        """建立 ws 连接并完成 ``aibot_subscribe`` 鉴权（失败抛 ``AuthenticationError``）。"""
+        self._closed = False
+        self.kicked = False
+        try:
+            self._ws = await ws_connect(
+                self.url,
+                open_timeout=self.open_timeout,
+                # 心跳由本层按协议显式发送（cmd=ping），关闭库内置 ping
+                ping_interval=None,
+                max_size=self.max_size,
+            )
+        except Exception as exc:  # noqa: BLE001 - 连接失败交由上层退避
+            self.last_error = f"{type(exc).__name__}: {str(exc)[:120]}"
+            raise
+        self._pump_task = asyncio.create_task(self._pump(), name="wecom-bot-recv")
+        req_id = generate_req_id(SUBSCRIBE_REQ_PREFIX)
+        future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+        self._pending[req_id] = future
+        try:
+            await self._send_raw(subscribe_frame(self.bot_id, self._secret, req_id=req_id))
+            try:
+                ack = await asyncio.wait_for(future, timeout=self.subscribe_timeout)
+            except asyncio.TimeoutError as exc:
+                raise AuthenticationError("aibot_subscribe 等待 ack 超时") from exc
+        except Exception:
+            await self.close()
+            raise
+        finally:
+            self._pending.pop(req_id, None)
+        code = frame_errcode(ack)
+        if code is not None and code != 0:
+            self.last_error = f"AUTH_ERROR:{code}"
+>           raise AuthenticationError(
+                f"aibot_subscribe 被拒 errcode={code} errmsg={ack.get('errmsg') or ''}",
+                code="AUTHENTICATION_FAILED",
+            )
+E           runtime.channels.wecom_protocol.AuthenticationError: aibot_subscribe 被拒 errcode=40001 errmsg=bot_id and secret required
+
+runtime/channels/transports.py:162: AuthenticationError
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_wecom_runtime_wiring.py::test_protocol_frame_sequence_and_header_req_id
+FAILED tests/test_wecom_runtime_wiring.py::test_transport_send_message_and_heartbeat
+2 failed, 1 passed, 1 warning in 2.91s
