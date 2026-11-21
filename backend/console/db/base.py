@@ -60,6 +60,17 @@ DRIVER_BUSY_TIMEOUT_MS = 250
 #: Python 侧锁重试总预算（秒）：跨进程竞争时按此预算重试，超时再返回 503。
 LOCK_RETRY_TOTAL_SECONDS = 5.0
 
+#: 写闸等待预算（毫秒，环境变量 ``FA_WRITE_GATE_TIMEOUT_MS``，默认 6000）。
+#: 默认值 = 历史上的「LOCK_RETRY_TOTAL_SECONDS + 1s」= 6s，行为不变。
+#: **只用于慢速本地盘调优，不构成对 NFS / SMB / FUSE 等网络文件系统的支持**：
+#: 网络盘写延迟（实测 NFS 约 2.8s vs 本地 0.3s）是量级问题，调大预算只会把故障
+#: 从「写闸超时」变成「请求长时间挂起」，正确的解是把热库放本地盘
+#: （启动期由 ``console/db/fsguard.py`` 强制拦截）。
+DEFAULT_WRITE_GATE_TIMEOUT_MS = 6000
+MIN_WRITE_GATE_TIMEOUT_MS = 100
+MAX_WRITE_GATE_TIMEOUT_MS = 600_000
+_WRITE_GATE_WARNED: set[str] = set()
+
 #: 进程内写闸（C-02）：同一进程只允许一个写事务在 SQLite 层排队，
 #: 避免 pysqlite 忙等回调（不释放 GIL）把持锁线程卡死数秒。
 #: 用普通 Lock（非 RLock）：允许不同线程释放，FastAPI 线程池里 begin/commit
@@ -296,15 +307,66 @@ def _describe_holder() -> str:
     )
 
 
+def _warn_once(key: str, message: str, *args: object) -> None:
+    """同一条写闸配置告警每进程只打一次（避免每请求刷日志）。"""
+    if key in _WRITE_GATE_WARNED:
+        return
+    _WRITE_GATE_WARNED.add(key)
+    logger.warning(message, *args)
+
+
+def write_gate_timeout_ms() -> int:
+    """写闸等待预算（毫秒）；非法值回落默认并告警，超范围按边界裁剪。
+
+    每次读取环境变量（不缓存），便于测试与运维现场调整后重启生效。
+    """
+    raw = os.environ.get("FA_WRITE_GATE_TIMEOUT_MS")
+    if raw is None or not raw.strip():
+        return DEFAULT_WRITE_GATE_TIMEOUT_MS
+    try:
+        value = int(float(raw.strip()))
+    except ValueError:
+        _warn_once(
+            "invalid",
+            "FA_WRITE_GATE_TIMEOUT_MS=%r 不是数字，回落默认 %d ms",
+            raw,
+            DEFAULT_WRITE_GATE_TIMEOUT_MS,
+        )
+        return DEFAULT_WRITE_GATE_TIMEOUT_MS
+    if value < MIN_WRITE_GATE_TIMEOUT_MS:
+        _warn_once(
+            "min",
+            "FA_WRITE_GATE_TIMEOUT_MS=%d 低于下限，按 %d ms 执行",
+            value,
+            MIN_WRITE_GATE_TIMEOUT_MS,
+        )
+        return MIN_WRITE_GATE_TIMEOUT_MS
+    if value > MAX_WRITE_GATE_TIMEOUT_MS:
+        _warn_once(
+            "max",
+            "FA_WRITE_GATE_TIMEOUT_MS=%d 超过上限，按 %d ms 执行",
+            value,
+            MAX_WRITE_GATE_TIMEOUT_MS,
+        )
+        return MAX_WRITE_GATE_TIMEOUT_MS
+    return value
+
+
+def write_gate_timeout_seconds() -> float:
+    return write_gate_timeout_ms() / 1000.0
+
+
 def _acquire_write_gate(session: Session, *, timeout: float | None = None) -> bool:
     """取进程内写闸；超时则按「数据库繁忙」抛错（由 API 层映射 503）。
 
     ``timeout`` 给定时改为**尽力而为**语义：取不到返回 ``False``（调用方自行跳过），
     用于可丢弃的审计写（会话活跃时间），避免这类写把请求线程长期堵在闸上。
+    未给定时使用 ``FA_WRITE_GATE_TIMEOUT_MS``（默认 6000ms）。
     """
     if session.info.get(_WRITE_GATE_KEY):
         return True
-    wait = LOCK_RETRY_TOTAL_SECONDS + 1.0 if timeout is None else max(0.0, float(timeout))
+    budget = write_gate_timeout_seconds()
+    wait = budget if timeout is None else max(0.0, float(timeout))
     started = time.monotonic()
     if not _WRITE_GATE.acquire(timeout=wait):
         if timeout is not None:
@@ -317,7 +379,8 @@ def _acquire_write_gate(session: Session, *, timeout: float | None = None) -> bo
             "BEGIN IMMEDIATE",
             {},
             sqlite3.OperationalError(
-                f"database is locked (write gate timeout; holder: {_describe_holder()})"
+                f"database is locked (write gate timeout after {budget:.2f}s; "
+                f"FA_WRITE_GATE_TIMEOUT_MS; holder: {_describe_holder()})"
             ),
         )
     waited = time.monotonic() - started
