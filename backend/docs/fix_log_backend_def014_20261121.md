@@ -125,7 +125,13 @@ Runtime 不会上报 `CONFIG_APPLIED`，旧实现只能靠 `control_command_ttl_
 ## 四、回归
 
 - 全量：`591 passed, 1 skipped`（`docs/evidence/def014/full_pytest.log`，
-  `.venv/bin/python -m pytest -o addopts="" -q` 重定向后读摘要；执行 409s）。
+  `.venv/bin/python -m pytest -o addopts="" -q --junitxml=...` 重定向后读摘要；
+  junit 口径 `tests=592 failures=0 errors=0 skipped=1`，执行 383.75s，`pytest_exit=0`）。
+- 收尾补充（commit `d654e97`）：回包体**本地构造**即非法（`ProtocolError`，如单帧超 20480
+  字节）也按「这一条回复失败」处理（记 `respond_failures`），不再冒泡成链路异常；
+  DEF-013 用例先落定「公司默认」模板再断言，消除后台懒创建与用例写入的竞争 flake。
+- 收尾会话复验变异 6（Mock 恢复放过任意 msgtype）→ 3 红、还原后 6 passed，
+  日志 `docs/evidence/def014/mutation6_fresh_mock_validation.log`。
 - 改动文件：`runtime/channels/{wecom_protocol,wecom,manager}.py`、`mocks/mock_wecom.py`、
   `console/api/routes/{fleet,config_m2}.py`、3 个受影响用例文件 + 3 个新增用例文件。
 
