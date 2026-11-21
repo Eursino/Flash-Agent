@@ -1,0 +1,4 @@
+file=docs/evidence/def012/full_pytest_final.xml
+tests=563 cases=563 time=380.055s
+failures=0 errors=0 skipped=1
+  skipped: 64 位平台上 c_long/c_ulong 读数一致，无法复现符号位问题

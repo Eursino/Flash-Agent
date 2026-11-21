@@ -1,0 +1,17 @@
+backup_restore_drill.py: first_project_import=92 sys_path_lines=[41] -> OK
+compose_smoke.py: no project import -> N/A
+evidence/test_feedback_round1_repro.py: first_project_import=59 sys_path_lines=[23] -> OK
+evidence/test_feedback_round1_upstream.py: first_project_import=74 sys_path_lines=[19] -> OK
+export_openapi.py: first_project_import=26 sys_path_lines=[25] -> OK
+migrate_and_bootstrap.py: first_project_import=57 sys_path_lines=[26] -> OK
+probes/probe_concurrency.py: first_project_import=95 sys_path_lines=[32] -> OK
+probes/probe_def003_def001.py: first_project_import=39 sys_path_lines=[25] -> OK
+probes/probe_def005_concurrency.py: first_project_import=56 sys_path_lines=[36] -> OK
+probes/probe_def006_def004.py: first_project_import=40 sys_path_lines=[26] -> OK
+probes/probe_fix_evidence.py: first_project_import=106 sys_path_lines=[101] -> OK
+probes/probe_m05_m06_evidence.py: first_project_import=38 sys_path_lines=[36] -> OK
+probes/probe_review_r5_fixes.py: first_project_import=81 sys_path_lines=[75] -> OK
+probes/probe_write_gate_hol.py: first_project_import=90 sys_path_lines=[46] -> OK
+probes/probe_writegate_12w.py: first_project_import=141 sys_path_lines=[43] -> OK
+
+scanned=15 missing_guard=0

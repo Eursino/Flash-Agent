@@ -132,10 +132,31 @@ components/info）。2 用例通过。
 | commit | 内容 |
 |---|---|
 | `bc0c21c` | fix(scripts): DEF-012 启动脚本自带 sys.path 引导（含 URL 优先级修复、子进程回归用例、before/after/docker/URL 证据） |
-| （本文档所在 commit） | docs(DEF-012)：运维 checklist + PYTHONPATH 绕过废弃 + 排障条目 + 契约同步回归 + 77/79 核对证据 + 修复日志 |
+| `576eec2` | docs(DEF-012)：运维 checklist + PYTHONPATH 绕过废弃 + 排障条目 + 契约同步回归 + 本日志（14 文件） |
 
 ## 9. 遗留说明
 
 - 未发现其他缺陷；`scripts/` 其余脚本均已有引导，未做无谓改动。
 - 建议（非阻塞）：人类部署侧删除 compose override 里的 `PYTHONPATH: /app`，并用 §2.5.6
   的自证命令复跑一次；下次升级按 §2.5.5 核对 mock-mcp/mock-llm 的 digest。
+
+## 10. 收尾复验（任务 `t_ada80dc1`，新会话接力，HEAD=`576eec2`）
+
+前序卡 `t_59be0bca` 因平台持久化故障中断，核心修复已入库（`bc0c21c`）。收尾轮**不重写代码**，
+只做检查点提交 + 逐项独立复验，全部证据落在 `docs/evidence/def012/`：
+
+| # | 项 | 本轮实测（证据文件） | 结果 |
+|---|---|---|---|
+| 1 | 检查点提交 | 14 个未提交文件（3 文档 + 9 证据/脚本 + 1 测试 + 修复日志）→ `576eec2` | 树干净 |
+| 2 | scripts/ 同模式审计（独立复核） | AST 扫描 15 个脚本的「首个项目导入行号 vs `sys.path.insert/append` 行号」→ `scripts_path_audit_recheck.log` | **15/15，missing_guard=0**（`compose_smoke.py` 无项目导入，N/A） |
+| 3 | 子进程级回归（干净环境无 PYTHONPATH） | `env -u PYTHONPATH pytest tests/test_script_entrypoints.py` → `subprocess_regression_recheck.log` | **5 passed**（含 entrypoint 同款直跑、`--database-url` 压过 `FA_DATABASE_URL`） |
+| 4 | docker 复现（人类原命令，本轮从 HEAD 重建镜像） | `docker_build_wrapup.log` + `docker_repro_wrapup.log` + `wrapup_docker_repro.sh` | 容器内 `PYTHONPATH=[<unset>]`；0001→0006 全部迁移 + `roles_created=6 admin_created=True`；**`container_exit=0`** |
+| 5 | 镜像/容器清理 | `docker rmi fa-def012-console:wrapup` + 具名容器 `rm -f` | `docker images`/`docker ps -a` 无 def012 残留 |
+| 6 | OpenAPI 77/79 核对（真实 HTTP） | `sh live_openapi_check.sh` → `openapi_live_http_wrapup.log` | live **79** vs 契约 **79**，双向差集 0，方法级漂移 0，`compare_exit=0` |
+| 7 | 文档核对 | `08_operations.md` §2.5.5（全栈升级 checklist）/§2.5.6（PYTHONPATH 绕过必须删除）、`09_troubleshooting.md` §2.6、`deployment.md` §4.2 + §9 第 7/8 项 | 已在 `576eec2` 入库 |
+| 8 | 全量回归 | `env -u PYTHONPATH pytest -o addopts=""` → `full_pytest_final.log` / `.xml` / `.txt` | **562 passed, 1 skipped**；junitxml `tests=563 failures=0 errors=0 skipped=1`（skip 为 64 位平台无法复现符号位问题的既有条件用例），382s |
+
+结论：DEF-012 及其连带项（`--database-url` 被 env 覆盖）在**代码、子进程回归、真实镜像直跑、
+运维文档、契约一致性**五个层面均已闭环；无新增缺陷。**未 push**（本地 3 个 commit：
+`bc0c21c` 代码修复 / `576eec2` 运维文档与核对结论 / 本证据提交）。
+
