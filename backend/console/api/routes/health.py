@@ -7,7 +7,7 @@ import logging
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from console.db.base import read_pragmas
+from console.db.base import read_pragmas, sqlite_busy_timeout_ms, write_gate_timeout_ms
 from console.db.storage import database_file, storage_status
 
 router = APIRouter(tags=["health"])
@@ -44,6 +44,11 @@ def ready(request: Request):
                 "synchronous": pragmas["synchronous"],
                 "foreign_keys": pragmas["foreign_keys"],
                 "busy_timeout": pragmas["busy_timeout"],
+                # DEF-005：驱动层 busy_timeout 只是**后备**（跨进程竞争 + 防丢唤醒），
+                # 进程内排队由写闸串行化，预算见 write_gate_timeout_ms。
+                "busy_timeout_role": "backstop",
+                "busy_timeout_expected": sqlite_busy_timeout_ms(),
+                "write_gate_timeout_ms": write_gate_timeout_ms(),
                 "user_version": pragmas["user_version"],
                 "table_count": len(tables),
             },
