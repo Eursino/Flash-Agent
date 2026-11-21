@@ -1030,6 +1030,11 @@ export const resourceHandlers = [
       if (e instanceof ChannelSettingError) return fail(400, e.code, e.message)
       throw e
     }
+    // 镜像 update_channel（MINOR-02）：改名时查重 → 409 CHANNEL_NAME_TAKEN
+    //（顺序与后端一致：settings 归一化之后、归属解析之前；未改名不查重）
+    const nextName = body.name ?? c.name
+    if (nextName !== c.name && channels.some((x) => x.id !== c.id && x.name === nextName))
+      return fail(409, 'CHANNEL_NAME_TAKEN', 'Channel 名称已存在')
     const secretRefId = body.secret_ref_id !== undefined ? body.secret_ref_id : c.secret_ref_id
     if (secretRefId && !secrets.some((s) => s.id === secretRefId))
       return fail(400, 'SECRET_NOT_FOUND', 'secret_ref_id 指向的密钥不存在')

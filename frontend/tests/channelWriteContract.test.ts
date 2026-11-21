@@ -260,6 +260,23 @@ describe('MSW 集成：POST/PATCH /channels 写入侧契约', () => {
     const same = await apiPatch<Channel>(`/channels/${created.id}`, { settings: { bot_id: 'bot-align-9' } })
     expect(same.settings.bot_id).toBe('bot-align-9')
   })
+  it('编辑：改名撞已存在名称 → 409 CHANNEL_NAME_TAKEN；同名/新名不查重（MINOR-02）', async () => {
+    const created = await apiPost<Channel>('/channels', wecomBody('契约对齐-改名', 'bot-align-10', { runtime_id: 'rt-fin-01' }))
+    // 种子 chan-wecom 的名称为「企微财务机器人（Mock）」
+    const err = await expectApiError(
+      apiPatch(`/channels/${created.id}`, { name: '企微财务机器人（Mock）' }),
+      409, 'CHANNEL_NAME_TAKEN',
+    )
+    expect(err.message).toBe('Channel 名称已存在')
+    const readBack = await apiGet<Channel>(`/channels/${created.id}`)
+    expect(readBack.name).toBe('契约对齐-改名') // 409 未落库
+    // 同名提交（未改名）不触发查重
+    const same = await apiPatch<Channel>(`/channels/${created.id}`, { name: '契约对齐-改名' })
+    expect(same.name).toBe('契约对齐-改名')
+    // 改为全新名称成功
+    const renamed = await apiPatch<Channel>(`/channels/${created.id}`, { name: '契约对齐-改名2' })
+    expect(renamed.name).toBe('契约对齐-改名2')
+  })
 })
 
 describe('MSW 集成：GET /config:effective channels 按归属过滤（DEF-008 / MAJOR-02）', () => {
