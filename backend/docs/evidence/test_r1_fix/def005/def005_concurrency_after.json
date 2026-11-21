@@ -1,0 +1,62 @@
+{
+  "label": "after-6c5b2ec",
+  "python": "3.13.5",
+  "root": "/opt/data/projects/flash-agent/backend/flash-agent-backend",
+  "seconds": 16.287638902664185,
+  "per_endpoint": {
+    "tests": {
+      "total": 836,
+      "by_status": {
+        "202": 836
+      },
+      "http_5xx": 0,
+      "http_503": 0
+    },
+    "providers": {
+      "total": 208,
+      "by_status": {
+        "201": 104,
+        "204": 104
+      },
+      "http_5xx": 0,
+      "http_503": 0
+    },
+    "secrets": {
+      "total": 104,
+      "by_status": {
+        "201": 52,
+        "204": 52
+      },
+      "http_5xx": 0,
+      "http_503": 0
+    },
+    "configs": {
+      "total": 104,
+      "by_status": {
+        "200": 52,
+        "201": 52
+      },
+      "http_5xx": 0,
+      "http_503": 0
+    },
+    "burst": {
+      "total": 10,
+      "by_status": {
+        "201": 10
+      },
+      "http_5xx": 0,
+      "http_503": 0
+    }
+  },
+  "sample_5xx": {},
+  "database_is_locked_lines": 0,
+  "database_is_locked_samples": [],
+  "ready": {
+    "samples": 51,
+    "non_200": [],
+    "p50_ms": 14,
+    "max_ms": 186
+  },
+  "workdir": "/dev/shm/fa-def005-sjo_hrqt",
+  "log_path": "/dev/shm/fa-def005-sjo_hrqt/console.log"
+}

@@ -1,0 +1,95 @@
+{
+  "label": "before-27b4fb6",
+  "python": "3.13.5",
+  "root": "/tmp/fa-def005-before",
+  "seconds": 22.92963218688965,
+  "per_endpoint": {
+    "tests": {
+      "total": 19,
+      "by_status": {
+        "202": 7,
+        "503": 12
+      },
+      "http_5xx": 12,
+      "http_503": 12
+    },
+    "providers": {
+      "total": 6,
+      "by_status": {
+        "201": 1,
+        "204": 1,
+        "503": 4
+      },
+      "http_5xx": 4,
+      "http_503": 4
+    },
+    "configs": {
+      "total": 2,
+      "by_status": {
+        "503": 2
+      },
+      "http_5xx": 2,
+      "http_503": 2
+    },
+    "secrets": {
+      "total": 2,
+      "by_status": {
+        "503": 2
+      },
+      "http_5xx": 2,
+      "http_503": 2
+    },
+    "burst": {
+      "total": 10,
+      "by_status": {
+        "503": 10
+      },
+      "http_5xx": 10,
+      "http_503": 10
+    }
+  },
+  "sample_5xx": {
+    "tests": [
+      "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"5cc9b4df919e43df80171087743d8c50\"}",
+      "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"102e37d466de47d09d5c7bea078b0e51\"}",
+      "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"3adc5f5940714411b0409db9ec462550\"}",
+      "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"a08b10786ff7451ba0907d9c61c354ad\"}",
+      "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"14f78af0d9b347848103460b11669aab\"}"
+    ],
+    "providers": [
+      "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"ed68b54f2f444a868951fb6e82da03da\"}",
+      "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"9fa2890eff8b4fcea1987805ce5a5da5\"}",
+      "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"63e2970eb1f04259b0cd769659ff051f\"}",
+      "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"57428d9021e042a2bd5e1d0d85f09e43\"}"
+    ],
+    "configs": [
+      "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"34ed77fdd3e448ff9e6c2e4b1dc65faf\"}",
+      "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"d35ff2be47564ffcb7910f79b67aeb6f\"}"
+    ],
+    "secrets": [
+      "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"41114149b219417d81d2405abbfe253b\"}",
+      "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"2e76d95b320b4a9092ba5816259aa0f5\"}"
+    ],
+    "burst": [
+      "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"f65f96b5501a4700a0240fd4b7879e95\"}",
+      "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"25dd0a68ea9c4af7833c41035428229a\"}",
+      "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"36050bee1c0647e486c64eb447823159\"}",
+      "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"2b48eedb898e461e8e9898aaa3884f56\"}",
+      "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"0b9ff6f57fb84ec3bd0e59ed6de03a53\"}"
+    ]
+  },
+  "database_is_locked_lines": 30,
+  "database_is_locked_samples": [
+    "2026-11-21 05:34:15,728 WARNING flashagent.console sqlite busy request_id=5cc9b4df919e43df80171087743d8c50 path=/api/v1/runtimes/probe-rt-1/tests detail=OperationalError | database is locked | sql=BEGIN IMMEDIATE",
+    "2026-11-21 05:34:15,995 WARNING flashagent.console sqlite busy request_id=102e37d466de47d09d5c7bea078b0e51 path=/api/v1/runtimes/probe-rt-1/tests detail=OperationalError | database is locked | sql=BEGIN IMMEDIATE",
+    "2026-11-21 05:34:16,260 WARNING flashagent.console sqlite busy request_id=3adc5f5940714411b0409db9ec462550 path=/api/v1/runtimes/probe-rt-1/tests detail=OperationalError | database is locked | sql=BEGIN IMMEDIATE"
+  ],
+  "ready": {
+    "samples": 52,
+    "non_200": [],
+    "p50_ms": 4.0,
+    "max_ms": 190
+  },
+  "workdir": "/dev/shm/fa-def005-ifumvdu6",
+  "log_path": "/dev/shm/fa-def005-ifumvdu6/console.log"
+}

@@ -1,0 +1,30 @@
+{
+  "label": "after-f62ee28",
+  "root": "/opt/data/projects/flash-agent/backend/flash-agent-backend",
+  "probe_switch": {
+    "probe_switch_present": true,
+    "probe_enabled": true
+  },
+  "def001": {
+    "desired_version_id": "b7600798-bce8-4006-a81a-610faec3cf06",
+    "target_v1": "b7600798-bce8-4006-a81a-610faec3cf06",
+    "v1_body_sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+    "effective_sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+    "effective_max_model_calls": 2,
+    "effective_provider_model": "mock-small",
+    "manifest_version_id": "b7600798-bce8-4006-a81a-610faec3cf06",
+    "manifest_sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+    "in_sync": false,
+    "has_drift": true,
+    "content_matches_target": true,
+    "defect_reproduced": false
+  },
+  "def003": {
+    "v1": "46ec45db-e96c-4159-94b8-4a102a2d86fa",
+    "v4_bad": "120316b9-5283-4e31-b691-aa8a8f2080a5",
+    "promote_returned": null,
+    "last_good_version_id": "46ec45db-e96c-4159-94b8-4a102a2d86fa",
+    "last_error_code": "LAST_GOOD_PROBE_FAILED",
+    "defect_reproduced": false
+  }
+}

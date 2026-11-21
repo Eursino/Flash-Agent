@@ -1,0 +1,18 @@
+{
+  "label": "after-e7b6b08",
+  "root": "/opt/data/projects/flash-agent/backend/flash-agent-backend",
+  "def006": {
+    "age_seconds": 25,
+    "request_timeout_seconds": 10,
+    "status_after_sweep": "timed_out",
+    "metrics_stage": "timed_out",
+    "in_flight_before_sweep": 1,
+    "in_flight_after_sweep": 0,
+    "defect_reproduced": false
+  },
+  "def004": {
+    "status": "succeeded",
+    "metrics_stage": "succeeded",
+    "defect_reproduced": false
+  }
+}
