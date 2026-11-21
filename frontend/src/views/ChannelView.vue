@@ -8,6 +8,7 @@
  * retry_max/corp_id 后端不认（400 INVALID_CHANNEL_SETTING），已全部移除。
  * 白名单语义以后端为准：空 = 不限制（非 fail-closed）。
  * 连接状态由 secret_configured 推导（B-09：后端无 connection_status 字段）。
+ * 列表查询仅 page/page_size（后端 GET /channels 无 keyword 参数，勿私加）。
  */
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -25,7 +26,7 @@ import {
 const loading = ref(false)
 const rows = ref<Channel[]>([])
 const total = ref(0)
-const query = reactive({ page: 1, page_size: 20, keyword: '' })
+const query = reactive({ page: 1, page_size: 20 })
 const secrets = ref<SecretMeta[]>([])
 
 const dialogVisible = ref(false)
@@ -36,10 +37,12 @@ const form = reactive({
   name: '',
   channel_type: 'wecom' as ChannelType,
   secret_ref_id: '',
-  settings: channelDefaults('wecom') as ChannelSettings,
-  allowedUsersText: '',
-  allowedGroupsText: '',
 })
+// settings 独立 ref（含索引签名的契约 dict）：模板 v-model 直接 settings.<key>
+const settings = ref<ChannelSettings>(channelDefaults('wecom') as ChannelSettings)
+// 白名单文本域独立 ref（vue-tsc 3.3.14：reactive 属性 + textarea + v-if 组合会误报 .value）
+const allowedUsersText = ref('')
+const allowedGroupsText = ref('')
 
 /** 当前通道类型是否含某设置键（模板按契约渲染字段） */
 function hasKey(key: string): boolean {
@@ -49,11 +52,7 @@ function hasKey(key: string): boolean {
 async function load(): Promise<void> {
   loading.value = true
   try {
-    const page = await channelsApi.list({
-      page: query.page,
-      page_size: query.page_size,
-      keyword: query.keyword || undefined,
-    })
+    const page = await channelsApi.list({ page: query.page, page_size: query.page_size })
     rows.value = page.items
     total.value = page.total
   } catch {
@@ -86,23 +85,23 @@ function buildSettings(): ChannelSettings {
   const out: ChannelSettings = {}
   for (const [key, spec] of Object.entries(specs)) {
     if (spec.deprecated) continue
-    if (key === 'allowed_users') out[key] = parseList(form.allowedUsersText)
-    else if (key === 'allowed_groups') out[key] = parseList(form.allowedGroupsText)
-    else out[key] = form.settings[key]
+    if (key === 'allowed_users') out[key] = parseList(allowedUsersText.value)
+    else if (key === 'allowed_groups') out[key] = parseList(allowedGroupsText.value)
+    else out[key] = settings.value[key]
   }
   return out
 }
 
 /** 切换类型：重建为该类型契约默认值，保留共有键的已填值 */
 function onTypeChange(t: ChannelType): void {
-  const prev = form.settings
+  const prev = settings.value
   const next = channelDefaults(t)
   for (const k of ['allowed_users', 'require_mention', 'ack_message', 'max_segment_chars']) {
     if (k in next && prev[k] !== undefined) next[k] = prev[k]
   }
-  form.settings = next as ChannelSettings
-  form.allowedUsersText = strArr(next.allowed_users).join('\n')
-  form.allowedGroupsText = strArr(next.allowed_groups).join('\n')
+  settings.value = next as ChannelSettings
+  allowedUsersText.value = strArr(next.allowed_users).join('\n')
+  allowedGroupsText.value = strArr(next.allowed_groups).join('\n')
   formErrors.value = {}
 }
 
@@ -111,9 +110,9 @@ function openCreate(): void {
   form.name = ''
   form.channel_type = 'wecom'
   form.secret_ref_id = ''
-  form.settings = channelDefaults('wecom') as ChannelSettings
-  form.allowedUsersText = ''
-  form.allowedGroupsText = ''
+  settings.value = channelDefaults('wecom') as ChannelSettings
+  allowedUsersText.value = ''
+  allowedGroupsText.value = ''
   formErrors.value = {}
   dialogVisible.value = true
 }
@@ -129,25 +128,25 @@ function openEdit(row: Channel): void {
   // 契约键回填（默认值兜底）；历史遗留未知键剔除，避免编辑提交触发 400
   const specs = CHANNEL_SETTINGS_CONTRACT[t]
   const merged = { ...channelDefaults(t), ...row.settings }
-  form.settings = Object.fromEntries(
+  settings.value = Object.fromEntries(
     Object.entries(merged).filter(([k]) => k in specs),
   ) as ChannelSettings
-  form.allowedUsersText = strArr(form.settings.allowed_users).join('\n')
-  form.allowedGroupsText = strArr(form.settings.allowed_groups).join('\n')
+  allowedUsersText.value = strArr(settings.value.allowed_users).join('\n')
+  allowedGroupsText.value = strArr(settings.value.allowed_groups).join('\n')
   formErrors.value = {}
   dialogVisible.value = true
 }
 
 async function submit(): Promise<void> {
-  const settings = buildSettings()
-  formErrors.value = validateChannelForm(form.name, settings, form.channel_type)
+  const payloadSettings = buildSettings()
+  formErrors.value = validateChannelForm(form.name, payloadSettings, form.channel_type)
   if (Object.keys(formErrors.value).length > 0) return
   submitting.value = true
   try {
     const payload = {
       name: form.name.trim(),
       channel_type: form.channel_type,
-      settings,
+      settings: payloadSettings,
       secret_ref_id: form.secret_ref_id || null,
     }
     if (editingId.value) {
@@ -222,18 +221,6 @@ function formatTime(iso: string): string {
     </div>
 
     <div class="fa-card">
-      <div class="fa-toolbar">
-        <el-input
-          v-model="query.keyword"
-          placeholder="按名称搜索"
-          clearable
-          style="width: 240px"
-          @keyup.enter="query.page = 1; void load()"
-          @clear="query.page = 1; void load()"
-        />
-        <el-button @click="query.page = 1; void load()">查询</el-button>
-      </div>
-
       <el-table v-loading="loading" :data="rows" stripe>
         <el-table-column prop="name" label="名称" min-width="140" show-overflow-tooltip />
         <el-table-column label="类型" width="90">
@@ -333,80 +320,74 @@ function formatTime(iso: string): string {
         </el-form-item>
 
         <!-- wecom：长连接身份与端点（契约键 bot_id/secret_env/long_connection_url/outbound_url） -->
-        <template v-if="form.channel_type === 'wecom'">
-          <el-form-item label="Bot ID" required :error="formErrors.bot_id">
-            <el-input v-model="form.settings.bot_id" placeholder="企微智能机器人 Bot ID" maxlength="128" class="fa-mono" />
-          </el-form-item>
-          <el-form-item label="密钥环境变量" :error="formErrors.secret_env">
-            <el-input v-model="form.settings.secret_env" placeholder="FA_WECOM_BOT_SECRET" maxlength="64" class="fa-mono" />
-            <div class="fa-muted">Runtime 侧读取 Bot Secret 的环境变量名（仅引用，不存明文）。</div>
-          </el-form-item>
-          <el-form-item label="长连接地址" :error="formErrors.long_connection_url">
-            <el-input v-model="form.settings.long_connection_url" placeholder="ws://mock-wecom:8091/ws（留空=不做长连接，仅出站）" maxlength="500" class="fa-mono" />
-          </el-form-item>
-          <el-form-item label="出站地址" :error="formErrors.outbound_url">
-            <el-input v-model="form.settings.outbound_url" placeholder="http(s)://…（留空走长连接内出站）" maxlength="500" class="fa-mono" />
-          </el-form-item>
-        </template>
+        <el-form-item v-if="hasKey('bot_id')" label="Bot ID" required :error="formErrors.bot_id">
+          <el-input v-model="settings.bot_id" placeholder="企微智能机器人 Bot ID" maxlength="128" class="fa-mono" />
+        </el-form-item>
+        <el-form-item v-if="hasKey('secret_env')" label="密钥环境变量" :error="formErrors.secret_env">
+          <el-input v-model="settings.secret_env" placeholder="FA_WECOM_BOT_SECRET" maxlength="64" class="fa-mono" />
+          <div class="fa-muted">Runtime 侧读取 Bot Secret 的环境变量名（仅引用，不存明文）。</div>
+        </el-form-item>
+        <el-form-item v-if="hasKey('long_connection_url')" label="长连接地址" :error="formErrors.long_connection_url">
+          <el-input v-model="settings.long_connection_url" placeholder="ws://mock-wecom:8091/ws（留空=不做长连接，仅出站）" maxlength="500" class="fa-mono" />
+        </el-form-item>
+        <el-form-item v-if="hasKey('outbound_url')" label="出站地址" :error="formErrors.outbound_url">
+          <el-input v-model="settings.outbound_url" placeholder="http(s)://host/path（留空走长连接内出站）" maxlength="500" class="fa-mono" />
+        </el-form-item>
 
         <!-- 白名单（wecom/web/other；cli 无此键） -->
-        <template v-if="hasKey('allowed_users')">
-          <el-form-item label="用户白名单" :error="formErrors.allowed_users">
-            <el-input
-              v-model="form.allowedUsersText"
-              type="textarea"
-              :rows="3"
-              placeholder="每行一个用户 ID，如 zhang.san"
-            />
-            <div class="fa-muted">
-              每行一个 ID（≤128 字符，最多 500 项）；留空 = 不限制用户（后端契约语义），生产建议显式配置。
-            </div>
-          </el-form-item>
-          <el-form-item v-if="hasKey('allowed_groups')" label="群白名单" :error="formErrors.allowed_groups">
-            <el-input
-              v-model="form.allowedGroupsText"
-              type="textarea"
-              :rows="3"
-              placeholder="每行一个群 ID，如 finance-group-01"
-            />
-            <div class="fa-muted">留空 = 不限制群（后端契约语义）。</div>
-          </el-form-item>
-        </template>
+        <el-form-item v-if="hasKey('allowed_users')" label="用户白名单" :error="formErrors.allowed_users">
+          <el-input
+            v-model="allowedUsersText"
+            type="textarea"
+            :rows="3"
+            placeholder="每行一个用户 ID，如 zhang.san"
+          />
+          <div class="fa-muted">
+            每行一个 ID（≤128 字符，最多 500 项）；留空 = 不限制用户（后端契约语义），生产建议显式配置。
+          </div>
+        </el-form-item>
+        <el-form-item v-if="hasKey('allowed_groups')" label="群白名单" :error="formErrors.allowed_groups">
+          <el-input
+            v-model="allowedGroupsText"
+            type="textarea"
+            :rows="3"
+            placeholder="每行一个群 ID，如 finance-group-01"
+          />
+          <div class="fa-muted">留空 = 不限制群（后端契约语义）。</div>
+        </el-form-item>
 
         <!-- 消息策略 -->
         <el-form-item v-if="hasKey('require_mention')" label="群聊 @ 要求">
-          <el-switch v-model="form.settings.require_mention" />
+          <el-switch v-model="settings.require_mention" />
           <span class="fa-muted" style="margin-left: 10px">
-            {{ form.settings.require_mention ? '群聊必须 @机器人 才响应' : '群聊全部消息均响应' }}
+            {{ settings.require_mention ? '群聊必须 @机器人 才响应' : '群聊全部消息均响应' }}
           </span>
         </el-form-item>
         <el-form-item v-if="hasKey('write_approval_required')" label="写操作审批">
-          <el-switch v-model="form.settings.write_approval_required" />
+          <el-switch v-model="settings.write_approval_required" />
           <span class="fa-muted" style="margin-left: 10px">
-            {{ form.settings.write_approval_required ? '写操作必须人工审批' : '写操作免审批（谨慎）' }}
+            {{ settings.write_approval_required ? '写操作必须人工审批' : '写操作免审批（谨慎）' }}
           </span>
         </el-form-item>
         <el-form-item label="确认消息" :error="formErrors.ack_message">
-          <el-input v-model="form.settings.ack_message" placeholder="收到，正在处理…（留空不回复确认）" maxlength="200" show-word-limit />
+          <el-input v-model="settings.ack_message" placeholder="收到，正在处理…（留空不回复确认）" maxlength="200" show-word-limit />
         </el-form-item>
         <el-form-item label="单段最大字符" :error="formErrors.max_segment_chars">
-          <el-input-number v-model="form.settings.max_segment_chars" :min="100" :max="4096" :step="100" />
+          <el-input-number v-model="settings.max_segment_chars" :min="100" :max="4096" :step="100" />
           <span class="fa-muted" style="margin-left: 10px">出站消息分段上限（100~4096）</span>
         </el-form-item>
 
         <!-- wecom：长连接运行参数 -->
-        <template v-if="form.channel_type === 'wecom'">
-          <el-form-item label="心跳间隔（秒）" :error="formErrors.heartbeat_seconds">
-            <el-input-number v-model="form.settings.heartbeat_seconds" :min="5" :max="120" :step="1" />
-          </el-form-item>
-          <el-form-item label="重连退避上限（秒）" :error="formErrors.reconnect_max_seconds">
-            <el-input-number v-model="form.settings.reconnect_max_seconds" :min="1" :max="30" :step="1" />
-            <span class="fa-muted" style="margin-left: 10px">硬上限 30（DEF-008 契约定稿）</span>
-          </el-form-item>
-          <el-form-item label="去重窗口（秒）" :error="formErrors.dedupe_ttl_seconds">
-            <el-input-number v-model="form.settings.dedupe_ttl_seconds" :min="30" :max="86400" :step="30" />
-          </el-form-item>
-        </template>
+        <el-form-item v-if="hasKey('heartbeat_seconds')" label="心跳间隔（秒）" :error="formErrors.heartbeat_seconds">
+          <el-input-number v-model="settings.heartbeat_seconds" :min="5" :max="120" :step="1" />
+        </el-form-item>
+        <el-form-item v-if="hasKey('reconnect_max_seconds')" label="重连退避上限（秒）" :error="formErrors.reconnect_max_seconds">
+          <el-input-number v-model="settings.reconnect_max_seconds" :min="1" :max="30" :step="1" />
+          <span class="fa-muted" style="margin-left: 10px">硬上限 30（DEF-008 契约定稿）</span>
+        </el-form-item>
+        <el-form-item v-if="hasKey('dedupe_ttl_seconds')" label="去重窗口（秒）" :error="formErrors.dedupe_ttl_seconds">
+          <el-input-number v-model="settings.dedupe_ttl_seconds" :min="30" :max="86400" :step="30" />
+        </el-form-item>
 
         <el-form-item v-if="formErrors.settings" label="设置">
           <el-alert type="error" :closable="false" :title="formErrors.settings" />
