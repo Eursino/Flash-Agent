@@ -17,6 +17,7 @@ import {
   ChannelSettingError,
   channelDefaults,
   channelSettingsSchemaPayload,
+  MAX_CHANNELS,
   normalizeChannelSettings,
 } from '@/utils/channelContract'
 
@@ -55,6 +56,30 @@ describe('channelContract ≡ OpenAPI x-channel-settings-contract（逐键漂移
   it('未知键行为声明一致（400 INVALID_CHANNEL_SETTING）', () => {
     expect(contract.unknown_key_behavior.status).toBe(400)
     expect(contract.unknown_key_behavior.code).toBe('INVALID_CHANNEL_SETTING')
+  })
+})
+
+/**
+ * MINOR-04 漂移护栏：MAX_CHANNELS 不再只断言字面量 16，而是从后端单源
+ * shared/protocols/config_schema.py 派生比对（channels.maxItems ≡ MAX_CHANNELS）。
+ * openapi.json 未内联生效配置 channels.maxItems，故直接读后端常量文件
+ * （与上方 openapi.json 护栏同为 monorepo 相对路径约定）。
+ * 后端调高/调低上限时本用例失败，强制前端同步 channelContract.ts。
+ */
+const CONFIG_SCHEMA_PATH = fileURLToPath(
+  new URL('../../../backend/flash-agent-backend/shared/protocols/config_schema.py', import.meta.url),
+)
+
+describe('MAX_CHANNELS ≡ 后端 config_schema.MAX_CHANNELS（MINOR-04 同源漂移护栏）', () => {
+  const src = readFileSync(CONFIG_SCHEMA_PATH, 'utf8')
+  it('前端常量与后端单源数值一致', () => {
+    const m = /^MAX_CHANNELS\s*=\s*(\d+)\s*$/m.exec(src)
+    expect(m, 'config_schema.py 必须定义 MAX_CHANNELS 常量').not.toBeNull()
+    expect(MAX_CHANNELS).toBe(Number(m![1]))
+  })
+  it('生效配置 channels.maxItems 引用同一常量（非独立字面量）', () => {
+    expect(src).toContain('"maxItems": MAX_CHANNELS')
+    expect(src).toMatch(/"channels":\s*{\s*"type":\s*"array",\s*"maxItems":\s*MAX_CHANNELS/)
   })
 })
 

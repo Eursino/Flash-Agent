@@ -369,6 +369,8 @@ export function channelSettingsSchemaPayload(): Record<string, unknown> {
  * 通道总数上限（MAJOR-03）。单源：backend shared/protocols/config_schema.py
  * MAX_CHANNELS ≡ 生效配置 JSON Schema channels.maxItems；OpenAPI POST /channels
  * 400 CHANNEL_LIMIT_EXCEEDED 与其同源。修改必须与后端同步。
+ * 漂移护栏（MINOR-04）：tests/channelContract.test.ts 从后端单源文件派生
+ * 断言相等，后端调整上限时该用例失败，不再只靠字面量 16。
  */
 export const MAX_CHANNELS = 16
 
