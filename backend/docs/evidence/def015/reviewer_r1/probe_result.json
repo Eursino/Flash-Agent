@@ -1,0 +1,490 @@
+{
+  "checks": [
+    {
+      "check": "runtime._channel_command 已装配",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "check": "fail-closed：写任务挂起为 approval_required",
+      "ok": true,
+      "detail": {
+        "status": "approval_required",
+        "id": "981167c8-9d67-4cad-845a-3dabe6dc9ed7"
+      }
+    },
+    {
+      "check": "write_approval_required=false 行为不变（无审批项且直接执行）",
+      "ok": true,
+      "detail": {
+        "status": "replied",
+        "count": 0
+      }
+    },
+    {
+      "check": "runtime 拒绝空 approval_id",
+      "ok": true,
+      "detail": {
+        "ok": false,
+        "error_code": "APPROVAL_ID_REQUIRED",
+        "action": "approve"
+      }
+    },
+    {
+      "check": "runtime approvals 返回 items/count 且含派生 status",
+      "ok": true,
+      "detail": {
+        "count": 3,
+        "statuses": [
+          "pending",
+          "pending",
+          "pending"
+        ]
+      }
+    },
+    {
+      "check": "未认证 GET approvals → 401",
+      "ok": true,
+      "detail": {
+        "http": 401,
+        "body": {
+          "error": {
+            "code": "UNAUTHENTICATED",
+            "message": "未登录或会话已失效",
+            "details": {}
+          },
+          "request_id": "66d6ca1befb6425682ba27525056a15e"
+        }
+      }
+    },
+    {
+      "check": "viewer(channels:read) 可见 pending 列表",
+      "ok": true,
+      "detail": {
+        "http": 200,
+        "total": 3,
+        "statuses": [
+          "pending",
+          "pending",
+          "pending"
+        ],
+        "raw": null
+      }
+    },
+    {
+      "check": "viewer 决策 → 403（缺 channels:write）",
+      "ok": true,
+      "detail": {
+        "http": 403,
+        "body": {
+          "error": {
+            "code": "FORBIDDEN",
+            "message": "需要全局范围权限: channels:write",
+            "details": {}
+          },
+          "request_id": "6e9fd6d6274143848e1f9ffde2c23ecf"
+        }
+      }
+    },
+    {
+      "check": "admin 无 CSRF → 403 CSRF_INVALID",
+      "ok": true,
+      "detail": {
+        "http": 403,
+        "body": {
+          "error": {
+            "code": "CSRF_INVALID",
+            "message": "CSRF 校验失败",
+            "details": {}
+          },
+          "request_id": "265f20f2a3db45f6ab8eddd8e34c7cf0"
+        }
+      }
+    },
+    {
+      "check": "CSRF 拦截后未执行",
+      "ok": true,
+      "detail": {
+        "runner_calls": 1,
+        "note": "仅 free 通道一次"
+      }
+    },
+    {
+      "check": "批准 pending → 200 executed",
+      "ok": true,
+      "detail": {
+        "http": 200,
+        "status": "executed",
+        "executed": true,
+        "msg": "审批通过，任务已执行（只执行一次）"
+      }
+    },
+    {
+      "check": "批准只执行一次（runner 调用 +1）",
+      "ok": true,
+      "detail": {
+        "delta": 1
+      }
+    },
+    {
+      "check": "decided_by 取登录用户名（body 冒名被忽略）",
+      "ok": true,
+      "detail": {
+        "decided_by": "admin"
+      }
+    },
+    {
+      "check": "列表派生状态 executed 优先于 approved",
+      "ok": true,
+      "detail": {
+        "f4cbd376-ce56-4f72-9347-87ec7377993c": "pending",
+        "a85337c3-5e7a-49c8-b5ff-83a3a1718e2d": "pending",
+        "981167c8-9d67-4cad-845a-3dabe6dc9ed7": "executed"
+      }
+    },
+    {
+      "check": "重复批准 → 200 already_executed 且不再执行",
+      "ok": true,
+      "detail": {
+        "http": 200,
+        "status": "already_executed",
+        "delta": 0
+      }
+    },
+    {
+      "check": "已执行项再拒绝 → 409 ALREADY_DECIDED",
+      "ok": true,
+      "detail": {
+        "http": 409,
+        "body": {
+          "error": {
+            "code": "ALREADY_DECIDED",
+            "message": "该审批已被决策，本次未改变状态",
+            "details": {
+              "ok": true,
+              "action": "approve",
+              "approval_id": "981167c8-9d67-4cad-845a-3dabe6dc9ed7",
+              "status": "already_decided",
+              "executed": true,
+              "runtime_id": "rt-review",
+              "channel_name": "wecom-review",
+              "approval": {
+                "id": "981167c8-9d67-4cad-845a-3dabe6dc9ed7",
+                "status": "executed",
+                "executed": true,
+                "user_id": "ZhuJun",
+                "chat_type": "single",
+                "chat_id": "",
+                "msg_id": "m-p1",
+                "text": "新建一个测试任务：R2-WRITE-A",
+                "session_key": "rt-review|wecom|ZhuJun|dm:ZhuJun",
+                "created_at": "2026-11-21T17:44:04.946787Z",
+                "decided_at": "2026-11-21T17:44:08.699749Z",
+                "decided_by": "admin",
+                "result": {
+                  "status": "executed",
+                  "reply": "测试任务已创建：新建一个测试任务：R2-WRITE-A",
+                  "segments": [
+                    "测试任务已创建：新建一个测试任务：R2-WRITE-A"
+                  ]
+                }
+              },
+              "delivery": null,
+              "message": "该审批已被决策，本次未改变状态"
+            }
+          },
+          "request_id": "b88f62c2713d4d4da0421af2e77a72b2"
+        }
+      }
+    },
+    {
+      "check": "拒绝 pending → 200 rejected（无执行）",
+      "ok": true,
+      "detail": {
+        "http": 200,
+        "status": "rejected"
+      }
+    },
+    {
+      "check": "拒绝后批准 → 409 ALREADY_DECIDED（终态不可翻转）",
+      "ok": true,
+      "detail": {
+        "http": 409,
+        "body": {
+          "error": {
+            "code": "ALREADY_DECIDED",
+            "message": "该审批已被决策，本次未改变状态",
+            "details": {
+              "ok": true,
+              "action": "approve",
+              "approval_id": "a85337c3-5e7a-49c8-b5ff-83a3a1718e2d",
+              "status": "already_decided",
+              "executed": false,
+              "runtime_id": "rt-review",
+              "channel_name": "wecom-review",
+              "approval": {
+                "id": "a85337c3-5e7a-49c8-b5ff-83a3a1718e2d",
+                "status": "rejected",
+                "executed": false,
+                "user_id": "ZhuJun",
+                "chat_type": "single",
+                "chat_id": "",
+                "msg_id": "m-p2",
+                "text": "删除任务 R2-WRITE-B",
+                "session_key": "rt-review|wecom|ZhuJun|dm:ZhuJun",
+                "created_at": "2026-11-21T17:44:04.951874Z",
+                "decided_at": "2026-11-21T17:44:08.838191Z",
+                "decided_by": "admin",
+                "result": null
+              },
+              "delivery": null,
+              "message": "该审批已被决策，本次未改变状态"
+            }
+          },
+          "request_id": "f90ad12eda6749e0b8bbb59b25379682"
+        }
+      }
+    },
+    {
+      "check": "未知 approval_id → 404 APPROVAL_NOT_FOUND",
+      "ok": true,
+      "detail": {
+        "http": 404,
+        "body": {
+          "error": {
+            "code": "APPROVAL_NOT_FOUND",
+            "message": "通道命令失败",
+            "details": {
+              "runtime_id": "rt-review",
+              "action": "approve",
+              "result": {
+                "ok": false,
+                "result": {
+                  "status": "not_found",
+                  "approval_id": "no-such-approval"
+                },
+                "error_code": "APPROVAL_NOT_FOUND"
+              }
+            }
+          },
+          "request_id": "a7dcba1673db4419829ed9ffbc6bda6c"
+        }
+      }
+    },
+    {
+      "check": "未知 channel → 404 CHANNEL_NOT_FOUND",
+      "ok": true,
+      "detail": {
+        "http": 404,
+        "body": {
+          "error": {
+            "code": "CHANNEL_NOT_FOUND",
+            "message": "Channel 不存在",
+            "details": {}
+          },
+          "request_id": "9d26a56a6513422299ef7e4c1f88a45b"
+        }
+      }
+    },
+    {
+      "check": "write_approval_required=false 通道列表为空",
+      "ok": true,
+      "detail": {
+        "http": 200,
+        "data": {
+          "items": [],
+          "total": 0,
+          "page": 1,
+          "page_size": 50,
+          "request_id": "4b225c05e97849ef9c1b8a9cff7350e5"
+        }
+      }
+    },
+    {
+      "check": "跨通道审批 id → 404（不越权）",
+      "ok": true,
+      "detail": {
+        "http": 404,
+        "body": {
+          "error": {
+            "code": "APPROVAL_NOT_FOUND",
+            "message": "通道命令失败",
+            "details": {
+              "runtime_id": "rt-review",
+              "action": "approve",
+              "result": {
+                "ok": false,
+                "result": {
+                  "status": "not_found",
+                  "approval_id": "f4cbd376-ce56-4f72-9347-87ec7377993c"
+                },
+                "error_code": "APPROVAL_NOT_FOUND"
+              }
+            }
+          },
+          "request_id": "6ed7a1bb3d3348ebb668a3af3ba8296a"
+        }
+      }
+    },
+    {
+      "check": "status=pending 过滤",
+      "ok": true,
+      "detail": {
+        "total": 1
+      }
+    },
+    {
+      "check": "status=rejected 过滤",
+      "ok": true,
+      "detail": {
+        "total": 1
+      }
+    },
+    {
+      "check": "分页 page_size=2/total=3",
+      "ok": true,
+      "detail": {
+        "total": 3,
+        "len": 2
+      }
+    },
+    {
+      "check": "非法 status 参数 → 400（项目统一校验错误码）",
+      "ok": true,
+      "detail": {
+        "http": 400,
+        "body": {
+          "error": {
+            "code": "VALIDATION_ERROR",
+            "message": "请求参数校验失败",
+            "details": {
+              "fields": [
+                {
+                  "loc": [
+                    "query",
+                    "status"
+                  ],
+                  "type": "string_pattern_mismatch",
+                  "msg": "String should match pattern '^(pending|approved|rejected|executed)$'"
+                }
+              ]
+            }
+          },
+          "request_id": "3cc52a9b88dd4018bfc47ae270fb84ce"
+        }
+      }
+    },
+    {
+      "check": "Runtime 离线 GET → 503 CHANNEL_RUNTIME_OFFLINE",
+      "ok": true,
+      "detail": {
+        "http": 503,
+        "body": {
+          "error": {
+            "code": "CHANNEL_RUNTIME_OFFLINE",
+            "message": "Runtime rt-review 控制连接不可用，无法下发通道命令",
+            "details": {}
+          },
+          "request_id": "fe1f6228740b444fbf9bc75c7a7d533e"
+        }
+      }
+    },
+    {
+      "check": "Runtime 离线 POST → 503 且未执行",
+      "ok": true,
+      "detail": {
+        "http": 503,
+        "body": {
+          "error": {
+            "code": "CHANNEL_RUNTIME_OFFLINE",
+            "message": "Runtime rt-review 控制连接不可用，无法下发通道命令",
+            "details": {}
+          },
+          "request_id": "d949808c4635403e9d43f38207bb3d21"
+        }
+      }
+    },
+    {
+      "check": "决策写审计 channel.approve（成功/失败均留痕，7 条含 channel_id/approval_id）",
+      "ok": true,
+      "detail": {
+        "count": 7,
+        "outcomes": [
+          "failure",
+          "failure",
+          "failure",
+          "failure",
+          "success",
+          "success",
+          "success"
+        ],
+        "bad": []
+      }
+    },
+    {
+      "check": "runtime 终态：executed/rejected/pending 各归位，决策人=admin",
+      "ok": true,
+      "detail": {
+        "981167c8-9d67-4cad-845a-3dabe6dc9ed7": [
+          "executed",
+          true,
+          "admin"
+        ],
+        "a85337c3-5e7a-49c8-b5ff-83a3a1718e2d": [
+          "rejected",
+          false,
+          "admin"
+        ],
+        "f4cbd376-ce56-4f72-9347-87ec7377993c": [
+          "pending",
+          false,
+          null
+        ]
+      }
+    },
+    {
+      "check": "审批落盘与内存一致（重启后可恢复）",
+      "ok": true,
+      "detail": {
+        "981167c8-9d67-4cad-845a-3dabe6dc9ed7": [
+          "approved",
+          true
+        ],
+        "a85337c3-5e7a-49c8-b5ff-83a3a1718e2d": [
+          "rejected",
+          false
+        ],
+        "f4cbd376-ce56-4f72-9347-87ec7377993c": [
+          "pending",
+          false
+        ]
+      }
+    },
+    {
+      "check": "runner 总计执行 = 2（free 直接执行一次 + 批准一次）",
+      "ok": true,
+      "detail": {
+        "calls": [
+          {
+            "session_key": "rt-review|wecom|ZhuJun|dm:ZhuJun",
+            "text": "新建一个测试任务：FREE-WRITE"
+          },
+          {
+            "session_key": "rt-review|wecom|ZhuJun|dm:ZhuJun",
+            "text": "新建一个测试任务：R2-WRITE-A"
+          }
+        ]
+      }
+    }
+  ],
+  "runner_calls": [
+    {
+      "session_key": "rt-review|wecom|ZhuJun|dm:ZhuJun",
+      "text": "新建一个测试任务：FREE-WRITE"
+    },
+    {
+      "session_key": "rt-review|wecom|ZhuJun|dm:ZhuJun",
+      "text": "新建一个测试任务：R2-WRITE-A"
+    }
+  ]
+}
