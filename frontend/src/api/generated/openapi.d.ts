@@ -221,6 +221,59 @@ export interface paths {
         patch: operations["patch_channel_api_v1_channels__channel_id__patch"];
         trace?: never;
     };
+    "/api/v1/channels/{channel_id}/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 写审批列表（WC-006：pending/approved/rejected/executed/failed）
+         * @description 列出该通道的写审批项（含已决策/已执行，便于确认最终执行状态）。
+         *
+         *     ``write_approval_required=false`` 时 Runtime 不会产生审批项，这里返回空列表 —— 不改
+         *     变免审批通道的既有行为（fail-closed 语义也不受影响：审批项只看 Runtime 侧真实状态）。
+         */
+        get: operations["channel_approvals_api_v1_channels__channel_id__approvals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channel_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 批准/拒绝写任务（WC-006：审批后只执行一次，返回最终状态）
+         * @description 批准（``approved=true``）或拒绝（``approved=false``）一条写审批。
+         *
+         *     安全/一致性约束：
+         *     - 需要 ``channels:write`` **且全局范围**，POST 由中间件强制 CSRF（double-submit）；
+         *     - ``decided_by`` 一律取**当前登录用户名**，body 里的同名参数不采信（防冒名）；
+         *     - 执行权由 Runtime 的原子 ``claim`` 保证：并发/重复批准最多执行一次，重放返回
+         *       ``already_executed``（200，不重复执行），已决策项返回 409 ``ALREADY_DECIDED``；
+         *     - 执行失败（runner 抛错 → 502 / runner 不可用 → 503）时 Runtime **立即释放领取权**
+         *       并把该项派生状态置为 ``failed``（列表可见），修好后可**再次批准**，不会永久占着
+         *       claim 报 ``in_progress``；
+         *     - 审批 id 不存在 → 404 ``APPROVAL_NOT_FOUND``（不泄漏其它通道的审批）。
+         */
+        post: operations["channel_approve_api_v1_channels__channel_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/channels/{channel_id}/connect": {
         parameters: {
             query?: never;
@@ -1565,6 +1618,132 @@ export interface components {
             updated_at: string;
         };
         /**
+         * ChannelApprovalOut
+         * @description 审批项（Runtime ``approvals`` 动作与 Console 列表共用结构）。
+         *
+         *     ``status`` 是派生状态：``executed`` 优先于 ``failed``，``failed`` 优先于存储状态
+         *     （存储里已执行项仍记为 ``approved``，执行失败项也仍是 ``approved``），因此前端/运维
+         *     可直接按 ``status`` 判定最终执行状态。
+         */
+        ChannelApprovalOut: {
+            /**
+             * Chat Id
+             * @default
+             */
+            chat_id: string;
+            /**
+             * Chat Type
+             * @default single
+             */
+            chat_type: string;
+            /** Created At */
+            created_at?: string | null;
+            /** Decided At */
+            decided_at?: string | null;
+            /** Decided By */
+            decided_by?: string | null;
+            /**
+             * Executed
+             * @default false
+             */
+            executed: boolean;
+            /** Id */
+            id: string;
+            /**
+             * Msg Id
+             * @default
+             */
+            msg_id: string;
+            /** Result */
+            result?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Session Key
+             * @default
+             */
+            session_key: string;
+            /**
+             * Status
+             * @description pending | approved | rejected | executed | failed
+             * @enum {string}
+             */
+            status: "pending" | "approved" | "rejected" | "executed" | "failed";
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+            /**
+             * User Id
+             * @default
+             */
+            user_id: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * ChannelApproveOut
+         * @description 审批决策结果：``status`` ∈ executed|rejected|already_executed。
+         */
+        ChannelApproveOut: {
+            /**
+             * Action
+             * @default approve
+             */
+            action: string;
+            approval?: components["schemas"]["ChannelApprovalOut"] | null;
+            /** Approval Id */
+            approval_id: string;
+            /**
+             * Channel Name
+             * @default
+             */
+            channel_name: string;
+            /** Delivery */
+            delivery?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Executed
+             * @default false
+             */
+            executed: boolean;
+            /** Message */
+            message?: string | null;
+            /** Ok */
+            ok: boolean;
+            /** Runtime Id */
+            runtime_id?: string | null;
+            /** Status */
+            status: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * ChannelApproveRequest
+         * @description 批准/拒绝写任务（``approved=false`` 即拒绝）。
+         *
+         *     ``decided_by`` 仅为兼容占位：控制面一律以当前登录用户名记录决策人，
+         *     body 里的值不采信（防止冒名审批）。
+         */
+        ChannelApproveRequest: {
+            /** Approval Id */
+            approval_id: string;
+            /** Approved */
+            approved: boolean;
+            /**
+             * Decided By
+             * @description 兼容占位：服务端以当前登录用户名为准
+             */
+            decided_by?: string | null;
+            /**
+             * Timeout Seconds
+             * @default 60
+             */
+            timeout_seconds: number;
+        };
+        /**
          * ChannelCommandOut
          * @description 通道命令结果（``connect`` / ``test`` / ``send`` / ``state`` 共用信封）。
          */
@@ -2001,6 +2180,12 @@ export interface components {
             /** Request Id */
             request_id: string;
         };
+        /** DataEnvelope[ChannelApproveOut] */
+        DataEnvelope_ChannelApproveOut_: {
+            data: components["schemas"]["ChannelApproveOut"];
+            /** Request Id */
+            request_id: string;
+        };
         /** DataEnvelope[ChannelCommandOut] */
         DataEnvelope_ChannelCommandOut_: {
             data: components["schemas"]["ChannelCommandOut"];
@@ -2308,6 +2493,15 @@ export interface components {
              */
             runtime_version: string;
         };
+        /** ErrorEnvelope */
+        ErrorEnvelope: {
+            error: {
+                code: string;
+                details?: Record<string, never>;
+                message: string;
+            };
+            request_id?: string;
+        };
         /** GrantOut */
         GrantOut: {
             /** Role */
@@ -2316,11 +2510,6 @@ export interface components {
             scope_id: string;
             /** Scope Type */
             scope_type: string;
-        };
-        /** HTTPValidationError */
-        HTTPValidationError: {
-            /** Detail */
-            detail?: components["schemas"]["ValidationError"][];
         };
         /** LoginOut */
         LoginOut: {
@@ -2655,6 +2844,19 @@ export interface components {
         PageEnvelope_BackupOut_: {
             /** Items */
             items: components["schemas"]["BackupOut"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Request Id */
+            request_id: string;
+            /** Total */
+            total: number;
+        };
+        /** PageEnvelope[ChannelApprovalOut] */
+        PageEnvelope_ChannelApprovalOut_: {
+            /** Items */
+            items: components["schemas"]["ChannelApprovalOut"][];
             /** Page */
             page: number;
             /** Page Size */
@@ -3430,19 +3632,6 @@ export interface components {
             /** Status */
             status?: ("active" | "disabled" | "locked") | null;
         };
-        /** ValidationError */
-        ValidationError: {
-            /** Context */
-            ctx?: Record<string, never>;
-            /** Input */
-            input?: unknown;
-            /** Location */
-            loc: (string | number)[];
-            /** Message */
-            msg: string;
-            /** Error Type */
-            type: string;
-        };
         /** ValidationOut */
         ValidationOut: {
             /** Errors */
@@ -3482,13 +3671,13 @@ export interface operations {
                     "application/json": components["schemas"]["PageEnvelope_AuditEventOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -3516,13 +3705,13 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -3549,13 +3738,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_LoginOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -3621,13 +3810,13 @@ export interface operations {
                     "application/json": components["schemas"]["PageEnvelope_BackupOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -3672,13 +3861,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_dict_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -3703,13 +3892,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_CanaryOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -3734,13 +3923,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_CanaryOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -3766,13 +3955,13 @@ export interface operations {
                     "application/json": components["schemas"]["PageEnvelope_ChannelOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -3799,13 +3988,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ChannelOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -3850,13 +4039,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ChannelOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -3879,13 +4068,13 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -3914,14 +4103,111 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ChannelOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
+            };
+        };
+    };
+    channel_approvals_api_v1_channels__channel_id__approvals_get: {
+        parameters: {
+            query?: {
+                /** @description 按派生状态过滤（executed 优先于 failed，failed 优先于 approved） */
+                status?: string | null;
+                page?: number;
+                page_size?: number;
+                /** @description 指定 Runtime（默认取通道归属实例） */
+                runtime_id?: string | null;
+            };
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageEnvelope_ChannelApprovalOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    channel_approve_api_v1_channels__channel_id__approve_post: {
+        parameters: {
+            query?: {
+                /** @description 指定 Runtime（默认取通道归属实例） */
+                runtime_id?: string | null;
+            };
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_ChannelApproveOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description APPROVAL_NOT_FOUND（审批 id 不存在/不属于该通道） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ALREADY_DECIDED / APPROVAL_IN_PROGRESS */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description APPROVAL_RUNNER_UNAVAILABLE / CHANNEL_RUNTIME_OFFLINE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -3951,13 +4237,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ChannelCommandOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -3988,13 +4274,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ChannelCommandOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4022,13 +4308,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ChannelCommandOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4059,13 +4345,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ChannelCommandOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4090,13 +4376,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_dict_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4143,13 +4429,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_dict_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4175,13 +4461,13 @@ export interface operations {
                     "application/json": components["schemas"]["PageEnvelope_ConfigTemplateOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4208,13 +4494,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ConfigTemplateOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4241,13 +4527,13 @@ export interface operations {
                     "application/json": components["schemas"]["PageEnvelope_ConfigVersionOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4274,13 +4560,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ConfigVersionOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4306,13 +4592,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_DiffOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4343,13 +4629,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ConfigVersionOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4374,13 +4660,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_PublishOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4405,13 +4691,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ValidationOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4438,13 +4724,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_DeviceCredentialOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4471,13 +4757,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_dict_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4504,13 +4790,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_RuntimeRegistrationOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4557,13 +4843,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_dict_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4589,13 +4875,13 @@ export interface operations {
                     "application/json": components["schemas"]["PageEnvelope_McpServerOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4622,13 +4908,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_McpServerOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4653,13 +4939,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_McpServerOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4682,13 +4968,13 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4717,13 +5003,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_McpServerOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4748,13 +5034,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_McpServerOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4780,13 +5066,13 @@ export interface operations {
                     "application/json": components["schemas"]["PageEnvelope_NodeOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4813,13 +5099,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_NodeOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4844,13 +5130,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_NodeOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4877,13 +5163,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_EnrollmentOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4913,13 +5199,13 @@ export interface operations {
                     "application/json": components["schemas"]["PageEnvelope_OperationOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4944,13 +5230,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_OperationDetailOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4977,13 +5263,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_dict_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5008,13 +5294,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ArtifactOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5040,13 +5326,13 @@ export interface operations {
                     "application/json": components["schemas"]["PageEnvelope_ProfileOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5073,13 +5359,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ProfileOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5104,13 +5390,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ProfileOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5135,13 +5421,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ProfileOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5170,13 +5456,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ProfileOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5211,13 +5497,13 @@ export interface operations {
                     "application/json": components["schemas"]["PageEnvelope_ArtifactOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5246,13 +5532,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ArtifactOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5278,13 +5564,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ArtifactOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5310,13 +5596,13 @@ export interface operations {
                     "application/json": components["schemas"]["PageEnvelope_ProviderPresetOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5343,13 +5629,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ProviderPresetOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5376,13 +5662,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ProviderModelsOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5407,13 +5693,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ProviderPresetOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5436,13 +5722,13 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5471,13 +5757,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ProviderPresetOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5503,13 +5789,13 @@ export interface operations {
                     "application/json": components["schemas"]["PageEnvelope_RuntimeGroupOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5536,13 +5822,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_RuntimeGroupOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5567,13 +5853,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_RuntimeGroupOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5596,13 +5882,13 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5610,8 +5896,8 @@ export interface operations {
     create_canary_api_v1_runtime_groups__group_id__canary_post: {
         parameters: {
             query?: never;
-            header?: {
-                "Idempotency-Key"?: string | null;
+            header: {
+                "Idempotency-Key": string | null;
             };
             path: {
                 group_id: string;
@@ -5633,13 +5919,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_CanaryOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5668,13 +5954,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_dict_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5703,13 +5989,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_dict_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5717,8 +6003,8 @@ export interface operations {
     batch_publish_api_v1_runtime_groups__group_id__publish_post: {
         parameters: {
             query?: never;
-            header?: {
-                "Idempotency-Key"?: string | null;
+            header: {
+                "Idempotency-Key": string | null;
             };
             path: {
                 group_id: string;
@@ -5740,13 +6026,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_dict_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5772,13 +6058,13 @@ export interface operations {
                     "application/json": components["schemas"]["PageEnvelope_RuntimeOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5805,13 +6091,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_RuntimeOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5836,13 +6122,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_RuntimeOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5867,13 +6153,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_RuntimeOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5881,8 +6167,8 @@ export interface operations {
     apply_config_api_v1_runtimes__runtime_id__config_apply_post: {
         parameters: {
             query?: never;
-            header?: {
-                "Idempotency-Key"?: string | null;
+            header: {
+                "Idempotency-Key": string | null;
             };
             path: {
                 runtime_id: string;
@@ -5904,13 +6190,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ConfigApplyOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5939,13 +6225,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_dict_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5973,13 +6259,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_DiffOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6004,13 +6290,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_EffectiveConfigOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6035,13 +6321,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ConfigReconcileOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6049,8 +6335,8 @@ export interface operations {
     rollback_config_api_v1_runtimes__runtime_id__config_rollback_post: {
         parameters: {
             query?: never;
-            header?: {
-                "Idempotency-Key"?: string | null;
+            header: {
+                "Idempotency-Key": string | null;
             };
             path: {
                 runtime_id: string;
@@ -6072,13 +6358,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_ConfigRollbackOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6105,13 +6391,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_EnrollmentOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6141,13 +6427,13 @@ export interface operations {
                     "application/json": components["schemas"]["PageEnvelope_RuntimeLogOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6175,13 +6461,13 @@ export interface operations {
                     "application/json": components["schemas"]["PageEnvelope_MetricOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6212,13 +6498,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_OperationOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6243,13 +6529,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_RuntimeStateOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6277,13 +6563,13 @@ export interface operations {
                     "application/json": components["schemas"]["PageEnvelope_TestOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6314,13 +6600,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_TestOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6345,13 +6631,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_dict_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6378,13 +6664,13 @@ export interface operations {
                     "application/json": components["schemas"]["PageEnvelope_SecretBindingOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6411,13 +6697,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_SecretBindingOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6440,13 +6726,13 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6472,13 +6758,13 @@ export interface operations {
                     "application/json": components["schemas"]["PageEnvelope_SecretOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6505,13 +6791,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_SecretOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6534,13 +6820,13 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6569,13 +6855,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_SecretOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6600,13 +6886,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_SecretOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6651,13 +6937,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_TestOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6683,13 +6969,13 @@ export interface operations {
                     "application/json": components["schemas"]["PageEnvelope_UserOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6716,13 +7002,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_UserOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -6751,13 +7037,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope_UserOut_"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };

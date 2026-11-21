@@ -7,7 +7,7 @@
  * 用户形状镜像后端 MeOut：roles 为角色码数组、grants 为作用域绑定、
  * permissions 为服务端展开的权威权限码列表（优先使用）。
  */
-import type { AuthMe, RoleCode, RuntimeInfo } from '@/api/types'
+import type { AuthMe, Grant, RoleCode, RuntimeInfo } from '@/api/types'
 
 /** 后端 Permission 枚举全集（26 项） */
 export const PERMISSIONS = [
@@ -62,6 +62,23 @@ const READ_ONLY: readonly Permission[] = [
   'mcp:read',
   'channels:read',
 ]
+
+/** 是否具备指定权限的**全局范围**授权（镜像后端 Principal.require_global /
+ * has_global_permission：grant 必须 scope_type=global 且其角色含该权限）。
+ * grants 为空视为全量授权（与 hasRuntimeScope 同约定）。
+ * 写审批 approve 等全局能力用此判定，而非仅看角色权限码。 */
+export function hasGlobalPermission(
+  grants: readonly Grant[],
+  permission: Permission,
+): boolean {
+  if (grants.length === 0) return true
+  return grants.some((g) => {
+    if (g.scope_type !== 'global') return false
+    // GrantOut.role 契约为 string；仅已知角色码参与判定（与 hasPermission 回退同约定）
+    if (!(g.role in ROLE_PERMISSIONS)) return false
+    return ROLE_PERMISSIONS[g.role as RoleCode].includes(permission)
+  })
+}
 
 /** 角色 → 权限码：逐条镜像后端 ROLE_PERMISSIONS（仅作服务端 permissions 缺失时的回退） */
 export const ROLE_PERMISSIONS: Record<RoleCode, readonly Permission[]> = {

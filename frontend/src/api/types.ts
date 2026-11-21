@@ -305,6 +305,32 @@ export interface ChannelSettings {
 }
 
 // ---------------------------------------------------------------------------
+// 写审批（DEF-015 / WC-006）[WIRE] ChannelApprovalOut / ChannelApproveRequest / ChannelApproveOut
+// ---------------------------------------------------------------------------
+
+/**
+ * [WIRE] 审批项（ChannelApprovalOut）。status 为 Runtime 派生状态：
+ * executed 优先于 failed，failed 优先于存储状态（approved）——直接按 status 判定终态。
+ */
+export type ChannelApproval = S['ChannelApprovalOut']
+
+/** 审批派生状态全集（与 GET approvals 的 status Query pattern 同源） */
+export type ApprovalStatus = ChannelApproval['status']
+
+/**
+ * [WIRE] 批准/拒绝请求（ChannelApproveRequest）。
+ * approval_id：1~64 字符，空白串后端 400；decided_by 仅兼容占位（服务端以登录用户为准）；
+ * timeout_seconds：1~600，默认 60。
+ */
+export type ChannelApproveRequest = S['ChannelApproveRequest']
+
+/**
+ * [WIRE] 决策结果（ChannelApproveOut）。status ∈ executed|rejected|already_executed（200）；
+ * already_decided/in_progress 由后端映射为 409（ErrorEnvelope，details 携带同构 body）。
+ */
+export type ChannelApproveResult = S['ChannelApproveOut']
+
+// ---------------------------------------------------------------------------
 // Secret（SEC-004）[WIRE] SecretOut / SecretBindingOut
 // ---------------------------------------------------------------------------
 
