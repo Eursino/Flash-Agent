@@ -277,5 +277,8 @@ async function logout(): Promise<void> {
 .console-main {
   background: var(--fa-page-bg);
   overflow: auto;
+  // DEF-010：flex 子项默认 min-width:auto 会被宽内容撑破；
+  // 置 0 让主区在 1024 宽下收缩，宽表格走 el-table 内部横向滚动
+  min-width: 0;
 }
 </style>

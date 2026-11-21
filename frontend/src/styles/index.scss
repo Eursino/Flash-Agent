@@ -74,7 +74,9 @@ body,
 }
 
 body {
-  min-width: 1280px;
+  // DEF-010：最小支持宽度 1280 → 1024（1024×768 无横向滚动；1280/1440 不回归）。
+  // 宽表格由 el-table 自身横向滚动容器承接，页面级不再强制 1280。
+  min-width: 1024px;
   min-height: 720px;
   font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
   color: $fa-text;
