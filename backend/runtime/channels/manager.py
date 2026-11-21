@@ -32,6 +32,7 @@ from typing import Any, Awaitable, Callable
 
 from runtime.channels.transports import HttpOutbound, websocket_transport_factory
 from runtime.channels.wecom import (
+    RECONNECT_MAX_CAP_SECONDS,
     InboundMessage,
     WeComChannel,
     WeComConfig,
@@ -249,7 +250,8 @@ class ChannelManager:
             # 断开后进入退避；收到过帧说明链路是活的，退避重置
             if frames:
                 backoff = 1.0
-            delay = min(float(record.config.reconnect_max_seconds), backoff)
+            ceiling = min(float(record.config.reconnect_max_seconds), RECONNECT_MAX_CAP_SECONDS)
+            delay = min(ceiling, backoff)
             record.reconnect_delays.append(delay)
             record.reconnect_delays = record.reconnect_delays[-10:]
             record.status = STATUS_RECONNECTING
@@ -263,7 +265,7 @@ class ChannelManager:
                 await asyncio.sleep(delay)
             except asyncio.CancelledError:
                 raise
-            backoff = min(float(record.config.reconnect_max_seconds), backoff * 2)
+            backoff = min(ceiling, backoff * 2)
         if record.stop_requested:
             record.status = STATUS_IDLE
 

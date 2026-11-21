@@ -56,6 +56,7 @@ from console.db.models import (
 )
 from console.services import provider_discovery, resource_service, secret_service
 from console.services.audit_service import record_audit
+from shared.protocols.channel_schema import channel_settings_contract
 from shared.protocols.envelope import EnvelopeType
 from shared.protocols.roles import Permission
 
@@ -565,12 +566,16 @@ def create_channel(payload: ChannelCreate, request: Request, db: DbSession,
 
 
 @router.get("/channels/settings-schema", response_model=DataEnvelope[ChannelSettingsSchemaOut],
-            summary="Channel 设置契约（类型/默认值/取值范围；前端据此对齐）")
+            summary="Channel 设置契约（类型/默认值/取值范围；前端据此对齐）",
+            openapi_extra={"x-channel-settings-contract": channel_settings_contract()})
 def channel_settings_schema(request: Request, principal: PrincipalDep):
     """channel settings 的**契约权威声明**（DEF-009）。
 
     每个通道类型的每个键都给出 ``type`` / ``default`` / 取值范围 / 说明；
     未知键仍然是 400 ``INVALID_CHANNEL_SETTING``（见 ``unknown_key_behavior``）。
+
+    同一份契约以 ``x-channel-settings-contract`` 内联进 OpenAPI 文档，前端代码生成
+    无需先起服务即可拿到完整键表（键名/类型/默认值/范围）。
     """
     principal.require(Permission.CHANNELS_READ)
     return ok(request, resource_service.channel_settings_schema())

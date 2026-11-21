@@ -160,10 +160,9 @@ _WECOM: dict[str, SettingSpec] = {
         range_error="dedupe_ttl_seconds 超过范围",
     ),
     "reconnect_max_seconds": SettingSpec(
-        "number", 30.0, "断线重连指数退避上限（秒，≤30）",
-        minimum=1, maximum=300, type_error="reconnect_max_seconds 必须是数字",
-        range_error="reconnect_max_seconds 超过范围",
-        labels={"maximum": 30},
+        "number", 30.0, "断线重连指数退避上限（秒，硬上限 30）",
+        minimum=1, maximum=30, type_error="reconnect_max_seconds 必须是数字",
+        range_error="reconnect_max_seconds 必须在 1~30（需求硬上限 30 秒）",
     ),
     "heartbeat_seconds": SettingSpec(
         "number", 15.0, "长连接心跳间隔（秒）",

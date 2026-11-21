@@ -30,6 +30,10 @@ from runtime.context_budget import SessionKey, is_reset_command
 WRITE_HINTS = ("创建", "新建", "提交", "修改", "删除", "写入", "create", "update", "delete",
                "submit", "insert", "patch", "write")
 
+#: 断线重连退避的硬上限（需求 WC-002：≤30s）。契约层已拒绝 >30 的配置，
+#: 这里再夹一次，保证历史库中已存的大值也不会让退避突破 30 秒。
+RECONNECT_MAX_CAP_SECONDS: float = 30.0
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -419,7 +423,10 @@ class WeComLongConnection:
     ) -> None:
         self.channel = channel
         self.transport_factory = transport_factory
-        self.max_backoff_seconds = max_backoff_seconds or channel.config.reconnect_max_seconds
+        self.max_backoff_seconds = min(
+            RECONNECT_MAX_CAP_SECONDS,
+            float(max_backoff_seconds or channel.config.reconnect_max_seconds),
+        )
         self.heartbeat_seconds = (
             heartbeat_seconds
             if heartbeat_seconds is not None

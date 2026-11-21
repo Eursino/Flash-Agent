@@ -229,6 +229,22 @@ def test_settings_schema_endpoint_documents_wecom_keys(client, admin_headers):
     assert data["unknown_key_behavior"]["status"] == 400
 
 
+def test_openapi_documents_channel_command_contract(app):
+    """OpenAPI 里能看到 send/test/connect 端点与内联的 settings 契约（前端对齐入口）。"""
+    spec = app.openapi()
+    paths = spec["paths"]
+    for suffix in ("/channels/{channel_id}/status", "/channels/{channel_id}/connect",
+                   "/channels/{channel_id}/test", "/channels/{channel_id}/send"):
+        assert any(path.endswith(suffix) for path in paths), suffix
+    schema_path = next(p for p in paths if p.endswith("/channels/settings-schema"))
+    extension = paths[schema_path]["get"]["x-channel-settings-contract"]
+    wecom = extension["channel_types"]["wecom"]["keys"]
+    assert wecom["max_segment_chars"]["default"] == 1200
+    assert wecom["heartbeat_seconds"]["default"] == 15.0
+    assert wecom["reconnect_max_seconds"]["maximum"] == 30
+    assert extension["unknown_key_behavior"]["status"] == 400
+
+
 def test_unknown_channel_key_still_400(client, admin_headers):
     response = client.post(
         "/api/v1/channels",
@@ -339,6 +355,57 @@ async def test_manager_reconnect_backoff_is_capped(tmp_path):
         assert all(delay <= 0.3 for delay in delays), delays
     finally:
         await manager.aclose()
+
+
+async def test_reconnect_backoff_never_exceeds_hard_cap(tmp_path):
+    """即使历史配置存了 >30s，运行期退避也夹在 30s（WC-002 硬上限）。"""
+    from runtime.channels.wecom import RECONNECT_MAX_CAP_SECONDS, WeComConfig, WeComLongConnection
+    from runtime.channels.wecom import WeComChannel
+
+    manager = make_manager(tmp_path)
+    try:
+        await manager.apply_config(channel_config(
+            long_connection_url="ws://127.0.0.1:9/ws", reconnect_max_seconds=300,
+        ))
+        record = manager._record("wecom-main")
+        assert record is not None and record.connection is not None
+        assert record.connection.max_backoff_seconds == RECONNECT_MAX_CAP_SECONDS
+
+        cfg = WeComConfig.from_settings(
+            {"reconnect_max_seconds": 300, "bot_id": "b"}, runtime_id="rt",
+        )
+        conn = WeComLongConnection(WeComChannel(cfg), lambda: None)  # type: ignore[arg-type]
+        assert conn.max_backoff_seconds == 30.0
+    finally:
+        await manager.aclose()
+
+
+def test_contract_rejects_reconnect_cap_above_30(client, admin_headers):
+    """契约层把 reconnect_max_seconds 限制在 1~30（与需求硬上限一致）。"""
+    from shared.protocols.channel_schema import ChannelSettingError
+
+    spec = CHANNEL_SETTINGS["wecom"]["reconnect_max_seconds"]
+    assert spec.maximum == 30
+    assert spec.default == 30.0
+    with pytest.raises(ChannelSettingError):
+        normalize_channel_settings("wecom", {"reconnect_max_seconds": 300})
+
+    response = client.post(
+        "/api/v1/channels",
+        json={"name": "wecom-cap", "channel_type": "wecom",
+              "settings": {"reconnect_max_seconds": 300}},
+        headers=admin_headers,
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_CHANNEL_SETTING"
+    # 边界值 30 合法
+    ok = client.post(
+        "/api/v1/channels",
+        json={"name": "wecom-cap-ok", "channel_type": "wecom",
+              "settings": {"reconnect_max_seconds": 30}},
+        headers=admin_headers,
+    )
+    assert ok.status_code == 201, ok.text
 
 
 async def test_config_change_rebuilds_connection_and_removal_stops(tmp_path, wecom_server):
