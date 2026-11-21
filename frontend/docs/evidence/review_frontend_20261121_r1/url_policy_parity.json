@@ -1,0 +1,215 @@
+{
+ "total": 26,
+ "decision_parity": 25,
+ "identical_message": 18,
+ "cases": [
+  {
+   "mode": "provider",
+   "value": "http://mock-llm:8090/v1",
+   "frontend_error": null,
+   "backend_error": null,
+   "same_decision": true,
+   "same_message": true
+  },
+  {
+   "mode": "provider",
+   "value": "http://192.168.112.55:18090/v1",
+   "frontend_error": null,
+   "backend_error": null,
+   "same_decision": true,
+   "same_message": true
+  },
+  {
+   "mode": "provider",
+   "value": "https://api.openai.com/v1",
+   "frontend_error": null,
+   "backend_error": null,
+   "same_decision": true,
+   "same_message": true
+  },
+  {
+   "mode": "provider",
+   "value": "http://localhost:11434/v1",
+   "frontend_error": null,
+   "backend_error": null,
+   "same_decision": true,
+   "same_message": true
+  },
+  {
+   "mode": "provider",
+   "value": "ftp://mock-llm:8090/v1",
+   "frontend_error": "base_url 必须是 http/https URL",
+   "backend_error": "base_url 必须是 http(s) URL",
+   "same_decision": true,
+   "same_message": false
+  },
+  {
+   "mode": "provider",
+   "value": "not a url at all",
+   "frontend_error": "base_url 不是合法 URL",
+   "backend_error": "base_url 必须是 http(s) URL",
+   "same_decision": true,
+   "same_message": false
+  },
+  {
+   "mode": "provider",
+   "value": "http://user:pass@host/v1",
+   "frontend_error": "base_url 不允许内嵌用户名/密码，请使用 secret_ref_id",
+   "backend_error": "base_url 不允许内嵌用户名/密码，请使用 secret_ref_id",
+   "same_decision": true,
+   "same_message": true
+  },
+  {
+   "mode": "provider",
+   "value": "http://host/v1?x=1",
+   "frontend_error": "base_url 不允许携带查询参数或片段（? / #），请填写到版本段为止（如 https://host/v1）",
+   "backend_error": "base_url 不允许携带查询参数或片段（? / #），请填写到版本段为止（如 https://host/v1）",
+   "same_decision": true,
+   "same_message": true
+  },
+  {
+   "mode": "provider",
+   "value": "http://host/v1#frag",
+   "frontend_error": "base_url 不允许携带查询参数或片段（? / #），请填写到版本段为止（如 https://host/v1）",
+   "backend_error": "base_url 不允许携带查询参数或片段（? / #），请填写到版本段为止（如 https://host/v1）",
+   "same_decision": true,
+   "same_message": true
+  },
+  {
+   "mode": "provider",
+   "value": "http://169.254.169.254/latest/meta-data",
+   "frontend_error": "base_url 指向链路本地/云元数据地址（169.254.169.254），已拒绝",
+   "backend_error": "base_url 指向链路本地/云元数据地址（169.254.169.254），已拒绝",
+   "same_decision": true,
+   "same_message": true
+  },
+  {
+   "mode": "provider",
+   "value": "http://metadata.google.internal/v1",
+   "frontend_error": "base_url 指向链路本地/云元数据地址（metadata.google.internal），已拒绝",
+   "backend_error": "base_url 指向链路本地/云元数据地址（metadata.google.internal），已拒绝",
+   "same_decision": true,
+   "same_message": true
+  },
+  {
+   "mode": "provider",
+   "value": "http://metadata/v1",
+   "frontend_error": "base_url 指向链路本地/云元数据地址（metadata），已拒绝",
+   "backend_error": "base_url 指向链路本地/云元数据地址（metadata），已拒绝",
+   "same_decision": true,
+   "same_message": true
+  },
+  {
+   "mode": "provider",
+   "value": "http://[fe80::1]/v1",
+   "frontend_error": "base_url 指向链路本地/云元数据地址（[fe80::1]），已拒绝",
+   "backend_error": "base_url 指向链路本地/云元数据地址（fe80::1），已拒绝",
+   "same_decision": true,
+   "same_message": false
+  },
+  {
+   "mode": "provider",
+   "value": "http://[::ffff:169.254.169.254]/v1",
+   "frontend_error": "base_url 指向链路本地/云元数据地址（[::ffff:a9fe:a9fe]），已拒绝",
+   "backend_error": "base_url 指向链路本地/云元数据地址（::ffff:169.254.169.254），已拒绝",
+   "same_decision": true,
+   "same_message": false
+  },
+  {
+   "mode": "provider",
+   "value": "",
+   "frontend_error": "base_url 不是合法 URL",
+   "backend_error": "base_url 必须是 http(s) URL",
+   "same_decision": true,
+   "same_message": false
+  },
+  {
+   "mode": "provider",
+   "value": "http://",
+   "frontend_error": "base_url 不是合法 URL",
+   "backend_error": "base_url 必须是 http(s) URL",
+   "same_decision": true,
+   "same_message": false
+  },
+  {
+   "mode": "provider",
+   "value": "HTTP://Mock-LLM:8090/v1",
+   "frontend_error": null,
+   "backend_error": null,
+   "same_decision": true,
+   "same_message": true
+  },
+  {
+   "mode": "provider",
+   "value": "  http://mock-llm:8090/v1  ",
+   "frontend_error": null,
+   "backend_error": null,
+   "same_decision": true,
+   "same_message": true
+  },
+  {
+   "mode": "channel",
+   "value": "ws://mock-wecom:8091/ws",
+   "frontend_error": null,
+   "backend_error": null,
+   "same_decision": true,
+   "same_message": true
+  },
+  {
+   "mode": "channel",
+   "value": "wss://openws.work.weixin.qq.com?bot_id=x",
+   "frontend_error": null,
+   "backend_error": null,
+   "same_decision": true,
+   "same_message": true
+  },
+  {
+   "mode": "channel",
+   "value": "http://openws.work.weixin.qq.com",
+   "frontend_error": "long_connection_url 必须是 ws/wss URL",
+   "backend_error": "long_connection_url 必须是 ws/wss URL",
+   "same_decision": true,
+   "same_message": true
+  },
+  {
+   "mode": "channel",
+   "value": "ws://host/ws#frag",
+   "frontend_error": null,
+   "backend_error": null,
+   "same_decision": true,
+   "same_message": true
+  },
+  {
+   "mode": "channel",
+   "value": "ws://user:pw@host/ws",
+   "frontend_error": "long_connection_url 不允许内嵌用户名/密码，请使用 secret_env",
+   "backend_error": "long_connection_url 不允许内嵌用户名/密码，请使用 secret_env",
+   "same_decision": true,
+   "same_message": true
+  },
+  {
+   "mode": "channel",
+   "value": "ws://169.254.169.254/ws",
+   "frontend_error": "long_connection_url 指向链路本地/云元数据地址（169.254.169.254），已拒绝",
+   "backend_error": "long_connection_url 指向链路本地/云元数据地址（169.254.169.254），已拒绝",
+   "same_decision": true,
+   "same_message": true
+  },
+  {
+   "mode": "channel",
+   "value": "",
+   "frontend_error": "long_connection_url 不是合法 URL",
+   "backend_error": "long_connection_url 必须是 ws/wss URL",
+   "same_decision": true,
+   "same_message": false
+  },
+  {
+   "mode": "channel",
+   "value": "wss://fe80::1/ws",
+   "frontend_error": "long_connection_url 不是合法 URL",
+   "backend_error": null,
+   "same_decision": false,
+   "same_message": false
+  }
+ ]
+}

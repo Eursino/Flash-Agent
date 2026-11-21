@@ -1,0 +1,38 @@
+{
+ "ui_create_first_0_runtime": {
+  "name": "ui-rv-first",
+  "status": 201,
+  "runtime_id": null
+ },
+ "ui_create_second_1_runtime_auto": {
+  "name": "ui-rv-auto",
+  "status": 201,
+  "runtime_id": "32bc0f7f-727a-462d-adb9-a232a1141d17",
+  "note": "UI 显式提交 runtime_id:null，后端 1 Runtime 自动归属"
+ },
+ "ui_create_multi_runtime_without_selection": {
+  "request_sent": false,
+  "field_error": "存在多个 Runtime，创建通道必须显式指定 runtime_id…"
+ },
+ "ui_edit_without_touching_runtime": {
+  "status": 200,
+  "patch_body_omits_runtime_id": true,
+  "patch_body_keys": [
+   "name",
+   "channel_type",
+   "settings",
+   "secret_ref_id"
+  ],
+  "settings_keys": 13,
+  "runtime_after": "rv-rt-a"
+ },
+ "ui_endpoint_scheme_guard": {
+  "http_long_connection_url_rejected": true,
+  "message": "long_connection_url 必须是 ws/wss URL",
+  "request_sent": false
+ },
+ "ui_rows_after": [
+  "ui-rv-first wecom 未归属 bot-rv-ui-1 0 个身份 群聊需 @ 触发 写操作需审批 未配置密钥 2026/11/21 10:48:08 编辑 删除",
+  "ui-rv-auto wecom rv-rt-a bot-rv-ui-2 0 个身份 群聊需 @ 触发 写操作需审批 未配置密钥 2026/11/21 10:48:48 编辑 删除"
+ ]
+}
