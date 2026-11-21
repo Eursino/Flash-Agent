@@ -1,0 +1,19 @@
+{
+  "probe": "network path from deployed runtime container to WeCom endpoints (no credentials, no long connection)",
+  "executed_at": "2026-11-21T06:36Z",
+  "executed_from": "fa-runtime-1 container on 192.168.112.55 (docker exec -i fa-runtime-1 python -)",
+  "result": {
+    "qyapi.weixin.qq.com_dns": ["140.206.161.227", "210.22.244.32"],
+    "qyapi.weixin.qq.com_tcp443": "ok",
+    "open.work.weixin.qq.com_dns": ["157.148.41.251", "61.241.57.52"],
+    "open.work.weixin.qq.com_tcp443": "ok"
+  },
+  "runtime_ready_body": {
+    "status": "ok",
+    "runtime_id": "c4843ff3-2421-464d-85d0-65846bcfa83f",
+    "provider": "http://mock-llm:8090/v1",
+    "runner_mode": "flash",
+    "applied_version_id": "83b1101b-04e0-4bb8-acf9-7bf0f777b080"
+  },
+  "interpretation": "网络出口正常（DNS 解析 + TCP 443 可达）。当前障碍不是网络，而是部署版本与凭据注入：runtime /ready 无 capabilities/channels 字段（旧版本 6edca1ce）。"
+}
