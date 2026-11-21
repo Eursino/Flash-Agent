@@ -1,0 +1,27 @@
+PASS A1 settings-schema 200 且 wecom 15 键=13 有效+2 deprecated | {"status": 200, "n_keys": 15, "active": 13, "deprecated": ["agent_id", "app_id"]}
+PASS A2 long_connection_url 仅 ws/wss；reconnect_max_seconds 1~30 | {"schemes": ["ws", "wss"], "reconnect_range": [1.0, 30.0]}
+PASS B0 初始 0 个 Runtime | {"status": 200, "count": 0}
+PASS B1 0 Runtime 省略归属 → 201 且 runtime_id=null | {"status": 201, "runtime_id": null}
+PASS B2 创建 Runtime A → 201 | {"status": 201, "id": "10641da1-18ac-4a22-bf1c-2d04a6bc0cf3"}
+PASS B3 恰好 1 Runtime 省略归属 → 201 自动归属 A | {"status": 201, "runtime_id": "10641da1-18ac-4a22-bf1c-2d04a6bc0cf3", "expect": "10641da1-18ac-4a22-bf1c-2d04a6bc0cf3"}
+PASS B4 创建 Runtime B → 201 | {"status": 201, "id": "f8ec040e-cd45-4dc6-a303-8d1011af185d"}
+PASS B5 多 Runtime 省略归属 → 400 CHANNEL_RUNTIME_REQUIRED | {"status": 400, "code": "CHANNEL_RUNTIME_REQUIRED", "message": "存在多个 Runtime，创建通道必须显式指定 runtime_id（同一 bot_id 只允许一个 Runtime 建连）"}
+PASS B6 显式归属 B 创建 201 + 读回 runtime_id 一致 | {"create_status": 201, "read_status": 200, "runtime_id": "f8ec040e-cd45-4dc6-a303-8d1011af185d"}
+PASS B7 未知 runtime_id → 404 RUNTIME_NOT_FOUND | {"status": 404, "code": "RUNTIME_NOT_FOUND", "message": "Runtime rt-nonexistent 不存在"}
+PASS B8 runtime_id 65 字符 → 400 VALIDATION_ERROR（pydantic 层实机映射 400，OpenAPI 静态 422 不符） | {"status": 400, "code": "VALIDATION_ERROR", "message": "请求参数校验失败"}
+PASS B9 同 bot_id（strip 后）→ 409 CHANNEL_BOT_CONFLICT | {"status": 409, "code": "CHANNEL_BOT_CONFLICT", "message": "bot_id bot-r3-3 已被通道 r3-显式归属B（runtime=f8ec040e-cd45-4dc6-a303-8d1011af185d）占用；同一 bot_id 只允许一个 Runtime 建连"}
+PASS B10 编辑改归属 B→A → 200 读回 A | {"patch_status": 200, "read_runtime_id": "10641da1-18ac-4a22-bf1c-2d04a6bc0cf3"}
+PASS B11 编辑未含 runtime_id → 归属保持 A | {"status": 200, "runtime_id": "10641da1-18ac-4a22-bf1c-2d04a6bc0cf3"}
+PASS B12 编辑显式 null（多 Runtime）→ 400 CHANNEL_RUNTIME_REQUIRED | {"status": 400, "code": "CHANNEL_RUNTIME_REQUIRED", "message": "存在多个 Runtime，创建通道必须显式指定 runtime_id（同一 bot_id 只允许一个 Runtime 建连）"}
+PASS B13 编辑未知 runtime_id → 404 RUNTIME_NOT_FOUND | {"status": 404, "code": "RUNTIME_NOT_FOUND", "message": "Runtime rt-nonexistent 不存在"}
+PASS C1 未知 settings 键 → 400 INVALID_CHANNEL_SETTING 文案逐字 | {"status": 400, "code": "INVALID_CHANNEL_SETTING", "message": "未知设置: ['allow_from']"}
+PASS C2 long_connection_url http → 400 INVALID_URL 首段为字段键名（MINOR-02） | {"status": 400, "code": "INVALID_URL", "message": "long_connection_url 必须是 ws/wss URL"}
+PASS C3 outbound_url ftp → 400 INVALID_URL 首段为字段键名 | {"status": 400, "code": "INVALID_URL", "message": "outbound_url 必须是 http/https URL"}
+PASS C4 reconnect_max_seconds 31/0 → 400（范围 1~30） | {"v31": {"status": 400, "code": "INVALID_CHANNEL_SETTING", "message": "reconnect_max_seconds 必须在 1~30（需求硬上限 30 秒）"}, "v0": {"status": 400, "code": "INVALID_CHANNEL_SETTING", "message": "reconnect_max_seconds 必须在 1~30（需求硬
+PASS C5 reconnect_max_seconds=30 上界 → 201 | {"status": 201, "value": 30.0}
+PASS D1 16 条时第 17 条 → 400 CHANNEL_LIMIT_EXCEEDED 且未落库 | {"before": 16, "attempt": {"status": 400, "code": "CHANNEL_LIMIT_EXCEEDED", "message": "通道数量已达上限 16（与生效配置 channels.maxItems 同源）"}, "after": 16}
+PASS E1 Runtime A effective channels = A 归属 + 历史 NULL 兜底（最早创建 A） | {"status": 200, "expect_n": 16, "got_n": 16, "match": true}
+PASS E2 Runtime B effective channels 仅 B 归属（无则不含 channels 键） | {"status": 200, "expect_n": 0, "got_n": 0, "has_channels_key": false}
+PASS E3 effective 通道条目为资源表形态（id/channel_type/enabled/settings） | {"keys": ["channel_type", "enabled", "id", "name", "settings"]}
+
+RESULT: 25/25 PASS → /opt/data/profiles/frontend_dev/cache/scratch/t_ac432fa3/realbackend/probe_channel_contract_r3.json

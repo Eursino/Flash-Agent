@@ -1,0 +1,47 @@
+{
+ "backend": "http://localhost:8000 (uvicorn pid 28801, 隔离 scratch DB /var/tmp/fa-ac432fa3)",
+ "frontend": "http://localhost:5173 (vite 真实模式, USE_MOCK=false)",
+ "steps": [
+  {
+   "step": "初始上限态",
+   "result": "16 行 + 上限 alert + 新建禁用 + 归属列（未归属/r3-rt-a）",
+   "shot": "01_channels_limit16.png"
+  },
+  {
+   "step": "UI 删除 r3-reconnect30",
+   "result": "DELETE 204 → 15 行，alert 消失，新建启用",
+   "shot": "02_after_delete_15.png"
+  },
+  {
+   "step": "创建-归属留空提交",
+   "result": "前端镜像校验拦截（多 Runtime 必选），字段级错误文案=后端口径；后端 400 兜底见探针 B5",
+   "shot": "03_create_runtime_required_400.png"
+  },
+  {
+   "step": "创建-显式选 r3-rt-b",
+   "result": "POST 201, runtime_id=f8ec040e(B), 列表读回 r3-rt-b",
+   "shot": "04_created_runtimeB.png"
+  },
+  {
+   "step": "编辑-归属 B→A + 改名",
+   "result": "PATCH 200 含 runtime_id=A，读回 r3-rt-a，16 条上限 alert 恢复",
+   "shot": "05_edit_runtimeA_dialog.png / 06_after_edit_runtimeA.png"
+  },
+  {
+   "step": "编辑-未触碰归属（仅改 ack_message）",
+   "result": "PATCH 200 省略 runtime_id，归属保持 A",
+   "shot": null
+  },
+  {
+   "step": "单资源读回 GET /channels/{id}",
+   "result": {
+    "status": 200,
+    "runtime_id": "10641da1-18ac-4a22-bf1c-2d04a6bc0cf3",
+    "name": "ui-r3-归属A-改",
+    "ack": "收到，正在处理（UI实测）",
+    "bot_id": "bot-ui-r3-b"
+   },
+   "shot": "07_final_list_16.png"
+  }
+ ]
+}
