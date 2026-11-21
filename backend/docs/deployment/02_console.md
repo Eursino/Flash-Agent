@@ -90,7 +90,7 @@ INFO:     Application startup complete.
 | `FA_MIN_FREE_DISK_BYTES` | 否 | `52428800`（50 MiB） | `/ready` 就绪阈值 + 备份前空间闸门 |
 | `FA_MIN_FREE_DISK_MB` | 否 | `64` | **写请求**空间预检阈值（MB，独立于上一项） |
 | `FA_STORAGE_GUARD_ENABLED` | 否 | `true` | 写前空间预检开关；仅排障时临时关停 |
-| `FA_DB_FS_GUARD_ENABLED` | 否 | `true` | **启动期存储类型守卫**：热库所在文件系统为 NFS/SMB/FUSE/Ceph/Lustre… 时**拒绝启动**（fail-closed，见 §4.1）。仅供确认安全的特殊环境（如本地 fuse-overlayfs）排障关闭，置 `0` 会打印 WARNING |
+| `FA_DB_FS_GUARD_ENABLED` | 否 | `true` | **启动期存储类型守卫**：热库所在文件系统为 NFS/SMB/FUSE/Ceph/Lustre… 时**拒绝启动**（fail-closed，见 §4.1）。仅供确认安全的特殊环境（如本地 fuse-overlayfs）排障关闭，置 `0` 会打印 WARNING。空值或无法识别的值按**开启**处理（打印 WARNING，不再在配置加载期崩进程） |
 
 ### 2.3 会话 / Cookie / CSRF
 
@@ -147,7 +147,7 @@ INFO:     Application startup complete.
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `FA_WRITE_GATE_TIMEOUT_MS` | `6000` | 进程内写闸等待预算（毫秒，100~600000）。**仅用于慢速本地盘调优，不构成对 NFS 的支持**（机理见 §4.1）；超出范围按边界裁剪并告警，非法值回落 6000 |
+| `FA_WRITE_GATE_TIMEOUT_MS` | `6000` | 进程内写闸等待预算（毫秒，100~600000）。**仅用于慢速本地盘调优，不构成对 NFS 的支持**（机理见 §4.1）；超出范围按边界裁剪并告警，非法值（含 `inf`/`nan` 等非有限值）回落 6000 |
 | `FA_GATE_SLOW_WARN` | `2.0` | 写闸持有超过该秒数时打印慢事务告警 |
 | `FA_TOUCH_GATE_TIMEOUT` | `0.2` | 会话活跃时间写的非阻塞等待上限 |
 | `FA_DB_GATE_DEBUG` | `0` | 设为 `1` 打印写闸调试日志 |
@@ -252,9 +252,11 @@ docker exec flash-agent-console-1 ls -la /data
 
 | 环节 | 行为 |
 |---|---|
-| 容器 entrypoint（迁移之前） | `python -m console.db.fsguard --database-url "$FA_DATABASE_URL"`，网络盘直接退出，**不会先把库/迁移写到网络盘** |
+| 容器 entrypoint（迁移之前） | `python -m console.db.fsguard --database-url "$FA_DATABASE_URL"`（由**容器内** shell 展开），网络盘直接退出，**不会先把库/迁移写到网络盘** |
 | uvicorn 启动（lifespan） | 再校验一次，失败即 `Application startup failed`（容器退出，不会半死不活） |
-| 判定依据 | `statfs(2)` 的 `f_type`：NFS `0x6969`、SMB/CIFS（`0xFF534D42`/`0xFE534D42`/`0x517B`）、FUSE `0x65735546`、Ceph `0x00C36400`、Lustre `0x0BD00BD0`、AFS、9P、CODA、GPFS |
+| `scripts/migrate_and_bootstrap.py` | 迁移脚本自身也先做同一次检测（`docker run <image>`、k8s、人工执行等绕过 entrypoint 的路径同样拦住） |
+| 判定依据 | `statfs(2)` 的 `f_type`：NFS `0x6969`、SMB/CIFS（`0xFF534D42`/`0xFE534D42`/`0x517B`）、FUSE `0x65735546`、Ceph `0x00C36400`、Lustre `0x0BD00BD0`、AFS、9P、CODA、GPFS、NCP；集群文件系统 OCFS2 同样拒绝 |
+| URL 解析 | 按 SQLAlchemy/pysqlite 真实语义解析（绝对/相对/`file:` URI/`sqlite+pysqlite`），解析不了即 **fail-closed**（见 §4.3） |
 | 未知类型 | 按本地盘放行（Linux 本地文件系统无法穷举，只能显式列出已知网络盘） |
 | 逃生阀 | `FA_DB_FS_GUARD_ENABLED=0`（默认 `true`），启动打印 WARNING；只在确认安全的特殊环境（如本地 `fuse-overlayfs`）用 |
 
@@ -267,16 +269,77 @@ docker exec flash-agent-console-1 ls -la /data
 处理：把 FA_DATABASE_URL 指向本地卷（docker 本地卷 / 宿主机本地目录）后重启。
 ```
 
-随时可自查（宿主机或容器内）：
+随时可自查（**升级前必做**，见 §4.2/§4.3 的写法与判读口径）：
 
 ```bash
-docker exec flash-agent-console-1 python -m console.db.fsguard \
-  --database-url "$FA_DATABASE_URL"
-# 期望：[fsguard] OK 热库路径=/data/flash_agent_console.db 文件系统=ext2/ext3/ext4 (f_type=0x0000ef53)
+docker exec flash-agent-console-1 sh -c \
+  'python -m console.db.fsguard --database-url "$FA_DATABASE_URL"'
+# 期望：[fsguard] 校验 URL=sqlite:////data/flash_agent_console.db
+#       [fsguard] OK 热库路径=/data/flash_agent_console.db 文件系统=ext2/ext3/ext4 (f_type=0x0000ef53)
 ```
 
 > 允许放网络盘的东西：**备份产物**。在线备份 API 导出的 `.db` 是普通文件快照，放 NFS/对象存储没问题
 > （见 08 章 §1）。不允许的是 **热库本身**以及它的 `-wal`/`-shm`。
+
+### 4.2 升级前存储自查：怎么执行、怎么判读（MAJOR-01 修正）
+
+**变量必须在容器内展开。** `FA_DATABASE_URL` 只存在于容器环境里；写成
+`docker exec … --database-url "$FA_DATABASE_URL"` 时，**宿主机 shell** 先展开它 —— 宿主机没有这个
+变量，于是传入空串，守卫探测不到任何路径。旧版对空串只打印 `SKIP` 且 `exit 0`，所以"自查"看起来
+是过了，实际上什么都没检查（复审 MAJOR-01）。三种写法对照：
+
+```bash
+# ✅ 正确：交给容器内的 sh 展开（在宿主机执行这条）
+docker exec flash-agent-console-1 sh -c \
+  'python -m console.db.fsguard --database-url "$FA_DATABASE_URL"'
+
+# ✅ 正确：把路径写死成与 compose 一致的值（与 §4 的 /data 一致）
+docker exec flash-agent-console-1 \
+  python -m console.db.fsguard --database-url sqlite:////data/flash_agent_console.db
+
+# ❌ 错误：宿主机先展开 → 传空串（旧文档的写法，不要再用）
+docker exec flash-agent-console-1 python -m console.db.fsguard --database-url "$FA_DATABASE_URL"
+```
+
+**输出判读（SKIP ≠ 通过）：**
+
+| 输出 | 退出码 | 含义 | 处置 |
+|---|---|---|---|
+| `[fsguard] 校验 URL=sqlite:////data/…` + `[fsguard] OK 热库路径=… 文件系统=<本地盘> (f_type=…)` | 0 | **通过**：URL 取到了，探测目录是本地盘 | 继续升级 |
+| `[fsguard] SKIP … (in-memory-sqlite)（内存库豁免…）` | 0 | **未通过**：URL 指向内存库（`sqlite://` / `:memory:` / `mode=memory`），生产环境必须是文件库 | 修正 `FA_DATABASE_URL` 后重跑 |
+| `[fsguard] ERROR …`（"URL 为空" / "网络文件系统 NFS" / "不是合法的数据库 URL" …） | 1 | **未通过**：URL 为空/非法，或热库确实落在网络盘 | 按 §4 把热库挪到本地盘 / 修正 URL 后重跑 |
+
+**判断"自查真的执行了"的三条硬指标**（缺一即视为没执行，不要看退出码就放心）：
+
+1. 输出里有 `校验 URL=`，且**不是** `校验 URL=<空>` —— 证明变量在容器内被取到了；
+2. 输出里有 `OK` / `SKIP` / `ERROR` 三者之一 —— 证明守卫真的跑完了；
+3. `热库路径=` 与预期一致（compose 的 `/data` + 库文件名），`文件系统=` 是本地盘。
+
+> 空 URL 现在是 `ERROR` + `exit 1`（旧版的"空串静默 SKIP + exit 0"已修掉），照抄旧命令会当场失败；
+> 但仍请用上面的正确写法，免得把"因为失败才发现"当成日常。
+
+### 4.3 `FA_DATABASE_URL` 的写法：守卫按真实语义解析（MAJOR-02 修正）
+
+守卫不是按字符串前缀猜路径，而是按 SQLAlchemy/pysqlite 的**真实语义**解析出库文件后，
+再探测它所在目录：
+
+| 写法 | 实际探测的目录 |
+|---|---|
+| `sqlite:////data/flash_agent_console.db` | `/data`（**推荐**：绝对路径） |
+| `sqlite:///./var/flash_agent_console.db` | 当前工作目录下的 `var/`（容器内即 `/app/var`） |
+| `sqlite:///file:/data/flash_agent_console.db?uri=true` | `/data`（SQLite `file:` URI 形式） |
+| `sqlite:///file:///data/x.db?uri=true` | `/data`（空 authority） |
+| `sqlite:///file://localhost/data/x.db?uri=true` | `/data`（localhost authority） |
+| `sqlite:///file:rel/x.db?uri=true` | `$CWD/rel`（相对 URI） |
+| `sqlite+pysqlite:////data/x.db` | `/data`（显式驱动） |
+
+内存库属于**显式豁免**（没有磁盘文件可探测）：`sqlite://`、`sqlite:///:memory:`、
+`sqlite:///file::memory:?cache=shared&uri=true`。生产环境**不要**用内存库。
+
+其余情况一律 **fail-closed 拒绝启动**：空 URL、URL 语法非法、非 SQLite 方言、
+`file:` URI 的 authority 不是空/localhost、`file:` URI 解析不出路径。
+旧实现只认 `sqlite:///` 前缀，`sqlite:///file:/…?uri=true` 会被判成"内存/非 sqlite"而放行，
+探测的却是容器当前工作目录（本地 overlay）——真实库在网络盘上也照放（复审 MAJOR-02）。
 
 ---
 
@@ -299,20 +362,25 @@ docker exec flash-agent-console-1 python -m console.db.fsguard \
 ### 5.2 手工执行（排障 / 单独跑迁移容器）
 
 ```bash
-docker exec -it flash-agent-console-1 python scripts/migrate_and_bootstrap.py \
-  --database-url "$FA_DATABASE_URL" \
-  --admin-username "$FA_BOOTSTRAP_ADMIN_USERNAME" \
-  --admin-password "$FA_BOOTSTRAP_ADMIN_PASSWORD"
+docker exec -it flash-agent-console-1 sh -c \
+  'python scripts/migrate_and_bootstrap.py \
+     --database-url "$FA_DATABASE_URL" \
+     --admin-username "$FA_BOOTSTRAP_ADMIN_USERNAME" \
+     --admin-password "$FA_BOOTSTRAP_ADMIN_PASSWORD"'
 # 输出：迁移完成：roles_created=6 admin_created=True admin=admin
 ```
 
 不带管理员口令时只迁移不建管理员：
 
 ```bash
-docker exec -it flash-agent-console-1 python scripts/migrate_and_bootstrap.py \
-  --database-url "$FA_DATABASE_URL"
+docker exec -it flash-agent-console-1 sh -c \
+  'python scripts/migrate_and_bootstrap.py --database-url "$FA_DATABASE_URL"'
 # 警告：未提供管理员口令，仅执行迁移与角色初始化（stderr）
 ```
+
+> 迁移脚本**自身**先做一次存储检测（不依赖 entrypoint 是否被执行）：热库在网络盘/URL 为空时
+> 打印 `[fsguard] ERROR …` 并以 **exit 2** 退出，**不会先迁移写盘**。变量同样要在容器内展开
+> （`sh -c`），原因见 §4.2 —— 宿主机先展开会得到空串。
 
 ### 5.3 迁移与就绪的关系
 

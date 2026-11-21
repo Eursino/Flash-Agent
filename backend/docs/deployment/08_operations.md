@@ -243,8 +243,19 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/backups \
   -H "X-CSRF-Token: $CSRF" -H 'Origin: http://localhost:5173'
 
 # 2) 热库必须在本地盘（输出 OK 才继续；ERROR 说明 /data 挂在 NFS，先按 02 章 §4 挪本地盘）
-docker exec flash-agent-console-1 python -m console.db.fsguard \
-  --database-url "$FA_DATABASE_URL"
+#    注意：变量必须在**容器内**展开。写成 docker exec … "$FA_DATABASE_URL" 会由宿主机
+#    先展开（宿主机没有这个变量）→ 传空串 → 旧版只打 SKIP 且 exit 0，等于什么都没查。
+docker exec flash-agent-console-1 sh -c \
+  'python -m console.db.fsguard --database-url "$FA_DATABASE_URL"'
+# 期望两行：
+#   [fsguard] 校验 URL=sqlite:////data/flash_agent_console.db
+#   [fsguard] OK 热库路径=/data/flash_agent_console.db 文件系统=XFS (f_type=0x58465342)
+# 判读（SKIP ≠ 通过）：
+#   OK    → 通过（URL 取到了，且目录在本地盘），继续；
+#   SKIP  → 未通过：URL 指向内存库（:memory:/mode=memory）。生产必须是文件库，修正后重跑；
+#   ERROR → 未通过（exit 1）：URL 为空/非法，或确实是网络盘 → 先按 02 章 §4 处理。
+# 三条硬指标证明"自查真的执行了"：① 有 `校验 URL=` 且不是 `<空>`；② 有 OK/SKIP/ERROR；
+# ③ `热库路径=` 与 compose 的 /data 一致、`文件系统=` 是本地盘（详见 02 章 §4.2）。
 
 # 3) 记录回滚基线：当前镜像 tag/digest 与 /ready 输出
 docker inspect --format '{{.Config.Image}} {{.Image}}' flash-agent-console-1
@@ -252,6 +263,15 @@ curl -s http://127.0.0.1:18000/ready
 
 # 4) 确认窗口内没有正在执行的 Operation / 备份任务
 curl -s -b /tmp/fa.cookies http://127.0.0.1:18000/api/v1/operations
+
+# 5) 确认 /data 挂载**真的生效**（守卫只如实报告它看到的文件系统，不会替你判断"本该是 NFS"）
+docker inspect --format '{{range .Mounts}}{{.Type}} {{.Source}} -> {{.Destination}}{{"\n"}}{{end}}' \
+  flash-agent-console-1
+docker exec flash-agent-console-1 df -hT /data
+# 期望：/data 的类型与上一步 df 输出一致，且**不是** nfs4/cifs/fuse.sshfs。
+# 注意：在"工作区本身挂在 NFS 上"的机器上把 NFS 子目录 bind 进容器，docker daemon 可能
+# 静默换成它自己磁盘上的空目录（容器内 df 显示 xfs/ext4）——所以这一步要看容器内 df，
+# 不要只看 compose 的 volumes 写法。
 ```
 
 #### 2.5.2 标准升级步骤（优雅停止 → 起新容器）
