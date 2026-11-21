@@ -1,0 +1,29 @@
+.F..                                                                     [100%]
+=================================== FAILURES ===================================
+________________ test_mock_rejects_frame_without_headers_req_id ________________
+
+wecom_server = <tests.test_wecom_runtime_wiring.MockWeComServer object at 0x7fa6c1860a50>
+
+    async def test_mock_rejects_frame_without_headers_req_id(wecom_server):
+        """真实网关的 req_id 在 headers；只放顶层的实现必须被拒绝（协议级证伪）。"""
+        websockets = pytest.importorskip("websockets")
+        async with websockets.connect(wecom_server.ws_url, ping_interval=None) as ws:
+            await ws.send(json.dumps({
+                "cmd": "aibot_subscribe",
+                "req_id": "aibot_subscribe_top_level_only",
+                "body": {"bot_id": "bot-1", "secret": "dev-secret"},
+            }))
+            ack = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
+>       assert ack["errcode"] == 40003
+E       assert 0 == 40003
+
+tests/test_wecom_runtime_wiring.py:947: AssertionError
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_wecom_runtime_wiring.py::test_mock_rejects_frame_without_headers_req_id
+1 failed, 3 passed, 33 deselected, 1 warning in 3.53s
