@@ -1,0 +1,552 @@
+"""Channel 运行时管理器（DEF-008：把企微长连接真正接进 Runtime）。
+
+职责：
+
+- **随生效配置起停**：``apply_config()`` 从生效配置的 ``channels`` 段读出企微通道，
+  按「设置指纹」做增/改/删的差量收敛 —— 新增即建连，设置变更即重建连接
+  （``component_restart`` 语义），删除即停连并清理任务；
+- **调度长连接**：每个通道一个任务，内部是「连接 → 收发 → 断开 → 指数退避重连」循环，
+  退避上限取通道设置的 ``reconnect_max_seconds``（默认 30s，上限仍受该值约束）；
+- **心跳**：空闲超过 ``heartbeat_seconds``（默认 15s）主动 ping，发送失败即判定链路已死；
+- **入站链路**：帧 → ``WeComChannel.handle`` → runner（FlashRunner）→ 分段回复 → 回执；
+- **出站**：``outbound_url`` 存在则 HTTP POST，否则复用长连接回帧；
+- **写审批**：``write_approval_required`` 时挂起，``approve()`` 通过后只执行一次；
+- **凭据**：BotSecret 只从 ``secret_env`` 指定的环境变量读取（SecretRef 注入点），
+  进程内只保留内存引用，日志只出现「引用名」，绝不打印明文。
+
+所有状态都可通过 :meth:`ChannelManager.snapshot` 观测（``/ready``、``/v1/channels``、
+控制面 ``CHANNEL_COMMAND`` 共用）。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import os
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+from runtime.channels.transports import HttpOutbound, websocket_transport_factory
+from runtime.channels.wecom import (
+    InboundMessage,
+    WeComChannel,
+    WeComConfig,
+    WeComLongConnection,
+    chunk_message,
+)
+from runtime.config_store import RuntimeStateStore
+
+logger = logging.getLogger("flashagent.runtime.channels")
+
+RunnerCallback = Callable[[str, str], Awaitable[str] | str]
+
+#: 通道运行状态
+STATUS_DISABLED = "disabled"
+STATUS_IDLE = "idle"  # 未配置长连接（仅出站）
+STATUS_CONNECTING = "connecting"
+STATUS_CONNECTED = "connected"
+STATUS_RECONNECTING = "reconnecting"
+STATUS_CREDENTIAL_MISSING = "credential_missing"
+STATUS_ERROR = "error"
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _settings_fingerprint(settings: dict[str, Any]) -> str:
+    payload = json.dumps(settings, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+@dataclass(slots=True)
+class ChannelRuntime:
+    """单通道运行态（进程内，不落盘；配置与去重/审批落盘在状态目录）。"""
+
+    config: WeComConfig
+    fingerprint: str
+    channel: WeComChannel
+    connection: WeComLongConnection | None = None
+    task: asyncio.Task | None = None
+    status: str = STATUS_IDLE
+    credential: str | None = None
+    last_error: str | None = None
+    started_at: str = field(default_factory=utc_now)
+    connected_since: str | None = None
+    inbound_handled: int = 0
+    outbound_sent: int = 0
+    reconnect_delays: list[float] = field(default_factory=list)
+    stop_requested: bool = False
+
+    @property
+    def name(self) -> str:
+        return self.config.name or self.config.bot_id or "wecom"
+
+
+class ChannelManager:
+    """通道生命周期与消息链路（可注入 transport/runner，便于测试）。"""
+
+    def __init__(
+        self,
+        *,
+        runtime_id: str,
+        store: RuntimeStateStore | None = None,
+        state_dir: str | Path | None = None,
+        runner: RunnerCallback | None = None,
+        transport_factory_factory: Callable[[WeComConfig, str | None], Any] | None = None,
+        outbound_factory: Callable[[WeComConfig, str | None], Any] | None = None,
+        environ: dict[str, str] | None = None,
+    ) -> None:
+        self.runtime_id = runtime_id
+        self.store = store
+        self.state_dir = Path(state_dir) if state_dir else None
+        self._runner = runner
+        self._transport_factory_factory = (
+            transport_factory_factory or self._default_transport_factory
+        )
+        self._outbound_factory = outbound_factory or self._default_outbound
+        self._environ = environ if environ is not None else os.environ
+        self.channels: dict[str, ChannelRuntime] = {}
+        self.applied_generation = 0
+        self.last_applied_at: str | None = None
+        self._lock = asyncio.Lock()
+
+    # ------------------------------------------------------------------ 装配
+    def set_runner(self, runner: RunnerCallback | None) -> None:
+        """注入入站 → Runner 的执行回调（通常是 Runtime 的 ``/v1/execute`` 内部路径）。"""
+        self._runner = runner
+        for record in self.channels.values():
+            record.channel.runner = runner
+
+    def _resolve_secret(self, config: WeComConfig) -> tuple[str | None, str | None]:
+        """按 ``secret_env`` 读取 BotSecret；返回 ``(secret, error)``，绝不回显明文。"""
+        name = (config.secret_env or "").strip()
+        if not name:
+            return None, None
+        value = self._environ.get(name) or ""
+        if not value:
+            return None, f"SECRET_ENV_MISSING:{name}"
+        return value, None
+
+    def _default_transport_factory(self, config: WeComConfig, secret: str | None):
+        return websocket_transport_factory(config.long_connection_url, secret=secret)
+
+    def _default_outbound(self, config: WeComConfig, secret: str | None) -> Any:
+        if not config.outbound_url:
+            return None
+        return HttpOutbound(config.outbound_url, secret=secret)
+
+    # ------------------------------------------------------------------ 配置收敛
+    async def apply_config(self, config: dict[str, Any] | None) -> list[dict[str, Any]]:
+        """按生效配置收敛通道：新增/变更重建、删除停止。"""
+        async with self._lock:
+            wanted: dict[str, dict[str, Any]] = {}
+            for entry in (config or {}).get("channels") or []:
+                if not isinstance(entry, dict):
+                    continue
+                if str(entry.get("channel_type") or "") != "wecom":
+                    continue
+                name = str(entry.get("name") or entry.get("id") or "")
+                if not name:
+                    continue
+                if entry.get("enabled") is False:
+                    continue
+                settings = dict(entry.get("settings") or {})
+                secret_ref_name = str(entry.get("secret_ref_name") or "")
+                if secret_ref_name:
+                    settings["secret_ref_name"] = secret_ref_name
+                wanted[name] = settings
+
+            # 1) 停掉消失/被禁用的通道
+            for name in list(self.channels):
+                if name not in wanted:
+                    await self._stop(name, reason="removed_from_config")
+
+            # 2) 新增或重建变更的通道
+            for name, settings in wanted.items():
+                fingerprint = _settings_fingerprint(settings)
+                existing = self.channels.get(name)
+                if existing is not None and existing.fingerprint == fingerprint:
+                    continue
+                if existing is not None:
+                    await self._stop(name, reason="settings_changed")
+                await self._start(name, settings, fingerprint)
+
+            self.applied_generation += 1
+            self.last_applied_at = utc_now()
+            snapshot = self.snapshot()
+        logger.info(
+            "channels reconciled generation=%s active=%s",
+            self.applied_generation,
+            [item["name"] for item in snapshot],
+        )
+        return snapshot
+
+    async def _start(self, name: str, settings: dict[str, Any], fingerprint: str) -> None:
+        cfg = WeComConfig.from_settings(settings, runtime_id=self.runtime_id, name=name)
+        state_dir = self.state_dir / name if self.state_dir else None
+        channel = WeComChannel(
+            cfg, store=self.store, runner=self._runner, state_dir=state_dir
+        )
+        record = ChannelRuntime(config=cfg, fingerprint=fingerprint, channel=channel)
+        self.channels[name] = record
+
+        secret, error = self._resolve_secret(cfg)
+        if error:
+            record.status = STATUS_CREDENTIAL_MISSING
+            record.last_error = error
+            logger.warning(
+                "channel %s credential missing secret_env=%s secret_ref=%s",
+                name, cfg.secret_env, cfg.secret_ref_name or "-",
+            )
+            return
+        record.credential = secret
+
+        if not cfg.long_connection_url:
+            record.status = STATUS_IDLE
+            logger.info("channel %s configured without long connection (outbound only)", name)
+            return
+
+        factory = self._transport_factory_factory(cfg, secret)
+        record.connection = WeComLongConnection(
+            channel,
+            factory,
+            max_backoff_seconds=cfg.reconnect_max_seconds,
+            heartbeat_seconds=cfg.heartbeat_seconds,
+        )
+        record.status = STATUS_CONNECTING
+        record.task = asyncio.create_task(self._run(record), name=f"wecom:{name}")
+        logger.info(
+            "channel %s long connection scheduled url=%s bot_id=%s heartbeat=%.0fs",
+            name, cfg.long_connection_url, cfg.bot_id or "-", cfg.heartbeat_seconds,
+        )
+
+    async def _run(self, record: ChannelRuntime) -> None:
+        """连接循环：连上 → 收完（断开/出错）→ 指数退避 → 重连。"""
+        backoff = 1.0
+        connection = record.connection
+        if connection is None:
+            return
+        while not record.stop_requested:
+            try:
+                frames = await connection.run_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - 单次失败不影响重连
+                connection.last_error = f"{type(exc).__name__}: {str(exc)[:200]}"
+                frames = 0
+            if record.stop_requested:
+                break
+            record.inbound_handled += frames
+            record.last_error = connection.last_error
+            if connection.connected:
+                record.status = STATUS_CONNECTED
+                record.connected_since = record.connected_since or utc_now()
+            # 断开后进入退避；收到过帧说明链路是活的，退避重置
+            if frames:
+                backoff = 1.0
+            delay = min(float(record.config.reconnect_max_seconds), backoff)
+            record.reconnect_delays.append(delay)
+            record.reconnect_delays = record.reconnect_delays[-10:]
+            record.status = STATUS_RECONNECTING
+            if connection.last_error:
+                logger.warning(
+                    "channel %s disconnected error=%s retry_in=%.1fs",
+                    record.name, connection.last_error, delay,
+                )
+            connection.reconnects += 1
+            try:
+                await asyncio.sleep(delay)
+            except asyncio.CancelledError:
+                raise
+            backoff = min(float(record.config.reconnect_max_seconds), backoff * 2)
+        if record.stop_requested:
+            record.status = STATUS_IDLE
+
+    async def _stop(self, name: str, *, reason: str) -> None:
+        record = self.channels.pop(name, None)
+        if record is None:
+            return
+        record.stop_requested = True
+        task = record.task
+        if task is not None and not task.done():
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+        logger.info("channel %s stopped reason=%s", name, reason)
+
+    async def aclose(self) -> None:
+        async with self._lock:
+            for name in list(self.channels):
+                await self._stop(name, reason="shutdown")
+
+    # ------------------------------------------------------------------ 查询
+    def snapshot(self) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        for record in self.channels.values():
+            items.append(self._describe(record))
+        return items
+
+    def _effective_status(self, record: ChannelRuntime) -> str:
+        """连接存活时状态必须如实为 ``connected``（``_run`` 阻塞在收发循环里）。"""
+        connection = record.connection
+        if connection is not None and connection.connected:
+            if record.status in {STATUS_CONNECTING, STATUS_RECONNECTING}:
+                record.status = STATUS_CONNECTED
+                record.connected_since = record.connected_since or utc_now()
+        return record.status
+
+    def _describe(self, record: ChannelRuntime) -> dict[str, Any]:
+        connection = record.connection
+        status = self._effective_status(record)
+        return {
+            "name": record.name,
+            "channel_type": "wecom",
+            "bot_id": record.config.bot_id,
+            "status": status,
+            "connected": bool(connection.connected) if connection else False,
+            "long_connection": bool(record.config.long_connection_url),
+            "outbound": ("http" if record.config.outbound_url else
+                         ("ws" if record.config.long_connection_url else "none")),
+            "heartbeat_seconds": record.config.heartbeat_seconds,
+            "reconnect_max_seconds": record.config.reconnect_max_seconds,
+            "reconnects": connection.reconnects if connection else 0,
+            "heartbeats": connection.heartbeats if connection else 0,
+            "inbound_handled": record.inbound_handled,
+            "outbound_sent": record.outbound_sent,
+            "recent_reconnect_delays": list(record.reconnect_delays),
+            "credential": "configured" if record.credential else
+                          ("missing" if record.status == STATUS_CREDENTIAL_MISSING else "none"),
+            "secret_ref_name": record.config.secret_ref_name,
+            "last_error": record.last_error,
+            "started_at": record.started_at,
+            "connected_since": record.connected_since,
+        }
+
+    def _record(self, name: str) -> ChannelRuntime | None:
+        if name in self.channels:
+            return self.channels[name]
+        for record in self.channels.values():
+            if record.config.bot_id and record.config.bot_id == name:
+                return record
+        return None
+
+    def state(self, name: str) -> dict[str, Any]:
+        record = self._record(name)
+        if record is None:
+            return {"name": name, "status": "not_found"}
+        return self._describe(record)
+
+    # ------------------------------------------------------------------ 控制面动作
+    async def connect(self, name: str, *, timeout_seconds: float = 10.0) -> dict[str, Any]:
+        """建立/确认长连接（配置缺失时明确报错，绝不假装已连接）。"""
+        record = self._record(name)
+        if record is None:
+            return {"ok": False, "error_code": "CHANNEL_NOT_FOUND", "name": name}
+        if not record.config.long_connection_url:
+            return {
+                "ok": False, "error_code": "CHANNEL_LONG_CONNECTION_UNCONFIGURED",
+                "name": record.name,
+            }
+        if record.status == STATUS_CREDENTIAL_MISSING:
+            return {
+                "ok": False, "error_code": "CHANNEL_CREDENTIAL_MISSING",
+                "name": record.name, "detail": record.last_error,
+            }
+        if record.task is None or record.task.done():
+            await self._start(record.name, self._settings_of(record), record.fingerprint)
+            record = self._record(name) or record
+        deadline = asyncio.get_running_loop().time() + timeout_seconds
+        while asyncio.get_running_loop().time() < deadline:
+            connection = record.connection
+            if connection is not None and connection.connected:
+                return {"ok": True, "status": record.status, "channel": self._describe(record)}
+            if record.status == STATUS_ERROR:
+                break
+            await asyncio.sleep(0.05)
+        return {
+            "ok": False,
+            "error_code": "CHANNEL_CONNECT_TIMEOUT",
+            "status": record.status,
+            "channel": self._describe(record),
+        }
+
+    def _settings_of(self, record: ChannelRuntime) -> dict[str, Any]:
+        cfg = record.config
+        return {
+            "bot_id": cfg.bot_id,
+            "allowed_users": cfg.allowed_users,
+            "allowed_groups": cfg.allowed_groups,
+            "require_mention": cfg.require_mention,
+            "ack_message": cfg.ack_message,
+            "max_segment_chars": cfg.max_segment_chars,
+            "write_approval_required": cfg.write_approval_required,
+            "dedupe_ttl_seconds": cfg.dedupe_ttl_seconds,
+            "reconnect_max_seconds": cfg.reconnect_max_seconds,
+            "heartbeat_seconds": cfg.heartbeat_seconds,
+            "long_connection_url": cfg.long_connection_url,
+            "outbound_url": cfg.outbound_url,
+            "secret_env": cfg.secret_env,
+            "secret_ref_name": cfg.secret_ref_name,
+        }
+
+    async def send(
+        self,
+        name: str,
+        *,
+        text: str,
+        chat_type: str = "single",
+        chat_id: str = "",
+        user_id: str = "",
+        trace_id: str = "",
+    ) -> dict[str, Any]:
+        """出站发送：按 ``max_segment_chars`` 分段后投递（HTTP 或长连接回帧）。"""
+        record = self._record(name)
+        if record is None:
+            return {"ok": False, "error_code": "CHANNEL_NOT_FOUND", "name": name}
+        body = (text or "").strip()
+        if not body:
+            return {"ok": False, "error_code": "MESSAGE_TEXT_REQUIRED"}
+        if chat_type not in {"single", "group"}:
+            return {"ok": False, "error_code": "INVALID_CHAT_TYPE"}
+        if chat_type == "group" and not chat_id:
+            return {"ok": False, "error_code": "CHAT_ID_REQUIRED"}
+        if chat_type == "single" and not user_id:
+            return {"ok": False, "error_code": "USER_ID_REQUIRED"}
+        segments = chunk_message(body, max_chars=record.config.max_segment_chars)
+        outbound = self._outbound_factory(record.config, record.credential)
+        sent: list[dict[str, Any]] = []
+        for index, segment in enumerate(segments):
+            payload = {
+                "type": "outbound",
+                "bot_id": record.config.bot_id,
+                "msg_id": f"out-{record.name}-{utc_now()}-{index}",
+                "chat_type": chat_type,
+                "chat_id": chat_id,
+                "user_id": user_id,
+                "text": segment,
+                "segment_index": index,
+                "segment_count": len(segments),
+                "trace_id": trace_id or None,
+                "at": utc_now(),
+            }
+            if outbound is not None:
+                result = await outbound.send(payload)
+            else:
+                result = await self._send_over_connection(record, payload)
+            sent.append({"segment_index": index, **result})
+            if result.get("status") not in {"sent", "ok"}:
+                break
+        failed = next((item for item in sent if item.get("status") not in {"sent", "ok"}), None)
+        if failed is None:
+            record.outbound_sent += len(sent)
+        return {
+            "ok": failed is None,
+            "name": record.name,
+            "segments": len(segments),
+            "sent": len([item for item in sent if item.get("status") in {"sent", "ok"}]),
+            "mode": "http" if outbound is not None else "ws",
+            "results": sent,
+            "error_code": (failed or {}).get("error_code"),
+        }
+
+    async def _send_over_connection(
+        self, record: ChannelRuntime, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        connection = record.connection
+        transport = connection.transport if connection is not None else None
+        if transport is None:
+            return {"status": "not_connected", "error_code": "CHANNEL_NOT_CONNECTED"}
+        try:
+            await transport.send(payload)
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "status": "failed",
+                "error_code": "CHANNEL_SEND_FAILED",
+                "error": type(exc).__name__,
+            }
+        return {"status": "sent"}
+
+    async def test(
+        self, name: str, *, text: str = "", timeout_seconds: float = 10.0,
+        chat_type: str = "single", chat_id: str = "", user_id: str = "",
+    ) -> dict[str, Any]:
+        """连通性自测：确认长连接可用（配置了长连接时）并投递一条测试消息。"""
+        record = self._record(name)
+        if record is None:
+            return {"ok": False, "error_code": "CHANNEL_NOT_FOUND", "name": name}
+        connected: dict[str, Any] = {"ok": True, "skipped": True}
+        if record.config.long_connection_url:
+            connected = await self.connect(name, timeout_seconds=timeout_seconds)
+            if not connected.get("ok"):
+                return {"ok": False, "step": "connect", **connected}
+        target_user = user_id or (record.config.allowed_users[0] if record.config.allowed_users else "")
+        target_chat = chat_id or (record.config.allowed_groups[0] if record.config.allowed_groups else "")
+        payload_text = text or f"FlashAgent 通道连通性测试（{record.name}）"
+        if chat_type == "group" and not target_chat:
+            return {"ok": False, "step": "send", "error_code": "CHAT_ID_REQUIRED"}
+        if chat_type == "single" and not target_user:
+            return {"ok": False, "step": "send", "error_code": "USER_ID_REQUIRED"}
+        delivered = await self.send(
+            name, text=payload_text, chat_type=chat_type,
+            chat_id=target_chat, user_id=target_user, trace_id="channel-test",
+        )
+        return {"ok": bool(delivered.get("ok")), "step": "send", "connect": connected,
+                "delivery": delivered, "channel": self._describe(record)}
+
+    # ------------------------------------------------------------------ 审批（WC-006）
+    def approvals(self, name: str) -> dict[str, Any]:
+        record = self._record(name)
+        if record is None:
+            return {"ok": False, "error_code": "CHANNEL_NOT_FOUND"}
+        items = [
+            item for item in record.channel.approvals.pending()
+        ]
+        return {"ok": True, "pending": items}
+
+    async def approve(
+        self, name: str, *, approval_id: str, approved: bool, decided_by: str
+    ) -> dict[str, Any]:
+        record = self._record(name)
+        if record is None:
+            return {"ok": False, "error_code": "CHANNEL_NOT_FOUND"}
+        before = record.channel.approvals.get(approval_id) or {}
+        result = await record.channel.approve(
+            approval_id, approved=approved, decided_by=decided_by
+        )
+        if result.get("status") == "executed":
+            chat_type = str(before.get("chat_type") or "single")
+            delivered = await self.send(
+                name,
+                text=result.get("reply") or "",
+                chat_type=chat_type,
+                chat_id=str(before.get("chat_id") or ""),
+                user_id=str(before.get("user_id") or ""),
+                trace_id=approval_id,
+            )
+            result["delivery"] = delivered
+        return {"ok": result.get("status") in {"executed", "rejected", "already_executed"},
+                "result": result}
+
+    # ------------------------------------------------------------------ 入站（测试/离线注入用）
+    async def handle_inbound(self, name: str, message: InboundMessage) -> dict[str, Any]:
+        record = self._record(name)
+        if record is None:
+            return {"ok": False, "error_code": "CHANNEL_NOT_FOUND"}
+        result = await record.channel.handle(message)
+        if result.segments:
+            await self.send(
+                record.name,
+                text="".join(result.segments),
+                chat_type=message.chat_type,
+                chat_id=message.chat_id,
+                user_id=message.user_id,
+                trace_id=result.trace_id,
+            )
+        return {"ok": True, **result.as_dict()}

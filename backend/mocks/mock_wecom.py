@@ -7,9 +7,10 @@
 - ``/ws``：模拟智能机器人长连接（握手 hello → 推送 message 帧 → 客户端 ack）；
 - ``POST /__mock/push``：向连接中注入一条消息（可指定 ``duplicate`` 重复投递）；
 - ``POST /__mock/drop``：强制断开所有连接（验证断线重连/补发去重）；
-- ``GET /__mock/state``：连接数、已推送/已确认消息、收到的回复分段。
+- ``POST /__mock/outbound``：模拟出站发送网关（接收 Runtime 的 HTTP 出站，记录在案）；
+- ``GET /__mock/state``：连接数、已推送/已确认消息、收到的回复分段、出站记录与心跳。
 
-协议字段与 ``runtime.channels.wecom`` 对齐；真实 SDK 验证留到测试阶段。
+协议字段与 ``runtime.channels.wecom`` 对齐；真实 SDK 验证留到部署后测试阶段。
 """
 
 from __future__ import annotations
@@ -26,6 +27,9 @@ app.state.clients: list[WebSocket] = []
 app.state.acked: dict[str, dict[str, Any]] = {}
 app.state.queue: list[dict[str, Any]] = []
 app.state.dropped = 0
+#: 出站记录（HTTP 出站与长连接 outbound 帧共用一份，便于断言）
+app.state.outbound: list[dict[str, Any]] = []
+app.state.heartbeats = 0
 
 
 @app.get("/health")
@@ -39,8 +43,18 @@ def state() -> dict:
         "clients": len(app.state.clients),
         "queued": len(app.state.queue),
         "acked": app.state.acked,
+        "outbound": app.state.outbound,
+        "heartbeats": app.state.heartbeats,
         "dropped": app.state.dropped,
     }
+
+
+@app.post("/__mock/outbound")
+async def outbound(payload: dict[str, Any]) -> dict:
+    """模拟企微出站发送网关：记录消息并返回 msg_id（不做真实鉴权，仅开发/测试用）。"""
+    record = {**payload, "received_at": int(time.time()), "gateway": "http"}
+    app.state.outbound.append(record)
+    return {"errcode": 0, "errmsg": "ok", "msg_id": payload.get("msg_id") or f"mock-out-{len(app.state.outbound)}"}
 
 
 def _message_payload(
@@ -120,6 +134,12 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 continue
             if data.get("type") == "ack":
                 app.state.acked[data.get("msg_id", "")] = data
+            elif data.get("type") == "outbound":
+                # 长连接形态的出站（outbound_url 未配置时 Runtime 走回帧）
+                app.state.outbound.append({**data, "gateway": "ws"})
+            elif data.get("type") == "ping":
+                app.state.heartbeats += 1
+                await websocket.send_json({"type": "pong"})
     except WebSocketDisconnect:
         pass
     finally:

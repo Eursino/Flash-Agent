@@ -77,6 +77,30 @@ RUNTIME_CONFIG_SCHEMA: dict[str, Any] = {
                 "max_tools_per_request": {"type": "integer", "minimum": 0, "maximum": 32},
             },
         },
+        # DEF-008：已登记 Channel 必须进入生效配置，否则 Runtime 无从实例化长连接。
+        # 这里只出现「配置形态」（引用与参数），明文密钥永不进入配置体。
+        "channels": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["name", "channel_type"],
+                "properties": {
+                    "id": {"type": "string", "maxLength": 64},
+                    "name": {"type": "string", "minLength": 1, "maxLength": 128},
+                    "channel_type": {
+                        "type": "string",
+                        "enum": ["wecom", "web", "cli", "other"],
+                    },
+                    "enabled": {"type": "boolean"},
+                    "settings": {"type": "object"},
+                    # SecretRef：只传引用（id/名称/环境变量名），不传明文。
+                    "secret_ref": {"type": "string", "maxLength": 64},
+                    "secret_ref_name": {"type": "string", "maxLength": 128},
+                },
+            },
+        },
     },
 }
 

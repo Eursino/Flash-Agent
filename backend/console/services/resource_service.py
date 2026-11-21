@@ -26,7 +26,14 @@ from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
 from console.db.models import Channel, McpServer, Profile, ProfileArtifact, ProviderPreset, Secret
-from console.services.url_policy import validate_outbound_url
+from console.services.url_policy import validate_channel_endpoint_url, validate_outbound_url
+from shared.protocols.channel_schema import (
+    CHANNEL_SETTINGS,
+    ChannelSettingError,
+    channel_setting_keys,
+    channel_settings_contract,
+    normalize_channel_settings,
+)
 from shared.protocols.providers import (
     CONTEXT_WINDOW_TOKENS_DEFAULT,
     CONTEXT_WINDOW_TOKENS_RANGE,
@@ -63,21 +70,10 @@ _MCP_INTERNAL_KEYS = frozenset({"tool_cache"})
 _SAFE_STDIO_COMMANDS = frozenset({"python", "python3", "node", "npx", "uvx", "mcp-server"})
 _SHELL_META = re.compile(r"[;|&$`<>\n\r\\]")
 
+#: 兼容别名：历史上本模块直接持有白名单，DEF-009 起单一来源改为
+#: ``shared.protocols.channel_schema``（Console 校验、OpenAPI 契约、Runtime 消费共用）。
 _CHANNEL_SETTINGS: dict[str, frozenset[str]] = {
-    "wecom": frozenset(
-        {
-            "bot_id", "app_id", "agent_id", "long_connection_url", "allowed_users",
-            "allowed_groups", "require_mention", "ack_message", "max_segment_chars",
-            "write_approval_required", "dedupe_ttl_seconds", "reconnect_max_seconds",
-        }
-    ),
-    "web": frozenset(
-        {"allowed_users", "require_mention", "ack_message", "max_segment_chars"}
-    ),
-    "cli": frozenset({"ack_message", "max_segment_chars"}),
-    "other": frozenset(
-        {"allowed_users", "require_mention", "ack_message", "max_segment_chars"}
-    ),
+    channel_type: channel_setting_keys(channel_type) for channel_type in CHANNEL_SETTINGS
 }
 
 
@@ -624,60 +620,22 @@ def mcp_payload(server: McpServer, *, include_tools: bool = True) -> dict[str, A
 # Channel
 # ---------------------------------------------------------------------------
 def validate_channel_settings(channel_type: str, settings: dict[str, Any] | None) -> dict[str, Any]:
-    if channel_type not in _CHANNEL_SETTINGS:
-        raise ApiError(400, "INVALID_CHANNEL_TYPE", f"channel_type 必须是 {sorted(_CHANNEL_SETTINGS)}")
-    settings = dict(settings or {})
-    allowed = _CHANNEL_SETTINGS[channel_type]
-    unknown = set(settings) - set(allowed)
-    if unknown:
-        raise ApiError(400, "INVALID_CHANNEL_SETTING", f"未知设置: {sorted(unknown)}")
-    cleaned: dict[str, Any] = {}
-    for key in ("allowed_users", "allowed_groups"):
-        if key in settings:
-            values = settings[key]
-            if not isinstance(values, list) or len(values) > 500:
-                raise ApiError(400, "INVALID_CHANNEL_SETTING", f"{key} 必须是最多 500 项的数组")
-            for item in values:
-                if not isinstance(item, str) or not item or len(item) > 128:
-                    raise ApiError(400, "INVALID_CHANNEL_SETTING", f"{key} 含非法条目")
-            cleaned[key] = values
-    for key in ("require_mention", "write_approval_required"):
-        if key in settings:
-            cleaned[key] = bool(settings[key])
-    if "ack_message" in settings:
-        value = settings["ack_message"]
-        if not isinstance(value, str) or len(value) > 200:
-            raise ApiError(400, "INVALID_CHANNEL_SETTING", "ack_message 最长 200 字符")
-        cleaned["ack_message"] = value
-    if "max_segment_chars" in settings:
-        try:
-            value = int(settings["max_segment_chars"])
-        except (TypeError, ValueError) as exc:
-            raise ApiError(400, "INVALID_CHANNEL_SETTING", "max_segment_chars 必须是整数") from exc
-        if not 100 <= value <= 4096:
-            raise ApiError(400, "INVALID_CHANNEL_SETTING", "max_segment_chars 必须在 100~4096")
-        cleaned["max_segment_chars"] = value
-    if "dedupe_ttl_seconds" in settings:
-        value = int(settings["dedupe_ttl_seconds"])
-        if not 30 <= value <= 86400:
-            raise ApiError(400, "INVALID_CHANNEL_SETTING", "dedupe_ttl_seconds 超过范围")
-        cleaned["dedupe_ttl_seconds"] = value
-    if "reconnect_max_seconds" in settings:
-        value = float(settings["reconnect_max_seconds"])
-        if not 1 <= value <= 300:
-            raise ApiError(400, "INVALID_CHANNEL_SETTING", "reconnect_max_seconds 超过范围")
-        cleaned["reconnect_max_seconds"] = value
-    for key in ("bot_id", "app_id", "agent_id"):
-        if key in settings:
-            value = str(settings[key])
-            if len(value) > 128:
-                raise ApiError(400, "INVALID_CHANNEL_SETTING", f"{key} 过长")
-            cleaned[key] = value
-    if settings.get("long_connection_url"):
-        cleaned["long_connection_url"] = _validate_url(
-            str(settings["long_connection_url"]), "long_connection_url"
+    """Channel 设置校验入口（契约见 ``shared.protocols.channel_schema``）。
+
+    未知键仍返回 400 ``INVALID_CHANNEL_SETTING``（前端 DEF-009 验收口径不变）；
+    端点类字段（长连接/出站地址）额外走 SSRF 收敛校验。
+    """
+    try:
+        return normalize_channel_settings(
+            channel_type, settings, url_validator=validate_channel_endpoint_url
         )
-    return cleaned
+    except ChannelSettingError as exc:
+        raise ApiError(400, exc.code, exc.message) from exc
+
+
+def channel_settings_schema() -> dict[str, Any]:
+    """前端对齐用的设置契约（类型 / 默认值 / 范围 / 未知键行为）。"""
+    return channel_settings_contract()
 
 
 def create_channel(

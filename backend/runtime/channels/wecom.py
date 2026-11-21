@@ -55,6 +55,7 @@ def _atomic_write(path: Path, payload: dict[str, Any]) -> None:
 class WeComConfig:
     bot_id: str
     runtime_id: str
+    name: str = ""
     allowed_users: list[str] = field(default_factory=list)
     allowed_groups: list[str] = field(default_factory=list)
     require_mention: bool = True
@@ -65,12 +66,21 @@ class WeComConfig:
     reconnect_max_seconds: float = 30.0
     heartbeat_seconds: float = 15.0
     long_connection_url: str = ""
+    #: 出站发送地址（http(s)）；空表示走长连接回帧
+    outbound_url: str = ""
+    #: BotSecret 所在环境变量名（SecretRef 注入点）；空表示不注入凭据（仅 Mock 允许）
+    secret_env: str = ""
+    #: SecretRef 名称（仅用于日志/可观测，绝不含明文）
+    secret_ref_name: str = ""
 
     @classmethod
-    def from_settings(cls, settings: dict[str, Any], *, runtime_id: str) -> "WeComConfig":
+    def from_settings(
+        cls, settings: dict[str, Any], *, runtime_id: str, name: str = ""
+    ) -> "WeComConfig":
         return cls(
             bot_id=str(settings.get("bot_id") or ""),
             runtime_id=runtime_id,
+            name=name,
             allowed_users=list(settings.get("allowed_users") or []),
             allowed_groups=list(settings.get("allowed_groups") or []),
             require_mention=bool(settings.get("require_mention", True)),
@@ -79,7 +89,11 @@ class WeComConfig:
             write_approval_required=bool(settings.get("write_approval_required", True)),
             dedupe_ttl_seconds=int(settings.get("dedupe_ttl_seconds", 300)),
             reconnect_max_seconds=float(settings.get("reconnect_max_seconds", 30)),
+            heartbeat_seconds=float(settings.get("heartbeat_seconds", 15)),
             long_connection_url=str(settings.get("long_connection_url") or ""),
+            outbound_url=str(settings.get("outbound_url") or ""),
+            secret_env=str(settings.get("secret_env") or ""),
+            secret_ref_name=str(settings.get("secret_ref_name") or ""),
         )
 
 
@@ -173,6 +187,10 @@ class ApprovalStore:
 
     def get(self, approval_id: str) -> dict[str, Any] | None:
         return self._items.get(approval_id)
+
+    def pending(self) -> list[dict[str, Any]]:
+        """待审批列表（``status == "pending"``），供控制面/API 查询。"""
+        return [dict(item) for item in self._items.values() if item.get("status") == "pending"]
 
     def decide(self, approval_id: str, *, approved: bool, decided_by: str) -> dict[str, Any]:
         item = self._items.get(approval_id)
@@ -397,15 +415,24 @@ class WeComLongConnection:
         *,
         max_backoff_seconds: float | None = None,
         sleep: Callable[[float], Awaitable[None]] | None = None,
+        heartbeat_seconds: float | None = None,
     ) -> None:
         self.channel = channel
         self.transport_factory = transport_factory
         self.max_backoff_seconds = max_backoff_seconds or channel.config.reconnect_max_seconds
+        self.heartbeat_seconds = (
+            heartbeat_seconds
+            if heartbeat_seconds is not None
+            else max(1.0, float(channel.config.heartbeat_seconds or 15.0))
+        )
         self._sleep = sleep or asyncio.sleep
         self.connected = False
         self.reconnects = 0
         self.processed = 0
+        self.heartbeats = 0
         self.last_error: str | None = None
+        #: 当前存活传输（出站发送复用同一条长连接；断开时置空）
+        self.transport: LongConnectionTransport | None = None
 
     async def run_once(self, *, max_frames: int | None = None) -> int:
         transport = self.transport_factory()
@@ -415,10 +442,20 @@ class WeComLongConnection:
             self.last_error = f"{type(exc).__name__}: {exc}"
             return 0
         self.connected = True
+        self.transport = transport
         frames = 0
         try:
             while max_frames is None or frames < max_frames:
-                frame = await transport.recv()
+                try:
+                    # 心跳（WC-002）：心跳间隔内没有收到任何帧就主动发 ping，
+                    # 发送失败即视为链路已死 → 断开进入重连退避。
+                    frame = await asyncio.wait_for(
+                        transport.recv(), timeout=self.heartbeat_seconds
+                    )
+                except asyncio.TimeoutError:
+                    await transport.send({"type": "ping", "at": utc_now()})
+                    self.heartbeats += 1
+                    continue
                 if frame.get("type") == "ping":
                     await transport.send({"type": "pong", "at": utc_now()})
                     continue
@@ -446,6 +483,7 @@ class WeComLongConnection:
                 frames += 1
         finally:
             self.connected = False
+            self.transport = None
             await transport.close()
         return frames
 

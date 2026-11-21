@@ -74,7 +74,18 @@ class RuntimeClientConfig:
     #: M-06：应用成功后的健康观察窗口（秒）；窗口内无异常才把该版本推进为 last_good。
     health_observation_seconds: float = 30.0
     capabilities: list[str] = field(
-        default_factory=lambda: ["flash", "mcp", "config_two_phase", "telemetry", "fast_runner"]
+        default_factory=lambda: [
+            "flash",
+            "mcp",
+            "config_two_phase",
+            "telemetry",
+            "fast_runner",
+            # DEF-008：Runtime 已内置企微长连接（wecom_ws）与 Channel 运行时管理器。
+            # 能力 = 实现能力，与「当前是否配置了通道」无关；Console readiness 据此
+            # 不再报 CAPABILITY_WECOM_MISSING。
+            "wecom_ws",
+            "channels",
+        ]
     )
 
     @classmethod
@@ -144,6 +155,11 @@ class RuntimeControlClient:
         self._telemetry_task: asyncio.Task | None = None
         self._rx_task: asyncio.Task | None = None
         self._heartbeat_interval = float(self.config.heartbeat_interval_seconds)
+        #: DEF-008：通道运行时管理器（由 service 注入）。配置应用成功后按生效配置
+        #: 收敛通道连接；为 ``None`` 时（单测/精简部署）通道能力不启用。
+        self.channel_manager: Any = None
+        #: DEF-008：控制面 ``CHANNEL_COMMAND`` 处理器 ``(action, payload) -> dict``。
+        self.channel_command_handler: Callable[[str, dict[str, Any]], Any] | None = None
 
     # --- 生命周期 ---
     async def run_forever(self) -> None:
@@ -311,6 +327,11 @@ class RuntimeControlClient:
             return
 
         self.received_commands += 1
+        # DEF-008：通道命令需要「真实结果」而不是「已受理」——同步执行后 ACK，
+        # Console 的 channel send/test/connect 才能拿到投递结果。
+        if envelope.type == EnvelopeType.CHANNEL_COMMAND:
+            await self._handle_channel_command(ws, envelope)
+            return
         # 命令先快速 ACK（Console 等待确认），再异步执行
         ack = build_ack(
             acked_message_id=envelope.message_id,
@@ -339,6 +360,70 @@ class RuntimeControlClient:
                 correlation_id=envelope.correlation_id,
             )
             await self._send(ws, nack)
+
+    # --- 通道命令（DEF-008） ---
+    async def _handle_channel_command(self, ws: Any, envelope: Envelope) -> None:
+        """同步执行通道命令并回 ACK（携带真实结果）。
+
+        ``payload``：``{"action": connect|send|test|state|approvals|approve, ...}``。
+        处理失败不抛错，转成 NACK + ``error_code``，Console 侧据此返回 502/409。
+        """
+        payload = dict(envelope.payload or {})
+        action = str(payload.get("action") or "")
+        timeout = float(payload.get("timeout_seconds") or 15)
+        handler = self.channel_command_handler
+        if handler is None:
+            ack = build_ack(
+                acked_message_id=envelope.message_id,
+                ok=False,
+                error_code=ErrorCode.UNSUPPORTED_TYPE,
+                message="Runtime 未启用通道运行时",
+                runtime_id=self.runtime_id,
+                correlation_id=envelope.correlation_id,
+            )
+            await self._send(ws, ack)
+            return
+        try:
+            result = handler(action, payload)
+            if asyncio.iscoroutine(result):
+                result = await asyncio.wait_for(result, timeout=timeout)
+        except asyncio.TimeoutError:
+            ack = build_ack(
+                acked_message_id=envelope.message_id,
+                ok=False,
+                error_code=ErrorCode.COMMAND_REJECTED,
+                message=f"通道命令 {action} 超时",
+                runtime_id=self.runtime_id,
+                correlation_id=envelope.correlation_id,
+            )
+            await self._send(ws, ack)
+            return
+        except Exception as exc:  # noqa: BLE001 - 设备侧异常统一转 NACK
+            logger.warning("channel command failed action=%s error=%s", action,
+                           type(exc).__name__)
+            ack = build_ack(
+                acked_message_id=envelope.message_id,
+                ok=False,
+                error_code=ErrorCode.COMMAND_REJECTED,
+                message=f"通道命令执行失败: {type(exc).__name__}",
+                runtime_id=self.runtime_id,
+                correlation_id=envelope.correlation_id,
+            )
+            await self._send(ws, ack)
+            return
+        result = result if isinstance(result, dict) else {"ok": bool(result), "result": result}
+        ok = bool(result.get("ok", True))
+        ack = build_ack(
+            acked_message_id=envelope.message_id,
+            ok=ok,
+            result=result,
+            error_code=ErrorCode.OK if ok else str(result.get("error_code") or "COMMAND_REJECTED"),
+            message=str(result.get("message") or ""),
+            runtime_id=self.runtime_id,
+            correlation_id=envelope.correlation_id,
+        )
+        self._remember(envelope.message_id, ack)
+        await self._send(ws, ack)
 
     # --- HELLO / 心跳 / 遥测 ---
     async def _send_hello(self, ws: Any) -> None:
@@ -484,6 +569,14 @@ class RuntimeControlClient:
                 self.applied_count += 1
                 await self._send_config_applied(ws, entry)
                 logger.info("config applied version=%s class=%s", version_id, change_class)
+                # DEF-008：配置应用成功即收敛通道（新增/变更重建、删除停止）。
+                if self.channel_manager is not None:
+                    try:
+                        await self.channel_manager.apply_config(body)
+                    except Exception:  # noqa: BLE001 - 通道失败不推翻配置应用结果
+                        logger.warning(
+                            "channel reconcile failed version=%s", version_id, exc_info=True
+                        )
                 # M-06：last_good 只在健康观察窗口通过后推进，绝不在应用瞬间跟随 applied。
                 self._spawn(self._confirm_health_after_window(version_id))
             except (ConfigApplyError, asyncio.TimeoutError, Exception) as exc:  # noqa: BLE001
@@ -716,7 +809,30 @@ class RuntimeControlClient:
             "provider": "ok" if (config.get("provider") or {}).get("base_url") else "unconfigured",
             "mcp": "ok" if self.config.mcp_url else "unconfigured",
             "runner": "unhealthy" if unhealthy else "ok",
+            "channels": self._channels_component(),
         }
+
+    def _channels_component(self) -> str:
+        """DEF-008：通道组件健康（未配置→unconfigured，全部连上→ok）。"""
+        manager = self.channel_manager
+        if manager is None:
+            return "unconfigured"
+        states = manager.snapshot() if hasattr(manager, "snapshot") else []
+        if not states:
+            return "unconfigured"
+        broken = [
+            item for item in states
+            if item.get("status") in {"credential_missing", "error"}
+        ]
+        if broken:
+            return "error"
+        connected = [
+            item for item in states
+            if item.get("long_connection") and item.get("connected")
+        ]
+        if connected:
+            return "ok"
+        return "degraded"
 
     def snapshot(self) -> dict[str, Any]:
         return {

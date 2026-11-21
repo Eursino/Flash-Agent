@@ -740,6 +740,87 @@ class ChannelPatch(BaseModel):
     secret_ref_id: str | None = Field(default=None, max_length=64)
 
 
+# --- DEF-008：通道运行时（长连接 / 出站 / 测试）契约 ---
+class ChannelRuntimeState(BaseModel):
+    """Runtime 侧单通道运行态（不含任何密钥明文）。"""
+
+    name: str
+    channel_type: str = "wecom"
+    bot_id: str = ""
+    status: str
+    connected: bool = False
+    long_connection: bool = False
+    outbound: str = "none"
+    heartbeat_seconds: float = 15.0
+    reconnect_max_seconds: float = 30.0
+    reconnects: int = 0
+    heartbeats: int = 0
+    inbound_handled: int = 0
+    outbound_sent: int = 0
+    recent_reconnect_delays: list[float] = Field(default_factory=list)
+    credential: str = "none"
+    secret_ref_name: str = ""
+    last_error: str | None = None
+    started_at: str | None = None
+    connected_since: str | None = None
+
+
+class ChannelCommandRequest(BaseModel):
+    """send/test 参数。``chat_type=single`` 需 ``user_id``；``group`` 需 ``chat_id``。"""
+
+    text: str | None = Field(default=None, max_length=8000)
+    chat_type: Literal["single", "group"] = "single"
+    chat_id: str | None = Field(default=None, max_length=128)
+    user_id: str | None = Field(default=None, max_length=128)
+    timeout_seconds: float = Field(default=15.0, ge=1, le=60)
+
+
+class ChannelCommandOut(BaseModel):
+    """通道命令结果（``connect`` / ``test`` / ``send`` / ``state`` 共用信封）。"""
+
+    model_config = ConfigDict(extra="allow")
+
+    ok: bool
+    action: str
+    channel_name: str = ""
+    runtime_id: str | None = None
+    error_code: str | None = None
+    message: str | None = None
+    channel: dict[str, Any] | None = None
+    channels: list[dict[str, Any]] | None = None
+    delivery: dict[str, Any] | None = None
+    result: dict[str, Any] | None = None
+    connect: dict[str, Any] | None = None
+
+
+class ChannelSettingSpecOut(BaseModel):
+    """单个设置键的类型/默认值/取值范围（前端表单直接对齐）。"""
+
+    model_config = ConfigDict(extra="allow")
+
+    type: str
+    default: Any = None
+    description: str = ""
+    minimum: float | None = None
+    maximum: float | None = None
+    max_length: int | None = None
+    max_items: int | None = None
+    schemes: list[str] | None = None
+    secret_reference: bool | None = None
+
+
+class ChannelTypeSettingsOut(BaseModel):
+    keys: dict[str, ChannelSettingSpecOut]
+    defaults: dict[str, Any]
+
+
+class ChannelSettingsSchemaOut(BaseModel):
+    """``GET /channels/settings-schema``：channel settings 契约权威声明。"""
+
+    channel_types: dict[str, ChannelTypeSettingsOut]
+    unknown_key_behavior: dict[str, Any]
+
+
 # --- B-07 密钥 / 指标 / 审计 ---
 class SecretOut(BaseModel):
     id: str

@@ -17,6 +17,7 @@ from typing import Any
 from fastapi import FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from runtime.channels.manager import ChannelManager
 from runtime.config_store import RuntimeStateStore
 from runtime.context_budget import ContextBudget, fit_context, is_reset_command
 from runtime.control_client import RuntimeClientConfig, RuntimeControlClient
@@ -101,6 +102,65 @@ def create_app(
             RuntimeClientConfig.from_env(), store=runtime_store
         )
 
+    def _runtime_id() -> str:
+        return (
+            (control_client.runtime_id if control_client else "")
+            or os.environ.get("FA_RUNTIME_ID", "")
+            or "runtime-dev-1"
+        )
+
+    # DEF-008：通道运行时管理器 —— 随生效配置实例化企微长连接，并承接出站/审批动作。
+    channel_manager = ChannelManager(
+        runtime_id=_runtime_id(),
+        store=runtime_store,
+        state_dir=os.path.join(root, "channels"),
+    )
+
+    async def _channel_command(action: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """控制面 ``CHANNEL_COMMAND`` 分发（Console 的 channel API 走这里）。"""
+        name = str(
+            payload.get("channel") or payload.get("channel_name")
+            or payload.get("channel_id") or ""
+        )
+        timeout = float(payload.get("timeout_seconds") or 15)
+        if action == "state":
+            return {"ok": True, "channel": channel_manager.state(name),
+                    "channels": channel_manager.snapshot()}
+        if action == "connect":
+            return await channel_manager.connect(name, timeout_seconds=timeout)
+        if action == "send":
+            return await channel_manager.send(
+                name,
+                text=str(payload.get("text") or ""),
+                chat_type=str(payload.get("chat_type") or "single"),
+                chat_id=str(payload.get("chat_id") or ""),
+                user_id=str(payload.get("user_id") or ""),
+                trace_id=str(payload.get("trace_id") or ""),
+            )
+        if action == "test":
+            return await channel_manager.test(
+                name,
+                text=str(payload.get("text") or ""),
+                timeout_seconds=timeout,
+                chat_type=str(payload.get("chat_type") or "single"),
+                chat_id=str(payload.get("chat_id") or ""),
+                user_id=str(payload.get("user_id") or ""),
+            )
+        if action == "approvals":
+            return channel_manager.approvals(name)
+        if action == "approve":
+            return await channel_manager.approve(
+                name,
+                approval_id=str(payload.get("approval_id") or ""),
+                approved=bool(payload.get("approved", True)),
+                decided_by=str(payload.get("decided_by") or "console"),
+            )
+        return {"ok": False, "error_code": "UNKNOWN_CHANNEL_ACTION", "action": action}
+
+    if control_client is not None:
+        control_client.channel_manager = channel_manager
+        control_client.channel_command_handler = _channel_command
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):  # noqa: ANN001, ANN202
         task = None
@@ -109,6 +169,11 @@ def create_app(
 
             task = asyncio.create_task(control_client.run_forever(), name="runtime-control")
         app.state.control_task = task
+        # DEF-008：重启后按本地生效配置恢复通道长连接（不依赖 Console 在线）。
+        try:
+            await channel_manager.apply_config(runtime_store.effective_config() or {})
+        except Exception:  # noqa: BLE001 - 通道恢复失败不影响 Runtime 主服务
+            logger.warning("channel bootstrap failed", exc_info=True)
         try:
             yield
         finally:
@@ -125,6 +190,11 @@ def create_app(
             while app.state.inflight > 0 and loop.time() < deadline:
                 await asyncio.sleep(0.05)
             app.state.shutdown_orphans = app.state.inflight
+            # DEF-008：先停通道长连接，再关控制通道（避免连接在控制面断开后被重连拉起）。
+            try:
+                await channel_manager.aclose()
+            except Exception:  # noqa: BLE001
+                logger.warning("channel shutdown failed", exc_info=True)
             if control_client is not None:
                 await control_client.stop()
             if task is not None:
@@ -136,6 +206,7 @@ def create_app(
 
     app = FastAPI(title="FlashAgent Runtime", version=RUNTIME_VERSION, lifespan=lifespan)
     app.state.store = runtime_store
+    app.state.channel_manager = channel_manager
     app.state.control_client = control_client
     app.state.draining = False
     app.state.inflight = 0
@@ -160,15 +231,46 @@ def create_app(
         provider_url = provider_conf.get("base_url") or os.environ.get("FA_PROVIDER_BASE_URL", "")
         if not provider_url:
             raise HTTPException(status_code=503, detail="provider 未配置")
+        channels = channel_manager.snapshot()
         return {
             "status": "ok",
-            "runtime_id": (control_client.runtime_id if control_client else "")
-            or os.environ.get("FA_RUNTIME_ID", ""),
+            "runtime_id": _runtime_id(),
             "provider": provider_url,
             "runner_mode": (config.get("runner") or {}).get("engine")
             or os.environ.get("FA_RUNNER_MODE", "flash"),
             "applied_version_id": runtime_store.applied_version_id(),
+            # DEF-008：通道可观测（长连接是否建立、重连次数、凭据是否就绪）
+            "channels": channels,
+            "capabilities": ["wecom_ws", "channels"] if control_client is None
+            else control_client.config.capabilities,
         }
+
+    @app.get("/v1/channels")
+    def list_channels() -> dict:
+        """通道运行态（只读；不含任何密钥明文）。"""
+        return {
+            "runtime_id": _runtime_id(),
+            "generation": channel_manager.applied_generation,
+            "applied_at": channel_manager.last_applied_at,
+            "channels": channel_manager.snapshot(),
+        }
+
+    @app.post("/v1/channels/{channel_name}/send")
+    async def send_channel_message(
+        channel_name: str,
+        payload: dict[str, Any],
+        x_runtime_token: str | None = Header(default=None),
+    ) -> dict:
+        """出站发送（运维直连口；Console 走控制面 ``CHANNEL_COMMAND``）。"""
+        _require_internal_token(x_runtime_token)
+        return await channel_manager.send(
+            channel_name,
+            text=str(payload.get("text") or ""),
+            chat_type=str(payload.get("chat_type") or "single"),
+            chat_id=str(payload.get("chat_id") or ""),
+            user_id=str(payload.get("user_id") or ""),
+            trace_id=str(payload.get("trace_id") or ""),
+        )
 
     @app.get("/v1/config")
     def get_config() -> dict:
@@ -345,6 +447,22 @@ def create_app(
                 ],
             )
         return result.as_dict()
+
+    # DEF-008：入站消息 → FlashRunner → 纯文本回复（Session 按 channel|user|chat 隔离）。
+    async def _channel_runner(session_key: str, text: str) -> str:
+        request = ExecuteRequest(
+            messages=[{"role": "user", "content": text}],
+            mode=ExecutionMode.FAST_TOOL,
+            session_key=session_key,
+        )
+        try:
+            result = await _execute(request)
+        except Exception as exc:  # noqa: BLE001 - 通道侧必须给出可读失败，不吞异常细节
+            logger.warning("channel runner failed error=%s", type(exc).__name__)
+            return f"处理失败：{type(exc).__name__}"
+        return str(result.get("final_content") or "")
+
+    channel_manager.set_runner(_channel_runner)
 
     @app.post("/v1/sessions/{session_key}/reset")
     def reset_session(session_key: str) -> dict:

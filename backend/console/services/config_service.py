@@ -567,9 +567,56 @@ def runtime_layers(
     return layers
 
 
+def channels_section(db: Session) -> list[dict[str, Any]]:
+    """把已登记 Channel 转成**生效配置里的通道段**（DEF-008）。
+
+    Runtime 只靠这份配置实例化长连接，因此必须随生效配置下发；但这里只出现
+    「配置形态 + SecretRef 引用」，BotSecret 明文永远不进入配置体，也不进日志。
+    """
+    from console.db.models import Channel, Secret
+
+    rows = db.scalars(select(Channel).order_by(Channel.created_at, Channel.id)).all()
+    if not rows:
+        return []
+    secret_names: dict[str, str] = {}
+    secret_ids = {row.secret_ref_id for row in rows if row.secret_ref_id}
+    if secret_ids:
+        for secret in db.scalars(select(Secret).where(Secret.id.in_(secret_ids))).all():
+            secret_names[secret.id] = secret.name
+    section: list[dict[str, Any]] = []
+    for row in rows:
+        try:
+            settings = json.loads(row.settings_json or "{}")
+        except ValueError:
+            settings = {}
+        entry: dict[str, Any] = {
+            "id": row.id,
+            "name": row.name,
+            "channel_type": row.channel_type,
+            "enabled": True,
+            "settings": settings if isinstance(settings, dict) else {},
+        }
+        # Schema 里 secret_ref 是 string（不接受 null）：未绑定密钥时整键省略，
+        # 让「没有 SecretRef」成为缺省事实而不是一个 null 值。
+        if row.secret_ref_id:
+            entry["secret_ref"] = row.secret_ref_id
+            name = secret_names.get(row.secret_ref_id)
+            if name:
+                entry["secret_ref_name"] = name
+        section.append(entry)
+    return section
+
+
 def effective_config_detail(db: Session, runtime_id: str) -> dict[str, Any]:
     layers = runtime_layers(db, runtime_id)
     body = config_merge.resolve_effective_config(layers)
+    # DEF-008：Channel 是「资源表里的运行态配置」，不是模板字段；有登记就先覆盖，
+    # 没有登记则显式剔除（避免模板里残留的旧通道继续下发）。
+    channels = channels_section(db)
+    if channels:
+        body["channels"] = channels
+    else:
+        body.pop("channels", None)
     runtime = db.get(Runtime, runtime_id)
     desired_sha = body_sha256(body)
     # 实际 applied 内容（Runtime 回报的 applied_config_json 优先，其次 applied 版本 body），

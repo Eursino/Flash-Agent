@@ -1,0 +1,340 @@
+"""Channel settings 单一契约源（WC-001~006 / DEF-008 / DEF-009）。
+
+Console 写入校验、OpenAPI 文档、Runtime 生效配置消费三处共用本模块，避免
+「前端提交 - 后端白名单 - 适配器 ``WeComConfig``」三方漂移（DEF-009 根因）。
+
+每个键都带类型、默认值与取值范围；``channel_settings_contract()`` 输出的结构直接作为
+``GET /api/v1/channels/settings-schema`` 的契约（前端据此对齐表单，无需读源码）。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Callable
+from urllib.parse import urlparse
+
+CODE_INVALID_TYPE = "INVALID_CHANNEL_TYPE"
+CODE_INVALID_SETTING = "INVALID_CHANNEL_SETTING"
+
+
+class ChannelSettingError(ValueError):
+    """Channel 设置非法（``code`` 直接映射到 API 错误码）。"""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+@dataclass(frozen=True, slots=True)
+class SettingSpec:
+    """单个设置键的契约（类型 / 默认值 / 范围 / 说明）。"""
+
+    type: str  # string | boolean | integer | number | string_list | endpoint
+    default: Any
+    description: str = ""
+    max_length: int | None = None
+    max_items: int | None = None
+    item_max_length: int | None = None
+    minimum: float | None = None
+    maximum: float | None = None
+    schemes: tuple[str, ...] = ("http", "https")
+    type_error: str | None = None
+    range_error: str | None = None
+    length_error: str | None = None
+    secret: bool = False
+    labels: dict[str, Any] = field(default_factory=dict)
+
+    def json_schema(self) -> dict[str, Any]:
+        """OpenAPI / 契约端点用的 JSON Schema 片段。"""
+        if self.type == "string_list":
+            schema: dict[str, Any] = {
+                "type": "array",
+                "items": {"type": "string", "minLength": 1,
+                          "maxLength": self.item_max_length or 128},
+            }
+            if self.max_items:
+                schema["maxItems"] = self.max_items
+        elif self.type == "boolean":
+            schema = {"type": "boolean"}
+        elif self.type == "integer":
+            schema = {"type": "integer"}
+        elif self.type == "number":
+            schema = {"type": "number"}
+        elif self.type == "endpoint":
+            schema = {"type": "string", "format": "uri"}
+        else:
+            schema = {"type": "string"}
+            if self.max_length:
+                schema["maxLength"] = self.max_length
+        if self.minimum is not None:
+            schema["minimum"] = self.minimum
+        if self.maximum is not None:
+            schema["maximum"] = self.maximum
+        if self.schemes and self.type == "endpoint":
+            schema["x-allowed-schemes"] = list(self.schemes)
+        schema["description"] = self.description
+        schema["default"] = self.default
+        if self.labels:
+            schema["x-labels"] = dict(self.labels)
+        return schema
+
+    def as_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "type": self.type,
+            "default": self.default,
+            "description": self.description,
+            "schema": self.json_schema(),
+        }
+        if self.minimum is not None:
+            payload["minimum"] = self.minimum
+        if self.maximum is not None:
+            payload["maximum"] = self.maximum
+        if self.max_length is not None:
+            payload["max_length"] = self.max_length
+        if self.max_items is not None:
+            payload["max_items"] = self.max_items
+        if self.type == "endpoint":
+            payload["schemes"] = list(self.schemes)
+        if self.secret:
+            payload["secret_reference"] = True
+        return payload
+
+
+_WECOM: dict[str, SettingSpec] = {
+    "bot_id": SettingSpec(
+        "string", "", "企微智能机器人 BotID（长连接身份，非密钥）",
+        max_length=128, length_error="bot_id 过长",
+        labels={"title": "机器人 ID"},
+    ),
+    "app_id": SettingSpec(
+        "string", "", "企微应用 ID（自建应用模式历史字段，长连接模式可为空）",
+        max_length=128, length_error="app_id 过长",
+    ),
+    "agent_id": SettingSpec(
+        "string", "", "企微应用 AgentId（自建应用模式历史字段，长连接模式可为空）",
+        max_length=128, length_error="agent_id 过长",
+    ),
+    "long_connection_url": SettingSpec(
+        "endpoint", "", "长连接网关地址（ws/wss）；留空表示运行时不做长连接（仅出站）",
+        max_length=500, schemes=("ws", "wss"),
+        type_error="long_connection_url 必须是 ws(s) URL",
+    ),
+    "outbound_url": SettingSpec(
+        "endpoint", "", "出站发送地址（http/https POST）；留空表示走长连接回帧",
+        max_length=500, schemes=("http", "https"),
+        type_error="outbound_url 必须是 http(s) URL",
+    ),
+    "secret_env": SettingSpec(
+        "string", "FA_WECOM_BOT_SECRET",
+        "BotSecret 所在环境变量名（SecretRef 注入点）；留空表示不注入凭据（仅限 Mock）",
+        max_length=64, length_error="secret_env 过长", secret=True,
+    ),
+    "allowed_users": SettingSpec(
+        "string_list", [], "允许触发的企微 userid 白名单；空表示不限制用户",
+        max_items=500, item_max_length=128,
+    ),
+    "allowed_groups": SettingSpec(
+        "string_list", [], "允许触发的群 chat_id 白名单；空表示不限制群",
+        max_items=500, item_max_length=128,
+    ),
+    "require_mention": SettingSpec(
+        "boolean", True, "群聊必须 @机器人 才响应",
+    ),
+    "ack_message": SettingSpec(
+        "string", "", "即时确认语（WC-004）；确认不代表任务已成功执行",
+        max_length=200, length_error="ack_message 最长 200 字符",
+    ),
+    "max_segment_chars": SettingSpec(
+        "integer", 1200, "单条回复最大字符数，超出按此分段（WC-005）",
+        minimum=100, maximum=4096,
+        type_error="max_segment_chars 必须是整数",
+        range_error="max_segment_chars 必须在 100~4096",
+    ),
+    "write_approval_required": SettingSpec(
+        "boolean", True, "写类任务需人工审批后才执行（WC-006）",
+    ),
+    "dedupe_ttl_seconds": SettingSpec(
+        "integer", 300, "msg_id 去重窗口（秒），断线补发不重复响应（WC-002）",
+        minimum=30, maximum=86400, type_error="dedupe_ttl_seconds 必须是整数",
+        range_error="dedupe_ttl_seconds 超过范围",
+    ),
+    "reconnect_max_seconds": SettingSpec(
+        "number", 30.0, "断线重连指数退避上限（秒，≤30）",
+        minimum=1, maximum=300, type_error="reconnect_max_seconds 必须是数字",
+        range_error="reconnect_max_seconds 超过范围",
+        labels={"maximum": 30},
+    ),
+    "heartbeat_seconds": SettingSpec(
+        "number", 15.0, "长连接心跳间隔（秒）",
+        minimum=5, maximum=120, type_error="heartbeat_seconds 必须是数字",
+        range_error="heartbeat_seconds 超过范围",
+    ),
+}
+
+_SHARED_MINIMAL: dict[str, SettingSpec] = {
+    "allowed_users": _WECOM["allowed_users"],
+    "require_mention": _WECOM["require_mention"],
+    "ack_message": _WECOM["ack_message"],
+    "max_segment_chars": _WECOM["max_segment_chars"],
+}
+
+CLI_SETTINGS: dict[str, SettingSpec] = {
+    "ack_message": _WECOM["ack_message"],
+    "max_segment_chars": _WECOM["max_segment_chars"],
+}
+
+CHANNEL_SETTINGS: dict[str, dict[str, SettingSpec]] = {
+    "wecom": _WECOM,
+    "web": _SHARED_MINIMAL,
+    "cli": CLI_SETTINGS,
+    "other": _SHARED_MINIMAL,
+}
+
+CHANNEL_TYPES = tuple(CHANNEL_SETTINGS)
+
+
+def channel_setting_keys(channel_type: str) -> frozenset[str]:
+    return frozenset(CHANNEL_SETTINGS.get(channel_type, {}))
+
+
+def channel_settings_defaults(channel_type: str) -> dict[str, Any]:
+    return {key: spec.default for key, spec in CHANNEL_SETTINGS.get(channel_type, {}).items()}
+
+
+def channel_settings_contract() -> dict[str, Any]:
+    """全部通道类型的设置契约（类型/默认值/范围/说明）。"""
+    return {
+        "channel_types": {
+            channel_type: {
+                "keys": {key: spec.as_dict() for key, spec in specs.items()},
+                "defaults": {key: spec.default for key, spec in specs.items()},
+            }
+            for channel_type, specs in CHANNEL_SETTINGS.items()
+        },
+        "unknown_key_behavior": {
+            "status": 400,
+            "code": CODE_INVALID_SETTING,
+            "message": "未知设置: ['<key>']",
+        },
+    }
+
+
+def _coerce_string(key: str, spec: SettingSpec, value: Any) -> str:
+    text = str(value)
+    if spec.max_length is not None and len(text) > spec.max_length:
+        raise ChannelSettingError(CODE_INVALID_SETTING, spec.length_error or f"{key} 过长")
+    return text
+
+
+def _coerce_string_list(key: str, spec: SettingSpec, value: Any) -> list[str]:
+    if not isinstance(value, list):
+        raise ChannelSettingError(
+            CODE_INVALID_SETTING, f"{key} 必须是最多 {spec.max_items or 500} 项的数组"
+        )
+    if spec.max_items is not None and len(value) > spec.max_items:
+        raise ChannelSettingError(
+            CODE_INVALID_SETTING, f"{key} 必须是最多 {spec.max_items} 项的数组"
+        )
+    limit = spec.item_max_length or 128
+    for item in value:
+        if not isinstance(item, str) or not item or len(item) > limit:
+            raise ChannelSettingError(CODE_INVALID_SETTING, f"{key} 含非法条目")
+    return list(value)
+
+
+def _coerce_integer(key: str, spec: SettingSpec, value: Any) -> int:
+    if isinstance(value, bool):
+        raise ChannelSettingError(CODE_INVALID_SETTING, spec.type_error or f"{key} 必须是整数")
+    try:
+        number = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ChannelSettingError(
+            CODE_INVALID_SETTING, spec.type_error or f"{key} 必须是整数"
+        ) from exc
+    return _check_range(key, spec, number)
+
+
+def _coerce_number(key: str, spec: SettingSpec, value: Any) -> float:
+    if isinstance(value, bool):
+        raise ChannelSettingError(CODE_INVALID_SETTING, spec.type_error or f"{key} 必须是数字")
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ChannelSettingError(
+            CODE_INVALID_SETTING, spec.type_error or f"{key} 必须是数字"
+        ) from exc
+    return _check_range(key, spec, number)
+
+
+def _check_range(key: str, spec: SettingSpec, number: float) -> Any:
+    if spec.minimum is not None and number < spec.minimum:
+        raise ChannelSettingError(CODE_INVALID_SETTING, spec.range_error or f"{key} 超过范围")
+    if spec.maximum is not None and number > spec.maximum:
+        raise ChannelSettingError(CODE_INVALID_SETTING, spec.range_error or f"{key} 超过范围")
+    return number
+
+
+def _coerce_endpoint(
+    key: str, spec: SettingSpec, value: Any,
+    url_validator: Callable[[str, SettingSpec], str] | None,
+) -> str:
+    text = str(value).strip()
+    if spec.max_length is not None and len(text) > spec.max_length:
+        raise ChannelSettingError(CODE_INVALID_SETTING, spec.length_error or f"{key} 过长")
+    if not text:
+        return ""
+    if url_validator is not None:
+        return url_validator(text, spec)
+    try:
+        parsed = urlparse(text)
+    except ValueError as exc:
+        raise ChannelSettingError(
+            CODE_INVALID_SETTING, spec.type_error or f"{key} 不是合法 URL"
+        ) from exc
+    if parsed.scheme not in spec.schemes or not parsed.hostname:
+        raise ChannelSettingError(
+            CODE_INVALID_SETTING, spec.type_error or f"{key} 不是合法 URL"
+        )
+    return text
+
+
+def normalize_channel_settings(
+    channel_type: str,
+    settings: dict[str, Any] | None,
+    *,
+    url_validator: Callable[[str, SettingSpec], str] | None = None,
+) -> dict[str, Any]:
+    """按通道类型白名单校验并规范化设置；未知键抛 ``INVALID_CHANNEL_SETTING``。"""
+    specs = CHANNEL_SETTINGS.get(channel_type)
+    if specs is None:
+        raise ChannelSettingError(
+            CODE_INVALID_TYPE, f"channel_type 必须是 {sorted(CHANNEL_SETTINGS)}"
+        )
+    raw = dict(settings or {})
+    unknown = set(raw) - set(specs)
+    if unknown:
+        raise ChannelSettingError(CODE_INVALID_SETTING, f"未知设置: {sorted(unknown)}")
+    cleaned: dict[str, Any] = {}
+    for key, value in raw.items():
+        spec = specs[key]
+        if spec.type == "string_list":
+            cleaned[key] = _coerce_string_list(key, spec, value)
+        elif spec.type == "boolean":
+            cleaned[key] = bool(value)
+        elif spec.type == "integer":
+            cleaned[key] = _coerce_integer(key, spec, value)
+        elif spec.type == "number":
+            cleaned[key] = _coerce_number(key, spec, value)
+        elif spec.type == "endpoint":
+            cleaned[key] = _coerce_endpoint(key, spec, value, url_validator)
+        else:
+            cleaned[key] = _coerce_string(key, spec, value)
+    return cleaned
+
+
+def apply_channel_defaults(channel_type: str, settings: dict[str, Any] | None) -> dict[str, Any]:
+    """补全默认值（Runtime 消费端用；写入端保持「只存用户显式给的值」）。"""
+    merged = channel_settings_defaults(channel_type)
+    merged.update(dict(settings or {}))
+    return merged

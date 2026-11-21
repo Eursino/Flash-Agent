@@ -17,6 +17,7 @@ Provider Base URL 与模型发现（CR-003）共用同一套口径，写入路�
 from __future__ import annotations
 
 import ipaddress
+from typing import Any
 from urllib.parse import urlparse
 
 from console.api.errors import ApiError
@@ -90,3 +91,30 @@ def validate_outbound_url(value: str, field: str) -> str:
             f"{field} 指向链路本地/云元数据地址（{host}），已拒绝",
         )
     return value.rstrip("/")
+
+
+def validate_channel_endpoint_url(value: str, spec: Any = None) -> str:
+    """Channel 端点 URL（ws/wss/http/https）：host 口径与出站策略一致。
+
+    与 Provider Base URL 的区别：真实长连接/出站地址可能需要查询串（如 ``?bot_id=``），
+    因此这里**允许 query**，但仍然拒绝 URL 内嵌凭据（凭据只走 ``secret_env``/SecretRef）。
+    """
+    schemes = tuple(getattr(spec, "schemes", ("http", "https")) or ("http", "https"))
+    field = "channel endpoint"
+    value = (value or "").strip()
+    if len(value) > MAX_URL_LENGTH:
+        raise ApiError(400, "URL_TOO_LONG", f"{field} 过长")
+    try:
+        parsed = urlparse(value)
+        host = parsed.hostname
+    except ValueError as exc:
+        raise ApiError(400, "INVALID_URL", f"{field} 不是合法 URL") from exc
+    if parsed.scheme not in schemes or not parsed.netloc or not host:
+        raise ApiError(400, "INVALID_URL", f"{field} 必须是 {'/'.join(schemes)} URL")
+    if parsed.username or parsed.password:
+        raise ApiError(400, "INVALID_URL", f"{field} 不允许内嵌用户名/密码，请使用 secret_env")
+    if _host_is_blocked(host):
+        raise ApiError(
+            400, "INVALID_URL", f"{field} 指向链路本地/云元数据地址（{host}），已拒绝"
+        )
+    return value

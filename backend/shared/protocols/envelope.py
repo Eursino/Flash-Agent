@@ -69,6 +69,9 @@ class EnvelopeType(str, Enum):
     TEST_REQUEST = "TEST_REQUEST"
     TEST_PROGRESS = "TEST_PROGRESS"
     TEST_RESULT = "TEST_RESULT"
+    #: Console → Runtime：通道运维命令（connect/send/test/state/approvals/approve）。
+    #: 与其它命令不同，Runtime 会**同步执行**后 ACK 携带真实结果（DEF-008）。
+    CHANNEL_COMMAND = "CHANNEL_COMMAND"
     METRICS_BATCH = "METRICS_BATCH"
     ACK = "ACK"
     NACK = "NACK"

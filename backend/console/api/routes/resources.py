@@ -24,9 +24,12 @@ from console.api.responses import ok, page
 from console.api.schemas import (
     ArtifactCreate,
     ArtifactOut,
+    ChannelCommandOut,
+    ChannelCommandRequest,
     ChannelCreate,
     ChannelOut,
     ChannelPatch,
+    ChannelSettingsSchemaOut,
     DataEnvelope,
     McpServerCreate,
     McpServerOut,
@@ -41,9 +44,19 @@ from console.api.schemas import (
     ProviderPresetOut,
     ProviderPresetPatch,
 )
-from console.db.models import Channel, McpServer, Profile, ProfileArtifact, ProviderPreset, Secret
+from console.control.hub import CommandTimeout, DeviceOffline
+from console.db.models import (
+    Channel,
+    McpServer,
+    Profile,
+    ProfileArtifact,
+    ProviderPreset,
+    Runtime,
+    Secret,
+)
 from console.services import provider_discovery, resource_service, secret_service
 from console.services.audit_service import record_audit
+from shared.protocols.envelope import EnvelopeType
 from shared.protocols.roles import Permission
 
 router = APIRouter(tags=["resources"])
@@ -551,6 +564,18 @@ def create_channel(payload: ChannelCreate, request: Request, db: DbSession,
     return ok(request, resource_service.channel_payload(channel))
 
 
+@router.get("/channels/settings-schema", response_model=DataEnvelope[ChannelSettingsSchemaOut],
+            summary="Channel 设置契约（类型/默认值/取值范围；前端据此对齐）")
+def channel_settings_schema(request: Request, principal: PrincipalDep):
+    """channel settings 的**契约权威声明**（DEF-009）。
+
+    每个通道类型的每个键都给出 ``type`` / ``default`` / 取值范围 / 说明；
+    未知键仍然是 400 ``INVALID_CHANNEL_SETTING``（见 ``unknown_key_behavior``）。
+    """
+    principal.require(Permission.CHANNELS_READ)
+    return ok(request, resource_service.channel_settings_schema())
+
+
 @router.get("/channels/{channel_id}", response_model=DataEnvelope[ChannelOut],
             summary="Channel 详情")
 def get_channel(channel_id: str, request: Request, db: DbSession, principal: PrincipalDep):
@@ -587,3 +612,176 @@ def delete_channel(channel_id: str, request: Request, db: DbSession, principal: 
     db.delete(channel)
     db.flush()
     _audit(request, db, principal, "channel.delete", "channel", channel_id, before=before)
+
+
+# ---------------------------------------------------------------------------
+# Channel 运行时（DEF-008）：状态 / 连接 / 测试 / 出站
+# ---------------------------------------------------------------------------
+def _resolve_channel_runtime(db, requested: str | None) -> str:  # noqa: ANN001
+    """选定承接通道命令的 Runtime：显式指定优先，否则取第一个在线 Runtime。"""
+    if requested:
+        runtime = db.get(Runtime, requested)
+        if runtime is None:
+            raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
+        return runtime.id
+    runtime = (
+        db.query(Runtime)
+        .filter(Runtime.status.in_(["online", "degraded"]))
+        .order_by(Runtime.created_at)
+        .first()
+    )
+    if runtime is None:
+        runtime = db.query(Runtime).order_by(Runtime.created_at).first()
+    if runtime is None:
+        raise ApiError(409, "CHANNEL_RUNTIME_NOT_FOUND", "没有可下发通道命令的 Runtime")
+    return runtime.id
+
+
+async def _dispatch_channel_command(
+    request: Request,
+    db,  # noqa: ANN001
+    channel: Channel,
+    action: str,
+    payload: dict[str, Any],
+    *,
+    runtime_id: str | None = None,
+    timeout_seconds: float = 15.0,
+) -> tuple[str, dict[str, Any]]:
+    """经控制面把通道命令下发给 Runtime，并返回 ``(runtime_id, 结果)``。
+
+    Runtime 侧（``CHANNEL_COMMAND``）是**同步执行后 ACK**，因此这里拿到的是真实投递/连接
+    结果，而不是「已受理」。失败一律结构化返回，绝不假装成功。
+    """
+    target = _resolve_channel_runtime(db, runtime_id)
+    hub = getattr(request.app.state, "hub", None)
+    if hub is None or not hub.is_online("runtime", target):
+        raise ApiError(
+            503, "CHANNEL_RUNTIME_OFFLINE",
+            f"Runtime {target} 控制连接不可用，无法下发通道命令",
+        )
+    command = {
+        "action": action,
+        "channel": channel.name,
+        "channel_id": channel.id,
+        "channel_name": channel.name,
+        "timeout_seconds": float(timeout_seconds),
+        **{key: value for key, value in payload.items() if value is not None},
+    }
+    try:
+        ack = await hub.send_command(
+            "runtime", target, EnvelopeType.CHANNEL_COMMAND.value, command,
+            correlation_id=f"channel:{action}:{channel.id}",
+            ttl_seconds=int(timeout_seconds) + 5,
+        )
+    except DeviceOffline as exc:
+        raise ApiError(503, "CHANNEL_RUNTIME_OFFLINE", "Runtime 控制连接已断开") from exc
+    except CommandTimeout as exc:
+        raise ApiError(504, "CHANNEL_COMMAND_TIMEOUT", "通道命令等待 Runtime 回执超时") from exc
+    result = dict(ack.payload.get("result") or {})
+    if not ack.payload.get("ok") or result.get("ok") is False:
+        code = str(result.get("error_code") or ack.payload.get("error_code")
+                   or "CHANNEL_COMMAND_FAILED")
+        message = str(result.get("message") or ack.payload.get("message") or "通道命令失败")
+        details = {"runtime_id": target, "action": action, "result": result}
+        raise ApiError(502, code, message, details=details)
+    return target, result
+
+
+@router.get("/channels/{channel_id}/status", response_model=DataEnvelope[ChannelCommandOut],
+            summary="通道运行态（长连接/心跳/重连/去重计数）")
+async def channel_status(
+    channel_id: str, request: Request, db: DbSession, principal: PrincipalDep,
+    runtime_id: str | None = Query(default=None, description="指定 Runtime（默认取在线实例）"),
+):
+    principal.require(Permission.CHANNELS_READ)
+    channel = db.get(Channel, channel_id)
+    if channel is None:
+        raise ApiError(404, "CHANNEL_NOT_FOUND", "Channel 不存在")
+    target, result = await _dispatch_channel_command(
+        request, db, channel, "state", {}, runtime_id=runtime_id
+    )
+    return ok(request, {"ok": True, "action": "state", "channel_name": channel.name,
+                        "runtime_id": target, **result})
+
+
+@router.post("/channels/{channel_id}/connect", response_model=DataEnvelope[ChannelCommandOut],
+             summary="建立/确认通道长连接")
+async def channel_connect(
+    channel_id: str, request: Request, db: DbSession, principal: PrincipalDep,
+    payload: ChannelCommandRequest | None = None,
+    runtime_id: str | None = Query(default=None),
+):
+    principal.require_global(Permission.CHANNELS_WRITE)
+    channel = db.get(Channel, channel_id)
+    if channel is None:
+        raise ApiError(404, "CHANNEL_NOT_FOUND", "Channel 不存在")
+    timeout = (payload or ChannelCommandRequest()).timeout_seconds
+    target, result = await _dispatch_channel_command(
+        request, db, channel, "connect", {}, runtime_id=runtime_id, timeout_seconds=timeout,
+    )
+    _audit(request, db, principal, "channel.connect", "channel", channel.id,
+           after={"runtime_id": target, "status": (result.get("channel") or {}).get("status")})
+    return ok(request, {"ok": True, "action": "connect", "channel_name": channel.name,
+                        "runtime_id": target, **result})
+
+
+@router.post("/channels/{channel_id}/test", response_model=DataEnvelope[ChannelCommandOut],
+             summary="通道连通性自测（连接 + 投递测试消息）")
+async def channel_test(
+    channel_id: str, request: Request, db: DbSession, principal: PrincipalDep,
+    payload: ChannelCommandRequest | None = None,
+    runtime_id: str | None = Query(default=None),
+):
+    principal.require_global(Permission.CHANNELS_WRITE)
+    channel = db.get(Channel, channel_id)
+    if channel is None:
+        raise ApiError(404, "CHANNEL_NOT_FOUND", "Channel 不存在")
+    body = (payload or ChannelCommandRequest()).model_dump()
+    target, result = await _dispatch_channel_command(
+        request, db, channel, "test",
+        {
+            "text": body.get("text"),
+            "chat_type": body.get("chat_type"),
+            "chat_id": body.get("chat_id"),
+            "user_id": body.get("user_id"),
+        },
+        runtime_id=runtime_id, timeout_seconds=float(body.get("timeout_seconds") or 15),
+    )
+    _audit(request, db, principal, "channel.test", "channel", channel.id,
+           after={"runtime_id": target, "delivery": result.get("delivery")})
+    return ok(request, {"ok": True, "action": "test", "channel_name": channel.name,
+                        "runtime_id": target, **result})
+
+
+@router.post("/channels/{channel_id}/send", response_model=DataEnvelope[ChannelCommandOut],
+             summary="通道出站发送（按 max_segment_chars 分段）")
+async def channel_send(
+    channel_id: str, request: Request, db: DbSession, principal: PrincipalDep,
+    payload: ChannelCommandRequest,
+    runtime_id: str | None = Query(default=None),
+):
+    principal.require_global(Permission.CHANNELS_WRITE)
+    channel = db.get(Channel, channel_id)
+    if channel is None:
+        raise ApiError(404, "CHANNEL_NOT_FOUND", "Channel 不存在")
+    if not (payload.text or "").strip():
+        raise ApiError(400, "MESSAGE_TEXT_REQUIRED", "text 不能为空")
+    if payload.chat_type == "group" and not payload.chat_id:
+        raise ApiError(400, "CHAT_ID_REQUIRED", "群聊发送必须指定 chat_id")
+    if payload.chat_type == "single" and not payload.user_id:
+        raise ApiError(400, "USER_ID_REQUIRED", "私聊发送必须指定 user_id")
+    target, result = await _dispatch_channel_command(
+        request, db, channel, "send",
+        {
+            "text": payload.text,
+            "chat_type": payload.chat_type,
+            "chat_id": payload.chat_id,
+            "user_id": payload.user_id,
+        },
+        runtime_id=runtime_id, timeout_seconds=payload.timeout_seconds,
+    )
+    _audit(request, db, principal, "channel.send", "channel", channel.id,
+           after={"runtime_id": target, "segments": result.get("segments"),
+                  "chat_type": payload.chat_type})
+    return ok(request, {"ok": True, "action": "send", "channel_name": channel.name,
+                        "runtime_id": target, **result})
