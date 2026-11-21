@@ -541,9 +541,9 @@ export function approvalDerivedStatus(item: MockChannelApproval): ChannelApprova
 
 /** 对外审批项（镜像 approval_payload：不暴露 claimed/failed_error 内部标记）。 */
 export function approvalOut(item: MockChannelApproval): ChannelApproval {
+  // 逐字镜像 approval_payload 字段集：failed_error/claimed/channel_id 不对外暴露
   return {
     id: item.id,
-    channel_id: item.channel_id,
     status: approvalDerivedStatus(item),
     executed: item.executed,
     user_id: item.user_id,

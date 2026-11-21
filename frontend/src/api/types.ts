@@ -320,9 +320,11 @@ export type ApprovalStatus = ChannelApproval['status']
 /**
  * [WIRE] 批准/拒绝请求（ChannelApproveRequest）。
  * approval_id：1~64 字符，空白串后端 400；decided_by 仅兼容占位（服务端以登录用户为准）；
- * timeout_seconds：1~600，默认 60。
+ * timeout_seconds：1~600，契约默认 60（生成类型因 default 标必填，前端请求侧放宽为可选）。
  */
-export type ChannelApproveRequest = S['ChannelApproveRequest']
+export type ChannelApproveRequest = Omit<S['ChannelApproveRequest'], 'timeout_seconds'> & {
+  timeout_seconds?: number
+}
 
 /**
  * [WIRE] 决策结果（ChannelApproveOut）。status ∈ executed|rejected|already_executed（200）；

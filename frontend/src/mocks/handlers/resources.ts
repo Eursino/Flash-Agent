@@ -48,7 +48,7 @@ import {
   normalizeChannelSettings,
   resolveChannelRuntimeScope,
 } from '@/utils/channelContract'
-import { hasGlobalPermission, hasRuntimeScope } from '@/utils/permissions'
+import { hasGlobalPermission, hasPermission, hasRuntimeScope } from '@/utils/permissions'
 import { registerEnrollmentToken } from './device'
 import { API, auditFailure, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import {
@@ -1197,12 +1197,15 @@ export const resourceHandlers = [
 
   // --- DEF-015 写审批控制面（WC-006）：列表 + 批准/拒绝 ------------------------------
   // 镜像 console/api/routes/resources.py channel_approvals：channels:read（scope 即可）；
-  // Query 校验先于 channel 查找；Runtime 离线 503；派生状态过滤 + reverse（最新在前）；
-  // 平铺 PageEnvelope，page_size 默认 50（与后端 Query 默认一致）。
-  http.get(`${API}/channels/:id/approvals`, guarded('channels:read', async ({ requestId }, { params, request }) => {
+  // FastAPI Query 校验先于 handler 内 require（400 优先于 403，文案逐字「缺少权限: …」）；
+  // Runtime 离线 503；派生状态过滤 + reverse（最新在前）；平铺 PageEnvelope，
+  // page_size 默认 50（与后端 Query 默认一致）。
+  http.get(`${API}/channels/:id/approvals`, guarded(null, async ({ user, requestId }, { params, request }) => {
     const url = new URL(request.url)
     const query = validateApprovalsQuery(url)
     if (query instanceof Response) return query
+    if (!hasPermission(user, 'channels:read'))
+      return fail(403, 'FORBIDDEN', '缺少权限: channels:read')
     const c = channels.find((x) => x.id === params.id)
     if (!c) return fail(404, 'CHANNEL_NOT_FOUND', 'Channel 不存在')
     const target = resolveApprovalRuntime(c, url.searchParams.get('runtime_id'))
@@ -1224,7 +1227,7 @@ export const resourceHandlers = [
   // failed 可重试）；409 details 携带完整 body；成功/失败均审计 channel.approve。
   // mock runner 恒成功：failed 种子项镜像「执行失败已释放 claim」的落盘形态，再次批准
   // 即重试成功（MAJOR-01 修复语义）；runner 崩溃/no_runner 的活体失败路径由真实后端探针覆盖。
-  http.post(`${API}/channels/:id/approve`, guarded('channels:write', async (ctx, { params, request }) => {
+  http.post(`${API}/channels/:id/approve`, guarded(null, async (ctx, { params, request }) => {
     let raw: unknown
     try {
       raw = await request.json()

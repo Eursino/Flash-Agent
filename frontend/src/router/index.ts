@@ -90,6 +90,14 @@ const routes: RouteRecordRaw[] = [
         meta: { permission: 'configs:read', title: '企微 Channel' },
       },
       {
+        // DEF-015 / WC-006：通道写审批独立入口（列表 channels:read；
+        // 决策 channels:write 全局范围在视图内降级，服务端仍是权威）
+        path: 'channels/:id/approvals',
+        name: 'channel-approvals',
+        component: () => import('@/views/ChannelApprovalsView.vue'),
+        meta: { permission: 'channels:read', title: '写操作审批' },
+      },
+      {
         path: 'memory-session',
         name: 'memory-session',
         component: () => import('@/views/MemorySessionView.vue'),

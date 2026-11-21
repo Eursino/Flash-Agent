@@ -17,6 +17,7 @@
  * 等错误码在保存失败时明示（降级处理，不静默）。
  */
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { channelsApi } from '@/api/modules/channels'
 import { secretsApi } from '@/api/modules/secrets'
@@ -282,6 +283,12 @@ function formatTime(iso: string): string {
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('zh-CN', { hour12: false })
 }
+
+const router = useRouter()
+/** DEF-015：跳转通道写审批页（pending 列表 + 批准/拒绝 + 状态刷新） */
+function openApprovals(row: Channel): void {
+  void router.push({ name: 'channel-approvals', params: { id: row.id } })
+}
 </script>
 
 <template>
@@ -377,9 +384,11 @@ function formatTime(iso: string): string {
         <el-table-column label="更新时间" width="160">
           <template #default="{ row }">{{ formatTime((row as Channel).updated_at) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="130" fixed="right">
+        <el-table-column label="操作" width="180" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openEdit(row as Channel)">编辑</el-button>
+            <!-- DEF-015：写审批入口（pending 列表 + 批准/拒绝） -->
+            <el-button link type="warning" data-test="approvals-btn" @click="openApprovals(row as Channel)">审批</el-button>
             <el-button link type="danger" @click="remove(row as Channel)">删除</el-button>
           </template>
         </el-table-column>
