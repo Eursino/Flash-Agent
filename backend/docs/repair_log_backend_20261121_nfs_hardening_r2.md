@@ -4,7 +4,11 @@
 - **范围**：`/opt/data/projects/flash-agent/backend/flash-agent-backend` @ `e0d0392`（复审报告 commit）之上
 - **基线**：`pytest` 425 passed / E2E 44 PASS（复审复跑值）
 - **本轮结果**：`pytest` **474 passed, 1 skipped, 0 failed**（475 collected，新增 50 例）；E2E **44 PASS / 0 FAIL / RESULT: PASS**
-- **容器纪律**：本轮只用了一个临时容器 `fa-r2-check`（镜像 `fa-review-check:r1` + 本轮 `console/db/fsguard.py`），用后 `docker rm -f`，`docker ps -a | grep fa-r2` 为空；未新建镜像/卷，未改宿主机环境。
+- **容器纪律**：本轮只用临时容器与临时卷，且用后即删 ——
+  `fa-r2-check`（镜像 `fa-review-check:r1` + 本轮 `console/db/fsguard.py`，做 `docker exec` 取证）、
+  `fa-r2-stage`/`fa-r2-e2e`（同一镜像副本 + 本轮 4 个 python 文件，跑完整 entrypoint 启动链路）
+  与卷 `fa-r2-e2e-data`；结束自检 `docker ps -a | grep fa-r2`、`docker volume ls | grep fa-r2` 均为 0。
+  未新建镜像、未改宿主机环境。项目级 `docs/deployment` 已同步（`diff -r` 空）。
 - **范围纪律**：只改报告所列 2 MAJOR + 5 MINOR + 4 INFO 触及的文件；未改业务 API/数据结构；未 push。
 
 ---
@@ -155,6 +159,7 @@ EXIT=0
 | 真实进程（本地盘放行） | `/dev/shm/con_r2.db` | `tmpfs 0x01021994` → exit 0 | `local_tmpfs_ok.log` |
 | 旧实现复现 | `4129c96` 的 fsguard 分别跑 file: URI / 空 URL | OK(. ext4)/exit 0、SKIP/exit 0 | `major02_old_bypass_repro.log`、`major01_old_empty_skip_repro.log` |
 | 真实容器（MAJOR-01） | 容器内展开 vs 宿主机展开 | ERROR exit 1 vs OK exit 0 | `major01_docker_*.log` |
+| 真实容器启动链路 | 本轮代码替换进镜像副本（fsguard/base/config/migrate），`sh deploy/entrypoint-console.sh` + 命名卷 `/data` | `[fsguard] OK … XFS` → `迁移完成：roles_created=6` → `Application startup complete` → `/health` 200、`/ready` 200（`journal_mode=wal`、`user_version=5`、`table_count=28`）；容器与卷用后即删 | `container_startup_new_code.log` |
 
 新增用例 50 条（`test_fs_guard.py` 54→95、`test_write_gate_config.py` 12→21），
 其中 `test_f_type_read_is_unsigned` 在 64 位机器上 skip（无符号/有符号读数一致，无法复现）。
