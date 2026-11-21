@@ -430,11 +430,21 @@ export const mcpServers: McpServer[] = [
 export const channels: Channel[] = [
   {
     id: 'chan-wecom', name: '企微财务机器人（Mock）', channel_type: 'wecom',
+    // DEF-009：镜像后端归一化落库形态（channel_schema 全键 + 默认值）
     settings: {
-      bot_id: 'mock-bot-finance', corp_id: 'ww-mock-corp', allow_from: ['zhang.san', 'li.si', 'finance-group-01'],
-      mention_required: true, ack_message: '收到，正在为您查询…', session_isolation: 'per_user', max_message_length: 4096, retry_max: 3,
+      bot_id: 'mock-bot-finance', app_id: '', agent_id: '',
+      long_connection_url: 'ws://mock-wecom:8091/ws', outbound_url: '',
+      secret_env: 'FA_WECOM_BOT_SECRET',
+      allowed_users: ['zhang.san', 'li.si'], allowed_groups: ['finance-group-01'],
+      require_mention: true, ack_message: '收到，正在为您查询…', max_segment_chars: 1200,
+      write_approval_required: true, dedupe_ttl_seconds: 300, reconnect_max_seconds: 30, heartbeat_seconds: 15,
     },
     secret_configured: true, secret_ref_id: 'sec-wecom', created_at: hoursAgo(24 * 10), updated_at: hoursAgo(8),
+  },
+  {
+    id: 'chan-cli', name: 'CLI 调试通道（Mock）', channel_type: 'cli',
+    settings: { ack_message: '', max_segment_chars: 1200 },
+    secret_configured: false, secret_ref_id: null, created_at: hoursAgo(24 * 6), updated_at: hoursAgo(20),
   },
 ]
 

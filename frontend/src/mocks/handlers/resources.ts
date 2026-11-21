@@ -31,13 +31,18 @@ import type {
 import {
   LIMITS,
   validateAllowedTools,
-  validateChannelForm,
   validateMcpForm,
   validateProviderForm,
   validateRuntimeName,
   validateSecretName,
   validateSecretValue,
 } from '@/utils/validation'
+import {
+  CHANNEL_TYPES,
+  ChannelSettingError,
+  channelSettingsSchemaPayload,
+  normalizeChannelSettings,
+} from '@/utils/channelContract'
 import { hasRuntimeScope } from '@/utils/permissions'
 import { registerEnrollmentToken } from './device'
 import { API, auditFailure, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
@@ -899,54 +904,93 @@ export const resourceHandlers = [
     return ok({ tools: m.tools ?? [], tool_cache_version: m.tool_cache_version }, ctx.requestId)
   })),
 
-  // --- Channels ---------------------------------------------------------------------
-  http.get(`${API}/channels`, guarded('configs:read', async ({ requestId }, { request }) => {
+  // --- Channels（DEF-009：权限与 settings 契约逐条镜像后端） -------------------------
+  http.get(`${API}/channels`, guarded('channels:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     const page = paginate(channels, url, { sortFields: { name: (c) => c.name }, defaultSort: 'name' })
     return okPage(page, requestId)
   })),
 
-  http.get(`${API}/channels/:id`, guarded('configs:read', async ({ requestId }, { params }) => {
+  // settings 契约权威声明（镜像 GET /channels/settings-schema；须在 :id 之前注册）
+  http.get(`${API}/channels/settings-schema`, guarded('channels:read', ({ requestId }) =>
+    ok(channelSettingsSchemaPayload(), requestId))),
+
+  http.get(`${API}/channels/:id`, guarded('channels:read', async ({ requestId }, { params }) => {
     const c = channels.find((x) => x.id === params.id)
     if (!c) return fail(404, 'NOT_FOUND', 'Channel 不存在')
     return ok(c, requestId)
   })),
 
-  http.post(`${API}/channels`, guarded('configs:write', async (ctx, { request }) => {
+  http.post(`${API}/channels`, guarded('channels:write', async (ctx, { request }) => {
     const body = (await request.json()) as ChannelInput
-    const errors = validateChannelForm(body.name ?? '', body.settings ?? {})
-    if (Object.keys(errors).length > 0) return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
+    // 镜像 ChannelCreate + create_channel：name 1~128、类型 enum、重名 409、
+    // settings 契约归一化（未知键 400 INVALID_CHANNEL_SETTING）、SecretRef 存在性 400
+    const name = body.name ?? ''
+    if (name.length < 1 || name.length > 128) return fail(422, 'VALIDATION_ERROR', 'name 长度必须在 1~128')
+    const channelType = body.channel_type ?? 'wecom'
+    if (!CHANNEL_TYPES.includes(channelType as (typeof CHANNEL_TYPES)[number]))
+      return fail(422, 'VALIDATION_ERROR', 'channel_type 必须是 wecom/web/cli/other')
+    if (channels.some((c) => c.name === name))
+      return fail(409, 'CHANNEL_NAME_TAKEN', 'Channel 名称已存在')
+    let cleaned: Record<string, unknown>
+    try {
+      cleaned = normalizeChannelSettings(channelType, body.settings ?? {})
+    } catch (e) {
+      if (e instanceof ChannelSettingError) return fail(400, e.code, e.message)
+      throw e
+    }
+    const secretRefId = body.secret_ref_id ?? null
+    if (secretRefId && !secrets.some((s) => s.id === secretRefId))
+      return fail(400, 'SECRET_NOT_FOUND', 'secret_ref_id 指向的密钥不存在')
     const channel = {
       id: nextId('chan'),
-      name: body.name,
-      channel_type: body.channel_type,
-      settings: body.settings ?? {},
-      secret_ref_id: body.secret_ref_id ?? null,
-      secret_configured: Boolean(body.secret_ref_id),
+      name,
+      channel_type: channelType,
+      settings: cleaned,
+      secret_ref_id: secretRefId,
+      secret_configured: Boolean(secretRefId),
       created_at: nowIso(),
       updated_at: nowIso(),
     }
     channels.push(channel)
     auditSuccess(ctx, 'channel.create', 'channel', channel.id, {}, channel.name)
-    return ok(channel, ctx.requestId)
+    return ok(channel, ctx.requestId, { status: 201 })
   })),
 
-  http.patch(`${API}/channels/:id`, guarded('configs:write', async (ctx, { request, params }) => {
+  http.patch(`${API}/channels/:id`, guarded('channels:write', async (ctx, { request, params }) => {
     const c = channels.find((x) => x.id === params.id)
     if (!c) return fail(404, 'NOT_FOUND', 'Channel 不存在')
     const body = (await request.json()) as Partial<ChannelInput>
-    const merged = { ...c, ...body, settings: { ...c.settings, ...(body.settings ?? {}) } }
-    const errors = validateChannelForm(merged.name, merged.settings)
-    if (Object.keys(errors).length > 0) return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
-    Object.assign(c, merged, {
-      secret_configured: Boolean(c.secret_ref_id),
+    // 镜像 update_channel：name 1~128、类型 enum；settings 整体替换（非 merge）
+    // 并按新类型重新归一化；未提供 settings 时也按新类型归一化现有值
+    if (body.name !== undefined && (body.name.length < 1 || body.name.length > 128))
+      return fail(422, 'VALIDATION_ERROR', 'name 长度必须在 1~128')
+    const channelType = body.channel_type ?? c.channel_type
+    if (!CHANNEL_TYPES.includes(channelType as (typeof CHANNEL_TYPES)[number]))
+      return fail(422, 'VALIDATION_ERROR', 'channel_type 必须是 wecom/web/cli/other')
+    let cleaned: Record<string, unknown>
+    try {
+      cleaned = normalizeChannelSettings(channelType, body.settings ?? c.settings)
+    } catch (e) {
+      if (e instanceof ChannelSettingError) return fail(400, e.code, e.message)
+      throw e
+    }
+    const secretRefId = body.secret_ref_id !== undefined ? body.secret_ref_id : c.secret_ref_id
+    if (secretRefId && !secrets.some((s) => s.id === secretRefId))
+      return fail(400, 'SECRET_NOT_FOUND', 'secret_ref_id 指向的密钥不存在')
+    Object.assign(c, {
+      name: body.name ?? c.name,
+      channel_type: channelType,
+      settings: cleaned,
+      secret_ref_id: secretRefId,
+      secret_configured: Boolean(secretRefId),
       updated_at: nowIso(),
     })
     auditSuccess(ctx, 'channel.update', 'channel', c.id, {}, c.name)
     return ok(c, ctx.requestId)
   })),
 
-  http.delete(`${API}/channels/:id`, guarded('configs:write', async (ctx, { params }) => {
+  http.delete(`${API}/channels/:id`, guarded('channels:write', async (ctx, { params }) => {
     const idx = channels.findIndex((x) => x.id === params.id)
     if (idx < 0) return fail(404, 'NOT_FOUND', 'Channel 不存在')
     const c = channels[idx]

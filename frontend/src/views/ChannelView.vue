@@ -1,186 +1,175 @@
 <script setup lang="ts">
 /**
- * UI-10 企微 Channel：机器人身份 / 凭证引用 / 消息策略 / 连接状态（WC-001~006，§6.4）。
- * Channel 定义在此维护；与 Runtime 的绑定通过配置版本 channels[].ref 完成（CFG-002）。
- * Bot Secret 只写不读回（SEC-004）。
- * 契约对齐（B-09）：ChannelOut lean —— settings 为自由 dict（str/strArr/num 安全取值）、
- * 无 etag（PATCH 不带 If-Match）、无 connection_status/secret_name：
- * 连接态由 secret_configured 推导（configured/unconfigured），Secret 列展示引用 ID。
+ * 企微 Channel 管理（§6.4、UI-10；DEF-009 契约对齐）。
+ * settings 逐键对齐后端权威契约（src/utils/channelContract.ts ≡ OpenAPI
+ * x-channel-settings-contract）：wecom 长连接身份 bot_id + secret_env +
+ * allowed_users/allowed_groups 白名单 + require_mention/max_segment_chars 等。
+ * 旧键 allow_from/mention_required/session_isolation/max_message_length/
+ * retry_max/corp_id 后端不认（400 INVALID_CHANNEL_SETTING），已全部移除。
+ * 白名单语义以后端为准：空 = 不限制（非 fail-closed）。
+ * 连接状态由 secret_configured 推导（B-09：后端无 connection_status 字段）。
  */
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { channelsApi } from '@/api/modules/channels'
 import { secretsApi } from '@/api/modules/secrets'
-import { ApiError } from '@/api/client'
-import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
-import { useAuthStore } from '@/stores/auth'
-import { formatDateTime } from '@/utils/format'
+import type { Channel, ChannelSettings, SecretMeta } from '@/api/types'
 import { num, str, strArr, validateChannelForm } from '@/utils/validation'
-import PageState from '@/components/PageState.vue'
-import type {
-  Channel,
-  ChannelConnectionStatus,
-  ChannelInput,
-  ChannelSettings,
-  ChannelType,
-  Page,
-  SecretMeta,
-} from '@/api/types'
+import {
+  CHANNEL_SETTINGS_CONTRACT,
+  CHANNEL_TYPES,
+  channelDefaults,
+  type ChannelType,
+} from '@/utils/channelContract'
 
-const auth = useAuthStore()
-const canEdit = auth.hasPermission('configs:write')
-
-/** B-09：后端无 connection_status，由 secret_configured 推导 */
-const CONNECTION_DISPLAY: Record<ChannelConnectionStatus, { label: string; tag: 'success' | 'danger' | 'primary' | 'info' }> = {
-  configured: { label: '凭证已配置', tag: 'success' },
-  unconfigured: { label: '未配置凭证', tag: 'danger' },
-}
-
-const CHANNEL_TYPE_LABELS: Record<ChannelType, string> = {
-  wecom: '企业微信',
-  web: 'Web',
-  cli: 'CLI',
-  other: '其他',
-}
-/** channel_type 为自由 string：安全查表，未知值原样展示 */
-function channelTypeLabel(t: string): string {
-  return CHANNEL_TYPE_LABELS[t as ChannelType] ?? t
-}
-function connectionOf(row: Channel): ChannelConnectionStatus {
-  return row.secret_configured ? 'configured' : 'unconfigured'
-}
-
-const list = useAsyncData<Page<Channel>>(
-  () => channelsApi.list({ page: page.value, page_size: pageSize.value }),
-  (p) => p.items.length === 0,
-)
-const page = ref(1)
-const pageSize = ref(20)
+const loading = ref(false)
+const rows = ref<Channel[]>([])
+const total = ref(0)
+const query = reactive({ page: 1, page_size: 20, keyword: '' })
 const secrets = ref<SecretMeta[]>([])
 
-onMounted(async () => {
-  await list.reload()
-  try {
-    secrets.value = await secretsApi.listAll()
-  } catch {
-    /* 下拉数据失败不阻塞列表 */
-  }
-})
-
-// --- 表单 -------------------------------------------------------------------
 const dialogVisible = ref(false)
-const editing = ref<Channel | null>(null)
-const saving = ref(false)
+const editingId = ref<string | null>(null)
+const submitting = ref(false)
 const formErrors = ref<Record<string, string>>({})
-
-function emptySettings(): ChannelSettings {
-  return {
-    bot_id: '',
-    corp_id: '',
-    allow_from: [],
-    mention_required: true,
-    ack_message: '收到，正在处理…',
-    session_isolation: 'per_user',
-    max_message_length: 4096,
-    retry_max: 3,
-  }
-}
-
 const form = reactive({
   name: '',
   channel_type: 'wecom' as ChannelType,
   secret_ref_id: '',
-  allowFromText: '',
-  settings: emptySettings(),
+  settings: channelDefaults('wecom') as ChannelSettings,
+  allowedUsersText: '',
+  allowedGroupsText: '',
 })
 
-function buildSettings(): ChannelSettings {
-  return {
-    ...form.settings,
-    allow_from: form.allowFromText.split('\n').map((s) => s.trim()).filter(Boolean),
+/** 当前通道类型是否含某设置键（模板按契约渲染字段） */
+function hasKey(key: string): boolean {
+  return key in CHANNEL_SETTINGS_CONTRACT[form.channel_type]
+}
+
+async function load(): Promise<void> {
+  loading.value = true
+  try {
+    const page = await channelsApi.list({
+      page: query.page,
+      page_size: query.page_size,
+      keyword: query.keyword || undefined,
+    })
+    rows.value = page.items
+    total.value = page.total
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    loading.value = false
   }
 }
 
+async function loadSecrets(): Promise<void> {
+  try {
+    secrets.value = await secretsApi.listAll()
+  } catch {
+    /* 拦截器已提示 */
+  }
+}
+
+onMounted(() => {
+  void load()
+  void loadSecrets()
+})
+
+function parseList(text: string): string[] {
+  return text.split('\n').map((s) => s.trim()).filter(Boolean)
+}
+
+/** 仅提交当前类型的合法键（后端只存显式值），白名单从文本域解析；deprecated 键不再采集 */
+function buildSettings(): ChannelSettings {
+  const specs = CHANNEL_SETTINGS_CONTRACT[form.channel_type]
+  const out: ChannelSettings = {}
+  for (const [key, spec] of Object.entries(specs)) {
+    if (spec.deprecated) continue
+    if (key === 'allowed_users') out[key] = parseList(form.allowedUsersText)
+    else if (key === 'allowed_groups') out[key] = parseList(form.allowedGroupsText)
+    else out[key] = form.settings[key]
+  }
+  return out
+}
+
+/** 切换类型：重建为该类型契约默认值，保留共有键的已填值 */
+function onTypeChange(t: ChannelType): void {
+  const prev = form.settings
+  const next = channelDefaults(t)
+  for (const k of ['allowed_users', 'require_mention', 'ack_message', 'max_segment_chars']) {
+    if (k in next && prev[k] !== undefined) next[k] = prev[k]
+  }
+  form.settings = next as ChannelSettings
+  form.allowedUsersText = strArr(next.allowed_users).join('\n')
+  form.allowedGroupsText = strArr(next.allowed_groups).join('\n')
+  formErrors.value = {}
+}
+
 function openCreate(): void {
-  editing.value = null
-  Object.assign(form, {
-    name: '',
-    channel_type: 'wecom',
-    secret_ref_id: '',
-    allowFromText: '',
-    settings: emptySettings(),
-  })
+  editingId.value = null
+  form.name = ''
+  form.channel_type = 'wecom'
+  form.secret_ref_id = ''
+  form.settings = channelDefaults('wecom') as ChannelSettings
+  form.allowedUsersText = ''
+  form.allowedGroupsText = ''
   formErrors.value = {}
   dialogVisible.value = true
 }
 
 function openEdit(row: Channel): void {
-  editing.value = row
-  // settings 为自由 dict：按 §6.4 约定键安全取值回填（非法值回落默认）
-  const s = row.settings
-  Object.assign(form, {
-    name: row.name,
-    channel_type: (row.channel_type as ChannelType) || 'wecom',
-    secret_ref_id: row.secret_ref_id ?? '',
-    allowFromText: strArr(s.allow_from).join('\n'),
-    settings: {
-      ...emptySettings(),
-      bot_id: str(s.bot_id),
-      corp_id: str(s.corp_id),
-      allow_from: strArr(s.allow_from),
-      mention_required: s.mention_required !== false,
-      ack_message: str(s.ack_message) || '收到，正在处理…',
-      session_isolation: s.session_isolation === 'per_conversation' ? 'per_conversation' : 'per_user',
-      max_message_length: Number.isFinite(num(s.max_message_length)) ? num(s.max_message_length) : 4096,
-      retry_max: Number.isFinite(num(s.retry_max)) ? num(s.retry_max) : 3,
-    } as ChannelSettings,
-  })
+  editingId.value = row.id
+  form.name = row.name
+  const t: ChannelType = CHANNEL_TYPES.includes(row.channel_type as ChannelType)
+    ? (row.channel_type as ChannelType)
+    : 'other'
+  form.channel_type = t
+  form.secret_ref_id = row.secret_ref_id ?? ''
+  // 契约键回填（默认值兜底）；历史遗留未知键剔除，避免编辑提交触发 400
+  const specs = CHANNEL_SETTINGS_CONTRACT[t]
+  const merged = { ...channelDefaults(t), ...row.settings }
+  form.settings = Object.fromEntries(
+    Object.entries(merged).filter(([k]) => k in specs),
+  ) as ChannelSettings
+  form.allowedUsersText = strArr(form.settings.allowed_users).join('\n')
+  form.allowedGroupsText = strArr(form.settings.allowed_groups).join('\n')
   formErrors.value = {}
   dialogVisible.value = true
 }
 
-/** 仅校验不保存（UI-10「验证」交互） */
-function validateOnly(): void {
-  formErrors.value = validateChannelForm(form.name, buildSettings())
-  if (Object.keys(formErrors.value).length === 0) {
-    ElMessage.success('校验通过：白名单 fail-closed、字段范围均符合 §6.4')
-  }
-}
-
-async function save(): Promise<void> {
+async function submit(): Promise<void> {
   const settings = buildSettings()
-  const errors = validateChannelForm(form.name, settings)
-  formErrors.value = errors
-  if (Object.keys(errors).length > 0) return
-  const input: ChannelInput = {
-    name: form.name.trim(),
-    channel_type: form.channel_type,
-    settings,
-    secret_ref_id: form.secret_ref_id || null,
-  }
-  saving.value = true
+  formErrors.value = validateChannelForm(form.name, settings, form.channel_type)
+  if (Object.keys(formErrors.value).length > 0) return
+  submitting.value = true
   try {
-    if (editing.value) {
-      // ChannelOut 无 etag：PATCH 不带 If-Match（B-09）
-      await channelsApi.update(editing.value.id, input)
-      ElMessage.success('Channel 已更新（绑定 Runtime 需经配置版本发布生效）')
+    const payload = {
+      name: form.name.trim(),
+      channel_type: form.channel_type,
+      settings,
+      secret_ref_id: form.secret_ref_id || null,
+    }
+    if (editingId.value) {
+      await channelsApi.update(editingId.value, payload)
+      ElMessage.success('Channel 已更新')
     } else {
-      await channelsApi.create(input)
+      await channelsApi.create(payload)
       ElMessage.success('Channel 已创建')
     }
     dialogVisible.value = false
-    await list.reload()
-  } catch (e) {
-    ElMessage.error(errorMessage(e))
+    await load()
+  } catch {
+    /* 拦截器已提示 */
   } finally {
-    saving.value = false
+    submitting.value = false
   }
 }
 
 async function remove(row: Channel): Promise<void> {
   try {
     await ElMessageBox.confirm(
-      `确认删除 Channel「${row.name}」？被配置版本引用时将拒绝删除。`,
+      `确认删除 Channel「${row.name}」？删除后该通道停止收发，历史会话不受影响。`,
       '删除 Channel',
       { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
     )
@@ -190,164 +179,242 @@ async function remove(row: Channel): Promise<void> {
   try {
     await channelsApi.remove(row.id)
     ElMessage.success('已删除')
-    await list.reload()
-  } catch (e) {
-    if (e instanceof ApiError && e.code === 'IN_USE') {
-      ElMessage.error('该 Channel 仍被配置版本引用，请先解除绑定')
-    } else {
-      ElMessage.error(errorMessage(e))
-    }
+    await load()
+  } catch {
+    /* 拦截器已提示 */
   }
+}
+
+function channelTypeTag(t: string): 'primary' | 'success' | 'warning' | 'info' {
+  if (t === 'wecom') return 'primary'
+  if (t === 'web') return 'success'
+  if (t === 'cli') return 'warning'
+  return 'info'
+}
+
+/** 白名单展示（用户 + 群；空 = 不限制，后端契约语义） */
+function whitelistOf(row: Channel): { users: string[]; groups: string[] } {
+  return {
+    users: strArr(row.settings.allowed_users),
+    groups: strArr(row.settings.allowed_groups),
+  }
+}
+
+function formatTime(iso: string): string {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('zh-CN', { hour12: false })
 }
 </script>
 
 <template>
-  <div class="fa-page">
-    <div class="fa-page-header">
+  <div>
+    <div class="fa-page-head">
       <div>
-        <h2 class="fa-page-title">企微 Channel</h2>
-        <p class="fa-page-desc">
-          企业微信智能机器人接入：身份白名单（fail-closed）、@ 触发策略、ACK 文案、Session 隔离；
-          Bot Secret 只写不读回（WC / SEC-004）。Channel 经配置版本绑定到 Runtime。
-        </p>
+        <div class="fa-page-title">企微 Channel</div>
+        <div class="fa-page-desc">
+          长连接身份（Bot ID + SecretRef）+ 用户/群白名单 + 消息策略；设置键与后端
+          settings-schema 契约逐键对齐（DEF-009）。白名单留空 = 不限制（后端语义）。
+        </div>
       </div>
-      <el-button v-if="canEdit" type="primary" @click="openCreate">新建 Channel</el-button>
+      <el-button type="primary" @click="openCreate">
+        <el-icon style="margin-right: 4px"><Plus /></el-icon>新建 Channel
+      </el-button>
     </div>
 
-    <PageState
-      :loading="list.loading.value"
-      :error="list.error.value"
-      :empty="list.isEmpty.value"
-      empty-text="暂无 Channel"
-      @retry="list.reload"
-    >
-      <el-table :data="list.data.value?.items ?? []" stripe>
-        <el-table-column prop="name" label="名称" min-width="150" />
-        <el-table-column label="类型" width="100">
-          <template #default="{ row }">{{ channelTypeLabel((row as Channel).channel_type) }}</template>
-        </el-table-column>
-        <el-table-column label="Bot / Corp ID" min-width="170">
+    <div class="fa-card">
+      <div class="fa-toolbar">
+        <el-input
+          v-model="query.keyword"
+          placeholder="按名称搜索"
+          clearable
+          style="width: 240px"
+          @keyup.enter="query.page = 1; void load()"
+          @clear="query.page = 1; void load()"
+        />
+        <el-button @click="query.page = 1; void load()">查询</el-button>
+      </div>
+
+      <el-table v-loading="loading" :data="rows" stripe>
+        <el-table-column prop="name" label="名称" min-width="140" show-overflow-tooltip />
+        <el-table-column label="类型" width="90">
           <template #default="{ row }">
-            <div class="fa-mono">{{ str((row as Channel).settings.bot_id) || '—' }}</div>
-            <div class="fa-muted fa-mono">{{ str((row as Channel).settings.corp_id) || '—' }}</div>
-          </template>
-        </el-table-column>
-        <el-table-column label="白名单" width="100">
-          <template #default="{ row }">
-            <el-tooltip :content="strArr((row as Channel).settings.allow_from).join(', ') || '空（拒绝所有）'" placement="top">
-              <span>{{ strArr((row as Channel).settings.allow_from).length }} 个身份</span>
-            </el-tooltip>
-          </template>
-        </el-table-column>
-        <el-table-column label="消息策略" min-width="150">
-          <template #default="{ row }">
-            <div>{{ (row as Channel).settings.mention_required === false ? '群聊全部消息' : '群聊需 @ 触发' }}</div>
-            <div class="fa-muted">
-              隔离：{{ (row as Channel).settings.session_isolation === 'per_conversation' ? '按会话' : '按用户' }}
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column label="Secret" width="170">
-          <template #default="{ row }">
-            <span v-if="(row as Channel).secret_configured" class="fa-mono">
-              已配置{{ (row as Channel).secret_ref_id ? `（${(row as Channel).secret_ref_id}）` : '' }}
-            </span>
-            <span v-else class="fa-muted">未配置</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="凭证状态" width="120">
-          <template #default="{ row }">
-            <el-tag :type="CONNECTION_DISPLAY[connectionOf(row as Channel)].tag" size="small">
-              {{ CONNECTION_DISPLAY[connectionOf(row as Channel)].label }}
+            <el-tag size="small" :type="channelTypeTag((row as Channel).channel_type)">
+              {{ (row as Channel).channel_type }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="更新时间" width="170">
-          <template #default="{ row }">{{ formatDateTime((row as Channel).updated_at) }}</template>
+        <el-table-column label="Bot ID" min-width="150" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="fa-mono">{{ str((row as Channel).settings.bot_id) || '—' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="白名单" width="120">
+          <template #default="{ row }">
+            <el-tooltip
+              :content="`用户：${whitelistOf(row as Channel).users.join(', ') || '不限制'}；群：${whitelistOf(row as Channel).groups.join(', ') || '不限制'}`"
+              placement="top"
+            >
+              <span>
+                {{ whitelistOf(row as Channel).users.length + whitelistOf(row as Channel).groups.length }} 个身份
+              </span>
+            </el-tooltip>
+          </template>
+        </el-table-column>
+        <el-table-column label="消息策略" min-width="160">
+          <template #default="{ row }">
+            <template v-if="'require_mention' in (row as Channel).settings">
+              <div>{{ (row as Channel).settings.require_mention === false ? '群聊全部消息' : '群聊需 @ 触发' }}</div>
+            </template>
+            <div v-if="(row as Channel).channel_type === 'wecom'" class="fa-muted">
+              {{ (row as Channel).settings.write_approval_required === false ? '写操作免审批' : '写操作需审批' }}
+            </div>
+            <div v-if="(row as Channel).channel_type === 'cli'" class="fa-muted">
+              分段 ≤ {{ num((row as Channel).settings.max_segment_chars) || 1200 }} 字
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="连接状态" width="110">
+          <template #default="{ row }">
+            <!-- B-09：契约无 connection_status，由 secret_configured 推导 -->
+            <el-tag size="small" :type="(row as Channel).secret_configured ? 'success' : 'info'" effect="plain">
+              {{ (row as Channel).secret_configured ? '已配置密钥' : '未配置密钥' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="更新时间" width="160">
+          <template #default="{ row }">{{ formatTime((row as Channel).updated_at) }}</template>
         </el-table-column>
         <el-table-column label="操作" width="130" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="canEdit" link type="primary" @click="openEdit(row as Channel)">编辑</el-button>
-            <el-button v-if="canEdit" link type="danger" @click="remove(row as Channel)">删除</el-button>
+            <el-button link type="primary" @click="openEdit(row as Channel)">编辑</el-button>
+            <el-button link type="danger" @click="remove(row as Channel)">删除</el-button>
           </template>
         </el-table-column>
+        <template #empty>
+          <el-empty description="暂无 Channel，点击右上角新建" :image-size="80" />
+        </template>
       </el-table>
-      <el-pagination
-        v-model:current-page="page"
-        v-model:page-size="pageSize"
-        :total="list.data.value?.total ?? 0"
-        layout="total, prev, pager, next"
-        style="margin-top: 12px; justify-content: flex-end"
-        @current-change="list.reload"
-      />
-    </PageState>
 
-    <!-- 新建 / 编辑 -->
-    <el-dialog v-model="dialogVisible" :title="editing ? '编辑 Channel' : '新建 Channel'" width="680px" destroy-on-close>
-      <el-alert
-        type="info"
-        :closable="false"
-        title="保存仅更新 Channel 定义；对 Runtime 生效需在配置版本中绑定并发布（草稿不影响线上）"
-        style="margin-bottom: 12px"
+      <el-pagination
+        v-model:current-page="query.page"
+        v-model:page-size="query.page_size"
+        :total="total"
+        :page-sizes="[10, 20, 50]"
+        layout="total, sizes, prev, pager, next"
+        style="margin-top: 14px; justify-content: flex-end"
+        @current-change="void load()"
+        @size-change="query.page = 1; void load()"
       />
-      <el-form label-width="140px">
+    </div>
+
+    <el-dialog
+      v-model="dialogVisible"
+      :title="editingId ? '编辑 Channel' : '新建 Channel'"
+      width="680px"
+      destroy-on-close
+    >
+      <el-form label-width="130px">
         <el-form-item label="名称" required :error="formErrors.name">
-          <el-input v-model="form.name" maxlength="100" />
+          <el-input v-model="form.name" placeholder="如 wecom-finance" maxlength="128" />
         </el-form-item>
-        <el-form-item label="渠道类型">
-          <el-select v-model="form.channel_type" style="width: 100%">
-            <el-option label="企业微信" value="wecom" />
-            <el-option label="Web" value="web" />
-            <el-option label="CLI" value="cli" />
-            <el-option label="其他" value="other" />
+        <el-form-item label="类型" required>
+          <el-select v-model="form.channel_type" style="width: 200px" @change="onTypeChange">
+            <el-option label="企业微信（wecom）" value="wecom" />
+            <el-option label="Web（web）" value="web" />
+            <el-option label="CLI（cli）" value="cli" />
+            <el-option label="其他（other）" value="other" />
           </el-select>
         </el-form-item>
-        <el-form-item label="Bot ID" required :error="formErrors.bot_id">
-          <el-input v-model="form.settings.bot_id" placeholder="企微智能机器人 ID" class="fa-mono" />
-        </el-form-item>
-        <el-form-item label="Corp ID">
-          <el-input v-model="form.settings.corp_id" placeholder="企业 ID" class="fa-mono" />
-        </el-form-item>
-        <el-form-item label="Bot Secret">
-          <el-select v-model="form.secret_ref_id" clearable placeholder="选择 Secret 引用（只写不读回）" style="width: 100%">
+        <el-form-item label="Bot Secret 引用" :error="formErrors.secret_ref_id">
+          <el-select v-model="form.secret_ref_id" clearable placeholder="选择密钥（可留空）" style="width: 100%">
             <el-option v-for="s in secrets" :key="s.id" :label="s.name" :value="s.id" />
           </el-select>
+          <div class="fa-muted">密钥只经 SecretRef 引用，页面不接触明文（SEC-004）。</div>
         </el-form-item>
-        <el-form-item label="身份白名单" required :error="formErrors.allow_from">
-          <el-input
-            v-model="form.allowFromText"
-            type="textarea"
-            :rows="3"
-            placeholder="每行一个 userid / 群 ID；为空时拒绝所有消息（fail-closed，禁止通配符 *）"
-            class="fa-mono"
-          />
+
+        <!-- wecom：长连接身份与端点（契约键 bot_id/secret_env/long_connection_url/outbound_url） -->
+        <template v-if="form.channel_type === 'wecom'">
+          <el-form-item label="Bot ID" required :error="formErrors.bot_id">
+            <el-input v-model="form.settings.bot_id" placeholder="企微智能机器人 Bot ID" maxlength="128" class="fa-mono" />
+          </el-form-item>
+          <el-form-item label="密钥环境变量" :error="formErrors.secret_env">
+            <el-input v-model="form.settings.secret_env" placeholder="FA_WECOM_BOT_SECRET" maxlength="64" class="fa-mono" />
+            <div class="fa-muted">Runtime 侧读取 Bot Secret 的环境变量名（仅引用，不存明文）。</div>
+          </el-form-item>
+          <el-form-item label="长连接地址" :error="formErrors.long_connection_url">
+            <el-input v-model="form.settings.long_connection_url" placeholder="ws://mock-wecom:8091/ws（留空=不做长连接，仅出站）" maxlength="500" class="fa-mono" />
+          </el-form-item>
+          <el-form-item label="出站地址" :error="formErrors.outbound_url">
+            <el-input v-model="form.settings.outbound_url" placeholder="http(s)://…（留空走长连接内出站）" maxlength="500" class="fa-mono" />
+          </el-form-item>
+        </template>
+
+        <!-- 白名单（wecom/web/other；cli 无此键） -->
+        <template v-if="hasKey('allowed_users')">
+          <el-form-item label="用户白名单" :error="formErrors.allowed_users">
+            <el-input
+              v-model="form.allowedUsersText"
+              type="textarea"
+              :rows="3"
+              placeholder="每行一个用户 ID，如 zhang.san"
+            />
+            <div class="fa-muted">
+              每行一个 ID（≤128 字符，最多 500 项）；留空 = 不限制用户（后端契约语义），生产建议显式配置。
+            </div>
+          </el-form-item>
+          <el-form-item v-if="hasKey('allowed_groups')" label="群白名单" :error="formErrors.allowed_groups">
+            <el-input
+              v-model="form.allowedGroupsText"
+              type="textarea"
+              :rows="3"
+              placeholder="每行一个群 ID，如 finance-group-01"
+            />
+            <div class="fa-muted">留空 = 不限制群（后端契约语义）。</div>
+          </el-form-item>
+        </template>
+
+        <!-- 消息策略 -->
+        <el-form-item v-if="hasKey('require_mention')" label="群聊 @ 要求">
+          <el-switch v-model="form.settings.require_mention" />
+          <span class="fa-muted" style="margin-left: 10px">
+            {{ form.settings.require_mention ? '群聊必须 @机器人 才响应' : '群聊全部消息均响应' }}
+          </span>
         </el-form-item>
-        <el-form-item label="群聊 @ 触发">
-          <el-switch v-model="form.settings.mention_required" />
-          <span class="fa-muted" style="margin-left: 8px">开启后群聊仅响应 @ 机器人的消息（WC-003）</span>
+        <el-form-item v-if="hasKey('write_approval_required')" label="写操作审批">
+          <el-switch v-model="form.settings.write_approval_required" />
+          <span class="fa-muted" style="margin-left: 10px">
+            {{ form.settings.write_approval_required ? '写操作必须人工审批' : '写操作免审批（谨慎）' }}
+          </span>
         </el-form-item>
-        <el-form-item label="ACK 文案" :error="formErrors.ack_message">
-          <el-input v-model="form.settings.ack_message" maxlength="200" show-word-limit />
-          <div class="fa-muted">即时确认不代表任务执行成功（WC-004）</div>
+        <el-form-item label="确认消息" :error="formErrors.ack_message">
+          <el-input v-model="form.settings.ack_message" placeholder="收到，正在处理…（留空不回复确认）" maxlength="200" show-word-limit />
         </el-form-item>
-        <el-form-item label="Session 隔离">
-          <el-radio-group v-model="form.settings.session_isolation">
-            <el-radio value="per_user">按用户</el-radio>
-            <el-radio value="per_conversation">按会话（群）</el-radio>
-          </el-radio-group>
+        <el-form-item label="单段最大字符" :error="formErrors.max_segment_chars">
+          <el-input-number v-model="form.settings.max_segment_chars" :min="100" :max="4096" :step="100" />
+          <span class="fa-muted" style="margin-left: 10px">出站消息分段上限（100~4096）</span>
         </el-form-item>
-        <el-form-item label="最大消息长度" :error="formErrors.max_message_length">
-          <el-input-number v-model="form.settings.max_message_length" :min="1" :max="20000" :step="256" />
-          <span class="fa-muted" style="margin-left: 8px">超长消息按企微协议限制分段（WC-005）</span>
-        </el-form-item>
-        <el-form-item label="发送失败重试" :error="formErrors.retry_max">
-          <el-input-number v-model="form.settings.retry_max" :min="0" :max="10" />
+
+        <!-- wecom：长连接运行参数 -->
+        <template v-if="form.channel_type === 'wecom'">
+          <el-form-item label="心跳间隔（秒）" :error="formErrors.heartbeat_seconds">
+            <el-input-number v-model="form.settings.heartbeat_seconds" :min="5" :max="120" :step="1" />
+          </el-form-item>
+          <el-form-item label="重连退避上限（秒）" :error="formErrors.reconnect_max_seconds">
+            <el-input-number v-model="form.settings.reconnect_max_seconds" :min="1" :max="30" :step="1" />
+            <span class="fa-muted" style="margin-left: 10px">硬上限 30（DEF-008 契约定稿）</span>
+          </el-form-item>
+          <el-form-item label="去重窗口（秒）" :error="formErrors.dedupe_ttl_seconds">
+            <el-input-number v-model="form.settings.dedupe_ttl_seconds" :min="30" :max="86400" :step="30" />
+          </el-form-item>
+        </template>
+
+        <el-form-item v-if="formErrors.settings" label="设置">
+          <el-alert type="error" :closable="false" :title="formErrors.settings" />
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button @click="validateOnly">仅校验</el-button>
-        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+        <el-button type="primary" :loading="submitting" @click="submit">保存</el-button>
       </template>
     </el-dialog>
   </div>

@@ -428,7 +428,23 @@ export const configHandlers = [
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     const { body, layers } = buildEffective(rt.id)
-    const effective: EffectiveConfig = { runtime_id: rt.id, body, layers, sha256: await sha256Hex(JSON.stringify(body)) }
+    const desiredSha = await sha256Hex(JSON.stringify(body))
+    // 镜像后端 effective_config_detail（DEF-001/002）：显式标注解析锚点与 applied 内容
+    const appliedVersion = configVersions.find((v) => v.id === rt.applied_version_id) ?? null
+    const appliedSha = appliedVersion ? await sha256Hex(JSON.stringify(appliedVersion.body)) : null
+    const effective: EffectiveConfig = {
+      runtime_id: rt.id,
+      body,
+      layers,
+      sha256: desiredSha,
+      source: 'desired',
+      desired_version_id: rt.desired_version_id ?? null,
+      applied_version_id: rt.applied_version_id ?? null,
+      applied_sha256: appliedSha,
+      in_sync: !!rt.applied_version_id
+        && rt.applied_version_id === rt.desired_version_id
+        && (appliedSha === null || appliedSha === desiredSha),
+    }
     return ok(effective, requestId)
   })),
   http.get(`${API}/runtimes/:id/config\\:reconcile`, guarded('configs:read', async ({ requestId }, { params }) => {
