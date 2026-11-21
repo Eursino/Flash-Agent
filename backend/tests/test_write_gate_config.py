@@ -114,6 +114,26 @@ def test_warning_printed_once(monkeypatch, caplog) -> None:
     assert len(hits) == 1
 
 
+def test_busy_timeout_never_exceeds_gate_budget(monkeypatch) -> None:
+    """MINOR-08：单次驱动层忙等（不释放 GIL）不得长于写闸预算。
+
+    驱动忙等有 250ms 下限，所以写闸预算的下限必须不低于它；否则预算配得再小，
+    一次忙等仍会超出预算（复审实测最多超 150ms）。这里直接断言两个常量的不变式，
+    并覆盖「配得比下限还小」的实际取值路径。
+    """
+    assert base.MIN_WRITE_GATE_TIMEOUT_MS >= base.DRIVER_BUSY_TIMEOUT_MS
+    for raw in ("1", "100", "249", "250", "6000", "600000"):
+        monkeypatch.setenv("FA_WRITE_GATE_TIMEOUT_MS", raw)
+        budget = base.write_gate_timeout_ms()
+        assert budget >= base.MIN_WRITE_GATE_TIMEOUT_MS
+        monkeypatch.delenv("FA_SQLITE_BUSY_TIMEOUT_MS", raising=False)
+        assert base.sqlite_busy_timeout_ms() <= budget, f"{raw}: 驱动忙等超过写闸预算"
+    # 显式覆盖驱动忙等时仍受 50～60000 夹取，写闸侧不受影响
+    monkeypatch.setenv("FA_WRITE_GATE_TIMEOUT_MS", "6000")
+    monkeypatch.setenv("FA_SQLITE_BUSY_TIMEOUT_MS", "1")
+    assert base.sqlite_busy_timeout_ms() == 50
+
+
 def test_gate_timeout_uses_configured_budget(app, monkeypatch) -> None:
     """闸被占满时，等待时长应贴合配置（不是硬编码 6s，也不是立刻放弃）。"""
     monkeypatch.setenv("FA_WRITE_GATE_TIMEOUT_MS", "250")
