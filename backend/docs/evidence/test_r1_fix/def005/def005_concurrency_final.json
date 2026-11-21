@@ -1,0 +1,62 @@
+{
+  "label": "final",
+  "python": "3.13.5",
+  "root": "/opt/data/projects/flash-agent/backend/flash-agent-backend",
+  "seconds": 14.111413955688477,
+  "per_endpoint": {
+    "tests": {
+      "total": 728,
+      "by_status": {
+        "202": 728
+      },
+      "http_5xx": 0,
+      "http_503": 0
+    },
+    "providers": {
+      "total": 182,
+      "by_status": {
+        "201": 91,
+        "204": 91
+      },
+      "http_5xx": 0,
+      "http_503": 0
+    },
+    "configs": {
+      "total": 92,
+      "by_status": {
+        "200": 46,
+        "201": 46
+      },
+      "http_5xx": 0,
+      "http_503": 0
+    },
+    "secrets": {
+      "total": 90,
+      "by_status": {
+        "201": 45,
+        "204": 45
+      },
+      "http_5xx": 0,
+      "http_503": 0
+    },
+    "burst": {
+      "total": 10,
+      "by_status": {
+        "201": 10
+      },
+      "http_5xx": 0,
+      "http_503": 0
+    }
+  },
+  "sample_5xx": {},
+  "database_is_locked_lines": 0,
+  "database_is_locked_samples": [],
+  "ready": {
+    "samples": 44,
+    "non_200": [],
+    "p50_ms": 14.5,
+    "max_ms": 189
+  },
+  "workdir": "/dev/shm/fa-def005-9c038xca",
+  "log_path": "/dev/shm/fa-def005-9c038xca/console.log"
+}
