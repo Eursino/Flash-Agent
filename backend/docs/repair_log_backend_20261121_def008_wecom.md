@@ -140,6 +140,7 @@ mock_wecom 为仓库内真实 WebSocket 服务（进程内 uvicorn），覆盖�
 | `42a23b8` | 重连退避硬上限 30s + OpenAPI 内联 settings 契约 |
 | `0342603` | Console→Runtime 通道命令下发取证 + OpenAPI 契约断言 |
 | `3f8e2f6` | app_id/agent_id 契约标注 deprecated，白名单与适配器双向对齐 |
+| `07eb297` | 重新导出项目级 OpenAPI 契约（79 paths）并修正导出脚本路径 |
 
 ## 7. 纪律声明
 
