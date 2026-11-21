@@ -798,6 +798,27 @@ async def test_wrong_credential_is_rejected_by_subscribe(tmp_path, wecom_server)
         await manager.aclose()
 
 
+async def test_successful_reconnect_clears_stale_last_error(tmp_path, wecom_server):
+    """MINOR-07：断线留下 last_error 后重连成功必须清零（/status 不显示陈旧错误）。"""
+    manager = make_manager(tmp_path)
+    try:
+        await manager.apply_config(channel_config(
+            long_connection_url=wecom_server.ws_url, reconnect_max_seconds=0.3,
+        ))
+        await wait_for(lambda: manager.state("wecom-main")["connected"], label="首次连接")
+        assert manager.state("wecom-main")["last_error"] is None
+        # 同一条连接对象上制造一次断线：last_error 被写入，随后自动重连成功
+        wecom_server.drop()
+        await wait_for(
+            lambda: manager.state("wecom-main")["last_error"] is not None, label="断线留错误",
+        )
+        await wait_for(lambda: manager.state("wecom-main")["connected"], label="重连成功")
+        assert manager.state("wecom-main")["last_error"] is None
+        assert wecom_server.state()["subscribes"] >= 2
+    finally:
+        await manager.aclose()
+
+
 async def test_credential_from_env_is_used_but_never_exposed(tmp_path, wecom_server):
     wecom_server.configure(secret="s3cr3t-value")
     manager = make_manager(tmp_path, environ={"FA_WECOM_BOT_SECRET": "s3cr3t-value"})
