@@ -2,7 +2,8 @@
 
 Constraint：
 - Console 数据库只允许单一写入者（本地持久卷，禁止网络共享盘）；
-- 每个连接都必须设置 WAL / synchronous=FULL / foreign_keys=ON / busy_timeout=5000；
+- 每个连接都必须设置 WAL / synchronous=FULL / foreign_keys=ON / busy_timeout（写闸后备，
+  默认 500ms、上限 500ms、下限 250ms，见 ``sqlite_busy_timeout_ms()``）；
 - **读写事务分离**（C-01/C-02）：读路径用 SQLite 默认的 ``DEFERRED``（WAL 下快照读不取写锁），
   写路径在业务写入前显式 ``BEGIN IMMEDIATE`` 取写锁，由 SQLite 自己按 ``busy_timeout`` 排队。
 
@@ -61,7 +62,8 @@ POOL_TIMEOUT_SECONDS = 30
 #:
 #: **与写闸预算的关系（DEF-005）**：写闸正确串行化之后，进程内同一时刻只应有一个写者，
 #: 驱动层忙等只剩「跨进程竞争」这一种用途，因此它是**后备**而不是主防线：
-#: 默认取 ``min(FA_WRITE_GATE_TIMEOUT_MS, 500)``——够跨进程短提交错开，又把单次
+#: 默认取 ``min(FA_WRITE_GATE_TIMEOUT_MS, 500)``（下限 250，见
+#: :func:`sqlite_busy_timeout_ms`)——够跨进程短提交错开，又把单次
 #: GIL 阻塞上界钉在 500ms；超出的等待由 :func:`begin_immediate` 的 Python 重试
 #: （sleep 释放 GIL）在写闸预算内完成。可用 ``FA_SQLITE_BUSY_TIMEOUT_MS`` 显式覆盖。
 DRIVER_BUSY_TIMEOUT_MS = 250
@@ -431,7 +433,7 @@ def write_gate_timeout_seconds() -> float:
 def sqlite_busy_timeout_ms() -> int:
     """驱动层 ``busy_timeout``（毫秒）：写闸预算的**后备**，不是主防线。
 
-    默认 ``min(写闸预算, 500ms)``：
+    默认 ``min(写闸预算, 500ms)``、下限 ``DRIVER_BUSY_TIMEOUT_MS``（250ms）：
     - 进程内并发由写闸串行化，不需要驱动层长时间忙等；
     - 跨进程竞争时单次驱动忙等最多 500ms（pysqlite 忙等不释放 GIL，长忙等会
       拖住整个进程），剩余预算交给 :func:`begin_immediate` 的 Python 重试；

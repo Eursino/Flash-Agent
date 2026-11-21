@@ -10,10 +10,13 @@ import pytest
 from sqlalchemy import inspect
 
 from console.db.base import (
+    DRIVER_BUSY_TIMEOUT_MAX_MS,
     DRIVER_BUSY_TIMEOUT_MS,
     LOCK_RETRY_TOTAL_SECONDS,
     create_db_engine,
     read_pragmas,
+    sqlite_busy_timeout_ms,
+    write_gate_timeout_ms,
 )
 from tests.conftest import downgrade, upgrade
 
@@ -144,11 +147,16 @@ def test_pragmas_are_enforced_on_every_connection(db_url: str) -> None:
     assert pragmas["journal_mode"].lower() == "wal"
     assert pragmas["synchronous"] == 2  # FULL
     assert pragmas["foreign_keys"] == 1
-    # C-02 双层排队：驱动层忙等只等 DRIVER_BUSY_TIMEOUT_MS（50ms，短等待可快速失败，
-    # 且不会长时间占 GIL），真正的排队在 GatedSession 写闸 + begin_immediate() 的重试
-    # 循环里完成（总预算 LOCK_RETRY_TOTAL_SECONDS=5s，跨进程亦然）。
-    # 因此这里断言的是"驱动层短等待"，而不是旧契约的 5000ms。
-    assert pragmas["busy_timeout"] == DRIVER_BUSY_TIMEOUT_MS
+    # DEF-005（P0）契约：驱动层忙等是写闸的**后备**，不是主防线。
+    # - 默认 min(写闸预算, DRIVER_BUSY_TIMEOUT_MAX_MS=500)，且不低于
+    #   DRIVER_BUSY_TIMEOUT_MS=250（写闸预算被调到 250ms 以下时仍保留 250ms，
+    #   避免跨进程锁竞争被瞬间放大成 SQLITE_BUSY）；
+    # - 进程内串行化由 GatedSession 写闸完成；超出驱动忙等的跨进程等待由
+    #   begin_immediate() 的 Python 重试（sleep 释放 GIL）在写闸预算内消化。
+    busy_timeout = sqlite_busy_timeout_ms()
+    assert pragmas["busy_timeout"] == busy_timeout
+    assert DRIVER_BUSY_TIMEOUT_MS <= busy_timeout <= DRIVER_BUSY_TIMEOUT_MAX_MS
+    assert busy_timeout <= write_gate_timeout_ms(), "驱动忙等不得超过写闸预算（默认 6000ms）"
     assert LOCK_RETRY_TOTAL_SECONDS >= 5.0
 
     # 新连接（连接池新建）也必须带同样 PRAGMA
