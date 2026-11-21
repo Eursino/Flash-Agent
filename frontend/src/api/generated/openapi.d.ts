@@ -176,6 +176,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/channels/settings-schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Channel 设置契约（类型/默认值/取值范围；前端据此对齐）
+         * @description channel settings 的**契约权威声明**（DEF-009）。
+         *
+         *     每个通道类型的每个键都给出 ``type`` / ``default`` / 取值范围 / 说明；
+         *     未知键仍然是 400 ``INVALID_CHANNEL_SETTING``（见 ``unknown_key_behavior``）。
+         *
+         *     同一份契约以 ``x-channel-settings-contract`` 内联进 OpenAPI 文档，前端代码生成
+         *     无需先起服务即可拿到完整键表（键名/类型/默认值/范围）。
+         */
+        get: operations["channel_settings_schema_api_v1_channels_settings_schema_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/channels/{channel_id}": {
         parameters: {
             query?: never;
@@ -193,6 +219,74 @@ export interface paths {
         head?: never;
         /** 更新 Channel 配置 */
         patch: operations["patch_channel_api_v1_channels__channel_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/channels/{channel_id}/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 建立/确认通道长连接 */
+        post: operations["channel_connect_api_v1_channels__channel_id__connect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channel_id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通道出站发送（按 max_segment_chars 分段） */
+        post: operations["channel_send_api_v1_channels__channel_id__send_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channel_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 通道运行态（长连接/心跳/重连/去重计数） */
+        get: operations["channel_status_api_v1_channels__channel_id__status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channel_id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通道连通性自测（连接 + 投递测试消息） */
+        post: operations["channel_test_api_v1_channels__channel_id__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/config-drift": {
@@ -1470,6 +1564,72 @@ export interface components {
             /** Updated At */
             updated_at: string;
         };
+        /**
+         * ChannelCommandOut
+         * @description 通道命令结果（``connect`` / ``test`` / ``send`` / ``state`` 共用信封）。
+         */
+        ChannelCommandOut: {
+            /** Action */
+            action: string;
+            /** Channel */
+            channel?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Channel Name
+             * @default
+             */
+            channel_name: string;
+            /** Channels */
+            channels?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Connect */
+            connect?: {
+                [key: string]: unknown;
+            } | null;
+            /** Delivery */
+            delivery?: {
+                [key: string]: unknown;
+            } | null;
+            /** Error Code */
+            error_code?: string | null;
+            /** Message */
+            message?: string | null;
+            /** Ok */
+            ok: boolean;
+            /** Result */
+            result?: {
+                [key: string]: unknown;
+            } | null;
+            /** Runtime Id */
+            runtime_id?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * ChannelCommandRequest
+         * @description send/test 参数。``chat_type=single`` 需 ``user_id``；``group`` 需 ``chat_id``。
+         */
+        ChannelCommandRequest: {
+            /** Chat Id */
+            chat_id?: string | null;
+            /**
+             * Chat Type
+             * @default single
+             * @enum {string}
+             */
+            chat_type: "single" | "group";
+            /** Text */
+            text?: string | null;
+            /**
+             * Timeout Seconds
+             * @default 15
+             */
+            timeout_seconds: number;
+            /** User Id */
+            user_id?: string | null;
+        };
         /** ChannelCreate */
         ChannelCreate: {
             /**
@@ -1522,6 +1682,62 @@ export interface components {
             settings?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /**
+         * ChannelSettingSpecOut
+         * @description 单个设置键的类型/默认值/取值范围（前端表单直接对齐）。
+         */
+        ChannelSettingSpecOut: {
+            /** Default */
+            default?: unknown;
+            /** Deprecated */
+            deprecated?: boolean | null;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Max Items */
+            max_items?: number | null;
+            /** Max Length */
+            max_length?: number | null;
+            /** Maximum */
+            maximum?: number | null;
+            /** Minimum */
+            minimum?: number | null;
+            /** Schemes */
+            schemes?: string[] | null;
+            /** Secret Reference */
+            secret_reference?: boolean | null;
+            /** Type */
+            type: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * ChannelSettingsSchemaOut
+         * @description ``GET /channels/settings-schema``：channel settings 契约权威声明。
+         */
+        ChannelSettingsSchemaOut: {
+            /** Channel Types */
+            channel_types: {
+                [key: string]: components["schemas"]["ChannelTypeSettingsOut"];
+            };
+            /** Unknown Key Behavior */
+            unknown_key_behavior: {
+                [key: string]: unknown;
+            };
+        };
+        /** ChannelTypeSettingsOut */
+        ChannelTypeSettingsOut: {
+            /** Defaults */
+            defaults: {
+                [key: string]: unknown;
+            };
+            /** Keys */
+            keys: {
+                [key: string]: components["schemas"]["ChannelSettingSpecOut"];
+            };
         };
         /** ConfigApplyOut */
         ConfigApplyOut: {
@@ -1779,9 +1995,21 @@ export interface components {
             /** Request Id */
             request_id: string;
         };
+        /** DataEnvelope[ChannelCommandOut] */
+        DataEnvelope_ChannelCommandOut_: {
+            data: components["schemas"]["ChannelCommandOut"];
+            /** Request Id */
+            request_id: string;
+        };
         /** DataEnvelope[ChannelOut] */
         DataEnvelope_ChannelOut_: {
             data: components["schemas"]["ChannelOut"];
+            /** Request Id */
+            request_id: string;
+        };
+        /** DataEnvelope[ChannelSettingsSchemaOut] */
+        DataEnvelope_ChannelSettingsSchemaOut_: {
+            data: components["schemas"]["ChannelSettingsSchemaOut"];
             /** Request Id */
             request_id: string;
         };
@@ -2013,16 +2241,32 @@ export interface components {
         };
         /** EffectiveConfigOut */
         EffectiveConfigOut: {
+            /** Applied Sha256 */
+            applied_sha256?: string | null;
+            /** Applied Version Id */
+            applied_version_id?: string | null;
             /** Body */
             body: {
                 [key: string]: unknown;
             };
+            /** Desired Version Id */
+            desired_version_id?: string | null;
+            /**
+             * In Sync
+             * @default false
+             */
+            in_sync: boolean;
             /** Layers */
             layers: components["schemas"]["ConfigLayerOut"][];
             /** Runtime Id */
             runtime_id: string;
             /** Sha256 */
             sha256: string;
+            /**
+             * Source
+             * @default desired
+             */
+            source: string;
         };
         /** EnrollmentOut */
         EnrollmentOut: {
@@ -3560,6 +3804,26 @@ export interface operations {
             };
         };
     };
+    channel_settings_schema_api_v1_channels_settings_schema_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_ChannelSettingsSchemaOut_"];
+                };
+            };
+        };
+    };
     get_channel_api_v1_channels__channel_id__get: {
         parameters: {
             query?: never;
@@ -3642,6 +3906,151 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataEnvelope_ChannelOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    channel_connect_api_v1_channels__channel_id__connect_post: {
+        parameters: {
+            query?: {
+                runtime_id?: string | null;
+            };
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ChannelCommandRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_ChannelCommandOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    channel_send_api_v1_channels__channel_id__send_post: {
+        parameters: {
+            query?: {
+                runtime_id?: string | null;
+            };
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelCommandRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_ChannelCommandOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    channel_status_api_v1_channels__channel_id__status_get: {
+        parameters: {
+            query?: {
+                /** @description 指定 Runtime（默认取在线实例） */
+                runtime_id?: string | null;
+            };
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_ChannelCommandOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    channel_test_api_v1_channels__channel_id__test_post: {
+        parameters: {
+            query?: {
+                runtime_id?: string | null;
+            };
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ChannelCommandRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_ChannelCommandOut_"];
                 };
             };
             /** @description Validation Error */

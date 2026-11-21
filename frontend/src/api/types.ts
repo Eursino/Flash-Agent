@@ -278,18 +278,29 @@ export type ChannelInput = S['ChannelCreate']
 /** [FE] 连接状态展示映射（后端无 connection_status 字段，B-09：由 secret_configured 推导） */
 export type ChannelConnectionStatus = 'configured' | 'unconfigured'
 
-/** [FE] Channel settings 表单模型（自由 dict 的约定键，§6.4；后端 settings 为 Record<string, unknown>） */
+/**
+ * [FE] Channel settings 表单模型（DEF-009：逐键对齐后端 channel_schema 契约）。
+ * 键名/类型/范围权威见 src/utils/channelContract.ts（镜像 OpenAPI
+ * x-channel-settings-contract）；未知键后端返回 400 INVALID_CHANNEL_SETTING。
+ */
 export interface ChannelSettings {
-  webhook_url?: string
-  corp_id?: string
-  agent_id?: string
   bot_id?: string
-  allow_from?: string[]
-  mention_required?: boolean
+  /** @deprecated 长连接模式不消费（后端契约标注，可省略） */
+  app_id?: string
+  /** @deprecated 长连接模式不消费（后端契约标注，可省略） */
+  agent_id?: string
+  long_connection_url?: string
+  outbound_url?: string
+  secret_env?: string
+  allowed_users?: string[]
+  allowed_groups?: string[]
+  require_mention?: boolean
   ack_message?: string
-  session_isolation?: 'per_user' | 'per_conversation'
-  max_message_length?: number
-  retry_max?: number
+  max_segment_chars?: number
+  write_approval_required?: boolean
+  dedupe_ttl_seconds?: number
+  reconnect_max_seconds?: number
+  heartbeat_seconds?: number
   [key: string]: unknown
 }
 

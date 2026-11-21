@@ -10,6 +10,13 @@ import type {
   RunnerMode,
   RunnerPolicy,
 } from '@/api/types'
+import {
+  CHANNEL_SETTINGS_CONTRACT,
+  ChannelSettingError,
+  normalizeChannelSettings,
+  type ChannelType,
+} from './channelContract'
+import { validateUrlPolicy } from './urlPolicy'
 
 export const LIMITS = {
   RUNTIME_NAME_MAX: 100,
@@ -42,8 +49,6 @@ export const LIMITS = {
   MCP_CALL_TIMEOUT_MAX: 300000,
   /** CR-001：密钥无最小长度限制（后端 MIN_SECRET_LENGTH=1，空值 400 SECRET_VALUE_REQUIRED） */
   SECRET_MAX: 8192,
-  ACK_MESSAGE_MAX: 200,
-  WECOM_IDENTITY_PATTERN: /^[A-Za-z0-9_\-.@]{1,64}$/,
 } as const
 
 function isInt(v: unknown): v is number {
@@ -84,33 +89,16 @@ export function validateRuntimeName(
 
 // --- Provider -----------------------------------------------------------------
 
-function isPrivateHost(host: string): boolean {
-  const h = host.toLowerCase()
-  if (h === 'localhost' || h.endsWith('.local') || h === '[::1]') return true
-  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h)
-  if (!m) return false
-  const [a, b] = [Number(m[1]), Number(m[2])]
-  if (a === 127 || a === 10) return true
-  if (a === 192 && b === 168) return true
-  if (a === 172 && b >= 16 && b <= 31) return true
-  return false
-}
-
-/** Base URL：合法 HTTP(S) URL；公网必须 HTTPS，受控内网允许 HTTP（§6.4） */
+/**
+ * Base URL 校验（DEF-007：镜像后端 url_policy.validate_provider_base_url）。
+ * 仅 http(s)、必须有 host、拒绝内嵌凭据与 query/fragment、拦截链路本地/云元数据
+ * 地址；**不再强制公网 HTTPS**——docker 服务名（http://mock-llm:8090/v1）与
+ * 公网 HTTP 都是后端接受且部署在用的合法形态，前端不得抢先拒绝。
+ */
 export function validateBaseUrl(url: string): string | null {
   const trimmed = url.trim()
   if (!trimmed) return 'Base URL 不能为空'
-  let parsed: URL
-  try {
-    parsed = new URL(trimmed)
-  } catch {
-    return 'Base URL 不是合法的 URL'
-  }
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
-    return '仅支持 http/https 协议（禁止 file:// 等）'
-  if (parsed.protocol === 'http:' && !isPrivateHost(parsed.hostname))
-    return '公网地址必须使用 HTTPS（HTTP 仅限 localhost/内网地址）'
-  return null
+  return validateUrlPolicy(trimmed, { schemes: ['http', 'https'], allowQuery: false, fieldLabel: 'base_url' })
 }
 
 export function validateProviderName(name: string): string | null {
@@ -292,39 +280,50 @@ export function validateAllowedTools(
   return null
 }
 
-// --- Channel / 企微（§6.4） -----------------------------------------------------
+// --- Channel / 企微（DEF-009：逐键对齐后端 settings 契约） ----------------------
 
+/** Channel 名称上限：契约 ChannelCreate.name max_length=128 */
+const CHANNEL_NAME_MAX = 128
+
+/**
+ * Channel 表单校验：名称 + settings 逐键走后端同款归一化
+ * （channelContract.normalizeChannelSettings），错误按键回填表单。
+ * 语义以后端为准：白名单空=不限制；未知键/超范围在提交前即拦截。
+ * bot_id 必填为 wecom 的 UI 级要求（长连接身份），后端允许空。
+ */
 export function validateChannelForm(
   name: string,
   settings: ChannelSettings,
+  channelType: ChannelType = 'wecom',
 ): Record<string, string> {
   const errors: Record<string, string> = {}
-  if (!name.trim()) errors.name = 'Channel 名称不能为空'
-  // settings 为契约自由 dict，安全取值后校验（B-09 类型对齐）
-  const botId = str(settings.bot_id)
-  const allowFrom = strArr(settings.allow_from)
-  const ackMessage = str(settings.ack_message)
-  const maxMessageLength = num(settings.max_message_length)
-  const retryMax = num(settings.retry_max)
-  if (!botId.trim()) errors.bot_id = '企业微信 Bot ID 不能为空'
-  if (allowFrom.length === 0)
-    errors.allow_from = '必须配置用户/群白名单，禁止默认允许任意用户'
-  for (const id of allowFrom) {
-    if (id === '*' || id.includes('*')) {
-      errors.allow_from = '白名单禁止使用通配符 *'
-      break
-    }
-    if (!LIMITS.WECOM_IDENTITY_PATTERN.test(id)) {
-      errors.allow_from = `白名单身份格式非法：${id}`
-      break
+  const trimmedName = name.trim()
+  if (!trimmedName) errors.name = 'Channel 名称不能为空'
+  else if (trimmedName.length > CHANNEL_NAME_MAX)
+    errors.name = `Channel 名称不能超过 ${CHANNEL_NAME_MAX} 个字符`
+
+  const specs = CHANNEL_SETTINGS_CONTRACT[channelType]
+  // 未知键：后端 400 INVALID_CHANNEL_SETTING，前端提前拦截并明示
+  const unknown = Object.keys(settings).filter((k) => !(k in specs)).sort()
+  if (unknown.length > 0) {
+    try {
+      normalizeChannelSettings(channelType, settings)
+    } catch (e) {
+      errors.settings = e instanceof ChannelSettingError ? e.message : String(e)
     }
   }
-  if (ackMessage.length > LIMITS.ACK_MESSAGE_MAX)
-    errors.ack_message = `确认消息不能超过 ${LIMITS.ACK_MESSAGE_MAX} 个字符`
-  if (!isInt(maxMessageLength) || maxMessageLength < 1 || maxMessageLength > 20000)
-    errors.max_message_length = '最大消息长度必须在 1~20000 之间'
-  if (!isInt(retryMax) || retryMax < 0 || retryMax > 10)
-    errors.retry_max = '重试次数必须在 0~10 之间'
+  // 逐键校验（复用后端同款 coerce，保证文案/范围一致）
+  for (const key of Object.keys(specs)) {
+    if (!(key in settings)) continue // 后端只存显式提交的键（默认值由 Runtime 消费端补全）
+    try {
+      normalizeChannelSettings(channelType, { [key]: settings[key] })
+    } catch (e) {
+      if (e instanceof ChannelSettingError) errors[key] = e.message
+    }
+  }
+  if (channelType === 'wecom' && !str(settings.bot_id).trim()) {
+    errors.bot_id = '企业微信 Bot ID 不能为空'
+  }
   return errors
 }
 

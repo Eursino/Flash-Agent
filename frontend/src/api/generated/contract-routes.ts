@@ -1,6 +1,6 @@
 /**
  * 自动生成（scripts/gen-contract.mjs）—— 请勿手改。
- * 来源：docs/contracts/openapi.json（100 条 path+method）。
+ * 来源：docs/contracts/openapi.json（105 条 path+method）。
  */
 export const CONTRACT_ROUTES = [
   { method: 'get', path: '/api/v1/audit-events/export' },
@@ -13,9 +13,14 @@ export const CONTRACT_ROUTES = [
   { method: 'post', path: '/api/v1/backups' },
   { method: 'post', path: '/api/v1/canary/{canary_id}/advance' },
   { method: 'get', path: '/api/v1/canary/{canary_id}' },
+  { method: 'post', path: '/api/v1/channels/{channel_id}/connect' },
+  { method: 'post', path: '/api/v1/channels/{channel_id}/send' },
+  { method: 'get', path: '/api/v1/channels/{channel_id}/status' },
+  { method: 'post', path: '/api/v1/channels/{channel_id}/test' },
   { method: 'delete', path: '/api/v1/channels/{channel_id}' },
   { method: 'get', path: '/api/v1/channels/{channel_id}' },
   { method: 'patch', path: '/api/v1/channels/{channel_id}' },
+  { method: 'get', path: '/api/v1/channels/settings-schema' },
   { method: 'get', path: '/api/v1/channels' },
   { method: 'post', path: '/api/v1/channels' },
   { method: 'get', path: '/api/v1/config-drift' },

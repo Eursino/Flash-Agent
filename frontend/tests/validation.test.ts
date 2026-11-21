@@ -54,11 +54,13 @@ describe('validateRuntimeName（§6.4：1~100 字、组内不重复）', () => {
 
 // --- Provider -------------------------------------------------------------------
 
-describe('validateBaseUrl（§6.4：HTTPS/受控内网 HTTP，禁止 file://）', () => {
+describe('validateBaseUrl（DEF-007：镜像后端 url_policy，http(s) 放行 + SSRF 收敛）', () => {
   it('公网 HTTPS 通过', () => {
     expect(validateBaseUrl('https://api.example.com/v1')).toBeNull()
   })
-  it('受控内网 HTTP 通过', () => {
+  it('docker 服务名 / 内网 HTTP 通过（DEF-007 回归用例）', () => {
+    expect(validateBaseUrl('http://mock-llm:8090/v1')).toBeNull()
+    expect(validateBaseUrl('http://mock-llm:8090')).toBeNull()
     expect(validateBaseUrl('http://localhost:8000/v1')).toBeNull()
     expect(validateBaseUrl('http://127.0.0.1:8000')).toBeNull()
     expect(validateBaseUrl('http://10.1.2.3')).toBeNull()
@@ -67,19 +69,42 @@ describe('validateBaseUrl（§6.4：HTTPS/受控内网 HTTP，禁止 file://）'
     expect(validateBaseUrl('http://172.31.255.254')).toBeNull()
     expect(validateBaseUrl('http://service.local')).toBeNull()
   })
-  it('公网 HTTP 拒绝', () => {
-    expect(validateBaseUrl('http://api.example.com')).not.toBeNull()
-    expect(validateBaseUrl('http://8.8.8.8')).not.toBeNull()
-    expect(validateBaseUrl('http://172.32.0.1')).not.toBeNull()
-    expect(validateBaseUrl('http://172.15.0.1')).not.toBeNull()
+  it('公网 HTTP 同样放行（后端不强制 HTTPS，前端不得抢先拒绝）', () => {
+    expect(validateBaseUrl('http://api.example.com')).toBeNull()
+    expect(validateBaseUrl('http://8.8.8.8')).toBeNull()
+    expect(validateBaseUrl('http://172.32.0.1')).toBeNull()
+    expect(validateBaseUrl('http://172.15.0.1')).toBeNull()
   })
-  it('非 http(s) 协议拒绝（file:// 等）', () => {
+  it('非 http(s) 协议拒绝（file:// / ftp / ws 等）', () => {
     expect(validateBaseUrl('file:///etc/passwd')).not.toBeNull()
     expect(validateBaseUrl('ftp://example.com')).not.toBeNull()
+    expect(validateBaseUrl('ws://example.com')).not.toBeNull()
   })
-  it('空/非法 URL 拒绝', () => {
+  it('空/非法 URL/无 host 拒绝', () => {
     expect(validateBaseUrl('')).not.toBeNull()
     expect(validateBaseUrl('not a url')).not.toBeNull()
+    expect(validateBaseUrl('http://')).not.toBeNull()
+  })
+  it('内嵌用户名/密码拒绝（凭据只走 secret_ref_id）', () => {
+    expect(validateBaseUrl('https://user:pass@api.example.com/v1')).not.toBeNull()
+    expect(validateBaseUrl('https://user@api.example.com/v1')).not.toBeNull()
+  })
+  it('query/fragment 拒绝（模型发现要拼 /models）', () => {
+    expect(validateBaseUrl('https://api.example.com/v1?key=1')).not.toBeNull()
+    expect(validateBaseUrl('https://api.example.com/v1#frag')).not.toBeNull()
+  })
+  it('链路本地/云元数据地址拒绝（SSRF）', () => {
+    expect(validateBaseUrl('http://169.254.169.254/latest/meta-data')).not.toBeNull()
+    expect(validateBaseUrl('http://169.254.1.1')).not.toBeNull()
+    expect(validateBaseUrl('http://metadata')).not.toBeNull()
+    expect(validateBaseUrl('http://metadata.google.internal')).not.toBeNull()
+    expect(validateBaseUrl('http://metadata.google.internal.')).not.toBeNull()
+    expect(validateBaseUrl('http://instance-data.ec2.internal')).not.toBeNull()
+    expect(validateBaseUrl('http://[fe80::1]')).not.toBeNull()
+    expect(validateBaseUrl('http://[::ffff:169.254.169.254]')).not.toBeNull()
+  })
+  it('超过 500 字符拒绝', () => {
+    expect(validateBaseUrl(`https://api.example.com/${'a'.repeat(500)}`)).not.toBeNull()
   })
 })
 
@@ -308,49 +333,86 @@ describe('validateMcpForm（§6.4）', () => {
   })
 })
 
-// --- Channel / 企微 -----------------------------------------------------------------
+// --- Channel / 企微（DEF-009：逐键对齐后端 channel settings 契约） -------------------
 
 function channelSettings(overrides: Partial<ChannelSettings> = {}): ChannelSettings {
   return {
     bot_id: 'bot-001',
-    corp_id: 'corp-001',
-    allow_from: ['zhangsan', 'group-ops@chat'],
-    mention_required: true,
+    secret_env: 'FA_WECOM_BOT_SECRET',
+    long_connection_url: 'ws://mock-wecom:8091/ws',
+    outbound_url: '',
+    allowed_users: ['zhang.san', 'li.si'],
+    allowed_groups: ['finance-group-01'],
+    require_mention: true,
     ack_message: '收到，正在处理',
-    session_isolation: 'per_user',
-    max_message_length: 4000,
-    retry_max: 3,
+    max_segment_chars: 1200,
+    write_approval_required: true,
+    dedupe_ttl_seconds: 300,
+    reconnect_max_seconds: 30,
+    heartbeat_seconds: 15,
     ...overrides,
   }
 }
 
-describe('validateChannelForm（§6.4：禁止默认任意用户）', () => {
+describe('validateChannelForm（DEF-009：settings 逐键镜像后端契约）', () => {
   it('合法配置无错误', () => {
     expect(validateChannelForm('wecom-ops', channelSettings())).toEqual({})
   })
-  it('空白名单拒绝', () => {
-    expect(validateChannelForm('c', channelSettings({ allow_from: [] })).allow_from).toBeTruthy()
+  it('空白名单 = 不限制（后端语义，非 fail-closed）', () => {
+    expect(validateChannelForm('c', channelSettings({ allowed_users: [], allowed_groups: [] }))).toEqual({})
   })
-  it('通配符 * 拒绝', () => {
-    expect(validateChannelForm('c', channelSettings({ allow_from: ['*'] })).allow_from).toBeTruthy()
-    expect(validateChannelForm('c', channelSettings({ allow_from: ['user*'] })).allow_from).toBeTruthy()
+  it('白名单条目为任意非空 ≤128 字符串（无身份格式限制）', () => {
+    expect(validateChannelForm('c', channelSettings({ allowed_users: ['张三', '*', 'a'.repeat(128)] }))).toEqual({})
+    expect(validateChannelForm('c', channelSettings({ allowed_users: ['a'.repeat(129)] })).allowed_users).toBeTruthy()
+    expect(validateChannelForm('c', channelSettings({ allowed_users: [''] })).allowed_users).toBeTruthy()
   })
-  it('非法身份格式拒绝', () => {
-    expect(validateChannelForm('c', channelSettings({ allow_from: ['张三'] })).allow_from).toBeTruthy()
-    expect(validateChannelForm('c', channelSettings({ allow_from: ['a'.repeat(65)] })).allow_from).toBeTruthy()
-  })
-  it('bot_id 必填', () => {
+  it('bot_id 必填（UI 级；后端允许留空）', () => {
     expect(validateChannelForm('c', channelSettings({ bot_id: ' ' })).bot_id).toBeTruthy()
+    expect(validateChannelForm('c', channelSettings({ bot_id: undefined })).bot_id).toBeTruthy()
   })
   it('ack_message ≤200 字', () => {
     expect(validateChannelForm('c', channelSettings({ ack_message: 'x'.repeat(200) })).ack_message).toBeUndefined()
     expect(validateChannelForm('c', channelSettings({ ack_message: 'x'.repeat(201) })).ack_message).toBeTruthy()
   })
-  it('max_message_length 1~20000、retry_max 0~10', () => {
-    expect(validateChannelForm('c', channelSettings({ max_message_length: 0 })).max_message_length).toBeTruthy()
-    expect(validateChannelForm('c', channelSettings({ max_message_length: 20001 })).max_message_length).toBeTruthy()
-    expect(validateChannelForm('c', channelSettings({ retry_max: 11 })).retry_max).toBeTruthy()
-    expect(validateChannelForm('c', channelSettings({ retry_max: -1 })).retry_max).toBeTruthy()
+  it('max_segment_chars 100~4096', () => {
+    expect(validateChannelForm('c', channelSettings({ max_segment_chars: 100 })).max_segment_chars).toBeUndefined()
+    expect(validateChannelForm('c', channelSettings({ max_segment_chars: 4096 })).max_segment_chars).toBeUndefined()
+    expect(validateChannelForm('c', channelSettings({ max_segment_chars: 99 })).max_segment_chars).toBeTruthy()
+    expect(validateChannelForm('c', channelSettings({ max_segment_chars: 4097 })).max_segment_chars).toBeTruthy()
+  })
+  it('reconnect_max_seconds 仅 1~30（DEF-008 定稿收紧）', () => {
+    expect(validateChannelForm('c', channelSettings({ reconnect_max_seconds: 1 })).reconnect_max_seconds).toBeUndefined()
+    expect(validateChannelForm('c', channelSettings({ reconnect_max_seconds: 30 })).reconnect_max_seconds).toBeUndefined()
+    expect(validateChannelForm('c', channelSettings({ reconnect_max_seconds: 31 })).reconnect_max_seconds).toBeTruthy()
+    expect(validateChannelForm('c', channelSettings({ reconnect_max_seconds: 0 })).reconnect_max_seconds).toBeTruthy()
+  })
+  it('dedupe_ttl_seconds 30~86400 / heartbeat_seconds 5~120', () => {
+    expect(validateChannelForm('c', channelSettings({ dedupe_ttl_seconds: 29 })).dedupe_ttl_seconds).toBeTruthy()
+    expect(validateChannelForm('c', channelSettings({ dedupe_ttl_seconds: 86401 })).dedupe_ttl_seconds).toBeTruthy()
+    expect(validateChannelForm('c', channelSettings({ heartbeat_seconds: 4 })).heartbeat_seconds).toBeTruthy()
+    expect(validateChannelForm('c', channelSettings({ heartbeat_seconds: 121 })).heartbeat_seconds).toBeTruthy()
+  })
+  it('旧 UI 键全部拒绝（DEF-009 根因：后端 400 INVALID_CHANNEL_SETTING）', () => {
+    for (const legacy of ['allow_from', 'max_message_length', 'retry_max', 'mention_required', 'session_isolation', 'corp_id', 'webhook_url']) {
+      const errors = validateChannelForm('c', channelSettings({ [legacy]: 'x' } as Partial<ChannelSettings>))
+      expect(errors.settings, `legacy key ${legacy}`).toContain('未知设置')
+      expect(errors.settings).toContain(legacy)
+    }
+  })
+  it('endpoint 校验与后端一致（scheme/SSRF；允许 query）', () => {
+    expect(validateChannelForm('c', channelSettings({ long_connection_url: 'http://mock-wecom:8091/ws' })).long_connection_url).toBeTruthy()
+    expect(validateChannelForm('c', channelSettings({ outbound_url: 'ws://mock-wecom:8091' })).outbound_url).toBeTruthy()
+    expect(validateChannelForm('c', channelSettings({ outbound_url: 'http://mock-wecom:8091/send?bot_id=b1' })).outbound_url).toBeUndefined()
+    expect(validateChannelForm('c', channelSettings({ long_connection_url: 'ws://169.254.169.254/ws' })).long_connection_url).toBeTruthy()
+    expect(validateChannelForm('c', channelSettings({ outbound_url: 'http://user:pass@host/send' })).outbound_url).toBeTruthy()
+  })
+  it('name ≤128（后端 ChannelCreate max_length）', () => {
+    expect(validateChannelForm('x'.repeat(128), channelSettings()).name).toBeUndefined()
+    expect(validateChannelForm('x'.repeat(129), channelSettings()).name).toBeTruthy()
+  })
+  it('cli 类型仅 ack_message/max_segment_chars 合法', () => {
+    expect(validateChannelForm('c', { ack_message: 'ok', max_segment_chars: 1200 }, 'cli')).toEqual({})
+    expect(validateChannelForm('c', { allowed_users: ['u'] }, 'cli').settings).toContain('未知设置')
   })
 })
 
