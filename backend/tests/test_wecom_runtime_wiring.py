@@ -249,6 +249,38 @@ def test_non_finite_number_setting_is_400(client, admin_headers):
     assert response.json()["error"]["code"] == "INVALID_CHANNEL_SETTING"
 
 
+def test_long_connection_url_requires_ws_scheme_with_named_field(client, admin_headers):
+    """MINOR-02：端点 scheme 口径 ws/wss，且 400 消息指名设置键（与部署文档示例一致）。"""
+    for bad in ("https://qyapi.weixin.qq.com/cgi-bin/websocket", "http://127.0.0.1/ws"):
+        response = client.post(
+            "/api/v1/channels",
+            json={"name": f"wecom-badurl-{abs(hash(bad)) % 1000}", "channel_type": "wecom",
+                  "settings": {"bot_id": "bot-badurl", "long_connection_url": bad}},
+            headers=admin_headers,
+        )
+        assert response.status_code == 400, response.text
+        error = response.json()["error"]
+        assert error["code"] == "INVALID_URL"
+        assert "long_connection_url" in error["message"]
+        assert "ws/wss" in error["message"]
+    # 契约层（无 url_validator 的纯 shared 路径）用同一口径文案
+    from shared.protocols.channel_schema import ChannelSettingError
+
+    with pytest.raises(ChannelSettingError) as excinfo:
+        normalize_channel_settings("wecom", {"long_connection_url": "https://example.com/ws"})
+    assert "ws/wss" in excinfo.value.message
+    # 正确口径（ws/wss）按部署文档示例必须 201
+    ok = client.post(
+        "/api/v1/channels",
+        json={"name": "wecom-openws", "channel_type": "wecom",
+              "settings": {"bot_id": "bot-openws",
+                           "long_connection_url": "wss://openws.work.weixin.qq.com"}},
+        headers=admin_headers,
+    )
+    assert ok.status_code == 201, ok.text
+    assert ok.json()["data"]["settings"]["long_connection_url"] == "wss://openws.work.weixin.qq.com"
+
+
 def test_settings_schema_endpoint_documents_wecom_keys(client, admin_headers):
     response = client.get("/api/v1/channels/settings-schema", headers=admin_headers)
     assert response.status_code == 200, response.text

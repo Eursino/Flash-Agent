@@ -266,14 +266,18 @@ curl -s -b /tmp/fa.cookies -X POST \
 # {"error":{"code":"INVALID_CHANNEL_SETTING","message":"未知设置: ['corp_id']"}}
 ```
 
-`long_connection_url` **必须是 ws(s) URL**（不是 http(s)）；真实企微智能机器人长连接网关是
+`long_connection_url` **必须是 ws/wss URL**（不是 http/https）；真实企微智能机器人长连接网关是
 `wss://openws.work.weixin.qq.com`（专用 ws 网关，不是 `https://qyapi.weixin.qq.com/cgi-bin/websocket`）：
 
 ```bash
-# 错：https://... → {"error":{"code":"INVALID_CHANNEL_SETTING","message":"long_connection_url 必须是 ws(s) URL"}}
-# 错：https://qyapi.weixin.qq.com/cgi-bin/websocket → 同上（400）
+# 错：https://... / http://... → 400
+# {"error":{"code":"INVALID_URL","message":"long_connection_url 必须是 ws/wss URL"}}
 # 对：wss://openws.work.weixin.qq.com（真实部署）/ ws://127.0.0.1:8092/ws（协议级 Mock）
 ```
+
+口径说明（前端对齐）：**键白名单/类型/范围** 错误 → 400 `INVALID_CHANNEL_SETTING`；
+**端点 scheme 不符 / URL 内嵌凭据 / 指向链路本地或云元数据地址** → 400 `INVALID_URL`，
+消息首段即出错的设置键名（如 `long_connection_url`、`outbound_url`）。
 
 留空 = 该 Runtime 不做长连接（仅出站）；`bot_id` + `secret_env` 配齐后才会真正订阅。
 

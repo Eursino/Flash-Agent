@@ -631,8 +631,10 @@ def mcp_payload(server: McpServer, *, include_tools: bool = True) -> dict[str, A
 def validate_channel_settings(channel_type: str, settings: dict[str, Any] | None) -> dict[str, Any]:
     """Channel 设置校验入口（契约见 ``shared.protocols.channel_schema``）。
 
-    未知键仍返回 400 ``INVALID_CHANNEL_SETTING``（前端 DEF-009 验收口径不变）；
-    端点类字段（长连接/出站地址）额外走 SSRF 收敛校验。
+    未知键/类型/范围仍返回 400 ``INVALID_CHANNEL_SETTING``（前端 DEF-009 验收口径不变）；
+    端点类字段（长连接/出站地址）额外走 SSRF 收敛校验，scheme 不符/内嵌凭据/链路本地
+    地址返回 400 ``INVALID_URL``，消息里**指名设置键**（如
+    ``long_connection_url 必须是 ws/wss URL``）——MINOR-02 与部署文档示例同口径。
     """
     try:
         return normalize_channel_settings(

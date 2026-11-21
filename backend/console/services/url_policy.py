@@ -93,14 +93,17 @@ def validate_outbound_url(value: str, field: str) -> str:
     return value.rstrip("/")
 
 
-def validate_channel_endpoint_url(value: str, spec: Any = None) -> str:
+def validate_channel_endpoint_url(value: str, spec: Any = None, key: str | None = None) -> str:
     """Channel 端点 URL（ws/wss/http/https）：host 口径与出站策略一致。
 
     与 Provider Base URL 的区别：真实长连接/出站地址可能需要查询串（如 ``?bot_id=``），
     因此这里**允许 query**，但仍然拒绝 URL 内嵌凭据（凭据只走 ``secret_env``/SecretRef）。
+
+    ``key``：调用方传入的设置键名（如 ``long_connection_url``），用于让 400 消息
+    **指名出错的字段**（MINOR-02：此前固定为笼统的 "channel endpoint"）。
     """
     schemes = tuple(getattr(spec, "schemes", ("http", "https")) or ("http", "https"))
-    field = "channel endpoint"
+    field = key or "channel endpoint"
     value = (value or "").strip()
     if len(value) > MAX_URL_LENGTH:
         raise ApiError(400, "URL_TOO_LONG", f"{field} 过长")

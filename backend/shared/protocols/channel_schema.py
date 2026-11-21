@@ -124,7 +124,7 @@ _WECOM: dict[str, SettingSpec] = {
     "long_connection_url": SettingSpec(
         "endpoint", "", "长连接网关地址（ws/wss）；留空表示运行时不做长连接（仅出站）",
         max_length=500, schemes=("ws", "wss"),
-        type_error="long_connection_url 必须是 ws(s) URL",
+        type_error="long_connection_url 必须是 ws/wss URL",
     ),
     "outbound_url": SettingSpec(
         "endpoint", "", "出站发送地址（http/https POST）；留空表示走长连接回帧",
@@ -289,7 +289,7 @@ def _check_range(key: str, spec: SettingSpec, number: float) -> Any:
 
 def _coerce_endpoint(
     key: str, spec: SettingSpec, value: Any,
-    url_validator: Callable[[str, SettingSpec], str] | None,
+    url_validator: Callable[[str, SettingSpec, str], str] | None,
 ) -> str:
     text = str(value).strip()
     if spec.max_length is not None and len(text) > spec.max_length:
@@ -297,7 +297,9 @@ def _coerce_endpoint(
     if not text:
         return ""
     if url_validator is not None:
-        return url_validator(text, spec)
+        # MINOR-02：把设置键名一并交给校验器，400 消息才能指名是哪个字段
+        # （此前只能报笼统的 "channel endpoint 必须是 …"，与部署文档示例不一致）。
+        return url_validator(text, spec, key)
     try:
         parsed = urlparse(text)
     except ValueError as exc:
@@ -315,7 +317,7 @@ def normalize_channel_settings(
     channel_type: str,
     settings: dict[str, Any] | None,
     *,
-    url_validator: Callable[[str, SettingSpec], str] | None = None,
+    url_validator: Callable[[str, SettingSpec, str], str] | None = None,
 ) -> dict[str, Any]:
     """按通道类型白名单校验并规范化设置；未知键抛 ``INVALID_CHANNEL_SETTING``。"""
     specs = CHANNEL_SETTINGS.get(channel_type)
