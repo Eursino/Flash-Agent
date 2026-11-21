@@ -73,6 +73,9 @@ class ControlPlane:
         self.hub = hub
         self._inflight: dict[str, asyncio.Task] = {}
         self._attempts: dict[str, int] = {}
+        #: DEF-006：ACK/失败结果**落库失败**时，把终态挂在这里，由下一次 tick 重试落库，
+        #: 避免 test run 因为一次写锁失败而长时间停在 running（in_flight_tasks 也跟着错）。
+        self._pending_test_failures: dict[str, tuple[str, str]] = {}
         self._stop_event = asyncio.Event()
         self._runner: asyncio.Task | None = None
         self.tick_count = 0
@@ -236,11 +239,20 @@ class ControlPlane:
                 operation_service.mark_reconcile_required(
                     db, operation, "重试次数耗尽，需人工对账"
                 )
-        for test_run in db.query(TestRun).filter(TestRun.status == "running").all():
-            reference = _parse(test_run.created_at)
-            limit = float(test_service.request_payload(test_run).get("timeout_seconds", 40))
-            if reference and reference < _now() - timedelta(seconds=limit * 2 + 10):
-                test_service.mark_timeout(db, test_run, "测试任务超时未返回结果")
+        # DEF-006：截止时间 = 请求超时 + 宽限（不再 2×timeout+10）；queued 同样兜底，
+        # 控制消息落库失败/设备无回报时 in_flight_tasks 能及时回到 0。
+        test_service.sweep_expired(db)
+        self._retry_pending_test_failures(db)
+
+    def _retry_pending_test_failures(self, db: Any) -> None:
+        for run_id, (code, message) in list(self._pending_test_failures.items()):
+            run = db.get(TestRun, run_id)
+            if run is None or run.status in test_service.TEST_TERMINAL:
+                self._pending_test_failures.pop(run_id, None)
+                continue
+            test_service.mark_failed(db, run, message, code)
+            self._pending_test_failures.pop(run_id, None)
+            logger.warning("测试终态延迟落库成功 run=%s code=%s", run_id, code)
 
     def _collect_config_pushes(self, db: Any) -> list[CommandSpec]:
         specs: list[CommandSpec] = []
@@ -425,12 +437,8 @@ class ControlPlane:
             elif spec.kind == "test" and spec.test_run_id:
                 run = db.get(TestRun, spec.test_run_id)
                 if run is not None and not ok:
-                    run.status = "failed"
-                    run.result_json = json.dumps(
-                        {"passed": False, "errors": [message or error_code]}, ensure_ascii=False
-                    )
-                    run.finished_at = test_service.utc_now()
-                    db.add(run)
+                    # DEF-004/006：终态 + metrics.stage 同步，别留 running 僵尸。
+                    test_service.mark_failed(db, run, message or error_code, error_code)
             elif spec.kind == "config" and spec.version_id:
                 if not ok:
                     assignment = config_service.ensure_assignment(db, spec.device_id)
@@ -442,6 +450,13 @@ class ControlPlane:
         except Exception:  # pragma: no cover
             db.rollback()
             logger.exception("apply ack failed key=%s", spec.key)
+            if spec.kind == "test" and spec.test_run_id:
+                # DEF-006：ACK 落库失败（写锁/DB_BUSY）时登记终态，下一次 tick 重试落库，
+                # 而不是让 test run 一直 running 直到超时兜底。
+                self._pending_test_failures[spec.test_run_id] = (
+                    "ack_persist_failed",
+                    "控制消息 ACK 落库失败",
+                )
         finally:
             db.close()
 
@@ -479,5 +494,10 @@ class ControlPlane:
         except Exception:  # pragma: no cover
             db.rollback()
             logger.exception("apply failure failed key=%s", spec.key)
+            if spec.kind == "test" and spec.test_run_id:
+                self._pending_test_failures[spec.test_run_id] = (
+                    "failure_persist_failed",
+                    "测试失败结果落库失败",
+                )
         finally:
             db.close()

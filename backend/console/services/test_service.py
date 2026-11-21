@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import select
@@ -21,6 +21,11 @@ from shared.protocols.tests import (
 )
 
 TEST_TERMINAL = frozenset({"succeeded", "failed", "timed_out", "cancelled"})
+TEST_OPEN = frozenset({"queued", "running"})
+
+#: DEF-006：非终态 TestRun 的授权宽限。控制消息落库失败/设备无回报时，
+#: 截止时间按「请求的 timeout_seconds + 宽限」计算，超过即终态，不再等 2×timeout。
+STALE_GRACE_SECONDS = 10.0
 
 
 def utc_now() -> str:
@@ -134,6 +139,8 @@ def apply_result(db: Session, run: TestRun, payload: dict[str, Any]) -> TestRun:
             metrics[key] = payload[key]
     metrics["level"] = run.level
     metrics["test_session_id"] = request_payload(run).get("test_session_id")
+    # DEF-004：任务终态后 metrics.stage 不能停留在 running（前端/遥测按它判断进行中）。
+    metrics["stage"] = run.status
     run.metrics_json = json.dumps(metrics, ensure_ascii=False)
 
     result = {
@@ -156,17 +163,80 @@ def apply_result(db: Session, run: TestRun, payload: dict[str, Any]) -> TestRun:
     return run
 
 
-def mark_timeout(db: Session, run: TestRun, reason: str = "测试超时") -> TestRun:
-    if run.status in TEST_TERMINAL:
-        return run
-    run.status = "timed_out"
-    run.result_json = json.dumps(
-        {"passed": False, "errors": [reason], "finish_reason": "timeout"}, ensure_ascii=False
-    )
+def _finish(
+    db: Session,
+    run: TestRun,
+    status: str,
+    result: dict[str, Any],
+    error_code: str | None = None,
+) -> TestRun:
+    """统一终态写入：status + metrics.stage + result + finished_at（DEF-004/006）。"""
+    run.status = status
+    metrics = _load(run.metrics_json)
+    metrics["stage"] = status
+    if error_code:
+        metrics["error_code"] = error_code
+    run.metrics_json = json.dumps(metrics, ensure_ascii=False)
+    run.result_json = json.dumps(result, ensure_ascii=False)
     run.finished_at = utc_now()
     db.add(run)
     db.flush()
     return run
+
+
+def mark_timeout(db: Session, run: TestRun, reason: str = "测试超时") -> TestRun:
+    if run.status in TEST_TERMINAL:
+        return run
+    return _finish(
+        db,
+        run,
+        "timed_out",
+        {"passed": False, "errors": [reason], "finish_reason": "timeout"},
+    )
+
+
+def mark_failed(db: Session, run: TestRun, reason: str, error_code: str | None = None) -> TestRun:
+    """控制消息无法落库/被拒绝时立即终态（DEF-006），不留 running 僵尸。"""
+    if run.status in TEST_TERMINAL:
+        return run
+    return _finish(
+        db,
+        run,
+        "failed",
+        {"passed": False, "errors": [reason], "finish_reason": "dispatch_failed"},
+        error_code=error_code,
+    )
+
+
+def _parse_ts(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def sweep_expired(db: Session, *, now: datetime | None = None) -> list[TestRun]:
+    """非终态 TestRun 超过「请求超时 + 宽限」立即终态并清理计数（DEF-006）。
+
+    旧实现只在 ``created_at + 2×timeout + 10`` 后才兜底（L1 要 30s），控制消息落库
+    失败时 test run 会长时间显示 running，``in_flight_tasks`` 也一直是 1。
+    """
+    current = now or datetime.now(timezone.utc)
+    expired: list[TestRun] = []
+    for run in db.query(TestRun).filter(TestRun.status.in_(TEST_OPEN)).all():
+        created = _parse_ts(run.created_at)
+        if created is None:
+            continue
+        limit = float(request_payload(run).get("timeout_seconds", 40))
+        if created + timedelta(seconds=limit + STALE_GRACE_SECONDS) > current:
+            continue
+        expired.append(
+            mark_timeout(db, run, "测试任务超时未返回结果（控制消息/结果未落库）")
+        )
+    return expired
 
 
 def serialize(run: TestRun) -> dict[str, Any]:
