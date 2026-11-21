@@ -9,6 +9,10 @@
 
 读权限 = 对应 ``*_READ``；写权限 = 对应 ``*_WRITE``。这些是全局资源，写操作要求
 全局范围（``require_global``），避免用 runtime scope 绕过配置中心治理。
+
+DEF-015（WC-006）：``/channels/{id}/approvals`` 查询写审批列表、``/channels/{id}/approve``
+批准/拒绝；两者都经 ``CHANNEL_COMMAND`` 下发到归属 Runtime，执行权由 Runtime 的原子
+``claim`` 保证「最多执行一次」。
 """
 
 from __future__ import annotations
@@ -24,6 +28,9 @@ from console.api.responses import ok, page
 from console.api.schemas import (
     ArtifactCreate,
     ArtifactOut,
+    ChannelApprovalOut,
+    ChannelApproveOut,
+    ChannelApproveRequest,
     ChannelCommandOut,
     ChannelCommandRequest,
     ChannelCreate,
@@ -66,11 +73,12 @@ logger = logging.getLogger("flashagent.console")
 
 
 def _audit(request: Request, db, principal, action: str, target_type: str, target_id: str,
-           *, before: Any = None, after: Any = None, outcome: str = "success") -> None:  # noqa: ANN001
+           *, before: Any = None, after: Any = None, outcome: str = "success",
+           detail: dict[str, Any] | None = None) -> None:  # noqa: ANN001
     record_audit(
         db, action=action, target_type=target_type, target_id=target_id, outcome=outcome,
         actor_id=principal.user_id, request_id=request_id(request) or None,
-        ip_address=client_ip(request) or None, before=before, after=after,
+        ip_address=client_ip(request) or None, before=before, after=after, detail=detail,
     )
 
 
@@ -810,3 +818,186 @@ async def channel_send(
                   "chat_type": payload.chat_type})
     return ok(request, {"ok": True, "action": "send", "channel_name": channel.name,
                         "runtime_id": target, **result})
+
+
+# ---------------------------------------------------------------------------
+# 写审批控制面（DEF-015 / WC-006）：列表 + 批准/拒绝
+# ---------------------------------------------------------------------------
+#: 决策结果 → HTTP 语义。``already_executed`` 是幂等重放（未再执行），仍返回 200，
+#: 客户端据 ``status`` 判定；``already_decided``/``in_progress`` 是冲突 → 409。
+_APPROVE_HTTP_STATUS: dict[str, int] = {
+    "executed": 200,
+    "rejected": 200,
+    "already_executed": 200,
+    "already_decided": 409,
+    "in_progress": 409,
+}
+
+_APPROVE_MESSAGES: dict[str, str] = {
+    "executed": "审批通过，任务已执行（只执行一次）",
+    "rejected": "已拒绝该写任务，未执行业务写",
+    "already_executed": "该审批此前已执行，本次未重复执行",
+    "already_decided": "该审批已被决策，本次未改变状态",
+    "in_progress": "该审批正在执行中，本次未重复执行",
+}
+
+#: Runtime 侧失败错误码 → HTTP 语义（``_dispatch_channel_command`` 统一抛 502）。
+_APPROVE_ERROR_STATUS: dict[str, int] = {
+    "APPROVAL_NOT_FOUND": 404,
+    "APPROVAL_RUNNER_UNAVAILABLE": 503,
+}
+
+
+def _approval_items(result: dict[str, Any], status: str | None = None) -> list[dict[str, Any]]:
+    """从 Runtime ``approvals`` 结果取出审批项（``items`` 优先，兼容旧的 ``pending``）。"""
+    raw = result.get("items")
+    if raw is None:
+        raw = result.get("pending") or []
+    items = [dict(item) for item in raw if isinstance(item, dict)]
+    if status:
+        items = [item for item in items if str(item.get("status") or "") == status]
+    items.reverse()  # 最新在前：Console 先看待办
+    return items
+
+
+def _target_hint(db, channel: Channel, runtime_id: str | None) -> str:  # noqa: ANN001
+    """审计用 Runtime 目标（解析失败时不改变主错误响应）。"""
+    try:
+        return _resolve_channel_runtime(db, runtime_id, channel)
+    except ApiError:
+        return runtime_id or channel.runtime_id or ""
+
+
+@router.get("/channels/{channel_id}/approvals", response_model=PageEnvelope[ChannelApprovalOut],
+            summary="写审批列表（WC-006：pending/approved/rejected/executed）")
+async def channel_approvals(
+    channel_id: str, request: Request, db: DbSession, principal: PrincipalDep,
+    status: str | None = Query(
+        default=None, pattern="^(pending|approved|rejected|executed)$",
+        description="按派生状态过滤（executed 优先于 approved）",
+    ),
+    page_no: int = Query(1, alias="page", ge=1),
+    page_size: int = Query(50, ge=1, le=100),
+    runtime_id: str | None = Query(default=None, description="指定 Runtime（默认取通道归属实例）"),
+):
+    """列出该通道的写审批项（含已决策/已执行，便于确认最终执行状态）。
+
+    ``write_approval_required=false`` 时 Runtime 不会产生审批项，这里返回空列表 —— 不改
+    变免审批通道的既有行为（fail-closed 语义也不受影响：审批项只看 Runtime 侧真实状态）。
+    """
+    principal.require(Permission.CHANNELS_READ)
+    channel = db.get(Channel, channel_id)
+    if channel is None:
+        raise ApiError(404, "CHANNEL_NOT_FOUND", "Channel 不存在")
+    _target, result = await _dispatch_channel_command(
+        request, db, channel, "approvals", {}, runtime_id=runtime_id
+    )
+    items = _approval_items(result, status)
+    total = len(items)
+    window = items[(page_no - 1) * page_size: page_no * page_size]
+    return page(request, window, total=total, page_no=page_no, page_size=page_size)
+
+
+@router.post("/channels/{channel_id}/approve", response_model=DataEnvelope[ChannelApproveOut],
+             summary="批准/拒绝写任务（WC-006：审批后只执行一次，返回最终状态）",
+             responses={
+                 404: {"description": "APPROVAL_NOT_FOUND（审批 id 不存在/不属于该通道）"},
+                 409: {"description": "ALREADY_DECIDED / APPROVAL_IN_PROGRESS"},
+                 503: {"description": "APPROVAL_RUNNER_UNAVAILABLE / CHANNEL_RUNTIME_OFFLINE"},
+             })
+async def channel_approve(
+    channel_id: str, payload: ChannelApproveRequest, request: Request, db: DbSession,
+    principal: PrincipalDep,
+    runtime_id: str | None = Query(default=None, description="指定 Runtime（默认取通道归属实例）"),
+):
+    """批准（``approved=true``）或拒绝（``approved=false``）一条写审批。
+
+    安全/一致性约束：
+    - 需要 ``channels:write`` **且全局范围**，POST 由中间件强制 CSRF（double-submit）；
+    - ``decided_by`` 一律取**当前登录用户名**，body 里的同名参数不采信（防冒名）；
+    - 执行权由 Runtime 的原子 ``claim`` 保证：并发/重复批准最多执行一次，重放返回
+      ``already_executed``（200，不重复执行），已决策项返回 409 ``ALREADY_DECIDED``；
+    - 审批 id 不存在 → 404 ``APPROVAL_NOT_FOUND``（不泄漏其它通道的审批）。
+    """
+    principal.require_global(Permission.CHANNELS_WRITE)
+    channel = db.get(Channel, channel_id)
+    if channel is None:
+        raise ApiError(404, "CHANNEL_NOT_FOUND", "Channel 不存在")
+
+    decided_by = principal.username
+    try:
+        target, command_result = await _dispatch_channel_command(
+            request, db, channel, "approve",
+            {
+                "approval_id": payload.approval_id,
+                "approved": bool(payload.approved),
+                "decided_by": decided_by,
+            },
+            runtime_id=runtime_id, timeout_seconds=payload.timeout_seconds,
+        )
+    except ApiError as exc:
+        mapped = _APPROVE_ERROR_STATUS.get(exc.code)
+        if mapped is None:
+            raise
+        # 失败也要留痕：请求以异常结束时依赖层会 rollback，审计必须显式提交。
+        _audit(request, db, principal, "channel.approve", "channel_approval",
+               payload.approval_id, outcome="failure",
+               after={"channel_id": channel.id, "runtime_id": _target_hint(db, channel, runtime_id),
+                      "approved": bool(payload.approved), "error_code": exc.code},
+               detail={"channel_id": channel.id, "approval_id": payload.approval_id,
+                       "approved": bool(payload.approved), "error_code": exc.code,
+                       "decided_by": decided_by})
+        db.commit()
+        raise ApiError(mapped, exc.code, exc.message, details=exc.details) from exc
+
+    outcome = dict(command_result.get("result") or {})
+    approval = outcome.get("item") if isinstance(outcome.get("item"), dict) else None
+    status_value = str(outcome.get("status") or "")
+    http_status = _APPROVE_HTTP_STATUS.get(status_value)
+    if http_status is None:
+        _audit(request, db, principal, "channel.approve", "channel_approval",
+               payload.approval_id, outcome="failure",
+               after={"channel_id": channel.id, "approved": bool(payload.approved),
+                      "error_code": "APPROVAL_DECISION_FAILED"})
+        db.commit()
+        raise ApiError(
+            502, "APPROVAL_DECISION_FAILED",
+            f"Runtime 返回未定义的审批结果: {status_value or '空'}",
+            details={"channel_id": channel.id, "result": outcome},
+        )
+
+    body: dict[str, Any] = {
+        "ok": True,
+        "action": "approve",
+        "approval_id": payload.approval_id,
+        "status": status_value,
+        "executed": status_value == "executed" or bool((approval or {}).get("executed")),
+        "runtime_id": target,
+        "channel_name": channel.name,
+        "approval": approval,
+        "delivery": outcome.get("delivery"),
+        "message": _APPROVE_MESSAGES.get(status_value, ""),
+    }
+    _audit(request, db, principal, "channel.approve", "channel_approval", payload.approval_id,
+           outcome="success" if http_status == 200 else "failure",
+           after={"channel_id": channel.id, "runtime_id": target,
+                  "approved": bool(payload.approved), "status": status_value,
+                  "executed": body["executed"]},
+           detail={"channel_id": channel.id, "approval_id": payload.approval_id,
+                   "approved": bool(payload.approved), "status": status_value,
+                   "executed": body["executed"], "decided_by": decided_by,
+                   "runtime_id": target})
+    if http_status != 200:
+        db.commit()
+        code = "ALREADY_DECIDED" if status_value == "already_decided" else "APPROVAL_IN_PROGRESS"
+        raise ApiError(http_status, code, body["message"], details=body)
+    return ok(request, body)
+
+
+def target_hint(db, channel: Channel, runtime_id: str | None) -> str:  # noqa: ANN001
+    """审计用 Runtime 目标（解析失败时不改变主错误响应）。"""
+    try:
+        return _resolve_channel_runtime(db, runtime_id, channel)
+    except ApiError:
+        return runtime_id or channel.runtime_id or ""
+

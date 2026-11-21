@@ -798,6 +798,63 @@ class ChannelCommandOut(BaseModel):
     connect: dict[str, Any] | None = None
 
 
+# --- DEF-015：企微写审批控制面（WC-006） ---
+class ChannelApprovalOut(BaseModel):
+    """审批项（Runtime ``approvals`` 动作与 Console 列表共用结构）。
+
+    ``status`` 是派生状态：``executed`` 优先于存储状态（存储里已执行项仍记为
+    ``approved``），因此前端/运维可直接按 ``status`` 判定最终执行状态。
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    status: str = Field(description="pending | approved | rejected | executed（executed 优先）")
+    executed: bool = False
+    user_id: str = ""
+    chat_type: str = "single"
+    chat_id: str = ""
+    msg_id: str = ""
+    text: str = ""
+    session_key: str = ""
+    created_at: str | None = None
+    decided_at: str | None = None
+    decided_by: str | None = None
+    result: dict[str, Any] | None = None
+
+
+class ChannelApproveRequest(BaseModel):
+    """批准/拒绝写任务（``approved=false`` 即拒绝）。
+
+    ``decided_by`` 仅为兼容占位：控制面一律以当前登录用户名记录决策人，
+    body 里的值不采信（防止冒名审批）。
+    """
+
+    approval_id: str = Field(min_length=1, max_length=64)
+    approved: bool
+    decided_by: str | None = Field(
+        default=None, max_length=128, description="兼容占位：服务端以当前登录用户名为准"
+    )
+    timeout_seconds: float = Field(default=60.0, ge=1, le=600)
+
+
+class ChannelApproveOut(BaseModel):
+    """审批决策结果：``status`` ∈ executed|rejected|already_executed。"""
+
+    model_config = ConfigDict(extra="allow")
+
+    ok: bool
+    action: str = "approve"
+    approval_id: str
+    status: str
+    executed: bool = False
+    runtime_id: str | None = None
+    channel_name: str = ""
+    approval: ChannelApprovalOut | None = None
+    delivery: dict[str, Any] | None = None
+    message: str | None = None
+
+
 class ChannelSettingSpecOut(BaseModel):
     """单个设置键的类型/默认值/取值范围（前端表单直接对齐）。"""
 

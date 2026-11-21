@@ -373,6 +373,24 @@ def test_approval_payload_exposes_control_plane_fields():
 
 
 @pytest.mark.asyncio
+async def test_write_approval_disabled_keeps_direct_execution(tmp_path):
+    """需求 4：``write_approval_required=false`` 的既有行为不变（不挂起、不产生审批项）。"""
+    calls: list[str] = []
+
+    async def runner(session_key: str, text: str) -> str:
+        calls.append(text)
+        return "工单已创建：T-002"
+
+    channel = WeComChannel(_config(write_approval_required=False), runner=runner,
+                           state_dir=tmp_path)
+    result = await channel.handle(_msg(msg_id="write-x1", text="帮我创建一张工单"))
+    assert result.status == "replied"
+    assert result.approval_id is None
+    assert calls == ["帮我创建一张工单"]
+    assert channel.approvals.snapshot() == []
+
+
+@pytest.mark.asyncio
 async def test_approval_decision_semantics_are_truthful(tmp_path):
     """pending→approve→只执行一次→重复 approve；已决策项的相反决策不得谎报成功。"""
     calls: list[str] = []
