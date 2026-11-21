@@ -1,9 +1,12 @@
 """导出 Console OpenAPI 契约（前端据此生成类型，需求 §7.2/§12）。
 
-用法：
+用法（在 backend/flash-agent-backend 下执行；``--output`` 相对当前工作目录）：
     python scripts/export_openapi.py \
-        --output ../docs/contracts/openapi.json \
+        --output ../../docs/contracts/openapi.json \
         --repo-output docs/contracts/openapi.json
+
+注意：项目级契约在项目根 ``docs/contracts/openapi.json``（前端据此对齐），即相对本仓库
+根目录的 ``../../docs/contracts/openapi.json``。
 """
 
 from __future__ import annotations

@@ -68,11 +68,15 @@ BotSecret 只从 `secret_env` 指定环境变量读取（SecretRef 注入点）�
 
 1. 新增 `GET /api/v1/channels/settings-schema` 响应体，整份契约同时以
    `x-channel-settings-contract` 内联进 OpenAPI 文档（无需起服务即可拿到键表）。
+2. 重新导出项目级契约 `docs/contracts/openapi.json`（79 paths，含 5 个通道端点与
+   `x-channel-settings-contract`），前端可直接据此对齐；同时修正 `scripts/export_openapi.py`
+   文档中的输出路径（项目根为 `../../docs/contracts/openapi.json`）。
 2. `reconnect_max_seconds` 范围由 `1~300` 收紧为 **`1~30`**（需求 WC-002 硬上限）；
    >30 现在返回 `400 INVALID_CHANNEL_SETTING`。运行期另有 30s 夹紧，历史配置大值也不会突破。
 3. `app_id` / `agent_id` 标记 `deprecated: true`（长连接模式不消费，仅为兼容旧配置保留）。
    白名单与 `WeComConfig` 现在**双向**对齐：非 deprecated 键集合 == 适配器可配键集合。
 4. 未知键行为不变：`400 INVALID_CHANNEL_SETTING`，message `未知设置: ['<key>']`。
+5. 项目级导出契约 `docs/contracts/openapi.json` 已重新生成（79 paths），前端可直接对齐。
 
 ### 3.2 wecom 设置键表（类型 / 默认值 / 范围）
 

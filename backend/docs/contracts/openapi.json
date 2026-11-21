@@ -486,6 +486,186 @@
         "title": "CanaryOut",
         "type": "object"
       },
+      "ChannelCommandOut": {
+        "additionalProperties": true,
+        "description": "通道命令结果（``connect`` / ``test`` / ``send`` / ``state`` 共用信封）。",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "channel_name": {
+            "default": "",
+            "title": "Channel Name",
+            "type": "string"
+          },
+          "channels": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channels"
+          },
+          "connect": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connect"
+          },
+          "delivery": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "runtime_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Id"
+          }
+        },
+        "required": [
+          "ok",
+          "action"
+        ],
+        "title": "ChannelCommandOut",
+        "type": "object"
+      },
+      "ChannelCommandRequest": {
+        "description": "send/test 参数。``chat_type=single`` 需 ``user_id``；``group`` 需 ``chat_id``。",
+        "properties": {
+          "chat_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Id"
+          },
+          "chat_type": {
+            "default": "single",
+            "enum": [
+              "single",
+              "group"
+            ],
+            "title": "Chat Type",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 8000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "timeout_seconds": {
+            "default": 15.0,
+            "maximum": 60.0,
+            "minimum": 1.0,
+            "title": "Timeout Seconds",
+            "type": "number"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "title": "ChannelCommandRequest",
+        "type": "object"
+      },
       "ChannelCreate": {
         "properties": {
           "channel_type": {
@@ -642,6 +822,154 @@
           }
         },
         "title": "ChannelPatch",
+        "type": "object"
+      },
+      "ChannelSettingSpecOut": {
+        "additionalProperties": true,
+        "description": "单个设置键的类型/默认值/取值范围（前端表单直接对齐）。",
+        "properties": {
+          "default": {
+            "title": "Default"
+          },
+          "deprecated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deprecated"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "max_items": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Items"
+          },
+          "max_length": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Length"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "schemes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schemes"
+          },
+          "secret_reference": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret Reference"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "ChannelSettingSpecOut",
+        "type": "object"
+      },
+      "ChannelSettingsSchemaOut": {
+        "description": "``GET /channels/settings-schema``：channel settings 契约权威声明。",
+        "properties": {
+          "channel_types": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ChannelTypeSettingsOut"
+            },
+            "title": "Channel Types",
+            "type": "object"
+          },
+          "unknown_key_behavior": {
+            "additionalProperties": true,
+            "title": "Unknown Key Behavior",
+            "type": "object"
+          }
+        },
+        "required": [
+          "channel_types",
+          "unknown_key_behavior"
+        ],
+        "title": "ChannelSettingsSchemaOut",
+        "type": "object"
+      },
+      "ChannelTypeSettingsOut": {
+        "properties": {
+          "defaults": {
+            "additionalProperties": true,
+            "title": "Defaults",
+            "type": "object"
+          },
+          "keys": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ChannelSettingSpecOut"
+            },
+            "title": "Keys",
+            "type": "object"
+          }
+        },
+        "required": [
+          "keys",
+          "defaults"
+        ],
+        "title": "ChannelTypeSettingsOut",
         "type": "object"
       },
       "ConfigApplyOut": {
@@ -1340,6 +1668,23 @@
         "title": "DataEnvelope[CanaryOut]",
         "type": "object"
       },
+      "DataEnvelope_ChannelCommandOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ChannelCommandOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[ChannelCommandOut]",
+        "type": "object"
+      },
       "DataEnvelope_ChannelOut_": {
         "properties": {
           "data": {
@@ -1355,6 +1700,23 @@
           "request_id"
         ],
         "title": "DataEnvelope[ChannelOut]",
+        "type": "object"
+      },
+      "DataEnvelope_ChannelSettingsSchemaOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ChannelSettingsSchemaOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[ChannelSettingsSchemaOut]",
         "type": "object"
       },
       "DataEnvelope_ConfigApplyOut_": {
@@ -1990,10 +2352,48 @@
       },
       "EffectiveConfigOut": {
         "properties": {
+          "applied_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied Sha256"
+          },
+          "applied_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied Version Id"
+          },
           "body": {
             "additionalProperties": true,
             "title": "Body",
             "type": "object"
+          },
+          "desired_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desired Version Id"
+          },
+          "in_sync": {
+            "default": false,
+            "title": "In Sync",
+            "type": "boolean"
           },
           "layers": {
             "items": {
@@ -2008,6 +2408,11 @@
           },
           "sha256": {
             "title": "Sha256",
+            "type": "string"
+          },
+          "source": {
+            "default": "desired",
+            "title": "Source",
             "type": "string"
           }
         },
@@ -5867,6 +6272,436 @@
         ]
       }
     },
+    "/api/v1/channels/settings-schema": {
+      "get": {
+        "description": "channel settings 的**契约权威声明**（DEF-009）。\n\n每个通道类型的每个键都给出 ``type`` / ``default`` / 取值范围 / 说明；\n未知键仍然是 400 ``INVALID_CHANNEL_SETTING``（见 ``unknown_key_behavior``）。\n\n同一份契约以 ``x-channel-settings-contract`` 内联进 OpenAPI 文档，前端代码生成\n无需先起服务即可拿到完整键表（键名/类型/默认值/范围）。",
+        "operationId": "channel_settings_schema_api_v1_channels_settings_schema_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_ChannelSettingsSchemaOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Channel 设置契约（类型/默认值/取值范围；前端据此对齐）",
+        "tags": [
+          "resources"
+        ],
+        "x-channel-settings-contract": {
+          "channel_types": {
+            "cli": {
+              "defaults": {
+                "ack_message": "",
+                "max_segment_chars": 1200
+              },
+              "keys": {
+                "ack_message": {
+                  "default": "",
+                  "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+                  "max_length": 200,
+                  "schema": {
+                    "default": "",
+                    "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "type": "string"
+                },
+                "max_segment_chars": {
+                  "default": 1200,
+                  "description": "单条回复最大字符数，超出按此分段（WC-005）",
+                  "maximum": 4096,
+                  "minimum": 100,
+                  "schema": {
+                    "default": 1200,
+                    "description": "单条回复最大字符数，超出按此分段（WC-005）",
+                    "maximum": 4096,
+                    "minimum": 100,
+                    "type": "integer"
+                  },
+                  "type": "integer"
+                }
+              }
+            },
+            "other": {
+              "defaults": {
+                "ack_message": "",
+                "allowed_users": [],
+                "max_segment_chars": 1200,
+                "require_mention": true
+              },
+              "keys": {
+                "ack_message": {
+                  "default": "",
+                  "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+                  "max_length": 200,
+                  "schema": {
+                    "default": "",
+                    "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "type": "string"
+                },
+                "allowed_users": {
+                  "default": [],
+                  "description": "允许触发的企微 userid 白名单；空表示不限制用户",
+                  "max_items": 500,
+                  "schema": {
+                    "default": [],
+                    "description": "允许触发的企微 userid 白名单；空表示不限制用户",
+                    "items": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 500,
+                    "type": "array"
+                  },
+                  "type": "string_list"
+                },
+                "max_segment_chars": {
+                  "default": 1200,
+                  "description": "单条回复最大字符数，超出按此分段（WC-005）",
+                  "maximum": 4096,
+                  "minimum": 100,
+                  "schema": {
+                    "default": 1200,
+                    "description": "单条回复最大字符数，超出按此分段（WC-005）",
+                    "maximum": 4096,
+                    "minimum": 100,
+                    "type": "integer"
+                  },
+                  "type": "integer"
+                },
+                "require_mention": {
+                  "default": true,
+                  "description": "群聊必须 @机器人 才响应",
+                  "schema": {
+                    "default": true,
+                    "description": "群聊必须 @机器人 才响应",
+                    "type": "boolean"
+                  },
+                  "type": "boolean"
+                }
+              }
+            },
+            "web": {
+              "defaults": {
+                "ack_message": "",
+                "allowed_users": [],
+                "max_segment_chars": 1200,
+                "require_mention": true
+              },
+              "keys": {
+                "ack_message": {
+                  "default": "",
+                  "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+                  "max_length": 200,
+                  "schema": {
+                    "default": "",
+                    "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "type": "string"
+                },
+                "allowed_users": {
+                  "default": [],
+                  "description": "允许触发的企微 userid 白名单；空表示不限制用户",
+                  "max_items": 500,
+                  "schema": {
+                    "default": [],
+                    "description": "允许触发的企微 userid 白名单；空表示不限制用户",
+                    "items": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 500,
+                    "type": "array"
+                  },
+                  "type": "string_list"
+                },
+                "max_segment_chars": {
+                  "default": 1200,
+                  "description": "单条回复最大字符数，超出按此分段（WC-005）",
+                  "maximum": 4096,
+                  "minimum": 100,
+                  "schema": {
+                    "default": 1200,
+                    "description": "单条回复最大字符数，超出按此分段（WC-005）",
+                    "maximum": 4096,
+                    "minimum": 100,
+                    "type": "integer"
+                  },
+                  "type": "integer"
+                },
+                "require_mention": {
+                  "default": true,
+                  "description": "群聊必须 @机器人 才响应",
+                  "schema": {
+                    "default": true,
+                    "description": "群聊必须 @机器人 才响应",
+                    "type": "boolean"
+                  },
+                  "type": "boolean"
+                }
+              }
+            },
+            "wecom": {
+              "defaults": {
+                "ack_message": "",
+                "agent_id": "",
+                "allowed_groups": [],
+                "allowed_users": [],
+                "app_id": "",
+                "bot_id": "",
+                "dedupe_ttl_seconds": 300,
+                "heartbeat_seconds": 15.0,
+                "long_connection_url": "",
+                "max_segment_chars": 1200,
+                "outbound_url": "",
+                "reconnect_max_seconds": 30.0,
+                "require_mention": true,
+                "secret_env": "FA_WECOM_BOT_SECRET",
+                "write_approval_required": true
+              },
+              "keys": {
+                "ack_message": {
+                  "default": "",
+                  "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+                  "max_length": 200,
+                  "schema": {
+                    "default": "",
+                    "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "type": "string"
+                },
+                "agent_id": {
+                  "default": "",
+                  "deprecated": true,
+                  "description": "企微应用 AgentId（历史字段，长连接模式不消费；保留仅为兼容旧配置）",
+                  "max_length": 128,
+                  "schema": {
+                    "default": "",
+                    "deprecated": true,
+                    "description": "企微应用 AgentId（历史字段，长连接模式不消费；保留仅为兼容旧配置）",
+                    "maxLength": 128,
+                    "type": "string"
+                  },
+                  "type": "string"
+                },
+                "allowed_groups": {
+                  "default": [],
+                  "description": "允许触发的群 chat_id 白名单；空表示不限制群",
+                  "max_items": 500,
+                  "schema": {
+                    "default": [],
+                    "description": "允许触发的群 chat_id 白名单；空表示不限制群",
+                    "items": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 500,
+                    "type": "array"
+                  },
+                  "type": "string_list"
+                },
+                "allowed_users": {
+                  "default": [],
+                  "description": "允许触发的企微 userid 白名单；空表示不限制用户",
+                  "max_items": 500,
+                  "schema": {
+                    "default": [],
+                    "description": "允许触发的企微 userid 白名单；空表示不限制用户",
+                    "items": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 500,
+                    "type": "array"
+                  },
+                  "type": "string_list"
+                },
+                "app_id": {
+                  "default": "",
+                  "deprecated": true,
+                  "description": "企微应用 ID（历史字段，长连接模式不消费；保留仅为兼容旧配置）",
+                  "max_length": 128,
+                  "schema": {
+                    "default": "",
+                    "deprecated": true,
+                    "description": "企微应用 ID（历史字段，长连接模式不消费；保留仅为兼容旧配置）",
+                    "maxLength": 128,
+                    "type": "string"
+                  },
+                  "type": "string"
+                },
+                "bot_id": {
+                  "default": "",
+                  "description": "企微智能机器人 BotID（长连接身份，非密钥）",
+                  "max_length": 128,
+                  "schema": {
+                    "default": "",
+                    "description": "企微智能机器人 BotID（长连接身份，非密钥）",
+                    "maxLength": 128,
+                    "type": "string",
+                    "x-labels": {
+                      "title": "机器人 ID"
+                    }
+                  },
+                  "type": "string"
+                },
+                "dedupe_ttl_seconds": {
+                  "default": 300,
+                  "description": "msg_id 去重窗口（秒），断线补发不重复响应（WC-002）",
+                  "maximum": 86400,
+                  "minimum": 30,
+                  "schema": {
+                    "default": 300,
+                    "description": "msg_id 去重窗口（秒），断线补发不重复响应（WC-002）",
+                    "maximum": 86400,
+                    "minimum": 30,
+                    "type": "integer"
+                  },
+                  "type": "integer"
+                },
+                "heartbeat_seconds": {
+                  "default": 15.0,
+                  "description": "长连接心跳间隔（秒）",
+                  "maximum": 120,
+                  "minimum": 5,
+                  "schema": {
+                    "default": 15.0,
+                    "description": "长连接心跳间隔（秒）",
+                    "maximum": 120,
+                    "minimum": 5,
+                    "type": "number"
+                  },
+                  "type": "number"
+                },
+                "long_connection_url": {
+                  "default": "",
+                  "description": "长连接网关地址（ws/wss）；留空表示运行时不做长连接（仅出站）",
+                  "max_length": 500,
+                  "schema": {
+                    "default": "",
+                    "description": "长连接网关地址（ws/wss）；留空表示运行时不做长连接（仅出站）",
+                    "format": "uri",
+                    "type": "string",
+                    "x-allowed-schemes": [
+                      "ws",
+                      "wss"
+                    ]
+                  },
+                  "schemes": [
+                    "ws",
+                    "wss"
+                  ],
+                  "type": "endpoint"
+                },
+                "max_segment_chars": {
+                  "default": 1200,
+                  "description": "单条回复最大字符数，超出按此分段（WC-005）",
+                  "maximum": 4096,
+                  "minimum": 100,
+                  "schema": {
+                    "default": 1200,
+                    "description": "单条回复最大字符数，超出按此分段（WC-005）",
+                    "maximum": 4096,
+                    "minimum": 100,
+                    "type": "integer"
+                  },
+                  "type": "integer"
+                },
+                "outbound_url": {
+                  "default": "",
+                  "description": "出站发送地址（http/https POST）；留空表示走长连接回帧",
+                  "max_length": 500,
+                  "schema": {
+                    "default": "",
+                    "description": "出站发送地址（http/https POST）；留空表示走长连接回帧",
+                    "format": "uri",
+                    "type": "string",
+                    "x-allowed-schemes": [
+                      "http",
+                      "https"
+                    ]
+                  },
+                  "schemes": [
+                    "http",
+                    "https"
+                  ],
+                  "type": "endpoint"
+                },
+                "reconnect_max_seconds": {
+                  "default": 30.0,
+                  "description": "断线重连指数退避上限（秒，硬上限 30）",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "schema": {
+                    "default": 30.0,
+                    "description": "断线重连指数退避上限（秒，硬上限 30）",
+                    "maximum": 30,
+                    "minimum": 1,
+                    "type": "number"
+                  },
+                  "type": "number"
+                },
+                "require_mention": {
+                  "default": true,
+                  "description": "群聊必须 @机器人 才响应",
+                  "schema": {
+                    "default": true,
+                    "description": "群聊必须 @机器人 才响应",
+                    "type": "boolean"
+                  },
+                  "type": "boolean"
+                },
+                "secret_env": {
+                  "default": "FA_WECOM_BOT_SECRET",
+                  "description": "BotSecret 所在环境变量名（SecretRef 注入点）；留空表示不注入凭据（仅限 Mock）",
+                  "max_length": 64,
+                  "schema": {
+                    "default": "FA_WECOM_BOT_SECRET",
+                    "description": "BotSecret 所在环境变量名（SecretRef 注入点）；留空表示不注入凭据（仅限 Mock）",
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "secret_reference": true,
+                  "type": "string"
+                },
+                "write_approval_required": {
+                  "default": true,
+                  "description": "写类任务需人工审批后才执行（WC-006）",
+                  "schema": {
+                    "default": true,
+                    "description": "写类任务需人工审批后才执行（WC-006）",
+                    "type": "boolean"
+                  },
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "unknown_key_behavior": {
+            "code": "INVALID_CHANNEL_SETTING",
+            "message": "未知设置: ['<key>']",
+            "status": 400
+          }
+        }
+      }
+    },
     "/api/v1/channels/{channel_id}": {
       "delete": {
         "operationId": "delete_channel_api_v1_channels__channel_id__delete",
@@ -5987,6 +6822,284 @@
           }
         },
         "summary": "更新 Channel 配置",
+        "tags": [
+          "resources"
+        ]
+      }
+    },
+    "/api/v1/channels/{channel_id}/connect": {
+      "post": {
+        "operationId": "channel_connect_api_v1_channels__channel_id__connect_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "title": "Channel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "runtime_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Runtime Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ChannelCommandRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_ChannelCommandOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "建立/确认通道长连接",
+        "tags": [
+          "resources"
+        ]
+      }
+    },
+    "/api/v1/channels/{channel_id}/send": {
+      "post": {
+        "operationId": "channel_send_api_v1_channels__channel_id__send_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "title": "Channel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "runtime_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Runtime Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelCommandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_ChannelCommandOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "通道出站发送（按 max_segment_chars 分段）",
+        "tags": [
+          "resources"
+        ]
+      }
+    },
+    "/api/v1/channels/{channel_id}/status": {
+      "get": {
+        "operationId": "channel_status_api_v1_channels__channel_id__status_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "title": "Channel Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "指定 Runtime（默认取在线实例）",
+            "in": "query",
+            "name": "runtime_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "指定 Runtime（默认取在线实例）",
+              "title": "Runtime Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_ChannelCommandOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "通道运行态（长连接/心跳/重连/去重计数）",
+        "tags": [
+          "resources"
+        ]
+      }
+    },
+    "/api/v1/channels/{channel_id}/test": {
+      "post": {
+        "operationId": "channel_test_api_v1_channels__channel_id__test_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "title": "Channel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "runtime_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Runtime Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ChannelCommandRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_ChannelCommandOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "通道连通性自测（连接 + 投递测试消息）",
         "tags": [
           "resources"
         ]
