@@ -1,0 +1,14 @@
+# 生产包无 MSW 独立复扫（frontend_reviewer / t_83fa8e4b）
+# 2026-11-21T19:57:26Z
+
+$ ls dist/assets/*.js | wc -l
+50
+$ find dist -name '*mockServiceWorker*' | wc -l
+0
+$ grep -ril 'mockserviceworker' dist | wc -l
+0
+$ grep -ril '\bmsw\b' dist | wc -l
+0
+
+构建时间戳（dist/index.html）
+-rw-r--r-- 1 hermes hermes 633 2026-11-21 19:51:34.708661268 +0000 dist/index.html

@@ -1,0 +1,68 @@
+/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+WARNI [flashagent.console.db.fsguard] 存储类型守卫已关闭（FA_DB_FS_GUARD_ENABLED=0）：跳过网络文件系统检测，热库路径=sqlite:////opt/data/profiles/frontend_reviewer/cache/scratch/def015/console_probe.db；Console 热库必须位于本地盘（docs/deployment/02_console.md §4（SQLite 持久卷）/ docs/deployment/08_operations.md §2.5）
+PASS 未认证 GET approvals → 401 :: {"http": 401}
+PASS viewer(channels:read) GET 200 + 5 条 pending :: {"http": 200, "total": 5}
+PASS 平铺分页信封 keys :: {"keys": ["items", "page", "page_size", "request_id", "total"]}
+PASS wire 字段集 == approval_payload（无 claimed/failed_error/channel_id） :: {"sample": ["chat_id", "chat_type", "created_at", "decided_at", "decided_by", "executed", "id", "msg_id", "result", "session_key", "status", "text", "user_id"]}
+PASS reverse：最新在前 :: {"order": ["cb5d1f7f-8b5b-4926-9f30-5a8db9a57946", "5beecfdf-db57-4094-9f30-067f375cf6d3", "4cff23b9-f52a-4447-96d8-e2871b9cb553", "a9d2a845-f4f9-40f2-8380-55625f990e34", "0857f4e4-5bf6-40f0-9e68-bd1a0e3a999d"]}
+PASS 单聊 chat_id 为空串（前端需兜底 user_id） :: {"single": {"user_id": "ZhuJun", "chat_id": "", "chat_type": "single"}}
+PASS 群聊 chat_id 保留 :: {"group": "probe-group-1"}
+PASS tester 无 channels:read → 403 「缺少权限: channels:read」 :: {"http": 403, "body": {"code": "FORBIDDEN", "message": "缺少权限: channels:read", "details": {}}}
+PASS scopeadmin(runtime 作用域 system_admin) GET 200（channels:read 范围无关） :: {"http": 200}
+PASS scopeadmin POST → 403 「需要全局范围权限: channels:write」（UI 只读降级依据） :: {"http": 403, "body": {"code": "FORBIDDEN", "message": "需要全局范围权限: channels:write", "details": {}}}
+PASS scopeadmin 被拒后审批仍 pending（未越权执行） :: {"id": "0857f4e4-5bf6-40f0-9e68-bd1a0e3a999d"}
+PASS Query 边界 status pattern → 400 VALIDATION_ERROR :: {"q": "status=bogus", "http": 400, "code": "VALIDATION_ERROR", "fields": [{"loc": ["query", "status"], "type": "string_pattern_mismatch", "msg": "String should match pattern '^(pending|approved|rejected|executed|failed)$'"}]}
+PASS Query 边界 page ge=1 → 400 VALIDATION_ERROR :: {"q": "page=0", "http": 400, "code": "VALIDATION_ERROR", "fields": [{"loc": ["query", "page"], "type": "greater_than_equal", "msg": "Input should be greater than or equal to 1"}]}
+PASS Query 边界 page_size ge=1 → 400 VALIDATION_ERROR :: {"q": "page_size=0", "http": 400, "code": "VALIDATION_ERROR", "fields": [{"loc": ["query", "page_size"], "type": "greater_than_equal", "msg": "Input should be greater than or equal to 1"}]}
+PASS Query 边界 page_size le=100 → 400 VALIDATION_ERROR :: {"q": "page_size=101", "http": 400, "code": "VALIDATION_ERROR", "fields": [{"loc": ["query", "page_size"], "type": "less_than_equal", "msg": "Input should be less than or equal to 100"}]}
+PASS Query 边界 page int → 400 VALIDATION_ERROR :: {"q": "page=abc", "http": 400, "code": "VALIDATION_ERROR", "fields": [{"loc": ["query", "page"], "type": "int_parsing", "msg": "Input should be a valid integer, unable to parse string as an integer"}]}
+PASS page_size=100（契约上限）→ 200 :: {"http": 200}
+PASS 默认 page_size=50 :: {"page_size": 50}
+PASS 分页窗口 page=2&page_size=2 → 第 3/4 条（先过滤后分页） :: {"ids": ["4cff23b9-f52a-4447-96d8-e2871b9cb553", "a9d2a845-f4f9-40f2-8380-55625f990e34"]}
+PASS status=pending 过滤 5 条 :: {"total": 5}
+PASS status=executed 过滤当前 0 条 :: {"total": 0}
+PASS 未知通道 → 404 CHANNEL_NOT_FOUND :: {"http": 404, "code": "CHANNEL_NOT_FOUND"}
+PASS runtime_id 不存在 → 404 RUNTIME_NOT_FOUND :: {"http": 404, "code": "RUNTIME_NOT_FOUND"}
+PASS runtime_id 与归属不符 → 409 CHANNEL_RUNTIME_MISMATCH :: {"http": 409, "code": "CHANNEL_RUNTIME_MISMATCH"}
+PASS 离线 Runtime → 503 CHANNEL_RUNTIME_OFFLINE + 文案 :: {"http": 503, "body": {"code": "CHANNEL_RUNTIME_OFFLINE", "message": "Runtime rt-offline 控制连接不可用，无法下发通道命令", "details": {}}}
+PASS write_approval_required=false → 200 空列表（行为不变） :: {"body": 0}
+PASS 批准 pending → 200 executed（信封 data/request_id） :: {"http": 200, "status": "executed", "keys": ["data", "request_id"]}
+PASS decided_by 取登录用户名（body impostor 不采信） :: {"decided_by": "admin"}
+PASS message 文案 == 后端 _APPROVE_MESSAGES :: {"message": "审批通过，任务已执行（只执行一次）"}
+PASS runner 恰好执行一次 :: {"before": 0, "after": 1}
+PASS 重复批准 → 200 already_executed（不重复执行） :: {"http": 200, "status": "already_executed"}
+PASS 拒绝 pending → 200 rejected + executed=false + result null :: {"http": 200, "status": "rejected"}
+PASS 再拒绝 → 409 ALREADY_DECIDED + details.status :: {"http": 409, "code": "ALREADY_DECIDED", "details": {"ok": true, "action": "approve", "approval_id": "a9d2a845-f4f9-40f2-8380-55625f990e34", "status": "already_decided", "executed": false, "runtime_id": "rt-main", "channel_name": "ch-main", "approval": {"id": "a9d2a845-f4f9-40f2-8380-55625f990e34", "status": "rejected", "executed": false, "user_id": "ZhuJun", "chat_type": "single", "chat_id": "", 
+PASS 已拒绝再批准 → 409 ALREADY_DECIDED（终态不可翻转） :: {"http": 409, "code": "ALREADY_DECIDED"}
+PASS 未知 approval_id → 404 APPROVAL_NOT_FOUND（message=通道命令失败） :: {"http": 404, "body": {"code": "APPROVAL_NOT_FOUND", "message": "通道命令失败", "details": {"runtime_id": "rt-main", "action": "approve", "result": {"ok": false, "result": {"status": "not_found", "approval_id": "apr-not-exist"}, "error_code": "APPROVAL_NOT_FOUND"}}}}
+PASS 跨通道 approval_id → 404（不泄漏/不越权） :: {"http": 404, "code": "APPROVAL_NOT_FOUND"}
+PASS body 校验 missing → 400 VALIDATION_ERROR :: {"http": 400, "fields": [{"loc": ["body", "approval_id"], "type": "missing", "msg": "Field required"}]}
+PASS body 校验 missing → 400 VALIDATION_ERROR :: {"http": 400, "fields": [{"loc": ["body", "approved"], "type": "missing", "msg": "Field required"}]}
+PASS body 校验 string_too_short → 400 VALIDATION_ERROR :: {"http": 400, "fields": [{"loc": ["body", "approval_id"], "type": "string_too_short", "msg": "String should have at least 1 character"}]}
+PASS body 校验 value_error → 400 VALIDATION_ERROR :: {"http": 400, "fields": [{"loc": ["body", "approval_id"], "type": "value_error", "msg": "Value error, approval_id 不能为空白字符串"}]}
+PASS body 校验 string_too_long → 400 VALIDATION_ERROR :: {"http": 400, "fields": [{"loc": ["body", "approval_id"], "type": "string_too_long", "msg": "String should have at most 64 characters"}]}
+FAIL body 校验 bool_type → 400 VALIDATION_ERROR :: {"http": 200, "fields": []}
+PASS body 校验 greater_than_equal → 400 VALIDATION_ERROR :: {"http": 400, "fields": [{"loc": ["body", "timeout_seconds"], "type": "greater_than_equal", "msg": "Input should be greater than or equal to 1"}]}
+PASS body 校验 less_than_equal → 400 VALIDATION_ERROR :: {"http": 400, "fields": [{"loc": ["body", "timeout_seconds"], "type": "less_than_equal", "msg": "Input should be less than or equal to 600"}]}
+PASS 空白 approval_id 文案逐字（mock 镜像同一文案） :: {"msgs": ["Value error, approval_id 不能为空白字符串"]}
+PASS POST 缺 CSRF token → 拒绝（非 2xx） :: {"http": 403, "code": "CSRF_INVALID"}
+PASS runner 抛错 → 502（COMMAND_REJECTED），不是 200 :: {"http": 502, "code": "COMMAND_REJECTED"}
+PASS 失败后派生状态 failed（列表可见，claim 已释放） :: {"item": {"id": "a810268e-3e2d-436e-a4be-e16f489d93a1", "status": "failed", "executed": false}}
+PASS failed 项拒绝 → 409 ALREADY_DECIDED :: {"http": 409, "code": "ALREADY_DECIDED"}
+PASS 修好后再次批准 → 200 executed（MAJOR-01 可重试） :: {"http": 200, "status": "executed"}
+PASS runner 不可用 → 503 APPROVAL_RUNNER_UNAVAILABLE :: {"http": 503, "code": "APPROVAL_RUNNER_UNAVAILABLE"}
+PASS no_runner 后仍可重试（failed 派生，非 in_progress 死锁） :: {"item": {"id": "a436f153-d58d-4a02-b2e8-c59d701a89c2", "status": "failed"}}
+PASS viewer 决策 → 403 「需要全局范围权限: channels:write」 :: {"http": 403, "body": {"code": "FORBIDDEN", "message": "需要全局范围权限: channels:write", "details": {}}}
+PASS 审计 channel.approve 成功/失败均留痕 :: {"http": 200, "n": 12, "outcomes": ["failure", "success"]}
+PASS Runtime 落盘对账：executed=true / decided_by=admin / status=approved :: {"disk": {"status": "approved", "executed": true, "decided_by": "admin"}}
+
+TOTAL=55 FAILED=1

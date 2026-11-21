@@ -1,0 +1,29 @@
+==== ChannelApprovalOut
+ contract keys : ['chat_id', 'chat_type', 'created_at', 'decided_at', 'decided_by', 'executed', 'id', 'msg_id', 'result', 'session_key', 'status', 'text', 'user_id']
+ generated keys: ['chat_id', 'chat_type', 'created_at', 'decided_at', 'decided_by', 'executed', 'id', 'msg_id', 'result', 'session_key', 'status', 'text', 'user_id']
+ missing in generated: []
+ extra in generated  : []
+ requiredness mismatches: []
+ status type: "pending" | "approved" | "rejected" | "executed" | "failed"
+ contract enum: ['pending', 'approved', 'rejected', 'executed', 'failed']
+==== ChannelApproveRequest
+ contract keys : ['approval_id', 'approved', 'decided_by', 'timeout_seconds']
+ generated keys: ['approval_id', 'approved', 'decided_by', 'timeout_seconds']
+ missing in generated: []
+ extra in generated  : []
+ requiredness mismatches: []
+ status type: N/A
+ contract enum: None
+==== ChannelApproveOut
+ contract keys : ['action', 'approval', 'approval_id', 'channel_name', 'delivery', 'executed', 'message', 'ok', 'runtime_id', 'status']
+ generated keys: ['action', 'approval', 'approval_id', 'channel_name', 'delivery', 'executed', 'message', 'ok', 'runtime_id', 'status']
+ missing in generated: []
+ extra in generated  : []
+ requiredness mismatches: []
+ status type: string
+ contract enum: None
+==== routes
+ generated ops: 107  contract ops: 107
+ missing ops: []
+ extra ops  : []
+ approvals/approve present: True True
