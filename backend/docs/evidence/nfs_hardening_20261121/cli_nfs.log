@@ -1,0 +1,6 @@
+[fsguard] ERROR Console 热库位于网络文件系统 NFS（path=/opt/data/projects/flash-agent，f_type=0x00006969），拒绝启动。
+硬约束：Console 的 SQLite 热库（含 -wal/-shm）必须位于本地持久盘。
+原因：网络盘写延迟（实测 NFS 约 2.8s，本地盘约 0.3s）会击穿写闸预算，导致 write gate timeout → control plane tick 失败 → Console 不健康、L1~L4 全部超时。
+处理：把 FA_DATABASE_URL 指向本地卷（docker 本地卷 / 宿主机本地目录）后重启。文档：docs/deployment/02_console.md §4（SQLite 持久卷）/ docs/deployment/08_operations.md §2.5。
+（备份目标可以是网络盘 —— 在线备份 API 的产物是普通文件；但热库不行。）
+仅排障逃生阀：FA_DB_FS_GUARD_ENABLED=0（启动会留下 WARNING，非本地盘上仍不建议）。

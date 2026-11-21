@@ -1,0 +1,20 @@
+===== entrypoint.log =====
+[entrypoint] 检查热库存储类型（本地盘硬约束）...
+[fsguard] OK 热库路径=/data 文件系统=overlayfs (f_type=0x794c7630)
+[entrypoint] 执行数据库迁移...
+警告：未提供管理员口令，仅执行迁移与角色初始化
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+迁移完成：roles_created=6 admin_created=False admin=None
+[entrypoint] 启动 Console API...
+INFO:     Started server process [7]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:32908 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:32914 - "GET /health HTTP/1.1" 200 OK
