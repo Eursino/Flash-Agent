@@ -559,9 +559,11 @@ def create_channel(payload: ChannelCreate, request: Request, db: DbSession,
     channel = resource_service.create_channel(
         db, name=payload.name, channel_type=payload.channel_type,
         settings=payload.settings, secret_ref_id=payload.secret_ref_id,
+        runtime_id=payload.runtime_id,
     )
     _audit(request, db, principal, "channel.create", "channel", channel.id,
-           after={"name": channel.name, "channel_type": channel.channel_type})
+           after={"name": channel.name, "channel_type": channel.channel_type,
+                  "runtime_id": channel.runtime_id})
     return ok(request, resource_service.channel_payload(channel))
 
 
@@ -622,12 +624,30 @@ def delete_channel(channel_id: str, request: Request, db: DbSession, principal: 
 # ---------------------------------------------------------------------------
 # Channel 运行时（DEF-008）：状态 / 连接 / 测试 / 出站
 # ---------------------------------------------------------------------------
-def _resolve_channel_runtime(db, requested: str | None) -> str:  # noqa: ANN001
-    """选定承接通道命令的 Runtime：显式指定优先，否则取第一个在线 Runtime。"""
+def _resolve_channel_runtime(db, requested: str | None, channel: Channel | None = None) -> str:  # noqa: ANN001
+    """选定承接通道命令的 Runtime。
+
+    优先级：显式 ``?runtime_id=`` > 通道自身的 ``runtime_id`` 归属 > 第一个在线 Runtime。
+    通道已归属时必须下发到归属 Runtime：下发给别的实例不会有这条通道的运行态，
+    命令会以 ``CHANNEL_NOT_FOUND`` 失败（MAJOR-02）。
+    """
     if requested:
         runtime = db.get(Runtime, requested)
         if runtime is None:
             raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
+        if channel is not None and channel.runtime_id and channel.runtime_id != requested:
+            raise ApiError(
+                409, "CHANNEL_RUNTIME_MISMATCH",
+                f"通道归属 Runtime {channel.runtime_id}，与指定的 {requested} 不一致",
+            )
+        return runtime.id
+    if channel is not None and channel.runtime_id:
+        runtime = db.get(Runtime, channel.runtime_id)
+        if runtime is None:
+            raise ApiError(
+                409, "CHANNEL_RUNTIME_NOT_FOUND",
+                f"通道归属的 Runtime {channel.runtime_id} 不存在，请先修正通道归属",
+            )
         return runtime.id
     runtime = (
         db.query(Runtime)
@@ -657,7 +677,7 @@ async def _dispatch_channel_command(
     Runtime 侧（``CHANNEL_COMMAND``）是**同步执行后 ACK**，因此这里拿到的是真实投递/连接
     结果，而不是「已受理」。失败一律结构化返回，绝不假装成功。
     """
-    target = _resolve_channel_runtime(db, runtime_id)
+    target = _resolve_channel_runtime(db, runtime_id, channel)
     hub = getattr(request.app.state, "hub", None)
     if hub is None or not hub.is_online("runtime", target):
         raise ApiError(

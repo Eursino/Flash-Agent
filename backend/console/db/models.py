@@ -423,6 +423,16 @@ class Channel(Base):
     id: Mapped[str] = _text(pk=True)
     name: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     channel_type: Mapped[str] = mapped_column(Text, nullable=False)
+    #: 通道归属的 Runtime（复审 MAJOR-02）：生效配置只下发给归属命中项，
+    #: 避免多 Runtime 用同一个 bot_id 重复建连（企微侧互踢 → 重连风暴）。
+    #: ``NULL`` = 历史未归属（仅由「最早创建的 Runtime」兜底承接，见
+    #: ``config_service.channels_section``）；单 Runtime 部署升级后行为不变。
+    runtime_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey("fa_runtimes.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     settings_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
     secret_ref_id: Mapped[str | None] = mapped_column(
         Text, ForeignKey("fa_secrets.id", ondelete="SET NULL"), nullable=True

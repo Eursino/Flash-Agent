@@ -21,11 +21,19 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
-from console.db.models import Channel, McpServer, Profile, ProfileArtifact, ProviderPreset, Secret
+from console.db.models import (
+    Channel,
+    McpServer,
+    Profile,
+    ProfileArtifact,
+    ProviderPreset,
+    Runtime,
+    Secret,
+)
 from console.services.url_policy import validate_channel_endpoint_url, validate_outbound_url
 from shared.protocols.channel_schema import (
     CHANNEL_SETTINGS,
@@ -34,6 +42,7 @@ from shared.protocols.channel_schema import (
     channel_settings_contract,
     normalize_channel_settings,
 )
+from shared.protocols.config_schema import MAX_CHANNELS
 from shared.protocols.providers import (
     CONTEXT_WINDOW_TOKENS_DEFAULT,
     CONTEXT_WINDOW_TOKENS_RANGE,
@@ -640,14 +649,26 @@ def channel_settings_schema() -> dict[str, Any]:
 
 def create_channel(
     db: Session, *, name: str, channel_type: str, settings: dict[str, Any] | None,
-    secret_ref_id: str | None,
+    secret_ref_id: str | None, runtime_id: str | None = None,
 ) -> Channel:
     if db.scalar(select(Channel).where(Channel.name == name)) is not None:
         raise ApiError(409, "CHANNEL_NAME_TAKEN", "Channel 名称已存在")
+    # MAJOR-03：写入侧与生效配置 Schema（``channels.maxItems``）同源限量。
+    # 只在读取侧限制会让第 17 个通道写库成功、之后整份配置校验失败（CONFIG_FETCH 409），
+    # 把该 Runtime 的所有配置应用/回滚一起卡死。
+    total = db.scalar(select(func.count()).select_from(Channel)) or 0
+    if total >= MAX_CHANNELS:
+        raise ApiError(
+            400, "CHANNEL_LIMIT_EXCEEDED",
+            f"通道数量已达上限 {MAX_CHANNELS}（与生效配置 channels.maxItems 同源）",
+        )
     cleaned = validate_channel_settings(channel_type, settings)
+    scope = _resolve_channel_runtime_scope(db, runtime_id)
+    _assert_bot_id_available(db, channel_type=channel_type, settings=cleaned)
     now = utc_now()
     channel = Channel(
         id=str(uuid.uuid4()), name=name, channel_type=channel_type,
+        runtime_id=scope,
         settings_json=json.dumps(cleaned, ensure_ascii=False),
         secret_ref_id=_require_secret(db, secret_ref_id), created_at=now, updated_at=now,
     )
@@ -660,8 +681,20 @@ def update_channel(db: Session, channel: Channel, **changes: Any) -> Channel:
     channel_type = changes.get("channel_type", channel.channel_type)
     settings = changes.get("settings", json_load(channel.settings_json, {}))
     cleaned = validate_channel_settings(channel_type, settings)
-    channel.name = changes.get("name", channel.name)
+    name = changes.get("name", channel.name)
+    if name != channel.name:
+        clash = db.scalar(select(Channel).where(Channel.name == name, Channel.id != channel.id))
+        if clash is not None:
+            raise ApiError(409, "CHANNEL_NAME_TAKEN", "Channel 名称已存在")
+    runtime_id = channel.runtime_id
+    if "runtime_id" in changes:
+        runtime_id = _resolve_channel_runtime_scope(db, changes.get("runtime_id"))
+    _assert_bot_id_available(
+        db, channel_type=channel_type, settings=cleaned, exclude_id=channel.id
+    )
+    channel.name = name
     channel.channel_type = channel_type
+    channel.runtime_id = runtime_id
     channel.settings_json = json.dumps(cleaned, ensure_ascii=False)
     if "secret_ref_id" in changes:
         channel.secret_ref_id = _require_secret(db, changes["secret_ref_id"])
@@ -674,8 +707,70 @@ def update_channel(db: Session, channel: Channel, **changes: Any) -> Channel:
 def channel_payload(channel: Channel) -> dict[str, Any]:
     return {
         "id": channel.id, "name": channel.name, "channel_type": channel.channel_type,
+        "runtime_id": channel.runtime_id,
         "settings": json_load(channel.settings_json, {}),
         "secret_ref_id": channel.secret_ref_id,
         "secret_configured": bool(channel.secret_ref_id),
         "created_at": channel.created_at, "updated_at": channel.updated_at,
     }
+
+
+def _resolve_channel_runtime_scope(db: Session, runtime_id: str | None) -> str | None:
+    """确定通道归属的 Runtime（MAJOR-02）。
+
+    - 显式指定：必须存在（404），否则 409 会让「写入了却永远收不到配置」无声发生；
+    - 未指定：只有 0 个 Runtime 时留空（开发/测试尚未注册设备）；恰好 1 个时直接归属
+      （单 Runtime 部署行为不回归）；多于 1 个时必须显式指定，避免同一个 bot 被多个
+      Runtime 同时建连（400 ``CHANNEL_RUNTIME_REQUIRED``）。
+    """
+    if runtime_id:
+        runtime = db.get(Runtime, runtime_id)
+        if runtime is None:
+            raise ApiError(404, "RUNTIME_NOT_FOUND", f"Runtime {runtime_id} 不存在")
+        return runtime.id
+    total = db.scalar(select(func.count()).select_from(Runtime)) or 0
+    if total == 0:
+        return None
+    if total == 1:
+        runtime = db.scalars(select(Runtime).order_by(Runtime.created_at, Runtime.id)).first()
+        return runtime.id if runtime is not None else None
+    raise ApiError(
+        400, "CHANNEL_RUNTIME_REQUIRED",
+        "存在多个 Runtime，创建通道必须显式指定 runtime_id（同一 bot_id 只允许一个 Runtime 建连）",
+    )
+
+
+def _wecom_bot_id(channel_type: str, settings: dict[str, Any]) -> str:
+    if channel_type != "wecom":
+        return ""
+    return str(settings.get("bot_id") or "").strip()
+
+
+def _assert_bot_id_available(
+    db: Session,
+    *,
+    channel_type: str,
+    settings: dict[str, Any],
+    exclude_id: str | None = None,
+) -> None:
+    """同一 ``bot_id`` 只允许登记一次（因此只可能被一个 Runtime 建连）。
+
+    企微长连接侧同一个 bot 被两个连接订阅会互相踢线；这里在写入侧直接拒绝，
+    比运行期靠退避重连兜底更可靠（复审 MAJOR-02）。
+    """
+    bot_id = _wecom_bot_id(channel_type, settings)
+    if not bot_id:
+        return
+    rows = db.scalars(select(Channel).where(Channel.channel_type == "wecom")).all()
+    for row in rows:
+        if exclude_id is not None and row.id == exclude_id:
+            continue
+        other = json_load(row.settings_json, {})
+        if str(other.get("bot_id") or "").strip() != bot_id:
+            continue
+        owner = row.runtime_id or "未归属（历史）"
+        raise ApiError(
+            409, "CHANNEL_BOT_CONFLICT",
+            f"bot_id {bot_id} 已被通道 {row.name}（runtime={owner}）占用；"
+            "同一 bot_id 只允许一个 Runtime 建连",
+        )

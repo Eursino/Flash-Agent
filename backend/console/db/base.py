@@ -78,7 +78,9 @@ LOCK_RETRY_TOTAL_SECONDS = 5.0
 #: 从「写闸超时」变成「请求长时间挂起」，正确的解是把热库放本地盘
 #: （启动期由 ``console/db/fsguard.py`` 强制拦截）。
 DEFAULT_WRITE_GATE_TIMEOUT_MS = 6000
-MIN_WRITE_GATE_TIMEOUT_MS = 100
+#: 写闸预算下限与驱动忙等下限（250ms）对齐：预算若可配到 250 以下，单次驱动忙等
+#: （下限 250ms、且不释放 GIL）就会超出预算（复审 MINOR-08）。
+MIN_WRITE_GATE_TIMEOUT_MS = 250
 MAX_WRITE_GATE_TIMEOUT_MS = 600_000
 _WRITE_GATE_WARNED: set[str] = set()
 

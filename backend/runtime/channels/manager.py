@@ -30,7 +30,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from runtime.channels.transports import HttpOutbound, websocket_transport_factory
+from runtime.channels.transports import (
+    HttpOutbound,
+    is_official_gateway,
+    wecom_bot_transport_factory,
+)
 from runtime.channels.wecom import (
     RECONNECT_MAX_CAP_SECONDS,
     InboundMessage,
@@ -38,6 +42,10 @@ from runtime.channels.wecom import (
     WeComConfig,
     WeComLongConnection,
     chunk_message,
+)
+from runtime.channels.wecom_protocol import (
+    DEFAULT_BOT_WS_URL,
+    text_body,
 )
 from runtime.config_store import RuntimeStateStore
 
@@ -53,6 +61,8 @@ STATUS_CONNECTED = "connected"
 STATUS_RECONNECTING = "reconnecting"
 STATUS_CREDENTIAL_MISSING = "credential_missing"
 STATUS_ERROR = "error"
+#: 同 bot_id 有新连接上线，本连接被企微踢下线；不再重连（避免互踢风暴）。
+STATUS_KICKED = "kicked"
 
 
 def utc_now() -> str:
@@ -134,7 +144,14 @@ class ChannelManager:
         return value, None
 
     def _default_transport_factory(self, config: WeComConfig, secret: str | None):
-        return websocket_transport_factory(config.long_connection_url, secret=secret)
+        # MAJOR-01：真实企微智能机器人长连接协议（订阅式 ws 网关）。
+        url = config.long_connection_url or DEFAULT_BOT_WS_URL
+        return wecom_bot_transport_factory(
+            url,
+            bot_id=config.bot_id,
+            secret=secret,
+            heartbeat_seconds=config.heartbeat_seconds,
+        )
 
     def _default_outbound(self, config: WeComConfig, secret: str | None) -> Any:
         if not config.outbound_url:
@@ -211,6 +228,15 @@ class ChannelManager:
             record.status = STATUS_IDLE
             logger.info("channel %s configured without long connection (outbound only)", name)
             return
+        # 指向官方网关却没有密钥：绝不尝试「匿名订阅」，直接按凭据缺失处理（fail-closed）。
+        if is_official_gateway(cfg.long_connection_url) and not secret:
+            record.status = STATUS_CREDENTIAL_MISSING
+            record.last_error = "SECRET_REQUIRED_FOR_REAL_GATEWAY"
+            logger.warning(
+                "channel %s targets official gateway without secret_env=%s secret_ref=%s",
+                name, cfg.secret_env or "-", cfg.secret_ref_name or "-",
+            )
+            return
 
         factory = self._transport_factory_factory(cfg, secret)
         record.connection = WeComLongConnection(
@@ -243,6 +269,15 @@ class ChannelManager:
             if record.stop_requested:
                 break
             record.inbound_handled += frames
+            if connection.kicked:
+                # 同 bot 的新连接把我们踢下线：立即停止，不进入重连（否则互踢成风暴）。
+                record.status = STATUS_KICKED
+                record.last_error = connection.last_error or "disconnected_by_new_connection"
+                logger.warning(
+                    "channel %s kicked by new connection bot_id=%s; not reconnecting",
+                    record.name, record.config.bot_id or "-",
+                )
+                break
             record.last_error = connection.last_error
             if connection.connected:
                 record.status = STATUS_CONNECTED
@@ -302,6 +337,8 @@ class ChannelManager:
             if record.status in {STATUS_CONNECTING, STATUS_RECONNECTING}:
                 record.status = STATUS_CONNECTED
                 record.connected_since = record.connected_since or utc_now()
+            # MINOR-07：链路活着就不该继续展示上一轮的 last_error。
+            record.last_error = None
         return record.status
 
     def _describe(self, record: ChannelRuntime) -> dict[str, Any]:
@@ -313,6 +350,9 @@ class ChannelManager:
             "bot_id": record.config.bot_id,
             "status": status,
             "connected": bool(connection.connected) if connection else False,
+            "protocol": "wecom_aibot_ws",
+            "subscribed": bool(getattr(connection.transport, "subscribed", False))
+                          if connection and connection.transport is not None else False,
             "long_connection": bool(record.config.long_connection_url),
             "outbound": ("http" if record.config.outbound_url else
                          ("ws" if record.config.long_connection_url else "none")),
@@ -423,25 +463,29 @@ class ChannelManager:
             return {"ok": False, "error_code": "USER_ID_REQUIRED"}
         segments = chunk_message(body, max_chars=record.config.max_segment_chars)
         outbound = self._outbound_factory(record.config, record.credential)
+        target_chat = chat_id if chat_type == "group" else user_id
         sent: list[dict[str, Any]] = []
         for index, segment in enumerate(segments):
-            payload = {
-                "type": "outbound",
-                "bot_id": record.config.bot_id,
-                "msg_id": f"out-{record.name}-{utc_now()}-{index}",
-                "chat_type": chat_type,
-                "chat_id": chat_id,
-                "user_id": user_id,
-                "text": segment,
-                "segment_index": index,
-                "segment_count": len(segments),
-                "trace_id": trace_id or None,
-                "at": utc_now(),
-            }
             if outbound is not None:
+                payload = {
+                    "type": "outbound",
+                    "bot_id": record.config.bot_id,
+                    "msg_id": f"out-{record.name}-{utc_now()}-{index}",
+                    "chat_type": chat_type,
+                    "chat_id": chat_id,
+                    "user_id": user_id,
+                    "text": segment,
+                    "segment_index": index,
+                    "segment_count": len(segments),
+                    "trace_id": trace_id or None,
+                    "at": utc_now(),
+                }
                 result = await outbound.send(payload)
             else:
-                result = await self._send_over_connection(record, payload)
+                # 真实协议主动发送：aibot_send_msg + 文本消息体（不需要回调 req_id）。
+                result = await self._send_over_connection(
+                    record, target_chat, text_body(segment)
+                )
             sent.append({"segment_index": index, **result})
             if result.get("status") not in {"sent", "ok"}:
                 break
@@ -459,14 +503,14 @@ class ChannelManager:
         }
 
     async def _send_over_connection(
-        self, record: ChannelRuntime, payload: dict[str, Any]
+        self, record: ChannelRuntime, chatid: str, body: dict[str, Any]
     ) -> dict[str, Any]:
         connection = record.connection
         transport = connection.transport if connection is not None else None
         if transport is None:
             return {"status": "not_connected", "error_code": "CHANNEL_NOT_CONNECTED"}
         try:
-            await transport.send(payload)
+            await transport.send_message(chatid, body)
         except Exception as exc:  # noqa: BLE001
             return {
                 "status": "failed",
@@ -533,7 +577,8 @@ class ChannelManager:
                 trace_id=approval_id,
             )
             result["delivery"] = delivered
-        return {"ok": result.get("status") in {"executed", "rejected", "already_executed"},
+        return {"ok": result.get("status") in
+                    {"executed", "rejected", "already_executed", "already_decided", "in_progress"},
                 "result": result}
 
     # ------------------------------------------------------------------ 入站（测试/离线注入用）

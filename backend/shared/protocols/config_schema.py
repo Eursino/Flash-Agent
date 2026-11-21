@@ -12,6 +12,11 @@ CONFIG_SCHEMA_VERSION = "1.0"
 
 EXECUTION_MODES = ("direct", "fast_tool", "complex")
 
+#: 生效配置里 ``channels`` 的最大条数。写入侧（``create_channel``）必须与本常量同源校验：
+#: 只在读取侧限制会让第 17 个通道写进库、随后整份生效配置校验失败（CONFIG_FETCH 409），
+#: 把该 Runtime 的所有配置应用/回滚一起卡死（复审 MAJOR-03）。
+MAX_CHANNELS = 16
+
 RUNTIME_CONFIG_SCHEMA: dict[str, Any] = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://flash-agent.local/schemas/runtime-config-1.0.json",
@@ -81,7 +86,7 @@ RUNTIME_CONFIG_SCHEMA: dict[str, Any] = {
         # 这里只出现「配置形态」（引用与参数），明文密钥永不进入配置体。
         "channels": {
             "type": "array",
-            "maxItems": 16,
+            "maxItems": MAX_CHANNELS,
             "items": {
                 "type": "object",
                 "additionalProperties": False,

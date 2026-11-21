@@ -76,8 +76,38 @@ def test_head_adds_user_sessions_table(db_path: Path, db_url: str) -> None:
     assert "fa_control_messages" in tables
     assert "fa_canary_releases" in tables
     with sqlite3.connect(db_path) as conn:
-        # 0005 引入 artifact 草稿/发布状态，head 的 user_version 随之 +1
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 5
+        # 0006 引入通道的 Runtime 归属，head 的 user_version 随之 +1
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 6
+
+
+def test_migration_0006_adds_channel_runtime_scope(db_path: Path, db_url: str) -> None:
+    """0006：fa_channels.runtime_id + 索引；单 Runtime 时历史通道自动回填归属。"""
+    upgrade(db_url, "0005_artifact_status")
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "INSERT INTO fa_runtimes (id, name, status, runtime_version, protocol_version,"
+            " capabilities_json, created_at, updated_at) VALUES"
+            " ('rt-1', 'rt-1', 'online', '0.1.0', '1.0', '[]',"
+            " '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+        )
+        conn.execute(
+            "INSERT INTO fa_channels (id, name, channel_type, settings_json,"
+            " created_at, updated_at) VALUES"
+            " ('ch-1', 'wecom-1', 'wecom', '{}',"
+            " '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+        )
+        conn.commit()
+    upgrade(db_url, "head")
+    with sqlite3.connect(db_path) as conn:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(fa_channels)")}
+        assert "runtime_id" in columns
+        indexes = {row[1] for row in conn.execute("PRAGMA index_list(fa_channels)")}
+        assert "ix_fa_channels_runtime_id" in indexes
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 6
+        # 单 Runtime 部署：历史通道回填到唯一 Runtime
+        assert conn.execute(
+            "SELECT runtime_id FROM fa_channels WHERE id = 'ch-1'"
+        ).fetchone()[0] == "rt-1"
 
 
 def test_migrated_schema_matches_ddl_baseline(db_path: Path, db_url: str, tmp_path: Path) -> None:

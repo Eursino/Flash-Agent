@@ -3,8 +3,9 @@
 from runtime.channels.manager import ChannelManager  # noqa: F401
 from runtime.channels.transports import (  # noqa: F401
     HttpOutbound,
-    WebSocketTransport,
-    websocket_transport_factory,
+    WeComBotTransport,
+    is_official_gateway,
+    wecom_bot_transport_factory,
 )
 from runtime.channels.wecom import (  # noqa: F401
     ApprovalStore,
@@ -15,6 +16,7 @@ from runtime.channels.wecom import (  # noqa: F401
     WeComConfig,
     WeComLongConnection,
     chunk_message,
+    inbound_from_callback,
     is_write_task,
 )
 
@@ -25,11 +27,13 @@ __all__ = [
     "HandleResult",
     "HttpOutbound",
     "InboundMessage",
+    "WeComBotTransport",
     "WeComChannel",
     "WeComConfig",
     "WeComLongConnection",
-    "WebSocketTransport",
     "chunk_message",
+    "inbound_from_callback",
+    "is_official_gateway",
     "is_write_task",
-    "websocket_transport_factory",
+    "wecom_bot_transport_factory",
 ]

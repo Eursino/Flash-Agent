@@ -684,6 +684,18 @@
             "title": "Name",
             "type": "string"
           },
+          "runtime_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Id"
+          },
           "secret_ref_id": {
             "anyOf": [
               {
@@ -726,6 +738,17 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "runtime_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Id"
           },
           "secret_configured": {
             "default": false,
@@ -795,6 +818,18 @@
               }
             ],
             "title": "Name"
+          },
+          "runtime_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Id"
           },
           "secret_ref_id": {
             "anyOf": [

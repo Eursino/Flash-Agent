@@ -719,6 +719,7 @@ class ChannelOut(BaseModel):
     id: str
     name: str
     channel_type: str
+    runtime_id: str | None = None
     settings: dict[str, Any]
     secret_ref_id: str | None = None
     secret_configured: bool = False
@@ -729,6 +730,9 @@ class ChannelOut(BaseModel):
 class ChannelCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     channel_type: Literal["wecom", "web", "cli", "other"]
+    #: 通道归属的 Runtime（MAJOR-02）。单 Runtime 部署可省略（自动归属唯一 Runtime）；
+    #: 多 Runtime 时必须显式指定，否则 400 CHANNEL_RUNTIME_REQUIRED。
+    runtime_id: str | None = Field(default=None, max_length=64)
     settings: dict[str, Any] = Field(default_factory=dict)
     secret_ref_id: str | None = Field(default=None, max_length=64)
 
@@ -736,6 +740,7 @@ class ChannelCreate(BaseModel):
 class ChannelPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=128)
     channel_type: Literal["wecom", "web", "cli", "other"] | None = None
+    runtime_id: str | None = Field(default=None, max_length=64)
     settings: dict[str, Any] | None = None
     secret_ref_id: str | None = Field(default=None, max_length=64)
 

@@ -9,6 +9,7 @@ Console 写入校验、OpenAPI 文档、Runtime 生效配置消费三处共用�
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any, Callable
 from urllib.parse import urlparse
@@ -268,6 +269,13 @@ def _coerce_number(key: str, spec: SettingSpec, value: Any) -> float:
         raise ChannelSettingError(
             CODE_INVALID_SETTING, spec.type_error or f"{key} 必须是数字"
         ) from exc
+    # MINOR-01：NaN / ±Infinity 能通过 JSON 解析与范围比较（比较恒为 False），
+    # 但写入 SQLite 会得到非法 JSON（``json_valid=0`` 触发 CHECK → 500 数据库错误）。
+    # 契约层必须拒绝非有限数值，保持「非法输入一律 400」的口径。
+    if not math.isfinite(number):
+        raise ChannelSettingError(
+            CODE_INVALID_SETTING, spec.type_error or f"{key} 必须是有限数字"
+        )
     return _check_range(key, spec, number)
 
 

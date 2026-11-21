@@ -567,15 +567,39 @@ def runtime_layers(
     return layers
 
 
-def channels_section(db: Session) -> list[dict[str, Any]]:
-    """把已登记 Channel 转成**生效配置里的通道段**（DEF-008）。
+def legacy_channel_owner(db: Session) -> str | None:
+    """历史未归属通道（``runtime_id IS NULL``）的兜底承接者：最早创建的 Runtime。
+
+    单 Runtime 部署升级后，0006 迁移会把历史通道回填到唯一 Runtime；若迁移时没有
+    Runtime（或之后 Runtime 被删除导致 FK SET NULL），由这里给出确定性的承接者，
+    保证「只下发归属命中项」的同时不出现无人承接的孤儿通道。
+    """
+    runtime = db.scalars(select(Runtime).order_by(Runtime.created_at, Runtime.id)).first()
+    return runtime.id if runtime is not None else None
+
+
+def channels_section(db: Session, runtime_id: str | None = None) -> list[dict[str, Any]]:
+    """把已登记 Channel 转成**某 Runtime 生效配置里的通道段**（DEF-008 / MAJOR-02）。
+
+    - ``runtime_id`` 给定：只下发 ``runtime_id`` 命中项 + 历史未归属项（仅当该 Runtime
+      是兜底承接者）。其它 Runtime 的通道绝不下发，避免同一个 bot_id 被多个 Runtime
+      重复建连（企微侧互踢 → 重连风暴）；
+    - ``runtime_id=None``：全量（仅用于管理面/诊断，不进入任何 Runtime 的生效配置）。
 
     Runtime 只靠这份配置实例化长连接，因此必须随生效配置下发；但这里只出现
     「配置形态 + SecretRef 引用」，BotSecret 明文永远不进入配置体，也不进日志。
     """
     from console.db.models import Channel, Secret
 
-    rows = db.scalars(select(Channel).order_by(Channel.created_at, Channel.id)).all()
+    statement = select(Channel).order_by(Channel.created_at, Channel.id)
+    if runtime_id is not None:
+        if legacy_channel_owner(db) == runtime_id:
+            statement = statement.where(
+                (Channel.runtime_id == runtime_id) | (Channel.runtime_id.is_(None))
+            )
+        else:
+            statement = statement.where(Channel.runtime_id == runtime_id)
+    rows = db.scalars(statement).all()
     if not rows:
         return []
     secret_names: dict[str, str] = {}
@@ -610,9 +634,10 @@ def channels_section(db: Session) -> list[dict[str, Any]]:
 def effective_config_detail(db: Session, runtime_id: str) -> dict[str, Any]:
     layers = runtime_layers(db, runtime_id)
     body = config_merge.resolve_effective_config(layers)
-    # DEF-008：Channel 是「资源表里的运行态配置」，不是模板字段；有登记就先覆盖，
-    # 没有登记则显式剔除（避免模板里残留的旧通道继续下发）。
-    channels = channels_section(db)
+    # DEF-008 / MAJOR-02：Channel 是「资源表里的运行态配置」，不是模板字段；按 Runtime
+    # 归属下发（只下发命中项），有登记就先覆盖，没有登记则显式剔除（避免模板里残留的
+    # 旧通道继续下发）。
+    channels = channels_section(db, runtime_id)
     if channels:
         body["channels"] = channels
     else:

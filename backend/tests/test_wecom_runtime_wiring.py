@@ -1,21 +1,22 @@
-"""DEF-008：企微通道 Runtime 接线（mock_wecom 协议级集成 + 契约）。
+"""DEF-008 / MAJOR-01：企微通道 Runtime 接线（真实协议级 mock 集成 + 契约）。
 
-覆盖范围（与 lead 指令一致，**不连接真实企微**）：
+覆盖范围（**不连接真实企微、不使用真实凭据**）：
 
 1. capabilities 声明 ``wecom_ws``/``channels``，readiness 不再 CAPABILITY_WECOM_MISSING；
-2. ``channels`` 进入 ``config:effective``（含 SecretRef 引用，无明文）；
-3. Runtime 按生效配置实例化长连接：连接 / 心跳 15s(测试中缩短) / 断线重连退避；
-4. 入站 → Runner → 分段回复（max_segment_chars）→ 回执；
+2. ``channels`` 按 Runtime 归属进入 ``config:effective``（含 SecretRef 引用，无明文）；
+3. Runtime 按生效配置实例化长连接：``aibot_subscribe`` → 心跳 → 断线重连；
+4. 入站回调（消息体在 body）→ Runner → 按**原 req_id** 分段回包；
 5. 写任务审批（write_approval_required）：挂起 → 批准 → 只执行一次；
-6. 出站发送：HTTP 网关与长连接回帧两种形态、按段投递；
-7. 凭据缺失（SecretRef 未注入）时明确拒绝连接，绝不假装连上；
-8. channel settings 契约端点（类型/默认值/范围）与未知键 400 行为。
+6. 出站发送：HTTP 网关与 ``aibot_send_msg`` 两种形态、按段投递；
+7. 凭据缺失/错误必须明确失败，绝不假装连上；
+8. 同 bot 新连接互踢：被踢方不重连（重连风暴防护）。
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import re
 import threading
 import time
 from typing import Any
@@ -26,7 +27,9 @@ import uvicorn
 
 from console.services import readiness_service
 from mocks.mock_wecom import app as mock_wecom_app
+from mocks.mock_wecom import reset_state as reset_mock_state
 from runtime.channels.manager import ChannelManager
+from runtime.channels.transports import WeComBotTransport
 from runtime.config_store import RuntimeStateStore
 from runtime.control_client import RuntimeClientConfig
 from runtime.service import create_app as create_runtime_app
@@ -39,7 +42,7 @@ from shared.protocols.channel_schema import (
 
 
 # ---------------------------------------------------------------------------
-# Mock 企微长连接服务（真实 WebSocket，进程内 uvicorn）
+# 企微真实协议 Mock（真实 WebSocket，进程内 uvicorn）
 # ---------------------------------------------------------------------------
 class MockWeComServer:
     def __init__(self) -> None:
@@ -54,7 +57,7 @@ class MockWeComServer:
         self._thread: threading.Thread | None = None
 
     def __enter__(self) -> "MockWeComServer":
-        self.reset()
+        reset_mock_state()
         config = uvicorn.Config(
             mock_wecom_app, host="127.0.0.1", port=self.port,
             log_level="error", lifespan="off",
@@ -77,23 +80,23 @@ class MockWeComServer:
         if self._thread is not None:
             self._thread.join(timeout=10)
 
-    def reset(self) -> None:
-        state = mock_wecom_app.state
-        state.clients.clear()
-        state.acked.clear()
-        state.queue.clear()
-        state.outbound.clear()
-        state.dropped = 0
-        state.heartbeats = 0
-
     def state(self) -> dict[str, Any]:
         return httpx.get(f"{self.http}/__mock/state", timeout=5).json()
+
+    def configure(self, **payload: Any) -> dict[str, Any]:
+        return httpx.post(f"{self.http}/__mock/config", json=payload, timeout=5).json()
 
     def push(self, **payload: Any) -> dict[str, Any]:
         return httpx.post(f"{self.http}/__mock/push", json=payload, timeout=5).json()
 
     def drop(self) -> None:
         httpx.post(f"{self.http}/__mock/drop", timeout=5)
+
+    def outbound_records(self) -> list[dict[str, Any]]:
+        return self.state()["outbound"]
+
+    def replies_for(self, msgid: str) -> list[dict[str, Any]]:
+        return [item for item in self.state()["replies"] if item.get("msgid") == msgid]
 
 
 @pytest.fixture()
@@ -157,6 +160,28 @@ def test_runtime_declares_wecom_ws_capability():
     assert "channels" in capabilities
 
 
+def test_capability_absent_when_channel_manager_not_assembled(tmp_path):
+    """MINOR-06：未装配 ChannelManager 时不得声明 wecom_ws/channels。"""
+    from fastapi.testclient import TestClient
+
+    store = RuntimeStateStore(tmp_path / "rt-disabled")
+    store.apply_config(
+        version_id="v0", version_no=1, sha256="x",
+        body={"schema_version": "1.0",
+              "runner": {"mode": "fast_tool", "max_model_calls": 1, "max_tool_rounds": 0},
+              "provider": {"base_url": "http://127.0.0.1:9/v1", "model": "m"}},
+        change_class="component_restart",
+    )
+    app = create_runtime_app(store=store, state_dir=str(tmp_path / "rt-disabled"),
+                             enable_channels=False)
+    with TestClient(app) as api:
+        ready = api.get("/ready").json()
+        assert "wecom_ws" not in ready["capabilities"]
+        assert "channels" not in ready["capabilities"]
+        assert ready["channels"] == []
+        assert api.get("/v1/channels").json()["enabled"] is False
+
+
 def test_effective_config_schema_accepts_channels():
     import jsonschema
 
@@ -188,22 +213,18 @@ def test_channel_settings_contract_covers_adapter_fields():
     wecom = CHANNEL_SETTINGS["wecom"]
     missing = adapter_keys - set(wecom)
     assert not missing, f"白名单缺少适配器键: {sorted(missing)}"
-    # 反向也对齐：除显式标记 deprecated 的历史键外，白名单不得有适配器不消费的键
     active = {key for key, spec in wecom.items() if not spec.deprecated}
     assert active == adapter_keys, f"白名单与适配器不一致: {sorted(active ^ adapter_keys)}"
     assert {key for key, spec in wecom.items() if spec.deprecated} == {"app_id", "agent_id"}
-    # 全部键都能被适配器正确消费（默认值 + 键名一致）
-    cfg = WeComConfig.from_settings(
-        {key: spec.default for key, spec in wecom.items()}, runtime_id="rt"
-    )
-    assert cfg.max_segment_chars == 1200
-    assert cfg.heartbeat_seconds == 15
-    assert cfg.reconnect_max_seconds == 30
-    assert cfg.require_mention is True
+    # MINOR-05：默认值单源于契约（适配器不再自带第二套硬编码）
+    cfg = WeComConfig.from_settings({}, runtime_id="rt")
+    defaults = channel_settings_contract()["channel_types"]["wecom"]["defaults"]
+    assert cfg.max_segment_chars == defaults["max_segment_chars"] == 1200
+    assert cfg.heartbeat_seconds == defaults["heartbeat_seconds"] == 15
+    assert cfg.reconnect_max_seconds == defaults["reconnect_max_seconds"] == 30
     assert cfg.write_approval_required is True
     contract = channel_settings_contract()
     assert contract["unknown_key_behavior"]["status"] == 400
-    assert contract["channel_types"]["wecom"]["defaults"]["max_segment_chars"] == 1200
 
 
 def test_normalize_channel_settings_rejects_unknown_key():
@@ -213,6 +234,18 @@ def test_normalize_channel_settings_rejects_unknown_key():
         normalize_channel_settings("wecom", {"allow_from": ["a"]})
     assert excinfo.value.code == "INVALID_CHANNEL_SETTING"
     assert "未知设置" in excinfo.value.message
+
+
+def test_non_finite_number_setting_is_400(client, admin_headers):
+    """MINOR-01：NaN/Infinity 契约层拒绝 → 400，不再写库触发 500。"""
+    response = client.post(
+        "/api/v1/channels",
+        json={"name": "wecom-nan", "channel_type": "wecom",
+              "settings": {"heartbeat_seconds": "nan"}},
+        headers=admin_headers,
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "INVALID_CHANNEL_SETTING"
 
 
 def test_settings_schema_endpoint_documents_wecom_keys(client, admin_headers):
@@ -274,8 +307,11 @@ def test_channels_enter_effective_config_without_plaintext(app, admin_headers, c
                             runtime_version="0.1.0", protocol_version="1.0",
                             capabilities_json=json.dumps(["fast_runner", "wecom_ws"]),
                             created_at=now, updated_at=now))
+        session.commit()
+        # FK 依赖需要先落 Runtime（SQLite 外键约束开启时不保证同批 flush 顺序）
         session.add(Channel(
             id="ch-wecom-1", name="wecom-main", channel_type="wecom",
+            runtime_id="rt-cfg",
             settings_json=json.dumps({
                 "bot_id": "bot-1", "allowed_users": ["zhangsan"],
                 "max_segment_chars": 800, "heartbeat_seconds": 15,
@@ -295,11 +331,9 @@ def test_channels_enter_effective_config_without_plaintext(app, admin_headers, c
     assert entry["settings"]["heartbeat_seconds"] == 15
     serialized = json.dumps(effective)
     assert "wss://example.invalid/ws" in serialized
-    # SecretRef 只以引用形态出现，配置体里没有任何密钥明文
     assert not entry.get("secret_ref")
     assert "BOT_SECRET_VALUE" not in serialized
 
-    # 通道登记后 readiness 不再因缺少 wecom_ws 能力阻断
     with factory() as session:
         report = readiness_service.evaluate(session, "rt-cfg")
     assert report["ready"] is True, report["blockers"]
@@ -327,7 +361,9 @@ def test_console_channel_commands_dispatch_to_runtime(app, client, admin_headers
                             runtime_version="0.1.0", protocol_version="1.0",
                             capabilities_json=json.dumps(["fast_runner", "wecom_ws"]),
                             created_at=now, updated_at=now))
+        session.commit()
         session.add(Channel(id="ch-cmd", name="wecom-cmd", channel_type="wecom",
+                            runtime_id="rt-cmd",
                             settings_json=json.dumps({"bot_id": "bot-1"}),
                             created_at=now, updated_at=now))
         session.commit()
@@ -382,9 +418,9 @@ def test_console_channel_commands_dispatch_to_runtime(app, client, admin_headers
 
 
 # ---------------------------------------------------------------------------
-# 3. Runtime 长连接：连接 / 心跳 / 重连
+# 3. Runtime 长连接：订阅 / 心跳 / 重连
 # ---------------------------------------------------------------------------
-async def test_manager_connects_heartbeats_and_reconnects(tmp_path, wecom_server):
+async def test_manager_subscribes_heartbeats_and_reconnects(tmp_path, wecom_server):
     manager = make_manager(tmp_path)
     try:
         await manager.apply_config(channel_config(
@@ -392,9 +428,13 @@ async def test_manager_connects_heartbeats_and_reconnects(tmp_path, wecom_server
             reconnect_max_seconds=1.0,
         ))
         await wait_for(lambda: manager.state("wecom-main")["connected"], label="长连接建立")
-        assert wecom_server.state()["clients"] == 1
+        state = wecom_server.state()
+        assert state["clients"] == 1
+        assert state["subscribes"] == 1, "必须先 aibot_subscribe 才能收消息"
+        assert manager.state("wecom-main")["subscribed"] is True
+        assert manager.state("wecom-main")["protocol"] == "wecom_aibot_ws"
 
-        # 心跳：空闲超过 heartbeat_seconds 主动 ping，mock 收到并回 pong
+        # 心跳：空闲超过 heartbeat_seconds 主动发 cmd=ping，mock 回 ack
         await wait_for(lambda: wecom_server.state()["heartbeats"] >= 1,
                        label="客户端心跳 ping")
         assert manager.state("wecom-main")["status"] == "connected"
@@ -408,6 +448,8 @@ async def test_manager_connects_heartbeats_and_reconnects(tmp_path, wecom_server
         assert state["recent_reconnect_delays"], "退避延迟必须可观测"
         assert max(state["reconnect_max_seconds"], 0) <= 30
         await wait_for(lambda: wecom_server.state()["clients"] == 1, label="mock 侧连接恢复")
+        await wait_for(lambda: wecom_server.state()["subscribes"] >= 2,
+                       label="重连后重新订阅")
     finally:
         await manager.aclose()
 
@@ -429,7 +471,6 @@ async def test_manager_reconnect_backoff_is_capped(tmp_path):
 
 
 async def test_reconnect_backoff_never_exceeds_hard_cap(tmp_path):
-    """即使历史配置存了 >30s，运行期退避也夹在 30s（WC-002 硬上限）。"""
     from runtime.channels.wecom import RECONNECT_MAX_CAP_SECONDS, WeComConfig, WeComLongConnection
     from runtime.channels.wecom import WeComChannel
 
@@ -452,7 +493,6 @@ async def test_reconnect_backoff_never_exceeds_hard_cap(tmp_path):
 
 
 def test_contract_rejects_reconnect_cap_above_30(client, admin_headers):
-    """契约层把 reconnect_max_seconds 限制在 1~30（与需求硬上限一致）。"""
     from shared.protocols.channel_schema import ChannelSettingError
 
     spec = CHANNEL_SETTINGS["wecom"]["reconnect_max_seconds"]
@@ -469,7 +509,6 @@ def test_contract_rejects_reconnect_cap_above_30(client, admin_headers):
     )
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_CHANNEL_SETTING"
-    # 边界值 30 合法
     ok = client.post(
         "/api/v1/channels",
         json={"name": "wecom-cap-ok", "channel_type": "wecom",
@@ -477,6 +516,27 @@ def test_contract_rejects_reconnect_cap_above_30(client, admin_headers):
         headers=admin_headers,
     )
     assert ok.status_code == 201, ok.text
+
+
+async def test_heartbeat_ack_loss_triggers_reconnect(tmp_path, wecom_server):
+    """心跳 ack 连续丢失 → 判链路已死并重连（不是无限挂在死连接上）。"""
+    wecom_server.configure(silent_ping=True)
+    manager = make_manager(tmp_path)
+    try:
+        await manager.apply_config(channel_config(
+            long_connection_url=wecom_server.ws_url, heartbeat_seconds=0.4,
+            reconnect_max_seconds=0.3,
+        ))
+        await wait_for(lambda: manager.state("wecom-main")["connected"], label="首次连接")
+        await wait_for(lambda: wecom_server.state()["heartbeats"] >= 2,
+                       label="两次心跳（均无 ack）")
+        await wait_for(lambda: manager.state("wecom-main")["reconnects"] >= 1,
+                       timeout=10, label="心跳超时后重连")
+        wecom_server.configure(silent_ping=False)
+        await wait_for(lambda: manager.state("wecom-main")["connected"], timeout=10,
+                       label="恢复后重新连上")
+    finally:
+        await manager.aclose()
 
 
 async def test_config_change_rebuilds_connection_and_removal_stops(tmp_path, wecom_server):
@@ -503,53 +563,55 @@ async def test_config_change_rebuilds_connection_and_removal_stops(tmp_path, wec
 
 
 # ---------------------------------------------------------------------------
-# 4. 入站 → Runner → 分段回复 / 去重
+# 4. 入站回调 → Runner → 原 req_id 分段回包 / 去重
 # ---------------------------------------------------------------------------
-async def test_inbound_runs_through_runner_and_splits_segments(tmp_path, wecom_server):
+async def test_inbound_callback_responds_with_original_req_id(tmp_path, wecom_server):
     calls: list[tuple[str, str]] = []
 
     async def runner(session_key: str, text: str) -> str:
         calls.append((session_key, text))
         return "答" * 300  # 300 字 / 120 = 3 段
 
-    manager = make_manager(tmp_path, runner=runner,
-                           long_connection_url=wecom_server.ws_url,
-                           max_segment_chars=120)
+    manager = make_manager(tmp_path, runner=runner)
     try:
         await manager.apply_config(channel_config(
             long_connection_url=wecom_server.ws_url, max_segment_chars=120,
         ))
         await wait_for(lambda: manager.state("wecom-main")["connected"], label="连接")
-        wecom_server.push(text="你好", user_id="zhangsan", msg_id="m-seg-1")
+        pushed = wecom_server.push(text="你好", user_id="zhangsan", msg_id="m-seg-1")
 
-        acked = await wait_for(lambda: wecom_server.state()["acked"].get("m-seg-1"),
-                               label="入站回执")
-        assert acked["status"] == "replied"
-        assert len(acked["segments"]) == 3
-        assert "".join(acked["segments"]) == "答" * 300
+        replies = await wait_for(lambda: wecom_server.replies_for("m-seg-1"), label="回包")
+        joined = "".join(item["text"] for item in replies)
+        assert joined == "答" * 300, f"len={len(joined)} texts={[len(i['text']) for i in replies]}"
+        assert [item["text"] for item in replies] == ["答" * 120, "答" * 120, "答" * 60]
+        assert {item["req_id"] for item in replies} == set(pushed["req_ids"])
+        assert all(item["msgtype"] == "text" for item in replies)
+        # 协议级 Mock 会拒绝未知 req_id：这里必须没有任何 rejected
+        assert wecom_server.state()["rejected"] == []
         assert calls and calls[0][0].startswith("rt-wecom|wecom|zhangsan|dm:zhangsan")
     finally:
         await manager.aclose()
 
 
-async def test_duplicate_message_is_not_reprocessed(tmp_path, wecom_server):
+async def test_duplicate_callback_is_not_reprocessed(tmp_path, wecom_server):
     calls: list[str] = []
 
     async def runner(session_key: str, text: str) -> str:
         calls.append(text)
         return "收到"
 
-    manager = make_manager(tmp_path, runner=runner,
-                           long_connection_url=wecom_server.ws_url)
+    manager = make_manager(tmp_path, runner=runner)
     try:
         await manager.apply_config(channel_config(
             long_connection_url=wecom_server.ws_url,
         ))
         await wait_for(lambda: manager.state("wecom-main")["connected"], label="连接")
+        # 同一 msgid 重投两次（不同 req_id，模拟服务端补发）
         wecom_server.push(text="重复消息", user_id="zhangsan", msg_id="dup-1", duplicate=1)
 
-        await wait_for(lambda: wecom_server.state()["acked"].get("dup-1"), label="首次回执")
-        await asyncio.sleep(0.4)  # 给重复帧足够时间被处理（若未去重则会再次调 runner）
+        await wait_for(lambda: wecom_server.replies_for("dup-1"), label="首次回包")
+        await asyncio.sleep(0.4)
+        assert len(wecom_server.replies_for("dup-1")) == 1, "重复 msgid 不应重复回包"
         assert len(calls) == 1, f"重复 msg_id 不应重复执行 runner: {calls}"
     finally:
         await manager.aclose()
@@ -562,19 +624,16 @@ async def test_write_task_requires_approval_then_executes_once(tmp_path, wecom_s
         calls.append(text)
         return "工单已创建 T-100"
 
-    manager = make_manager(tmp_path, runner=runner,
-                           long_connection_url=wecom_server.ws_url)
+    manager = make_manager(tmp_path, runner=runner)
     try:
         await manager.apply_config(channel_config(
             long_connection_url=wecom_server.ws_url, write_approval_required=True,
         ))
         await wait_for(lambda: manager.state("wecom-main")["connected"], label="连接")
         wecom_server.push(text="帮我创建一张工单", user_id="zhangsan", msg_id="w-1")
-        acked = await wait_for(lambda: wecom_server.state()["acked"].get("w-1"),
-                               label="审批挂起回执")
-        assert acked["status"] == "approval_required"
-        approval_id = acked["approval_id"]
-        assert approval_id
+        replies = await wait_for(lambda: wecom_server.replies_for("w-1"), label="审批挂起回包")
+        assert "approval_id=" in replies[0]["text"]
+        approval_id = re.search(r"approval_id=([0-9a-f-]{36})", replies[0]["text"]).group(1)
         assert calls == [], "写任务在审批前不得执行"
 
         pending = manager.approvals("wecom-main")
@@ -598,7 +657,7 @@ async def test_write_task_requires_approval_then_executes_once(tmp_path, wecom_s
 # 5. 出站发送
 # ---------------------------------------------------------------------------
 async def test_outbound_send_via_http_gateway_segments(tmp_path, wecom_server):
-    manager = make_manager(tmp_path, long_connection_url=wecom_server.ws_url)
+    manager = make_manager(tmp_path)
     outbound_url = f"{wecom_server.http}/__mock/outbound"
     try:
         await manager.apply_config(channel_config(
@@ -611,7 +670,7 @@ async def test_outbound_send_via_http_gateway_segments(tmp_path, wecom_server):
         assert result["ok"] is True
         assert result["segments"] == 3
         assert result["mode"] == "http"
-        records = wecom_server.state()["outbound"]
+        records = wecom_server.outbound_records()
         assert len(records) == 3
         assert [item["segment_index"] for item in records] == [0, 1, 2]
         assert all(item["gateway"] == "http" for item in records)
@@ -620,8 +679,8 @@ async def test_outbound_send_via_http_gateway_segments(tmp_path, wecom_server):
         await manager.aclose()
 
 
-async def test_outbound_send_over_long_connection(tmp_path, wecom_server):
-    manager = make_manager(tmp_path, long_connection_url=wecom_server.ws_url)
+async def test_outbound_send_over_long_connection_uses_aibot_send_msg(tmp_path, wecom_server):
+    manager = make_manager(tmp_path)
     try:
         await manager.apply_config(channel_config(
             long_connection_url=wecom_server.ws_url, max_segment_chars=1000,
@@ -630,15 +689,18 @@ async def test_outbound_send_over_long_connection(tmp_path, wecom_server):
         result = await manager.send("wecom-main", text="群里的播报",
                                     chat_type="group", chat_id="group-1")
         assert result["ok"] is True and result["mode"] == "ws"
-        records = wecom_server.state()["outbound"]
+        records = wecom_server.outbound_records()
         assert records and records[-1]["gateway"] == "ws"
-        assert records[-1]["chat_id"] == "group-1"
+        assert records[-1]["chatid"] == "group-1"
+        assert records[-1]["body"]["msgtype"] == "text"
+        assert records[-1]["body"]["text"]["content"] == "群里的播报"
+        assert wecom_server.state()["rejected"] == []
     finally:
         await manager.aclose()
 
 
 async def test_not_connected_outbound_reports_failure(tmp_path):
-    manager = make_manager(tmp_path)  # 无 long_connection_url / outbound_url
+    manager = make_manager(tmp_path)
     try:
         await manager.apply_config(channel_config(long_connection_url="", outbound_url=""))
         result = await manager.send("wecom-main", text="hi", user_id="zhangsan")
@@ -649,7 +711,7 @@ async def test_not_connected_outbound_reports_failure(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# 6. 凭据（SecretRef 注入点）缺失必须明确拒绝
+# 6. 凭据：缺失/错误必须明确失败；正确凭据走订阅帧且不外泄
 # ---------------------------------------------------------------------------
 async def test_missing_credential_blocks_long_connection(tmp_path, wecom_server):
     manager = make_manager(tmp_path, environ={})
@@ -669,7 +731,42 @@ async def test_missing_credential_blocks_long_connection(tmp_path, wecom_server)
         await manager.aclose()
 
 
+async def test_official_gateway_requires_secret(tmp_path):
+    """fail-closed：指向官方网关但无密钥时不尝试匿名连接。"""
+    manager = make_manager(tmp_path, environ={})
+    try:
+        await manager.apply_config(channel_config(
+            long_connection_url="wss://openws.work.weixin.qq.com", secret_env="",
+        ))
+        state = manager.state("wecom-main")
+        assert state["status"] == "credential_missing"
+        assert state["last_error"] == "SECRET_REQUIRED_FOR_REAL_GATEWAY"
+    finally:
+        await manager.aclose()
+
+
+async def test_wrong_credential_is_rejected_by_subscribe(tmp_path, wecom_server):
+    wecom_server.configure(secret="expected-secret")
+    manager = make_manager(tmp_path, environ={"FA_WECOM_BOT_SECRET": "wrong-secret"})
+    try:
+        await manager.apply_config(channel_config(
+            long_connection_url=wecom_server.ws_url,
+            secret_env="FA_WECOM_BOT_SECRET", reconnect_max_seconds=0.3,
+        ))
+        await wait_for(
+            lambda: "AUTHENTICATION_FAILED" in (manager.state("wecom-main")["last_error"] or ""),
+            label="订阅被拒",
+        )
+        state = wecom_server.state()
+        assert state["clients"] == 0
+        assert state["subscribes"] == 0
+        assert "subscribe_rejected" in state["errors"]
+    finally:
+        await manager.aclose()
+
+
 async def test_credential_from_env_is_used_but_never_exposed(tmp_path, wecom_server):
+    wecom_server.configure(secret="s3cr3t-value")
     manager = make_manager(tmp_path, environ={"FA_WECOM_BOT_SECRET": "s3cr3t-value"})
     try:
         await manager.apply_config(channel_config(
@@ -679,12 +776,78 @@ async def test_credential_from_env_is_used_but_never_exposed(tmp_path, wecom_ser
         snapshot = json.dumps(manager.snapshot())
         assert "s3cr3t-value" not in snapshot
         assert manager.state("wecom-main")["credential"] == "configured"
+        assert wecom_server.state()["subscribes"] == 1
     finally:
         await manager.aclose()
 
 
+async def test_duplicate_bot_connection_is_kicked_and_does_not_reconnect(
+    tmp_path, wecom_server,
+):
+    """MAJOR-02 的运行期兜底：同 bot 第二个连接上线 → 旧连接被踢且不重连。"""
+    first = make_manager(tmp_path / "a")
+    second = make_manager(tmp_path / "b")
+    try:
+        await first.apply_config(channel_config(
+            long_connection_url=wecom_server.ws_url, reconnect_max_seconds=0.3,
+        ))
+        await wait_for(lambda: first.state("wecom-main")["connected"], label="首个连接")
+        await second.apply_config(channel_config(
+            long_connection_url=wecom_server.ws_url, reconnect_max_seconds=0.3,
+        ))
+        await wait_for(lambda: second.state("wecom-main")["connected"], label="第二个连接")
+        await wait_for(lambda: first.state("wecom-main")["status"] == "kicked",
+                       label="旧连接被踢")
+        assert wecom_server.state()["kicks"] >= 1
+        first_record = first._record("wecom-main")
+        await asyncio.sleep(1.0)
+        assert first_record is not None and first_record.connection is not None
+        assert first_record.connection.reconnects == 0, "被踢后不得重连（互踢风暴防护）"
+    finally:
+        await first.aclose()
+        await second.aclose()
+
+
 # ---------------------------------------------------------------------------
-# 7. Runtime 启动即按已生效配置恢复通道（进程重启语义）
+# 7. 协议级传输单测（直接对 Mock 断言 req_id 关联）
+# ---------------------------------------------------------------------------
+async def test_transport_rejects_respond_with_unknown_req_id(wecom_server):
+    transport = WeComBotTransport(
+        wecom_server.ws_url, bot_id="bot-1", secret="", heartbeat_seconds=1.0,
+    )
+    await transport.connect()
+    try:
+        assert transport.subscribed is True
+        with pytest.raises(Exception) as excinfo:
+            await transport.respond("aibot_callback_not_exists", {
+                "msgtype": "text", "text": {"content": "hi"},
+            })
+        assert "RESPOND_REJECTED" in str(getattr(excinfo.value, "code", excinfo.value))
+        assert wecom_server.state()["rejected"][-1]["reason"] == "unknown_req_id"
+    finally:
+        await transport.close()
+
+
+async def test_transport_send_message_and_heartbeat(wecom_server):
+    transport = WeComBotTransport(
+        wecom_server.ws_url, bot_id="bot-1", secret="", heartbeat_seconds=1.0,
+    )
+    await transport.connect()
+    try:
+        ack = await transport.send_message("zhangsan", {
+            "msgtype": "text", "text": {"content": "主动发送"},
+        })
+        assert ack.get("errcode") == 0
+        await transport.heartbeat()
+        assert transport.pongs >= 1
+        records = wecom_server.outbound_records()
+        assert records[-1]["chatid"] == "zhangsan"
+    finally:
+        await transport.close()
+
+
+# ---------------------------------------------------------------------------
+# 8. Runtime 启动即按已生效配置恢复通道（进程重启语义）
 # ---------------------------------------------------------------------------
 def test_runtime_service_bootstraps_channels_from_applied_config(tmp_path, wecom_server):
     from fastapi.testclient import TestClient
@@ -720,13 +883,14 @@ def test_runtime_service_bootstraps_channels_from_applied_config(tmp_path, wecom
         channel = payload["channels"][0]
         assert channel["name"] == "wecom-main"
         assert channel["connected"] is True, channel
+        assert channel["subscribed"] is True, channel
         assert payload["generation"] >= 1
         ready = api.get("/ready").json()
         assert ready["status"] == "ok"
         assert "wecom_ws" in ready["capabilities"]
         assert ready["channels"][0]["connected"] is True
         assert wecom_server.state()["clients"] == 1
-    # 关闭后长连接必须断开（不留悬挂任务）
+        assert wecom_server.state()["subscribes"] == 1
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline and wecom_server.state()["clients"] != 0:
         time.sleep(0.05)

@@ -254,7 +254,7 @@ curl -s -b /tmp/fa.cookies -X POST \
 
 | channel_type | 允许的 settings 键 |
 |---|---|
-| `wecom` | `bot_id`、`app_id`、`agent_id`、`long_connection_url`、`allowed_users`、`allowed_groups`、`require_mention`、`ack_message`、`max_segment_chars`、`write_approval_required`、`dedupe_ttl_seconds`、`reconnect_max_seconds` |
+| `wecom` | `bot_id`、`long_connection_url`、`outbound_url`、`secret_env`、`allowed_users`、`allowed_groups`、`require_mention`、`ack_message`、`max_segment_chars`、`write_approval_required`、`dedupe_ttl_seconds`、`reconnect_max_seconds`、`heartbeat_seconds`（`app_id`/`agent_id` 为兼容旧配置的 deprecated 键，长连接模式不消费） |
 | `web` | `allowed_users`、`require_mention`、`ack_message`、`max_segment_chars` |
 | `cli` | `ack_message`、`max_segment_chars` |
 | `other` | `allowed_users`、`require_mention`、`ack_message`、`max_segment_chars` |
@@ -266,14 +266,22 @@ curl -s -b /tmp/fa.cookies -X POST \
 # {"error":{"code":"INVALID_CHANNEL_SETTING","message":"未知设置: ['corp_id']"}}
 ```
 
-`long_connection_url` **必须是 http(s) URL**（不是 `wss://`）：
+`long_connection_url` **必须是 ws(s) URL**（不是 http(s)）；真实企微智能机器人长连接网关是
+`wss://openws.work.weixin.qq.com`（专用 ws 网关，不是 `https://qyapi.weixin.qq.com/cgi-bin/websocket`）：
 
 ```bash
-# 错：wss://... → {"error":{"code":"INVALID_URL","message":"long_connection_url 必须是 http(s) URL"}}
-# 对：https://...
+# 错：https://... → {"error":{"code":"INVALID_CHANNEL_SETTING","message":"long_connection_url 必须是 ws(s) URL"}}
+# 错：https://qyapi.weixin.qq.com/cgi-bin/websocket → 同上（400）
+# 对：wss://openws.work.weixin.qq.com（真实部署）/ ws://127.0.0.1:8092/ws（协议级 Mock）
 ```
 
+留空 = 该 Runtime 不做长连接（仅出站）；`bot_id` + `secret_env` 配齐后才会真正订阅。
+
 ### 4.2 正确创建示例（实测 201）
+
+单 Runtime 部署可省略 `runtime_id`（自动归属唯一 Runtime）；多 Runtime 必须显式指定，
+否则 400 `CHANNEL_RUNTIME_REQUIRED`；同一 `bot_id` 只允许登记一次，跨 Runtime 重复登记
+返回 409 `CHANNEL_BOT_CONFLICT`。
 
 ```bash
 curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/channels \
@@ -281,11 +289,11 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/channels \
   -d '{
     "name":"wecom-test",
     "channel_type":"wecom",
+    "runtime_id":"<runtime_id>",
     "settings":{
-      "bot_id":"bot-docs-demo",
-      "app_id":"ww-docs-demo",
-      "agent_id":"1000002",
-      "long_connection_url":"https://qyapi.weixin.qq.com/cgi-bin/websocket",
+      "bot_id":"<企微智能机器人 BotID>",
+      "long_connection_url":"wss://openws.work.weixin.qq.com",
+      "secret_env":"FA_WECOM_BOT_SECRET",
       "allowed_users":["zhangsan"],
       "require_mention":true,
       "write_approval_required":true
@@ -297,15 +305,32 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/channels \
 实测响应：
 
 ```json
-{"id":"b62d8263-...","name":"wecom-test","channel_type":"wecom",
+{"id":"b62d8263-...","name":"wecom-test","channel_type":"wecom","runtime_id":"<runtime_id>",
  "settings":{"allowed_users":["zhangsan"],"require_mention":true,"write_approval_required":true,
-             "bot_id":"bot-docs-demo","app_id":"ww-docs-demo","agent_id":"1000002",
-             "long_connection_url":"https://qyapi.weixin.qq.com/cgi-bin/websocket"},
+             "bot_id":"<…>","long_connection_url":"wss://openws.work.weixin.qq.com",
+             "secret_env":"FA_WECOM_BOT_SECRET"},
  "secret_ref_id":"c0c544ec-...","secret_configured":true}
 ```
 
-> 就绪检查（readiness）里有一条：**登记了企微 Channel 但 Runtime 未声明 `wecom_ws` 能力 → blocker**。
-> 测试环境不接真实企微时，不要登记 wecom Channel，否则升级就绪评估会一直有阻塞项。
+### 4.3 长连接协议（Runtime 侧，真实企微智能机器人协议）
+
+Runtime 按官方 SDK（`wecom-aibot-sdk-python`）实现订阅式长连接：
+
+1. 连 `wss://openws.work.weixin.qq.com`；
+2. 发 `{"cmd":"aibot_subscribe","headers":{"req_id":"aibot_subscribe_<…>"},"body":{"bot_id":…,"secret":…}}`，
+   服务端用**同一 req_id** 回 `errcode=0`；
+3. 空闲时发 `{"cmd":"ping","headers":{"req_id":"ping_<…>"}}`，连续 2 次无 ack 判定链路已死并重连（≤30s 退避）；
+4. 收 `aibot_msg_callback`（消息体在 `body`：`msgid/chattype/from.userid/chatid/text.content/...`）；
+5. 回包 `{"cmd":"aibot_respond_msg","headers":{"req_id":"<原回调 req_id>"},"body":{"msgtype":"text","text":{"content":…}}}`；
+   回包不带原 req_id 会被服务端拒绝（协议级 Mock 同样返回 `errcode=40003`）；
+6. 主动发送用 `{"cmd":"aibot_send_msg","body":{"chatid":…,"msgtype":"text",…}}`；
+7. 同 bot 的新连接上线会把旧连接踢下线（`aibot_event_callback` 的 `disconnected_event`），
+   被踢方**不再重连**，避免两个实例互踢。
+
+> 就绪检查（readiness）里有一条：**本 Runtime 归属的企微 Channel 存在、但 Runtime 未声明
+> `wecom_ws` 能力 → blocker**。当前 Runtime 构建默认声明该能力；未归属到某 Runtime 的通道
+> 不会影响该 Runtime 的就绪评估，多 Runtime 下历史未归属通道还会产生
+> `CHANNEL_RUNTIME_UNASSIGNED` 警告，请尽快为其显式指定 `runtime_id`。
 
 ---
 
@@ -426,7 +451,7 @@ docker run -d ... -e FA_PROVIDER_API_KEY="$FA_PROVIDER_API_KEY" flash-agent-runt
 | MCP `stdio` / `sse` 传输 | ❌ V1 不交付 | `console/api/schemas.py`（`McpServerCreate` validator） |
 | 配置体 `api_key_ref` 自动解析 | ❌ 未接线 | `shared/protocols/config_schema.py` 有字段；`runtime/*` 只读 `provider.api_key` / env |
 | 浏览器侧 `/api/v1/ws/events` | ❌ 不交付 | 前端降级为轮询（`src/utils/jobEvents.ts`） |
-| 真实企微长连接（生产接入） | 测试环境不接 | Channel 只做配置登记；Runtime 侧 `runtime/channels/wecom.py` 仅 Mock 场景验证 |
+| 真实企微长连接（生产接入） | 部署后实测（R2） | Runtime 已实现真实协议（`aibot_subscribe`/`ping`/`aibot_msg_callback`/`aibot_respond_msg`，见 §4.3）；测试环境只用协议级 Mock（`mocks/mock_wecom.py`），真实凭据只在部署环境注入 |
 | 企微 `corp_id` 等非白名单键 | ❌ 不支持 | 白名单校验（实测 `INVALID_CHANNEL_SETTING`） |
 
 ---

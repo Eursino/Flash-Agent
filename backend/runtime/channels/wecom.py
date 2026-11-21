@@ -26,6 +26,16 @@ from typing import Any, Awaitable, Callable, Protocol
 
 from runtime.config_store import RuntimeStateStore
 from runtime.context_budget import SessionKey, is_reset_command
+from runtime.channels.wecom_protocol import (
+    AuthenticationError,
+    Callback,
+    HeartbeatTimeout,
+    RespondError,
+    extract_text,
+    mentions_bot,
+    text_body,
+)
+from shared.protocols.channel_schema import apply_channel_defaults
 
 WRITE_HINTS = ("创建", "新建", "提交", "修改", "删除", "写入", "create", "update", "delete",
                "submit", "insert", "patch", "write")
@@ -81,6 +91,9 @@ class WeComConfig:
     def from_settings(
         cls, settings: dict[str, Any], *, runtime_id: str, name: str = ""
     ) -> "WeComConfig":
+        # MINOR-05：默认值只从契约源 ``shared.protocols.channel_schema`` 取，
+        # 适配器不再硬编码第二套默认值（避免「契约改了、Runtime 没改」的漂移）。
+        settings = apply_channel_defaults("wecom", settings)
         return cls(
             bot_id=str(settings.get("bot_id") or ""),
             runtime_id=runtime_id,
@@ -120,6 +133,34 @@ class InboundMessage:
             runtime_id=runtime_id, channel="wecom", user_id=self.user_id,
             conversation_id=self.conversation_id,
         ).as_string()
+
+
+def inbound_from_callback(callback: Callback) -> InboundMessage:
+    """把真实协议回调（``aibot_msg_callback`` 的 ``body``）映射成 ``InboundMessage``。
+
+    字段依据官方 SDK ``types/message.py`` / ``client.py``：``msgid``、``from.userid``、
+    ``chattype``、``chatid``、``create_time``、``msgtype`` + 各类型内容对象。
+    """
+    body = callback.body
+    chat_type = str(body.get("chattype") or "single")
+    from_info = body.get("from")
+    user_id = ""
+    if isinstance(from_info, dict):
+        user_id = str(from_info.get("userid") or "")
+    user_id = user_id or str(body.get("from_userid") or "unknown")
+    chat_id = str(body.get("chatid") or (user_id if chat_type == "single" else ""))
+    msg_id = str(body.get("msgid") or "")
+    if not msg_id:
+        msg_id = f"{chat_id}_{body.get('create_time') or ''}"
+    return InboundMessage(
+        msg_id=msg_id,
+        user_id=user_id,
+        chat_type=chat_type,
+        chat_id=chat_id,
+        text=extract_text(body),
+        mentions_bot=mentions_bot(body),
+        timestamp=str(body.get("create_time") or ""),
+    )
 
 
 class DedupeStore:
@@ -183,6 +224,10 @@ class ApprovalStore:
             "decided_at": None,
             "decided_by": None,
             "executed": False,
+            # MINOR-03：执行前先原子 claim，避免两个并发 approve 在 await runner()
+            # 期间都通过 ``executed=False`` 检查而重复执行业务写。
+            "claimed": False,
+            "claimed_at": None,
             "result": None,
         }
         self._items[approval_id] = item
@@ -212,6 +257,20 @@ class ApprovalStore:
         item["executed"] = True
         item["result"] = result
         self._persist()
+
+    def claim(self, approval_id: str) -> bool:
+        """原子领取执行权（同步字典操作，不跨 await）；只有第一个调用者返回 True。"""
+        item = self._items.get(approval_id)
+        if item is None:
+            raise KeyError(approval_id)
+        if item.get("executed") or item.get("claimed"):
+            return False
+        if item.get("status") != "approved":
+            return False
+        item["claimed"] = True
+        item["claimed_at"] = utc_now()
+        self._persist()
+        return True
 
 
 def chunk_message(text: str, *, max_chars: int) -> list[str]:
@@ -366,17 +425,24 @@ class WeComChannel:
         runner: RunnerCallback | None = None,
     ) -> dict[str, Any]:
         try:
-            item = self.approvals.get(approval_id)
-            if item is None:
+            current = self.approvals.get(approval_id)
+            if current is None:
                 raise KeyError(approval_id)
-            item = self.approvals.decide(approval_id, approved=approved, decided_by=decided_by)
         except KeyError:
             return {"status": "not_found", "approval_id": approval_id}
         if not approved:
+            item = self.approvals.decide(approval_id, approved=False, decided_by=decided_by)
             return {"status": "rejected", "approval_id": approval_id, "item": item}
-        if item.get("executed"):
-            # 幂等：重复审批不重复写业务系统
-            return {"status": "already_executed", "approval_id": approval_id,
+        item = self.approvals.decide(approval_id, approved=True, decided_by=decided_by)
+        # MINOR-03：执行权必须原子领取；领取失败说明另一个并发/先前调用已执行或正在执行。
+        if not self.approvals.claim(approval_id):
+            if item.get("status") != "approved":
+                status = "already_decided"
+            elif item.get("executed"):
+                status = "already_executed"
+            else:
+                status = "in_progress"
+            return {"status": status, "approval_id": approval_id,
                     "item": item, "replayed": True}
         callback = runner or self.runner
         if callback is None:
@@ -393,24 +459,34 @@ class WeComChannel:
 
 
 # ---------------------------------------------------------------------------
-# Mock 长连接（WC-001/002）
+# 长连接（WC-001/002）：真实企微智能机器人协议（复审 MAJOR-01）
 # ---------------------------------------------------------------------------
 class LongConnectionTransport(Protocol):
+    """真实协议传输接口（实现见 ``runtime.channels.transports.WeComBotTransport``）。
+
+    语义：``connect`` 内完成 ws 连接 + ``aibot_subscribe`` 鉴权；``recv`` 返回已解析
+    回调（消息体在 ``body``）；``heartbeat`` 发 ``cmd=ping`` 并由实现关联 ack；
+    ``respond`` 必须带原回调 req_id；``send_message`` 是主动发送（``aibot_send_msg``）。
+    """
+
+    connected: bool
+    kicked: bool
+
     async def connect(self) -> None: ...
 
-    async def recv(self) -> dict[str, Any]: ...
+    async def recv(self) -> Callback: ...
 
-    async def send(self, payload: dict[str, Any]) -> None: ...
+    async def heartbeat(self) -> None: ...
+
+    async def respond(self, req_id: str, body: dict[str, Any]) -> dict[str, Any]: ...
+
+    async def send_message(self, chatid: str, body: dict[str, Any]) -> dict[str, Any]: ...
 
     async def close(self) -> None: ...
 
 
 class WeComLongConnection:
-    """长连接循环：心跳、指数退避重连、重复消息去重、ACK 回执。
-
-    真实企微 SDK 的握手/加密在测试阶段接入；本类只依赖 ``LongConnectionTransport``，
-    Mock 与真实实现可替换。
-    """
+    """长连接循环：订阅鉴权、心跳、指数退避重连、重复消息去重、按原 req_id 回包。"""
 
     def __init__(
         self,
@@ -434,70 +510,103 @@ class WeComLongConnection:
         )
         self._sleep = sleep or asyncio.sleep
         self.connected = False
+        self.kicked = False
         self.reconnects = 0
         self.processed = 0
         self.heartbeats = 0
         self.last_error: str | None = None
+        self.last_result: HandleResult | None = None
         #: 当前存活传输（出站发送复用同一条长连接；断开时置空）
         self.transport: LongConnectionTransport | None = None
 
     async def run_once(self, *, max_frames: int | None = None) -> int:
         transport = self.transport_factory()
+        self.kicked = False
         try:
             await transport.connect()
+        except AuthenticationError as exc:
+            # 鉴权失败不是网络抖动：上层退避重连也没用，last_error 要能一眼看出原因。
+            self.last_error = f"{exc.code}: {str(exc)[:160]}"
+            return 0
         except Exception as exc:  # 连接失败交由上层退避
-            self.last_error = f"{type(exc).__name__}: {exc}"
+            self.last_error = f"{type(exc).__name__}: {str(exc)[:160]}"
             return 0
         self.connected = True
         self.transport = transport
+        # MINOR-07：连接（含订阅鉴权）成功即清除上一轮遗留错误，避免 /status 长期
+        # 显示已经恢复的陈旧 last_error。
+        self.last_error = None
         frames = 0
         try:
             while max_frames is None or frames < max_frames:
                 try:
-                    # 心跳（WC-002）：心跳间隔内没有收到任何帧就主动发 ping，
-                    # 发送失败即视为链路已死 → 断开进入重连退避。
-                    frame = await asyncio.wait_for(
+                    callback = await asyncio.wait_for(
                         transport.recv(), timeout=self.heartbeat_seconds
                     )
                 except asyncio.TimeoutError:
-                    await transport.send({"type": "ping", "at": utc_now()})
-                    self.heartbeats += 1
+                    # 心跳：空闲到间隔就发 cmd=ping；连续丢 ack 由传输层判死。
+                    try:
+                        await transport.heartbeat()
+                        self.heartbeats += 1
+                    except HeartbeatTimeout as exc:
+                        self.last_error = f"{exc.code}: {exc}"
+                        break
                     continue
-                if frame.get("type") == "ping":
-                    await transport.send({"type": "pong", "at": utc_now()})
-                    continue
-                if frame.get("type") == "closing":
-                    self.last_error = "server_closing"
+                except ConnectionError as exc:
+                    self.last_error = str(exc)
+                    if getattr(transport, "kicked", False):
+                        self.kicked = True
                     break
-                if frame.get("type") != "message":
+                if callback is None:
                     continue
-                message = InboundMessage(
-                    msg_id=str(frame.get("msg_id") or ""),
-                    user_id=str(frame.get("user_id") or ""),
-                    chat_type=str(frame.get("chat_type") or "single"),
-                    chat_id=str(frame.get("chat_id") or ""),
-                    text=str(frame.get("text") or ""),
-                    mentions_bot=bool(frame.get("mentions_bot", False)),
-                    timestamp=str(frame.get("timestamp") or ""),
-                )
+                if callback.is_event:
+                    if callback.event_type == "disconnected_event":
+                        # 同 bot 新连接上线：绝不重连，否则两个实例会互踢成风暴。
+                        self.kicked = True
+                        self.last_error = "disconnected_by_new_connection"
+                        break
+                    continue
+                message = inbound_from_callback(callback)
                 result = await self.channel.handle(message)
-                await transport.send({
-                    "type": "ack", "msg_id": message.msg_id,
-                    "status": result.status, "trace_id": result.trace_id,
-                    "segments": result.segments, "approval_id": result.approval_id,
-                })
+                self.last_result = result
+                if not await self._respond(transport, callback.req_id, result.segments):
+                    break
                 self.processed += 1
                 frames += 1
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - 单次链路异常不吞掉，交由上层退避
+            self.last_error = f"{type(exc).__name__}: {str(exc)[:160]}"
         finally:
             self.connected = False
             self.transport = None
             await transport.close()
         return frames
 
+    async def _respond(
+        self, transport: LongConnectionTransport, req_id: str, segments: list[str]
+    ) -> bool:
+        """按真实协议逐段回包：每段都是 ``aibot_respond_msg`` + 原回调 req_id。"""
+        for segment in segments:
+            if not segment:
+                continue
+            try:
+                await transport.respond(req_id, text_body(segment))
+            except RespondError as exc:
+                self.last_error = f"{exc.code}: {str(exc)[:160]}"
+                return False
+            except Exception as exc:  # noqa: BLE001 - 回包失败等价于链路不可用
+                self.last_error = f"{type(exc).__name__}: {str(exc)[:160]}"
+                return False
+        return True
+
     async def run_forever(self) -> None:
         backoff = 1.0
         while True:
             processed = await self.run_once()
+            if self.kicked:
+                # 被新连接踢下线：不再重连（否则两个实例互踢 → 无限重连风暴）。
+                return
             if processed:
                 backoff = 1.0
             self.reconnects += 1

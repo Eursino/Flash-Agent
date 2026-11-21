@@ -1,6 +1,9 @@
-"""A-08 / WC-001~006：Mock 企微长连接、去重幂等、白名单/@、分段、写任务审批、重连。"""
+"""A-08 / WC-001~006：企微真实协议长连接、去重幂等、白名单/@、分段、写任务审批、重连。"""
 
 from __future__ import annotations
+
+import asyncio
+from typing import Any
 
 import pytest
 
@@ -10,7 +13,14 @@ from runtime.channels.wecom import (
     WeComConfig,
     WeComLongConnection,
     chunk_message,
+    inbound_from_callback,
     is_write_task,
+)
+from runtime.channels.wecom_protocol import (
+    CMD_MSG_CALLBACK,
+    Callback,
+    HeartbeatTimeout,
+    RespondError,
 )
 from runtime.config_store import RuntimeStateStore
 
@@ -37,6 +47,25 @@ def _msg(text: str = "你好", *, msg_id: str = "m-1", chat_type: str = "single"
         msg_id=msg_id, user_id=user_id, chat_type=chat_type, chat_id=chat_id,
         text=text, mentions_bot=mentions,
     )
+
+
+def _callback(*, req_id: str = "aibot_callback_1", msg_id: str = "m-1",
+              text: str = "你好", user_id: str = "zhangsan",
+              chat_type: str = "single", chat_id: str = "",
+              mention: bool | None = None) -> Callback:
+    body: dict[str, Any] = {
+        "msgid": msg_id,
+        "aibotid": "bot-1",
+        "chattype": chat_type,
+        "from": {"userid": user_id},
+        "chatid": chat_id or (user_id if chat_type == "single" else ""),
+        "create_time": 1795248000,
+        "msgtype": "text",
+        "text": {"content": text},
+    }
+    if mention is not None:
+        body["mention"] = mention
+    return Callback(cmd=CMD_MSG_CALLBACK, req_id=req_id, body=body)
 
 
 @pytest.mark.asyncio
@@ -147,6 +176,36 @@ async def test_write_task_requires_approval_and_executes_once(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_concurrent_approve_executes_only_once(tmp_path):
+    """MINOR-03：两个并发 approve 只能有一个执行（claim 在 await 之前）。"""
+    calls: list[str] = []
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def runner(session_key: str, text: str) -> str:
+        calls.append(text)
+        started.set()
+        await release.wait()
+        return "已创建 T-9"
+
+    channel = WeComChannel(_config(), runner=runner, state_dir=tmp_path)
+    result = await channel.handle(_msg(msg_id="write-c", text="创建工单 T-9"))
+    approval_id = result.approval_id
+    assert approval_id
+
+    first = asyncio.create_task(
+        channel.approve(approval_id, approved=True, decided_by="a")
+    )
+    await asyncio.wait_for(started.wait(), timeout=2)
+    second = await channel.approve(approval_id, approved=True, decided_by="b")
+    assert second["status"] in {"in_progress", "already_executed"}, second
+    release.set()
+    done = await first
+    assert done["status"] == "executed"
+    assert calls == ["创建工单 T-9"], "业务写只能执行一次"
+
+
+@pytest.mark.asyncio
 async def test_new_command_resets_session(tmp_path):
     store = RuntimeStateStore(tmp_path / "state")
 
@@ -162,28 +221,49 @@ async def test_new_command_resets_session(tmp_path):
 
 
 class FakeTransport:
-    def __init__(self, frames: list[dict]):
-        self.frames = list(frames)
-        self.sent: list[dict] = []
+    """真实协议传输的假实现（回调 + 回包 req_id 均按真实语义断言）。"""
+
+    def __init__(self, callbacks: list[Callback] | None = None, *,
+                 fail_respond: bool = False) -> None:
+        self.callbacks = list(callbacks or [])
+        self.fail_respond = fail_respond
+        self.responses: list[tuple[str, dict]] = []
+        self.messages: list[tuple[str, dict]] = []
         self.connected = False
+        self.kicked = False
+        self.heartbeats = 0
 
     async def connect(self) -> None:
         self.connected = True
 
-    async def recv(self) -> dict:
-        if not self.frames:
-            return {"type": "closing"}
-        return self.frames.pop(0)
+    async def recv(self) -> Callback:
+        if not self.callbacks:
+            raise ConnectionError("connection_closed")
+        return self.callbacks.pop(0)
 
-    async def send(self, payload: dict) -> None:
-        self.sent.append(payload)
+    async def heartbeat(self) -> None:
+        self.heartbeats += 1
+
+    async def respond(self, req_id: str, body: dict) -> dict:
+        if self.fail_respond:
+            raise RespondError("mock reject")
+        self.responses.append((req_id, body))
+        return {"errcode": 0}
+
+    async def send_message(self, chatid: str, body: dict) -> dict:
+        self.messages.append((chatid, body))
+        return {"errcode": 0}
 
     async def close(self) -> None:
         self.connected = False
 
 
+async def _noop_sleep(_seconds: float) -> None:
+    return None
+
+
 @pytest.mark.asyncio
-async def test_long_connection_reconnect_does_not_duplicate(tmp_path):
+async def test_long_connection_responds_with_original_req_id_and_dedupes(tmp_path):
     calls = []
 
     async def runner(session_key: str, text: str) -> str:
@@ -191,35 +271,63 @@ async def test_long_connection_reconnect_does_not_duplicate(tmp_path):
         return "答复"
 
     channel = WeComChannel(_config(), runner=runner, state_dir=tmp_path)
-    frame = {
-        "type": "message", "msg_id": "reconnect-1", "user_id": "zhangsan",
-        "chat_type": "single", "text": "断线前消息", "mentions_bot": False,
-    }
-    first_transport = FakeTransport([frame, {"type": "closing"}])
+    callback = _callback(req_id="aibot_callback_abc", msg_id="reconnect-1", text="断线前消息")
+    first_transport = FakeTransport([callback])
     connection = WeComLongConnection(channel, lambda: first_transport, sleep=_noop_sleep)
     assert await connection.run_once(max_frames=1) == 1
     assert len(calls) == 1
-    assert first_transport.sent[-1]["type"] == "ack"
-
-    # 断线重连后服务端补发同一条消息 → 去重，不重复响应
-    second_transport = FakeTransport([frame, {"type": "closing"}])
+    # 回包必须使用原回调 req_id（每段一帧），消息体是真实协议的 msgtype/text 结构
+    assert {item[0] for item in first_transport.responses} == {"aibot_callback_abc"}
+    assert [item[1]["text"]["content"] for item in first_transport.responses] == [
+        "已收到，处理中…", "答复",
+    ]
+    assert all(item[1]["msgtype"] == "text" for item in first_transport.responses)
+    # 同一条消息被重投（不同 req_id、同 msgid）→ 不重复执行、不回包
+    duplicate = _callback(req_id="aibot_callback_def", msg_id="reconnect-1",
+                          text="断线前消息")
+    second_transport = FakeTransport([duplicate])
     connection2 = WeComLongConnection(channel, lambda: second_transport, sleep=_noop_sleep)
     assert await connection2.run_once(max_frames=1) == 1
-    assert second_transport.sent[-1]["status"] == "duplicate"
+    assert second_transport.responses == []
     assert len(calls) == 1
 
 
 @pytest.mark.asyncio
-async def test_heartbeat_roundtrip(tmp_path):
+async def test_heartbeat_is_sent_when_idle_and_timeout_breaks_link(tmp_path):
+    class IdleTransport(FakeTransport):
+        async def recv(self) -> Callback:  # type: ignore[override]
+            await asyncio.sleep(10)
+            raise AssertionError("unreachable")
+
+        async def heartbeat(self) -> None:
+            self.heartbeats += 1
+            if self.heartbeats >= 2:
+                raise HeartbeatTimeout("dead")
+
     channel = WeComChannel(_config(), runner=lambda s, t: "x", state_dir=tmp_path)
-    transport = FakeTransport([{"type": "ping"}, {"type": "closing"}])
-    connection = WeComLongConnection(channel, lambda: transport, sleep=_noop_sleep)
-    await connection.run_once(max_frames=1)
-    assert any(frame["type"] == "pong" for frame in transport.sent)
+    transport = IdleTransport()
+    connection = WeComLongConnection(
+        channel, lambda: transport, sleep=_noop_sleep, heartbeat_seconds=0.01
+    )
+    assert await connection.run_once() == 0
+    assert transport.heartbeats >= 2
+    assert "HEARTBEAT_TIMEOUT" in (connection.last_error or "")
 
 
-async def _noop_sleep(_seconds: float) -> None:
-    return None
+def test_inbound_mapping_from_real_callback_body():
+    message = inbound_from_callback(_callback(
+        req_id="r1", msg_id="m-42", text="你好", user_id="zhangsan",
+        chat_type="group", chat_id="chat-1",
+    ))
+    assert message.msg_id == "m-42"
+    assert message.user_id == "zhangsan"
+    assert message.chat_type == "group"
+    assert message.chat_id == "chat-1"
+    assert message.text == "你好"
+    # 真实协议：群消息只在被 @ 时才回调，默认可视为已 @
+    assert message.mentions_bot is True
+    explicit = inbound_from_callback(_callback(req_id="r2", msg_id="m-43", mention=False))
+    assert explicit.mentions_bot is False
 
 
 def test_chunking_and_write_detection():

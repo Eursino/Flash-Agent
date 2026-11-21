@@ -79,11 +79,28 @@ def evaluate(db: Session, runtime_id: str) -> dict[str, Any]:
             {"code": "CAPABILITY_MCP_MISSING", "message": f"已登记 {mcp_count} 个 MCP Server，"
              "但 Runtime 未声明 mcp 能力"}
         )
-    wecom_count = db.query(Channel).filter(Channel.channel_type == "wecom").count()
+    wecom_count = len(
+        [
+            entry
+            for entry in config_service.channels_section(db, runtime_id)
+            if entry.get("channel_type") == "wecom"
+        ]
+    )
     if wecom_count and "wecom_ws" not in capabilities:
         blockers.append(
-            {"code": "CAPABILITY_WECOM_MISSING", "message": "已登记企微 Channel，"
+            {"code": "CAPABILITY_WECOM_MISSING", "message": "本 Runtime 已归属企微 Channel，"
              "但 Runtime 未声明 wecom_ws 能力"}
+        )
+    # MAJOR-02：历史未归属通道由「最早创建的 Runtime」承接。多 Runtime 时提示补归属，
+    # 否则承接者一旦变化（删除/重建）通道会整体迁移到另一台，运维需要显式确认。
+    unassigned = db.query(Channel).filter(Channel.runtime_id.is_(None)).count()
+    if unassigned and db.query(Runtime).count() > 1:
+        warnings.append(
+            {
+                "code": "CHANNEL_RUNTIME_UNASSIGNED",
+                "message": f"{unassigned} 个通道未归属 Runtime，当前由最早创建的 Runtime 承接；"
+                "建议 PATCH /channels/{id} 显式指定 runtime_id",
+            }
         )
     try:
         config = config_service.effective_config(db, runtime_id)

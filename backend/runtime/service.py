@@ -40,6 +40,9 @@ logger = logging.getLogger("flashagent.runtime.service")
 
 RUNTIME_VERSION = "0.1.0"
 
+#: 企微通道相关能力（只有真正装配了 ``ChannelManager`` 才声明；MINOR-06）。
+CHANNEL_CAPABILITIES = ("wecom_ws", "channels")
+
 
 class ExecuteRequest(BaseModel):
     messages: list[dict[str, Any]] = Field(min_length=1, max_length=200)
@@ -93,6 +96,7 @@ def create_app(
     store: RuntimeStateStore | None = None,
     client: RuntimeControlClient | None = None,
     state_dir: str | None = None,
+    enable_channels: bool = True,
 ) -> FastAPI:
     root = state_dir or os.environ.get("FA_RUNTIME_STATE_DIR", "./var/runtime")
     runtime_store = store or RuntimeStateStore(root)
@@ -110,14 +114,34 @@ def create_app(
         )
 
     # DEF-008：通道运行时管理器 —— 随生效配置实例化企微长连接，并承接出站/审批动作。
-    channel_manager = ChannelManager(
-        runtime_id=_runtime_id(),
-        store=runtime_store,
-        state_dir=os.path.join(root, "channels"),
+    # MINOR-06：能力声明必须与实际装配一致；未装配时（``enable_channels=False``）
+    # 不再声明 ``wecom_ws``/``channels``，Console readiness 的缺失检查才有意义。
+    channel_manager = (
+        ChannelManager(
+            runtime_id=_runtime_id(),
+            store=runtime_store,
+            state_dir=os.path.join(root, "channels"),
+        )
+        if enable_channels
+        else None
     )
+
+    def _capabilities() -> list[str]:
+        if control_client is not None:
+            base = list(control_client.config.capabilities)
+        else:
+            base = ["flash", "mcp", "config_two_phase", "telemetry", "fast_runner"]
+        base = [item for item in base if item not in CHANNEL_CAPABILITIES]
+        return base + (list(CHANNEL_CAPABILITIES) if channel_manager is not None else [])
+
+    if control_client is not None:
+        control_client.config.capabilities = _capabilities()
 
     async def _channel_command(action: str, payload: dict[str, Any]) -> dict[str, Any]:
         """控制面 ``CHANNEL_COMMAND`` 分发（Console 的 channel API 走这里）。"""
+        if channel_manager is None:
+            return {"ok": False, "error_code": "CHANNELS_DISABLED",
+                    "action": action}
         name = str(
             payload.get("channel") or payload.get("channel_name")
             or payload.get("channel_id") or ""
@@ -160,7 +184,6 @@ def create_app(
     if control_client is not None:
         control_client.channel_manager = channel_manager
         control_client.channel_command_handler = _channel_command
-
     @asynccontextmanager
     async def lifespan(app: FastAPI):  # noqa: ANN001, ANN202
         task = None
@@ -170,10 +193,11 @@ def create_app(
             task = asyncio.create_task(control_client.run_forever(), name="runtime-control")
         app.state.control_task = task
         # DEF-008：重启后按本地生效配置恢复通道长连接（不依赖 Console 在线）。
-        try:
-            await channel_manager.apply_config(runtime_store.effective_config() or {})
-        except Exception:  # noqa: BLE001 - 通道恢复失败不影响 Runtime 主服务
-            logger.warning("channel bootstrap failed", exc_info=True)
+        if channel_manager is not None:
+            try:
+                await channel_manager.apply_config(runtime_store.effective_config() or {})
+            except Exception:  # noqa: BLE001 - 通道恢复失败不影响 Runtime 主服务
+                logger.warning("channel bootstrap failed", exc_info=True)
         try:
             yield
         finally:
@@ -192,7 +216,8 @@ def create_app(
             app.state.shutdown_orphans = app.state.inflight
             # DEF-008：先停通道长连接，再关控制通道（避免连接在控制面断开后被重连拉起）。
             try:
-                await channel_manager.aclose()
+                if channel_manager is not None:
+                    await channel_manager.aclose()
             except Exception:  # noqa: BLE001
                 logger.warning("channel shutdown failed", exc_info=True)
             if control_client is not None:
@@ -231,7 +256,7 @@ def create_app(
         provider_url = provider_conf.get("base_url") or os.environ.get("FA_PROVIDER_BASE_URL", "")
         if not provider_url:
             raise HTTPException(status_code=503, detail="provider 未配置")
-        channels = channel_manager.snapshot()
+        channels = channel_manager.snapshot() if channel_manager is not None else []
         return {
             "status": "ok",
             "runtime_id": _runtime_id(),
@@ -241,8 +266,7 @@ def create_app(
             "applied_version_id": runtime_store.applied_version_id(),
             # DEF-008：通道可观测（长连接是否建立、重连次数、凭据是否就绪）
             "channels": channels,
-            "capabilities": ["wecom_ws", "channels"] if control_client is None
-            else control_client.config.capabilities,
+            "capabilities": _capabilities(),
         }
 
     @app.get("/v1/channels")
@@ -250,9 +274,10 @@ def create_app(
         """通道运行态（只读；不含任何密钥明文）。"""
         return {
             "runtime_id": _runtime_id(),
-            "generation": channel_manager.applied_generation,
-            "applied_at": channel_manager.last_applied_at,
-            "channels": channel_manager.snapshot(),
+            "enabled": channel_manager is not None,
+            "generation": channel_manager.applied_generation if channel_manager else 0,
+            "applied_at": channel_manager.last_applied_at if channel_manager else None,
+            "channels": channel_manager.snapshot() if channel_manager else [],
         }
 
     @app.post("/v1/channels/{channel_name}/send")
@@ -263,6 +288,8 @@ def create_app(
     ) -> dict:
         """出站发送（运维直连口；Console 走控制面 ``CHANNEL_COMMAND``）。"""
         _require_internal_token(x_runtime_token)
+        if channel_manager is None:
+            raise HTTPException(status_code=503, detail="channels disabled")
         return await channel_manager.send(
             channel_name,
             text=str(payload.get("text") or ""),
@@ -462,7 +489,8 @@ def create_app(
             return f"处理失败：{type(exc).__name__}"
         return str(result.get("final_content") or "")
 
-    channel_manager.set_runner(_channel_runner)
+    if channel_manager is not None:
+        channel_manager.set_runner(_channel_runner)
 
     @app.post("/v1/sessions/{session_key}/reset")
     def reset_session(session_key: str) -> dict:

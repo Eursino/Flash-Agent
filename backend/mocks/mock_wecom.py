@@ -1,16 +1,22 @@
-"""Mock 企业微信长连接服务（开发/测试用；禁止连接真实企微）。
+"""企微智能机器人**长连接协议级 Mock**（开发/测试用；禁止连接真实企微）。
 
-启动：
-    uvicorn mocks.mock_wecom:app --host 0.0.0.0 --port 8092
+复审 MAJOR-01 之后，本 Mock **刻意实现真实协议**，而不是自定义协议自洽：
 
-能力：
-- ``/ws``：模拟智能机器人长连接（握手 hello → 推送 message 帧 → 客户端 ack）；
-- ``POST /__mock/push``：向连接中注入一条消息（可指定 ``duplicate`` 重复投递）；
-- ``POST /__mock/drop``：强制断开所有连接（验证断线重连/补发去重）；
-- ``POST /__mock/outbound``：模拟出站发送网关（接收 Runtime 的 HTTP 出站，记录在案）；
-- ``GET /__mock/state``：连接数、已推送/已确认消息、收到的回复分段、出站记录与心跳。
+- ``/ws``：先等客户端发 ``aibot_subscribe``（``body={"bot_id","secret"}``），校验通过后用
+  **同一个 req_id** 回 ``errcode=0``；bot_id/secret 不对回 ``errcode=40001``；
+- ``cmd="ping"`` → 同 req_id 回 ack（可配置 ``silent_ping`` 验证心跳超时判死）；
+- ``aibot_msg_callback``：由 ``POST /__mock/push`` 注入，消息体在 ``body``
+  （``msgid/aibotid/chattype/from.userid/chatid/create_time/msgtype/text.content``），
+  req_id 由 Mock 生成并登记；
+- ``aibot_respond_msg``：**req_id 必须是已推送回调的原 req_id**，否则回 ``errcode=40003``
+  并记入 ``rejected`` —— 不按协议回包的实现会当场暴露；
+- ``aibot_send_msg``：主动发送（``body.chatid`` + 消息体），记为 ws 出站；
+- 同 bot_id 第二次订阅：向旧连接推 ``aibot_event_callback`` 的 ``disconnected_event``
+  后关闭它（真实企微的互踢行为，用来验证「不重连」）；
+- 辅助端点：``/__mock/push`` / ``/__mock/drop`` / ``/__mock/config`` / ``/__mock/outbound`` /
+  ``/__mock/state``。
 
-协议字段与 ``runtime.channels.wecom`` 对齐；真实 SDK 验证留到部署后测试阶段。
+启动：``uvicorn mocks.mock_wecom:app --host 0.0.0.0 --port 8092``
 """
 
 from __future__ import annotations
@@ -22,126 +28,373 @@ from typing import Any
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
-app = FastAPI(title="Mock WeCom Long Connection", version="0.1.0")
-app.state.clients: list[WebSocket] = []
-app.state.acked: dict[str, dict[str, Any]] = {}
-app.state.queue: list[dict[str, Any]] = []
-app.state.dropped = 0
-#: 出站记录（HTTP 出站与长连接 outbound 帧共用一份，便于断言）
-app.state.outbound: list[dict[str, Any]] = []
-app.state.heartbeats = 0
+app = FastAPI(title="Mock WeCom AI Bot Gateway (aibot long connection)", version="0.2.0")
+
+
+class Connection:
+    __slots__ = ("ws", "bot_id", "subscribed", "lock")
+
+    def __init__(self, ws: WebSocket) -> None:
+        self.ws = ws
+        self.bot_id = ""
+        self.subscribed = False
+        self.lock = asyncio.Lock()
+
+    async def send(self, payload: dict[str, Any]) -> None:
+        async with self.lock:
+            await self.ws.send_json(payload)
+
+
+def _state() -> Any:
+    return app.state
+
+
+def reset_state() -> None:
+    """测试夹具用：清空连接与计数（不影响 Mock 进程本身）。"""
+    state = _state()
+    state.connections = []
+    # 空 bot_id = 开放模式（接受任意 bot_id，测试无需真实凭据）；设置后必须精确匹配。
+    state.bot_id = ""
+    state.secret = ""  # 空 = 接受任意 secret（测试不用真实凭据）
+    state.silent_ping = False
+    state.subscribes = 0
+    state.heartbeats = 0
+    state.replies = []
+    state.pending = {}
+    state.outbound = []
+    state.dropped = 0
+    state.kicks = 0
+    state.rejected = []
+    state.errors = []
+
+
+reset_state()
+
+
+def _req_id(raw: dict[str, Any]) -> str:
+    headers = raw.get("headers")
+    if isinstance(headers, dict) and headers.get("req_id"):
+        return str(headers["req_id"])
+    return str(raw.get("req_id") or "")
 
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "service": "mock-wecom", "clients": len(app.state.clients)}
+    return {
+        "status": "ok",
+        "service": "mock-wecom-aibot",
+        "protocol": "aibot_ws",
+        "clients": len(_state().connections),
+    }
 
 
 @app.get("/__mock/state")
-def state() -> dict:
+def state_snapshot() -> dict:
+    state = _state()
     return {
-        "clients": len(app.state.clients),
-        "queued": len(app.state.queue),
-        "acked": app.state.acked,
-        "outbound": app.state.outbound,
-        "heartbeats": app.state.heartbeats,
-        "dropped": app.state.dropped,
+        "protocol": "aibot_ws",
+        "clients": len([c for c in state.connections if c.subscribed]),
+        "connections": len(state.connections),
+        "subscribes": state.subscribes,
+        "heartbeats": state.heartbeats,
+        "replies": list(state.replies),
+        "pending": dict(state.pending),
+        "outbound": list(state.outbound),
+        "dropped": state.dropped,
+        "kicks": state.kicks,
+        "rejected": list(state.rejected),
+        "errors": list(state.errors),
+        "bot_id": state.bot_id,
+        "silent_ping": state.silent_ping,
     }
+
+
+@app.post("/__mock/config")
+async def configure(payload: dict[str, Any]) -> dict:
+    state = _state()
+    if "bot_id" in payload:
+        state.bot_id = str(payload.get("bot_id") or "mock-bot")
+    if "secret" in payload:
+        state.secret = str(payload.get("secret") or "")
+    if "silent_ping" in payload:
+        state.silent_ping = bool(payload["silent_ping"])
+    return {"ok": True, "bot_id": state.bot_id, "silent_ping": state.silent_ping}
 
 
 @app.post("/__mock/outbound")
 async def outbound(payload: dict[str, Any]) -> dict:
-    """模拟企微出站发送网关：记录消息并返回 msg_id（不做真实鉴权，仅开发/测试用）。"""
-    record = {**payload, "received_at": int(time.time()), "gateway": "http"}
-    app.state.outbound.append(record)
-    return {"errcode": 0, "errmsg": "ok", "msg_id": payload.get("msg_id") or f"mock-out-{len(app.state.outbound)}"}
+    """只出站网关形态（Runtime 配置 ``outbound_url`` 时 POST 到这里）。"""
+    state = _state()
+    body = {**payload, "gateway": "http", "received_at": int(time.time())}
+    state.outbound.append(body)
+    return {
+        "errcode": 0,
+        "errmsg": "ok",
+        "msg_id": payload.get("msg_id") or f"mock-out-{len(state.outbound)}",
+    }
 
 
-def _message_payload(
+def _build_message_body(
     *,
     text: str,
-    user_id: str = "zhangsan",
-    chat_type: str = "single",
-    chat_id: str = "",
-    mentions_bot: bool = False,
-    msg_id: str | None = None,
+    user_id: str,
+    chat_type: str,
+    chat_id: str,
+    msg_id: str,
+    mention: bool | None,
+    msgtype: str,
+    content: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    return {
-        "type": "message",
-        "msg_id": msg_id or f"mock-{uuid.uuid4().hex[:12]}",
-        "user_id": user_id,
-        "chat_type": chat_type,
-        "chat_id": chat_id,
-        "text": text,
-        "mentions_bot": mentions_bot,
-        "timestamp": str(int(time.time())),
+    timestamp = int(time.time())
+    body: dict[str, Any] = {
+        "msgid": msg_id,
+        "aibotid": _state().bot_id or "mock-bot",
+        "chattype": chat_type,
+        "from": {"userid": user_id},
+        "chatid": chat_id or (user_id if chat_type == "single" else ""),
+        "create_time": timestamp,
+        "msgtype": msgtype,
     }
+    if msgtype == "text":
+        body["text"] = {"content": text}
+    else:
+        body[msgtype] = content if isinstance(content, dict) else {}
+    if mention is not None:
+        body["mention"] = bool(mention)
+    return body
+
+
+async def _deliver(frame: dict[str, Any]) -> int:
+    state = _state()
+    sent = 0
+    for conn in list(state.connections):
+        if not conn.subscribed:
+            continue
+        try:
+            await conn.send(frame)
+            sent += 1
+        except Exception:  # noqa: BLE001
+            if conn in state.connections:
+                state.connections.remove(conn)
+    return sent
 
 
 @app.post("/__mock/push")
 async def push(payload: dict[str, Any]) -> dict:
-    frame = _message_payload(
+    """注入一条 ``aibot_msg_callback``；``duplicate=N`` 用**不同 req_id、同一 msgid** 重投。"""
+    state = _state()
+    msg_id = str(payload.get("msg_id") or f"mock-{uuid.uuid4().hex[:12]}")
+    msgtype = str(payload.get("msgtype") or "text")
+    body = _build_message_body(
         text=str(payload.get("text") or "ping"),
         user_id=str(payload.get("user_id") or "zhangsan"),
         chat_type=str(payload.get("chat_type") or "single"),
         chat_id=str(payload.get("chat_id") or ""),
-        mentions_bot=bool(payload.get("mentions_bot", False)),
-        msg_id=payload.get("msg_id"),
+        msg_id=msg_id,
+        mention=payload.get("mention") if isinstance(payload.get("mention"), bool) else None,
+        msgtype=msgtype,
+        content=payload.get("content") if isinstance(payload.get("content"), dict) else None,
     )
-    duplicates = 1 + max(0, int(payload.get("duplicate", 0)))
+    duplicates = 1 + max(0, int(payload.get("duplicate") or 0))
+    req_ids: list[str] = []
     for _ in range(duplicates):
-        app.state.queue.append(frame)
-    await _flush()
-    return {"pushed": duplicates, "msg_id": frame["msg_id"]}
+        req_id = f"aibot_callback_{uuid.uuid4().hex[:16]}"
+        state.pending[req_id] = {"msgid": msg_id, "chattype": body["chattype"],
+                                 "chatid": body["chatid"], "userid": body["from"]["userid"]}
+        req_ids.append(req_id)
+        await _deliver({
+            "cmd": "aibot_msg_callback",
+            "headers": {"req_id": req_id},
+            "body": body,
+        })
+    return {"pushed": duplicates, "msgid": msg_id, "req_ids": req_ids,
+            "req_id": req_ids[0] if req_ids else ""}
 
 
 @app.post("/__mock/drop")
 async def drop() -> dict:
-    app.state.dropped += 1
-    for client in list(app.state.clients):
+    """强制断开所有连接（验证断线重连/补发去重）。"""
+    state = _state()
+    state.dropped += 1
+    for conn in list(state.connections):
         try:
-            await client.close(code=1012)
-        except Exception:
+            await conn.ws.close(code=1012)
+        except Exception:  # noqa: BLE001
             pass
-    app.state.clients.clear()
+    state.connections.clear()
     return {"dropped": True}
 
 
-async def _flush() -> None:
-    while app.state.queue and app.state.clients:
-        frame = app.state.queue.pop(0)
-        for client in list(app.state.clients):
-            try:
-                await client.send_json(frame)
-            except Exception:
-                app.state.clients.remove(client)
+@app.post("/__mock/kick")
+async def kick(payload: dict[str, Any] | None = None) -> dict:
+    """向指定 bot 的连接推 ``disconnected_event`` 并关闭（真实互踢语义）。"""
+    state = _state()
+    bot_id = str((payload or {}).get("bot_id") or "")
+    kicked = 0
+    for conn in list(state.connections):
+        if bot_id and conn.bot_id != bot_id:
+            continue
+        req_id = f"aibot_event_{uuid.uuid4().hex[:16]}"
+        try:
+            await conn.send({
+                "cmd": "aibot_event_callback",
+                "headers": {"req_id": req_id},
+                "body": {"msgtype": "event", "event": {"eventtype": "disconnected_event"}},
+            })
+            await conn.ws.close(code=1000)
+        except Exception:  # noqa: BLE001
+            pass
+        if conn in state.connections:
+            state.connections.remove(conn)
+        kicked += 1
+    state.kicks += kicked
+    return {"kicked": kicked}
 
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket) -> None:
+    state = _state()
     await websocket.accept()
-    app.state.clients.append(websocket)
-    await websocket.send_json({
-        "type": "hello", "bot_id": "mock-bot", "server_time": int(time.time()),
-    })
-    await _flush()
+    conn = Connection(websocket)
+    state.connections.append(conn)
     try:
         while True:
-            try:
-                data = await asyncio.wait_for(websocket.receive_json(), timeout=15)
-            except asyncio.TimeoutError:
-                await websocket.send_json({"type": "ping"})
+            data = await websocket.receive_json()
+            if not isinstance(data, dict):
+                state.rejected.append({"reason": "non_object_frame"})
                 continue
-            if data.get("type") == "ack":
-                app.state.acked[data.get("msg_id", "")] = data
-            elif data.get("type") == "outbound":
-                # 长连接形态的出站（outbound_url 未配置时 Runtime 走回帧）
-                app.state.outbound.append({**data, "gateway": "ws"})
-            elif data.get("type") == "ping":
-                app.state.heartbeats += 1
-                await websocket.send_json({"type": "pong"})
+            cmd = str(data.get("cmd") or "")
+            req_id = _req_id(data)
+            body: dict[str, Any] = (
+                data.get("body") if isinstance(data.get("body"), dict) else {}
+            )
+
+            if cmd == "aibot_subscribe":
+                expected_secret = state.secret
+                # 空 bot_id / 空 secret = 开发期开放模式（不校验值）；设置了值则必须完全匹配
+                # （用于验证订阅确实携带了 bot_id/secret）。
+                bot_ok = not state.bot_id or body.get("bot_id") == state.bot_id
+                secret_ok = (
+                    not expected_secret
+                    or body.get("secret") == expected_secret
+                )
+                if not bot_ok or not secret_ok:
+                    state.errors.append("subscribe_rejected")
+                    await conn.send({
+                        "cmd": "aibot_subscribe",
+                        "headers": {"req_id": req_id},
+                        "errcode": 40001,
+                        "errmsg": "invalid bot_id or secret",
+                    })
+                    continue
+                # 同 bot 新连接上线 → 旧连接收 disconnected_event 后被关闭（真实互踢）。
+                conn.bot_id = str(body.get("bot_id") or "")
+                for other in list(state.connections):
+                    if other is conn or not other.subscribed or other.bot_id != conn.bot_id:
+                        continue
+                    state.kicks += 1
+                    try:
+                        await other.send({
+                            "cmd": "aibot_event_callback",
+                            "headers": {"req_id": f"aibot_event_{uuid.uuid4().hex[:16]}"},
+                            "body": {"msgtype": "event",
+                                     "event": {"eventtype": "disconnected_event"}},
+                        })
+                        await other.ws.close(code=1000)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    if other in state.connections:
+                        state.connections.remove(other)
+                conn.bot_id = str(body.get("bot_id") or "")
+                conn.subscribed = True
+                state.subscribes += 1
+                await conn.send({
+                    "cmd": "aibot_subscribe",
+                    "headers": {"req_id": req_id},
+                    "errcode": 0,
+                    "errmsg": "ok",
+                })
+                continue
+
+            if not conn.subscribed:
+                state.rejected.append({"cmd": cmd, "req_id": req_id,
+                                       "reason": "not_subscribed"})
+                continue
+
+            if cmd == "ping":
+                state.heartbeats += 1
+                if not state.silent_ping:
+                    await conn.send({
+                        "cmd": "ping",
+                        "headers": {"req_id": req_id},
+                        "errcode": 0,
+                        "errmsg": "ok",
+                    })
+                continue
+
+            if cmd == "aibot_respond_msg":
+                pending = state.pending.get(req_id)
+                if pending is None:
+                    # req_id 关联错误：真实网关不会接受，Mock 必须证伪。
+                    state.rejected.append({"cmd": cmd, "req_id": req_id,
+                                           "reason": "unknown_req_id"})
+                    await conn.send({
+                        "cmd": "aibot_respond_msg",
+                        "headers": {"req_id": req_id},
+                        "errcode": 40003,
+                        "errmsg": "unknown req_id (must echo callback req_id)",
+                    })
+                    continue
+                text = ""
+                if isinstance(body.get("text"), dict):
+                    text = str(body["text"].get("content") or "")
+                state.replies.append({
+                    "req_id": req_id,
+                    "msgid": pending.get("msgid"),
+                    "msgtype": body.get("msgtype"),
+                    "text": text,
+                    "body": body,
+                    "bot_id": conn.bot_id,
+                })
+                await conn.send({
+                    "cmd": "aibot_respond_msg",
+                    "headers": {"req_id": req_id},
+                    "errcode": 0,
+                    "errmsg": "ok",
+                })
+                continue
+
+            if cmd == "aibot_send_msg":
+                if not body.get("chatid"):
+                    state.rejected.append({"cmd": cmd, "reason": "missing_chatid"})
+                    await conn.send({
+                        "cmd": "aibot_send_msg",
+                        "headers": {"req_id": req_id},
+                        "errcode": 40000,
+                        "errmsg": "chatid required",
+                    })
+                    continue
+                state.outbound.append({
+                    "gateway": "ws",
+                    "req_id": req_id,
+                    "bot_id": conn.bot_id,
+                    "chatid": body.get("chatid"),
+                    "body": body,
+                    "received_at": int(time.time()),
+                })
+                await conn.send({
+                    "cmd": "aibot_send_msg",
+                    "headers": {"req_id": req_id},
+                    "errcode": 0,
+                    "errmsg": "ok",
+                })
+                continue
+
+            state.rejected.append({"cmd": cmd, "req_id": req_id, "reason": "unknown_cmd"})
     except WebSocketDisconnect:
         pass
+    except Exception as exc:  # noqa: BLE001 - Mock 不因单连接异常退出
+        state.errors.append(f"{type(exc).__name__}: {str(exc)[:120]}")
     finally:
-        if websocket in app.state.clients:
-            app.state.clients.remove(websocket)
+        if conn in state.connections:
+            state.connections.remove(conn)
