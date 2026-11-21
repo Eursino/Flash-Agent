@@ -121,6 +121,24 @@ docker exec flash-agent-console-1 env -u FA_DATABASE_URL \
 
 **解决**：恢复后**必须重启 Console 进程**（`docker restart`/重建容器）。
 
+### 2.6 直接执行 `scripts/*.py` 报 `ModuleNotFoundError: No module named 'console'`
+
+**实测**（80ec0fbb 及更早镜像，容器内无 `PYTHONPATH`）：
+
+```
+File "/app/scripts/migrate_and_bootstrap.py", line 43, in main
+    from console.db.fsguard import ...
+ModuleNotFoundError: No module named 'console'
+```
+
+**原因**：`python scripts/xxx.py` 让 `sys.path[0]=/app/scripts`，**不含 `/app`**；pytest 以仓库根
+为 rootdir 运行，`console` 天然可导入，所以单测发现不了（DEF-012）。
+
+**解决**：升级到 2026-11-21 之后的镜像（脚本顶部自带 `sys.path.insert(0, str(ROOT))`）。
+**不要**用 `PYTHONPATH=/app` 长期绕过：它会掩盖同类缺陷，且掩盖了 `--database-url` 被
+`FA_DATABASE_URL` 覆盖的第二个问题（现在脚本用 `-x db_url` 显式压过环境变量）。
+详见 08 章 §2.5.6。
+
 ---
 
 ## 3. 令牌与注册

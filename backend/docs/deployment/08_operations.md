@@ -293,6 +293,11 @@ curl -s http://127.0.0.1:18000/ready
 等待 `/ready` 返回 `200` 且 `user_version` / `table_count` 符合预期（02 章 §6）才算完成。
 `/ready` 一直 503 `migrating` 说明迁移没跑完，按 09 章 §2.2 处理，不要反复 `restart`。
 
+4) **全栈一致性**：`--no-deps console` 不会重建 mock-llm / mock-mcp（它们与 console 共用
+`Dockerfile.console` 但算独立服务/独立构建，不在依赖链上），**必须**按 §2.5.5 单独
+`up -d mock-mcp mock-llm` 并做 `docker ps` + digest 一致性核对；否则会出现"console 是新版、
+mock 是旧版"的隐性不一致。
+
 **禁止清单：**
 
 | 禁止做法 | 真实后果 |
@@ -342,6 +347,68 @@ curl -s http://127.0.0.1:18000/ready
 **回滚 Console 代码不会自动回滚 schema**：迁移大多只加不删，但不要赌。回滚后核对
 `/ready` 的 `user_version` / `table_count` 是否与 2.5.1 记录的基线一致；不一致就用备份恢复
 （本章 §1.4 / §1.6），不要手工改 schema。
+
+#### 2.5.5 全栈升级 checklist（console / mock-llm / mock-mcp）
+
+`deploy/docker-compose.yml` 里 **mock-llm 与 mock-mcp 用同一个 `deploy/Dockerfile.console` 构建**
+（只是 `command` 不同），但它们是**独立服务、独立构建**，不在 console 的依赖链上：
+`docker-compose up -d --no-deps console` 只重建 console，两个 mock 容器会继续跑**旧镜像**，
+全栈版本从此不一致（表现为前端"契约对不上"、mock 端行为与新代码不符，而 `docker ps` 的
+tag 看起来"都是 latest"）。
+
+升级 Console 后**必须**逐条执行：
+
+```bash
+# 1) mock-mcp 不随 console 依赖链重建 → 单独 up -d（mock-llm 同理，只要它的镜像/配置有变更）
+docker-compose -f deploy/docker-compose.yml up -d --no-deps mock-mcp mock-llm
+
+# 2) 全栈版本一致性核对：镜像 tag **与 digest** 一起看（tag 可能被就地重建复用）
+docker ps --format '{{.Names}}\t{{.Image}}' | sort
+docker inspect --format '{{.Name}} {{.Config.Image}} {{.Image}}' \
+  flash-agent-console-1 flash-agent-mock-llm-1 flash-agent-mock-mcp-1
+# 判据：三者 {{.Image}} 的 sha256 相同（同源镜像），且与新构建出来的 digest 一致。
+# 任何一个不同 → 该容器没重建，回到第 1 步单独 up -d，不要跳过。
+
+# 3) 契约核对：live spec 的 paths 数必须等于仓库契约的 paths 数（防"导出假差"误判）
+curl -s http://127.0.0.1:18000/openapi.json | python3 -c 'import json,sys;print(len(json.load(sys.stdin)["paths"]))'
+python3 -c 'import json;print(len(json.load(open("docs/contracts/openapi.json"))["paths"]))'
+# 两者不等时先确认容器代码版本（`docker exec flash-agent-console-1 git rev-parse HEAD`
+# 不适用时看镜像是哪个 commit/tag 构建的），再用同 commit 重新导出契约：
+#   python scripts/export_openapi.py --output ../../docs/contracts/openapi.json
+```
+
+> **2026-11-21 实测教训**：mock-mcp 未随 console 升级重建，导致全栈版本不一致；
+> 另有一次「live 77 paths vs 导出 79 paths」的疑似契约漂移，实测核对结论是**导出无假差**
+> ——HEAD 上 `create_app().openapi()`、真实 uvicorn 的 `/openapi.json`、`docs/contracts/openapi.json`
+> 三者均为 79 paths 且逐 path 一致（证据 `docs/evidence/def012/openapi_live_http.log`、
+> `openapi_paths_history.log`：历史 commit 的 paths 数只会是 73/74/79，从未出现 77）。
+> 即 77 来自**运行中的容器不是在该 commit 上重新构建**，按上面第 2 步核对 digest 即可定位。
+
+#### 2.5.6 已废弃：DEF-012 的 `PYTHONPATH=/app` 临时绕过（升级后必须删除）
+
+80ec0fbb 及更早的 console 镜像里，`python scripts/migrate_and_bootstrap.py` 直接执行时
+`sys.path[0]=/app/scripts`（不含 `/app`），首次 `from console.*`（迁移前的 fsguard 检测）
+会 `ModuleNotFoundError: No module named 'console'`。当时的临时绕过是给 console 容器加：
+
+```yaml
+# ❌ 仅在旧镜像上临时可用，2026-11-21 修复后必须删除
+environment:
+  PYTHONPATH: /app
+```
+
+**当前状态：已在代码层修复**（脚本顶部自带 `sys.path.insert(0, str(ROOT))`，任何启动方式
+都生效；回归用例 `tests/test_script_entrypoints.py` 以子进程 + 清空 `PYTHONPATH` 复刻
+entrypoint 调用）。因此：
+
+1. 升级到修复后的镜像时，**删掉 compose override 里的 `PYTHONPATH`**，否则会长期掩盖
+   脚本自身的路径缺陷（`PYTHONPATH` 一兜，任何 `python scripts/*.py` 都"碰巧"能跑，
+   同类缺陷无法在部署时暴露）；
+2. 删除后用反馈里的原始命令自证一次（不带 `PYTHONPATH`，期望 `container_exit=0`）：
+   ```bash
+   docker run --rm --entrypoint sh flash-agent-console:<新tag> -c \
+     'cd /app && python scripts/migrate_and_bootstrap.py --database-url sqlite:////tmp/t.db \
+      --admin-username admin --admin-password "Passw0rd!2026"'
+   ```
 
 ### 2.6 灰度（多 Runtime）
 

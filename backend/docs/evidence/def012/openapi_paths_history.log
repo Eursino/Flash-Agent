@@ -1,0 +1,11 @@
+aaadfae  paths=  73  11-19 22:03 fix(MINOR): N-02~N-10 + MINOR-2/7/9/11 清账；文档诚信更正与回归证据
+6b6073a  paths=  73  11-20 13:19 fix(BUG-001/CR-002): ProviderPreset 标准配置项升为一等字段，上下文窗口上限 1M
+03033e9  paths=  74  11-20 13:37 feat(CR-003): 新增 Provider 模型发现端点（PV-005 落地）
+6407977  paths=  74  11-20 16:24 fix(MINOR-01/02/05): discover-models 要求全局 scope；出站 URL 拒止元数据地址与 query
+6908053  paths=  74  11-21 03:05 feat(storage-guard): 热库落在 NFS/SMB/FUSE 时拒绝启动（fail-closed）
+f9a2116  paths=  74  11-21 05:24 fix(config): 回滚/effective/漂移以指针版本真实 body 为准（DEF-001 P1 / DEF-002 P2）
+199a9b8  paths=  79  11-21 06:14 feat(channels): 企微长连接接入 Runtime 生效配置与调度（DEF-008）
+42a23b8  paths=  79  11-21 06:22 fix(channels): 重连退避硬上限 30s + OpenAPI 内联 settings 契约（DEF-008 收口）
+3f8e2f6  paths=  79  11-21 06:24 docs(channels): 契约标注 app_id/agent_id 为 deprecated 历史键，白名单与适配器双向对齐
+d9c1ab0  paths=  79  11-21 08:29 fix(wecom): 真实智能机器人长连接协议 + 通道 Runtime 归属 + 写入侧上限（复审 3 MAJOR）
+80ec0fb  paths=  79  11-21 09:44 docs(review): 企微 3 MAJOR 修复复审 R2（approved=true，0 MAJOR / 2 新 MINOR）+ 独立复跑与变异/协议证据

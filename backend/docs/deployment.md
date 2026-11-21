@@ -137,6 +137,13 @@ docker exec -it flash-agent-console-1 python scripts/migrate_and_bootstrap.py \
 `0003_control_plane` → `0004_m3_resources`（灰度发布表 + 审计触发器 + 指标索引）。
 迁移到 head 后共 27 张业务表。
 
+> **DEF-012 已修复（2026-11-21）**：旧镜像（80ec0fbb 及更早）直接执行本脚本会报
+> `ModuleNotFoundError: No module named 'console'`，当时的临时绕过是给容器加
+> `PYTHONPATH: /app`。修复后脚本自身会插入仓库根到 `sys.path`，**`PYTHONPATH` 绕过必须删除**
+> （长期保留会掩盖同类脚本路径缺陷）。详见 08 章 §2.5.6。
+> 另：`--database-url` 现在真正优先于容器内的 `FA_DATABASE_URL`（env.py 的
+> `-x db_url` 优先级），因此这条命令在镜像里指向哪个库，迁移就一定落在哪个库。
+
 ### 4.3 健康检查
 
 - `GET /health`：存活；`GET /ready`：就绪（PRAGMA、表数量、磁盘空间）。
@@ -311,3 +318,9 @@ curl -s http://127.0.0.1:18000/ready
 4. `scripts/backup_restore_drill.py` 17/17 PASS。
 5. 升级演练：指定固定 tag 镜像 → 阶段事件齐全；构造失败 → `rolled_back` 且卷仍在。
 6. 磁盘满演练：`FA_MIN_FREE_DISK_BYTES` 设超高 → 写请求 507、读请求正常、`/ready` 503。
+7. **脚本直跑**（不带 `PYTHONPATH`）：`docker run --rm --entrypoint sh <console镜像> -c
+   'cd /app && python scripts/migrate_and_bootstrap.py --database-url sqlite:////tmp/t.db
+   --admin-username admin --admin-password "…"'` 退出码 0（DEF-012 回归；容器内
+   `PYTHONPATH` 必须为空，否则测不出该缺陷）。
+8. **全栈版本一致**：`docker ps` 里 console / mock-llm / mock-mcp 的镜像 tag 与 digest 同源
+   （mock-mcp 不随 console 依赖链重建，须单独 `up -d`，见 08 章 §2.5.5）。

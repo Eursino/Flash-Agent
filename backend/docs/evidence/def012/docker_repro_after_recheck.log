@@ -1,0 +1,40 @@
+### 2026-11-21T11:29:15Z 镜像内脚本头部（确认 sys.path 修复在镜像内）
+        --admin-username admin --admin-password '从环境变量/密管注入'
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# DEF-012：本脚本以「直接执行」方式运行（entrypoint：`python scripts/migrate_and_bootstrap.py`），
+# 此时 sys.path[0] 是 <repo>/scripts（镜像内 /app/scripts），**不含仓库根 / /app**，
+# 之后任何 `from console.*` 都会 ModuleNotFoundError（旧版首次 import 在 alembic 之后，
+# env.py 已把 console 灌进 sys.modules，所以长期未暴露；fsguard 提前到迁移之前即崩）。
+# 这里显式插入 ROOT：优先级高于 Dockerfile ENV / 外部 PYTHONPATH，任何启动方式都生效。
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+
+
+def alembic_config(database_url: str) -> Config:
+head_exit=0
+
+### 人类复现命令（不带 PYTHONPATH），镜像 tag=fa-def012-console:after
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+迁移完成：roles_created=6 admin_created=True admin=admin
+container_exit=0
