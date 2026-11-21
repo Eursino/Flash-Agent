@@ -196,11 +196,12 @@ describe('MSW 集成：POST/PATCH /channels 写入侧契约', () => {
       404, 'RUNTIME_NOT_FOUND',
     )
   })
-  it('创建：runtime_id 超 64 字符 → 422（pydantic 层镜像）', async () => {
-    await expectApiError(
+  it('创建：runtime_id 超 64 字符 → 400 VALIDATION_ERROR（pydantic 层实机口径，非 422）', async () => {
+    const err = await expectApiError(
       apiPost('/channels', wecomBody('契约对齐-超长归属', 'bot-align-4', { runtime_id: 'x'.repeat(65) })),
-      422, 'VALIDATION_ERROR',
+      400, 'VALIDATION_ERROR',
     )
+    expect(err.message).toBe('请求参数校验失败')
   })
   it('创建：同 bot_id（strip 后）→ 409 CHANNEL_BOT_CONFLICT', async () => {
     // 种子 chan-wecom 的 bot_id = mock-bot-finance

@@ -143,6 +143,47 @@ function validateMemberIds(v: unknown): Response | null {
   return null
 }
 
+/** 镜像 ChannelCreate/ChannelPatch pydantic 字段校验 → 400 VALIDATION_ERROR。
+ *  后端 RequestValidationError 统一映射 400（console/api/errors.py:119；OpenAPI 静态声明
+ *  422 但实机为 400 —— t_ac432fa3 真实后端探针 B8 实测），details.fields=[{loc,type,msg}]。 */
+function validateChannelPydantic(body: Partial<ChannelInput>, patch: boolean): Response | null {
+  const fields: { loc: string[]; type: string; msg: string }[] = []
+  const strField = (key: 'name' | 'runtime_id' | 'secret_ref_id', maxLen: number, required: boolean, nullable: boolean) => {
+    const v = body[key]
+    if (v === undefined) {
+      if (required) fields.push({ loc: ['body', key], type: 'missing', msg: 'Field required' })
+      return
+    }
+    if (v === null) {
+      if (!nullable) fields.push({ loc: ['body', key], type: 'string_type', msg: 'Input should be a valid string' })
+      return
+    }
+    if (typeof v !== 'string') {
+      fields.push({ loc: ['body', key], type: 'string_type', msg: 'Input should be a valid string' })
+      return
+    }
+    if (required && v.length < 1)
+      fields.push({ loc: ['body', key], type: 'string_too_short', msg: 'String should have at least 1 character' })
+    if (v.length > maxLen)
+      fields.push({ loc: ['body', key], type: 'string_too_long', msg: `String should have at most ${maxLen} characters` })
+  }
+  // name：Create 必填非空；Patch 可省略/null（null=保持），提供时 1~128
+  strField('name', 128, !patch || body.name !== undefined, patch)
+  strField('runtime_id', 64, false, true)
+  strField('secret_ref_id', 64, false, true)
+  const ct = body.channel_type
+  if (ct === undefined) {
+    if (!patch) fields.push({ loc: ['body', 'channel_type'], type: 'missing', msg: 'Field required' })
+  } else if (ct !== null && !CHANNEL_TYPES.includes(ct as (typeof CHANNEL_TYPES)[number])) {
+    fields.push({ loc: ['body', 'channel_type'], type: 'enum', msg: "Input should be 'wecom', 'web', 'cli' or 'other'" })
+  }
+  if (body.settings !== undefined && body.settings !== null
+    && (typeof body.settings !== 'object' || Array.isArray(body.settings)))
+    fields.push({ loc: ['body', 'settings'], type: 'dict_type', msg: 'Input should be a valid dictionary' })
+  if (fields.length) return fail(400, 'VALIDATION_ERROR', '请求参数校验失败', { fields: fields.slice(0, 20) })
+  return null
+}
+
 export const resourceHandlers = [
   // --- Nodes -----------------------------------------------------------------
   http.get(`${API}/nodes`, guarded('nodes:read', async ({ requestId }, { request }) => {
@@ -927,15 +968,15 @@ export const resourceHandlers = [
 
   http.post(`${API}/channels`, guarded('channels:write', async (ctx, { request }) => {
     const body = (await request.json()) as ChannelInput
-    // 镜像 ChannelCreate + create_channel：name 1~128、类型 enum、重名 409、
-    // settings 契约归一化（未知键 400 INVALID_CHANNEL_SETTING）、SecretRef 存在性 400；
+    // 镜像 ChannelCreate + create_channel：pydantic 字段校验 → 400 VALIDATION_ERROR
+    //（实机口径，OpenAPI 静态 422 与运行时不符，见 validateChannelPydantic 注释）；
+    // 重名 409、settings 契约归一化（未知键 400 INVALID_CHANNEL_SETTING）、SecretRef 存在性 400；
     // MAJOR-03 总数上限 16（400 CHANNEL_LIMIT_EXCEEDED）；MAJOR-02 归属解析
     //（404 RUNTIME_NOT_FOUND / 400 CHANNEL_RUNTIME_REQUIRED）+ bot_id 唯一（409）
+    const invalid = validateChannelPydantic(body, false)
+    if (invalid) return invalid
     const name = body.name ?? ''
-    if (name.length < 1 || name.length > 128) return fail(422, 'VALIDATION_ERROR', 'name 长度必须在 1~128')
     const channelType = body.channel_type ?? 'wecom'
-    if (!CHANNEL_TYPES.includes(channelType as (typeof CHANNEL_TYPES)[number]))
-      return fail(422, 'VALIDATION_ERROR', 'channel_type 必须是 wecom/web/cli/other')
     if (channels.some((c) => c.name === name))
       return fail(409, 'CHANNEL_NAME_TAKEN', 'Channel 名称已存在')
     let cleaned: Record<string, unknown>
@@ -948,12 +989,6 @@ export const resourceHandlers = [
     const secretRefId = body.secret_ref_id ?? null
     if (secretRefId && !secrets.some((s) => s.id === secretRefId))
       return fail(400, 'SECRET_NOT_FOUND', 'secret_ref_id 指向的密钥不存在')
-    // pydantic 层：runtime_id 仅 string|null 且 ≤64（超长/异型 422）
-    if (
-      body.runtime_id !== undefined && body.runtime_id !== null
-      && (typeof body.runtime_id !== 'string' || body.runtime_id.length > 64)
-    )
-      return fail(422, 'VALIDATION_ERROR', 'runtime_id 必须是 ≤64 字符的字符串或 null')
     try {
       assertChannelLimit(channels.length)
       const runtimeId = resolveChannelRuntimeScope(body.runtime_id ?? null, runtimes)
@@ -982,14 +1017,12 @@ export const resourceHandlers = [
     const c = channels.find((x) => x.id === params.id)
     if (!c) return fail(404, 'NOT_FOUND', 'Channel 不存在')
     const body = (await request.json()) as Partial<ChannelInput>
-    // 镜像 update_channel：name 1~128、类型 enum；settings 整体替换（非 merge）
-    // 并按新类型重新归一化；未提供 settings 时也按新类型归一化现有值；
+    // 镜像 update_channel：pydantic 字段校验 → 400 VALIDATION_ERROR（实机口径）；
+    // settings 整体替换（非 merge）并按新类型重新归一化；未提供 settings 时也按新类型归一化现有值；
     // MAJOR-02：仅当 payload 含 runtime_id 时重新解析归属（含 null），否则保持原值
-    if (body.name !== undefined && (body.name.length < 1 || body.name.length > 128))
-      return fail(422, 'VALIDATION_ERROR', 'name 长度必须在 1~128')
+    const invalid = validateChannelPydantic(body, true)
+    if (invalid) return invalid
     const channelType = body.channel_type ?? c.channel_type
-    if (!CHANNEL_TYPES.includes(channelType as (typeof CHANNEL_TYPES)[number]))
-      return fail(422, 'VALIDATION_ERROR', 'channel_type 必须是 wecom/web/cli/other')
     let cleaned: Record<string, unknown>
     try {
       cleaned = normalizeChannelSettings(channelType, body.settings ?? c.settings)
@@ -1002,11 +1035,6 @@ export const resourceHandlers = [
       return fail(400, 'SECRET_NOT_FOUND', 'secret_ref_id 指向的密钥不存在')
     let runtimeId = c.runtime_id ?? null
     if (Object.prototype.hasOwnProperty.call(body, 'runtime_id')) {
-      if (
-        body.runtime_id !== null
-        && (typeof body.runtime_id !== 'string' || body.runtime_id.length > 64)
-      )
-        return fail(422, 'VALIDATION_ERROR', 'runtime_id 必须是 ≤64 字符的字符串或 null')
       try {
         runtimeId = resolveChannelRuntimeScope(body.runtime_id ?? null, runtimes)
       } catch (e) {
