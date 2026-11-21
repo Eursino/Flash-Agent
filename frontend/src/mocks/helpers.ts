@@ -15,6 +15,8 @@ export function ok<T>(data: T, requestId = uuid(), init?: ResponseInit): Respons
 /**
  * R3-M1：列表端点专用平铺信封 —— 镜像真实后端 page() 的
  * {items, total, page, page_size, request_id}（B-01 契约）。
+ * 单源：backend console/api/responses.py page()（全部列表路由直接 return page(...)，
+ * 无 data 嵌套；INFO-02 复核确认 Mock 平铺与实机一致，2026-11-21 清账）。
  * 单资源端点继续用 ok() 的 {data, request_id}；apiList 在 Mock/真实两种模式下
  * 读同一平铺结构。此前列表误用 ok() 包成 {data:{items}}，导致 Mock 演示模式
  * 所有列表页静默为空（apiList 读顶层 items 读不到）。
