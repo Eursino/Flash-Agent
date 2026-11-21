@@ -673,6 +673,15 @@ async def test_write_task_requires_approval_then_executes_once(tmp_path, wecom_s
 
         pending = manager.approvals("wecom-main")
         assert [item["id"] for item in pending["pending"]] == [approval_id]
+        # DEF-015：``items`` 与 Console 列表契约同源（pending 也能看到完整字段）
+        listed = pending["items"]
+        assert [item["id"] for item in listed] == [approval_id]
+        assert listed[0]["status"] == "pending"
+        assert listed[0]["executed"] is False
+        assert listed[0]["text"] == "帮我创建一张工单"
+        assert listed[0]["msg_id"] == "w-1"
+        assert listed[0]["user_id"] == "zhangsan"
+        assert listed[0]["created_at"] and listed[0]["decided_at"] is None
 
         first = await manager.approve("wecom-main", approval_id=approval_id,
                                       approved=True, decided_by="admin")

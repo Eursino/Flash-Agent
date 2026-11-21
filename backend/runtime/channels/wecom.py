@@ -245,6 +245,10 @@ class ApprovalStore:
         """待审批列表（``status == "pending"``），供控制面/API 查询。"""
         return [dict(item) for item in self._items.values() if item.get("status") == "pending"]
 
+    def snapshot(self) -> list[dict[str, Any]]:
+        """全部审批项（按创建顺序），供控制面列表查询（DEF-015）。"""
+        return [dict(item) for item in self._items.values()]
+
     def decide(self, approval_id: str, *, approved: bool, decided_by: str) -> dict[str, Any]:
         item = self._items.get(approval_id)
         if item is None:
@@ -275,6 +279,41 @@ class ApprovalStore:
         item["claimed_at"] = utc_now()
         self._persist()
         return True
+
+
+#: 审批项对外的字段集（DEF-015：Runtime ``approvals`` 动作与 Console 列表/详情同源）。
+APPROVAL_STATES = ("pending", "approved", "rejected", "executed")
+
+
+def approval_state(item: dict[str, Any]) -> str:
+    """派生对外状态：已执行优先于存储状态（存储里已执行项仍记为 ``approved``）。"""
+    if item.get("executed"):
+        return "executed"
+    status = str(item.get("status") or "pending")
+    return status if status in APPROVAL_STATES else "pending"
+
+
+def approval_payload(item: dict[str, Any]) -> dict[str, Any]:
+    """审批项的对外结构（``GET /channels/{id}/approvals`` 与 ``approve`` 响应共用）。
+
+    只暴露控制面需要的字段；``status`` 是派生状态（``pending|approved|rejected|executed``），
+    ``executed`` 单独给出，保证 WC-006「明确最终执行状态」可判定。
+    """
+    return {
+        "id": str(item.get("id") or ""),
+        "status": approval_state(item),
+        "executed": bool(item.get("executed")),
+        "user_id": str(item.get("user_id") or ""),
+        "chat_type": str(item.get("chat_type") or "single"),
+        "chat_id": str(item.get("chat_id") or ""),
+        "msg_id": str(item.get("msg_id") or ""),
+        "text": str(item.get("text") or ""),
+        "session_key": str(item.get("session_key") or ""),
+        "created_at": item.get("created_at"),
+        "decided_at": item.get("decided_at"),
+        "decided_by": item.get("decided_by"),
+        "result": item.get("result"),
+    }
 
 
 def chunk_message(text: str, *, max_chars: int) -> list[str]:
@@ -435,8 +474,14 @@ class WeComChannel:
         except KeyError:
             return {"status": "not_found", "approval_id": approval_id}
         if not approved:
+            # DEF-015：拒绝只对 pending 生效；对已批准/已拒绝/已执行项再拒绝必须如实
+            # 返回 already_decided，不能把未发生的状态变更报成 rejected。
+            if approval_state(current) != "pending":
+                return {"status": "already_decided", "approval_id": approval_id,
+                        "item": approval_payload(current), "replayed": True}
             item = self.approvals.decide(approval_id, approved=False, decided_by=decided_by)
-            return {"status": "rejected", "approval_id": approval_id, "item": item}
+            return {"status": "rejected", "approval_id": approval_id,
+                    "item": approval_payload(item)}
         item = self.approvals.decide(approval_id, approved=True, decided_by=decided_by)
         # MINOR-03：执行权必须原子领取；领取失败说明另一个并发/先前调用已执行或正在执行。
         if not self.approvals.claim(approval_id):
@@ -447,10 +492,11 @@ class WeComChannel:
             else:
                 status = "in_progress"
             return {"status": status, "approval_id": approval_id,
-                    "item": item, "replayed": True}
+                    "item": approval_payload(item), "replayed": True}
         callback = runner or self.runner
         if callback is None:
-            return {"status": "no_runner", "approval_id": approval_id, "item": item}
+            return {"status": "no_runner", "approval_id": approval_id,
+                    "item": approval_payload(item)}
         result = callback(item["session_key"], item["text"])
         if asyncio.iscoroutine(result):
             result = await result
@@ -458,8 +504,8 @@ class WeComChannel:
         segments = chunk_message(reply, max_chars=self.config.max_segment_chars)
         outcome = {"status": "executed", "reply": reply, "segments": segments}
         self.approvals.mark_executed(approval_id, outcome)
-        return {"status": "executed", "approval_id": approval_id, "item": item,
-                "segments": segments, "reply": reply}
+        return {"status": "executed", "approval_id": approval_id,
+                "item": approval_payload(item), "segments": segments, "reply": reply}
 
 
 # ---------------------------------------------------------------------------

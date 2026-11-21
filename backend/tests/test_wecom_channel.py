@@ -338,3 +338,86 @@ def test_chunking_and_write_detection():
     assert "".join(segments) == "a" * 250
     assert is_write_task("请创建工单") is True
     assert is_write_task("查询天气") is False
+
+
+# ---------------------------------------------------------------------------
+# DEF-015：审批控制面契约（列表字段 / 最终执行状态 / 重复决策语义）
+# ---------------------------------------------------------------------------
+def test_approval_payload_exposes_control_plane_fields():
+    """审批项对外结构必须含 WC-006 判定所需字段，且 ``executed`` 优先于存储状态。"""
+    from runtime.channels.wecom import approval_payload
+
+    pending = approval_payload({
+        "id": "a-1", "status": "pending", "user_id": "zhangsan", "chat_type": "single",
+        "chat_id": "", "msg_id": "m-1", "text": "帮我创建一张工单",
+        "session_key": "rt|wecom|zhangsan|dm:zhangsan", "created_at": "2026-11-21T00:00:00Z",
+        "decided_at": None, "decided_by": None, "executed": False, "claimed": False,
+        "claimed_at": None, "result": None,
+    })
+    assert pending["status"] == "pending"
+    assert pending["executed"] is False
+    assert set(pending) == {
+        "id", "status", "executed", "user_id", "chat_type", "chat_id", "msg_id",
+        "text", "session_key", "created_at", "decided_at", "decided_by", "result",
+    }
+    # 存储里已执行项仍是 approved；对外必须是 executed（最终执行状态可判定）
+    executed = approval_payload({
+        "id": "a-2", "status": "approved", "executed": True,
+        "decided_at": "2026-11-21T00:01:00Z", "decided_by": "admin",
+        "result": {"status": "executed", "reply": "工单已创建"},
+    })
+    assert executed["status"] == "executed"
+    assert executed["executed"] is True
+    assert executed["decided_by"] == "admin"
+    assert executed["result"]["reply"] == "工单已创建"
+
+
+@pytest.mark.asyncio
+async def test_approval_decision_semantics_are_truthful(tmp_path):
+    """pending→approve→只执行一次→重复 approve；已决策项的相反决策不得谎报成功。"""
+    calls: list[str] = []
+
+    async def runner(session_key: str, text: str) -> str:
+        calls.append(text)
+        return "工单已创建：T-001"
+
+    channel = WeComChannel(_config(), runner=runner, state_dir=tmp_path)
+    first = await channel.handle(_msg(msg_id="write-d1", text="帮我创建一张工单"))
+    assert first.status == "approval_required"
+    first_id = first.approval_id
+    assert first_id
+
+    listed = channel.approvals.snapshot()
+    assert [item["id"] for item in listed] == [first_id]
+    assert listed[0]["status"] == "pending"
+    assert calls == []
+
+    executed = await channel.approve(first_id, approved=True, decided_by="admin")
+    assert executed["status"] == "executed"
+    assert executed["item"]["status"] == "executed"
+    assert executed["item"]["decided_by"] == "admin"
+    assert calls == ["帮我创建一张工单"]
+
+    replay = await channel.approve(first_id, approved=True, decided_by="admin")
+    assert replay["status"] == "already_executed"
+    # 已执行后再拒绝：如实 already_decided（旧实现会谎报 rejected）
+    late_reject = await channel.approve(first_id, approved=False, decided_by="admin")
+    assert late_reject["status"] == "already_decided"
+    assert late_reject["item"]["status"] == "executed"
+    assert calls == ["帮我创建一张工单"], "重复审批/事后拒绝都不得再执行业务写"
+
+    second = await channel.handle(_msg(msg_id="write-d2", text="删除工单 T-8"))
+    second_id = second.approval_id
+    assert second_id
+    rejected = await channel.approve(second_id, approved=False, decided_by="ops")
+    assert rejected["status"] == "rejected"
+    assert rejected["item"]["status"] == "rejected"
+    assert rejected["item"]["decided_at"] and rejected["item"]["executed"] is False
+    # 已拒绝后再批准：already_decided，且不执行
+    assert (await channel.approve(second_id, approved=True, decided_by="ops"))["status"] \
+        == "already_decided"
+    assert calls == ["帮我创建一张工单"]
+    # 不存在的审批 → not_found（控制面据此 404）
+    assert (await channel.approve("no-such-id", approved=True, decided_by="ops"))["status"] \
+        == "not_found"
+

@@ -173,9 +173,13 @@ def create_app(
         if action == "approvals":
             return channel_manager.approvals(name)
         if action == "approve":
+            approval_id = str(payload.get("approval_id") or "").strip()
+            if not approval_id:
+                return {"ok": False, "error_code": "APPROVAL_ID_REQUIRED", "action": action}
+            # ``decided_by`` 由 Console 以当前登录用户名下发；缺省仅作兼容兜底。
             return await channel_manager.approve(
                 name,
-                approval_id=str(payload.get("approval_id") or ""),
+                approval_id=approval_id,
                 approved=bool(payload.get("approved", True)),
                 decided_by=str(payload.get("decided_by") or "console"),
             )

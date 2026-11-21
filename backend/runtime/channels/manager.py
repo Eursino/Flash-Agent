@@ -41,6 +41,7 @@ from runtime.channels.wecom import (
     WeComChannel,
     WeComConfig,
     WeComLongConnection,
+    approval_payload,
     chunk_message,
 )
 from runtime.channels.wecom_protocol import (
@@ -552,13 +553,20 @@ class ChannelManager:
 
     # ------------------------------------------------------------------ 审批（WC-006）
     def approvals(self, name: str) -> dict[str, Any]:
+        """审批列表（DEF-015）：``items`` 为全部审批项，结构与 Console 契约同源。
+
+        ``pending`` 保留为「仅待审批」的兼容视图（既有调用点/用例依赖）。
+        """
         record = self._record(name)
         if record is None:
-            return {"ok": False, "error_code": "CHANNEL_NOT_FOUND"}
-        items = [
-            item for item in record.channel.approvals.pending()
-        ]
-        return {"ok": True, "pending": items}
+            return {"ok": False, "error_code": "CHANNEL_NOT_FOUND", "name": name}
+        items = [approval_payload(item) for item in record.channel.approvals.snapshot()]
+        return {
+            "ok": True,
+            "items": items,
+            "pending": [item for item in items if item["status"] == "pending"],
+            "count": len(items),
+        }
 
     async def approve(
         self, name: str, *, approval_id: str, approved: bool, decided_by: str
@@ -570,7 +578,8 @@ class ChannelManager:
         result = await record.channel.approve(
             approval_id, approved=approved, decided_by=decided_by
         )
-        if result.get("status") == "executed":
+        status = str(result.get("status") or "")
+        if status == "executed":
             chat_type = str(before.get("chat_type") or "single")
             delivered = await self.send(
                 name,
@@ -581,9 +590,15 @@ class ChannelManager:
                 trace_id=approval_id,
             )
             result["delivery"] = delivered
-        return {"ok": result.get("status") in
-                    {"executed", "rejected", "already_executed", "already_decided", "in_progress"},
-                "result": result}
+        ok = status in {"executed", "rejected", "already_executed", "already_decided", "in_progress"}
+        response: dict[str, Any] = {"ok": ok, "result": result}
+        if not ok:
+            # 失败必须带可判定的错误码，Console 才能映射 404/503，而不是笼统 502。
+            response["error_code"] = {
+                "not_found": "APPROVAL_NOT_FOUND",
+                "no_runner": "APPROVAL_RUNNER_UNAVAILABLE",
+            }.get(status, "APPROVAL_DECISION_FAILED")
+        return response
 
     # ------------------------------------------------------------------ 入站（测试/离线注入用）
     async def handle_inbound(self, name: str, message: InboundMessage) -> dict[str, Any]:
