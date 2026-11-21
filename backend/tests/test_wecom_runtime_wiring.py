@@ -310,6 +310,73 @@ def test_channels_enter_effective_config_without_plaintext(app, admin_headers, c
     assert [b["code"] for b in degraded["blockers"]] == ["CAPABILITY_WECOM_MISSING"]
 
 
+def test_console_channel_commands_dispatch_to_runtime(app, client, admin_headers):
+    """Console 的 send/connect/status 端点把命令经控制面下发，并回传 Runtime 真实结果。"""
+    from types import SimpleNamespace
+
+    from console.db.models import Channel, Runtime
+
+    factory = app.state.session_factory
+    now = "2026-11-21T00:00:00Z"
+    with factory() as session:
+        session.add(Runtime(id="rt-cmd", name="rt-cmd", status="online",
+                            runtime_version="0.1.0", protocol_version="1.0",
+                            capabilities_json=json.dumps(["fast_runner", "wecom_ws"]),
+                            created_at=now, updated_at=now))
+        session.add(Channel(id="ch-cmd", name="wecom-cmd", channel_type="wecom",
+                            settings_json=json.dumps({"bot_id": "bot-1"}),
+                            created_at=now, updated_at=now))
+        session.commit()
+
+    class FakeHub:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, Any]] = []
+
+        def is_online(self, device_type: str, device_id: str) -> bool:
+            return device_type == "runtime" and device_id == "rt-cmd"
+
+        async def send_command(self, device_type, device_id, type_, payload, *,
+                               correlation_id=None, ttl_seconds=None):
+            self.calls.append({"type": type_, "device": (device_type, device_id),
+                               "payload": dict(payload), "correlation_id": correlation_id})
+            action = payload.get("action")
+            return SimpleNamespace(payload={"ok": True, "result": {
+                "ok": True, "action": action,
+                "channel": {"name": payload.get("channel"), "connected": True},
+                "segments": 2 if action == "send" else 0,
+                "delivery": {"sent": 2} if action == "send" else {},
+            }})
+
+    hub = FakeHub()
+    original = app.state.hub
+    app.state.hub = hub
+    try:
+        sent = client.post(
+            "/api/v1/channels/ch-cmd/send",
+            json={"text": "你好", "chat_type": "single", "user_id": "zhangsan"},
+            headers=admin_headers,
+        )
+        assert sent.status_code == 200, sent.text
+        assert sent.json()["data"]["segments"] == 2
+        call = hub.calls[-1]
+        assert call["type"] == "CHANNEL_COMMAND"
+        assert call["device"] == ("runtime", "rt-cmd")
+        assert call["payload"]["action"] == "send"
+        assert call["payload"]["text"] == "你好"
+        assert call["payload"]["user_id"] == "zhangsan"
+
+        connected = client.post("/api/v1/channels/ch-cmd/connect", json={},
+                                headers=admin_headers)
+        assert connected.status_code == 200, connected.text
+        assert hub.calls[-1]["payload"]["action"] == "connect"
+
+        status = client.get("/api/v1/channels/ch-cmd/status", headers=admin_headers)
+        assert status.status_code == 200, status.text
+        assert hub.calls[-1]["payload"]["action"] == "state"
+    finally:
+        app.state.hub = original
+
+
 # ---------------------------------------------------------------------------
 # 3. Runtime 长连接：连接 / 心跳 / 重连
 # ---------------------------------------------------------------------------
