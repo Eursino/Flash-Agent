@@ -1,0 +1,28 @@
+{
+  "busy_None": 500,
+  "busy_'250'": 250,
+  "busy_'1000'": 1000,
+  "busy_'inf'": 500,
+  "busy_'nan'": 500,
+  "busy_'abc'": 500,
+  "busy_''": 500,
+  "write_gate_ms": {
+    "null": 6000,
+    "100": 100,
+    "250": 250,
+    "6000": 6000,
+    "600000": 600000,
+    "inf": 6000,
+    "1e999": 6000,
+    "nan": 6000,
+    "abc": 6000,
+    "": 6000
+  },
+  "nan_setting_accepted": {
+    "heartbeat_seconds": "nan"
+  },
+  "nan_json": "{\"heartbeat_seconds\": NaN}",
+  "sqlite_json_valid": 0,
+  "channels_max_items": 16,
+  "doc_example_https": "REJECTED INVALID_CHANNEL_SETTING: long_connection_url 必须是 ws(s) URL"
+}
