@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from console.api.errors import install_error_handlers
 from console.api.middleware import AuthMiddleware, RequestContextMiddleware
+from console.api.openapi_contract import install_openapi_alignment
 from console.api.routes import (
     auth,
     config_m2,
@@ -113,6 +114,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(secrets.router, prefix=api_prefix)
     app.include_router(groups.router, prefix=api_prefix)
     app.include_router(governance.router, prefix=api_prefix)
+    # MINOR-11 / INFO-04：契约与实机行为对齐（422 → 400 VALIDATION_ERROR、幂等键必填）。
+    install_openapi_alignment(app)
     return app
 
 

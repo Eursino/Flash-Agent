@@ -1,0 +1,155 @@
+FFFF                                                                     [100%]
+=================================== FAILURES ===================================
+____________ test_created_test_run_is_visible_immediately_after_202 ____________
+
+seeded = <fastapi.applications.FastAPI object at 0x7f5662527ed0>
+slow_commit = 1.0
+
+    def test_created_test_run_is_visible_immediately_after_202(seeded, slow_commit) -> None:
+        app = seeded
+        runtime_id = _create_runtime(app)
+        db_path = Path(app.state.settings.database_url.replace("sqlite:///", ""))
+        with _LiveServer(app) as base_url:
+            client, csrf = _login(base_url)
+            try:
+                created = client.post(
+                    f"/api/v1/runtimes/{runtime_id}/tests",
+                    json={"level": "health"},
+                    headers={
+                        "Origin": ORIGIN,
+                        "X-CSRF-Token": csrf,
+                        "Idempotency-Key": f"info05-{uuid.uuid4()}",
+                    },
+                )
+                assert created.status_code == 202, created.text
+                run_id = created.json()["data"]["id"]
+    
+                # ① 立刻读详情：必须命中（修复前这里是 404）
+                detail = client.get(f"/api/v1/tests/{run_id}", headers={"Origin": ORIGIN})
+>               assert detail.status_code == 200, (
+                    f"POST 已返回 202 但详情 404（读写一致性窗口复现）：{detail.text}"
+                )
+E               AssertionError: POST 已返回 202 但详情 404（读写一致性窗口复现）：{"error":{"code":"TEST_RUN_NOT_FOUND","message":"测试任务不存在","details":{}},"request_id":"ff3a4057a29a4123a1d8ccdcb0a56f41"}
+E               assert 404 == 200
+E                +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_info05_read_after_write.py:139: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+_________________ test_get_db_commits_before_response_is_sent __________________
+
+    def test_get_db_commits_before_response_is_sent() -> None:
+        """结构性不变式：会话依赖必须是 ``scope="function"``（提交先于响应）。
+    
+        守卫目的是防止有人把 ``scope`` 改回默认值（默认 ``"request"`` 会重新打开该窗口，
+        而行为级用例需要人为放慢 commit 才能稳定复现，成本较高）。
+        """
+        from console.api.deps import DbSession
+    
+        metadata = DbSession.__metadata__[0]
+        assert getattr(metadata, "dependency", None) is not None
+>       assert getattr(metadata, "scope", None) == "function", (
+            "get_db 必须用 scope=\"function\"：否则 commit 在响应发出之后，"
+            "压测下会重现 INFO-05（即建即 404）"
+        )
+E       AssertionError: get_db 必须用 scope="function"：否则 commit 在响应发出之后，压测下会重现 INFO-05（即建即 404）
+E       assert None == 'function'
+E        +  where None = getattr(Depends(dependency=<function get_db at 0x7f5662bd5120>, use_cache=True, scope=None, max_concurrency=None), 'scope', None)
+
+tests/test_info05_read_after_write.py:162: AssertionError
+______________ test_concurrent_create_cannot_exceed_channel_limit ______________
+
+app = <fastapi.applications.FastAPI object at 0x7f565f2f2c10>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f5660bbfd10>
+
+    def test_concurrent_create_cannot_exceed_channel_limit(app, monkeypatch) -> None:
+        factory = app.state.session_factory
+        for index in range(MAX_CHANNELS - 1):
+            assert _create_via_service(factory, f"seed-{index}") == "created"
+    
+        # 放大窗口：把「校验之后、插入之前」变成 150ms（复审用的是同类手法）
+        original = resource_service._assert_bot_id_available
+    
+        def slow_assert(*args, **kwargs):
+            time.sleep(0.15)
+            return original(*args, **kwargs)
+    
+        monkeypatch.setattr(resource_service, "_assert_bot_id_available", slow_assert)
+    
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(lambda i: _create_via_service(factory, f"race-{i}"), range(8)))
+    
+>       assert results.count("created") == 1, results
+E       AssertionError: ['created', 'created', 'created', 'created', 'created', 'created', ...]
+E       assert 8 == 1
+E        +  where 8 = <built-in method count of list object at 0x7f565e392740>('created')
+E        +    where <built-in method count of list object at 0x7f565e392740> = ['created', 'created', 'created', 'created', 'created', 'created', ...].count
+
+tests/test_minor09_channel_atomic.py:62: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+__________________ test_concurrent_same_bot_id_registers_once __________________
+
+app = <fastapi.applications.FastAPI object at 0x7f565f36c050>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f5661868c00>
+
+    def test_concurrent_same_bot_id_registers_once(app, monkeypatch) -> None:
+        factory = app.state.session_factory
+        original = resource_service._assert_bot_id_available
+    
+        def slow_assert(*args, **kwargs):
+            time.sleep(0.15)
+            return original(*args, **kwargs)
+    
+        monkeypatch.setattr(resource_service, "_assert_bot_id_available", slow_assert)
+    
+        def worker(index: int) -> str:
+            return _create_via_service(
+                factory, f"wecom-dup-{index}", channel_type="wecom", settings={"bot_id": "bot-shared"},
+            )
+    
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(worker, range(4)))
+    
+>       assert results.count("created") == 1, results
+E       AssertionError: ['created', 'created', 'created', 'created']
+E       assert 4 == 1
+E        +  where 4 = <built-in method count of list object at 0x7f565f3aeb00>('created')
+E        +    where <built-in method count of list object at 0x7f565f3aeb00> = ['created', 'created', 'created', 'created'].count
+
+tests/test_minor09_channel_atomic.py:88: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+=============================== warnings summary ===============================
+../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_info05_read_after_write.py::test_created_test_run_is_visible_immediately_after_202
+FAILED tests/test_info05_read_after_write.py::test_get_db_commits_before_response_is_sent
+FAILED tests/test_minor09_channel_atomic.py::test_concurrent_create_cannot_exceed_channel_limit
+FAILED tests/test_minor09_channel_atomic.py::test_concurrent_same_bot_id_registers_once
+4 failed, 1 warning in 7.74s

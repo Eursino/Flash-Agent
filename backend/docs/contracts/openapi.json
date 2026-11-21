@@ -2547,6 +2547,36 @@
         "title": "EnrollmentRequest",
         "type": "object"
       },
+      "ErrorEnvelope": {
+        "properties": {
+          "error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "details": {
+                "type": "object"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "title": "ErrorEnvelope",
+        "type": "object"
+      },
       "GrantOut": {
         "properties": {
           "role": {
@@ -2568,19 +2598,6 @@
           "scope_id"
         ],
         "title": "GrantOut",
-        "type": "object"
-      },
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "title": "Detail",
-            "type": "array"
-          }
-        },
-        "title": "HTTPValidationError",
         "type": "object"
       },
       "LoginOut": {
@@ -5682,46 +5699,6 @@
         "title": "UserPatch",
         "type": "object"
       },
-      "ValidationError": {
-        "properties": {
-          "ctx": {
-            "title": "Context",
-            "type": "object"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "loc": {
-            "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                }
-              ]
-            },
-            "title": "Location",
-            "type": "array"
-          },
-          "msg": {
-            "title": "Message",
-            "type": "string"
-          },
-          "type": {
-            "title": "Error Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "loc",
-          "msg",
-          "type"
-        ],
-        "title": "ValidationError",
-        "type": "object"
-      },
       "ValidationOut": {
         "properties": {
           "errors": {
@@ -5825,15 +5802,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "审计查询",
@@ -5913,15 +5890,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "审计导出（脱敏 + 哈希链；JSON/CSV）",
@@ -5954,15 +5931,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "登录（公开、限流）",
@@ -6050,15 +6027,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "备份状态",
@@ -6111,15 +6088,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "校验备份完整性",
@@ -6153,15 +6130,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "灰度状态",
@@ -6195,15 +6172,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "推进灰度（试点验证后扩大到分组；失败停止）",
@@ -6251,15 +6228,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "Channel 列表",
@@ -6290,15 +6267,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "创建 Channel 配置",
@@ -6755,15 +6732,15 @@
           "204": {
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "删除 Channel",
@@ -6795,15 +6772,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "Channel 详情",
@@ -6845,15 +6822,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "更新 Channel 配置",
@@ -6920,15 +6897,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "建立/确认通道长连接",
@@ -6988,15 +6965,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "通道出站发送（按 max_segment_chars 分段）",
@@ -7048,15 +7025,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "通道运行态（长连接/心跳/重连/去重计数）",
@@ -7123,15 +7100,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "通道连通性自测（连接 + 投递测试消息）",
@@ -7166,15 +7143,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "配置 Drift 列表",
@@ -7228,15 +7205,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "配置导入",
@@ -7284,15 +7261,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "配置模板列表",
@@ -7323,15 +7300,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "创建配置模板",
@@ -7395,15 +7372,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "配置版本列表",
@@ -7434,15 +7411,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "创建配置草稿版本",
@@ -7487,15 +7464,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "版本差异",
@@ -7556,15 +7533,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "编辑配置草稿（If-Match 乐观锁）",
@@ -7598,15 +7575,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "发布配置版本（runtime_admin）",
@@ -7640,15 +7617,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "校验配置版本",
@@ -7681,15 +7658,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "设备凭证轮换",
@@ -7722,15 +7699,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "Node 首次注册（一次性令牌）",
@@ -7763,15 +7740,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "Runtime 首次注册（一次性令牌）",
@@ -7825,15 +7802,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "按保留策略清理指标（默认 30 天）",
@@ -7881,15 +7858,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "MCP Server 列表",
@@ -7920,15 +7897,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "创建 MCP Server",
@@ -7955,15 +7932,15 @@
           "204": {
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "删除 MCP Server",
@@ -7995,15 +7972,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "MCP Server 详情（含工具缓存）",
@@ -8045,15 +8022,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "更新 MCP Server（含工具白名单）",
@@ -8087,15 +8064,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "工具发现（结果按版本缓存，可注入 Mock）",
@@ -8143,15 +8120,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "Node 列表",
@@ -8182,15 +8159,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "预登记 Node",
@@ -8224,15 +8201,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "Node 状态",
@@ -8278,15 +8255,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "签发 Node 一次性注册凭证",
@@ -8387,15 +8364,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "Operation 列表",
@@ -8429,15 +8406,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "操作详情（含阶段事件）",
@@ -8487,15 +8464,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "对结果不确定的 Operation 请求对账",
@@ -8529,15 +8506,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "文件指定版本",
@@ -8585,15 +8562,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "Profile 列表",
@@ -8624,15 +8601,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "创建 Agent Profile",
@@ -8666,15 +8643,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "删除 Profile（需先删除版本化文件）",
@@ -8706,15 +8683,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "Profile 详情",
@@ -8756,15 +8733,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "更新 Profile",
@@ -8888,15 +8865,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "Profile 文件列表（默认只返回各 path 最新版本）",
@@ -8938,15 +8915,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "创建新版本文件（SOUL/AGENTS/SKILL）",
@@ -8990,15 +8967,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "发布文件版本（草稿 → 生效）",
@@ -9046,15 +9023,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "模型预设列表",
@@ -9085,15 +9062,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "创建模型预设",
@@ -9126,15 +9103,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "连接上游并加载模型 ID 列表（PV-005 / CR-003）",
@@ -9161,15 +9138,15 @@
           "204": {
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "删除模型预设",
@@ -9201,15 +9178,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "模型预设详情",
@@ -9251,15 +9228,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "更新模型预设",
@@ -9307,15 +9284,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "Runtime 分组列表",
@@ -9346,15 +9323,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "创建 Runtime 分组",
@@ -9381,15 +9358,15 @@
           "204": {
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "删除分组",
@@ -9421,15 +9398,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "分组详情",
@@ -9454,7 +9431,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -9464,6 +9441,7 @@
                   "type": "null"
                 }
               ],
+              "minLength": 1,
               "title": "Idempotency-Key"
             }
           }
@@ -9489,15 +9467,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "创建灰度发布（1 台试点）",
@@ -9541,15 +9519,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "批量移除成员",
@@ -9591,15 +9569,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "批量加入成员",
@@ -9624,7 +9602,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -9634,6 +9612,7 @@
                   "type": "null"
                 }
               ],
+              "minLength": 1,
               "title": "Idempotency-Key"
             }
           }
@@ -9659,15 +9638,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "批量配置发布（逐台记录结果）",
@@ -9715,15 +9694,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "Runtime 列表",
@@ -9754,15 +9733,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "预登记 Runtime",
@@ -9796,15 +9775,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "注销 Runtime",
@@ -9836,15 +9815,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "Runtime 详情",
@@ -9869,7 +9848,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -9879,6 +9858,7 @@
                   "type": "null"
                 }
               ],
+              "minLength": 1,
               "title": "Idempotency-Key"
             }
           }
@@ -9904,15 +9884,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "对目标 Runtime 下发配置版本（需 Idempotency-Key）",
@@ -9956,15 +9936,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "人工校正 Drift（reapply / accept_applied / rollback）",
@@ -10030,15 +10010,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "对账差异（默认 applied vs desired）",
@@ -10072,15 +10052,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "三级继承合并后的有效配置",
@@ -10114,15 +10094,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "desired/applied/last_good 对账",
@@ -10147,7 +10127,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -10157,6 +10137,7 @@
                   "type": "null"
                 }
               ],
+              "minLength": 1,
               "title": "Idempotency-Key"
             }
           }
@@ -10182,15 +10163,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "回滚到 last_good 或指定已发布版本",
@@ -10236,15 +10217,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "签发一次性注册凭证",
@@ -10327,15 +10308,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "Runtime 日志/事件摘要",
@@ -10392,15 +10373,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "Runtime 指标",
@@ -10460,15 +10441,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "创建重启/重建/升级 Job（需 Idempotency-Key）",
@@ -10502,15 +10483,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "Runtime 控制面状态（在线/版本/对账）",
@@ -10567,15 +10548,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "Runtime 测试历史",
@@ -10633,15 +10614,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "创建 L1~L4 测试 Job（需 Idempotency-Key）",
@@ -10675,15 +10656,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "Upgrade Readiness（能力/版本/配置兼容性）",
@@ -10748,15 +10729,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "密钥绑定列表",
@@ -10787,15 +10768,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "绑定密钥到资源",
@@ -10822,15 +10803,15 @@
           "204": {
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "解除密钥绑定",
@@ -10878,15 +10859,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "密钥列表（脱敏）",
@@ -10917,15 +10898,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "创建密钥（AES-256-GCM，主密钥外部注入）",
@@ -10952,15 +10933,15 @@
           "204": {
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "删除密钥（需先解绑）",
@@ -11004,15 +10985,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "轮换密钥值",
@@ -11046,15 +11027,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "读取明文（system_admin + 审计；仅用于装配/排障）",
@@ -11109,15 +11090,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "测试详情与真实计数",
@@ -11165,15 +11146,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "用户列表",
@@ -11204,15 +11185,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "创建用户",
@@ -11256,15 +11237,15 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
         "summary": "状态/角色变更",

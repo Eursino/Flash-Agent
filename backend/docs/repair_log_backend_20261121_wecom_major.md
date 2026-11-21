@@ -143,7 +143,7 @@ INFO-01..04 未在本卡处理（复审报告已注明「非本轮引入 / 建�
 - `outbound_url`：`http(s)`，SSRF 拒止链路本地/云元数据地址（`169.254.0.0/16` 等 → 400）。
 - `reconnect_max_seconds`：**1～30**（需求硬上限 30s，31 在 POST/PATCH 均 400）。
 - `heartbeat_seconds`：5～120（默认 15）。
-- `settings-schema` 的契约扩展：`GET /api/v1/channels/settings-schema` 的 operation 级扩展键为 **`x-channel-settings-contract`**；wecom 有效键 15 个，`app_id`/`agent_id` 为 `deprecated=true` 历史键。
+- `settings-schema` 的契约扩展：`GET /api/v1/channels/settings-schema` 的 operation 级扩展键为 **`x-channel-settings-contract`**；wecom 共 **15 个键 = 13 个有效键 + 2 个 deprecated**（`app_id`/`agent_id` 为 `deprecated=true` 的历史键，不生效，前端按 13 个有效键开发；MINOR-10 口径修正）。
 
 ### 5.4 生效配置语义变化（MAJOR-02，**影响前端展示**）
 

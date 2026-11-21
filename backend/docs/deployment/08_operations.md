@@ -407,8 +407,14 @@ entrypoint 调用）。因此：
    ```bash
    docker run --rm --entrypoint sh flash-agent-console:<新tag> -c \
      'cd /app && python scripts/migrate_and_bootstrap.py --database-url sqlite:////tmp/t.db \
-      --admin-username admin --admin-password "Passw0rd!2026"'
+      --admin-username admin --admin-password "$FA_BOOTSTRAP_ADMIN_PASSWORD"'
    ```
+   （口令走环境变量/密管注入；文档与测试里都不再保留曾用于 live 验收的口令字面量 ——
+   快审 MINOR-02。）
+
+补充（快审 INFO-01）：`deploy/entrypoint-console.sh` 现在开头会 `cd` 到仓库根，
+因此 `python -m console.db.fsguard` 不再依赖 `docker run -w` 指定的工作目录；
+`docker run -w /` 或从别处 `sh /app/deploy/entrypoint-console.sh` 都能正常启动。
 
 ### 2.6 灰度（多 Runtime）
 

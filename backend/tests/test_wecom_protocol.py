@@ -1,6 +1,7 @@
 """企微智能机器人长连接协议帧单测（复审 MAJOR-01）。
 
-协议事实以官方 SDK ``wecom-aibot-sdk-python`` 0.1.7 为准：
+协议事实以企业微信官方仓库 ``WecomTeam/wecom-aibot-python-sdk`` **1.0.1** 为准
+（MINOR-10：此前误引第三方移植包 ``wecom-aibot-sdk-python`` 0.1.7）：
 ``cmd`` + ``headers.req_id`` + ``body``；订阅 ``aibot_subscribe``、心跳 ``ping``、
 回调 ``aibot_msg_callback``（消息体在 body）、回包 ``aibot_respond_msg``（原 req_id）。
 """

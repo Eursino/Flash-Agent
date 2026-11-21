@@ -318,7 +318,9 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/channels \
 
 ### 4.3 长连接协议（Runtime 侧，真实企微智能机器人协议）
 
-Runtime 按官方 SDK（`wecom-aibot-sdk-python`）实现订阅式长连接：
+Runtime 按企业微信官方 SDK（`WecomTeam/wecom-aibot-python-sdk` 1.0.1，Node 侧
+`@wecom/aibot-node-sdk` 1.0.6）实现订阅式长连接（MINOR-10：旧文档误引第三方移植包
+`wecom-aibot-sdk-python` 0.1.7）：
 
 1. 连 `wss://openws.work.weixin.qq.com`；
 2. 发 `{"cmd":"aibot_subscribe","headers":{"req_id":"aibot_subscribe_<…>"},"body":{"bot_id":…,"secret":…}}`，

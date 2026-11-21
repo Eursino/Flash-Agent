@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import secrets
 import shutil
 import sqlite3
 import sys
@@ -40,7 +42,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-ADMIN_PASSWORD = "DrillPassw0rd!2026"
+# MINOR-02（DEF-012 快审）：演练口令不再硬编码进 git（曾是被用于 live 验收的口令字面量）。
+# 优先读环境变量；未提供时每次运行生成一次性随机口令（只用于临时库，演练结束即销毁）。
+ADMIN_PASSWORD = os.environ.get("FA_DRILL_ADMIN_PASSWORD") or f"Drill-{secrets.token_urlsafe(18)}"
 
 
 def utc_now() -> str:

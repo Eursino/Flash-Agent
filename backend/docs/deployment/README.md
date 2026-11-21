@@ -168,7 +168,7 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/runtimes/$RT/te
 | 项 | 结果 |
 |---|---|
 | Console 镜像（HEAD 代码重建） | `/ready` → `status=ok`，`user_version=5`，`table_count=28` |
-| 迁移链 | `0001 → 0002 → 0003 → 0004 → 0005` 全部执行，`roles_created=6`、`admin_created=True` |
+| 迁移链 | `0001 → 0002 → 0003 → 0004 → 0005 → 0006` 全部执行，`roles_created=6`、`admin_created=True` |
 | 登录 / `/me` | 200，`roles=["system_admin"]` |
 | 设备注册 | 2 Node + 3 Runtime 全部 `online` |
 | 默认配置 | 3 个 Runtime 自动 `applied`（`fa061d21-...`） |

@@ -28,14 +28,18 @@ if str(ROOT) not in sys.path:
 
 
 def alembic_config(database_url: str) -> Config:
-    cfg = Config(str(ROOT / "alembic.ini"))
-    cfg.set_main_option("script_location", str(ROOT / "console" / "migrations"))
-    cfg.set_main_option("sqlalchemy.url", database_url)
+    # MINOR-05（DEF-012 快审）：用 alembic 官方构造参数传 ``cmd_opts``，不再事后覆盖
+    # 私有属性 ``cfg.cmd_opts``（那会丢弃调用方已有的 ``-x``，并让大版本升级变成隐性回归）。
     # env.py 的 URL 优先级是 `-x db_url` > FA_DATABASE_URL 环境变量 > alembic.ini。
     # 镜像里 FA_DATABASE_URL 恒有值（Dockerfile ENV），只设 ini 会被环境变量**静默覆盖**：
     # 迁移落到 env 指向的库、bootstrap 写 --database-url 指向的库 → "no such table: fa_roles"
     # （docker 复现人类命令 sqlite:////tmp/t.db 时实测命中）。显式 -x 让 CLI 参数真正优先。
-    cfg.cmd_opts = argparse.Namespace(x=[f"db_url={database_url}"])
+    cfg = Config(
+        str(ROOT / "alembic.ini"),
+        cmd_opts=argparse.Namespace(x=[f"db_url={database_url}"]),
+    )
+    cfg.set_main_option("script_location", str(ROOT / "console" / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", database_url)
     return cfg
 
 

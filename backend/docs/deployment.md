@@ -134,8 +134,10 @@ docker exec -it flash-agent-console-1 python scripts/migrate_and_bootstrap.py \
 ```
 
 当前迁移链：`0001_initial`（DDL 基线 25 表）→ `0002_user_sessions` →
-`0003_control_plane` → `0004_m3_resources`（灰度发布表 + 审计触发器 + 指标索引）。
-迁移到 head 后共 27 张业务表。
+`0003_control_plane` → `0004_m3_resources`（灰度发布表 + 审计触发器 + 指标索引）→
+`0005_artifact_status` → `0006_channel_runtime_scope`（Channel 的 Runtime 归属）。
+迁移到 head 后共 **28 张业务表**（`/ready` 的 `database.table_count` = 28；
+DEF-012 快审 MINOR-04 修正：文档此前停在 0004 / 27 张）。
 
 > **DEF-012 已修复（2026-11-21）**：旧镜像（80ec0fbb 及更早）直接执行本脚本会报
 > `ModuleNotFoundError: No module named 'console'`，当时的临时绕过是给容器加
@@ -312,7 +314,7 @@ curl -s http://127.0.0.1:18000/ready
 
 按顺序执行，全部通过方可交付：
 
-1. `curl /health` = 200，`curl /ready` = `status=ok`，`table_count=27`。
+1. `curl /health` = 200，`curl /ready` = `status=ok`，`table_count=28`（迁移链到 0006）。
 2. `docker exec flash-agent-console-1 python /app/smoke.py` 退出码 0（§3.3）。
 3. `.venv/bin/python -m pytest` 全绿（含单测/契约/验收）。
 4. `scripts/backup_restore_drill.py` 17/17 PASS。
@@ -324,3 +326,10 @@ curl -s http://127.0.0.1:18000/ready
    `PYTHONPATH` 必须为空，否则测不出该缺陷）。
 8. **全栈版本一致**：`docker ps` 里 console / mock-llm / mock-mcp 的镜像 tag 与 digest 同源
    （mock-mcp 不随 console 依赖链重建，须单独 `up -d`，见 08 章 §2.5.5）。
+9. **构建版本可对账**（DEF-012 快审 INFO-02）：构建/部署时注入 `FA_BUILD_REVISION=<commit>`，
+   `curl /ready | jq .build_revision` 回显该 commit。历史上出现过"运行中的容器是哪个 commit
+   构建的"只能靠推断（77 vs 79 paths 那次），注入后契约/行为差异可直接定位。
+10. **回归证据口径**（DEF-012 快审 INFO-03）：`pyproject.toml` 已配 `addopts = "-q"`，
+    再叠加 `-q` 会让 pytest 不打印 `N passed` 摘要行。取证请用
+    `.venv/bin/python -m pytest -o addopts="" --junitxml=junit.xml`（或直接 `pytest`），
+    让「passed 摘要 + junit 用例数」两条天然可核对。

@@ -1,8 +1,10 @@
 """企微智能机器人**长连接真实协议**（复审 MAJOR-01）。
 
-本模块是协议事实的唯一落点，依据企业微信官方 Python SDK
-``wecom-aibot-sdk-python`` 0.1.7（``wecom_aibot_sdk/ws.py`` / ``client.py`` /
-``types/api.py``）与官方「智能机器人 · 长连接」文档整理：
+本模块是协议事实的唯一落点，依据企业微信官方组织 ``WecomTeam`` 的 Python SDK
+``wecom-aibot-python-sdk`` **1.0.1**（`aibot/ws.py` / `aibot/client.py` /
+`aibot/types.py`；Node 官方实现 ``@wecom/aibot-node-sdk`` 1.0.6 同构）与官方
+「智能机器人 · 长连接」文档整理（MINOR-10：此前误引 ``wecom-aibot-sdk-python`` 0.1.7，
+那是第三方移植包，不是官方仓库）：
 
 - **端点**：专用 WebSocket 网关 ``wss://openws.work.weixin.qq.com``（不是
   ``https://qyapi.weixin.qq.com/cgi-bin/websocket``）；

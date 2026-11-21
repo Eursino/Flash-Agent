@@ -56,7 +56,11 @@ def get_db(request: Request) -> Iterator[Session]:
         db.close()
 
 
-DbSession = Annotated[Session, Depends(get_db)]
+DbSession = Annotated[Session, Depends(get_db, scope="function")]
+#: INFO-05：``scope="function"`` 让 ``get_db`` 的收尾代码（``commit``）在**响应发出之前**
+#: 执行。FastAPI 默认 ``scope="request"`` 是「先发响应、后提交」，压测下客户端拿到 202/201
+#: 立刻读详情时会读不到刚创建的行（R2：3/983 次 ``GET /tests/{id}`` 即建即 404）。
+#: 另外失败路径也变正确：提交失败不会再出现「已回 201、库里没有」。
 
 
 def current_principal(request: Request) -> Principal:

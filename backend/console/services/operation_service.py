@@ -48,7 +48,7 @@ ALLOWED_TRANSITIONS: dict[str, set[str]] = {
     "queued": {"accepted", "running", "succeeded", "cancelled", "unknown", "failed"},
     "accepted": {"running", "succeeded", "failed", "timed_out", "cancelled", "unknown"},
     "running": {"succeeded", "failed", "timed_out", "cancelled", "unknown"},
-    "unknown": {"reconcile_required", "accepted", "succeeded", "failed"},
+    "unknown": {"reconcile_required", "accepted", "succeeded", "failed", "timed_out"},
     "reconcile_required": {"accepted", "unknown", "succeeded", "failed"},
     "succeeded": set(),
     "failed": set(),
@@ -388,6 +388,41 @@ def serialize(db: Session, operation: Operation, *, include_events: bool = True)
     }
 
 
+def update_request_params(db: Session, operation: Operation, **updates: Any) -> Operation:
+    """就地补充 Operation 的 ``request_json``（只增不改语义，用于**落定后**才可确定的目标）。
+
+    DEF-006R：``config_rollback`` 的 ``target_version_id`` 允许为空（= 回滚到 last_good），
+    真正的目标只有 ``config_service.rollback_runtime`` 解析完才知道。这里把解析结果写回
+    操作参数，让「操作参数」与「实际指针」一致，后续按版本号匹配才不会再落空。
+    """
+    params = request_params(operation)
+    for key, value in updates.items():
+        if value is None:
+            params.pop(key, None)
+        else:
+            params[key] = value
+    operation.request_json = json.dumps(params, ensure_ascii=False, default=str)
+    db.add(operation)
+    db.flush()
+    return operation
+
+
+#: 配置类操作里承载「目标版本」的参数键。``config_apply`` 用 ``config_version_id``，
+#: ``config_rollback`` 历史上只写 ``target_version_id``（DEF-006R 的匹配失败根因），
+#: 修复后两者都会写，但匹配必须两种键都认，才能兼容存量数据。
+CONFIG_VERSION_PARAM_KEYS = ("config_version_id", "target_version_id")
+
+
+def operation_version_ids(row: Operation) -> set[str]:
+    """操作声明的目标版本集合（去空值）。"""
+    params = request_params(row)
+    return {
+        str(params.get(key))
+        for key in CONFIG_VERSION_PARAM_KEYS
+        if params.get(key)
+    }
+
+
 def config_operation_for(
     db: Session, runtime_id: str, version_id: str, *, types: tuple[str, ...] = ("config_apply",)
 ) -> Operation | None:
@@ -401,7 +436,7 @@ def config_operation_for(
         .order_by(Operation.created_at.desc())
     ).all()
     for row in rows:
-        if request_params(row).get("config_version_id") == version_id:
+        if version_id in operation_version_ids(row):
             return row
     return None
 

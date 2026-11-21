@@ -231,6 +231,15 @@ def rollback_config(
             ).model_dump(),
         )
     result = config_service.rollback_runtime(db, runtime_id, payload.target_version_id)
+    # DEF-006R：回滚目标可能是「last_good」（请求里 target_version_id 为空），
+    # 解析结果必须写回操作参数，否则 CONFIG_APPLIED 回报按版本号匹配不到这条操作，
+    # 它会永远停在 accepted/config_pending，把 in_flight_tasks 与重启门禁一起卡住。
+    operation_service.update_request_params(
+        db,
+        operation,
+        config_version_id=result["target_version_id"],
+        target_version_id=result["target_version_id"],
+    )
     operation_service.transition(
         db, operation, "accepted", phase="config_pending", message="等待 Runtime 应用回滚配置"
     )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -14,8 +15,10 @@ router = APIRouter(tags=["health"])
 logger = logging.getLogger("flashagent.console")
 
 APP_VERSION = "0.1.0"
-# 0001 基线 25 张 + 0002 会话表 + 0004 灰度发布记录表 = 27
-EXPECTED_TABLES = 27
+# 0001 基线 25 张 + 0002 会话表 + 0004 灰度发布记录表 + 0005 artifact 状态 + 0006 channel 归属
+# = 28 张业务表（DEF-012 快审 MINOR-04：此前写 27，迁移链与 /ready 口径都已落后）。
+# 判定仍是「下界」（len < EXPECTED_TABLES 才 503），旧库不会误报。
+EXPECTED_TABLES = 28
 
 
 @router.get("/health", summary="存活探针")
@@ -39,6 +42,10 @@ def ready(request: Request):
         details = {
             "status": "ok",
             "version": APP_VERSION,
+            # DEF-012 快审 INFO-02：镜像里没有 commit 号时，「运行中的容器是哪个 commit
+            # 构建的」只能靠推断（77 vs 79 paths 那次就是这么卡的）。部署时注入
+            # FA_BUILD_REVISION（构建参数/`--build-arg`），/ready 直接回显便于对账。
+            "build_revision": os.environ.get("FA_BUILD_REVISION") or None,
             "database": {
                 "journal_mode": pragmas["journal_mode"],
                 "synchronous": pragmas["synchronous"],

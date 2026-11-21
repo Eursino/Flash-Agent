@@ -216,9 +216,26 @@ class ControlPlane:
                 params = operation_service.request_params(operation)
                 version_id = str(params.get("config_version_id") or params.get("target_version_id") or "")
                 runtime = db.get(Runtime, operation.runtime_id) if operation.runtime_id else None
+                target_ids = operation_service.operation_version_ids(operation)
                 if runtime is not None and version_id and runtime.applied_version_id == version_id:
                     operation_service.transition(
                         db, operation, "succeeded", phase="applied", message="配置已应用"
+                    )
+                elif (
+                    runtime is not None
+                    and runtime.desired_version_id
+                    and target_ids
+                    and runtime.desired_version_id not in target_ids
+                ):
+                    # DEF-006R：目标版本已被后续发布/回滚覆盖 —— 本次操作的成败永远
+                    # 无法再确认。继续留在非终态会让 ``in_flight_tasks`` 永久 >0，
+                    # 卡住「重启/升级前 in_flight 必须为 0」的门禁，因此以**终态**
+                    # timed_out 收敛（error_code 说明是「被覆盖」而不是设备失败）。
+                    operation_service.transition(
+                        db, operation, "timed_out", phase="superseded",
+                        error_code="SUPERSEDED",
+                        error_message="配置目标已被后续版本覆盖，本次操作不再单独结算",
+                        message="目标版本已被后续配置覆盖，按超时终态收敛",
                     )
                 else:
                     operation_service.mark_unknown(db, operation, "配置应用超时未回报结果")
@@ -233,6 +250,24 @@ class ControlPlane:
             reference = _parse(operation.started_at or operation.created_at)
             if not reference or reference >= cutoff - timedelta(seconds=timeout):
                 continue
+            if operation.operation_type.startswith("config_"):
+                # DEF-006R：历史遗留的 config_* 卡在 unknown 且目标已被覆盖时，
+                # 同样按终态收敛（否则 unknown 一直计入 in_flight_tasks）。
+                runtime = db.get(Runtime, operation.runtime_id) if operation.runtime_id else None
+                target_ids = operation_service.operation_version_ids(operation)
+                if (
+                    runtime is not None
+                    and runtime.desired_version_id
+                    and target_ids
+                    and runtime.desired_version_id not in target_ids
+                ):
+                    operation_service.transition(
+                        db, operation, "timed_out", phase="superseded",
+                        error_code="SUPERSEDED",
+                        error_message="配置目标已被后续版本覆盖，本次操作不再单独结算",
+                        message="目标版本已被后续配置覆盖，按超时终态收敛",
+                    )
+                    continue
             if operation.operation_type.startswith("config_") and not operation.status == "unknown":
                 continue
             if self._attempts.get(operation.id, 0) >= int(self.settings.control_max_attempts):
