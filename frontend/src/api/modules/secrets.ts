@@ -1,5 +1,6 @@
-/** Secret API（SEC-004）—— 路径修正 /secrets/{id}/rotate；新增 reveal/bindings/rekey（B-05/B-06） */
-import { apiDelete, apiList, apiListAll, apiPost, CapabilityUnavailableError } from '../client'
+/** Secret API（SEC-004）—— 路径修正 /secrets/{id}/rotate；新增 reveal/bindings/rekey（B-05/B-06）；
+ * DEF-016：新增 referrers 查询（配置引用，与删除守卫 409 同源） */
+import { apiDelete, apiGet, apiList, apiListAll, apiPost, CapabilityUnavailableError } from '../client'
 import type {
   CreateSecretBindingRequest,
   CreateSecretRequest,
@@ -7,6 +8,7 @@ import type {
   RotateSecretRequest,
   SecretBinding,
   SecretMeta,
+  SecretReferrers,
 } from '../types'
 
 export const secretsApi = {
@@ -22,6 +24,8 @@ export const secretsApi = {
   /** 明文揭示（POST /secrets/{id}:reveal，审计记录） */
   reveal: (id: string) => apiPost<SecretMeta>(`/secrets/${id}:reveal`),
   remove: (id: string) => apiDelete<{ ok: boolean }>(`/secrets/${id}`),
+  /** DEF-016 配置引用查询（Provider/MCP/Channel 经 secret_ref_id 引用；与删除守卫同源） */
+  referrers: (id: string) => apiGet<SecretReferrers>(`/secrets/${id}/referrers`),
   rekey: () => apiPost<Record<string, unknown>>('/secrets:rekey'),
   bindings: {
     list: (query: PageQuery & { secret_id?: string } = {}) =>

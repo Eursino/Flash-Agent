@@ -354,6 +354,12 @@ export type RotateSecretRequest = S['SecretRotate']
 /** [WIRE] 创建绑定（SecretBindingCreate） */
 export type CreateSecretBindingRequest = S['SecretBindingCreate']
 
+/** [WIRE] DEF-016 配置引用方（SecretReferrerOut）：经 secret_ref_id 直接引用密钥的资源 */
+export type SecretReferrer = S['SecretReferrerOut']
+
+/** [WIRE] DEF-016 引用清单（SecretReferrersOut）：与删除守卫 409 同源（secret_referrers()） */
+export type SecretReferrers = S['SecretReferrersOut']
+
 // ---------------------------------------------------------------------------
 // 配置中心（§5.2、§7.6）[WIRE] ConfigTemplateOut / ConfigVersionOut
 // ---------------------------------------------------------------------------

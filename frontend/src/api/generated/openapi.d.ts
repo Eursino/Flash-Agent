@@ -262,9 +262,11 @@ export interface paths {
          *     - ``decided_by`` 一律取**当前登录用户名**，body 里的同名参数不采信（防冒名）；
          *     - 执行权由 Runtime 的原子 ``claim`` 保证：并发/重复批准最多执行一次，重放返回
          *       ``already_executed``（200，不重复执行），已决策项返回 409 ``ALREADY_DECIDED``；
-         *     - 执行失败（runner 抛错 → 502 / runner 不可用 → 503）时 Runtime **立即释放领取权**
+         *     - 执行失败（runner 抛错 → 502 / runner 不可用 → 503 / Runtime 内部执行失败如
+         *       Provider 500 → 502 ``APPROVAL_EXECUTION_FAILED``）时 Runtime **立即释放领取权**
          *       并把该项派生状态置为 ``failed``（列表可见），修好后可**再次批准**，不会永久占着
-         *       claim 报 ``in_progress``；
+         *       claim 报 ``in_progress``；Provider 故障时返回的 ``user_message`` 会随错误信息一起
+         *       带给调用方，并已作为故障提示投递到会话；
          *     - 审批 id 不存在 → 404 ``APPROVAL_NOT_FOUND``（不泄漏其它通道的审批）。
          */
         post: operations["channel_approve_api_v1_channels__channel_id__approve_post"];
@@ -1323,6 +1325,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/secrets/{secret_id}/referrers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 密钥引用方（Provider/MCP/通道经 secret_ref_id 直接引用） */
+        get: operations["list_secret_referrers_api_v1_secrets__secret_id__referrers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/secrets/{secret_id}/rotate": {
         parameters: {
             query?: never;
@@ -1684,7 +1703,7 @@ export interface components {
         };
         /**
          * ChannelApproveOut
-         * @description 审批决策结果：``status`` ∈ executed|rejected|already_executed。
+         * @description 审批决策结果：``status`` ∈ executed|rejected|already_executed|failed。
          */
         ChannelApproveOut: {
             /**
@@ -2351,6 +2370,12 @@ export interface components {
         /** DataEnvelope[SecretOut] */
         DataEnvelope_SecretOut_: {
             data: components["schemas"]["SecretOut"];
+            /** Request Id */
+            request_id: string;
+        };
+        /** DataEnvelope[SecretReferrersOut] */
+        DataEnvelope_SecretReferrersOut_: {
+            data: components["schemas"]["SecretReferrersOut"];
             /** Request Id */
             request_id: string;
         };
@@ -3498,6 +3523,34 @@ export interface components {
             /** Value */
             value?: string | null;
         };
+        /**
+         * SecretReferrerOut
+         * @description DEF-016：经由 ``secret_ref_id`` 直接引用该密钥的配置资源。
+         *
+         *     删除守卫（``409 SECRET_IN_USE``）早就用同一份数据，但此前没有查询端点，
+         *     Console 只能展示显式 ``SecretBinding``，于是被 Provider/MCP/通道引用的密钥
+         *     仍显示「无绑定，可安全删除」——纯显示误导。
+         */
+        SecretReferrerOut: {
+            /** Name */
+            name: string;
+            /** Resource Id */
+            resource_id: string;
+            /**
+             * Resource Type
+             * @enum {string}
+             */
+            resource_type: "provider" | "mcp" | "channel";
+        };
+        /** SecretReferrersOut */
+        SecretReferrersOut: {
+            /** References */
+            references: components["schemas"]["SecretReferrerOut"][];
+            /** References Count */
+            references_count: number;
+            /** Secret Id */
+            secret_id: string;
+        };
         /** SecretRotate */
         SecretRotate: {
             /** Value */
@@ -4197,6 +4250,13 @@ export interface operations {
             };
             /** @description ALREADY_DECIDED / APPROVAL_IN_PROGRESS */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description APPROVAL_EXECUTION_FAILED（审批已通过但本次执行失败，审批项已置 failed，可再次批准重试） */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6819,6 +6879,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_secret_referrers_api_v1_secrets__secret_id__referrers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                secret_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_SecretReferrersOut_"];
+                };
             };
             /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
             400: {
