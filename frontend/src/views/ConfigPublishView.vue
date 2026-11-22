@@ -81,7 +81,10 @@ function scopeText(v: ConfigVersion): string {
   return `Runtime：${runtimes.value.find((r) => r.id === tpl.scope_id)?.name ?? tpl.scope_id}`
 }
 
+/** DEF-017 M-1：模板/参考数据加载中标记 —— 区分「加载中」与「真无模板」，空态引导仅在加载完成后展示 */
+const refsLoading = ref(true)
 async function loadRefs(): Promise<void> {
+  refsLoading.value = true
   try {
     templates.value = (await configApi.templates.list({ page_size: 100 })).items
   } catch { templates.value = [] }
@@ -91,6 +94,7 @@ async function loadRefs(): Promise<void> {
   try {
     groups.value = (await runtimesApi.groups.list()).items
   } catch { groups.value = [] }
+  refsLoading.value = false
 }
 
 // --- DEF-017：作用域预筛（Runtime 详情「去配置」跳转携带 query） ----------------
@@ -276,13 +280,38 @@ async function loadBaseOptions(): Promise<void> {
 }
 
 async function openCreate(): Promise<void> {
-  createForm.template_id = visibleTemplates.value[0]?.id ?? templates.value[0]?.id ?? ''
+  // DEF-017 M-1（MAJOR 修复）：预筛作用域 0 模板时禁止静默回退绑定作用域外模板（如全局 company-default）——
+  // 明示提示 + 引导打开模板创建对话框（openTplCreate 已按预筛预选作用域），不打开版本创建对话框。
+  if (visibleTemplates.value.length === 0) {
+    ElMessage.warning(scopeFilter.value
+      ? '该作用域暂无模板，请先创建该作用域的模板，再新建配置版本（已为你打开模板创建，作用域已预选）'
+      : '暂无配置模板，请先创建模板，再新建配置版本（已为你打开模板创建）')
+    openTplCreate()
+    return
+  }
+  // 仅从当前可见（预筛后）模板集合取值，绝不回退 templates[0]
+  createForm.template_id = visibleTemplates.value[0]?.id ?? ''
   createForm.change_summary = ''
   baseVersionId.value = ''
   createJsonError.value = null
   await loadBaseOptions()
   fillCreateJson()
   createVisible.value = true
+}
+
+/** DEF-017 M-1：创建对话框模板下拉 options 与模型值同源 —— 始终如实显示当前绑定，
+ * 禁止「模型值不在 options 中 → 下拉空白误导」。正常路径绑定必在可见集合内；
+ * 若绑定模板不在可见集合（如列表刷新后被移出预筛），补充如实展示并明示作用域外。 */
+const createTemplateOptions = computed<ConfigTemplate[]>(() => {
+  const visible = visibleTemplates.value
+  const bound = createForm.template_id ? templateById.value.get(createForm.template_id) : undefined
+  if (bound && !visible.some((t) => t.id === bound.id)) return [...visible, bound]
+  return visible
+})
+function createTplLabel(t: ConfigTemplate): string {
+  const scope = SCOPE_TYPE_LABEL[t.scope_type] ?? t.scope_type
+  const inVisible = visibleTemplates.value.some((x) => x.id === t.id)
+  return `${t.name}（${scope}）${inVisible ? '' : '· 当前预筛作用域外'}`
 }
 
 function fillCreateJson(): void {
@@ -303,6 +332,13 @@ async function submitCreate(): Promise<void> {
   }
   if (!createForm.template_id || !createForm.change_summary.trim()) {
     ElMessage.warning('请选择模板并填写变更说明')
+    return
+  }
+  // DEF-017 M-1：fail-closed 兜底 —— 预筛生效时禁止提交作用域外模板（防误改全局/他作用域配置）
+  const boundTpl = templateById.value.get(createForm.template_id)
+  if (scopeFilter.value && boundTpl
+    && (boundTpl.scope_type !== scopeFilter.value.scope_type || boundTpl.scope_id !== scopeFilter.value.scope_id)) {
+    ElMessage.error('所选模板不属于当前预筛作用域，已阻止创建版本（避免误改其他作用域的配置）；请改选该作用域的模板或清除预筛')
     return
   }
   creating.value = true
@@ -700,9 +736,15 @@ onMounted(async () => {
           </template>
         </el-table-column>
       </el-table>
-      <p v-if="scopeFilter && !visibleTemplates.length" class="fa-muted" style="margin: 8px 0 0">
-        该作用域暂无模板 —— 点右上「新建模板」创建（作用域对象已预选）。
-      </p>
+      <!-- DEF-017 M-1：空态明示 + 引导「先创建模板」（预筛时作用域对象已预选；禁止静默绑定作用域外模板） -->
+      <div v-if="!refsLoading && visibleTemplates.length === 0" style="margin: 8px 0 0">
+        <p class="fa-muted" style="margin: 0 0 8px">
+          {{ scopeFilter
+            ? '该作用域暂无模板 —— 配置版本必须基于该作用域的模板创建，不会绑定其他作用域（如全局默认）的模板。'
+            : '暂无配置模板 —— 配置版本必须基于模板创建，请先创建模板。' }}
+        </p>
+        <el-button v-if="canEdit" type="primary" size="small" @click="openTplCreate">先创建模板</el-button>
+      </div>
     </el-card>
 
     <PageState :loading="list.loading.value" :error="list.error.value" :empty="list.isEmpty.value" empty-text="暂无配置版本" @retry="list.reload()">
@@ -758,10 +800,18 @@ onMounted(async () => {
 
     <!-- 新建草稿 -->
     <el-dialog v-model="createVisible" title="新建配置版本（草稿）" width="860px" destroy-on-close>
+      <!-- DEF-017 M-1：预筛生效时明示可选范围，杜绝「以为在配本 Runtime、实际绑全局」的误导 -->
+      <el-alert
+        v-if="scopeFilter"
+        type="info"
+        :closable="false"
+        :title="`已预筛 ${scopeFilterLabel}：新建版本仅可选择该作用域的模板，不会绑定其他作用域（如全局默认）的模板。`"
+        style="margin-bottom: 12px"
+      />
       <el-form label-width="110px">
         <el-form-item label="配置模板" required>
-          <el-select v-model="createForm.template_id" style="width: 100%" @change="loadBaseOptions().then(fillCreateJson)">
-            <el-option v-for="t in visibleTemplates" :key="t.id" :label="`${t.name}（${SCOPE_TYPE_LABEL[t.scope_type] ?? t.scope_type}）`" :value="t.id" />
+          <el-select v-model="createForm.template_id" placeholder="请选择配置模板" style="width: 100%" @change="loadBaseOptions().then(fillCreateJson)">
+            <el-option v-for="t in createTemplateOptions" :key="t.id" :label="createTplLabel(t)" :value="t.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="基于版本">
@@ -779,7 +829,7 @@ onMounted(async () => {
       </el-form>
       <template #footer>
         <el-button @click="createVisible = false">取消</el-button>
-        <el-button type="primary" :loading="creating" @click="submitCreate">创建草稿</el-button>
+        <el-button type="primary" :loading="creating" :disabled="!createForm.template_id" @click="submitCreate">创建草稿</el-button>
       </template>
     </el-dialog>
 
