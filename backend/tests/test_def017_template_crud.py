@@ -305,6 +305,25 @@ def test_patch_scope_allowed_with_only_unpublished_versions(
     assert rt_old not in published["affected_runtime_ids"]
 
 
+def test_patch_scope_to_global_clears_scope_id(client, admin_headers, app) -> None:
+    """``PATCH {"scope_type": "global"}`` 只传归属类型即可，``scope_id`` 自动归一为空。"""
+    rt = _make_runtime(app, name="rt-to-global")
+    created = _create_template(client, admin_headers, name="tpl-to-global",
+                               scope_type="runtime", scope_id=rt)
+
+    response = client.patch(f"/api/v1/config-templates/{created['id']}",
+                            json={"scope_type": "global"}, headers=admin_headers)
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert (data["scope_type"], data["scope_id"]) == ("global", "")
+
+    # 反向：全局模板改成非全局必须同时给出 scope_id
+    missing = client.patch(f"/api/v1/config-templates/{created['id']}",
+                           json={"scope_type": "runtime"}, headers=admin_headers)
+    assert missing.status_code == 400, missing.text
+    assert missing.json()["error"]["code"] == "INVALID_SCOPE"
+
+
 def test_patch_scope_locked_when_template_has_published_version(
     client, admin_headers, app
 ) -> None:

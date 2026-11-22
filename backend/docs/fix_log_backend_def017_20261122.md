@@ -69,6 +69,8 @@ group-scope 配置编辑者可以把模板挪进自己无权管理的分组/运�
 - 字段提交但与现值相同 → `200` 空操作，**不写 `updated_at`、不写审计**
   （探针 `patch_noop`：before == after == `2026-11-22T11:30:40.261728Z`）；
 - 四个字段全未提交 / 全为 `null` → `400 EMPTY_PATCH`；
+- **切到 global 只传 `scope_type` 即可**（`scope_id` 自动归一为空）；
+  反向改成 `runtime`/`runtime_group` 必须同时给出 `scope_id`，否则 `400 INVALID_SCOPE`；
 - PATCH 响应体仍是 `ConfigTemplateOut`（与列表/创建同一 DTO，前端无需第二套类型）；
 - **模板 `body` 不做 schema 强校验**：与 `POST /config-templates` 保持一致（创建时也不校验），
   格式校验发生在版本层 `POST /config-versions/{id}/validate`。模板 body 的定位是
@@ -77,19 +79,19 @@ group-scope 配置编辑者可以把模板挪进自己无权管理的分组/运�
 
 ## 5. 测试与证据
 
-`tests/test_def017_template_crud.py`（21 用例，全绿）：详情/404/范围 403/权限 401-403、
+`tests/test_def017_template_crud.py`（22 用例，全绿）：详情/404/范围 403/权限 401-403、
 改名改体落库+审计、空操作幂等、`EMPTY_PATCH`、非法 scope、重名 409、仅 draft 改 scope 允许、
-已发布改 scope 409（含清单）、CSRF、越权搬移 403、删除引用 409（清单 + 模板仍在）/
-未引用 204（+ GET 404 + 审计）、OpenAPI 三个方法齐全。
+已发布改 scope 409（含清单）、切 global 自动归一 `scope_id`、CSRF、越权搬移 403、
+删除引用 409（清单 + 模板仍在）/未引用 204（+ GET 404 + 审计）、OpenAPI 三个方法齐全。
 
-- 全量：`.venv/bin/python -m pytest -o addopts=""` → **644 passed, 1 skipped**（junit: 645 tests / 0 failures / 1 skipped），
+- 全量：`.venv/bin/python -m pytest -o addopts=""` → **645 passed, 1 skipped**（junit: 646 tests / 0 failures / 1 skipped），
   日志 `docs/evidence/def017/pytest_full.log`、`pytest_full.xml`
   （唯一 skip 是既有平台限制：`tests/test_fs_guard.py::test_f_type_read_is_unsigned`
   「64 位平台上 c_long/c_ulong 读数一致，无法复现符号位问题」，与本卡无关）
 - 突变验证（证明用例真的咬得住钩子）：
   `published:` → `False` 与删除守卫 `if versions:` → `False` 后跑本文件 →
-  **2 failed / 19 passed**（正是 `test_patch_scope_locked_*` 与 `test_delete_template_in_use_*`），
-  还原后 **21 passed**。日志 `docs/evidence/def017/mutation_guards_removed.log`、
+  **2 failed / 20 passed**（正是 `test_patch_scope_locked_*` 与 `test_delete_template_in_use_*`），
+  还原后 **22 passed**。日志 `docs/evidence/def017/mutation_guards_removed.log`、
   `tests_def017_restored.log`
 - **真实 uvicorn 探针**（真实 TCP + Alembic 迁移库，非 in-process TestClient）：
   `scripts/probes/probe_def017_template_crud.py`，结果 `docs/evidence/def017/probe_def017.json`：

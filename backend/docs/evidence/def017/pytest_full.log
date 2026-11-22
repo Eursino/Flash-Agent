@@ -5,7 +5,7 @@ configfile: pyproject.toml
 testpaths: tests
 plugins: anyio-4.16.0, asyncio-1.5.0
 asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
-collected 645 items
+collected 646 items
 
 tests/test_auth_rbac.py .................                                [  2%]
 tests/test_backup.py .....                                               [  3%]
@@ -26,7 +26,7 @@ tests/test_def013_fleet_config_status.py ...                             [ 19%]
 tests/test_def014_wecom_reply_protocol.py ......                         [ 20%]
 tests/test_def015_approval_control_api.py ............                   [ 22%]
 tests/test_def016_secret_referrers.py .....                              [ 22%]
-tests/test_def017_template_crud.py .....................                 [ 26%]
+tests/test_def017_template_crud.py ......................                [ 26%]
 tests/test_effects_and_complex.py .........                              [ 27%]
 tests/test_envelope.py .............                                     [ 29%]
 tests/test_fs_guard.py ................................................. [ 37%]
@@ -41,7 +41,7 @@ tests/test_minor09_channel_atomic.py ..                                  [ 48%]
 tests/test_minor11_openapi_alignment.py ....                             [ 49%]
 tests/test_mocks.py .............                                        [ 51%]
 tests/test_n11_health_wiring.py ..........                               [ 52%]
-tests/test_node_security.py .......                                      [ 53%]
+tests/test_node_security.py .......                                      [ 54%]
 tests/test_node_supervisor.py .................                          [ 56%]
 tests/test_openapi_contract_sync.py ..                                   [ 56%]
 tests/test_operation_idempotency.py .........                            [ 58%]
@@ -51,7 +51,7 @@ tests/test_resources_api.py ...............                              [ 65%]
 tests/test_review_fixes.py ................                              [ 68%]
 tests/test_review_r2_fixes.py .............                              [ 70%]
 tests/test_review_r5_fixes.py ........................                   [ 73%]
-tests/test_runtime_runner.py ..........................                  [ 77%]
+tests/test_runtime_runner.py ..........................                  [ 78%]
 tests/test_script_entrypoints.py ........                                [ 79%]
 tests/test_secrets_api.py .......                                        [ 80%]
 tests/test_storage_failclosed.py .......                                 [ 81%]
@@ -70,4 +70,4 @@ tests/test_write_gate_config.py ......................                   [100%]
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
 - generated xml file: /opt/data/projects/flash-agent/backend/flash-agent-backend/docs/evidence/def017/pytest_full.xml -
-============ 644 passed, 1 skipped, 1 warning in 205.26s (0:03:25) =============
+============ 645 passed, 1 skipped, 1 warning in 198.21s (0:03:18) =============

@@ -4,7 +4,7 @@
     "create_global": {
       "status": 201,
       "data": {
-        "id": "ee58cb63-7c55-496a-b5cf-40be2f2cf17b",
+        "id": "1eb965ad-814a-43da-9c7c-6e9b7f7a3d42",
         "name": "probe-global",
         "scope_type": "global",
         "scope_id": "",
@@ -15,15 +15,15 @@
           },
           "schema_version": "1.0"
         },
-        "created_by": "a0b9212d-aaac-4901-97b8-3c407baf8870",
-        "created_at": "2026-11-22T11:30:40.228021Z",
-        "updated_at": "2026-11-22T11:30:40.228021Z"
+        "created_by": "61c7bd00-1a3e-4224-9ee8-4db52c24ca67",
+        "created_at": "2026-11-22T11:39:56.970859Z",
+        "updated_at": "2026-11-22T11:39:56.970859Z"
       }
     },
     "get_detail": {
       "status": 200,
       "data": {
-        "id": "ee58cb63-7c55-496a-b5cf-40be2f2cf17b",
+        "id": "1eb965ad-814a-43da-9c7c-6e9b7f7a3d42",
         "name": "probe-global",
         "scope_type": "global",
         "scope_id": "",
@@ -34,9 +34,9 @@
           },
           "schema_version": "1.0"
         },
-        "created_by": "a0b9212d-aaac-4901-97b8-3c407baf8870",
-        "created_at": "2026-11-22T11:30:40.228021Z",
-        "updated_at": "2026-11-22T11:30:40.228021Z"
+        "created_by": "61c7bd00-1a3e-4224-9ee8-4db52c24ca67",
+        "created_at": "2026-11-22T11:39:56.970859Z",
+        "updated_at": "2026-11-22T11:39:56.970859Z"
       },
       "has_body": {
         "runner": {
@@ -58,7 +58,7 @@
     "patch_name_body": {
       "status": 200,
       "data": {
-        "id": "ee58cb63-7c55-496a-b5cf-40be2f2cf17b",
+        "id": "1eb965ad-814a-43da-9c7c-6e9b7f7a3d42",
         "name": "probe-global-renamed",
         "scope_type": "global",
         "scope_id": "",
@@ -69,15 +69,15 @@
           },
           "schema_version": "1.0"
         },
-        "created_by": "a0b9212d-aaac-4901-97b8-3c407baf8870",
-        "created_at": "2026-11-22T11:30:40.228021Z",
-        "updated_at": "2026-11-22T11:30:40.261728Z"
+        "created_by": "61c7bd00-1a3e-4224-9ee8-4db52c24ca67",
+        "created_at": "2026-11-22T11:39:56.970859Z",
+        "updated_at": "2026-11-22T11:39:57.005075Z"
       }
     },
     "get_after_patch": {
       "status": 200,
       "data": {
-        "id": "ee58cb63-7c55-496a-b5cf-40be2f2cf17b",
+        "id": "1eb965ad-814a-43da-9c7c-6e9b7f7a3d42",
         "name": "probe-global-renamed",
         "scope_type": "global",
         "scope_id": "",
@@ -88,15 +88,15 @@
           },
           "schema_version": "1.0"
         },
-        "created_by": "a0b9212d-aaac-4901-97b8-3c407baf8870",
-        "created_at": "2026-11-22T11:30:40.228021Z",
-        "updated_at": "2026-11-22T11:30:40.261728Z"
+        "created_by": "61c7bd00-1a3e-4224-9ee8-4db52c24ca67",
+        "created_at": "2026-11-22T11:39:56.970859Z",
+        "updated_at": "2026-11-22T11:39:57.005075Z"
       }
     },
     "patch_noop": {
       "status": 200,
       "data": {
-        "id": "ee58cb63-7c55-496a-b5cf-40be2f2cf17b",
+        "id": "1eb965ad-814a-43da-9c7c-6e9b7f7a3d42",
         "name": "probe-global-renamed",
         "scope_type": "global",
         "scope_id": "",
@@ -107,13 +107,13 @@
           },
           "schema_version": "1.0"
         },
-        "created_by": "a0b9212d-aaac-4901-97b8-3c407baf8870",
-        "created_at": "2026-11-22T11:30:40.228021Z",
-        "updated_at": "2026-11-22T11:30:40.261728Z"
+        "created_by": "61c7bd00-1a3e-4224-9ee8-4db52c24ca67",
+        "created_at": "2026-11-22T11:39:56.970859Z",
+        "updated_at": "2026-11-22T11:39:57.005075Z"
       },
       "updated_at": {
-        "before": "2026-11-22T11:30:40.261728Z",
-        "after": "2026-11-22T11:30:40.261728Z"
+        "before": "2026-11-22T11:39:57.005075Z",
+        "after": "2026-11-22T11:39:57.005075Z"
       }
     },
     "patch_empty": {
@@ -143,7 +143,7 @@
     "patch_scope_with_draft_only": {
       "status": 200,
       "data": {
-        "id": "74be2522-1a67-4847-afde-5036e7503efd",
+        "id": "3a34a18a-0bdd-4e04-a352-26a2232971fe",
         "name": "probe-scope-draft",
         "scope_type": "runtime",
         "scope_id": "rt-probe-new",
@@ -151,26 +151,26 @@
         "body": {
           "schema_version": "1.0"
         },
-        "created_by": "a0b9212d-aaac-4901-97b8-3c407baf8870",
-        "created_at": "2026-11-22T11:30:40.329669Z",
-        "updated_at": "2026-11-22T11:30:40.356806Z"
+        "created_by": "61c7bd00-1a3e-4224-9ee8-4db52c24ca67",
+        "created_at": "2026-11-22T11:39:57.077767Z",
+        "updated_at": "2026-11-22T11:39:57.108693Z"
       },
-      "draft_version_id": "453018ed-27de-4f54-a9a4-389f49a009f0"
+      "draft_version_id": "0b661ba4-a61b-48e8-861b-f12677a69d83"
     },
     "publish_after_scope_move": {
       "status": 200,
       "data": {
         "version": {
-          "id": "eacde811-c785-4b56-92a7-545e104298b8",
-          "template_id": "74be2522-1a67-4847-afde-5036e7503efd",
+          "id": "3369e866-4499-49bc-9994-3a09d12501ec",
+          "template_id": "3a34a18a-0bdd-4e04-a352-26a2232971fe",
           "version_no": 2,
           "status": "published",
           "schema_version": "1.0",
           "body_sha256": "4cbd3e6dafc8be06c19e870151d92e2a711f4f07f1d84ee2c0265947c0bbd5d3",
           "change_summary": "after move",
-          "created_by": "a0b9212d-aaac-4901-97b8-3c407baf8870",
-          "created_at": "2026-11-22T11:30:40.368598Z",
-          "published_at": "2026-11-22T11:30:40.392806Z",
+          "created_by": "61c7bd00-1a3e-4224-9ee8-4db52c24ca67",
+          "created_at": "2026-11-22T11:39:57.122588Z",
+          "published_at": "2026-11-22T11:39:57.150361Z",
           "apply_status": "",
           "applied_at": null,
           "rolled_back_at": null,
@@ -192,7 +192,7 @@
       "error_code": "TEMPLATE_SCOPE_LOCKED",
       "error_message": "模板已有已发布版本，不能改作用域；请新建目标作用域的模板并发布新版本",
       "error_details": {
-        "template_id": "2d2330b8-2ff2-41f8-b9cc-daac2c51ea47",
+        "template_id": "84e24ac1-1c63-4db5-9f53-63c262bd6185",
         "current_scope": {
           "scope_type": "runtime",
           "scope_id": "rt-a"
@@ -203,7 +203,7 @@
         },
         "published_versions": [
           {
-            "version_id": "f144b7da-eb5a-4eb4-9298-268ffe1dbd11",
+            "version_id": "c3d7b04c-d86a-441f-9625-c412631b7896",
             "version_no": 1,
             "status": "published"
           }
@@ -214,7 +214,7 @@
     "patch_rename_after_publish_is_ok": {
       "status": 200,
       "data": {
-        "id": "2d2330b8-2ff2-41f8-b9cc-daac2c51ea47",
+        "id": "84e24ac1-1c63-4db5-9f53-63c262bd6185",
         "name": "probe-scope-locked-2",
         "scope_type": "runtime",
         "scope_id": "rt-a",
@@ -222,9 +222,9 @@
         "body": {
           "schema_version": "1.0"
         },
-        "created_by": "a0b9212d-aaac-4901-97b8-3c407baf8870",
-        "created_at": "2026-11-22T11:30:40.411297Z",
-        "updated_at": "2026-11-22T11:30:40.468885Z"
+        "created_by": "61c7bd00-1a3e-4224-9ee8-4db52c24ca67",
+        "created_at": "2026-11-22T11:39:57.172395Z",
+        "updated_at": "2026-11-22T11:39:57.239082Z"
       }
     },
     "delete_in_use": {
@@ -232,10 +232,10 @@
       "error_code": "TEMPLATE_IN_USE",
       "error_message": "模板仍被配置版本引用，不能删除（版本是配置审计链，不允许删除）；如需停用请改用其他模板并停止发布",
       "error_details": {
-        "template_id": "2d2330b8-2ff2-41f8-b9cc-daac2c51ea47",
+        "template_id": "84e24ac1-1c63-4db5-9f53-63c262bd6185",
         "versions": [
           {
-            "version_id": "f144b7da-eb5a-4eb4-9298-268ffe1dbd11",
+            "version_id": "c3d7b04c-d86a-441f-9625-c412631b7896",
             "version_no": 1,
             "status": "published"
           }
@@ -261,7 +261,7 @@
     "editor_patch_own_scope": {
       "status": 200,
       "data": {
-        "id": "2103f6bf-92a6-4d0b-aaa7-1dd99fef23de",
+        "id": "de9e7ae0-a735-4cdc-b046-a6c6cf3d6340",
         "name": "probe-group-a-2",
         "scope_type": "runtime_group",
         "scope_id": "g-a",
@@ -269,9 +269,9 @@
         "body": {
           "schema_version": "1.0"
         },
-        "created_by": "a0b9212d-aaac-4901-97b8-3c407baf8870",
-        "created_at": "2026-11-22T11:30:40.538363Z",
-        "updated_at": "2026-11-22T11:30:40.699460Z"
+        "created_by": "61c7bd00-1a3e-4224-9ee8-4db52c24ca67",
+        "created_at": "2026-11-22T11:39:57.320025Z",
+        "updated_at": "2026-11-22T11:39:57.471479Z"
       }
     },
     "editor_move_out_of_scope": {

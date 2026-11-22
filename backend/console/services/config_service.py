@@ -218,11 +218,10 @@ def update_template(
     if new_scope_type not in VALID_SCOPE_TYPES:
         raise ApiError(400, "INVALID_SCOPE", "scope_type 非法")
     if new_scope_type == "global":
-        if new_scope_id.strip():
+        if scope_id is not None and scope_id.strip():
             raise ApiError(400, "INVALID_SCOPE", "全局模板的 scope_id 必须为空")
-        if scope_type is not None:
-            # 显式声明为 global ⇒ scope_id 归一为空（老数据里可能残留无关值）
-            new_scope_id = ""
+        # global 的 scope_id 恒为空：``PATCH {"scope_type": "global"}`` 即把归属归一
+        new_scope_id = ""
     elif not new_scope_id.strip():
         raise ApiError(400, "INVALID_SCOPE", "非全局模板必须指定 scope_id")
 
