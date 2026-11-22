@@ -1,0 +1,119 @@
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+WARNI [flashagent.console.db.fsguard] 存储类型守卫已关闭（FA_DB_FS_GUARD_ENABLED=0）：跳过网络文件系统检测，热库路径=sqlite:////opt/data/profiles/backend_dev/cache/scratch/fa-def017-probe-4phps56h/console.db；Console 热库必须位于本地盘（docs/deployment/02_console.md §4（SQLite 持久卷）/ docs/deployment/08_operations.md §2.5）
+wrote docs/evidence/def017/probe_def017.json
+{
+  "create_global": [
+    201,
+    null
+  ],
+  "get_detail": [
+    200,
+    null
+  ],
+  "get_unknown": [
+    404,
+    "TEMPLATE_NOT_FOUND"
+  ],
+  "patch_name_body": [
+    200,
+    null
+  ],
+  "get_after_patch": [
+    200,
+    null
+  ],
+  "patch_noop": [
+    200,
+    null
+  ],
+  "patch_empty": [
+    400,
+    "EMPTY_PATCH"
+  ],
+  "patch_without_csrf": [
+    403,
+    "CSRF_INVALID"
+  ],
+  "patch_unknown": [
+    404,
+    "TEMPLATE_NOT_FOUND"
+  ],
+  "patch_invalid_scope": [
+    400,
+    "INVALID_SCOPE"
+  ],
+  "patch_scope_with_draft_only": [
+    200,
+    null
+  ],
+  "publish_after_scope_move": [
+    200,
+    null
+  ],
+  "patch_scope_locked": [
+    409,
+    "TEMPLATE_SCOPE_LOCKED"
+  ],
+  "patch_rename_after_publish_is_ok": [
+    200,
+    null
+  ],
+  "delete_in_use": [
+    409,
+    "TEMPLATE_IN_USE"
+  ],
+  "delete_unknown": [
+    404,
+    "TEMPLATE_NOT_FOUND"
+  ],
+  "delete_unused": [
+    204,
+    null
+  ],
+  "get_after_delete": [
+    404,
+    "TEMPLATE_NOT_FOUND"
+  ],
+  "editor_patch_own_scope": [
+    200,
+    null
+  ],
+  "editor_move_out_of_scope": [
+    403,
+    "FORBIDDEN"
+  ],
+  "editor_patch_other_scope": [
+    403,
+    "FORBIDDEN"
+  ],
+  "editor_delete_other_scope": [
+    403,
+    "FORBIDDEN"
+  ],
+  "editor_get_other_scope": [
+    403,
+    "FORBIDDEN"
+  ]
+}
+{
+  "total_paths": 83,
+  "template_item_methods": [
+    "delete",
+    "get",
+    "patch"
+  ],
+  "patch_request_schema": {
+    "$ref": "#/components/schemas/ConfigTemplatePatch"
+  },
+  "delete_responses": [
+    "204",
+    "400"
+  ]
+}
