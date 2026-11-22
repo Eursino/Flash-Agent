@@ -498,3 +498,90 @@ def test_approve_blank_approval_id_is_400_validation_error(app, client, admin_he
     finally:
         app.state.hub = original
 
+
+
+# ---------------------------------------------------------------------------
+# BUG-R3-001（R3 快验 P2）：Provider 故障 → 502 APPROVAL_EXECUTION_FAILED，
+# 审批如实 failed 且可重试（旧实现 200 executed + 空回复 + already_executed）
+# ---------------------------------------------------------------------------
+def test_approve_provider_failure_is_502_failed_and_retryable(app, client, admin_headers):
+    """Runtime 返回 ``status=failed``（审批已通过但执行失败）→ 502 可重试，不谎报 executed。"""
+    provider_notice = "模型服务暂时不可用，本次执行未完成。"
+    runtime_failure = {
+        "ok": False,
+        "error_code": "APPROVAL_EXECUTION_FAILED",
+        "message": f"审批已通过，但本次执行失败：{provider_notice}（可再次批准重试）",
+        "result": {
+            "status": "failed",
+            "approval_id": APPROVAL_ID,
+            "item": FAILED_ITEM,
+            "reply": provider_notice,
+            "segments": [provider_notice],
+            "error": "RUNNER_PROVIDER_ERROR",
+        },
+    }
+    hub = FakeHub([
+        # Runtime NACK：审批已通过但本次执行失败（ACK 结构与 control_client 一致）
+        {"ok": False, "error_code": "APPROVAL_EXECUTION_FAILED",
+         "message": runtime_failure["message"], "result": runtime_failure},
+        _approvals_ack([FAILED_ITEM, PENDING]),
+        _approvals_ack([FAILED_ITEM, PENDING]),
+        # Provider 恢复后重试执行成功；第三次为幂等重放
+        _approve_ack("executed", EXECUTED, segments=["已创建"], reply="已创建"),
+        _approve_ack("already_executed", EXECUTED, replayed=True),
+    ])
+    _seed_channel(app)
+    original = app.state.hub
+    app.state.hub = hub
+    try:
+        failed = client.post(
+            f"/api/v1/channels/{CHANNEL_ID}/approve",
+            json={"approval_id": APPROVAL_ID, "approved": True},
+            headers=admin_headers,
+        )
+        assert failed.status_code == 502, failed.text
+        error = failed.json()["error"]
+        assert error["code"] == "APPROVAL_EXECUTION_FAILED"
+        assert provider_notice in error["message"], "故障提示（user_message）必须如实带给调用方"
+        assert "可再次批准重试" in error["message"]
+        # 明细里带有审批项真实状态与投递结果，便于前端/运维判定
+        detail_result = error["details"]["result"]["result"]
+        assert detail_result["status"] == "failed"
+        assert detail_result["item"]["status"] == "failed"
+        assert detail_result["item"]["executed"] is False
+        assert detail_result["reply"] == provider_notice
+
+        listed = client.get(f"/api/v1/channels/{CHANNEL_ID}/approvals", headers=admin_headers)
+        by_id = {item["id"]: item for item in listed.json()["items"]}
+        assert by_id[APPROVAL_ID]["status"] == "failed", "执行失败必须如实出现在 failed 列表"
+        assert by_id[APPROVAL_ID]["executed"] is False
+        filtered = client.get(
+            f"/api/v1/channels/{CHANNEL_ID}/approvals?status=failed", headers=admin_headers
+        )
+        assert [item["id"] for item in filtered.json()["items"]] == [APPROVAL_ID]
+
+        retried = client.post(
+            f"/api/v1/channels/{CHANNEL_ID}/approve",
+            json={"approval_id": APPROVAL_ID, "approved": True},
+            headers=admin_headers,
+        )
+        assert retried.status_code == 200, retried.text
+        assert retried.json()["data"]["status"] == "executed"
+        assert retried.json()["data"]["executed"] is True
+
+        replay = client.post(
+            f"/api/v1/channels/{CHANNEL_ID}/approve",
+            json={"approval_id": APPROVAL_ID, "approved": True},
+            headers=admin_headers,
+        )
+        assert replay.status_code == 200, replay.text
+        assert replay.json()["data"]["status"] == "already_executed"
+        assert len(hub.calls) == 5, "approve + 两次列表 + 重试 + 幂等重放"
+    finally:
+        app.state.hub = original
+
+    # 执行失败必须留痕（审计 failure + 稳定错误码）
+    failures = [event for event in _audit_events(app) if event["outcome"] == "failure"]
+    assert failures, "Provider 故障导致的审批失败必须写审计"
+    assert failures[0]["detail"]["error_code"] == "APPROVAL_EXECUTION_FAILED"
+    assert failures[0]["detail"]["approval_id"] == APPROVAL_ID
