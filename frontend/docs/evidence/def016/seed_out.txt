@@ -1,0 +1,8 @@
+bootstrap: roles=0 admin_created=False
+secret_id=01216d1e-8a53-4ef0-b07f-1f8cd826cb28
+unused_id=b8e61f1f-9698-4ef4-8630-c63b9a6cd47e
+references_count=3
+  provider pp-smoke openai-prod
+  mcp mcp-smoke crm-mcp
+  channel ch-smoke wecom-bot
+SEED OK

@@ -1,0 +1,24 @@
+# DEF-016 真实后端浏览器冒烟 —— uvicorn 访问日志关键行（逐字摘录自隔离实例 proc_c638ef678ae6）
+# 实例：127.0.0.1:18099，scratch 临时库（已删），FA_DB_FS_GUARD_ENABLED=0（NFS 逃生阀，同后端探针口径）
+# 前端：vite dev 127.0.0.1:5173，VITE_USE_MOCK=false VITE_API_BASE_URL=http://127.0.0.1:18099（真实 Chrome）
+INFO:     127.0.0.1:55214 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55222 - "GET /api/v1/auth/me HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55222 - "GET /api/v1/secrets?page=1&page_size=20 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55222 - "GET /api/v1/secret-bindings?page=1&page_size=100 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55226 - "GET /api/v1/secrets/b8e61f1f-9698-4ef4-8630-c63b9a6cd47e/referrers HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55214 - "GET /api/v1/secrets/01216d1e-8a53-4ef0-b07f-1f8cd826cb28/referrers HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55248 - "OPTIONS /api/v1/secrets/01216d1e-8a53-4ef0-b07f-1f8cd826cb28 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55250 - "DELETE /api/v1/secrets/01216d1e-8a53-4ef0-b07f-1f8cd826cb28 HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:55250 - "GET /api/v1/secrets?page=1&page_size=20 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55250 - "GET /api/v1/secret-bindings?page=1&page_size=100 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55252 - "GET /api/v1/secrets/01216d1e-8a53-4ef0-b07f-1f8cd826cb28/referrers HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55254 - "GET /api/v1/secrets/b8e61f1f-9698-4ef4-8630-c63b9a6cd47e/referrers HTTP/1.1" 200 OK
+# 409 后 UI 自动 reloadAll（列表+绑定+逐密钥 referrers），与实现一致。
+# 浏览器断言（DOM innerText 逐字）：
+#   wecom.bot.secret 展开：显式绑定（0）/无显式绑定；配置引用（3）：
+#     Provider openai-prod pp-smoke / MCP crm-mcp mcp-smoke / Channel wecom-bot ch-smoke
+#     警示「该密钥仍被引用，删除将被服务端拒绝（409）；请先解除绑定/引用」；无 safe-delete-hint
+#   unused.smoke.key 展开：显式绑定（0）/配置引用（0）/「无引用，可安全删除」
+#   引用数列：wecom=3，unused=0
+#   真实点击删除 wecom → 确认 → el-message--error 逐字后端文案：
+#     「密钥仍被 Provider / MCP / 通道引用，先解除引用再删除」（与 mock 镜像逐字一致）；密钥仍在列表
