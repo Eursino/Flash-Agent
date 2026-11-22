@@ -1,0 +1,93 @@
+[
+ {
+  "m": "GET",
+  "u": "http://localhost:18099/api/v1/config-templates?page_size=100",
+  "req": null,
+  "res": "{\"items\":[{\"id\":\"c04f4e76-57b0-4e6a-8a65-72531a67b075\",\"name\":\"def017-闭环模板\",\"scope_type\":\"runtime\",\"scope_id\":\"rt-def017\",\"schema_version\":\"1.0\",\"body\":{\"provider\":{\"base_url\":\"http://mock-llm:8090/v1\",\"max_tokens\":1024,\"model\":\"mock-small\",\"temperature\":0.2},\"runner\":{\"engine\":\"flash\",\"finalize_on_exhaustion\":false,\"max_model_calls\":2,\"max_recovery_calls\":0,\"max_tool_rounds\":1,\"mode\":\"fast_tool\",\"timeout_seconds\":60},\"schema_version\":\"1.0\",\"tools\":{\"allowed\":[],\"denied\":[],\"max_tools_per_request\":16}},\"created_by\":\"fda64424-1d92-418f-94f5-a3fd0109749d\",\"created_at\":\"2026-11-22T13:06:54.055795Z\",\"updated_at\":\"2026-11-22T13:06:54.055795Z\"},{\"id\":\"50f20f20-ba01-414d-bc83-d615f542efe9\",\"name\":\"company-default\",\"scope_type\":\"global\",\"scope_id\":\"\",\"schema_version\":\"1.0\",\"body\":{\"provider\":{\"base_url\":\"http://mock-llm:8090/v1\",\"max_tokens\":1024,\"model\":\"mock-small\",\"temperature\":0.2},\"runner\":{\"engine\":\"flash\",\"finalize_on_exhaustion\":false,\"max_model_calls\":2,\"max_recovery_calls\":0,\"max_tool_rounds\":1,\"mode\":\"fast_tool\",\"timeout_seconds\":60},\"schema_version\":\"1.0\",\"tools\":{\"allowed\":[],\"denied\":[],\"max_tools_per_request\":16}},\"created_by\":null,\"created_at\":\"2026-11-22T13:13:03.571309Z\",\"updated_at\":\"2026-11-22T13:13:03.571309Z\"}],\"total\":2,\"page\":1,\"page_size\":100,\"request_id\":\"a4d5acbfd58e4604990b984bde77fe59\"}",
+  "status": 200
+ },
+ {
+  "m": "GET",
+  "u": "http://localhost:18099/api/v1/runtimes?page=1&page_size=100",
+  "req": null,
+  "res": "{\"items\":[{\"id\":\"rt-def017\",\"node_id\":null,\"name\":\"def017-验证机\",\"status\":\"offline\",\"runtime_version\":\"0.1.0\",\"protocol_version\":\"1.0\",\"desired_version_id\":\"25859b5f-e6c3-4fce-8308-febc9a3056e1\",\"applied_version_id\":null,\"last_good_version_id\":null,\"last_seen_at\":null,\"capabilities\":[],\"group_ids\":[],\"effective_config_sha256\":null,\"config_status\":\"pending\",\"in_flight_tasks\":0,\"created_at\":\"2026-11-22T00:00:00Z\",\"updated_at\":\"2026-11-22T13:12:41.456285Z\"}],\"total\":1,\"page\":1,\"page_size\":100,\"request_id\":\"b0ca2579313d48bf9c87d13cba0d5500\"}",
+  "status": 200
+ },
+ {
+  "m": "GET",
+  "u": "http://localhost:18099/api/v1/runtime-groups?page_size=100",
+  "req": null,
+  "res": "{\"items\":[],\"total\":0,\"page\":1,\"page_size\":100,\"request_id\":\"73eda6f1448340eeb068a6adae4757e6\"}",
+  "status": 200
+ },
+ {
+  "m": "GET",
+  "u": "http://localhost:18099/api/v1/config-versions?page=1&page_size=20",
+  "req": null,
+  "res": "{\"items\":[{\"id\":\"ec608f41-5696-4296-9684-534ebc24d922\",\"template_id\":\"50f20f20-ba01-414d-bc83-d615f542efe9\",\"version_no\":1,\"status\":\"published\",\"schema_version\":\"1.0\",\"body_sha256\":\"0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664\",\"change_summary\":\"公司默认配置（自动初始化）\",\"created_by\":null,\"created_at\":\"2026-11-22T13:13:03.574428Z\",\"published_at\":\"2026-11-22T13:13:03.576007Z\",\"apply_status\":\"\",\"applied_at\":null,\"rolled_back_at\":null,\"etag\":\"0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664\",\"body\":{\"provider\":{\"base_url\":\"http://mock-llm:8090/v1\",\"max_tokens\":1024,\"model\":\"mock-small\",\"temperature\":0.2},\"runner\":{\"engine\":\"flash\",\"finalize_on_exhaustion\":false,\"max_model_calls\":2,\"max_recovery_calls\":0,\"max_tool_rounds\":1,\"mode\":\"fast_tool\",\"timeout_seconds\":60},\"schema_version\":\"1.0\",\"tools\":{\"allowed\":[],\"denied\":[],\"max_tools_per_request\":16}}},{\"id\":\"25859b5f-e6c3-4fce-8308-febc9a3056e1\",\"template_id\":\"c04f4e76-57b0-4e6a-8a65-72531a67b075\",\"version_no\":1,\"status\":\"published\",\"schema_version\":\"1.0\",\"body_sha256\":\"b51611bf72ac4ad994b4da0d5c63edac994e22524e82c794701f61790641c071\",\"change_summary\":\"DEF-017 浏览器旅程：插入 Provider 预设（含密钥引用）+ Profile 引用说明\",\"created_by\":\"fda64424-1d92-418f-94f5-a3fd0109749d\",\"created_at\":\"2026-11-22T13:07:44.568804Z\",\"published_at\":\"2026-11-22T13:12:41.452436Z\",\"apply_status\":\"\",\"applied_at\":null,\"rolled_back_at\":null,\"etag\":\"b51611bf72ac4ad994b4da0d5c63edac994e22524e82c794701f61790641c071\",\"body\":{\"provider\":{\"api_key_ref\":\"6bf44b8b-9182-4d72-9a8d-50d0ef598e27\",\"base_url\":\"http://mock-llm:8090/v1\",\"extra_params\":{},\"max_tokens\":2048,\"model\":\"mock-small\",\"stream\":true,\"temperature\":0.2,\"vendor\":\"openai_compatible\"},\"runner\":{\"engine\":\"flash\",\"finalize_on_exhaustion\":false,\"max_model_calls\":2,\"max_recovery_calls\":0,\"max_tool_rounds\":1,\"mode\":\"fast_tool\",\"timeout_seconds\":60},\"schema_version\":\"1.0\",\"tools\":{\"allowed\":[],\"denied\":[],\"max_tools_per_request\":16}}}],\"total\":2,\"page\":1,\"page_size\":20,\"request_id\":\"46ed1ef68a6849c09fd486dae768eec9\"}",
+  "status": 200
+ },
+ {
+  "m": "GET",
+  "u": "http://localhost:18099/api/v1/runtimes/rt-def017",
+  "req": null,
+  "res": "{\"data\":{\"id\":\"rt-def017\",\"node_id\":null,\"name\":\"def017-验证机\",\"status\":\"offline\",\"runtime_version\":\"0.1.0\",\"protocol_version\":\"1.0\",\"desired_version_id\":\"25859b5f-e6c3-4fce-8308-febc9a3056e1\",\"applied_version_id\":null,\"last_good_version_id\":null,\"last_seen_at\":null,\"capabilities\":[],\"group_ids\":[],\"effective_config_sha256\":null,\"config_status\":\"pending\",\"in_flight_tasks\":0,\"created_at\":\"2026-11-22T00:00:00Z\",\"updated_at\":\"2026-11-22T13:12:41.456285Z\"},\"request_id\":\"d8f10bdaccd8482b80662bd07b5ff56c\"}",
+  "status": 200
+ },
+ {
+  "m": "GET",
+  "u": "http://localhost:18099/api/v1/operations?runtime_id=rt-def017&page_size=10",
+  "req": null,
+  "res": "{\"items\":[],\"total\":0,\"page\":1,\"page_size\":10,\"request_id\":\"3c8b9ee6d976422faf91d65a08ba41f8\"}",
+  "status": 200
+ },
+ {
+  "m": "GET",
+  "u": "http://localhost:18099/api/v1/runtimes/rt-def017/config:diff",
+  "req": null,
+  "res": "{\"data\":{\"left\":\"none\",\"right\":\"25859b5f-e6c3-4fce-8308-febc9a3056e1\",\"changes\":{\"provider\":{\"before\":null,\"after\":{\"base_url\":\"http://mock-llm:8090/v1\",\"max_tokens\":2048,\"model\":\"mock-small\",\"temperature\":0.2,\"api_key_ref\":\"6bf44b8b-9182-4d72-9a8d-50d0ef598e27\",\"extra_params\":{},\"stream\":true,\"vendor\":\"openai_compatible\"}},\"runner\":{\"before\":null,\"after\":{\"engine\":\"flash\",\"finalize_on_exhaustion\":false,\"max_model_calls\":2,\"max_recovery_calls\":0,\"max_tool_rounds\":1,\"mode\":\"fast_tool\",\"timeout_seconds\":60}},\"schema_version\":{\"before\":null,\"after\":\"1.0\"},\"tools\":{\"before\":null,\"after\":{\"allowed\":[],\"denied\":[],\"max_tools_per_request\":16}}}},\"request_id\":\"777aa47c4ce14c56bc4cca2d412daca5\"}",
+  "status": 200
+ },
+ {
+  "m": "GET",
+  "u": "http://localhost:18099/api/v1/runtimes/rt-def017/config:effective",
+  "req": null,
+  "res": "{\"data\":{\"runtime_id\":\"rt-def017\",\"body\":{\"provider\":{\"base_url\":\"http://mock-llm:8090/v1\",\"max_tokens\":2048,\"model\":\"mock-small\",\"temperature\":0.2,\"api_key_ref\":\"6bf44b8b-9182-4d72-9a8d-50d0ef598e27\",\"extra_params\":{},\"stream\":true,\"vendor\":\"openai_compatible\"},\"runner\":{\"engine\":\"flash\",\"finalize_on_exhaustion\":false,\"max_model_calls\":2,\"max_recovery_calls\":0,\"max_tool_rounds\":1,\"mode\":\"fast_tool\",\"timeout_seconds\":60},\"schema_version\":\"1.0\",\"tools\":{\"allowed\":[],\"denied\":[],\"max_tools_per_request\":16}},\"sha256\":\"b51611bf72ac4ad994b4da0d5c63edac994e22524e82c794701f61790641c071\",\"layers\":[{\"scope_type\":\"global\",\"scope_id\":\"\",\"version_id\":\"ec608f41-5696-4296-9684-534ebc24d922\",\"version_no\":1,\"name\":\"company-default\"},{\"scope_type\":\"runtime\",\"scope_id\":\"rt-def017\",\"version_id\":\"25859b5f-e6c3-4fce-8308-febc9a3056e1\",\"version_no\":1,\"name\":\"def017-闭环模板\"}],\"source\":\"desired\",\"desired_version_id\":\"25859b5f-e6c3-4fce-8308-febc9a3056e1\",\"applied_version_id\":null,\"applied_sha256\":null,\"in_sync\":false},\"request_id\":\"d6379951d9974947b687363a08f37942\"}",
+  "status": 200
+ },
+ {
+  "m": "GET",
+  "u": "http://localhost:18099/api/v1/config-templates?page_size=100",
+  "req": null,
+  "res": "{\"items\":[{\"id\":\"c04f4e76-57b0-4e6a-8a65-72531a67b075\",\"name\":\"def017-闭环模板\",\"scope_type\":\"runtime\",\"scope_id\":\"rt-def017\",\"schema_version\":\"1.0\",\"body\":{\"provider\":{\"base_url\":\"http://mock-llm:8090/v1\",\"max_tokens\":1024,\"model\":\"mock-small\",\"temperature\":0.2},\"runner\":{\"engine\":\"flash\",\"finalize_on_exhaustion\":false,\"max_model_calls\":2,\"max_recovery_calls\":0,\"max_tool_rounds\":1,\"mode\":\"fast_tool\",\"timeout_seconds\":60},\"schema_version\":\"1.0\",\"tools\":{\"allowed\":[],\"denied\":[],\"max_tools_per_request\":16}},\"created_by\":\"fda64424-1d92-418f-94f5-a3fd0109749d\",\"created_at\":\"2026-11-22T13:06:54.055795Z\",\"updated_at\":\"2026-11-22T13:06:54.055795Z\"},{\"id\":\"50f20f20-ba01-414d-bc83-d615f542efe9\",\"name\":\"company-default\",\"scope_type\":\"global\",\"scope_id\":\"\",\"schema_version\":\"1.0\",\"body\":{\"provider\":{\"base_url\":\"http://mock-llm:8090/v1\",\"max_tokens\":1024,\"model\":\"mock-small\",\"temperature\":0.2},\"runner\":{\"engine\":\"flash\",\"finalize_on_exhaustion\":false,\"max_model_calls\":2,\"max_recovery_calls\":0,\"max_tool_rounds\":1,\"mode\":\"fast_tool\",\"timeout_seconds\":60},\"schema_version\":\"1.0\",\"tools\":{\"allowed\":[],\"denied\":[],\"max_tools_per_request\":16}},\"created_by\":null,\"created_at\":\"2026-11-22T13:13:03.571309Z\",\"updated_at\":\"2026-11-22T13:13:03.571309Z\"}],\"total\":2,\"page\":1,\"page_size\":100,\"request_id\":\"6489a1cb1cec435f95635356a842fdc4\"}",
+  "status": 200
+ },
+ {
+  "m": "GET",
+  "u": "http://localhost:18099/api/v1/runtimes?page=1&page_size=100",
+  "req": null,
+  "res": "{\"items\":[{\"id\":\"rt-def017\",\"node_id\":null,\"name\":\"def017-验证机\",\"status\":\"offline\",\"runtime_version\":\"0.1.0\",\"protocol_version\":\"1.0\",\"desired_version_id\":\"25859b5f-e6c3-4fce-8308-febc9a3056e1\",\"applied_version_id\":null,\"last_good_version_id\":null,\"last_seen_at\":null,\"capabilities\":[],\"group_ids\":[],\"effective_config_sha256\":null,\"config_status\":\"pending\",\"in_flight_tasks\":0,\"created_at\":\"2026-11-22T00:00:00Z\",\"updated_at\":\"2026-11-22T13:12:41.456285Z\"}],\"total\":1,\"page\":1,\"page_size\":100,\"request_id\":\"71f9b871e9c942cda6de64e43838ad97\"}",
+  "status": 200
+ },
+ {
+  "m": "GET",
+  "u": "http://localhost:18099/api/v1/runtime-groups?page_size=100",
+  "req": null,
+  "res": "{\"items\":[],\"total\":0,\"page\":1,\"page_size\":100,\"request_id\":\"ec6baa27eef144d4b97d668465325aba\"}",
+  "status": 200
+ },
+ {
+  "m": "GET",
+  "u": "http://localhost:18099/api/v1/config-versions?page=1&page_size=20&template_id=c04f4e76-57b0-4e6a-8a65-72531a67b075",
+  "req": null,
+  "res": "{\"items\":[{\"id\":\"25859b5f-e6c3-4fce-8308-febc9a3056e1\",\"template_id\":\"c04f4e76-57b0-4e6a-8a65-72531a67b075\",\"version_no\":1,\"status\":\"published\",\"schema_version\":\"1.0\",\"body_sha256\":\"b51611bf72ac4ad994b4da0d5c63edac994e22524e82c794701f61790641c071\",\"change_summary\":\"DEF-017 浏览器旅程：插入 Provider 预设（含密钥引用）+ Profile 引用说明\",\"created_by\":\"fda64424-1d92-418f-94f5-a3fd0109749d\",\"created_at\":\"2026-11-22T13:07:44.568804Z\",\"published_at\":\"2026-11-22T13:12:41.452436Z\",\"apply_status\":\"\",\"applied_at\":null,\"rolled_back_at\":null,\"etag\":\"b51611bf72ac4ad994b4da0d5c63edac994e22524e82c794701f61790641c071\",\"body\":{\"provider\":{\"api_key_ref\":\"6bf44b8b-9182-4d72-9a8d-50d0ef598e27\",\"base_url\":\"http://mock-llm:8090/v1\",\"extra_params\":{},\"max_tokens\":2048,\"model\":\"mock-small\",\"stream\":true,\"temperature\":0.2,\"vendor\":\"openai_compatible\"},\"runner\":{\"engine\":\"flash\",\"finalize_on_exhaustion\":false,\"max_model_calls\":2,\"max_recovery_calls\":0,\"max_tool_rounds\":1,\"mode\":\"fast_tool\",\"timeout_seconds\":60},\"schema_version\":\"1.0\",\"tools\":{\"allowed\":[],\"denied\":[],\"max_tools_per_request\":16}}}],\"total\":1,\"page\":1,\"page_size\":20,\"request_id\":\"37e0bc2990174adca0bd8368a565f1a9\"}",
+  "status": 200
+ },
+ {
+  "m": "GET",
+  "u": "http://localhost:18099/api/v1/config-versions?page=1&page_size=20&template_id=c04f4e76-57b0-4e6a-8a65-72531a67b075",
+  "req": null,
+  "res": "{\"items\":[{\"id\":\"25859b5f-e6c3-4fce-8308-febc9a3056e1\",\"template_id\":\"c04f4e76-57b0-4e6a-8a65-72531a67b075\",\"version_no\":1,\"status\":\"published\",\"schema_version\":\"1.0\",\"body_sha256\":\"b51611bf72ac4ad994b4da0d5c63edac994e22524e82c794701f61790641c071\",\"change_summary\":\"DEF-017 浏览器旅程：插入 Provider 预设（含密钥引用）+ Profile 引用说明\",\"created_by\":\"fda64424-1d92-418f-94f5-a3fd0109749d\",\"created_at\":\"2026-11-22T13:07:44.568804Z\",\"published_at\":\"2026-11-22T13:12:41.452436Z\",\"apply_status\":\"\",\"applied_at\":null,\"rolled_back_at\":null,\"etag\":\"b51611bf72ac4ad994b4da0d5c63edac994e22524e82c794701f61790641c071\",\"body\":{\"provider\":{\"api_key_ref\":\"6bf44b8b-9182-4d72-9a8d-50d0ef598e27\",\"base_url\":\"http://mock-llm:8090/v1\",\"extra_params\":{},\"max_tokens\":2048,\"model\":\"mock-small\",\"stream\":true,\"temperature\":0.2,\"vendor\":\"openai_compatible\"},\"runner\":{\"engine\":\"flash\",\"finalize_on_exhaustion\":false,\"max_model_calls\":2,\"max_recovery_calls\":0,\"max_tool_rounds\":1,\"mode\":\"fast_tool\",\"timeout_seconds\":60},\"schema_version\":\"1.0\",\"tools\":{\"allowed\":[],\"denied\":[],\"max_tools_per_request\":16}}}],\"total\":1,\"page\":1,\"page_size\":20,\"request_id\":\"364d82ec20804594b958fea50d873a42\"}",
+  "status": 200
+ }
+]
