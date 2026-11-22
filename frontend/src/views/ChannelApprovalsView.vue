@@ -34,8 +34,10 @@ const loading = ref(false)
 const rows = ref<ChannelApproval[]>([])
 const total = ref(0)
 const query = reactive({ page: 1, page_size: 20 })
-/** 默认看待办（pending）；'' = 全部状态 */
-const statusFilter = ref<ApprovalStatus | ''>('pending')
+/** 默认看待办（pending）；'all' = 全部状态。
+ *  UI-01：哨兵值替代空串——el-select 对 '' 显示 placeholder，
+ *  选中「全部状态」后输入框会回退为「请选择」；'all' 非空可如实回显标签。 */
+const statusFilter = ref<ApprovalStatus | 'all'>('pending')
 /** 列表加载错误（503 离线 / 403 权限等明示，可重试） */
 const listError = ref<{ code: string; message: string; status: number } | null>(null)
 
@@ -89,7 +91,8 @@ async function load(): Promise<void> {
     const page = await channelsApi.approvals(channelId, {
       page: query.page,
       page_size: query.page_size,
-      ...(statusFilter.value ? { status: statusFilter.value } : {}),
+      // 'all' 哨兵不下发 status（全部状态）；五态值原样透传（过滤行为不变）
+      ...(statusFilter.value !== 'all' ? { status: statusFilter.value } : {}),
     })
     rows.value = page.items
     total.value = page.total
@@ -261,7 +264,7 @@ onMounted(() => {
             <el-option label="已拒绝（rejected）" value="rejected" />
             <el-option label="已执行（executed）" value="executed" />
             <el-option label="执行失败（failed）" value="failed" />
-            <el-option label="全部状态" value="" />
+            <el-option label="全部状态" value="all" />
           </el-select>
           <span class="fa-muted">共 {{ total }} 条</span>
         </div>
@@ -359,7 +362,9 @@ onMounted(() => {
           </el-table-column>
           <template #empty>
             <el-empty
-              :description="statusFilter === 'pending' ? '暂无待审批的写任务' : '该状态下暂无审批记录'"
+              :description="statusFilter === 'pending'
+                ? '暂无待审批的写任务'
+                : statusFilter === 'all' ? '暂无审批记录' : '该状态下暂无审批记录'"
               :image-size="80"
             />
           </template>
