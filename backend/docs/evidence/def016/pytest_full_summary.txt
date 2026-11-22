@@ -1,0 +1,3 @@
+tests=624 failures=0 errors=0 skipped=1 time=475.867
+623 passed, 1 skipped, 1 warning in 476.77s (EXIT=0)
+baseline 617 (616 passed/1 skipped) + 7 new (referrers 5, MINOR-01 2)

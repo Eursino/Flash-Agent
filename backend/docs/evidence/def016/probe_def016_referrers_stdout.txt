@@ -1,0 +1,33 @@
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+WARNI [flashagent.console.db.fsguard] 存储类型守卫已关闭（FA_DB_FS_GUARD_ENABLED=0）：跳过网络文件系统检测，热库路径=sqlite:////opt/data/profiles/backend_dev/cache/scratch/def016-probe-lt5gkrwn/console.db；Console 热库必须位于本地盘（docs/deployment/02_console.md §4（SQLite 持久卷）/ docs/deployment/08_operations.md §2.5）
+[PASS] admin 登录 200 — 200
+[PASS] 创建密钥 201 — 201
+[PASS] 无引用查询 200 — 200
+[PASS] 无引用：references 为空 — []
+[PASS] 无引用：references_count=0 — 0
+[PASS] 响应不含明文
+[PASS] 有引用查询 200 — 200
+[PASS] 返回 3 条引用 — 3
+[PASS] 稳定顺序 provider→mcp→channel — ['provider', 'mcp', 'channel']
+[PASS] 引用明细如实（id/name） — [{'resource_type': 'provider', 'resource_id': 'pp-def016', 'name': 'openai-prod'}, {'resource_type': 'mcp', 'resource_id': 'mcp-def016', 'name': 'crm-mcp'}, {'resource_type': 'channel', 'resource_id': 'ch-def016', 'name': 'wecom-bot'}]
+[PASS] 有引用响应不含明文
+[PASS] 删除被守卫拦下 409 — 409
+[PASS] 错误码 SECRET_IN_USE — SECRET_IN_USE
+[PASS] 409 与查询同源（引用逐条一致） — [{'resource_type': 'provider', 'resource_id': 'pp-def016', 'name': 'openai-prod'}, {'resource_type': 'mcp', 'resource_id': 'mcp-def016', 'name': 'crm-mcp'}, {'resource_type': 'channel', 'resource_id': 'ch-def016', 'name': 'wecom-bot'}]
+[PASS] 409 计数一致 — 3
+[PASS] 不存在密钥 404 — 404
+[PASS] 错误码 SECRET_NOT_FOUND — SECRET_NOT_FOUND
+[PASS] viewer 登录 200 — 200
+[PASS] viewer 无 secrets:read → 403 — 403
+[PASS] 错误码 FORBIDDEN — FORBIDDEN
+[PASS] 未登录 401 — 401
+
+== 结论 ==
+PASS：referrers 查询与删除守卫同源，权限/404/空清单行为如实
