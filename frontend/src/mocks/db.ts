@@ -1,7 +1,7 @@
 /**
  * Mock 内存数据库与种子数据（开发期演示用，绝不访问真实外部服务）。
  * [CONTRACT] 实体形状镜像后端 OpenAPI v2 输出 Schema（src/api/generated/openapi.d.ts，
- * 由 docs/contracts/openapi.json 重生成，73 paths / 99 routes）。
+ * 由 docs/contracts/openapi.json 重生成，DEF-017 后 83 paths / 111 routes）。
  * 列表端点返回平铺 PageEnvelope；错误体 {code,message,details}；登录/me 为扁平 MeOut。
  * 所有时间为 UTC ISO 字符串。展示用关联名（node_name 等）由 handler 即时 join，不入库。
  */
@@ -32,6 +32,7 @@ import type {
   User,
 } from '@/api/types'
 import { expandPermissions } from '@/utils/permissions'
+import { canonicalJsonString, defaultRuntimeConfig } from '@/utils/configSchema'
 
 // ---------------------------------------------------------------------------
 // 基础工具
@@ -580,23 +581,11 @@ export const secretBindings: SecretBinding[] = [
 // 配置模板 / 版本（ConfigTemplateOut / ConfigVersionOut）
 // ---------------------------------------------------------------------------
 
+/** DEF-017：公司默认 body 逐键镜像后端 default_runtime_config()（真实 Schema 合法）。
+ * 旧种子的 preset_ref/profile_ref/mcp/session/memory/context_budget/logging/container
+ * 均不在 RUNTIME_CONFIG_SCHEMA 内（additionalProperties:false 会拒绝），已全部移除。 */
 export function defaultConfigBody(): ConfigBody {
-  return {
-    schema_version: '1.0',
-    runner: {
-      mode: 'fast_tool', max_model_calls: 6, max_tool_rounds: 1, max_recovery_calls: 1, max_visible_tools: 12,
-      enable_thinking: false, reasoning_effort: 'none', timeout_seconds: 120, max_output_tokens: 4096, temperature: 0.3,
-    },
-    provider: { preset_ref: 'prov-mock-qwen' },
-    profile_ref: 'prof-finance',
-    mcp: { servers: [{ ref: 'mcp-fin', allowed_tools: ['query_invoice', 'query_balance'] }] },
-    channels: [{ ref: 'chan-wecom' }],
-    session: { history_max_turns: 20, compression_threshold_tokens: 16000, isolation: 'per_user_conversation', new_command_enabled: true },
-    memory: { workspace_enabled: true, shared_enabled: true, shared_top_k: 5, shared_ttl_days: 30 },
-    context_budget: { context_window_tokens: 32768, history_window_tokens: 16384, system_prompt_budget_tokens: 4096, tool_schema_budget_tokens: 4096, tool_result_max_tokens: 4096, output_reserve_tokens: 4096 },
-    logging: { level: 'info', telemetry_enabled: true },
-    container: { image: 'registry.internal/flash-agent/runtime:1.0.0', cpu_limit: 2, memory_limit_mb: 2048 },
-  }
+  return defaultRuntimeConfig() as ConfigBody
 }
 
 function cloneBody(overrides: (b: ConfigBody) => void): ConfigBody {
@@ -617,22 +606,22 @@ export const configTemplates: ConfigTemplate[] = [
   { id: 'tpl-global', name: '公司默认配置', scope_type: 'global', scope_id: '', schema_version: '1.0', created_by: 'usr-admin', body: defaultConfigBody(), created_at: hoursAgo(24 * 15), updated_at: hoursAgo(24) },
   {
     id: 'tpl-fin', name: '财务组模板', scope_type: 'runtime_group', scope_id: 'grp-finance', schema_version: '1.0', created_by: 'usr-editor',
-    body: cloneBody((b) => { (b.runner as Record<string, unknown>).max_model_calls = 8; (b.runner as Record<string, unknown>).max_visible_tools = 8; (b.session as Record<string, unknown>).history_max_turns = 30 }),
+    body: cloneBody((b) => { (b.runner as Record<string, unknown>).max_model_calls = 8; (b.provider as Record<string, unknown>).max_tokens = 2048 }),
     created_at: hoursAgo(24 * 14), updated_at: hoursAgo(6),
   },
   {
     id: 'tpl-sup', name: '客服组模板', scope_type: 'runtime_group', scope_id: 'grp-support', schema_version: '1.0', created_by: 'usr-editor',
-    body: cloneBody((b) => { b.profile_ref = 'prof-support'; b.mcp = { servers: [{ ref: 'mcp-crm', allowed_tools: ['query_ticket'] }] }; (b.runner as Record<string, unknown>).mode = 'complex'; (b.runner as Record<string, unknown>).max_model_calls = 12; (b.runner as Record<string, unknown>).max_tool_rounds = 4 }),
+    body: cloneBody((b) => { (b.runner as Record<string, unknown>).mode = 'complex'; (b.runner as Record<string, unknown>).max_model_calls = 12; (b.runner as Record<string, unknown>).max_tool_rounds = 4; b.tools = { allowed: ['query_ticket'], denied: [], max_tools_per_request: 16 } }),
     created_at: hoursAgo(24 * 11), updated_at: hoursAgo(20),
   },
   {
     id: 'tpl-dev', name: '研发组模板', scope_type: 'runtime_group', scope_id: 'grp-dev', schema_version: '1.0', created_by: 'usr-editor',
-    body: cloneBody((b) => { (b.runner as Record<string, unknown>).mode = 'complex'; (b.runner as Record<string, unknown>).max_model_calls = 16; (b.runner as Record<string, unknown>).max_tool_rounds = 8; (b.runner as Record<string, unknown>).max_visible_tools = 24; b.mcp = { servers: [{ ref: 'mcp-crm', allowed_tools: ['query_ticket', 'create_ticket'] }] } }),
+    body: cloneBody((b) => { (b.runner as Record<string, unknown>).mode = 'complex'; (b.runner as Record<string, unknown>).max_model_calls = 16; (b.runner as Record<string, unknown>).max_tool_rounds = 8; b.tools = { allowed: ['query_ticket', 'create_ticket'], denied: [], max_tools_per_request: 24 } }),
     created_at: hoursAgo(24 * 8), updated_at: hoursAgo(30),
   },
   {
     id: 'tpl-rt-fin01', name: 'finance-assistant-01 覆盖', scope_type: 'runtime', scope_id: 'rt-fin-01', schema_version: '1.0', created_by: 'usr-editor',
-    body: cloneBody((b) => { (b.runner as Record<string, unknown>).temperature = 0.1; (b.logging as Record<string, unknown>).level = 'debug' }),
+    body: cloneBody((b) => { (b.provider as Record<string, unknown>).temperature = 0.1; (b.runner as Record<string, unknown>).timeout_seconds = 180 }),
     created_at: hoursAgo(24 * 5), updated_at: hoursAgo(10),
   },
 ]
@@ -650,28 +639,29 @@ interface SeedVersion {
 
 const seedVersions: SeedVersion[] = [
   { id: 'cv-global-v1', template_id: 'tpl-global', version_no: 1, status: 'published', body: defaultConfigBody(), summary: '初始公司默认配置', created_by: 'usr-admin', age_hours: 24 * 15 },
-  { id: 'cv-global-v2', template_id: 'tpl-global', version_no: 2, status: 'published', body: cloneBody((b) => { (b.session as Record<string, unknown>).history_max_turns = 24 }), summary: '历史轮次 20→24', created_by: 'usr-editor', age_hours: 24 },
-  { id: 'cv-fin-v1', template_id: 'tpl-fin', version_no: 1, status: 'published', body: cloneBody((b) => { (b.runner as Record<string, unknown>).max_model_calls = 8; (b.runner as Record<string, unknown>).max_visible_tools = 8; (b.session as Record<string, unknown>).history_max_turns = 30 }), summary: '财务组初始模板', created_by: 'usr-editor', age_hours: 24 * 14 },
-  { id: 'cv-fin-v2', template_id: 'tpl-fin', version_no: 2, status: 'published', body: cloneBody((b) => { (b.runner as Record<string, unknown>).max_model_calls = 8; (b.runner as Record<string, unknown>).max_visible_tools = 8; (b.session as Record<string, unknown>).history_max_turns = 30; (b.runner as Record<string, unknown>).timeout_seconds = 90 }), summary: '超时 120s→90s（热加载）', created_by: 'usr-editor', age_hours: 24 * 2 },
-  { id: 'cv-fin-v3', template_id: 'tpl-fin', version_no: 3, status: 'validated', body: cloneBody((b) => { (b.runner as Record<string, unknown>).max_model_calls = 10; (b.runner as Record<string, unknown>).max_visible_tools = 8; (b.session as Record<string, unknown>).history_max_turns = 30; (b.runner as Record<string, unknown>).timeout_seconds = 90; b.provider = { preset_ref: 'prov-mock-gpt' } }), summary: '切换 Provider 至 Mock GPT-4o + 预算 8→10（组件重启）', created_by: 'usr-editor', age_hours: 6 },
-  { id: 'cv-fin-v4', template_id: 'tpl-fin', version_no: 4, status: 'draft', body: cloneBody((b) => { (b.runner as Record<string, unknown>).max_model_calls = 10; (b.runner as Record<string, unknown>).max_visible_tools = 8; (b.session as Record<string, unknown>).history_max_turns = 30; (b.runner as Record<string, unknown>).timeout_seconds = 90; b.provider = { preset_ref: 'prov-mock-gpt' }; b.container = { image: 'registry.internal/flash-agent/runtime:1.1.0', cpu_limit: 2, memory_limit_mb: 2048 } }), summary: '升级镜像 1.1.0（容器重建，草稿）', created_by: 'usr-editor', age_hours: 2 },
-  { id: 'cv-sup-v1', template_id: 'tpl-sup', version_no: 1, status: 'published', body: cloneBody((b) => { b.profile_ref = 'prof-support'; b.mcp = { servers: [{ ref: 'mcp-crm', allowed_tools: ['query_ticket'] }] }; (b.runner as Record<string, unknown>).mode = 'complex'; (b.runner as Record<string, unknown>).max_model_calls = 12; (b.runner as Record<string, unknown>).max_tool_rounds = 4 }), summary: '客服组初始模板', created_by: 'usr-editor', age_hours: 24 * 11 },
-  { id: 'cv-dev-v1', template_id: 'tpl-dev', version_no: 1, status: 'published', body: cloneBody((b) => { (b.runner as Record<string, unknown>).mode = 'complex'; (b.runner as Record<string, unknown>).max_model_calls = 16; (b.runner as Record<string, unknown>).max_tool_rounds = 8; (b.runner as Record<string, unknown>).max_visible_tools = 24; b.mcp = { servers: [{ ref: 'mcp-crm', allowed_tools: ['query_ticket', 'create_ticket'] }] } }), summary: '研发组初始模板', created_by: 'usr-editor', age_hours: 24 * 8 },
-  { id: 'cv-rt01-v1', template_id: 'tpl-rt-fin01', version_no: 1, status: 'published', body: cloneBody((b) => { (b.runner as Record<string, unknown>).temperature = 0.1; (b.logging as Record<string, unknown>).level = 'debug' }), summary: 'rt-fin-01 调试覆盖', created_by: 'usr-editor', age_hours: 24 * 5 },
+  { id: 'cv-global-v2', template_id: 'tpl-global', version_no: 2, status: 'published', body: cloneBody((b) => { (b.runner as Record<string, unknown>).timeout_seconds = 180 }), summary: '超时 60s→180s（热加载）', created_by: 'usr-editor', age_hours: 24 },
+  { id: 'cv-fin-v1', template_id: 'tpl-fin', version_no: 1, status: 'published', body: cloneBody((b) => { (b.runner as Record<string, unknown>).max_model_calls = 8; (b.provider as Record<string, unknown>).max_tokens = 2048 }), summary: '财务组初始模板', created_by: 'usr-editor', age_hours: 24 * 14 },
+  { id: 'cv-fin-v2', template_id: 'tpl-fin', version_no: 2, status: 'published', body: cloneBody((b) => { (b.runner as Record<string, unknown>).max_model_calls = 8; (b.provider as Record<string, unknown>).max_tokens = 2048; (b.runner as Record<string, unknown>).timeout_seconds = 90 }), summary: '超时 120s→90s（热加载）', created_by: 'usr-editor', age_hours: 24 * 2 },
+  { id: 'cv-fin-v3', template_id: 'tpl-fin', version_no: 3, status: 'validated', body: cloneBody((b) => { (b.runner as Record<string, unknown>).max_model_calls = 10; (b.runner as Record<string, unknown>).timeout_seconds = 90; b.provider = { base_url: 'http://mock-llm:8090/v1', model: 'mock-gpt-4o', temperature: 0.2, max_tokens: 2048 } }), summary: '切换 Provider 至 Mock GPT-4o + 预算 8→10（组件重启）', created_by: 'usr-editor', age_hours: 6 },
+  { id: 'cv-fin-v4', template_id: 'tpl-fin', version_no: 4, status: 'draft', body: cloneBody((b) => { (b.runner as Record<string, unknown>).max_model_calls = 10; (b.runner as Record<string, unknown>).timeout_seconds = 90; b.provider = { base_url: 'http://mock-llm:8090/v1', model: 'mock-gpt-4o', temperature: 0.2, max_tokens: 4096 } }), summary: '输出上限 2048→4096（草稿）', created_by: 'usr-editor', age_hours: 2 },
+  { id: 'cv-sup-v1', template_id: 'tpl-sup', version_no: 1, status: 'published', body: cloneBody((b) => { (b.runner as Record<string, unknown>).mode = 'complex'; (b.runner as Record<string, unknown>).max_model_calls = 12; (b.runner as Record<string, unknown>).max_tool_rounds = 4; b.tools = { allowed: ['query_ticket'], denied: [], max_tools_per_request: 16 } }), summary: '客服组初始模板', created_by: 'usr-editor', age_hours: 24 * 11 },
+  { id: 'cv-dev-v1', template_id: 'tpl-dev', version_no: 1, status: 'published', body: cloneBody((b) => { (b.runner as Record<string, unknown>).mode = 'complex'; (b.runner as Record<string, unknown>).max_model_calls = 16; (b.runner as Record<string, unknown>).max_tool_rounds = 8; b.tools = { allowed: ['query_ticket', 'create_ticket'], denied: [], max_tools_per_request: 24 } }), summary: '研发组初始模板', created_by: 'usr-editor', age_hours: 24 * 8 },
+  { id: 'cv-rt01-v1', template_id: 'tpl-rt-fin01', version_no: 1, status: 'published', body: cloneBody((b) => { (b.provider as Record<string, unknown>).temperature = 0.1; (b.runner as Record<string, unknown>).timeout_seconds = 180 }), summary: 'rt-fin-01 低温度覆盖', created_by: 'usr-editor', age_hours: 24 * 5 },
 ]
 
 export const configVersions: ConfigVersion[] = []
 
 export async function initConfigVersions(): Promise<void> {
   for (const s of seedVersions) {
-    const bodyText = JSON.stringify(s.body)
-    const hash = await sha256Hex(bodyText)
+    // DEF-017：body_sha256 = sha256(canonical_json(body))，etag = body_sha256（后端同源）
+    const hash = await sha256Hex(canonicalJsonString(s.body))
     configVersions.push({
       id: s.id,
       template_id: s.template_id,
       version_no: s.version_no,
       status: s.status,
-      apply_status: s.status === 'published' ? 'applied' : 'not_applied',
+      // 后端 apply_status CHECK：''|applying|applied|failed|rolled_back（无 not_applied）
+      apply_status: s.status === 'published' ? 'applied' : '',
       schema_version: '1.0',
       body: s.body,
       body_sha256: hash,
@@ -681,7 +671,7 @@ export async function initConfigVersions(): Promise<void> {
       published_at: s.status === 'published' ? hoursAgo(s.age_hours - 1) : null,
       applied_at: s.status === 'published' ? hoursAgo(s.age_hours - 1.5) : null,
       rolled_back_at: null,
-      etag: `etag-${s.id}`,
+      etag: hash,
     })
   }
 }

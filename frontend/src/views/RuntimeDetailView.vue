@@ -234,6 +234,11 @@ onMounted(load)
 
         <!-- 配置：desired/applied diff + 三级继承有效配置 -->
         <el-tab-pane label="配置" name="config">
+          <!-- DEF-017/UI-04：跳转配置发布中心，预筛本 Runtime 作用域模板 -->
+          <div class="fa-toolbar" style="margin-bottom: 8px">
+            <el-button type="primary" @click="router.push({ name: 'config-publish', query: { scope_type: 'runtime', scope_id: runtimeId } })">去配置</el-button>
+            <span class="fa-muted">前往配置发布中心：为 {{ runtime?.name ?? runtimeId }} 建模板 → 建版本 → 校验 → 发布（已按本 Runtime 作用域预筛）</span>
+          </div>
           <h3 class="rt-section-title">desired / applied 差异</h3>
           <div v-loading="diffLoading">
             <template v-if="diff">

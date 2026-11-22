@@ -1,10 +1,12 @@
 /** 配置中心 handlers：模板 / 版本 / 校验 / 发布 / 应用 / 回滚 / diff / effective / reconcile。
- * [CONTRACT] 镜像后端真实契约（73 paths）：
+ * [CONTRACT] 镜像后端真实契约（DEF-017 后 83 paths）：
+ *  - 模板 CRUD 全量（GET/PATCH/DELETE /config-templates/{id} 已补齐，不再是缺口）。
  *  - validate/publish 为斜杠路径；apply/rollback/diff/effective/reconcile/correct 为冒号路径（B-05）。
  *  - ConfigVersionOut lean（schema_version 为 string，无 template_name、scope_type、created_by_name）。
  *  - apply→ConfigApplyOut、rollback→ConfigRollbackOut、publish→PublishOut、validate→ValidationOut、
  *    diff→DiffOut{left,right,changes}、effective→EffectiveConfigOut{body,layers,runtime_id,sha256}。
  *  - PATCH 版本 If-Match 必填（etag=body_sha256）：缺失 428 / 不匹配 409。
+ *  - body 校验与 shared/protocols/config_schema.py 同源（utils/configSchema.ts，golden 实证）。
  * 后端缺口（不假装实现，模块已降级）：GET/DELETE /config-versions/{id}、:preview、/runner-policy 系列。
  */
 import { http } from 'msw'
@@ -27,9 +29,9 @@ import type {
 } from '@/api/types'
 import { classifyConfigChange } from '@/utils/configChange'
 import { channelsSectionForRuntime } from '@/utils/channelContract'
+import { canonicalJsonString, validateConfigBody } from '@/utils/configSchema'
 import { changedOnly, diffJson } from '@/utils/diff'
 import { hasRuntimeScope } from '@/utils/permissions'
-import { num, validateRunnerPolicy } from '@/utils/validation'
 import { API, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import {
   channels,
@@ -38,40 +40,12 @@ import {
   nextId,
   nowIso,
   operations,
-  providers,
   runtimes,
   secrets,
   sha256Hex,
   uuid,
 } from '../db'
 import { advanceOperation, scheduleOperationPushes } from '../jobs'
-
-/** 配置 body 为契约自由 dict；按 §6.4 结构化投影做安全校验，返回字符串错误列表（ValidationOut.errors） */
-function validateConfigBody(body: ConfigBody): string[] {
-  const errors: string[] = []
-  const b = body as Record<string, unknown>
-  const runner = (b.runner ?? {}) as Record<string, unknown>
-  const runnerErrors = validateRunnerPolicy(runner as never)
-  for (const [k, v] of Object.entries(runnerErrors)) errors.push(`runner.${k}: ${v}`)
-  const provider = (b.provider ?? {}) as Record<string, unknown>
-  const preset = providers.find((p) => p.id === provider.preset_ref)
-  if (!preset) errors.push('provider.preset_ref: 引用的 Provider 预设不存在')
-  const cb = (b.context_budget ?? {}) as Record<string, unknown>
-  const cw = num(cb.context_window_tokens)
-  const hw = num(cb.history_window_tokens)
-  if (preset) {
-    const pcw = num((preset.options as Record<string, unknown> | undefined)?.context_window_tokens)
-    if (Number.isFinite(pcw) && Number.isFinite(cw) && cw > pcw)
-      errors.push('context_budget.context_window_tokens: 超出 Provider 支持的上下文窗口')
-  }
-  if (Number.isFinite(hw) && Number.isFinite(cw) && hw >= cw)
-    errors.push('context_budget.history_window_tokens: 历史窗口必须小于总上下文窗口')
-  if (!b.profile_ref) errors.push('profile_ref: 必须绑定 Agent Profile')
-  const container = (b.container ?? {}) as Record<string, unknown>
-  const mem = num(container.memory_limit_mb)
-  if (Number.isFinite(mem) && mem < 512) errors.push('container.memory_limit_mb: 容器内存不得低于 512MB')
-  return errors
-}
 
 function latestPublished(templateId: string): ConfigVersion | undefined {
   return configVersions
@@ -92,7 +66,9 @@ function deepMerge(target: Record<string, unknown>, src: unknown): Record<string
   return target
 }
 
-/** 三级继承有效配置：global → group → runtime override，返回 body + layers（EffectiveConfigOut） */
+/** 三级继承有效配置：global → group → runtime override，返回 body + layers（EffectiveConfigOut）。
+ * channels 段不在此处理：由 effective handler 用 channelsSectionForRuntime 按归属覆盖/剔除
+ * （镜像 effective_config_detail，与 DEF-008 同源）。 */
 function buildEffective(runtimeId: string): { body: Record<string, unknown>; layers: ConfigLayer[] } {
   const rt = runtimes.find((r) => r.id === runtimeId)
   if (!rt) return { body: {}, layers: [] }
@@ -115,6 +91,86 @@ function buildEffective(runtimeId: string): { body: Record<string, unknown>; lay
 }
 
 const configIdempotencyStore = new Map<string, string>()
+
+// --- DEF-017 模板 CRUD 共用口径（逐字镜像 config_service + configs.py 路由） ---------------
+
+/** pydantic RequestValidationError → 400 VALIDATION_ERROR（与 helpers.paginate 同形状） */
+function pydanticFail(fields: Array<{ loc: string[]; type: string; msg: string }>) {
+  return fail(400, 'VALIDATION_ERROR', '请求参数校验失败', { fields })
+}
+
+type ScopeType = 'global' | 'runtime_group' | 'runtime'
+const SCOPE_TYPES: ScopeType[] = ['global', 'runtime_group', 'runtime']
+
+/** require_scoped / require_global 镜像：grants 空=全量；global 覆盖一切；
+ * runtime scope 链 = 自身 + 所属分组 + 全局（resolve_runtime_scope_chain）。 */
+function scopeWriteAllowed(
+  user: { grants?: Array<{ scope_type: string; scope_id: string }> },
+  scopeType: ScopeType,
+  scopeId: string,
+): boolean {
+  const grants = user.grants ?? []
+  if (grants.length === 0) return true
+  const chain: Array<[string, string]> =
+    scopeType === 'global'
+      ? [['global', '']]
+      : scopeType === 'runtime_group'
+        ? [['runtime_group', scopeId], ['global', '']]
+        : [
+            ['runtime', scopeId],
+            ['global', ''],
+            ...(runtimes.find((r) => r.id === scopeId)?.group_ids ?? []).map(
+              (gid): [string, string] => ['runtime_group', gid],
+            ),
+          ]
+  return grants.some((g) => chain.some(([t, id]) => g.scope_type === t && g.scope_id === id))
+}
+
+function scopeForbidden(scopeType: ScopeType, scopeId: string) {
+  const chain: Array<[string, string]> =
+    scopeType === 'global'
+      ? [['global', '']]
+      : scopeType === 'runtime_group'
+        ? [['runtime_group', scopeId], ['global', '']]
+        : [['runtime', scopeId], ['global', '']]
+  const sorted = [...chain].sort((a, b) => (a[0] + a[1] < b[0] + b[1] ? -1 : 1))
+  const repr = `[${sorted.map(([t, id]) => `('${t}', '${id}')`).join(', ')}]`
+  return fail(403, 'FORBIDDEN', `缺少权限 configs:write 或超出资源范围 ${repr}`)
+}
+
+/** (name, scope_type, scope_id) 唯一（编辑排除自身）→ 409 TEMPLATE_EXISTS */
+function assertNameScopeFree(name: string, scopeType: string, scopeId: string, excludeId?: string) {
+  const dup = configTemplates.find(
+    (t) => t.id !== excludeId && t.name === name && t.scope_type === scopeType && t.scope_id === scopeId,
+  )
+  return dup ? fail(409, 'TEMPLATE_EXISTS', '同名同范围的模板已存在') : null
+}
+
+/** 模板下全部版本（version_no 升序）——删除守卫与 scope 锁定共用同一来源 */
+function templateVersions(templateId: string): ConfigVersion[] {
+  return configVersions
+    .filter((v) => v.template_id === templateId)
+    .sort((a, b) => a.version_no - b.version_no)
+}
+
+/** pydantic ConfigTemplateCreate 字段校验（name 1..128 / scope Literal / scope_id ≤64 / body dict） */
+function templateCreateFields(body: Record<string, unknown>): Array<{ loc: string[]; type: string; msg: string }> {
+  const fields: Array<{ loc: string[]; type: string; msg: string }> = []
+  const name = body.name
+  if (name === undefined || name === null) fields.push({ loc: ['body', 'name'], type: 'missing', msg: 'Field required' })
+  else if (typeof name !== 'string') fields.push({ loc: ['body', 'name'], type: 'string_type', msg: 'Input should be a valid string' })
+  else if (name.length < 1) fields.push({ loc: ['body', 'name'], type: 'string_too_short', msg: 'String should have at least 1 character' })
+  else if (name.length > 128) fields.push({ loc: ['body', 'name'], type: 'string_too_long', msg: 'String should have at most 128 characters' })
+  if (body.scope_type !== undefined && !SCOPE_TYPES.includes(body.scope_type as ScopeType))
+    fields.push({ loc: ['body', 'scope_type'], type: 'literal_error', msg: "Input should be 'global', 'runtime_group' or 'runtime'" })
+  if (body.scope_id !== undefined && body.scope_id !== null) {
+    if (typeof body.scope_id !== 'string') fields.push({ loc: ['body', 'scope_id'], type: 'string_type', msg: 'Input should be a valid string' })
+    else if (body.scope_id.length > 64) fields.push({ loc: ['body', 'scope_id'], type: 'string_too_long', msg: 'String should have at most 64 characters' })
+  }
+  if (body.body === undefined || body.body === null) fields.push({ loc: ['body', 'body'], type: 'missing', msg: 'Field required' })
+  else if (typeof body.body !== 'object' || Array.isArray(body.body)) fields.push({ loc: ['body', 'body'], type: 'dict_type', msg: 'Input should be a valid dictionary' })
+  return fields
+}
 
 /** 创建配置应用 Operation（发布/应用/回滚共用）；Operation 为 lean 契约形状（params/result/events） */
 function createConfigOperation(
@@ -197,14 +253,32 @@ export function applyOperationSideEffects(op: Operation): void {
   params._side_effects_done = true
 }
 
-/** 由模板作用域推导发布目标 Runtime（publish 无请求体） */
+/** 发布目标镜像 publish_version()：模板 scope 命中的 Runtime，且排除已有更高层级
+ * 已发布模板的 Runtime（三级继承优先级：低层发布不覆盖高层 desired）。 */
 function publishTargets(v: ConfigVersion): string[] {
   const tpl = configTemplates.find((t) => t.id === v.template_id)
-  const active = runtimes.filter((r) => r.status !== 'revoked')
   if (!tpl) return []
-  if (tpl.scope_type === 'runtime') return active.filter((r) => r.id === tpl.scope_id).map((r) => r.id)
-  if (tpl.scope_type === 'runtime_group') return active.filter((r) => (r.group_ids ?? []).includes(tpl.scope_id)).map((r) => r.id)
-  return active.map((r) => r.id)
+  const rank: Record<string, number> = { global: 0, runtime_group: 1, runtime: 2 }
+  const publishRank = rank[tpl.scope_type] ?? 0
+  const applies = (r: (typeof runtimes)[number]) =>
+    tpl.scope_type === 'runtime'
+      ? r.id === tpl.scope_id
+      : tpl.scope_type === 'runtime_group'
+        ? (r.group_ids ?? []).includes(tpl.scope_id)
+        : true
+  const highestRank = (runtimeId: string): number => {
+    const rt = runtimes.find((r) => r.id === runtimeId)
+    let top = 0
+    const hasPublished = (t: (typeof configTemplates)[number]) =>
+      configVersions.some((x) => x.template_id === t.id && x.status === 'published')
+    if (configTemplates.some((t) => t.scope_type === 'global' && hasPublished(t))) top = 0
+    for (const gid of rt?.group_ids ?? []) {
+      if (configTemplates.some((t) => t.scope_type === 'runtime_group' && t.scope_id === gid && hasPublished(t))) top = Math.max(top, 1)
+    }
+    if (configTemplates.some((t) => t.scope_type === 'runtime' && t.scope_id === runtimeId && hasPublished(t))) top = 2
+    return top
+  }
+  return runtimes.filter((r) => applies(r) && highestRank(r.id) <= publishRank).map((r) => r.id)
 }
 
 export const configHandlers = [
@@ -219,24 +293,133 @@ export const configHandlers = [
     })
     return okPage(page, requestId)
   })),
-  // N-m3：原 GET /config-templates/{id} 已删除——后端无此路由（模板仅列表/创建/删除），
-  // API 层已显式降级，此 handler 为死代码，避免 Mock 假装能力。
+  // DEF-017：模板 CRUD 全量镜像（GET/PATCH/DELETE 后端已补齐，不再是缺口）
   http.post(`${API}/config-templates`, guarded('configs:write', async (ctx, { request }) => {
     const body = (await request.json()) as Record<string, unknown>
+    const fields = templateCreateFields(body)
+    if (fields.length) return pydanticFail(fields)
+    const scopeType = (body.scope_type ?? 'global') as ScopeType
+    const scopeId = (body.scope_id ?? '') as string
+    if (!scopeWriteAllowed(ctx.user, scopeType, scopeId)) return scopeForbidden(scopeType, scopeId)
+    if (scopeType !== 'global' && !scopeId) return fail(400, 'INVALID_SCOPE', '非全局模板必须指定 scope_id')
+    const dup = assertNameScopeFree(body.name as string, scopeType, scopeId)
+    if (dup) return dup
     const tpl = {
-      id: nextId('ct'),
-      name: String(body.name ?? '未命名模板'),
-      scope_type: String(body.scope_type ?? 'global'),
-      scope_id: String(body.scope_id ?? 'global'),
-      schema_version: String(body.schema_version ?? '1'),
-      body: (body.body ?? {}) as ConfigBody,
+      id: nextId('tpl'),
+      name: body.name as string,
+      scope_type: scopeType,
+      scope_id: scopeId,
+      schema_version: '1.0',
+      body: body.body as ConfigBody,
       created_by: ctx.user.id,
       created_at: nowIso(),
       updated_at: nowIso(),
     }
     configTemplates.unshift(tpl)
-    auditSuccess(ctx, 'config_template.create', 'config_template', tpl.id, {}, tpl.name)
+    auditSuccess(ctx, 'config.template.create', 'config_template', tpl.id, {
+      name: tpl.name, scope_type: tpl.scope_type, scope_id: tpl.scope_id,
+    }, tpl.name)
     return ok(tpl, ctx.requestId, { status: 201 })
+  })),
+  http.get(`${API}/config-templates/:id`, guarded('configs:read', async (ctx, { params }) => {
+    const tpl = configTemplates.find((t) => t.id === params.id)
+    if (!tpl) return fail(404, 'TEMPLATE_NOT_FOUND', '配置模板不存在')
+    if (!scopeWriteAllowed(ctx.user, tpl.scope_type as ScopeType, tpl.scope_id))
+      return fail(403, 'FORBIDDEN', '权限不足：需要 configs:read')
+    return ok(tpl, ctx.requestId)
+  })),
+  http.patch(`${API}/config-templates/:id`, guarded('configs:write', async (ctx, { params, request }) => {
+    const tpl = configTemplates.find((t) => t.id === params.id)
+    if (!tpl) return fail(404, 'TEMPLATE_NOT_FOUND', '配置模板不存在')
+    if (!scopeWriteAllowed(ctx.user, tpl.scope_type as ScopeType, tpl.scope_id))
+      return scopeForbidden(tpl.scope_type as ScopeType, tpl.scope_id)
+    const body = (await request.json()) as Record<string, unknown>
+    const fields: Array<{ loc: string[]; type: string; msg: string }> = []
+    if (body.name !== undefined && body.name !== null) {
+      if (typeof body.name !== 'string') fields.push({ loc: ['body', 'name'], type: 'string_type', msg: 'Input should be a valid string' })
+      else if (body.name.length < 1) fields.push({ loc: ['body', 'name'], type: 'string_too_short', msg: 'String should have at least 1 character' })
+      else if (body.name.length > 128) fields.push({ loc: ['body', 'name'], type: 'string_too_long', msg: 'String should have at most 128 characters' })
+    }
+    if (body.scope_type !== undefined && body.scope_type !== null && !SCOPE_TYPES.includes(body.scope_type as ScopeType))
+      fields.push({ loc: ['body', 'scope_type'], type: 'literal_error', msg: "Input should be 'global', 'runtime_group' or 'runtime'" })
+    if (body.scope_id !== undefined && body.scope_id !== null) {
+      if (typeof body.scope_id !== 'string') fields.push({ loc: ['body', 'scope_id'], type: 'string_type', msg: 'Input should be a valid string' })
+      else if (body.scope_id.length > 64) fields.push({ loc: ['body', 'scope_id'], type: 'string_too_long', msg: 'String should have at most 64 characters' })
+    }
+    if (body.body !== undefined && body.body !== null && (typeof body.body !== 'object' || Array.isArray(body.body)))
+      fields.push({ loc: ['body', 'body'], type: 'dict_type', msg: 'Input should be a valid dictionary' })
+    if (fields.length) return pydanticFail(fields)
+    const name = body.name === undefined || body.name === null ? null : (body.name as string)
+    const scopeType = body.scope_type === undefined || body.scope_type === null ? null : (body.scope_type as ScopeType)
+    const scopeId = body.scope_id === undefined || body.scope_id === null ? null : (body.scope_id as string)
+    const newBody = body.body === undefined || body.body === null ? null : (body.body as ConfigBody)
+    if (name === null && scopeType === null && scopeId === null && newBody === null)
+      return fail(400, 'EMPTY_PATCH', 'PATCH 至少要包含 name / scope_type / scope_id / body 之一')
+    const targetType = scopeType ?? (tpl.scope_type as ScopeType)
+    const targetId = scopeId ?? tpl.scope_id
+    if (!scopeWriteAllowed(ctx.user, targetType, targetId)) return scopeForbidden(targetType, targetId)
+    const newName = name ?? tpl.name
+    const newScopeType = scopeType ?? (tpl.scope_type as ScopeType)
+    let newScopeId = scopeId ?? tpl.scope_id
+    if (newScopeType === 'global') {
+      if (scopeId !== null && scopeId.trim()) return fail(400, 'INVALID_SCOPE', '全局模板的 scope_id 必须为空')
+      newScopeId = ''
+    } else if (!newScopeId.trim()) {
+      return fail(400, 'INVALID_SCOPE', '非全局模板必须指定 scope_id')
+    }
+    const scopeChanged = newScopeType !== tpl.scope_type || newScopeId !== tpl.scope_id
+    if (scopeChanged) {
+      const published = templateVersions(tpl.id).filter((v) => v.status === 'published')
+      if (published.length) {
+        return fail(409, 'TEMPLATE_SCOPE_LOCKED', '模板已有已发布版本，不能改作用域；请新建目标作用域的模板并发布新版本', {
+          template_id: tpl.id,
+          current_scope: { scope_type: tpl.scope_type, scope_id: tpl.scope_id },
+          requested_scope: { scope_type: newScopeType, scope_id: newScopeId },
+          published_versions: published.map((v) => ({ version_id: v.id, version_no: v.version_no, status: v.status })),
+          published_versions_count: published.length,
+        })
+      }
+    }
+    if (newName !== tpl.name || scopeChanged) {
+      const dup = assertNameScopeFree(newName, newScopeType, newScopeId, tpl.id)
+      if (dup) return dup
+    }
+    const before = { name: tpl.name, scope_type: tpl.scope_type, scope_id: tpl.scope_id }
+    const changed: string[] = []
+    if (newName !== tpl.name) { tpl.name = newName; changed.push('name') }
+    if (scopeChanged) { tpl.scope_type = newScopeType; tpl.scope_id = newScopeId; changed.push('scope') }
+    if (newBody !== null && canonicalJsonString(newBody) !== canonicalJsonString(tpl.body)) {
+      tpl.body = newBody
+      tpl.schema_version = '1.0'
+      changed.push('body')
+    }
+    if (changed.length) {
+      tpl.updated_at = nowIso()
+      auditSuccess(ctx, 'config.template.update', 'config_template', tpl.id, {
+        before, after: { name: tpl.name, scope_type: tpl.scope_type, scope_id: tpl.scope_id }, changed_fields: changed,
+      }, tpl.name)
+    }
+    return ok(tpl, ctx.requestId)
+  })),
+  http.delete(`${API}/config-templates/:id`, guarded('configs:write', async (ctx, { params }) => {
+    const idx = configTemplates.findIndex((t) => t.id === params.id)
+    if (idx < 0) return fail(404, 'TEMPLATE_NOT_FOUND', '配置模板不存在')
+    const tpl = configTemplates[idx]
+    if (!scopeWriteAllowed(ctx.user, tpl.scope_type as ScopeType, tpl.scope_id))
+      return scopeForbidden(tpl.scope_type as ScopeType, tpl.scope_id)
+    const versions = templateVersions(tpl.id)
+    if (versions.length) {
+      return fail(409, 'TEMPLATE_IN_USE', '模板仍被配置版本引用，不能删除（版本是配置审计链，不允许删除）；如需停用请改用其他模板并停止发布', {
+        template_id: tpl.id,
+        versions: versions.map((v) => ({ version_id: v.id, version_no: v.version_no, status: v.status })),
+        versions_count: versions.length,
+      })
+    }
+    configTemplates.splice(idx, 1)
+    auditSuccess(ctx, 'config.template.delete', 'config_template', tpl.id, {
+      before: { name: tpl.name, scope_type: tpl.scope_type, scope_id: tpl.scope_id },
+    }, tpl.name)
+    return new Response(null, { status: 204 })
   })),
 
   // --- 版本（GET/DELETE 单条为后端缺口；列表/创建/PATCH/validate/publish/diff 真实） ---
@@ -252,50 +435,70 @@ export const configHandlers = [
     return okPage(page, requestId)
   })),
   http.post(`${API}/config-versions`, guarded('configs:write', async (ctx, { request }) => {
-    const body = (await request.json()) as CreateConfigVersionRequest
+    const raw = (await request.json()) as Record<string, unknown>
+    // pydantic ConfigVersionCreate：template_id 1..64 / body dict / change_summary ≤500 默认 ''
+    const fields: Array<{ loc: string[]; type: string; msg: string }> = []
+    if (raw.template_id === undefined || raw.template_id === null) fields.push({ loc: ['body', 'template_id'], type: 'missing', msg: 'Field required' })
+    else if (typeof raw.template_id !== 'string') fields.push({ loc: ['body', 'template_id'], type: 'string_type', msg: 'Input should be a valid string' })
+    else if (raw.template_id.length < 1) fields.push({ loc: ['body', 'template_id'], type: 'string_too_short', msg: 'String should have at least 1 character' })
+    else if (raw.template_id.length > 64) fields.push({ loc: ['body', 'template_id'], type: 'string_too_long', msg: 'String should have at most 64 characters' })
+    if (raw.body === undefined || raw.body === null) fields.push({ loc: ['body', 'body'], type: 'missing', msg: 'Field required' })
+    else if (typeof raw.body !== 'object' || Array.isArray(raw.body)) fields.push({ loc: ['body', 'body'], type: 'dict_type', msg: 'Input should be a valid dictionary' })
+    if (raw.change_summary !== undefined && raw.change_summary !== null) {
+      if (typeof raw.change_summary !== 'string') fields.push({ loc: ['body', 'change_summary'], type: 'string_type', msg: 'Input should be a valid string' })
+      else if (raw.change_summary.length > 500) fields.push({ loc: ['body', 'change_summary'], type: 'string_too_long', msg: 'String should have at most 500 characters' })
+    }
+    if (fields.length) return pydanticFail(fields)
+    const body = raw as unknown as CreateConfigVersionRequest
     const tpl = configTemplates.find((t) => t.id === body.template_id)
-    if (!tpl) return fail(422, 'VALIDATION_ERROR', '模板不存在')
-    if (!body.change_summary?.trim()) return fail(422, 'VALIDATION_ERROR', '变更说明不能为空')
-    const errors = validateConfigBody(body.body)
-    if (errors.length > 0) return fail(422, 'VALIDATION_ERROR', '配置校验失败', { errors })
+    if (!tpl) return fail(404, 'TEMPLATE_NOT_FOUND', '配置模板不存在')
+    // 真实 create_version 不做 body schema 校验（校验在 :validate 显式触发）
     const versionNo = configVersions.filter((v) => v.template_id === tpl.id).reduce((m, v) => Math.max(m, v.version_no), 0) + 1
-    const bodySha = await sha256Hex(JSON.stringify(body.body))
+    const bodySha = await sha256Hex(canonicalJsonString(body.body))
     const version: ConfigVersion = {
       id: nextId('cv'),
       template_id: tpl.id,
       version_no: versionNo,
       status: 'draft',
-      apply_status: 'pending',
-      schema_version: String(body.body.schema_version ?? tpl.schema_version ?? '1'),
+      apply_status: '',
+      schema_version: '1.0',
       body: body.body,
       body_sha256: bodySha,
-      change_summary: body.change_summary.trim(),
+      change_summary: (body.change_summary ?? '').slice(0, 500),
       created_by: ctx.user.id,
       created_at: nowIso(),
       published_at: null,
+      applied_at: null,
+      rolled_back_at: null,
       etag: bodySha,
     }
     configVersions.unshift(version)
-    auditSuccess(ctx, 'config_version.create', 'config_version', version.id, { version_no: versionNo }, tpl.name)
+    auditSuccess(ctx, 'config.version.create', 'config_version', version.id, { version_no: versionNo }, tpl.name)
     return ok(version, ctx.requestId, { status: 201 })
   })),
   http.patch(`${API}/config-versions/:id`, guarded('configs:write', async (ctx, { request, params }) => {
     const v = configVersions.find((x) => x.id === params.id)
-    if (!v) return fail(404, 'NOT_FOUND', '配置版本不存在')
-    if (v.status !== 'draft') return fail(409, 'STATE', '仅草稿可编辑')
-    const ifMatch = request.headers.get('If-Match')
-    if (!ifMatch) return fail(428, 'PRECONDITION_REQUIRED', '编辑必须携带 If-Match（etag=body_sha256）')
-    if (ifMatch !== v.body_sha256) return fail(409, 'ETAG_MISMATCH', '版本已被修改，请刷新')
-    const body = (await request.json()) as PatchConfigVersionRequest
-    if (body.body) {
-      const errors = validateConfigBody(body.body as ConfigBody)
-      if (errors.length > 0) return fail(422, 'VALIDATION_ERROR', '配置校验失败', { errors })
+    if (!v) return fail(404, 'VERSION_NOT_FOUND', '配置版本不存在')
+    if (v.status !== 'draft') return fail(409, 'VERSION_STATE_INVALID', `当前状态 ${v.status} 不可编辑；请新建版本`)
+    const ifMatchRaw = request.headers.get('If-Match')
+    if (!ifMatchRaw || !ifMatchRaw.trim())
+      return fail(428, 'PRECONDITION_REQUIRED', '编辑配置草稿必须携带 If-Match（上一版 etag）', { etag: v.body_sha256 })
+    const expected = ifMatchRaw.trim().replace(/^"|"$/g, '')
+    if (expected !== '*' && expected !== v.body_sha256)
+      return fail(409, 'ETAG_MISMATCH', '配置草稿已被其他编辑者修改，请重新拉取后再提交', { current_etag: v.body_sha256, if_match: expected })
+    const raw = (await request.json()) as Record<string, unknown>
+    const body = raw as PatchConfigVersionRequest
+    if ((body.body === undefined || body.body === null) && (body.change_summary === undefined || body.change_summary === null))
+      return fail(400, 'EMPTY_PATCH', 'PATCH 至少要包含 body 或 change_summary 之一')
+    if (body.body !== undefined && body.body !== null) {
+      if (typeof body.body !== 'object' || Array.isArray(body.body)) return fail(400, 'INVALID_BODY', 'body 必须是对象')
       v.body = body.body as ConfigBody
-      v.body_sha256 = await sha256Hex(JSON.stringify(body.body))
+      v.body_sha256 = await sha256Hex(canonicalJsonString(body.body))
+      v.schema_version = '1.0'
       v.etag = v.body_sha256
     }
-    if (body.change_summary !== undefined && body.change_summary !== null) v.change_summary = body.change_summary
-    auditSuccess(ctx, 'config_version.update', 'config_version', v.id, { after_sha256: v.body_sha256 })
+    if (body.change_summary !== undefined && body.change_summary !== null) v.change_summary = body.change_summary.slice(0, 500)
+    auditSuccess(ctx, 'config.version.update', 'config_version', v.id, { after_sha256: v.body_sha256 })
     return ok(v, ctx.requestId)
   })),
   // 版本差异 GET /config-versions/diff?left=&right=（DiffOut）
@@ -314,24 +517,29 @@ export const configHandlers = [
   })),
   http.post(`${API}/config-versions/:id/validate`, guarded('configs:write', async (ctx, { params }) => {
     const v = configVersions.find((x) => x.id === params.id)
-    if (!v) return fail(404, 'NOT_FOUND', '配置版本不存在')
-    const errors = validateConfigBody(v.body)
-    const valid = errors.length === 0
-    if (valid && v.status === 'draft') v.status = 'validated'
-    auditSuccess(ctx, 'config_version.validate', 'config_version', v.id, { valid })
-    const result: ValidateResult = { valid, errors }
+    if (!v) return fail(404, 'VERSION_NOT_FOUND', '配置版本不存在')
+    if (v.status !== 'draft' && v.status !== 'validated')
+      return fail(409, 'VERSION_STATE_INVALID', `当前状态 ${v.status} 不可校验`)
+    const outcome = validateConfigBody(v.body, true)
+    if (outcome.valid) v.status = 'validated'
+    auditSuccess(ctx, 'config.version.validate', 'config_version', v.id, { valid: outcome.valid })
+    const result: ValidateResult = { valid: outcome.valid, errors: outcome.errors }
     return ok(result, ctx.requestId)
   })),
   http.post(`${API}/config-versions/:id/publish`, guarded('configs:publish', async (ctx, { request, params }) => {
     const v = configVersions.find((x) => x.id === params.id)
-    if (!v) return fail(404, 'NOT_FOUND', '配置版本不存在')
-    if (v.status !== 'validated') return fail(409, 'STATE', '仅已校验版本可发布（draft → validated → published）')
+    if (!v) return fail(404, 'VERSION_NOT_FOUND', '配置版本不存在')
+    const tpl = configTemplates.find((t) => t.id === v.template_id)
+    if (!tpl) return fail(404, 'TEMPLATE_NOT_FOUND', '配置模板不存在')
+    // 发布授权必须覆盖模板 scope（global → 全局；否则精确 scope 匹配，global grant 兜底）
+    const grants = ctx.user.grants ?? []
+    const scopeOk = grants.length === 0
+      || grants.some((g) => g.scope_type === 'global')
+      || grants.some((g) => g.scope_type === tpl.scope_type && g.scope_id === tpl.scope_id)
+    if (!scopeOk)
+      return fail(403, 'FORBIDDEN', `缺少权限 configs:publish 或超出资源范围 [('${tpl.scope_type}', '${tpl.scope_id}')]`)
+    if (v.status !== 'validated') return fail(409, 'VERSION_NOT_VALIDATED', '只有已验证版本可以发布')
     const targets = publishTargets(v)
-    if (targets.length === 0) return fail(422, 'VALIDATION_ERROR', '发布目标不能为空')
-    for (const rid of targets) {
-      const rt = runtimes.find((r) => r.id === rid)
-      if (rt && !hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', `超出角色资源范围：${rt.name}`)
-    }
     const idem = request.headers.get('Idempotency-Key') ?? uuid()
     const cachedId = configIdempotencyStore.get(idem)
     if (!cachedId) {
@@ -339,8 +547,8 @@ export const configHandlers = [
       v.published_at = nowIso()
       const op = createConfigOperation(targets, v, 'config_apply', ctx.user.id, { publish: true })
       configIdempotencyStore.set(idem, op.id)
-      auditSuccess(ctx, 'config.publish', 'config_version', v.id, {
-        targets, operation_id: op.id, after_sha256: v.body_sha256,
+      auditSuccess(ctx, 'config.version.publish', 'config_version', v.id, {
+        before: { status: 'validated' }, after: { status: 'published', affected_runtime_ids: targets },
       })
     }
     const result: PublishResult = { affected_runtime_ids: targets, version: v }
@@ -438,10 +646,10 @@ export const configHandlers = [
     const section = channelsSectionForRuntime(rt.id, channels, runtimes, secretNames)
     if (section.length > 0) body.channels = section
     else delete body.channels
-    const desiredSha = await sha256Hex(JSON.stringify(body))
+    const desiredSha = await sha256Hex(canonicalJsonString(body))
     // 镜像后端 effective_config_detail（DEF-001/002）：显式标注解析锚点与 applied 内容
     const appliedVersion = configVersions.find((v) => v.id === rt.applied_version_id) ?? null
-    const appliedSha = appliedVersion ? await sha256Hex(JSON.stringify(appliedVersion.body)) : null
+    const appliedSha = appliedVersion ? await sha256Hex(canonicalJsonString(appliedVersion.body)) : null
     const effective: EffectiveConfig = {
       runtime_id: rt.id,
       body,

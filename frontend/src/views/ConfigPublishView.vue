@@ -26,12 +26,15 @@ import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
 import { CONFIG_VERSION_DISPLAY } from '@/utils/stateMachine'
 import { CHANGE_TYPE_LABELS, CHANGE_TYPE_DESCRIPTIONS, classifyConfigChange } from '@/utils/configChange'
+import { defaultRuntimeConfig } from '@/utils/configSchema'
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import DiffViewer from '@/components/DiffViewer.vue'
 import JobProgressPanel from '@/components/JobProgressPanel.vue'
+import ConfigBodyEditor from '@/components/ConfigBodyEditor.vue'
 import type {
   Canary, ChangeType, ConfigBody, ConfigTemplate, ConfigVersion, ConfigVersionStatus,
+  CreateConfigTemplateRequest, PatchConfigTemplateRequest,
   Page, PublishResult, RuntimeConfigDiff, RuntimeInfo, ValidateResult,
 } from '@/api/types'
 
@@ -90,6 +93,171 @@ async function loadRefs(): Promise<void> {
   } catch { groups.value = [] }
 }
 
+// --- DEF-017：作用域预筛（Runtime 详情「去配置」跳转携带 query） ----------------
+type TplScope = 'global' | 'runtime_group' | 'runtime'
+const scopeFilter = ref<{ scope_type: TplScope; scope_id: string } | null>(null)
+const scopeFilterLabel = computed(() => {
+  if (!scopeFilter.value) return ''
+  const { scope_type, scope_id } = scopeFilter.value
+  if (scope_type === 'runtime') return `Runtime：${runtimes.value.find((r) => r.id === scope_id)?.name ?? scope_id}`
+  if (scope_type === 'runtime_group') return `Runtime 组：${groups.value.find((g) => g.id === scope_id)?.name ?? scope_id}`
+  return '全局'
+})
+const visibleTemplates = computed(() =>
+  scopeFilter.value
+    ? templates.value.filter(
+        (t) => t.scope_type === scopeFilter.value!.scope_type && t.scope_id === scopeFilter.value!.scope_id,
+      )
+    : templates.value,
+)
+function clearScopeFilter(): void {
+  scopeFilter.value = null
+  templateFilter.value = templates.value[0]?.id ?? ''
+}
+function tplScopeText(t: ConfigTemplate): string {
+  if (t.scope_type === 'global') return '全局'
+  if (t.scope_type === 'runtime_group') return `分组：${groups.value.find((g) => g.id === t.scope_id)?.name ?? t.scope_id}`
+  return `Runtime：${runtimes.value.find((r) => r.id === t.scope_id)?.name ?? t.scope_id}`
+}
+
+// --- DEF-017：模板管理（列表 + 创建/编辑/删除，409 引用保护如实展示） -----------
+const tplDialogVisible = ref(false)
+const tplEditing = ref<ConfigTemplate | null>(null)
+const tplSubmitting = ref(false)
+const tplForm = reactive({ name: '', scope_type: 'runtime' as TplScope, scope_id: '', bodyJson: '' })
+const tplOriginal = ref({ name: '', scope_type: 'runtime' as TplScope, scope_id: '', bodyJson: '' })
+
+function openTplCreate(): void {
+  tplEditing.value = null
+  const preset = scopeFilter.value
+  tplForm.name = ''
+  tplForm.scope_type = preset?.scope_type ?? 'runtime'
+  tplForm.scope_id = preset?.scope_id ?? ''
+  tplForm.bodyJson = JSON.stringify(defaultRuntimeConfig(), null, 2)
+  tplDialogVisible.value = true
+}
+
+function openTplEdit(t: ConfigTemplate): void {
+  tplEditing.value = t
+  const bodyJson = JSON.stringify(t.body ?? {}, null, 2)
+  tplForm.name = t.name
+  tplForm.scope_type = t.scope_type as TplScope
+  tplForm.scope_id = t.scope_id
+  tplForm.bodyJson = bodyJson
+  tplOriginal.value = { name: t.name, scope_type: t.scope_type as TplScope, scope_id: t.scope_id, bodyJson }
+  tplDialogVisible.value = true
+}
+
+/** 模板 API 错误统一展示（后端 message 逐字；SCOPE_LOCKED 附已发布清单） */
+function showTplApiError(e: unknown, fallback: string): void {
+  if (e instanceof ApiError && e.code === 'TEMPLATE_SCOPE_LOCKED') {
+    const d = (e.details ?? {}) as { published_versions?: Array<{ version_no: number }> }
+    const list = (d.published_versions ?? []).map((v) => `v${v.version_no}`).join('、')
+    void ElMessageBox.alert(
+      `${e.message}${list ? `\n已发布版本：${list}` : ''}\n如需调整作用域，请在目标作用域新建模板。`,
+      '作用域已锁定（409）',
+      { type: 'warning', confirmButtonText: '知道了' },
+    )
+    return
+  }
+  ElMessage.error(e instanceof ApiError ? e.message || fallback : errorMessage(e))
+}
+
+async function submitTpl(): Promise<void> {
+  if (!tplForm.name.trim() || tplForm.name.trim().length > 128) {
+    ElMessage.warning('请填写模板名称（1~128 字符）')
+    return
+  }
+  if (tplForm.scope_type !== 'global' && !tplForm.scope_id) {
+    ElMessage.warning('非全局模板必须选择作用域对象')
+    return
+  }
+  let body: ConfigBody
+  try {
+    body = JSON.parse(tplForm.bodyJson || '{}') as ConfigBody
+  } catch {
+    ElMessage.error('模板 body 不是合法 JSON')
+    return
+  }
+  tplSubmitting.value = true
+  try {
+    if (tplEditing.value) {
+      // PATCH 只提交变更字段（镜像后端：全未提交 → 400 EMPTY_PATCH；同值 → 200 空操作）
+      const patch: PatchConfigTemplateRequest = {}
+      const o = tplOriginal.value
+      if (tplForm.name.trim() !== o.name) patch.name = tplForm.name.trim()
+      const scopeChanged = tplForm.scope_type !== o.scope_type
+        || (tplForm.scope_type !== 'global' && tplForm.scope_id !== o.scope_id)
+      if (scopeChanged) {
+        patch.scope_type = tplForm.scope_type
+        patch.scope_id = tplForm.scope_type === 'global' ? '' : tplForm.scope_id
+      }
+      if (tplForm.bodyJson !== o.bodyJson) patch.body = body
+      if (!Object.keys(patch).length) {
+        ElMessage.info('没有变更，未提交')
+        tplSubmitting.value = false
+        return
+      }
+      await configApi.templates.update(tplEditing.value.id, patch)
+      ElMessage.success('模板已更新')
+    } else {
+      const req: CreateConfigTemplateRequest = {
+        name: tplForm.name.trim(),
+        scope_type: tplForm.scope_type,
+        scope_id: tplForm.scope_type === 'global' ? '' : tplForm.scope_id,
+        body,
+      }
+      const created = await configApi.templates.create(req)
+      ElMessage.success(`模板「${created.name}」已创建，可基于它新建配置版本`)
+      templateFilter.value = created.id
+    }
+    tplDialogVisible.value = false
+    await loadRefs()
+    await list.reload()
+  } catch (e) {
+    showTplApiError(e, '模板保存失败')
+  } finally {
+    tplSubmitting.value = false
+  }
+}
+
+/** 从模板行直接发起「新建版本」（预填该模板 body） */
+async function createFromTpl(t: ConfigTemplate): Promise<void> {
+  await openCreate()
+  createForm.template_id = t.id
+  await loadBaseOptions()
+  fillCreateJson()
+}
+
+// 删除引用保护（409 TEMPLATE_IN_USE）：如实展示引用版本清单
+const inUseVisible = ref(false)
+const inUseInfo = ref<{ name: string; versions: Array<{ version_id: string; version_no: number; status: string }> } | null>(null)
+
+async function removeTpl(t: ConfigTemplate): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      `确定删除模板「${t.name}」？被配置版本引用的模板不可删除（版本是配置审计链）。`,
+      '删除模板',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+    )
+  } catch { return }
+  try {
+    await configApi.templates.remove(t.id)
+    ElMessage.success('模板已删除')
+    if (templateFilter.value === t.id) templateFilter.value = ''
+    await loadRefs()
+    await list.reload()
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'TEMPLATE_IN_USE') {
+      const d = (e.details ?? {}) as { versions?: Array<{ version_id: string; version_no: number; status: string }> }
+      inUseInfo.value = { name: t.name, versions: d.versions ?? [] }
+      inUseVisible.value = true
+      return
+    }
+    showTplApiError(e, '删除失败')
+  }
+}
+
 // --- 创建草稿 ----------------------------------------------------------------
 const createVisible = ref(false)
 const creating = ref(false)
@@ -108,7 +276,7 @@ async function loadBaseOptions(): Promise<void> {
 }
 
 async function openCreate(): Promise<void> {
-  createForm.template_id = templates.value[0]?.id ?? ''
+  createForm.template_id = visibleTemplates.value[0]?.id ?? templates.value[0]?.id ?? ''
   createForm.change_summary = ''
   baseVersionId.value = ''
   createJsonError.value = null
@@ -447,7 +615,14 @@ async function submitRollback(): Promise<void> {
 }
 
 onMounted(async () => {
+  // DEF-017/UI-04：Runtime 详情「去配置」→ ?scope_type=runtime&scope_id=xxx 预筛该作用域模板
+  const st = route.query.scope_type
+  const sid = route.query.scope_id
+  if ((st === 'runtime' || st === 'runtime_group') && typeof sid === 'string' && sid) {
+    scopeFilter.value = { scope_type: st, scope_id: sid }
+  }
   await loadRefs()
+  if (scopeFilter.value) templateFilter.value = visibleTemplates.value[0]?.id ?? ''
   await list.reload()
   const qv = route.query.version
   if (typeof qv === 'string' && qv) {
@@ -481,7 +656,7 @@ onMounted(async () => {
 
     <div class="fa-toolbar">
       <el-select v-model="templateFilter" clearable placeholder="按模板筛选" style="width: 240px">
-        <el-option v-for="t in templates" :key="t.id" :label="t.name" :value="t.id" />
+        <el-option v-for="t in visibleTemplates" :key="t.id" :label="t.name" :value="t.id" />
       </el-select>
       <el-select v-model="statusFilter" clearable placeholder="按状态筛选（当前页）" style="width: 200px">
         <el-option v-for="(d, s) in CONFIG_VERSION_DISPLAY" :key="s" :label="d.label" :value="s" />
@@ -489,6 +664,46 @@ onMounted(async () => {
       <el-button @click="list.reload()">刷新</el-button>
       <span class="fa-muted">状态筛选为当前页内存过滤（后端列表仅支持模板 / 分页）</span>
     </div>
+
+    <!-- DEF-017：作用域预筛横幅（来自 Runtime 详情「去配置」） -->
+    <el-alert v-if="scopeFilter" type="success" :closable="false" style="margin-bottom: 12px">
+      <template #title>
+        已预筛 {{ scopeFilterLabel }} 作用域的模板（来自 Runtime 详情「去配置」）。
+        <el-button link type="primary" @click="clearScopeFilter">清除预筛</el-button>
+      </template>
+    </el-alert>
+
+    <!-- DEF-017：模板管理（配置版本必须基于模板；先在此建模板） -->
+    <el-card shadow="never" style="margin-bottom: 16px">
+      <template #header>
+        <div style="display: flex; justify-content: space-between; align-items: center">
+          <span>配置模板（{{ visibleTemplates.length }}）—— 配置版本必须基于模板创建</span>
+          <el-button v-if="canEdit" type="primary" size="small" @click="openTplCreate">新建模板</el-button>
+        </div>
+      </template>
+      <el-table :data="visibleTemplates" size="small" border stripe>
+        <el-table-column prop="name" label="名称" min-width="160" />
+        <el-table-column label="作用域" min-width="180">
+          <template #default="{ row }">{{ tplScopeText(row as ConfigTemplate) }}</template>
+        </el-table-column>
+        <el-table-column label="schema_version" width="120">
+          <template #default="{ row }">{{ row.schema_version }}</template>
+        </el-table-column>
+        <el-table-column label="更新时间" width="170">
+          <template #default="{ row }">{{ formatDateTime(row.updated_at) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="220" fixed="right">
+          <template #default="{ row }">
+            <el-button v-if="canEdit" link type="primary" @click="openTplEdit(row as ConfigTemplate)">编辑</el-button>
+            <el-button v-if="canEdit" link type="primary" @click="createFromTpl(row as ConfigTemplate)">新建版本</el-button>
+            <el-button v-if="canEdit" link type="danger" @click="removeTpl(row as ConfigTemplate)">删除</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <p v-if="scopeFilter && !visibleTemplates.length" class="fa-muted" style="margin: 8px 0 0">
+        该作用域暂无模板 —— 点右上「新建模板」创建（作用域对象已预选）。
+      </p>
+    </el-card>
 
     <PageState :loading="list.loading.value" :error="list.error.value" :empty="list.isEmpty.value" empty-text="暂无配置版本" @retry="list.reload()">
       <el-table :data="visibleVersions" border stripe>
@@ -546,7 +761,7 @@ onMounted(async () => {
       <el-form label-width="110px">
         <el-form-item label="配置模板" required>
           <el-select v-model="createForm.template_id" style="width: 100%" @change="loadBaseOptions().then(fillCreateJson)">
-            <el-option v-for="t in templates" :key="t.id" :label="`${t.name}（${SCOPE_TYPE_LABEL[t.scope_type] ?? t.scope_type}）`" :value="t.id" />
+            <el-option v-for="t in visibleTemplates" :key="t.id" :label="`${t.name}（${SCOPE_TYPE_LABEL[t.scope_type] ?? t.scope_type}）`" :value="t.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="基于版本">
@@ -555,10 +770,10 @@ onMounted(async () => {
           </el-select>
         </el-form-item>
         <el-form-item label="变更说明" required>
-          <el-input v-model="createForm.change_summary" maxlength="200" placeholder="本次变更内容与原因（审计必填）" />
+          <el-input v-model="createForm.change_summary" maxlength="500" show-word-limit placeholder="本次变更内容与原因（审计必填），≤500 字" />
         </el-form-item>
-        <el-form-item label="配置 JSON">
-          <el-input v-model="createJson" type="textarea" :rows="16" class="fa-mono" />
+        <el-form-item label="配置 body">
+          <ConfigBodyEditor v-model="createJson" :rows="12" style="width: 100%" />
           <el-alert v-if="createJsonError" type="error" :title="createJsonError" :closable="false" style="margin-top: 8px" />
         </el-form-item>
       </el-form>
@@ -572,10 +787,10 @@ onMounted(async () => {
     <el-dialog v-model="editVisible" :title="`编辑草稿 v${editVersion?.version_no ?? ''}`" width="860px" destroy-on-close>
       <el-form label-width="110px">
         <el-form-item label="变更说明">
-          <el-input v-model="editSummary" maxlength="200" />
+          <el-input v-model="editSummary" maxlength="500" show-word-limit />
         </el-form-item>
-        <el-form-item label="配置 JSON">
-          <el-input v-model="editJson" type="textarea" :rows="18" class="fa-mono" />
+        <el-form-item label="配置 body">
+          <ConfigBodyEditor v-model="editJson" :rows="12" style="width: 100%" />
           <el-alert v-if="editJsonError" type="error" :title="editJsonError" :closable="false" style="margin-top: 8px" />
         </el-form-item>
       </el-form>
@@ -768,6 +983,60 @@ onMounted(async () => {
       <template #footer>
         <el-button @click="rollbackVisible = false">关闭</el-button>
         <el-button type="warning" :loading="rollbackSubmitting" :disabled="!!rollbackJobId" @click="submitRollback">确认回滚</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- DEF-017：模板创建/编辑 -->
+    <el-dialog v-model="tplDialogVisible" :title="tplEditing ? `编辑模板：${tplEditing.name}` : '新建配置模板'" width="860px" destroy-on-close>
+      <el-form label-width="110px">
+        <el-form-item label="模板名称" required>
+          <el-input v-model="tplForm.name" maxlength="128" show-word-limit placeholder="1~128 字符；同名称+同作用域唯一" />
+        </el-form-item>
+        <el-form-item label="作用域" required>
+          <el-select v-model="tplForm.scope_type" style="width: 220px" @change="tplForm.scope_id = ''">
+            <el-option label="全局（global）" value="global" />
+            <el-option label="Runtime 组（runtime_group）" value="runtime_group" />
+            <el-option label="Runtime（runtime）" value="runtime" />
+          </el-select>
+          <el-select v-if="tplForm.scope_type === 'runtime_group'" v-model="tplForm.scope_id" filterable placeholder="选择 Runtime 组" style="width: 260px; margin-left: 8px">
+            <el-option v-for="g in groups" :key="g.id" :label="g.name" :value="g.id" />
+          </el-select>
+          <el-select v-if="tplForm.scope_type === 'runtime'" v-model="tplForm.scope_id" filterable placeholder="选择 Runtime" style="width: 260px; margin-left: 8px">
+            <el-option v-for="r in runtimes" :key="r.id" :label="r.name" :value="r.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="tplEditing" label=" ">
+          <el-alert type="warning" :closable="false" title="作用域变更策略：模板已有 published 版本时改作用域会被拒绝（409 TEMPLATE_SCOPE_LOCKED）；仅 draft/validated 时允许。已发布模板如需换作用域，请在目标作用域新建模板。" />
+        </el-form-item>
+        <el-form-item label="模板 body">
+          <ConfigBodyEditor v-model="tplForm.bodyJson" :rows="12" style="width: 100%" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="tplDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="tplSubmitting" @click="submitTpl">{{ tplEditing ? '保存变更' : '创建模板' }}</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- DEF-017：409 TEMPLATE_IN_USE 引用清单（如实展示，版本是审计链不可删） -->
+    <el-dialog v-model="inUseVisible" title="模板不可删除（409 TEMPLATE_IN_USE）" width="680px">
+      <el-alert
+        type="warning"
+        :closable="false"
+        :title="`模板「${inUseInfo?.name ?? ''}」仍被配置版本引用，不能删除（版本是配置审计链，不允许删除）；如需停用请改用其他模板并停止发布。`"
+        style="margin-bottom: 12px"
+      />
+      <el-table :data="inUseInfo?.versions ?? []" size="small" border>
+        <el-table-column prop="version_id" label="版本 ID" min-width="220" />
+        <el-table-column label="版本号" width="90">
+          <template #default="{ row }">v{{ row.version_no }}</template>
+        </el-table-column>
+        <el-table-column label="状态" width="110">
+          <template #default="{ row }">{{ CONFIG_VERSION_DISPLAY[row.status as ConfigVersionStatus]?.label ?? row.status }}</template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button type="primary" @click="inUseVisible = false">知道了</el-button>
       </template>
     </el-dialog>
   </div>
