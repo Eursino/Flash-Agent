@@ -1,0 +1,82 @@
+{
+  "task": "t_0fe505fe — DEF-017 审查 MAJOR M-1：预筛空模板静默绑定全局模板",
+  "date_utc": "2026-11-22T14:16:00Z",
+  "setup": {
+    "backend": "隔离 uvicorn 127.0.0.1:18099（backend/flash-agent-backend .venv，alembic head 0006 + bootstrap 6 角色 + admin）",
+    "db": "一次性 sqlite @ scratch/def017_m1/smoke.db（FA_DB_FS_GUARD_ENABLED=0，NFS 逃生阀；收尾已删）",
+    "frontend": "vite dev 127.0.0.1:5173（进程级 VITE_USE_MOCK=false VITE_API_BASE_URL=http://127.0.0.1:18099，.env 未改）",
+    "same_site": "浏览器与 API 同 host 127.0.0.1（fa_session SameSite=Lax）",
+    "seed_via_real_http": [
+      "POST /api/v1/runtimes {name: runtime-m1-空作用域} → 201, id=9a6f7bf6-53a0-4edd-a9b0-1daf095eb004",
+      "POST /api/v1/config-templates {name: company-default, scope_type: global} → 201, id=984bc9fa-1685-481a-996d-dc842991685b",
+      "POST /api/v1/config-versions {template_id: 全局, change_summary: 公司默认（全局）} → 201, v1 draft, id=08d5133d-95ba-4f93-b749-7deab4b07525",
+      "前置断言：GET config-templates → 仅 1 条全局模板；runtime 作用域 0 模板（镜像审查报告 §5 M-1 复现前置）"
+    ]
+  },
+  "checkpoints": [
+    {
+      "id": 1,
+      "name": "预筛 0 模板 → 空态明示 + 引导",
+      "screenshot": "01_empty_scope_guidance.png",
+      "dom_assertions": [
+        "已预筛 Runtime：runtime-m1-空作用域 作用域的模板（来自 Runtime 详情「去配置」）。",
+        "配置模板（0）—— 配置版本必须基于模板创建",
+        "该作用域暂无模板 —— 配置版本必须基于该作用域的模板创建，不会绑定其他作用域（如全局默认）的模板。",
+        "「先创建模板」引导按钮存在",
+        "版本表如实显示全局 v1 草稿行（company-default / 全局）—— 列表不 hiding"
+      ],
+      "result": "PASS"
+    },
+    {
+      "id": 2,
+      "name": "点「新建配置版本」→ 禁止静默回退",
+      "screenshot": "02_no_fallback_guide_dialog.png",
+      "dom_assertions": [
+        "ElMessage 警告逐字：该作用域暂无模板，请先创建该作用域的模板，再新建配置版本（已为你打开模板创建，作用域已预选）",
+        "仅打开「新建配置模板」对话框；「新建配置版本（草稿）」对话框不存在（DRAFT_DIALOG_PRESENT=false）",
+        "模板对话框作用域预选：Runtime（runtime） + runtime-m1-空作用域",
+        "POST /config-versions 未发生（无静默创建）"
+      ],
+      "result": "PASS"
+    },
+    {
+      "id": 3,
+      "name": "引导闭环：按预选作用域创建模板",
+      "screenshot": "03_template_created_in_scope.png",
+      "dom_assertions": [
+        "空态「先创建模板」按钮打开模板对话框，作用域预选 Runtime（runtime） + runtime-m1-空作用域",
+        "填名 m1-闭环模板 → 创建模板 → ElMessage：模板「m1-闭环模板」已创建，可基于它新建配置版本",
+        "模板卡：配置模板（1），行 m1-闭环模板 / Runtime：runtime-m1-空作用域 / 1.0",
+        "wire：POST /api/v1/config-templates 201（uvicorn 访问日志）"
+      ],
+      "result": "PASS"
+    },
+    {
+      "id": 4,
+      "name": "再建版本 → 下拉如实显示绑定 + 仅可选该作用域模板",
+      "screenshot": "04_version_dialog_honest_binding.png",
+      "dom_assertions": [
+        "「新建配置版本（草稿）」对话框正常打开",
+        "对话框内提示：已预筛 Runtime：runtime-m1-空作用域：新建版本仅可选择该作用域的模板，不会绑定其他作用域（如全局默认）的模板。",
+        "模板下拉选中项如实显示：m1-闭环模板（Runtime）（非空白）",
+        "该下拉 options（aria-controls 精确定位）恰为 ['m1-闭环模板（Runtime）'] —— 全局 company-default 不在可选集",
+        "vision_analyze 复核截图与 DOM 断言一致"
+      ],
+      "result": "PASS"
+    },
+    {
+      "id": 5,
+      "name": "创建草稿 → 服务端绑定正确（wire 终裁）",
+      "screenshot": "05_draft_bound_to_scope_template.png",
+      "dom_assertions": [
+        "填变更说明「M-1 修复真实后端冒烟：绑定本作用域模板」→ 创建草稿 → ElMessage：草稿 v1 已创建",
+        "版本表（预筛 tpl 过滤）：v1 / m1-闭环模板 / Runtime：runtime-m1-空作用域 / 草稿",
+        "wire：POST /api/v1/config-versions 201；随后列表按 template_id=da35a4b7-9f89-4bc5-96d7-ad8a70fd387e 过滤刷新"
+      ],
+      "wire_verify": "06_wire_verify.json — GET config-versions：新版本 template_id=da35a4b7（runtime 作用域新模板）≠ 全局 984bc9fa；status=draft version_no=1",
+      "result": "PASS"
+    }
+  ],
+  "conclusion": "5/5 PASS —— 预筛空模板不再静默绑定全局 company-default：明示空态 + 引导建模板（作用域预选）+ 版本下拉如实显示且仅可选该作用域模板 + 服务端 wire 证实绑定正确。",
+  "cleanup": "两个后台进程按 PID kill；smoke.db/-wal/-shm 与 creds.json 已删；浏览器会话关闭；宿主机零残留。"
+}

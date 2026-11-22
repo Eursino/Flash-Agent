@@ -1,0 +1,5 @@
+# gate: npm run lint
+# 工作树: HEAD d677fdd + M-1 修复未提交改动（src/views/ConfigPublishView.vue + tests/configPublishEmptyScope.test.ts）
+# 时间: 2026-11-22T14:16:25Z
+npm notice run flash-agent-frontend@0.1.0 lint
+npm notice run eslint .

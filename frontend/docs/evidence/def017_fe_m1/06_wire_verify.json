@@ -1,0 +1,41 @@
+{
+  "templates": [
+    {
+      "id": "984bc9fa-1685-481a-996d-dc842991685b",
+      "name": "company-default",
+      "scope_type": "global",
+      "scope_id": ""
+    },
+    {
+      "id": "da35a4b7-9f89-4bc5-96d7-ad8a70fd387e",
+      "name": "m1-闭环模板",
+      "scope_type": "runtime",
+      "scope_id": "9a6f7bf6-53a0-4edd-a9b0-1daf095eb004"
+    }
+  ],
+  "versions": [
+    {
+      "id": "c2cdf798-34ef-4d07-903e-2b52318639c1",
+      "template_id": "da35a4b7-9f89-4bc5-96d7-ad8a70fd387e",
+      "version_no": 1,
+      "status": "draft",
+      "change_summary": "M-1 修复真实后端冒烟：绑定本作用域模板"
+    },
+    {
+      "id": "08d5133d-95ba-4f93-b749-7deab4b07525",
+      "template_id": "984bc9fa-1685-481a-996d-dc842991685b",
+      "version_no": 1,
+      "status": "draft",
+      "change_summary": "公司默认（全局）"
+    }
+  ],
+  "assert": {
+    "new_version_template_id": "da35a4b7-9f89-4bc5-96d7-ad8a70fd387e",
+    "new_template_scope": {
+      "scope_type": "runtime",
+      "scope_id": "9a6f7bf6-53a0-4edd-a9b0-1daf095eb004"
+    },
+    "global_template_id_NOT_bound": "984bc9fa-1685-481a-996d-dc842991685b",
+    "result": "PASS — 版本绑定 runtime 作用域新模板，未静默回退全局 company-default"
+  }
+}
