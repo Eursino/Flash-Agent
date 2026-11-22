@@ -357,6 +357,33 @@ def approval_payload(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+#: 拒绝回执里的任务摘要上限（字符）。全文已在审批项里，回执只需可辨识。
+REJECTION_TASK_SUMMARY_CHARS = 300
+
+
+def rejection_notice(item: dict[str, Any]) -> str:
+    """拒绝回执文案（BUG-R4-002）：与批准回执对称，用户必须知道「被拒了、没执行」。
+
+    批准路径把 runner 结果作为回执投递，拒绝路径此前**什么都不发**，用户被拒后
+    收不到任何说明。这里给出「审批已拒绝」+ 任务摘要（让用户确认是哪条任务），
+    长任务摘要截断，避免拒绝回执本身超长。
+    """
+    task = " ".join(str(item.get("text") or "").split())
+    if len(task) > REJECTION_TASK_SUMMARY_CHARS:
+        task = task[:REJECTION_TASK_SUMMARY_CHARS].rstrip() + "…"
+    decided_by = str(item.get("decided_by") or "").strip()
+    lines = [
+        "审批已拒绝：本次写操作未执行，未产生任何业务变更。",
+        f"任务摘要：{task or '（无内容）'}",
+    ]
+    if decided_by:
+        lines.append(f"审批人：{decided_by}")
+    approval_id = str(item.get("id") or "")
+    if approval_id:
+        lines.append(f"审批单号：{approval_id}")
+    return "\n".join(lines)
+
+
 def chunk_message(text: str, *, max_chars: int) -> list[str]:
     """按字符上限分段，尽量在换行处切分；保证顺序且不丢内容。"""
     limit = max(50, int(max_chars))
@@ -539,8 +566,14 @@ class WeComChannel:
                 return {"status": "already_decided", "approval_id": approval_id,
                         "item": approval_payload(current), "replayed": True}
             item = self.approvals.decide(approval_id, approved=False, decided_by=decided_by)
+            # BUG-R4-002：拒绝必须与批准对称地投递回执。旧实现直接 return，用户被
+            # 拒绝后收不到任何说明；这里给出「审批已拒绝 + 任务摘要」并按同一
+            # ``max_segment_chars`` 规则分段（由 manager.approve 投递）。
+            notice = rejection_notice(item)
             return {"status": "rejected", "approval_id": approval_id,
-                    "item": approval_payload(item)}
+                    "item": approval_payload(item), "reply": notice,
+                    "segments": chunk_message(
+                        notice, max_chars=self.config.max_segment_chars)}
         item = self.approvals.decide(approval_id, approved=True, decided_by=decided_by)
         # MINOR-03：执行权必须原子领取；领取失败说明另一个并发/先前调用已执行或正在执行。
         if not self.approvals.claim(approval_id):

@@ -697,6 +697,59 @@ async def test_write_task_requires_approval_then_executes_once(tmp_path, wecom_s
         await manager.aclose()
 
 
+async def test_rejection_delivers_receipt_over_long_connection(tmp_path, wecom_server):
+    """BUG-R4-002：拒绝必须像批准一样主动投递回执（真实长连接 ``aibot_send_msg``）。
+
+    R4 J2-11 的失败形态：replies 只有 ack + 待审批提示，outbound 只有批准那条。
+    这里验证拒绝后 outbound 出现拒绝说明，且重复拒绝不重复投递。
+    """
+    calls: list[str] = []
+
+    async def runner(session_key: str, text: str) -> str:
+        calls.append(text)
+        return "工单已创建 T-200"
+
+    manager = make_manager(tmp_path, runner=runner)
+    try:
+        await manager.apply_config(channel_config(
+            long_connection_url=wecom_server.ws_url, write_approval_required=True,
+        ))
+        await wait_for(lambda: manager.state("wecom-main")["connected"], label="连接")
+        wecom_server.push(text="请删除测试记录 B", user_id="zhangsan", msg_id="r4-ws-1")
+        replies = await wait_for(lambda: wecom_server.replies_for("r4-ws-1"),
+                                 label="审批挂起回包")
+        approval_id = re.search(r"approval_id=([0-9a-f-]{36})", replies[0]["text"]).group(1)
+        assert wecom_server.outbound_records() == [], "挂起阶段不得主动发送"
+
+        rejected = await manager.approve("wecom-main", approval_id=approval_id,
+                                         approved=False, decided_by="qa_tester")
+        assert rejected["ok"] is True
+        assert rejected["result"]["status"] == "rejected"
+        delivery = rejected["result"]["delivery"]
+        assert delivery["ok"] is True, f"拒绝回执必须真的投递出去：{delivery}"
+        assert delivery["mode"] == "ws" and delivery["sent"] >= 1
+        assert calls == [], "拒绝路径不得执行业务写"
+        outbound = wecom_server.outbound_records()
+        assert len(outbound) == delivery["sent"]
+        assert outbound[-1]["gateway"] == "ws"
+        assert outbound[-1]["chatid"] == "zhangsan"
+        assert outbound[-1]["body"]["msgtype"] == "markdown"
+        sent_text = outbound[-1]["body"]["markdown"]["content"]
+        assert "审批已拒绝" in sent_text
+        assert "请删除测试记录 B" in sent_text
+        assert wecom_server.state()["rejected"] == []
+
+        # 幂等：重复拒绝不重复投递
+        before = len(wecom_server.outbound_records())
+        again = await manager.approve("wecom-main", approval_id=approval_id,
+                                      approved=False, decided_by="qa_tester")
+        assert again["result"]["status"] == "already_decided"
+        assert len(wecom_server.outbound_records()) == before, \
+            "already_decided 不得重复投递拒绝说明"
+    finally:
+        await manager.aclose()
+
+
 # ---------------------------------------------------------------------------
 # 5. 出站发送
 # ---------------------------------------------------------------------------

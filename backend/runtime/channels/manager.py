@@ -582,11 +582,14 @@ class ChannelManager:
             approval_id, approved=approved, decided_by=decided_by
         )
         status = str(result.get("status") or "")
-        if status in {"executed", "failed"}:
+        if status in {"executed", "failed", "rejected"}:
             # BUG-R3-001：失败时也必须把**如实的故障提示**投递给用户。旧实现只投递
             # executed 的空回复，被 send() 拒为 MESSAGE_TEXT_REQUIRED —— 用户既没拿到
             # 结果也没拿到任何说明。失败时 reply 是 Runtime 的 user_message（如
             # 「模型服务暂时不可用，本次执行未完成。」）。
+            # BUG-R4-002：拒绝与批准必须对称 —— 拒绝路径此前只回写状态、不投递，
+            # 用户被拒后收不到任何说明；现在同样走 send()（同分段/同通道机制）。
+            # ``already_decided``/``in_progress`` 是重放，不重复投递（幂等）。
             chat_type = str(before.get("chat_type") or "single")
             delivered = await self.send(
                 name,
