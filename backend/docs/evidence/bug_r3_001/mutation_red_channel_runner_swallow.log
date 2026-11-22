@@ -1,0 +1,73 @@
+......F.                                                                 [100%]
+=================================== FAILURES ===================================
+___________ test_end_to_end_provider_500_approval_failed_then_retry ____________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-412/test_end_to_end_provider_500_a0')
+
+    @pytest.mark.asyncio
+    async def test_end_to_end_provider_500_approval_failed_then_retry(tmp_path: Path) -> None:
+        mock_llm.app.state.requests = []
+        mock_llm.app.state.scenario_override = None
+        llm = _Server(mock_llm.app)
+        sink_app, delivered = _outbound_sink()
+        sink = _Server(sink_app)
+        await llm.start()
+        await sink.start()
+        try:
+            store = RuntimeStateStore(tmp_path / "runtime")
+            body = {
+                "provider": {
+                    "base_url": f"http://127.0.0.1:{llm.port}/v1",
+                    "model": "mock-small",
+                    "context_window": 32768,
+                },
+                "runner": {"engine": "flash", "max_model_calls": 2, "max_tool_rounds": 0},
+                "channels": [{
+                    "name": "qa-test-wecom",
+                    "channel_type": "wecom",
+                    "settings": {
+                        "bot_id": "bot-local",
+                        "write_approval_required": True,
+                        "ack_message": "",
+                        "require_mention": False,
+                        "max_segment_chars": 1200,
+                        "outbound_url": f"http://127.0.0.1:{sink.port}/out",
+                    },
+                }],
+            }
+            store.apply_config(version_id="v-bug-r3-1", version_no=1, sha256="0" * 64,
+                               body=body, change_class="minor")
+            app = create_runtime_app(store=store, client=None,
+                                     state_dir=str(tmp_path / "runtime"), enable_channels=True)
+            manager = app.state.channel_manager
+            assert manager is not None
+            await manager.apply_config(store.effective_config())
+            channel = manager.channels["qa-test-wecom"].channel
+            created = await channel.handle(InboundMessage(
+                msg_id="m-bug-r3-1", user_id="ZhuJun", chat_type="single",
+                text="新建一个测试任务：BUG-R3-001",
+            ))
+            assert created.status == "approval_required"
+            approval_id = created.approval_id
+            assert approval_id
+    
+            # --- Provider 故障窗口：批准必须 failed（不是 executed） ---
+            mock_llm.app.state.scenario_override = "error_500"
+            failed = await manager.approve("qa-test-wecom", approval_id=approval_id,
+                                           approved=True, decided_by="qa_tester")
+>           assert failed["ok"] is False, failed
+E           AssertionError: {'ok': True, 'result': {'status': 'executed', 'approval_id': '691f17f6-a2b7-4260-abd6-9a60de0824e7', 'item': {'id': '6...-a2b7-4260-abd6-9a60de0824e7', 'status': 'executed', 'executed': True, 'user_id': 'ZhuJun', ...}, 'segments': [], ...}}
+E           assert True is False
+
+tests/test_bug_r3_001_provider_failure.py:299: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  flashagent.runtime.channels:manager.py:224 channel qa-test-wecom credential missing secret_env=FA_WECOM_BOT_SECRET secret_ref=-
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_bug_r3_001_provider_failure.py::test_end_to_end_provider_500_approval_failed_then_retry
+1 failed, 7 passed, 1 warning in 3.35s

@@ -1,0 +1,15 @@
+# BUG-R3-001 契约重导出核对（2026-11-22，backend_dev 亲跑）
+$ .venv/bin/python scripts/export_openapi.py --output ../../docs/contracts/openapi.json --repo-output docs/contracts/openapi.json
+wrote ../../docs/contracts/openapi.json (81 paths)
+wrote /opt/data/projects/flash-agent/backend/flash-agent-backend/docs/contracts/openapi.json (81 paths)
+
+$ cmp docs/contracts/openapi.json ../../docs/contracts/openapi.json
+BYTE-IDENTICAL
+
+$ sha256sum docs/contracts/openapi.json ../../docs/contracts/openapi.json
+6cdbdc3b33deeed026cfd5ae8c771dcd614af16f14e2947d64f658765396a9e4  docs/contracts/openapi.json
+6cdbdc3b33deeed026cfd5ae8c771dcd614af16f14e2947d64f658765396a9e4  ../../docs/contracts/openapi.json
+
+# 502 映射出现在契约里：
+7233:        "description": "批准（``approved=true``）或拒绝（``approved=false``）一条写审批。\n\n安全/一致性约束：\n- 需要 ``channels:write`` **且全局范围**，POST 由中间件强制 CSRF（double-submit）；\n- ``decided_by`` 一律取**当前登录用户名**，body 里的同名参数不采信（防冒名）；\n- 执行权由 Runtime 的原子 ``claim`` 保证：并发/重复批准最多执行一次，重放返回\n  ``already_executed``（200，不重复执行），已决策项返回 409 ``ALREADY_DECIDED``；\n- 执行失败（runner 抛错 → 502 / runner 不可用 → 503 / Runtime 内部执行失败如\n  Provider 500 → 502 ``APPROVAL_EXECUTION_FAILED``）时 Runtime **立即释放领取权**\n  并把该项派生状态置为 ``failed``（列表可见），修好后可**再次批准**，不会永久占着\n  claim 报 ``in_progress``；Provider 故障时返回的 ``user_message`` 会随错误信息一起\n  带给调用方，并已作为故障提示投递到会话；\n- 审批 id 不存在 → 404 ``APPROVAL_NOT_FOUND``（不泄漏其它通道的审批）。",
+7302:            "description": "APPROVAL_EXECUTION_FAILED（审批已通过但本次执行失败，审批项已置 failed，可再次批准重试）"
