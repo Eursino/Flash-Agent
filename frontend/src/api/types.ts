@@ -365,9 +365,21 @@ export type SecretReferrers = S['SecretReferrersOut']
 // ---------------------------------------------------------------------------
 
 export type ConfigScopeType = 'global' | 'runtime_group' | 'runtime'
-/** 后端状态机：draft → validated → published（publish 前必须 validate）；
- * retired 为 ConfigVersion.status CHECK 约束内的保留态（version_lifecycle 可返回） */
-export type ConfigVersionStatus = 'draft' | 'validated' | 'published' | 'retired'
+/** [WIRE] 配置版本生命周期状态（BUG-R4-001）：ConfigVersionOut.status 由后端
+ * version_lifecycle() 派生——DB status 为 published 且 apply_status 非空时返回
+ * apply_status（applying/applied/failed/rolled_back），否则返回 DB status。
+ * 迁移表 VERSION_LIFECYCLE_TRANSITIONS：draft→validated→published→applying→
+ * applied/failed；applied/failed→rolled_back；failed/rolled_back→applying。
+ * retired 为 ConfigVersion.status CHECK 约束内的保留态。 */
+export type ConfigVersionStatus =
+  | 'draft'
+  | 'validated'
+  | 'published'
+  | 'applying'
+  | 'applied'
+  | 'failed'
+  | 'rolled_back'
+  | 'retired'
 /** 后端 ConfigVersion.apply_status CHECK：''|applying|applied|failed|rolled_back（无 not_applied） */
 export type ApplyStatus = '' | 'applying' | 'applied' | 'failed' | 'rolled_back'
 export type RunnerMode = 'direct' | 'fast_tool' | 'complex'

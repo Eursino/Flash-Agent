@@ -652,16 +652,20 @@ const seedVersions: SeedVersion[] = [
 export const configVersions: ConfigVersion[] = []
 
 export async function initConfigVersions(): Promise<void> {
+  // [WIRE] 镜像后端事实：apply_status 只在该版本真正被某 Runtime 应用后才为 applied
+  // （mark_applied/_refresh_version_status）；仅发布未应用的版本 wire status 仍为 published
+  const appliedIds = new Set(runtimes.map((r) => r.applied_version_id).filter((x): x is string => !!x))
   for (const s of seedVersions) {
     // DEF-017：body_sha256 = sha256(canonical_json(body))，etag = body_sha256（后端同源）
     const hash = await sha256Hex(canonicalJsonString(s.body))
+    const isApplied = s.status === 'published' && appliedIds.has(s.id)
     configVersions.push({
       id: s.id,
       template_id: s.template_id,
       version_no: s.version_no,
       status: s.status,
       // 后端 apply_status CHECK：''|applying|applied|failed|rolled_back（无 not_applied）
-      apply_status: s.status === 'published' ? 'applied' : '',
+      apply_status: isApplied ? 'applied' : '',
       schema_version: '1.0',
       body: s.body,
       body_sha256: hash,
@@ -669,7 +673,7 @@ export async function initConfigVersions(): Promise<void> {
       created_by: s.created_by,
       created_at: hoursAgo(s.age_hours),
       published_at: s.status === 'published' ? hoursAgo(s.age_hours - 1) : null,
-      applied_at: s.status === 'published' ? hoursAgo(s.age_hours - 1.5) : null,
+      applied_at: isApplied ? hoursAgo(s.age_hours - 1.5) : null,
       rolled_back_at: null,
       etag: hash,
     })

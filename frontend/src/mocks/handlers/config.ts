@@ -164,6 +164,17 @@ function templateVersions(templateId: string): ConfigVersion[] {
     .sort((a, b) => a.version_no - b.version_no)
 }
 
+/** [WIRE] 镜像后端 version_lifecycle()：DB status=published 且 apply_status 非空 → 派生 apply_status
+ * （BUG-R4-001：applied/applying/failed/rolled_back 都是 published 的派生展示态） */
+function versionLifecycle(v: ConfigVersion): ConfigVersion['status'] {
+  return (v.status === 'published' && v.apply_status ? v.apply_status : v.status) as ConfigVersion['status']
+}
+
+/** 版本 wire 序列化：status 取 lifecycle 派生值；内部逻辑仍用 DB status（published 判定不受影响） */
+function versionOut(v: ConfigVersion): ConfigVersion {
+  return { ...v, status: versionLifecycle(v) }
+}
+
 /** pydantic ConfigTemplateCreate 字段校验（name 1..128 / scope Literal / scope_id ≤64 / body dict） */
 function templateCreateFields(body: Record<string, unknown>): Array<{ loc: string[]; type: string; msg: string }> {
   const fields: Array<{ loc: string[]; type: string; msg: string }> = []
@@ -232,11 +243,16 @@ export function applyOperationSideEffects(op: Operation): void {
     for (const rid of targets) {
       const rt = runtimes.find((r) => r.id === rid)
       if (!rt || !version) continue
-      if (rt.applied_version_id && rt.applied_version_id !== version.id)
-        rt.last_good_version_id = rt.applied_version_id
+      // [WIRE] M-06 同源：应用新版本绝不改写 last_good；仅从未应用过时以当前版本兜底
+      if (!rt.last_good_version_id) rt.last_good_version_id = version.id
       rt.applied_version_id = version.id
       rt.effective_config_sha256 = version.body_sha256
       rt.updated_at = nowIso()
+    }
+    // [WIRE] 镜像 mark_applied/_refresh_version_status：应用成功回执写回版本 apply_status
+    if (version) {
+      version.apply_status = 'applied'
+      if (!version.applied_at) version.applied_at = nowIso()
     }
     const perRuntime = (op.result?.per_runtime as Array<Record<string, unknown>> | undefined) ?? []
     for (const pr of perRuntime) {
@@ -438,7 +454,7 @@ export const configHandlers = [
     const url = new URL(request.url)
     const templateId = url.searchParams.get('template_id')
     const status = url.searchParams.get('status')
-    const page = paginate(configVersions, url, {
+    const page = paginate(configVersions.map(versionOut), url, {
       filter: (v) => (!templateId || v.template_id === templateId) && (!status || v.status === status),
       sortFields: { version_no: (v) => v.version_no, created_at: (v) => v.created_at },
       defaultSort: 'created_at',
@@ -485,7 +501,7 @@ export const configHandlers = [
     }
     configVersions.unshift(version)
     auditSuccess(ctx, 'config.version.create', 'config_version', version.id, { version_no: versionNo }, tpl.name)
-    return ok(version, ctx.requestId, { status: 201 })
+    return ok(versionOut(version), ctx.requestId, { status: 201 })
   })),
   http.patch(`${API}/config-versions/:id`, guarded('configs:write', async (ctx, { request, params }) => {
     const v = configVersions.find((x) => x.id === params.id)
@@ -510,7 +526,7 @@ export const configHandlers = [
     }
     if (body.change_summary !== undefined && body.change_summary !== null) v.change_summary = body.change_summary.slice(0, 500)
     auditSuccess(ctx, 'config.version.update', 'config_version', v.id, { after_sha256: v.body_sha256 })
-    return ok(v, ctx.requestId)
+    return ok(versionOut(v), ctx.requestId)
   })),
   // 版本差异 GET /config-versions/diff?left=&right=（DiffOut）
   http.get(`${API}/config-versions/diff`, guarded('configs:read', async ({ requestId }, { request }) => {
@@ -562,7 +578,7 @@ export const configHandlers = [
         before: { status: 'validated' }, after: { status: 'published', affected_runtime_ids: targets },
       })
     }
-    const result: PublishResult = { affected_runtime_ids: targets, version: v }
+    const result: PublishResult = { affected_runtime_ids: targets, version: versionOut(v) }
     return ok(result, ctx.requestId)
   })),
 
@@ -612,15 +628,27 @@ export const configHandlers = [
     const body = (await request.json()) as ConfigRollbackRequest
     if (!body.reason?.trim()) return fail(422, 'VALIDATION_ERROR', '回滚必须填写原因')
     const targetId = body.target_version_id ?? rt.last_good_version_id ?? null
+    // [WIRE] 错误码/文案逐字镜像 rollback_runtime（NO_LAST_GOOD/VERSION_NOT_FOUND/VERSION_NOT_PUBLISHED）
+    if (!targetId) return fail(409, 'NO_LAST_GOOD', '没有可回滚的 last_good 版本')
     const v = configVersions.find((x) => x.id === targetId)
-    if (!v) return fail(422, 'VALIDATION_ERROR', '目标版本不存在')
-    if (v.status !== 'published') return fail(409, 'STATE', '回滚目标必须是已发布版本（last_good）')
+    if (!v) return fail(404, 'VERSION_NOT_FOUND', '目标版本不存在')
+    if (v.status !== 'published') return fail(409, 'VERSION_NOT_PUBLISHED', '回滚目标必须是已发布版本')
     const base = latestPublished(v.template_id)
     const change = base ? classifyConfigChange(base.body, v.body) : { change_type: 'hot_reload' as const, changed_paths: [] }
     const idem = request.headers.get('Idempotency-Key') ?? uuid()
     const cachedId = configIdempotencyStore.get(idem)
     let opId = cachedId ?? null
     if (!cachedId) {
+      // [WIRE] 镜像 rollback_runtime：当前 desired 版本若无其他 Runtime 仍指向它 → mark_rolled_back
+      const currentId = rt.desired_version_id
+      if (currentId && currentId !== v.id) {
+        const current = configVersions.find((x) => x.id === currentId)
+        const remaining = runtimes.some((r) => r.id !== rt.id && r.desired_version_id === currentId)
+        if (current && !remaining) {
+          current.apply_status = 'rolled_back'
+          current.rolled_back_at = nowIso()
+        }
+      }
       const op = createConfigOperation([rt.id], v, 'config_rollback', ctx.user.id, { reason: body.reason })
       configIdempotencyStore.set(idem, op.id)
       opId = op.id

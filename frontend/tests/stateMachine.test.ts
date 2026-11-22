@@ -56,19 +56,25 @@ describe('配置版本生命周期（draft→validated→published；retired 为
     expect(canTransition(CONFIG_VERSION_TRANSITIONS, 'draft', 'validated')).toBe(true)
     expect(canTransition(CONFIG_VERSION_TRANSITIONS, 'validated', 'published')).toBe(true)
   })
-  it('published 为终态（回滚走独立 :rollback 操作，不改版本状态）', () => {
-    expect(CONFIG_VERSION_TRANSITIONS.published).toEqual([])
+  it('published 派生生命周期（BUG-R4-001：version_lifecycle 产出 applying/applied/failed/rolled_back）', () => {
+    expect(CONFIG_VERSION_TRANSITIONS.published).toEqual(['applying'])
     expect(canTransition(CONFIG_VERSION_TRANSITIONS, 'published', 'draft')).toBe(false)
+    expect(canTransition(CONFIG_VERSION_TRANSITIONS, 'applying', 'applied')).toBe(true)
+    expect(canTransition(CONFIG_VERSION_TRANSITIONS, 'applying', 'failed')).toBe(true)
+    expect(canTransition(CONFIG_VERSION_TRANSITIONS, 'applied', 'rolled_back')).toBe(true)
+    expect(canTransition(CONFIG_VERSION_TRANSITIONS, 'failed', 'rolled_back')).toBe(true)
+    expect(canTransition(CONFIG_VERSION_TRANSITIONS, 'rolled_back', 'applying')).toBe(true)
   })
   it('retired 为 DB CHECK 终态（models.py status IN draft/validated/published/retired），无迁移', () => {
     expect(CONFIG_VERSION_TRANSITIONS.retired).toEqual([])
     expect(canTransition(CONFIG_VERSION_TRANSITIONS, 'published', 'retired')).toBe(false)
   })
-  it('展示标签：草稿/已校验/已发布/已停用（四态全覆盖）', () => {
+  it('展示标签：八态全覆盖（含 applied=已应用，消除「未知」回退）', () => {
     const labels = (Object.keys(CONFIG_VERSION_DISPLAY) as ConfigVersionStatus[]).map(
       (s) => CONFIG_VERSION_DISPLAY[s].label,
     )
-    expect(labels).toEqual(['草稿', '已校验', '已发布', '已停用'])
+    expect(labels).toEqual(['草稿', '已校验', '已发布', '应用中', '已应用', '应用失败', '已回滚', '已停用'])
+    expect(CONFIG_VERSION_DISPLAY.applied.tag).toBe('success')
   })
 })
 

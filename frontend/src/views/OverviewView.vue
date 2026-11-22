@@ -85,7 +85,9 @@ const successRate24h = computed<number | null>(() => {
 const inFlightTotal = computed(() =>
   runtimes.value.reduce((sum, r) => sum + (typeof r.in_flight_tasks === 'number' ? r.in_flight_tasks : 0), 0),
 )
-const pendingPublishes = computed(() => versions.value.filter((v) => v.apply_status === 'draft').length)
+// BUG-R4-001 同源核查：待发布=draft 版本；apply_status 只有 ''/applying/applied/failed/rolled_back，
+// 旧写法 apply_status==='draft' 恒为 0（误用字段），改判生命周期 status
+const pendingPublishes = computed(() => versions.value.filter((v) => v.status === 'draft').length)
 
 const cards = computed(() => [
   { label: 'Runtime 在线', value: countStatus('online'), type: 'success' as const, to: '/runtimes?status=online' },

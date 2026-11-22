@@ -24,7 +24,7 @@ import { ApiError } from '@/api/client'
 import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
-import { CONFIG_VERSION_DISPLAY } from '@/utils/stateMachine'
+import { CONFIG_VERSION_DISPLAY, configVersionDisplay, isPublishedVersion } from '@/utils/stateMachine'
 import { CHANGE_TYPE_LABELS, CHANGE_TYPE_DESCRIPTIONS, classifyConfigChange } from '@/utils/configChange'
 import { defaultRuntimeConfig } from '@/utils/configSchema'
 import PageState from '@/components/PageState.vue'
@@ -33,7 +33,7 @@ import DiffViewer from '@/components/DiffViewer.vue'
 import JobProgressPanel from '@/components/JobProgressPanel.vue'
 import ConfigBodyEditor from '@/components/ConfigBodyEditor.vue'
 import type {
-  Canary, ChangeType, ConfigBody, ConfigTemplate, ConfigVersion, ConfigVersionStatus,
+  Canary, ChangeType, ConfigBody, ConfigTemplate, ConfigVersion,
   CreateConfigTemplateRequest, PatchConfigTemplateRequest,
   Page, PublishResult, RuntimeConfigDiff, RuntimeInfo, ValidateResult,
 } from '@/api/types'
@@ -272,11 +272,24 @@ const baseOptions = ref<ConfigVersion[]>([])
 const createJson = ref('')
 const createJsonError = ref<string | null>(null)
 
+/** O-3：当前选中的基线版本（options 与模型值同源）——点选后给出「已载入 vN」可见提示 */
+const loadedBaseVersion = computed(() =>
+  baseOptions.value.find((v) => v.id === baseVersionId.value) ?? null,
+)
+
 async function loadBaseOptions(): Promise<void> {
   if (!createForm.template_id) { baseOptions.value = []; return }
   try {
     baseOptions.value = (await configApi.versions.list({ template_id: createForm.template_id, page_size: 100 })).items
   } catch { baseOptions.value = [] }
+}
+
+/** O-3：切换模板时清空旧基线选择——旧模板的版本 id 不在新 options 中，
+ * 残留会让下拉显示裸 id/空白且预填来源不明（「点选后偶尔不生效」的根因）。 */
+async function onCreateTemplateChange(): Promise<void> {
+  baseVersionId.value = ''
+  await loadBaseOptions()
+  fillCreateJson()
 }
 
 async function openCreate(): Promise<void> {
@@ -440,7 +453,8 @@ const compareRight = computed(() => (list.data.value?.items ?? []).find((v) => v
 
 function openCompare(v: ConfigVersion): void {
   const all = list.data.value?.items ?? []
-  compareLeftId.value = all.find((x) => x.status === 'published' && x.id !== v.id)?.id ?? all.find((x) => x.id !== v.id)?.id ?? ''
+  // BUG-R4-001：基线优先取「已发布版本」（含 applied 等 published 派生生命周期态）
+  compareLeftId.value = all.find((x) => isPublishedVersion(x.status) && x.id !== v.id)?.id ?? all.find((x) => x.id !== v.id)?.id ?? ''
   compareRightId.value = v.id
   compareDiff.value = null
   compareVisible.value = true
@@ -479,10 +493,10 @@ const publishTargets = computed<RuntimeInfo[]>(() => {
   if (tpl.scope_type === 'runtime_group') return runtimes.value.filter((r) => (r.group_ids ?? []).includes(tpl.scope_id))
   return runtimes.value
 })
-/** 同模板最新已发布版本（对比基线） */
+/** 同模板最新已发布版本（对比基线）——BUG-R4-001：含 applied 等 published 派生生命周期态 */
 const baselineVersion = computed(() =>
   templateVersions.value
-    .filter((v) => v.status === 'published' && v.id !== publishVersion.value?.id)
+    .filter((v) => isPublishedVersion(v.status) && v.id !== publishVersion.value?.id)
     .sort((a, b) => b.version_no - a.version_no)[0] ?? null,
 )
 /** 变更分类为前端预估（后端在 apply 时返回 change_class） */
@@ -618,13 +632,14 @@ const rollbackJobId = ref<string | null>(null)
 
 async function openRollback(v?: ConfigVersion): Promise<void> {
   rollbackForm.runtime_id = ''
-  rollbackForm.target_version_id = v?.status === 'published' ? v.id : ''
+  // BUG-R4-001：applied 等 published 派生生命周期态也是合法回滚目标（后端判 DB status='published'）
+  rollbackForm.target_version_id = v && isPublishedVersion(v.status) ? v.id : ''
   rollbackForm.reason = ''
   rollbackJobId.value = null
   try {
-    // 后端列表无 status 参数 —— 内存过滤已发布版本
+    // 后端列表无 status 参数 —— 内存过滤已发布版本（含 applied 等 published 派生生命周期态）
     rollbackVersions.value = (await configApi.versions.list({ page_size: 100 })).items
-      .filter((x) => x.status === 'published')
+      .filter((x) => isPublishedVersion(x.status))
   } catch { rollbackVersions.value = [] }
   rollbackVisible.value = true
 }
@@ -759,7 +774,7 @@ onMounted(async () => {
           <template #default="{ row }">{{ scopeText(row as ConfigVersion) }}</template>
         </el-table-column>
         <el-table-column label="状态" width="100">
-          <template #default="{ row }"><StatusTag :display="CONFIG_VERSION_DISPLAY[(row.status as ConfigVersionStatus)]" /></template>
+          <template #default="{ row }"><StatusTag :display="configVersionDisplay(row.status)" /></template>
         </el-table-column>
         <el-table-column prop="change_summary" label="变更说明" min-width="180" show-overflow-tooltip />
         <el-table-column label="创建人" width="130">
@@ -771,16 +786,19 @@ onMounted(async () => {
         <el-table-column label="操作" width="320" fixed="right">
           <template #default="{ row }">
             <el-button v-if="canEdit && row.status === 'draft'" link type="primary" @click="openEdit((row as ConfigVersion))">编辑</el-button>
-            <el-button v-if="canValidate && row.status !== 'published'" link type="primary" @click="runValidate((row as ConfigVersion))">校验</el-button>
+            <!-- BUG-R4-001：后端 validate 仅受理 draft/validated（DB status），其余生命周期态不可再校验 -->
+            <el-button v-if="canValidate && (row.status === 'draft' || row.status === 'validated')" link type="primary" @click="runValidate((row as ConfigVersion))">校验</el-button>
             <el-button link type="primary" @click="openCompare((row as ConfigVersion))">对比</el-button>
             <el-button v-if="canPublish && row.status === 'validated'" link type="success" @click="openPublish((row as ConfigVersion))">发布</el-button>
+            <!-- BUG-R4-001：回滚/灰度目标合法性以后端 DB status='published' 为准（rollback_runtime/canary），
+                 即全部 published 派生生命周期态（published/applying/applied/failed/rolled_back）均可 -->
             <el-button
-              v-if="canPublish && row.status === 'published' && templateById.get(row.template_id)?.scope_type === 'runtime_group'"
+              v-if="canPublish && isPublishedVersion(row.status) && templateById.get(row.template_id)?.scope_type === 'runtime_group'"
               link type="warning" @click="openCanary((row as ConfigVersion))"
             >
 灰度
 </el-button>
-            <el-button v-if="canPublish && row.status === 'published'" link type="warning" @click="openRollback((row as ConfigVersion))">回滚</el-button>
+            <el-button v-if="canPublish && isPublishedVersion(row.status)" link type="warning" @click="openRollback((row as ConfigVersion))">回滚</el-button>
             <el-tooltip v-if="canEdit && row.status === 'draft'" content="后端能力未就绪：DELETE /config-versions/{id} 未实现" placement="top">
               <el-button link type="danger" disabled>删除</el-button>
             </el-tooltip>
@@ -810,7 +828,7 @@ onMounted(async () => {
       />
       <el-form label-width="110px">
         <el-form-item label="配置模板" required>
-          <el-select v-model="createForm.template_id" placeholder="请选择配置模板" style="width: 100%" @change="loadBaseOptions().then(fillCreateJson)">
+          <el-select v-model="createForm.template_id" placeholder="请选择配置模板" style="width: 100%" @change="onCreateTemplateChange">
             <el-option v-for="t in createTemplateOptions" :key="t.id" :label="createTplLabel(t)" :value="t.id" />
           </el-select>
         </el-form-item>
@@ -818,6 +836,14 @@ onMounted(async () => {
           <el-select v-model="baseVersionId" clearable placeholder="可选：以已有版本 JSON 为起点（仅本地预填）" style="width: 100%" @change="fillCreateJson">
             <el-option v-for="v in baseOptions" :key="v.id" :label="`v${v.version_no} ${v.change_summary}`" :value="v.id" />
           </el-select>
+          <!-- O-3：点选基线后的可见确认（仅本地预填，提交仍创建新草稿） -->
+          <el-alert
+            v-if="loadedBaseVersion"
+            type="success"
+            :closable="false"
+            style="margin-top: 6px"
+            :title="`已载入 v${loadedBaseVersion.version_no} 的配置 body（仅本地预填，可继续编辑；提交将创建新草稿）`"
+          />
         </el-form-item>
         <el-form-item label="变更说明" required>
           <el-input v-model="createForm.change_summary" maxlength="500" show-word-limit placeholder="本次变更内容与原因（审计必填），≤500 字" />
@@ -879,7 +905,7 @@ onMounted(async () => {
           <el-option
             v-for="v in (list.data.value?.items ?? [])"
             :key="v.id"
-            :label="`旧：v${v.version_no}（${CONFIG_VERSION_DISPLAY[v.status as ConfigVersionStatus].label}）`"
+            :label="`旧：v${v.version_no}（${configVersionDisplay(v.status).label}）`"
             :value="v.id"
           />
         </el-select>
@@ -887,7 +913,7 @@ onMounted(async () => {
           <el-option
             v-for="v in (list.data.value?.items ?? [])"
             :key="v.id"
-            :label="`新：v${v.version_no}（${CONFIG_VERSION_DISPLAY[v.status as ConfigVersionStatus].label}）`"
+            :label="`新：v${v.version_no}（${configVersionDisplay(v.status).label}）`"
             :value="v.id"
           />
         </el-select>
@@ -1082,7 +1108,7 @@ onMounted(async () => {
           <template #default="{ row }">v{{ row.version_no }}</template>
         </el-table-column>
         <el-table-column label="状态" width="110">
-          <template #default="{ row }">{{ CONFIG_VERSION_DISPLAY[row.status as ConfigVersionStatus]?.label ?? row.status }}</template>
+          <template #default="{ row }">{{ configVersionDisplay(row.status).label }}</template>
         </el-table-column>
       </el-table>
       <template #footer>

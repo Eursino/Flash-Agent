@@ -35,14 +35,19 @@ export const DEVICE_STATUS_DISPLAY: Record<DeviceStatus, StatusDisplay> = {
   revoked: { label: '已注销', tag: 'info' },
 }
 
-// --- 配置版本生命周期（fa_config_versions.status） ---------------------------
+// --- 配置版本生命周期（ConfigVersionOut.status = version_lifecycle()） --------
+// BUG-R4-001：wire status 由后端 version_lifecycle() 派生——DB status='published'
+// 且 apply_status 非空时返回 apply_status。逐字镜像后端 VERSION_LIFECYCLE_TRANSITIONS
+// （console/services/config_service.py）；retired 为 DB CHECK 保留终态。
 
 export const CONFIG_VERSION_TRANSITIONS: Record<ConfigVersionStatus, readonly ConfigVersionStatus[]> = {
-  // 后端状态机：draft → validated → published（publish 前必须 validate）；
-  // retired 为 DB CHECK 终态（停用），当前无 API 驱动的迁移。
   draft: ['validated'],
   validated: ['published'],
-  published: [],
+  published: ['applying'],
+  applying: ['applied', 'failed'],
+  applied: ['rolled_back'],
+  failed: ['rolled_back', 'applying'],
+  rolled_back: ['applying'],
   retired: [],
 }
 
@@ -50,7 +55,26 @@ export const CONFIG_VERSION_DISPLAY: Record<ConfigVersionStatus, StatusDisplay> 
   draft: { label: '草稿', tag: 'info' },
   validated: { label: '已校验', tag: 'primary' },
   published: { label: '已发布', tag: 'success' },
+  applying: { label: '应用中', tag: 'primary' },
+  applied: { label: '已应用', tag: 'success' },
+  failed: { label: '应用失败', tag: 'danger' },
+  rolled_back: { label: '已回滚', tag: 'warning' },
   retired: { label: '已停用', tag: 'info' },
+}
+
+/** DB status='published' 派生出的全部生命周期态（version_lifecycle：published +
+ * 非空 apply_status）。后端 rollback_runtime / canary 的合法性校验判的是 DB 列
+ * `version.status != "published"`，因此这些状态都是「已发布版本」，可作回滚/灰度目标。 */
+export const PUBLISHED_LIFECYCLE_STATUSES: readonly ConfigVersionStatus[] = [
+  'published',
+  'applying',
+  'applied',
+  'failed',
+  'rolled_back',
+]
+
+export function isPublishedVersion(status: string): boolean {
+  return (PUBLISHED_LIFECYCLE_STATUSES as readonly string[]).includes(status)
 }
 
 // --- 配置应用对账（desired/applied，§7.6 applying/applied/failed/rolled_back） ---
@@ -129,6 +153,17 @@ export const OPERATION_TYPE_LABELS: Record<string, string> = {
 /** 高风险操作（需要二次确认，OPS-004 / SEC-007） */
 export const HIGH_RISK_OPERATIONS: readonly string[] = ['restart', 'recreate', 'upgrade', 'stop', 'rollback']
 
+/** [WIRE] 后端 operation_service.OPERATION_TYPES（非法类型 → 400 INVALID_OPERATION_TYPE） */
+export const OPERATION_TYPES: readonly string[] = [
+  'config_apply', 'config_rollback', 'restart', 'start', 'stop', 'recreate', 'upgrade', 'rollback',
+]
+
+/** [WIRE] 后端 operation_service.ALLOWED_OPERATION_PARAMS（与 node.supervisor allowed_keys 对齐；
+ * 未知键 → 400 INVALID_OPERATION_PARAMS「包含未授权的操作参数」） */
+export const ALLOWED_OPERATION_PARAMS: readonly string[] = [
+  'grace_period_seconds', 'target_image', 'backup_id', 'reason', 'require_healthy_after', 'skip_backup',
+]
+
 // --- Test 状态机 --------------------------------------------------------------
 
 export const TEST_TRANSITIONS: Record<TestStatus, readonly TestStatus[]> = {
@@ -192,6 +227,9 @@ export const OPERATION_PHASE_LABELS: Record<string, string> = {
   stopping: '停止容器',
   pulling: '拉取镜像',
   starting: '启动容器',
+  /** BUG-R4-004：Node supervisor _recreate 真实阶段（PHASE_RECREATING / PHASE_HEALTH_CHECKING） */
+  recreating: '重建容器',
+  health_checking: '健康检查',
   health_check: '健康检查',
   config_preparing: '配置准备',
   config_applying: '配置应用',
