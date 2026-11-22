@@ -1,0 +1,514 @@
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+WARNI [flashagent.console.db.fsguard] 存储类型守卫已关闭（FA_DB_FS_GUARD_ENABLED=0）：跳过网络文件系统检测，热库路径=sqlite:////opt/data/profiles/backend_dev/cache/scratch/fa-def017r2-probe-u2mziz_5/console.db；Console 热库必须位于本地盘（docs/deployment/02_console.md §4（SQLite 持久卷）/ docs/deployment/08_operations.md §2.5）
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-def017r2-race/config:effective method=GET
+ERROR [flashagent.console] database error request_id=40a21ce7a1424e4bb96f97979d9eba80 path=/api/v1/runtimes/rt-def017r2-race/config:diff error=IntegrityError
+round 1: statuses=[500, 200] [{'path': '/api/v1/runtimes/rt-def017r2-race/config:diff', 'status': 500, 'request_id': '40a21ce7a1424e4bb96f97979d9eba80', 'error_code': 'INTERNAL_ERROR', 'error_message': '数据库错误'}, {'path': '/api/v1/runtimes/rt-def017r2-race/config:effective', 'status': 200, 'request_id': '643d7e7789aa4229a27bba76f46b35a4', 'has_layers': True, 'layer_count': 1, 'sha256': '0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664', 'body_keys': ['provider', 'runner', 'schema_version', 'tools']}]
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-def017r2-race/config:diff method=GET
+ERROR [flashagent.console] database error request_id=9b71ef5749e44a82bb8e9e8541933f39 path=/api/v1/runtimes/rt-def017r2-race/config:effective error=IntegrityError
+round 2: statuses=[200, 500] [{'path': '/api/v1/runtimes/rt-def017r2-race/config:diff', 'status': 200, 'request_id': '3bdf27a45ec5415f8a4ee46555936a3e', 'has_layers': False, 'layer_count': 0, 'change_count': 4}, {'path': '/api/v1/runtimes/rt-def017r2-race/config:effective', 'status': 500, 'request_id': '9b71ef5749e44a82bb8e9e8541933f39', 'error_code': 'INTERNAL_ERROR', 'error_message': '数据库错误'}]
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-def017r2-race/config:effective method=GET
+ERROR [flashagent.console] database error request_id=16875cde66784adea6158608f5499d34 path=/api/v1/runtimes/rt-def017r2-race/config:diff error=IntegrityError
+round 3: statuses=[500, 200] [{'path': '/api/v1/runtimes/rt-def017r2-race/config:diff', 'status': 500, 'request_id': '16875cde66784adea6158608f5499d34', 'error_code': 'INTERNAL_ERROR', 'error_message': '数据库错误'}, {'path': '/api/v1/runtimes/rt-def017r2-race/config:effective', 'status': 200, 'request_id': 'a68bf306bb4e4d24bd6cad5b0740ec1a', 'has_layers': True, 'layer_count': 1, 'sha256': '0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664', 'body_keys': ['provider', 'runner', 'schema_version', 'tools']}]
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-def017r2-race/config:diff method=GET
+ERROR [flashagent.console] database error request_id=7a346b9a7f1a4051939ce15331a950b7 path=/api/v1/runtimes/rt-def017r2-race/config:effective error=IntegrityError
+round 4: statuses=[200, 500] [{'path': '/api/v1/runtimes/rt-def017r2-race/config:diff', 'status': 200, 'request_id': 'c845eecf6fa845a68e7a80f7c988a501', 'has_layers': False, 'layer_count': 0, 'change_count': 4}, {'path': '/api/v1/runtimes/rt-def017r2-race/config:effective', 'status': 500, 'request_id': '7a346b9a7f1a4051939ce15331a950b7', 'error_code': 'INTERNAL_ERROR', 'error_message': '数据库错误'}]
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-def017r2-race/config:diff method=GET
+ERROR [flashagent.console] database error request_id=ecda3eba8dc24288b0d9739fcf236e5d path=/api/v1/runtimes/rt-def017r2-race/config:effective error=IntegrityError
+round 5: statuses=[200, 500] [{'path': '/api/v1/runtimes/rt-def017r2-race/config:diff', 'status': 200, 'request_id': '190d0933d81d4bf9ad66bcb685cc9e62', 'has_layers': False, 'layer_count': 0, 'change_count': 4}, {'path': '/api/v1/runtimes/rt-def017r2-race/config:effective', 'status': 500, 'request_id': 'ecda3eba8dc24288b0d9739fcf236e5d', 'error_code': 'INTERNAL_ERROR', 'error_message': '数据库错误'}]
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-def017r2-race/config:diff method=GET
+ERROR [flashagent.console] database error request_id=64ab5d0187644b7b80f6faa97a658218 path=/api/v1/runtimes/rt-def017r2-race/config:effective error=IntegrityError
+round 6: statuses=[200, 500] [{'path': '/api/v1/runtimes/rt-def017r2-race/config:diff', 'status': 200, 'request_id': 'f34d063bdb6548edb42c28fc74374f2d', 'has_layers': False, 'layer_count': 0, 'change_count': 4}, {'path': '/api/v1/runtimes/rt-def017r2-race/config:effective', 'status': 500, 'request_id': '64ab5d0187644b7b80f6faa97a658218', 'error_code': 'INTERNAL_ERROR', 'error_message': '数据库错误'}]
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-def017r2-race/config:diff method=GET
+ERROR [flashagent.console] database error request_id=41efa165cc2c41b5be24bb079dcf3f6a path=/api/v1/runtimes/rt-def017r2-race/config:effective error=IntegrityError
+round 7: statuses=[200, 500] [{'path': '/api/v1/runtimes/rt-def017r2-race/config:diff', 'status': 200, 'request_id': 'c84ee97c84cd4fa79b1c07633a997b7a', 'has_layers': False, 'layer_count': 0, 'change_count': 4}, {'path': '/api/v1/runtimes/rt-def017r2-race/config:effective', 'status': 500, 'request_id': '41efa165cc2c41b5be24bb079dcf3f6a', 'error_code': 'INTERNAL_ERROR', 'error_message': '数据库错误'}]
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-def017r2-race/config:diff method=GET
+ERROR [flashagent.console] database error request_id=7a4035d0197f409fab9ee01236a8c5d3 path=/api/v1/runtimes/rt-def017r2-race/config:effective error=IntegrityError
+round 8: statuses=[200, 500] [{'path': '/api/v1/runtimes/rt-def017r2-race/config:diff', 'status': 200, 'request_id': '8a36144ac198493887a112f830ef1be3', 'has_layers': False, 'layer_count': 0, 'change_count': 4}, {'path': '/api/v1/runtimes/rt-def017r2-race/config:effective', 'status': 500, 'request_id': '7a4035d0197f409fab9ee01236a8c5d3', 'error_code': 'INTERNAL_ERROR', 'error_message': '数据库错误'}]
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-def017r2-race/config:diff method=GET
+ERROR [flashagent.console] database error request_id=1482ada7ce774118a134f3e792daddbf path=/api/v1/runtimes/rt-def017r2-race/config:effective error=IntegrityError
+round 9: statuses=[200, 500] [{'path': '/api/v1/runtimes/rt-def017r2-race/config:diff', 'status': 200, 'request_id': '7006eaffd5814c059dc46f2e91b32ddd', 'has_layers': False, 'layer_count': 0, 'change_count': 4}, {'path': '/api/v1/runtimes/rt-def017r2-race/config:effective', 'status': 500, 'request_id': '1482ada7ce774118a134f3e792daddbf', 'error_code': 'INTERNAL_ERROR', 'error_message': '数据库错误'}]
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-def017r2-race/config:diff method=GET
+ERROR [flashagent.console] database error request_id=3ab1ac5e0fab45188b199d88c667b070 path=/api/v1/runtimes/rt-def017r2-race/config:effective error=IntegrityError
+round 10: statuses=[200, 500] [{'path': '/api/v1/runtimes/rt-def017r2-race/config:diff', 'status': 200, 'request_id': '531d4826ecbc4a2da8db0842d26d6d27', 'has_layers': False, 'layer_count': 0, 'change_count': 4}, {'path': '/api/v1/runtimes/rt-def017r2-race/config:effective', 'status': 500, 'request_id': '3ab1ac5e0fab45188b199d88c667b070', 'error_code': 'INTERNAL_ERROR', 'error_message': '数据库错误'}]
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-def017r2-race/config:diff method=GET
+ERROR [flashagent.console] database error request_id=7289b426fb9b407cbfe2f90c4c91c34e path=/api/v1/runtimes/rt-def017r2-race/config:effective error=IntegrityError
+round 11: statuses=[200, 500] [{'path': '/api/v1/runtimes/rt-def017r2-race/config:diff', 'status': 200, 'request_id': '9b51b60b239c444b9f8312a7505d309a', 'has_layers': False, 'layer_count': 0, 'change_count': 4}, {'path': '/api/v1/runtimes/rt-def017r2-race/config:effective', 'status': 500, 'request_id': '7289b426fb9b407cbfe2f90c4c91c34e', 'error_code': 'INTERNAL_ERROR', 'error_message': '数据库错误'}]
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-def017r2-race/config:effective method=GET
+ERROR [flashagent.console] database error request_id=0ec5626659764fb781c49b51b44c52dc path=/api/v1/runtimes/rt-def017r2-race/config:diff error=IntegrityError
+round 12: statuses=[500, 200] [{'path': '/api/v1/runtimes/rt-def017r2-race/config:diff', 'status': 500, 'request_id': '0ec5626659764fb781c49b51b44c52dc', 'error_code': 'INTERNAL_ERROR', 'error_message': '数据库错误'}, {'path': '/api/v1/runtimes/rt-def017r2-race/config:effective', 'status': 200, 'request_id': '0be19821383a4737b0cc0c732436b7c9', 'has_layers': True, 'layer_count': 1, 'sha256': '0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664', 'body_keys': ['provider', 'runner', 'schema_version', 'tools']}]
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-def017r2-race/config:diff method=GET
+ERROR [flashagent.console] database error request_id=0cc4b2a40c83456e8cf98be443d757fe path=/api/v1/runtimes/rt-def017r2-race/config:effective error=IntegrityError
+round 13: statuses=[200, 500] [{'path': '/api/v1/runtimes/rt-def017r2-race/config:diff', 'status': 200, 'request_id': '2af6001e4e3c45a78f9a94fd6b869547', 'has_layers': False, 'layer_count': 0, 'change_count': 4}, {'path': '/api/v1/runtimes/rt-def017r2-race/config:effective', 'status': 500, 'request_id': '0cc4b2a40c83456e8cf98be443d757fe', 'error_code': 'INTERNAL_ERROR', 'error_message': '数据库错误'}]
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-def017r2-race/config:diff method=GET
+ERROR [flashagent.console] database error request_id=f9e52806d4194fc2830338bf90946f8c path=/api/v1/runtimes/rt-def017r2-race/config:effective error=IntegrityError
+round 14: statuses=[200, 500] [{'path': '/api/v1/runtimes/rt-def017r2-race/config:diff', 'status': 200, 'request_id': '43183d39fc7c4451920ec96a62613a66', 'has_layers': False, 'layer_count': 0, 'change_count': 4}, {'path': '/api/v1/runtimes/rt-def017r2-race/config:effective', 'status': 500, 'request_id': 'f9e52806d4194fc2830338bf90946f8c', 'error_code': 'INTERNAL_ERROR', 'error_message': '数据库错误'}]
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-def017r2-race/config:diff method=GET
+ERROR [flashagent.console] database error request_id=43adba9d30cf4001bf47e1ed1062531e path=/api/v1/runtimes/rt-def017r2-race/config:effective error=IntegrityError
+round 15: statuses=[200, 500] [{'path': '/api/v1/runtimes/rt-def017r2-race/config:diff', 'status': 200, 'request_id': 'fbe6453f87364dd380615c90060373b3', 'has_layers': False, 'layer_count': 0, 'change_count': 4}, {'path': '/api/v1/runtimes/rt-def017r2-race/config:effective', 'status': 500, 'request_id': '43adba9d30cf4001bf47e1ed1062531e', 'error_code': 'INTERNAL_ERROR', 'error_message': '数据库错误'}]
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-def017r2-race/config:diff method=GET
+ERROR [flashagent.console] database error request_id=1d007cce7e034dbea473ab8dc5faef23 path=/api/v1/runtimes/rt-def017r2-race/config:effective error=IntegrityError
+round 16: statuses=[200, 500] [{'path': '/api/v1/runtimes/rt-def017r2-race/config:diff', 'status': 200, 'request_id': 'b83d5a786f5c45ab88f46052da2bbd4b', 'has_layers': False, 'layer_count': 0, 'change_count': 4}, {'path': '/api/v1/runtimes/rt-def017r2-race/config:effective', 'status': 500, 'request_id': '1d007cce7e034dbea473ab8dc5faef23', 'error_code': 'INTERNAL_ERROR', 'error_message': '数据库错误'}]
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-def017r2-race/config:diff method=GET
+ERROR [flashagent.console] database error request_id=da6c15949e46492b95ebc45f039ea47d path=/api/v1/runtimes/rt-def017r2-race/config:effective error=IntegrityError
+round 17: statuses=[200, 500] [{'path': '/api/v1/runtimes/rt-def017r2-race/config:diff', 'status': 200, 'request_id': 'd81c42c4d4be4d5d96615361f3c8b8c2', 'has_layers': False, 'layer_count': 0, 'change_count': 4}, {'path': '/api/v1/runtimes/rt-def017r2-race/config:effective', 'status': 500, 'request_id': 'da6c15949e46492b95ebc45f039ea47d', 'error_code': 'INTERNAL_ERROR', 'error_message': '数据库错误'}]
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-def017r2-race/config:diff method=GET
+ERROR [flashagent.console] database error request_id=8adb7c41ad1c45a287db7b29e3a2902b path=/api/v1/runtimes/rt-def017r2-race/config:effective error=IntegrityError
+round 18: statuses=[200, 500] [{'path': '/api/v1/runtimes/rt-def017r2-race/config:diff', 'status': 200, 'request_id': '912b2bc91146432e826552bb5b4112a6', 'has_layers': False, 'layer_count': 0, 'change_count': 4}, {'path': '/api/v1/runtimes/rt-def017r2-race/config:effective', 'status': 500, 'request_id': '8adb7c41ad1c45a287db7b29e3a2902b', 'error_code': 'INTERNAL_ERROR', 'error_message': '数据库错误'}]
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-def017r2-race/config:diff method=GET
+ERROR [flashagent.console] database error request_id=378db735550c40fc98fe245b61693732 path=/api/v1/runtimes/rt-def017r2-race/config:effective error=IntegrityError
+round 19: statuses=[200, 500] [{'path': '/api/v1/runtimes/rt-def017r2-race/config:diff', 'status': 200, 'request_id': '1b25b4cd12cd4feab9429e25154a2a37', 'has_layers': False, 'layer_count': 0, 'change_count': 4}, {'path': '/api/v1/runtimes/rt-def017r2-race/config:effective', 'status': 500, 'request_id': '378db735550c40fc98fe245b61693732', 'error_code': 'INTERNAL_ERROR', 'error_message': '数据库错误'}]
+WARNI [flashagent.console.api.deps] read request performed write path=/api/v1/runtimes/rt-def017r2-race/config:diff method=GET
+ERROR [flashagent.console] database error request_id=3e70219095684d5992cea671696a170d path=/api/v1/runtimes/rt-def017r2-race/config:effective error=IntegrityError
+round 20: statuses=[200, 500] [{'path': '/api/v1/runtimes/rt-def017r2-race/config:diff', 'status': 200, 'request_id': '7e0261bc688548759447e0e3f1b4ef7a', 'has_layers': False, 'layer_count': 0, 'change_count': 4}, {'path': '/api/v1/runtimes/rt-def017r2-race/config:effective', 'status': 500, 'request_id': '3e70219095684d5992cea671696a170d', 'error_code': 'INTERNAL_ERROR', 'error_message': '数据库错误'}]
+{
+  "rounds_total": 20,
+  "requests_total": 40,
+  "status_histogram": {
+    "500": 20,
+    "200": 20
+  },
+  "rounds_with_failure": 20,
+  "failures": [
+    {
+      "round": 1,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 500,
+          "request_id": "40a21ce7a1424e4bb96f97979d9eba80",
+          "error_code": "INTERNAL_ERROR",
+          "error_message": "数据库错误"
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "643d7e7789aa4229a27bba76f46b35a4",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "3bdf27a45ec5415f8a4ee46555936a3e",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 500,
+          "request_id": "9b71ef5749e44a82bb8e9e8541933f39",
+          "error_code": "INTERNAL_ERROR",
+          "error_message": "数据库错误"
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 500,
+          "request_id": "16875cde66784adea6158608f5499d34",
+          "error_code": "INTERNAL_ERROR",
+          "error_message": "数据库错误"
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "a68bf306bb4e4d24bd6cad5b0740ec1a",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "c845eecf6fa845a68e7a80f7c988a501",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 500,
+          "request_id": "7a346b9a7f1a4051939ce15331a950b7",
+          "error_code": "INTERNAL_ERROR",
+          "error_message": "数据库错误"
+        }
+      ]
+    },
+    {
+      "round": 5,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "190d0933d81d4bf9ad66bcb685cc9e62",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 500,
+          "request_id": "ecda3eba8dc24288b0d9739fcf236e5d",
+          "error_code": "INTERNAL_ERROR",
+          "error_message": "数据库错误"
+        }
+      ]
+    },
+    {
+      "round": 6,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "f34d063bdb6548edb42c28fc74374f2d",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 500,
+          "request_id": "64ab5d0187644b7b80f6faa97a658218",
+          "error_code": "INTERNAL_ERROR",
+          "error_message": "数据库错误"
+        }
+      ]
+    },
+    {
+      "round": 7,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "c84ee97c84cd4fa79b1c07633a997b7a",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 500,
+          "request_id": "41efa165cc2c41b5be24bb079dcf3f6a",
+          "error_code": "INTERNAL_ERROR",
+          "error_message": "数据库错误"
+        }
+      ]
+    },
+    {
+      "round": 8,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "8a36144ac198493887a112f830ef1be3",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 500,
+          "request_id": "7a4035d0197f409fab9ee01236a8c5d3",
+          "error_code": "INTERNAL_ERROR",
+          "error_message": "数据库错误"
+        }
+      ]
+    },
+    {
+      "round": 9,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "7006eaffd5814c059dc46f2e91b32ddd",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 500,
+          "request_id": "1482ada7ce774118a134f3e792daddbf",
+          "error_code": "INTERNAL_ERROR",
+          "error_message": "数据库错误"
+        }
+      ]
+    },
+    {
+      "round": 10,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "531d4826ecbc4a2da8db0842d26d6d27",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 500,
+          "request_id": "3ab1ac5e0fab45188b199d88c667b070",
+          "error_code": "INTERNAL_ERROR",
+          "error_message": "数据库错误"
+        }
+      ]
+    },
+    {
+      "round": 11,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "9b51b60b239c444b9f8312a7505d309a",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 500,
+          "request_id": "7289b426fb9b407cbfe2f90c4c91c34e",
+          "error_code": "INTERNAL_ERROR",
+          "error_message": "数据库错误"
+        }
+      ]
+    },
+    {
+      "round": 12,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 500,
+          "request_id": "0ec5626659764fb781c49b51b44c52dc",
+          "error_code": "INTERNAL_ERROR",
+          "error_message": "数据库错误"
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "0be19821383a4737b0cc0c732436b7c9",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 13,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "2af6001e4e3c45a78f9a94fd6b869547",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 500,
+          "request_id": "0cc4b2a40c83456e8cf98be443d757fe",
+          "error_code": "INTERNAL_ERROR",
+          "error_message": "数据库错误"
+        }
+      ]
+    },
+    {
+      "round": 14,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "43183d39fc7c4451920ec96a62613a66",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 500,
+          "request_id": "f9e52806d4194fc2830338bf90946f8c",
+          "error_code": "INTERNAL_ERROR",
+          "error_message": "数据库错误"
+        }
+      ]
+    },
+    {
+      "round": 15,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "fbe6453f87364dd380615c90060373b3",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 500,
+          "request_id": "43adba9d30cf4001bf47e1ed1062531e",
+          "error_code": "INTERNAL_ERROR",
+          "error_message": "数据库错误"
+        }
+      ]
+    },
+    {
+      "round": 16,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "b83d5a786f5c45ab88f46052da2bbd4b",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 500,
+          "request_id": "1d007cce7e034dbea473ab8dc5faef23",
+          "error_code": "INTERNAL_ERROR",
+          "error_message": "数据库错误"
+        }
+      ]
+    },
+    {
+      "round": 17,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "d81c42c4d4be4d5d96615361f3c8b8c2",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 500,
+          "request_id": "da6c15949e46492b95ebc45f039ea47d",
+          "error_code": "INTERNAL_ERROR",
+          "error_message": "数据库错误"
+        }
+      ]
+    },
+    {
+      "round": 18,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "912b2bc91146432e826552bb5b4112a6",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 500,
+          "request_id": "8adb7c41ad1c45a287db7b29e3a2902b",
+          "error_code": "INTERNAL_ERROR",
+          "error_message": "数据库错误"
+        }
+      ]
+    },
+    {
+      "round": 19,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "1b25b4cd12cd4feab9429e25154a2a37",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 500,
+          "request_id": "378db735550c40fc98fe245b61693732",
+          "error_code": "INTERNAL_ERROR",
+          "error_message": "数据库错误"
+        }
+      ]
+    },
+    {
+      "round": 20,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "7e0261bc688548759447e0e3f1b4ef7a",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 500,
+          "request_id": "3e70219095684d5992cea671696a170d",
+          "error_code": "INTERNAL_ERROR",
+          "error_message": "数据库错误"
+        }
+      ]
+    }
+  ],
+  "final_counts": {
+    "global_templates": 1,
+    "templates": 1,
+    "versions": 1
+  },
+  "serial_retry": [
+    {
+      "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+      "status": 200
+    }
+  ]
+}
+wrote /opt/data/projects/flash-agent/backend/flash-agent-backend/docs/evidence/def017r2_first_hit/probe_before.json

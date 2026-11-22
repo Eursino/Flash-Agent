@@ -1,0 +1,134 @@
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+WARNI [flashagent.console.db.fsguard] 存储类型守卫已关闭（FA_DB_FS_GUARD_ENABLED=0）：跳过网络文件系统检测，热库路径=sqlite:////opt/data/profiles/backend_dev/cache/scratch/fa-def017r2-probe-pu3fcfil/console.db；Console 热库必须位于本地盘（docs/deployment/02_console.md §4（SQLite 持久卷）/ docs/deployment/08_operations.md §2.5）
+round 1: statuses=[200, 200]
+round 2: statuses=[200, 200]
+round 3: statuses=[200, 200]
+round 4: statuses=[200, 200]
+round 5: statuses=[200, 200]
+round 6: statuses=[200, 200]
+round 7: statuses=[200, 200]
+round 8: statuses=[200, 200]
+round 9: statuses=[200, 200]
+round 10: statuses=[200, 200]
+round 11: statuses=[200, 200]
+round 12: statuses=[200, 200]
+round 13: statuses=[200, 200]
+round 14: statuses=[200, 200]
+round 15: statuses=[200, 200]
+round 16: statuses=[200, 200]
+round 17: statuses=[200, 200]
+round 18: statuses=[200, 200]
+round 19: statuses=[200, 200]
+round 20: statuses=[200, 200]
+round 21: statuses=[200, 200]
+round 22: statuses=[200, 200]
+round 23: statuses=[200, 200]
+round 24: statuses=[200, 200]
+round 25: statuses=[200, 200]
+round 26: statuses=[200, 200]
+round 27: statuses=[200, 200]
+round 28: statuses=[200, 200]
+round 29: statuses=[200, 200]
+round 30: statuses=[200, 200]
+round 31: statuses=[200, 200]
+round 32: statuses=[200, 200]
+round 33: statuses=[200, 200]
+round 34: statuses=[200, 200]
+round 35: statuses=[200, 200]
+round 36: statuses=[200, 200]
+round 37: statuses=[200, 200]
+round 38: statuses=[200, 200]
+round 39: statuses=[200, 200]
+round 40: statuses=[200, 200]
+round 41: statuses=[200, 200]
+round 42: statuses=[200, 200]
+round 43: statuses=[200, 200]
+round 44: statuses=[200, 200]
+round 45: statuses=[200, 200]
+round 46: statuses=[200, 200]
+round 47: statuses=[200, 200]
+round 48: statuses=[200, 200]
+round 49: statuses=[200, 200]
+round 50: statuses=[200, 200]
+round 51: statuses=[200, 200]
+round 52: statuses=[200, 200]
+round 53: statuses=[200, 200]
+round 54: statuses=[200, 200]
+round 55: statuses=[200, 200]
+round 56: statuses=[200, 200]
+round 57: statuses=[200, 200]
+round 58: statuses=[200, 200]
+round 59: statuses=[200, 200]
+round 60: statuses=[200, 200]
+round 61: statuses=[200, 200]
+round 62: statuses=[200, 200]
+round 63: statuses=[200, 200]
+round 64: statuses=[200, 200]
+round 65: statuses=[200, 200]
+round 66: statuses=[200, 200]
+round 67: statuses=[200, 200]
+round 68: statuses=[200, 200]
+round 69: statuses=[200, 200]
+round 70: statuses=[200, 200]
+round 71: statuses=[200, 200]
+round 72: statuses=[200, 200]
+round 73: statuses=[200, 200]
+round 74: statuses=[200, 200]
+round 75: statuses=[200, 200]
+round 76: statuses=[200, 200]
+round 77: statuses=[200, 200]
+round 78: statuses=[200, 200]
+round 79: statuses=[200, 200]
+round 80: statuses=[200, 200]
+round 81: statuses=[200, 200]
+round 82: statuses=[200, 200]
+round 83: statuses=[200, 200]
+round 84: statuses=[200, 200]
+round 85: statuses=[200, 200]
+round 86: statuses=[200, 200]
+round 87: statuses=[200, 200]
+round 88: statuses=[200, 200]
+round 89: statuses=[200, 200]
+round 90: statuses=[200, 200]
+round 91: statuses=[200, 200]
+round 92: statuses=[200, 200]
+round 93: statuses=[200, 200]
+round 94: statuses=[200, 200]
+round 95: statuses=[200, 200]
+round 96: statuses=[200, 200]
+round 97: statuses=[200, 200]
+round 98: statuses=[200, 200]
+round 99: statuses=[200, 200]
+round 100: statuses=[200, 200]
+{
+  "rounds_total": 100,
+  "requests_total": 200,
+  "status_histogram": {
+    "200": 200
+  },
+  "rounds_with_failure": 0,
+  "failures": [],
+  "final_counts": {
+    "global_templates": 1,
+    "templates": 1,
+    "versions": 1
+  },
+  "serial_retry": [
+    {
+      "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+      "status": 200
+    }
+  ]
+}
+wrote /opt/data/projects/flash-agent/backend/flash-agent-backend/docs/evidence/def017r2_first_hit/probe_after.json

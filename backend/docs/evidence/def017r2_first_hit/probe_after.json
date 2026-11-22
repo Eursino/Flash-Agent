@@ -1,0 +1,2853 @@
+{
+  "root": "/opt/data/projects/flash-agent/backend/flash-agent-backend",
+  "rounds": 100,
+  "runtime_id": "rt-def017r2-race",
+  "db": "/opt/data/profiles/backend_dev/cache/scratch/fa-def017r2-probe-pu3fcfil/console.db",
+  "initial_counts": {
+    "global_templates": 0,
+    "templates": 0,
+    "versions": 0
+  },
+  "rounds_detail": [
+    {
+      "round": 1,
+      "fresh_db": true,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "dc7926b565ed4553bfcb9e4eb66bc71a",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "fb2cdf586a554c32855f951ad8a65369",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "82fa83594be74b5e9dd3f00835f264ae",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "68853fdf562e4e73b2ac94ae2179ca25",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "3940399302b4407181b9b31216e43b9f",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "7977e84e231d4ca298fd377aeaa5c6a2",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "6735dbd9ac71458f93786079dfe5ccb9",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "cf93e1d84f3545869b4db0a51ea774bb",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 5,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "86c5c2f5ac154faa8b10d9840526bf18",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "fcbbd3d06df8489f9779937dbb766f8f",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 6,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "26a0c0f15d8f48c9a9bf3901b61421ae",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "f1f31f433d564becbf488ea8e037c8e7",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 7,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "337f2cf8be584c6587626541902eb857",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "5aa70f006c01473b82f11237d136224f",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 8,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "013c5ff11a3a46cfa111712407c88341",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "8b56a30e4a524a919813c4d026cdb081",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 9,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "54d2d206f31a4ed79d4e6e63253d4b0d",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "40d59fdf08034e44be6f5e2605b58a8f",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 10,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "83b63b5eb0de4797b6604a2bd549f474",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "32325fa38e7447a8b320bb1016319140",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 11,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "1a4a6583edd74f8dbaab2f1ccd2491d9",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "ce95c1a9556f408e8aa803fb45a067ce",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 12,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "98dcefbab17f4e07bd7fe4cc121b87ce",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "eee860ec83cd46429f0fc392dc7ebc05",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 13,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "5edd18af5cbb4e5eabfa9a2bdc550a4b",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "b82fa71ada154752b367bbd8117c0116",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 14,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "618328bf982e4090ae6ec3814c593215",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "6aaaff8032d9432187383e46ebbd068c",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 15,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "5d9cceb405d447f2affc9e9cae744219",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "07b141b3f0534b0bb9e0210d8b75fd15",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 16,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "09801161d1664a86b1529584e4f02d17",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "81760ecf53584854b365f4643c90a8d6",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 17,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "15755d7db95a4031a45224ea380acb98",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "8912462164da4009b79d6d5f0b8fc55a",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 18,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "1f2f050c776e4010a40ddc84cda133aa",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "2cf33a7995fe4c0e9b81b6760185471d",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 19,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "812c2e7046c24d5a91af18af605b5c9c",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "4467a5494ccf469d853688c94bceb2ea",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 20,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "9c10f33b4b60423396a9cc176a74407d",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "099724bc3770413c992317fd8339dc7d",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 21,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "b0f7ba0d82bf401499b80f3ed4a1efd8",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "df0cb224a71d41ec9236b6e4b9782e56",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 22,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "e9f0f5c1ba0c43f193827b69b6c1ba33",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "e71e169c44644301b0586a3e470d11b1",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 23,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "35ec3e2a904f4976b15bdd2e4b7c4527",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "14a111a25e3845c1bf1165283cd201bf",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 24,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "ae29a30b913e4bf999549f6577c59cc7",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "7e1eda4e24044a1781864a72ca59b51e",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 25,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "a375e46acad544a4a203fa4771f1cdcb",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "9d0489fdacdb4dc9b3c209cf494141c0",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 26,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "4994f317b2e4435cb0a00e5d6e1b2ded",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "badecc251e0540faa8f317a98a7f5772",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 27,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "a113e1fda1534fb4a0441111b0318224",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "192aed9f262040b1be58e57c2ac70341",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 28,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "9cdb0c72510a487c8e344a6d8c9b2ebd",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "9ff776ede4ad48c9849f96f9c2988584",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 29,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "89d014ce40be45aba2933d7b41a16ccd",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "e8d35afca62a4af6a96f3dab034d3390",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 30,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "348a17c57d59453b8865746f46e945a7",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "e74307fa4bd94a17b608fb14a8978f5d",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 31,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "fca6e02d3311413e9994c6ec3d5734f0",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "a5861a9c43054ec5a9d392e4f461b066",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 32,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "fbfbcfcdb38244e79324685227317bf4",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "53ee6bf197b64706a9e559537954ebec",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 33,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "73f41b322c6948758d3426b38cb20183",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "8351099098ed4cd7aa91b1b1db25d435",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 34,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "c38b43a01c40479888ebaf3337183f2b",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "1f0c5aa604cf4cb9bbba91a668ab2fbd",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 35,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "6d6df80ea67949f1938fa84185bc6f78",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "9094646e69c54c27b64695054105efa0",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 36,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "aee1f98603654d93bad3eb3884322461",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "38a695e5fa204f3ca0f6e7eaf8c32d06",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 37,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "91c24d9b361a4c36847a8ba1351bcc0f",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "f3d32ce947444345b18dd4c7d2601c3b",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 38,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "06a08149594e400490e518e67283a6fa",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "7209577903734ce4a942a00958852165",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 39,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "a3714d4fd44643f6a8cb15585f2e6294",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "ae6d72f5ca8647acb1f9d2b60fb6172f",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 40,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "c29648263320429fa62d14048f4c7a4e",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "16091f08a3c24a5987f786d3c8288123",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 41,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "47bb61d4f39a4704ab9b0117a2b099c1",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "559d456521794578a938d86485fa535a",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 42,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "ac84b560b5a8417f8039a4bb47d5c3b0",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "45aae140fc84494c9d141941e5b455d3",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 43,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "acf109daa9d94b35bcaa2d94e4bff4e0",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "29c5c4429d614cf9828b0f195a27a685",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 44,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "dea5ca4d59044ab4a47b5d25bc42842e",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "d1acf89a94954aea96a4d5b3edaa3775",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 45,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "c614df904f61404fa111683ce195a17f",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "2928a60bfdbe4bdd822d4b4c392f1766",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 46,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "dbeac2685d1644c0aa31fc3801581cd5",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "ac81d0f4939640308f485fc7f7a849fc",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 47,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "4ca85c52228442599613ee8ddee942b0",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "0711ee5efe314f5185dd14ebeb13d6d5",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 48,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "d374eaba0faf43d5a801db9fe5f027f2",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "9440dfe845af41528386cbbb01ae4842",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 49,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "623834cb7ecc4574a0f8a16a768e0258",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "60f5c5fea9294f3ea17997d6ed7d02bd",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 50,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "54f6cd9af3ba4749a8bf540a9dd5eadc",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "4446b2eecea047da8b6a8810bee7e0df",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 51,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "2302c959c61f4ca0928d0d80c92ba7a1",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "1ba5684929514d56a38a23e7a7317c36",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 52,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "072fdb68e2af4d019478f66a6dc7526d",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "3058db5ed73f4f49913857de6cb2a280",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 53,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "e6428f197e7146c5ac0d14bd7de465bb",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "44c2cd520e7742498770065b0a74e4a0",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 54,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "13b0dd77d2a744d8a27fe11ebefc64eb",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "aae1610b582e456695a87799d4dc7964",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 55,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "fabcefb9fa0044b593e64f0485dff09e",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "021090bbbf2b41d191f907ffc1a3eb78",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 56,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "e405220e60a94681b60c8b37cdff1bcc",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "5580cbf1437e4156b84e132ecbd409e4",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 57,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "e8c2f1084def4a34b746f09db0ea4bac",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "d31b6a9e0979410a9c2a6a1750e9f27f",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 58,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "0fa7674be686443bbd237ba93b9c29d5",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "3366c392b7024f9a8d6f8312ea2fe0d9",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 59,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "ef85979d4a5b4917840135d87deda79f",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "4d7093e43b4c4b7bbd67e30a59777388",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 60,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "10ae0958b72044e6af301269f4082eaa",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "adea403b9e8e4b71b00d035a52b15706",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 61,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "2c2c6fc8b96e4b229ddefa2217491423",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "014121fe90f544cbade2fa6cef6152fa",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 62,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "797927381c0e47da9d7d34486dc2ddd2",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "6fe7b439ee374470881b2b7c49cf5ced",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 63,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "03f5392442814fb58aaf2881e7474a0e",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "39aae7db7c4d41468e68a0da85586f9e",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 64,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "4d8a0e7b0c8c46449b823864ae79c662",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "c4d0a57fa4e54b3280fd29a93c3c6e4c",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 65,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "29fa5fd7c5394492a6bf6ec4b512ae1b",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "4dafb077afdd4df28b5bed5c08ea2037",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 66,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "f5653c3c010c449bb67b4498ed3d253a",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "d05ce30bf24d4f5c808060528968111b",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 67,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "dbd24b71775c418fb1fdd384880b250e",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "a13280a8f40e48caa6d747d0a7439c15",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 68,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "ef6dd1754bbc4d7c963581f25bed4b16",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "3cafcf97903b435da0956004cbe13b31",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 69,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "e9fb6179b01d422ebccaf92340424fa5",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "eb2c6bff122944128e5ea93b3815de57",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 70,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "8cf088b2c75743cf8c43f094c0fccc3f",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "2353e903125141a5b679b5f51f0d71ee",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 71,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "323c1ba6421743be857e661733babe75",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "401c50d5ff4845bfbb8ae8b6d4d042d4",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 72,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "bd80cb62092b4bd1983a9f00d520e9f7",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "85a782112d6c47f093ceb09e456b8463",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 73,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "e3ec925a23a7430986d3668644597c1b",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "0be756f20b984e088bca87a0104bc94f",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 74,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "ff130e6715134f1eb4e721a3e4d25a6f",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "c0e93761b4d246df9002f6403af9256d",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 75,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "8c5e56944bde4d0683679553da53aabe",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "a41e2deff6d84d83bc0cc61a79d8113e",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 76,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "f746141191b240c38699f21b1aa4a0f4",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "29fb67eb906d4278bfe1bc49464be47c",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 77,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "461f51d91cc9405baecee731114e4680",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "4a3fa7973f5740b4b8a7077b156eaf2e",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 78,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "429d35eb0f1540dfba80e6e8dd74212d",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "38e5c67e52c94e1ab81b2c6d9aae6f41",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 79,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "5c7bd019ee7e4665ab920fb0249c3505",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "6731a75c55ec45f9b74f4ed91b5c5f09",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 80,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "2e5693e8921e4e338016d273468abf42",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "2b126722213a4b0a8e6889575965b1c3",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 81,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "e4cb7a7d8bac44e590230e1cd71f12f8",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "9cad6569a64e4d99a35d69436d03e4cd",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 82,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "6233b5940ca540699d891588170103cd",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "d77c8dcb26ef41839466f4069518061a",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 83,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "ddca5117319a4cd6b9e65b636b662752",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "c9ec17fabe0e4199a3d09cb1f7be8733",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 84,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "b681a1710b0d4884b1c6e6c9c06c729e",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "1775ac0b1c2a47a3a4eddcc21338b5d8",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 85,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "fc1f92c290b0473ba21d8986a525e511",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "1998659166f944f4945e4f04d0376448",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 86,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "2df043453de445ce90ff097bac03d45d",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "c64f0722a3a84354ad32e1cbe9139e25",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 87,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "349a247e6dba4eda915830c8e415db75",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "59af45ab97be4d9ea9925b9fa5ab27be",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 88,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "a2bfcddd3fe940aca00f011ce2b40cef",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "aa050e13ca7b4869b06ca11ff18ef516",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 89,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "f1c5eceffbcc4b40b95e15b3c350e7c2",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "31b8dcbffddc4446a3cde1af61360021",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 90,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "a8c339de06954c9a9dd7584f3891459b",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "7e50cafbd97c4d85acb8d34c80e1e007",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 91,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "1bad51e0a1e243bab0c1c5fb10e7441f",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "c4874a327ed64f2b862ae309878df3cf",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 92,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "4bc64d69d7204589ae4aec1021f443a0",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "49e6dbb8b990471baf2c540bbbae905f",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 93,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "6a9c75811e4d4a18b4b84aa3c1620806",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "568842e7a1ed4c11946d89fd3482436a",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 94,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "6e4887fbd1c7435ead8f0cf9c7f614d1",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "2c4eccd15e314f00a5f6b604ef58a59d",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 95,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "4790f78bae7741109ffc144f75065011",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "95dfc82c95134d84b4c92dca5e6340a3",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 96,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "756a04a623054786a530007ce104c21a",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "a1a612af66364d4b815ca4ef6c43e287",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 97,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "fa5fd2dfa6454bc28ecef97c8a88380e",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "060d47b068ff46db807a9b99f7858473",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 98,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "45a79d5e3a2a4e9a862ac1a2cefa5053",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "c08fc9e7724044319c6c36be593757bf",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 99,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "0b307e11ab5645b58d6728845939fe0c",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "fae5ae46fe7245b286bf6d634d0efb01",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 100,
+      "fresh_db": false,
+      "results": [
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+          "status": 200,
+          "request_id": "95b2c3fb2ca14e28aa59f00920f0ccde",
+          "has_layers": false,
+          "layer_count": 0,
+          "change_count": 4
+        },
+        {
+          "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+          "status": 200,
+          "request_id": "ad5c6eaa8deb44fca7576a6a1f176261",
+          "has_layers": true,
+          "layer_count": 1,
+          "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+          "body_keys": [
+            "provider",
+            "runner",
+            "schema_version",
+            "tools"
+          ]
+        }
+      ]
+    }
+  ],
+  "login_status": 200,
+  "final_counts": {
+    "global_templates": 1,
+    "templates": 1,
+    "versions": 1
+  },
+  "serial_retry": [
+    {
+      "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+      "status": 200
+    }
+  ],
+  "summary": {
+    "rounds_total": 100,
+    "requests_total": 200,
+    "status_histogram": {
+      "200": 200
+    },
+    "rounds_with_failure": 0,
+    "failures": [],
+    "final_counts": {
+      "global_templates": 1,
+      "templates": 1,
+      "versions": 1
+    },
+    "serial_retry": [
+      {
+        "path": "/api/v1/runtimes/rt-def017r2-race/config:effective",
+        "status": 200
+      },
+      {
+        "path": "/api/v1/runtimes/rt-def017r2-race/config:diff",
+        "status": 200
+      }
+    ]
+  }
+}
