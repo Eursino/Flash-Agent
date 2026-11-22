@@ -39,7 +39,7 @@
 | E | 改前新用例 4 failed / 2 passed | **核销：成立** | 把本卡新增用例拷到 `9cd3c83` 副本上跑：`4 failed, 2 passed in 3.12s`（与 `pytest_race_before.log` 一致） |
 | F | 写请求路径仍就地创建、不死锁 | **核销：成立** | 探针 B：真 `POST /enroll/runtime` → 201（0.185s），懒初始化调用方 = `ensure_company_default`（就地），`_ensure_company_default_locked` 调用 0 次，新建 sessionmaker 0 次，`desired_version_id` 指向新建版本；探针 C-S2/C-S4 同结论 |
 | G | 只读请求不再写库（C-02 护栏干净） | **核销：成立** | 60 轮 HTTP 全程 `read request performed write` 告警 **0 条**；探针 C-S1：`WRITE_SEEN_KEY=False`、`holds_write_gate=False`、懒初始化只多开 1 个会话 |
-| H | 全量 pytest 651 passed / 1 skipped | **核销：成立** | 本机全量一次：`652 tests collected`，运行 **exit 0、全绿、1 skipped**（与 `junit_full.xml` `tests=652 failures=0 errors=0 skipped=1` 一致） |
+| H | 全量 pytest 651 passed / 1 skipped | **核销：成立** | 本机全量独立复跑：`652 tests collected`；同一仓库再跑一次（输出重定向只读 tail）：**`651 passed, 1 skipped, 1 warning in 219.63s`，`PYTEST_EXIT=0`**（与 `junit_full.xml` `tests=652 failures=0 errors=0 skipped=1` 一致） |
 | I | 配置链路不回归 | **核销：成立（独立端到端）** | 探针 F：建模板 201 → 建版本 201 → 校验 200 `valid=true` → 发布 200 → 生效 `layers=['global','runtime']` 且覆盖值 `runner.max_model_calls=3` 生效 → diff 4 条 → `config:apply` 202；公司默认仍 1 份 |
 | J | 证据文件与日志数字自洽 | **核销：成立** | 逐文件解析 `probe_after.json`(100 轮/200 请求/0 失败/层数=1/change=4/计数 1,1,1)、`probe_before.json`(20 轮/{500:20,200:20})、`junit_*.xml`、三份 pytest 日志：**全部与声明逐位一致（0 处不符）** |
 | K | 跨进程（多实例同库）不会 500 | **核销：成立（补证）** | 探针 D：2 个独立进程 × 8 轮（每轮先打回 0 模板）→ **16/16 成功、每个都拿到 1 层、末态 1/1/1**，最长 62ms |
@@ -74,7 +74,7 @@
 
 ### 3.3 全量 pytest / 发布链路抽查 —— **通过**
 
-- 全量一次（输出重定向只读 tail）：`652 collected`，运行 exit 0，全绿 1 skipped（= 651 passed / 1 skipped，与实现方证据一致）。
+- 全量一次（输出重定向只读 tail）：`652 collected`；独立复跑结果 **`651 passed, 1 skipped, 1 warning in 219.63s`，`PYTEST_EXIT=0`**（= 实现方证据 651 passed / 1 skipped，逐位一致）。
 - 发布链路抽查（探针 F）：建模板 → 建版本 → 校验 → 发布 → 生效（2 层、覆盖值生效）→ diff → apply 202，全链路无回归；未新增/改端点，响应形状未变（`docs/contracts/openapi.json` 未在 diff 内）。
 
 ---
