@@ -1,0 +1,28 @@
+/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+[PASS] A1 channel-only ref: 200 — 200
+[PASS] A1 channel-only ref: exactly one channel entry — {'secret_id': 'fb7fd8b7-42c7-4ae8-8cee-3225ffbb66dd', 'references': [{'resource_type': 'channel', 'resource_id': 'ch-a1', 'name': 'wecom-prod-bot'}], 'references_count': 1}
+[PASS] A1 no plaintext/ciphertext leak — {"data":{"secret_id":"fb7fd8b7-42c7-4ae8-8cee-3225ffbb66dd","references":[{"resource_type":"channel","resource_id":"ch-a1","name":"wecom-prod-bot"}],"references
+[PASS] A2 three types all reported, provider->mcp->channel then name — [('provider', 'alpha-provider'), ('provider', 'zeta-provider'), ('mcp', 'alpha-mcp'), ('channel', 'mike-bot')]
+[PASS] A3 delete blocked 409 SECRET_IN_USE — (409, 'SECRET_IN_USE')
+[PASS] A3 query list == guard list (same source) — ([('channel', 'ch-m', 'mike-bot'), ('mcp', 'mcp-a', 'alpha-mcp'), ('provider', 'pp-a', 'alpha-provider'), ('provider', 'pp-z', 'zeta-provider')], [('channel', 'ch-m', 'mike-bot'), ('mcp', 'mcp-a', 'alpha-mcp'), ('provider', 'pp-a', 'alpha-provider'), ('provider', 'pp-z', 'zeta-provider')])
+[PASS] A4 empty list + count 0 — {'secret_id': 'bd75e7a6-1646-4061-97e5-4c1c93281037', 'references': [], 'references_count': 0}
+[PASS] A4 empty list => delete really works
+[PASS] A5 unknown secret 404 SECRET_NOT_FOUND — (404, '{"error":{"code":"SECRET_NOT_FOUND","message":"密钥不存在","details":{}},"request_id":"2f6a4c0de78d47b681c4516b3c21cd28"}')
+[PASS] A6 deleted secret 404 — 404
+[PASS] A7 viewer 403 FORBIDDEN — 403
+[PASS] A7 anonymous 401 — 401
+[PASS] A7 anonymous body has no reference data
+[PASS] A8 GET /secrets still 200 with page envelope — 200
+[PASS] A9 viewer on unknown id still 403 (no existence oracle) — 403
+
+== SUMMARY ==
+{"checks": true, "failures": [], "tmp": "/opt/data/profiles/backend_reviewer/cache/scratch/rev-def016-d6anop1g"}

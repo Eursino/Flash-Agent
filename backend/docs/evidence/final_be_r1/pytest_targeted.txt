@@ -1,0 +1,6 @@
+# targeted (reviewer-independent run)
+# cmd: .venv/bin/python -m pytest tests/test_def016_secret_referrers.py tests/test_bug_r3_001_provider_failure.py
+
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+14 passed, 1 warning in 5.26s
