@@ -939,6 +939,9 @@ async def channel_approve(
       claim 报 ``in_progress``；Provider 故障时返回的 ``user_message`` 会随错误信息一起
       带给调用方，并已作为故障提示投递到会话；
     - 审批 id 不存在 → 404 ``APPROVAL_NOT_FOUND``（不泄漏其它通道的审批）。
+    - 拒绝（``approved=false``）与批准对称：同样向用户会话投递回执（拒绝说明含
+      「审批已拒绝」与任务摘要），投递结果在 ``delivery`` 中返回；重放
+      （``already_decided``）不重复投递（BUG-R4-002）。
     """
     principal.require_global(Permission.CHANNELS_WRITE)
     channel = db.get(Channel, channel_id)
