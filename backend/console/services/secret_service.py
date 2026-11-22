@@ -23,6 +23,11 @@ from console.security.secretbox import SecretDecryptError, SecretKeyUnavailable
 MIN_SECRET_LENGTH = 1
 MAX_SECRET_LENGTH = 8192
 
+#: 引用方类型的稳定展示顺序（与 ``secret_referrers()`` 的扫描顺序一致）：
+#: 先看配置上游 Provider，再看 MCP，最后看通道。查询结果按它 + name 排序，
+#: 保证同一份数据每次返回同样顺序（UI diff / 测试断言都稳定）。
+_REFERRER_TYPE_ORDER = {"provider": 0, "mcp": 1, "channel": 2}
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -150,6 +155,27 @@ def secret_referrers(db: Session, secret_id: str) -> list[dict[str, str]]:
             for resource_id, name in rows
         )
     return references
+
+
+def list_referrers(db: Session, secret_id: str) -> dict[str, Any]:
+    """DEF-016：把删除守卫用的引用清单暴露成查询结果（幂等、只读、不含明文）。
+
+    与 ``delete_secret`` 共用同一个 ``secret_referrers()``，保证「查询显示有引用」与
+    「删除返回 409」永远同源，不会出现 UI 说可删、服务端说不可删的分歧。
+    """
+    if db.get(Secret, secret_id) is None:
+        raise ApiError(404, "SECRET_NOT_FOUND", "密钥不存在")
+    references = sorted(
+        secret_referrers(db, secret_id),
+        key=lambda item: (
+            _REFERRER_TYPE_ORDER[item["resource_type"]], item["name"], item["resource_id"],
+        ),
+    )
+    return {
+        "secret_id": secret_id,
+        "references": references,
+        "references_count": len(references),
+    }
 
 
 def delete_secret(db: Session, secret_id: str) -> None:

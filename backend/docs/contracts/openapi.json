@@ -2429,6 +2429,23 @@
         "title": "DataEnvelope[SecretOut]",
         "type": "object"
       },
+      "DataEnvelope_SecretReferrersOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SecretReferrersOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[SecretReferrersOut]",
+        "type": "object"
+      },
       "DataEnvelope_TestOut_": {
         "properties": {
           "data": {
@@ -5658,6 +5675,61 @@
           "updated_at"
         ],
         "title": "SecretOut",
+        "type": "object"
+      },
+      "SecretReferrerOut": {
+        "description": "DEF-016：经由 ``secret_ref_id`` 直接引用该密钥的配置资源。\n\n删除守卫（``409 SECRET_IN_USE``）早就用同一份数据，但此前没有查询端点，\nConsole 只能展示显式 ``SecretBinding``，于是被 Provider/MCP/通道引用的密钥\n仍显示「无绑定，可安全删除」——纯显示误导。",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "resource_id": {
+            "title": "Resource Id",
+            "type": "string"
+          },
+          "resource_type": {
+            "enum": [
+              "provider",
+              "mcp",
+              "channel"
+            ],
+            "title": "Resource Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource_type",
+          "resource_id",
+          "name"
+        ],
+        "title": "SecretReferrerOut",
+        "type": "object"
+      },
+      "SecretReferrersOut": {
+        "properties": {
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/SecretReferrerOut"
+            },
+            "title": "References",
+            "type": "array"
+          },
+          "references_count": {
+            "title": "References Count",
+            "type": "integer"
+          },
+          "secret_id": {
+            "title": "Secret Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret_id",
+          "references",
+          "references_count"
+        ],
+        "title": "SecretReferrersOut",
         "type": "object"
       },
       "SecretRotate": {
@@ -11417,6 +11489,48 @@
           }
         },
         "summary": "删除密钥（需先解绑）",
+        "tags": [
+          "secrets"
+        ]
+      }
+    },
+    "/api/v1/secrets/{secret_id}/referrers": {
+      "get": {
+        "operationId": "list_secret_referrers_api_v1_secrets__secret_id__referrers_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "secret_id",
+            "required": true,
+            "schema": {
+              "title": "Secret Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_SecretReferrersOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "密钥引用方（Provider/MCP/通道经 secret_ref_id 直接引用）",
         "tags": [
           "secrets"
         ]

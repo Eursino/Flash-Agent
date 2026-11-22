@@ -913,6 +913,25 @@ class SecretOut(BaseModel):
     value: str | None = None
 
 
+class SecretReferrerOut(BaseModel):
+    """DEF-016：经由 ``secret_ref_id`` 直接引用该密钥的配置资源。
+
+    删除守卫（``409 SECRET_IN_USE``）早就用同一份数据，但此前没有查询端点，
+    Console 只能展示显式 ``SecretBinding``，于是被 Provider/MCP/通道引用的密钥
+    仍显示「无绑定，可安全删除」——纯显示误导。
+    """
+
+    resource_type: Literal["provider", "mcp", "channel"]
+    resource_id: str
+    name: str
+
+
+class SecretReferrersOut(BaseModel):
+    secret_id: str
+    references: list[SecretReferrerOut]
+    references_count: int
+
+
 class SecretCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:/-]+$")
     # CR-001：不设最小长度（短密钥合法）；空值由服务端以 SECRET_VALUE_REQUIRED 提示，

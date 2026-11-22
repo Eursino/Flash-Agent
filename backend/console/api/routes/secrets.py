@@ -19,6 +19,7 @@ from console.api.schemas import (
     SecretBindingOut,
     SecretCreate,
     SecretOut,
+    SecretReferrersOut,
     SecretRotate,
 )
 from console.db.models import Secret, SecretBinding
@@ -78,6 +79,15 @@ def rotate_secret(secret_id: str, payload: SecretRotate, request: Request, db: D
            after={"name": secret.name, "key_version": secret.key_version,
                   "rotated_at": secret.rotated_at})
     return ok(request, _secret_out(secret))
+
+
+@router.get("/secrets/{secret_id}/referrers", response_model=DataEnvelope[SecretReferrersOut],
+            summary="密钥引用方（Provider/MCP/通道经 secret_ref_id 直接引用）")
+def list_secret_referrers(secret_id: str, request: Request, db: DbSession,
+                          principal: PrincipalDep):
+    # 与 GET /secrets 同权限（secrets:read）：只读、脱敏，不含明文/密文
+    principal.require_global(Permission.SECRETS_READ)
+    return ok(request, secret_service.list_referrers(db, secret_id))
 
 
 @router.post("/secrets/{secret_id}:reveal", response_model=DataEnvelope[SecretOut],
