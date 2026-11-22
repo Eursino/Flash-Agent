@@ -82,13 +82,15 @@ R4 J2-11：Console 点「拒绝」后审批状态正确变为 `rejected`，但**
 - 还原 `approve(approved=False)` 的裸 `return` → `6 failed, 2 passed`；
 - 恢复修复 → 全绿。
 
-全量 pytest（亲跑一次，`-o addopts=""`，输出重定向只读 tail）：
+全量 pytest（终态树亲跑一次，`-o addopts=""`，输出重定向只读 tail）：
 
 ```
-659 passed, 1 skipped, 1 warning in 217.52s (0:03:37)   exit 0
+659 passed, 1 skipped, 1 warning in 210.61s (0:03:30)   exit 0
 ```
 
-（改前基线 651 passed / 1 skipped，新增 8 条 → 659；`junitxml` 计数一致。）
+（改前基线 651 passed / 1 skipped，新增 8 条 → 659；`junitxml` 计数一致：
+`tests=660 failures=0 errors=0 skipped=1`。修复树首跑 659 passed / 217.52s，
+补齐 approve 端点契约说明并重导出 OpenAPI 后终态树再跑仍为 659 passed。）
 
 ## 4. 真实链路探针（改前 / 改后）
 
