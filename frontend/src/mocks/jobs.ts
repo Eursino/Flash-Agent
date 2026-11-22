@@ -73,6 +73,15 @@ function operationTimeline(op: Operation): PhaseStep[] {
       )
       break
     case 'recreate':
+      // [WIRE] 镜像 node.supervisor._recreate：排空→停止→按原配置重建（保留数据卷）→健康检查；
+      // 不拉取新镜像（与 upgrade/rollback 区分），失败自动回滚原容器
+      base.push(
+        { phase: 'draining', status: 'running', durationMs: 1400, message: '停止接收新任务，等待在途任务排空' },
+        { phase: 'stopping', status: 'running', durationMs: 1000, message: '停止 Runtime 容器' },
+        { phase: 'recreating', status: 'running', durationMs: 1600, message: '按原配置重建容器（保留数据卷）' },
+        { phase: 'health_checking', status: 'running', durationMs: 1800, message: '等待 Runtime 健康检查通过' },
+      )
+      break
     case 'upgrade':
     case 'rollback':
       base.push(

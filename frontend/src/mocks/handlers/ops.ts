@@ -14,7 +14,7 @@ import type {
   TestRun,
 } from '@/api/types'
 import { hasRuntimeScope } from '@/utils/permissions'
-import { HIGH_RISK_OPERATIONS } from '@/utils/stateMachine'
+import { ALLOWED_OPERATION_PARAMS, HIGH_RISK_OPERATIONS, OPERATION_TYPES } from '@/utils/stateMachine'
 import { validateTestTimeout } from '@/utils/validation'
 import { API, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import { nextId, nowIso, operations, runtimes, seededRandom, tests } from '../db'
@@ -58,8 +58,17 @@ export const opsHandlers = [
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     if (!hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', '超出角色资源范围')
     const body = (await request.json()) as CreateOperationRequest
+    // [WIRE] 镜像 operation_service.create_operation：类型白名单 + 参数白名单 + 镜像类操作 target_image 必填
+    if (!OPERATION_TYPES.includes(body.operation_type))
+      return fail(400, 'INVALID_OPERATION_TYPE', '不支持的操作类型')
+    const rawParams = (body.params ?? {}) as Record<string, unknown>
+    const unknownKeys = Object.keys(rawParams).filter((k) => !ALLOWED_OPERATION_PARAMS.includes(k))
+    if (unknownKeys.length)
+      return fail(400, 'INVALID_OPERATION_PARAMS', '包含未授权的操作参数')
+    if ((body.operation_type === 'upgrade' || body.operation_type === 'rollback') && !rawParams.target_image)
+      return fail(400, 'TARGET_IMAGE_REQUIRED', `${body.operation_type} 必须提供固定版本镜像（target_image）`)
     // 契约 OperationCreate 仅 operation_type + params；reason 经 params 携带（审计要求）
-    const reason = (body.params?.reason as string | undefined) ?? ''
+    const reason = (rawParams.reason as string | undefined) ?? ''
     if (!reason.trim()) return fail(422, 'VALIDATION_ERROR', '操作必须填写原因（审计要求）')
     if (rt.status === 'revoked') return fail(409, 'STATE', '已注销 Runtime 不可操作')
     const idem = request.headers.get('Idempotency-Key')

@@ -107,9 +107,21 @@ async function issueToken(row: RuntimeInfo): Promise<void> {
 const confirmVisible = ref(false)
 const confirmTarget = ref<RuntimeInfo | null>(null)
 const batchMode = ref(false)
+/** BUG-R4-004：确认对话框承载的操作类型（restart / recreate），复用同一高风险确认模式 */
+const confirmOperation = ref<'restart' | 'recreate'>('restart')
 
 function askRestart(row: RuntimeInfo): void {
   batchMode.value = false
+  confirmOperation.value = 'restart'
+  confirmTarget.value = row
+  confirmVisible.value = true
+}
+
+/** BUG-R4-004：重建入口——后端 operation_service 支持 recreate（IMAGE_OPERATIONS），
+ * Node _recreate 保留数据卷、失败回滚；风险确认复用重启模式（高风险说明+必填原因+审计）。 */
+function askRecreate(row: RuntimeInfo): void {
+  batchMode.value = false
+  confirmOperation.value = 'recreate'
   confirmTarget.value = row
   confirmVisible.value = true
 }
@@ -117,12 +129,14 @@ function askRestart(row: RuntimeInfo): void {
 function askBatchRestart(): void {
   if (selection.value.length === 0) return
   batchMode.value = true
+  confirmOperation.value = 'restart'
   confirmTarget.value = selection.value[0]
   confirmVisible.value = true
 }
 
 async function onConfirm(payload: { reason: string; grace_period_seconds: number }): Promise<void> {
   const targets = batchMode.value ? selection.value : confirmTarget.value ? [confirmTarget.value] : []
+  const opType = confirmOperation.value
   try {
     let firstJobId = ''
     for (const rt of targets) {
@@ -130,7 +144,7 @@ async function onConfirm(payload: { reason: string; grace_period_seconds: number
       const op = await operationsApi.createForRuntime(
         rt.id,
         {
-          operation_type: 'restart',
+          operation_type: opType,
           params: { ...payload, require_healthy_after: true },
         },
         { idempotencyKey: newIdempotencyKey() },
@@ -138,7 +152,8 @@ async function onConfirm(payload: { reason: string; grace_period_seconds: number
       if (!firstJobId) firstJobId = op.id
     }
     confirmVisible.value = false
-    ElMessage.success(`已创建 ${targets.length} 个重启 Job，跳转跟踪`)
+    const label = opType === 'recreate' ? '重建' : '重启'
+    ElMessage.success(`已创建 ${targets.length} 个${label} Job，跳转跟踪`)
     void router.push(`/operations?job=${firstJobId}`)
   } catch (e) {
     ElMessage.error(errorMessage(e))
@@ -261,7 +276,7 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
           <el-table-column prop="created_at" label="创建时间" width="160" sortable="custom">
             <template #default="{ row }">{{ formatDateTime(row.created_at) }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="230" fixed="right">
+          <el-table-column label="操作" width="280" fixed="right">
             <template #default="{ row }">
               <el-button link type="primary" size="small" @click="router.push(`/runtimes/${row.id}`)">详情</el-button>
               <el-button
@@ -281,6 +296,16 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
                 @click="askRestart((row as RuntimeInfo))"
               >
                 重启
+              </el-button>
+              <!-- BUG-R4-004：重建入口（recreate），与重启同权限/同高风险确认模式 -->
+              <el-button
+                v-if="auth.hasPermission('runtimes:operate') && row.status !== 'revoked'"
+                link
+                type="warning"
+                size="small"
+                @click="askRecreate((row as RuntimeInfo))"
+              >
+                重建
               </el-button>
               <el-button
                 v-if="auth.hasPermission('runtimes:write')"
@@ -309,7 +334,7 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
 
     <OperationConfirmDialog
       v-model="confirmVisible"
-      operation-type="restart"
+      :operation-type="confirmOperation"
       :runtime="confirmTarget"
       :node="null"
       @confirm="onConfirm"

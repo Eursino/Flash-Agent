@@ -39,7 +39,7 @@ const impactText = computed(() => {
     case 'stop':
       return '停止后 Runtime 将不可用，直到再次启动；在途任务会失败。'
     case 'recreate':
-      return '容器重建会销毁当前容器并按期望配置重新创建，本地未持久化状态将丢失。'
+      return '容器重建会先排空在途任务，再销毁当前容器并按原配置重建（保留数据卷）；本地未持久化状态将丢失，健康检查失败时自动回滚原容器。'
     case 'upgrade':
       return '升级会拉取新镜像并重建容器，期间服务中断；失败时可能需要镜像回滚。'
     case 'rollback':
@@ -121,7 +121,9 @@ defineExpose({
           placeholder="必填：将写入审计日志"
         />
       </el-form-item>
-      <el-form-item v-if="operationType === 'restart' || operationType === 'stop'" label="优雅等待(秒)">
+      <!-- BUG-R4-004：recreate 同样有 draining 排空阶段（Node _recreate 按节点配置 drain_seconds 排空；
+           grace_period_seconds 为契约允许参数，随载荷转发 Node，白名单同源 ALLOWED_OPERATION_PARAMS） -->
+      <el-form-item v-if="operationType === 'restart' || operationType === 'stop' || operationType === 'recreate'" label="优雅等待(秒)">
         <el-input-number v-model="form.grace_period_seconds" :min="0" :max="600" />
       </el-form-item>
     </el-form>

@@ -110,18 +110,26 @@ function onTabChange(tab: string | number): void {
   }
 }
 
-// --- 重启（§6.3：确认框展示在途任务数，原因必填，二次确认） -------------------
+// --- 重启 / 重建（§6.3：确认框展示在途任务数，原因必填，二次确认） -------------
 const confirmVisible = ref(false)
+/** BUG-R4-004：确认对话框承载的操作类型（restart / recreate），复用同一高风险确认模式 */
+const confirmOperation = ref<'restart' | 'recreate'>('restart')
 
-async function onRestartConfirmed(payload: { reason: string; grace_period_seconds: number }): Promise<void> {
+function askOperation(op: 'restart' | 'recreate'): void {
+  confirmOperation.value = op
+  confirmVisible.value = true
+}
+
+async function onOperationConfirmed(payload: { reason: string; grace_period_seconds: number }): Promise<void> {
+  const opType = confirmOperation.value
   try {
     // OperationCreate{operation_type, params}（B-04：扁平字段后端不识别）
     const op = await operationsApi.createForRuntime(runtimeId.value, {
-      operation_type: 'restart',
+      operation_type: opType,
       params: { ...payload, require_healthy_after: true },
     })
     confirmVisible.value = false
-    ElMessage.success('重启任务已创建')
+    ElMessage.success(opType === 'recreate' ? '重建任务已创建' : '重启任务已创建')
     void router.push({ name: 'job-progress', params: { id: op.id } })
   } catch (e) {
     ElMessage.error(errorMessage(e))
@@ -161,9 +169,18 @@ onMounted(load)
           v-if="canOperate"
           type="danger"
           :disabled="!runtime || runtime.status === 'revoked'"
-          @click="confirmVisible = true"
+          @click="askOperation('restart')"
         >
           重启 Runtime
+        </el-button>
+        <!-- BUG-R4-004：重建入口（recreate），与重启同权限/同高风险确认模式 -->
+        <el-button
+          v-if="canOperate"
+          type="warning"
+          :disabled="!runtime || runtime.status === 'revoked'"
+          @click="askOperation('recreate')"
+        >
+          重建 Runtime
         </el-button>
       </div>
     </div>
@@ -328,10 +345,10 @@ onMounted(load)
 
     <OperationConfirmDialog
       v-model="confirmVisible"
-      operation-type="restart"
+      :operation-type="confirmOperation"
       :runtime="runtime"
       :node="null"
-      @confirm="onRestartConfirmed"
+      @confirm="onOperationConfirmed"
     />
   </div>
 </template>
