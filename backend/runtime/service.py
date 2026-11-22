@@ -45,6 +45,34 @@ RUNTIME_VERSION = "0.1.0"
 CHANNEL_CAPABILITIES = ("wecom_ws", "channels")
 
 
+def drop_trailing_duplicate_user_instruction(
+    history: list[dict[str, Any]], incoming: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """BUG-R3-001 MINOR-01：重试时同一 user 指令只能出现一次。
+
+    带 ``session_key`` 的请求会把历史与本次 user 轮拼在一起（``history + messages[-1:]``）。
+    修复失败重试路径之前，失败尝试也会把 user 轮落盘，于是重试请求的 ``messages`` 里同一
+    指令出现两次（实测 ``roles=["user","user"]``）——对带写工具的通道，这有诱导**同一轮内
+    重复工具调用**的风险（``EffectLedger`` 的幂等键 ``name:call.id`` 不跨调用去重）。
+
+    根因已在写入口修掉（失败尝试不落 user 轮）；这里保留一层**读取侧兜底**：丢弃历史末尾
+    与本次指令逐字相同的 user 轮，覆盖两类存量数据 —— 修复前写入的会话文件，以及任何
+    未来重新引入「失败也落 user 轮」的路径。只在历史末尾连续同文 user 轮时生效，
+    ``user → assistant`` 交替的正常多轮对话不受影响。
+    """
+    role = incoming.get("role")
+    content = str(incoming.get("content") or "")
+    if role != "user" or not content:
+        return history
+    trimmed = list(history)
+    while trimmed:
+        last = trimmed[-1]
+        if last.get("role") != "user" or str(last.get("content") or "") != content:
+            break
+        trimmed.pop()
+    return trimmed
+
+
 class ExecuteRequest(BaseModel):
     messages: list[dict[str, Any]] = Field(min_length=1, max_length=200)
     mode: ExecutionMode = ExecutionMode.FAST_TOOL
@@ -383,6 +411,8 @@ def create_app(
                 messages = [messages[-1]]
             else:
                 history = runtime_store.session_messages(payload.session_key)
+                # MINOR-01：重试上下文里同一指令只能出现一次（详见函数文档）
+                history = drop_trailing_duplicate_user_instruction(history, messages[-1])
                 messages = history + messages[-1:]
         # Context Budget 16K/32K（ME-006）
         window = (
@@ -470,7 +500,11 @@ def create_app(
                 runtime_store.execution_failure_streak,
                 unhealthy_code,
             )
-        if payload.session_key:
+        if payload.session_key and result.succeeded:
+            # BUG-R3-001 MINOR-01：**只有成功**才落 user 轮。失败尝试（Provider 故障等）
+            # 既没有 assistant 回复也没有业务结果，落盘只会制造「没人回答的 user 轮」，
+            # 重试时 history + messages[-1:] 会把同一指令注入两次（实测 roles=[user,user]）。
+            # 失败原因由 ApprovalStore 的 failed 标记/审计承载，会话历史只保留真实对话。
             runtime_store.append_session_turn(
                 payload.session_key,
                 [

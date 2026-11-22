@@ -40,7 +40,10 @@ from runtime.channels.wecom import (
 )
 from runtime.config_store import RuntimeStateStore
 from runtime.flash_runner import USER_MESSAGE_PROVIDER
-from runtime.service import create_app as create_runtime_app
+from runtime.service import (
+    create_app as create_runtime_app,
+    drop_trailing_duplicate_user_instruction,
+)
 
 #: R3 证据 ``b21_execute_provider_fault.txt`` 里 Runtime ``/v1/execute`` 的真实返回体
 PROVIDER_FAULT_RESULT: dict[str, Any] = {
@@ -128,6 +131,11 @@ def _outbound_sink() -> tuple[FastAPI, list[dict[str, Any]]]:
         return {"errcode": 0}
 
     return app, received
+
+
+def _request_messages(record: dict[str, Any]) -> list[dict[str, Any]]:
+    """mock-llm 记录的一次请求体里的 ``messages``（证明上下文里到底注入了什么）。"""
+    return list((record.get("body") or {}).get("messages") or [])
 
 
 # ---------------------------------------------------------------------------
@@ -312,9 +320,14 @@ async def test_end_to_end_provider_500_approval_failed_then_retry(tmp_path: Path
         assert stored is not None
         assert stored["executed"] is False and stored["claimed"] is False
         assert stored["failed"] is True
+        # MINOR-01：失败尝试**不落 user 轮** —— 失败即无 assistant 回复/无业务结果，
+        # 落盘只会造出「没人回答的 user 轮」，重试时被 history + messages[-1:] 再注入一次。
         session = store.get_session(created.session_key) or {}
-        assert [m["role"] for m in session.get("messages") or []] == ["user"], \
-            "失败时不得伪造 assistant 回复"
+        assert session.get("messages") or [] == [], \
+            f"失败尝试不得在会话里留下 user 轮：{session}"
+        assert store.session_messages(created.session_key) == []
+        assert [m["role"] for m in _request_messages(mock_llm.app.state.requests[0])] == ["user"], \
+            "单次尝试只带单份指令"
 
         # --- Provider 恢复：再次批准 → executed（只执行一次） ---
         mock_llm.app.state.scenario_override = None
@@ -328,6 +341,15 @@ async def test_end_to_end_provider_500_approval_failed_then_retry(tmp_path: Path
         assert len(mock_llm.app.state.requests) == 2, "重试路径只多了一次成功调用"
         assert stored["executed"] is True and stored["failed"] is False
 
+        # MINOR-01/02：重试请求的上下文必须只有**单份指令**（实测旧实现 roles=[user,user]）
+        retry_messages = _request_messages(mock_llm.app.state.requests[-1])
+        assert [m["role"] for m in retry_messages] == ["user"], \
+            f"重试上下文不得重复注入同一 user 指令：{retry_messages}"
+        assert [m["content"] for m in retry_messages] == ["新建一个测试任务：BUG-R3-001"]
+        session = store.get_session(created.session_key) or {}
+        assert [m["role"] for m in session.get("messages") or []] == ["user", "assistant"]
+        assert [m["content"] for m in session["messages"]].count("新建一个测试任务：BUG-R3-001") == 1
+
         replay = await manager.approve("qa-test-wecom", approval_id=approval_id,
                                        approved=True, decided_by="qa_tester")
         assert replay["result"]["status"] == "already_executed"
@@ -336,3 +358,90 @@ async def test_end_to_end_provider_500_approval_failed_then_retry(tmp_path: Path
         mock_llm.app.state.scenario_override = None
         await llm.stop()
         await sink.stop()
+
+
+# ---------------------------------------------------------------------------
+# 4. 重试上下文（MINOR-01 / MINOR-02）：同一指令只能出现一次
+# ---------------------------------------------------------------------------
+def test_retry_context_helper_keeps_normal_dialogue_intact() -> None:
+    """读取侧兜底只吃「末尾连续同文 user 轮」，正常多轮对话不得被合并。"""
+    instruction = {"role": "user", "content": "再跑一次"}
+    # 存量脏数据：失败尝试残留在末尾（可能不止一轮）
+    assert drop_trailing_duplicate_user_instruction(
+        [{"role": "user", "content": "再跑一次"}, {"role": "user", "content": "再跑一次"}],
+        instruction,
+    ) == []
+    # 正常对话：user → assistant → user（同文追问）必须保留历史
+    assert drop_trailing_duplicate_user_instruction(
+        [{"role": "user", "content": "再跑一次"},
+         {"role": "assistant", "content": "已完成"}],
+        instruction,
+    ) == [{"role": "user", "content": "再跑一次"}, {"role": "assistant", "content": "已完成"}]
+    # 不同文本的末尾 user 轮不动
+    assert drop_trailing_duplicate_user_instruction(
+        [{"role": "user", "content": "别的事"}], instruction,
+    ) == [{"role": "user", "content": "别的事"}]
+    # 非 user 入站（system/assistant）不参与去重
+    assert drop_trailing_duplicate_user_instruction(
+        [{"role": "user", "content": "hi"}], {"role": "system", "content": "hi"},
+    ) == [{"role": "user", "content": "hi"}]
+
+
+@pytest.mark.asyncio
+async def test_legacy_duplicate_user_turn_is_merged_on_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """存量会话（修复前落盘）里的重复 user 轮必须被合并，真实请求只带单份指令。
+
+    这条覆盖「读取侧兜底」：即便会话文件里已经存在同一指令的残留 user 轮，
+    ``/v1/execute`` 发给模型的 ``messages`` 也只能有一份，否则模型可能在同一轮里
+    重复调用写工具（``EffectLedger`` 的 ``name:call.id`` 不跨调用去重）。
+    """
+    import httpx
+
+    instruction = "新建一个测试任务：LEGACY-DUP"
+    monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", "test-internal-token")
+    mock_llm.app.state.requests = []
+    mock_llm.app.state.scenario_override = None
+    llm = _Server(mock_llm.app)
+    await llm.start()
+    try:
+        store = RuntimeStateStore(tmp_path / "runtime")
+        store.apply_config(
+            version_id="v-legacy-dup", version_no=1, sha256="0" * 64,
+            body={
+                "provider": {
+                    "base_url": f"http://127.0.0.1:{llm.port}/v1",
+                    "model": "mock-small",
+                    "context_window": 32768,
+                },
+                "runner": {"engine": "flash", "max_model_calls": 1, "max_tool_rounds": 0},
+            },
+            change_class="minor",
+        )
+        session_key = "channel|ZhuJun|single|legacy-dup"
+        # 模拟修复前的落盘：失败尝试把 user 轮写进了会话（两轮同文）
+        store.append_session_turn(session_key, [
+            {"role": "user", "content": instruction},
+            {"role": "user", "content": instruction},
+        ])
+        app = create_runtime_app(store=store, client=None,
+                                 state_dir=str(tmp_path / "runtime"), enable_channels=False)
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://runtime") as client:
+            response = await client.post(
+                "/v1/execute",
+                json={"messages": [{"role": "user", "content": instruction}],
+                      "session_key": session_key, "mode": "fast_tool"},
+                headers={"x-runtime-token": "test-internal-token"},
+            )
+        assert response.status_code == 200, response.text
+        assert response.json()["succeeded"] is True, response.text
+        assert len(mock_llm.app.state.requests) == 1
+        messages = _request_messages(mock_llm.app.state.requests[0])
+        assert [m["role"] for m in messages] == ["user"], \
+            f"存量重复 user 轮必须被合并：{messages}"
+        assert [m["content"] for m in messages] == [instruction]
+    finally:
+        mock_llm.app.state.scenario_override = None
+        await llm.stop()

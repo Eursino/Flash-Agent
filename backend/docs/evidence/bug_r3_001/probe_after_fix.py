@@ -173,7 +173,10 @@ async def main() -> int:
         check("出站方收到故障提示", bool(delivered) and notice in delivered[-1].get("text", ""))
         session = store.get_session(created.session_key) or {}
         roles = [m["role"] for m in session.get("messages") or []]
-        check("session 不伪造 assistant", roles == ["user"], roles)
+        # BUG-R3-001 MINOR-01（本轮修复）：失败尝试不再落 user 轮 —— 失败既无 assistant
+        # 回复也无业务结果，落盘只会在重试时让同一指令进入上下文两次。
+        check("session 不伪造 assistant", "assistant" not in roles, roles)
+        check("失败尝试不落 user 轮（MINOR-01）", roles == [], roles)
         check("故障期间模型只调用 1 次", len(mock_llm.app.state.requests) == 1,
               len(mock_llm.app.state.requests))
 
@@ -193,6 +196,17 @@ async def main() -> int:
               stored.get("executed") is True and stored.get("failed") is False)
         check("模型调用次数 1→2（只多一次）", len(mock_llm.app.state.requests) == 2,
               len(mock_llm.app.state.requests))
+        # MINOR-01/02：重试请求上下文里同一指令只能出现一次
+        retry_messages = (mock_llm.app.state.requests[-1].get("body") or {}).get("messages") or []
+        retry_roles = [m.get("role") for m in retry_messages]
+        retry_texts = [m.get("content") for m in retry_messages]
+        check("重试上下文角色序列只含单份 user", retry_roles == ["user"], retry_roles)
+        check("重试指令不重复", retry_texts.count(
+            "新建一个测试任务：BUG-R3-001") == 1, retry_texts)
+        session = store.get_session(created.session_key) or {}
+        session_roles = [m["role"] for m in session.get("messages") or []]
+        check("成功后会话为 user→assistant", session_roles == ["user", "assistant"],
+              session_roles)
 
         # --- 3. 幂等重放 ---
         replay = await manager.approve("qa-test-wecom", approval_id=approval_id,
