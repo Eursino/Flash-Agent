@@ -824,13 +824,15 @@ async def channel_send(
 # 写审批控制面（DEF-015 / WC-006）：列表 + 批准/拒绝
 # ---------------------------------------------------------------------------
 #: 决策结果 → HTTP 语义。``already_executed`` 是幂等重放（未再执行），仍返回 200，
-#: 客户端据 ``status`` 判定；``already_decided``/``in_progress`` 是冲突 → 409。
+#: 客户端据 ``status`` 判定；``already_decided``/``in_progress`` 是冲突 → 409；
+#: ``failed``（BUG-R3-001：审批通过但这次执行失败、已释放领取权可重试）→ 502。
 _APPROVE_HTTP_STATUS: dict[str, int] = {
     "executed": 200,
     "rejected": 200,
     "already_executed": 200,
     "already_decided": 409,
     "in_progress": 409,
+    "failed": 502,
 }
 
 _APPROVE_MESSAGES: dict[str, str] = {
@@ -839,12 +841,24 @@ _APPROVE_MESSAGES: dict[str, str] = {
     "already_executed": "该审批此前已执行，本次未重复执行",
     "already_decided": "该审批已被决策，本次未改变状态",
     "in_progress": "该审批正在执行中，本次未重复执行",
+    "failed": "审批已通过，但本次执行失败（可再次批准重试）",
+}
+
+#: 非 200 决策结果 → 稳定错误码（客户端按码分支，不解析文案）。
+_APPROVE_FAILURE_CODES: dict[str, str] = {
+    "already_decided": "ALREADY_DECIDED",
+    "in_progress": "APPROVAL_IN_PROGRESS",
+    # BUG-R3-001：Provider 故障等执行失败 —— 已如实置 failed 且可重试。
+    "failed": "APPROVAL_EXECUTION_FAILED",
 }
 
 #: Runtime 侧失败错误码 → HTTP 语义（``_dispatch_channel_command`` 统一抛 502）。
 _APPROVE_ERROR_STATUS: dict[str, int] = {
     "APPROVAL_NOT_FOUND": 404,
     "APPROVAL_RUNNER_UNAVAILABLE": 503,
+    # BUG-R3-001：审批已通过但执行失败（Provider 500/超时等），审批项已置 failed，
+    # 业务写未发生 —— 502 如实告知失败，客户端可再次批准重试。
+    "APPROVAL_EXECUTION_FAILED": 502,
 }
 
 
@@ -903,6 +917,8 @@ async def channel_approvals(
              responses={
                  404: {"description": "APPROVAL_NOT_FOUND（审批 id 不存在/不属于该通道）"},
                  409: {"description": "ALREADY_DECIDED / APPROVAL_IN_PROGRESS"},
+                 502: {"description": "APPROVAL_EXECUTION_FAILED（审批已通过但本次执行失败，"
+                                      "审批项已置 failed，可再次批准重试）"},
                  503: {"description": "APPROVAL_RUNNER_UNAVAILABLE / CHANNEL_RUNTIME_OFFLINE"},
              })
 async def channel_approve(
@@ -917,9 +933,11 @@ async def channel_approve(
     - ``decided_by`` 一律取**当前登录用户名**，body 里的同名参数不采信（防冒名）；
     - 执行权由 Runtime 的原子 ``claim`` 保证：并发/重复批准最多执行一次，重放返回
       ``already_executed``（200，不重复执行），已决策项返回 409 ``ALREADY_DECIDED``；
-    - 执行失败（runner 抛错 → 502 / runner 不可用 → 503）时 Runtime **立即释放领取权**
+    - 执行失败（runner 抛错 → 502 / runner 不可用 → 503 / Runtime 内部执行失败如
+      Provider 500 → 502 ``APPROVAL_EXECUTION_FAILED``）时 Runtime **立即释放领取权**
       并把该项派生状态置为 ``failed``（列表可见），修好后可**再次批准**，不会永久占着
-      claim 报 ``in_progress``；
+      claim 报 ``in_progress``；Provider 故障时返回的 ``user_message`` 会随错误信息一起
+      带给调用方，并已作为故障提示投递到会话；
     - 审批 id 不存在 → 404 ``APPROVAL_NOT_FOUND``（不泄漏其它通道的审批）。
     """
     principal.require_global(Permission.CHANNELS_WRITE)
@@ -994,6 +1012,13 @@ async def channel_approve(
                    "runtime_id": target})
     if http_status != 200:
         db.commit()
-        code = "ALREADY_DECIDED" if status_value == "already_decided" else "APPROVAL_IN_PROGRESS"
-        raise ApiError(http_status, code, body["message"], details=body)
+        code = _APPROVE_FAILURE_CODES.get(status_value, "APPROVAL_DECISION_FAILED")
+        message = body["message"]
+        if status_value == "failed":
+            # BUG-R3-001：把 Runtime 的如实故障提示（user_message）带给调用方，
+            # 运维/用户能看到「哪一步失败、能不能重试」，而不是笼统 500。
+            notice = str(outcome.get("reply") or "").strip()
+            if notice:
+                message = f"{message}：{notice}"
+        raise ApiError(http_status, code, message, details=body)
     return ok(request, body)

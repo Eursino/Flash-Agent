@@ -854,7 +854,7 @@ class ChannelApproveRequest(BaseModel):
 
 
 class ChannelApproveOut(BaseModel):
-    """审批决策结果：``status`` ∈ executed|rejected|already_executed。"""
+    """审批决策结果：``status`` ∈ executed|rejected|already_executed|failed。"""
 
     model_config = ConfigDict(extra="allow")
 
