@@ -213,6 +213,19 @@ class ConfigTemplateCreate(BaseModel):
     body: dict[str, Any]
 
 
+class ConfigTemplatePatch(BaseModel):
+    """模板部分更新（DEF-017）：只提交要改的字段，未提交的字段保持原值。
+
+    四个字段都是 ``Optional``：``null`` 与「未提交」等价（模板 body 不允许是 null，
+    所以不存在「把 body 清空」的语义）。四个字段都不产生实际变化 → ``400 EMPTY_PATCH``。
+    """
+
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    scope_type: Literal["global", "runtime_group", "runtime"] | None = None
+    scope_id: str | None = Field(default=None, max_length=64)
+    body: dict[str, Any] | None = None
+
+
 class ConfigVersionOut(BaseModel):
     id: str
     template_id: str

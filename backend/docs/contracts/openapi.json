@@ -1717,6 +1717,66 @@
         "title": "ConfigTemplateOut",
         "type": "object"
       },
+      "ConfigTemplatePatch": {
+        "description": "模板部分更新（DEF-017）：只提交要改的字段，未提交的字段保持原值。\n\n四个字段都是 ``Optional``：``null`` 与「未提交」等价（模板 body 不允许是 null，\n所以不存在「把 body 清空」的语义）。四个字段都不产生实际变化 → ``400 EMPTY_PATCH``。",
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "scope_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Id"
+          },
+          "scope_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "global",
+                  "runtime_group",
+                  "runtime"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Type"
+          }
+        },
+        "title": "ConfigTemplatePatch",
+        "type": "object"
+      },
       "ConfigVersionCreate": {
         "properties": {
           "body": {
@@ -7856,6 +7916,134 @@
           }
         },
         "summary": "创建配置模板",
+        "tags": [
+          "config"
+        ]
+      }
+    },
+    "/api/v1/config-templates/{template_id}": {
+      "delete": {
+        "description": "删除模板（DEF-017）。被 ``config_versions`` 引用 → ``409 TEMPLATE_IN_USE`` + 版本清单。\n\n引用清单与守卫同源（``config_service.template_versions``），UI 可如实显示「不可删」。",
+        "operationId": "delete_template_api_v1_config_templates__template_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "title": "Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "删除配置模板",
+        "tags": [
+          "config"
+        ]
+      },
+      "get": {
+        "description": "模板详情（含 ``body`` 与 ``scope``）。\n\n可见性口径与列表一致：先 ``configs:read``，再按模板自身 scope 做范围校验\n（列表看不到的模板，详情必然 403，不会 200 泄露内容）。",
+        "operationId": "get_template_api_v1_config_templates__template_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "title": "Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_ConfigTemplateOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "配置模板详情",
+        "tags": [
+          "config"
+        ]
+      },
+      "patch": {
+        "description": "模板部分更新（DEF-017）。权限 ``configs:write`` + 当前 scope 范围。\n\n**改 scope 需要同时持有目标 scope 的 ``configs:write``**：否则 scoped 编辑者可以把\n模板「挪进」自己无权管理的分组/运行时，等于绕过 scope 隔离（越权写入）。\n\n**被版本引用时的 scope 约束**：存在已发布版本 → ``409 TEMPLATE_SCOPE_LOCKED``\n（已下发的配置不能靠改模板归属连带改目标，须新建模板发布新版本）；\n仅 draft/validated 版本 → 允许改 scope（尚未下发，无漂移风险）。\n``name``/``scope`` 变更仍受 ``(name, scope_type, scope_id)`` 唯一约束（``409 TEMPLATE_EXISTS``）。",
+        "operationId": "patch_template_api_v1_config_templates__template_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "title": "Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigTemplatePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_ConfigTemplateOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "编辑配置模板（name/body/scope）",
         "tags": [
           "config"
         ]

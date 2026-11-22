@@ -12,6 +12,7 @@ from console.api.responses import ok, page
 from console.api.schemas import (
     ConfigTemplateCreate,
     ConfigTemplateOut,
+    ConfigTemplatePatch,
     ConfigVersionCreate,
     ConfigVersionOut,
     ConfigVersionPatch,
@@ -64,6 +65,24 @@ def _require_template_scope(db, principal, template: ConfigTemplate, permission)
     raise ApiError(400, "INVALID_SCOPE", "未知 scope_type")
 
 
+def _require_scope_write(db, principal, scope_type: str, scope_id: str) -> None:  # noqa: ANN001
+    """写作用域校验：创建与编辑（含改 scope）共用同一口径。
+
+    ``configs:write`` 的角色权限由调用方先 ``principal.require()`` 检查；这里只判范围，
+    保证「能在哪个 scope 建模板」与「能把模板挪进哪个 scope」完全一致（防越权搬移）。
+    """
+    if scope_type == "global":
+        principal.require_global(Permission.CONFIGS_WRITE)
+    elif scope_type == SCOPE_RUNTIME_GROUP:
+        principal.require_scoped(Permission.CONFIGS_WRITE, [(SCOPE_RUNTIME_GROUP, scope_id)])
+    elif scope_type == SCOPE_RUNTIME:
+        principal.require_scoped(
+            Permission.CONFIGS_WRITE, resolve_runtime_scope_chain(db, scope_id)
+        )
+    else:
+        raise ApiError(400, "INVALID_SCOPE", "未知 scope_type")
+
+
 @router.get("/config-templates", response_model=PageEnvelope[ConfigTemplateOut],
             summary="配置模板列表")
 def list_templates(
@@ -93,16 +112,7 @@ def create_template(
     payload: ConfigTemplateCreate, request: Request, db: DbSession, principal: PrincipalDep
 ):
     principal.require(Permission.CONFIGS_WRITE)
-    if payload.scope_type == "global":
-        principal.require_global(Permission.CONFIGS_WRITE)
-    elif payload.scope_type == SCOPE_RUNTIME_GROUP:
-        principal.require_scoped(
-            Permission.CONFIGS_WRITE, [(SCOPE_RUNTIME_GROUP, payload.scope_id)]
-        )
-    else:
-        principal.require_scoped(
-            Permission.CONFIGS_WRITE, resolve_runtime_scope_chain(db, payload.scope_id)
-        )
+    _require_scope_write(db, principal, payload.scope_type, payload.scope_id)
     template = config_service.create_template(
         db,
         name=payload.name,
@@ -119,6 +129,84 @@ def create_template(
                "scope_id": template.scope_id},
     )
     return ok(request, _template_dict(template))
+
+
+@router.get("/config-templates/{template_id}", response_model=DataEnvelope[ConfigTemplateOut],
+            summary="配置模板详情")
+def get_template(template_id: str, request: Request, db: DbSession, principal: PrincipalDep):
+    """模板详情（含 ``body`` 与 ``scope``）。
+
+    可见性口径与列表一致：先 ``configs:read``，再按模板自身 scope 做范围校验
+    （列表看不到的模板，详情必然 403，不会 200 泄露内容）。
+    """
+    principal.require(Permission.CONFIGS_READ)
+    template = config_service.get_template(db, template_id)
+    _require_template_scope(db, principal, template, Permission.CONFIGS_READ)
+    return ok(request, _template_dict(template))
+
+
+@router.patch("/config-templates/{template_id}", response_model=DataEnvelope[ConfigTemplateOut],
+              summary="编辑配置模板（name/body/scope）")
+def patch_template(
+    template_id: str, payload: ConfigTemplatePatch, request: Request, db: DbSession,
+    principal: PrincipalDep,
+):
+    """模板部分更新（DEF-017）。权限 ``configs:write`` + 当前 scope 范围。
+
+    **改 scope 需要同时持有目标 scope 的 ``configs:write``**：否则 scoped 编辑者可以把
+    模板「挪进」自己无权管理的分组/运行时，等于绕过 scope 隔离（越权写入）。
+
+    **被版本引用时的 scope 约束**：存在已发布版本 → ``409 TEMPLATE_SCOPE_LOCKED``
+    （已下发的配置不能靠改模板归属连带改目标，须新建模板发布新版本）；
+    仅 draft/validated 版本 → 允许改 scope（尚未下发，无漂移风险）。
+    ``name``/``scope`` 变更仍受 ``(name, scope_type, scope_id)`` 唯一约束（``409 TEMPLATE_EXISTS``）。
+    """
+    principal.require(Permission.CONFIGS_WRITE)
+    template = config_service.get_template(db, template_id)
+    _require_template_scope(db, principal, template, Permission.CONFIGS_WRITE)
+    # 目标 scope 的写权限（scope 不变的普通编辑也走同一校验，等价于复核当前范围）
+    _require_scope_write(
+        db, principal,
+        payload.scope_type or template.scope_type,
+        payload.scope_id if payload.scope_id is not None else template.scope_id,
+    )
+    before = config_service.template_snapshot(template)
+    updated, changed = config_service.update_template(
+        db,
+        template_id=template_id,
+        name=payload.name,
+        scope_type=payload.scope_type,
+        scope_id=payload.scope_id,
+        body=payload.body,
+    )
+    if changed:
+        record_audit(
+            db, action="config.template.update", target_type="config_template",
+            target_id=template_id, outcome="success", actor_id=principal.user_id,
+            request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+            before=before, after=config_service.template_snapshot(updated),
+            detail={"changed_fields": changed},
+        )
+    return ok(request, _template_dict(updated))
+
+
+@router.delete("/config-templates/{template_id}", status_code=204, summary="删除配置模板")
+def delete_template(template_id: str, request: Request, db: DbSession, principal: PrincipalDep):
+    """删除模板（DEF-017）。被 ``config_versions`` 引用 → ``409 TEMPLATE_IN_USE`` + 版本清单。
+
+    引用清单与守卫同源（``config_service.template_versions``），UI 可如实显示「不可删」。
+    """
+    principal.require(Permission.CONFIGS_WRITE)
+    template = config_service.get_template(db, template_id)
+    _require_template_scope(db, principal, template, Permission.CONFIGS_WRITE)
+    before = config_service.template_snapshot(template)
+    config_service.delete_template(db, template_id)
+    record_audit(
+        db, action="config.template.delete", target_type="config_template",
+        target_id=template_id, outcome="success", actor_id=principal.user_id,
+        request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        before=before,
+    )
 
 
 @router.get("/config-versions", response_model=PageEnvelope[ConfigVersionOut],

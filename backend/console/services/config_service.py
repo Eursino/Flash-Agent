@@ -116,15 +116,7 @@ def create_template(
         raise ApiError(400, "INVALID_SCOPE", "scope_type 非法")
     if scope_type != "global" and not scope_id:
         raise ApiError(400, "INVALID_SCOPE", "非全局模板必须指定 scope_id")
-    duplicate = db.scalar(
-        select(ConfigTemplate).where(
-            ConfigTemplate.name == name,
-            ConfigTemplate.scope_type == scope_type,
-            ConfigTemplate.scope_id == scope_id,
-        )
-    )
-    if duplicate is not None:
-        raise ApiError(409, "TEMPLATE_EXISTS", "同名同范围的模板已存在")
+    _assert_name_scope_free(db, name=name, scope_type=scope_type, scope_id=scope_id)
     now = utc_now()
     template = ConfigTemplate(
         id=str(uuid.uuid4()),
@@ -140,6 +132,178 @@ def create_template(
     db.add(template)
     db.flush()
     return template
+
+
+def _assert_name_scope_free(
+    db: Session,
+    *,
+    name: str,
+    scope_type: str,
+    scope_id: str,
+    exclude_id: str | None = None,
+) -> None:
+    """``(name, scope_type, scope_id)`` 唯一（与 DB 唯一约束同口径；编辑时排除自身）。"""
+    query = select(ConfigTemplate.id).where(
+        ConfigTemplate.name == name,
+        ConfigTemplate.scope_type == scope_type,
+        ConfigTemplate.scope_id == scope_id,
+    )
+    if exclude_id is not None:
+        query = query.where(ConfigTemplate.id != exclude_id)
+    if db.scalar(query) is not None:
+        raise ApiError(409, "TEMPLATE_EXISTS", "同名同范围的模板已存在")
+
+
+def get_template(db: Session, template_id: str) -> ConfigTemplate:
+    template = db.get(ConfigTemplate, template_id)
+    if template is None:
+        raise ApiError(404, "TEMPLATE_NOT_FOUND", "配置模板不存在")
+    return template
+
+
+def template_versions(db: Session, template_id: str) -> list[ConfigVersion]:
+    """模板下的全部版本（按 ``version_no`` 升序）—— 删除守卫与 scope 锁定共用。"""
+    return list(
+        db.scalars(
+            select(ConfigVersion)
+            .where(ConfigVersion.template_id == template_id)
+            .order_by(ConfigVersion.version_no)
+        ).all()
+    )
+
+
+def template_snapshot(template: ConfigTemplate) -> dict[str, Any]:
+    """审计用摘要：不含 body 明文，只留 sha256（审计表只存摘要哈希）。"""
+    return {
+        "name": template.name,
+        "scope_type": template.scope_type,
+        "scope_id": template.scope_id,
+        "body_sha256": hashlib.sha256(template.body_json.encode("utf-8")).hexdigest(),
+    }
+
+
+def update_template(
+    db: Session,
+    *,
+    template_id: str,
+    name: str | None = None,
+    scope_type: str | None = None,
+    scope_id: str | None = None,
+    body: dict[str, Any] | None = None,
+) -> tuple[ConfigTemplate, list[str]]:
+    """模板部分更新（DEF-017）。返回 ``(模板, 实际变更的字段名列表)``。
+
+    **scope 变更约束策略（本接口的权威口径，已文档化在修复日志与路由 docstring）**：
+
+    - 模板只要存在**已发布**版本（``status='published'``），就**禁止**改 scope
+      （``409 TEMPLATE_SCOPE_LOCKED`` + 已发布版本清单）。原因：已发布版本已被
+      ``publish_version()`` 解析到具体 Runtime 集合并下发，改模板 scope 会让「已下发内容」
+      与「模板声明的归属」永久错位；正确的做法是新建一个目标 scope 的模板并发布新版本。
+    - 只有 ``draft`` / ``validated``（尚未发布、未离开 Console）的版本时，**允许**改 scope：
+      草稿尚未下发，模板归属就是它们的归属，改 scope 不会让任何设备上的存量配置漂移。
+    - ``global`` 模板的 ``scope_id`` 恒为空；非 global 必须带 ``scope_id``。
+    - 改 name 或 scope 会重新做 ``(name, scope_type, scope_id)`` 唯一校验（``409 TEMPLATE_EXISTS``）。
+
+    幂等语义：字段「未提交」（``None``）保持原值；字段提交了但与现值相同 → 视为成功空操作
+    （返回 200、``changed_fields=[]``），不写 ``updated_at``。四个字段全未提交 → ``400 EMPTY_PATCH``。
+    """
+    if name is None and scope_type is None and scope_id is None and body is None:
+        raise ApiError(
+            400, "EMPTY_PATCH", "PATCH 至少要包含 name / scope_type / scope_id / body 之一"
+        )
+    template = get_template(db, template_id)
+    new_name = template.name if name is None else name
+    new_scope_type = template.scope_type if scope_type is None else scope_type
+    new_scope_id = template.scope_id if scope_id is None else scope_id
+    if new_scope_type not in VALID_SCOPE_TYPES:
+        raise ApiError(400, "INVALID_SCOPE", "scope_type 非法")
+    if new_scope_type == "global":
+        if new_scope_id.strip():
+            raise ApiError(400, "INVALID_SCOPE", "全局模板的 scope_id 必须为空")
+        if scope_type is not None:
+            # 显式声明为 global ⇒ scope_id 归一为空（老数据里可能残留无关值）
+            new_scope_id = ""
+    elif not new_scope_id.strip():
+        raise ApiError(400, "INVALID_SCOPE", "非全局模板必须指定 scope_id")
+
+    scope_changed = (new_scope_type, new_scope_id) != (template.scope_type, template.scope_id)
+    if scope_changed:
+        published = [v for v in template_versions(db, template_id) if v.status == "published"]
+        if published:
+            raise ApiError(
+                409,
+                "TEMPLATE_SCOPE_LOCKED",
+                "模板已有已发布版本，不能改作用域；请新建目标作用域的模板并发布新版本",
+                details={
+                    "template_id": template_id,
+                    "current_scope": {
+                        "scope_type": template.scope_type, "scope_id": template.scope_id,
+                    },
+                    "requested_scope": {"scope_type": new_scope_type, "scope_id": new_scope_id},
+                    "published_versions": [
+                        {"version_id": v.id, "version_no": v.version_no, "status": v.status}
+                        for v in published
+                    ],
+                    "published_versions_count": len(published),
+                },
+            )
+    if new_name != template.name or scope_changed:
+        _assert_name_scope_free(
+            db,
+            name=new_name,
+            scope_type=new_scope_type,
+            scope_id=new_scope_id,
+            exclude_id=template.id,
+        )
+
+    changed: list[str] = []
+    if new_name != template.name:
+        template.name = new_name
+        changed.append("name")
+    if scope_changed:
+        template.scope_type = new_scope_type
+        template.scope_id = new_scope_id
+        changed.append("scope")
+    if body is not None:
+        canonical = canonical_json(body)
+        if canonical != template.body_json:
+            template.body_json = canonical
+            template.schema_version = CONFIG_SCHEMA_VERSION
+            changed.append("body")
+    if changed:
+        template.updated_at = utc_now()
+        db.add(template)
+        db.flush()
+    return template, changed
+
+
+def delete_template(db: Session, template_id: str) -> dict[str, Any]:
+    """删除模板（DEF-017）。被 ``config_versions`` 引用时 ``409 TEMPLATE_IN_USE`` + 引用清单。
+
+    引用清单与守卫**同源**（同一个 ``template_versions()``），UI 据此显示「不可删」
+    与明细，不会出现「列表说可删、删除却 409」的分歧。
+    """
+    template = get_template(db, template_id)
+    versions = template_versions(db, template_id)
+    if versions:
+        raise ApiError(
+            409,
+            "TEMPLATE_IN_USE",
+            "模板仍被配置版本引用，不能删除（版本是配置审计链，不允许删除）；"
+            "如需停用请改用其他模板并停止发布",
+            details={
+                "template_id": template_id,
+                "versions": [
+                    {"version_id": v.id, "version_no": v.version_no, "status": v.status}
+                    for v in versions
+                ],
+                "versions_count": len(versions),
+            },
+        )
+    snapshot = template_snapshot(template)
+    db.delete(template)
+    db.flush()
+    return snapshot
 
 
 def create_version(
