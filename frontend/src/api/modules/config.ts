@@ -1,8 +1,9 @@
 /** 配置中心 API（§7.3）—— 路径修正：validate/publish 为斜杠（B-05）；
  * 2026-11-19 契约新增 PATCH /config-versions/{id}（If-Match 乐观锁，缺失 428/不匹配 409）。
+ * DEF-017（2026-11-22）：模板 GET/PATCH/DELETE /config-templates/{id} 后端已补齐 → 解除降级。
  * 后端仍无 GET/DELETE /config-versions/{id}、无 :preview、无 /runner-policy（显式降级）。
  * 下发/回滚经 /runtimes/{id}/config:apply|:rollback（强制 Idempotency-Key）。 */
-import { apiGet, apiList, apiListAll, apiPatch, apiPost, CapabilityUnavailableError } from '../client'
+import { apiDelete, apiGet, apiList, apiListAll, apiPatch, apiPost, CapabilityUnavailableError } from '../client'
 import type {
   ConfigApplyRequest,
   ConfigApplyResult,
@@ -10,8 +11,10 @@ import type {
   ConfigRollbackResult,
   ConfigTemplate,
   ConfigVersion,
+  CreateConfigTemplateRequest,
   CreateConfigVersionRequest,
   PageQuery,
+  PatchConfigTemplateRequest,
   PatchConfigVersionRequest,
   PublishResult,
   RuntimeConfigDiff,
@@ -23,11 +26,17 @@ export const configApi = {
   templates: {
     list: (query: PageQuery & { scope_type?: string } = {}) =>
       apiList<ConfigTemplate>('/config-templates', { ...query }),
-    create: (body: Record<string, unknown>) => apiPost<ConfigTemplate>('/config-templates', body),
-    /** [NOT_IMPLEMENTED] 后端无 GET /config-templates/{id} —— 显式降级 */
-    get: async (_id: string): Promise<never> => {
-      throw new CapabilityUnavailableError('模板详情 GET /config-templates/{id}')
-    },
+    create: (body: CreateConfigTemplateRequest) => apiPost<ConfigTemplate>('/config-templates', body),
+    /** DEF-017：模板详情（含 body/scope）；404 TEMPLATE_NOT_FOUND / 403 FORBIDDEN（scope 过滤） */
+    get: (id: string) => apiGet<ConfigTemplate>(`/config-templates/${id}`),
+    /** DEF-017：模板部分更新（只提交变更字段）。
+     * 400 EMPTY_PATCH / INVALID_SCOPE；409 TEMPLATE_EXISTS / TEMPLATE_SCOPE_LOCKED（details 含已发布版本清单）；
+     * 同值提交 → 200 空操作（不写 updated_at、不审计）。 */
+    update: (id: string, body: PatchConfigTemplateRequest) =>
+      apiPatch<ConfigTemplate>(`/config-templates/${id}`, body),
+    /** DEF-017：删除模板。被任意 config_versions 引用 → 409 TEMPLATE_IN_USE
+     * （details.versions 为引用清单；版本是审计链，不可删除）。成功 204。 */
+    remove: (id: string) => apiDelete<void>(`/config-templates/${id}`),
   },
   versions: {
     list: (query: PageQuery & { template_id?: string } = {}) =>

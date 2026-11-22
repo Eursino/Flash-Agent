@@ -413,6 +413,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/config-templates/{template_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 配置模板详情
+         * @description 模板详情（含 ``body`` 与 ``scope``）。
+         *
+         *     可见性口径与列表一致：先 ``configs:read``，再按模板自身 scope 做范围校验
+         *     （列表看不到的模板，详情必然 403，不会 200 泄露内容）。
+         */
+        get: operations["get_template_api_v1_config_templates__template_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * 删除配置模板
+         * @description 删除模板（DEF-017）。被 ``config_versions`` 引用 → ``409 TEMPLATE_IN_USE`` + 版本清单。
+         *
+         *     引用清单与守卫同源（``config_service.template_versions``），UI 可如实显示「不可删」。
+         */
+        delete: operations["delete_template_api_v1_config_templates__template_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * 编辑配置模板（name/body/scope）
+         * @description 模板部分更新（DEF-017）。权限 ``configs:write`` + 当前 scope 范围。
+         *
+         *     **改 scope 需要同时持有目标 scope 的 ``configs:write``**：否则 scoped 编辑者可以把
+         *     模板「挪进」自己无权管理的分组/运行时，等于绕过 scope 隔离（越权写入）。
+         *
+         *     **被版本引用时的 scope 约束**：存在已发布版本 → ``409 TEMPLATE_SCOPE_LOCKED``
+         *     （已下发的配置不能靠改模板归属连带改目标，须新建模板发布新版本）；
+         *     仅 draft/validated 版本 → 允许改 scope（尚未下发，无漂移风险）。
+         *     ``name``/``scope`` 变更仍受 ``(name, scope_type, scope_id)`` 唯一约束（``409 TEMPLATE_EXISTS``）。
+         */
+        patch: operations["patch_template_api_v1_config_templates__template_id__patch"];
+        trace?: never;
+    };
     "/api/v1/config-versions": {
         parameters: {
             query?: never;
@@ -2113,6 +2154,25 @@ export interface components {
             scope_type: string;
             /** Updated At */
             updated_at: string;
+        };
+        /**
+         * ConfigTemplatePatch
+         * @description 模板部分更新（DEF-017）：只提交要改的字段，未提交的字段保持原值。
+         *
+         *     四个字段都是 ``Optional``：``null`` 与「未提交」等价（模板 body 不允许是 null，
+         *     所以不存在「把 body 清空」的语义）。四个字段都不产生实际变化 → ``400 EMPTY_PATCH``。
+         */
+        ConfigTemplatePatch: {
+            /** Body */
+            body?: {
+                [key: string]: unknown;
+            } | null;
+            /** Name */
+            name?: string | null;
+            /** Scope Id */
+            scope_id?: string | null;
+            /** Scope Type */
+            scope_type?: ("global" | "runtime_group" | "runtime") | null;
         };
         /** ConfigVersionCreate */
         ConfigVersionCreate: {
@@ -4547,6 +4607,101 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_ConfigTemplateOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_template_api_v1_config_templates__template_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_ConfigTemplateOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_template_api_v1_config_templates__template_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    patch_template_api_v1_config_templates__template_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfigTemplatePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

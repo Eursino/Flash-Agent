@@ -365,44 +365,82 @@ export type SecretReferrers = S['SecretReferrersOut']
 // ---------------------------------------------------------------------------
 
 export type ConfigScopeType = 'global' | 'runtime_group' | 'runtime'
-/** 后端状态机：draft → validated → published（publish 前必须 validate） */
-export type ConfigVersionStatus = 'draft' | 'validated' | 'published'
-export type ApplyStatus = 'not_applied' | 'applying' | 'applied' | 'failed' | ''
+/** 后端状态机：draft → validated → published（publish 前必须 validate）；
+ * retired 为 ConfigVersion.status CHECK 约束内的保留态（version_lifecycle 可返回） */
+export type ConfigVersionStatus = 'draft' | 'validated' | 'published' | 'retired'
+/** 后端 ConfigVersion.apply_status CHECK：''|applying|applied|failed|rolled_back（无 not_applied） */
+export type ApplyStatus = '' | 'applying' | 'applied' | 'failed' | 'rolled_back'
 export type RunnerMode = 'direct' | 'fast_tool' | 'complex'
 export type ChangeType = 'hot_reload' | 'component_restart' | 'container_recreate'
 export type ReconcileStatus = 'in_sync' | 'pending' | 'applying' | 'drift' | 'failed' | 'unknown'
 export type DeploymentStrategy = 'rolling' | 'immediate'
 
 /**
- * [FE] 配置快照 body（镜像 shared/protocols/config_schema.py RUNTIME_CONFIG_SCHEMA）。
- * schema_version 为字符串常量 "1.0"；runner/provider/tools 为约定段，
- * 其余段以索引签名透传（后端 dict[str,Any] 存储 + jsonschema 校验）。
+ * [FE] 配置快照 body（逐键镜像 shared/protocols/config_schema.py RUNTIME_CONFIG_SCHEMA，
+ * additionalProperties:false —— 后端 jsonschema 拒绝未知顶层键）。
+ * schema_version 为字符串常量 "1.0"；合法顶层键仅 schema_version/runner/provider/tools/channels。
+ * channels 由后端按 Runtime 归属自动下发（effective_config_detail 用资源表覆盖/剔除模板 channels），无需手填。
+ * session/memory 为历史遗留键（MemorySessionView 在用）：不在后端 schema 内，validate 会被拒绝，
+ * 保留类型仅为兼容既有视图编译；配置中心 UI 不引导写入。
  */
 export interface ConfigBody {
   schema_version: string
-  /** §6 约定段（后端 dict[str,Any] + jsonschema 校验；此处为 FE 表单模型的类型化约定键） */
-  session?: {
-    history_max_turns?: number
-    compression_threshold_tokens?: number
-    isolation?: 'per_user_conversation' | 'per_conversation' | 'per_user'
-    new_command_enabled?: boolean
+  /** Runner 执行策略：engine(flash|native) / mode / 预算上限 / finalize_on_exhaustion / timeout_seconds */
+  runner?: {
+    engine?: 'flash' | 'native'
+    mode?: 'direct' | 'fast_tool' | 'complex'
+    max_model_calls?: number
+    max_tool_rounds?: number
+    max_recovery_calls?: number
+    finalize_on_exhaustion?: boolean
+    timeout_seconds?: number
     [key: string]: unknown
   }
-  memory?: {
-    workspace_enabled?: boolean
-    shared_enabled?: boolean
-    shared_top_k?: number
-    shared_ttl_days?: number
+  /** Provider 连接：base_url/model 必填（有效配置层）；api_key_ref 密钥引用 ID（string，不接受 null）；
+   * temperature 0~2；max_tokens 1~32768；enable_thinking bool；reasoning_effort none|low|medium|high；
+   * vendor 枚举；context_window 1024~1048576；stream bool；extra_params 对象。
+   * preset_ref 不是合法键（DEF-017 核实，additionalProperties:false 会拒绝）。 */
+  provider?: {
+    base_url?: string
+    model?: string
+    api_key_ref?: string
+    temperature?: number
+    max_tokens?: number
+    enable_thinking?: boolean
+    reasoning_effort?: 'none' | 'low' | 'medium' | 'high'
+    vendor?: 'llama_cpp' | 'vllm' | 'strata' | 'openai_compatible' | 'generic'
+    context_window?: number
+    stream?: boolean
+    extra_params?: Record<string, unknown>
     [key: string]: unknown
   }
-  provider?: { preset_ref?: string; [key: string]: unknown }
-  runner?: Record<string, unknown>
-  tools?: Record<string, unknown>
+  /** 工具白/黑名单（各 ≤64 项）与单请求工具上限 0~32 */
+  tools?: {
+    allowed?: string[]
+    denied?: string[]
+    max_tools_per_request?: number
+    [key: string]: unknown
+  }
+  /** 通道段：数组（≤16 项）。后端按 Runtime 归属自动下发，模板手填会被资源表覆盖/剔除 */
+  channels?: Array<Record<string, unknown>>
+  /** @deprecated 遗留键：不在后端 RUNTIME_CONFIG_SCHEMA 内（validate 会拒绝） */
+  session?: Record<string, unknown>
+  /** @deprecated 遗留键：不在后端 RUNTIME_CONFIG_SCHEMA 内（validate 会拒绝） */
+  memory?: Record<string, unknown>
   [key: string]: unknown
 }
 
 /** [WIRE] 配置模板（ConfigTemplateOut）：schema_version 为字符串（后端 str） */
 export type ConfigTemplate = Omit<S['ConfigTemplateOut'], 'body'> & { body: ConfigBody }
+
+/** [WIRE] 创建模板（ConfigTemplateCreate，DEF-017）：scope_id 默认 ""（global 必须为空） */
+export type CreateConfigTemplateRequest = Omit<S['ConfigTemplateCreate'], 'body'> & { body: ConfigBody }
+
+/** [WIRE] 模板部分更新（ConfigTemplatePatch，DEF-017）：null ≡ 未提交；
+ * 四字段全空 → 400 EMPTY_PATCH；已发布版本存在时改 scope → 409 TEMPLATE_SCOPE_LOCKED */
+export type PatchConfigTemplateRequest = Omit<S['ConfigTemplatePatch'], 'body'> & {
+  body?: ConfigBody | null
+}
 
 /**
  * [WIRE] 配置版本（ConfigVersionOut）。
