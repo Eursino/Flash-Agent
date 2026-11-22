@@ -563,13 +563,16 @@ export const secrets: SecretMeta[] = [
   { id: 'sec-provider', name: 'provider-api-key', configured: true, fingerprint: 'sha256:9f2c…mock', algorithm: 'AES-256-GCM', key_version: 3, rotated_at: hoursAgo(24 * 3), value: null, created_at: hoursAgo(24 * 20), updated_at: hoursAgo(24 * 3) },
   { id: 'sec-wecom', name: 'wecom-bot-secret', configured: true, fingerprint: 'sha256:a11b…mock', algorithm: 'AES-256-GCM', key_version: 1, rotated_at: null, value: null, created_at: hoursAgo(24 * 10), updated_at: hoursAgo(24 * 10) },
   { id: 'sec-mcp', name: 'mcp-crm-token', configured: true, fingerprint: 'sha256:b22c…mock', algorithm: 'AES-256-GCM', key_version: 1, rotated_at: null, value: null, created_at: hoursAgo(24 * 9), updated_at: hoursAgo(24 * 9) },
+  // DEF-016：无任何引用的密钥（显式绑定与配置引用皆空 → 「无引用，可安全删除」分支）
+  { id: 'sec-unused', name: 'unused-demo-secret', configured: true, fingerprint: 'sha256:c33d…mock', algorithm: 'AES-256-GCM', key_version: 1, rotated_at: null, value: null, created_at: hoursAgo(24 * 2), updated_at: hoursAgo(24 * 2) },
 ]
 
-/** Secret 绑定关系（SecretBindingOut；独立于 SecretOut，经 /secrets/{id}/bindings 返回） */
+/** Secret 绑定关系（SecretBindingOut；独立于 SecretOut，经 /secret-bindings 返回）。
+ * DEF-016：sec-wecom 刻意**无**显式绑定——chan-wecom 仅经 secret_ref_id 配置引用它，
+ * 镜像人类实测场景（真实库中企微 bot 密钥无 SecretBinding 行，旧 UI 误报「无绑定，可安全删除」）。 */
 export const secretBindings: SecretBinding[] = [
   { id: 'bind-1', secret_id: 'sec-provider', resource_type: 'provider', resource_id: 'prov-mock-qwen', purpose: 'api_key', created_at: hoursAgo(24 * 10) },
   { id: 'bind-2', secret_id: 'sec-provider', resource_type: 'provider', resource_id: 'prov-mock-gpt', purpose: 'api_key', created_at: hoursAgo(24 * 9) },
-  { id: 'bind-3', secret_id: 'sec-wecom', resource_type: 'channel', resource_id: 'chan-wecom', purpose: 'bot_secret', created_at: hoursAgo(24 * 10) },
   { id: 'bind-4', secret_id: 'sec-mcp', resource_type: 'mcp', resource_id: 'mcp-crm', purpose: 'bearer_token', created_at: hoursAgo(24 * 9) },
 ]
 

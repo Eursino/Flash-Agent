@@ -28,6 +28,7 @@ import type {
   ProviderDiscoverModelsInput,
   ProviderPresetInput,
   RotateSecretRequest,
+  SecretReferrer,
 } from '@/api/types'
 import {
   LIMITS,
@@ -84,6 +85,35 @@ const MOCK_DISCOVERED_MODELS: DiscoveredModel[] = [
 /** 配置 body 为自由 dict（仅 runner/provider/tools 为约定段），引用检查以序列化包含判断（mock 启发式）。 */
 function bodyReferences(body: ConfigBody, id: string): boolean {
   return JSON.stringify(body).includes(id)
+}
+
+// --- DEF-016：密钥配置引用（镜像后端 secret_service.secret_referrers / list_referrers） ---
+/** 镜像后端 _REFERRER_TYPE_ORDER：provider → mcp → channel */
+const REFERRER_TYPE_ORDER: Record<string, number> = { provider: 0, mcp: 1, channel: 2 }
+
+/**
+ * 镜像后端 secret_referrers()：扫描 Provider/MCP/Channel 的 secret_ref_id 直接引用。
+ * GET /secrets/{id}/referrers 与 DELETE 守卫**共用此函数**（后端同源设计），
+ * 保证「页面展示的引用」与「409 拒绝删除的依据」逐条一致。
+ * 排序镜像 list_referrers()：(类型序, name, resource_id) 升序。
+ */
+function computeSecretReferrers(secretId: string): SecretReferrer[] {
+  const refs: SecretReferrer[] = [
+    ...providers.filter((r) => r.secret_ref_id === secretId)
+      .map((r) => ({ resource_type: 'provider' as const, resource_id: r.id, name: r.name })),
+    ...mcpServers.filter((r) => r.secret_ref_id === secretId)
+      .map((r) => ({ resource_type: 'mcp' as const, resource_id: r.id, name: r.name })),
+    ...channels.filter((r) => r.secret_ref_id === secretId)
+      .map((r) => ({ resource_type: 'channel' as const, resource_id: r.id, name: r.name })),
+  ]
+  return refs.sort((a, b) => {
+    const ta = REFERRER_TYPE_ORDER[a.resource_type] ?? 99
+    const tb = REFERRER_TYPE_ORDER[b.resource_type] ?? 99
+    if (ta !== tb) return ta - tb
+    if (a.name !== b.name) return a.name < b.name ? -1 : 1
+    if (a.resource_id !== b.resource_id) return a.resource_id < b.resource_id ? -1 : 1
+    return 0
+  })
 }
 
 // --- B-11/N-M2：artifact 校验镜像后端 resource_service（ME-003 防目录穿越） ------
@@ -1325,7 +1355,7 @@ export const resourceHandlers = [
   })),
 
   // --- Secrets（值只写不读回，B-06） ---------------------------------------------------
-  http.get(`${API}/secrets`, guarded('configs:read', async ({ requestId }, { request }) => {
+  http.get(`${API}/secrets`, guarded('secrets:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     const page = paginate(secrets, url, { sortFields: { name: (s) => s.name }, defaultSort: 'name' })
     return okPage(page, requestId)
@@ -1391,12 +1421,26 @@ export const resourceHandlers = [
     return ok({ rekeyed: secrets.length }, ctx.requestId)
   })),
 
-  http.delete(`${API}/secrets/:id`, guarded('secrets:read', async (ctx, { params }) => {
+  // DEF-016：配置引用查询（与删除守卫同源 computeSecretReferrers；权限 secrets:read）
+  http.get(`${API}/secrets/:id/referrers`, guarded('secrets:read', async (ctx, { params }) => {
+    const s = secrets.find((x) => x.id === params.id)
+    if (!s) return fail(404, 'SECRET_NOT_FOUND', '密钥不存在')
+    const references = computeSecretReferrers(s.id)
+    return ok({ secret_id: s.id, references, references_count: references.length }, ctx.requestId)
+  })),
+
+  // DEF-016：删除守卫逐字镜像后端 delete_secret()——先显式绑定、后配置引用，
+  // 409 码 SECRET_IN_USE（旧 mock 误用 IN_USE/NOT_FOUND，真实后端从不返回这两个码）
+  http.delete(`${API}/secrets/:id`, guarded('secrets:write', async (ctx, { params }) => {
     const idx = secrets.findIndex((x) => x.id === params.id)
-    if (idx < 0) return fail(404, 'NOT_FOUND', 'Secret 不存在')
+    if (idx < 0) return fail(404, 'SECRET_NOT_FOUND', '密钥不存在')
     const s = secrets[idx]
-    if (secretBindings.some((b) => b.secret_id === s.id))
-      return fail(409, 'IN_USE', 'Secret 仍有绑定资源，不可删除')
+    const bindings = secretBindings.filter((b) => b.secret_id === s.id)
+    if (bindings.length > 0)
+      return fail(409, 'SECRET_IN_USE', '密钥仍被资源绑定，先解除绑定再删除', { bindings: bindings.length })
+    const refs = computeSecretReferrers(s.id)
+    if (refs.length > 0)
+      return fail(409, 'SECRET_IN_USE', '密钥仍被 Provider / MCP / 通道引用，先解除引用再删除', { references: refs, references_count: refs.length })
     secrets.splice(idx, 1)
     auditSuccess(ctx, 'secret.delete', 'secret', s.id, {}, s.name)
     return ok({ ok: true }, ctx.requestId)

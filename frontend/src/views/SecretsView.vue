@@ -5,6 +5,9 @@
  *  - SecretCreate/SecretRotate 请求字段为 value（非 secret_value）；
  *  - SecretOut 无 masked_value/bindings：值列固定掩码展示（明文仅 :reveal 响应携带，本页不揭示）；
  *    绑定引用来自独立端点 GET /secret-bindings（按 secret_id 分组），无 resource_name → 展示 resource_id。
+ * DEF-016：展开行同时展示显式绑定（SecretBinding）与配置引用（GET /secrets/{id}/referrers，
+ *  Provider/MCP/Channel 经 secret_ref_id 引用，与后端删除守卫 409 同源）；
+ *  两来源皆空才显示「无引用，可安全删除」；任一查询失败 fail-closed 显示「未知」，绝不宣称可安全删除。
  */
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -16,7 +19,7 @@ import { formatDateTime } from '@/utils/format'
 import { validateSecretName, validateSecretValue } from '@/utils/validation'
 import PageState from '@/components/PageState.vue'
 import SecretValueInput from '@/components/SecretValueInput.vue'
-import type { Page, SecretBinding, SecretMeta } from '@/api/types'
+import type { Page, SecretBinding, SecretMeta, SecretReferrer, SecretReferrers } from '@/api/types'
 
 const auth = useAuthStore()
 const canManage = auth.hasPermission('secrets:read')
@@ -43,6 +46,8 @@ const pageSize = ref(20)
 
 /** 绑定引用独立端点（SecretOut 无 bindings 字段，B-06） */
 const bindings = ref<SecretBinding[]>([])
+// DEF-016 fail-closed：绑定查询失败必须可见，不得以空数组冒充「无绑定」
+const bindingsError = ref<string | null>(null)
 const bindingsBySecret = computed(() => {
   const map = new Map<string, SecretBinding[]>()
   for (const b of bindings.value) {
@@ -59,15 +64,78 @@ function bindingsOf(row: SecretMeta): SecretBinding[] {
 async function loadBindings(): Promise<void> {
   try {
     bindings.value = await secretsApi.bindings.listAll()
-  } catch {
-    /* 引用数据失败不阻塞列表 */
+    bindingsError.value = null
+  } catch (e) {
+    bindings.value = []
+    bindingsError.value = errorMessage(e)
   }
 }
 
-onMounted(async () => {
+// --- DEF-016：配置引用（GET /secrets/{id}/referrers，与删除守卫同源） ----------------
+const referrersMap = ref(new Map<string, SecretReferrers>())
+const referrersFailed = ref(new Set<string>())
+const refsLoading = ref(false)
+
+/** 逐密钥查询配置引用；单个失败不拖垮整页，但该密钥标记「引用未知」，禁止宣称可安全删除 */
+async function loadReferrers(rows: SecretMeta[]): Promise<void> {
+  refsLoading.value = true
+  const results = await Promise.allSettled(rows.map((r) => secretsApi.referrers(r.id)))
+  const map = new Map<string, SecretReferrers>()
+  const failed = new Set<string>()
+  results.forEach((res, i) => {
+    if (res.status === 'fulfilled') map.set(rows[i].id, res.value)
+    else failed.add(rows[i].id)
+  })
+  referrersMap.value = map
+  referrersFailed.value = failed
+  refsLoading.value = false
+}
+
+/** 列表刷新后同步刷新两类引用数据（挂载/重试/翻页/创建/删除后调用） */
+async function reloadAll(): Promise<void> {
   await list.reload()
-  await loadBindings()
-})
+  await Promise.all([loadBindings(), loadReferrers(list.data.value?.items ?? [])])
+}
+
+async function changePage(): Promise<void> {
+  await list.reload()
+  await loadReferrers(list.data.value?.items ?? [])
+}
+
+function referrersOf(row: SecretMeta): SecretReferrers | undefined {
+  return referrersMap.value.get(row.id)
+}
+
+function refsListOf(row: SecretMeta): SecretReferrer[] {
+  return referrersMap.value.get(row.id)?.references ?? []
+}
+
+function refsCountLabel(row: SecretMeta): string {
+  const r = referrersMap.value.get(row.id)
+  if (r) return String(r.references_count)
+  return refsLoading.value ? '…' : '?'
+}
+
+/** 引用总数 = 显式绑定 + 配置引用；null = 无法确认（加载中/任一来源查询失败） */
+function totalRefCount(row: SecretMeta): number | null {
+  if (bindingsError.value || refsLoading.value || referrersFailed.value.has(row.id)) return null
+  const refs = referrersMap.value.get(row.id)
+  if (!refs) return null
+  return bindingsOf(row).length + refs.references_count
+}
+
+/** 仅当两个来源都成功返回且皆空，才允许显示「无引用，可安全删除」 */
+function canSafelyDelete(row: SecretMeta): boolean {
+  return totalRefCount(row) === 0
+}
+
+function rowRefsError(row: SecretMeta): string | null {
+  if (bindingsError.value) return `绑定查询失败：${bindingsError.value}`
+  if (referrersFailed.value.has(row.id)) return '配置引用查询失败'
+  return null
+}
+
+onMounted(reloadAll)
 
 // --- 新建 -------------------------------------------------------------------
 const createVisible = ref(false)
@@ -100,8 +168,7 @@ async function create(): Promise<void> {
     ElMessage.success('Secret 已创建（明文不会再次展示）')
     createVisible.value = false
     form.value = ''
-    await list.reload()
-    await loadBindings()
+    await reloadAll()
   } catch (e) {
     createError.value = errorMessage(e)
   } finally {
@@ -159,11 +226,13 @@ async function remove(row: SecretMeta): Promise<void> {
   try {
     await secretsApi.remove(row.id)
     ElMessage.success('已删除')
-    await list.reload()
-    await loadBindings()
+    await reloadAll()
   } catch (e) {
-    if (e instanceof ApiError && e.code === 'IN_USE') {
-      ElMessage.error('该 Secret 仍被引用，请先解除引用后再删除')
+    // DEF-016：后端删除守卫返回 409 SECRET_IN_USE（旧前端误判 IN_USE，真实后端从不返回该码）；
+    // 文案逐字展示后端 message（与 referrers 查询同源，含绑定/引用处置指引），并刷新引用展示
+    if (e instanceof ApiError && e.code === 'SECRET_IN_USE') {
+      ElMessage.error(e.message)
+      await reloadAll()
     } else {
       ElMessage.error(errorMessage(e))
     }
@@ -186,14 +255,15 @@ async function remove(row: SecretMeta): Promise<void> {
       :error="list.error.value"
       :empty="list.isEmpty.value"
       empty-text="暂无 Secret"
-      @retry="list.reload"
+      @retry="reloadAll"
     >
       <el-table :data="list.data.value?.items ?? []" stripe row-key="id">
         <el-table-column type="expand">
           <template #default="{ row }">
-            <div style="padding: 8px 24px">
-              <div class="fa-muted" style="margin-bottom: 6px">绑定引用（{{ bindingsOf(row as SecretMeta).length }}）</div>
-              <el-table v-if="bindingsOf(row as SecretMeta).length > 0" :data="bindingsOf(row as SecretMeta)" size="small">
+            <div style="padding: 8px 24px" :data-test="`secret-expand-${(row as SecretMeta).id}`">
+              <!-- DEF-016：显式绑定（SecretBinding）与配置引用（secret_ref_id）分开如实展示 -->
+              <div class="fa-muted" style="margin-bottom: 6px">显式绑定（{{ bindingsOf(row as SecretMeta).length }}）</div>
+              <el-table v-if="bindingsOf(row as SecretMeta).length > 0" :data="bindingsOf(row as SecretMeta)" size="small" data-test="bindings-table">
                 <el-table-column label="资源类型" width="110">
                   <template #default="{ row: b }">{{ resourceTypeLabel((b as SecretBinding).resource_type) }}</template>
                 </el-table-column>
@@ -202,7 +272,41 @@ async function remove(row: SecretMeta): Promise<void> {
                 </el-table-column>
                 <el-table-column prop="purpose" label="用途" width="140" />
               </el-table>
-              <span v-else class="fa-muted">无绑定，可安全删除</span>
+              <span v-else class="fa-muted">无显式绑定</span>
+
+              <div class="fa-muted" style="margin: 10px 0 6px">配置引用（{{ refsCountLabel(row as SecretMeta) }}）</div>
+              <el-table v-if="refsListOf(row as SecretMeta).length > 0" :data="refsListOf(row as SecretMeta)" size="small" data-test="referrers-table">
+                <el-table-column label="资源类型" width="110">
+                  <template #default="{ row: r }">{{ resourceTypeLabel((r as SecretReferrer).resource_type) }}</template>
+                </el-table-column>
+                <el-table-column label="名称" min-width="160">
+                  <template #default="{ row: r }">{{ (r as SecretReferrer).name }}</template>
+                </el-table-column>
+                <el-table-column label="资源 ID" min-width="200">
+                  <template #default="{ row: r }"><span class="fa-mono">{{ (r as SecretReferrer).resource_id }}</span></template>
+                </el-table-column>
+              </el-table>
+              <span v-else-if="referrersOf(row as SecretMeta)" class="fa-muted">无配置引用</span>
+              <span v-else class="fa-muted">{{ refsLoading ? '引用查询中…' : '配置引用未知' }}</span>
+
+              <!-- fail-closed：任一来源查询失败 → 明示失败，绝不宣称可安全删除 -->
+              <el-alert
+                v-if="rowRefsError(row as SecretMeta)"
+                type="error"
+                :closable="false"
+                style="margin-top: 8px"
+                data-test="refs-error-hint"
+                :title="`引用查询失败，无法确认是否可安全删除：${rowRefsError(row as SecretMeta)}`"
+              />
+              <span v-else-if="canSafelyDelete(row as SecretMeta)" class="fa-muted" style="display: inline-block; margin-top: 8px" data-test="safe-delete-hint">无引用，可安全删除</span>
+              <el-alert
+                v-else-if="(totalRefCount(row as SecretMeta) ?? 0) > 0"
+                type="warning"
+                :closable="false"
+                style="margin-top: 8px"
+                data-test="in-use-hint"
+                title="该密钥仍被引用，删除将被服务端拒绝（409）；请先解除绑定/引用"
+              />
             </div>
           </template>
         </el-table-column>
@@ -219,7 +323,10 @@ async function remove(row: SecretMeta): Promise<void> {
         </el-table-column>
         <el-table-column prop="algorithm" label="算法" width="130" />
         <el-table-column label="引用数" width="80">
-          <template #default="{ row }">{{ bindingsOf(row as SecretMeta).length }}</template>
+          <template #default="{ row }">
+            <!-- DEF-016：显式绑定 + 配置引用合计；无法确认时显示「未知」而非 0 -->
+            <span :data-test="`ref-count-${(row as SecretMeta).id}`">{{ totalRefCount(row as SecretMeta) ?? '未知' }}</span>
+          </template>
         </el-table-column>
         <el-table-column label="最近轮换" width="170">
           <template #default="{ row }">{{ formatDateTime((row as SecretMeta).rotated_at) }}</template>
@@ -237,7 +344,7 @@ async function remove(row: SecretMeta): Promise<void> {
         :total="list.data.value?.total ?? 0"
         layout="total, prev, pager, next"
         style="margin-top: 12px; justify-content: flex-end"
-        @current-change="list.reload"
+        @current-change="changePage"
       />
     </PageState>
 
