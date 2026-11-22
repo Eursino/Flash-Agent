@@ -11,10 +11,12 @@ from datetime import datetime, timezone
 from typing import Any
 
 from jsonschema import Draft202012Validator
-from sqlalchemy import func, select
+from sqlalchemy import Engine, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
+from console.db.base import begin_immediate, create_session_factory, holds_write_gate
 from console.db.models import (
     ConfigAssignment,
     ConfigTemplate,
@@ -613,16 +615,19 @@ def ensure_assignment(db: Session, runtime_id: str) -> ConfigAssignment:
     return assignment
 
 
-def ensure_company_default(db: Session) -> ConfigVersion | None:
-    """公司默认配置：首次使用时创建并发布一个 global 模板版本（CFG-001）。"""
-    existing = db.scalar(
-        select(ConfigTemplate).where(ConfigTemplate.scope_type == "global")
-    )
-    if existing is not None:
-        return None
+COMPANY_DEFAULT_TEMPLATE_NAME = "company-default"
+
+
+def _global_template(db: Session) -> ConfigTemplate | None:
+    """公司默认模板（``scope_type='global'``）；不存在返回 None，绝不写库。"""
+    return db.scalar(select(ConfigTemplate).where(ConfigTemplate.scope_type == "global"))
+
+
+def _create_company_default(db: Session) -> ConfigVersion | None:
+    """在**已持写闸**的会话里创建公司默认模板 + 首个已发布版本。"""
     template = create_template(
         db,
-        name="company-default",
+        name=COMPANY_DEFAULT_TEMPLATE_NAME,
         scope_type="global",
         scope_id="",
         body=default_runtime_config(),
@@ -638,6 +643,67 @@ def ensure_company_default(db: Session) -> ConfigVersion | None:
     validate_version(db, version.id)
     publish_version(db, version_id=version.id, publisher_id="system")
     return version
+
+
+def _ensure_company_default_locked(db: Session) -> ConfigVersion | None:
+    """在**独立短写事务**里懒初始化：``BEGIN IMMEDIATE`` 之后先复查再创建。
+
+    写锁（进程内写闸 + SQLite ``BEGIN IMMEDIATE``）把「检查 → 创建」变成临界区：
+    第二个并发首访者拿到锁时第一份已经提交，复查命中，直接空返回——幂等由
+    **锁内复查**保证，而不是「查过一次、大概不会有人跟我抢」。
+
+    必须用独立会话：调用方是 GET 的只读会话（``BEGIN DEFERRED``），在它里面补写会
+    中途升级写锁（``database is locked``），也会触发「只读请求写库」护栏告警。
+    """
+    writer = create_session_factory(db.get_bind())()
+    try:
+        begin_immediate(writer)
+        if _global_template(writer) is not None:
+            writer.rollback()
+            return None
+        try:
+            version = _create_company_default(writer)
+        except IntegrityError:
+            # 兜底：跨进程（多实例同库）或写锁被绕过时唯一约束仍会撞上。
+            # 配置链（模板 + 版本 + 发布）是同一事务，回滚后库仍是首访状态，
+            # 由胜者补齐；这里只负责不把并发首访变成 500。
+            writer.rollback()
+            logger.warning(
+                "company-default lazy init lost the race; existing template reused"
+            )
+            return None
+        writer.commit()
+        return version
+    except BaseException:
+        writer.rollback()
+        raise
+    finally:
+        writer.close()
+
+
+def ensure_company_default(db: Session) -> ConfigVersion | None:
+    """公司默认配置：首次使用时创建并发布一个 global 模板版本（CFG-001）。
+
+    **并发安全（DEF-017 B-1）**：新库首次打开 Runtime「配置」tab 时，前端并发发出
+    ``config:diff`` 与 ``config:effective``，两条 GET 都走 ``runtime_layers`` 的懒初始化。
+    旧实现「先查后插」没有临界区，两个请求同时看到「没有 global 模板」→ 都去
+    ``INSERT``，后者撞 ``uq_fa_config_templates_name_scope`` → ``IntegrityError`` →
+    统一错误处理映射成 500「数据库错误」（重试才 200）。
+
+    现在的分支：
+    - 调用方**已持写闸**（写请求 / 发布链路）→ 就地创建：本进程唯一写者，无需再加锁；
+    - 只读请求（GET 懒初始化）→ 交给 :func:`_ensure_company_default_locked`：
+      独立短写事务 ``BEGIN IMMEDIATE``，拿到写锁后**复查**，并发首访严格排队且幂等。
+    """
+    if _global_template(db) is not None:
+        return None
+    if holds_write_gate(db):
+        return _create_company_default(db)
+    if not isinstance(db.get_bind(), Engine):
+        # 会话绑定在显式 Connection 上（脚本 / 测试的手工会话）：没有独立连接可开短写
+        # 事务，就地在调用方的上下文里写——这类路径本身不承载并发首访。
+        return _create_company_default(db)
+    return _ensure_company_default_locked(db)
 
 
 def _latest_published(db: Session, template: ConfigTemplate) -> ConfigVersion | None:

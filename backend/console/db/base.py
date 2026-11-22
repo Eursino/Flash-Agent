@@ -713,6 +713,16 @@ def session_scope(factory: sessionmaker[Session], *, write: bool = False) -> Ite
         session.close()
 
 
+def holds_write_gate(session: Session) -> bool:
+    """本会话是否已持有进程内写闸（= 已在受写闸保护的写事务里）。
+
+    只读请求（GET）默认 ``BEGIN DEFERRED``、不持写闸；写请求由 :func:`begin_immediate`
+    在业务逻辑之前取闸。懒初始化这类「读路径顺带写库」的幂等逻辑必须先问一句：
+    已在写事务里就地写（本进程唯一写者），否则另开**短写事务**串行化（DEF-017 B-1）。
+    """
+    return bool(session.info.get(_WRITE_GATE_KEY))
+
+
 def read_pragmas(engine: Engine) -> dict[str, object]:
     """读取连接级 PRAGMA，供健康检查与测试断言使用。"""
     with engine.connect() as conn:
