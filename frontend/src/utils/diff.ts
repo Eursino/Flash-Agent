@@ -151,6 +151,65 @@ export function changedOnly(entries: readonly JsonDiffEntry[]): JsonDiffEntry[] 
   return entries.filter((e) => e.type !== 'unchanged')
 }
 
+/** JSON 深度相等（对象键序无关、数组序敏感；镜像 Python `==` 语义） */
+export function deepEqualJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((v, i) => deepEqualJson(v, b[i]))
+  }
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const ka = Object.keys(a)
+    const kb = Object.keys(b)
+    return ka.length === kb.length && ka.every((k) => k in b && deepEqualJson(a[k], b[k]))
+  }
+  return false
+}
+
+/**
+ * 镜像后端 config_service._flat_diff（DEF-017 浏览器旅程实证形状）：
+ * 输出扁平 {path: {before, after}} dict，仅含有差异的路径；
+ * 缺失键 before/after 为 null；非 dict 根差异记 '<root>'。
+ * DiffOut.changes 即此形状——不是 {entries:[...]}（旧前端猜测形状，已废弃）。
+ */
+export function flatDiffChanges(
+  left: unknown,
+  right: unknown,
+  prefix = '',
+): Record<string, { before: unknown; after: unknown }> {
+  const changes: Record<string, { before: unknown; after: unknown }> = {}
+  if (isPlainObject(left) && isPlainObject(right)) {
+    const keys = [...new Set([...Object.keys(left), ...Object.keys(right)])].sort()
+    for (const key of keys) {
+      const path = joinPath(prefix, key)
+      if (!(key in left)) changes[path] = { before: null, after: right[key] }
+      else if (!(key in right)) changes[path] = { before: left[key], after: null }
+      else if (!deepEqualJson(left[key], right[key])) {
+        Object.assign(changes, flatDiffChanges(left[key], right[key], path))
+      }
+    }
+    return changes
+  }
+  if (!deepEqualJson(left, right)) changes[prefix || '<root>'] = { before: left, after: right }
+  return changes
+}
+
+/** 将后端扁平 changes dict 窄化为展示条目（非法形状 → 跳过，不虚构） */
+export function entriesFromFlatChanges(changes: unknown): JsonDiffEntry[] {
+  if (!isPlainObject(changes)) return []
+  const out: JsonDiffEntry[] = []
+  for (const [path, v] of Object.entries(changes)) {
+    if (!isPlainObject(v) || !('before' in v) || !('after' in v)) continue
+    const before = v.before
+    const after = v.after
+    const type: JsonDiffEntry['type'] =
+      before === null && after !== null ? 'added'
+        : before !== null && after === null ? 'removed'
+          : 'changed'
+    out.push({ path, type, oldValue: before, newValue: after })
+  }
+  return out
+}
+
 /** 将 JSON 值格式化为单元格文本 */
 export function formatDiffValue(v: unknown): string {
   if (v === undefined) return '—'

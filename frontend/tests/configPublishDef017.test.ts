@@ -30,6 +30,7 @@ import { profilesApi } from '@/api/modules/profiles'
 import { ApiError } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { defaultRuntimeConfig } from '@/utils/configSchema'
+import { deepEqualJson, entriesFromFlatChanges, flatDiffChanges } from '@/utils/diff'
 import type {
   ConfigTemplate, ConfigVersion, CreateConfigTemplateRequest, PatchConfigTemplateRequest,
   Profile, ProviderPreset, RuntimeInfo,
@@ -532,5 +533,113 @@ describe('C. UI-04 跳转预筛（Runtime 详情 → 配置发布中心）', () 
     const card = [...host.querySelectorAll('.el-card')].find((c) => c.textContent?.includes('配置模板'))!
     expect(card.textContent).toContain('配置模板（4）')
     expect(host.textContent).not.toContain('已预筛')
+  })
+})
+
+// ============================================================================
+// D. DEF-017 旅程实证缺陷修复：DiffOut.changes 真实形状 = 后端 _flat_diff 扁平 dict
+//    {path:{before,after}}（旧前端/mock 猜测 {entries:[...]} → 首次发布后误报「无差异」）。
+//    golden 逐字来自真实后端 GET /runtimes/rt-def017/config:diff（隔离实例，applied 空、
+//    desired=旅程发布版本 25859b5f；scratch/def017-fe/diff_golden.json）。
+// ============================================================================
+const DIFF_GOLDEN = {
+  left: 'none',
+  right: '25859b5f-e6c3-4fce-8308-febc9a3056e1',
+  changes: {
+    provider: {
+      before: null,
+      after: {
+        base_url: 'http://mock-llm:8090/v1', max_tokens: 2048, model: 'mock-small',
+        temperature: 0.2, api_key_ref: '6bf44b8b-9182-4d72-9a8d-50d0ef598e27',
+        extra_params: {}, stream: true, vendor: 'openai_compatible',
+      },
+    },
+    runner: {
+      before: null,
+      after: {
+        engine: 'flash', finalize_on_exhaustion: false, max_model_calls: 2,
+        max_recovery_calls: 0, max_tool_rounds: 1, mode: 'fast_tool', timeout_seconds: 60,
+      },
+    },
+    schema_version: { before: null, after: '1.0' },
+    tools: { before: null, after: { allowed: [], denied: [], max_tools_per_request: 16 } },
+  },
+} as const
+
+/** golden 的 desired body（changes 各 after 值还原） */
+const GOLDEN_BODY: Record<string, unknown> = Object.fromEntries(
+  Object.entries(DIFF_GOLDEN.changes).map(([k, v]) => [k, v.after]),
+)
+
+describe('D. DiffOut.changes 扁平 dict parity（真实后端 golden）', () => {
+  it('flatDiffChanges({}, 旅程 body) 与真实后端 changes 逐字一致', () => {
+    expect(flatDiffChanges({}, GOLDEN_BODY)).toEqual(DIFF_GOLDEN.changes)
+  })
+
+  it('flatDiffChanges 语义镜像 _flat_diff：嵌套递归 / 删除 / 键序无关 / 标量根 <root>', () => {
+    // 嵌套 dict 递归到叶子路径；值相等不产出
+    expect(flatDiffChanges({ a: { x: 1, y: 2 } }, { a: { x: 1, y: 3 } })).toEqual({
+      'a.y': { before: 2, after: 3 },
+    })
+    // 仅左有 → after=null；仅右有 → before=null
+    expect(flatDiffChanges({ gone: 1 }, { added: 2 })).toEqual({
+      added: { before: null, after: 2 },
+      gone: { before: 1, after: null },
+    })
+    // 对象键序无关（Python dict == 语义）；数组序敏感
+    expect(deepEqualJson({ a: 1, b: 2 }, { b: 2, a: 1 })).toBe(true)
+    expect(deepEqualJson([1, 2], [2, 1])).toBe(false)
+    expect(flatDiffChanges({ o: { a: 1, b: 2 } }, { o: { b: 2, a: 1 } })).toEqual({})
+    // 非 dict 根差异 → '<root>'
+    expect(flatDiffChanges(1, 2)).toEqual({ '<root>': { before: 1, after: 2 } })
+    expect(flatDiffChanges({}, {})).toEqual({})
+  })
+
+  it('entriesFromFlatChanges：golden → 4 条 added；非法形状 → 空列表不虚构', () => {
+    const entries = entriesFromFlatChanges(DIFF_GOLDEN.changes)
+    expect(entries.map((e) => e.path)).toEqual(['provider', 'runner', 'schema_version', 'tools'])
+    expect(entries.every((e) => e.type === 'added' && e.oldValue === null)).toBe(true)
+    expect(entriesFromFlatChanges({ entries: [{ path: 'x', type: 'added' }] })).toEqual([])
+    expect(entriesFromFlatChanges(null)).toEqual([])
+    expect(entriesFromFlatChanges({ p: { before: 1, after: 2 } })[0].type).toBe('changed')
+    expect(entriesFromFlatChanges({ p: { before: 1, after: null } })[0].type).toBe('removed')
+  })
+
+  it('Runtime 详情配置 tab：真实扁平 changes → 渲染 4 条新增差异，不再误报「无差异」', async () => {
+    installCommonSpies()
+    vi.spyOn(runtimesApi, 'get').mockResolvedValue(RUNTIMES[0])
+    vi.spyOn(operationsApi, 'list').mockImplementation(async () => page([]))
+    vi.spyOn(runtimesApi, 'configDiff').mockResolvedValue(DIFF_GOLDEN as never)
+    vi.spyOn(runtimesApi, 'effectiveConfig').mockResolvedValue({
+      runtime_id: 'rt-1', sha256: 'sha256:mock', body: VALID_BODY, layers: [],
+    } as never)
+    await mountAt(RuntimeDetailView, '/runtimes/rt-1')
+    const tab = [...host.querySelectorAll('.el-tabs__item')].find((t) => t.textContent?.trim() === '配置') as HTMLElement
+    tab.click()
+    await flush()
+    expect(host.textContent).toContain('左（已应用）：none')
+    expect(host.textContent).toContain('25859b5f-e6c…')
+    expect(host.textContent).not.toContain('期望配置与已应用配置一致，无差异')
+    const rows = [...host.querySelectorAll('.el-table__row')]
+    const diffText = rows.map((r) => r.textContent ?? '').join('|')
+    for (const path of ['provider', 'runner', 'schema_version', 'tools']) {
+      expect(diffText, `diff 表应含路径 ${path}`).toContain(path)
+    }
+    expect((host.textContent?.match(/新增/g) ?? []).length).toBeGreaterThanOrEqual(4)
+  })
+
+  it('changes 为空 dict（真无差异）→ 如实显示「无差异」', async () => {
+    installCommonSpies()
+    vi.spyOn(runtimesApi, 'get').mockResolvedValue(RUNTIMES[0])
+    vi.spyOn(operationsApi, 'list').mockImplementation(async () => page([]))
+    vi.spyOn(runtimesApi, 'configDiff').mockResolvedValue({ left: 'v1', right: 'v1', changes: {} } as never)
+    vi.spyOn(runtimesApi, 'effectiveConfig').mockResolvedValue({
+      runtime_id: 'rt-1', sha256: 'sha256:mock', body: VALID_BODY, layers: [],
+    } as never)
+    await mountAt(RuntimeDetailView, '/runtimes/rt-1')
+    const tab = [...host.querySelectorAll('.el-tabs__item')].find((t) => t.textContent?.trim() === '配置') as HTMLElement
+    tab.click()
+    await flush()
+    expect(host.textContent).toContain('期望配置与已应用配置一致，无差异。')
   })
 })

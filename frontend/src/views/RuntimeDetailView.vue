@@ -3,8 +3,8 @@
  * 契约对齐（M-04/B-04/M-06）：
  * - RuntimeOut lean：无 node_name/tags/components/版本号；node 展示 node_id，
  *   版本展示 ID 短码（完整 ID tooltip），组件健康后端未上报 → 显式「未上报」。
- * - diff → DiffOut{left,right,changes}：left/right 为 applied/desired 版本 ID，
- *   changes.entries 为 JsonDiffEntry[]（自由 dict 窄化取值）。
+ * - diff → DiffOut{left,right,changes}：left/right 为 applied/desired 版本 ID（无则 'none'），
+ *   changes 为后端 _flat_diff 扁平 dict {path:{before,after}}（DEF-017 旅程实证，entriesFromFlatChanges 窄化）。
  * - effective → EffectiveConfigOut{body,layers,runtime_id,sha256}：
  *   layers 为三级继承层（scope_type/name/version_no），body 为生效配置 dict。
  * - 重启负载 → OperationCreate{operation_type,params}（B-04）。
@@ -18,7 +18,7 @@ import { operationsApi } from '@/api/modules/operations'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/composables/useAsyncData'
 import { formatDateTime, shortSha } from '@/utils/format'
-import { formatDiffValue, type JsonDiffEntry } from '@/utils/diff'
+import { entriesFromFlatChanges, formatDiffValue, type JsonDiffEntry } from '@/utils/diff'
 import {
   OPERATION_TYPE_LABELS,
   deviceStatusDisplay,
@@ -48,17 +48,8 @@ const diffLoading = ref(false)
 const effective = ref<EffectiveConfig | null>(null)
 const effectiveLoading = ref(false)
 
-/** DiffOut.changes 为自由 dict：按约定窄化 entries（非法形状 → 空列表，不虚构） */
-const diffEntries = computed<JsonDiffEntry[]>(() => {
-  const raw = diff.value?.changes?.entries
-  if (!Array.isArray(raw)) return []
-  return raw.filter(
-    (e): e is JsonDiffEntry =>
-      typeof e === 'object' && e !== null
-      && typeof (e as JsonDiffEntry).path === 'string'
-      && ['added', 'removed', 'changed', 'unchanged'].includes((e as JsonDiffEntry).type),
-  )
-})
+/** DiffOut.changes 为后端 _flat_diff 扁平 dict {path:{before,after}}（DEF-017 旅程实证）；非法形状 → 空列表，不虚构 */
+const diffEntries = computed<JsonDiffEntry[]>(() => entriesFromFlatChanges(diff.value?.changes))
 
 /** 生效配置 body 扁平化为 path → 值（三级继承结果展示） */
 const effectiveRows = computed(() => {

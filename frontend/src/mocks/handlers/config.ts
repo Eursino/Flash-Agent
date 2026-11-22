@@ -30,7 +30,7 @@ import type {
 import { classifyConfigChange } from '@/utils/configChange'
 import { channelsSectionForRuntime } from '@/utils/channelContract'
 import { canonicalJsonString, validateConfigBody } from '@/utils/configSchema'
-import { changedOnly, diffJson } from '@/utils/diff'
+import { changedOnly, diffJson, flatDiffChanges } from '@/utils/diff'
 import { hasRuntimeScope } from '@/utils/permissions'
 import { API, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import {
@@ -87,6 +87,17 @@ function buildEffective(runtimeId: string): { body: Record<string, unknown>; lay
   }
   const overrideTpl = configTemplates.find((t) => t.scope_type === 'runtime' && t.scope_id === runtimeId)
   if (overrideTpl) pushLayer('runtime', runtimeId, overrideTpl.name, overrideTpl.id)
+  return { body, layers }
+}
+
+/** 含 channels 归属覆盖/剔除的生效 body（diff 与 effective 共用；
+ * 镜像后端 runtime_config_diff：changes = diff_bodies(applied_body, effective_config)）。 */
+function runtimeEffective(runtimeId: string): { body: Record<string, unknown>; layers: ConfigLayer[] } {
+  const { body, layers } = buildEffective(runtimeId)
+  const secretNames = Object.fromEntries(secrets.map((s) => [s.id, s.name]))
+  const section = channelsSectionForRuntime(runtimeId, channels, runtimes, secretNames)
+  if (section.length > 0) body.channels = section
+  else delete body.channels
   return { body, layers }
 }
 
@@ -511,7 +522,7 @@ export const configHandlers = [
     const diff: RuntimeConfigDiff = {
       left,
       right,
-      changes: { entries: changedOnly(diffJson(lv?.body ?? {}, rv?.body ?? {})) },
+      changes: flatDiffChanges(lv?.body ?? {}, rv?.body ?? {}),
     }
     return ok(diff, requestId)
   })),
@@ -626,26 +637,23 @@ export const configHandlers = [
   http.get(`${API}/runtimes/:id/config\\:diff`, guarded('configs:read', async ({ requestId }, { params }) => {
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
-    const desired = configVersions.find((v) => v.id === rt.desired_version_id) ?? null
     const applied = configVersions.find((v) => v.id === rt.applied_version_id) ?? null
+    // 镜像 config_m2.runtime_config_diff：left/right 无则 'none'；
+    // changes = diff_bodies(applied_body, effective_config)（生效 body 含 channels 归属覆盖/剔除）
     const diff: RuntimeConfigDiff = {
-      left: applied?.id ?? '',
-      right: desired?.id ?? '',
-      changes: { entries: changedOnly(diffJson(applied?.body ?? {}, desired?.body ?? {})) },
+      left: applied?.id ?? 'none',
+      right: rt.desired_version_id ?? 'none',
+      changes: flatDiffChanges(applied?.body ?? {}, runtimeEffective(rt.id).body),
     }
     return ok(diff, requestId)
   })),
   http.get(`${API}/runtimes/:id/config\\:effective`, guarded('configs:read', async ({ requestId }, { params }) => {
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
-    const { body, layers } = buildEffective(rt.id)
+    const { body, layers } = runtimeEffective(rt.id)
     // DEF-008 / MAJOR-02：Channel 是资源表里的运行态配置，不是模板字段——
     // 按 Runtime 归属下发（只下发命中项 + 兜底承接者的历史未归属项）；
     // 有登记就覆盖模板残留，没有登记则显式剔除 channels 键（镜像 effective_config_detail）
-    const secretNames = Object.fromEntries(secrets.map((s) => [s.id, s.name]))
-    const section = channelsSectionForRuntime(rt.id, channels, runtimes, secretNames)
-    if (section.length > 0) body.channels = section
-    else delete body.channels
     const desiredSha = await sha256Hex(canonicalJsonString(body))
     // 镜像后端 effective_config_detail（DEF-001/002）：显式标注解析锚点与 applied 内容
     const appliedVersion = configVersions.find((v) => v.id === rt.applied_version_id) ?? null
