@@ -1,0 +1,57 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/secretsViewReferrers.test.ts
+
+ RUN  v4.1.12 /opt/data/profiles/frontend_reviewer/cache/scratch/def016/mut
+
+(node:7351) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/secretsViewReferrers.test.ts (9 tests | 2 failed) 1634ms
+     × 仅配置引用（无绑定）→ 引用明细 + 409 警示，绝不显示「可安全删除」（核心缺陷场景） 390ms
+     × referrers 查询失败 → 该密钥「未知」+ 错误提示；其余密钥不受影响 188ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/secretsViewReferrers.test.ts > DEF-016 展开行如实展示（视图级） > 仅配置引用（无绑定）→ 引用明细 + 409 警示，绝不显示「可安全删除」（核心缺陷场景）
+AssertionError: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ tests/secretsViewReferrers.test.ts:176:18
+    174|     expect(table!.textContent).toContain('chan-wecom')
+    175|     const hint = box.querySelector('[data-test="in-use-hint"]')
+    176|     expect(hint).toBeTruthy()
+       |                  ^
+    177|     expect(hint!.textContent).toContain('删除将被服务端拒绝（409）')
+    178|     expect(box.querySelector('[data-test="safe-delete-hint"]')).toBeNu…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/secretsViewReferrers.test.ts > DEF-016 fail-closed：查询失败不得宣称可安全删除 > referrers 查询失败 → 该密钥「未知」+ 错误提示；其余密钥不受影响
+AssertionError: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ tests/secretsViewReferrers.test.ts:236:62
+    234|     // 其他密钥仍如实展示
+    235|     const okBox = await expandRow(1, 'sec-ref-only')
+    236|     expect(okBox.querySelector('[data-test="in-use-hint"]')).toBeTruth…
+       |                                                              ^
+    237|     expect(refCount('sec-ref-only')).toBe('1')
+    238|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 7 passed (9)
+   Start at  10:45:05
+   Duration  4.37s (transform 716ms, setup 0ms, import 2.00s, tests 1.63s, environment 531ms)
+

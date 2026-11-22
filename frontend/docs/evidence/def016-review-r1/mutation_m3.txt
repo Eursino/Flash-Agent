@@ -1,0 +1,162 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/secretReferrers.test.ts tests/secretsViewReferrers.test.ts
+
+ RUN  v4.1.12 /opt/data/profiles/frontend_reviewer/cache/scratch/def016/mut
+
+(node:7464) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:7465) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/secretReferrers.test.ts (11 tests | 5 failed) 438ms
+     × sec-wecom：无显式绑定，但经 secret_ref_id 被 chan-wecom 引用（人类实测缺陷场景） 52ms
+     × sec-provider：2 条 provider 引用，按 name 升序（镜像 list_referrers 排序） 19ms
+     × sec-mcp：1 条 mcp 引用；sec-unused：两来源皆空（可安全删除分支） 21ms
+     × 类型序优先于 name：provider 排在 mcp 之前（即使 mcp 名称字典序更前） 65ms
+     × 仅有配置引用（无绑定）→ 409 SECRET_IN_USE，details.references 与 GET 逐条一致 49ms
+ ❯ tests/secretsViewReferrers.test.ts (9 tests | 2 failed) 1482ms
+     × 仅配置引用（无绑定）→ 引用明细 + 409 警示，绝不显示「可安全删除」（核心缺陷场景） 341ms
+     × referrers 查询失败 → 该密钥「未知」+ 错误提示；其余密钥不受影响 170ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 7 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/secretReferrers.test.ts > DEF-016 GET /secrets/{id}/referrers —— 契约形状 > sec-wecom：无显式绑定，但经 secret_ref_id 被 chan-wecom 引用（人类实测缺陷场景）
+AssertionError: expected +0 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 0
+
+ ❯ tests/secretReferrers.test.ts:73:35
+     71|     expect(bindings.items).toHaveLength(0)
+     72|     const refs = await apiGet<SecretReferrers>('/secrets/sec-wecom/ref…
+     73|     expect(refs.references_count).toBe(1)
+       |                                   ^
+     74|     expect(refs.references).toEqual([
+     75|       { resource_type: 'channel', resource_id: 'chan-wecom', name: '企微…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/7]⎯
+
+ FAIL  tests/secretReferrers.test.ts > DEF-016 GET /secrets/{id}/referrers —— 契约形状 > sec-provider：2 条 provider 引用，按 name 升序（镜像 list_referrers 排序）
+AssertionError: expected +0 to be 2 // Object.is equality
+
+- Expected
++ Received
+
+- 2
++ 0
+
+ ❯ tests/secretReferrers.test.ts:81:35
+     79|   it('sec-provider：2 条 provider 引用，按 name 升序（镜像 list_referrers 排序）', a…
+     80|     const refs = await apiGet<SecretReferrers>('/secrets/sec-provider/…
+     81|     expect(refs.references_count).toBe(2)
+       |                                   ^
+     82|     expect(refs.references.map((r) => r.resource_id)).toEqual(['prov-m…
+     83|     expect(refs.references.every((r) => r.resource_type === 'provider'…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/7]⎯
+
+ FAIL  tests/secretReferrers.test.ts > DEF-016 GET /secrets/{id}/referrers —— 契约形状 > sec-mcp：1 条 mcp 引用；sec-unused：两来源皆空（可安全删除分支）
+AssertionError: expected [] to deeply equal [ { resource_type: 'mcp', …(2) } ]
+
+- Expected
++ Received
+
+- [
+-   {
+-     "name": "CRM 工单 MCP（Mock，含写工具）",
+-     "resource_id": "mcp-crm",
+-     "resource_type": "mcp",
+-   },
+- ]
++ []
+
+ ❯ tests/secretReferrers.test.ts:88:28
+     86|   it('sec-mcp：1 条 mcp 引用；sec-unused：两来源皆空（可安全删除分支）', async () => {
+     87|     const mcp = await apiGet<SecretReferrers>('/secrets/sec-mcp/referr…
+     88|     expect(mcp.references).toEqual([
+       |                            ^
+     89|       { resource_type: 'mcp', resource_id: 'mcp-crm', name: 'CRM 工单 MC…
+     90|     ])
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/7]⎯
+
+ FAIL  tests/secretReferrers.test.ts > DEF-016 GET /secrets/{id}/referrers —— 契约形状 > 类型序优先于 name：provider 排在 mcp 之前（即使 mcp 名称字典序更前）
+AssertionError: expected [] to deeply equal [ 'provider', 'mcp' ]
+
+- Expected
++ Received
+
+- [
+-   "provider",
+-   "mcp",
+- ]
++ []
+
+ ❯ tests/secretReferrers.test.ts:113:57
+    111|     })
+    112|     const refs = await apiGet<SecretReferrers>(`/secrets/${secret.id}/…
+    113|     expect(refs.references.map((r) => r.resource_type)).toEqual(['prov…
+       |                                                         ^
+    114|     expect(refs.references_count).toBe(2)
+    115|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/7]⎯
+
+ FAIL  tests/secretReferrers.test.ts > DEF-016 删除守卫 —— 与 referrers 查询同源 > 仅有配置引用（无绑定）→ 409 SECRET_IN_USE，details.references 与 GET 逐条一致
+AssertionError: expected null to be an instance of ApiError
+ ❯ tests/secretReferrers.test.ts:137:20
+    135|       caught = e as ApiError
+    136|     }
+    137|     expect(caught).toBeInstanceOf(ApiError)
+       |                    ^
+    138|     expect(caught!.status).toBe(409)
+    139|     expect(caught!.code).toBe('SECRET_IN_USE')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/7]⎯
+
+ FAIL  tests/secretsViewReferrers.test.ts > DEF-016 展开行如实展示（视图级） > 仅配置引用（无绑定）→ 引用明细 + 409 警示，绝不显示「可安全删除」（核心缺陷场景）
+AssertionError: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ tests/secretsViewReferrers.test.ts:176:18
+    174|     expect(table!.textContent).toContain('chan-wecom')
+    175|     const hint = box.querySelector('[data-test="in-use-hint"]')
+    176|     expect(hint).toBeTruthy()
+       |                  ^
+    177|     expect(hint!.textContent).toContain('删除将被服务端拒绝（409）')
+    178|     expect(box.querySelector('[data-test="safe-delete-hint"]')).toBeNu…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/7]⎯
+
+ FAIL  tests/secretsViewReferrers.test.ts > DEF-016 fail-closed：查询失败不得宣称可安全删除 > referrers 查询失败 → 该密钥「未知」+ 错误提示；其余密钥不受影响
+AssertionError: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ tests/secretsViewReferrers.test.ts:236:62
+    234|     // 其他密钥仍如实展示
+    235|     const okBox = await expandRow(1, 'sec-ref-only')
+    236|     expect(okBox.querySelector('[data-test="in-use-hint"]')).toBeTruth…
+       |                                                              ^
+    237|     expect(refCount('sec-ref-only')).toBe('1')
+    238|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/7]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  7 failed | 13 passed (20)
+   Start at  10:45:20
+   Duration  4.17s (transform 1.09s, setup 0ms, import 2.85s, tests 1.92s, environment 1.08s)
+

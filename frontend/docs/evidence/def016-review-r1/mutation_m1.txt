@@ -1,0 +1,32 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/secretReferrers.test.ts tests/secretsViewReferrers.test.ts
+
+ RUN  v4.1.12 /opt/data/profiles/frontend_reviewer/cache/scratch/def016/mut
+
+(node:7211) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:7210) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/secretReferrers.test.ts (11 tests | 1 failed) 454ms
+     × 仅有配置引用（无绑定）→ 409 SECRET_IN_USE，details.references 与 GET 逐条一致 39ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/secretReferrers.test.ts > DEF-016 删除守卫 —— 与 referrers 查询同源 > 仅有配置引用（无绑定）→ 409 SECRET_IN_USE，details.references 与 GET 逐条一致
+AssertionError: expected null to be an instance of ApiError
+ ❯ tests/secretReferrers.test.ts:137:20
+    135|       caught = e as ApiError
+    136|     }
+    137|     expect(caught).toBeInstanceOf(ApiError)
+       |                    ^
+    138|     expect(caught!.status).toBe(409)
+    139|     expect(caught!.code).toBe('SECRET_IN_USE')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 1 passed (2)
+      Tests  1 failed | 19 passed (20)
+   Start at  10:44:53
+   Duration  4.17s (transform 985ms, setup 0ms, import 2.78s, tests 1.90s, environment 1.16s)
+
