@@ -1,0 +1,683 @@
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+{
+  "total": 56,
+  "failed": [],
+  "results": [
+    {
+      "case": "published_version_affects_R1_only",
+      "result": "PASS",
+      "evidence": {
+        "version": {
+          "id": "75d8d089-6d5b-4559-98b0-697110b4c0a7",
+          "template_id": "aa66fa45-b5fe-44f6-950f-bd3fc6eb14e9",
+          "version_no": 1,
+          "status": "published",
+          "schema_version": "1.0",
+          "body_sha256": "d73f410c039d75a5663b472ffa6af432ebd018d3933ccf4cf03478c5d61a21c8",
+          "change_summary": "rv",
+          "created_by": "c3f93b41-fb87-45d9-a1da-8f5b67f95295",
+          "created_at": "2026-11-22T13:44:24.973738Z",
+          "published_at": "2026-11-22T13:44:25.186554Z",
+          "apply_status": "",
+          "applied_at": null,
+          "rolled_back_at": null,
+          "etag": "d73f410c039d75a5663b472ffa6af432ebd018d3933ccf4cf03478c5d61a21c8",
+          "body": {
+            "provider": {
+              "base_url": "http://mock-llm:8090"
+            },
+            "schema_version": "1.0"
+          }
+        },
+        "affected_runtime_ids": [
+          "rt-113e4a"
+        ]
+      }
+    },
+    {
+      "case": "unauth_get_401",
+      "result": "PASS",
+      "evidence": [
+        401,
+        "UNAUTHENTICATED"
+      ]
+    },
+    {
+      "case": "unauth_patch_401",
+      "result": "PASS",
+      "evidence": [
+        401,
+        "UNAUTHENTICATED"
+      ]
+    },
+    {
+      "case": "unauth_delete_401",
+      "result": "PASS",
+      "evidence": [
+        401,
+        "UNAUTHENTICATED"
+      ]
+    },
+    {
+      "case": "viewer_get_detail_403",
+      "result": "PASS",
+      "evidence": [
+        403,
+        "FORBIDDEN"
+      ]
+    },
+    {
+      "case": "viewer_patch_403",
+      "result": "PASS",
+      "evidence": [
+        403,
+        "FORBIDDEN"
+      ]
+    },
+    {
+      "case": "viewer_delete_403",
+      "result": "PASS",
+      "evidence": [
+        403,
+        "FORBIDDEN"
+      ]
+    },
+    {
+      "case": "patch_without_csrf_403",
+      "result": "PASS",
+      "evidence": [
+        403,
+        "CSRF_INVALID"
+      ]
+    },
+    {
+      "case": "delete_without_csrf_403",
+      "result": "PASS",
+      "evidence": [
+        403,
+        "CSRF_INVALID"
+      ]
+    },
+    {
+      "case": "patch_bad_origin_403",
+      "result": "PASS",
+      "evidence": [
+        403,
+        "ORIGIN_NOT_ALLOWED"
+      ]
+    },
+    {
+      "case": "get_detail_body_scope",
+      "result": "PASS",
+      "evidence": {
+        "id": "aa66fa45-b5fe-44f6-950f-bd3fc6eb14e9",
+        "name": "rv-ref-6400d9",
+        "scope_type": "runtime",
+        "scope_id": "rt-113e4a",
+        "schema_version": "1.0",
+        "body": {
+          "provider": {
+            "base_url": "http://mock-llm:8090"
+          },
+          "schema_version": "1.0"
+        },
+        "created_by": "c3f93b41-fb87-45d9-a1da-8f5b67f95295",
+        "created_at": "2026-11-22T13:44:24.948575Z",
+        "updated_at": "2026-11-22T13:44:24.948575Z"
+      }
+    },
+    {
+      "case": "get_unknown_404",
+      "result": "PASS",
+      "evidence": [
+        404,
+        "TEMPLATE_NOT_FOUND"
+      ]
+    },
+    {
+      "case": "patch_unknown_404",
+      "result": "PASS",
+      "evidence": [
+        404,
+        "TEMPLATE_NOT_FOUND"
+      ]
+    },
+    {
+      "case": "delete_unknown_404",
+      "result": "PASS",
+      "evidence": [
+        404,
+        "TEMPLATE_NOT_FOUND"
+      ]
+    },
+    {
+      "case": "patch_name_body_200_persisted",
+      "result": "PASS",
+      "evidence": {
+        "status": 200,
+        "after": {
+          "id": "defb34e2-bf0b-4802-ac32-6b2a98db609a",
+          "name": "rv-renamed-3a7343",
+          "scope_type": "global",
+          "scope_id": "",
+          "schema_version": "1.0",
+          "body": {
+            "limits": {
+              "max_tokens": 512
+            },
+            "provider": {
+              "base_url": "http://mock-llm:8091"
+            },
+            "schema_version": "1.0"
+          },
+          "created_by": "c3f93b41-fb87-45d9-a1da-8f5b67f95295",
+          "created_at": "2026-11-22T13:44:25.378403Z",
+          "updated_at": "2026-11-22T13:44:25.406020Z"
+        }
+      }
+    },
+    {
+      "case": "patch_re_get_matches",
+      "result": "PASS",
+      "evidence": {
+        "id": "defb34e2-bf0b-4802-ac32-6b2a98db609a",
+        "name": "rv-renamed-3a7343",
+        "scope_type": "global",
+        "scope_id": "",
+        "schema_version": "1.0",
+        "body": {
+          "limits": {
+            "max_tokens": 512
+          },
+          "provider": {
+            "base_url": "http://mock-llm:8091"
+          },
+          "schema_version": "1.0"
+        },
+        "created_by": "c3f93b41-fb87-45d9-a1da-8f5b67f95295",
+        "created_at": "2026-11-22T13:44:25.378403Z",
+        "updated_at": "2026-11-22T13:44:25.406020Z"
+      }
+    },
+    {
+      "case": "patch_audit_persisted_with_before_after",
+      "result": "PASS",
+      "evidence": {
+        "count": 1,
+        "row": [
+          {
+            "id": "b4a87fd8-98f1-407b-aafe-c76717487b50",
+            "actor_id": "c3f93b41-fb87-45d9-a1da-8f5b67f95295",
+            "actor_name": "admin",
+            "actor_type": "user",
+            "action": "config.template.update",
+            "target_type": "config_template",
+            "target_id": "defb34e2-bf0b-4802-ac32-6b2a98db609a",
+            "request_id": "2379908790b647968f50fb0697b89fc4",
+            "ip_address": "testclient",
+            "outcome": "success",
+            "before_sha256": "a96e1c69d1149b24551fda0b9c53bd03ec260e14c8ed857567e83a66cae200ec",
+            "after_sha256": "9edfa7fc750d4e995717234fd56455fffd9c8c0c366b8dd2855eec85735712dc",
+            "detail": {
+              "changed_fields": [
+                "name",
+                "body"
+              ]
+            },
+            "chain_hash": null,
+            "prev_chain_hash": null,
+            "created_at": "2026-11-22T13:44:25.407208Z"
+          }
+        ]
+      }
+    },
+    {
+      "case": "audit_no_body_plaintext",
+      "result": "PASS",
+      "evidence": "detail 只含摘要哈希/字段名"
+    },
+    {
+      "case": "patch_noop_no_audit_no_touch",
+      "result": "PASS",
+      "evidence": {
+        "status": 200,
+        "audit_before": 1,
+        "audit_after": 1
+      }
+    },
+    {
+      "case": "patch_empty_400",
+      "result": "PASS",
+      "evidence": [
+        400,
+        "EMPTY_PATCH"
+      ]
+    },
+    {
+      "case": "patch_all_null_400",
+      "result": "PASS",
+      "evidence": [
+        400,
+        "EMPTY_PATCH"
+      ]
+    },
+    {
+      "case": "patch_to_runtime_without_scope_id_400",
+      "result": "PASS",
+      "evidence": [
+        400,
+        "INVALID_SCOPE"
+      ]
+    },
+    {
+      "case": "patch_global_with_scope_id_400",
+      "result": "PASS",
+      "evidence": [
+        400,
+        "INVALID_SCOPE"
+      ]
+    },
+    {
+      "case": "patch_rename_conflict_409",
+      "result": "PASS",
+      "evidence": [
+        409,
+        "TEMPLATE_EXISTS"
+      ]
+    },
+    {
+      "case": "patch_self_name_noop_200",
+      "result": "PASS",
+      "evidence": [
+        200,
+        null
+      ]
+    },
+    {
+      "case": "patch_scope_locked_409_with_accurate_list",
+      "result": "PASS",
+      "evidence": {
+        "status": 409,
+        "code": "TEMPLATE_SCOPE_LOCKED",
+        "details": {
+          "template_id": "aa66fa45-b5fe-44f6-950f-bd3fc6eb14e9",
+          "current_scope": {
+            "scope_type": "runtime",
+            "scope_id": "rt-113e4a"
+          },
+          "requested_scope": {
+            "scope_type": "runtime_group",
+            "scope_id": "grp-d95862"
+          },
+          "published_versions": [
+            {
+              "version_id": "75d8d089-6d5b-4559-98b0-697110b4c0a7",
+              "version_no": 1,
+              "status": "published"
+            }
+          ],
+          "published_versions_count": 1
+        },
+        "db_published": [
+          [
+            "75d8d089-6d5b-4559-98b0-697110b4c0a7",
+            1,
+            "published"
+          ]
+        ]
+      }
+    },
+    {
+      "case": "patch_rename_after_publish_allowed",
+      "result": "PASS",
+      "evidence": [
+        200,
+        null
+      ]
+    },
+    {
+      "case": "patch_body_after_publish_allowed",
+      "result": "PASS",
+      "evidence": [
+        200
+      ]
+    },
+    {
+      "case": "published_chain_unchanged_after_template_body_patch",
+      "result": "PASS",
+      "evidence": {
+        "version_body": {
+          "provider": {
+            "base_url": "http://mock-llm:8090"
+          },
+          "schema_version": "1.0"
+        },
+        "desired": "75d8d089-6d5b-4559-98b0-697110b4c0a7",
+        "effective_provider": {
+          "base_url": "http://mock-llm:8090"
+        }
+      }
+    },
+    {
+      "case": "patch_scope_move_with_only_validated_200",
+      "result": "PASS",
+      "evidence": [
+        200,
+        null
+      ]
+    },
+    {
+      "case": "publish_after_scope_move_hits_new_scope_only",
+      "result": "PASS",
+      "evidence": {
+        "scope": "grp-08afc7",
+        "affected": [
+          "rt-f286e0"
+        ]
+      }
+    },
+    {
+      "case": "patch_switch_to_global_normalizes_scope_id",
+      "result": "PASS",
+      "evidence": {
+        "status": 200,
+        "data": {
+          "id": "df1b8578-f15a-45bf-b6e9-feab450fba8c",
+          "name": "rv-norm-790960",
+          "scope_type": "global",
+          "scope_id": "",
+          "schema_version": "1.0",
+          "body": {
+            "provider": {
+              "base_url": "http://mock-llm:8090"
+            },
+            "schema_version": "1.0"
+          },
+          "created_by": "c3f93b41-fb87-45d9-a1da-8f5b67f95295",
+          "created_at": "2026-11-22T13:44:25.923070Z",
+          "updated_at": "2026-11-22T13:44:25.938661Z"
+        }
+      }
+    },
+    {
+      "case": "editor_group_get_own_200",
+      "result": "PASS",
+      "evidence": [
+        200
+      ]
+    },
+    {
+      "case": "editor_group_patch_own_200",
+      "result": "PASS",
+      "evidence": [
+        200,
+        null
+      ]
+    },
+    {
+      "case": "editor_group_move_out_of_scope_403",
+      "result": "PASS",
+      "evidence": [
+        403,
+        "FORBIDDEN"
+      ]
+    },
+    {
+      "case": "editor_group_get_runtime_in_own_group_200",
+      "result": "PASS",
+      "evidence": [
+        200
+      ]
+    },
+    {
+      "case": "editor_group_get_other_scope_403",
+      "result": "PASS",
+      "evidence": [
+        403
+      ]
+    },
+    {
+      "case": "editor_group_patch_other_scope_403",
+      "result": "PASS",
+      "evidence": [
+        403,
+        "FORBIDDEN"
+      ]
+    },
+    {
+      "case": "editor_group_delete_other_scope_403_kept",
+      "result": "PASS",
+      "evidence": [
+        403,
+        200
+      ]
+    },
+    {
+      "case": "editor_group_get_global_tpl_403",
+      "result": "PASS",
+      "evidence": [
+        403
+      ]
+    },
+    {
+      "case": "editor_runtime_patch_own_200",
+      "result": "PASS",
+      "evidence": [
+        200,
+        null
+      ]
+    },
+    {
+      "case": "editor_runtime_move_to_global_403",
+      "result": "PASS",
+      "evidence": [
+        403,
+        "FORBIDDEN"
+      ]
+    },
+    {
+      "case": "editor_runtime_delete_other_scope_403",
+      "result": "PASS",
+      "evidence": [
+        403
+      ]
+    },
+    {
+      "case": "editor_runtime_delete_other_runtime_403",
+      "result": "PASS",
+      "evidence": [
+        403
+      ]
+    },
+    {
+      "case": "scope_type_change_reuses_scope_id(observed)",
+      "result": "PASS",
+      "evidence": {
+        "status": 200,
+        "code": null,
+        "data": {
+          "id": "cc46fa9b-5eb4-499f-b9d2-48b1cb89dc14",
+          "name": "rv-r2b-9fc774",
+          "scope_type": "runtime_group",
+          "scope_id": "rt-9ccba3",
+          "schema_version": "1.0",
+          "body": {
+            "provider": {
+              "base_url": "http://mock-llm:8090"
+            },
+            "schema_version": "1.0"
+          },
+          "created_by": "c3f93b41-fb87-45d9-a1da-8f5b67f95295",
+          "created_at": "2026-11-22T13:44:26.207026Z",
+          "updated_at": "2026-11-22T13:44:26.250284Z"
+        }
+      }
+    },
+    {
+      "case": "orphan_scope_publish_affects_nothing(impact)",
+      "result": "PASS",
+      "evidence": {
+        "template_scope": [
+          "runtime_group",
+          "rt-9ccba3"
+        ],
+        "affected_runtime_ids": [],
+        "runtime_id_in_scope": "rt-9ccba3"
+      }
+    },
+    {
+      "case": "delete_in_use_409_accurate_and_template_kept",
+      "result": "PASS",
+      "evidence": {
+        "status": 409,
+        "details": {
+          "template_id": "aa66fa45-b5fe-44f6-950f-bd3fc6eb14e9",
+          "versions": [
+            {
+              "version_id": "75d8d089-6d5b-4559-98b0-697110b4c0a7",
+              "version_no": 1,
+              "status": "published"
+            }
+          ],
+          "versions_count": 1
+        },
+        "db_versions": [
+          [
+            "75d8d089-6d5b-4559-98b0-697110b4c0a7",
+            1,
+            "published"
+          ]
+        ]
+      }
+    },
+    {
+      "case": "delete_with_draft_version_409",
+      "result": "PASS",
+      "evidence": [
+        409,
+        "TEMPLATE_IN_USE"
+      ]
+    },
+    {
+      "case": "delete_unused_204_empty_body_get_404",
+      "result": "PASS",
+      "evidence": {
+        "status": 204,
+        "body": "",
+        "get": 404
+      }
+    },
+    {
+      "case": "delete_audit_persisted",
+      "result": "PASS",
+      "evidence": [
+        {
+          "id": "b4399c1d-2c75-4669-9090-ff3275755ffe",
+          "actor_id": "c3f93b41-fb87-45d9-a1da-8f5b67f95295",
+          "actor_name": "admin",
+          "actor_type": "user",
+          "action": "config.template.delete",
+          "target_type": "config_template",
+          "target_id": "d876e5f7-90dd-4a1d-9d46-ccdf64c97210",
+          "request_id": "55b065a9980d466d9df172b808aa8803",
+          "ip_address": "testclient",
+          "outcome": "success",
+          "before_sha256": "ca98f51f59f06421e91669145bbe8eb7711c712825b432b3548d635355b0f8a4",
+          "after_sha256": null,
+          "detail": {},
+          "chain_hash": null,
+          "prev_chain_hash": null,
+          "created_at": "2026-11-22T13:44:26.477070Z"
+        }
+      ]
+    },
+    {
+      "case": "audit_hashes_equal_snapshot_content_hash",
+      "result": "PASS",
+      "evidence": {
+        "audit": [
+          {
+            "id": "bf7721f7-b205-4d8d-9115-ee3310365ae2",
+            "actor_id": "c3f93b41-fb87-45d9-a1da-8f5b67f95295",
+            "actor_name": "admin",
+            "actor_type": "user",
+            "action": "config.template.update",
+            "target_type": "config_template",
+            "target_id": "cf58d699-a7b4-4698-8a94-31bf960db208",
+            "request_id": "17a516e767734b6fb219c6536ee0434d",
+            "ip_address": "testclient",
+            "outcome": "success",
+            "before_sha256": "b8482a925e6d8f990759da65b319246e4001778081aa94c9e13edb36d8f1fa87",
+            "after_sha256": "bd15741db75c91d29fe36de0baacda0667844fff81997835988a66d61c4b4053",
+            "detail": {
+              "changed_fields": [
+                "body"
+              ]
+            },
+            "chain_hash": null,
+            "prev_chain_hash": null,
+            "created_at": "2026-11-22T13:44:26.555604Z"
+          }
+        ],
+        "expect_before": "b8482a925e6d8f990759da65b319246e4001778081aa94c9e13edb36d8f1fa87",
+        "expect_after": "bd15741db75c91d29fe36de0baacda0667844fff81997835988a66d61c4b4053"
+      }
+    },
+    {
+      "case": "editor_group_narrow_to_runtime_in_group_200_and_reject_outside_403",
+      "result": "PASS",
+      "evidence": {
+        "narrow_in_group": 200,
+        "out_of_group": [
+          403,
+          "FORBIDDEN"
+        ]
+      }
+    },
+    {
+      "case": "patch_empty_scope_id_400",
+      "result": "PASS",
+      "evidence": [
+        400,
+        "INVALID_SCOPE"
+      ]
+    },
+    {
+      "case": "delete_again_404",
+      "result": "PASS",
+      "evidence": [
+        404,
+        "TEMPLATE_NOT_FOUND"
+      ]
+    },
+    {
+      "case": "openapi_three_methods",
+      "result": "PASS",
+      "evidence": {
+        "paths_count": 83,
+        "methods": [
+          "delete",
+          "get",
+          "patch"
+        ]
+      }
+    },
+    {
+      "case": "openapi_delete_204",
+      "result": "PASS",
+      "evidence": [
+        "204",
+        "400"
+      ]
+    }
+  ]
+}

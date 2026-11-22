@@ -1,0 +1,27 @@
+DEF-017 契约重导出核对（reviewer 独立亲跑，2026-11-22 UTC）
+================================================================
+
+命令（在 backend/flash-agent-backend 下）：
+  .venv/bin/python scripts/export_openapi.py \
+      --output  <scratch>/openapi_regen_project.json \
+      --repo-output <scratch>/openapi_regen_repo.json
+
+输出：
+  wrote <scratch>/openapi_regen_project.json (83 paths)
+  wrote <scratch>/openapi_regen_repo.json (83 paths)
+
+sha256（四份逐字节一致）：
+  633a2cc329f298563642f2f90cb178e715aeccea83380dcce0a64c4c9135aa1e  backend/flash-agent-backend/docs/contracts/openapi.json（仓库副本）
+  633a2cc329f298563642f2f90cb178e715aeccea83380dcce0a64c4c9135aa1e  docs/contracts/openapi.json（项目级副本，前端依赖）
+  633a2cc329f298563642f2f90cb178e715aeccea83380dcce0a64c4c9135aa1e  <scratch>/openapi_regen_project.json（重导出·项目级）
+  633a2cc329f298563642f2f90cb178e715aeccea83380dcce0a64c4c9135aa1e  <scratch>/openapi_regen_repo.json（重导出·仓库副本）
+
+文件大小：323985 bytes ×4
+
+live spec 自查（reviewer 探针，见 probe_reviewer_def017.json 的
+`openapi_three_methods` / `openapi_delete_204`）：
+  paths 总数 = 83
+  /api/v1/config-templates/{template_id} 的方法 = [delete, get, patch]
+  delete 响应码 = [204, 400]
+
+结论：契约可从代码逐字节复现，未被手改；与修复日志「82 → 83 paths」一致。
