@@ -27,6 +27,7 @@ from typing import Any, Awaitable, Callable, Protocol
 
 from runtime.config_store import RuntimeStateStore
 from runtime.context_budget import SessionKey, is_reset_command
+from runtime.channels.runner_result import ChannelRunResult, normalize_runner_result
 from runtime.channels.wecom_protocol import (
     AuthenticationError,
     Callback,
@@ -380,7 +381,12 @@ def is_write_task(text: str) -> bool:
     return any(hint in lowered for hint in WRITE_HINTS)
 
 
-RunnerCallback = Callable[[str, str], Awaitable[str] | str]
+#: 通道 runner 回调：返回 :class:`ChannelRunResult`（推荐，可表达失败）或纯文本
+#: （兼容旧的 ``Callable[..., str]`` 注入）。BUG-R3-001 之前只允许字符串，
+#: Provider 故障无法表达「失败」，于是被通道记成「已执行」。
+RunnerCallback = Callable[
+    [str, str], Awaitable[ChannelRunResult | str] | ChannelRunResult | str
+]
 
 
 @dataclass(slots=True)
@@ -492,7 +498,20 @@ class WeComChannel:
         result = self.runner(session_key, text)
         if asyncio.iscoroutine(result):
             result = await result
-        reply = str(result or "")
+        run = normalize_runner_result(result)
+        if not run.succeeded:
+            # BUG-R3-001：Provider/Runner 内部故障不是「已回复」。旧实现取
+            # ``str(result or "")`` 得到空串仍报 ``replied``，用户收不到任何说明；
+            # 现在如实标记 failed，并把 Runtime 的 user_message 作为故障提示发给用户。
+            notice = run.notice
+            logger.warning("channel inbound runner failed code=%s", run.failure_code)
+            segments = ([ack] if ack else []) + chunk_message(
+                notice, max_chars=self.config.max_segment_chars
+            )
+            return HandleResult(status="failed", trace_id=trace_id,
+                                session_key=session_key, segments=segments,
+                                reply=notice, reason=run.failure_code)
+        reply = run.reply
         segments = ([ack] if ack else []) + chunk_message(
             reply, max_chars=self.config.max_segment_chars
         )
@@ -549,7 +568,27 @@ class WeComChannel:
             # 重新抛出以保留 Runtime NACK（Console 502 COMMAND_REJECTED）与调用栈。
             self.approvals.release(approval_id, error=f"runner_{type(exc).__name__}")
             raise
-        reply = str(result or "")
+        run = normalize_runner_result(result)
+        if not run.succeeded:
+            # BUG-R3-001：Runtime 内部失败（Provider 500/超时/空回复…）旧实现只取
+            # ``final_content`` → 空串 → 记 executed、投递 MESSAGE_TEXT_REQUIRED、
+            # 再批准 already_executed，业务未完成却无重试入口。现在走 MAJOR-01 的
+            # 失败路径：释放领取权 + 派生状态 failed（可再次批准），并把 Runtime 的
+            # ``user_message`` 如实作为故障提示回给用户。
+            notice = run.notice
+            released = self.approvals.release(approval_id, error=run.failure_code)
+            logger.warning(
+                "approval runner failed approval=%s code=%s", approval_id, run.failure_code,
+            )
+            return {
+                "status": "failed",
+                "approval_id": approval_id,
+                "item": approval_payload(released),
+                "reply": notice,
+                "segments": chunk_message(notice, max_chars=self.config.max_segment_chars),
+                "error": run.failure_code,
+            }
+        reply = run.reply
         segments = chunk_message(reply, max_chars=self.config.max_segment_chars)
         outcome = {"status": "executed", "reply": reply, "segments": segments}
         self.approvals.mark_executed(approval_id, outcome)

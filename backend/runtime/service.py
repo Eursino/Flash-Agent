@@ -18,6 +18,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from runtime.channels.manager import ChannelManager
+from runtime.channels.runner_result import ChannelRunResult
 from runtime.config_store import RuntimeStateStore
 from runtime.context_budget import ContextBudget, fit_context, is_reset_command
 from runtime.control_client import RuntimeClientConfig, RuntimeControlClient
@@ -480,7 +481,13 @@ def create_app(
         return result.as_dict()
 
     # DEF-008：入站消息 → FlashRunner → 纯文本回复（Session 按 channel|user|chat 隔离）。
-    async def _channel_runner(session_key: str, text: str) -> str:
+    # BUG-R3-001：返回值改成结构化结果 —— 旧实现只取 ``final_content`` 并丢弃
+    # ``succeeded``/``user_message``/``error``，Provider 故障时返回空串被通道当成
+    # 「执行成功」，审批被误报 executed 且不可重试。现在：
+    # - ``/v1/execute`` 的 ``succeeded=false``（Provider 故障/超时/取消/空回复等）→
+    #   结构化失败结果，通道侧释放 claim + 标 failed（可再次批准）；
+    # - 异常分支同样如实失败（旧实现把「处理失败：X」当成功回复回给用户）。
+    async def _channel_runner(session_key: str, text: str) -> ChannelRunResult:
         request = ExecuteRequest(
             messages=[{"role": "user", "content": text}],
             mode=ExecutionMode.FAST_TOOL,
@@ -490,8 +497,12 @@ def create_app(
             result = await _execute(request)
         except Exception as exc:  # noqa: BLE001 - 通道侧必须给出可读失败，不吞异常细节
             logger.warning("channel runner failed error=%s", type(exc).__name__)
-            return f"处理失败：{type(exc).__name__}"
-        return str(result.get("final_content") or "")
+            return ChannelRunResult(
+                succeeded=False,
+                error=f"{type(exc).__name__}",
+                user_message="处理失败，本次任务未完成，请稍后重试。",
+            )
+        return ChannelRunResult.from_execute_result(result)
 
     if channel_manager is not None:
         channel_manager.set_runner(_channel_runner)

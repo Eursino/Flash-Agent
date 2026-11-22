@@ -38,6 +38,7 @@ from runtime.channels.transports import (
 from runtime.channels.wecom import (
     RECONNECT_MAX_CAP_SECONDS,
     InboundMessage,
+    RunnerCallback,
     WeComChannel,
     WeComConfig,
     WeComLongConnection,
@@ -52,7 +53,9 @@ from runtime.config_store import RuntimeStateStore
 
 logger = logging.getLogger("flashagent.runtime.channels")
 
-RunnerCallback = Callable[[str, str], Awaitable[str] | str]
+#: runner 回调类型与 :mod:`runtime.channels.wecom` 同源（``RunnerCallback`` 直接导入），
+#: 避免「一处改契约、另一处忘改」的漂移 —— BUG-R3-001 正是回调只回字符串、
+#: 丢掉了「这次执行失败」的信息。
 
 #: 通道运行状态
 STATUS_DISABLED = "disabled"
@@ -579,7 +582,11 @@ class ChannelManager:
             approval_id, approved=approved, decided_by=decided_by
         )
         status = str(result.get("status") or "")
-        if status == "executed":
+        if status in {"executed", "failed"}:
+            # BUG-R3-001：失败时也必须把**如实的故障提示**投递给用户。旧实现只投递
+            # executed 的空回复，被 send() 拒为 MESSAGE_TEXT_REQUIRED —— 用户既没拿到
+            # 结果也没拿到任何说明。失败时 reply 是 Runtime 的 user_message（如
+            # 「模型服务暂时不可用，本次执行未完成。」）。
             chat_type = str(before.get("chat_type") or "single")
             delivered = await self.send(
                 name,
@@ -593,11 +600,19 @@ class ChannelManager:
         ok = status in {"executed", "rejected", "already_executed", "already_decided", "in_progress"}
         response: dict[str, Any] = {"ok": ok, "result": result}
         if not ok:
-            # 失败必须带可判定的错误码，Console 才能映射 404/503，而不是笼统 502。
+            # 失败必须带可判定的错误码，Console 才能映射 404/503/502，而不是笼统报错。
             response["error_code"] = {
                 "not_found": "APPROVAL_NOT_FOUND",
                 "no_runner": "APPROVAL_RUNNER_UNAVAILABLE",
+                # BUG-R3-001：审批已通过但这次执行失败（Provider 故障等），可重试。
+                "failed": "APPROVAL_EXECUTION_FAILED",
             }.get(status, "APPROVAL_DECISION_FAILED")
+            if status == "failed":
+                notice = str(result.get("reply") or "").strip()
+                response["message"] = (
+                    f"审批已通过，但本次执行失败：{notice}（可再次批准重试）" if notice
+                    else "审批已通过，但本次执行失败（可再次批准重试）"
+                )
         return response
 
     # ------------------------------------------------------------------ 入站（测试/离线注入用）
