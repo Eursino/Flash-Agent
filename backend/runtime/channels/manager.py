@@ -30,6 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+from runtime.channels.media import MediaIngestor, MediaLimits, resolve_media_root
 from runtime.channels.transports import (
     HttpOutbound,
     is_official_gateway,
@@ -126,6 +127,12 @@ class ChannelManager:
         self._outbound_factory = outbound_factory or self._default_outbound
         self._environ = environ if environ is not None else os.environ
         self.channels: dict[str, ChannelRuntime] = {}
+        # 入站媒体落盘根：FA_RUNTIME_WORKSPACE（compose 挂 /workspace）优先，
+        # 否则取状态目录同级的 workspace（测试/本地开发）。
+        self.workspace_root = resolve_media_root(
+            state_dir=(store.root if store is not None else self.state_dir)
+        )
+        self.media_limits = MediaLimits.from_env()
         self.applied_generation = 0
         self.last_applied_at: str | None = None
         self._lock = asyncio.Lock()
@@ -211,8 +218,11 @@ class ChannelManager:
     async def _start(self, name: str, settings: dict[str, Any], fingerprint: str) -> None:
         cfg = WeComConfig.from_settings(settings, runtime_id=self.runtime_id, name=name)
         state_dir = self.state_dir / name if self.state_dir else None
+        # 入站媒体（图片/文件/语音/视频）落盘到工作区：/workspace/media/<session>/<msg>.<ext>
+        media = MediaIngestor(root=self.workspace_root, limits=self.media_limits)
         channel = WeComChannel(
-            cfg, store=self.store, runner=self._runner, state_dir=state_dir
+            cfg, store=self.store, runner=self._runner, state_dir=state_dir,
+            media=media,
         )
         record = ChannelRuntime(config=cfg, fingerprint=fingerprint, channel=channel)
         self.channels[name] = record
@@ -366,6 +376,11 @@ class ChannelManager:
             "heartbeats": connection.heartbeats if connection else 0,
             "inbound_handled": record.inbound_handled,
             "outbound_sent": record.outbound_sent,
+            # 入站媒体可观测（WC-002 / t_fd917460）：按消息类型分类计数 + 落盘/失败数。
+            "inbound_types": dict(record.channel.type_counts),
+            "media_ingested": record.channel.media_ingested,
+            "media_failed": record.channel.media_failed,
+            "workspace": str(self.workspace_root),
             # DEF-014：回包被网关拒收的次数（拒收不再断开长连接，只计数 + 可观测）
             "respond_failures": connection.respond_failures if connection else 0,
             "last_respond_error": connection.last_respond_error if connection else None,

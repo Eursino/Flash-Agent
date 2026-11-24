@@ -27,15 +27,26 @@ from typing import Any, Awaitable, Callable, Protocol
 
 from runtime.config_store import RuntimeStateStore
 from runtime.context_budget import SessionKey, is_reset_command
+from runtime.channels.media import (
+    Attachment,
+    IngestResult,
+    MediaIngestor,
+    MediaLimits,
+    MediaRef,
+)
 from runtime.channels.runner_result import ChannelRunResult, normalize_runner_result
 from runtime.channels.wecom_protocol import (
     AuthenticationError,
     Callback,
     HeartbeatTimeout,
+    MEDIA_MSG_TYPES,
     ProtocolError,
     RespondError,
+    SUPPORTED_MSG_TYPES,
+    extract_media_refs,
     extract_text,
     mentions_bot,
+    message_type,
     stream_body,
 )
 from shared.protocols.channel_schema import apply_channel_defaults
@@ -128,10 +139,25 @@ class InboundMessage:
     text: str = ""
     mentions_bot: bool = False
     timestamp: str = ""
+    #: 回调 ``msgtype``（text/image/file/voice/mixed/...）：WC-002 的分类日志与
+    #: 「未知类型如实回执」都以此为准，不再靠「文本是否为空」猜测。
+    msg_type: str = ""
+    #: 待下载的媒体引用（协议解析结果，未落盘）；由通道异步下载后填进 attachments。
+    media_refs: list[MediaRef] = field(default_factory=list)
+    #: 已下载并落盘到工作区的附件（图片/文件/语音/视频）。
+    attachments: list[Attachment] = field(default_factory=list)
+    #: 媒体接收失败明细（``kind/name/code/detail``）：必须回执给用户，不许静默。
+    media_errors: list[dict[str, Any]] = field(default_factory=list)
+    #: 是否被强制转成可读回复的「不支持类型」消息（如 location/miniprogram）。
+    unsupported_type: str = ""
 
     @property
     def conversation_id(self) -> str:
         return f"group:{self.chat_id}" if self.chat_type == "group" else f"dm:{self.user_id}"
+
+    @property
+    def supported_type(self) -> bool:
+        return not self.msg_type or self.msg_type in SUPPORTED_MSG_TYPES
 
     def session_key(self, runtime_id: str) -> str:
         return SessionKey(
@@ -145,6 +171,10 @@ def inbound_from_callback(callback: Callback) -> InboundMessage:
 
     字段依据官方 SDK ``types/message.py`` / ``client.py``：``msgid``、``from.userid``、
     ``chattype``、``chatid``、``create_time``、``msgtype`` + 各类型内容对象。
+
+    媒体消息（image/file/voice/video/mixed）的 ``url`` + ``aeskey`` 解析成
+    :attr:`InboundMessage.media_refs`，由通道在**白名单/去重校验之后**下载并落盘
+    （人类实测缺口 t_fd917460：旧实现只生成 ``[图片]`` 占位符，媒体从未下载）。
     """
     body = callback.body
     chat_type = str(body.get("chattype") or "single")
@@ -157,6 +187,7 @@ def inbound_from_callback(callback: Callback) -> InboundMessage:
     msg_id = str(body.get("msgid") or "")
     if not msg_id:
         msg_id = f"{chat_id}_{body.get('create_time') or ''}"
+    msg_type = message_type(body)
     return InboundMessage(
         msg_id=msg_id,
         user_id=user_id,
@@ -165,6 +196,8 @@ def inbound_from_callback(callback: Callback) -> InboundMessage:
         text=extract_text(body),
         mentions_bot=mentions_bot(body),
         timestamp=str(body.get("create_time") or ""),
+        msg_type=msg_type,
+        media_refs=[MediaRef(**item) for item in extract_media_refs(body)],
     )
 
 
@@ -225,6 +258,9 @@ class ApprovalStore:
             "chat_id": message.chat_id,
             "session_key": session_key,
             "text": text,
+            # 附件随审批项一起持久化：批准后的重放必须仍带附件上下文
+            # （否则「带图写任务」批准后图片凭空消失，等于静默丢弃）。
+            "attachments": [item.to_payload() for item in message.attachments],
             "created_at": utc_now(),
             "decided_at": None,
             "decided_by": None,
@@ -408,6 +444,23 @@ def is_write_task(text: str) -> bool:
     return any(hint in lowered for hint in WRITE_HINTS)
 
 
+def _text_without_media_placeholders(message: InboundMessage) -> str:
+    """去掉协议层的媒体占位符（``[图片]`` / ``[文件: x]``）。
+
+    媒体消息的最终上下文是「附件说明（类型 + 名称 + 工作区路径）」，占位符只在
+    没有媒体管线时才有意义；两者同时出现会让模型以为有第二份内容。
+    """
+    text = message.text or ""
+    if message.msg_type in {"image", "file", "video"}:
+        return ""
+    if message.msg_type == "mixed":
+        import re as _re
+
+        text = text.replace("[图片]", "")
+        text = _re.sub(r"\[文件:[^\]]*\]", "", text)
+    return text
+
+
 #: 通道 runner 回调：返回 :class:`ChannelRunResult`（推荐，可表达失败）或纯文本
 #: （兼容旧的 ``Callable[..., str]`` 注入）。BUG-R3-001 之前只允许字符串，
 #: Provider 故障无法表达「失败」，于是被通道记成「已执行」。
@@ -448,6 +501,8 @@ class WeComChannel:
         dedupe: DedupeStore | None = None,
         approvals: ApprovalStore | None = None,
         state_dir: str | Path | None = None,
+        media: MediaIngestor | None = None,
+        media_root: str | Path | None = None,
     ) -> None:
         self.config = config
         self.store = store
@@ -460,7 +515,21 @@ class WeComChannel:
         self.approvals = approvals or ApprovalStore(
             base / "wecom_approvals.json" if base else None
         )
+        # 入站媒体（图片/文件/语音/视频）：下载 → AES 解密 → 工作区落盘。
+        # 未注入 media 且未给 media_root 时不做下载（只保留占位符 + 如实回执），
+        # 绝不静默丢消息。
+        if media is not None:
+            self.media = media
+        elif media_root is not None:
+            self.media = MediaIngestor(root=media_root, limits=MediaLimits.from_env())
+        else:
+            self.media = None
         self.log: list[dict[str, Any]] = []
+        #: WC-002 分类计数：按 ``msgtype`` 统计入站条数（可观测「到底收到了什么」）。
+        self.type_counts: dict[str, int] = {}
+        #: 入站媒体统计：成功落盘数 / 失败数（``/v1/channels`` 快照会带出去）。
+        self.media_ingested = 0
+        self.media_failed = 0
 
     # --- 校验 ---
     def _allowed(self, message: InboundMessage) -> tuple[bool, str]:
@@ -473,14 +542,74 @@ class WeComChannel:
                 return False, "MENTION_REQUIRED"
         return True, ""
 
+    # --- 媒体 ---
+    async def _ingest_media(self, message: InboundMessage) -> None:
+        """下载 + 解密 + 落盘；把附件说明并入消息文本（占位符 → 工作区路径）。
+
+        - 下载发生在**白名单/去重校验之后**（未授权发送者的附件绝不落地）；
+        - 失败逐条记录在 ``message.media_errors``，由调用方如实回执；
+        - 成功时消息文本里是「类型 + 名称 + 工作区路径」，不再只有 ``[图片]``。
+        """
+        if self.media is None:
+            message.media_errors = [
+                {
+                    "kind": ref.kind,
+                    "name": ref.name,
+                    "code": "WRITE_FAILED",
+                    "detail": "Runtime 未配置工作区（media_root），无法保存附件",
+                }
+                for ref in message.media_refs
+            ]
+            self.media_failed += len(message.media_errors)
+            return
+        result = await self.media.ingest(
+            message.media_refs,
+            session_id=message.conversation_id,
+            msg_id=message.msg_id,
+        )
+        message.attachments = result.attachments
+        message.media_errors = result.errors
+        self.media_ingested += len(result.attachments)
+        self.media_failed += len(result.errors)
+        base = _text_without_media_placeholders(message)
+        lines = [line for line in [base.strip(), *result.context_lines()] if line]
+        message.text = "\n".join(lines)
+
+    def _invoke_runner(
+        self,
+        runner: RunnerCallback,
+        session_key: str,
+        text: str,
+        attachments: list[Attachment] | list[dict[str, Any]],
+    ):
+        """调用 runner：支持附件的回调走「三段式」，旧的二元回调保持兼容。
+
+        Runtime 的 ``_channel_runner`` 标记 ``accepts_media = True``（它要把附件
+        结构一路带到 Provider：视觉模型走多模态、不支持视觉时如实回执）。测试注入
+        的二元 runner 不受影响。
+        """
+        if attachments and getattr(runner, "accepts_media", False):
+            return runner(session_key, text, attachments)  # type: ignore[call-arg]
+        return runner(session_key, text)
+
     # --- 入口 ---
     async def handle(self, message: InboundMessage) -> HandleResult:
         trace_id = f"wecom-{uuid.uuid4().hex[:12]}"
         session_key = message.session_key(self.config.runtime_id)
+        msg_type = message.msg_type or ("text" if message.text else "")
+        message.msg_type = msg_type
+        # WC-002：按消息类型分类计数 + 分类日志（旧实现只有「收到一条消息」，
+        # 媒体/未知类型到底收到了什么完全不可观测）。
+        self.type_counts[msg_type or "unknown"] = self.type_counts.get(msg_type or "unknown", 0) + 1
         self.log.append({
             "msg_id": message.msg_id, "chat_type": message.chat_type,
             "user_id": message.user_id, "trace_id": trace_id, "at": utc_now(),
+            "msg_type": msg_type, "media_refs": len(message.media_refs),
         })
+        logger.info(
+            "channel inbound msg_id=%s type=%s chat_type=%s media_refs=%d",
+            message.msg_id, msg_type or "unknown", message.chat_type, len(message.media_refs),
+        )
         if self.dedupe.seen(message.msg_id):
             return HandleResult(status="duplicate", trace_id=trace_id,
                                 session_key=session_key, reason="DUPLICATE_MSG_ID")
@@ -488,10 +617,54 @@ class WeComChannel:
 
         allowed, reason = self._allowed(message)
         if not allowed:
+            # 白名单/群 @ 校验在**媒体下载之前**：未授权发送者的附件绝不落地。
+            logger.info(
+                "channel inbound rejected msg_id=%s type=%s reason=%s",
+                message.msg_id, msg_type or "unknown", reason,
+            )
             return HandleResult(status="ignored", trace_id=trace_id,
                                 session_key=session_key, reason=reason)
 
+        # 未知/暂不支持的 msgtype：如实回执 + 分类日志，禁止静默丢弃（WC-002）。
+        if not message.supported_type:
+            message.unsupported_type = msg_type
+            reply = (
+                f"暂不支持该消息类型（{msg_type or 'unknown'}）。"
+                "目前支持：文本、图片、文件、语音。"
+            )
+            logger.warning(
+                "channel inbound unsupported msg_id=%s type=%s", message.msg_id, msg_type,
+            )
+            return HandleResult(
+                status="unsupported", trace_id=trace_id, session_key=session_key,
+                segments=chunk_message(reply, max_chars=self.config.max_segment_chars),
+                reply=reply, reason=f"UNSUPPORTED_MSG_TYPE:{msg_type or 'unknown'}",
+            )
+
+        # 媒体：下载 → AES 解密 → 落盘工作区 → 把「类型 + 名称 + 工作区路径」写进上下文。
+        if message.media_refs:
+            await self._ingest_media(message)
+            if not message.attachments and message.media_errors:
+                # 全部媒体都失败了：如实回执（不再继续拿占位符去问模型）。
+                lines = IngestResult(errors=message.media_errors).context_lines()
+                reply = "\n".join(
+                    ["收到媒体消息，但未能接收附件：", *lines, "请重新发送或改用文本描述。"]
+                )
+                return HandleResult(
+                    status="media_failed", trace_id=trace_id, session_key=session_key,
+                    segments=chunk_message(reply, max_chars=self.config.max_segment_chars),
+                    reply=reply, reason="MEDIA_INGEST_FAILED",
+                )
+
         text = (message.text or "").strip()
+        if not text:
+            # 既没有文本也没有成功附件（例如纯图片但未配置媒体管线）：不静默丢。
+            reply = "收到空消息，未执行任何操作。"
+            return HandleResult(
+                status="empty", trace_id=trace_id, session_key=session_key,
+                segments=chunk_message(reply, max_chars=self.config.max_segment_chars),
+                reply=reply, reason="EMPTY_MESSAGE",
+            )
         if is_reset_command(text):
             if self.store is not None:
                 self.store.reset_session(session_key)
@@ -509,6 +682,7 @@ class WeComChannel:
                 message=message, session_key=session_key, text=text
             )
             reply = f"该任务涉及写操作，需人工审批（approval_id={approval['id']}）。"
+
             segments = ([ack] if ack else []) + chunk_message(
                 reply, max_chars=self.config.max_segment_chars
             )
@@ -522,7 +696,7 @@ class WeComChannel:
             return HandleResult(status="no_runner", trace_id=trace_id,
                                 session_key=session_key, reply=reply)
 
-        result = self.runner(session_key, text)
+        result = self._invoke_runner(self.runner, session_key, text, message.attachments)
         if asyncio.iscoroutine(result):
             result = await result
         run = normalize_runner_result(result)
@@ -593,7 +767,9 @@ class WeComChannel:
             return {"status": "no_runner", "approval_id": approval_id,
                     "item": approval_payload(released)}
         try:
-            result = callback(item["session_key"], item["text"])
+            result = self._invoke_runner(
+                callback, item["session_key"], item["text"], item.get("attachments") or []
+            )
             if asyncio.iscoroutine(result):
                 result = await result
         except BaseException as exc:  # noqa: BLE001 - 含超时/取消（CancelledError）
