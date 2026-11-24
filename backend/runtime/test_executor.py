@@ -16,9 +16,12 @@ from jsonschema import Draft202012Validator
 
 from runtime.config_store import RuntimeStateStore
 from runtime.case_runner import run_preset_case
+from runtime.comparison import Comparison, compare_engines
+from runtime.dry_run import DryRunToolExecutor, summarize_tool_results
 from runtime.flash_runner import FlashRunner
 from runtime.mcp_client import McpError, McpHttpClient
 from runtime.provider import ChatProvider, OpenAICompatibleProvider
+from runtime.runner_factory import RunnerFactory
 from runtime.tool_runtime import (
     build_tool_executor,
     resolve_authorized_tools,
@@ -238,6 +241,11 @@ class RuntimeTestExecutor:
                 runner_conf[key] = value
         mode = ExecutionMode(str(request.get("mode") or runner_conf.get("mode") or "fast_tool"))
         policy = str(request.get("tool_policy") or "mock_write_tools")
+        # FR-013：Dry Run（只读工具真实执行 / 写工具 mock）+ flash vs native 对比。
+        dry_run = bool(request.get("dry_run"))
+        compare_requested = [
+            str(item) for item in (request.get("compare_engines") or []) if str(item)
+        ]
         specs = _tool_specs(request.get("tools") or [])
         provider = self._build_provider(config, timeout)
         mcp_client = None
@@ -249,12 +257,17 @@ class RuntimeTestExecutor:
                     handlers[spec.name] = _mcp_handler(mcp_client, spec.name)
         for spec in specs:
             if not spec.read_only:
+                # Dry Run：写工具一律由 ``DryRunToolExecutor`` 拦截成带 dry_run 标记的
+                # mock（不装 handler，拦截失效时只会得到 TOOL_NOT_FOUND，不会真的写）。
+                if dry_run:
+                    continue
                 # 写工具默认 Mock：不执行真实副作用（TEST-002）
                 if policy == "mock_write_tools":
                     handlers[spec.name] = _mock_write_handler(spec.name)
                 # read_only 策略下写工具不会进入 Schema（selector 过滤）
         selector = ToolSelector(
-            read_only_only=(policy == "read_only"),
+            # Dry Run 需要写工具进入 Schema（否则「模型计划写入」看不见），由执行层 mock。
+            read_only_only=(policy == "read_only" and not dry_run),
             # UI-12：可见工具上限来自配置（0 = 不暴露工具），与生产执行路径同源。
             max_tools=visible_tools_limit(runner_conf),
             denied=resolve_denied_tools(config),
@@ -266,6 +279,7 @@ class RuntimeTestExecutor:
             spec.name
             for spec in specs
             if not spec.read_only and spec.name in handlers and policy != "mock_write_tools"
+            and not dry_run
         }
         executor = build_tool_executor(
             handlers=handlers,
@@ -273,7 +287,14 @@ class RuntimeTestExecutor:
             state_dir=self.store.root,
             effect_timeout_seconds=timeout,
         )
-        runner = FlashRunner(provider, tool_executor=executor, selector=selector)
+        if dry_run:
+            executor = DryRunToolExecutor(
+                executor, write_tools={spec.name for spec in specs if not spec.read_only}
+            )
+        engine = str(runner_conf.get("engine") or "flash")
+        factory = RunnerFactory(
+            provider=provider, tool_executor=executor, selector=selector, engine=engine
+        )
         messages = _build_messages(request)
         run_request = RunRequest(
             messages=messages,
@@ -288,12 +309,36 @@ class RuntimeTestExecutor:
             session_key=str(request.get("test_session_id") or ""),
             metadata={"test": True},
         )
+        comparison: Comparison | None = None
         try:
-            result = await runner.run(run_request)
+            if compare_requested:
+                # 同任务逐引擎执行；native 不可用时如实降级（结果里带 degraded 原因）。
+                comparison = await compare_engines(
+                    factory, run_request, engines=compare_requested, dry_run=dry_run
+                )
+                result = comparison.primary_result()
+            else:
+                result = await factory.run(run_request, engine=engine)
         finally:
             await provider.aclose()
             if mcp_client is not None:
                 await mcp_client.aclose()
+        if result is None:
+            return {
+                "status": "failed",
+                "passed": False,
+                "errors": [
+                    f"{item['engine']}: {item.get('degraded_reason') or item.get('error')}"
+                    for item in ((comparison.summary().get("runs") if comparison else None) or [])
+                ] or ["对比执行没有产生任何引擎结果"],
+                "model_calls": 0,
+                "tool_rounds": 0,
+                "engine": engine,
+                "dry_run": dry_run,
+                "comparison": comparison.summary() if comparison else None,
+                "finish_reason": "no_engine_available",
+                "summary": "对比执行的所有引擎均不可用",
+            }
         trace = result.trace
         payload = {
             "status": "succeeded" if result.succeeded else "failed",
@@ -311,10 +356,15 @@ class RuntimeTestExecutor:
             "state": result.state.value,
             "stop_reason": result.stop_reason.value,
             "engine": result.engine,
+            "dry_run": dry_run,
             "tools_used": result.tools_used,
             "summary": (result.final_content or "")[:200],
             "test_session_id": request.get("test_session_id"),
         }
+        if dry_run:
+            payload["dry_run_summary"] = summarize_tool_results(result.tool_results)
+        if comparison is not None:
+            payload["comparison"] = comparison.summary()
         budget_model = runner_conf.get("max_model_calls") or 2
         passed = (
             result.succeeded
@@ -333,6 +383,7 @@ class RuntimeTestExecutor:
             total_ms=trace.total_ms,
             success=passed,
             recovery_calls=trace.recovery_calls,
+            dry_run=dry_run,
         )
         if request.get("test_session_id"):
             self.store.append_session_turn(
