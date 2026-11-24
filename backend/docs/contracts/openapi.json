@@ -486,6 +486,103 @@
         "title": "CanaryOut",
         "type": "object"
       },
+      "CaseRunCreate": {
+        "additionalProperties": false,
+        "description": "按预置用例发起测试的覆盖参数（等级由用例锁定，不允许传 level）。\n\n``extra=\"forbid\"``：传 ``level`` 之类的字段直接 400，避免「用例结论」与「等级」错配。",
+        "properties": {
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "direct",
+                  "fast_tool",
+                  "complex"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "save_transcript": {
+            "default": false,
+            "title": "Save Transcript",
+            "type": "boolean"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "maximum": 300.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Seconds"
+          },
+          "tool_policy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "mock_write_tools",
+                  "read_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Policy"
+          },
+          "tools": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "maxItems": 32,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tools"
+          }
+        },
+        "title": "CaseRunCreate",
+        "type": "object"
+      },
       "ChannelApprovalOut": {
         "additionalProperties": true,
         "description": "审批项（Runtime ``approvals`` 动作与 Console 列表共用结构）。\n\n``status`` 是派生状态：``executed`` 优先于 ``failed``，``failed`` 优先于存储状态\n（存储里已执行项仍记为 ``approved``，执行失败项也仍是 ``approved``），因此前端/运维\n可直接按 ``status`` 判定最终执行状态。",
@@ -6373,6 +6470,23 @@
       },
       "TestCreate": {
         "properties": {
+          "compare_engines": {
+            "items": {
+              "enum": [
+                "flash",
+                "native"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Compare Engines",
+            "type": "array"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
           "level": {
             "enum": [
               "health",
@@ -12148,6 +12262,217 @@
         ]
       }
     },
+    "/api/v1/runtimes/{runtime_id}/tests/cases/{case_id}": {
+      "post": {
+        "operationId": "run_test_case_api_v1_runtimes__runtime_id__tests_cases__case_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime_id",
+            "required": true,
+            "schema": {
+              "title": "Runtime Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaseRunCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_TestOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "按预置用例发起测试（TEST-004：参数预填，需 Idempotency-Key）",
+        "tags": [
+          "tests"
+        ]
+      }
+    },
+    "/api/v1/runtimes/{runtime_id}/tests/export": {
+      "get": {
+        "operationId": "export_runtime_tests_api_v1_runtimes__runtime_id__tests_export_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime_id",
+            "required": true,
+            "schema": {
+              "title": "Runtime Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "enum": [
+                "json",
+                "markdown"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "case_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "level",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Level"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "baseline_test_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Baseline Test Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "导出该 Runtime 的脱敏测试报告（JSON/Markdown，TEST-005）",
+        "tags": [
+          "tests"
+        ]
+      }
+    },
     "/api/v1/runtimes/{runtime_id}/upgrade-readiness": {
       "get": {
         "operationId": "upgrade_readiness_api_v1_runtimes__runtime_id__upgrade_readiness_get",
@@ -12624,6 +12949,69 @@
         ]
       }
     },
+    "/api/v1/test-cases": {
+      "get": {
+        "operationId": "list_test_cases_api_v1_test_cases_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_dict_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "预置测试用例库（TEST-004：含预填参数与断言清单）",
+        "tags": [
+          "tests"
+        ]
+      }
+    },
+    "/api/v1/test-cases/{case_id}": {
+      "get": {
+        "operationId": "get_test_case_api_v1_test_cases__case_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_dict_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "预置用例详情（参数预填 + 断言清单）",
+        "tags": [
+          "tests"
+        ]
+      }
+    },
     "/api/v1/tests/{test_id}": {
       "get": {
         "operationId": "get_test_api_v1_tests__test_id__get",
@@ -12663,6 +13051,77 @@
         "summary": "测试详情与真实计数",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/api/v1/tests/{test_id}/export": {
+      "get": {
+        "operationId": "export_test_run_api_v1_tests__test_id__export_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "test_id",
+            "required": true,
+            "schema": {
+              "title": "Test Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "enum": [
+                "json",
+                "markdown"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "baseline_test_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Baseline Test Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "导出单个测试 Job 的脱敏报告（TEST-005）",
+        "tags": [
+          "tests"
         ]
       }
     },

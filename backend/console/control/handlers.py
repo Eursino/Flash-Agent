@@ -19,6 +19,7 @@ from console.services import (
     operation_service,
     runtime_service,
     telemetry_service,
+    test_case_service,
     test_service,
 )
 from console.services.audit_service import record_audit
@@ -402,6 +403,8 @@ def _handle_test_result(
     if run.runtime_id != device_id:
         raise ApiError(403, "FORBIDDEN", "测试任务不属于该 Runtime")
     test_service.apply_result(db, run, envelope.payload)
+    # TEST-004：用例断言明细写进 result_json.case（非用例 Job 自动跳过）
+    test_case_service.attach_case_result(db, run, envelope.payload)
     record_audit(
         db, action="test.run.finish", target_type="test_run", target_id=run.id,
         outcome="success" if run.status == "succeeded" else "failure", actor_type="runtime",

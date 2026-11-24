@@ -15,6 +15,7 @@ from typing import Any, Callable
 from jsonschema import Draft202012Validator
 
 from runtime.config_store import RuntimeStateStore
+from runtime.case_runner import run_preset_case
 from runtime.flash_runner import FlashRunner
 from runtime.mcp_client import McpError, McpHttpClient
 from runtime.provider import ChatProvider, OpenAICompatibleProvider
@@ -52,7 +53,11 @@ class RuntimeTestExecutor:
         timeout = float(request.get("timeout_seconds") or 40)
         started = time.monotonic()
         try:
-            if level == TestLevel.HEALTH.value:
+            # TEST-004：预置用例优先（用例自带场景/断言，参数已由 Console 预填）。
+            case = self.resolve_case(request)
+            if case is not None:
+                payload = await self._run_case(request, case, timeout)
+            elif level == TestLevel.HEALTH.value:
                 payload = self._health(level)
             elif level == TestLevel.PROVIDER.value:
                 payload = await self._provider_check(request, timeout)
@@ -71,6 +76,59 @@ class RuntimeTestExecutor:
             }
         payload.setdefault("level", level)
         payload["elapsed_ms"] = int((time.monotonic() - started) * 1000)
+        return payload
+
+    # --- TEST-004 预置用例 ---
+    def resolve_case(self, request: dict[str, Any]) -> dict[str, Any] | None:
+        """解析本次请求绑定的预置用例（请求体快照优先，其次按 ``case_id`` 查库内定义）。"""
+        from shared.protocols.test_cases import get_case
+
+        case = request.get("case")
+        if isinstance(case, dict) and case.get("id"):
+            return dict(case)
+        case_id = str(request.get("case_id") or "").strip()
+        if not case_id:
+            return None
+        resolved = get_case(case_id)
+        if resolved is None:
+            raise ValueError(f"未知预置用例: {case_id}")
+        return resolved
+
+    async def _run_case(
+        self, request: dict[str, Any], case: dict[str, Any], timeout: float
+    ) -> dict[str, Any]:
+        """真实执行预置用例并回填断言结论（详见 ``runtime.case_runner``）。"""
+        payload = await run_preset_case(
+            case,
+            request=request,
+            store=self.store,
+            mcp_url=self.mcp_url,
+            timeout=timeout,
+        )
+        detail = dict(payload.get("case") or {})
+        detail["runtime_version"] = RUNTIME_VERSION
+        # 用例结论可能「通过」而底层 run 是 timeout/failed（例如工具超时用例），
+        # 两个事实都要留在结果里，报告据此如实展示，绝不把超时说成成功。
+        detail["case_passed"] = payload.get("passed")
+        payload["case"] = detail
+        if request.get("test_session_id"):
+            self.store.append_session_turn(
+                str(request["test_session_id"]),
+                [
+                    {
+                        "role": "user",
+                        "content": str(request.get("prompt") or case.get("prompt") or ""),
+                    },
+                    {
+                        "role": "assistant",
+                        "content": (
+                            f"[预置用例 {case.get('id')}] "
+                            f"{payload.get('summary') or ''}"
+                        ),
+                    },
+                ],
+                test=True,
+            )
         return payload
 
     # --- L1 ---
