@@ -1,0 +1,6 @@
+[def-pv001] workspace: /dev/shm/def-pv001-wc3f304o
+[def-pv001] 真实端点 http://192.168.112.241:8085/v1 模型 Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS（密钥长度 4，值不回显）
+[def-pv001] console=http://127.0.0.1:42596 mock_llm=http://127.0.0.1:60231 mock_mcp=http://127.0.0.1:39048
+[def-pv001] Runtime 已启动（无 FA_PROVIDER_API_KEY），等待上线并应用配置…
+[def-pv001] 证据：/opt/data/projects/flash-agent/backend/flash-agent-backend/docs/evidence/def_pv001_fix/probe.json
+[def-pv001] 结论：PASS (12/12 项)
