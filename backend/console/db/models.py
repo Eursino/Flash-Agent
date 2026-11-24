@@ -199,6 +199,12 @@ class Runtime(Base):
     )
     effective_config_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
     applied_config_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: MINOR-2（AUD-005 审查 R1）：最近一次心跳上报的**组件健康**（JSON 对象）。
+    #: ``mark_applied`` 用它复算 degraded 的成因：组件仍异常就不把状态抹成 online，
+    #: 状态收敛只由心跳负责（否则会出现最长一个心跳周期的假 online）。
+    health_components_json: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default="{}"
+    )
     last_seen_at: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[str] = mapped_column(Text, nullable=False)
@@ -502,6 +508,13 @@ class ConfigAssignment(Base):
     reconcile_status: Mapped[str] = mapped_column(Text, nullable=False, server_default="in_sync")
     last_error_code: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_reconciled_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: MAJOR-1（AUD-005 审查 R1）：**针对当前期望版本**已确认的应用失败次数。
+    #: 只有 ``apply_attempts_version_id`` 仍等于期望版本时计数才有效 —— 换了期望版本
+    #: （新修复版 / 回滚）计数自动归零，避免「上一版本的失败次数」卡死新版本下发。
+    apply_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0"
+    )
+    apply_attempts_version_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[str] = mapped_column(Text, nullable=False)
 
     __table_args__ = (

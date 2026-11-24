@@ -296,6 +296,13 @@ def record_heartbeat(
         runtime.status = status
         runtime.last_seen_at = now
         runtime.updated_at = now
+        if isinstance(components, dict):
+            # MINOR-2（AUD-005 审查 R1）：组件健康落库。``config_service.mark_applied``
+            # 用它复算 degraded 的成因 —— 组件仍异常时应用配置不得把状态抹成 online。
+            runtime.health_components_json = json.dumps(
+                {str(key): str(value) for key, value in components.items()},
+                ensure_ascii=False, sort_keys=True,
+            )
         if payload.get("version"):
             runtime.runtime_version = str(payload["version"])[:64]
         if payload.get("applied_version_id"):

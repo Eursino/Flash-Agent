@@ -63,6 +63,16 @@ class Settings(BaseSettings):
     control_command_ttl_seconds: int = 60
     control_message_retention_seconds: int = 3600
     control_max_attempts: int = 2
+    # MAJOR-1（AUD-005 审查 R1）：设备**明确拒绝应用**（CONFIG_FAILED）后的重试策略。
+    # 旧行为是每个 tick 无退避重推同一版本（3 tick = 3 次，无上限；审计表 append-only
+    # 会被逐 tick 灌满）。现在按 (runtime, desired_version) 记失败次数：
+    # 第 n 次失败后等待 ``base * factor**(n-1)``（上限 ``retry_max_seconds``）再推，
+    # 达到 ``max_apply_attempts`` 次即停止重推并落明确失败态 + 审计告警；
+    # 期望版本变化（新修复版 / 回滚）时计数归零，自愈路径不受影响。
+    control_config_max_apply_attempts: int = 3
+    control_config_retry_base_seconds: float = 2.0
+    control_config_retry_backoff_factor: float = 2.0
+    control_config_retry_max_seconds: float = 60.0
     control_enabled: bool = True
     # 遥测聚合粒度（需求 §8.4：按分钟/5 分钟聚合）
     metrics_bucket_seconds: int = 60
@@ -85,6 +95,33 @@ class Settings(BaseSettings):
     def _positive_interval(cls, value: float) -> float:
         if value <= 0:
             raise ValueError("控制通道时间参数必须为正数")
+        return value
+
+    @field_validator(
+        "control_config_retry_base_seconds",
+        "control_config_retry_max_seconds",
+    )
+    @classmethod
+    def _positive_backoff(cls, value: float) -> float:
+        # 退避窗口必须为正：0 会退化成「无退避」（正是本次要修的缺陷）。
+        if value <= 0:
+            raise ValueError("配置重试退避时间必须为正数")
+        return value
+
+    @field_validator("control_config_retry_backoff_factor")
+    @classmethod
+    def _backoff_factor(cls, value: float) -> float:
+        # <1 的倍率会让重试间隔递减（等于变相高频重推），只接受 >= 1。
+        if value < 1:
+            raise ValueError("配置重试退避倍率必须 >= 1")
+        return value
+
+    @field_validator("control_config_max_apply_attempts")
+    @classmethod
+    def _require_upper_bound(cls, value: int) -> int:
+        # 上限至少 1：0 会让「一次都不下发」把自愈路径也堵死。
+        if value < 1:
+            raise ValueError("配置应用重试上限至少为 1")
         return value
 
     @field_validator("session_secret")

@@ -304,7 +304,37 @@ class ControlPlane:
             if runtime.applied_version_id == runtime.desired_version_id:
                 continue
             assignment = config_service.ensure_assignment(db, runtime.id)
-            if assignment.reconcile_status in {"applying"}:
+            if assignment.reconcile_status == "applying":
+                continue
+            # MAJOR-1（AUD-005 审查 R1）：设备**明确拒绝应用**（CONFIG_FAILED）后不能
+            # 每 tick 重推同一版本 —— 那会无退避、无上限地重推，且每轮写 mark_failed +
+            # config.apply.failed 审计（append-only 表被逐 tick 灌满）。
+            # 现在按 (runtime, desired_version) 记失败次数：指数退避 + 上限，期望版本
+            # 变化（新修复版/回滚）由 config_service 重置计数。
+            skip, retry_reason = config_service.apply_retry_skip(
+                assignment, runtime.desired_version_id, self.settings, now=_now()
+            )
+            if skip:
+                if retry_reason == "retry_exhausted":
+                    # 失败态已由 handlers 标记（last_error_code=APPLY_RETRY_EXHAUSTED(...)）；
+                    # 这里只留一条 debug 级可观测记录，不再产生审计行。
+                    logger.debug(
+                        "配置重试已耗尽，停止对同一版本重推 runtime=%s desired=%s attempts=%s",
+                        runtime.id, runtime.desired_version_id,
+                        config_service.apply_attempts_for(
+                            assignment, runtime.desired_version_id
+                        ),
+                    )
+                else:
+                    # 退避窗口内每个 tick 都会走到这里：用 DEBUG，避免把「等窗口过期」
+                    # 变成另一处刷屏（审查关注的正是逐 tick 的写放大/日志放大）。
+                    logger.debug(
+                        "配置应用失败后退避中，跳过本轮下发 runtime=%s desired=%s attempts=%s",
+                        runtime.id, runtime.desired_version_id,
+                        config_service.apply_attempts_for(
+                            assignment, runtime.desired_version_id
+                        ),
+                    )
                 continue
             version = db.get(ConfigVersion, runtime.desired_version_id)
             if version is None or version.status != "published":

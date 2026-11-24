@@ -170,7 +170,19 @@ async def test_degraded_runtime_receives_fix_and_converges_online(app) -> None:
     )
     await app.state.plane.wait_idle()
 
-    # 5) 收敛：online + 版本指针/对账一致，且版本终态 applied
+    # 5) 收敛：版本指针/对账一致，且版本终态 applied。
+    # MINOR-2（审查 R1）：本次 degraded 的成因是**组件异常**（心跳上报 channels=error），
+    # 应用配置不能把它抹成 online —— 旧实现无条件 ``status="online"``，控制台会看到
+    # 最长一个心跳周期的假 online。状态只由心跳按 components 复算。
+    applied_state = snapshot(app, runtime_id)
+    assert applied_state["status"] == "degraded", applied_state
+    assert applied_state["applied"] == fix_id
+    assert applied_state["desired"] == fix_id
+    assert applied_state["reconcile"] == "in_sync"
+
+    # 组件恢复的心跳 → 收敛 online（自愈闭环不变）
+    await beat(app, connection, ws, runtime_id, seq=6, status="online",
+               components={"channels": "ok", "provider": "ok", "runner": "ok"})
     converged = snapshot(app, runtime_id)
     assert converged["status"] == "online", converged
     assert converged["applied"] == fix_id
