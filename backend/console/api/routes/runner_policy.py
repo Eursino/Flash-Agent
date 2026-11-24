@@ -24,6 +24,8 @@ UI-12 的**便捷门面**，底层一律复用 ``config_service`` 与 ``test_ser
 
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Header, Query, Request, Response
 
 from console.api.deps import DbSession, PrincipalDep, client_ip, request_id
@@ -177,6 +179,11 @@ def publish_runner_policy(
     * 审计 ``runner.policy.publish``。``runtime_id`` 可选：给出时额外返回发布后的
       生效策略，便于 UI 一键核验「发布即生效」。
     """
+    # M-09 审查 MAJOR-2：发布**前**用真实解析预演「发布后生效值」——策略版本的 runner 段
+    # 发出去以后必须就是该 Runtime 的生效策略，否则 409（附 reason / 当前生效值 / 层序），
+    # 同 scope 存在第二份 runtime 模板、或版本不属于该 Runtime 时绝不静默 200。
+    # 说明写在注释而不是 docstring：docstring 会进 OpenAPI 的 operation description，
+    # 改它就得连带重新导出契约（会把并行卡在飞的 spec 变更一起带进本卡）。
     principal.require(Permission.CONFIGS_PUBLISH)
     version = db.get(ConfigVersion, payload.version_id)
     if version is None:
@@ -210,6 +217,23 @@ def publish_runner_policy(
             "策略版本校验未通过，未下发",
             details={"errors": outcome.errors[:20], "version_id": version.id},
         )
+    # MAJOR-2：发布**前**用真实解析预演「发布后生效值」。策略版本的 runner 段发出去以后
+    # 必须就是该 Runtime 的生效策略；不成立 → 409 显式报错（不静默 200）。正常路径下策略层
+    # 已按模板身份拿最高优先级，这里是「发布≠生效」的最后一道显式信号。
+    policy_body = json.loads(version.body_json)
+    policy_runner = (
+        policy_body.get("runner") if isinstance(policy_body, dict) else None
+    )
+    if (
+        runtime_id is not None
+        and template.scope_type == "runtime"
+        and isinstance(policy_runner, dict)
+        and policy_runner
+    ):
+        runner_policy_service.assert_publish_takes_effect(
+            db, runtime_id=runtime_id, version=version, expected=policy_runner
+        )
+
     published, affected = config_service.publish_version(
         db, version_id=version.id, publisher_id=principal.user_id
     )

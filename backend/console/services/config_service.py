@@ -32,6 +32,7 @@ from shared.protocols.config_schema import (
     default_runtime_config,
 )
 from shared.protocols.roles import SCOPE_RUNTIME, SCOPE_RUNTIME_GROUP, VALID_SCOPE_TYPES
+from shared.protocols.runner_policy import POLICY_TEMPLATE_NAME
 
 logger = logging.getLogger("flashagent.console.config")
 
@@ -745,6 +746,45 @@ def _latest_published(db: Session, template: ConfigTemplate) -> ConfigVersion | 
     )
 
 
+def is_policy_template(template: ConfigTemplate) -> bool:
+    """是否是 UI-12 的 Runner 策略模板（``runner-policy`` @ runtime 作用域）。
+
+    ``(name, scope_type, scope_id)`` 唯一约束保证「每个 Runtime 至多一份」，因此
+    「策略模板」是一个**可确定性定位的模板身份**，而不是「runtime 作用域里随便哪份模板」。
+    """
+    return template.scope_type == SCOPE_RUNTIME and template.name == POLICY_TEMPLATE_NAME
+
+
+def template_layer_precedence(template: ConfigTemplate) -> int:
+    """同作用域内的显式层优先级（越大越靠后合并 = 越优先）。
+
+    MAJOR-2：同 scope 存在第二份 runtime 模板（``runtime-config`` 这类命名，字典序在
+    ``runner-policy`` 之后）时，旧实现按「(name, id) 排序 + 稳定排序」决定谁最后合并，
+    结果是策略层被覆盖 —— ``publish`` 返回 200 但策略静默不生效。现在策略模板的层带着
+    显式优先级，永远最后合并；判定依据是**模板身份**（常量名 + 唯一作用域），不猜名字。
+    其它模板一律 0，保持既有顺序语义。
+    """
+    if is_policy_template(template):
+        return config_merge.POLICY_LAYER_PRECEDENCE
+    return 0
+
+
+def _layer_body(template: ConfigTemplate, version: ConfigVersion) -> dict[str, Any]:
+    """某层实际参与合并的 body。
+
+    MAJOR-1：策略模板**只对 ``runner`` 段有权威**。发布一份策略只允许固化 runner 段差异，
+    其余段（provider / tools / mcp / profile …）必须继续继承 global / group。写入侧已经
+    只写 runner 段；这里再在解析期裁一次，覆盖「修复前已发布的版本把整份生效配置固化成
+    runtime 层」的存量数据 —— 否则那些 Runtime 的 provider/tools 会被那一刻的快照永久
+    遮蔽，全局默认的后续变更再也下发不到它。
+    """
+    body = json.loads(version.body_json)
+    if not is_policy_template(template):
+        return body
+    runner = body.get("runner") if isinstance(body, dict) else None
+    return {"runner": runner} if isinstance(runner, dict) else {}
+
+
 def runtime_scope_templates(db: Session, runtime_id: str) -> dict[str, list[ConfigTemplate]]:
     """返回 runtime 命中的三层模板（global / runtime_group / runtime）。"""
     buckets: dict[str, list[ConfigTemplate]] = {"global": [], "runtime_group": [], "runtime": []}
@@ -763,7 +803,11 @@ def runtime_scope_templates(db: Session, runtime_id: str) -> dict[str, list[Conf
             if member is not None:
                 buckets["runtime_group"].append(template)
     for key in buckets:
-        buckets[key].sort(key=lambda item: (item.name, item.id))
+        # 策略模板排最后（显式优先级），其余按模板名/ID —— 顺序确定性来自模板身份，
+        # 而不是「名字靠后就赢」的巧合。
+        buckets[key].sort(
+            key=lambda item: (template_layer_precedence(item), item.name, item.id)
+        )
     return buckets
 
 
@@ -815,10 +859,11 @@ def runtime_layers(
                 config_merge.ConfigLayer(
                     scope_type=scope_type,
                     scope_id=template.scope_id,
-                    body=json.loads(version.body_json),
+                    body=_layer_body(template, version),
                     version_id=version.id,
                     version_no=version.version_no,
                     name=template.name,
+                    precedence=template_layer_precedence(template),
                 )
             )
     if pinned is not None and not pinned_used:
@@ -834,10 +879,11 @@ def runtime_layers(
                 config_merge.ConfigLayer(
                     scope_type=template.scope_type,
                     scope_id=template.scope_id,
-                    body=json.loads(pinned.body_json),
+                    body=_layer_body(template, pinned),
                     version_id=pinned.id,
                     version_no=pinned.version_no,
                     name=template.name,
+                    precedence=template_layer_precedence(template),
                 )
             )
     return layers
@@ -1140,36 +1186,46 @@ def config_for_version(
     if version is None:
         return None
     layers = runtime_layers(db, runtime_id, ensure_defaults=ensure_defaults)
+    template = db.get(ConfigTemplate, version.template_id)
     target_layers: list[config_merge.ConfigLayer] = []
     replaced = False
     for layer in layers:
         layer_version = db.get(ConfigVersion, layer.version_id) if layer.version_id else None
         if layer_version is not None and layer_version.template_id == version.template_id:
+            body = (
+                _layer_body(template, version)
+                if template is not None
+                else json.loads(version.body_json)
+            )
             target_layers.append(
                 config_merge.ConfigLayer(
                     scope_type=layer.scope_type,
                     scope_id=layer.scope_id,
-                    body=json.loads(version.body_json),
+                    body=body,
                     version_id=version.id,
                     version_no=version.version_no,
                     name=layer.name,
+                    precedence=(
+                        template_layer_precedence(template)
+                        if template is not None else layer.precedence
+                    ),
                 )
             )
             replaced = True
         else:
             target_layers.append(layer)
     if not replaced:
-        template = db.get(ConfigTemplate, version.template_id)
         if template is None:
             return None
         target_layers.append(
             config_merge.ConfigLayer(
                 scope_type=template.scope_type,
                 scope_id=template.scope_id,
-                body=json.loads(version.body_json),
+                body=_layer_body(template, version),
                 version_id=version.id,
                 version_no=version.version_no,
                 name=template.name,
+                precedence=template_layer_precedence(template),
             )
         )
     return config_merge.resolve_effective_config(target_layers)
@@ -1467,10 +1523,17 @@ def classify_preview(db: Session, runtime_id: str, version_id: str) -> dict[str,
                 config_merge.ConfigLayer(
                     scope_type=layer.scope_type,
                     scope_id=layer.scope_id,
-                    body=json.loads(version.body_json),
+                    body=(
+                        _layer_body(template, version)
+                        if template is not None else json.loads(version.body_json)
+                    ),
                     version_id=version.id,
                     version_no=version.version_no,
                     name=layer.name,
+                    precedence=(
+                        template_layer_precedence(template)
+                        if template is not None else layer.precedence
+                    ),
                 )
             )
             replaced = True
@@ -1481,10 +1544,11 @@ def classify_preview(db: Session, runtime_id: str, version_id: str) -> dict[str,
             config_merge.ConfigLayer(
                 scope_type=template.scope_type,
                 scope_id=template.scope_id,
-                body=json.loads(version.body_json),
+                body=_layer_body(template, version),
                 version_id=version.id,
                 version_no=version.version_no,
                 name=template.name,
+                precedence=template_layer_precedence(template),
             )
         )
     target = config_merge.resolve_effective_config(target_layers)

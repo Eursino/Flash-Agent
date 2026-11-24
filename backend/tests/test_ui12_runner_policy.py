@@ -106,6 +106,88 @@ def _audit(app, action: str) -> list[dict]:
         ]
 
 
+def _effective_body(client, headers, runtime_id: str) -> dict:
+    """``/runtimes/{id}/config:effective`` 的合并后配置体（三级继承的唯一事实源）。"""
+    response = client.get(
+        f"/api/v1/runtimes/{runtime_id}/config:effective", headers=headers
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["data"]["body"]
+
+
+def _latest_published(db, template_id: str):  # noqa: ANN001, ANN201
+    from sqlalchemy import select
+
+    from console.db.models import ConfigVersion
+
+    return db.scalar(
+        select(ConfigVersion)
+        .where(
+            ConfigVersion.template_id == template_id,
+            ConfigVersion.status == "published",
+        )
+        .order_by(ConfigVersion.version_no.desc())
+        .limit(1)
+    )
+
+
+def _publish_global_change(
+    app,  # noqa: ANN001
+    *,
+    model: str | None = None,
+    allowed: list[str] | None = None,
+    runner: dict | None = None,
+) -> str:
+    """模拟运营在配置中心改「公司默认」：给 global 模板发新版本并发布（真管线，不 mock）。"""
+    from sqlalchemy import select
+
+    from console.db.models import ConfigTemplate
+    from console.services import config_service
+
+    with app.state.session_factory() as db:
+        template = db.scalar(
+            select(ConfigTemplate).where(ConfigTemplate.scope_type == "global")
+        )
+        assert template is not None
+        latest = _latest_published(db, template.id)
+        body = json.loads(latest.body_json)
+        if model is not None:
+            body["provider"]["model"] = model
+        if allowed is not None:
+            body["tools"]["allowed"] = list(allowed)
+        if runner:
+            body["runner"].update(runner)
+        version = config_service.create_version(
+            db, template_id=template.id, body=body,
+            change_summary="公司默认变更（回归用例）", created_by=None,
+        )
+        config_service.validate_version(db, version.id)
+        config_service.publish_version(db, version_id=version.id, publisher_id="tester")
+        db.commit()
+        return version.id
+
+
+def _publish_runtime_template(
+    app, runtime_id: str, *, name: str, body: dict  # noqa: ANN001
+) -> str:
+    """在配置中心建一份**正常**的 runtime 作用域模板并发布（不是策略模板）。"""
+    from console.services import config_service
+
+    with app.state.session_factory() as db:
+        template = config_service.create_template(
+            db, name=name, scope_type="runtime", scope_id=runtime_id,
+            body=body, created_by=None,
+        )
+        version = config_service.create_version(
+            db, template_id=template.id, body=body,
+            change_summary="运行期配置模板（回归用例）", created_by=None,
+        )
+        config_service.validate_version(db, version.id)
+        config_service.publish_version(db, version_id=version.id, publisher_id="tester")
+        db.commit()
+        return template.id
+
+
 # ---------------------------------------------------------------------------
 # 1. GET：生效策略 + 全局默认 + 预设 + 边界
 # ---------------------------------------------------------------------------
@@ -196,15 +278,15 @@ def test_put_creates_runtime_scope_draft_inheriting_other_sections(
         "max_visible_tools": 8,
         "timeout_seconds": 90,
     }
-    # 其余段继承当前生效配置（provider 来自 company-default）
-    assert data["body"]["provider"]["model"] == "mock-small"
-    assert data["body"]["provider"]["base_url"] == "http://mock-llm:8090/v1"
-    assert data["body"]["tools"]["max_tools_per_request"] == 16
-    # 运行期资源段 channels 不进配置体（由资源表按归属动态下发）
+    # 草稿体**只固化 runner 段差异**：provider / tools / channels 都不复制进 runtime 层，
+    # 发布后它们仍由公司默认层继承（M-09 审查 MAJOR-1：整份固化会把全局默认永久遮蔽）。
+    assert set(data["body"]) == {"runner"}
     assert "channels" not in data["body"]
     # 草稿未发布 → 生效值不变（UI 必须区分「已保存」与「已生效」）
     assert data["effective_runner"]["mode"] == "fast_tool"
     assert any(path.startswith("runner.") for path in data["changed_paths"])
+    # 变更路径只落在 runner 段（其余段没被复制/删除，自然没有 diff）
+    assert {path.split(".")[0] for path in data["changed_paths"]} == {"runner"}
 
     # 草稿阶段：GET 显示 draft_version，但 effective 仍是公司默认
     view = _get_policy(client, admin_headers, runtime_id).json()["data"]
@@ -646,3 +728,154 @@ async def test_test_executor_hides_tools_when_visible_budget_is_zero(tmp_path):
     )
     assert result["passed"] is True, result
     assert not provider.requests[0].tools
+
+
+# ---------------------------------------------------------------------------
+# 7. M-09 审查两 MAJOR 的效果级回归（其余段不冻结 / 发布确定性生效）
+# ---------------------------------------------------------------------------
+def test_policy_publish_only_freezes_runner_section(client, admin_headers, app):
+    """MAJOR-1：策略发布只固化 runner 段差异，公司默认的 provider/tools 变更仍下发。
+
+    审查方探针 C 的事实链：策略发布那一刻把整份生效配置固化成 runtime 层，之后改全局默认
+    的 provider/tools，``config:effective`` 仍是旧值（C09 FAIL）。这里按同样的场景走真管线。
+    """
+    runtime_id = _make_runtime(app, "rt-ui12-inherit")
+    draft = _put_policy(
+        client, admin_headers, runtime_id=runtime_id, mode="complex",
+        max_model_calls=6, max_tool_rounds=4, max_visible_tools=9, timeout_seconds=120,
+    )
+    assert draft.status_code == 200, draft.text
+    # 发布出去的那份版本体只有 runner 段（其余段靠继承）
+    assert set(draft.json()["data"]["body"]) == {"runner"}
+
+    published = _publish(
+        client, admin_headers, draft.json()["data"]["version_id"], runtime_id=runtime_id
+    )
+    assert published.status_code == 200, published.text
+    assert published.json()["data"]["effective_runner"]["mode"] == "complex"
+
+    before = _effective_body(client, admin_headers, runtime_id)
+    assert before["provider"]["model"] == "mock-small"
+    assert before["runner"]["mode"] == "complex"
+
+    # 运营在配置中心改公司默认：换模型端点 + 授权工具 + 调全局可见工具上限
+    _publish_global_change(
+        app, model="mock-company-big", allowed=["search_docs", "create_ticket"],
+        runner={"max_visible_tools": 20},
+    )
+
+    after = _effective_body(client, admin_headers, runtime_id)
+    # 其余段继续跟随全局默认（MAJOR-1 的核心断言）
+    assert after["provider"]["model"] == "mock-company-big"
+    assert after["tools"]["allowed"] == ["search_docs", "create_ticket"]
+    # runner 段仍以 Runtime 策略为准（继承只作用于策略没覆盖的字段）
+    assert after["runner"]["mode"] == "complex"
+    assert after["runner"]["max_model_calls"] == 6
+    assert after["runner"]["max_tool_rounds"] == 4
+    assert after["runner"]["max_visible_tools"] == 9
+    assert after["runner"]["timeout_seconds"] == 120
+
+    # UI 视图同源：生效值仍是策略值，来源标 runtime
+    view = _get_policy(client, admin_headers, runtime_id).json()["data"]
+    assert view["effective"]["mode"] == "complex"
+    assert view["sources"]["mode"]["name"] == "runner-policy"
+
+
+def test_policy_publish_beats_second_runtime_scope_template(client, admin_headers, app):
+    """MAJOR-2：同 scope 存在 ``runtime-config``（字典序在 ``runner-policy`` 之后）时，
+    策略发布必须真的生效。旧实现按模板名排序让后者最后合并 → publish 200 但静默不生效。
+    """
+    runtime_id = _make_runtime(app, "rt-ui12-shadow")
+    _publish_runtime_template(
+        app, runtime_id, name="runtime-config",
+        body={
+            "runner": {
+                "mode": "fast_tool", "max_model_calls": 1, "max_tool_rounds": 0,
+                "max_visible_tools": 5, "timeout_seconds": 30,
+            },
+            "tools": {"allowed": ["search_docs"]},
+        },
+    )
+    before = _effective_body(client, admin_headers, runtime_id)
+    assert before["runner"]["mode"] == "fast_tool"
+    assert before["tools"]["allowed"] == ["search_docs"]
+
+    draft = _put_policy(
+        client, admin_headers, runtime_id=runtime_id, mode="complex",
+        max_model_calls=5, max_tool_rounds=3, max_visible_tools=9, timeout_seconds=120,
+    )
+    assert draft.status_code == 200, draft.text
+    published = _publish(
+        client, admin_headers, draft.json()["data"]["version_id"], runtime_id=runtime_id
+    )
+    assert published.status_code == 200, published.text
+    data = published.json()["data"]
+    # 响应如实回报发布后的生效值（不是「发布成功」四个字）
+    assert data["effective_runner"]["mode"] == "complex"
+    assert data["effective_runner"]["max_visible_tools"] == 9
+
+    after = _effective_body(client, admin_headers, runtime_id)
+    assert after["runner"]["mode"] == "complex"
+    assert after["runner"]["max_model_calls"] == 5
+    assert after["runner"]["max_tool_rounds"] == 3
+    assert after["runner"]["max_visible_tools"] == 9
+    # 第二份 runtime 模板的非策略段仍然生效（策略只对 runner 段有权威）
+    assert after["tools"]["allowed"] == ["search_docs"]
+
+    # 字段来源如实指向策略模板这一层：绑定的是模板身份，不是名字排序巧合
+    view = _get_policy(client, admin_headers, runtime_id).json()["data"]
+    assert view["effective"]["mode"] == "complex"
+    assert view["sources"]["mode"]["scope_type"] == "runtime"
+    assert view["sources"]["mode"]["name"] == "runner-policy"
+
+
+def test_publish_rejects_version_that_would_not_take_effect(client, admin_headers, app):
+    """发布前预演生效值：版本作用域与请求的 Runtime 不符 → 409 且什么都没发出去。"""
+    runtime_a = _make_runtime(app, "rt-ui12-guard-a")
+    runtime_b = _make_runtime(app, "rt-ui12-guard-b")
+    draft = _put_policy(
+        client, admin_headers, runtime_id=runtime_a, mode="complex",
+        max_model_calls=5, max_tool_rounds=2,
+    )
+    assert draft.status_code == 200, draft.text
+    version_id = draft.json()["data"]["version_id"]
+
+    response = _publish(client, admin_headers, version_id, runtime_id=runtime_b)
+    assert response.status_code == 409, response.text
+    error = response.json()["error"]
+    assert error["code"] == "RUNNER_POLICY_SHADOWED"
+    details = error["details"]
+    assert details["reason"] == "version_not_applicable"
+    assert details["runtime_id"] == runtime_b
+    assert details["expected_runner"]["mode"] == "complex"
+    assert details["effective_runner"]["mode"] == "fast_tool"
+    assert details["layers"], details
+
+    # 拒绝是真的拒绝：A 的策略还是草稿，两个 Runtime 的生效值都没变
+    view_a = _get_policy(client, admin_headers, runtime_a).json()["data"]
+    assert view_a["effective"]["mode"] == "fast_tool"
+    assert view_a["draft_version"]["version_id"] == version_id
+    assert view_a["published_version"] is None
+    view_b = _get_policy(client, admin_headers, runtime_b).json()["data"]
+    assert view_b["effective"]["mode"] == "fast_tool"
+
+
+def test_policy_layer_precedence_is_template_identity_not_name_order():
+    """层序确定性来自模板身份（``precedence``），不是模板名字典序或列表顺序。"""
+    from shared.protocols import config_merge as cm
+
+    layers = [
+        cm.ConfigLayer(scope_type="global", scope_id="", name="company-default",
+                       body={"runner": {"mode": "direct", "max_model_calls": 1}}),
+        # 字典序在 runner-policy 之后：旧实现里它最后合并、把策略覆盖掉
+        cm.ConfigLayer(scope_type="runtime", scope_id="rt-1", name="runtime-config",
+                       body={"runner": {"mode": "fast_tool", "max_model_calls": 1}}),
+        cm.ConfigLayer(scope_type="runtime", scope_id="rt-1", name="runner-policy",
+                       precedence=cm.POLICY_LAYER_PRECEDENCE,
+                       body={"runner": {"mode": "complex", "max_model_calls": 6}}),
+    ]
+    for ordering in (layers, list(reversed(layers))):
+        merged = cm.resolve_effective_config(ordering)
+        assert merged["runner"]["mode"] == "complex"
+        assert merged["runner"]["max_model_calls"] == 6
+        assert [layer.name for layer in cm.ordered_layers(ordering)][-1] == "runner-policy"

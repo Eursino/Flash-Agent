@@ -5,15 +5,19 @@
 runtime）解析下发，运行期从同一段取值。本模块**不建任何平行配置体系**：
 
 * 读：从 ``config_service.effective_config()`` / ``runtime_layers()`` 提取 ``runner`` 段；
-* 写：在当前生效配置的基础上合并 ``runner`` 段，落成该 Runtime 作用域的
-  ``runner-policy`` 模板草稿版本（其余段继承当前生效，不复制运行时资源段
-  ``channels`` —— 它由资源表按归属动态生成，写进配置体只会过期）；
+* 写：**只**把 ``runner`` 段差异落成该 Runtime 作用域的 ``runner-policy`` 模板草稿版本
+  （其余段继续由 global / runtime_group 继承 —— 发布策略不会把 provider / tools / mcp /
+  profile 冻结成 runtime 层快照，也不会复制运行期资源段 ``channels``）；
 * 校验：与运行期**同一份** ``shared.protocols.runner_policy`` 常量与规则；
 * 发布：由路由层直接调用既有的 ``config_service.validate_version`` +
-  ``publish_version``（同一状态机、同一下发链路、同一回执收敛）。
+  ``publish_version``（同一状态机、同一下发链路、同一回执收敛）；发布前用
+  :func:`assert_publish_takes_effect` 预演一次生效值，「发布成功但不生效」显式 409。
 
-模板命名固定为 ``POLICY_TEMPLATE_NAME``，作用域固定为 ``runtime`` + 目标 Runtime：
-``(name, scope_type, scope_id)`` 唯一约束保证每个 Runtime 至多一条策略模板。
+模板命名固定为 ``POLICY_TEMPLATE_NAME``（常量在 shared，写入侧与解析侧同源），作用域固定为
+``runtime`` + 目标 Runtime：``(name, scope_type, scope_id)`` 唯一约束保证每个 Runtime 至多
+一条策略模板；解析侧按**模板身份**给策略层最高优先级（``config_service.
+template_layer_precedence``），不会因为同作用域有第二份模板（``runtime-config`` 之类）而
+被按名字字典序覆盖。
 """
 
 from __future__ import annotations
@@ -28,17 +32,19 @@ from console.api.errors import ApiError
 from console.db.models import ConfigTemplate, ConfigVersion, Runtime
 from console.services import config_service
 from shared.protocols import config_merge
-from shared.protocols.config_schema import CONFIG_SCHEMA_VERSION, default_runtime_config
+from shared.protocols.config_schema import default_runtime_config
 from shared.protocols.runner_policy import (
     POLICY_PRESETS,
+    POLICY_TEMPLATE_NAME,
     RUNNER_POLICY_FIELDS,
     apply_mode_defaults,
     limits_document,
     validate_policy_values,
 )
 
-#: UI-12 策略模板名（每个 Runtime 一条）。
-POLICY_TEMPLATE_NAME = "runner-policy"
+#: UI-12 策略模板名（每个 Runtime 一条）—— 常量在 ``shared.protocols.runner_policy``
+#: 单一事实源：写入侧（本模块）与解析侧（``config_service`` 的层序/段权威判定）必须
+#: 认同一个名字，否则「发布 200 但策略不生效」会以另一种形式回来（MAJOR-2）。
 
 _DEFAULT_RUNNER = default_runtime_config()["runner"]
 
@@ -253,6 +259,59 @@ def draft_runner(db: Session, runtime_id: str) -> dict[str, Any] | None:
     return normalize_runner(runner if isinstance(runner, dict) else None)
 
 
+def effective_runner_preview(
+    db: Session, runtime_id: str, version: ConfigVersion
+) -> dict[str, Any]:
+    """「若把 ``version`` 发布出去」该 Runtime 生效的 runner 段（只读、不落库）。
+
+    走的是运行期同一份解析（``config_service.config_for_version``：把该模板层替换成
+    待发布版本再按三层顺序合并），所以这里的结论就是发布后的结论 —— 不是「大概会生效」。
+    """
+    body = config_service.config_for_version(db, runtime_id, version.id) or {}
+    runner = body.get("runner") if isinstance(body, dict) else None
+    return normalize_runner(runner if isinstance(runner, dict) else None)
+
+
+def assert_publish_takes_effect(
+    db: Session, *, runtime_id: str, version: ConfigVersion, expected: dict[str, Any]
+) -> None:
+    """发布**前**核验「发出去之后策略真的是生效值」，否则 409，绝不静默 200。
+
+    MAJOR-2 的兜底：策略层已经按模板身份拿到最高优先级（见
+    ``config_service.template_layer_precedence``），同 scope 的第二份 runtime 模板不再能
+    覆盖它。但「发布成功 ≠ 生效」必须永远有显式信号，因此这里再用真实解析预演一次：
+    预演值与待发布版本的 runner 段不一致 → ``409 RUNNER_POLICY_SHADOWED``，附
+    ``reason`` / 实际生效值 / 层序，让人一眼看出是被谁遮蔽（或版本根本不属于该 Runtime）。
+    """
+    # 先判定「这个版本根本不属于该 Runtime」——那是最明确的「发布也不会生效」，
+    # 不需要（也不该）用预演去猜。
+    applicable = config_service.version_applies_to_runtime(db, runtime_id, version.id)
+    preview = effective_runner_preview(db, runtime_id, version)
+    if applicable and preview == normalize_runner(expected):
+        return
+    layers = config_service.runtime_layers(db, runtime_id)
+    raise ApiError(
+        409,
+        "RUNNER_POLICY_SHADOWED",
+        "该版本发布后 Runner 策略不会生效（被其它配置层遮蔽，或版本不属于该 Runtime），"
+        "已拒绝发布",
+        details={
+            # shadowed_by_layer：版本属于该 Runtime，但合并后生效值仍不是它；
+            # version_not_applicable：版本的作用域跟请求的 Runtime 对不上。
+            "reason": "shadowed_by_layer" if applicable else "version_not_applicable",
+            "runtime_id": runtime_id,
+            "version_id": version.id,
+            "template_id": version.template_id,
+            "expected_runner": normalize_runner(expected),
+            # 如实回报「**现在**真正生效的值」+ 发布后的预演值（不可适用的版本不给预演值，
+            # 免得 UI 把「假如生效」当成「已经生效」）。
+            "effective_runner": effective_runner(db, runtime_id),
+            "preview_runner": preview if applicable else None,
+            "layers": [layer.as_dict() for layer in layers],
+        },
+    )
+
+
 def draft_policy(
     db: Session,
     *,
@@ -268,8 +327,11 @@ def draft_policy(
     * ``values`` 里**未提交**的字段保持合并基准值；合并基准是**当前草稿**（若存在），
       否则是当前生效策略 —— 否则「保存草稿 → 再改一个字段」会把上一次的改动悄悄退回；
     * 提交了 ``mode`` 且模式变化、又没提交预算 → 预算取该模式建议预设（§4.2）；
-    * 草稿体 = 当前生效配置（去掉 ``channels``）+ 合并后的 ``runner`` 段，
-      因此发布后「其余段」与提交时的生效内容一致，不会被悄悄清空；
+    * 草稿体 = ``{"runner": <合并后的策略>}``：**只固化 runner 段差异**。其余段
+      （provider / tools / mcp / profile …）留在 global / runtime_group 层继承，发布策略
+      不会把它们冻结成 runtime 层快照（M-09 审查 MAJOR-1：否则之后全局默认换模型/加授权
+      工具都下发不到该 Runtime）；``channels`` 是运行期资源段（资源表按归属动态生成），
+      永远不进配置体；
     * 已存在**草稿**版本时**原地更新**（``If-Match: *``：门面接口以本次提交为准，
       同一 Runtime 的策略表单是单一编辑器），内容无变化则不写库、不造新版本；
     * 最新版本已是 ``validated`` / ``published`` → **新建**草稿版本（已校验/已下发的
@@ -292,11 +354,18 @@ def draft_policy(
         )
     merged = validate_candidate(values, current=base_runner)
 
+    # MAJOR-1：策略版本**只固化 runner 段差异**（``{"runner": {...}}``），不把「发布那一刻
+    # 的整份生效配置」复制成 runtime 层 —— 否则 provider / tools / mcp / profile 会被这一
+    # 刻的快照永久遮蔽，之后全局默认的变更再也下发不到该 Runtime（三级继承被破坏）。
+    # 其余段继续由 global / runtime_group 提供；``channels`` 更是运行期资源段（资源表按归属
+    # 动态生成），写进配置体只会过期。
+    body = {"runner": merged}
     base_body = _effective_body(db, runtime_id)
-    body = {**base_body, "runner": merged}
-    body["schema_version"] = body.get("schema_version") or CONFIG_SCHEMA_VERSION
-    changed_paths = config_merge.diff_paths(base_body, body)
-    outcome = config_service.validate_config_body(body, partial=False)
+    # 校验「合并后的完整生效配置」仍然合法（运行期真正拿到的是这份合并结果），
+    # 但落库的只有 runner 段差异。
+    resolved = config_merge.deep_merge(base_body, body)
+    changed_paths = config_merge.diff_paths(base_body, resolved)
+    outcome = config_service.validate_config_body(resolved, partial=False)
     if not outcome.valid:
         raise ApiError(
             400,

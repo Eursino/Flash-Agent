@@ -33,6 +33,12 @@ RUNNER_POLICY_FIELDS: tuple[str, ...] = (
     "timeout_seconds",
 )
 
+#: UI-12 策略模板名（每个 Runtime 至多一条；(name, scope_type, scope_id) 唯一约束保证）。
+#: 放在 shared 里而**不是** console 服务里，是因为配置解析（``config_service``）要按
+#: 「模板身份」而不是「模板名字典序」决定层序：这份常量是 Console 写入侧与解析侧的唯一
+#: 事实源（M-09 审查 MAJOR-2）。
+POLICY_TEMPLATE_NAME = "runner-policy"
+
 #: 组织级模型调用上限（需求 §6.4「1~20，不能大于组织策略上限」）。
 #: 当前无独立的组织策略表，需求给出的 20 即组织硬上限；集中在此便于以后接入
 #: 真实组织策略时只改一处。

@@ -36,6 +36,11 @@ _CONTAINER_RECREATE_PATHS = frozenset(
     {"schema_version", "runtime_image", "container.image", "container.entrypoint"}
 )
 
+#: 同作用域内「按身份必须最后合并」的层的优先级（见 :class:`ConfigLayer`）。
+#: UI-12 的 Runner 策略模板用它：策略层永远在 runtime 作用域里最后合并，不会被同 scope
+#: 的第二份模板（例如 ``runtime-config``）按名字字典序覆盖（M-09 审查 MAJOR-2）。
+POLICY_LAYER_PRECEDENCE = 10
+
 
 def canonical_json(body: dict[str, Any]) -> str:
     return json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -47,7 +52,14 @@ def body_sha256(body: dict[str, Any]) -> str:
 
 @dataclass(frozen=True, slots=True)
 class ConfigLayer:
-    """一层配置来源（global / runtime_group / runtime）。"""
+    """一层配置来源（global / runtime_group / runtime）。
+
+    ``precedence`` 是**同作用域内的显式层优先级**（数值越大越靠后合并 = 越优先），
+    默认 0 = 历史行为（同级多模板按传入顺序，即模板名/ID）。只有「按身份必须最后合并」
+    的层才会设置它（UI-12 的 ``runner-policy`` → :data:`POLICY_LAYER_PRECEDENCE`），
+    这样「哪个模板生效」由模板身份决定，而不是靠名字字典序猜（M-09 审查 MAJOR-2）。
+    它只影响合并顺序，不进入任何 API 响应（``as_dict`` 不含它）。
+    """
 
     scope_type: str
     scope_id: str
@@ -55,6 +67,7 @@ class ConfigLayer:
     version_id: str | None = None
     version_no: int | None = None
     name: str = ""
+    precedence: int = 0
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -103,10 +116,19 @@ def resolve_effective_config(layers: list[ConfigLayer]) -> dict[str, Any]:
 
 
 def ordered_layers(layers: list[ConfigLayer]) -> list[ConfigLayer]:
+    """按「作用域层级 → 作用域 id → 同作用域显式优先级」排序（稳定排序）。
+
+    ``precedence`` 只在**同一作用域 id 内**比较：默认 0 的层保持历史行为（传入顺序，
+    即模板名/ID），策略层（:data:`POLICY_LAYER_PRECEDENCE`）永远最后合并。
+    """
     order = {"global": 0, "runtime_group": 1, "runtime": 2}
     return sorted(
         layers,
-        key=lambda layer: (order.get(layer.scope_type, 9), layer.scope_id or ""),
+        key=lambda layer: (
+            order.get(layer.scope_type, 9),
+            layer.scope_id or "",
+            layer.precedence,
+        ),
     )
 
 
