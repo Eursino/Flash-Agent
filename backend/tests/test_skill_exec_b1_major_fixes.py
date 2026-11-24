@@ -24,7 +24,7 @@ import asyncio
 import re
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 import httpx
 import pytest
@@ -94,10 +94,16 @@ class Rt:
 
 
 @pytest.fixture()
-def rt(reset_state, monkeypatch: pytest.MonkeyPatch, tmp_path) -> Rt:
+def rt(reset_state, monkeypatch: pytest.MonkeyPatch, tmp_path) -> Iterator[Rt]:
     # /v1/execute 内部令牌（B-03 fail-closed）：探针用固定值
     monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", "test-token")
-    return Rt(tmp_path, reset_state)
+    yield Rt(tmp_path, reset_state)
+    # mock_llm 是**模块级全局**（同一进程内所有测试共享）：本文件的用例会改
+    # scenario/tool_arguments，不在拆卸时复位就会污染后续文件（实测 audit 两例
+    # 因残留的 local_exec 参数拿不到 ``title`` 而 KeyError）。
+    mock_llm.app.state.scenario_override = None
+    mock_llm.app.state.tool_override = None
+    mock_llm.app.state.tool_arguments = None
 
 
 async def _execute(app, payload: dict[str, Any]) -> httpx.Response:  # noqa: ANN001
@@ -148,8 +154,16 @@ async def test_b1_second_privileged_call_requires_new_approval(rt: Rt) -> None:
         assert new_calls, "第 2 次 privileged 调用必须产生新的待审批调用"
         assert all(tool["risk_level"] == "privileged" for tool in new_calls)
         # 回执如实：已执行的那条不再显示为「待执行」，新调用才是待审批对象
-        done = [tool for tool in item["pending_tool_calls"] if tool["id"] == first_call_id]
-        assert done and done[0].get("executed") is True, item["pending_tool_calls"]
+        # （R4 调和：已执行的调用移出待执行范围，记入 executed_tool_calls —— 不会被重放）。
+        assert all(tool["id"] != first_call_id for tool in item["pending_tool_calls"]), (
+            item["pending_tool_calls"]
+        )
+        done = [
+            tool
+            for tool in item["executed_tool_calls"]
+            if tool.get("call_id") == first_call_id
+        ]
+        assert done and done[0].get("ok") is True, item["executed_tool_calls"]
         assert "已执行工具" in first["result"]["reply"], first["result"]["reply"]
         assert "待执行工具：local_exec" in first["result"]["reply"], first["result"]["reply"]
         # 关键断言：第 2 次调用在**没有新批准**之前不执行
@@ -157,13 +171,16 @@ async def test_b1_second_privileged_call_requires_new_approval(rt: Rt) -> None:
             "第 2 次 privileged 调用未经新的人工批准就被执行（BLOCKER-1 未修复）"
         )
 
-        # 第 2 次人工批准 → 这一次调用才执行（同 call_id 的效果账本去重，不重复第 1 次）
-        await manager.approve(
+        # 第 2 次人工批准 → 这一次调用进入执行范围；注意 FR-012 的效果账本按**业务意图**
+        # （工具 + 规范化参数 + 会话）去重：本次第 2 次调用与第 1 次参数完全相同（只换了
+        # call_id），账本正确回放第 1 次的结果，**不会**再写一次（这正是「业务写恰一次」）。
+        second = await manager.approve(
             "wecom-main", approval_id=approval_id, approved=True, decided_by="qa",
         )
         await asyncio.sleep(0.4)
-        assert len(counter.read_text(encoding="utf-8").split()) == 2, (
-            "第二次批准后应恰好新增一次真实执行（旧调用由效果账本去重）"
+        assert second["ok"] is True, second
+        assert len(counter.read_text(encoding="utf-8").split()) == 1, (
+            "同一业务意图（同命令）第二次批准不得重复执行（FR-012 效果账本回放）"
         )
 
     await run_runtime(app, body)

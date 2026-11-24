@@ -26,6 +26,7 @@ import pytest
 import uvicorn
 
 from mocks import mock_llm, mock_mcp
+from runtime.approvals import issue_approval_credential
 from runtime.config_store import RuntimeStateStore
 from runtime.service import create_app as create_runtime_app
 
@@ -165,6 +166,7 @@ async def stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     mock_mcp.app.state.annotation_override = {}
     mock_mcp.app.state.extra_tools = []
     mock_mcp.app.state.extra_writes = {}
+    mock_mcp.app.state.tool_error_override = {}
 
     llm = _Server(mock_llm.app)
     mcp = _Server(mock_mcp.app)
@@ -335,6 +337,9 @@ async def test_unannotated_write_tool_is_guarded_by_effect_ledger(stack: _Stack)
 
     旧实现把账本写集合取成「注解说写」的 ``write_names``，无注解工具因此**不记账**，
     同一会话同一参数连发两次 → 两笔真实写。
+
+    调和后（R2 MAJOR-N1）：请求体 ``write_authorized=true`` 不再授予免审批，无注解工具
+    按 privileged 挂起 —— 先拿审批凭据重放，账本口径才是可验的。
     """
     mock_mcp.app.state.extra_tools = [MCP_UNANNOTATED_TOOL]
     mock_llm.app.state.tool_override = "archive_case"
@@ -346,6 +351,9 @@ async def test_unannotated_write_tool_is_guarded_by_effect_ledger(stack: _Stack)
         "session_key": "probe-unannotated",
     })
 
+    body = await _approved_write_body(
+        stack, body, approval_id="dryrun-ledger-approval", tool_name="archive_case"
+    )
     first = await stack.post("/v1/execute", body)
     assert first.status_code == 200, first.text
     assert stack.extra_writes() == {"archive_case": 1}, stack.extra_writes()
@@ -413,10 +421,45 @@ def _real_write_body(engines: list[str], *, prompt: str = "帮我建一个工单
     }
 
 
+async def _approved_write_body(
+    stack: _Stack,
+    body: dict[str, Any],
+    *,
+    approval_id: str,
+    tool_name: str = "create_ticket",
+) -> dict[str, Any]:
+    """给「真实写」请求体补上审批单范围凭据（R2 MAJOR-N1 调和后的唯一授权口径）。
+
+    请求体 ``write_authorized=true`` 只是**兼容字段**，不再授予任何免审批（内网令牌
+    持有者不能自证「已批准」）。要真实写必须先看到执行端按权威风险表挂起的调用
+    （``pending_tool_calls``），再签发 ``approval_id + approval_credential`` 重放。
+
+    效果级不变量未变：**审批之前仍然 0 写**（这里显式断言）。
+    """
+    probe = {key: value for key, value in body.items() if key != "engines"}
+    gate = await stack.post("/v1/execute", probe)
+    assert gate.status_code == 200, gate.text
+    pending = [
+        dict(item)
+        for item in (gate.json().get("pending_tool_calls") or [])
+        if item.get("name") == tool_name
+    ]
+    assert pending, f"写工具没有被挂起审批：{gate.text}"
+    assert stack.tickets() == {}, f"审批前就产生了业务写：{stack.tickets()}"
+    return {
+        **body,
+        "approved_tool_calls": pending,
+        "approval_id": approval_id,
+        "approval_credential": issue_approval_credential(approval_id, pending),
+    }
+
+
 @pytest.mark.asyncio
 async def test_compare_real_write_requires_confirmation_gate(stack: _Stack) -> None:
     mock_llm.app.state.tool_override = "create_ticket"
-    body = _real_write_body(["flash"])
+    body = await _approved_write_body(
+        stack, _real_write_body(["flash"]), approval_id="dryrun-compare-open"
+    )
 
     # 1) 无凭据 → 403，且业务系统 0 写
     denied = await stack.post("/v1/compare", body)
@@ -484,7 +527,9 @@ async def test_compare_two_engines_double_write_blocked_without_confirmation(
 ) -> None:
     """两个引擎 = 同一业务写两次：缺确认闸时 0 写；确认后 native 降级 → 只写 1 次。"""
     mock_llm.app.state.tool_override = "create_ticket"
-    body = _real_write_body(["flash", "native"])
+    body = await _approved_write_body(
+        stack, _real_write_body(["flash", "native"]), approval_id="dryrun-compare-two"
+    )
 
     denied = await stack.post("/v1/compare", body)
     assert denied.status_code == 403, denied.text

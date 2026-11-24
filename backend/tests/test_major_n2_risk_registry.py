@@ -337,19 +337,30 @@ def rt(reset_state, monkeypatch: pytest.MonkeyPatch, tmp_path):  # noqa: ANN001,
 
 
 def _ca6_payload(*, approved_file: str, tools: list[dict[str, Any]]) -> dict[str, Any]:
-    """通道续审形态：人已批准一条 local_exec（写 approved 文件），重放后模型再发新调用。"""
+    """通道续审形态：人已批准一条 local_exec（写 approved 文件），重放后模型再发新调用。
+
+    R2 MAJOR-N1（调和后不变量）：``approved_tool_calls`` 必须由审批状态机签发的
+    ``approval_id + approval_credential`` 绑定 —— 请求体不能自证「已批准调用」，
+    这里按生产口径（``issue_approval_credential``）签名。
+    """
+    from runtime.approvals import issue_approval_credential
+
+    approval_id = "n2-approval"
+    approved = [
+        {
+            "id": "call_appr",
+            "name": "local_exec",
+            "risk_level": "privileged",
+            "arguments": {"command": f"echo A > {approved_file}", "workdir": "skills"},
+        }
+    ]
     return {
         "messages": [{"role": "user", "content": "跑技能"}],
         "mode": "complex",
         "tools": tools,
-        "approved_tool_calls": [
-            {
-                "id": "call_appr",
-                "name": "local_exec",
-                "risk_level": "privileged",
-                "arguments": {"command": f"echo A > {approved_file}", "workdir": "skills"},
-            }
-        ],
+        "approved_tool_calls": approved,
+        "approval_id": approval_id,
+        "approval_credential": issue_approval_credential(approval_id, approved),
         "write_enabled": True,
         "write_authorized": True,
         "timeout_seconds": 20,

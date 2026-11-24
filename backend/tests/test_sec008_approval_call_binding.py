@@ -317,10 +317,19 @@ def test_major_n1_approval_store_extend_keeps_new_arguments(tmp_path: Path) -> N
         executed_call_ids=["call_dup"],
     )
     entries = extended["pending_tool_calls"]
-    assert len(entries) == 2, f"同 id 换参数必须是独立待审批条目: {entries}"
-    assert entries[0]["arguments"] == old_args and entries[0].get("executed") is True, entries
-    assert entries[1]["arguments"] == new_args, entries
-    assert not entries[1].get("executed"), entries
+    # R4（调和后语义）：已真实执行过的调用移出待执行范围，记入 executed_tool_calls ——
+    # 合并重放已执行的调用只会重复执行，也会让「将执行什么」与事实不符。
+    assert entries == [
+        {
+            "id": "call_dup",
+            "name": "local_exec",
+            "arguments": new_args,
+            "risk_level": "privileged",
+        }
+    ], f"同 id 换参数必须是独立待审批条目（旧的已执行条目不再待审批）: {entries}"
+    executed = extended["executed_tool_calls"]
+    assert [entry["call_id"] for entry in executed] == ["call_dup"], executed
+    assert all(entry["ok"] is True for entry in executed), executed
 
     # 重复并入同一份参数：幂等，不再新增
     again = store.extend(
@@ -334,7 +343,7 @@ def test_major_n1_approval_store_extend_keeps_new_arguments(tmp_path: Path) -> N
             }
         ],
     )
-    assert len(again["pending_tool_calls"]) == 2, again["pending_tool_calls"]
+    assert len(again["pending_tool_calls"]) == 1, again["pending_tool_calls"]
 
 
 # ---------------------------------------------------------------------------

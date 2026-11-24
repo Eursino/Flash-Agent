@@ -208,10 +208,34 @@ class EffectLedger:
 
 
 
+def _normalize_numbers(value: Any, *, depth: int = 0) -> Any:
+    """数值归一：整数值浮点（``0.0``/``100.0``）按整数记账，与审批规范化同源。
+
+    ``runtime.approvals.canonical_call`` 把 ``100.0`` 归一成 ``100``（同一个 JSON
+    number）；账本键若按原始字面量算摘要，**审批指纹**与**业务意图键**就会对同一份
+    参数给出两种结果（实测：审批重放把 ``_delay_seconds: 0.0`` 归一成 ``0``，账本却按
+    ``0.0`` 记 → 同一意图命中不到、重复写判定失效）。这里保持同样的归一，其余类型
+    （``NaN``/``Infinity``/非 JSON 值）维持 ``json`` 的兜底口径，绝不抛错。
+    """
+    if depth > 32:
+        return str(value)
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else value
+    if isinstance(value, Mapping):
+        return {
+            str(key): _normalize_numbers(item, depth=depth + 1) for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [_normalize_numbers(item, depth=depth + 1) for item in value]
+    return value
+
+
 def canonical_arguments(arguments: Any) -> str:
     """把工具参数规范化成稳定字符串（键序/空白无关），用于业务意图摘要。"""
     return json.dumps(
-        arguments if arguments is not None else {},
+        _normalize_numbers(arguments if arguments is not None else {}),
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),

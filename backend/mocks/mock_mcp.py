@@ -40,6 +40,9 @@ app.state.annotation_override = {}
 app.state.extra_tools = []
 #: 额外工具的「业务表」：测试据此断言 Dry Run 有没有真的写业务系统。
 app.state.extra_writes = {}
+#: 工具级故障注入 ``{tool_name: error_code}``（默认空）：命中即返回 is_error，**不产生**
+#: 业务写。用于「真实写没写成 → 回执如实 + 确认凭据释放可重试」的效果级探针。
+app.state.tool_error_override = {}
 _ids = itertools.count(1)
 
 TOOLS: list[dict[str, Any]] = [
@@ -105,6 +108,7 @@ def reset() -> dict:
     app.state.started_calls = []
     app.state.tickets = {}
     app.state.extra_writes = {}
+    app.state.tool_error_override = {}
     return {"reset": True}
 
 
@@ -194,6 +198,17 @@ def _call_tool(
     write_approval: str | None,
 ) -> dict[str, Any]:
     app.state.calls.append({"at": time.time(), "name": name, "arguments": arguments})
+    # 注入故障（N2「真实写没写成 → 释放确认凭据可重试」的效果级探针）：命中即按错误
+    # 返回，且**不产生**业务写 —— 用来验证「回执如实 + 凭据不被烧掉」。
+    forced = (app.state.tool_error_override or {}).get(name)
+    if forced is not None:
+        return _rpc_result(
+            request_id,
+            _tool_content(
+                f"注入故障: {name}", is_error=True,
+                error_code=str(forced) or "TOOL_ERROR",
+            ),
+        )
     extra = next(
         (item for item in (app.state.extra_tools or []) if item.get("name") == name), None
     )

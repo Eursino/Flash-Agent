@@ -33,6 +33,7 @@ from runtime.approvals import (
     describe_risk,
     highest_risk,
     resolve_declared_risk,
+    risk_requires_approval,
     strict_bool,
     verify_approval_credential,
 )
@@ -250,6 +251,29 @@ def compare_intent(payload: CompareRequest, *, engines: list[str] | None = None)
         "max_tool_rounds": payload.max_tool_rounds,
         "session_key": payload.session_key,
     }
+
+
+def _wrote_real_write(env: Any, comparison: Comparison) -> bool:
+    """这次对比是否**真的**执行过写调用（N2 与 R4 调和后的唯一事实口径）。
+
+    只认引擎 ``succeeded`` 会把「审批单重放已执行、随后 Provider 故障」误判成「没写」：
+    审批重放发生在模型调用**之前**，写成之后无论引擎是否成功，业务系统已经变了。
+    因此逐条看**已执行的工具结果**：非错误 + 风险级需要审批（注册表缺席的未知工具按
+    ``privileged`` fail-closed）即算真实写。
+    """
+    registry = dict(getattr(env.run_request, "tool_risk_registry", None) or {})
+    for outcome in comparison.outcomes.values():
+        result = getattr(outcome, "result", None)
+        for item in getattr(result, "tool_results", None) or []:
+            if getattr(item, "is_error", False):
+                continue
+            name = str(getattr(item, "name", "") or "")
+            if not name:
+                continue
+            # 注册缺席 = 服务端没有该工具的权威风险声明 → 按最严口径算写（fail-closed）。
+            if risk_requires_approval(registry.get(name) or RISK_PRIVILEGED):
+                return True
+    return False
 
 
 class CompareConfirmationConfirmRequest(BaseModel):
@@ -1591,13 +1615,14 @@ def create_app(
         finally:
             await env.aclose()
         if reserved_id is not None:
-            # N2：只有「至少一个引擎成功发出过写调用」才提交凭据（一次性生效）；
-            # 其余情形（全部失败 / 根本没发出写调用）释放凭据可重试，且回执不再
-            # 谎称 real_write_confirmed=true —— 一次都没写成不该被标成"已确认真实写"。
-            wrote = any(
-                outcome.succeeded and outcome.tools_used
-                for outcome in comparison.outcomes.values()
-            )
+            # N2（调和后修正）：判「是否真的写过」不能只看引擎 ``succeeded`` ——
+            # 审批单里的调用是在**模型调用之前**重放的（审批=执行），Provider 随后故障
+            # 时这一次真实写已经落库（``tool_results`` 里有成功条目、业务系统已变更）。
+            # 旧口径只看「引擎成功」，会把「已写」误报成「没写」并**释放**确认凭据，
+            # 重试就可能用同一凭据再写一次（真实模型参数会漂移，效果账本不一定兜得住）。
+            # 这里以**已成功执行的写调用**为唯一事实源：写过了就提交（一次性生效、
+            # 回执如实），一次都没写成才释放可重试。
+            wrote = _wrote_real_write(env, comparison)
             if wrote:
                 confirmation_store.commit(reserved_id)
                 comparison.real_write_confirmed = True

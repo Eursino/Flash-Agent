@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from mocks import mock_llm
+from mocks import mock_llm, mock_mcp
 from runtime.confirmations import (
     ConfirmationError,
     ConfirmationStore,
@@ -38,6 +38,7 @@ from tests.test_dryrun_b1_major_fixes import (  # noqa: F401 - fixture 需要导
     READ_TOOL,
     WRITE_TOOL,
     _Stack,
+    _approved_write_body,
     _real_write_body,
     stack,
 )
@@ -107,11 +108,22 @@ def test_reserved_record_expires_instead_of_locking_forever(tmp_path: Path) -> N
 
 
 @pytest.mark.asyncio
-async def test_compare_releases_credential_when_provider_fails_and_retry_works(
+async def test_compare_commits_when_approved_write_already_executed(
     stack: _Stack,
 ) -> None:
-    """审查探针 M3-12 的回归：真实写对比执行失败时凭据不该被烧掉，回执要如实。"""
-    body = _real_write_body(["flash"])
+    """审查探针 M3-12 的回归（R4 调和后）：回执与凭据都必须以「真的写过」为准。
+
+    审批单里的调用在**模型调用之前**重放执行（审批=执行）。Provider 随后故障时这一次
+    真实写已经落库 —— 旧口径只看引擎 ``succeeded``，会把它误报成「没写」并**释放**
+    确认凭据；重试时真实模型参数一漂移就是第二笔业务写（效果账本只在同参数时兜底）。
+    因此：写过 → 回执如实 ``real_write_confirmed=true`` + 凭据一次性消费（不可重试）。
+    """
+    mock_llm.app.state.scenario_override = "tool"
+    mock_llm.app.state.tool_override = "create_ticket"
+    # R2 MAJOR-N1（调和后）：真实写必须有审批单范围凭据；确认闸是**额外**的一道。
+    body = await _approved_write_body(
+        stack, _real_write_body(["flash"]), approval_id="dryrun-r2-release"
+    )
     created = await stack.post("/v1/compare/confirmation", body)
     assert created.status_code == 200, created.text
     cid, token = created.json()["confirmation_id"], created.json()["token"]
@@ -123,29 +135,99 @@ async def test_compare_releases_credential_when_provider_fails_and_retry_works(
     failed = await stack.post("/v1/compare", body, headers=headers)
     assert failed.status_code == 200, failed.text
     data = failed.json()
+    assert all(not run["succeeded"] for run in data["runs"]), data["runs"]
+    # 效果级：审批重放已经把工单真的建出来了（模型调用失败不改变这个事实）
+    assert len(stack.tickets()) == 1, f"审批重放没有真实执行：{stack.tickets()}"
+    assert data["real_write_confirmed"] is True, (
+        f"真实写已经发生却回执「未确认真实写」：{data}"
+    )
+
+    # 写过 = 一次性消费：同一凭据重试一律拒绝，绝不产生第二笔业务写
+    state = await stack.get(f"/v1/compare/confirmation/{cid}")
+    assert state.status_code == 200, state.text
+    assert state.json()["status"] == STATUS_CONSUMED, state.json()
+
+    mock_llm.app.state.scenario_override = "tool"
+    mock_llm.app.state.tool_override = "create_ticket"
+    replay = await stack.post("/v1/compare", body, headers=headers)
+    assert replay.status_code == 409, replay.text
+    assert replay.json()["detail"]["code"] == "CONFIRMATION_ALREADY_USED"
+    assert len(stack.tickets()) == 1, "重放确认凭据竟然又写了一次"
+
+
+@pytest.mark.asyncio
+async def test_compare_keeps_status_released_when_no_engine_can_write(
+    stack: _Stack,
+) -> None:
+    """审查探针 M3-12 的正向半边：一次都没写成时凭据不被烧掉，回执如实。
+
+    只有 native 时它如实降级（没有受保护工具面 → 不执行），于是这次对比 0 真实写：
+    ``real_write_confirmed`` 必须是 False，凭据释放回 ``confirmed``（可重试），
+    而不是被当成一次性消费掉。
+    """
+    mock_llm.app.state.scenario_override = "tool"
+    mock_llm.app.state.tool_override = "create_ticket"
+    body = await _approved_write_body(
+        stack, _real_write_body(["native"]), approval_id="dryrun-r2-release"
+    )
+    created = await stack.post("/v1/compare/confirmation", body)
+    assert created.status_code == 200, created.text
+    cid, token = created.json()["confirmation_id"], created.json()["token"]
+    confirmed = await stack.post(f"/v1/compare/confirmation/{cid}/confirm", {"token": token})
+    assert confirmed.status_code == 200, confirmed.text
+    headers = {"X-Confirmation-Id": cid, "X-Confirm-Token": token}
+
+    executed = await stack.post("/v1/compare", body, headers=headers)
+    assert executed.status_code == 200, executed.text
+    data = executed.json()
+    runs = {item["engine"]: item for item in data["runs"]}
+    assert runs["native"]["available"] is False, runs["native"]
+    assert stack.tickets() == {}, f"没有可用引擎却写出了业务单：{stack.tickets()}"
+    assert stack.ledger_entries() == {}, stack.ledger_entries()
     assert data["real_write_confirmed"] is False, (
         f"一次都没写成却回执「真实写已确认」：{data}"
     )
-    assert all(not run["succeeded"] for run in data["runs"]), data["runs"]
-    assert stack.tickets() == {}, "Provider 故障却产生了业务写"
 
     # 凭据已释放（不是 consumed）：运维可用**同一凭据**重试
     state = await stack.get(f"/v1/compare/confirmation/{cid}")
     assert state.status_code == 200, state.text
     assert state.json()["status"] == STATUS_CONFIRMED, state.json()
 
+
+@pytest.mark.asyncio
+async def test_compare_unknown_write_outcome_is_never_rewritten(stack: _Stack) -> None:
+    """写调用执行失败（结果不确定）→ 回执如实 False，且同一业务意图**不会被重写成第二笔**。
+
+    FR-012 的口径：写结果未知就记 ``unknown``，宁可让业务方核对也不盲目重试。这里用
+    MCP 侧故障注入把「执行失败」做成效果级事实（业务表 0 行），确认调和后的审批重放
+    不会绕开这条账本纪律。
+    """
     mock_llm.app.state.scenario_override = "tool"
     mock_llm.app.state.tool_override = "create_ticket"
+    body = await _approved_write_body(
+        stack, _real_write_body(["flash"]), approval_id="dryrun-r2-unknown"
+    )
+    created = await stack.post("/v1/compare/confirmation", body)
+    assert created.status_code == 200, created.text
+    cid, token = created.json()["confirmation_id"], created.json()["token"]
+    confirmed = await stack.post(f"/v1/compare/confirmation/{cid}/confirm", {"token": token})
+    assert confirmed.status_code == 200, confirmed.text
+    headers = {"X-Confirmation-Id": cid, "X-Confirm-Token": token}
+
+    mock_mcp.app.state.tool_error_override = {"create_ticket": "TOOL_EXEC_FAILED"}
+    failed = await stack.post("/v1/compare", body, headers=headers)
+    assert failed.status_code == 200, failed.text
+    assert failed.json()["real_write_confirmed"] is False, failed.text
+    assert stack.tickets() == {}, "执行失败却写出了业务单"
+    entries = stack.ledger_entries()
+    assert [entry["status"] for entry in entries.values()] == ["unknown"], entries
+
+    # 故障排除后再跑同一意图：账本回放 unknown 结论，不会变成第二笔真实写
+    mock_mcp.app.state.tool_error_override = {}
     retried = await stack.post("/v1/compare", body, headers=headers)
     assert retried.status_code == 200, retried.text
-    assert retried.json()["real_write_confirmed"] is True, retried.text
-    assert len(stack.tickets()) == 1, stack.tickets()
-
-    # 成功后才是真正的一次性消费
-    replay = await stack.post("/v1/compare", body, headers=headers)
-    assert replay.status_code == 409, replay.text
-    assert replay.json()["detail"]["code"] == "CONFIRMATION_ALREADY_USED"
-    assert len(stack.tickets()) == 1
+    assert retried.json()["real_write_confirmed"] is False, retried.text
+    assert stack.tickets() == {}, f"结果未知的业务写被重试成第二笔：{stack.tickets()}"
 
 
 # ---------------------------------------------------------------------------
