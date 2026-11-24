@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from runtime.types import ExecutionMode
+from shared.protocols.runner_policy import MODE_LIMITS
 
 
 class ModePolicyError(ValueError):
@@ -43,11 +44,10 @@ class ModePolicy:
 
 
 HARD_LIMITS: dict[ExecutionMode, dict[str, int]] = {
-    # direct 的「恰好一次」是硬约束
-    ExecutionMode.DIRECT: {"max_model_calls": 1, "max_tool_rounds": 0, "max_recovery_calls": 0},
-    # fast_tool 不允许超过 2 次模型请求 / 1 个工具批次
-    ExecutionMode.FAST_TOOL: {"max_model_calls": 2, "max_tool_rounds": 1, "max_recovery_calls": 1},
-    ExecutionMode.COMPLEX: {"max_model_calls": 16, "max_tool_rounds": 8, "max_recovery_calls": 4},
+    # 单一事实源：``shared.protocols.runner_policy.MODE_LIMITS``（Console 写入侧用
+    # 同一份数据做校验，避免「UI 显示 5 次、运行期夹到 1 次」的不一致）。
+    # direct 的「恰好一次」是硬约束；fast_tool 最多 2 次模型请求 / 1 个工具批次。
+    ExecutionMode(mode): dict(limits) for mode, limits in MODE_LIMITS.items()
 }
 
 

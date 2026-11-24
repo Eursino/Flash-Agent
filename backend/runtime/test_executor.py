@@ -26,6 +26,7 @@ from runtime.tool_runtime import (
 from runtime.tool_selector import ToolSelector
 from runtime.types import ExecutionMode, RunRequest, ToolCall, ToolResult, ToolSpec
 from shared.protocols.config_schema import RUNTIME_CONFIG_SCHEMA
+from shared.protocols.runner_policy import RUNNER_POLICY_FIELDS, visible_tools_limit
 from shared.protocols.tests import TestLevel
 
 RUNTIME_VERSION = "0.1.0"
@@ -170,7 +171,13 @@ class RuntimeTestExecutor:
                 "model_calls": 0, "tool_rounds": 0, "finish_reason": "no_config",
                 "summary": "缺少配置，无法运行 Agent 测试",
             }
-        runner_conf = config.get("runner") or {}
+        runner_conf = dict(config.get("runner") or {})
+        # UI-12：测试中心可以在**发布之前**用候选策略试跑（POST /runner-policy/test）。
+        # 候选只允许覆盖策略字段，其余 runner 键（engine 等）仍来自生效配置 ——
+        # 测试不能成为绕过下发链路改引擎/恢复预算的后门。
+        for key, value in (request.get("runner_policy") or {}).items():
+            if key in RUNNER_POLICY_FIELDS and value is not None:
+                runner_conf[key] = value
         mode = ExecutionMode(str(request.get("mode") or runner_conf.get("mode") or "fast_tool"))
         policy = str(request.get("tool_policy") or "mock_write_tools")
         specs = _tool_specs(request.get("tools") or [])
@@ -190,7 +197,8 @@ class RuntimeTestExecutor:
                 # read_only 策略下写工具不会进入 Schema（selector 过滤）
         selector = ToolSelector(
             read_only_only=(policy == "read_only"),
-            max_tools=16,
+            # UI-12：可见工具上限来自配置（0 = 不暴露工具），与生产执行路径同源。
+            max_tools=visible_tools_limit(runner_conf),
             denied=resolve_denied_tools(config),
             authorized=resolve_authorized_tools(config),
         )

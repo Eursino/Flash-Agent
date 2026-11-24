@@ -36,6 +36,7 @@ from runtime.tool_runtime import (
 from runtime.tool_selector import ToolSelector
 from runtime.types import ExecutionMode, RunRequest, ToolSpec
 from shared.protocols.internal_auth import check_internal_token
+from shared.protocols.runner_policy import visible_tools_limit
 
 logger = logging.getLogger("flashagent.runtime.service")
 
@@ -451,6 +452,8 @@ def create_app(
                     read_only_only=not write_tools_allowed(),
                     denied=resolve_denied_tools(config),
                     authorized=resolve_authorized_tools(config),
+                    # UI-12：可见工具上限来自配置（0 = 不向模型暴露工具），不再硬编码 16。
+                    max_tools=visible_tools_limit(runner_conf),
                 ),
                 engine=runner_conf.get("engine") or os.environ.get("FA_RUNNER_MODE", "flash"),
             )

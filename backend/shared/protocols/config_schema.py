@@ -38,6 +38,9 @@ RUNTIME_CONFIG_SCHEMA: dict[str, Any] = {
                 "max_tool_rounds": {"type": "integer", "minimum": 0, "maximum": 16},
                 # 恢复预算独立于主预算；Fast 默认 0（FR-007）
                 "max_recovery_calls": {"type": "integer", "minimum": 0, "maximum": 8},
+                # UI-12 / FR-010：一次请求里最多向模型暴露多少个工具（0 = 不暴露）。
+                # 运行期 ``ToolSelector(max_tools=...)`` 用真正的这个值，不再是硬编码 16。
+                "max_visible_tools": {"type": "integer", "minimum": 0, "maximum": 50},
                 "finalize_on_exhaustion": {"type": "boolean"},
                 "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600},
             },
@@ -120,6 +123,8 @@ def default_runtime_config() -> dict[str, Any]:
             "max_tool_rounds": 1,
             "max_recovery_calls": 0,
             "finalize_on_exhaustion": False,
+            # 与 ``tools.max_tools_per_request`` 同值：默认最多向模型暴露 16 个工具
+            "max_visible_tools": 16,
             "timeout_seconds": 60,
         },
         "provider": {
