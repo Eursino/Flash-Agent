@@ -1,0 +1,42 @@
+{
+  "official_url_constant": "wss://openws.work.weixin.qq.com",
+  "creation_defaults": {
+    "long_connection_url": "wss://openws.work.weixin.qq.com",
+    "outbound_url": "",
+    "key_set_matches_keys": true
+  },
+  "runtime_layer_unchanged": {
+    "defaults.long_connection_url": "",
+    "defaults.outbound_url": "",
+    "apply_channel_defaults.long_connection_url": "",
+    "apply_channel_defaults.outbound_url": "",
+    "adapter_cfg.long_connection_url": "",
+    "adapter_cfg.outbound_url": "",
+    "creation_defaults_differs_from_defaults": true
+  },
+  "single_source": {
+    "proto_default_ws_url": "wss://openws.work.weixin.qq.com",
+    "proto_official_host": "openws.work.weixin.qq.com",
+    "proto_matches_contract": true
+  },
+  "prefill_is_acceptable_by_writer": "wss://openws.work.weixin.qq.com",
+  "other_channel_types_creation_defaults": {
+    "web": {
+      "allowed_users": [],
+      "require_mention": true,
+      "ack_message": "",
+      "max_segment_chars": 1200
+    },
+    "cli": {
+      "ack_message": "",
+      "max_segment_chars": 1200
+    },
+    "other": {
+      "allowed_users": [],
+      "require_mention": true,
+      "ack_message": "",
+      "max_segment_chars": 1200
+    }
+  },
+  "defaults_helper_still_runtime_layer": ""
+}
