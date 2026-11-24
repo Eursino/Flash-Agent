@@ -29,6 +29,7 @@ from runtime.provider_credentials import (
 from runtime.runner_factory import RunnerFactory
 from runtime.tool_runtime import (
     build_tool_executor,
+    classify_tool_semantics,
     resolve_authorized_tools,
     resolve_denied_tools,
 )
@@ -266,27 +267,48 @@ class RuntimeTestExecutor:
         compare_requested = [
             str(item) for item in (request.get("compare_engines") or []) if str(item)
         ]
+        # MAJOR-3（测试中心口径）：对比执行跑多次，非 Dry Run 会让同一业务写被执行
+        # 多次；测试中心没有人类确认交互（也没有确认闸），因此强制 Dry Run 并如实回执。
+        compare_forced_dry_run = bool(compare_requested) and not bool(request.get("dry_run"))
+        if compare_forced_dry_run:
+            dry_run = True
         specs = _tool_specs(request.get("tools") or [])
         # DEF-PV001-01：与生产路径同一密钥解析口径（api_key_ref→密钥管理→Bearer）。
         api_key, key_source = await self._resolve_api_key(config)
+        # BLOCKER-1（DryRun）：与生产路径同源 —— 只读白名单才是直通面，其余（写/冲突/未知）
+        # 按写处理 fail-closed。
+        declared: dict[str, bool | None] = {}
+        for item in request.get("tools") or []:
+            raw_name = str(item.get("name") or "")
+            if not raw_name:
+                continue
+            declared[raw_name] = bool(item["read_only"]) if "read_only" in item else None
+        semantics = classify_tool_semantics(
+            declared=declared, scope={spec.name for spec in specs}
+        )
         provider = self._build_provider(config, timeout, api_key=api_key)
         mcp_client = None
         handlers: dict[str, Callable[[dict[str, Any]], Any]] = {}
+        # BLOCKER-R2-1（测试中心同口径）：**只有可信只读**（semantics.read_only）的工具
+        # 才装配真实 MCP 处理器。``spec.read_only`` 在 payload 缺省时是 True，拿它决定
+        # 是否真实出网等于「没声明就当只读」—— 与审查打穿的是同一条 fail-open。
+        write_surface = {spec.name for spec in specs if spec.name in semantics.blocked}
         if self.mcp_url:
             mcp_client = McpHttpClient(self.mcp_url, timeout_seconds=timeout)
             for spec in specs:
-                if spec.read_only:
+                if spec.name in semantics.read_only:
                     handlers[spec.name] = _mcp_handler(mcp_client, spec.name)
         for spec in specs:
-            if not spec.read_only:
-                # Dry Run：写工具一律由 ``DryRunToolExecutor`` 拦截成带 dry_run 标记的
-                # mock（不装 handler，拦截失效时只会得到 TOOL_NOT_FOUND，不会真的写）。
-                if dry_run:
-                    continue
-                # 写工具默认 Mock：不执行真实副作用（TEST-002）
-                if policy == "mock_write_tools":
-                    handlers[spec.name] = _mock_write_handler(spec.name)
-                # read_only 策略下写工具不会进入 Schema（selector 过滤）
+            if spec.name not in write_surface:
+                continue
+            # Dry Run：写工具一律由 ``DryRunToolExecutor`` 拦截成带 dry_run 标记的
+            # mock（不装 handler，拦截失效时只会得到 TOOL_NOT_FOUND，不会真的写）。
+            if dry_run:
+                continue
+            # 写工具默认 Mock：不执行真实副作用（TEST-002）
+            if policy == "mock_write_tools":
+                handlers[spec.name] = _mock_write_handler(spec.name)
+            # read_only 策略下写工具不会进入 Schema（selector 过滤）
         selector = ToolSelector(
             # Dry Run 需要写工具进入 Schema（否则「模型计划写入」看不见），由执行层 mock。
             read_only_only=(policy == "read_only" and not dry_run),
@@ -300,8 +322,8 @@ class RuntimeTestExecutor:
         real_write_tools = {
             spec.name
             for spec in specs
-            if not spec.read_only and spec.name in handlers and policy != "mock_write_tools"
-            and not dry_run
+            if spec.name in write_surface and spec.name in handlers
+            and policy != "mock_write_tools" and not dry_run
         }
         executor = build_tool_executor(
             handlers=handlers,
@@ -311,7 +333,9 @@ class RuntimeTestExecutor:
         )
         if dry_run:
             executor = DryRunToolExecutor(
-                executor, write_tools={spec.name for spec in specs if not spec.read_only}
+                executor,
+                read_tools=semantics.read_only,
+                unverified_tools=semantics.unverified,
             )
         engine = str(runner_conf.get("engine") or "flash")
         factory = RunnerFactory(
@@ -379,6 +403,8 @@ class RuntimeTestExecutor:
             "stop_reason": result.stop_reason.value,
             "engine": result.engine,
             "dry_run": dry_run,
+            # MAJOR-3：对比请求没给 dry_run 时被强制为 Dry Run —— 如实回执，不静默改语义。
+            "compare_forced_dry_run": compare_forced_dry_run,
             "tools_used": result.tools_used,
             "summary": (result.final_content or "")[:200],
             "test_session_id": request.get("test_session_id"),
@@ -388,7 +414,9 @@ class RuntimeTestExecutor:
             ),
         }
         if dry_run:
-            payload["dry_run_summary"] = summarize_tool_results(result.tool_results)
+            payload["dry_run_summary"] = summarize_tool_results(
+                result.tool_results, unverified_tools=semantics.unverified
+            )
         if comparison is not None:
             payload["comparison"] = comparison.summary()
         budget_model = runner_conf.get("max_model_calls") or 2

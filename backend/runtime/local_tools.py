@@ -81,6 +81,8 @@ class LocalTool:
             read_only=bool(self.read_only),
             server="builtin",
             risk_level=self.effective_risk_level,
+            # 本仓自己的注册表就是**明确的表态方**（与 MCP 注解不同，它总在场）。
+            read_only_evidence=bool(self.read_only),
         )
 
 

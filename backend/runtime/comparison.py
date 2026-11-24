@@ -74,6 +74,9 @@ class EngineOutcome:
     tool_exec_ms: int | None = None
     ttft_ms: int | None = None
     tools_used: list[str] = field(default_factory=list)
+    #: MAJOR-1：该引擎的工具面是否受保护（同一 DryRun/账本）。None = 未探测。
+    #: False 表示"根本没有工具面"，对比时不能把"没写"读成"安全"。
+    tools_supported: bool | None = None
     final_content: dict[str, Any] = field(default_factory=dict)
     approval_required: bool = False
     error: str | None = None
@@ -97,6 +100,7 @@ class EngineOutcome:
             "ttft_ms": self.ttft_ms,
             "elapsed_ms": self.elapsed_ms,
             "tools_used": list(self.tools_used),
+            "tools_supported": self.tools_supported,
             "final_content": dict(self.final_content),
             "approval_required": self.approval_required,
             "error": self.error,
@@ -112,6 +116,9 @@ class Comparison:
     outcomes: dict[str, EngineOutcome]
     dry_run: bool = False
     task: dict[str, Any] = field(default_factory=dict)
+    #: MAJOR-3：非 dry_run 的对比会产生真实写。``real_write_confirmed`` 表示这次
+    #: 执行持有二次确认闸（三段式凭据）的放行结论，回执据此自证"双写是被人确认的"。
+    real_write_confirmed: bool = False
 
     @property
     def baseline(self) -> EngineOutcome | None:
@@ -168,6 +175,10 @@ class Comparison:
             "runs": [outcome.as_dict() for outcome in self.outcomes.values()],
             "differences": self.differences(),
             "degraded": degraded,
+            # MAJOR-3：非 Dry Run 的多引擎对比会让同一业务写被执行多次，
+            # 回执必须显式标注风险，并说明是否已过二次确认闸。
+            "duplicate_risk": bool(not self.dry_run and len(self.requested) > 1),
+            "real_write_confirmed": bool(self.real_write_confirmed),
             "note": (
                 "对比口径：model_calls/tool_rounds 取各引擎实际计数；elapsed_ms 为整次 run 墙钟耗时；"
                 "差异以 flash 为基线。native 不可用时如实降级，不回填 flash 成绩。"
@@ -181,14 +192,27 @@ async def compare_engines(
     *,
     engines: list[str] | tuple[str, ...] | None = None,
     dry_run: bool = False,
+    real_write_confirmed: bool = False,
 ) -> Comparison:
     """把同一个 ``RunRequest`` 依次跑过各引擎，返回可比结果。
 
     ``factory`` 需提供 ``run(request, engine=..., allow_fallback=...)``（见
     :class:`runtime.runner_factory.RunnerFactory`）；测试可注入任意等价替身。
+    ``tools_supported(engine)`` 可选：给出"该引擎带的是不是受保护的工具面"
+    （MAJOR-1：没有工具面的引擎不能说成"安全地没写"）。
     """
     requested = normalize_engines(engines)
+    probe = getattr(factory, "tools_supported", None)
     outcomes: dict[str, EngineOutcome] = {}
+
+    def _tools_supported(engine: str) -> bool | None:
+        if not callable(probe):
+            return None
+        try:
+            return bool(probe(engine))
+        except Exception:  # noqa: BLE001 - 探测失败不能影响对比本身
+            return None
+
     for engine in requested:
         started = time.monotonic()
         try:
@@ -198,6 +222,7 @@ async def compare_engines(
                 engine=engine,
                 available=False,
                 elapsed_ms=int((time.monotonic() - started) * 1000),
+                tools_supported=_tools_supported(engine),
                 degraded_reason=str(exc),
             )
             continue
@@ -207,6 +232,7 @@ async def compare_engines(
                 engine=engine,
                 available=True,
                 elapsed_ms=int((time.monotonic() - started) * 1000),
+                tools_supported=_tools_supported(engine),
                 error=detail,
                 # 降级原因必须带**具体失败信息**：只说"执行异常"等于没说明
                 degraded_reason=f"{engine} 执行异常：{detail}",
@@ -223,6 +249,7 @@ async def compare_engines(
             tool_exec_ms=result.trace.tool_exec_ms,
             ttft_ms=result.trace.ttft_ms,
             tools_used=list(result.tools_used),
+            tools_supported=_tools_supported(engine),
             final_content=_digest(result.final_content),
             approval_required=result.approval_required,
             error=result.error,
@@ -238,7 +265,11 @@ async def compare_engines(
         "session_key": request.session_key,
     }
     return Comparison(
-        requested=requested, outcomes=outcomes, dry_run=dry_run, task=task
+        requested=requested,
+        outcomes=outcomes,
+        dry_run=dry_run,
+        task=task,
+        real_write_confirmed=real_write_confirmed,
     )
 
 

@@ -108,6 +108,7 @@ class NativeRunnerAdapter:
         agent_runner: Any = None,
         spec_builder: Callable[[RunRequest, Any], Any] | None = None,
         tool_registry: Any = None,
+        tools_protected: bool = False,
         hooks: list[Any] | None = None,
         max_tool_result_chars: int = 8192,
     ) -> None:
@@ -117,8 +118,43 @@ class NativeRunnerAdapter:
         self._agent_runner = agent_runner
         self._spec_builder = spec_builder
         self.tool_registry = tool_registry
+        #: MAJOR-1：native 的工具面只有在**接入同一份 tool_executor**（Guarded +
+        #: DryRun 包装）时才允许执行。裸 registry 一旦被执行，就绕开了 DryRun mock
+        #: 与效果账本 —— 因此 ``tools_protected=False`` 时一律拒绝执行。
+        self.tools_protected = bool(tools_protected)
         self.hooks = hooks or []
         self.max_tool_result_chars = max_tool_result_chars
+
+    # --- 工具面可用性（MAJOR-1） ---
+    def tools_supported(self) -> bool:
+        """native 是否能以「受保护的工具面」参与执行（当前实现恒为 False）。"""
+        return self.tool_registry is not None and self.tools_protected
+
+    def _require_protected_tools(self, request: RunRequest) -> None:
+        """执行前闸门：请求带工具面时，没有受保护执行器就如实降级（不进入上游）。
+
+        上游 ``AgentRunSpec`` 要求 ``tools`` 是 ToolRegistry（无工具也要非空注册表），
+        所以「native 适配器未接 tool_executor」时它不是「无工具可跑」，而是结构不可用。
+
+        判据是**请求是否真的要执行工具**（``request.tool_specs``）：
+
+        - 不带工具（纯文本任务）→ 没有可被绕开的工具面，照常执行（native 仍应能给出
+          自己的成绩，而不是被结构性禁用）；
+        - 带工具 → 必须走与 ``/v1/execute`` 同一份 ``tool_executor``（``tools_protected``），
+          否则抛 ``RunnerUnavailable``：``/v1/compare`` 如实报 ``available=false`` + 原因，
+          ``/v1/execute`` 按既有策略回退 flash —— 两条路都不绕保护执行。
+        """
+        if self.tool_registry is None:
+            # 上游要求非空注册表：没有就不是"无工具可跑"，而是结构不可用。
+            raise RunnerUnavailable(
+                "native 适配器未接入工具执行器（DryRun/效果账本保护），"
+                f"native 结构不可用（tools={len(request.tool_specs)}）"
+            )
+        if request.tool_specs and not self.tools_protected:
+            raise RunnerUnavailable(
+                "native 工具注册表未经 DryRun/效果账本包装，拒绝执行"
+                "（不得绕开写保护：必须与 /v1/execute 共用同一份 tool_executor）"
+            )
 
     # --- 构造上游对象 ---
     def _build(self) -> tuple[Any, Any]:
@@ -164,7 +200,12 @@ class NativeRunnerAdapter:
         return runner, (lambda request, _rt=None: build_spec(request, runtime))
 
     async def run(self, request: RunRequest) -> RunResult:
+        # MAJOR-1：先过保护闸门。注入的假 runner（测试替身）不在此列 —— 它不承担
+        # 工具执行，真实上游路径才需要「受保护工具面」。
+        if self._agent_runner is None:
+            self._require_protected_tools(request)
         runner, spec_builder = self._build()
+
         if spec_builder is None:
             raise RunnerUnavailable("native 模式缺少 AgentRunSpec 构造器")
 

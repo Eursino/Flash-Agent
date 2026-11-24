@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import os
 from collections.abc import Iterable, Mapping
@@ -30,7 +32,12 @@ from runtime.approvals import (
     highest_risk,
     normalize_risk_level,
 )
-from runtime.comparison import Comparison, ComparisonError, compare_engines
+from runtime.comparison import Comparison, ComparisonError, compare_engines, normalize_engines
+from runtime.confirmations import (
+    ACTION_COMPARE_REAL_WRITE,
+    ConfirmationError,
+    ConfirmationStore,
+)
 from runtime.dry_run import DRY_RUN_FLAG, DryRunToolExecutor, summarize_tool_results
 
 from runtime.channel_tools import build_channel_tool_payloads
@@ -76,6 +83,7 @@ from runtime.test_executor import sanitized_config
 from runtime.tool_runtime import (
     build_mcp_executor,
     build_tool_executor,
+    classify_tool_semantics,
     resolve_authorized_tools,
     resolve_denied_tools,
     resolve_mcp_url,
@@ -158,12 +166,79 @@ class CompareRequest(ExecuteRequest):
     """FR-013 对比执行：同一任务分别用 flash / native 跑一遍。
 
     ``dry_run`` 默认 **True**：对比要跑两次，真实写会被业务系统执行两次（效果账本按
-    call id 记账，两次模型的 call id 不同就当两次新写）。要真实写必须显式
-    ``dry_run=false`` 且同时给 ``write_enabled``/``write_authorized``，风险自负。
+    「工具 + 参数 + 会话」记账，两引擎若发同样参数会被判同一意图而只写一次 —— 但引擎
+    之间参数不同/工具不同就会各写一次，所以默认仍是 Dry Run）。
+
+    ``dry_run=false``（真实写）**必须**持有二次确认闸的凭据（审查 MAJOR-3）：
+    先 ``POST /v1/compare/confirmation``（同一份 body）拿一次性 token，再
+    ``POST /v1/compare/confirmation/{id}/confirm`` 二次确认，最后带
+    ``X-Confirmation-Id`` + ``X-Confirm-Token`` 调本接口；缺凭据一律 403。
     """
 
     dry_run: bool = True
     engines: list[str] = Field(default_factory=lambda: ["flash", "native"], max_length=2)
+
+
+def _idempotency_fields(raw: Any) -> tuple[str, ...] | None:
+    """解析调用方声明的 ``idempotency_fields``（N6）。
+
+    - 缺省 / ``None`` / 非列表 → ``None``（用全部参数做意图摘要，现状口径）；
+    - 字符串列表 → 只取这些参数（业务主键），忽略易变字段；
+    - 显式空列表 → ``()``（等于「没有业务主键」，全部调用会撞同一个键 —— 想做
+      「不合并」请用 ``dedupe=false``，这里保持 fail-closed：宁可过度合并，不双写）。
+    """
+    if raw is None or isinstance(raw, (str, bytes)) or not isinstance(raw, (list, tuple)):
+        return None
+    return tuple(str(item) for item in raw if str(item).strip())
+
+
+def compare_intent(payload: CompareRequest, *, engines: list[str] | None = None) -> dict:
+    """对比执行的可确认意图（发起确认与执行侧**重算同源**）。
+
+    只绑 confirmation_id 会被偷换（拿一次无害对比的确认去跑另一个任务），所以把
+    引擎集合、模式、工具面、messages/system_prompt 摘要与会话都纳入摘要。
+
+    N5（R2 MINOR）：工具**参数 Schema**（客户端可控，直接决定模型能发出的写参数）
+    与执行面开关（``write_enabled``/``write_authorized``/``approved_tool_calls``/
+    预算上限）同样是"这次要写什么"的一部分，必须进摘要 —— 否则换个参数定义就能
+    借旧凭据写出另一批副作用。工具名列表保留（可读性），参数走 sha256（体积可控）。
+    """
+    normalized = engines if engines is not None else list(payload.engines)
+    encoded_messages = json.dumps(
+        payload.messages or [], ensure_ascii=False, sort_keys=True, default=str
+    )
+    # 工具面：含 parameters/description（不只是名字），规范化后取摘要。
+    encoded_tools = json.dumps(
+        payload.tools or [], ensure_ascii=False, sort_keys=True, default=str
+    )
+    encoded_approvals = json.dumps(
+        payload.approved_tool_calls or [], ensure_ascii=False, sort_keys=True, default=str
+    )
+    return {
+        "engines": sorted({str(item) for item in normalized}),
+        "mode": payload.mode.value,
+        "tools": sorted(str(item.get("name") or "") for item in payload.tools),
+        "tools_sha256": hashlib.sha256(encoded_tools.encode("utf-8")).hexdigest(),
+        "messages_sha256": hashlib.sha256(encoded_messages.encode("utf-8")).hexdigest(),
+        "system_prompt_sha256": hashlib.sha256(
+            (payload.system_prompt or "").encode("utf-8")
+        ).hexdigest(),
+        # 执行面开关：是否允许写、是否已授权、已批准的调用、预算上限。
+        "write_enabled": bool(payload.write_enabled),
+        "write_authorized": bool(payload.write_authorized),
+        "approved_tool_calls_sha256": hashlib.sha256(
+            encoded_approvals.encode("utf-8")
+        ).hexdigest(),
+        "max_model_calls": payload.max_model_calls,
+        "max_tool_rounds": payload.max_tool_rounds,
+        "session_key": payload.session_key,
+    }
+
+
+class CompareConfirmationConfirmRequest(BaseModel):
+    """二次确认请求体：凭据 token 只在此处（与发起响应）出现，落盘只存 sha256。"""
+
+    token: str = Field(min_length=1, max_length=256)
 
 
 class ContextFitRequest(BaseModel):
@@ -419,6 +494,10 @@ def create_app(
             or "runtime-dev-1"
         )
 
+    # SEC-007 语义 / MAJOR-3：对比真实写的二次确认凭据（落 Runtime 状态目录，
+    # 重启后仍生效；token 只存 sha256，一次性消费）。
+    confirmation_store = ConfirmationStore(os.path.join(root, "compare_confirmations.json"))
+
     def _require_startup_valid() -> None:
         """RT-001：启动校验未通过就拒绝执行（不再静默回落 env/内置默认）。"""
         if startup_validation.ok:
@@ -431,6 +510,18 @@ def create_app(
                 "errors": startup_validation.errors,
             },
         )
+
+    def _require_accepting_requests() -> None:
+        """统一「能不能接一个会写业务的动作」的守卫（启动校验 + 排空）。
+
+        N4（R2 MINOR）：确认端点的两道闸（``/v1/compare/confirmation`` 与
+        ``/confirm``）此前只校验内部令牌，启动校验失败或排空期仍能签发/确认凭据，
+        运维会误以为"闸已就绪"。现在四个入口（execute/compare/confirmation
+        create/confirm）**同一口径**。
+        """
+        _require_startup_valid()
+        if app.state.draining:
+            raise HTTPException(status_code=503, detail="runtime 正在排空，不接收新任务")
 
     # DEF-008：通道运行时管理器 —— 随生效配置实例化企微长连接，并承接出站/审批动作。
     # MINOR-06：能力声明必须与实际装配一致；未装配时（``enable_channels=False``）
@@ -709,9 +800,7 @@ def create_app(
         x_runtime_token: str | None = Header(default=None),
     ):
         _require_internal_token(x_runtime_token)
-        _require_startup_valid()
-        if app.state.draining:
-            raise HTTPException(status_code=503, detail="runtime 正在排空，不接收新任务")
+        _require_accepting_requests()
         app.state.inflight += 1
         try:
             return await _execute(payload)
@@ -722,28 +811,122 @@ def create_app(
     async def compare(
         payload: CompareRequest,
         x_runtime_token: str | None = Header(default=None),
+        x_confirmation_id: str | None = Header(default=None, alias="X-Confirmation-Id"),
+        x_confirm_token: str | None = Header(default=None, alias="X-Confirm-Token"),
     ) -> dict[str, Any]:
         """FR-013：同一任务分别用 flash / native 跑一遍，返回可比较的实际计数与延迟。
 
         - 同一份工具面/Provider/效果账本（``_prepare`` 共用），比的是**引擎**而不是配置；
         - ``allow_fallback=False``：native 不可用就如实降级（``degraded`` 里给原因），
-          绝不拿 flash 的成绩冒充 native；
+          绝不拿 flash 的成绩冒充 native；native 的工具面未接入受保护执行器时直接
+          ``available=false``（不绕 DryRun/效果账本执行）；
         - 默认 ``dry_run=true``：写工具 mock、只读工具真实执行，避免同任务两次真实写；
+        - ``dry_run=false`` **必须**带二次确认闸凭据（``X-Confirmation-Id`` +
+          ``X-Confirm-Token``，见 ``/v1/compare/confirmation``），否则 403；
         - 受内部令牌保护，且 Runtime 排空期拒绝新任务（与 ``/v1/execute`` 同口径）。
         """
         _require_internal_token(x_runtime_token)
-        _require_startup_valid()
-        if app.state.draining:
-            raise HTTPException(status_code=503, detail="runtime 正在排空，不接收新任务")
+        _require_accepting_requests()
         app.state.inflight += 1
         try:
             try:
-                comparison = await _compare(payload)
+                comparison = await _compare(
+                    payload,
+                    confirmation_id=x_confirmation_id,
+                    confirmation_token=x_confirm_token,
+                )
             except ComparisonError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
         finally:
             app.state.inflight -= 1
         return comparison.summary()
+
+    # --- SEC-007 语义 / MAJOR-3：对比真实写的二次确认闸（三段式） ---
+    @app.post("/v1/compare/confirmation")
+    async def create_compare_confirmation(
+        payload: CompareRequest,
+        x_runtime_token: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        """第一段：对**一份具体对比意图**发起确认，返回一次性 token（只回显一次）。
+
+        请求体与随后要执行的 ``POST /v1/compare`` **完全相同**：服务端据此算
+        ``intent_sha256``，执行时用同一份 body 重算，不符即拒绝（防偷换）。
+        """
+        _require_internal_token(x_runtime_token)
+        _require_accepting_requests()
+        if payload.dry_run:
+            raise HTTPException(
+                status_code=400,
+                detail="dry_run=true 的对比没有真实写，不需要二次确认（确认闸只保护真实写）",
+            )
+        try:
+            engines = normalize_engines(payload.engines)
+        except ComparisonError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        intent = compare_intent(payload, engines=engines)
+        try:
+            record, token = confirmation_store.create(
+                action=ACTION_COMPARE_REAL_WRITE, intent=intent
+            )
+        except ConfirmationError as exc:
+            # N3：签发限流（429）/ TTL 非法（400）等存储层拒绝要如实映射，不能 500。
+            logger.warning(
+                "compare confirmation create denied code=%s", exc.code,
+            )
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail={"code": exc.code, "message": exc.message},
+            ) from exc
+        logger.info(
+            "compare confirmation created id=%s intent=%s engines=%s",
+            record.id, record.intent_sha256[:12], engines,
+        )
+        return {
+            **record.public(),
+            "token": token,
+            "engines": engines,
+            "note": (
+                "token 只回显一次；先 POST /v1/compare/confirmation/{id}/confirm 二次确认，"
+                "再带 X-Confirmation-Id + X-Confirm-Token 调 /v1/compare"
+            ),
+        }
+
+    @app.post("/v1/compare/confirmation/{confirmation_id}/confirm")
+    async def confirm_compare_confirmation(
+        confirmation_id: str,
+        payload: CompareConfirmationConfirmRequest,
+        x_runtime_token: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        """第二段：拿发起时下发的 token 二次确认（证明持有凭据，不是"口头确认"）。"""
+        _require_internal_token(x_runtime_token)
+        _require_accepting_requests()
+        try:
+            record = confirmation_store.confirm(confirmation_id, payload.token)
+        except ConfirmationError as exc:
+            logger.warning(
+                "compare confirmation confirm denied id=%s code=%s",
+                confirmation_id, exc.code,
+            )
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail={"code": exc.code, "message": exc.message},
+            ) from exc
+        return record.public()
+
+    @app.get("/v1/compare/confirmation/{confirmation_id}")
+    async def get_compare_confirmation(
+        confirmation_id: str,
+        x_runtime_token: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        """可观测性：查看确认凭据状态（不含 token，只含摘要与时间戳）。"""
+        _require_internal_token(x_runtime_token)
+        record = confirmation_store.get(confirmation_id)
+        if record is None:
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "CONFIRMATION_NOT_FOUND", "message": "确认记录不存在"},
+            )
+        return record.public()
 
     @dataclass
     class _ExecutionEnv:
@@ -762,6 +945,9 @@ def create_app(
         dry_run: bool
         #: 入站媒体处理结果（t_fd917460）：回执随 metadata 返回，通道如实回复用户。
         media: Any = None
+        #: BLOCKER-1：没有可信只读证据（或证据冲突）的工具名 —— dry_run_summary 里
+        #: 必须显式列出，避免"真实执行了却没有任何证据"被悄悄掩盖。
+        unverified_tools: frozenset[str] = frozenset()
 
         async def aclose(self) -> None:
             await self.provider.aclose()
@@ -814,6 +1000,9 @@ def create_app(
                 risk_level=normalize_risk_level(
                     item.get("risk_level"), read_only=bool(item.get("read_only", True))
                 ),
+                # N6：调用方可显式声明「哪几个参数算业务意图」/「该工具不做同参数合并」。
+                idempotency_fields=_idempotency_fields(item.get("idempotency_fields")),
+                dedupe=bool(item.get("dedupe", True)),
             )
             for item in payload.tools
             if item.get("name")
@@ -853,6 +1042,24 @@ def create_app(
                 builtin_risk_floor[builtin_spec.name] = level
                 authoritative.append(replace(builtin_spec, risk_level=level))
             specs = specs + authoritative
+        # BLOCKER-1（DryRun）：写/只读判定必须同时看「调用方声明 + MCP 注解 + 内置工具」。
+        # 只把 ``read_only`` 显式声明或 ``risk_level`` 当成声明证据；两者都没有的工具
+        # 在判定里是「不知道」（不是"只读"），后续按写处理（fail-closed）。
+        declared_read_only: dict[str, bool | None] = {}
+        for item in payload.tools:
+            name = str(item.get("name") or "")
+            if not name:
+                continue
+            if "read_only" in item:
+                declared_read_only[name] = bool(item.get("read_only"))
+                continue
+            risk = str(item.get("risk_level") or "").strip().lower()
+            if risk in {"business_write", "privileged"}:
+                declared_read_only[name] = False
+            elif risk:
+                declared_read_only[name] = True
+            else:
+                declared_read_only[name] = None
         # Session 恢复 / ``/new`` 重置（ME-002）
         messages: list[dict[str, Any]] = [dict(m) for m in payload.messages]
         if payload.session_key:
@@ -920,35 +1127,49 @@ def create_app(
         # AUD-001：``write_approval=True`` 只在「本次执行已获写授权」时下发 —— MCP 侧的
         # 写审批头是第二层防线，未批准的执行即使闸门失效也不会产生副作用。
         # FR-013：Dry Run 绝不下发写审批头（否则 MCP 侧会真的执行写）。
-        mcp_client, mcp_executor, discovered, write_names = await build_mcp_executor(
+        mcp_client, mcp_executor, discovered, _annotated_write_names = await build_mcp_executor(
             mcp_url=resolve_mcp_url(),
             timeout_seconds=payload.timeout_seconds,
             requested_tools={spec.name for spec in specs} or None,
             write_approval=bool(payload.write_authorized and not payload.dry_run),
         )
+        # BLOCKER-1（安全）：写/只读判定 = 「MCP 注解 ∪ 调用方声明 ∪ 内置工具」的
+        # fail-closed 合成 —— 任一来源说写、注解与声明冲突、或压根没有只读证据的
+        # 工具，一律按写处理（Dry Run 下 mock、未授权时不下发、风险级至少业务写）。
+        # 旧实现只取 MCP 注解算写集合，亲跑复现过「MCP 谎报只读 + 调用方声明写 →
+        # Dry Run 真的写了业务系统，还报 side_effects=suppressed」。
+        semantics = classify_tool_semantics(
+            declared=declared_read_only,
+            discovered=discovered,
+            builtin=builtin_specs,
+            scope={spec.name for spec in specs},
+        )
+        write_names = set(semantics.write)
+        unverified_names = set(semantics.unverified)
+        protected_names = write_names | unverified_names
         # 写工具是否允许进入 Schema/执行器：环境开关（运维显式授权）或调用方声明
         # （通道自带审批状态机）。两者都没有 → 写工具既不下发也不允许执行。
         # Dry Run 例外：写工具要进 Schema 才能让模型「计划写入」被看见，但执行端
         # 会由 DryRunToolExecutor 拦成 mock（不出网、无副作用）。
         write_enabled = write_tools_allowed() or payload.write_enabled or payload.dry_run
-        if mcp_executor is not None and not write_enabled:
-            write_names = set()
-            mcp_write_names = {spec.name for spec in discovered if not spec.read_only}
-            specs = [spec for spec in specs if spec.name not in mcp_write_names]
-        # 内置写工具同样受「未授权不下发」约束（缺省 fail-closed），并纳入非幂等账本。
-        builtin_write_names = {
-            spec.name for spec in builtin_specs if not spec.read_only
-        }
-        if builtin_write_names:
-            if not write_enabled:
-                specs = [spec for spec in specs if spec.name not in builtin_write_names]
-            else:
-                write_names |= builtin_write_names
-        # 工具风险级以「MCP 发现结果」为准（未发现的工具按 payload 声明/ fail-closed 推导）
+        if not write_enabled and protected_names:
+            # 未授权的写面（含"无可信只读证据"的工具）整体不下发：没有证据就是
+            # 不能执行，而不是"默认只读"。
+            specs = [spec for spec in specs if spec.name not in protected_names]
+        if mcp_executor is not None:
+            # MCP 路由同样只放行最终 Schema 内的工具：模型点名被剔除/未下发的工具
+            # 必须明确 TOOL_NOT_FOUND，不能顺着已知工具表真的出网。
+            # 只收「MCP 真发现过 ∩ 最终 Schema」——内置本地工具（非 MCP）不在其中，
+            # 否则它会被 MCP executor 当成已知工具真出网，永远不会回落到内置执行器。
+            mcp_executor.known_tools = {spec.name for spec in specs} & {
+                spec.name for spec in discovered
+            }
+        # 工具风险级：MCP 发现结果优先，但语义判定为写/未知的工具**至少**按业务写
+        # 审批（旧实现只看 MCP 注解，冲突时会把写工具放成 read_only 绕过审批闸门）。
         risk_by_name: dict[str, str] = {spec.name: spec.effective_risk_level for spec in discovered}
         for spec in specs:
             risk_by_name.setdefault(spec.name, spec.effective_risk_level)
-        # MAJOR-1：内置工具的风险级是**地板**，MCP 发现/payload 声明都不能把它降低。
+        # MAJOR-1（技能）：内置工具的风险级是**地板**，MCP 发现/payload 声明都不能把它降低。
         for name, floor in builtin_risk_floor.items():
             current = risk_by_name.get(name, floor)
             if RISK_ORDER.get(current, 0) < RISK_ORDER.get(floor, 0):
@@ -957,6 +1178,10 @@ def create_app(
                     name, floor, current,
                 )
                 risk_by_name[name] = floor
+        # BLOCKER-1（DryRun）：受保护/写工具缺证据时 fail-closed 到 business_write。
+        for name in protected_names:
+            if risk_by_name.get(name) in {None, "read_only"}:
+                risk_by_name[name] = "business_write"
         specs = [
             replace(spec, risk_level=risk_by_name.get(spec.name, spec.effective_risk_level))
             for spec in specs
@@ -987,13 +1212,32 @@ def create_app(
         tool_executor = build_tool_executor(
             mcp_executor=mcp_executor,
             extra_executors=[builtin_executor] if builtin_executor is not None else [],
-            # Dry Run：写工具没有真实副作用可记，不进效果账本（由 mock 层拦截）
-            write_tools=() if payload.dry_run else write_names,
+            # N1（R2 MINOR）：效果账本的写集合 = ``blocked``（写 ∪ 无证据），与
+            # Dry Run 的 mock 面 / Schema 剔除面 / 风险级审批**同一口径**。
+            # 旧实现只传 ``write_names``，于是"判为写却不记账"：unverified 工具
+            # （例如 MCP 不给注解的业务写）可以同参数连写两次（FR-012 失效）。
+            # Dry Run 下写调用在更外层的 DryRunToolExecutor 就被 mock 掉了，
+            # 到不了账本，所以这里不需要（也不应该）清空集合。
+            write_tools=protected_names,
             state_dir=runtime_store.root,
             effect_timeout_seconds=payload.timeout_seconds,
+            # MAJOR-2：账本键含会话（键 = 工具 + 规范化参数哈希 + 会话）。
+            session_key=payload.session_key,
+            # N6：去重口径可显式声明（参数子集 / 关闭合并），默认与现状一致。
+            idempotency_fields={
+                spec.name: spec.idempotency_fields
+                for spec in specs
+                if spec.idempotency_fields is not None
+            },
+            no_dedupe_tools={spec.name for spec in specs if not spec.dedupe},
         )
         if payload.dry_run:
-            tool_executor = DryRunToolExecutor(tool_executor, write_tools=write_names)
+            # 只读白名单由语义判定给出：不在里面的调用（写/冲突/未知）一律 mock。
+            tool_executor = DryRunToolExecutor(
+                tool_executor,
+                read_tools=set(semantics.read_only) & {spec.name for spec in specs},
+                unverified_tools=unverified_names,
+            )
         factory = RunnerFactory(
             provider=provider,
             tool_executor=tool_executor,
@@ -1048,6 +1292,7 @@ def create_app(
             context_stats=dict(fitted.stats),
             dry_run=bool(payload.dry_run),
             media=media,
+            unverified_tools=frozenset(unverified_names),
         )
 
     async def _execute(payload: ExecuteRequest) -> dict[str, Any]:
@@ -1068,7 +1313,9 @@ def create_app(
         if env.dry_run:
             # FR-013/G-16：Dry Run 必须在执行记录里可辨，否则会被当成一次真实执行。
             result.metadata[DRY_RUN_FLAG] = True
-            result.metadata["dry_run_summary"] = summarize_tool_results(result.tool_results)
+            result.metadata["dry_run_summary"] = summarize_tool_results(
+                result.tool_results, unverified_tools=env.unverified_tools
+            )
         trace = result.trace
         runtime_store.record_execution(
             model_calls=trace.model_calls,
@@ -1103,18 +1350,87 @@ def create_app(
             )
         return result.as_dict()
 
-    async def _compare(payload: CompareRequest) -> Comparison:
-        """对比执行：同一份执行环境，逐引擎各跑一次（FR-013）。"""
+    async def _compare(
+        payload: CompareRequest,
+        *,
+        confirmation_id: str | None = None,
+        confirmation_token: str | None = None,
+    ) -> Comparison:
+        """对比执行：同一份执行环境，逐引擎各跑一次（FR-013）。
+
+        MAJOR-3：``dry_run=false`` 是**真实写**，同一任务跑两个引擎就是两笔业务写。
+        默认 ``dry_run=true`` 只是"安全方向"，不是护栏 —— 所以非 Dry Run 必须先过
+        三段式确认闸（发起 → 二次确认 → 带凭据执行，一次性消费）；缺凭据 403。
+        """
+        engines = normalize_engines(payload.engines)
+        real_write = not payload.dry_run
+        reserved_id: str | None = None
+        if real_write:
+            if not confirmation_id or not confirmation_token:
+                raise HTTPException(
+                    status_code=403,
+                    detail={
+                        "code": "CONFIRMATION_REQUIRED",
+                        "message": (
+                            "dry_run=false 的对比会产生真实写（多引擎各一次），必须持有二次确认凭据："
+                            "POST /v1/compare/confirmation → /confirm → 带 "
+                            "X-Confirmation-Id + X-Confirm-Token 重试"
+                        ),
+                    },
+                )
+            try:
+                # N2：执行前**预留**而不是直接消费 —— 失败可释放重试，成功才提交。
+                record = confirmation_store.reserve(
+                    confirmation_id,
+                    confirmation_token,
+                    action=ACTION_COMPARE_REAL_WRITE,
+                    intent=compare_intent(payload, engines=engines),
+                )
+            except ConfirmationError as exc:
+                logger.warning(
+                    "compare denied by confirmation gate id=%s code=%s",
+                    confirmation_id, exc.code,
+                )
+                raise HTTPException(
+                    status_code=exc.status_code,
+                    detail={"code": exc.code, "message": exc.message},
+                ) from exc
+            reserved_id = record.id
         env = await _prepare(payload)
         try:
-            return await compare_engines(
+            comparison = await compare_engines(
                 env.factory,
                 env.run_request,
-                engines=payload.engines,
+                engines=engines,
                 dry_run=env.dry_run,
+                real_write_confirmed=False,
             )
+        except Exception:
+            if reserved_id is not None:
+                confirmation_store.release(reserved_id, reason="执行异常，凭据释放可重试")
+            raise
         finally:
             await env.aclose()
+        if reserved_id is not None:
+            # N2：只有「至少一个引擎成功发出过写调用」才提交凭据（一次性生效）；
+            # 其余情形（全部失败 / 根本没发出写调用）释放凭据可重试，且回执不再
+            # 谎称 real_write_confirmed=true —— 一次都没写成不该被标成"已确认真实写"。
+            wrote = any(
+                outcome.succeeded and outcome.tools_used
+                for outcome in comparison.outcomes.values()
+            )
+            if wrote:
+                confirmation_store.commit(reserved_id)
+                comparison.real_write_confirmed = True
+            else:
+                confirmation_store.release(
+                    reserved_id, reason="没有成功发出的写调用，凭据释放可重试"
+                )
+                comparison.real_write_confirmed = False
+                logger.warning(
+                    "compare real write released (no successful write call) id=%s", reserved_id,
+                )
+        return comparison
 
     # DEF-008：入站消息 → FlashRunner → 纯文本回复（Session 按 channel|user|chat 隔离）。
     # BUG-R3-001：返回值改成结构化结果 —— 旧实现只取 ``final_content`` 并丢弃

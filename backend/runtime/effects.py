@@ -2,7 +2,10 @@
 
 规则：
 
-- 每个写操作必须有稳定的 ``idempotency_key``（工具调用 ID 或业务键）；
+- 每个写操作必须有稳定的 ``idempotency_key``，且键必须基于**业务意图**而不是
+  通道/模型给的 ``call id``（``business_intent_key``：工具名 + 规范化参数哈希 +
+  会话）。审计实测缺陷（MAJOR-2）：键里含 call id 时，模型自己重发一次（新 call
+  id、参数相同）会绕过账本再写一笔业务；按意图记账后，换 id 的同一意图仍然回放。
 - 已成功的效果**只回放结果，不重复执行**；
 - 标记为 ``started`` 但未完成（进程崩溃/超时/取消）→ 返回 ``EFFECT_OUTCOME_UNKNOWN``，
   **绝不自动重试**，交由对账/人工确认（reconcile_required）；
@@ -12,9 +15,11 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import tempfile
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -53,6 +58,12 @@ NO_EFFECT_ERROR_CODES = frozenset({
 MAX_EFFECT_ENTRIES = int(os.environ.get("FA_EFFECT_LEDGER_MAX_ENTRIES", "2000") or 2000)
 _PRUNEABLE_STATUSES = frozenset({STATUS_SUCCEEDED, STATUS_FAILED})
 
+#: N6：业务意图**合并窗口**（秒）。``0``（默认）= 不设上限，保持现状口径
+#: 「同会话同参数 = 同一意图，永不重复写」。设正数后，窗口外的**成功**条目不再
+#: 回放 —— 「用户隔了很久又说一次同样的话要再建一单」不会被永久静默回放。
+#: started/unknown 条目永远不回放、也不被淘汰（效果未知必须人工对账）。
+DEFAULT_DEDUPE_TTL_SECONDS = int(os.environ.get("FA_EFFECT_DEDUPE_TTL_SECONDS", "0") or 0)
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -81,10 +92,17 @@ class EffectEntry:
 
 
 class EffectLedger:
-    def __init__(self, path: str | Path | None = None) -> None:
+    def __init__(
+        self, path: str | Path | None = None, *, dedupe_ttl_seconds: int | None = None
+    ) -> None:
         self.path = Path(path) if path is not None else None
         self._entries: dict[str, EffectEntry] = {}
         self.pruned_entries = 0
+        #: N6：业务意图合并窗口（秒，0 = 不设上限）。
+        self.dedupe_ttl_seconds = (
+            DEFAULT_DEDUPE_TTL_SECONDS if dedupe_ttl_seconds is None
+            else max(0, int(dedupe_ttl_seconds))
+        )
         if self.path is not None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self._load()
@@ -173,6 +191,65 @@ class EffectLedger:
         entry = self._entries.get(key)
         return entry is not None and entry.status == STATUS_SUCCEEDED
 
+    def keys_for_tool(self, tool: str) -> list[str]:
+        """按工具名列出账本键（对账/排障用；不改变状态）。"""
+        return sorted(key for key, entry in self._entries.items() if entry.tool == tool)
+
+    def dedupe_expired(self, entry: EffectEntry) -> bool:
+        """N6：该**成功**条目是否已超出合并窗口（窗口外允许重新执行同一意图）。"""
+        if self.dedupe_ttl_seconds <= 0 or entry.status != STATUS_SUCCEEDED:
+            return False
+        try:
+            updated = datetime.fromisoformat(str(entry.updated_at).replace("Z", "+00:00"))
+        except ValueError:
+            return False
+        age = (datetime.now(timezone.utc) - updated).total_seconds()
+        return age > self.dedupe_ttl_seconds
+
+
+
+def canonical_arguments(arguments: Any) -> str:
+    """把工具参数规范化成稳定字符串（键序/空白无关），用于业务意图摘要。"""
+    return json.dumps(
+        arguments if arguments is not None else {},
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+
+
+def business_intent_key(
+    tool: str,
+    arguments: Any,
+    *,
+    session_key: str | None = None,
+    fields: Iterable[str] | None = None,
+    call_id: str | None = None,
+) -> str:
+    """写工具的账本键：**工具 + 规范化参数哈希 + 会话**（FR-012 / MAJOR-2）。
+
+    键里刻意不含 ``call id``：``call id`` 是通道/模型侧的传输身份，同一业务意图
+    换一个 id 重发（模型自主重试、上游重放、并发两轮）必须命中同一条账本记录，
+    否则「业务写恰一次」只在「同一 call id」这一种情形下成立。
+
+    N6（口径可显式声明）：
+
+    - ``fields``：只用这些参数参与意图摘要（``None`` = 全部参数，现状）；
+    - ``call_id``：**仅在显式关闭去重**时传入 —— 键里带 call id 后每次调用都是
+      新意图（不合并），但账本仍记录 started/unknown，崩溃保护不丢。
+    """
+    payload: Any = arguments if arguments is not None else {}
+    if fields is not None:
+        names = [str(item) for item in fields]
+        source = payload if isinstance(payload, Mapping) else {}
+        payload = {name: source.get(name) for name in names}
+    digest = hashlib.sha256(canonical_arguments(payload).encode("utf-8")).hexdigest()
+    key = f"{tool}:intent={digest[:32]}:session={session_key or '-'}"
+    if call_id:
+        key = f"{key}:call={call_id}"
+    return key
+
 
 class NonIdempotentWriteGuard:
     """把「写工具」包成最多成功一次的执行器。"""
@@ -184,11 +261,32 @@ class NonIdempotentWriteGuard:
         is_write: Callable[[str], bool] | None = None,
         default_timeout_seconds: float = 30.0,
         idempotency_key: Callable[[ToolCall], str] | None = None,
+        session_key: str | None = None,
+        idempotency_fields: Mapping[str, Iterable[str] | None] | None = None,
+        no_dedupe_tools: Iterable[str] = (),
     ) -> None:
         self.ledger = ledger
         self.is_write = is_write or (lambda _name: True)
         self.default_timeout_seconds = default_timeout_seconds
-        self.idempotency_key = idempotency_key or (lambda call: f"{call.name}:{call.id}")
+        self.session_key = session_key or ""
+        #: N6：工具 → 参与意图摘要的参数子集（缺省 = 全部参数）。
+        self.idempotency_fields = {
+            str(name): (None if fields is None else tuple(str(item) for item in fields))
+            for name, fields in (idempotency_fields or {}).items()
+        }
+        #: N6：显式关闭「同参数合并」的工具（键里带 call id）。
+        self.no_dedupe_tools = frozenset(str(item) for item in no_dedupe_tools)
+        self.idempotency_key = idempotency_key or self._intent_key
+
+    def _intent_key(self, call: ToolCall) -> str:
+        no_dedupe = call.name in self.no_dedupe_tools
+        return business_intent_key(
+            call.name,
+            call.arguments,
+            session_key=self.session_key,
+            fields=self.idempotency_fields.get(call.name),
+            call_id=call.id if no_dedupe else None,
+        )
 
     def key_for(self, call: ToolCall) -> str:
         return self.idempotency_key(call)
@@ -199,6 +297,9 @@ class NonIdempotentWriteGuard:
         if entry is None:
             return None
         if entry.status == STATUS_SUCCEEDED:
+            if self.ledger.dedupe_expired(entry):
+                # N6：超出合并窗口的旧成功条目不再回放（允许作为新意图重新执行）。
+                return None
             return ToolResult(
                 call_id=call.id, name=call.name, content=entry.result_content or "",
                 is_error=False,
@@ -219,11 +320,12 @@ class NonIdempotentWriteGuard:
         timeout_seconds: float | None = None,
     ) -> ToolResult:
         key = self.key_for(call)
+        if not self.is_write(call.name):
+            # 只读工具永不进账本：既不留条目，也不会被写条目的回放/拒写污染。
+            return await handler(call)
         replayed = self.replay(call)
         if replayed is not None:
             return replayed
-        if not self.is_write(call.name):
-            return await handler(call)
         self.ledger.begin(key, call.name)
         timeout = timeout_seconds or self.default_timeout_seconds
         try:

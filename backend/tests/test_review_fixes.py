@@ -24,7 +24,12 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError as SaOperationalError
 
 from console.db.models import Operation
-from runtime.effects import STATUS_STARTED, EffectLedger, NonIdempotentWriteGuard
+from runtime.effects import (
+    STATUS_STARTED,
+    EffectLedger,
+    NonIdempotentWriteGuard,
+    business_intent_key,
+)
 from runtime.tool_runtime import (
     GuardedToolExecutor,
     build_effect_guard,
@@ -338,8 +343,9 @@ async def test_effect_guard_crash_writes_once(tmp_path: Path) -> None:
     """模拟"写入中途进程崩溃"：账本里留下 started，重启后不得重试。"""
     ledger_path = tmp_path / "effects.json"
     ledger = EffectLedger(ledger_path)
-    ledger.begin("create_ticket:call-crash", "create_ticket")
-    assert ledger.get("create_ticket:call-crash").status == STATUS_STARTED
+    crash_key = business_intent_key("create_ticket", {"title": "x"})
+    ledger.begin(crash_key, "create_ticket")
+    assert ledger.get(crash_key).status == STATUS_STARTED
 
     handler = _Handler("ok")
     guard = NonIdempotentWriteGuard(

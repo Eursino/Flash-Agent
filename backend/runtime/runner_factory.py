@@ -66,6 +66,21 @@ class RunnerFactory:
             raise RunnerUnavailable("nanobot 未安装，native 模式不可用")
         return NativeRunnerAdapter(provider=self.provider, **self._native_kwargs)
 
+    def tools_supported(self, engine: str) -> bool:
+        """该引擎是否带「受保护的工具面」（MAJOR-1：对比报告要能区分"没写"与"没有工具面"）。
+
+        flash 的工具调用走 ``_prepare`` 里同一个 tool_executor（DryRun + 效果账本）；
+        native 只有在注册表接入同一份 executor（``tools_protected=True``）时才算支持，
+        否则它连"带工具跑"的能力都没有，不能与 flash 比工具面。
+        """
+        if engine == "flash":
+            return True
+        adapter = self._native_adapter
+        probe = getattr(adapter, "tools_supported", None)
+        if callable(probe):
+            return bool(probe())
+        return False
+
     def create(self, engine: str | None = None) -> Runner:
         selected = engine or self.default_engine
         if selected == "flash":

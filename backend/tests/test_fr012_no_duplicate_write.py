@@ -33,6 +33,7 @@ import uvicorn
 
 from mocks import mock_llm, mock_mcp
 from runtime.config_store import RuntimeStateStore
+from runtime.effects import business_intent_key
 from runtime.service import create_app as create_runtime_app
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -100,7 +101,7 @@ class _Stack:
     state_dir: Path
     store: RuntimeStateStore
 
-    def write_body(self, *, delay: float, timeout: float) -> dict[str, Any]:
+    def write_body(self, *, delay: float, timeout: float, call_id: str = CALL_ID) -> dict[str, Any]:
         """生产写路径：审批已批准的固定 call_id 重放（+ 一次文本收尾）。"""
         return {
             "messages": [{"role": "user", "content": "帮我创建工单"}],
@@ -111,7 +112,7 @@ class _Stack:
             "timeout_seconds": timeout,
             "approved_tool_calls": [
                 {
-                    "id": CALL_ID,
+                    "id": call_id,
                     "name": "create_ticket",
                     "arguments": {"title": "FR-012 幂等验证", "_delay_seconds": delay},
                 }
@@ -119,6 +120,15 @@ class _Stack:
             "write_enabled": True,
             "write_authorized": True,
         }
+
+    @staticmethod
+    def ledger_key(delay: float, *, session_key: str = "") -> str:
+        """账本键是**业务意图基**（工具 + 规范化参数哈希 + 会话），不含 call id。"""
+        return business_intent_key(
+            "create_ticket",
+            {"title": "FR-012 幂等验证", "_delay_seconds": delay},
+            session_key=session_key or None,
+        )
 
     async def execute(self, body: dict[str, Any], *, timeout: float = 60.0) -> httpx.Response:
         async with httpx.AsyncClient(timeout=timeout) as client:
@@ -213,7 +223,7 @@ async def test_successful_write_replays_without_second_business_write(stack: _St
     assert first_data["engine"] == "flash"
 
     entries = stack.ledger_entries()
-    assert entries[f"create_ticket:{CALL_ID}"]["status"] == "succeeded"
+    assert entries[stack.ledger_key(0.0)]["status"] == "succeeded"
     before = stack.business_writes()
     assert before == [{"attempts": 1, "tickets": list(mock_mcp.app.state.tickets)}]
     assert len(before[0]["tickets"]) == 1
@@ -230,6 +240,45 @@ async def test_successful_write_replays_without_second_business_write(stack: _St
 
 
 # ---------------------------------------------------------------------------
+# 1b. MAJOR-2：换 call id 的同一业务意图 → 回放，绝不二次真实写
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_same_intent_with_new_call_id_replays_instead_of_writing_twice(
+    stack: _Stack,
+) -> None:
+    """审查 C7 的回归：模型收到 ``EFFECT_OUTCOME_UNKNOWN`` 后自己重发（新 call id）。
+
+    旧账本键 = ``工具名:call id``，换 id 就是"新写" → 业务系统收到第二笔。
+    新键 = 工具 + 规范化参数哈希 + 会话，同一意图必然命中同一条账本记录。
+    """
+    body = stack.write_body(delay=0.0, timeout=20)
+    first = await stack.execute(body)
+    assert first.status_code == 200, first.text
+    first_result = _first_tool_result(first.json())
+    assert first_result["is_error"] is False
+    assert len(mock_mcp.app.state.tickets) == 1
+
+    # 同一意图、换一个 call id（模型自主重试的形态）
+    retry_body = stack.write_body(delay=0.0, timeout=20, call_id="call-model-regenerated-2")
+    assert retry_body["approved_tool_calls"][0]["id"] != CALL_ID
+    second = await stack.execute(retry_body)
+    assert second.status_code == 200, second.text
+    second_result = _first_tool_result(second.json())
+
+    # 回放的是同一结果（call_id 用本次请求的，内容来自账本）
+    assert second_result["call_id"] == "call-model-regenerated-2"
+    assert second_result["is_error"] is False
+    assert len(mock_mcp.app.state.tickets) == 1, (
+        f"换 call id 同意图竟然二次真实写：{mock_mcp.app.state.tickets}"
+    )
+    writes = stack.business_writes()
+    assert writes[0]["attempts"] == 1, f"业务系统收到第二次调用：{writes}"
+
+    # 不同会话 = 不同业务上下文，互不串账
+    assert stack.ledger_key(0.0, session_key="channel|user|other-chat") != stack.ledger_key(0.0)
+
+
+# ---------------------------------------------------------------------------
 # 2. 超时：OUTCOME_UNKNOWN，重试被拒，业务写恰好 1 次
 # ---------------------------------------------------------------------------
 @pytest.mark.asyncio
@@ -243,7 +292,7 @@ async def test_timeout_marks_unknown_and_never_writes_twice(stack: _Stack) -> No
     assert timed["stop_reason"] == "timeout"
 
     # 账本口径：效果「未知」，不是失败也不是成功 —— 绝不自动重试
-    key = f"create_ticket:{CALL_ID}"
+    key = stack.ledger_key(2.5)
     status = stack.ledger_entries().get(key, {}).get("status")
     assert status in {"started", "unknown"}, f"超时后账本状态异常：{status}"
     unknown = stack.ledger_entries()[key]
@@ -283,7 +332,7 @@ async def test_cancel_marks_unknown_and_never_writes_twice(stack: _Stack) -> Non
     with pytest.raises(asyncio.CancelledError):
         await task
 
-    key = f"create_ticket:{CALL_ID}"
+    key = stack.ledger_key(2.0)
     status = stack.ledger_entries().get(key, {}).get("status")
     assert status in {"started", "unknown"}, f"取消后账本状态异常：{status}"
 
@@ -324,7 +373,7 @@ async def test_transport_error_on_write_is_unknown_not_failed(tmp_path: Path) ->
     first = await guard.execute_guarded(call, transport_timeout)
     assert first.is_error is True
     assert first.error_code == "EFFECT_OUTCOME_UNKNOWN"
-    entry = ledger.get(f"create_ticket:{CALL_ID}")
+    entry = ledger.get(business_intent_key("create_ticket", {"title": "x"}))
     assert entry is not None and entry.status == "unknown"
 
     second = await guard.execute_guarded(call, transport_timeout)
@@ -339,7 +388,7 @@ async def test_transport_error_on_write_is_unknown_not_failed(tmp_path: Path) ->
 
     other = ToolCall(id="call-unauth", name="create_ticket", arguments={})
     await guard.execute_guarded(other, unauthorized)
-    assert ledger.get("create_ticket:call-unauth") is None
+    assert ledger.get(business_intent_key("create_ticket", {})) is None
     await guard.execute_guarded(other, unauthorized)
     assert attempts == [CALL_ID, "unauth-call-unauth", "unauth-call-unauth"]
 
@@ -395,7 +444,7 @@ async def test_crash_mid_write_does_not_duplicate_on_restart(stack: _Stack) -> N
         else:
             raise AssertionError("业务系统始终没收到写调用（崩溃测试无效）")
 
-        key = f"create_ticket:{CALL_ID}"
+        key = stack.ledger_key(6.0)
         assert stack.ledger_entries().get(key, {}).get("status") == "started"
 
         # 硬崩溃：SIGKILL（没有 lifespan 关闭、没有取消清理、没有终态写回）

@@ -5,17 +5,27 @@ G-16 的判据是「写工具 Mock 替代无效果证据」——所以本模块
 而在于**写工具真的不出网、真的没有副作用**，且执行记录如实标记 ``dry_run``，
 不会被误读成一次真实执行。
 
-三条不可退让的语义：
+四条不可退让的语义：
 
-1. **写工具不出网**：命中写工具名集合的调用不会路由到 MCP/本地执行器，直接返回
-   确定性 mock（``dry_run=true`` + ``side_effects=suppressed``）；
-2. **只读工具照常真实执行**：Dry Run 的意义是「读到的仍是真数据」；把只读工具也
+1. **fail-closed 判定（BLOCKER-1）**：直通**白名单**是「已被证明只读」的工具
+   （``read_tools``）——MCP ``tools/list`` 注解与调用方声明**必须一致地**说只读，
+   且至少有一方给出了证据。注解与声明冲突、或任何一方说写、或完全没有只读证据
+   的工具，一律按写工具 mock。旧实现取「写工具集合」做黑名单（只认 MCP 注解），
+   审计亲跑复现：MCP 把 ``create_ticket`` 标成只读、调用方声明 ``read_only=false``
+   → Dry Run **真的写了业务系统**还报 ``side_effects=suppressed``。
+2. **写工具不出网**：被 mock 的调用不会路由到 MCP/本地执行器，直接返回确定性
+   mock（``dry_run=true`` + ``side_effects=suppressed``）；
+3. **只读工具照常真实执行**：Dry Run 的意义是「读到的仍是真数据」；把只读工具也
    mock 掉会让对比结论失去意义（G-16 的另一半）；
-3. **无副作用可记/可审批**：写调用不进效果账本（``NonIdempotentWriteGuard`` 只收
-   ``write_tools``，Dry Run 传入空集合），也不触发风险级审批（没有真实写入可审批）。
+4. **无副作用可记/可审批**：写调用由 mock 层拦截，**到不了效果账本**；被 mock 的
+   调用不触发风险级审批（没有真实写入可审批）。账本的写集合本身与
+   ``classify_tool_semantics().blocked``（写 ∪ 无证据）同一口径（N1），Dry Run 下
+   因为 mock 在更外层，账本自然不会有条目。
 
-写工具集合从「MCP ``tools/list`` 发现结果 + 请求声明」推导，与生产写审批闸门同源，
-不另立一份名单（避免 Dry Run 与真实执行对「哪些是写工具」的判断不一致）。
+统计口径：``mocked_write_calls`` 只数被 mock 的调用，``real_read_calls`` **只数
+成功执行的只读调用**，失败调用单列 ``failed_calls``（旧实现把真实写/失败调用一并
+算成「真实只读调用」，正好掩盖了 BLOCKER-1）；``unverified_tools`` 列出「没有只读
+证据（或证据冲突）却进入了执行面」的工具，供审计追责。
 """
 
 from __future__ import annotations
@@ -40,16 +50,24 @@ class DryRunStats:
 
     mocked_write_calls: int = 0
     real_read_calls: int = 0
+    failed_calls: int = 0
     mocked_tools: list[str] = field(default_factory=list)
     real_tools: list[str] = field(default_factory=list)
+    unverified_tools: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "mocked_write_calls": self.mocked_write_calls,
             "real_read_calls": self.real_read_calls,
+            "failed_calls": self.failed_calls,
             "mocked_tools": list(self.mocked_tools),
             "real_tools": list(self.real_tools),
+            "unverified_tools": list(self.unverified_tools),
             "side_effects": SIDE_EFFECTS_SUPPRESSED,
+            "note": (
+                "写工具（含注解/声明冲突与无可信只读证据的工具）一律 mock；"
+                "真实只读调用只统计成功执行的那部分。"
+            ),
         }
 
 
@@ -91,45 +109,69 @@ def is_dry_run_result(result: ToolResult) -> bool:
 class DryRunToolExecutor:
     """写工具 mock、只读工具直通的执行器包装（FR-013）。
 
-    ``write_tools`` 为空时不改变行为（没有写工具被调用就没有可 mock 的对象）；
-    这不是 fail-open —— 哪些调用是写工具由调用方按 MCP 发现结果显式给出，
-    未声明为写工具的工具本来就是只读路径。
+    ``read_tools`` 是**只读白名单**：只有它里面的工具会真实执行；不在白名单里的
+    调用（写工具、注解冲突、没有任何只读证据的未知工具）一律 mock。空白名单意味着
+    「一个工具都不真实执行」——这是 fail-closed 的正确方向，而不是「不改变行为」。
     """
 
     def __init__(
         self,
         inner: ToolExecutor,
         *,
-        write_tools: Iterable[str],
+        read_tools: Iterable[str] = (),
+        unverified_tools: Iterable[str] = (),
         stats: DryRunStats | None = None,
     ) -> None:
         self.inner = inner
-        self.write_tools = frozenset(write_tools)
+        self.read_tools = frozenset(read_tools)
+        #: 没有只读证据（或证据冲突）的工具：被 mock 时单独记录，便于审计追责。
+        self.unverified_tools = frozenset(unverified_tools)
         self.stats = stats or DryRunStats()
 
     async def execute(self, call: ToolCall) -> ToolResult:
-        if call.name in self.write_tools:
+        if call.name not in self.read_tools:
             result = mock_write_result(call, started=time.monotonic())
             self.stats.mocked_write_calls += 1
             self.stats.mocked_tools.append(call.name)
+            if call.name in self.unverified_tools:
+                self.stats.unverified_tools.append(call.name)
             return result
         result = await self.inner.execute(call)
-        if result.error_code != "TOOL_NOT_FOUND":
+        if result.is_error:
+            # 失败调用不是「真实只读命中」：旧实现把它算进 real_read_calls，
+            # 于是 BLOCKER-1 里一次真实写被报成「真实只读调用」。
+            if result.error_code != "TOOL_NOT_FOUND":
+                self.stats.failed_calls += 1
+        else:
             self.stats.real_read_calls += 1
             self.stats.real_tools.append(call.name)
         return result
 
 
-def summarize_tool_results(results: Iterable[ToolResult]) -> dict[str, Any]:
-    """从运行结果的工具结果回放缓算 Dry Run 计数（不依赖执行器实例）。"""
+def summarize_tool_results(
+    results: Iterable[ToolResult], *, unverified_tools: Iterable[str] = ()
+) -> dict[str, Any]:
+    """从运行结果的工具结果回算 Dry Run 计数（不依赖执行器实例）。
+
+    ``unverified_tools`` 由调用方按「只读证据判定」传入（执行器/服务同源）。
+    """
+    verified = frozenset(unverified_tools)
     stats = DryRunStats()
     for result in results:
         if is_dry_run_result(result):
             stats.mocked_write_calls += 1
             stats.mocked_tools.append(result.name)
-        elif result.error_code != "TOOL_NOT_FOUND":
+            if result.name in verified:
+                stats.unverified_tools.append(result.name)
+        elif result.is_error:
+            if result.error_code != "TOOL_NOT_FOUND":
+                stats.failed_calls += 1
+        else:
             stats.real_read_calls += 1
             stats.real_tools.append(result.name)
+            if result.name in verified:
+                # 没有只读证据却真实执行了：必须显式暴露（审计追责入口）。
+                stats.unverified_tools.append(result.name)
     return stats.as_dict()
 
 
