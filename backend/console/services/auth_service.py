@@ -73,6 +73,13 @@ def login(
         actor_id=user.id,
         request_id=request_id or None,
         ip_address=ip_address or None,
+        # SEC-005：登录是「匿名 → 已认证」的状态迁移，前后态都落哈希。
+        before={"authenticated": False},
+        after={
+            "authenticated": True,
+            "user_id": user.id,
+            "session_expires_at": session.expires_at,
+        },
     )
     return LoginOutcome(user=user, session=session)
 

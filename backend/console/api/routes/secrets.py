@@ -24,19 +24,24 @@ from console.api.schemas import (
 )
 from console.db.models import Confirmation, Secret, SecretBinding
 from console.services import confirmation_service, secret_service
-from console.services.audit_service import record_audit
+from console.services.audit_service import NO_POST_VALUE, NO_PRIOR_VALUE, record_audit
 from shared.protocols.roles import Permission
 
 router = APIRouter(tags=["secrets"])
 
 
 def _audit(request: Request, db, principal, action: str, target_id: str, *,  # noqa: ANN001
-           after: dict | None = None, outcome: str = "success",
+           before: dict | None = NO_PRIOR_VALUE, after: dict | None = NO_POST_VALUE,
+           outcome: str = "success",
            detail: dict | None = None) -> None:
+    """SEC-005：密钥类审计**永不记录明文**，只记元数据快照（name/key_version/轮换时间）。
+
+    默认 before=「不存在」、after=「已不存在」；更新与命令类调用必须显式传两者。
+    """
     record_audit(
         db, action=action, target_type="secret", target_id=target_id, outcome=outcome,
         actor_id=principal.user_id, request_id=request_id(request) or None,
-        ip_address=client_ip(request) or None, after=after, detail=detail,
+        ip_address=client_ip(request) or None, before=before, after=after, detail=detail,
     )
 
 
@@ -97,11 +102,14 @@ def rotate_secret(secret_id: str, payload: SecretRotate, request: Request, db: D
         db, request, principal, action="secret.rotate", target_id=secret_id,
         intent={"value": payload.value}, confirmation_id=confirmation_id, token=confirm_token,
     )
+    raw = db.get(Secret, secret_id)
+    prior = {"name": raw.name, "key_version": raw.key_version, "rotated_at": raw.rotated_at}
     secret = secret_service.rotate_secret(db, secret_id, value=payload.value)
     confirmation_service.consume(db, confirmation, principal=principal,
                                  request_id=request_id(request) or None,
                                  ip_address=client_ip(request) or None)
     _audit(request, db, principal, "secret.rotate", secret.id,
+           before=prior,
            after={"name": secret.name, "key_version": secret.key_version,
                   "rotated_at": secret.rotated_at,
                   "confirmation": confirmation_service.audit_detail(confirmation)},
@@ -128,7 +136,8 @@ def reveal_secret(secret_id: str, request: Request, db: DbSession, principal: Pr
     plaintext = secret_service.decrypt_secret(secret)
     # 审计只记录「发生了 reveal」，绝不记录明文
     _audit(request, db, principal, "secret.reveal", secret.id,
-           after={"name": secret.name, "key_version": secret.key_version})
+           before={"revealed": False},
+           after={"revealed": True, "name": secret.name, "key_version": secret.key_version})
     return ok(request, _secret_out(secret, value=plaintext))
 
 
@@ -144,14 +153,15 @@ def delete_secret(secret_id: str, request: Request, db: DbSession, principal: Pr
         intent={}, confirmation_id=confirmation_id, token=confirm_token,
     )
     secret = db.get(Secret, secret_id)
-    name = secret.name if secret else ""
+    prior = {"name": secret.name if secret else "",
+             "key_version": secret.key_version if secret else None}
     secret_service.delete_secret(db, secret_id)
     confirmation_service.consume(db, confirmation, principal=principal,
                                  request_id=request_id(request) or None,
                                  ip_address=client_ip(request) or None)
+    # SEC-005：删除 = 有该密钥（元数据快照）→ 已不存在；明文从不进审计。
     _audit(request, db, principal, "secret.delete", secret_id,
-           after={"name": name,
-                  "confirmation": confirmation_service.audit_detail(confirmation)},
+           before={**prior, "confirmation": confirmation_service.audit_detail(confirmation)},
            detail={"confirmation": confirmation_service.audit_detail(confirmation)})
 
 
@@ -170,7 +180,9 @@ def rekey_secrets(request: Request, db: DbSession, principal: PrincipalDep,
                                  request_id=request_id(request) or None,
                                  ip_address=client_ip(request) or None)
     _audit(request, db, principal, "secret.rekey", "all",
-           after={**result, "confirmation": confirmation_service.audit_detail(confirmation)},
+           before={"rekeyed": False},
+           after={**result, "rekeyed": True,
+                  "confirmation": confirmation_service.audit_detail(confirmation)},
            detail={"confirmation": confirmation_service.audit_detail(confirmation)})
     return ok(request, result)
 
@@ -222,4 +234,4 @@ def delete_binding(binding_id: str, request: Request, db: DbSession, principal: 
             "resource_id": binding.resource_id}
     db.delete(binding)
     db.flush()
-    _audit(request, db, principal, "secret.unbind", binding_id, after=info)
+    _audit(request, db, principal, "secret.unbind", binding_id, before=info)

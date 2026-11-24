@@ -72,6 +72,16 @@ def enroll_runtime(payload: EnrollmentRequest, request: Request, db: DbSession):
         db, action="runtime.enroll", target_type="runtime", target_id=runtime.id,
         outcome="success", actor_type="runtime",
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        # SEC-005：注册 = 未注册 → 上线（凭据首次签发）。无更早的本地状态可用，
+        # 旧值取「未注册」这一明确语义快照（口径见 docs/security/audit_before_after.md）。
+        before={"enrolled": False, "enrollment_token_id": enrollment.id},
+        after={
+            "runtime_id": runtime.id,
+            "name": runtime.name,
+            "node_id": runtime.node_id,
+            "status": runtime.status,
+            "credential_id": credential.credential_id,
+        },
         detail={"name": runtime.name, "node_id": runtime.node_id},
     )
     return ok(
@@ -107,6 +117,11 @@ def enroll_node(payload: NodeEnrollmentRequest, request: Request, db: DbSession)
     node.version = payload.version[:64]
     node.protocol_version = payload.protocol_version[:32]
     node.capabilities_json = json.dumps(payload.capabilities, ensure_ascii=False)
+    before_state = {
+        "status": node.status,
+        "version": node.version,
+        "enrolled": False,
+    }
     node.status = "online"
     node.last_seen_at = utc_now()
     node.updated_at = utc_now()
@@ -119,6 +134,14 @@ def enroll_node(payload: NodeEnrollmentRequest, request: Request, db: DbSession)
         db, action="node.enroll", target_type="node", target_id=node.id,
         outcome="success", actor_type="node",
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        # SEC-005：Node 注册 = 预登记态 → 上线态（含新设备凭证）。
+        before=before_state,
+        after={
+            "status": node.status,
+            "version": node.version,
+            "credential_id": credential.credential_id,
+            "enrolled": True,
+        },
     )
     return ok(
         request,
@@ -148,6 +171,14 @@ def rotate_device(payload: DeviceRotationRequest, request: Request, db: DbSessio
         db, action="device.credential.rotate", target_type=payload.device_type,
         target_id=credential.credential_id, outcome="success", actor_type="system",
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        # SEC-005：轮换 = 旧凭证作废 → 新凭证生效（明文凭据永不进审计）。
+        before={"credential_status": "active", "rotated": False},
+        after={
+            "credential_status": "active",
+            "rotated": True,
+            "credential_id": credential.credential_id,
+            "expires_at": credential.expires_at,
+        },
     )
     return ok(
         request,

@@ -46,7 +46,7 @@ from sqlalchemy.orm import Session
 from console.api.errors import ApiError
 from console.db.models import Confirmation
 from console.security.rbac import Principal
-from console.services.audit_service import record_audit, utc_now
+from console.services.audit_service import NO_PRIOR_VALUE, record_audit, utc_now
 from shared.protocols.roles import Permission
 
 #: 默认凭据有效期（秒）：够人完成一次确认，过期后必须重新发起。
@@ -215,6 +215,7 @@ def issue(
         request_id=request_id, ip_address=ip_address,
         after={"confirmation_id": row.id, "action": action,
                "intent_sha256": row.intent_sha256, "expires_at": row.expires_at},
+        before=NO_PRIOR_VALUE,
         detail={"confirmation_id": row.id, "action": action, "target_type": target_type,
                 "target_id": row.target_id, "expires_at": row.expires_at},
     )
@@ -270,6 +271,8 @@ def confirm(
             "本部署要求四眼原则：高风险操作的确认人不能是发起人",
         )
 
+    before_state = {"status": row.status, "confirmed_by": row.confirmed_by,
+                    "confirmed_at": row.confirmed_at}
     row.confirmed_by = principal.user_id
     row.confirmed_at = utc_now()
     row.confirm_method = method
@@ -280,9 +283,10 @@ def confirm(
         db, action="confirmation.confirm", target_type=row.target_type,
         target_id=row.target_id, outcome="success", actor_id=principal.user_id,
         request_id=request_id, ip_address=ip_address,
+        before=before_state,
         after={"confirmation_id": row.id, "action": row.action, "method": method,
                "requested_by": row.requested_by, "confirmed_by": row.confirmed_by,
-               "intent_sha256": row.intent_sha256},
+               "intent_sha256": row.intent_sha256, "status": row.status},
         detail={"confirmation_id": row.id, "action": row.action, "method": method,
                 "requested_by": row.requested_by, "confirmed_by": row.confirmed_by,
                 "target_id": row.target_id},
@@ -312,6 +316,10 @@ def _deny(
         target_id=target_id or "", outcome="denied",
         actor_id=principal.user_id if principal else None,
         request_id=request_id, ip_address=ip_address,
+        # SEC-005：拒绝 = 决策待定 → 拒绝（被拒的目标状态不变，改动的是授权决策）。
+        before={"decision": "pending"},
+        after={"decision": "denied", "attempted_action": action,
+               "code": exc.code, "status_code": exc.status_code},
         detail={"attempted_action": action, "confirmation_id": confirmation_id or "",
                 "code": exc.code, "status_code": exc.status_code},
     )
@@ -398,6 +406,8 @@ def consume(
     ip_address: str | None = None,
 ) -> None:
     """把凭据标记为已用（一次性）：执行成功后调用。"""
+    before_state = {"status": row.status, "consumed_by": row.consumed_by,
+                    "consumed_at": row.consumed_at}
     row.status = "consumed"
     row.consumed_by = principal.user_id
     row.consumed_at = utc_now()
@@ -407,8 +417,10 @@ def consume(
         db, action="confirmation.consume", target_type=row.target_type,
         target_id=row.target_id, outcome="success", actor_id=principal.user_id,
         request_id=request_id, ip_address=ip_address,
+        before=before_state,
         after={"confirmation_id": row.id, "action": row.action,
-               "confirmed_by": row.confirmed_by, "consumed_by": row.consumed_by},
+               "confirmed_by": row.confirmed_by, "consumed_by": row.consumed_by,
+               "status": row.status},
     )
 
 

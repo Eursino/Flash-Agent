@@ -207,6 +207,10 @@ def publish_runner_policy(
             db, action="runner.policy.publish", target_type="config_version",
             target_id=version.id, outcome="failure", actor_id=principal.user_id,
             request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+            # SEC-005：发布被拒 = 未发布 → 仍未发布（结论与错误码进快照）。
+            before={"status": version.status},
+            after={"status": version.status, "published": False,
+                   "error_count": len(outcome.errors)},
             detail={"errors": outcome.errors[:20], "runtime_id": runtime_id},
         )
         # 请求将以异常结束（依赖层 rollback）→ 失败审计必须显式提交才留得住。
@@ -326,6 +330,9 @@ def test_runner_policy(
             db, action="runner.policy.test", target_type="test_run", target_id=run.id,
             outcome="success", actor_id=principal.user_id,
             request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+            before={"test_started": False, "policy_version": None},
+            after={"test_started": True, "test_run_id": run.id,
+                   "runtime_id": payload.runtime_id, "mode": candidate["mode"]},
             detail={
                 "runtime_id": payload.runtime_id,
                 "level": TEST_LEVEL_AGENT,

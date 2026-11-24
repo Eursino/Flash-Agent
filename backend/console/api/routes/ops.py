@@ -26,7 +26,7 @@ from console.security.rbac import (
     visible_runtime_ids,
 )
 from console.services import backup_service, confirmation_service, operation_service
-from console.services.audit_service import record_audit
+from console.services.audit_service import NO_PRIOR_VALUE, record_audit
 from shared.protocols.roles import Permission
 
 router = APIRouter(tags=["ops"])
@@ -178,13 +178,17 @@ def create_operation(
                 request_id=request_id(request) or None, ip_address=client_ip(request) or None,
                 after={"reason": "pre_upgrade", "runtime_id": runtime_id,
                        "file_path": backup.file_path, "checksum": backup.checksum},
+                before=NO_PRIOR_VALUE,
             )
             return current
         record_audit(
             db, action="operation.upgrade_skip_backup", target_type="runtime",
             target_id=runtime_id, outcome="success", actor_id=principal.user_id,
             request_id=request_id(request) or None, ip_address=client_ip(request) or None,
-            after={"reason": str(current.get("reason", ""))[:200]},
+            # SEC-005：升级跳备份 = 备份未创建（显式）→ 记录跳过原因。
+            before={"backup_created": False, "reason": None},
+            after={"backup_created": False, "skipped": True,
+                   "reason": str(current.get("reason", ""))[:200]},
         )
         return current
 
@@ -217,6 +221,7 @@ def create_operation(
         db, action="operation.create", target_type="operation", target_id=operation.id,
         outcome="success", actor_id=principal.user_id,
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        before=NO_PRIOR_VALUE,
         after=audit_after, detail=audit_detail or None,
     )
     return ok(request, _operation_dict(operation))
@@ -250,6 +255,7 @@ def create_backup(request: Request, db: DbSession, principal: PrincipalDep):
         outcome="success", actor_id=principal.user_id,
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
         after={"file_path": record.file_path, "checksum": record.checksum},
+        before=NO_PRIOR_VALUE,
     )
     return ok(request, backup_service.backup_payload(record))
 

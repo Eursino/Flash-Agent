@@ -324,6 +324,19 @@ def create_app(
             or "runtime-dev-1"
         )
 
+    def _require_startup_valid() -> None:
+        """RT-001：启动校验未通过就拒绝执行（不再静默回落 env/内置默认）。"""
+        if startup_validation.ok:
+            return
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": startup_validation.code or "STARTUP_SCHEMA_INVALID",
+                "message": "启动期配置校验未通过，拒绝执行",
+                "errors": startup_validation.errors,
+            },
+        )
+
     # DEF-008：通道运行时管理器 —— 随生效配置实例化企微长连接，并承接出站/审批动作。
     # MINOR-06：能力声明必须与实际装配一致；未装配时（``enable_channels=False``）
     # 不再声明 ``wecom_ws``/``channels``，Console readiness 的缺失检查才有意义。
@@ -347,6 +360,15 @@ def create_app(
 
     if control_client is not None:
         control_client.config.capabilities = _capabilities()
+
+    # RT-001：启动读缓存配置 + Runtime ID 做 Schema 校验；非法时把结论落到
+    # startup.json / 日志，并让 lifespan 拒绝进入服务状态（下一段）。
+    from runtime.startup_validation import StartupSchemaError
+
+    startup_validation = runtime_store.validate_startup(
+        runtime_id=_runtime_id(),
+        declared_runtime_id=(os.environ.get("FA_RUNTIME_ID") or None),
+    )
 
     async def _channel_command(action: str, payload: dict[str, Any]) -> dict[str, Any]:
         """控制面 ``CHANNEL_COMMAND`` 分发（Console 的 channel API 走这里）。"""
@@ -401,6 +423,9 @@ def create_app(
         control_client.channel_command_handler = _channel_command
     @asynccontextmanager
     async def lifespan(app: FastAPI):  # noqa: ANN001, ANN202
+        # RT-001：缺关键字段的配置不允许进入服务状态 —— 明确错误日志 + 拒绝启动。
+        if not startup_validation.ok:
+            raise StartupSchemaError(startup_validation)
         task = None
         if control_client is not None:
             import asyncio
@@ -448,6 +473,8 @@ def create_app(
     app.state.store = runtime_store
     app.state.channel_manager = channel_manager
     app.state.control_client = control_client
+    # RT-001：启动校验结论随 app 暴露（/health、/ready 与测试断言共用同一份）。
+    app.state.startup_validation = startup_validation.as_dict()
     app.state.draining = False
     app.state.inflight = 0
     app.state.shutdown_orphans = 0
@@ -456,16 +483,30 @@ def create_app(
     def health() -> dict:
         summary = runtime_store.config_summary()
         return {
+            # 存活（liveness）：进程能应答。配置是否合法看 startup_validation / ready。
             "status": "ok",
             "component": "runtime",
             "version": RUNTIME_VERSION,
             "applied_version_id": summary.get("applied_version_id"),
             "last_good_version_id": summary.get("last_good_version_id"),
             "config_loaded": runtime_store.effective_config() is not None,
+            "config_valid": startup_validation.ok,
+            "startup_validation": startup_validation.as_dict(),
         }
 
     @app.get("/ready")
     def ready() -> dict:
+        # RT-001：启动校验未通过 = 不就绪（带明确错误码与逐条字段错误）。
+        if not startup_validation.ok:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": startup_validation.code or "STARTUP_SCHEMA_INVALID",
+                    "message": "启动期配置校验未通过，拒绝提供服务",
+                    "errors": startup_validation.errors,
+                    "status": startup_validation.status,
+                },
+            )
         config = runtime_store.effective_config() or {}
         provider_conf = config.get("provider") or {}
         provider_url = provider_conf.get("base_url") or os.environ.get("FA_PROVIDER_BASE_URL", "")
@@ -544,6 +585,7 @@ def create_app(
         x_runtime_token: str | None = Header(default=None),
     ):
         _require_internal_token(x_runtime_token)
+        _require_startup_valid()
         if app.state.draining:
             raise HTTPException(status_code=503, detail="runtime 正在排空，不接收新任务")
         app.state.inflight += 1
@@ -566,6 +608,7 @@ def create_app(
         - 受内部令牌保护，且 Runtime 排空期拒绝新任务（与 ``/v1/execute`` 同口径）。
         """
         _require_internal_token(x_runtime_token)
+        _require_startup_valid()
         if app.state.draining:
             raise HTTPException(status_code=503, detail="runtime 正在排空，不接收新任务")
         app.state.inflight += 1

@@ -26,7 +26,7 @@ from console.api.schemas import DataEnvelope, TestOut
 from console.db.models import Runtime, TestRun
 from console.security.rbac import resolve_runtime_scope_chain
 from console.services import test_case_service, test_report_service, test_service
-from console.services.audit_service import record_audit
+from console.services.audit_service import NO_PRIOR_VALUE, record_audit
 from shared.protocols import test_cases as cases_proto
 from shared.protocols.roles import Permission
 
@@ -145,6 +145,9 @@ def run_test_case(
             db, action="test.case.run.create", target_type="test_run", target_id=run.id,
             outcome="success", actor_id=principal.user_id,
             request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+            before=NO_PRIOR_VALUE,
+            after={"runtime_id": runtime_id, "level": level, "case_id": case["id"],
+                   "test_run_id": run.id},
             detail={"runtime_id": runtime_id, "level": level, "case_id": case["id"]},
         )
     return ok(request, test_service.serialize(run))
@@ -239,7 +242,10 @@ def _export(
     except ApiError as exc:
         record_audit(
             db, action="test.report.export", target_type=target_type, target_id=target_id,
-            outcome="failure", detail={"format": format, "error": exc.code, **exc.details},
+            outcome="failure",
+            before={"exported": False},
+            after={"exported": False, "format": format, "error": exc.code},
+            detail={"format": format, "error": exc.code, **exc.details},
             **audit_common,
         )
         # 拒绝导出也要留痕：异常路径会回滚事务，这里显式提交审计再抛出。
@@ -248,6 +254,7 @@ def _export(
     record_audit(
         db, action="test.report.export", target_type=target_type, target_id=target_id,
         outcome="success",
+        before={"exported": False},
         after={
             "format": format,
             "count": len(runs),

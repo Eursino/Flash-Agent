@@ -69,7 +69,7 @@ from console.services import (
     resource_service,
     secret_service,
 )
-from console.services.audit_service import record_audit
+from console.services.audit_service import NO_POST_VALUE, NO_PRIOR_VALUE, record_audit
 from shared.protocols.channel_schema import channel_settings_contract
 from shared.protocols.envelope import EnvelopeType
 from shared.protocols.roles import Permission
@@ -80,8 +80,14 @@ logger = logging.getLogger("flashagent.console")
 
 
 def _audit(request: Request, db, principal, action: str, target_type: str, target_id: str,
-           *, before: Any = None, after: Any = None, outcome: str = "success",
+           *, before: Any = NO_PRIOR_VALUE, after: Any = NO_POST_VALUE,
+           outcome: str = "success",
            detail: dict[str, Any] | None = None) -> None:  # noqa: ANN001
+    """SEC-005：默认按「目标不存在 / 目标已不存在」语义快照补齐前后哈希。
+
+    创建/首次登记类调用只传 ``after``；删除类调用只传 ``before``；更新与命令类
+    调用必须显式传两者（口径见 ``docs/security/audit_before_after.md``）。
+    """
     record_audit(
         db, action=action, target_type=target_type, target_id=target_id, outcome=outcome,
         actor_id=principal.user_id, request_id=request_id(request) or None,
@@ -233,6 +239,8 @@ def publish_artifact(
         db, profile_id=profile_id, kind=published.kind, path=published.path
     )
     _audit(request, db, principal, "profile.artifact.publish", "profile_artifact", artifact.id,
+           before={"status": artifact.status, "version": artifact.version,
+                   "effective": False},
            after={"profile_id": profile_id, "kind": published.kind, "path": published.path,
                   "version": published.version, "sha256": published.sha256,
                   "status": published.status,
@@ -348,6 +356,9 @@ def discover_provider_models(
                 target_id=audit_target, outcome="failure",
                 actor_id=principal.user_id, request_id=request_id(request) or None,
                 ip_address=client_ip(request) or None,
+                before={"discovered": False},
+                after={"discovered": False, "error_code": exc.code,
+                       "http_status": exc.status_code},
                 detail={"error_code": exc.code, "http_status": exc.status_code},
             )
             db.commit()
@@ -360,6 +371,9 @@ def discover_provider_models(
         target_id=audit_target, outcome="success",
         actor_id=principal.user_id, request_id=request_id(request) or None,
         ip_address=client_ip(request) or None,
+        before={"discovered": False},
+        after={"discovered": True, "model_count": len(models),
+               "upstream_status": upstream_status, "auth_mode": auth_mode},
         detail={"base_url": base_url, "auth_mode": auth_mode,
                 "model_count": len(models), "upstream_status": upstream_status},
     )
@@ -634,7 +648,8 @@ async def discover_mcp_tools(server_id: str, request: Request, db: DbSession,
             server.id, server.transport, reason,
         )
         _audit(request, db, principal, "mcp.server.discover", "mcp_server", server.id,
-               outcome="failure", after={"error": f"{type(exc).__name__}: {reason}"})
+               outcome="failure", before={"discovered": False},
+               after={"discovered": False, "error": f"{type(exc).__name__}: {reason}"})
         raise ApiError(
             502, "MCP_DISCOVERY_FAILED",
             f"工具发现失败: {reason}",
@@ -645,6 +660,7 @@ async def discover_mcp_tools(server_id: str, request: Request, db: DbSession,
     db.add(server)
     db.flush()
     _audit(request, db, principal, "mcp.server.discover", "mcp_server", server.id,
+           before={"discovered": False},
            after={"version": cache["version"], "tools": [t["name"] for t in cache["tools"]],
                   "risk_level": server.risk_level})
     return ok(request, resource_service.mcp_payload(server))
@@ -861,6 +877,7 @@ async def channel_connect(
         request, db, channel, "connect", {}, runtime_id=runtime_id, timeout_seconds=timeout,
     )
     _audit(request, db, principal, "channel.connect", "channel", channel.id,
+           before={"connected": False, "enabled": channel.enabled},
            after={"runtime_id": target, "status": (result.get("channel") or {}).get("status")})
     return ok(request, {"ok": True, "action": "connect", "channel_name": channel.name,
                         "runtime_id": target, **result})
@@ -889,6 +906,7 @@ async def channel_test(
         runtime_id=runtime_id, timeout_seconds=float(body.get("timeout_seconds") or 15),
     )
     _audit(request, db, principal, "channel.test", "channel", channel.id,
+           before={"tested": False, "enabled": channel.enabled},
            after={"runtime_id": target, "delivery": result.get("delivery")})
     return ok(request, {"ok": True, "action": "test", "channel_name": channel.name,
                         "runtime_id": target, **result})
@@ -922,6 +940,7 @@ async def channel_send(
         runtime_id=runtime_id, timeout_seconds=payload.timeout_seconds,
     )
     _audit(request, db, principal, "channel.send", "channel", channel.id,
+           before={"sent": False, "enabled": channel.enabled},
            after={"runtime_id": target, "segments": result.get("segments"),
                   "chat_type": payload.chat_type})
     return ok(request, {"ok": True, "action": "send", "channel_name": channel.name,
@@ -1074,6 +1093,7 @@ async def channel_approve(
         # 请求以异常结束时依赖层会 rollback，审计必须显式提交。
         _audit(request, db, principal, "channel.approve", "channel_approval",
                payload.approval_id, outcome="failure",
+               before={"approval_status": "pending", "approved": None},
                after={"channel_id": channel.id, "runtime_id": _target_hint(db, channel, runtime_id),
                       "approved": bool(payload.approved), "error_code": exc.code},
                detail={"channel_id": channel.id, "approval_id": payload.approval_id,
@@ -1091,6 +1111,7 @@ async def channel_approve(
     if http_status is None:
         _audit(request, db, principal, "channel.approve", "channel_approval",
                payload.approval_id, outcome="failure",
+               before={"approval_status": "pending", "approved": None},
                after={"channel_id": channel.id, "approved": bool(payload.approved),
                       "error_code": "APPROVAL_DECISION_FAILED"})
         db.commit()
@@ -1114,6 +1135,7 @@ async def channel_approve(
     }
     _audit(request, db, principal, "channel.approve", "channel_approval", payload.approval_id,
            outcome="success" if http_status == 200 else "failure",
+           before={"approval_status": "pending", "approved": None},
            after={"channel_id": channel.id, "runtime_id": target,
                   "approved": bool(payload.approved), "status": status_value,
                   "executed": body["executed"]},

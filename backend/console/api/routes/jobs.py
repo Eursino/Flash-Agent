@@ -21,7 +21,7 @@ from console.api.schemas import (
 from console.db.models import Operation, Runtime, TestRun
 from console.security.rbac import resolve_runtime_scope_chain
 from console.services import operation_service, test_service
-from console.services.audit_service import record_audit
+from console.services.audit_service import NO_PRIOR_VALUE, record_audit
 from shared.protocols.roles import Permission
 
 router = APIRouter(tags=["jobs"])
@@ -81,6 +81,9 @@ def create_test(
             db, action="test.run.create", target_type="test_run", target_id=run.id,
             outcome="success", actor_id=principal.user_id,
             request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+            before=NO_PRIOR_VALUE,
+            after={"runtime_id": runtime_id, "level": payload.level, "mode": mode,
+                   "test_run_id": run.id},
             detail={"runtime_id": runtime_id, "level": payload.level},
         )
     return ok(request, test_service.serialize(run))
@@ -143,6 +146,7 @@ def reconcile_operation(
     if operation.status not in {"unknown", "reconcile_required", "failed", "timed_out"}:
         raise ApiError(409, "OPERATION_STATE_INVALID",
                        f"当前状态 {operation.status} 不需要对账")
+    prior_status = operation.status
     operation_service.transition(
         db, operation, "accepted", phase="reconcile_requested",
         message="人工请求对账，等待 Node 探测实际状态",
@@ -151,6 +155,9 @@ def reconcile_operation(
         db, action="operation.reconcile.request", target_type="operation", target_id=operation.id,
         outcome="success", actor_id=principal.user_id,
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        # SEC-005：对账请求 = 不确定态 → accepted/reconcile_requested。
+        before={"status": prior_status, "phase": "reconcile_required"},
+        after={"status": operation.status, "phase": "reconcile_requested"},
     )
     return ok(request, {"operation_id": operation.id, "status": operation.status})
 

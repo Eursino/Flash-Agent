@@ -532,9 +532,11 @@ def test_publish_api_returns_inlined_profile_manifest(client, admin_headers) -> 
 # ---------------------------------------------------------------------------
 def _runtime_body(profile_documents: list[dict[str, Any]]) -> dict[str, Any]:
     return {
+        "schema_version": "1.0",
         "provider": {"base_url": "http://mock-llm:8090/v1", "model": "mock-small",
                      "vendor": "openai_compatible"},
-        "runner": {"engine": "flash", "max_model_calls": 2, "max_tool_rounds": 0},
+        "runner": {"engine": "flash", "mode": "flash", "max_model_calls": 2,
+                   "max_tool_rounds": 0},
         "profile": {
             "profile_id": "p-1", "profile_slug": "p-1", "profile_name": "P",
             "documents": profile_documents,

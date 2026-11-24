@@ -34,6 +34,8 @@ def login(payload: LoginRequest, request: Request, response: Response, db: DbSes
             outcome="denied",
             request_id=request_id(request) or None,
             ip_address=ip or None,
+            before={"authenticated": False},
+            after={"authenticated": False, "rate_limited": True},
             detail={"reason": "rate_limited"},
         )
         db.commit()
@@ -65,6 +67,8 @@ def login(payload: LoginRequest, request: Request, response: Response, db: DbSes
                 outcome="failure",
                 request_id=request_id(request) or None,
                 ip_address=ip or None,
+                before={"authenticated": False},
+                after={"authenticated": False, "attempt": "failed"},
             )
             db.commit()
         raise
@@ -103,6 +107,9 @@ def logout(request: Request, response: Response, db: DbSession, principal: Princ
         actor_id=principal.user_id,
         request_id=request_id(request) or None,
         ip_address=client_ip(request) or None,
+        # SEC-005：注销 = 会话态迁移（active → revoked），前后态都要可核验。
+        before={"session_active": record is not None, "user_id": principal.user_id},
+        after={"session_active": False, "user_id": principal.user_id},
     )
     clear_session_cookies(response, settings=request.app.state.settings)
     return ok(request, {"logged_out": True})

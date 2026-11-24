@@ -96,6 +96,7 @@ def purge_metrics(payload: MetricsPurgeRequest, request: Request, db: DbSession,
         db, action="metrics.purge", target_type="metric_sample", target_id="all",
         outcome="success", actor_id=principal.user_id,
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        before={"purged": False, "retention_days": payload.retention_days},
         after=result,
     )
     return ok(request, result)
@@ -115,6 +116,7 @@ def export_audit_events(
         db, action="audit.export", target_type="audit_event", target_id="all",
         outcome="success", actor_id=principal.user_id,
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        before={"exported": False},
         after={"count": len(items), "format": format},
     )
     if format == "csv":
