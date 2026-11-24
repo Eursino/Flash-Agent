@@ -574,6 +574,15 @@ def _worst_risk(levels: "list[str]") -> str:
     return worst
 
 
+def worst_risk_level(*levels: str | None) -> str:
+    """若干**已分类**的风险档取最坏的一档（``None``/非法值忽略）。
+
+    调用方负责先把「未知形状」按 fail-closed 归一化（``_UNKNOWN_RISK``）再传进来；
+    这里只做取大，不猜形状。
+    """
+    return _worst_risk([level for level in levels if isinstance(level, str)])
+
+
 def tool_risk_level(tool: dict[str, Any]) -> str:
     """**MCP fetch 规格**形状 ``{name, _meta|annotations}`` 的单个工具风险档。"""
     meta = tool.get("_meta") or tool.get("annotations") or {}

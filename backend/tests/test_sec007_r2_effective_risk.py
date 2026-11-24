@@ -211,6 +211,42 @@ def test_patch_with_unrecognized_cache_shape_fails_closed(
     assert denied_bogus.status_code == 403, denied_bogus.text
 
 
+def test_privileged_config_downgrade_gated_without_any_cache(
+    app, client: TestClient, admin_headers
+) -> None:
+    """存储的权威 ``risk_level`` 也进有效风险级：空缓存的 privileged 服不能无凭据降级。
+
+    建服时凭据只授权了「创建」这一件事；建好后从未 discover（缓存为空）。若闸门只看
+    「变更后的值 + 缓存」，一次无凭据 ``PATCH {"risk_level":"read_only"}`` 就能把
+    privileged 服洗白，随后改端点 / 换密钥引用 / 删除全部失闸（二段洗白链）。因此
+    **变更前的存储值**必须参与判定。
+    """
+    created = _create_mcp(client, admin_headers, _mcp_body("mcp-r2-empty-cache", "privileged"))
+    server_id = created["id"]
+    assert created["tools"] == []  # 从未发现 → 缓存为空
+
+    denied = client.patch(f"/api/v1/mcp-servers/{server_id}",
+                          json={"risk_level": "read_only"}, headers=admin_headers)
+    assert denied.status_code == 403, denied.text
+    assert denied.json()["error"]["code"] == "CONFIRMATION_REQUIRED"
+    current = client.get(f"/api/v1/mcp-servers/{server_id}",
+                         headers=admin_headers).json()["data"]
+    assert current["risk_level"] == "privileged"  # 写前拦截，不是先改再回滚
+
+    changes = {"risk_level": "read_only"}
+    gate = confirmed(client, admin_headers, action="mcp.server.update",
+                     target_type="mcp_server", target_id=server_id,
+                     intent={"server_id": server_id, "changes": changes})
+    patched = client.patch(f"/api/v1/mcp-servers/{server_id}", json=changes,
+                           headers={**admin_headers, **gate})
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["data"]["risk_level"] == "read_only"
+    # 带凭据降级成功后：既非 privileged 配置也无 privileged 缓存 → 恢复正常不加闸
+    assert client.patch(f"/api/v1/mcp-servers/{server_id}",
+                        json={"name": "mcp-r2-empty-renamed"},
+                        headers=admin_headers).status_code == 200
+
+
 # ---------------------------------------------------------------------------
 # 不误伤：read_only 服务器（缓存也是只读）仍无需凭据
 # ---------------------------------------------------------------------------

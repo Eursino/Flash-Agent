@@ -498,18 +498,28 @@ def audit_detail(row: Confirmation) -> dict[str, Any]:
             "confirm_method": row.confirm_method, "intent_sha256": row.intent_sha256}
 
 
-def mcp_change_is_high_risk(cached_tools: list[dict[str, Any]], resulting_risk: str) -> bool:
+def mcp_change_is_high_risk(
+    cached_tools: list[dict[str, Any]],
+    resulting_risk: str,
+    stored_risk: str | None = None,
+) -> bool:
     """MCP 变更是否属于高风险（SEC-007 的 privileged 口径）。
 
-    判定用**变更后的有效风险级** = max(存储的 ``risk_level``, 缓存快照里最坏的一档)，
-    口径集中在 ``resource_service.effective_mcp_risk``（避免两处算法漂移）。
+    判定用**变更涉及的有效风险级** = max(变更后的配置值, **变更前的存储值**,
+    缓存快照里最坏的一档)，口径集中在 ``resource_service.effective_mcp_risk`` /
+    ``worst_risk_level``（避免两处算法漂移）。
 
     SEC-007 R2 MAJOR-1：``cached_tools`` 是**缓存快照**形状
     ``{name, description, risk_level, allowed}``，必须按快照自己的 ``risk_level``
     标签判定；套只认 fetch 规格（``_meta``/``annotations``）的分类器会把
     privileged 一律读成 read_only，等于给「无凭据洗白 privileged 服务器」开后门。
     形状不可识别 → fail-closed 按最高风险处理。
-    """
-    from console.services.resource_service import effective_mcp_risk
 
-    return effective_mcp_risk(resulting_risk, cached_tools) == "privileged"
+    ``stored_risk`` 是库里当前的权威 ``risk_level``：降级/改端点/换密钥引用这些
+    变更即使把「变更后」的档位压低，也仍然是对 privileged 资源的高风险变更
+    （否则「先无凭据降级、再无凭据改端点」就是一条完整洗白链）。
+    """
+    from console.services.resource_service import effective_mcp_risk, worst_risk_level
+
+    effective = effective_mcp_risk(resulting_risk, cached_tools)
+    return worst_risk_level(effective, stored_risk) == "privileged"

@@ -455,17 +455,20 @@ def _mcp_cached_tools(server: McpServer | None) -> list[dict[str, Any]]:
 def _mcp_change_needs_confirmation(server: McpServer | None, resulting_risk: str) -> bool:
     """SEC-007：MCP 变更是否属高风险，需要二次确认凭据。
 
-    口径 = **变更后的有效风险级** = max(存储的 ``risk_level``, 缓存快照里最坏的一档)，
-    收敛在 ``resource_service.effective_mcp_risk``。缓存侧按快照自己的 ``risk_level``
-    标签判定——快照形状没有 ``_meta``/``annotations``，喂给 fetch 规格分类器会把
-    privileged 读成 read_only，等于允许无凭据把 privileged 服务器「洗白」后任意
-    patch/delete（SEC-007 R2 MAJOR-1）。形状不可识别 → fail-closed 按最高风险处理。
+    口径 = **变更涉及的有效风险级** = max(变更后的配置值, **变更前的存储 ``risk_level``**,
+    缓存快照里最坏的一档)，收敛在 ``resource_service.effective_mcp_risk``。缓存侧按
+    快照自己的 ``risk_level`` 标签判定——快照形状没有 ``_meta``/``annotations``，喂给
+    fetch 规格分类器会把 privileged 读成 read_only，等于允许无凭据把 privileged 服务器
+    「洗白」后任意 patch/delete（SEC-007 R2 MAJOR-1）。形状不可识别 → fail-closed 按
+    最高风险处理。
 
-    这样「给一个 read_only 的 server 授权一个 privileged 工具」以及「带着 privileged
-    缓存把配置降级」都会触发闸门，而不是只盯着 ``risk_level`` 字段。
+    这样「给一个 read_only 的 server 授权一个 privileged 工具」、「带着 privileged 缓存
+    把配置降级」以及「privileged 配置 + 空缓存先把风险级降下来」都会触发闸门，而不是
+    只盯着变更后的 ``risk_level`` 字段。
     """
+    stored_risk = server.risk_level if server is not None else None
     return confirmation_service.mcp_change_is_high_risk(
-        _mcp_cached_tools(server), resulting_risk
+        _mcp_cached_tools(server), resulting_risk, stored_risk=stored_risk
     )
 
 
