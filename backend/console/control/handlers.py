@@ -347,9 +347,40 @@ def _handle_config_failed(
         after={"stage": "failed", "version_id": version_id, "error_code": error_code},
         detail={"runtime_id": device_id, "error_code": error_code, "message": message},
     )
+    # MAJOR-1（AUD-005 审查 R1）：重试上限 —— 同一期望版本已失败到上限就停止自动重推，
+    # 落明确失败态（last_error_code=APPLY_RETRY_EXHAUSTED(...)）+ 审计告警。
+    # 控制面（plane._collect_config_pushes）据此不再逐 tick 重推同一版本。
+    assignment = config_service.ensure_assignment(db, device_id)
+    attempts = config_service.apply_attempts_for(assignment, version_id)
+    max_attempts = config_service.apply_retry_max_attempts(settings)
+    if attempts >= max_attempts:
+        config_service.mark_apply_retry_exhausted(
+            db, device_id, version_id,
+            error_code=error_code, attempts=attempts, max_attempts=max_attempts,
+        )
+        logger.error(
+            "配置应用重试耗尽，停止自动重推 runtime=%s version=%s attempts=%s error=%s",
+            device_id, version_id, attempts, error_code,
+        )
+        record_audit(
+            db, action="config.apply.retry_exhausted", target_type="config_version",
+            target_id=version_id, outcome="failure", actor_type="runtime",
+            before={"stage": "failed", "attempts": attempts - 1},
+            after={"stage": "failed", "attempts": attempts, "exhausted": True},
+            detail={
+                "runtime_id": device_id, "error_code": error_code,
+                "attempts": attempts, "max_attempts": max_attempts,
+                "note": "已达自动重试上限，需人工修复配置后发布新版本（新版本重置计数）",
+            },
+        )
     return _ack(
         envelope, device_type=device_type, device_id=device_id,
-        result={"version_id": version_id, "error_code": error_code},
+        result={
+            "version_id": version_id, "error_code": error_code,
+            "attempts": attempts,
+            "max_attempts": max_attempts,
+            "retry_exhausted": attempts >= max_attempts,
+        },
     )
 
 

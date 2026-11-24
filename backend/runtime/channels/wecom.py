@@ -665,12 +665,24 @@ class WeComChannel:
             return False, "ALLOWED_USERS_UNCONFIGURED"
         if message.user_id not in allowed_users:
             return False, "USER_NOT_ALLOWED"
-        if message.chat_type == "group":
-            if self.config.allowed_groups and message.chat_id not in self.config.allowed_groups:
-                return False, "GROUP_NOT_ALLOWED"
-            if self.config.require_mention and not message.mentions_bot:
-                return False, "MENTION_REQUIRED"
+        gate = self._group_gate_reason(message)
+        if gate:
+            return False, gate
         return True, ""
+
+    def _group_gate_reason(self, message: InboundMessage) -> str:
+        """群聊门禁（``allowed_groups`` / ``require_mention``）判定，返回原因或空串。
+
+        与 ``_allowed`` 的群聊分支同一口径，单独抽出来给「空白名单回执」用：
+        MINOR-1 要求群聊的回执同样受群/@ 门禁约束（不能因为白名单没配就绕过门禁刷屏）。
+        """
+        if message.chat_type != "group":
+            return ""
+        if self.config.allowed_groups and message.chat_id not in self.config.allowed_groups:
+            return "GROUP_NOT_ALLOWED"
+        if self.config.require_mention and not message.mentions_bot:
+            return "MENTION_REQUIRED"
+        return ""
 
     # --- 媒体 ---
     async def _ingest_media(self, message: InboundMessage) -> None:
@@ -757,7 +769,6 @@ class WeComChannel:
         if self.dedupe.seen(message.msg_id):
             return HandleResult(status="duplicate", trace_id=trace_id,
                                 session_key=session_key, reason="DUPLICATE_MSG_ID")
-        self.dedupe.mark(message.msg_id)
 
         allowed, reason = self._allowed(message)
         if not allowed:
@@ -777,6 +788,20 @@ class WeComChannel:
                         self.config.name or self.config.bot_id or self.config.runtime_id,
                     )
                 notice = ALLOWED_USERS_UNCONFIGURED_NOTICE
+                if message.chat_type == "group":
+                    # MINOR-1（AUD-005 审查 R1）：空白名单时**群聊不投递回执**。
+                    # 旧实现把「未配置」回执发给任何群里的每条消息（含未 @ 机器人的），
+                    # 既刷屏、又与非空白名单「未授权静默」的口径不一致；群/@ 门禁同样
+                    # 先判一遍，把真实原因（GROUP_NOT_ALLOWED / MENTION_REQUIRED）落日志。
+                    gate = self._group_gate_reason(message)
+                    logger.info(
+                        "群聊空白名单：不投递回执 msg_id=%s gate=%s",
+                        message.msg_id, gate or "-",
+                    )
+                    return HandleResult(
+                        status="ignored", trace_id=trace_id, session_key=session_key,
+                        reason=gate or reason,
+                    )
                 return HandleResult(
                     status="rejected", trace_id=trace_id, session_key=session_key,
                     segments=chunk_message(notice, max_chars=self.config.max_segment_chars),
@@ -784,6 +809,14 @@ class WeComChannel:
                 )
             return HandleResult(status="ignored", trace_id=trace_id,
                                 session_key=session_key, reason=reason)
+
+        # MINOR-3（AUD-005 审查 R1）：去重标记必须在**鉴权通过之后**。
+        # 旧实现先 mark 再鉴权：被拒消息的 msg_id 已被消费，管理员补上白名单后网关按
+        # 同一 msg_id 重投会被判 duplicate 且无任何回执（用户以为消息丢了）。
+        if self.dedupe.seen(message.msg_id):
+            return HandleResult(status="duplicate", trace_id=trace_id,
+                                session_key=session_key, reason="DUPLICATE_MSG_ID")
+        self.dedupe.mark(message.msg_id)
 
         # 未知/暂不支持的 msgtype：如实回执 + 分类日志，禁止静默丢弃（WC-002）。
         if not message.supported_type:

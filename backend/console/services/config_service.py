@@ -7,7 +7,7 @@ import json
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from jsonschema import Draft202012Validator
@@ -488,6 +488,9 @@ def publish_version(
             if runtime.applied_version_id != version.id:
                 assignment.reconcile_status = "pending"
             assignment.last_error_code = None
+            # MAJOR-1：新版本发布 = 新期望，失败账本重置（否则旧版本的失败次数会
+            # 把修复版直接判成「重试耗尽」而不再下发）。
+            reset_apply_attempts(assignment)
             assignment.updated_at = utc_now()
             db.add(assignment)
             affected.append(runtime.id)
@@ -644,6 +647,140 @@ def ensure_assignment(db: Session, runtime_id: str) -> ConfigAssignment:
 
 
 COMPANY_DEFAULT_TEMPLATE_NAME = "company-default"
+
+
+# ---------------------------------------------------------------------------
+# 配置应用失败的重试账本（MAJOR-1 / AUD-005 审查 R1）
+#
+# 背景：AUD-005 让 ``degraded`` 的 Runtime 也能收到配置（自愈）。但设备**明确拒绝
+# 应用**（``CONFIG_FAILED``）时，旧实现每 tick 都重推同一版本 —— 无退避、无上限，
+# 且每轮写 ``mark_failed`` + ``config.apply.failed`` 审计（append-only）。
+# 这里把「失败次数」落到分配记录上（``apply_attempts`` + ``apply_attempts_version_id``），
+# 由控制面按指数退避重试，达到上限后停止自动重推并落明确失败态。
+# ---------------------------------------------------------------------------
+
+#: 重试耗尽后的错误码前缀（控制台/审计一眼看出「已停止自动重推，需人工介入」）。
+APPLY_RETRY_EXHAUSTED_CODE = "APPLY_RETRY_EXHAUSTED"
+
+#: 组件级异常取值（与 ``runtime_service.record_heartbeat`` 同一口径）。
+UNHEALTHY_COMPONENT_VALUES = frozenset({"error", "unhealthy", "failed"})
+
+
+def components_unhealthy(raw: str | None) -> bool:
+    """最近一次心跳上报的组件里是否有异常项（解析失败按「无异常」处理）。"""
+    try:
+        parsed = json.loads(raw or "{}")
+    except (TypeError, ValueError):
+        return False
+    if not isinstance(parsed, dict):
+        return False
+    return any(str(value) in UNHEALTHY_COMPONENT_VALUES for value in parsed.values())
+
+
+def apply_attempts_for(
+    assignment: "ConfigAssignment | None", version_id: str | None
+) -> int:
+    """该 ``(runtime, desired_version)`` 已确认的失败次数。
+
+    计数只在 ``apply_attempts_version_id`` 与当前期望版本一致时有效 —— 换了期望版本
+    （新修复版 / 回滚）就应重新计数，否则上一版本的失败次数会把新版本直接卡死。
+    """
+    if assignment is None or not version_id:
+        return 0
+    if assignment.apply_attempts_version_id != version_id:
+        return 0
+    return max(0, int(assignment.apply_attempts or 0))
+
+
+def reset_apply_attempts(assignment: "ConfigAssignment") -> None:
+    """期望版本变化 / 应用成功：失败账本归零（新版本发布重置计数）。"""
+    assignment.apply_attempts = 0
+    assignment.apply_attempts_version_id = None
+
+
+def apply_retry_max_attempts(settings: Any) -> int:
+    return max(1, int(getattr(settings, "control_config_max_apply_attempts", 3) or 3))
+
+
+def apply_retry_backoff_seconds(attempts: int, settings: Any) -> float:
+    """第 ``attempts`` 次失败后的**等待**时长：``base * factor**(n-1)``，封顶。"""
+    base = float(getattr(settings, "control_config_retry_base_seconds", 2.0) or 2.0)
+    factor = float(getattr(settings, "control_config_retry_backoff_factor", 2.0) or 2.0)
+    cap = float(getattr(settings, "control_config_retry_max_seconds", 60.0) or 60.0)
+    if attempts <= 0:
+        return 0.0
+    # 指数上限保护：factor**64 已无意义且可能溢出，先收敛指数再乘。
+    exponent = min(int(attempts) - 1, 32)
+    return float(min(max(base, 0.0) * (max(factor, 1.0) ** exponent), max(cap, base)))
+
+
+def _parse_iso(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def apply_retry_skip(
+    assignment: "ConfigAssignment",
+    version_id: str,
+    settings: Any,
+    *,
+    now: datetime | None = None,
+) -> tuple[bool, str]:
+    """本轮是否**跳过**下发，返回 ``(skip, reason)``。
+
+    - ``retry_exhausted``：同一期望版本已失败到上限 → 停止自动重推（明确失败态）；
+    - ``retry_backoff``：仍在指数退避窗口内 → 等窗口过期再推；
+    - ``("" )``：可以下发。
+    """
+    attempts = apply_attempts_for(assignment, version_id)
+    if attempts <= 0:
+        return False, ""
+    if attempts >= apply_retry_max_attempts(settings):
+        return True, "retry_exhausted"
+    last = _parse_iso(assignment.last_reconciled_at)
+    if last is None:
+        return False, ""
+    delay = apply_retry_backoff_seconds(attempts, settings)
+    current = now or datetime.now(timezone.utc)
+    if current < last + timedelta(seconds=delay):
+        return True, "retry_backoff"
+    return False, ""
+
+
+def mark_apply_retry_exhausted(
+    db: Session,
+    runtime_id: str,
+    version_id: str,
+    *,
+    error_code: str,
+    attempts: int,
+    max_attempts: int,
+) -> ConfigAssignment:
+    """重试耗尽：把失败原因显式标成「已停止自动重推」，并保持 ``failed`` 态。
+
+    不引入新的 ``reconcile_status`` 取值（CHECK 约束只有 in_sync/pending/applying/
+    drift/failed/unknown）：``failed`` 本身就是明确的失败态，这里只让 ``last_error_code``
+    带上「自动重推已放弃」的语义，控制台/审计无需再猜「为什么它不动了」。
+    """
+    assignment = ensure_assignment(db, runtime_id)
+    now = utc_now()
+    assignment.apply_attempts = attempts
+    assignment.apply_attempts_version_id = version_id
+    assignment.reconcile_status = "failed"
+    assignment.last_error_code = (
+        f"{APPLY_RETRY_EXHAUSTED_CODE}({error_code})"
+    )[:64]
+    assignment.last_reconciled_at = now
+    assignment.updated_at = now
+    db.add(assignment)
+    db.flush()
+    return assignment
+
 
 
 def _global_template(db: Session) -> ConfigTemplate | None:
@@ -1098,6 +1235,8 @@ def set_desired(
         "in_sync" if runtime.applied_version_id == version.id else "pending"
     )
     assignment.last_error_code = None
+    # MAJOR-1：期望版本变化（含 rollback/reapply）→ 失败账本归零，重新给新版本预算。
+    reset_apply_attempts(assignment)
     assignment.updated_at = utc_now()
     db.add(runtime)
     db.add(assignment)
@@ -1139,6 +1278,15 @@ def mark_applied(
         raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
     now = utc_now()
     previous_applied = runtime.applied_version_id
+    assignment = ensure_assignment(db, runtime_id)
+    # MINOR-2（AUD-005 审查 R1）：应用配置**不能**把「组件故障型 degraded」抹平。
+    # 旧实现无条件 ``status = online`` —— AUD-005 让 degraded 也能收到配置后，因通道/
+    # runner 组件异常 degraded 的 Runtime 一旦应用任意配置就显示 online，直到下一次
+    # 心跳（15s）才回到 degraded，控制台/告警出现最长一个心跳周期的假 online。
+    # 现在按**最近一次心跳上报的 components** 复算：组件仍异常就保持 degraded，
+    # 收敛 online 只由心跳负责；组件健康的 degraded（例如配置应用失败导致的）可以收敛。
+    if runtime.status != "degraded" or not components_unhealthy(runtime.health_components_json):
+        runtime.status = "online"
     runtime.applied_version_id = version.id
     # M-06：last_good 是**独立指针** —— 「上一个经过健康观察确认良好的版本」。
     # 应用新版本**绝不**直接改写 last_good，否则回滚会回到刚应用坏的版本（实测缺陷）。
@@ -1149,18 +1297,18 @@ def mark_applied(
     runtime.effective_config_sha256 = sha256 or version.body_sha256
     if applied_body_value is not None:
         runtime.applied_config_json = canonical_json(applied_body_value)
-    runtime.status = "online"
     runtime.last_seen_at = now
     runtime.updated_at = now
     db.add(runtime)
 
-    assignment = ensure_assignment(db, runtime_id)
     assignment.applied_version_id = version.id
     # 同上：分配记录的 last_good 与 applied 分离维护。
     if not assignment.last_good_version_id:
         assignment.last_good_version_id = version.id
     assignment.reconcile_status = "in_sync"
     assignment.last_error_code = None
+    # MAJOR-1：应用成功即清空失败账本（同一版本重试历史不再影响后续下发）。
+    reset_apply_attempts(assignment)
     assignment.last_reconciled_at = now
     assignment.updated_at = now
     db.add(assignment)
@@ -1364,14 +1512,22 @@ def mark_failed(
         return None
     db.add(version)
     assignment = ensure_assignment(db, runtime_id)
+    now = utc_now()
+    # MAJOR-1（AUD-005 审查 R1）：按 (runtime, desired_version) 记失败次数。
+    # 版本变了就重新从 0 开始（新修复版/回滚不受上一版本失败史影响）。
+    attempts = apply_attempts_for(assignment, version_id) + 1
+    assignment.apply_attempts = attempts
+    assignment.apply_attempts_version_id = version_id
     assignment.reconcile_status = "failed"
     assignment.last_error_code = error_code[:64]
-    assignment.updated_at = utc_now()
+    # 退避窗口以「最近一次失败时刻」为起点（plane 用它算下一次允许重推的时间）。
+    assignment.last_reconciled_at = now
+    assignment.updated_at = now
     db.add(assignment)
     runtime = db.get(Runtime, runtime_id)
     if runtime is not None:
         runtime.status = "degraded"
-        runtime.updated_at = utc_now()
+        runtime.updated_at = now
         db.add(runtime)
     db.flush()
     # M-05：单台失败不直接决定版本终态，交给聚合（部分失败 ⇒ failed）。
@@ -1484,6 +1640,11 @@ def reconcile_view(db: Session, runtime_id: str) -> dict[str, Any]:
         "effective_config_sha256": runtime.effective_config_sha256,
         "reconcile_status": assignment.reconcile_status if assignment is not None else "pending",
         "last_error_code": assignment.last_error_code if assignment is not None else None,
+        # MAJOR-1：当前期望版本已确认的应用失败次数（控制台可据此看出「重试是否在退避/已耗尽」）。
+        "apply_attempts": apply_attempts_for(assignment, runtime.desired_version_id),
+        "apply_attempts_version_id": (
+            assignment.apply_attempts_version_id if assignment is not None else None
+        ),
         "has_drift": has_drift,
         "last_reconciled_at": assignment.last_reconciled_at if assignment is not None else None,
         "desired_manifest": desired_manifest(db, runtime_id),

@@ -80,8 +80,19 @@ def test_head_adds_user_sessions_table(db_path: Path, db_url: str) -> None:
     # CM-006：Runtime 标签表
     assert "fa_runtime_tags" in tables
     with sqlite3.connect(db_path) as conn:
-        # 0006 通道归属、0007 二次确认、0008 Runtime 标签、0009 标签表达式索引，head 随之 +1
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
+        # 0006 通道归属、0007 二次确认、0008 Runtime 标签、0009 标签表达式索引、
+        # 0010 配置重试账本 + 组件健康；head 的 user_version 随之 +1
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 10
+        assignment_columns = {
+            row[1] for row in conn.execute("PRAGMA table_info(fa_config_assignments)")
+        }
+        # AUD-005 审查 R1 / MAJOR-1：按期望版本记的应用失败次数（退避 + 上限）
+        assert {"apply_attempts", "apply_attempts_version_id"} <= assignment_columns
+        runtime_columns = {
+            row[1] for row in conn.execute("PRAGMA table_info(fa_runtimes)")
+        }
+        # AUD-005 审查 R1 / MINOR-2：最近一次心跳的组件健康
+        assert "health_components_json" in runtime_columns
 
 
 def test_migration_0006_adds_channel_runtime_scope(db_path: Path, db_url: str) -> None:
@@ -367,7 +378,8 @@ def test_migration_0009_expression_index_roundtrip(db_url: str) -> None:
         assert index_sql is not None
         assert "lower(tag)" in index_sql.replace(" ", "").lower()
     engine.dispose()
-    assert user_version() == 9
+    # head 现为 0010（AUD-004/005 合并进来的配置重试账本，链接在 0009 之后）
+    assert user_version() == 10
 
     downgrade(db_url, "0008_runtime_tags")
     names = index_names()
