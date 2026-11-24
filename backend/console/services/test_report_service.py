@@ -315,7 +315,7 @@ def _case_view(result: dict[str, Any], request: dict[str, Any]) -> dict[str, Any
             {"name": str(item.get("name")), "reason": str(item.get("reason"))}
             for item in case.get("blocked_tools") or []
             if isinstance(item, dict) and item.get("name")
-        ],
+        ][:32],
         "run_state": case.get("run_state"),
         "stop_reason": case.get("stop_reason"),
         "case_passed": case.get("case_passed"),

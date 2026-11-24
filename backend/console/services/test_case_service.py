@@ -120,7 +120,7 @@ def _sanitize_case_detail(detail: dict[str, Any]) -> dict[str, Any]:
             {"name": str(item.get("name")), "reason": str(item.get("reason"))}
             for item in detail.get("blocked_tools") or []
             if isinstance(item, dict) and item.get("name")
-        ],
+        ][:32],
         "engine_version": detail.get("engine_version"),
         "runtime_version": detail.get("runtime_version"),
         "run_state": detail.get("run_state"),
