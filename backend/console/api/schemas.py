@@ -345,6 +345,84 @@ class EffectiveConfigOut(BaseModel):
     in_sync: bool = False
 
 
+# --- UI-12 Runner 策略（M-09：配置管线之上的便捷门面） ---
+class RunnerPolicyFields(BaseModel):
+    """UI-12 表单字段（需求 §6.4）。
+
+    范围在这里只做**类型级**兜底（与配置 Schema 同界）；业务级规则（组织上限、
+    direct 必须 0 工具批次、模式硬上限）由 ``shared.protocols.runner_policy`` 统一
+    校验并给出稳定错误码，避免两处各写一套取值。``extra="forbid"``：策略段是白名单
+    语义，拼错的字段名不许被静默忽略（否则用户以为改生效了）。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["direct", "fast_tool", "complex"] | None = None
+    max_model_calls: int | None = Field(default=None, ge=1, le=64)
+    max_tool_rounds: int | None = Field(default=None, ge=0, le=16)
+    max_visible_tools: int | None = Field(default=None, ge=0, le=50)
+    timeout_seconds: int | None = Field(default=None, ge=1, le=600)
+
+
+class RunnerPolicyUpdate(RunnerPolicyFields):
+    runtime_id: str = Field(min_length=1, max_length=64)
+    change_summary: str = Field(default="", max_length=200)
+
+
+class RunnerPolicyDraftOut(BaseModel):
+    runtime_id: str
+    template_id: str
+    version_id: str
+    version_no: int
+    status: str
+    etag: str
+    body: dict[str, Any]
+    runner: dict[str, Any]
+    effective_runner: dict[str, Any]
+    changed_paths: list[str] = Field(default_factory=list)
+    template_created: bool = False
+    reused_draft: bool = False
+    unchanged: bool = False
+    created_by: str | None = None
+    created_at: str
+
+
+class RunnerPolicyOut(BaseModel):
+    runtime_id: str
+    effective: dict[str, Any]
+    global_default: dict[str, Any]
+    sources: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    overrides: list[dict[str, Any]] = Field(default_factory=list)
+    layers: list[ConfigLayerOut] = Field(default_factory=list)
+    limits: dict[str, Any] = Field(default_factory=dict)
+    presets: list[dict[str, Any]] = Field(default_factory=list)
+    policy_template_id: str | None = None
+    draft_version: dict[str, Any] | None = None
+    published_version: dict[str, Any] | None = None
+
+
+class RunnerPolicyPublishRequest(BaseModel):
+    version_id: str = Field(min_length=1, max_length=64)
+    runtime_id: str | None = Field(default=None, max_length=64)
+
+
+class RunnerPolicyPublishOut(BaseModel):
+    version: ConfigVersionOut
+    affected_runtime_ids: list[str] = Field(default_factory=list)
+    runtime_id: str | None = None
+    effective_runner: dict[str, Any] | None = None
+
+
+class RunnerPolicyTestRequest(RunnerPolicyFields):
+    """在**发布之前**用候选策略试跑（复用测试中心隔离会话，L4 式）。"""
+
+    runtime_id: str = Field(min_length=1, max_length=64)
+    prompt: str = Field(default="请回复 pong", max_length=4000)
+    tool_policy: Literal["mock_write_tools", "read_only"] = "mock_write_tools"
+    save_transcript: bool = False
+    tools: list[dict[str, Any]] = Field(default_factory=list, max_length=32)
+
+
 # --- operations / tests / metrics / audit / backups ---
 class OperationCreate(BaseModel):
     operation_type: Literal[
@@ -418,6 +496,15 @@ class TestOut(BaseModel):
     created_by: str | None = None
     created_at: str
     finished_at: str | None = None
+
+
+class RunnerPolicyTestOut(BaseModel):
+    """UI-12「测试」按钮的响应：测试 Job（隔离会话）+ 本次实际使用的策略。"""
+
+    test: TestOut
+    policy: dict[str, Any]
+    policy_source: str
+    timeout_seconds: int
 
 
 class RuntimeStateOut(BaseModel):

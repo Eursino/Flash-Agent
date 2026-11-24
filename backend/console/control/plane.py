@@ -400,6 +400,8 @@ class ControlPlane:
                 "save_transcript": bool(request.get("save_transcript", False)),
                 "test_session_id": request.get("test_session_id"),
                 "tools": request.get("tools") or [],
+                # UI-12：候选策略随测试请求下发（运行期只在策略字段上覆盖生效配置）
+                "runner_policy": request.get("runner_policy") or {},
                 "applied_version_id": runtime.applied_version_id if runtime else None,
             }
             test_service.mark_running(db, run)

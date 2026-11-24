@@ -24,6 +24,7 @@ from console.api.routes import (
     jobs,
     ops,
     resources,
+    runner_policy,
     secrets,
     users,
 )
@@ -108,6 +109,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(control.router, prefix=api_prefix)
     app.include_router(configs.router, prefix=api_prefix)
     app.include_router(config_m2.router, prefix=api_prefix)
+    app.include_router(runner_policy.router, prefix=api_prefix)
     app.include_router(jobs.router, prefix=api_prefix)
     app.include_router(ops.router, prefix=api_prefix)
     app.include_router(resources.router, prefix=api_prefix)

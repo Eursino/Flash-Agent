@@ -2387,6 +2387,74 @@
         "title": "DataEnvelope[PublishOut]",
         "type": "object"
       },
+      "DataEnvelope_RunnerPolicyDraftOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RunnerPolicyDraftOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[RunnerPolicyDraftOut]",
+        "type": "object"
+      },
+      "DataEnvelope_RunnerPolicyOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RunnerPolicyOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[RunnerPolicyOut]",
+        "type": "object"
+      },
+      "DataEnvelope_RunnerPolicyPublishOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RunnerPolicyPublishOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[RunnerPolicyPublishOut]",
+        "type": "object"
+      },
+      "DataEnvelope_RunnerPolicyTestOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RunnerPolicyTestOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[RunnerPolicyTestOut]",
+        "type": "object"
+      },
       "DataEnvelope_RuntimeGroupOut_": {
         "properties": {
           "data": {
@@ -5154,6 +5222,498 @@
           "affected_runtime_ids"
         ],
         "title": "PublishOut",
+        "type": "object"
+      },
+      "RunnerPolicyDraftOut": {
+        "properties": {
+          "body": {
+            "additionalProperties": true,
+            "title": "Body",
+            "type": "object"
+          },
+          "changed_paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed Paths",
+            "type": "array"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "effective_runner": {
+            "additionalProperties": true,
+            "title": "Effective Runner",
+            "type": "object"
+          },
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
+          "reused_draft": {
+            "default": false,
+            "title": "Reused Draft",
+            "type": "boolean"
+          },
+          "runner": {
+            "additionalProperties": true,
+            "title": "Runner",
+            "type": "object"
+          },
+          "runtime_id": {
+            "title": "Runtime Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "template_created": {
+            "default": false,
+            "title": "Template Created",
+            "type": "boolean"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          },
+          "unchanged": {
+            "default": false,
+            "title": "Unchanged",
+            "type": "boolean"
+          },
+          "version_id": {
+            "title": "Version Id",
+            "type": "string"
+          },
+          "version_no": {
+            "title": "Version No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runtime_id",
+          "template_id",
+          "version_id",
+          "version_no",
+          "status",
+          "etag",
+          "body",
+          "runner",
+          "effective_runner",
+          "created_at"
+        ],
+        "title": "RunnerPolicyDraftOut",
+        "type": "object"
+      },
+      "RunnerPolicyOut": {
+        "properties": {
+          "draft_version": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Version"
+          },
+          "effective": {
+            "additionalProperties": true,
+            "title": "Effective",
+            "type": "object"
+          },
+          "global_default": {
+            "additionalProperties": true,
+            "title": "Global Default",
+            "type": "object"
+          },
+          "layers": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigLayerOut"
+            },
+            "title": "Layers",
+            "type": "array"
+          },
+          "limits": {
+            "additionalProperties": true,
+            "title": "Limits",
+            "type": "object"
+          },
+          "overrides": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Overrides",
+            "type": "array"
+          },
+          "policy_template_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Template Id"
+          },
+          "presets": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Presets",
+            "type": "array"
+          },
+          "published_version": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Version"
+          },
+          "runtime_id": {
+            "title": "Runtime Id",
+            "type": "string"
+          },
+          "sources": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Sources",
+            "type": "object"
+          }
+        },
+        "required": [
+          "runtime_id",
+          "effective",
+          "global_default"
+        ],
+        "title": "RunnerPolicyOut",
+        "type": "object"
+      },
+      "RunnerPolicyPublishOut": {
+        "properties": {
+          "affected_runtime_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Affected Runtime Ids",
+            "type": "array"
+          },
+          "effective_runner": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Runner"
+          },
+          "runtime_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Id"
+          },
+          "version": {
+            "$ref": "#/components/schemas/ConfigVersionOut"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "RunnerPolicyPublishOut",
+        "type": "object"
+      },
+      "RunnerPolicyPublishRequest": {
+        "properties": {
+          "runtime_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Id"
+          },
+          "version_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_id"
+        ],
+        "title": "RunnerPolicyPublishRequest",
+        "type": "object"
+      },
+      "RunnerPolicyTestOut": {
+        "description": "UI-12「测试」按钮的响应：测试 Job（隔离会话）+ 本次实际使用的策略。",
+        "properties": {
+          "policy": {
+            "additionalProperties": true,
+            "title": "Policy",
+            "type": "object"
+          },
+          "policy_source": {
+            "title": "Policy Source",
+            "type": "string"
+          },
+          "test": {
+            "$ref": "#/components/schemas/TestOut"
+          },
+          "timeout_seconds": {
+            "title": "Timeout Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "test",
+          "policy",
+          "policy_source",
+          "timeout_seconds"
+        ],
+        "title": "RunnerPolicyTestOut",
+        "type": "object"
+      },
+      "RunnerPolicyTestRequest": {
+        "additionalProperties": false,
+        "description": "在**发布之前**用候选策略试跑（复用测试中心隔离会话，L4 式）。",
+        "properties": {
+          "max_model_calls": {
+            "anyOf": [
+              {
+                "maximum": 64.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Model Calls"
+          },
+          "max_tool_rounds": {
+            "anyOf": [
+              {
+                "maximum": 16.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tool Rounds"
+          },
+          "max_visible_tools": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Visible Tools"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "direct",
+                  "fast_tool",
+                  "complex"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "prompt": {
+            "default": "请回复 pong",
+            "maxLength": 4000,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "runtime_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Runtime Id",
+            "type": "string"
+          },
+          "save_transcript": {
+            "default": false,
+            "title": "Save Transcript",
+            "type": "boolean"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "maximum": 600.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Seconds"
+          },
+          "tool_policy": {
+            "default": "mock_write_tools",
+            "enum": [
+              "mock_write_tools",
+              "read_only"
+            ],
+            "title": "Tool Policy",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 32,
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "runtime_id"
+        ],
+        "title": "RunnerPolicyTestRequest",
+        "type": "object"
+      },
+      "RunnerPolicyUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "change_summary": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Change Summary",
+            "type": "string"
+          },
+          "max_model_calls": {
+            "anyOf": [
+              {
+                "maximum": 64.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Model Calls"
+          },
+          "max_tool_rounds": {
+            "anyOf": [
+              {
+                "maximum": 16.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tool Rounds"
+          },
+          "max_visible_tools": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Visible Tools"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "direct",
+                  "fast_tool",
+                  "complex"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "runtime_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Runtime Id",
+            "type": "string"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "maximum": 600.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Seconds"
+          }
+        },
+        "required": [
+          "runtime_id"
+        ],
+        "title": "RunnerPolicyUpdate",
         "type": "object"
       },
       "RuntimeCreate": {
@@ -9974,6 +10534,193 @@
         "summary": "更新模型预设",
         "tags": [
           "resources"
+        ]
+      }
+    },
+    "/api/v1/runner-policy": {
+      "get": {
+        "description": "返回该 Runtime **当前生效**的 runner 策略，以及对照信息。\n\n* ``effective``：三级继承合并后的 5 个策略字段（UI 只读展示的权威值）；\n* ``global_default``：公司默认层（``scope_type=global``）的 runner 段 ——\n  UI 需要区分「全局默认」与「Runtime 覆盖」（需求 §6.3 ``config source``）；\n* ``sources`` / ``overrides``：逐字段的来源层（global / runtime_group / runtime），\n  没有任何覆盖时字段来源就是全局默认；\n* ``limits``：§6.4 取值范围 + 组织上限 + 各模式**硬上限**（运行期会夹到这些值，\n  UI 据此把表单上限与后端对齐）；\n* ``presets``：§4.2 建议起始策略（按字段覆盖，不覆盖未列出的字段）；\n* ``draft_version`` / ``published_version``：UI-12 自己的策略模板版本状态。\n\n只读：不写任何行（策略模板不存在时返回 ``null``，不做懒创建 —— 草稿由 PUT 产生）。",
+        "operationId": "get_runner_policy_api_v1_runner_policy_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "runtime_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Runtime Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_RunnerPolicyOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "生效 Runner 策略（UI-12）",
+        "tags": [
+          "config"
+        ]
+      },
+      "put": {
+        "description": "把 UI-12 表单写进**该 Runtime 作用域的配置草稿版本**（不直接下发）。\n\n* 字段部分更新：只提交要改的字段，其余保持当前生效值；\n* 草稿体 = 当前生效配置（去掉运行期资源段 ``channels``）+ 合并后的 ``runner``\n  段 —— 「其余段继承当前生效」，发布后不会把 provider/tools 清空；\n* 校验（与运行期同一份 ``shared.protocols.runner_policy``）：\n  ``mode`` 枚举；``max_model_calls`` 1~20（= 组织上限）；\n  ``max_tool_rounds`` 0~10 且 direct 必须 0；``max_visible_tools`` 0~50；\n  ``timeout_seconds`` 1~600；另外拒绝超过**该模式硬上限**的值（运行期会夹到上限，\n  下发越界值等于让 UI 显示一个不会生效的预算）；\n* 已存在草稿 → 原地更新（内容无变化则不造新版本）；已校验/已发布 → 新建草稿；\n* 权限 ``configs:write`` + CSRF + 作用域；写审计 ``runner.policy.draft``。",
+        "operationId": "put_runner_policy_api_v1_runner_policy_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerPolicyUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_RunnerPolicyDraftOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "保存 Runner 策略草稿（UI-12）",
+        "tags": [
+          "config"
+        ]
+      }
+    },
+    "/api/v1/runner-policy/publish": {
+      "post": {
+        "description": "复用既有 **validate → publish** 管线（同一状态机、同一下发链路）。\n\n* ``configs:publish`` 角色权限 + 覆盖模板作用域（runtime 模板按三级 scope chain 判定）；\n* 校验不通过 → ``400 RUNNER_POLICY_INVALID``（版本保持 draft，不会下发）；\n* 目标 Runtime 的实际下发由既有 ``publish_version`` 完成（desired 指针 + 对账\n  pending），本接口不另造下发通道；\n* 审计 ``runner.policy.publish``。``runtime_id`` 可选：给出时额外返回发布后的\n  生效策略，便于 UI 一键核验「发布即生效」。",
+        "operationId": "publish_runner_policy_api_v1_runner_policy_publish_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerPolicyPublishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_RunnerPolicyPublishOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "发布 Runner 策略草稿（复用校验+发布管线）",
+        "tags": [
+          "config"
+        ]
+      }
+    },
+    "/api/v1/runner-policy/test": {
+      "post": {
+        "description": "在**发布之前**用候选策略试跑（UI-12「测试」按钮）。\n\n复用测试中心：创建一个 L4（``agent_e2e``）TestRun，``test_session_id`` 与生产\nsession 严格隔离（``test:<runtime>:<run_id>``，TEST-001），由控制面下发给 Runtime\n的真实 flash 内核执行；候选策略随请求下发，运行期只在策略字段上覆盖生效配置\n（不能借测试改 engine / 恢复预算）。\n\n* 权限 ``tests:write`` + Runtime 作用域；写操作需 ``Idempotency-Key``（与\n  ``POST /runtimes/{id}/tests`` 同口径）；\n* 候选策略按与 PUT 相同的规则校验（不合法的预算不会被打到设备上）；\n* 返回 202 + 测试 Job（``status=queued``）+ 本次实际使用的策略与测试超时；\n  真实计数/结论随控制面回报写入（``GET /tests/{id}`` 或同一响应体的 ``metrics``）。",
+        "operationId": "test_runner_policy_api_v1_runner_policy_test_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerPolicyTestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_RunnerPolicyTestOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "用候选 Runner 策略跑隔离测试（L4 式）",
+        "tags": [
+          "config"
         ]
       }
     },

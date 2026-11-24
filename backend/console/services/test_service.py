@@ -46,6 +46,7 @@ def create_test_run(
     created_by: str | None,
     tools: list[dict[str, Any]] | None = None,
     profile_id: str | None = None,
+    runner_policy: dict[str, Any] | None = None,
 ) -> tuple[TestRun, bool]:
     if level not in TEST_LEVELS:
         raise ApiError(400, "INVALID_TEST_LEVEL", f"level 必须是 {list(TEST_LEVELS)}")
@@ -87,6 +88,8 @@ def create_test_run(
             "profile_id": profile_id,
             "test_session_id": test_session,
             "tools": tools or [],
+            # UI-12：发布前用候选策略试跑（运行期 test_executor 只接受策略字段覆盖）。
+            "runner_policy": runner_policy or {},
         },
         ensure_ascii=False,
     )
