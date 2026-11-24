@@ -1,0 +1,112 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/profileInline.test.ts tests/configPublishDef017.test.ts tests/configSchemaValidation.test.ts --reporter=verbose
+
+ RUN  v4.1.12 /opt/data/profiles/frontend_dev/cache/scratch/head_check
+
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > schema_version const 6ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > schema_version 类型+const 双错误 1ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > runner/mode enum 1ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > max_model_calls 下限 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > max_model_calls 上限 1ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > max_model_calls 字符串 1ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > timeout_seconds 下限 1ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > runner/engine enum 1ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > runner 非对象 1ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > base_url 空串 1ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > temperature 上限 1ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > reasoning_effort enum 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > context_window 下限 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > max_tokens 下限 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > preset_ref 非法顶层键 1ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > profile_ref 非法顶层键 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > session 非法顶层键 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > memory 非法顶层键 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > tools/allowed 非数组 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > tools/allowed 项类型 1ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > channels 必须是数组（对象非法） 1ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > 多错误按 absolute_path 稳定排序 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > bool 不是 integer（True） 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > float 不是 integer 1ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > 工具名空串 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > channels 项未知键 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > channel_type enum 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > 多个未知顶层键合并提示 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > runner 未知键 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > provider 多未知键 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > vendor enum 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > temperature 字符串 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > stream 字符串 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > finalize 非 bool 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > max_tool_rounds 上限 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > max_recovery_calls 上限 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > timeout_seconds 上限 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > max_tools_per_request 上限 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > context_window 上限 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > max_tokens 上限 0ms
+ ✓ tests/configSchemaValidation.test.ts > validateConfigBody —— golden 逐字镜像（partial=true） > python repr 双引号分支（含 '） 0ms
+ ✓ tests/configSchemaValidation.test.ts > partial 语义与合法 body > partial=true：空对象合法（required 递归剥离，模板/版本允许只写覆盖字段） 0ms
+ ✓ tests/configSchemaValidation.test.ts > partial 语义与合法 body > partial=false：空对象缺 required（schema_version/runner） 1ms
+ ✓ tests/configSchemaValidation.test.ts > partial 语义与合法 body > defaultRuntimeConfig() 通过完整 schema（partial=false） 1ms
+ ✓ tests/configSchemaValidation.test.ts > partial 语义与合法 body > defaultRuntimeConfig() 与后端默认值逐键一致 1ms
+ ✓ tests/configSchemaValidation.test.ts > partial 语义与合法 body > 合法覆盖片段（partial=true）：仅 provider 段 0ms
+ ✓ tests/configSchemaValidation.test.ts > partial 语义与合法 body > channels 上限 16：第 17 项报错 1ms
+ ✓ tests/configSchemaValidation.test.ts > canonicalJsonString —— 镜像 canonical_json（sort_keys+紧凑+ensure_ascii=False） > 键排序 + 紧凑分隔 1ms
+ ✓ tests/configSchemaValidation.test.ts > canonicalJsonString —— 镜像 canonical_json（sort_keys+紧凑+ensure_ascii=False） > 中文不转义（ensure_ascii=False） 0ms
+ ✓ tests/configSchemaValidation.test.ts > canonicalJsonString —— 镜像 canonical_json（sort_keys+紧凑+ensure_ascii=False） > 数组保持顺序，元素内对象仍排序 0ms
+ ✓ tests/configSchemaValidation.test.ts > canonicalJsonString —— 镜像 canonical_json（sort_keys+紧凑+ensure_ascii=False） > 键序不同的等价 body 产出同一字符串（sha 稳定前提） 0ms
+ ✓ tests/configSchemaValidation.test.ts > pyRepr —— python repr 镜像 > None/True/False 0ms
+ ✓ tests/configSchemaValidation.test.ts > pyRepr —— python repr 镜像 > 含单引号不含双引号 → 双引号包裹 0ms
+ ✓ tests/configSchemaValidation.test.ts > pyRepr —— python repr 镜像 > 普通字符串单引号包裹 0ms
+ ✓ tests/configSchemaValidation.test.ts > UI 引导常量 > CONFIG_SCHEMA_VERSION / MAX_CHANNELS 与后端一致 0ms
+ ✓ tests/configSchemaValidation.test.ts > UI 引导常量 > schema 面板覆盖六个顶层键（含 profile）且 channels 明示自动下发 1ms
+ ✓ tests/configSchemaValidation.test.ts > UI 引导常量 > 禁止键清单含 preset_ref/profile_ref/session/memory/container 3ms
+ ✓ tests/configSchemaValidation.test.ts > stateMachine —— retired 终态补齐（DB CHECK 口径） > retired 为终态（无出边） 0ms
+ ✓ tests/configSchemaValidation.test.ts > stateMachine —— retired 终态补齐（DB CHECK 口径） > retired 展示为「已停用」 0ms
+(node:6079) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:6084) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/profileInline.test.ts > profile_prompt 镜像（拼装 / 自述行 / 超限策略） > SOUL→AGENTS→SKILL 排序 + 段头标记行 + 分隔行；USER/MEMORY/非法 SKILL 路径不注入 7ms
+ ✓ tests/profileInline.test.ts > profile_prompt 镜像（拼装 / 自述行 / 超限策略） > is_skill_prompt_path：skills/<name>/SKILL.md 才注入（name 非空） 2ms
+ ✓ tests/profileInline.test.ts > profile_prompt 镜像（拼装 / 自述行 / 超限策略） > 模型自述行由 provider 段生成（VENDOR_SPECS.label + 实际 model/base_url） 1ms
+ ✓ tests/profileInline.test.ts > profile_prompt 镜像（拼装 / 自述行 / 超限策略） > normalize_vendor / detect_vendor 镜像 1ms
+ ✓ tests/profileInline.test.ts > profile_prompt 镜像（拼装 / 自述行 / 超限策略） > 发布期超限拒绝：PROFILE_PROMPT_TOO_LONG 文案/details 逐字（含自述行） 2ms
+ ✓ tests/profileInline.test.ts > profile_prompt 镜像（拼装 / 自述行 / 超限策略） > 运行期兜底截断：保留完整自述行 + TRUNCATION_MARKER，总长不超上限 1ms
+ ✓ tests/profileInline.test.ts > profile_prompt 镜像（拼装 / 自述行 / 超限策略） > 三级继承 profile 整段替换：最高含 profile 层生效；空段忽略；全无则 undefined 3ms
+ ✓ tests/profileInline.test.ts > 配置发布 Profile 内联（真实 MSW handlers） > 引用 prof-finance：validate 通过 → publish 内联 manifest（真实 sha256，draft v2 不入选） 786ms
+ ✓ tests/profileInline.test.ts > 配置发布 Profile 内联（真实 MSW handlers） > slug 引用与 profile_id 等价 373ms
+ ✓ tests/profileInline.test.ts > 配置发布 Profile 内联（真实 MSW handlers） > 未知 profile 引用：validate 报 profile: 前缀错误（PROFILE_NOT_FOUND 文案） 196ms
+ ✓ tests/profileInline.test.ts > 配置发布 Profile 内联（真实 MSW handlers） > 只有 draft 制品的 profile：validate 报「没有任何已发布」（PROFILE_NO_PUBLISHED_ARTIFACT 文案） 118ms
+ ✓ tests/profileInline.test.ts > 配置发布 Profile 内联（真实 MSW handlers） > 手写 documents/manifest：拒绝（PROFILE_INLINE_MANUAL 文案），内联只能由发布期生成 128ms
+ ✓ tests/profileInline.test.ts > 配置发布 Profile 内联（真实 MSW handlers） > 制品 sha256 与内容不符：publish 409 PROFILE_ARTIFACT_SHA_MISMATCH 183ms
+ ✓ tests/profileInline.test.ts > 配置发布 Profile 内联（真实 MSW handlers） > 无 profile 的版本：发布不改写 body（不虚构内联） 168ms
+ ✓ tests/profileInline.test.ts > 配置发布 Profile 内联（真实 MSW handlers） > 生效配置：runtime 覆盖层发布后 body.profile 整段下发（manifest 与版本快照一致） 164ms
+ ✓ tests/configPublishDef017.test.ts > A. 模板管理 UI（ConfigPublishView 视图级） > 列表展示全部模板，作用域文案解析为对象名称（全局/分组名/Runtime 名） 1215ms
+ ✓ tests/configPublishDef017.test.ts > A. 模板管理 UI（ConfigPublishView 视图级） > 新建模板：runtime 作用域需选对象（revoked 不出现），创建 payload 逐字段正确并预选新模板 1803ms
+ ✓ tests/configPublishDef017.test.ts > A. 模板管理 UI（ConfigPublishView 视图级） > 新建模板：global 作用域隐藏对象选择器，scope_id 提交空串 1957ms
+ ✓ tests/configPublishDef017.test.ts > A. 模板管理 UI（ConfigPublishView 视图级） > 创建校验：名称为空 / 非全局未选对象 / body 非法 JSON → 均不发请求 2145ms
+ ✓ tests/configPublishDef017.test.ts > A. 模板管理 UI（ConfigPublishView 视图级） > 编辑模板：PATCH 仅提交变更字段（只改名称 → patch 只含 name） 1723ms
+ ✓ tests/configPublishDef017.test.ts > A. 模板管理 UI（ConfigPublishView 视图级） > 编辑模板：无任何变更 → 不调用 PATCH，提示「没有变更，未提交」（镜像后端 EMPTY_PATCH 前置拦截） 1863ms
+ ✓ tests/configPublishDef017.test.ts > A. 模板管理 UI（ConfigPublishView 视图级） > 编辑改作用域遇 409 TEMPLATE_SCOPE_LOCKED → 逐字展示后端 message + 已发布版本清单 1776ms
+ ✓ tests/configPublishDef017.test.ts > A. 模板管理 UI（ConfigPublishView 视图级） > 删除模板：确认后才调用 DELETE（取消不调用） 989ms
+ ✓ tests/configPublishDef017.test.ts > A. 模板管理 UI（ConfigPublishView 视图级） > 删除遇 409 TEMPLATE_IN_USE → 引用版本清单对话框如实展示（版本是审计链不可删） 632ms
+ ✓ tests/configPublishDef017.test.ts > B. ConfigBodyEditor 引导（schema 说明 / 资源插入 / 内联校验） > 明示六键限制（additionalProperties:false，含 profile）与 channels 按归属自动下发规则 356ms
+ ✓ tests/configPublishDef017.test.ts > B. ConfigBodyEditor 引导（schema 说明 / 资源插入 / 内联校验） > schema 说明面板：展开后逐键说明 + 示例片段，一键插入 runner 示例段合并进 JSON 577ms
+ ✓ tests/configPublishDef017.test.ts > B. ConfigBodyEditor 引导（schema 说明 / 资源插入 / 内联校验） > 从 Provider 预设插入：provider 段真实映射 base_url/model/vendor/api_key_ref/options 432ms
+ ✓ tests/configPublishDef017.test.ts > B. ConfigBodyEditor 引导（schema 说明 / 资源插入 / 内联校验） > Profile 选择：明示发布期内联生效口径，插入 body.profile 引用（t_0977225d） 320ms
+ ✓ tests/configPublishDef017.test.ts > B. ConfigBodyEditor 引导（schema 说明 / 资源插入 / 内联校验） > 内联校验：非法顶层键 preset_ref → 逐字镜像后端错误；修正后显示校验通过 552ms
+ ✓ tests/configPublishDef017.test.ts > B. ConfigBodyEditor 引导（schema 说明 / 资源插入 / 内联校验） > JSON 解析失败 → 内联错误提示，且拒绝资源插入（不覆盖用户输入） 617ms
+ ✓ tests/configPublishDef017.test.ts > C. UI-04 跳转预筛（Runtime 详情 → 配置发布中心） > Runtime 详情配置 tab「去配置」→ 路由携带 scope_type=runtime&scope_id=当前 runtime 482ms
+ ✓ tests/configPublishDef017.test.ts > C. UI-04 跳转预筛（Runtime 详情 → 配置发布中心） > 配置发布中心带 query 挂载 → 预筛横幅 + 仅显示该作用域模板 + 新建模板预选作用域对象 1933ms
+ ✓ tests/configPublishDef017.test.ts > C. UI-04 跳转预筛（Runtime 详情 → 配置发布中心） > 清除预筛 → 恢复全量模板；空作用域提示新建 501ms
+ ✓ tests/configPublishDef017.test.ts > D. DiffOut.changes 扁平 dict parity（真实后端 golden） > flatDiffChanges({}, 旅程 body) 与真实后端 changes 逐字一致 2ms
+ ✓ tests/configPublishDef017.test.ts > D. DiffOut.changes 扁平 dict parity（真实后端 golden） > flatDiffChanges 语义镜像 _flat_diff：嵌套递归 / 删除 / 键序无关 / 标量根 <root> 2ms
+ ✓ tests/configPublishDef017.test.ts > D. DiffOut.changes 扁平 dict parity（真实后端 golden） > entriesFromFlatChanges：golden → 4 条 added；非法形状 → 空列表不虚构 1ms
+ ✓ tests/configPublishDef017.test.ts > D. DiffOut.changes 扁平 dict parity（真实后端 golden） > Runtime 详情配置 tab：真实扁平 changes → 渲染 4 条新增差异，不再误报「无差异」 604ms
+ ✓ tests/configPublishDef017.test.ts > D. DiffOut.changes 扁平 dict parity（真实后端 golden） > changes 为空 dict（真无差异）→ 如实显示「无差异」 225ms
+
+ Test Files  3 passed (3)
+      Tests  97 passed (97)
+   Start at  08:52:48
+   Duration  32.64s (transform 5.79s, setup 0ms, import 12.00s, tests 23.11s, environment 6.22s)
+

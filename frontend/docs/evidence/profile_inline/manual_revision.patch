@@ -1,0 +1,135 @@
+--- manual_old/FlashAgent_User_Manual_v1.0.md	2026-11-24 03:02:13.000000000 +0000
++++ /opt/data/projects/flash-agent/docs/FlashAgent_User_Manual_v1.0.md	2026-11-24 06:57:43.870257814 +0000
+@@ -189,7 +189,8 @@
+ - **模板（template）**：定义作用域（global / runtime_group / runtime）与初始 body。
+ - **版本（version）**：基于模板创建的配置 JSON，生命周期：`draft 草稿 → validated 已校验 → published 已发布 → applying 应用中 → applied 已应用`；异常分支 `failed 应用失败`、`rolled_back 已回滚`、`retired 已停用`。
+ - **发布 ≠ 立即生效**：发布把版本设为期望配置（desired），实际下发经 reconcile 通道收敛到 Runtime（见 3.7 与 FAQ）。
+-- **配置 body 结构**：顶层仅允许 `schema_version / runner / provider / tools / channels` 五个键；`schema_version` 固定「1.0」，`runner` 为必填段。`preset_ref / profile_ref / context_budget / container` 等旧键**不是合法配置**，后端会拒绝。
++- **配置 body 结构**：顶层仅允许 `schema_version / runner / provider / profile / tools / channels` 六个键；`schema_version` 固定「1.0」，`runner` 为必填段。`preset_ref / profile_ref / context_budget / container` 等旧键**不是合法配置**，后端会拒绝。
++- **profile 绑定（发布期内联生效）**：`profile` 为可选段，引用形态 `{ "profile_id": "prof-xxx" }` 或 `{ "slug": "…" }`。**发布配置版本时**，Console 把该 Profile **已发布**的 SOUL/AGENTS/Skills 内联进版本快照的 `body.profile`（manifest 逐条记 `kind/path/version/sha256`），随配置下发注入对话的 system_prompt；**回滚配置版本即回滚 Profile**。内联内容由发布期自动生成，不接受手写 documents/manifest；未发布制品、手写内联、拼装超 65536 字符都会被拒绝（见 3.4/3.6 与 9.3）。
+ - **channels 自动下发**：生效配置按 Runtime 归属自动下发已登记渠道；未登记渠道时 `channels` 键会被剔除，**手填内容不生效**。渠道请到「企微 Channel」登记并绑定 Runtime（第 5 章）。
+ 
+ ### 3.1 第 1 步：新建模板（选作用域）
+@@ -221,7 +222,7 @@
+ 
+ body 编辑区上方有两条固定提示（逐字）：
+ 
+-1. 「body 顶层仅允许 schema_version / runner / provider / tools / channels 五个键（additionalProperties:false）；schema_version 固定 「1.0」，runner 为必填段。preset_ref / profile_ref / context_budget / container 等旧键不是合法配置，后端会拒绝。」
++1. 「body 顶层仅允许 schema_version / runner / provider / profile / tools / channels 六个键（additionalProperties:false）；schema_version 固定 「1.0」，runner 为必填段。preset_ref / profile_ref / context_budget / container 等旧键不是合法配置，后端会拒绝。」
+ 2. 「channels 无需手填：生效配置按 Runtime 归属自动下发已登记渠道（effective_config_detail）；未登记渠道时 channels 键会被剔除，手填内容不生效。请到「渠道管理」登记渠道并绑定 Runtime。」
+ 
+ 两个折叠面板提供引导插入：
+@@ -237,9 +238,10 @@
+ ![Provider 预设下拉](manual_assets/provider_preset_options.png)
+ ![Provider 段已插入](manual_assets/provider_inserted.png)
+ 
+-- **Profile 引用**：下拉「选择 Profile（SOUL/AGENTS/Skills）」。页面明示：「Profile「××」不属于配置 body（schema 无 profile 键，插入会被后端拒绝）。SOUL/AGENTS/Skills 在 Profile 编辑器管理，测试运行时按 profile_id 引用。」提供「复制 profile_id」按钮与「去 Profile 编辑器」链接（第 9 章）。
++- **Profile 引用**：下拉「选择 Profile（SOUL/AGENTS/Skills）」，点「插入 profile 引用」把 `{ "profile": { "profile_id": "prof-xxx" } }` 写入 body，提示（逐字）：「已插入 Profile「××」引用（body.profile.profile_id）；发布时内联已发布 SOUL/AGENTS/Skills，生效于对话」。选中后页面明示（逐字）：「Profile「××」发布时由 Console 内联已发布 SOUL/AGENTS/Skills 至配置 body.profile（manifest 记 kind/path/version/sha256），随配置下发生效于对话 system_prompt；回滚配置版本即回滚 Profile。点「插入 profile 引用」写入 { profile: { profile_id } }；内联内容发布时自动生成，无需手写。」另提供「复制 profile_id」按钮（测试运行引用，7.2）与「去 Profile 编辑器」链接（第 9 章）。schema 帮助面板同步提供 profile 段说明与示例（`{ "profile": { "profile_id": "prof-xxx" } }`）。
+ 
+ ![版本创建 · Provider/Profile 插入](manual_assets/version_provider_profile_insert.png)
++![Profile 引用插入与内联生效说明](manual_assets/profile_insert_ref.png)
+ 
+ ### 3.3 第 2 步：新建配置版本（草稿）
+ 
+@@ -271,6 +273,7 @@
+ 
+ - 通过：绿色提示 **「校验通过，版本已标记为 validated，可以发布」**。
+ - 失败：红色提示「校验失败：N 个错误」+ 错误明细表（# / 错误）。修正 body 后重新校验。
++- **Profile 预检**：schema 无错时，校验还会按发布期同源规则预检 `body.profile`，错误以 `profile: ` 前缀列出，例如「profile: 配置 body.profile 引用的 Profile 不存在」「profile: Profile「××」没有任何已发布的 SOUL/AGENTS/Skills，发布后不会生效于对话；请先在 Profile 编辑器发布制品」「profile: Profile 拼装后 N 字符，超过 system_prompt 上限 65536（请精简 SOUL/AGENTS/Skills 或拆分 profile）」。手写 documents/manifest 同样被拒（内联只能由发布期生成）。
+ - 固定说明：「变更类型（热加载 / 组件重启 / 容器重建）由后端在实际应用时判定（apply 响应 change_class）；发布预览中提供前端预估。」
+ 
+ ![校验结果](manual_assets/validate_result.png)
+@@ -311,6 +314,10 @@
+ 
+ ![发布成功](manual_assets/published.png)
+ 
++**发布结果中的 Profile 内联 manifest**：若版本带 `body.profile` 引用，发布成功后对话框内追加「Profile 内联（body.profile，发布期生成）」面板：Profile 名称、拼装字符数（`拼装 N / 65536 字符`）与 manifest 表（类型 / 制品路径 / 版本 / SHA-256，逐条对应**已发布**制品；draft 不入选）。说明文案（逐字）：「已发布 SOUL/AGENTS/Skills 内联进版本快照，随配置下发生效于对话 system_prompt；回滚配置版本即回滚 Profile。」内联写回版本快照后，版本 `body_sha256`/etag 同步刷新。
++
++![发布结果 · Profile 内联 manifest](manual_assets/profile_inline_publish_manifest.png)
++
+ > **灰度发布（分组作用域）**：分组模板的已发布版本另有「灰度发布 vN」对话框：「灰度使用已发布版本：先试点（pilot）单个 Runtime，确认后逐步扩大（advance）至全组。」可选「试点 Runtime」（缺省自动选择组内首个可用 Runtime），面板显示阶段/状态/已应用 n/m/试点/停止原因。
+ 
+ ### 3.7 第 5 步：确认 applied（已应用）
+@@ -326,6 +333,10 @@
+ 
+ ![Runtime 侧 diff 与生效值核对](manual_assets/runtime_diff_effective.png)
+ 
++- **生效配置中的 Profile**：生效配置含 `body.profile` 时，「配置」tab 追加「Profile 内联（body.profile，发布期生成）」面板，如实呈现 manifest（类型 / 制品路径 / 版本 / SHA-256）与拼装字符数。profile 在三级继承（全局 → 分组 → Runtime 覆盖）中**整段替换**：取最高含 profile 层的整段，不做字段级深合并；所有层都没有 profile 时生效配置不含该键。
++
++![生效配置 · Profile 内联 manifest](manual_assets/profile_effective_manifest.png)
++
+ ### 3.8 回滚
+ 
+ 两个入口：页头「配置回滚」按钮，或已发布生命周期版本行的「回滚」。弹出「配置回滚（Runtime 级）」对话框：
+@@ -337,7 +348,7 @@
+ 
+ ![回滚原因已填写](manual_assets/rollback_filled.png)
+ 
+-点「确认回滚」后对话框内出现「回滚 Job 进度」面板（阶段：排队中 → 已接受 → 进行中 → 健康检查 → 成功）：
++点「确认回滚」后对话框内出现「回滚 Job 进度」面板（阶段：排队中 → 已接受 → 进行中 → 健康检查 → 成功）。**回滚配置版本即回滚 Profile**：内联的 SOUL/AGENTS/Skills 落在版本快照里，回到旧版本即恢复旧人设（9.3）。
+ 
+ ![回滚 Job 进行中](manual_assets/rollback_job.png)
+ ![回滚 Job 成功](manual_assets/rollback_job_done.png)
+@@ -569,7 +580,7 @@
+ - 「提示词」：测试输入。
+ - 「工具策略」：只读工具 / 写工具 Mock（测试中的写工具走 Mock，不产生真实业务写）。
+ - 「MCP 连接」：提示「L3 使用 Runtime 已配置的 MCP 连接（服务端解析），无需在此指定服务器。」
+-- 「Profile」：可选，按 profile_id 引用（第 9 章）。
++- 「Profile」：可选，按 profile_id 引用（第 9 章）。这是**测试运行**的临时人设引用；要让 Profile 在**生产对话**中生效，请走配置发布中心「插入 profile 引用」→ 发布内联（3.2/9.3）。
+ - 「超时（秒）」：默认 40，契约上限 300（超出会被截断）。
+ - 「保存 Transcript」：隔离测试会话（TEST-001），不影响生产会话。
+ 
+@@ -684,7 +695,20 @@
+ 
+ - **已发布版本只读**：要修改内容，编辑后「保存为新草稿」，草稿不影响线上；发布后形成新版本。
+ - 「版本 Diff」对比任意两个版本的 Markdown 差异。
+-- **Profile 不属于配置 body**：配置 schema 无 profile 键，往 body 插 profile 会被后端拒绝。配置发布中心的引导编辑器提供「复制 profile_id」与「去 Profile 编辑器」；测试中心发起测试时按 Profile 下拉引用（7.2）。
++- **Profile 经配置版本内联生效于对话**：配置 schema 已放开 `profile` 键（引用形态 `profile_id`/`slug`）。在配置发布中心「插入 profile 引用」并**发布配置版本**后，Console 把该 Profile 已发布的 SOUL/AGENTS/Skills 内联进版本快照 `body.profile`，随配置下发注入对话 system_prompt（完整流程见 9.3）。引导编辑器另提供「复制 profile_id」供测试运行引用（7.2）。
++
++### 9.3 发布后经配置版本内联注入对话（生效流程）
++
++Profile 制品发布 ≠ 对话生效。完整链路：
++
++1. **编辑并发布制品**：在本编辑器维护 SOUL.md / AGENTS.md / `skills/<name>/SKILL.md`，「保存为新草稿」→ 发布制品（只有 **published** 制品会被内联；draft 不入选，同路径多版本取最新已发布）。
++2. **配置版本插入引用**：配置发布中心 → 新建/编辑版本 → 「从资源插入 → Profile 引用」→「插入 profile 引用」，body 得到 `{ "profile": { "profile_id": "prof-xxx" } }`（3.2）。
++3. **校验**：schema 之外做 Profile 预检——引用不存在 / 没有任何已发布制品 / 手写 documents / 拼装超 65536 字符，都会以 `profile: …` 错误拒绝（3.4）。
++4. **发布内联**：发布配置版本时，Console 生成内联块写回版本快照：`profile_id / profile_slug / profile_name / manifest / documents / assembled_sha256 / prompt_chars / prompt_limit`。manifest 逐条记 `kind / path / version / sha256`，sha256 与制品内容不符会 409 拒绝内联。发布结果面板如实展示 manifest（3.6）。
++5. **下发注入对话**：配置经 reconcile 收敛到 Runtime 后，runtime 按 **SOUL → AGENTS → 各 SKILL**（同类按路径升序）拼装 system_prompt，段间以 `---` 分隔行隔开，每段带 `<!-- profile: KIND path vN sha256=… -->` 标记行；企微等通道对话的模型请求首条 system 消息即该内容。USER/MEMORY 制品不注入。
++6. **模型自述行（provider 段生成）**：system_prompt 末尾固定追加一行模型自述，由生效配置 `provider` 段实时生成（换模型/换供应商不改代码）：「你当前使用 {供应商标签} 的 {model}（endpoint {base_url}）；被问到用什么模型时如实回答这个标识。」供应商标签取 Provider 预设 vendor（llama.cpp (OpenAI 兼容) / vLLM (OpenAI 兼容) / Strata / OpenAI 兼容通用端点 / 通用 OpenAI 兼容）；未配置 profile 时也会注入该自述行。
++7. **超长策略**：发布校验期拒绝（400 PROFILE_PROMPT_TOO_LONG，上限 65536 字符，含自述行）；运行期兜底截断文档段但**保留完整自述行**，并附「…[profile 超出 65536 字符上限，已截断]」标记。
++8. **回滚**：内联落在配置版本快照里——Console 回滚到旧配置版本（3.8）或 runtime 回退 last_good，Profile 都随之回滚，旧人设内容不残留。
+ 
+ ---
+ 
+@@ -721,7 +745,7 @@
+ 暂不能。「修改密码」对话框明示后端能力未就绪：请联系系统管理员在「用户与角色」中「重置口令」（至少 12 个字符）。（见 1.1/1.2）
+ 
+ **Q11：配置 body 里能手填 channels 或插入 Profile 吗？**
+-都不能生效/合法。channels 按 Runtime 归属自动下发，手填会被剔除；Profile 不属于 body（schema 无 profile 键），请用「复制 profile_id」在测试运行中引用。（见 3.0/3.2/9.2）
++channels 不能手填：按 Runtime 归属自动下发，手填会被剔除。Profile **可以且应当**经 body 引用：`profile` 是合法顶层键，用「插入 profile 引用」写入 `{ "profile": { "profile_id": … } }`，发布配置版本时自动内联已发布 SOUL/AGENTS/Skills 并生效于对话（9.3）；但**不接受手写 documents/manifest**（内联只能由发布期生成）。「复制 profile_id」用于测试运行引用（7.2）。（见 3.2/3.6/9.3）
+ 
+ **Q12：「去配置」跳过来后为什么选不了全局模板？**
+ 这是作用域预筛保护：从 Runtime 详情「去配置」进入时，只能选该 Runtime 作用域的模板，防止误改全局/其他作用域配置。确需其他作用域，点「清除预筛」。（见 3.9）
+@@ -762,7 +786,7 @@
+ 6. 最小权限：日常操作用 runtime_admin/config_editor/tester 等角色，system_admin 仅用于管理操作；写审批决策权限（全局 channels:write）按需授予。
+ 7. 测试环境账号（如 qa_tester）口令仅存于受控的 `secret/test.env`，不随交付包分发；交付包中所有示例身份均为占位。
+ 
+-### D. 截图索引（65 张，全部位于 docs/manual_assets/）
++### D. 截图索引（68 张，全部位于 docs/manual_assets/）
+ 
+ | 章节 | 文件 | 来源 |
+ |---|---|---|
+@@ -776,6 +800,7 @@
+ | 3 | o3_base_loaded.png | 前端 r4_fe/03 |
+ | 3 | empty_scope_guidance.png | 前端 def017_fe_m1/01 |
+ | 3 | version_provider_profile_insert.png | 前端 def017_fe/04 |
++| 3/9 | profile_insert_ref.png / profile_inline_publish_manifest.png / profile_effective_manifest.png | t_0977225d 冒烟补拍（2026-11-24，mock 契约镜像 dev 构建） |
+ | 4 | providers.png | 编写时只读补拍 |
+ | 4 | secrets_page.png / new_secret_dialog.png / secret_created.png | test_r4/j3/01～03 |
+ | 4 | secret_refs_expanded.png / secret_delete_confirm.png / secret_delete_409.png | test_r5/r5_4_regression/02～04 |
+@@ -796,3 +821,5 @@
+ ---
+ 
+ *本手册由前端开发工程师基于已验收的真实 Console UI（前端 HEAD 7ff84af）与 R4/R5 真实旅程证据编写；所有按钮/字段/提示文案经源码与部署环境双重核对。发现文案与实际 UI 不符时，以实际 UI 为准并请反馈修订。*
++
++*2026-11-24 修订（t_0977225d，Profile 生效口径对齐）：后端 t_e8b3677c 放开 `body.profile` 并实现发布期内联 + 通道 system_prompt 注入。本手册第 3 章（body 六键、Profile 引用插入、校验预检、发布 manifest、生效配置整段替换、回滚即回滚 Profile）、第 7.2（测试引用与生产内联的区分）、第 9 章（新增 9.3 生效流程与模型自述行说明）、FAQ Q11 已按真实 UI/后端行为重写；原「Profile 不属于配置 body / 插入会被拒绝」口径作废。新增截图 3 张见附录 D。*
