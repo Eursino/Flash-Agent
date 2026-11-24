@@ -149,6 +149,11 @@ def batch_publish(
     version = db.get(ConfigVersion, payload.config_version_id)
     if version is None:
         raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
+    # MAJOR-N1：活跃灰度期间不得向灰度成员发布另一个版本（同版本重复下发由批次门控收敛）。
+    canary_service.guard_publish_targets(
+        db, [member.id for member in canary_service.members(db, group.id)],
+        target_version_id=version.id,
+    )
     result = canary_service.batch_publish(
         db, group, version, require_ready=payload.require_ready
     )

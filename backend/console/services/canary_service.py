@@ -16,7 +16,10 @@
   results 记录每台结果与差异。
 
 ``_collect_config_pushes`` 通过 ``dispatch_confinement()`` 读活跃灰度的下发面：
-即使有人在中途再次「发布」把 desired 扇出到全机队，未确认批次的成员也不会被下发。
+门控按**成员**（不是按版本）—— 灰度成员只要不在「试点 + 已确认批次」里，desired 指向
+哪个版本都不下发；配合 ``guard_publish_targets()`` 在发布入口直接 409
+（``CANARY_ACTIVE_FOR_GROUP``：活跃灰度期不得向灰度成员发布另一个版本），
+「灰度观察期内发布新版本把配置扇出全机队」这条路被两头堵死（R2 MAJOR-N1）。
 
 批量发布（``batch_publish``）逐台记录结果，不用一个失败掩盖整批。
 """
@@ -26,7 +29,7 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Iterable
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -301,11 +304,12 @@ def targeted_runtime_ids(canary: CanaryRelease) -> set[str]:
 
 
 def dispatch_confinement(db: Session) -> list[dict[str, Any]]:
-    """活跃灰度的**下发面收敛表**（B-1：发布只把 desired 下发到已确认批次）。
+    """活跃灰度的**下发面收敛表**（B-1 + MAJOR-N1：只把 desired 下发到已确认批次）。
 
-    控制面每 tick 调一次：若某 Runtime 的 desired 指向的版本正被一个活跃灰度编排，
-    且该 Runtime 属于灰度成员、但还没被任何已确认批次覆盖，则**不许下发**。
-    这样即使有人在中途再次「发布」把模板范围内所有 Runtime 的 desired 改写，
+    控制面每 tick 调一次：**活跃灰度的成员**只要还没被任何已确认批次覆盖，就**不许下发**，
+    与它的 desired 指向哪个版本无关（R2 MAJOR-N1：按版本匹配时，活跃灰度期间发布
+    另一个版本会让版本号对不上，未确认成员被整体放行、配置扇出全机队）。
+    这样即使有人在中途再次「发布」/ 单台 ``config:apply`` 把 desired 改写成别的版本，
     灰度未确认的成员也不会提前拿到新配置 —— 爆炸半径由灰度批次决定，而不是发布。
     """
     rows = db.scalars(
@@ -314,12 +318,54 @@ def dispatch_confinement(db: Session) -> list[dict[str, Any]]:
     return [
         {
             "canary_id": canary.id,
+            "group_id": canary.group_id,
+            "status": canary.status,
             "config_version_id": canary.config_version_id,
             "members": set(_load(canary.members_json, [])),
             "allowed": targeted_runtime_ids(canary),
         }
         for canary in rows
     ]
+
+
+def guard_publish_targets(
+    db: Session, runtime_ids: Iterable[str], *, target_version_id: str
+) -> None:
+    """MAJOR-N1 语义（择一落地）：**活跃灰度期间，拒绝向灰度成员发布另一个版本**。
+
+    与 ``create_canary`` 的「同组活跃灰度唯一」同口径：灰度观察期内对同一批 Runtime
+    发布**另一个**版本，会让灰度目标与成员实际 desired 分叉（爆炸半径失去意义，
+    后续 ``advance`` 还会一直等到 ``MEMBER_APPLY_TIMEOUT``）。因此直接 409，要求
+    先推进完成或 ``abort`` 灰度 —— 不做静默部分发布，也不自动取消他人的灰度。
+
+    同一目标版本（``target_version_id == 灰度目标版本``）的重复下发不算绕过：
+    下发面本来就由批次门控收敛到「已确认批次」，放行。
+
+    ``runtime_ids`` = 本次发布**实际会影响**的 Runtime 集合（由调用方按模板范围计算）。
+    """
+    ids = set(runtime_ids)
+    if not ids:
+        return
+    for entry in dispatch_confinement(db):
+        if entry["config_version_id"] == target_version_id:
+            continue
+        overlap = sorted(ids & entry["members"])
+        if not overlap:
+            continue
+        raise ApiError(
+            409,
+            "CANARY_ACTIVE_FOR_GROUP",
+            "该灰度正在活跃期，不能向灰度成员发布另一个版本；请先推进完成或取消灰度",
+            details={
+                "canary_id": entry["canary_id"],
+                "group_id": entry["group_id"],
+                "canary_status": entry["status"],
+                "canary_config_version_id": entry["config_version_id"],
+                "publish_config_version_id": target_version_id,
+                "runtime_ids": overlap[:20],
+                "runtime_count": len(overlap),
+            },
+        )
 
 
 def _finish_batch(

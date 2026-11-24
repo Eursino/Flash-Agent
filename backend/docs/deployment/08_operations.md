@@ -425,13 +425,32 @@ entrypoint 调用）。因此：
 curl -s -X POST http://127.0.0.1:18000/api/v1/runtime-groups -d '{"name":"canary-a"}' ...
 curl -s -X POST http://127.0.0.1:18000/api/v1/runtime-groups/<gid>/members -d '{"runtime_ids":[...]}' ...
 
-# 组内发布 / 灰度推进
-curl -s -X POST http://127.0.0.1:18000/api/v1/runtime-groups/<gid>/publish ...
-curl -s -X POST http://127.0.0.1:18000/api/v1/runtime-groups/<gid>/canary -d '{"percent":20}' ...
+# 灰度：先发布版本（/config-versions/<vid>/publish），再建灰度（只下发试点 1 台）
+curl -s -X POST http://127.0.0.1:18000/api/v1/runtime-groups/<gid>/canary \
+  -H 'Idempotency-Key: canary-<n>' \
+  -d '{"config_version_id":"<vid>","pilot_runtime_id":"<rid>","batch_size":1}' ...
+# 人工确认推进（试点应用 + 健康通过后逐批扩大）
 curl -s -X POST http://127.0.0.1:18000/api/v1/canary/<canary_id>/advance ...
+# 取消（停止扩大，未下发成员保持原配置）
+curl -s -X POST http://127.0.0.1:18000/api/v1/canary/<canary_id>/abort ...
 ```
 
-建议节奏：20% → 观察 L1~L4 与指标 → 50% → 100%。任何一批 `last_good` 没推进就停。
+建议节奏：`batch_size` 逐批扩大 → 观察 L1~L4 与指标 → 全量。任何一批 `last_good` 没推进就停。
+
+**下发面语义（CFG-008 / R2 MAJOR-N1，必须按此操作）**
+
+- 灰度活跃期（`pending` / `pilot_applied` / `expanding`），**下发面只包含试点与已确认批次**：
+  控制面按**成员**门控（不是按版本）—— 灰度成员只要不在已确认下发面内，它的 `desired`
+  指向哪个版本都不会被下发（发布、`config:apply`、批量发布都一样）。爆炸半径由批次决定。
+- 灰度活跃期**不允许**向灰度成员发布**另一个版本**：
+  `POST /config-versions/<vid>/publish` 与 `POST /runtime-groups/<gid>/publish` 返回
+  **409 `CANARY_ACTIVE_FOR_GROUP`**（`details` 带 `canary_id` / `group_id` / 冲突
+  `runtime_ids`），版本保持 `validated`、成员 `desired` 不变。要么先推进完成灰度，
+  要么 `abort` 后再发布 —— 这是刻意的 fail-closed：否则活跃期发布会把配置推给全部未确认
+  成员、并让之后的 `advance` 空等到 `MEMBER_APPLY_TIMEOUT`。
+- 发布（扇出 desired）→ 建灰度之间仍有秒级窗口（控制面 tick）；需要「一台都不预热」
+  时按上面顺序操作并在灰度里确认试点，或直接用灰度接口承载首次下发。
+
 
 ---
 

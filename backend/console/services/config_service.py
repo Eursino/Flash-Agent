@@ -436,7 +436,7 @@ def highest_published_scope_rank(db: Session, runtime_id: str) -> int:
 
 
 def publish_version(
-    db: Session, *, version_id: str, publisher_id: str
+    db: Session, *, version_id: str, publisher_id: str, enforce_canary_guard: bool = True
 ) -> tuple[ConfigVersion, list[str]]:
     """发布已校验版本，并把 desired 指向该版本的 Runtime 收敛标记为 pending。
 
@@ -445,12 +445,29 @@ def publish_version(
     人类指令 t_e8b3677c 第 2 点：**发布时**把 ``body.profile`` 的引用解析成该 profile 下
     **已发布**的 SOUL/AGENTS/Skills 内联内容（manifest 记 path+sha256+version）并写回
     版本 body。内联天然落在版本快照里，因此「配置回滚 → profile 一起回滚」不需要额外机制。
+
+    MAJOR-N1 语义（R2 复审，择一落地）：**活跃灰度期间拒绝向灰度成员发布另一个版本**
+    （409 ``CANARY_ACTIVE_FOR_GROUP``，``details`` 带 canary_id / group_id / 冲突成员），
+    要求先推进完成或 ``abort`` 灰度。理由见 ``canary_service.guard_publish_targets``：
+    灰度按成员门控，放行发布只会让成员 desired 与灰度目标分叉（灰度失去保护意义，
+    ``advance`` 还会空等到 ``MEMBER_APPLY_TIMEOUT``）。判定在**任何写操作之前**完成，
+    被拒的发布不会把版本改成 published，也不会改任何 Runtime 的 desired。
+
+    ``enforce_canary_guard=False`` 仅用于系统引导（公司默认模板懒初始化）：那不是运维
+    发布动作，且下发面仍由控制面批次门控收敛。
     """
     version = db.get(ConfigVersion, version_id)
     if version is None:
         raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
     if version.status != "validated":
         raise ApiError(409, "VERSION_NOT_VALIDATED", "只有已验证版本可以发布")
+    # MAJOR-N1：先算「本次发布会影响谁」（模板范围 + 三级继承优先级），再判灰度冲突。
+    targets = _publish_targets(db, version)
+    if enforce_canary_guard:
+        from console.services import canary_service  # 延迟导入：canary_service → config_service
+        canary_service.guard_publish_targets(
+            db, [runtime.id for runtime in targets], target_version_id=version.id
+        )
     body = json.loads(version.body_json)
     inlined, _profile = profile_inline_service.inline_profile_for_publish(db, body)
     if inlined != body:
@@ -470,29 +487,42 @@ def publish_version(
     db.add(version)
 
     affected: list[str] = []
-    template = db.get(ConfigTemplate, version.template_id)
-    if template is not None:
-        scope = (template.scope_type, template.scope_id)
-        publish_rank = _SCOPE_RANK.get(template.scope_type, 0)
-        for runtime in db.scalars(select(Runtime)).all():
-            if not _template_applies(db, runtime.id, scope):
-                continue
-            # 更高层级的模板已发布时，低层发布不覆盖其 desired（三级继承优先级）
-            if highest_published_scope_rank(db, runtime.id) > publish_rank:
-                continue
-            runtime.desired_version_id = version.id
-            runtime.updated_at = utc_now()
-            db.add(runtime)
-            assignment = ensure_assignment(db, runtime.id)
-            assignment.desired_version_id = version.id
-            if runtime.applied_version_id != version.id:
-                assignment.reconcile_status = "pending"
-            assignment.last_error_code = None
-            assignment.updated_at = utc_now()
-            db.add(assignment)
-            affected.append(runtime.id)
+    for runtime in targets:
+        runtime.desired_version_id = version.id
+        runtime.updated_at = utc_now()
+        db.add(runtime)
+        assignment = ensure_assignment(db, runtime.id)
+        assignment.desired_version_id = version.id
+        if runtime.applied_version_id != version.id:
+            assignment.reconcile_status = "pending"
+        assignment.last_error_code = None
+        assignment.updated_at = utc_now()
+        db.add(assignment)
+        affected.append(runtime.id)
     db.flush()
     return version, affected
+
+
+def _publish_targets(db: Session, version: ConfigVersion) -> list[Runtime]:
+    """本次发布会把 desired 指向该版本的 Runtime 集合（发布影响面）。
+
+    口径与下发面一致：模板范围命中，且没有更高层级模板已发布（三级继承优先级）。
+    与 profile 内联无关（只看模板身份与已发布层级），因此可在标记 published 之前算。
+    """
+    template = db.get(ConfigTemplate, version.template_id)
+    if template is None:
+        return []
+    scope = (template.scope_type, template.scope_id)
+    publish_rank = _SCOPE_RANK.get(template.scope_type, 0)
+    targets: list[Runtime] = []
+    for runtime in db.scalars(select(Runtime)).all():
+        if not _template_applies(db, runtime.id, scope):
+            continue
+        # 更高层级的模板已发布时，低层发布不覆盖其 desired（三级继承优先级）
+        if highest_published_scope_rank(db, runtime.id) > publish_rank:
+            continue
+        targets.append(runtime)
+    return targets
 
 
 def _template_applies(db: Session, runtime_id: str, scope: tuple[str, str]) -> bool:
@@ -669,7 +699,9 @@ def _create_company_default(db: Session) -> ConfigVersion | None:
         created_by=None,
     )
     validate_version(db, version.id)
-    publish_version(db, version_id=version.id, publisher_id="system")
+    # 系统引导不是运维发布动作：不受灰度门禁阻塞（下发面仍由批次门控收敛）。
+    publish_version(db, version_id=version.id, publisher_id="system",
+                    enforce_canary_guard=False)
     return version
 
 

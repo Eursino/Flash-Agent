@@ -33,7 +33,7 @@ from fastapi.testclient import TestClient
 from console.control import handlers
 from console.control.plane import ControlPlane
 from console.db.base import begin_immediate
-from console.db.models import AuditEvent, CanaryRelease, Runtime
+from console.db.models import AuditEvent, CanaryRelease, ConfigVersion, Runtime
 from shared.protocols.config_schema import default_runtime_config
 from shared.protocols.envelope import Envelope, EnvelopeType
 from tests.test_groups_canary import make_runtime
@@ -256,6 +256,90 @@ def test_publish_during_canary_cannot_widen_dispatch_surface(client, admin_heade
     # 但灰度未确认的成员不许下发：下发面仍然只有试点
     assert dispatched_runtime_ids(app) == {ids[0]}
     assert canary["id"]
+
+
+def test_publish_new_version_during_canary_is_rejected(client, admin_headers):
+    """MAJOR-N1（R2 复审）：活跃灰度期间发布**另一个版本**不得绕开批次门控。
+
+    语义择一落地 = **拒绝**（409 ``CANARY_ACTIVE_FOR_GROUP``）：灰度活跃期向灰度成员
+    发布另一个版本 → 409，版本保持 ``validated``、成员 desired 一个都不动（不做静默
+    部分发布）。另加控制面兜底：门控按**成员**而不是按版本匹配，所以即便走 ``config:apply``
+    把未确认成员的 desired 改指向另一个已发布版本，下发面仍只有试点；灰度取消后
+    发布与下发全部恢复（门禁只作用于活跃期，非灰度语义不回归）。
+    """
+    app = client.app
+    ids = build_fleet(app, 4)
+    group_id = make_group(client, admin_headers, "cfg008-n1-group", ids)
+    template_id, body = make_template(client, admin_headers, "cfg008-n1-tpl",
+                                      max_model_calls=2)
+    v1, _ = publish(client, admin_headers, template_id, body, summary="n1-v1")
+    for runtime_id in ids:
+        report_applied(app, runtime_id, v1)
+
+    def body_with(calls: int) -> dict:
+        return {**body, "runner": {**body["runner"], "max_model_calls": calls}}
+
+    v2, _ = publish(client, admin_headers, template_id, body_with(9), summary="n1-v2")
+    # 另一个**已发布**版本：用于验证「desired 被改指向别的版本也绕不过门控」的兜底。
+    other, _ = publish(client, admin_headers, template_id, body_with(5), summary="n1-other")
+
+    canary = create_canary(client, admin_headers, group_id, v2, ids[0],
+                           key="n1-create").json()["data"]
+    assert desired_ids(app, [ids[0]]) == {ids[0]: v2}
+    assert desired_ids(app, ids[1:]) == {rid: v1 for rid in ids[1:]}
+    assert dispatched_runtime_ids(app) == {ids[0]}
+    before = desired_ids(app, ids)
+
+    # 1) 灰度活跃期发布**新版本** → 409，且无任何写副作用
+    created = client.post("/api/v1/config-versions", json={
+        "template_id": template_id, "body": body_with(7), "change_summary": "n1-v4",
+    }, headers=admin_headers)
+    assert created.status_code == 201, created.text
+    v4 = created.json()["data"]["id"]
+    assert client.post(f"/api/v1/config-versions/{v4}/validate",
+                       headers=admin_headers).json()["data"]["valid"] is True
+    rejected = client.post(f"/api/v1/config-versions/{v4}/publish", headers=admin_headers)
+    assert rejected.status_code == 409, rejected.text
+    error = rejected.json()["error"]
+    assert error["code"] == "CANARY_ACTIVE_FOR_GROUP"
+    assert error["details"]["canary_id"] == canary["id"]
+    assert error["details"]["group_id"] == group_id
+    assert error["details"]["canary_config_version_id"] == v2
+    assert error["details"]["publish_config_version_id"] == v4
+    assert set(error["details"]["runtime_ids"]) == set(ids)
+    with app.state.session_factory() as db:
+        assert db.get(ConfigVersion, v4).status == "validated"   # 没有被改成 published
+    assert desired_ids(app, ids) == before
+    assert dispatched_runtime_ids(app).isdisjoint(ids[1:])
+
+    # 同组「批量发布」另一个版本同样是发布，同样 409
+    group_publish = client.post(
+        f"/api/v1/runtime-groups/{group_id}/publish",
+        json={"config_version_id": other},
+        headers={**admin_headers, "Idempotency-Key": "n1-group-publish"},
+    )
+    assert group_publish.status_code == 409, group_publish.text
+    assert group_publish.json()["error"]["code"] == "CANARY_ACTIVE_FOR_GROUP"
+    assert desired_ids(app, ids) == before
+
+    # 2) 兜底：把未确认成员的 desired 改指向**另一个已发布版本**（config:apply）也不下发
+    moved = client.post(
+        f"/api/v1/runtimes/{ids[2]}/config:apply",
+        json={"config_version_id": other},
+        headers={**admin_headers, "Idempotency-Key": "n1-apply-2"},
+    )
+    assert moved.status_code == 202, moved.text
+    assert desired_ids(app, [ids[2]]) == {ids[2]: other}      # desired 确实被改写了
+    assert ids[2] not in dispatched_runtime_ids(app)          # 但灰度活跃期不下发
+
+    # 3) 取消灰度后：门禁解除 —— 同一台立刻进下发面，新版本发布恢复 200
+    aborted = client.post(f"/api/v1/canary/{canary['id']}/abort", headers=admin_headers)
+    assert aborted.status_code == 200, aborted.text
+    assert ids[2] in dispatched_runtime_ids(app)              # 对照：只有活跃灰度时被门控挡住
+    published = client.post(f"/api/v1/config-versions/{v4}/publish", headers=admin_headers)
+    assert published.status_code == 200, published.text
+    assert set(published.json()["data"]["affected_runtime_ids"]) >= set(ids)
+    assert desired_ids(app, ids) == {rid: v4 for rid in ids}
 
 
 # ---------------------------------------------------------------------------
@@ -507,6 +591,13 @@ def test_canary_create_idempotency_and_active_uniqueness(client, admin_headers):
     ids, group_id, _v1, v2 = prepare_fleet(
         client, admin_headers, app, count=3, name="cfg008-idem",
     )
+    # 另一个版本**先**发布：灰度活跃期发布别的版本现在会被 409 CANARY_ACTIVE_FOR_GROUP
+    # 拦下（MAJOR-N1，见 test_publish_new_version_during_canary_is_rejected），
+    # 本用例只验证「同 key 换版本 → IDEMPOTENCY_KEY_CONFLICT」。
+    template_id, body = make_template(client, admin_headers, "cfg008-idem-other",
+                                      max_model_calls=7)
+    v3, _ = publish(client, admin_headers, template_id, body, summary="idem-v3")
+
     first = create_canary(client, admin_headers, group_id, v2, ids[0], key="idem-1")
     assert first.status_code == 201, first.text
     canary_id = first.json()["data"]["id"]
@@ -524,9 +615,6 @@ def test_canary_create_idempotency_and_active_uniqueness(client, admin_headers):
     assert conflict.json()["error"]["code"] == "CANARY_ALREADY_ACTIVE"
 
     # 同 key 但换试点/换版本 → 409 IDEMPOTENCY_KEY_CONFLICT（不静默返回旧灰度）
-    template_id, body = make_template(client, admin_headers, "cfg008-idem-other",
-                                      max_model_calls=7)
-    v3, _ = publish(client, admin_headers, template_id, body, summary="idem-v3")
     mismatch = create_canary(client, admin_headers, group_id, v3, ids[0], key="idem-1")
     assert mismatch.status_code == 409, mismatch.text
     assert mismatch.json()["error"]["code"] == "IDEMPOTENCY_KEY_CONFLICT"
