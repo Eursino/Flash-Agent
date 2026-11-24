@@ -71,18 +71,22 @@ def test_migration_0001_creates_25_baseline_tables(db_path: Path, db_url: str) -
 def test_head_adds_user_sessions_table(db_path: Path, db_url: str) -> None:
     upgrade(db_url, "head")
     tables = _tables(db_path)
-    assert len(tables) == 28
+    assert len(tables) == 30
     assert "fa_user_sessions" in tables
     assert "fa_control_messages" in tables
     assert "fa_canary_releases" in tables
+    # SEC-007：高风险操作二次确认凭据表
+    assert "fa_confirmations" in tables
+    # CM-006：Runtime 标签表
+    assert "fa_runtime_tags" in tables
     with sqlite3.connect(db_path) as conn:
-        # 0007 引入灰度批次流水，head 的 user_version 随之 +1
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
+        # 0006 通道归属、0007 二次确认、0008 Runtime 标签、0009 灰度批次，head 的 user_version 随之 +1
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
 
 
-def test_migration_0007_adds_canary_batches(db_path: Path, db_url: str) -> None:
-    """0007：灰度记录增加 batch_size / batches_json，存量行回填 1 / []（不伪造历史批次）。"""
-    upgrade(db_url, "0006_channel_runtime_scope")
+def test_migration_0009_adds_canary_batches(db_path: Path, db_url: str) -> None:
+    """0009：灰度记录增加 batch_size / batches_json，存量行回填 1 / []（不伪造历史批次）。"""
+    upgrade(db_url, "0008_runtime_tags")
     with sqlite3.connect(db_path) as conn:
         conn.execute(
             "INSERT INTO fa_canary_releases (id, group_id, config_version_id, status, phase,"
@@ -98,7 +102,7 @@ def test_migration_0007_adds_canary_batches(db_path: Path, db_url: str) -> None:
         assert conn.execute(
             "SELECT batch_size, batches_json FROM fa_canary_releases WHERE id = 'c-1'"
         ).fetchone() == (1, "[]")
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
 
 
 def test_migration_0006_adds_channel_runtime_scope(db_path: Path, db_url: str) -> None:
@@ -124,7 +128,8 @@ def test_migration_0006_adds_channel_runtime_scope(db_path: Path, db_url: str) -
         assert "runtime_id" in columns
         indexes = {row[1] for row in conn.execute("PRAGMA index_list(fa_channels)")}
         assert "ix_fa_channels_runtime_id" in indexes
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
+        # 0009 之后 head 的 user_version = 9；0006 自身写的是 6，这里只断言列/索引/回填
+        assert conn.execute("PRAGMA user_version").fetchone()[0] >= 6
         # 单 Runtime 部署：历史通道回填到唯一 Runtime
         assert conn.execute(
             "SELECT runtime_id FROM fa_channels WHERE id = 'ch-1'"
@@ -170,6 +175,8 @@ def test_downgrade_returns_to_empty_and_upgrade_again(db_path: Path, db_url: str
     upgrade(db_url, "head")
     assert _tables(db_path) == EXPECTED_TABLES | {
         "fa_user_sessions", "fa_control_messages", "fa_canary_releases",
+        "fa_confirmations",
+        "fa_runtime_tags",
     }
 
 

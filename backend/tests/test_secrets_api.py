@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from console.security import secretbox
+from tests.confirm_helpers import confirmed
 
 MASTER_KEY = "unit-test-master-key-with-32-characters!!"
 NEXT_KEY = "rotated-master-key-with-32-characters-!!"
@@ -84,7 +85,9 @@ def test_rotate_and_rekey_with_previous_key(client, admin_headers, monkeypatch):
     assert reveal.status_code == 200, reveal.text
     assert reveal.json()["data"]["value"] == "first-value-123"
 
-    rekey = client.post("/api/v1/secrets:rekey", headers=admin_headers)
+    rekey_gate = confirmed(client, admin_headers, action="secret.rekey",
+                           target_type="secret", target_id="all")
+    rekey = client.post("/api/v1/secrets:rekey", headers={**admin_headers, **rekey_gate})
     assert rekey.status_code == 200, rekey.text
     assert rekey.json()["data"]["rekeyed"] == 1
 
@@ -98,10 +101,13 @@ def test_rotate_and_rekey_with_previous_key(client, admin_headers, monkeypatch):
 
 def test_secret_rotation_endpoint(client, admin_headers, master_key):
     created = _create(client, admin_headers, value="old-value-123")
+    # SEC-007：轮换属高风险，需二次确认凭据（绑定要写入的新值）
+    gate = confirmed(client, admin_headers, action="secret.rotate", target_type="secret",
+                     target_id=created["id"], intent={"value": "new-value-456"})
     rotated = client.post(
         f"/api/v1/secrets/{created['id']}/rotate",
         json={"value": "new-value-456"},
-        headers=admin_headers,
+        headers={**admin_headers, **gate},
     )
     assert rotated.status_code == 200
     assert rotated.json()["data"]["rotated_at"]
@@ -119,15 +125,21 @@ def test_bound_secret_cannot_be_deleted(client, admin_headers, master_key):
     )
     assert binding.status_code == 201, binding.text
 
-    denied = client.delete(f"/api/v1/secrets/{created['id']}", headers=admin_headers)
+    # 有凭据但仍被引用 → 409 SECRET_IN_USE（闸门不是删除守卫的替代品）
+    gate = confirmed(client, admin_headers, action="secret.delete", target_type="secret",
+                     target_id=created["id"])
+    denied = client.delete(f"/api/v1/secrets/{created['id']}",
+                           headers={**admin_headers, **gate})
     assert denied.status_code == 409
     assert denied.json()["error"]["code"] == "SECRET_IN_USE"
 
     assert client.delete(
         f"/api/v1/secret-bindings/{binding.json()['data']['id']}", headers=admin_headers
     ).status_code == 204
+    gate2 = confirmed(client, admin_headers, action="secret.delete", target_type="secret",
+                      target_id=created["id"])
     assert client.delete(
-        f"/api/v1/secrets/{created['id']}", headers=admin_headers
+        f"/api/v1/secrets/{created['id']}", headers={**admin_headers, **gate2}
     ).status_code == 204
 
 

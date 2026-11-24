@@ -41,6 +41,8 @@ SENSITIVE_KEY_RE = re.compile(
     r"private[_-]?key|nonce|encrypted|salt|signature|corpsecret|access[_-]?key)",
     re.IGNORECASE,
 )
+#: 键名本身带凭据样式时替换成的键（不整份拒绝导出，只把可疑键名藏掉）。
+REDACTED_KEY = "[REDACTED_KEY]"
 #: 用户内容：报告只保留「有没有/多长/是否失败」，不保留正文。
 USER_CONTENT_KEYS = frozenset(
     {
@@ -75,6 +77,15 @@ VALUE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     ("url_credentials", re.compile(r"\b[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@")),
+    # MINOR-5：真实泄露里最常见、但早期策略没覆盖的凭据形态（PAT / AKID / 云 API key /
+    # Slack token / 裸 32 位 hex 密钥）。注意：64 位 sha256（配置指纹）不会被 32 位边界
+    # 规则命中 —— 长串中间没有词边界，所以「环境版本 sha256」仍然可读。
+    ("github_token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{16,}\b")),
+    ("github_fine_grained_pat", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b")),
+    ("slack_token", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}")),
+    ("aws_access_key_id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("hex_secret_32", re.compile(r"\b[0-9a-fA-F]{32}\b")),
     ("cn_mobile", re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")),
     ("email", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}")),
 )
@@ -114,19 +125,31 @@ class RedactionStats:
 
 
 def redact_value(value: Any, stats: RedactionStats, *, key: str | None = None) -> Any:
-    """递归脱敏（键级 + 值级）；返回可安全序列化的副本。"""
+    """递归脱敏（键级 + 值级 + 键名级）；返回可安全序列化的副本。
+
+    键名本身带凭据样式（例如 ``runner_policy`` 里出现 ``sk-...`` 这样的键）时只把该
+    键名与值替换掉，**不**让整份导出 500（MINOR-6：一处可疑键名不该把该 Runtime 的
+    所有报告永久打成 500）。
+    """
     if isinstance(value, dict):
         result: dict[str, Any] = {}
         for item_key, item in value.items():
             name = str(item_key)
             lowered = name.lower()
             safe_counter = lowered in SAFE_KEYS or lowered.endswith(SAFE_KEY_SUFFIXES)
+            if not safe_counter and scan_text(name):
+                stats.fields += 1
+                stats.patterns["sensitive_key_name"] = (
+                    stats.patterns.get("sensitive_key_name", 0) + 1
+                )
+                _put(result, REDACTED_KEY, REDACTED)
+                continue
             if not safe_counter and (
                 SENSITIVE_KEY_RE.search(name) or lowered in USER_CONTENT_KEYS
             ):
                 if item not in (None, "", [], {}):
                     stats.fields += 1
-                result[name] = REDACTED
+                _put(result, name, REDACTED)
                 continue
             result[name] = redact_value(item, stats, key=name)
         return result
@@ -135,6 +158,17 @@ def redact_value(value: Any, stats: RedactionStats, *, key: str | None = None) -
     if isinstance(value, str):
         return redact_text(value, stats)
     return value
+
+
+def _put(result: dict[str, Any], name: str, value: Any) -> None:
+    """写键值；同名键已存在时加序号后缀（脱敏后的键可能重名）。"""
+    if name not in result:
+        result[name] = value
+        return
+    index = 2
+    while f"{name}#{index}" in result:
+        index += 1
+    result[f"{name}#{index}"] = value
 
 
 def redact_text(text: str, stats: RedactionStats) -> str:
@@ -247,6 +281,7 @@ def parameters(run: TestRun) -> dict[str, Any]:
         elif isinstance(item, str):
             tools.append({"name": item, "read_only": True})
     return {
+        "run_id": run.id,
         "runtime_id": run.runtime_id,
         "level": request.get("level") or run.level,
         "level_label": request.get("level_label") or run.level,
@@ -273,7 +308,14 @@ def _case_view(result: dict[str, Any], request: dict[str, Any]) -> dict[str, Any
         "name": case.get("name"),
         "requirement": case.get("requirement"),
         "scenario": case.get("scenario"),
+        "tool_backend": case.get("tool_backend"),
         "tool_source": case.get("tool_source"),
+        # MAJOR-3：被授权口径挡下、未下发/未执行的工具（含原因），报告里必须可见。
+        "blocked_tools": [
+            {"name": str(item.get("name")), "reason": str(item.get("reason"))}
+            for item in case.get("blocked_tools") or []
+            if isinstance(item, dict) and item.get("name")
+        ],
         "run_state": case.get("run_state"),
         "stop_reason": case.get("stop_reason"),
         "case_passed": case.get("case_passed"),
@@ -580,7 +622,7 @@ def render_markdown(report: dict[str, Any]) -> str:
     for params in report.get("parameters") or []:
         tools = ", ".join(item.get("name", "") for item in params.get("tools") or []) or "-"
         lines.append(
-            f"| `{params.get('runtime_id')}` | {params.get('level')} | {params.get('mode')} | "
+            f"| `{params.get('run_id') or '-'}` | {params.get('level')} | {params.get('mode')} | "
             f"{params.get('case_id') or '-'} | {params.get('tool_policy')} | "
             f"{params.get('timeout_seconds')}s | {tools} |"
         )

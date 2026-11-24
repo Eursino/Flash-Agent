@@ -71,6 +71,12 @@ class Settings(BaseSettings):
     # 见 console/db/fsguard.py；仅在确认安全的特殊环境下才可关闭。
     db_fs_guard_enabled: bool = True
 
+    # SEC-007：高风险操作二次确认。凭据默认 5 分钟过期。
+    # ``confirmation_require_second_approver=True`` 时开启四眼原则：
+    # 确认人不能是发起人（单管理员的小部署保持 False，用一次性 token 做二次确认）。
+    confirmation_ttl_seconds: int = 300
+    confirmation_require_second_approver: bool = False
+
     @field_validator("control_heartbeat_interval_seconds", "control_offline_threshold_seconds")
     @classmethod
     def _positive_interval(cls, value: float) -> float:

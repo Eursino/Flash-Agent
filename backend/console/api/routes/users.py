@@ -18,7 +18,7 @@ from console.db.bootstrap import utc_now
 from console.db.models import Role, User, UserRole
 from console.security.passwords import hash_password, validate_password_strength
 from console.security.sessions import revoke_all_for_user
-from console.services.audit_service import record_audit
+from console.services.audit_service import NO_PRIOR_VALUE, record_audit
 from shared.protocols.roles import Permission, RoleCode
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -104,6 +104,7 @@ def create_user(
         ip_address=client_ip(request) or None,
         after={"username": user.username, "roles": role_codes,
                "scope_type": payload.scope_type, "scope_id": payload.scope_id},
+        before=NO_PRIOR_VALUE,
     )
     return ok(request, _serialize(user))
 

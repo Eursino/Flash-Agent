@@ -25,7 +25,7 @@ from console.api.schemas import (
 from console.db.models import ConfigTemplate, ConfigVersion
 from console.security.rbac import resolve_runtime_scope_chain
 from console.services import config_service
-from console.services.audit_service import record_audit
+from console.services.audit_service import NO_POST_VALUE, NO_PRIOR_VALUE, record_audit
 from shared.protocols.roles import SCOPE_RUNTIME, SCOPE_RUNTIME_GROUP, Permission
 
 router = APIRouter(tags=["config"])
@@ -127,6 +127,8 @@ def create_template(
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
         after={"name": template.name, "scope_type": template.scope_type,
                "scope_id": template.scope_id},
+        # SEC-005：创建类操作用显式「不存在」快照，审计里不再出现 null 旧值。
+        before=NO_PRIOR_VALUE,
     )
     return ok(request, _template_dict(template))
 
@@ -206,6 +208,8 @@ def delete_template(template_id: str, request: Request, db: DbSession, principal
         target_id=template_id, outcome="success", actor_id=principal.user_id,
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
         before=before,
+        # SEC-005：删除类操作 → after 用显式「已不存在」快照。
+        after=NO_POST_VALUE,
     )
 
 
@@ -266,6 +270,7 @@ def create_version(
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
         after={"template_id": version.template_id, "version_no": version.version_no,
                "sha256": version.body_sha256},
+        before=NO_PRIOR_VALUE,
     )
     return ok(request, _version_dict(version))
 
@@ -329,6 +334,10 @@ def validate_version(version_id: str, request: Request, db: DbSession, principal
         db, action="config.version.validate", target_type="config_version", target_id=version_id,
         outcome="success" if outcome.valid else "failure", actor_id=principal.user_id,
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        # SEC-005：校验 = 未校验态 → 已校验态（结论 valid/errors 一并落快照）。
+        before={"validated": False, "status": version.status},
+        after={"validated": True, "valid": outcome.valid,
+               "error_count": len(outcome.errors), "status": version.status},
         detail={"errors": outcome.errors[:20]},
     )
     return ok(request, ValidationOut(valid=outcome.valid, errors=outcome.errors).model_dump())

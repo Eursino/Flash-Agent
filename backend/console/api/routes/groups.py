@@ -20,7 +20,7 @@ from console.api.schemas import (
 )
 from console.db.models import CanaryRelease, ConfigVersion, RuntimeGroup
 from console.services import canary_service, export_service
-from console.services.audit_service import record_audit
+from console.services.audit_service import NO_POST_VALUE, NO_PRIOR_VALUE, record_audit
 from shared.protocols.roles import Permission
 
 router = APIRouter(tags=["groups"])
@@ -33,7 +33,7 @@ def _require_idempotency(key: str | None) -> str:
 
 
 def _audit(request: Request, db, principal, action: str, target_type: str, target_id: str,  # noqa: ANN001
-           *, before=None, after=None, outcome: str = "success") -> None:
+           *, before=NO_PRIOR_VALUE, after=NO_POST_VALUE, outcome: str = "success") -> None:
     record_audit(
         db, action=action, target_type=target_type, target_id=target_id, outcome=outcome,
         actor_id=principal.user_id, request_id=request_id(request) or None,
@@ -106,8 +106,10 @@ def add_members(group_id: str, payload: RuntimeGroupMembers, request: Request, d
     group = db.get(RuntimeGroup, group_id)
     if group is None:
         raise ApiError(404, "GROUP_NOT_FOUND", "分组不存在")
+    prior_members = canary_service.group_payload(db, group)["member_ids"]
     result = canary_service.add_members(db, group, payload.runtime_ids)
     _audit(request, db, principal, "runtime_group.members.add", "runtime_group", group_id,
+           before={"member_ids": prior_members},
            after=result)
     return ok(request, result)
 
@@ -120,9 +122,12 @@ def remove_members(group_id: str, payload: RuntimeGroupMembers, request: Request
     group = db.get(RuntimeGroup, group_id)
     if group is None:
         raise ApiError(404, "GROUP_NOT_FOUND", "分组不存在")
+    prior_members = canary_service.group_payload(db, group)["member_ids"]
     deleted = canary_service.remove_members(db, group_id, payload.runtime_ids)
     _audit(request, db, principal, "runtime_group.members.remove", "runtime_group", group_id,
-           after={"removed": deleted})
+           before={"member_ids": prior_members},
+           after={"member_ids": canary_service.group_payload(db, group)["member_ids"],
+                  "removed": deleted})
     return ok(request, {"removed": deleted})
 
 
@@ -148,6 +153,8 @@ def batch_publish(
         db, group, version, require_ready=payload.require_ready
     )
     _audit(request, db, principal, "config.batch_publish", "runtime_group", group_id,
+           before={"published": False,
+                   "member_ids": canary_service.group_payload(db, group)["member_ids"]},
            after={"config_version_id": version.id, "summary": result["summary"]})
     return ok(request, result)
 
@@ -222,6 +229,7 @@ def export_config(request: Request, db: DbSession, principal: PrincipalDep):
     principal.require_global(Permission.CONFIGS_READ)
     bundle = export_service.export_bundle(db)
     _audit(request, db, principal, "config.export", "config", "bundle",
+           before={"exported": False},
            after={"profiles": len(bundle["profiles"]),
                   "provider_presets": len(bundle["provider_presets"]),
                   "mcp_servers": len(bundle["mcp_servers"]),
@@ -241,6 +249,7 @@ def import_config(payload: ConfigImportRequest, request: Request, db: DbSession,
         db.rollback()
         return ok(request, {"dry_run": True, **result})
     _audit(request, db, principal, "config.import", "config", "bundle",
+           before={"imported": False},
            after={"created": {k: len(v) for k, v in result["created"].items()},
                   "skipped": len(result["skipped"]), "warnings": len(result["warnings"])})
     return ok(request, {"dry_run": False, **result})

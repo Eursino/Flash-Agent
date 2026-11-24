@@ -156,10 +156,11 @@ async def stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     store.apply_config(
         version_id="v-fr013", version_no=1, sha256="0" * 64, change_class="hot_reload",
         body={
+            "schema_version": "1.0",
             "provider": {"base_url": f"{llm.url}/v1", "model": "mock-small"},
             "runner": {
-                "engine": "flash", "max_model_calls": 3, "max_tool_rounds": 2,
-                "max_recovery_calls": 0,
+                "engine": "flash", "mode": "flash", "max_model_calls": 3,
+                "max_tool_rounds": 2, "max_recovery_calls": 0,
             },
         },
     )

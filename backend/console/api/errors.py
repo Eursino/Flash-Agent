@@ -199,6 +199,10 @@ def _record_denied(request: Request, reason: str) -> None:
                 actor_type="user" if principal is not None else "system",
                 request_id=getattr(request.state, "request_id", None),
                 ip_address=(request.client.host if request.client else None),
+                # SEC-005：拒绝 = 决策待定 → 拒绝（被拒请求不改业务状态，改的是授权决策）。
+                before={"decision": "pending"},
+                after={"decision": "denied", "reason": reason[:300],
+                       "method": request.method},
                 detail={"reason": reason[:300], "path": request.url.path[:200]},
             )
             db.commit()

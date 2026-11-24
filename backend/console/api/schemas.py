@@ -142,8 +142,50 @@ class RuntimeOut(BaseModel):
     effective_config_sha256: str | None = None
     config_status: str = ""
     in_flight_tasks: int = 0
+    # CM-006 / CM-003：标签与当前模型（已上报 applied 配置优先，其次期望版本 body；
+    # 无纳管配置时为 null）。列表与详情同口径，供服务端筛选与 UI 展示。
+    tags: list[str] = Field(default_factory=list)
+    model: str | None = None
     created_at: str
     updated_at: str
+
+
+class RuntimeTagsUpdate(BaseModel):
+    """整体覆盖的标签集合（CM-006）。空数组 = 清空。"""
+
+    tags: list[str] = Field(default_factory=list, max_length=20)
+
+
+class RuntimeTagsOut(BaseModel):
+    runtime_id: str
+    tags: list[str]
+
+
+class RuntimeTagSummaryOut(BaseModel):
+    tag: str
+    runtime_count: int
+
+
+class RuntimeFilterGroupOption(BaseModel):
+    id: str
+    name: str
+
+
+class RuntimeFilterNodeOption(BaseModel):
+    id: str
+    name: str
+
+
+class RuntimeFilterOptionsOut(BaseModel):
+    """列表筛选下拉数据源（CM-003）：只统计当前主体可见的 Runtime。"""
+
+    statuses: list[str] = Field(default_factory=list)
+    models: list[str] = Field(default_factory=list)
+    versions: list[str] = Field(default_factory=list)
+    tags: list[RuntimeTagSummaryOut] = Field(default_factory=list)
+    groups: list[RuntimeFilterGroupOption] = Field(default_factory=list)
+    nodes: list[RuntimeFilterNodeOption] = Field(default_factory=list)
+
 
 
 class RuntimeCreate(BaseModel):
@@ -1139,3 +1181,53 @@ class MetricsPurgeRequest(BaseModel):
 class ConfigImportRequest(BaseModel):
     bundle: dict[str, Any]
     dry_run: bool = False
+
+
+# --- SEC-007：高风险操作二次确认凭据 ---
+class ConfirmationCreate(BaseModel):
+    """发起一次高风险操作确认。
+
+    ``intent`` 必须与随后执行接口的请求体**逐字段一致**：服务端只保存它的
+    sha256，执行时重算比对，防止「确认 A 执行 B」的偷换。
+    """
+
+    action: Literal[
+        "secret.rotate", "secret.delete", "secret.rekey",
+        "mcp.server.create", "mcp.server.update", "mcp.server.delete",
+        "runtime.recreate",
+    ]
+    target_type: Literal["secret", "mcp_server", "runtime"]
+    target_id: str = Field(min_length=1, max_length=128)
+    intent: dict[str, Any] = Field(default_factory=dict)
+    reason: str = Field(default="", max_length=500)
+    ttl_seconds: int | None = Field(default=None, ge=30, le=3600)
+
+
+class ConfirmationConfirm(BaseModel):
+    #: 二次确认（申请人本人）必填；审批（另一位管理员）留空。
+    token: str | None = Field(default=None, max_length=200)
+
+
+class ConfirmationOut(BaseModel):
+    """凭据的可回读视图：**不含 token**（token 只在创建响应出现一次）。"""
+
+    id: str
+    action: str
+    target_type: str
+    target_id: str
+    intent_sha256: str
+    reason: str = ""
+    status: str
+    requested_by: str | None = None
+    requested_at: str
+    expires_at: str
+    confirmed_by: str | None = None
+    confirmed_at: str | None = None
+    confirm_method: str = ""
+    consumed_by: str | None = None
+    consumed_at: str | None = None
+
+
+class ConfirmationCreatedOut(ConfirmationOut):
+    #: 一次性明文凭据，仅在本响应出现一次，服务端只存 sha256。
+    confirm_token: str

@@ -14,6 +14,7 @@ prompt 命中任何一条即拒绝导出（500 ``REPORT_REDACTION_FAILED``），
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Query, Request, Response
@@ -23,14 +24,17 @@ from console.api.deps import DbSession, PrincipalDep, client_ip, request_id
 from console.api.errors import ApiError
 from console.api.responses import ok
 from console.api.schemas import DataEnvelope, TestOut
+from console.db.base import begin_immediate
 from console.db.models import Runtime, TestRun
 from console.security.rbac import resolve_runtime_scope_chain
 from console.services import test_case_service, test_report_service, test_service
-from console.services.audit_service import record_audit
+from console.services.audit_service import NO_PRIOR_VALUE, record_audit
 from shared.protocols import test_cases as cases_proto
 from shared.protocols.roles import Permission
 
 router = APIRouter(tags=["tests"])
+
+logger = logging.getLogger("flashagent.console.api.routes.test_cases")
 
 
 class CaseRunCreate(BaseModel):
@@ -145,6 +149,9 @@ def run_test_case(
             db, action="test.case.run.create", target_type="test_run", target_id=run.id,
             outcome="success", actor_id=principal.user_id,
             request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+            before=NO_PRIOR_VALUE,
+            after={"runtime_id": runtime_id, "level": level, "case_id": case["id"],
+                   "test_run_id": run.id},
             detail={"runtime_id": runtime_id, "level": level, "case_id": case["id"]},
         )
     return ok(request, test_service.serialize(run))
@@ -168,17 +175,35 @@ def _select_runs(
     case_id: str | None,
     level: str | None,
     status: str | None,
-) -> list[TestRun]:
+) -> tuple[list[TestRun], int]:
+    """选本次导出的 Job；返回 ``(runs, scanned)``（scanned = 实际扫描行数）。
+
+    按用例过滤时 ``case_id`` 只存在 ``request_json`` 里（没有独立列），因此**不能**
+    用「先取最近 ``limit*5`` 条再在内存里过滤」的启发式 —— 同 Runtime 其它 Job 更多
+    时窗口会被截断，出现「库里有该用例的记录却 404」（MAJOR-4）。这里改为逐页扫描，
+    直到凑满 ``limit`` 或行数耗尽，并把扫描量如实回报（导出头 + 审计）。
+    """
     query = db.query(TestRun).filter(TestRun.runtime_id == runtime_id)
     if level:
         query = query.filter(TestRun.level == level)
     if status:
         query = query.filter(TestRun.status == status)
-    runs = query.order_by(TestRun.created_at.desc()).limit(limit * 5 if case_id else limit).all()
-    if case_id:
-        # case_id 存在 request_json 里（无独立列，避免为一张卡片加迁移）
-        runs = [run for run in runs if _case_id_of(run) == case_id][:limit]
-    return runs
+    # id 作为次序兜底，保证翻页游标稳定（created_at 可能同秒）。
+    ordered = query.order_by(TestRun.created_at.desc(), TestRun.id.desc())
+    if not case_id:
+        return list(ordered.limit(limit).all()), limit
+    page = max(limit * 5, 50)
+    matched: list[TestRun] = []
+    scanned = 0
+    while len(matched) < limit:
+        rows = list(ordered.offset(scanned).limit(page).all())
+        if not rows:
+            break
+        scanned += len(rows)
+        matched.extend(run for run in rows if _case_id_of(run) == case_id)
+        if len(rows) < page:
+            break
+    return matched[:limit], scanned
 
 
 def _case_id_of(run: TestRun) -> str | None:
@@ -203,6 +228,58 @@ def _prompts(runs: list[TestRun]) -> list[str]:
     return prompts
 
 
+def _record_export_audit(
+    request: Request,
+    *,
+    action: str,
+    target_type: str,
+    target_id: str,
+    outcome: str,
+    actor_id: str,
+    before: Any,
+    after: Any,
+    detail: dict[str, Any],
+    ip_address: str | None,
+    request_id_value: str | None,
+) -> None:
+    """在**独立会话**里落导出审计（GET 导出不得写请求事务，见 C-02 / MINOR-7）。
+
+    ``get_db`` 的会话对读请求保持 DEFERRED：在它上面 INSERT 会让事务中途升级写锁，
+    并发写者存在时直接 503。所以审计走自己的写事务（``BEGIN IMMEDIATE`` 先于任何
+    SELECT），与 middleware 里 ``last_seen_at`` 的写法一致。审计失败只告警，不影响
+    导出响应（合规审计是旁路，不该把只读导出变成 500）。
+    """
+    factory = getattr(request.app.state, "session_factory", None)
+    if factory is None:  # pragma: no cover - 正常 app 一定有 session_factory
+        logger.warning("导出审计跳过：session_factory 不可用")
+        return
+    db = factory()
+    try:
+        begin_immediate(db)
+        record_audit(
+            db,
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            outcome=outcome,
+            actor_id=actor_id,
+            request_id=request_id_value,
+            ip_address=ip_address,
+            before=before,
+            after=after,
+            detail=detail,
+        )
+        db.commit()
+    except Exception:  # noqa: BLE001 - 审计失败不影响导出结果
+        logger.warning("导出审计写入失败（不影响导出）", exc_info=True)
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+    finally:
+        db.close()
+
+
 def _export(
     *,
     db,  # noqa: ANN001
@@ -215,6 +292,7 @@ def _export(
     scope: str,
     target_type: str,
     target_id: str,
+    scanned: int,
 ) -> Response:
     if not runs:
         raise ApiError(404, "TEST_REPORT_EMPTY", "没有可导出的测试 Job")
@@ -230,31 +308,43 @@ def _export(
     text = body.decode("utf-8")
     audit_common = {
         "actor_id": principal.user_id,
-        "request_id": request_id(request) or None,
         "ip_address": client_ip(request) or None,
+        "request_id_value": request_id(request) or None,
     }
     try:
         # 导出前强制自检：密钥样式 0 命中 + 原始 prompt 0 回显
         scan = test_report_service.assert_export_clean(text, _prompts(runs))
     except ApiError as exc:
-        record_audit(
-            db, action="test.report.export", target_type=target_type, target_id=target_id,
-            outcome="failure", detail={"format": format, "error": exc.code, **exc.details},
+        # 拒绝导出也要留痕（独立写事务，不在 GET 里提交请求会话）
+        _record_export_audit(
+            request,
+            action="test.report.export",
+            target_type=target_type,
+            target_id=target_id,
+            outcome="failure",
+            before={"exported": False},
+            after={"exported": False, "format": format, "error": exc.code},
+            detail={"format": format, "error": exc.code, **exc.details},
             **audit_common,
         )
-        # 拒绝导出也要留痕：异常路径会回滚事务，这里显式提交审计再抛出。
-        db.commit()
         raise
-    record_audit(
-        db, action="test.report.export", target_type=target_type, target_id=target_id,
+    _record_export_audit(
+        request,
+        action="test.report.export",
+        target_type=target_type,
+        target_id=target_id,
         outcome="success",
+        before={"exported": False},
         after={
             "format": format,
             "count": len(runs),
             "scope": scope,
             "baseline_source": (report.get("baseline") or {}).get("source"),
             "redaction_scan": scan,
+            # 按用例过滤时的真实扫描窗口（有数据必返回，扫描量如实回报）
+            "scanned_jobs": scanned,
         },
+        detail={"format": format, "scope": scope, "scanned_jobs": scanned},
         **audit_common,
     )
     return Response(
@@ -264,6 +354,8 @@ def _export(
             "Content-Disposition": f'attachment; filename="{filename}"',
             "X-Redaction-Policy": test_report_service.REDACTION_POLICY_VERSION,
             "X-Redaction-Scan": "passed",
+            # 按用例过滤的导出会逐页扫描：把扫描窗口如实告诉调用方（不是「查了多少就该有多少」）
+            "X-Export-Scanned": str(scanned),
         },
     )
 
@@ -285,7 +377,7 @@ def export_runtime_tests(
     principal.require(Permission.TESTS_READ)
     runtime = _runtime(db, runtime_id)
     principal.require_scoped(Permission.TESTS_READ, resolve_runtime_scope_chain(db, runtime_id))
-    runs = _select_runs(
+    runs, scanned = _select_runs(
         db, runtime_id, limit=limit, case_id=case_id, level=level, status=status
     )
     return _export(
@@ -299,6 +391,7 @@ def export_runtime_tests(
         scope="runtime",
         target_type="runtime",
         target_id=runtime_id,
+        scanned=scanned,
     )
 
 
@@ -327,4 +420,5 @@ def export_test_run(
         scope="run",
         target_type="test_run",
         target_id=run.id,
+        scanned=1,
     )

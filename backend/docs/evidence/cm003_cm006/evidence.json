@@ -1,0 +1,174 @@
+{
+  "tested_at": "2026-11-24T08:12:06.479362Z",
+  "runtime_count": 50,
+  "base_url": "http://127.0.0.1:40072",
+  "baseline_total": 0,
+  "filters": [
+    {
+      "probe": "status_online",
+      "query": "status=online",
+      "expected_total": 10,
+      "actual_total": 10,
+      "returned": 10,
+      "first_name": "qa-cm003-01",
+      "passed": true
+    },
+    {
+      "probe": "status_multi",
+      "query": "status=pending,offline",
+      "expected_total": 20,
+      "actual_total": 20,
+      "returned": 20,
+      "first_name": "qa-cm003-00",
+      "passed": true
+    },
+    {
+      "probe": "node_b",
+      "query": "node_id=fda92c8f-1254-4de5-85f5-84da46377fc8",
+      "expected_total": 25,
+      "actual_total": 25,
+      "returned": 20,
+      "first_name": "qa-cm003-01",
+      "passed": true
+    },
+    {
+      "probe": "group_a",
+      "query": "group_id=dda5f794-c6f4-4846-9092-9733c6b9d6af",
+      "expected_total": 17,
+      "actual_total": 17,
+      "returned": 17,
+      "first_name": "qa-cm003-00",
+      "passed": true
+    },
+    {
+      "probe": "model_mock_small",
+      "query": "model=mock-small",
+      "expected_total": 17,
+      "actual_total": 17,
+      "returned": 17,
+      "first_name": "qa-cm003-00",
+      "passed": true
+    },
+    {
+      "probe": "version_020",
+      "query": "version=0.2.0",
+      "expected_total": 17,
+      "actual_total": 17,
+      "returned": 17,
+      "first_name": "qa-cm003-01",
+      "passed": true
+    },
+    {
+      "probe": "keyword_page1",
+      "query": "keyword=qa-cm003-45",
+      "expected_total": 1,
+      "actual_total": 1,
+      "returned": 1,
+      "first_name": "qa-cm003-45",
+      "passed": true
+    },
+    {
+      "probe": "keyword_alias_q",
+      "query": "q=qa-cm003-07",
+      "expected_total": 1,
+      "actual_total": 1,
+      "returned": 1,
+      "first_name": "qa-cm003-07",
+      "passed": true
+    },
+    {
+      "probe": "tag_prod",
+      "query": "tag=prod",
+      "expected_total": 25,
+      "actual_total": 25,
+      "returned": 20,
+      "first_name": "qa-cm003-00",
+      "passed": true
+    },
+    {
+      "probe": "tag_prod_and_canary",
+      "query": "tag=prod&tag=canary",
+      "expected_total": 5,
+      "actual_total": 5,
+      "returned": 5,
+      "first_name": "qa-cm003-00",
+      "passed": true
+    },
+    {
+      "probe": "combined_online_prod",
+      "query": "status=online&tag=prod",
+      "expected_total": 5,
+      "actual_total": 5,
+      "returned": 5,
+      "first_name": "qa-cm003-06",
+      "passed": true
+    },
+    {
+      "probe": "page1_size20",
+      "query": "page=1&page_size=20",
+      "expected_total": 50,
+      "actual_total": 50,
+      "returned": 20,
+      "first_name": "qa-cm003-00",
+      "passed": true
+    }
+  ],
+  "sort": {
+    "asc_sorted": true,
+    "desc_is_reverse": true
+  },
+  "latency_ms": {
+    "samples": 40,
+    "p50": 54.16,
+    "p95": 110.49,
+    "max": 173.89
+  },
+  "tags_crud": {
+    "normalized": [
+      "Blue",
+      "prod"
+    ],
+    "read_back": [
+      "Blue",
+      "prod"
+    ],
+    "after_delete": [
+      "prod"
+    ],
+    "invalid_status": 400,
+    "vocabulary": {
+      "canary": 4,
+      "prod": 25,
+      "qa": 9
+    }
+  },
+  "filter_options": {
+    "models": [
+      "mock-large",
+      "mock-small",
+      "qwen-7b"
+    ],
+    "versions": [
+      "0.1.0",
+      "0.2.0",
+      "0.3.0"
+    ],
+    "tags": [
+      "canary",
+      "prod",
+      "qa"
+    ],
+    "groups": 2,
+    "nodes": 2
+  },
+  "cleanup": {
+    "revoked_via_api": 50,
+    "revoked_total": 50,
+    "after_total": 0,
+    "baseline_total": 0,
+    "leftover_tags": 0,
+    "restored": true
+  },
+  "passed": true,
+  "failures": []
+}

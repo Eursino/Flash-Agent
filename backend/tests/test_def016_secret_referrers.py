@@ -20,6 +20,7 @@ from __future__ import annotations
 import pytest
 
 from console.security import secretbox
+from tests.confirm_helpers import confirmed
 
 MASTER_KEY = "unit-test-master-key-with-32-characters!!"
 
@@ -94,8 +95,12 @@ def test_referrers_lists_provider_mcp_channel_and_matches_delete_guard(
     # 只读脱敏：不出现明文
     assert "sk-live-abc123" not in response.text
 
-    # 同源断言：查询说「被引用」⇒ 删除必须被守卫拦下（409）
-    denied = client.delete(f"/api/v1/secrets/{secret['id']}", headers=admin_headers)
+    # 同源断言：查询说「被引用」⇒ 删除必须被守卫拦下（409）。
+    # SEC-007 之后删除还要带二次确认凭据，这里一并给出，确保 409 来自引用守卫而非闸门。
+    gate = confirmed(client, admin_headers, action="secret.delete", target_type="secret",
+                     target_id=secret["id"])
+    denied = client.delete(f"/api/v1/secrets/{secret['id']}",
+                           headers={**admin_headers, **gate})
     assert denied.status_code == 409
     error = denied.json()["error"]
     assert error["code"] == "SECRET_IN_USE"
@@ -138,9 +143,11 @@ def test_referrers_empty_means_safe_to_delete(client, admin_headers, master_key)
     assert data == {"secret_id": secret["id"], "references": [], "references_count": 0}, \
         "无引用必须是空清单（UI 据此显示「无引用，可安全删除」）"
 
-    # 反向断言：显示可删 ⇒ 真的能删（不误伤）
+    # 反向断言：显示可删 ⇒ 真的能删（不误伤）；SEC-007 要求带二次确认凭据
+    gate = confirmed(client, admin_headers, action="secret.delete", target_type="secret",
+                     target_id=secret["id"])
     assert client.delete(f"/api/v1/secrets/{secret['id']}",
-                         headers=admin_headers).status_code == 204
+                         headers={**admin_headers, **gate}).status_code == 204
 
 
 def test_referrers_requires_secrets_read(client, admin_headers, master_key):

@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from pathlib import Path
 
@@ -644,3 +645,354 @@ async def test_case_result_flows_from_runtime_to_export(tmp_path, seeded, client
     assert "## 预置用例断言" in text
     assert "parallel_read_mcp" in text
     assert "tool_rounds=ok" in text
+
+
+# ---------------------------------------------------------------------------
+# 复审 r1 修复回归：BLOCKER-1 / MAJOR-2 / MAJOR-3 / MAJOR-4 / 安全 MINOR-5/6/7
+# ---------------------------------------------------------------------------
+def policy_executor(
+    tmp_path: Path,
+    *,
+    allowed: list[str] | None = None,
+    denied: list[str] | None = None,
+    drop_allowed_key: bool = False,
+    mcp_url: str = "",
+):
+    """按给定 ``tools.allowed`` / ``denied`` 装配 Runtime 执行器（授权口径回归用）。
+
+    ``drop_allowed_key=True`` 模拟「没有配置该键」的 ``None`` 语义（不做工具级限制）；
+    否则写入显式列表（空列表 = 显式空白名单）。
+    """
+    from runtime.config_store import RuntimeStateStore
+    from runtime.test_executor import RuntimeTestExecutor
+    from shared.protocols.config_schema import default_runtime_config
+
+    store = RuntimeStateStore(tmp_path / "rt-policy")
+    body = default_runtime_config()
+    body["runner"].update({"mode": "fast_tool", "max_model_calls": 2, "max_tool_rounds": 1})
+    body["tools"]["denied"] = list(denied or [])
+    if drop_allowed_key:
+        body["tools"].pop("allowed", None)
+    else:
+        body["tools"]["allowed"] = list(allowed or [])
+    store.apply_config(
+        version_id="v-policy", version_no=1, sha256="sha-policy", body=body,
+        change_class="hot_reload",
+    )
+    return RuntimeTestExecutor(store, mcp_url=mcp_url), store
+
+
+def test_snapshot_covers_every_case_semantic_field() -> None:
+    """BLOCKER-1 固化：用例定义里的每个键都必须进快照（漏一个 = 真实路径判红）。"""
+    from shared.protocols.test_cases import (
+        CASE_SNAPSHOT_FIELDS,
+        PRESET_CASES,
+        case_snapshot,
+        get_case,
+    )
+
+    snapshot_fields = set(CASE_SNAPSHOT_FIELDS)
+    for case in PRESET_CASES:
+        missing = set(case) - snapshot_fields
+        assert not missing, f"用例 {case['id']} 的字段没有进快照白名单: {sorted(missing)}"
+        snapshot = case_snapshot(case)
+        assert snapshot["id"] == case["id"]
+        assert snapshot["scenario"] == case["scenario"]
+        assert snapshot["expectations"] == case["expectations"]
+        # 深拷贝：改快照不能污染用例事实源
+        snapshot["tools"].append("tampered")
+        assert "tampered" not in get_case(case["id"])["tools"]
+    # Runtime 用例执行器真正消费的语义字段必须在快照里
+    consumed = {
+        "id", "name", "level", "mode", "scenario", "prompt", "tool_policy",
+        "timeout_seconds", "tools", "expectations", "context", "runner_overrides",
+        "tool_backend",
+    }
+    assert consumed <= snapshot_fields
+
+
+@pytest.mark.asyncio
+async def test_all_seven_cases_pass_on_control_plane_dispatch_path(
+    tmp_path, seeded, client, admin_headers
+) -> None:
+    """BLOCKER-1：7 个用例走**真实下发路径**（_collect_tests 逐字段形状 + 快照）全过。
+
+    这条用例是缺陷的原始复现路径：Console 建 Job（固化快照）→ 控制面组装下发 payload →
+    Runtime 按 payload 执行。之前快照丢 ``context`` / ``runner_overrides``，导致
+    ``short_context`` / ``disconnect_recovery`` 必然判红。
+    """
+    from console.control.plane import ControlPlane
+    from shared.protocols.test_cases import PRESET_CASES
+
+    class _OnlineHub:
+        def is_online(self, kind: str, device_id: str) -> bool:
+            return True
+
+    runtime_id = make_runtime(seeded, "rt-case-dispatch-all")
+    run_ids: dict[str, str] = {}
+    for case in PRESET_CASES:
+        response = post_case(client, admin_headers, runtime_id, case["id"])
+        assert response.status_code == 202, response.text
+        run_ids[case["id"]] = response.json()["data"]["id"]
+
+    plane = ControlPlane(seeded.state.session_factory, seeded.state.settings, hub=_OnlineHub())
+    with seeded.state.session_factory() as db:
+        specs = plane._collect_tests(db)
+        db.commit()
+    payloads = {spec.test_run_id: dict(spec.payload) for spec in specs}
+
+    executor, _store = runtime_executor(tmp_path)
+    failures: dict[str, object] = {}
+    for case_id, run_id in run_ids.items():
+        payload = payloads[run_id]
+        assert payload["case_id"] == case_id
+        assert payload["case"]["id"] == case_id
+        result = await executor.run(payload)
+        detail = result["case"]
+        if result["passed"] is not True:
+            failures[case_id] = (result["errors"], detail["expectations"])
+        assert detail["assertions_passed"] == detail["assertions_total"] >= 1
+    assert not failures, failures
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case_id", ["single_mcp_read", "parallel_read_mcp", "tool_timeout"])
+async def test_fixture_cases_ignore_configured_mcp_endpoint(
+    tmp_path, monkeypatch, case_id
+) -> None:
+    """MAJOR-2：部署配了 MCP 端点后用例仍走本地夹具（确定性），且根本不建 MCP 客户端。"""
+    import runtime.case_runner as case_runner
+
+    def _explode(*args, **kwargs):  # noqa: ANN002, ANN003
+        raise AssertionError("夹具用例不应构造 MCP 客户端（会被真实 MCP 取代）")
+
+    monkeypatch.setattr(case_runner, "McpHttpClient", _explode)
+    executor, _store = policy_executor(tmp_path, mcp_url="http://mcp-stub.invalid/mcp")
+    from shared.protocols.test_cases import get_case
+
+    case = get_case(case_id)
+    payload = await executor.run(
+        {
+            "level": case["level"],
+            "case_id": case_id,
+            "timeout_seconds": case["timeout_seconds"],
+            "prompt": case["prompt"],
+        }
+    )
+    detail = payload["case"]
+    assert payload["passed"] is True, (payload["errors"], detail["expectations"])
+    assert detail["tool_source"] == "local_fixture"
+    assert detail["tool_backend"] == "fixture"
+    assert detail["blocked_tools"] == []
+
+
+@pytest.mark.asyncio
+async def test_case_tools_outside_allowlist_are_not_dispatched(tmp_path) -> None:
+    """MAJOR-3：``tools.allowed`` 白名单外的用例工具不下发、不执行，且原因可解释。"""
+    from shared.protocols.test_cases import get_case
+
+    executor, _store = policy_executor(tmp_path, allowed=["some_other_tool"])
+    case = get_case("single_mcp_read")
+    payload = await executor.run(
+        {
+            "level": case["level"],
+            "case_id": "single_mcp_read",
+            "timeout_seconds": case["timeout_seconds"],
+            "prompt": case["prompt"],
+            "tools": [],  # 即使请求体里塞了工具，也不能绕过白名单（只认用例声明）
+        }
+    )
+    detail = payload["case"]
+    assert payload["passed"] is False
+    assert payload["tools_used"] == [], "白名单外工具不得执行"
+    assert detail["blocked_tools"] == [{"name": "search_docs", "reason": "not_authorized"}]
+    assert any("未获授权" in error for error in payload["errors"])
+
+
+@pytest.mark.asyncio
+async def test_mcp_case_with_empty_allowlist_sends_no_external_call(
+    tmp_path, monkeypatch
+) -> None:
+    """空白名单（``allowed: []`` = 全禁）下真实 MCP 用例一个外部调用都不发。"""
+    import runtime.case_runner as case_runner
+    from shared.protocols.test_cases import get_case
+
+    def _explode(*args, **kwargs):  # noqa: ANN002, ANN003
+        raise AssertionError("白名单为空时不得构造 MCP 客户端")
+
+    monkeypatch.setattr(case_runner, "McpHttpClient", _explode)
+    executor, _store = policy_executor(tmp_path, allowed=[], mcp_url="http://mcp-stub.invalid/mcp")
+    case = dict(get_case("single_mcp_read"))
+    case["tool_backend"] = "mcp"  # 显式声明走真实 MCP 的用例
+    payload = await executor.run(
+        {
+            "level": case["level"],
+            "case": case,
+            "case_id": case["id"],
+            "timeout_seconds": case["timeout_seconds"],
+            "prompt": case["prompt"],
+        }
+    )
+    detail = payload["case"]
+    assert payload["passed"] is False
+    assert detail["blocked_tools"] == [{"name": "search_docs", "reason": "not_authorized"}]
+    assert detail["tool_source"] == "mcp"
+
+
+@pytest.mark.asyncio
+async def test_mcp_case_sends_narrow_allowed_tools_header(monkeypatch) -> None:
+    """MAJOR-3：走真实 MCP 时第二层允许列表头只含本用例获准的工具（最窄集合）。"""
+    import runtime.case_runner as case_runner
+    from runtime.types import ToolResult
+    from shared.protocols.test_cases import get_case
+
+    captured: dict[str, object] = {}
+
+    class _FakeMcpClient:
+        def __init__(self, base_url: str, *, timeout_seconds: float = 10.0,
+                     allowed_tools: set[str] | None = None) -> None:
+            captured["base_url"] = base_url
+            captured["allowed_tools"] = None if allowed_tools is None else set(allowed_tools)
+
+        async def aclose(self) -> None:
+            return None
+
+        async def call_tool(self, call) -> ToolResult:  # noqa: ANN001
+            return ToolResult(call_id=call.id, name=call.name, content={"ok": True}, is_error=False)
+
+    monkeypatch.setattr(case_runner, "McpHttpClient", _FakeMcpClient)
+    case = dict(get_case("parallel_read_mcp"))
+    case["tool_backend"] = "mcp"
+    payload = await case_runner.run_preset_case(
+        case, request={}, store=None, mcp_url="http://mcp-stub.invalid/mcp"
+    )
+    assert payload["passed"] is True, (payload["errors"], payload["case"]["expectations"])
+    assert payload["case"]["tool_source"] == "mcp"
+    assert captured["allowed_tools"] == {"search_docs", "get_weather"}
+
+
+@pytest.mark.asyncio
+async def test_mcp_case_without_endpoint_fails_structurally(tmp_path) -> None:
+    """声明走真实 MCP 但没配置端点 → 结构化失败，不静默降级成夹具（tool_source 不能骗人）。"""
+    from shared.protocols.test_cases import get_case
+
+    executor, _store = policy_executor(tmp_path)  # 无 mcp_url
+    case = dict(get_case("single_mcp_read"))
+    case["tool_backend"] = "mcp"
+    payload = await executor.run(
+        {
+            "level": case["level"],
+            "case": case,
+            "case_id": case["id"],
+            "timeout_seconds": case["timeout_seconds"],
+            "prompt": case["prompt"],
+        }
+    )
+    assert payload["passed"] is False
+    assert any("MCP 端点" in error for error in payload["errors"])
+
+
+def test_export_case_filter_paginates_past_window(seeded, client, admin_headers) -> None:
+    """MAJOR-4：按用例过滤不得被窗口截断 —— 有数据就必须返回（不再 404）。"""
+    runtime_id = make_runtime(seeded, "rt-report-window")
+    case_run = make_run(seeded, runtime_id, case_id="no_tool_qa")
+    finish_run(seeded, case_run, succeeded_payload(model_calls=1, tool_rounds=0, total_ms=30))
+    # 用例 Job 之后再来 60 条普通 Job：旧实现在 limit=1 时只看最近 5 条 → 假 404
+    for _ in range(60):
+        other = make_run(seeded, runtime_id)
+        finish_run(seeded, other, succeeded_payload())
+
+    response = client.get(
+        f"/api/v1/runtimes/{runtime_id}/tests/export",
+        params={"case_id": "no_tool_qa", "limit": 1},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200, response.text
+    report = json.loads(response.content.decode("utf-8"))
+    assert [item["id"] for item in report["runs"]] == [case_run]
+    assert int(response.headers["x-export-scanned"]) > 50, "扫描窗口必须如实回报"
+
+
+def test_export_redacts_out_of_policy_token_formats(seeded, client, admin_headers) -> None:
+    """MINOR-5：PAT / AWS AKID / 裸 32 位 hex 密钥也必须脱敏，且导出扫描 0 命中。"""
+    from console.services import test_report_service as srv
+
+    runtime_id = make_runtime(seeded, "rt-report-tokens")
+    run_id = make_run(seeded, runtime_id, case_id="no_tool_qa")
+    github_pat = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2"
+    aws_akid = "AKIA" + "Q7X8Y9Z0A1B2C3D4"
+    hex_key = "9f86d081884c7d659a2feaa0c55ad015"
+    payload = succeeded_payload(model_calls=1, tool_rounds=0, total_ms=30)
+    payload.update(
+        {
+            "status": "failed",
+            "passed": False,
+            "state": "failed",
+            "stop_reason": "provider_error",
+            "errors": [f"上游 401: pat={github_pat} akid={aws_akid} key={hex_key}"],
+        }
+    )
+    finish_run(seeded, run_id, payload)
+
+    response = client.get(f"/api/v1/runtimes/{runtime_id}/tests/export", headers=admin_headers)
+    assert response.status_code == 200, response.text
+    text = response.content.decode("utf-8")
+    for fragment in (github_pat, aws_akid, hex_key):
+        assert fragment not in text, f"策略外凭据泄漏: {fragment}"
+    assert srv.scan_text(text) == [], "导出物必须 0 命中"
+    patterns = json.loads(text)["redaction"]["patterns"]
+    assert patterns.get("github_token"), patterns
+    assert patterns.get("aws_access_key_id"), patterns
+    assert patterns.get("hex_secret_32"), patterns
+
+
+def test_export_survives_credential_shaped_key_name(seeded, client, admin_headers) -> None:
+    """MINOR-6：键名命中凭据样式 → 值级脱敏该键，**不**整份 500。"""
+    from console.services import test_report_service as srv
+
+    runtime_id = make_runtime(seeded, "rt-report-keyname")
+    run_id = make_run(seeded, runtime_id, case_id="no_tool_qa")
+    weird_key = "sk-" + "AbCdEfGh12345678"
+    with seeded.state.session_factory() as db:
+        run = db.get(TestRun, run_id)
+        request = json.loads(run.request_json or "{}")
+        request["runner_policy"] = {weird_key: "pinned-value", "max_model_calls": 2}
+        run.request_json = json.dumps(request, ensure_ascii=False)
+        db.commit()
+
+    response = client.get(f"/api/v1/runtimes/{runtime_id}/tests/export", headers=admin_headers)
+    assert response.status_code == 200, response.text
+    text = response.content.decode("utf-8")
+    assert weird_key not in text
+    assert "pinned-value" not in text
+    report = json.loads(text)
+    policy = report["parameters"][0]["runner_policy"]
+    assert srv.REDACTED_KEY in policy, policy
+    assert policy["max_model_calls"] == 2, "只藏可疑键，其余参数照常导出"
+    assert srv.scan_text(text) == []
+
+
+def test_export_get_does_not_write_request_session(seeded, client, admin_headers, caplog) -> None:
+    """MINOR-7 / C-02：GET 导出不得在请求会话里写库（审计走独立写事务）。"""
+    runtime_id = make_runtime(seeded, "rt-report-readonly")
+    run_id = make_run(seeded, runtime_id, case_id="no_tool_qa")
+    finish_run(seeded, run_id, succeeded_payload(model_calls=1, tool_rounds=0, total_ms=30))
+
+    with caplog.at_level(logging.WARNING, logger="flashagent.console.api.deps"):
+        response = client.get(f"/api/v1/runtimes/{runtime_id}/tests/export", headers=admin_headers)
+    assert response.status_code == 200, response.text
+    writes = [
+        record.getMessage()
+        for record in caplog.records
+        if "read request performed write" in record.getMessage()
+    ]
+    assert not writes, writes
+
+    # 审计仍然落库（独立会话提交），不是「不写就不留痕」
+    with seeded.state.session_factory() as db:
+        events = (
+            db.query(AuditEvent)
+            .filter(AuditEvent.action == "test.report.export", AuditEvent.target_id == runtime_id)
+            .all()
+        )
+    assert [event.outcome for event in events] == ["success"]

@@ -236,6 +236,35 @@ class RuntimeGroupMember(Base):
     __table_args__ = (PrimaryKeyConstraint("group_id", "runtime_id"),)
 
 
+class RuntimeTag(Base):
+    """CM-006：Runtime 自由标签（运维视角的业务归属，与「分组」互补）。
+
+    - 一台 Runtime 可带多个标签（≤20），同一标签可跨 Runtime 复用；
+    - ``(runtime_id, tag)`` 唯一，重复添加幂等；
+    - Runtime 注销时由外键 ``ON DELETE CASCADE`` 一并清理，避免悬挂标签影响筛选。
+    """
+
+    __tablename__ = "fa_runtime_tags"
+
+    id: Mapped[str] = _text(pk=True)
+    runtime_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_runtimes.id", ondelete="CASCADE"), nullable=False
+    )
+    tag: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("runtime_id", "tag", name="uq_fa_runtime_tags_runtime_tag"),
+        CheckConstraint(
+            "length(tag) BETWEEN 1 AND 32", name="ck_fa_runtime_tags_tag_len"
+        ),
+        Index("idx_runtime_tags_tag", "tag", "runtime_id"),
+    )
+
+
 class EnrollmentToken(Base):
     __tablename__ = "fa_enrollment_tokens"
 
@@ -769,10 +798,65 @@ class UserSession(Base):
     __table_args__ = (Index("idx_user_sessions_user", "user_id", "expires_at"),)
 
 
+class Confirmation(Base):
+    """高风险操作的二次确认凭据（SEC-007）。
+
+    一行 = 一次「发起 → 确认 → 执行」的完整凭据链：
+
+    - ``intent_sha256`` 把凭据**绑定到具体的变更内容**（不是只有目标 id）：
+      确认了「把密钥 A 轮换成 X」就拿不到「把密钥 A 轮换成 Y」的执行权；
+    - ``token_sha256`` 只存摘要，明文一次性 token 仅在 ``POST /confirmations``
+      响应里出现一次，服务端事后无法回放；
+    - ``status``：``pending``（待确认）→ ``confirmed``（已确认，可执行一次）→
+      ``consumed``（已用掉，不可重放）；``cancelled`` 为人工撤销。
+    - 执行后 ``consumed_at`` / ``consumed_by`` 与 ``confirmed_by`` 一起构成审计链，
+      证明「谁申请、谁确认、谁执行」。
+    """
+
+    __tablename__ = "fa_confirmations"
+
+    id: Mapped[str] = _text(pk=True)
+    action: Mapped[str] = mapped_column(Text, nullable=False)
+    target_type: Mapped[str] = mapped_column(Text, nullable=False)
+    target_id: Mapped[str] = mapped_column(Text, nullable=False)
+    intent_sha256: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
+    token_sha256: Mapped[str] = mapped_column(Text, nullable=False)
+    requested_by: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
+    )
+    request_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    requested_at: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[str] = mapped_column(Text, nullable=False)
+    confirmed_by: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
+    )
+    confirmed_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    confirm_method: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    consumed_by: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
+    )
+    consumed_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending','confirmed','consumed','cancelled')",
+            name="ck_fa_confirmations_status",
+        ),
+        CheckConstraint(
+            "confirm_method IN ('','token','approver')",
+            name="ck_fa_confirmations_method",
+        ),
+        Index("idx_confirmations_status", "status", "expires_at"),
+        Index("idx_confirmations_target", "target_type", "target_id"),
+    )
+
+
 __all__ = [
     "User", "Role", "UserRole", "Node", "ConfigTemplate", "ConfigVersion", "Runtime",
     "RuntimeGroup", "RuntimeGroupMember", "EnrollmentToken", "DeviceCredential", "Secret",
     "SecretBinding", "ProviderPreset", "Profile", "ProfileArtifact", "McpServer", "Channel",
     "ConfigAssignment", "Operation", "OperationEvent", "TestRun", "MetricSample", "AuditEvent",
-    "Backup", "ControlMessage", "CanaryRelease", "UserSession",
+    "Backup", "ControlMessage", "CanaryRelease", "UserSession", "Confirmation",
 ]

@@ -16,13 +16,16 @@ import os
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from shared.protocols.profile_prompt import (
     PROFILE_PROMPT_MAX_CHARS,
     TRUNCATION_MARKER,
     build_system_prompt,
 )
+
+if TYPE_CHECKING:  # pragma: no cover - 仅类型检查
+    from runtime.startup_validation import StartupValidation
 
 STATE_VERSION = 1
 
@@ -78,6 +81,9 @@ class RuntimeStateStore:
         (self.root / "test_sessions").mkdir(exist_ok=True)
         self._config_path = self.root / "config.json"
         self._credential_path = self.root / "credential.json"
+        # RT-001：启动期 Schema 校验结论单独落盘（不改变 config.json 的既有契约）。
+        self._startup_path = self.root / "startup.json"
+        self.startup_validation: dict[str, Any] | None = None
         self._config: dict[str, Any] = self._load_config()
         # M-06：健康观察窗口（秒）。应用成功后在窗口内无异常即由 confirm_healthy()
         # 把该版本推进为 last_good；0 表示不做窗口等待（测试/显式确认场景）。
@@ -406,7 +412,135 @@ class RuntimeStateStore:
             "health_failure_threshold": self.health_failure_threshold,
             "effective_config_sha256": self.effective_sha256(),
             "last_error": self.last_error,
+            # RT-001：最近一次启动期 Schema 校验的结论（状态如实，不隐瞒拒绝原因）。
+            "startup_validation": self.startup_validation,
         }
+
+    # --- 启动期 Schema 校验（RT-001） ---
+    def validate_startup(
+        self, *, runtime_id: str, declared_runtime_id: str | None = None
+    ) -> "StartupValidation":
+        """读缓存配置 + Runtime ID 做 Schema 校验（RT-001）。
+
+        - 合法 → ``status=valid``；
+        - applied 非法但 last_good 合法 → 回退 last_good 并继续服务（``fallback_last_good``）；
+        - 无任何缓存配置 → 按环境变量引导（``env_bootstrap``）；
+        - 其余 → ``ok=False``（调用方必须拒绝启动 / 拒绝执行），错误落到
+          ``startup.json`` 与 ``config.json`` 的 ``last_error``，日志带明确错误码。
+        """
+        from runtime.startup_validation import (
+            STARTUP_FALLBACK_CODE,
+            STARTUP_INVALID_CODE,
+            RUNTIME_ID_INVALID_CODE,
+            StartupValidation,
+            config_errors,
+            runtime_id_errors,
+            utc_now as _now,
+        )
+
+        errors_id = runtime_id_errors(runtime_id, declared=declared_runtime_id)
+        applied = self._config.get("applied") or {}
+        last_good = self._config.get("last_good") or {}
+        applied_body = applied.get("body") if isinstance(applied.get("body"), dict) else None
+        last_good_body = last_good.get("body") if isinstance(last_good.get("body"), dict) else None
+
+        ok = False
+        status = "invalid"
+        source = "none"
+        version_id: str | None = None
+        fallback_from: str | None = None
+        errors: list[str] = list(errors_id)
+        applied_errors: list[str] = []
+
+        if applied_body is not None:
+            applied_errors = config_errors(applied_body)
+            if not applied_errors and not errors_id:
+                ok, status, source = True, "valid", "applied"
+                version_id = applied.get("version_id")
+            elif (
+                last_good_body is not None
+                and last_good.get("version_id")
+                and last_good.get("version_id") != applied.get("version_id")
+            ):
+                last_good_errors = config_errors(last_good_body)
+                if not last_good_errors and not errors_id:
+                    # applied 坏、last_good 好：回退继续服务（RT-006/AT-011）。
+                    fallback_from = applied.get("version_id")
+                    self._config["unhealthy_version_id"] = applied.get("version_id")
+                    self._config["last_error"] = {
+                        "code": STARTUP_INVALID_CODE,
+                        "message": "; ".join(applied_errors[:5]),
+                        "version_id": applied.get("version_id"),
+                        "at": _now(),
+                        "fallback_version_id": last_good.get("version_id"),
+                    }
+                    self._atomic_write(self._config_path, self._config)
+                    self._refresh_channel_system_prompt()
+                    ok, status, source = True, "fallback_last_good", "last_good"
+                    version_id = last_good.get("version_id")
+                else:
+                    errors.extend(applied_errors or last_good_errors)
+            else:
+                errors.extend(applied_errors)
+        elif last_good_body is not None:
+            last_good_errors = config_errors(last_good_body)
+            if not last_good_errors and not errors_id:
+                ok, status, source = True, "valid", "last_good"
+                version_id = last_good.get("version_id")
+            else:
+                errors.extend(last_good_errors)
+        elif not errors_id:
+            # 首次引导：没有缓存配置，按环境变量/内置默认解析 Provider。
+            from runtime.config_store import resolve_provider_identity
+
+            identity = resolve_provider_identity(None)
+            if identity["base_url"] and identity["model"]:
+                ok, status, source = True, "env_bootstrap", "env"
+            else:
+                errors.append("provider: 无缓存配置且环境变量无法解析出端点/模型")
+
+        code = None
+        if not ok:
+            code = (
+                RUNTIME_ID_INVALID_CODE
+                if errors and all(item.startswith(RUNTIME_ID_INVALID_CODE) for item in errors)
+                else STARTUP_INVALID_CODE
+            )
+        validation = StartupValidation(
+            ok=ok,
+            status=status,
+            source=source,
+            runtime_id=runtime_id,
+            checked_at=_now(),
+            errors=errors,
+            applied_errors=applied_errors,
+            version_id=version_id,
+            fallback_from_version_id=fallback_from,
+            code=code,
+        )
+        self.startup_validation = validation.as_dict()
+        try:
+            self._atomic_write(self._startup_path, self.startup_validation)
+        except OSError:  # pragma: no cover - 磁盘不可写不应改变启动结论
+            logger.warning("failed to persist startup validation", exc_info=True)
+        if ok and status == "fallback_last_good":
+            logger.warning(
+                "%s runtime=%s applied=%s invalid (%s) → fallback last_good=%s",
+                STARTUP_FALLBACK_CODE,
+                runtime_id,
+                fallback_from,
+                "; ".join(applied_errors[:3]),
+                version_id,
+            )
+        elif not ok:
+            logger.error(
+                "%s runtime=%s status=%s fields=%s",
+                STARTUP_INVALID_CODE,
+                runtime_id,
+                status,
+                "; ".join(errors[:8]),
+            )
+        return validation
 
     # --- 设备凭证 ---
     def load_credential(self) -> dict[str, Any] | None:

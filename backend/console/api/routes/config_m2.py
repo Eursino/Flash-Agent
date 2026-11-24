@@ -161,6 +161,10 @@ def apply_config(
     if replayed:
         response.status_code = 200
     else:
+        prior = {
+            "desired_version_id": runtime.desired_version_id,
+            "applied_version_id": runtime.applied_version_id,
+        }
         config_service.set_desired(db, runtime_id, version.id)
         operation_service.transition(
             db, operation, "accepted", phase="config_pending",
@@ -170,6 +174,13 @@ def apply_config(
             db, action="config.apply.request", target_type="config_version", target_id=version.id,
             outcome="success", actor_id=principal.user_id,
             request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+            # SEC-005：下发 = desired 指针迁移（applied 由 Runtime 回报后再变）。
+            before=prior,
+            after={
+                "desired_version_id": version.id,
+                "applied_version_id": runtime.applied_version_id,
+                "operation_id": operation.id,
+            },
             detail={"runtime_id": runtime_id, "operation_id": operation.id},
         )
     manifest = config_service.desired_manifest(db, runtime_id) or {}
@@ -230,6 +241,10 @@ def rollback_config(
                 replayed=True,
             ).model_dump(),
         )
+    prior_rollback = {
+        "applied_version_id": runtime.applied_version_id,
+        "desired_version_id": runtime.desired_version_id,
+    }
     result = config_service.rollback_runtime(db, runtime_id, payload.target_version_id)
     # DEF-006R：回滚目标可能是「last_good」（请求里 target_version_id 为空），
     # 解析结果必须写回操作参数，否则 CONFIG_APPLIED 回报按版本号匹配不到这条操作，
@@ -260,6 +275,13 @@ def rollback_config(
         db, action="config.rollback.request", target_type="runtime", target_id=runtime_id,
         outcome="success", actor_id=principal.user_id,
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        # SEC-005：回滚请求 = desired 指针迁移到回滚目标（含原 applied 基线）。
+        before=prior_rollback,
+        after={
+            "applied_version_id": runtime.applied_version_id,
+            "desired_version_id": result["target_version_id"],
+            "operation_id": operation.id,
+        },
         detail={"target_version_id": result["target_version_id"], "operation_id": operation.id},
     )
     manifest = result["desired_manifest"] or {}

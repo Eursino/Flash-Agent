@@ -21,6 +21,7 @@ import json
 import httpx
 import pytest
 
+from tests.confirm_helpers import confirmed
 from tests.conftest import ADMIN_PASSWORD, ORIGIN, auth_headers, login
 
 MASTER_KEY = "unit-test-master-key-with-32-characters!!"
@@ -363,7 +364,10 @@ def test_minor06_secret_referenced_by_provider_cannot_be_deleted(
 
     preset = _create_preset(client, admin_headers, "secret-referenced", secret_ref_id=secret_id)
 
-    denied = client.delete(f"/api/v1/secrets/{secret_id}", headers=admin_headers)
+    gate = confirmed(client, admin_headers, action="secret.delete", target_type="secret",
+                     target_id=secret_id)
+    denied = client.delete(f"/api/v1/secrets/{secret_id}",
+                           headers={**admin_headers, **gate})
     assert denied.status_code == 409, denied.text
     error = denied.json()["error"]
     assert error["code"] == "SECRET_IN_USE"
@@ -379,7 +383,10 @@ def test_minor06_secret_referenced_by_provider_cannot_be_deleted(
     )
     assert unlinked.status_code == 200, unlinked.text
     assert unlinked.json()["data"]["secret_configured"] is False
-    assert client.delete(f"/api/v1/secrets/{secret_id}", headers=admin_headers).status_code == 204
+    gate2 = confirmed(client, admin_headers, action="secret.delete", target_type="secret",
+                      target_id=secret_id)
+    assert client.delete(f"/api/v1/secrets/{secret_id}",
+                         headers={**admin_headers, **gate2}).status_code == 204
 
 
 # ---------------------------------------------------------------------------

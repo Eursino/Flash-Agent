@@ -21,7 +21,7 @@ import logging
 import re
 from typing import Any
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Header, Query, Request
 
 from console.api.deps import DbSession, PrincipalDep, client_ip, request_id
 from console.api.errors import ApiError
@@ -55,6 +55,7 @@ from console.api.schemas import (
 from console.control.hub import CommandTimeout, DeviceOffline
 from console.db.models import (
     Channel,
+    Confirmation,
     McpServer,
     Profile,
     ProfileArtifact,
@@ -62,8 +63,13 @@ from console.db.models import (
     Runtime,
     Secret,
 )
-from console.services import provider_discovery, resource_service, secret_service
-from console.services.audit_service import record_audit
+from console.services import (
+    confirmation_service,
+    provider_discovery,
+    resource_service,
+    secret_service,
+)
+from console.services.audit_service import NO_POST_VALUE, NO_PRIOR_VALUE, record_audit
 from shared.protocols.channel_schema import channel_settings_contract
 from shared.protocols.envelope import EnvelopeType
 from shared.protocols.roles import Permission
@@ -74,8 +80,14 @@ logger = logging.getLogger("flashagent.console")
 
 
 def _audit(request: Request, db, principal, action: str, target_type: str, target_id: str,
-           *, before: Any = None, after: Any = None, outcome: str = "success",
+           *, before: Any = NO_PRIOR_VALUE, after: Any = NO_POST_VALUE,
+           outcome: str = "success",
            detail: dict[str, Any] | None = None) -> None:  # noqa: ANN001
+    """SEC-005：默认按「目标不存在 / 目标已不存在」语义快照补齐前后哈希。
+
+    创建/首次登记类调用只传 ``after``；删除类调用只传 ``before``；更新与命令类
+    调用必须显式传两者（口径见 ``docs/security/audit_before_after.md``）。
+    """
     record_audit(
         db, action=action, target_type=target_type, target_id=target_id, outcome=outcome,
         actor_id=principal.user_id, request_id=request_id(request) or None,
@@ -227,6 +239,8 @@ def publish_artifact(
         db, profile_id=profile_id, kind=published.kind, path=published.path
     )
     _audit(request, db, principal, "profile.artifact.publish", "profile_artifact", artifact.id,
+           before={"status": artifact.status, "version": artifact.version,
+                   "effective": False},
            after={"profile_id": profile_id, "kind": published.kind, "path": published.path,
                   "version": published.version, "sha256": published.sha256,
                   "status": published.status,
@@ -342,6 +356,9 @@ def discover_provider_models(
                 target_id=audit_target, outcome="failure",
                 actor_id=principal.user_id, request_id=request_id(request) or None,
                 ip_address=client_ip(request) or None,
+                before={"discovered": False},
+                after={"discovered": False, "error_code": exc.code,
+                       "http_status": exc.status_code},
                 detail={"error_code": exc.code, "http_status": exc.status_code},
             )
             db.commit()
@@ -354,6 +371,9 @@ def discover_provider_models(
         target_id=audit_target, outcome="success",
         actor_id=principal.user_id, request_id=request_id(request) or None,
         ip_address=client_ip(request) or None,
+        before={"discovered": False},
+        after={"discovered": True, "model_count": len(models),
+               "upstream_status": upstream_status, "auth_mode": auth_mode},
         detail={"base_url": base_url, "auth_mode": auth_mode,
                 "model_count": len(models), "upstream_status": upstream_status},
     )
@@ -423,6 +443,32 @@ def delete_provider_preset(preset_id: str, request: Request, db: DbSession,
 # ---------------------------------------------------------------------------
 # MCP Servers
 # ---------------------------------------------------------------------------
+def _mcp_change_needs_confirmation(server: McpServer | None, resulting_risk: str) -> bool:
+    """SEC-007：MCP 变更是否属高风险，需要二次确认凭据。
+
+    口径 = **变更后的有效风险级**（配置值 与 已发现工具里最坏的一档 取大者）。
+    这样「给一个 read_only 的 server 授权一个 privileged 工具」同样会触发闸门，
+    而不是只盯着 ``risk_level`` 字段。
+    """
+    tools: list[dict[str, Any]] = []
+    if server is not None:
+        settings = resource_service.json_load(server.settings_json, {})
+        tools = (settings.get("tool_cache") or {}).get("tools") or []
+    return confirmation_service.mcp_change_is_high_risk(tools, resulting_risk)
+
+
+def _require_mcp_confirmation(
+    db, request: Request, principal, *, action: str, server_id: str,  # noqa: ANN001
+    intent: Any, confirmation_id: str | None, token: str | None,
+) -> Confirmation:
+    return confirmation_service.enforce(
+        db, principal=principal, action=action, target_type="mcp_server",
+        target_id=server_id, intent=intent, confirmation_id=confirmation_id,
+        token=token, request_id=request_id(request) or None,
+        ip_address=client_ip(request) or None,
+    )
+
+
 @router.get("/mcp-servers", response_model=PageEnvelope[McpServerOut], summary="MCP Server 列表")
 def list_mcp_servers(
     request: Request, db: DbSession, principal: PrincipalDep,
@@ -438,18 +484,39 @@ def list_mcp_servers(
 
 
 @router.post("/mcp-servers", response_model=DataEnvelope[McpServerOut], status_code=201,
-             summary="创建 MCP Server")
+             summary="创建 MCP Server（privileged 需二次确认凭据）")
 def create_mcp_server(payload: McpServerCreate, request: Request, db: DbSession,
-                      principal: PrincipalDep):
+                      principal: PrincipalDep,
+                      confirmation_id: str | None = Header(
+                          default=None, alias="X-Confirmation-Id"),
+                      confirm_token: str | None = Header(
+                          default=None, alias="X-Confirm-Token")):
     principal.require_global(Permission.MCP_WRITE)
+    # intent 与创建请求体同形（只含客户端显式提交的字段），前端把同一份 body
+    # 交给 POST /confirmations 的 intent 即可，不必猜服务端默认值。
+    intent = payload.model_dump(exclude_unset=True)
+    confirmation = None
+    if _mcp_change_needs_confirmation(None, payload.risk_level):
+        # 新增一个 privileged server = 一次性引入一组高危工具，属 SEC-007 高风险变更。
+        confirmation = _require_mcp_confirmation(
+            db, request, principal, action="mcp.server.create",
+            server_id=payload.name, intent=intent,
+            confirmation_id=confirmation_id, token=confirm_token,
+        )
     server = resource_service.create_mcp_server(
         db, name=payload.name, transport=payload.transport, endpoint=payload.endpoint,
         settings=payload.settings, risk_level=payload.risk_level,
         secret_ref_id=payload.secret_ref_id,
     )
+    if confirmation is not None:
+        confirmation_service.consume(db, confirmation, principal=principal,
+                                     request_id=request_id(request) or None,
+                                     ip_address=client_ip(request) or None)
     _audit(request, db, principal, "mcp.server.create", "mcp_server", server.id,
            after={"name": server.name, "transport": server.transport,
-                  "risk_level": server.risk_level})
+                  "risk_level": server.risk_level},
+           detail={"confirmation": confirmation_service.audit_detail(confirmation)}
+           if confirmation is not None else None)
     return ok(request, resource_service.mcp_payload(server))
 
 
@@ -464,27 +531,56 @@ def get_mcp_server(server_id: str, request: Request, db: DbSession, principal: P
 
 
 @router.patch("/mcp-servers/{server_id}", response_model=DataEnvelope[McpServerOut],
-              summary="更新 MCP Server（含工具白名单）")
+              summary="更新 MCP Server（高风险变更需二次确认凭据）")
 def patch_mcp_server(server_id: str, payload: McpServerPatch, request: Request, db: DbSession,
-                     principal: PrincipalDep):
+                     principal: PrincipalDep,
+                     confirmation_id: str | None = Header(
+                         default=None, alias="X-Confirmation-Id"),
+                     confirm_token: str | None = Header(
+                         default=None, alias="X-Confirm-Token")):
     principal.require_global(Permission.MCP_WRITE)
     server = db.get(McpServer, server_id)
     if server is None:
         raise ApiError(404, "MCP_NOT_FOUND", "MCP Server 不存在")
     changes = payload.model_dump(exclude_unset=True)
+    intent = {"server_id": server_id, "changes": changes}
+    resulting_risk = str(changes.get("risk_level", server.risk_level))
+    confirmation = None
+    if _mcp_change_needs_confirmation(server, resulting_risk):
+        # 覆盖：升到 privileged、给 privileged server 改组工具白名单/endpoint 等。
+        confirmation = _require_mcp_confirmation(
+            db, request, principal, action="mcp.server.update", server_id=server_id,
+            intent=intent, confirmation_id=confirmation_id, token=confirm_token,
+        )
     before = resource_service.mcp_payload(server)
     resource_service.update_mcp_server(db, server, **changes)
+    if confirmation is not None:
+        confirmation_service.consume(db, confirmation, principal=principal,
+                                     request_id=request_id(request) or None,
+                                     ip_address=client_ip(request) or None)
     _audit(request, db, principal, "mcp.server.update", "mcp_server", server.id,
-           before=before, after=resource_service.mcp_payload(server))
+           before=before, after=resource_service.mcp_payload(server),
+           detail={"confirmation": confirmation_service.audit_detail(confirmation)}
+           if confirmation is not None else None)
     return ok(request, resource_service.mcp_payload(server))
 
 
-@router.delete("/mcp-servers/{server_id}", status_code=204, summary="删除 MCP Server")
-def delete_mcp_server(server_id: str, request: Request, db: DbSession, principal: PrincipalDep):
+@router.delete("/mcp-servers/{server_id}", status_code=204,
+               summary="删除 MCP Server（high-risk 需二次确认凭据）")
+def delete_mcp_server(server_id: str, request: Request, db: DbSession, principal: PrincipalDep,
+                      confirmation_id: str | None = Header(
+                          default=None, alias="X-Confirmation-Id"),
+                      confirm_token: str | None = Header(
+                          default=None, alias="X-Confirm-Token")):
     principal.require_global(Permission.MCP_WRITE)
     server = db.get(McpServer, server_id)
     if server is None:
         raise ApiError(404, "MCP_NOT_FOUND", "MCP Server 不存在")
+    if _mcp_change_needs_confirmation(server, server.risk_level):
+        _require_mcp_confirmation(
+            db, request, principal, action="mcp.server.delete", server_id=server_id,
+            intent={}, confirmation_id=confirmation_id, token=confirm_token,
+        )
     before = resource_service.mcp_payload(server)
     db.delete(server)
     db.flush()
@@ -552,7 +648,8 @@ async def discover_mcp_tools(server_id: str, request: Request, db: DbSession,
             server.id, server.transport, reason,
         )
         _audit(request, db, principal, "mcp.server.discover", "mcp_server", server.id,
-               outcome="failure", after={"error": f"{type(exc).__name__}: {reason}"})
+               outcome="failure", before={"discovered": False},
+               after={"discovered": False, "error": f"{type(exc).__name__}: {reason}"})
         raise ApiError(
             502, "MCP_DISCOVERY_FAILED",
             f"工具发现失败: {reason}",
@@ -563,6 +660,7 @@ async def discover_mcp_tools(server_id: str, request: Request, db: DbSession,
     db.add(server)
     db.flush()
     _audit(request, db, principal, "mcp.server.discover", "mcp_server", server.id,
+           before={"discovered": False},
            after={"version": cache["version"], "tools": [t["name"] for t in cache["tools"]],
                   "risk_level": server.risk_level})
     return ok(request, resource_service.mcp_payload(server))
@@ -779,6 +877,7 @@ async def channel_connect(
         request, db, channel, "connect", {}, runtime_id=runtime_id, timeout_seconds=timeout,
     )
     _audit(request, db, principal, "channel.connect", "channel", channel.id,
+           before={"connected": False, "enabled": channel.enabled},
            after={"runtime_id": target, "status": (result.get("channel") or {}).get("status")})
     return ok(request, {"ok": True, "action": "connect", "channel_name": channel.name,
                         "runtime_id": target, **result})
@@ -807,6 +906,7 @@ async def channel_test(
         runtime_id=runtime_id, timeout_seconds=float(body.get("timeout_seconds") or 15),
     )
     _audit(request, db, principal, "channel.test", "channel", channel.id,
+           before={"tested": False, "enabled": channel.enabled},
            after={"runtime_id": target, "delivery": result.get("delivery")})
     return ok(request, {"ok": True, "action": "test", "channel_name": channel.name,
                         "runtime_id": target, **result})
@@ -840,6 +940,7 @@ async def channel_send(
         runtime_id=runtime_id, timeout_seconds=payload.timeout_seconds,
     )
     _audit(request, db, principal, "channel.send", "channel", channel.id,
+           before={"sent": False, "enabled": channel.enabled},
            after={"runtime_id": target, "segments": result.get("segments"),
                   "chat_type": payload.chat_type})
     return ok(request, {"ok": True, "action": "send", "channel_name": channel.name,
@@ -992,6 +1093,7 @@ async def channel_approve(
         # 请求以异常结束时依赖层会 rollback，审计必须显式提交。
         _audit(request, db, principal, "channel.approve", "channel_approval",
                payload.approval_id, outcome="failure",
+               before={"approval_status": "pending", "approved": None},
                after={"channel_id": channel.id, "runtime_id": _target_hint(db, channel, runtime_id),
                       "approved": bool(payload.approved), "error_code": exc.code},
                detail={"channel_id": channel.id, "approval_id": payload.approval_id,
@@ -1009,6 +1111,7 @@ async def channel_approve(
     if http_status is None:
         _audit(request, db, principal, "channel.approve", "channel_approval",
                payload.approval_id, outcome="failure",
+               before={"approval_status": "pending", "approved": None},
                after={"channel_id": channel.id, "approved": bool(payload.approved),
                       "error_code": "APPROVAL_DECISION_FAILED"})
         db.commit()
@@ -1032,6 +1135,7 @@ async def channel_approve(
     }
     _audit(request, db, principal, "channel.approve", "channel_approval", payload.approval_id,
            outcome="success" if http_status == 200 else "failure",
+           before={"approval_status": "pending", "approved": None},
            after={"channel_id": channel.id, "runtime_id": target,
                   "approved": bool(payload.approved), "status": status_value,
                   "executed": body["executed"]},

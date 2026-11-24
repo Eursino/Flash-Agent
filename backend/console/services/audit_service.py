@@ -27,6 +27,15 @@ def content_hash(value: Any) -> str | None:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+#: SEC-005 前后态口径（见 ``docs/security/audit_before_after.md``）：
+#: 目标此前不存在（创建/首次注册/首次签发）时的 before 快照。
+#: 用显式语义快照而不是 ``None``，保证**每一条写操作审计都有 before/after 哈希**，
+#: 审计抽查不会因为「创建类操作」看到一屏 null。
+NO_PRIOR_VALUE: dict[str, Any] = {"exists": False}
+#: 目标此后不存在（删除/注销）时的 after 快照。
+NO_POST_VALUE: dict[str, Any] = {"exists": False}
+
+
 def record_audit(
     db: Session,
     *,

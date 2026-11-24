@@ -184,10 +184,11 @@ def _bootstrap_config(state_dir: Path, llm_base_url: str) -> None:
     store.apply_config(
         version_id="v-fr012", version_no=1, sha256="0" * 64, change_class="hot_reload",
         body={
+            "schema_version": "1.0",
             "provider": {"base_url": llm_base_url, "model": "mock-small"},
             "runner": {
-                "engine": "flash", "max_model_calls": 2, "max_tool_rounds": 1,
-                "max_recovery_calls": 0,
+                "engine": "flash", "mode": "flash", "max_model_calls": 2,
+                "max_tool_rounds": 1, "max_recovery_calls": 0,
             },
         },
     )

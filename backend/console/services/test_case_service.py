@@ -70,22 +70,16 @@ def prefill(case: dict[str, Any], *, provided: set[str], payload: dict[str, Any]
 
 
 def attach_case_request(db: Session, run: TestRun, case: dict[str, Any]) -> None:
-    """把用例快照固化进 ``request_json``（发起时调用，幂等）。"""
+    """把用例快照固化进 ``request_json``（发起时调用，幂等）。
+
+    快照字段集合由 ``shared.protocols.test_cases.CASE_SNAPSHOT_FIELDS`` 单点定义：
+    Runtime 用例执行器会消费**全部**语义字段（``context`` / ``runner_overrides`` /
+    ``scenario`` …），这里手写白名单会漏字段 —— 漏一个就让真实下发路径上的用例永远
+    判红（BLOCKER-1）。因此这里不再维护第二份白名单，直接取协议里的快照。
+    """
     request = _load(run.request_json)
     request["case_id"] = case.get("id")
-    request["case"] = {
-        "id": case.get("id"),
-        "name": case.get("name"),
-        "requirement": case.get("requirement", "TEST-004"),
-        "level": case.get("level"),
-        "mode": case.get("mode"),
-        "scenario": case.get("scenario"),
-        "prompt": case.get("prompt"),
-        "tool_policy": case.get("tool_policy"),
-        "timeout_seconds": case.get("timeout_seconds"),
-        "tools": [str(name) for name in case.get("tools") or []],
-        "expectations": case.get("expectations") or [],
-    }
+    request["case"] = cases_proto.case_snapshot(case)
     run.request_json = json.dumps(request, ensure_ascii=False)
     db.add(run)
     db.flush()
@@ -119,7 +113,14 @@ def _sanitize_case_detail(detail: dict[str, Any]) -> dict[str, Any]:
         "scenario": detail.get("scenario"),
         "level": detail.get("level"),
         "mode": detail.get("mode"),
+        "tool_backend": detail.get("tool_backend"),
         "tool_source": detail.get("tool_source"),
+        # MAJOR-3：用例工具因授权口径未下发时，原因必须随结果落库（报告要能解释判红）
+        "blocked_tools": [
+            {"name": str(item.get("name")), "reason": str(item.get("reason"))}
+            for item in detail.get("blocked_tools") or []
+            if isinstance(item, dict) and item.get("name")
+        ],
         "engine_version": detail.get("engine_version"),
         "runtime_version": detail.get("runtime_version"),
         "run_state": detail.get("run_state"),

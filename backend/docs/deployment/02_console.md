@@ -345,7 +345,7 @@ docker exec flash-agent-console-1 python -m console.db.fsguard --database-url "$
 
 ## 5. Alembic 迁移
 
-迁移链（HEAD 共 5 个版本，跑完 **28 张表**）：
+迁移链（HEAD 共 6 个版本，跑完 **29 张表**）：
 
 | revision | 内容 |
 |---|---|
@@ -354,6 +354,8 @@ docker exec flash-agent-console-1 python -m console.db.fsguard --database-url "$
 | `0003_control_plane` | 控制面：配置应用状态 + 控制消息去重表 |
 | `0004_m3_resources` | 灰度发布表 + 审计追加保护 + 指标索引 |
 | `0005_artifact_status` | Artifact 草稿/发布状态 |
+| `0006_channel_runtime_scope` | Channel 的 Runtime 归属 |
+| `0007_confirmations` | SEC-007 高风险操作二次确认凭据 |
 
 ### 5.1 正常路径
 

@@ -14,6 +14,7 @@ import json
 
 import pytest
 
+from tests.confirm_helpers import confirmed
 from tests.conftest import ADMIN_PASSWORD, ORIGIN
 
 # 前端 ProviderView.buildInput() 的真实负载（BUG-001 现场）
@@ -249,8 +250,11 @@ def test_cr001_secret_rotate_allows_short_value(client, admin_headers, monkeypat
     )
     assert created.status_code == 201, created.text
     secret_id = created.json()["data"]["id"]
+    gate = confirmed(client, admin_headers, action="secret.rotate", target_type="secret",
+                     target_id=secret_id, intent={"value": "x"})
     rotated = client.post(
-        f"/api/v1/secrets/{secret_id}/rotate", json={"value": "x"}, headers=admin_headers,
+        f"/api/v1/secrets/{secret_id}/rotate", json={"value": "x"},
+        headers={**admin_headers, **gate},
     )
     assert rotated.status_code == 200, rotated.text
     assert rotated.json()["data"]["rotated_at"]

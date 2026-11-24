@@ -103,6 +103,8 @@ def _handle_hello(
             raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
         if runtime.status == "revoked":
             raise ApiError(403, "RUNTIME_REVOKED", "Runtime 已注销")
+        prior_status = runtime.status
+        prior_version = runtime.runtime_version
         runtime.status = "online"
         runtime.protocol_version = protocol[:32]
         runtime.runtime_version = version
@@ -129,6 +131,11 @@ def _handle_hello(
         record_audit(
             db, action="runtime.control.hello", target_type="runtime", target_id=device_id,
             outcome="success", actor_type="runtime",
+            # SEC-005：上线握手 = 旧状态/旧版本 → online + 新版本（能力清单随快照留痕）。
+            before={"status": prior_status, "runtime_version": prior_version},
+            after={"status": runtime.status, "runtime_version": version,
+                   "protocol_version": protocol, "capabilities": capabilities,
+                   "applied_version_id": runtime.applied_version_id},
             detail={"version": version, "capabilities": capabilities,
                     "applied_version_id": runtime.applied_version_id},
         )
@@ -140,6 +147,8 @@ def _handle_hello(
             raise ApiError(404, "NODE_NOT_FOUND", "Node 不存在")
         if node.status == "revoked":
             raise ApiError(403, "NODE_REVOKED", "Node 已注销")
+        node_prior_status = node.status
+        node_prior_version = node.version
         node.status = "online"
         node.protocol_version = protocol[:32]
         node.version = version
@@ -151,7 +160,11 @@ def _handle_hello(
         manifest = None
         record_audit(
             db, action="node.control.hello", target_type="node", target_id=device_id,
-            outcome="success", actor_type="node", detail={"version": version},
+            outcome="success", actor_type="node",
+            before={"status": node_prior_status, "version": node_prior_version},
+            after={"status": node.status, "version": node.version,
+                   "protocol_version": node.protocol_version},
+            detail={"version": version},
         )
 
     welcome = make_envelope(
@@ -274,6 +287,10 @@ def _handle_config_prepared(
     record_audit(
         db, action="config.apply.prepared", target_type="config_version", target_id=version_id,
         outcome="success", actor_type="runtime",
+        # SEC-005：双阶段第一阶段 = 已下发 → 已准备（落盘前后态）。
+        before={"stage": "requested"},
+        after={"stage": "prepared", "version_id": version_id,
+               "change_class": manifest.get("change_class")},
         detail={"runtime_id": device_id},
     )
     return _ack(
@@ -303,6 +320,8 @@ def _handle_config_applied(
     record_audit(
         db, action="config.apply.applied", target_type="config_version", target_id=version_id,
         outcome="success", actor_type="runtime",
+        before={"stage": "prepared"},
+        after={"stage": "applied", "version_id": version_id, "sha256": sha256},
         detail={"runtime_id": device_id, "sha256": sha256},
     )
     return _ack(
@@ -324,6 +343,8 @@ def _handle_config_failed(
     record_audit(
         db, action="config.apply.failed", target_type="config_version", target_id=version_id,
         outcome="failure", actor_type="runtime",
+        before={"stage": "prepared"},
+        after={"stage": "failed", "version_id": version_id, "error_code": error_code},
         detail={"runtime_id": device_id, "error_code": error_code, "message": message},
     )
     return _ack(
@@ -402,12 +423,16 @@ def _handle_test_result(
         raise ApiError(404, "TEST_RUN_NOT_FOUND", "测试任务不存在")
     if run.runtime_id != device_id:
         raise ApiError(403, "FORBIDDEN", "测试任务不属于该 Runtime")
+    prior_status = run.status
     test_service.apply_result(db, run, envelope.payload)
     # TEST-004：用例断言明细写进 result_json.case（非用例 Job 自动跳过）
     test_case_service.attach_case_result(db, run, envelope.payload)
     record_audit(
         db, action="test.run.finish", target_type="test_run", target_id=run.id,
         outcome="success" if run.status == "succeeded" else "failure", actor_type="runtime",
+        # SEC-005：测试收尾 = 运行中 → 终态（含真实计数）。
+        before={"status": prior_status},
+        after={"status": run.status, "level": run.level},
         detail={"level": run.level, "status": run.status, "metrics": json.loads(run.metrics_json)},
     )
     return _ack(
