@@ -13,6 +13,7 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -28,6 +29,12 @@ from runtime.context_budget import (
     is_reset_command,
 )
 from runtime.control_client import RuntimeClientConfig, RuntimeControlClient
+from runtime.media_context import (
+    MediaOutcome,
+    parse_attachments,
+    prepare_model_input,
+    resolve_workspace_root,
+)
 from runtime.provider import OpenAICompatibleProvider
 from runtime.runner_factory import RunnerFactory
 from runtime.test_executor import sanitized_config
@@ -40,8 +47,9 @@ from runtime.tool_runtime import (
     write_tools_allowed,
 )
 from runtime.tool_selector import ToolSelector
-from runtime.types import ExecutionMode, RunRequest, ToolSpec
+from runtime.types import ExecutionMode, ModelCallRequest, RunRequest, ToolSpec
 from shared.protocols.internal_auth import check_internal_token
+from shared.protocols.providers import VISION_MODE_DELEGATED, resolve_vision_route
 from shared.protocols.runner_policy import visible_tools_limit
 
 logger = logging.getLogger("flashagent.runtime.service")
@@ -92,6 +100,9 @@ class ExecuteRequest(BaseModel):
     # 人类指令 t_e8b3677c 第 3 点：通道对话注入的 system_prompt（Profile 拼装结果 +
     # 模型自述行）。上限与 Profile 拼装上限同值（``PROFILE_PROMPT_MAX_CHARS``）。
     system_prompt: str | None = Field(default=None, max_length=65536)
+    # t_fd917460：通道入站附件（图片/文件/语音/视频）。只接受**工作区相对路径**，
+    # 在 ``_execute`` 里按工作区 realpath 白名单校验（防任意文件读取）。
+    attachments: list[dict[str, Any]] = Field(default_factory=list, max_length=10)
 
 
 class ContextFitRequest(BaseModel):
@@ -152,6 +163,102 @@ def _budget_with_system_prompt(budget: ContextBudget, system_prompt: str | None)
         )
         return budget
     return replace(budget, system_prompt_tokens=need)
+
+
+def _vision_provider(
+    vision: dict[str, Any], *, timeout_seconds: float, main_provider: dict[str, Any]
+) -> OpenAICompatibleProvider | None:
+    """构造「看图专用」Provider（双 provider 组合）；配置不全返回 ``None``。"""
+    base_url = str(vision.get("base_url") or "")
+    model = str(vision.get("model") or "")
+    if not base_url or not model:
+        return None
+    api_key = (
+        os.environ.get("FA_VISION_API_KEY", "")
+        or str(main_provider.get("api_key") or "")
+        or os.environ.get("FA_PROVIDER_API_KEY", "")
+    )
+    return OpenAICompatibleProvider(
+        base_url=base_url,
+        model=model,
+        api_key=api_key,
+        # 视觉预解析是旁路调用：超时不超过主请求，留出主模型作答的时间。
+        timeout_seconds=max(5.0, min(float(timeout_seconds), 60.0)),
+    )
+
+
+async def _describe_with(
+    provider: OpenAICompatibleProvider,
+    images: list[Any],
+    prompt: str,
+    workspace: Path,
+) -> str:
+    """调视觉模型把图片转成文字描述（data:base64 多模态，与主链路同一形态）。"""
+    import base64 as _b64
+
+    blocks: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
+    for item in images:
+        data = (workspace / item.path).read_bytes()
+        blocks.append(
+            {
+                "type": "image_url",
+                "image_url": {
+                    "url": f"data:{item.mime or 'image/png'};base64,"
+                           f"{_b64.b64encode(data).decode('ascii')}",
+                },
+            }
+        )
+    request = ModelCallRequest(
+        messages=[{"role": "user", "content": blocks}],
+        temperature=0.0,
+        max_tokens=1024,
+        stream=False,
+    )
+    response = await provider.complete(request)
+    return str(response.content or "")
+
+
+async def prepare_media_input(
+    *,
+    payload: ExecuteRequest,
+    config: dict[str, Any],
+    provider_conf: dict[str, Any],
+    messages: list[dict[str, Any]],
+    workspace_root: Path,
+) -> MediaOutcome:
+    """附件 → 模型请求上下文（原生多模态 / 双 provider / 如实回执）。"""
+    if not payload.attachments:
+        return MediaOutcome(messages=[dict(message) for message in messages])
+    attachments, errors = parse_attachments(payload.attachments, workspace=workspace_root)
+    vision = resolve_vision_route(provider_conf, config.get("providers") or [])
+    provider: OpenAICompatibleProvider | None = None
+    describer = None
+    if vision.get("enabled") and vision.get("mode") == VISION_MODE_DELEGATED:
+        provider = _vision_provider(
+            vision, timeout_seconds=payload.timeout_seconds, main_provider=provider_conf
+        )
+
+    async def _describe(images, prompt="") -> str:  # noqa: ANN001 - 局部闭包
+        assert provider is not None
+        return await _describe_with(provider, images, prompt, workspace_root)
+
+    if provider is not None:
+        describer = _describe
+
+    try:
+        outcome = await prepare_model_input(
+            messages=messages,
+            attachments=attachments,
+            errors=errors,
+            vision=vision,
+            workspace=workspace_root,
+            describe_images=describer,
+        )
+    finally:
+        if provider is not None:
+            await provider.aclose()
+    outcome.mode = str(vision.get("mode") or outcome.mode)
+    return outcome
 
 
 def create_app(
@@ -462,6 +569,15 @@ def create_app(
         )
         allowed_names = {item["function"]["name"] for item in fitted.tools}
         specs = [spec for spec in specs if spec.name in allowed_names]
+        # t_fd917460：入站附件 → 模型上下文（图片多模态 / 双 provider 视觉预解析 /
+        # 不支持视觉时如实回执）。附件路径只能是工作区内的相对路径。
+        media = await prepare_media_input(
+            payload=payload,
+            config=config,
+            provider_conf=provider_conf,
+            messages=fitted.messages,
+            workspace_root=resolve_workspace_root(root),
+        )
         # M-01：生产路径接入真实 MCP 只读工具（旧实现是空 MappingToolExecutor({})，
         # 任何工具调用都只能拿到 TOOL_NOT_FOUND）；M-02：allowed 的 None/[] 严格区分。
         mcp_client, mcp_executor, discovered, write_names = await build_mcp_executor(
@@ -496,7 +612,7 @@ def create_app(
             try:
                 result = await factory.run(
                     RunRequest(
-                        messages=fitted.messages,
+                        messages=media.messages,
                         mode=payload.mode,
                         tool_specs=specs,
                         max_model_calls=payload.max_model_calls
@@ -520,6 +636,8 @@ def create_app(
                 await mcp_client.aclose()
         result.metadata["context"] = fitted.stats
         result.metadata["vendor_adaptation"] = provider.last_adaptation
+        # t_fd917460：附件的处理结果（回执/注入形态）随结果返回，通道据此如实回复用户。
+        result.metadata["media"] = media.as_dict()
         trace = result.trace
         runtime_store.record_execution(
             model_calls=trace.model_calls,
@@ -560,15 +678,27 @@ def create_app(
     # - ``/v1/execute`` 的 ``succeeded=false``（Provider 故障/超时/取消/空回复等）→
     #   结构化失败结果，通道侧释放 claim + 标 failed（可再次批准）；
     # - 异常分支同样如实失败（旧实现把「处理失败：X」当成功回复回给用户）。
-    async def _channel_runner(session_key: str, text: str) -> ChannelRunResult:
+    async def _channel_runner(
+        session_key: str, text: str, attachments: list[Any] | None = None
+    ) -> ChannelRunResult:
         # 人类指令 t_e8b3677c：企微通道**必须**注入 system_prompt —— Profile（SOUL→AGENTS
         # →Skills）拼装结果 + provider 段生成的模型自述行，缓存于 RuntimeStateStore
         # （启动时从 config.json 恢复、配置收敛时刷新，见 ``channel_system_prompt()``）。
+        attachment_payloads: list[dict[str, Any]] = []
+        for item in attachments or []:
+            converter = getattr(item, "to_payload", None)
+            if callable(converter):
+                payload_value = converter()
+                if isinstance(payload_value, dict):
+                    attachment_payloads.append(payload_value)
+            elif isinstance(item, dict):
+                attachment_payloads.append(dict(item))
         request = ExecuteRequest(
             messages=[{"role": "user", "content": text}],
             mode=ExecutionMode.FAST_TOOL,
             session_key=session_key,
             system_prompt=runtime_store.channel_system_prompt() or None,
+            attachments=attachment_payloads,
         )
         try:
             result = await _execute(request)
@@ -579,7 +709,15 @@ def create_app(
                 error=f"{type(exc).__name__}",
                 user_message="处理失败，本次任务未完成，请稍后重试。",
             )
-        return ChannelRunResult.from_execute_result(result)
+        run = ChannelRunResult.from_execute_result(result)
+        # 视觉不支持等「如实回执」必须回到用户眼前（不许只写日志）。
+        receipt = str((result.get("metadata") or {}).get("media", {}).get("receipt") or "").strip()
+        if receipt:
+            run.reply = f"{receipt}\n\n{run.reply}" if run.reply.strip() else receipt
+        return run
+
+    # 通道侧据此判断能否把附件（图片/文件）一并交给 Runtime（见 WeComChannel._invoke_runner）。
+    _channel_runner.accepts_media = True  # type: ignore[attr-defined]
 
     if channel_manager is not None:
         channel_manager.set_runner(_channel_runner)
