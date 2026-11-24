@@ -218,17 +218,31 @@ async def test_major1_declared_read_only_cannot_downgrade_builtin(rt: Rt) -> Non
 
 def test_major1_unit_declared_risk_can_only_raise() -> None:
     """策略层最小确认：内置 risk 是地板，声明只能升。"""
-    from runtime.approvals import ToolApprovalPolicy
+    from runtime.approvals import ToolApprovalPolicy, approval_digest
 
     policy = ToolApprovalPolicy(write_authorized=True)
     # 内置 privileged：不管调用方声明什么、是否已获写授权，都必须挂起
     assert policy.required_risk({"risk_level": "privileged"}, call_id="c1") == "privileged"
-    # 已批准过的那个 call_id 才放行
+    # 已批准过的那个 call_id 才放行 —— 且凭据绑定**内容**（R2 MAJOR-N1：同 id 换参不放行）
+    args = {"command": "echo hi"}
     approved = ToolApprovalPolicy(
-        write_authorized=True, approved_call_ids={"c1"}
+        write_authorized=True,
+        approved_calls={"c1": approval_digest("local_exec", args)},
     )
-    assert approved.required_risk({"risk_level": "privileged"}, call_id="c1") is None
-    assert approved.required_risk({"risk_level": "privileged"}, call_id="c2") == "privileged"
+    privileged = {"risk_level": "privileged"}
+    assert approved.required_risk(
+        privileged, call_id="c1", name="local_exec", arguments=args
+    ) is None
+    assert approved.required_risk(privileged, call_id="c2") == "privileged"
+    # 同 call_id、参数/工具名变化 → 重新审批
+    assert approved.required_risk(
+        privileged, call_id="c1", name="local_exec", arguments={"command": "rm -rf /"}
+    ) == "privileged"
+    assert approved.required_risk(
+        privileged, call_id="c1", name="other_tool", arguments=args
+    ) == "privileged"
+    # 只给 call_id、不给内容（历史调用形态）→ fail-closed：按未批准处理
+    assert approved.required_risk(privileged, call_id="c1") == "privileged"
 
 
 # ---------------------------------------------------------------------------

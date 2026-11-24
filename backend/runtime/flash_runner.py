@@ -321,8 +321,13 @@ class FlashRunner:
             spec = self._spec_for(request, call.name)
             # BLOCKER-1：按 **call_id** 判断 —— privileged 只有「人批准过的那一次调用」
             # 才直通；同一次执行里模型继续发出的新调用会重新挂起待审批。
+            # MAJOR-N1：光有 call_id 不够 —— 凭据绑定「工具名 + 规范化参数」，同 id 换参
+            # 视为未批准（重新挂起，策略侧记 WARN）。
             risk = self.approval_policy.required_risk(
-                spec if spec is not None else {"read_only": False}, call_id=call.id
+                spec if spec is not None else {"read_only": False},
+                call_id=call.id,
+                name=call.name,
+                arguments=call.arguments,
             )
             if risk is None:
                 continue
@@ -366,7 +371,14 @@ class FlashRunner:
         messages.append(_assistant_tool_calls_message(calls))
         for call in calls:
             # 人已批准：执行端不再重复挂起，但仍要过 selector 的**授权**校验。
-            result = await self._execute_tool(call, approved=True)
+            # MAJOR-N1：凭据**一次性消费** —— 无论这次重放成功、执行前失败（如 workdir 非法，
+            # 效果账本会把该条目删掉允许重试）还是被拒，凭据都立即失效。模型后续再发同一个
+            # call_id（无论参数是否相同）都必须重新挂起审批，不存在「重试即免审」的路径。
+            try:
+                result = await self._execute_tool(call, approved=True)
+            finally:
+                if self.approval_policy is not None:
+                    self.approval_policy.consume_approved(call.id)
             tool_results.append(result)
             if not result.is_error:
                 tools_used.append(call.name)

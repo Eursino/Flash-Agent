@@ -28,7 +28,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Iterable, Protocol
 
-from runtime.approvals import describe_risk, highest_risk, normalize_risk_level
+from runtime.approvals import (
+    approval_digest,
+    describe_risk,
+    highest_risk,
+    normalize_risk_level,
+)
 from runtime.config_store import RuntimeStateStore
 from runtime.context_budget import SessionKey, is_reset_command
 from runtime.channels.media import (
@@ -356,8 +361,9 @@ class ApprovalStore:
         （用户看到的应是「还需再确认这一批」）。这里把新调用并入原审批项、清空上一轮决策
         与领取权、状态回到 ``pending``，下一次批准从同一审批单继续执行。
 
-        重放幂等：调用按 ``(name, call_id)`` 去重合并；重复执行由 ``NonIdempotentWriteGuard``
-        的效果账本（``name:call_id``）兜底，已执行过的调用只回放结果、不会重复写。
+        重放幂等：调用按 ``(name, call_id, 参数指纹)`` 去重合并（同一 call_id 换参数是新的
+        待审批条目，R2 MAJOR-N1）；重复执行由 ``NonIdempotentWriteGuard`` 的效果账本
+        （``name:call_id``）兜底，已执行过的调用只回放结果、不会重复写。
 
         ``executed_call_ids``（MAJOR-3）：上一批**已经真实执行过**的调用在审批单上打
         ``executed=True``，回执据此标注「已执行、批准也不会重复执行」—— 审批人看到的是
@@ -373,9 +379,19 @@ class ApprovalStore:
         for tool in existing:
             if str(tool.get("id") or "") in already:
                 tool["executed"] = True
-        seen = {(tool.get("name"), tool.get("id")) for tool in existing}
+        # 去重键 = 工具名 + call_id + **参数指纹**（R2 MAJOR-N1）：同一个 call_id 换了参数
+        # 是「另一条待审批调用」，不能因为 (name,id) 相同就被丢掉 —— 否则审批单里留下的是
+        # 旧参数、模型请求的新命令既不显示也永远执行不到，「审批所见 = 实际执行」不成立。
+        def _key(tool: dict[str, Any]) -> tuple[str, str, str]:
+            return (
+                str(tool.get("name") or ""),
+                str(tool.get("id") or ""),
+                approval_digest(tool.get("name"), tool.get("arguments")),
+            )
+
+        seen = {_key(tool) for tool in existing}
         for tool in pending_tool_calls:
-            key = (tool.get("name"), tool.get("id"))
+            key = _key(tool)
             if key in seen:
                 continue
             seen.add(key)

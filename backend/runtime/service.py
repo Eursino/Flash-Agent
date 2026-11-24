@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -23,6 +24,7 @@ from runtime.approvals import (
     RISK_ORDER,
     RISK_PRIVILEGED,
     ToolApprovalPolicy,
+    approval_digest,
     describe_risk,
     highest_risk,
     normalize_risk_level,
@@ -214,6 +216,23 @@ def _budget_with_system_prompt(budget: ContextBudget, system_prompt: str | None)
         )
         return budget
     return replace(budget, system_prompt_tokens=need)
+
+
+def _approved_call_digests(calls: Iterable[Any]) -> dict[str, str]:
+    """把「人已批准的那批调用」换算成 ``call_id → 内容指纹``（R2 MAJOR-N1）。
+
+    指纹由**服务端**从 ``name + arguments`` 现算（不采信请求里可能携带的 digest 字段）：
+    审批放行只认「这条调用与批准的内容完全一致」，复用 ``call_id`` 换参数不放行。
+    """
+    digests: dict[str, str] = {}
+    for item in calls or ():
+        if not isinstance(item, Mapping):
+            continue
+        call_id = str(item.get("id") or "").strip()
+        if not call_id:
+            continue
+        digests[call_id] = approval_digest(item.get("name"), item.get("arguments"))
+    return digests
 
 
 def _vision_provider(
@@ -819,15 +838,13 @@ def create_app(
             # 「本任务批准过一次」而直通 —— 审批粒度精确到 call_id（BLOCKER-1）：
             # 只有 ``approved_tool_calls`` 里那些调用本身才免于再次挂起，同一次执行里
             # 模型继续发出的新调用会重新 pending。DryRun 例外（写被 mock）。
+            # R2 MAJOR-N1：凭据还绑定**内容**（工具名 + 规范化参数指纹，服务端现算）——
+            # 复用已批准的 call_id 换参数 = 未批准，必须重新 pending。
             # FR-013：Dry Run 没有真实写入可审批 —— 写工具被 mock，挂起只会挡住
             # 「计划中的调用」，让 Dry Run 失去意义。
             approval_policy=ToolApprovalPolicy(
                 write_authorized=bool(payload.write_authorized or payload.dry_run),
-                approved_call_ids={
-                    str(item.get("id") or "")
-                    for item in payload.approved_tool_calls
-                    if isinstance(item, dict)
-                },
+                approved_calls=_approved_call_digests(payload.approved_tool_calls),
                 dry_run=bool(payload.dry_run),
             ),
         )

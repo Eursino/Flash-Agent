@@ -19,10 +19,12 @@
 
    - ``privileged``（如内置 ``local_exec``）**每次工具调用都必须人工审批** ——
      既不因「通道关闭审批」直通，也不因「本任务已批准过一次」直通。放行的唯一条件是该
-     ``call_id`` 本身出现在 ``approved_call_ids`` 里（即「人真正看过并批准的那一次调用」）；
+     调用 **在内容上与** ``approved_calls`` 里记录的凭据一致（``call_id`` + 工具名 +
+     规范化参数指纹），即「人真正看过并批准的那一次调用」；
    - DryRun（``dry_run``，写被 mock）同样例外：没有真实副作用可审批。
 
-   旧实现用 ``approved_calls: bool`` 表达「人已批准」，那是**整个 run 的全局开关**：
+   旧实现用一个**布尔** ``approved_calls`` 表达「人已批准」（该名字如今改指「id → 内容指纹」
+   的凭据表），那是**整个 run 的全局开关**：
    一次批准之后，模型在同一次执行的后续轮次里继续发出的新 ``local_exec`` 调用
    （新的 ``call_id``）既不进审批队列也不留回执 —— 实测「1 次批准 → 命令真实执行 3 次」
    （审查报告 BLOCKER-1，P2）。现在收敛为 call_id 集合，审批粒度 = 每次工具调用。
@@ -30,14 +32,34 @@
 3. :func:`pending_tool_payload` 把待审批的工具调用固化成可持久化/可回执的结构，
    批准后由 Runner 按**原始 call_id 与参数**重放（结果才能回到同一段对话里）。
 
+**审批凭据绑定「那一次调用的内容」，而不是模型可控制的 ``call_id`` 字符串**（R2 MAJOR-N1）：
+
+- 凭据 = ``call_id → approval_digest(工具名, 规范化参数)``（:func:`approval_digest`）。
+  ``required_risk`` 只有 ``call_id`` 命中**且本次调用的内容指纹与之相同**时才放行；
+  ``call_id`` 相同但参数/工具名变了（典型：已批准的调用在执行前被拒，模型「重试」时复用
+  同一个 id 改正参数）→ **重新挂起待审批**，并记一条 WARN（``approved call_id reused
+  with different arguments``）。审批人看到的是新参数，实际执行的也只能是新参数。
+- **一次性消费**：:meth:`ToolApprovalPolicy.consume_approved` 在重放后把该 ``call_id``
+  的凭据标为已消费（Runner 在 ``_replay_approved_calls`` 里对每个重放调用做这件事）。
+  语义 = 「一张凭据只换一次执行尝试」：**无论这次执行成功、执行前失败（如 ``workdir``
+  非法，属于 ``NO_EFFECT_ERROR_CODES``，效果账本会把条目删掉允许重试）还是被工具拒绝，
+  凭据都已被消费**，模型后续再发同一个 ``call_id`` 一律重新挂起，必须再有人批准
+  （同参重放记 ``credential was consumed``，换参复用记 ``different arguments``，
+  两条 WARN 都可审计）。策略对象是**每请求新建**的，消费不跨请求：下一次批准会带来新凭据。
+
 关键词启发式仍保留，但只作为**无工具场景兜底**（见
 ``runtime/service.py::_channel_runner`` 与 ``runtime/channels/wecom.py`` 的文档）。
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
+import logging
 from collections.abc import Iterable, Mapping
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 RISK_READ_ONLY = "read_only"
 RISK_BUSINESS_WRITE = "business_write"
@@ -86,6 +108,38 @@ def risk_requires_approval(risk_level: str) -> bool:
     return normalize_risk_level(risk_level) in APPROVAL_REQUIRED_RISKS
 
 
+def _canonical_arguments(value: Any) -> Any:
+    """把工具参数归一成**可稳定序列化**的结构（嵌套 Mapping/序列递归处理）。
+
+    模型发出的参数是 JSON 值；非 JSON 值一律 ``str()`` 兜底，保证指纹永远算得出来
+    （算不出来就等于「无法校验内容」→ 只能靠调用方，绝不可接受）。
+    """
+    if isinstance(value, Mapping):
+        return {str(key): _canonical_arguments(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_canonical_arguments(item) for item in value]
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return str(value)
+
+
+def approval_digest(name: Any, arguments: Any) -> str:
+    """审批凭据的内容指纹：**工具名 + 规范化参数**（键序/空白无关）。
+
+    同一份参数无论键序怎么排、是否带空白，指纹都相同（``sort_keys`` + 紧凑分隔符）；
+    工具名或任一参数值变了 → 指纹必变。审批放行只认「指纹相同」，不认 ``call_id`` 字符串
+    （R2 MAJOR-N1：``call_id`` 由模型控制，可被复用换参）。
+    """
+    payload = {
+        "name": str(name or ""),
+        "arguments": _canonical_arguments(arguments if arguments is not None else {}),
+    }
+    canonical = json.dumps(
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def highest_risk(levels: Iterable[str]) -> str:
     """取一组风险级里最高的那个（空集合 → ``read_only``）。"""
     best = RISK_READ_ONLY
@@ -111,27 +165,41 @@ class ToolApprovalPolicy:
         *,
         write_authorized: bool = False,
         require_for: Iterable[str] = APPROVAL_REQUIRED_RISKS,
-        approved_call_ids: Iterable[str] = (),
+        approved_calls: Mapping[str, str] | None = None,
         dry_run: bool = False,
         privileged_always: bool = True,
     ) -> None:
         self.write_authorized = bool(write_authorized)
         self.require_for = frozenset(normalize_risk_level(item) for item in require_for)
         # BLOCKER-1：``privileged``（如 local_exec）**每次调用都要人批准**。
-        # 放行条件精确到 call_id —— 人批准的是「这一次工具调用」，不是整个 run。
-        # 于是同一次执行的后续轮次里模型新发出的 privileged 调用（新 call_id）会重新挂起
-        # 待审批；通道关闭 ``write_approval_required`` 也不能让它直通。
-        self.approved_call_ids = frozenset(
-            str(item) for item in approved_call_ids if str(item or "").strip()
-        )
+        # 放行条件精确到「那一次调用的内容」—— 人批准的是「这一次工具调用」，不是整个 run。
+        # MAJOR-N1：凭据 = ``call_id → approval_digest(name, arguments)``；只比 call_id
+        # 字符串会被模型「复用已批准的 id 换参数」绕过（已批准调用执行前失败时尤其容易）。
+        self.approved_calls: dict[str, str] = {
+            str(call_id): str(digest)
+            for call_id, digest in (approved_calls or {}).items()
+            if str(call_id or "").strip() and str(digest or "").strip()
+        }
+        #: 已被重放消费掉的凭据（一次性）。保留指纹只为审计可辨识
+        #: 「同参重放」与「换参复用」两种后续调用，二者都不再放行。
+        self.consumed_call_ids: set[str] = set()
         self.dry_run = bool(dry_run)
         self.privileged_always = bool(privileged_always)
 
-    def required_risk(self, spec: Any, *, call_id: str | None = None) -> str | None:
+    def required_risk(
+        self,
+        spec: Any,
+        *,
+        call_id: str | None = None,
+        name: Any = None,
+        arguments: Any = None,
+    ) -> str | None:
         """该工具调用是否必须在执行前挂起？返回需要审批的风险级，或 ``None``（直通）。
 
-        ``call_id`` 是本次工具调用的 id：``privileged`` 只有在这个 id 出现在
-        ``approved_call_ids`` 里时（人已批准过**这一次**调用）才直通。
+        ``privileged`` 只有在该 ``call_id`` 的**内容指纹**与 ``approved_calls`` 里记录的
+        一致、且凭据**尚未被消费**时才直通（人已批准过**这一条内容**，且只批准一次）。
+        ``call_id`` 命中但工具名/参数变了 → 记 WARN 并按「未批准」处理（重新挂起）；
+        凭据已被重放消费 → 同样重新挂起（并记 WARN，便于审计追查复用行为）。
         """
         level = tool_risk_level(spec)
         if level not in self.require_for:
@@ -139,19 +207,55 @@ class ToolApprovalPolicy:
         if level == RISK_PRIVILEGED and self.privileged_always:
             if self.dry_run:
                 return None
-            if call_id and str(call_id) in self.approved_call_ids:
-                return None
+            key = str(call_id or "")
+            digest = self.approved_calls.get(key) if key else None
+            if digest is not None:
+                current = approval_digest(name, arguments)
+                if digest != current:
+                    logger.warning(
+                        "approved call_id reused with different arguments: "
+                        "call_id=%s tool=%s approved_digest=%s current_digest=%s "
+                        "-> approval required again",
+                        key,
+                        name,
+                        digest[:12],
+                        current[:12],
+                    )
+                elif key in self.consumed_call_ids:
+                    logger.warning(
+                        "approved call_id reused after its approval credential was "
+                        "consumed: call_id=%s tool=%s -> approval required again",
+                        key,
+                        name,
+                    )
+                else:
+                    return None
             return level
         if self.write_authorized:
             return None
         return level
+
+    def consume_approved(self, call_id: str) -> bool:
+        """一次性消费该 ``call_id`` 的审批凭据（重放后调用，返回是否真的消费掉）。
+
+        语义见模块文档：一张凭据只换**一次执行尝试**。无论重放结果如何（成功 / 执行前
+        失败 / 被拒），凭据都不再有效 —— 模型后续再发同一个 ``call_id`` 必须重新审批。
+        指纹保留在 ``approved_calls`` 里（仅供审计区分「同参重放」与「换参复用」），
+        放行判定同时看 ``consumed_call_ids``。
+        """
+        key = str(call_id or "")
+        if not key or key not in self.approved_calls or key in self.consumed_call_ids:
+            return False
+        self.consumed_call_ids.add(key)
+        return True
 
     def describe(self) -> dict[str, Any]:
         return {
             "write_authorized": self.write_authorized,
             "require_for": sorted(self.require_for),
             "privileged_always": self.privileged_always,
-            "approved_call_ids": sorted(self.approved_call_ids),
+            "approved_call_ids": sorted(self.approved_calls),
+            "consumed_call_ids": sorted(self.consumed_call_ids),
             "dry_run": self.dry_run,
         }
 
@@ -198,6 +302,7 @@ __all__ = [
     "RISK_PRIVILEGED",
     "RISK_READ_ONLY",
     "ToolApprovalPolicy",
+    "approval_digest",
     "describe_risk",
     "highest_risk",
     "normalize_risk_level",
