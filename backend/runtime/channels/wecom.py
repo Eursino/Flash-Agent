@@ -306,6 +306,52 @@ class ApprovalStore:
         item["result"] = result
         self._persist()
 
+    def extend(
+        self,
+        approval_id: str,
+        *,
+        pending_tool_calls: list[dict[str, Any]],
+        approval_reason: str = "risk_level",
+    ) -> dict[str, Any]:
+        """把**新的**待审批调用并入同一条审批项并重新挂起（挂起续审，WC-006 多工具任务）。
+
+        批准一次后，任务后续又出现写工具调用时，绝不能把已经执行的部分报成 ``failed``
+        （用户看到的应是「还需再确认这一批」）。这里把新调用并入原审批项、清空上一轮决策
+        与领取权、状态回到 ``pending``，下一次批准从同一审批单继续执行。
+
+        重放幂等：调用按 ``(name, call_id)`` 去重合并；重复执行由 ``NonIdempotentWriteGuard``
+        的效果账本（``name:call_id``）兜底，已执行过的调用只回放结果、不会重复写。
+        """
+        item = self._items.get(approval_id)
+        if item is None:
+            raise KeyError(approval_id)
+        if item.get("executed"):
+            return item
+        existing = [dict(tool) for tool in (item.get("pending_tool_calls") or [])]
+        seen = {(tool.get("name"), tool.get("id")) for tool in existing}
+        for tool in pending_tool_calls:
+            key = (tool.get("name"), tool.get("id"))
+            if key in seen:
+                continue
+            seen.add(key)
+            existing.append(dict(tool))
+        item["pending_tool_calls"] = existing
+        item["risk_level"] = highest_risk(
+            str(tool.get("risk_level") or "") for tool in existing
+        ) if existing else ""
+        item["approval_reason"] = item.get("approval_reason") or approval_reason
+        # 重新挂起：等待下一个人工确认（清空上一轮决策/领取/失败标记）。
+        item["status"] = "pending"
+        item["decided_at"] = None
+        item["decided_by"] = None
+        item["claimed"] = False
+        item["claimed_at"] = None
+        item["failed"] = False
+        item["failed_at"] = None
+        item["failed_error"] = None
+        self._persist()
+        return item
+
     def claim(self, approval_id: str) -> bool:
         """原子领取执行权（同步字典操作，不跨 await）；只有第一个调用者返回 True。"""
         item = self._items.get(approval_id)
@@ -769,21 +815,27 @@ class WeComChannel:
             raise
         run = normalize_runner_result(result)
         if run.approval_required:
-            # 极端情况（批准后重放又遇到新的写工具）：如实失败并释放领取权，
-            # 绝不把「还没执行」记成 executed —— 用户可再次批准。
-            released = self.approvals.release(approval_id, error="approval_required_again")
-            notice = "本次批准后仍有新的待审批工具调用，未执行；请重新发起任务并审批。"
-            logger.warning(
-                "approval resume still requires approval approval=%s tools=%s",
-                approval_id, [tool.get("name") for tool in run.pending_tool_calls],
+            # 多工具任务（WC-006）：任务级审批已覆盖后续调用（重放执行 write_authorized），
+            # 但若执行中又出现**新的**待审批调用（更高风险级/新批次），必须**挂起续审**：
+            # 并入同一审批项并重新挂起，等下一次人工确认从同一审批单继续 ——
+            # 绝不把已执行的部分报成 failed（真实链路曾因此误报「执行失败」）。
+            extended = self.approvals.extend(
+                approval_id, pending_tool_calls=run.pending_tool_calls
+            )
+            notice = approval_notice(extended)
+            logger.info(
+                "approval resumed but requires another confirmation approval=%s "
+                "new_tools=%s pending_total=%d",
+                approval_id,
+                [tool.get("name") for tool in run.pending_tool_calls],
+                len(extended.get("pending_tool_calls") or []),
             )
             return {
-                "status": "failed",
+                "status": "pending_more",
                 "approval_id": approval_id,
-                "item": approval_payload(released),
+                "item": approval_payload(extended),
                 "reply": notice,
                 "segments": chunk_message(notice, max_chars=self.config.max_segment_chars),
-                "error": "APPROVAL_REQUIRED_AGAIN",
             }
         if not run.succeeded:
             # BUG-R3-001：Runtime 内部失败（Provider 500/超时/空回复…）旧实现只取

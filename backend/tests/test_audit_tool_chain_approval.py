@@ -581,6 +581,82 @@ async def test_write_authorized_run_matches_channel_approval_switch(services, mo
             assert len(mock_mcp.app.state.tickets) == 1
 
 
+# ---------------------------------------------------------------------------
+# 8. 多工具任务（WC-006，lead 真实链路发现）：批准一次 → 后续调用全部执行完成
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_multi_tool_task_approval_executes_all_calls(runtime_env):
+    """任务级审批覆盖后续工具调用：批准后整条任务跑完，不得以 failed 结束。
+
+    场景：complex 模式，模型连续两批请求 ``create_ticket``（业务写）。第一批挂起审批，
+    批准后 Runtime 以 write_authorized 重放执行；第二批**不得**再挂起、也不得把任务
+    报成 failed —— 两次调用都真实执行，最终正常作答。
+    """
+    mock_llm.app.state.scenario_override = "tool_multi"
+    mock_llm.app.state.tool_override = "create_ticket"
+    app = runtime_env["build"](
+        max_tool_rounds=4, max_model_calls=6,
+        # 通道执行模式取生效配置：多工具任务需要 complex
+    )
+    # 覆盖为 complex 模式（build 里的 runner 段是 fast_tool）
+    runtime_env["store"].apply_config(
+        version_id="v-aud-multi", version_no=2, sha256="aud2", change_class="component_restart",
+        body={
+            **runtime_config(
+                wecom_ws=runtime_env["server"].ws_url,
+                llm_url=SERVICES_URLS["llm"],
+                max_tool_rounds=4,
+                max_model_calls=6,
+            ),
+            "runner": {
+                "engine": "flash", "mode": "complex", "max_model_calls": 6,
+                "max_tool_rounds": 4, "max_recovery_calls": 0, "max_visible_tools": 16,
+            },
+        },
+    )
+    server = runtime_env["server"]
+
+    async def body(manager):  # noqa: ANN001
+        replies = await send_inbound(server, "把两批数据都同步过去", msg_id="multi-1")
+        approval_id = APPROVAL_ID_RE.search(joined(replies)).group(1)
+        assert mcp_calls() == [], "审批前不得执行任何工具"
+
+        first = await manager.approve(
+            "wecom-main", approval_id=approval_id, approved=True, decided_by="admin",
+        )
+        assert first["ok"] is True, first
+        status = first["result"]["status"]
+        # 任务级审批：要么一次跑完（executed），要么如实挂起续审（pending_more）——
+        # 绝不能是 failed。
+        assert status in {"executed", "pending_more"}, first["result"]
+        assert status != "failed"
+
+        if status == "pending_more":
+            # 挂起续审语义：同一审批单继续，第二次批准把余下调用执行完
+            second = await manager.approve(
+                "wecom-main", approval_id=approval_id, approved=True, decided_by="admin",
+            )
+            assert second["result"]["status"] == "executed", second["result"]
+
+        # 两批业务写都真实执行（效果级：MCP 调用计数与工单账本）
+        diagnostics = {
+            "calls": mcp_call_names(),
+            "llm": [
+                {"scenario": r["scenario"], "tools": [
+                    t["function"]["name"] for t in (r["body"].get("tools") or [])
+                ], "tools_count": len(r["body"].get("tools") or []),
+                 "roles": [m.get("role") for m in r["body"].get("messages") or []]}
+                for r in llm_requests()
+            ],
+        }
+        assert mcp_call_names() == ["create_ticket", "create_ticket"], diagnostics
+        assert len(mock_mcp.app.state.tickets) == 2, mock_mcp.app.state.tickets
+        item = manager.approvals("wecom-main")["items"][0]
+        assert item["executed"] is True and item["status"] == "executed"
+
+    await run_runtime(app, body)
+
+
 def _inbound(text: str, *, msg_id: str):
     from runtime.channels.wecom import InboundMessage
 

@@ -33,6 +33,7 @@ TOOL_ANSWER = os.environ.get("MOCK_LLM_TOOL_ANSWER", "根据工具结果：共�
 SCENARIOS = (
     "text",
     "tool",
+    "tool_multi",
     "always_tool",
     "rogue_tool",
     "empty",
@@ -257,6 +258,12 @@ async def chat_completions(
         wants_tool = not any(m.get("role") == "tool" for m in body.get("messages") or [])
     if scenario == "always_tool":
         wants_tool = True
+    if scenario == "tool_multi":
+        # 多工具任务（WC-006）：连续请求两次工具（每次一批），第三次才作答。
+        tool_seen = sum(
+            1 for m in body.get("messages") or [] if m.get("role") == "tool"
+        )
+        wants_tool = tool_seen < 2
 
     if wants_tool:
         tool_call = _build_tool_call(body)

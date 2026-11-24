@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import os
 from contextlib import asynccontextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -24,6 +24,9 @@ from runtime.approvals import (
     highest_risk,
     normalize_risk_level,
 )
+from runtime.comparison import Comparison, ComparisonError, compare_engines
+from runtime.dry_run import DRY_RUN_FLAG, DryRunToolExecutor, summarize_tool_results
+
 from runtime.channel_tools import build_channel_tool_payloads
 from runtime.channels.manager import ChannelManager
 from runtime.channels.runner_result import ChannelRunContext, ChannelRunResult
@@ -115,6 +118,21 @@ class ExecuteRequest(BaseModel):
     #: 本次执行是否已获写授权（批准后重放 / 通道关闭审批）：True 时写工具直通执行，
     #: 且 MCP 请求带 ``X-MCP-Write-Approval``（MCP 侧第二层防线）。
     write_authorized: bool = False
+    #: FR-013 Dry Run：写工具以 mock 替代（不出网、无副作用、不进效果账本），
+    #: 只读工具照常真实执行；结果 metadata 标记 ``dry_run`` 与实测计数。
+    dry_run: bool = False
+
+
+class CompareRequest(ExecuteRequest):
+    """FR-013 对比执行：同一任务分别用 flash / native 跑一遍。
+
+    ``dry_run`` 默认 **True**：对比要跑两次，真实写会被业务系统执行两次（效果账本按
+    call id 记账，两次模型的 call id 不同就当两次新写）。要真实写必须显式
+    ``dry_run=false`` 且同时给 ``write_enabled``/``write_authorized``，风险自负。
+    """
+
+    dry_run: bool = True
+    engines: list[str] = Field(default_factory=lambda: ["flash", "native"], max_length=2)
 
 
 class ContextFitRequest(BaseModel):
@@ -427,7 +445,54 @@ def create_app(
         finally:
             app.state.inflight -= 1
 
-    async def _execute(payload: ExecuteRequest) -> dict[str, Any]:
+    @app.post("/v1/compare")
+    async def compare(
+        payload: CompareRequest,
+        x_runtime_token: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        """FR-013：同一任务分别用 flash / native 跑一遍，返回可比较的实际计数与延迟。
+
+        - 同一份工具面/Provider/效果账本（``_prepare`` 共用），比的是**引擎**而不是配置；
+        - ``allow_fallback=False``：native 不可用就如实降级（``degraded`` 里给原因），
+          绝不拿 flash 的成绩冒充 native；
+        - 默认 ``dry_run=true``：写工具 mock、只读工具真实执行，避免同任务两次真实写；
+        - 受内部令牌保护，且 Runtime 排空期拒绝新任务（与 ``/v1/execute`` 同口径）。
+        """
+        _require_internal_token(x_runtime_token)
+        if app.state.draining:
+            raise HTTPException(status_code=503, detail="runtime 正在排空，不接收新任务")
+        app.state.inflight += 1
+        try:
+            try:
+                comparison = await _compare(payload)
+            except ComparisonError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        finally:
+            app.state.inflight -= 1
+        return comparison.summary()
+
+    @dataclass
+    class _ExecutionEnv:
+        """一次执行所需的全部运行期对象（``/v1/execute`` 与 ``/v1/compare`` 共用）。
+
+        抽出来的原因（FR-013）：对比执行必须用**同一份** provider / 工具执行器 /
+        工具 Schema / 效果账本，否则「flash vs native」比的是两套不同的工具面，结论
+        没有意义；两处各写一遍也必然漂移。
+        """
+
+        provider: Any
+        factory: RunnerFactory
+        run_request: RunRequest
+        mcp_client: Any
+        context_stats: dict[str, Any]
+        dry_run: bool
+
+        async def aclose(self) -> None:
+            await self.provider.aclose()
+            if self.mcp_client is not None:
+                await self.mcp_client.aclose()
+
+    async def _prepare(payload: ExecuteRequest) -> _ExecutionEnv:
         config = runtime_store.effective_config() or {}
         provider_conf = config.get("provider") or {}
         # Provider 的实际端点/模型与 system_prompt 里的自述行同源（换模型只改配置）。
@@ -498,15 +563,18 @@ def create_app(
         # 任何工具调用都只能拿到 TOOL_NOT_FOUND）；M-02：allowed 的 None/[] 严格区分。
         # AUD-001：``write_approval=True`` 只在「本次执行已获写授权」时下发 —— MCP 侧的
         # 写审批头是第二层防线，未批准的执行即使闸门失效也不会产生副作用。
+        # FR-013：Dry Run 绝不下发写审批头（否则 MCP 侧会真的执行写）。
         mcp_client, mcp_executor, discovered, write_names = await build_mcp_executor(
             mcp_url=resolve_mcp_url(),
             timeout_seconds=payload.timeout_seconds,
             requested_tools={spec.name for spec in specs} or None,
-            write_approval=payload.write_authorized,
+            write_approval=bool(payload.write_authorized and not payload.dry_run),
         )
         # 写工具是否允许进入 Schema/执行器：环境开关（运维显式授权）或调用方声明
         # （通道自带审批状态机）。两者都没有 → 写工具既不下发也不允许执行。
-        write_enabled = write_tools_allowed() or payload.write_enabled
+        # Dry Run 例外：写工具要进 Schema 才能让模型「计划写入」被看见，但执行端
+        # 会由 DryRunToolExecutor 拦成 mock（不出网、无副作用）。
+        write_enabled = write_tools_allowed() or payload.write_enabled or payload.dry_run
         if mcp_executor is not None and not write_enabled:
             write_names = set()
             mcp_write_names = {spec.name for spec in discovered if not spec.read_only}
@@ -532,57 +600,73 @@ def create_app(
         tool_executor = build_tool_executor(
             mcp_executor=mcp_executor,
             extra_executors=[builtin_executor] if builtin_executor is not None else [],
-            write_tools=write_names,
+            # Dry Run：写工具没有真实副作用可记，不进效果账本（由 mock 层拦截）
+            write_tools=() if payload.dry_run else write_names,
             state_dir=runtime_store.root,
             effect_timeout_seconds=payload.timeout_seconds,
         )
+        if payload.dry_run:
+            tool_executor = DryRunToolExecutor(tool_executor, write_tools=write_names)
+        factory = RunnerFactory(
+            provider=provider,
+            tool_executor=tool_executor,
+            selector=ToolSelector(
+                read_only_only=not write_enabled,
+                denied=resolve_denied_tools(config),
+                authorized=resolve_authorized_tools(config),
+                # UI-12：可见工具上限来自配置（0 = 不向模型暴露工具），不再硬编码 16。
+                max_tools=visible_tools_limit(runner_conf),
+            ),
+            engine=runner_conf.get("engine") or os.environ.get("FA_RUNNER_MODE", "flash"),
+            # AUD-001/003：风险级驱动审批（业务写/高危工具执行前挂起）。
+            # 已获写授权（批准后重放 / 通道关闭审批）时直通。
+            # FR-013：Dry Run 没有真实写入可审批 —— 写工具被 mock，挂起只会挡住
+            # 「计划中的调用」，让 Dry Run 失去意义。
+            approval_policy=ToolApprovalPolicy(
+                write_authorized=bool(payload.write_authorized or payload.dry_run)
+            ),
+        )
+        run_request = RunRequest(
+            messages=fitted.messages,
+            mode=payload.mode,
+            tool_specs=specs,
+            max_model_calls=payload.max_model_calls
+            or runner_conf.get("max_model_calls"),
+            max_tool_rounds=payload.max_tool_rounds or runner_conf.get("max_tool_rounds"),
+            max_recovery_calls=runner_conf.get("max_recovery_calls", 0),
+            temperature=float(provider_conf.get("temperature", 0.2)),
+            max_tokens=int(provider_conf.get("max_tokens", 1024)),
+            session_key=payload.session_key,
+            timeout_seconds=payload.timeout_seconds,
+            approved_tool_calls=list(payload.approved_tool_calls),
+            write_authorized=bool(payload.write_authorized or payload.dry_run),
+        )
+        return _ExecutionEnv(
+            provider=provider,
+            factory=factory,
+            run_request=run_request,
+            mcp_client=mcp_client,
+            context_stats=dict(fitted.stats),
+            dry_run=bool(payload.dry_run),
+        )
+
+    async def _execute(payload: ExecuteRequest) -> dict[str, Any]:
+        env = await _prepare(payload)
         try:
-            factory = RunnerFactory(
-                provider=provider,
-                tool_executor=tool_executor,
-                selector=ToolSelector(
-                    read_only_only=not write_enabled,
-                    denied=resolve_denied_tools(config),
-                    authorized=resolve_authorized_tools(config),
-                    # UI-12：可见工具上限来自配置（0 = 不向模型暴露工具），不再硬编码 16。
-                    max_tools=visible_tools_limit(runner_conf),
-                ),
-                engine=runner_conf.get("engine") or os.environ.get("FA_RUNNER_MODE", "flash"),
-                # AUD-001/003：风险级驱动审批（业务写/高危工具执行前挂起）。
-                # 已获写授权（批准后重放 / 通道关闭审批）时直通。
-                approval_policy=ToolApprovalPolicy(
-                    write_authorized=payload.write_authorized
-                ),
-            )
-            try:
-                result = await factory.run(
-                    RunRequest(
-                        messages=fitted.messages,
-                        mode=payload.mode,
-                        tool_specs=specs,
-                        max_model_calls=payload.max_model_calls
-                        or runner_conf.get("max_model_calls"),
-                        max_tool_rounds=payload.max_tool_rounds or runner_conf.get("max_tool_rounds"),
-                        max_recovery_calls=runner_conf.get("max_recovery_calls", 0),
-                        temperature=float(provider_conf.get("temperature", 0.2)),
-                        max_tokens=int(provider_conf.get("max_tokens", 1024)),
-                        session_key=payload.session_key,
-                        timeout_seconds=payload.timeout_seconds,
-                        approved_tool_calls=list(payload.approved_tool_calls),
-                        write_authorized=bool(payload.write_authorized),
-                    )
-                )
-            except Exception:
-                # N-11：运行期异常（端点不可达/鉴权失败等）也计入健康信号，
-                # 连续失败达阈值即把当前 applied 版本标记为异常并回退 last_good。
-                runtime_store.note_execution_result(success=False)
-                raise
+            result = await env.factory.run(env.run_request)
+        except Exception:
+            # N-11：运行期异常（端点不可达/鉴权失败等）也计入健康信号，
+            # 连续失败达阈值即把当前 applied 版本标记为异常并回退 last_good。
+            runtime_store.note_execution_result(success=False)
+            raise
         finally:
-            await provider.aclose()
-            if mcp_client is not None:
-                await mcp_client.aclose()
-        result.metadata["context"] = fitted.stats
-        result.metadata["vendor_adaptation"] = provider.last_adaptation
+            await env.aclose()
+        result.metadata["context"] = env.context_stats
+        result.metadata["vendor_adaptation"] = env.provider.last_adaptation
+        if env.dry_run:
+            # FR-013/G-16：Dry Run 必须在执行记录里可辨，否则会被当成一次真实执行。
+            result.metadata[DRY_RUN_FLAG] = True
+            result.metadata["dry_run_summary"] = summarize_tool_results(result.tool_results)
         trace = result.trace
         runtime_store.record_execution(
             model_calls=trace.model_calls,
@@ -592,6 +676,7 @@ def create_app(
             total_ms=trace.total_ms,
             success=result.succeeded,
             recovery_calls=trace.recovery_calls,
+            dry_run=env.dry_run,
         )
         # N-11：把执行结果作为显式健康信号（成功清零、连续失败标记 unhealthy）。
         unhealthy_code = runtime_store.note_execution_result(success=result.succeeded)
@@ -615,6 +700,19 @@ def create_app(
                 ],
             )
         return result.as_dict()
+
+    async def _compare(payload: CompareRequest) -> Comparison:
+        """对比执行：同一份执行环境，逐引擎各跑一次（FR-013）。"""
+        env = await _prepare(payload)
+        try:
+            return await compare_engines(
+                env.factory,
+                env.run_request,
+                engines=payload.engines,
+                dry_run=env.dry_run,
+            )
+        finally:
+            await env.aclose()
 
     # DEF-008：入站消息 → FlashRunner → 纯文本回复（Session 按 channel|user|chat 隔离）。
     # BUG-R3-001：返回值改成结构化结果 —— 旧实现只取 ``final_content`` 并丢弃
@@ -642,16 +740,20 @@ def create_app(
            但写意图仍需要一个人类确认闸门。这一分支在回执里以
            ``approval_reason="keyword_fallback"`` 如实标注。
         """
+        config = runtime_store.effective_config() or {}
+        # 执行模式取生效配置（多工具任务需要 complex；缺省仍是通道低延迟的 fast_tool）。
+        runner_conf = config.get("runner") or {}
+        try:
+            channel_mode = ExecutionMode(str(runner_conf.get("mode") or "fast_tool"))
+        except ValueError:
+            channel_mode = ExecutionMode.FAST_TOOL
         context = context or ChannelRunContext()
         write_approval_required = bool(context.write_approval_required)
         approved_calls = [dict(item) for item in (context.approved_tool_calls or [])]
         tool_payloads: list[dict[str, Any]] = []
-        if not approved_calls:
-            # 已批准的重放只需要执行那批调用，不再重新发现工具（少一次 MCP 往返，
-            # 也避免批准后工具目录变化导致「批准的东西消失了」）。
-            tool_payloads = await build_channel_tool_payloads(
-                runtime_store.effective_config() or {}
-            )
+        # 重放（已批准）时同样要下发工具 Schema：多工具任务在批准后还要继续调用工具，
+        # 否则模型第二轮无工具可用 → 任务只完成第一批（WC-006 多工具任务的真实坑）。
+        tool_payloads = await build_channel_tool_payloads(config)
         if (
             not tool_payloads
             and not approved_calls
@@ -672,7 +774,7 @@ def create_app(
             )
         request = ExecuteRequest(
             messages=[{"role": "user", "content": text}],
-            mode=ExecutionMode.FAST_TOOL,
+            mode=channel_mode,
             session_key=session_key,
             system_prompt=runtime_store.channel_system_prompt() or None,
             tools=tool_payloads,
@@ -685,7 +787,9 @@ def create_app(
         try:
             result = await _execute(request)
         except Exception as exc:  # noqa: BLE001 - 通道侧必须给出可读失败，不吞异常细节
-            logger.warning("channel runner failed error=%s", type(exc).__name__)
+            logger.warning(
+                "channel runner failed error=%s", type(exc).__name__, exc_info=True
+            )
             return ChannelRunResult(
                 succeeded=False,
                 error=f"{type(exc).__name__}",

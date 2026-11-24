@@ -2,17 +2,82 @@
 ........................................................................ [ 18%]
 ........................................................................ [ 27%]
 ........................................................................ [ 36%]
-........................................s............................... [ 46%]
-........................................................................ [ 55%]
-........................................................................ [ 64%]
-........................................................................ [ 73%]
-........................................................................ [ 82%]
-........................................................................ [ 92%]
-.............................................................            [100%]
+................................................s....................... [ 45%]
+........................................................................ [ 54%]
+.........FF............................................................. [ 63%]
+........................................................................ [ 72%]
+........................................................................ [ 81%]
+........................................................................ [ 90%]
+........................................................................ [ 99%]
+.                                                                        [100%]
+=================================== FAILURES ===================================
+_ test_contract_matches_live_app_spec[/opt/data/projects/flash-agent/backend/flash-agent-backend/docs/contracts/openapi.json] _
+
+contract = PosixPath('/opt/data/projects/flash-agent/backend/flash-agent-backend/docs/contracts/openapi.json')
+
+    @pytest.mark.parametrize("contract", CONTRACT_PATHS, ids=lambda p: str(p))
+    def test_contract_matches_live_app_spec(contract: Path) -> None:
+        if not contract.exists():
+            pytest.skip(f"{contract} 不存在（仅本仓库内副本必测）")
+        spec = _app_spec()
+        exported = json.loads(contract.read_text(encoding="utf-8"))
+    
+        live_paths = set(spec.get("paths", {}))
+        exported_paths = set(exported.get("paths", {}))
+>       assert live_paths == exported_paths, (
+            f"{contract} 与 app spec 的 paths 不一致："
+            f"仅契约有={sorted(exported_paths - live_paths)} "
+            f"仅 app 有={sorted(live_paths - exported_paths)}；"
+            f"改了路由请重跑 scripts/export_openapi.py"
+        )
+E       AssertionError: /opt/data/projects/flash-agent/backend/flash-agent-backend/docs/contracts/openapi.json 与 app spec 的 paths 不一致：仅契约有=[] 仅 app 有=['/api/v1/runtimes/{runtime_id}/tests/export', '/api/v1/test-cases', '/api/v1/test-cases/{case_id}', '/api/v1/tests/{test_id}/export']；改了路由请重跑 scripts/export_openapi.py
+E       assert {'/api/v1/aud...backups', ...} == {'/api/v1/aud...backups', ...}
+E         
+E         Extra items in the left set:
+E         '/api/v1/test-cases/{case_id}'
+E         '/api/v1/test-cases'
+E         '/api/v1/tests/{test_id}/export'
+E         '/api/v1/runtimes/{runtime_id}/tests/export'
+E         Use -v to get more diff
+
+tests/test_openapi_contract_sync.py:45: AssertionError
+_ test_contract_matches_live_app_spec[/opt/data/projects/flash-agent/docs/contracts/openapi.json] _
+
+contract = PosixPath('/opt/data/projects/flash-agent/docs/contracts/openapi.json')
+
+    @pytest.mark.parametrize("contract", CONTRACT_PATHS, ids=lambda p: str(p))
+    def test_contract_matches_live_app_spec(contract: Path) -> None:
+        if not contract.exists():
+            pytest.skip(f"{contract} 不存在（仅本仓库内副本必测）")
+        spec = _app_spec()
+        exported = json.loads(contract.read_text(encoding="utf-8"))
+    
+        live_paths = set(spec.get("paths", {}))
+        exported_paths = set(exported.get("paths", {}))
+>       assert live_paths == exported_paths, (
+            f"{contract} 与 app spec 的 paths 不一致："
+            f"仅契约有={sorted(exported_paths - live_paths)} "
+            f"仅 app 有={sorted(live_paths - exported_paths)}；"
+            f"改了路由请重跑 scripts/export_openapi.py"
+        )
+E       AssertionError: /opt/data/projects/flash-agent/docs/contracts/openapi.json 与 app spec 的 paths 不一致：仅契约有=[] 仅 app 有=['/api/v1/runtimes/{runtime_id}/tests/export', '/api/v1/test-cases', '/api/v1/test-cases/{case_id}', '/api/v1/tests/{test_id}/export']；改了路由请重跑 scripts/export_openapi.py
+E       assert {'/api/v1/aud...backups', ...} == {'/api/v1/aud...backups', ...}
+E         
+E         Extra items in the left set:
+E         '/api/v1/test-cases/{case_id}'
+E         '/api/v1/test-cases'
+E         '/api/v1/tests/{test_id}/export'
+E         '/api/v1/runtimes/{runtime_id}/tests/export'
+E         Use -v to get more diff
+
+tests/test_openapi_contract_sync.py:45: AssertionError
 =============================== warnings summary ===============================
 .venv/lib/python3.13/site-packages/fastapi/testclient.py:1
   /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
     from starlette.testclient import TestClient as TestClient  # noqa
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-780 passed, 1 skipped, 1 warning in 452.97s (0:07:32)
+=========================== short test summary info ============================
+FAILED tests/test_openapi_contract_sync.py::test_contract_matches_live_app_spec[/opt/data/projects/flash-agent/backend/flash-agent-backend/docs/contracts/openapi.json]
+FAILED tests/test_openapi_contract_sync.py::test_contract_matches_live_app_spec[/opt/data/projects/flash-agent/docs/contracts/openapi.json]
+2 failed, 790 passed, 1 skipped, 1 warning in 336.71s (0:05:36)

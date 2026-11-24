@@ -600,7 +600,7 @@ class ChannelManager:
             approval_id, approved=approved, decided_by=decided_by
         )
         status = str(result.get("status") or "")
-        if status in {"executed", "failed", "rejected"}:
+        if status in {"executed", "failed", "rejected", "pending_more"}:
             # BUG-R3-001：失败时也必须把**如实的故障提示**投递给用户。旧实现只投递
             # executed 的空回复，被 send() 拒为 MESSAGE_TEXT_REQUIRED —— 用户既没拿到
             # 结果也没拿到任何说明。失败时 reply 是 Runtime 的 user_message（如
@@ -625,7 +625,8 @@ class ChannelManager:
                 self.store, before, status=status, reply=str(result.get("reply") or "")
             )
             result["session_journal"] = journal
-        ok = status in {"executed", "rejected", "already_executed", "already_decided", "in_progress"}
+        ok = status in {"executed", "rejected", "already_executed", "already_decided", "in_progress",
+                        "pending_more"}
         response: dict[str, Any] = {"ok": ok, "result": result}
         if not ok:
             # 失败必须带可判定的错误码，Console 才能映射 404/503/502，而不是笼统报错。

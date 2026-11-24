@@ -90,10 +90,27 @@
   - 写类内置工具自动进入非幂等效果账本（`write_names`），并且 `write_enabled=False`
     时同样不下发（fail-closed）。
 - `runtime/tool_runtime.py`：`CompositeToolExecutor` + `build_tool_executor(extra_executors=...)`
-  —— 新增内置工具**不需要**改 Runner / `/v1/execute`；`_execute` 已把注册表合并进
+  —— 新增内置工具**不需要**改 Runner 或 `/v1/execute`；`_execute` 已把注册表合并进
   Schema 与执行链（当前注册表为空 → 行为不变）。
 
-### 2.6 测试设施
+### 2.6 多工具任务审批语义（WC-006，lead 真机实测发现）
+
+真机现象：批准一个工具调用后执行以 `failed` 结束 —— 「本次批准后仍有新的待审批工具调用」。
+多工具任务必须要么**任务级审批覆盖后续调用**，要么**挂起续审**，绝不能 failed：
+
+1. **任务级审批覆盖后续调用（主语义）**：审批通过后的重放执行 `write_authorized=True`
+   （`ChannelRunContext.approved=True`），本次任务后续的工具调用直接执行、不再重复挂起。
+2. **挂起续审（兜底）**：若执行中仍出现新的待审批调用，`ApprovalStore.extend()` 把新调用
+   **并入同一审批单**并重新置为 `pending`（清空上一轮决策/领取/失败标记），返回
+   `status="pending_more"` + 续审回执（`manager.approve` 视为 ok 并投递回执）；
+   下一次批准从同一审批单继续执行。重放幂等由 `(name, call_id)` 去重 +
+   `NonIdempotentWriteGuard` 效果账本保证（已执行过的调用只回放结果）。
+3. **重放也要下发工具 Schema**：`_channel_runner` 在重放路径同样发现工具目录 —— 否则
+   模型第二轮无工具可用，多工具任务只会完成第一批（真机只建 1 张工单的根因）。
+4. **执行模式取生效配置**：通道此前硬编码 `fast_tool`（一轮工具批次），多工具任务因此
+   永远做不完；现在读 `runner.mode`（缺省仍 `fast_tool`），`complex` 任务可用多批次。
+
+### 2.7 测试设施
 
 - `mocks/mock_llm.py`：新增 `POST /__mock/tool/{name}`（强制下一次工具调用请求指定工具），
   默认挑选策略（优先只读）不变。
@@ -119,15 +136,22 @@
 | `test_mcp_risk_levels_are_consumed_by_runtime` | `list_tools` 风险级 = read_only/business_write；`ToolApprovalPolicy` 按级放行/挂起；缺字段 fail-closed |
 | `test_write_authorized_run_matches_channel_approval_switch` | 真实 `POST /v1/execute`：未授权 → 挂起且 MCP 0 调用；`write_authorized` → MCP 真实调用 + 落库 |
 | `test_builtin_privileged_tool_uses_same_approval_gate` | 内置 `local_exec`（privileged）→ 挂起（审批前**无本地副作用**）→ 批准 → 真实写文件、结果回填模型 |
+| `test_multi_tool_task_approval_executes_all_calls` | 多工具任务（complex，两批 create_ticket）：**一次批准后两批全部执行**（mock-mcp calls ×2、工单账本 ×2、审批 `executed`），**不得 failed**；若出现新待审批调用则 `pending_more` 续审 |
 
 本地运行：`.venv/bin/python -m pytest tests/test_audit_tool_chain_approval.py -q`
-→ **11 passed**（日志 `docs/evidence/aud_tool_chain_approval/targeted_tests.log`）。
+→ **12 passed**（日志 `docs/evidence/aud_tool_chain_approval/targeted_tests.log`）。
 
 ### 全量回归
 
 `.venv/bin/python -m pytest -o addopts="" -q`
-→ **780 passed, 1 skipped, 0 failed**（日志
-`docs/evidence/aud_tool_chain_approval/full_pytest.log`，452.97s）。
+→ **790 passed, 1 skipped, 2 failed**（日志
+`docs/evidence/aud_tool_chain_approval/full_pytest.log`，336.71s）。
+
+2 条失败均是 `tests/test_openapi_contract_sync.py`（Console 契约未重导）：差异为
+`/api/v1/test-cases`、`/api/v1/tests/{test_id}/export`、`/api/v1/runtimes/{runtime_id}/tests/export`
+三条 **Console 路由属于并行卡**（工作目录里 `console/api/routes/*` 仍有该卡的未提交改动），
+与本卡（Runtime/通道侧，未新增路由）无关；本卡未改动 `docs/contracts/openapi.json`。
+修复方式是并行卡（或交接卡）重跑 `scripts/export_openapi.py`。
 
 补记（并行卡交互，已在本卡收尾时闭环）：收尾过程中并行卡（AUD-007 审批终态回执入会话）
 的 in-flight 版本曾让 `tests/test_bug_r3_001_provider_failure.py` 的
