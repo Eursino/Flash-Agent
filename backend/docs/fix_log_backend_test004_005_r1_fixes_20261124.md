@@ -182,6 +182,13 @@ PROBE read_only_export: status=200 write_warnings=[]      # deps 的 C-02 护栏
 PYTHONPATH=$PWD /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/bin/python \
   -m pytest -o addopts="" --junitxml=/tmp/mine_junit.xml
 # → 896 passed / 16 failed / 1 skipped in 415.80s
+
+# 终态 @ b99dcea（再跑一次，含 blocked_tools 上限硬化提交）
+# → 895 passed / 17 failed / 1 skipped in 552.68s
+#   多出的那 1 条是 test_openapi_contract_sync[项目级副本
+#   /opt/data/projects/flash-agent/docs/contracts/openapi.json]：该文件 09:37 被**并行卡**
+#   改写（407374B vs 仓库副本 383508B，md5 不同），本卡未改该文件；仓库内副本（同一测试的
+#   另一个参数）通过（日志 `.F`：前者 pass、后者 fail）。
 ```
 
 16 条失败**全部**在父提交 `09b7260`（本卡改动之前）以**同一集合**复现（已 diff 比对
