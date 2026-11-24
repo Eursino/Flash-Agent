@@ -157,9 +157,19 @@ frontend/flash-agent-frontend/docs/deployment/05_runtime.md: OK
   无需重导出（paths 未变）。
 - **已存在的 Runtime 容器必须重建才带 Label**：`docker compose --profile full up -d --force-recreate runtime`
   （`restart` 不更新创建期 Label）。部署指南 04 §5.1 已写明。
-- 人类启用容器操作的完整前置条件现在是两条，缺任一都仍会 fail-closed（预期行为，不是 bug）：
+- 人类启用容器操作的完整前置条件现在是三条，缺任一都仍会 fail-closed / 失败（预期行为，不是 bug）：
   1. `FA_NODE_DOCKER_API`（TLS，非 `docker.sock`）；
-  2. Runtime 容器带三个归属 Label，且 `runtime_id` 等于 Console 注册 id（`FA_RUNTIME_ID` 同值）。
+  2. Runtime 容器带三个归属 Label，且 `runtime_id` 等于 Console 注册 id（`FA_RUNTIME_ID` 同值）；
+  3. **Node 的 `FA_NODE_RUNTIME_CONTAINER` 必须等于 Runtime 容器的实际名字**（Node 按精确名
+     `GET /containers/{name}/json` 查找，Docker 无前缀回退；compose v2 不写 `container_name` 时
+     默认叫 `<project>-<service>-1`）。自查：
+     ```bash
+     docker compose --profile full ps        # 看 runtime 的 NAMES 列
+     docker inspect <node 的目标名> --format '{{.Name}}'   # 名字对得上才有输出
+     ```
+     compose 路径已由 `deploy/docker-compose.yml` 的 `container_name: flash-agent-runtime` 固定
+     （容器名缺陷修复见 `fix_log_backend_compose_runtime_container_name_20261124.md` / 卡
+     `t_a1acf44c`）。
 - 回滚：`git revert` 本次 commit 即可；compose 旧行为是「无 Label → 归属校验必拒」，回滚即回到不可用状态。
 
 ## 5. 变更文件
