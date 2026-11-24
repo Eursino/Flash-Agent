@@ -18,8 +18,20 @@ from typing import Any
 from fastapi import FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from runtime.approvals import (
+    ToolApprovalPolicy,
+    describe_risk,
+    highest_risk,
+    normalize_risk_level,
+)
+from runtime.channel_tools import build_channel_tool_payloads
 from runtime.channels.manager import ChannelManager
-from runtime.channels.runner_result import ChannelRunResult
+from runtime.channels.runner_result import ChannelRunContext, ChannelRunResult
+from runtime.channels.wecom import is_write_task
+from runtime.local_tools import (
+    registered_executor,
+    registered_tool_specs,
+)
 from runtime.config_store import RuntimeStateStore, resolve_provider_identity
 from runtime.context_budget import (
     ContextBudget,
@@ -92,6 +104,17 @@ class ExecuteRequest(BaseModel):
     # 人类指令 t_e8b3677c 第 3 点：通道对话注入的 system_prompt（Profile 拼装结果 +
     # 模型自述行）。上限与 Profile 拼装上限同值（``PROFILE_PROMPT_MAX_CHARS``）。
     system_prompt: str | None = Field(default=None, max_length=65536)
+    # --- 工具链与风险级审批（AUD-001/002/003） ---
+    #: 人已批准的待审批工具调用（通道审批通过后的重放）。Runtime 按原 call_id/参数
+    #: **真实执行**并把结果回填给模型，AUD-001 的「批准 = 有副作用」由此闭合。
+    approved_tool_calls: list[dict[str, Any]] = Field(default_factory=list, max_length=16)
+    #: 写工具是否可进入 Schema/执行器。默认 False（直接 API 调用保持 fail-closed，
+    #: 写工具照旧被剔除）；通道因自带审批状态机而置 True —— 开启≠免审批，
+    #: 风险级闸门仍会在执行前挂起（见 ``write_authorized``）。
+    write_enabled: bool = False
+    #: 本次执行是否已获写授权（批准后重放 / 通道关闭审批）：True 时写工具直通执行，
+    #: 且 MCP 请求带 ``X-MCP-Write-Approval``（MCP 侧第二层防线）。
+    write_authorized: bool = False
 
 
 class ContextFitRequest(BaseModel):
@@ -432,10 +455,19 @@ def create_app(
                 description=item.get("description", ""),
                 parameters=item.get("parameters") or {"type": "object", "properties": {}},
                 read_only=bool(item.get("read_only", True)),
+                risk_level=normalize_risk_level(
+                    item.get("risk_level"), read_only=bool(item.get("read_only", True))
+                ),
             )
             for item in payload.tools
             if item.get("name")
         ]
+        # 内置本地工具（扩展点，当前为空）：与 MCP 工具共用同一套风险级审批闸门。
+        # 下一批的 ``local_exec``（privileged）注册后即自动进入 Schema + 审批流程。
+        builtin_specs = registered_tool_specs()
+        if builtin_specs:
+            known = {spec.name for spec in specs}
+            specs = specs + [spec for spec in builtin_specs if spec.name not in known]
         # Session 恢复 / ``/new`` 重置（ME-002）
         messages: list[dict[str, Any]] = [dict(m) for m in payload.messages]
         if payload.session_key:
@@ -464,18 +496,42 @@ def create_app(
         specs = [spec for spec in specs if spec.name in allowed_names]
         # M-01：生产路径接入真实 MCP 只读工具（旧实现是空 MappingToolExecutor({})，
         # 任何工具调用都只能拿到 TOOL_NOT_FOUND）；M-02：allowed 的 None/[] 严格区分。
+        # AUD-001：``write_approval=True`` 只在「本次执行已获写授权」时下发 —— MCP 侧的
+        # 写审批头是第二层防线，未批准的执行即使闸门失效也不会产生副作用。
         mcp_client, mcp_executor, discovered, write_names = await build_mcp_executor(
             mcp_url=resolve_mcp_url(),
             timeout_seconds=payload.timeout_seconds,
             requested_tools={spec.name for spec in specs} or None,
+            write_approval=payload.write_authorized,
         )
-        if mcp_executor is not None and not write_tools_allowed():
-            # 写工具未获显式授权：既不下发 Schema，也不允许执行（双重防线）
+        # 写工具是否允许进入 Schema/执行器：环境开关（运维显式授权）或调用方声明
+        # （通道自带审批状态机）。两者都没有 → 写工具既不下发也不允许执行。
+        write_enabled = write_tools_allowed() or payload.write_enabled
+        if mcp_executor is not None and not write_enabled:
             write_names = set()
             mcp_write_names = {spec.name for spec in discovered if not spec.read_only}
             specs = [spec for spec in specs if spec.name not in mcp_write_names]
+        # 内置写工具同样受「未授权不下发」约束（缺省 fail-closed），并纳入非幂等账本。
+        builtin_write_names = {
+            spec.name for spec in builtin_specs if not spec.read_only
+        }
+        if builtin_write_names:
+            if not write_enabled:
+                specs = [spec for spec in specs if spec.name not in builtin_write_names]
+            else:
+                write_names |= builtin_write_names
+        # 工具风险级以「MCP 发现结果」为准（未发现的工具按 payload 声明/ fail-closed 推导）
+        risk_by_name: dict[str, str] = {spec.name: spec.effective_risk_level for spec in discovered}
+        for spec in specs:
+            risk_by_name.setdefault(spec.name, spec.effective_risk_level)
+        specs = [
+            replace(spec, risk_level=risk_by_name.get(spec.name, spec.effective_risk_level))
+            for spec in specs
+        ]
+        builtin_executor = registered_executor()
         tool_executor = build_tool_executor(
             mcp_executor=mcp_executor,
+            extra_executors=[builtin_executor] if builtin_executor is not None else [],
             write_tools=write_names,
             state_dir=runtime_store.root,
             effect_timeout_seconds=payload.timeout_seconds,
@@ -485,13 +541,18 @@ def create_app(
                 provider=provider,
                 tool_executor=tool_executor,
                 selector=ToolSelector(
-                    read_only_only=not write_tools_allowed(),
+                    read_only_only=not write_enabled,
                     denied=resolve_denied_tools(config),
                     authorized=resolve_authorized_tools(config),
                     # UI-12：可见工具上限来自配置（0 = 不向模型暴露工具），不再硬编码 16。
                     max_tools=visible_tools_limit(runner_conf),
                 ),
                 engine=runner_conf.get("engine") or os.environ.get("FA_RUNNER_MODE", "flash"),
+                # AUD-001/003：风险级驱动审批（业务写/高危工具执行前挂起）。
+                # 已获写授权（批准后重放 / 通道关闭审批）时直通。
+                approval_policy=ToolApprovalPolicy(
+                    write_authorized=payload.write_authorized
+                ),
             )
             try:
                 result = await factory.run(
@@ -507,6 +568,8 @@ def create_app(
                         max_tokens=int(provider_conf.get("max_tokens", 1024)),
                         session_key=payload.session_key,
                         timeout_seconds=payload.timeout_seconds,
+                        approved_tool_calls=list(payload.approved_tool_calls),
+                        write_authorized=bool(payload.write_authorized),
                     )
                 )
             except Exception:
@@ -560,15 +623,64 @@ def create_app(
     # - ``/v1/execute`` 的 ``succeeded=false``（Provider 故障/超时/取消/空回复等）→
     #   结构化失败结果，通道侧释放 claim + 标 failed（可再次批准）；
     # - 异常分支同样如实失败（旧实现把「处理失败：X」当成功回复回给用户）。
-    async def _channel_runner(session_key: str, text: str) -> ChannelRunResult:
-        # 人类指令 t_e8b3677c：企微通道**必须**注入 system_prompt —— Profile（SOUL→AGENTS
-        # →Skills）拼装结果 + provider 段生成的模型自述行，缓存于 RuntimeStateStore
-        # （启动时从 config.json 恢复、配置收敛时刷新，见 ``channel_system_prompt()``）。
+    async def _channel_runner(
+        session_key: str, text: str, context: ChannelRunContext | None = None
+    ) -> ChannelRunResult:
+        """通道入站 → 真实执行（AUD-001/002/003：带工具 + 风险级审批）。
+
+        与旧实现的三处本质差异：
+
+        1. **接工具（AUD-002）**：从生效配置（``tools.allowed/denied`` +
+           ``runner.max_visible_tools``）与真实 MCP 工具目录构造 Schema 传给
+           ``/v1/execute``（``runtime.channel_tools``）。此前通道 runner 从不传
+           ``tools``，生产对话因此永远 0 工具。
+        2. **风险级审批（AUD-003）**：不再用文本关键词判断写任务 —— 本次是否挂起由
+           执行端按工具 ``risk_level`` 决定；``context.approved_tool_calls`` 是人已批准
+           的那批调用，重放时真实执行（AUD-001 闭环）。
+        3. **无工具场景兜底**：MCP 不可达/未配置（``tool_payloads`` 为空）时，
+           ``is_write_task()`` 关键词启发式仍作为**降级兜底**生效 —— 没有工具可审批，
+           但写意图仍需要一个人类确认闸门。这一分支在回执里以
+           ``approval_reason="keyword_fallback"`` 如实标注。
+        """
+        context = context or ChannelRunContext()
+        write_approval_required = bool(context.write_approval_required)
+        approved_calls = [dict(item) for item in (context.approved_tool_calls or [])]
+        tool_payloads: list[dict[str, Any]] = []
+        if not approved_calls:
+            # 已批准的重放只需要执行那批调用，不再重新发现工具（少一次 MCP 往返，
+            # 也避免批准后工具目录变化导致「批准的东西消失了」）。
+            tool_payloads = await build_channel_tool_payloads(
+                runtime_store.effective_config() or {}
+            )
+        if (
+            not tool_payloads
+            and not approved_calls
+            # 已批准的重放不得再走兜底闸门（否则「批准 → 又挂起」的死循环）
+            and not context.approved
+            and write_approval_required
+            and is_write_task(text)
+        ):
+            logger.info("channel write approval via keyword fallback (no tool catalog)")
+            return ChannelRunResult(
+                succeeded=False,
+                approval_required=True,
+                approval_reason="keyword_fallback",
+                user_message=(
+                    "该任务涉及写操作，需人工审批；当前未接入可执行的工具，"
+                    "批准后仍不会有工具调用。"
+                ),
+            )
         request = ExecuteRequest(
             messages=[{"role": "user", "content": text}],
             mode=ExecutionMode.FAST_TOOL,
             session_key=session_key,
             system_prompt=runtime_store.channel_system_prompt() or None,
+            tools=tool_payloads,
+            approved_tool_calls=approved_calls,
+            # 通道自带审批状态机：写工具可以进入 Schema（否则「需审批」永远触发不到），
+            # 但是否直通由 write_authorized 决定（批准后 / 通道关闭审批）。
+            write_enabled=write_approval_required,
+            write_authorized=context.write_authorized,
         )
         try:
             result = await _execute(request)
@@ -582,7 +694,7 @@ def create_app(
         return ChannelRunResult.from_execute_result(result)
 
     if channel_manager is not None:
-        channel_manager.set_runner(_channel_runner)
+        channel_manager.set_runner(_channel_runner, approval_runner=_channel_runner)
 
     @app.post("/v1/sessions/{session_key}/reset")
     def reset_session(session_key: str) -> dict:

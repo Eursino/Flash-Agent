@@ -9,7 +9,10 @@
   群聊 ``group:<chat_id>`` 互不串话；
 - 即时确认：ack_message 单独发送，且不表示任务成功；
 - 分段回复：按 ``max_segment_chars`` 切分，段间保留顺序与 trace 关联；
-- 写任务审批：写类任务先挂起，审批通过后只执行一次（幂等）。
+- 写任务审批：**工具风险级驱动**（``risk_level`` = business_write/privileged → 执行前
+  挂起），审批通过后由 Runtime 真实执行那批工具调用并把结果回执（AUD-001/002/003）。
+  文本关键词启发式 ``is_write_task`` 只保留为**无工具场景兜底** —— 仅当通道 runner
+  没有工具能力（未接 Runtime 审批链路 / MCP 不可达）时才会被用到。
 """
 
 from __future__ import annotations
@@ -25,9 +28,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Protocol
 
+from runtime.approvals import describe_risk, highest_risk, normalize_risk_level
 from runtime.config_store import RuntimeStateStore
 from runtime.context_budget import SessionKey, is_reset_command
-from runtime.channels.runner_result import ChannelRunResult, normalize_runner_result
+from runtime.channels.runner_result import (
+    ChannelRunContext,
+    ChannelRunResult,
+    normalize_runner_result,
+)
 from runtime.channels.wecom_protocol import (
     AuthenticationError,
     Callback,
@@ -219,8 +227,20 @@ class ApprovalStore:
         if self.path is not None:
             _atomic_write(self.path, {"items": self._items})
 
-    def create(self, *, message: InboundMessage, session_key: str, text: str) -> dict[str, Any]:
+    def create(
+        self,
+        *,
+        message: InboundMessage,
+        session_key: str,
+        text: str,
+        pending_tool_calls: list[dict[str, Any]] | None = None,
+        approval_reason: str = "",
+    ) -> dict[str, Any]:
         approval_id = str(uuid.uuid4())
+        # AUD-001/003：待审批的**具体工具调用**随审批项落盘 —— 批准后 Runtime 按原
+        # call_id/参数真实执行，审批状态机不再空转。``approval_reason`` 区分
+        # ``risk_level``（工具风险级驱动）与 ``keyword_fallback``（无工具场景兜底）。
+        pending = [dict(item) for item in (pending_tool_calls or [])]
         item = {
             "id": approval_id,
             "status": "pending",
@@ -230,6 +250,11 @@ class ApprovalStore:
             "chat_id": message.chat_id,
             "session_key": session_key,
             "text": text,
+            "approval_reason": approval_reason or ("risk_level" if pending else ""),
+            "pending_tool_calls": pending,
+            "risk_level": highest_risk(
+                str(tool.get("risk_level") or "") for tool in pending
+            ) if pending else "",
             "created_at": utc_now(),
             "decided_at": None,
             "decided_by": None,
@@ -359,11 +384,44 @@ def approval_payload(item: dict[str, Any]) -> dict[str, Any]:
         "decided_at": item.get("decided_at"),
         "decided_by": item.get("decided_by"),
         "result": item.get("result"),
+        # AUD-001/003：审批项必须能看出「批准后到底会执行什么」，否则控制面只能看到
+        # 一句自然语言任务描述，无法核验「批准 = 真实工具调用」。
+        "approval_reason": str(item.get("approval_reason") or ""),
+        "risk_level": str(item.get("risk_level") or ""),
+        "pending_tool_calls": [dict(tool) for tool in (item.get("pending_tool_calls") or [])],
+        "tool_calls": [
+            str(tool.get("name") or "") for tool in (item.get("pending_tool_calls") or [])
+        ],
     }
 
 
 #: 拒绝回执里的任务摘要上限（字符）。全文已在审批项里，回执只需可辨识。
 REJECTION_TASK_SUMMARY_CHARS = 300
+
+
+def approval_notice(item: dict[str, Any]) -> str:
+    """审批挂起回执（AUD-001/003 的用户可见面）：说清「审批什么、批准后才会执行」。
+
+    旧实现的挂起回执只有一句「该任务涉及写操作，需人工审批」，用户/管理员无法判断
+    批准后到底会发生什么（实测批准后什么都没发生，AUD-001）。这里列出待执行的工具
+    与风险级；``keyword_fallback``（无工具场景兜底）如实说明「没有可执行的工具调用」。
+    """
+    pending = item.get("pending_tool_calls") or []
+    lines = ["该任务涉及业务写入，需人工审批后才能执行。"]
+    if pending:
+        for tool in pending[:5]:
+            name = str(tool.get("name") or "")
+            risk = normalize_risk_level(tool.get("risk_level"))
+            lines.append(f"待执行工具：{name}（风险级 {risk}：{describe_risk(risk)}）")
+        if len(pending) > 5:
+            lines.append(f"（另有 {len(pending) - 5} 个工具调用同批待审批）")
+    else:
+        lines.append("当前未接入可执行的工具调用（无工具场景兜底审批）。")
+    lines.append("批准后才会真正执行；拒绝则不产生任何业务变更。")
+    approval_id = str(item.get("id") or "")
+    if approval_id:
+        lines.append(f"approval_id={approval_id}")
+    return "\n".join(lines)
 
 
 def rejection_notice(item: dict[str, Any]) -> str:
@@ -420,6 +478,12 @@ RunnerCallback = Callable[
     [str, str], Awaitable[ChannelRunResult | str] | ChannelRunResult | str
 ]
 
+#: 带上下文的 runner（AUD-002/003）：第三条参数携带本通道审批开关与人已批准的工具调用。
+ApprovalRunnerCallback = Callable[
+    [str, str, ChannelRunContext],
+    Awaitable[ChannelRunResult | str] | ChannelRunResult | str,
+]
+
 
 @dataclass(slots=True)
 class HandleResult:
@@ -450,6 +514,7 @@ class WeComChannel:
         *,
         store: RuntimeStateStore | None = None,
         runner: RunnerCallback | None = None,
+        approval_runner: "ApprovalRunnerCallback | None" = None,
         dedupe: DedupeStore | None = None,
         approvals: ApprovalStore | None = None,
         state_dir: str | Path | None = None,
@@ -457,6 +522,9 @@ class WeComChannel:
         self.config = config
         self.store = store
         self.runner = runner
+        #: 带上下文的 runner（AUD-002/003）：符号为 ``(session_key, text, context)``。
+        #: 装配后由 Runtime 的工具链 + 风险级审批决定是否挂起；未装配时退回关键词兜底。
+        self.approval_runner = approval_runner
         base = Path(state_dir) if state_dir else None
         self.dedupe = dedupe or DedupeStore(
             base / "wecom_dedupe.json" if base else None,
@@ -490,6 +558,20 @@ class WeComChannel:
         return True, ""
 
     # --- 入口 ---
+    async def _invoke_runner(
+        self, session_key: str, text: str, context: ChannelRunContext | None = None
+    ) -> Any:
+        """调用 runner：优先带上下文的审批 runner（AUD-002/003），否则退回两参旧契约。"""
+        if context is not None and self.approval_runner is not None:
+            result = self.approval_runner(session_key, text, context)
+        elif self.runner is not None:
+            result = self.runner(session_key, text)
+        else:
+            raise RuntimeError("runner_unavailable")
+        if asyncio.iscoroutine(result):
+            result = await result
+        return result
+
     async def handle(self, message: InboundMessage) -> HandleResult:
         trace_id = f"wecom-{uuid.uuid4().hex[:12]}"
         session_key = message.session_key(self.config.runtime_id)
@@ -536,11 +618,20 @@ class WeComChannel:
 
         # 即时确认（WC-004）：确认不代表任务已成功
         ack = self.config.ack_message
-        if self.config.write_approval_required and is_write_task(text):
+        channel_label = self.config.name or self.config.bot_id or self.config.runtime_id
+        # AUD-003：**关键词启发式只在无工具场景兜底**。装配了审批 runner（真 Runtime +
+        # 工具链）时不再预判文本 —— 是否挂起由工具 ``risk_level`` 在执行端决定，措辞
+        # 无法绕过；未装配审批 runner（历史弱接线/测试注入）时保留旧的关键词闸门。
+        if (
+            self.approval_runner is None
+            and self.config.write_approval_required
+            and is_write_task(text)
+        ):
             approval = self.approvals.create(
-                message=message, session_key=session_key, text=text
+                message=message, session_key=session_key, text=text,
+                approval_reason="keyword_fallback",
             )
-            reply = f"该任务涉及写操作，需人工审批（approval_id={approval['id']}）。"
+            reply = approval_notice(approval)
             segments = ([ack] if ack else []) + chunk_message(
                 reply, max_chars=self.config.max_segment_chars
             )
@@ -549,15 +640,38 @@ class WeComChannel:
                 segments=segments, approval_id=approval["id"], reply=reply,
             )
 
-        if self.runner is None:
+        if self.runner is None and self.approval_runner is None:
             reply = "Runner 未接入，无法处理该消息。"
             return HandleResult(status="no_runner", trace_id=trace_id,
                                 session_key=session_key, reply=reply)
 
-        result = self.runner(session_key, text)
-        if asyncio.iscoroutine(result):
-            result = await result
+        context = ChannelRunContext(
+            write_approval_required=self.config.write_approval_required,
+            channel=channel_label,
+        )
+        result = await self._invoke_runner(session_key, text, context)
         run = normalize_runner_result(result)
+        if run.approval_required:
+            # 执行端按风险级挂起（未调用任何写工具）：创建审批项并把待执行的工具调用
+            # 固化下来，批准后 Runtime 真实执行（AUD-001 闭环）。
+            approval = self.approvals.create(
+                message=message, session_key=session_key, text=text,
+                pending_tool_calls=run.pending_tool_calls,
+                approval_reason=run.approval_reason or "risk_level",
+            )
+            reply = approval_notice(approval)
+            logger.info(
+                "channel approval required tools=%s risk=%s",
+                [tool.get("name") for tool in run.pending_tool_calls],
+                approval.get("risk_level"),
+            )
+            segments = ([ack] if ack else []) + chunk_message(
+                reply, max_chars=self.config.max_segment_chars
+            )
+            return HandleResult(
+                status="approval_required", trace_id=trace_id, session_key=session_key,
+                segments=segments, approval_id=approval["id"], reply=reply,
+            )
         if not run.succeeded:
             # BUG-R3-001：Provider/Runner 内部故障不是「已回复」。旧实现取
             # ``str(result or "")`` 得到空串仍报 ``replied``，用户收不到任何说明；
@@ -617,23 +731,60 @@ class WeComChannel:
                 status = "in_progress"
             return {"status": status, "approval_id": approval_id,
                     "item": approval_payload(item), "replayed": True}
-        callback = runner or self.runner
-        if callback is None:
+        callback: RunnerCallback | None = runner or self.runner
+        resume_context: ChannelRunContext | None = None
+        if runner is None and self.approval_runner is not None:
+            # AUD-001：批准后必须真的执行「人批准的那批调用」。把审批项里固化的
+            # call_id/参数带回去重放（Runtime 会真实调用 MCP 并把结果回填给模型），
+            # 而不是重跑一遍纯文本问答（旧实现：executed 但 0 工具调用）。
+            resume_context = ChannelRunContext(
+                write_approval_required=self.config.write_approval_required,
+                approval_id=approval_id,
+                approved_tool_calls=[
+                    dict(tool) for tool in (item.get("pending_tool_calls") or [])
+                ],
+                approved=True,
+                channel=self.config.name or self.config.bot_id or self.config.runtime_id,
+            )
+        if callback is None and resume_context is None:
             # MAJOR-01：runner 不可用不是「执行中」。必须立即释放领取权并标 failed，
             # 否则重试永远命中 claim=False → in_progress（409），审批永久卡死。
             released = self.approvals.release(approval_id, error="runner_unavailable")
             return {"status": "no_runner", "approval_id": approval_id,
                     "item": approval_payload(released)}
         try:
-            result = callback(item["session_key"], item["text"])
-            if asyncio.iscoroutine(result):
-                result = await result
+            if resume_context is not None:
+                result = await self._invoke_runner(item["session_key"], item["text"], resume_context)
+            elif callback is not None:
+                result = callback(item["session_key"], item["text"])
+                if asyncio.iscoroutine(result):
+                    result = await result
+            else:  # pragma: no cover - 上面的守卫已覆盖
+                raise RuntimeError("runner_unavailable")
+
         except BaseException as exc:  # noqa: BLE001 - 含超时/取消（CancelledError）
             # MAJOR-01：执行失败同样释放领取权并如实标 failed（列表可见、可再次批准）。
             # 重新抛出以保留 Runtime NACK（Console 502 COMMAND_REJECTED）与调用栈。
             self.approvals.release(approval_id, error=f"runner_{type(exc).__name__}")
             raise
         run = normalize_runner_result(result)
+        if run.approval_required:
+            # 极端情况（批准后重放又遇到新的写工具）：如实失败并释放领取权，
+            # 绝不把「还没执行」记成 executed —— 用户可再次批准。
+            released = self.approvals.release(approval_id, error="approval_required_again")
+            notice = "本次批准后仍有新的待审批工具调用，未执行；请重新发起任务并审批。"
+            logger.warning(
+                "approval resume still requires approval approval=%s tools=%s",
+                approval_id, [tool.get("name") for tool in run.pending_tool_calls],
+            )
+            return {
+                "status": "failed",
+                "approval_id": approval_id,
+                "item": approval_payload(released),
+                "reply": notice,
+                "segments": chunk_message(notice, max_chars=self.config.max_segment_chars),
+                "error": "APPROVAL_REQUIRED_AGAIN",
+            }
         if not run.succeeded:
             # BUG-R3-001：Runtime 内部失败（Provider 500/超时/空回复…）旧实现只取
             # ``final_content`` → 空串 → 记 executed、投递 MESSAGE_TEXT_REQUIRED、

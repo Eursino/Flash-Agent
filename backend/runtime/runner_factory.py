@@ -39,6 +39,7 @@ class RunnerFactory:
         engine: str = "flash",
         native_adapter: Runner | None = None,
         native_kwargs: dict[str, Any] | None = None,
+        approval_policy: Any = None,
     ) -> None:
         if engine not in VALID_ENGINES:
             raise RunnerFactoryError(f"未知 Runner: {engine}")
@@ -48,6 +49,8 @@ class RunnerFactory:
         self.default_engine = engine
         self._native_adapter = native_adapter
         self._native_kwargs = native_kwargs or {}
+        #: 风险级审批策略（AUD-001/003）；仅 flash 引擎使用（native 适配器自带执行器）。
+        self.approval_policy = approval_policy
 
     # --- 可用性 ---
     def available_engines(self) -> list[str]:
@@ -69,7 +72,8 @@ class RunnerFactory:
             if self.provider is None:
                 raise RunnerFactoryError("flash 模式需要 provider")
             return FlashRunner(
-                self.provider, tool_executor=self.tool_executor, selector=self.selector
+                self.provider, tool_executor=self.tool_executor, selector=self.selector,
+                approval_policy=self.approval_policy,
             )
         if selected == "native":
             return self._native()

@@ -31,6 +31,9 @@ class StopReason(str, Enum):
     TOOL_BUDGET_EXHAUSTED = "tool_budget_exhausted"
     RECOVERY_EXHAUSTED = "recovery_exhausted"
     MAX_ITERATIONS = "max_iterations"
+    #: 模型请求了「业务写/高危」工具：本次执行在调用 MCP **之前**挂起，等待人工审批
+    #: （AUD-001/003：审批必须挡在真实副作用之前，而不是事后再补一个状态）。
+    APPROVAL_REQUIRED = "approval_required"
     PROVIDER_ERROR = "provider_error"
     TOOL_ERROR = "tool_error"
     CANCELLED = "cancelled"
@@ -53,6 +56,16 @@ class ToolSpec:
     parameters: dict[str, Any] = field(default_factory=dict)
     read_only: bool = True
     server: str = "local"
+    #: MCP ``_meta.risk_level``（read_only/business_write/privileged）。空串表示
+    #: 服务端未声明，由 :attr:`effective_risk_level` 按 ``read_only`` fail-closed 推导。
+    risk_level: str = ""
+
+    @property
+    def effective_risk_level(self) -> str:
+        """归一后的风险级（需求 §2.4 工具分级；缺失字段按写工具处理）。"""
+        from runtime.approvals import normalize_risk_level
+
+        return normalize_risk_level(self.risk_level, read_only=self.read_only)
 
     def to_openai(self) -> dict[str, Any]:
         return {
@@ -182,6 +195,11 @@ class RunRequest:
     timeout_seconds: float = 60.0
     session_key: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
+    #: 已获人工批准的待审批工具调用（审批通过后的重放；Runtime 内部按原 call_id 执行
+    #: 并把结果回填给模型，AUD-001 闭环）。结构见 ``runtime.approvals.pending_tool_payload``。
+    approved_tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    #: 本次执行是否已拿到写授权（批准后重放 / 通道关闭审批）：为 True 时不再挂起。
+    write_authorized: bool = False
 
 
 @dataclass(slots=True)
@@ -199,10 +217,16 @@ class RunResult:
     user_message: str = ""
     engine: str = "flash"
     metadata: dict[str, Any] = field(default_factory=dict)
+    #: 因风险级而挂起、等待人工审批的工具调用（空 = 本次没有待审批动作）。
+    pending_tool_calls: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def succeeded(self) -> bool:
         return self.state is TerminationState.COMPLETED
+
+    @property
+    def approval_required(self) -> bool:
+        return bool(self.pending_tool_calls) or self.stop_reason is StopReason.APPROVAL_REQUIRED
 
     def as_dict(self) -> dict[str, Any]:
         """结构化结果（写入 fa_test_runs.metrics_json / result_json）。"""
@@ -229,4 +253,6 @@ class RunResult:
             "error": self.error,
             "user_message": self.user_message,
             "metadata": self.metadata,
+            "approval_required": self.approval_required,
+            "pending_tool_calls": [dict(item) for item in self.pending_tool_calls],
         }

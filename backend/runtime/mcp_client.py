@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from runtime.approvals import normalize_risk_level
 from runtime.flash_runner import ToolExecutor
 from runtime.tool_selector import ToolSelector
 from runtime.types import ToolCall, ToolResult, ToolSpec
@@ -135,6 +136,12 @@ class McpHttpClient:
             read_only = bool(
                 meta.get("read_only", annotations.get("readOnlyHint", True))
             )
+            # 需求 §2.4 工具分级（AUD-003/P0）：MCP 的 risk_level 是「是否需要审批」的
+            # 唯一事实源；缺失时按 read_only 兜底（fail-closed，未知写工具仍需审批）。
+            risk_level = normalize_risk_level(
+                meta.get("risk_level") or annotations.get("riskLevel"),
+                read_only=read_only,
+            )
             specs.append(
                 ToolSpec(
                     name=name,
@@ -142,6 +149,7 @@ class McpHttpClient:
                     parameters=tool.get("inputSchema") or {"type": "object", "properties": {}},
                     read_only=read_only,
                     server=self.base_url,
+                    risk_level=risk_level,
                 )
             )
         return specs

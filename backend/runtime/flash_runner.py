@@ -16,6 +16,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
+from runtime.approvals import ToolApprovalPolicy, pending_tool_payload
 from runtime.budget import BudgetExhausted, StrictModelBudget
 from runtime.modes import ModePolicy, resolve_policy
 from runtime.provider import ChatProvider, ProviderError
@@ -40,6 +41,7 @@ USER_MESSAGE_TOOL_BUDGET = "本次执行已达到工具调用轮次上限，任�
 USER_MESSAGE_PROVIDER = "模型服务暂时不可用，本次执行未完成。"
 USER_MESSAGE_TIMEOUT = "本次执行超时，任务未完成。"
 USER_MESSAGE_EMPTY = "模型未返回有效内容，本次执行未完成。"
+USER_MESSAGE_APPROVAL = "该操作涉及业务写入，已挂起等待人工审批；批准后才会真正执行。"
 
 
 class ToolExecutor(Protocol):
@@ -88,11 +90,14 @@ class FlashRunner:
         tool_executor: ToolExecutor | None = None,
         selector: ToolSelector | None = None,
         clock: Callable[[], float] | None = None,
+        approval_policy: ToolApprovalPolicy | None = None,
     ) -> None:
         self.provider = provider
         self.tool_executor = tool_executor or MappingToolExecutor({})
         self.selector = selector or ToolSelector()
         self._clock = clock
+        #: 风险级审批策略（AUD-003）。None = 只读执行器（历史行为：不挂起）。
+        self.approval_policy = approval_policy
 
     async def run(self, request: RunRequest) -> RunResult:
         policy = resolve_policy(
@@ -149,6 +154,17 @@ class FlashRunner:
         tools_used: list[str] = []
         tool_results: list[ToolResult] = []
         round_index = 0
+
+        # 审批通过后的重放（AUD-001）：先把人已批准的那批工具调用**真实执行**，把结果
+        # 作为 tool 消息回填给模型，再让模型作答 —— 这样「批准 → 有工具调用 → 有业务
+        # 结果」才是闭环，而不是只把状态改成 executed。
+        if request.approved_tool_calls:
+            resumed = await self._replay_approved_calls(
+                request, policy, budget, trace, messages, tools_used, tool_results
+            )
+            if resumed is not None:
+                return resumed
+            round_index = 1
 
         while True:
             tool_schemas, tool_choice = self._tools_for_round(request, policy, round_index)
@@ -214,6 +230,21 @@ class FlashRunner:
                     tools_used=tools_used, tool_results=tool_results,
                     user_message="模型在禁止工具的阶段仍请求了工具调用，已终止以避免越权执行。",
                 )
+            # 风险级审批闸门（AUD-003 替换关键词启发式）：**整批预扫**，只要有一个工具
+            # 属于 business_write/privileged，就整批挂起、一个都不执行 —— 绝不出现
+            # 「先写了一半再问人要授权」。待审批调用原样（call_id + 参数）带出去，
+            # 批准后由 ``_replay_approved_calls`` 重放。
+            pending = self._pending_approvals(request, response.tool_calls)
+            if pending:
+                return self._result(
+                    request, policy, budget, trace,
+                    state=TerminationState.INCOMPLETE,
+                    stop_reason=StopReason.APPROVAL_REQUIRED,
+                    final_content=response.content, messages=messages,
+                    tools_used=tools_used, tool_results=tool_results,
+                    pending_tool_calls=pending,
+                    user_message=USER_MESSAGE_APPROVAL,
+                )
             try:
                 budget.start_tool_round()
             except BudgetExhausted:
@@ -257,7 +288,7 @@ class FlashRunner:
             return None, "none"
         return [spec.to_openai() for spec in specs], policy.tool_choice
 
-    async def _execute_tool(self, call: ToolCall) -> ToolResult:
+    async def _execute_tool(self, call: ToolCall, *, approved: bool = False) -> ToolResult:
         try:
             self.selector.guard(call.name)
         except PermissionError:
@@ -267,6 +298,84 @@ class FlashRunner:
             )
         result = await self.tool_executor.execute(call)
         return result
+
+    # --- 风险级审批（AUD-001/003） ---
+    def _spec_for(self, request: RunRequest, name: str) -> ToolSpec | None:
+        for spec in request.tool_specs:
+            if spec.name == name:
+                return spec
+        return None
+
+    def _pending_approvals(
+        self, request: RunRequest, calls: list[ToolCall]
+    ) -> list[dict[str, Any]]:
+        """本批工具调用里需要「执行前人工审批」的调用（空 = 全部可直通）。
+
+        ``approval_policy is None`` 表示该执行器没有风险级信息（历史只读路径）：
+        不挂起，保持旧行为。策略在 ``write_authorized=True`` 时不挂起（已批准/已授权）。
+        """
+        if self.approval_policy is None or not calls:
+            return []
+        pending: list[dict[str, Any]] = []
+        for call in calls:
+            spec = self._spec_for(request, call.name)
+            risk = self.approval_policy.required_risk(spec if spec is not None else {"read_only": False})
+            if risk is None:
+                continue
+            pending.append(pending_tool_payload(call, risk, spec=spec))
+        return pending
+
+    async def _replay_approved_calls(
+        self,
+        request: RunRequest,
+        policy: ModePolicy,
+        budget: StrictModelBudget,
+        trace: TraceRecorder,
+        messages: list[dict[str, Any]],
+        tools_used: list[str],
+        tool_results: list[ToolResult],
+    ) -> RunResult | None:
+        """重放已批准的工具调用；返回 ``RunResult`` 表示在这里终止（预算/策略不许）。"""
+        calls = [
+            ToolCall(
+                id=str(item.get("id") or f"approved-{index}"),
+                name=str(item.get("name") or ""),
+                arguments=dict(item.get("arguments") or {}),
+            )
+            for index, item in enumerate(request.approved_tool_calls)
+            if item.get("name")
+        ]
+        if not calls:
+            return None
+        try:
+            budget.start_tool_round()
+        except BudgetExhausted:
+            return self._result(
+                request, policy, budget, trace,
+                state=TerminationState.INCOMPLETE,
+                stop_reason=StopReason.TOOL_BUDGET_EXHAUSTED,
+                final_content=None, messages=messages,
+                tools_used=tools_used, tool_results=tool_results,
+                user_message=USER_MESSAGE_TOOL_BUDGET,
+            )
+        trace.begin_tool_round()
+        messages.append(_assistant_tool_calls_message(calls))
+        for call in calls:
+            # 人已批准：执行端不再重复挂起，但仍要过 selector 的**授权**校验。
+            result = await self._execute_tool(call, approved=True)
+            tool_results.append(result)
+            if not result.is_error:
+                tools_used.append(call.name)
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": call.id,
+                    "name": call.name,
+                    "content": result.content,
+                }
+            )
+        trace.end_tool_round()
+        return None
 
     async def _call_model(
         self,
@@ -358,6 +467,7 @@ class FlashRunner:
         tool_results: list[ToolResult] | None = None,
         error: str | None = None,
         user_message: str = "",
+        pending_tool_calls: list[dict[str, Any]] | None = None,
     ) -> RunResult:
         metrics = trace.finish()
         try:
@@ -379,6 +489,7 @@ class FlashRunner:
             error=error,
             user_message=user_message,
             engine=self.engine,
+            pending_tool_calls=list(pending_tool_calls or []),
             metadata={
                 "policy": {
                     "mode": policy.mode.value,
@@ -405,5 +516,24 @@ def _assistant_tool_call_message(response: ModelCallResponse) -> dict[str, Any]:
                 },
             }
             for call in response.tool_calls
+        ],
+    }
+
+
+def _assistant_tool_calls_message(calls: list[ToolCall]) -> dict[str, Any]:
+    """审批重放用：把「人已批准的那批工具调用」还原成 assistant 轮（call_id 不变）。"""
+    return {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+            {
+                "id": call.id,
+                "type": "function",
+                "function": {
+                    "name": call.name,
+                    "arguments": json.dumps(call.arguments, ensure_ascii=False),
+                },
+            }
+            for call in calls
         ],
     }

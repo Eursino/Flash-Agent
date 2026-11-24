@@ -37,6 +37,7 @@ from runtime.channels.transports import (
 )
 from runtime.channels.wecom import (
     RECONNECT_MAX_CAP_SECONDS,
+    ApprovalRunnerCallback,
     InboundMessage,
     RunnerCallback,
     WeComChannel,
@@ -113,6 +114,7 @@ class ChannelManager:
         store: RuntimeStateStore | None = None,
         state_dir: str | Path | None = None,
         runner: RunnerCallback | None = None,
+        approval_runner: ApprovalRunnerCallback | None = None,
         transport_factory_factory: Callable[[WeComConfig, str | None], Any] | None = None,
         outbound_factory: Callable[[WeComConfig, str | None], Any] | None = None,
         environ: dict[str, str] | None = None,
@@ -121,6 +123,8 @@ class ChannelManager:
         self.store = store
         self.state_dir = Path(state_dir) if state_dir else None
         self._runner = runner
+        #: 带上下文的 runner（AUD-002/003：工具链 + 风险级审批）。
+        self._approval_runner = approval_runner
         self._transport_factory_factory = (
             transport_factory_factory or self._default_transport_factory
         )
@@ -132,11 +136,23 @@ class ChannelManager:
         self._lock = asyncio.Lock()
 
     # ------------------------------------------------------------------ 装配
-    def set_runner(self, runner: RunnerCallback | None) -> None:
-        """注入入站 → Runner 的执行回调（通常是 Runtime 的 ``/v1/execute`` 内部路径）。"""
+    def set_runner(
+        self,
+        runner: RunnerCallback | None,
+        *,
+        approval_runner: ApprovalRunnerCallback | None = None,
+    ) -> None:
+        """注入入站 → Runner 的执行回调（通常是 Runtime 的 ``/v1/execute`` 内部路径）。
+
+        ``approval_runner`` 是**带工具链的审批 runner**（AUD-002/003）：装配后通道不再
+        用文本关键词判断写任务，而是由工具 ``risk_level`` 决定是否挂起，并在批准后按
+        原工具调用重放。未提供时通道退回两参旧契约（无工具场景）。
+        """
         self._runner = runner
+        self._approval_runner = approval_runner
         for record in self.channels.values():
             record.channel.runner = runner
+            record.channel.approval_runner = approval_runner
 
     def _resolve_secret(self, config: WeComConfig) -> tuple[str | None, str | None]:
         """按 ``secret_env`` 读取 BotSecret；返回 ``(secret, error)``，绝不回显明文。"""
@@ -213,7 +229,8 @@ class ChannelManager:
         cfg = WeComConfig.from_settings(settings, runtime_id=self.runtime_id, name=name)
         state_dir = self.state_dir / name if self.state_dir else None
         channel = WeComChannel(
-            cfg, store=self.store, runner=self._runner, state_dir=state_dir
+            cfg, store=self.store, runner=self._runner,
+            approval_runner=self._approval_runner, state_dir=state_dir,
         )
         record = ChannelRuntime(config=cfg, fingerprint=fingerprint, channel=channel)
         self.channels[name] = record

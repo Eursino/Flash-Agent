@@ -22,7 +22,7 @@ Provider 故障时 ``runtime/service.py::_channel_runner`` 只取 ``final_conten
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 #: 兜底失败提示：Provider/Runner 都没给出 ``user_message`` 时使用（绝不回空串）。
@@ -41,6 +41,14 @@ class ChannelRunResult:
     error: str | None = None
     state: str | None = None
     stop_reason: str | None = None
+    #: AUD-001/003：本次执行因「业务写/高危工具」被挂起，需人工审批后才能执行。
+    #: 为 True 时 ``pending_tool_calls`` 是待审批的工具调用（call_id + 参数），
+    #: 批准后由 Runtime 按原样重放（真实调用 MCP）。
+    approval_required: bool = False
+    pending_tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    #: 挂起原因：``risk_level``（工具风险级驱动）或 ``keyword_fallback``
+    #: （无工具场景兜底，见 ``runtime.service._channel_runner``）。
+    approval_reason: str = ""
 
     @classmethod
     def from_execute_result(cls, result: Mapping[str, Any]) -> "ChannelRunResult":
@@ -54,6 +62,9 @@ class ChannelRunResult:
         stop_reason = result.get("stop_reason")
         user_message = str(result.get("user_message") or "").strip()
         error = result.get("error")
+        pending = [
+            dict(item) for item in (result.get("pending_tool_calls") or []) if isinstance(item, dict)
+        ]
         return cls(
             reply=reply,
             succeeded=bool(result.get("succeeded")),
@@ -61,6 +72,9 @@ class ChannelRunResult:
             error=str(error) if error else None,
             state=str(state) if state else None,
             stop_reason=str(stop_reason) if stop_reason else None,
+            approval_required=bool(result.get("approval_required")) or bool(pending),
+            pending_tool_calls=pending,
+            approval_reason="risk_level" if pending else "",
         )
 
     @property
@@ -90,7 +104,37 @@ class ChannelRunResult:
             "error": self.error,
             "state": self.state,
             "stop_reason": self.stop_reason,
+            "approval_required": self.approval_required,
+            "pending_tool_calls": [dict(item) for item in self.pending_tool_calls],
+            "approval_reason": self.approval_reason,
         }
+
+
+@dataclass(slots=True)
+class ChannelRunContext:
+    """通道 → Runtime runner 的运行上下文（AUD-002/003）。
+
+    通道把「本通道的审批开关」与「人已批准的工具调用」随每条消息传给 Runtime：
+
+    - ``write_approval_required=False`` → 本次执行视为已获写授权（运维显式关闭审批）；
+    - ``approved_tool_calls`` 非空 → 审批通过后的重放：Runtime 真实执行这批调用并把
+      结果回填给模型（AUD-001 闭环），而不是重跑一遍仅文本的问答。
+    """
+
+    write_approval_required: bool = True
+    approval_id: str = ""
+    approved_tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    channel: str = ""
+    #: 领取本次审批的决策已完成（人已批准）：重放不再重复挂起（否则会自锁成死循环）。
+    approved: bool = False
+
+    @property
+    def write_authorized(self) -> bool:
+        return (
+            self.approved
+            or not self.write_approval_required
+            or bool(self.approved_tool_calls)
+        )
 
 
 def normalize_runner_result(value: Any) -> ChannelRunResult:
@@ -107,4 +151,4 @@ def normalize_runner_result(value: Any) -> ChannelRunResult:
     return ChannelRunResult(reply=str(value or ""), succeeded=True)
 
 
-__all__ = ["ChannelRunResult", "DEFAULT_FAILURE_NOTICE", "normalize_runner_result"]
+__all__ = ["ChannelRunContext", "ChannelRunResult", "DEFAULT_FAILURE_NOTICE", "normalize_runner_result"]

@@ -7,7 +7,9 @@ from runtime.channels.transports import (  # noqa: F401
     is_official_gateway,
     wecom_bot_transport_factory,
 )
+from runtime.channels.runner_result import ChannelRunContext  # noqa: F401
 from runtime.channels.wecom import (  # noqa: F401
+    ApprovalRunnerCallback,
     ApprovalStore,
     DedupeStore,
     HandleResult,
@@ -15,14 +17,17 @@ from runtime.channels.wecom import (  # noqa: F401
     WeComChannel,
     WeComConfig,
     WeComLongConnection,
+    approval_notice,
     chunk_message,
     inbound_from_callback,
     is_write_task,
 )
 
 __all__ = [
+    "ApprovalRunnerCallback",
     "ApprovalStore",
     "ChannelManager",
+    "ChannelRunContext",
     "DedupeStore",
     "HandleResult",
     "HttpOutbound",
@@ -31,6 +36,7 @@ __all__ = [
     "WeComChannel",
     "WeComConfig",
     "WeComLongConnection",
+    "approval_notice",
     "chunk_message",
     "inbound_from_callback",
     "is_official_gateway",

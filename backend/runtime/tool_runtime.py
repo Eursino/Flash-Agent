@@ -118,6 +118,36 @@ class GuardedToolExecutor:
         )
 
 
+class CompositeToolExecutor:
+    """按「首个不返回 TOOL_NOT_FOUND 的执行器」路由（MCP 优先，再问内置本地工具）。
+
+    扩展点：内置工具（``runtime.local_tools``，如下一批的 ``local_exec``）通过
+    ``build_tool_executor(extra_executors=[...])`` 接入，Runner 与
+    ``/v1/execute`` 都不需要改动 —— 风险级审批闸门只看 ``ToolSpec.risk_level``。
+    """
+
+    def __init__(
+        self, primary: ToolExecutor | None = None, extras: Iterable[ToolExecutor] = ()
+    ) -> None:
+        self.primary = primary
+        self.extras = list(extras)
+
+    async def execute(self, call: ToolCall) -> ToolResult:
+        chain: list[ToolExecutor] = ([self.primary] if self.primary is not None else []) + self.extras
+        last: ToolResult | None = None
+        for executor in chain:
+            result = await executor.execute(call)
+            if result.error_code != "TOOL_NOT_FOUND":
+                return result
+            last = result
+        if last is not None:
+            return last
+        return ToolResult(
+            call_id=call.id, name=call.name, content=f"未知工具: {call.name}",
+            is_error=True, error_code="TOOL_NOT_FOUND",
+        )
+
+
 def load_effect_ledger(state_dir: str | Path | None) -> EffectLedger:
     """账本落在 Runtime 状态目录（重启后仍生效）；无状态目录时退化为进程内账本。"""
     if not state_dir:
@@ -144,11 +174,18 @@ async def build_mcp_executor(
     mcp_url: str,
     timeout_seconds: float,
     requested_tools: Iterable[str] | None = None,
+    write_approval: bool = False,
 ) -> tuple[McpHttpClient | None, McpToolExecutor | None, list[ToolSpec], set[str]]:
-    """连接 MCP 并返回 ``(client, executor, discovered_specs, write_tool_names)``。"""
+    """连接 MCP 并返回 ``(client, executor, discovered_specs, write_tool_names)``。
+
+    ``write_approval=True`` 表示**本次执行已获人类批准**：MCP 请求会带
+    ``X-MCP-Write-Approval: true``（MCP 服务端据此放行写工具）。未批准的执行一律
+    不带该头 —— 审批因此有两层：Runtime 侧的风险级闸门（执行前），以及 MCP 侧的
+    写审批头（即使闸门有 bug 也不会产生未授权副作用）。
+    """
     if not mcp_url:
         return None, None, [], set()
-    client = McpHttpClient(mcp_url, timeout_seconds=timeout_seconds)
+    client = McpHttpClient(mcp_url, timeout_seconds=timeout_seconds, write_approval=write_approval)
     try:
         discovered = await client.list_tools()
     except McpError as exc:
@@ -166,6 +203,7 @@ def build_tool_executor(
     *,
     handlers: dict[str, Callable[[dict[str, Any]], Any]] | None = None,
     mcp_executor: ToolExecutor | None = None,
+    extra_executors: Iterable[ToolExecutor] = (),
     write_tools: Iterable[str] = (),
     state_dir: str | Path | None = None,
     effect_timeout_seconds: float = 30.0,
@@ -173,10 +211,15 @@ def build_tool_executor(
     """组装真正用于执行的 ToolExecutor（两条路径共用）。
 
     - ``mcp_executor`` 优先（真实 MCP 调用）；
+    - ``extra_executors``：内置本地工具等非 MCP 执行器（按顺序兜底路由）；
     - 否则退化为 ``MappingToolExecutor(handlers)``（测试/本地 Mock）；
     - 统一在外层包 ``GuardedToolExecutor``，写工具永不重复执行。
     """
-    inner: ToolExecutor = mcp_executor or MappingToolExecutor(handlers or {})
+    base: ToolExecutor = mcp_executor or MappingToolExecutor(handlers or {})
+    extras = list(extra_executors)
+    inner: ToolExecutor = (
+        CompositeToolExecutor(base, extras) if extras else base
+    )
     guard = build_effect_guard(
         state_dir, write_tools=write_tools, timeout_seconds=effect_timeout_seconds
     )
@@ -188,6 +231,7 @@ def describe_excluded(excluded: dict[str, str]) -> str:
 
 
 __all__ = [
+    "CompositeToolExecutor",
     "GuardedToolExecutor",
     "McpToolExecutor",
     "build_effect_guard",
