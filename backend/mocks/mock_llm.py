@@ -45,6 +45,9 @@ SCENARIOS = (
 app = FastAPI(title="Mock LLM (OpenAI compatible)", version="0.1.0")
 app.state.requests = []
 app.state.scenario_override = None
+#: 工具名覆盖（AUD-001/003 效果级验证用）：默认按「优先只读工具」挑选，
+#: 置位后强制模型请求指定工具（例如业务写 ``create_ticket``）。
+app.state.tool_override = None
 
 
 def _record(body: dict[str, Any], scenario: str) -> None:
@@ -179,6 +182,17 @@ def set_scenario(name: str) -> dict:
     return {"scenario": app.state.scenario_override or "auto"}
 
 
+@app.post("/__mock/tool/{name}")
+def set_tool_override(name: str) -> dict:
+    """强制下一次工具调用请求指定工具名（``auto`` 清除）。
+
+    用于效果级验证「写工具 → 审批 → 真实调用」：默认挑选策略偏向只读工具
+    （``search_docs``），无法构造业务写调用。
+    """
+    app.state.tool_override = None if name == "auto" else name
+    return {"tool": app.state.tool_override or "auto"}
+
+
 @app.get("/__mock/stats")
 def stats() -> dict:
     return {
@@ -269,14 +283,23 @@ def _build_tool_call(body: dict[str, Any]) -> dict[str, str]:
         function = tool.get("function") or {}
         if function.get("name"):
             available.append(function["name"])
-    # 优先调用只读工具，便于 E2E 演示
-    preferred = "search_docs" if "search_docs" in available else (available[0] if available else "search_docs")
+    override = app.state.tool_override
+    if override and override in available:
+        preferred = override
+    else:
+        # 优先调用只读工具，便于 E2E 演示
+        preferred = "search_docs" if "search_docs" in available else (available[0] if available else "search_docs")
     if body.get("tool_choice") == "none" or not available:
         return {}
+    arguments: dict[str, Any] = {"q": "合同 模板"} if preferred == "search_docs" else {}
+    if preferred == "create_ticket":
+        arguments = {"title": "同步数据任务", "body": "由 mock-llm 触发的业务写"}
+    elif preferred == "delete_ticket":
+        arguments = {"ticket_id": "T-000001"}
     return {
         "id": f"call_{uuid.uuid4().hex[:8]}",
         "name": preferred,
-        "arguments": json.dumps({"q": "合同 模板"} if preferred == "search_docs" else {}),
+        "arguments": json.dumps(arguments, ensure_ascii=False),
     }
 
 
