@@ -81,6 +81,9 @@ class RuntimeStateStore:
         (self.root / "test_sessions").mkdir(exist_ok=True)
         self._config_path = self.root / "config.json"
         self._credential_path = self.root / "credential.json"
+        # MAJOR-M2：Console 在 CONFIG_FETCH 中注入的 SecretRef 明文值（0600）
+        self._secrets_path = self.root / "secrets.json"
+        self._secrets_cache: dict[str, str] | None = None
         # RT-001：启动期 Schema 校验结论单独落盘（不改变 config.json 的既有契约）。
         self._startup_path = self.root / "startup.json"
         self.startup_validation: dict[str, Any] | None = None
@@ -127,6 +130,43 @@ class RuntimeStateStore:
         except (OSError, ValueError):
             return {"state_version": STATE_VERSION, "applied": None, "last_good": None,
                     "last_error": None, "history": [], "corrupt_recovered": True}
+
+    # --- SecretRef 注入值（MAJOR-M2）---
+    def save_secret_values(self, values: dict[str, Any] | None) -> None:
+        """保存 Console 注入的「引用名 → 明文」（0600，永不进日志/遥测）。
+
+        与配置版本解耦：配置回滚不改变密钥可用性，密钥轮换由下一次 CONFIG_FETCH 覆盖。
+        空 map 表示「当前没有任何可注入的引用」—— 覆盖为空而不是沿用旧值（fail-closed）。
+        """
+        secrets = {
+            str(key): str(value) for key, value in (values or {}).items() if str(key)
+        }
+        payload = {
+            "state_version": STATE_VERSION,
+            "updated_at": utc_now(),
+            "secrets": secrets,
+        }
+        self._atomic_write(self._secrets_path, payload, mode=0o600)
+        self._secrets_cache = secrets
+
+    def secret_values(self) -> dict[str, str]:
+        """当前已注入的 SecretRef 值（引用名 → 明文）；没有则为空 dict。"""
+        if self._secrets_cache is None:
+            values: dict[str, str] = {}
+            if self._secrets_path.exists():
+                try:
+                    payload = json.loads(self._secrets_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    payload = {}
+                raw = payload.get("secrets") if isinstance(payload, dict) else None
+                if isinstance(raw, dict):
+                    values = {
+                        str(key): str(value)
+                        for key, value in raw.items()
+                        if str(key) and isinstance(value, (str, int, float))
+                    }
+            self._secrets_cache = values
+        return dict(self._secrets_cache)
 
     # --- 配置 ---
     @property

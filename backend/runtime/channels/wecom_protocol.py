@@ -379,7 +379,7 @@ def extract_text(body: dict[str, Any]) -> str:
 #: 回调 ``msgtype`` 中属于「媒体」的类型（需要下载 + 解密 + 落盘）。
 MEDIA_MSG_TYPES = frozenset({"image", "file", "voice", "video"})
 #: 当前实现能完整处理的消息类型（其余类型必须**如实回执不支持**，不许静默丢弃）。
-SUPPORTED_MSG_TYPES = frozenset({"text", "voice", "image", "file", "mixed", "event"})
+SUPPORTED_MSG_TYPES = frozenset({"text", "voice", "image", "file", "video", "mixed", "event"})
 
 
 def message_type(body: dict[str, Any]) -> str:

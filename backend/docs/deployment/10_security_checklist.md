@@ -240,7 +240,7 @@ docker inspect flash-agent-console-1 --format '{{range .Config.Env}}{{println .}
 |---|---|
 | MCP `stdio` / `sse` | ❌ 不交付 |
 | 浏览器 `/api/v1/ws/events` | ❌ 不交付（轮询兜底） |
-| 配置体 `api_key_ref` 自动解析 | ❌ 未接线 |
+| 配置体 `api_key_ref` 自动解析 | ✅ 已接线（M2）：Console `CONFIG_FETCH` 注入 `secrets`，Runtime 0600 落盘后按引用解析；未解析 fail-closed，视觉密钥不再回落主密钥 |
 | Console 重启后在途 Operation 自动对账 | ❌ 需人工 reconcile |
 | 单 Node 管多 Runtime 的镜像升级 | ❌ 不交付 |
 

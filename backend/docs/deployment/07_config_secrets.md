@@ -54,7 +54,7 @@ config-template（模板，绑定 scope）
     "enable_thinking": false,          // 不支持时 UI 必须显示"不支持"
     "reasoning_effort": "none",        // none | low | medium | high
     "extra_params": {},
-    "api_key_ref": "my-provider-key"   // 见 §5：V1 只是占位，运行时不解析
+    "api_key_ref": "my-provider-key"   // 见 §5：Runtime 按引用解析（Console secrets → CONFIG_FETCH 注入）
   },
   "tools": {
     "allowed": [],
@@ -427,20 +427,24 @@ curl -s -X POST http://127.0.0.1:18000/api/v1/secret-bindings \
 
 删除密钥前必须先解绑（否则 `409 SECRET_IN_USE`）。
 
-### 5.6 ⚠️ 能力边界：`api_key_ref` 在 V1 未接线
-
-实测结论：
+### 5.6 `api_key_ref` 接线口径（M2 修复后）
 
 | 检查 | 结果 |
 |---|---|
-| 配置体写 `provider.api_key_ref` | Schema 校验通过（字段已预留） |
-| 配置体写 `provider.api_key` | **被拒绝**（`additionalProperties: false`） |
-| Runtime 取密钥的实际代码路径 | `provider.api_key`（schema 不允许）→ 回退 `FA_PROVIDER_API_KEY` 环境变量 |
+| 配置体写 `provider.api_key_ref` / `provider.vision.api_key_ref` / `providers[].api_key_ref` | Schema 校验通过，**Runtime 会真的按引用取密钥** |
+| 引用名在 Console 不存在（或密文无法解密） | 配置校验/下发阶段即报错（`api_key_ref: 密钥引用 X 不存在或无法解密`），不会「配了不生效」 |
+| 配置体写 `provider.api_key` / `providers[].api_key` | **被拒绝**（`additionalProperties: false`）—— 明文永不进配置体/版本快照/导出 |
+| 下发方式 | Console 在 `CONFIG_FETCH` 应答里附加独立字段 `secrets`（引用名 → 明文）；Runtime 落盘 `<state>/secrets.json`（0600），配置体仍是引用 |
+| 解析不了时 | Runtime **fail-closed**：`SECRET_REF_UNRESOLVED`（400 / 视觉旁路如实回执），**绝不回退主模型密钥** |
 
-也就是说：**目前模型 API Key 只能通过 Runtime 的 `FA_PROVIDER_API_KEY` 环境变量注入**，
-`api_key_ref` 还只是一个占位字段。这属于 V1 缺口，请不要在文档/交付里声称"SecretRef 自动下发到模型调用"。
+因此现在有两种受支持的密钥注入方式：
 
-在测试服务器上正确的做法（仍然算"不落盘明文"）：
+1. **推荐**：Console 建密钥 → 配置写 `api_key_ref` → 发布下发（明文只存在于 Console 数据库
+   （AES-256-GCM）与 Runtime 的 0600 状态文件）；
+2. 兜底：Runtime 环境变量 `FA_PROVIDER_API_KEY`（主模型）/ `FA_VISION_API_KEY`（视觉旁路专用）。
+   视觉密钥**不会**再从主模型密钥回落（旧实现的跨供应商泄漏已修复）。
+
+测试服务器上仍然可以只用环境变量（不需要 Console 密钥表）：
 
 ```bash
 # 从文件读入环境变量启动 Runtime（不回显、不进命令行历史）
@@ -455,7 +459,7 @@ docker run -d ... -e FA_PROVIDER_API_KEY="$FA_PROVIDER_API_KEY" flash-agent-runt
 | 能力 | 状态 | 依据 |
 |---|---|---|
 | MCP `stdio` / `sse` 传输 | ❌ V1 不交付 | `console/api/schemas.py`（`McpServerCreate` validator） |
-| 配置体 `api_key_ref` 自动解析 | ❌ 未接线 | `shared/protocols/config_schema.py` 有字段；`runtime/*` 只读 `provider.api_key` / env |
+| 配置体 `api_key_ref` 自动解析 | ✅ 已接线（M2） | Console `CONFIG_FETCH` 注入 `secrets`；Runtime `runtime/secret_ref.py` 按引用解析，未解析即 fail-closed |
 | 浏览器侧 `/api/v1/ws/events` | ❌ 不交付 | 前端降级为轮询（`src/utils/jobEvents.ts`） |
 | 真实企微长连接（生产接入） | 部署后实测（R2） | Runtime 已实现真实协议（`aibot_subscribe`/`ping`/`aibot_msg_callback`/`aibot_respond_msg`，见 §4.3）；测试环境只用协议级 Mock（`mocks/mock_wecom.py`），真实凭据只在部署环境注入 |
 | 企微 `corp_id` 等非白名单键 | ❌ 不支持 | 白名单校验（实测 `INVALID_CHANNEL_SETTING`） |

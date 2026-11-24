@@ -55,6 +55,18 @@ PNG_BYTES = base64.b64decode(
 AES_KEY_B64 = base64.b64encode(bytes(range(32))).decode("ascii").rstrip("=")
 
 
+@pytest.fixture(autouse=True)
+def _allow_loopback_media_downloads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """测试用的媒体服务器跑在 ``127.0.0.1`` 明文 http 上 —— 显式登记为受控主机。
+
+    生产默认策略是 **https-only + 拒绝私网/回环/链路本地/元数据网段**（MAJOR-M4），
+    这些默认值由 ``tests/test_media_ssrf.py`` 的用例专门断言；这里只放开本机回环，
+    否则端到端用例根本下载不到 mock 媒体的内容。
+    """
+    monkeypatch.setenv("FA_MEDIA_HTTP_ALLOWED_HOSTS", "127.0.0.1")
+    monkeypatch.setenv("FA_MEDIA_ALLOW_PRIVATE_HOSTS", "127.0.0.1")
+
+
 def _free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -380,6 +392,56 @@ async def test_dual_provider_routes_image_to_vision_endpoint(
 
 
 # ---------------------------------------------------------------------------
+# 4b. 双 provider 的凭证隔离（审查 MAJOR-M2）：视觉端点只收视觉自己的密钥
+# ---------------------------------------------------------------------------
+async def test_dual_provider_vision_endpoint_gets_its_own_secret(
+    tmp_path: Path, wecom: _ThreadServer, llm: _ThreadServer, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """视觉端点收到 ``api_key_ref`` 解析出的密钥；主模型收到主密钥（不互相串）。"""
+    workspace = tmp_path / "workspace"
+    monkeypatch.setenv("FA_RUNTIME_WORKSPACE", str(workspace))
+    monkeypatch.setenv("FA_PROVIDER_API_KEY", "MAIN-KEY-AAA")
+    monkeypatch.delenv("FA_VISION_API_KEY", raising=False)
+    registered = wecom.register_media("photo-vk.png", PNG_BYTES, AES_KEY_B64)
+    body = _config(
+        ws_url=f"ws://127.0.0.1:{wecom.port}/ws",
+        provider={
+            "base_url": f"{llm.http}/v1",
+            "model": "mock-small",
+            "vision": {"enabled": True, "provider": "vision-1",
+                       "api_key_ref": "vision-secret"},
+        },
+        providers=[{"name": "vision-1", "base_url": f"{llm.http}/v1",
+                    "model": "vision-model", "api_key_ref": "vision-secret"}],
+        channels=[_channel_entry(f"ws://127.0.0.1:{wecom.port}/ws")],
+    )
+    store = RuntimeStateStore(tmp_path / "runtime")
+    # Console 侧 CONFIG_FETCH 注入的等价值（Runtime 0600 落盘）
+    store.save_secret_values({"vision-secret": "VISION-KEY-222"})
+    app, manager = await _runtime(store, body, tmp_path / "runtime")
+    try:
+        wecom.push(
+            msgtype="image", user_id="zhangsan", msg_id="m-img-vk",
+            content={"url": wecom.media_url(registered["name"]), "aeskey": AES_KEY_B64},
+        )
+        await _wait_for(lambda: wecom.replies_for("m-img-vk"), label="回包")
+
+        vision_requests = [item for item in mock_llm.app.state.requests
+                           if item["body"].get("model") == "vision-model"]
+        assert vision_requests, "视觉端点必须收到看图请求"
+        assert vision_requests[-1]["authorization"] == "Bearer VISION-KEY-222", (
+            "视觉端点收到的是主模型密钥（M2 回归）"
+        )
+
+        main_requests = [item for item in mock_llm.app.state.requests
+                         if item["body"].get("model") == "mock-small"]
+        assert main_requests, "主模型必须收到对话请求"
+        assert main_requests[-1]["authorization"] == "Bearer MAIN-KEY-AAA"
+    finally:
+        await manager.aclose()
+
+
+# ---------------------------------------------------------------------------
 # 5. 白名单外媒体：被拒且不下载
 # ---------------------------------------------------------------------------
 async def test_media_from_unauthorized_user_is_rejected_without_download(
@@ -466,6 +528,101 @@ async def test_decrypt_failure_reports_honestly(
         assert "未能接收附件" in text and "解密失败" in text, text
         assert _media_files(workspace) == [], "解密失败不得把密文当文件落盘"
         assert mock_llm.app.state.requests == [], "失败媒体不得进模型"
+    finally:
+        await manager.aclose()
+
+
+# ---------------------------------------------------------------------------
+# 7b. video 帧（审查 MAJOR-M1：SUPPORTED_MSG_TYPES 缺 video → 死路径）
+# ---------------------------------------------------------------------------
+async def test_video_frame_downloaded_decrypted_and_reported(
+    tmp_path: Path, wecom: _ThreadServer, llm: _ThreadServer, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """用户发视频 → 下载 → 解密 → 落盘 → 上下文带「视频 + 工作区路径」，不许回「暂不支持」。"""
+    from runtime.channels.wecom_protocol import SUPPORTED_MSG_TYPES
+
+    assert "video" in SUPPORTED_MSG_TYPES, "video 必须在支持集合内（否则媒体管线不可达）"
+    workspace = tmp_path / "workspace"
+    monkeypatch.setenv("FA_RUNTIME_WORKSPACE", str(workspace))
+    # 真实 MP4 头（ftyp box）+ 任意载荷：落盘按扩展名判定，字节必须逐字节还原
+    payload = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + b"video-bytes" * 64
+    registered = wecom.register_media("clip.mp4", payload, AES_KEY_B64)
+    body = _config(
+        ws_url=f"ws://127.0.0.1:{wecom.port}/ws",
+        provider={"base_url": f"{llm.http}/v1", "model": "mock-small"},
+        channels=[_channel_entry(f"ws://127.0.0.1:{wecom.port}/ws")],
+    )
+    store = RuntimeStateStore(tmp_path / "runtime")
+    app, manager = await _runtime(store, body, tmp_path / "runtime")
+    try:
+        wecom.push(
+            msgtype="video", user_id="zhangsan", msg_id="m-video-1",
+            content={"url": wecom.media_url(registered["name"]), "aeskey": AES_KEY_B64,
+                     "name": "clip.mp4"},
+        )
+        replies = await _wait_for(lambda: wecom.replies_for("m-video-1"), label="视频回包")
+        reply_text = "".join(item["text"] for item in replies)
+        assert "暂不支持" not in reply_text, reply_text
+
+        files = _media_files(workspace)
+        assert len(files) == 1, files
+        assert files[0].name.startswith("m-video-1") and files[0].suffix == ".mp4"
+        assert files[0].read_bytes() == payload, "视频必须解密后逐字节落盘"
+
+        content = _last_model_request(llm, model="mock-small")["messages"][-1]["content"]
+        assert isinstance(content, str)
+        assert "视频" in content and "media/dm_zhangsan/m-video-1_0.mp4" in content, content
+        assert manager.state("wecom-media")["inbound_types"].get("video") == 1
+    finally:
+        await manager.aclose()
+
+
+# ---------------------------------------------------------------------------
+# 7c. 大图 + 小上下文窗口（审查 MAJOR-M3：多模态绕过上下文预算）
+# ---------------------------------------------------------------------------
+async def test_oversized_image_cannot_bypass_context_budget(
+    tmp_path: Path, wecom: _ThreadServer, llm: _ThreadServer, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``context_window=4096`` 下推 2MiB 图片：请求体不得被图片撑大，回执必须如实降级。
+
+    旧实现（fit_context 之后才读图）会让请求体涨到 ~2.7MiB —— 预算形同虚设。
+    """
+    workspace = tmp_path / "workspace"
+    monkeypatch.setenv("FA_RUNTIME_WORKSPACE", str(workspace))
+    big_png = PNG_BYTES + b"\x00" * (2 * 1024 * 1024)
+    registered = wecom.register_media("huge.png", big_png, AES_KEY_B64)
+    body = _config(
+        ws_url=f"ws://127.0.0.1:{wecom.port}/ws",
+        provider={
+            "base_url": f"{llm.http}/v1",
+            "model": "mock-small",
+            "context_window": 4096,
+            "vision": {"enabled": True, "max_images": 4, "max_bytes": 5 * 1024 * 1024},
+        },
+        channels=[_channel_entry(f"ws://127.0.0.1:{wecom.port}/ws")],
+    )
+    store = RuntimeStateStore(tmp_path / "runtime")
+    app, manager = await _runtime(store, body, tmp_path / "runtime")
+    try:
+        wecom.push(
+            msgtype="image", user_id="zhangsan", msg_id="m-img-budget",
+            content={"url": wecom.media_url(registered["name"]), "aeskey": AES_KEY_B64},
+        )
+        replies = await _wait_for(lambda: wecom.replies_for("m-img-budget"), label="回包")
+        reply_text = "".join(item["text"] for item in replies)
+        assert "已保存至工作区" in reply_text, reply_text
+        assert "上下文预算" in reply_text or "视觉输入上限" in reply_text, reply_text
+
+        # 图片仍然完整落盘（降级只影响「注入模型」，不影响「保存」）
+        files = _media_files(workspace)
+        assert len(files) == 1 and len(files[0].read_bytes()) == len(big_png)
+
+        request = _last_model_request(llm, model="mock-small")
+        body_bytes = len(json.dumps(request, ensure_ascii=False).encode("utf-8"))
+        assert body_bytes < 200_000, f"请求体被图片撑到 {body_bytes} 字节（预算未生效）"
+        content = request["messages"][-1]["content"]
+        assert isinstance(content, str), "预算不足时必须降级为文字说明，不得注入多模态"
+        assert "media/dm_zhangsan/m-img-budget_0.png" in content
     finally:
         await manager.aclose()
 

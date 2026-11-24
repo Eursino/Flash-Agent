@@ -51,9 +51,12 @@ app.state.scenario_override = None
 app.state.tool_override = None
 
 
-def _record(body: dict[str, Any], scenario: str) -> None:
+def _record(body: dict[str, Any], scenario: str, authorization: str | None = None) -> None:
+    # ``authorization`` 一并记录：MAJOR-M2 需要断言「视觉端点收到的是视觉自己的密钥」，
+    # 而不是只看请求体（密钥错误时请求体完全一样）。
     app.state.requests.append(
-        {"at": time.time(), "scenario": scenario, "body": body}
+        {"at": time.time(), "scenario": scenario, "body": body,
+         "authorization": authorization or ""}
     )
 
 
@@ -210,7 +213,7 @@ async def chat_completions(
 ):
     body = await request.json()
     scenario = _resolve_scenario(body, x_mock_scenario)
-    _record(body, scenario)
+    _record(body, scenario, request.headers.get("authorization"))
     model = body.get("model") or DEFAULT_MODEL
     stream = bool(body.get("stream"))
 
