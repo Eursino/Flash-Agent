@@ -51,6 +51,10 @@ docker build -f deploy/Dockerfile.node -t flash-agent-node:0.1.0 .
 | `FA_NODE_RUNTIME_HEALTH_URL` | **是** | `http://runtime:8080/health` | 动作后健康探测地址 |
 | `FA_NODE_RUNTIME_ID` | 建议 | 空 | 本 Node 期望管理的 Runtime id；设置了会额外校验 Label 里的 `runtime_id` |
 | `FA_NODE_DOCKER_API` | 生产**是** | 空 | Docker API 地址；**必须 TLS**（`tcp://host:2376` 会被规范化为 `https://host:2376`） |
+| `FA_NODE_DOCKER_TLS_CA` | mTLS 时**是** | 空 | CA 证书路径；Docker 26 的 `--tls` 也要求客户端证书，见 §4.2 |
+| `FA_NODE_DOCKER_TLS_CERT` | mTLS 时**是** | 空 | 客户端证书路径（与 KEY 必须成对） |
+| `FA_NODE_DOCKER_TLS_KEY` | mTLS 时**是** | 空 | 客户端私钥路径（容器内 uid 10001 必须可读） |
+| `SSL_CERT_FILE` | 可选/推荐 | 空 | 指向挂载的 `ca.pem`，让容器内 Python 默认信任本 CA（Docker API 链路不依赖它） |
 | `FA_NODE_VERIFY_LABELS` | 否 | `1` | 归属 Label 校验开关；生产**禁止**关 |
 | `FA_NODE_ALLOWED_RUNTIMES` | 否 | 空 | 额外本地白名单（逗号分隔 runtime_id）；为空时仅靠 Label 校验 |
 | `FA_CONTROL_ENABLED` | 否 | 自动 | 显式 `0/false` 关闭控制通道；未设置时按"有 token 或无 token 但有凭证文件"自动判定 |
@@ -200,61 +204,176 @@ Node 支持的后端只有一种：**Docker Engine HTTP API over TLS**。
 | 裸 `host:2376` | **拒绝**（缺少协议） |
 | 空 | 视为未配置：容器动作一律 `503 BACKEND_UNAVAILABLE` |
 
-### 4.2 启用 dockerd 的 TLS
+### 4.2 启用 dockerd 的 TLS + 客户端证书（mTLS）
+
+> **实测（Docker 26.1.4 / Go 1.21）：`dockerd --tls` 即使没有 `--tlsverify`、`daemon.json` 里
+> `"tlsverify": false`，也照样要求客户端出示证书。**「只加密服务端、不鉴权客户端」的单向 TLS
+> 在这个版本上不存在：不带客户端证书连 2376 会被拒（`curl` 报 `certificate required`，
+> Python/httpx 报 `ConnectError`）。所以 Node 侧**必须**配客户端证书三件套
+> `FA_NODE_DOCKER_TLS_CA / CERT / KEY`，否则容器动作全部失败。
+
+证书用 **config 文件**方式生成：测试服务器是 OpenSSL 1.0.2k，**没有 `-addext`**
+（会报 `unknown option -addext`），必须把扩展写进 `-extfile` / `-config`。
+
+#### 4.2.1 CA
 
 ```bash
-# 在 Node 宿主机上（示例路径）
 sudo mkdir -p /etc/docker/tls && cd /etc/docker/tls
-openssl genrsa -out ca-key.pem 4096
-openssl req -new -x509 -days 3650 -key ca-key.pem -sha256 -out ca.pem -subj "/CN=fa-docker-ca"
-openssl genrsa -out server-key.pem 4096
-openssl req -new -key server-key.pem -subj "/CN=$(hostname)" -out server.csr
-# 注意 SAN 必须包含 Node 访问时用的主机名/IP
-openssl x509 -req -days 3650 -sha256 -in server.csr -CA ca.pem -CAkey ca-key.pem \
-  -CAcreateserial -out server-cert.pem -extfile <(printf "subjectAltName=DNS:%s,IP:127.0.0.1" "$(hostname)")
-
-sudo tee /etc/docker/daemon.json >/dev/null <<'EOF'
-{
-  "hosts": ["unix:///var/run/docker.sock", "tcp://0.0.0.0:2376"],
-  "tls": true,
-  "tlscacert": "/etc/docker/tls/ca.pem",
-  "tlscert": "/etc/docker/tls/server-cert.pem",
-  "tlskey": "/etc/docker/tls/server-key.pem",
-  "tlsverify": false
-}
+cat > ca.cnf <<'EOF'
+[req]
+distinguished_name=dn
+x509_extensions=v3_ca
+prompt=no
+[dn]
+CN=fa-docker-ca
+[v3_ca]
+basicConstraints=critical,CA:TRUE
+keyUsage=critical,keyCertSign,cRLSign
+subjectKeyIdentifier=hash
 EOF
-sudo systemctl restart docker
+openssl genrsa -out ca-key.pem 4096
+openssl req -new -x509 -days 3650 -sha256 -key ca-key.pem -out ca.pem -config ca.cnf
 ```
 
-**关于 `tlsverify`（重要且实测相关）**：当前 `node/backends.py` 用 `httpx.AsyncClient`
-直接请求 `https://host:2376`，**没有实现客户端证书加载**（没有 `DOCKER_CERT_PATH` 支持）。
-所以：
+> `basicConstraints=critical,CA:TRUE` **和** `keyUsage=critical,keyCertSign,cRLSign` 两行都不能省，
+> 且必须 `critical`。OpenSSL 3 / Python 3.13 的链校验很严：CA 缺 `keyUsage` 直接报
+> `CA cert does not include key usage extension`，缺 `basicConstraints` 报
+> `invalid CA certificate`。
 
-- 若 `dockerd` 开启 `tlsverify: true`（强制客户端证书），Node **连不上**；
-- 测试环境请用 `tlsverify: false`（服务端 TLS 加密、不校验证书），并**配合防火墙只允许 Node 主机访问 2376**；
-- 生产要求双向认证时，正确做法是在 Node 旁边放一个本地 TLS 代理（stunnel/socat）负责客户端证书，
-  Node 连本地代理（仍是 `https://`）。这是当前实现的边界，**不要**通过改代码回退到 `docker.sock`。
-
-### 4.3 Node 侧配置
+#### 4.2.2 服务端证书（SAN + AKI）
 
 ```bash
--e FA_NODE_DOCKER_API=tcp://192.168.10.21:2376
+cat > server-ext.cnf <<'EOF'
+subjectAltName=DNS:<宿主机名>,IP:<Node 访问用的 IP>,IP:127.0.0.1
+authorityKeyIdentifier=keyid:always,issuer
+basicConstraints=CA:FALSE
+keyUsage=digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+EOF
+openssl genrsa -out server-key.pem 4096
+openssl req -new -key server-key.pem -subj "/CN=<宿主机名>" -out server.csr
+openssl x509 -req -days 3650 -sha256 -in server.csr -CA ca.pem -CAkey ca-key.pem \
+  -CAcreateserial -out server-cert.pem -extfile server-ext.cnf
 ```
 
-自测（Node 容器内）：
+两个必须项：
+
+- `authorityKeyIdentifier=keyid:always,issuer` —— **Python 3.13 不接受没有 AKI 的服务端证书**
+  （`Missing Authority Key Identifier`），用 `openssl x509 -req` 默认**不会**加 AKI，必须显式写；
+- `subjectAltName` 必须包含 Node 实际连接用的地址（本部署 `IP:192.168.112.55` + `IP:127.0.0.1`），
+  只写 CN 不行：主机名/IP 不匹配时 httpx 报 `certificate verify failed: IP address mismatch`。
+
+#### 4.2.3 客户端证书（Node 用）+ 属主
+
+```bash
+cat > client-ext.cnf <<'EOF'
+basicConstraints=CA:FALSE
+keyUsage=digitalSignature,keyEncipherment
+extendedKeyUsage=clientAuth
+authorityKeyIdentifier=keyid:always,issuer
+EOF
+openssl genrsa -out client-key.pem 4096
+openssl req -new -key client-key.pem -subj "/CN=fa-node-client" -out client.csr
+openssl x509 -req -days 3650 -sha256 -in client.csr -CA ca.pem -CAkey ca-key.pem \
+  -CAcreateserial -out client-cert.pem -extfile client-ext.cnf
+
+# Node 容器以 uid 10001 运行：私钥必须对它可读，否则容器内 PermissionError（动作全 503）
+sudo chown 10001:10001 client-key.pem client-cert.pem
+sudo chmod 600 client-key.pem
+```
+
+> `client-key.pem` 生成时是 `root:600`，直接 `-v ...:ro` 挂进 Node 容器读不了 —— 这是实测踩过的坑。
+> Node 侧的错误信息会提示检查属主（`TLS 证书读取失败 ... uid 10001`）。
+
+#### 4.2.4 让 dockerd 监听 TLS 端口
+
+用 systemd drop-in（本部署实测路径；不要同时用 `daemon.json` 的 `hosts/tls*`，dockerd 会因
+「同时指定 `-H` 与 daemon.json host」启动失败）：
+
+```bash
+sudo mkdir -p /etc/systemd/system/docker.service.d
+sudo tee /etc/systemd/system/docker.service.d/tls-api.conf >/dev/null <<'EOF'
+[Service]
+ExecStart=
+ExecStart=/usr/bin/dockerd -H unix:///var/run/docker.sock -H tcp://<监听 IP>:2376 \
+  --tls --tlscacert /etc/docker/tls/ca.pem \
+  --tlscert /etc/docker/tls/server-cert.pem --tlskey /etc/docker/tls/server-key.pem \
+  --containerd=/run/containerd/containerd.sock
+EOF
+sudo systemctl daemon-reload && sudo systemctl restart docker
+```
+
+2376 只对 Node 主机放行（Docker API ≈ 宿主 root）。等价写法是 `daemon.json` 里
+`"hosts"` + `"tls": true` + `"tlscacert"/"tlscert"/"tlskey"`，但**二选一**。
+
+#### 4.2.5 连通性验证（Node 宿主机上）
+
+```bash
+# 带客户端证书 → 200/OK
+curl -sS --cacert /etc/docker/tls/ca.pem \
+  --cert /etc/docker/tls/client-cert.pem --key /etc/docker/tls/client-key.pem \
+  https://<监听 IP>:2376/_ping; echo " exit=$?"
+# 不带客户端证书 → 必须失败（证明 Docker 26 的 --tls 也要求客户端证书）
+curl -sS --cacert /etc/docker/tls/ca.pem https://<监听 IP>:2376/_ping; echo " exit=$?"
+```
+
+### 4.3 Node 侧配置（三个环境变量）
+
+| 变量 | 必填 | 说明 |
+|---|---|---|
+| `FA_NODE_DOCKER_TLS_CA` | mTLS 时**是** | CA 证书路径；代码用 `ssl.create_default_context(cafile=...)` 建上下文并 `httpx verify=<ctx>` |
+| `FA_NODE_DOCKER_TLS_CERT` | mTLS 时**是** | 客户端证书路径；与 KEY **必须成对**（只配一个 → 动作 `503`，不会静默降级） |
+| `FA_NODE_DOCKER_TLS_KEY` | mTLS 时**是** | 客户端私钥路径；容器内 uid 10001 必须可读 |
+| `SSL_CERT_FILE` | 可选/推荐 | 指向挂载进来的 `ca.pem`，让容器内**所有** Python TLS 客户端默认信任本 CA。Docker API 这条链路不依赖它（代码用 `FA_NODE_DOCKER_TLS_CA` 显式建上下文），是给容器内其它 HTTPS 出站调用兜底用的 |
+
+三个变量**都不配**时行为与旧版本一致（httpx 默认校验、不加载客户端证书）——
+在 Docker 26 上必然连不上，属于配置缺失，不是代码回退。
+
+```bash
+docker run -d --name fa-node-a --network flash-agent_default \
+  ...（§3.3 的全部原有 env 原样保留）... \
+  -e FA_NODE_DOCKER_API=tcp://192.168.112.55:2376 \
+  -e FA_NODE_DOCKER_TLS_CA=/etc/docker/tls/ca.pem \
+  -e FA_NODE_DOCKER_TLS_CERT=/etc/docker/tls/client-cert.pem \
+  -e FA_NODE_DOCKER_TLS_KEY=/etc/docker/tls/client-key.pem \
+  -e SSL_CERT_FILE=/etc/docker/tls/ca.pem \
+  -v /etc/docker/tls/ca.pem:/etc/docker/tls/ca.pem:ro \
+  -v /etc/docker/tls/client-cert.pem:/etc/docker/tls/client-cert.pem:ro \
+  -v /etc/docker/tls/client-key.pem:/etc/docker/tls/client-key.pem:ro \
+  -v /servers/flash-agent/data/node-a:/data \
+  --restart unless-stopped \
+  flash-agent-node:0.1.0 \
+  uvicorn node.service:app --host 0.0.0.0 --port 8092
+```
+
+> 末尾那行**启动命令必须写**：镜像默认 `CMD` 是 `python -m node.supervisor health`（一次性探测），
+> 不覆盖的话容器起来跑一次健康检查就退出，`--restart unless-stopped` 会让它反复重启。
+
+#### 4.3.1 TLS 版本封顶（TLS 1.2）
+
+配了客户端证书时，`node/backends.py` 会把 SSLContext 的 `maximum_version` 封顶
+**TLSv1_2**：Docker 26（Go 1.21）与 Python 3.13 / OpenSSL 3 的 **TLS 1.3 客户端证书协商不兼容**，
+握手直接收到 `certificate_required` alert；实测 TLS 1.2 + mTLS 正常返回 200、TLS 1.3 必失败。
+只配 CA（无客户端证书）时不封顶。这是 deliberate 的兼容性设置，不要为了「用新协议」去掉。
+
+#### 4.3.2 自测（Node 容器内）
 
 ```bash
 docker exec fa-node-a python - <<'PY'
 import asyncio, os
 from node.backends import resolve_backend
 backend = resolve_backend()
-print(type(backend).__name__)
+print(type(backend).__name__, "tls:", backend.tls)
 print(asyncio.run(backend.inspect(os.environ["FA_NODE_RUNTIME_CONTAINER"]))["Name"])
 PY
 ```
 
+预期：`DockerApiBackend tls: DockerTlsConfig(ca='...', cert='...', key='...')` + 容器名。
+
 > 未配置 `FA_NODE_DOCKER_API` 时 Node 仍可注册、可心跳、可被 Console 看到，但**任何容器动作都会失败**
-> （`503 BACKEND_UNAVAILABLE`）。这是 fail-closed，不是 bug。
+> （`503 BACKEND_UNAVAILABLE`）。这是 fail-closed，不是 bug。配置了 TLS 但证书读不到/不成对时同样
+> 返回 `503`，错误信息里带具体原因（含属主提示），不会退化成无证书连接。
+
 
 ---
 
@@ -413,7 +532,7 @@ curl -s -b /tmp/fa.cookies http://127.0.0.1:18000/api/v1/nodes | python3 -m json
 - 服务与端点：`node/service.py`
 - 动作白名单与阶段：`node/supervisor.py`（`ALLOWED_ACTIONS`、`PHASE_*`）
 - 归属 Label 校验：`node/ownership.py`
-- Docker API 与 TLS 规范化：`node/backends.py`（`normalize_docker_api_url`）
+- Docker API 与 TLS 规范化：`node/backends.py`（`normalize_docker_api_url`、`DockerTlsConfig` 客户端证书）
 - 环境变量：`node/control_client.py`（`NodeClientConfig.from_env`）、`node/supervisor.py`（`SupervisorConfig.from_env`）
 - 内部口令 fail-closed：`shared/protocols/internal_auth.py`
 - 注册端点：`console/api/routes/fleet.py`（`/nodes`、`/nodes/{id}/enrollment`）、`console/api/routes/enroll.py`（`/enroll/node`）
