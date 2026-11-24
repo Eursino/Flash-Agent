@@ -29,6 +29,7 @@ from runtime.effects import EffectLedger, NonIdempotentWriteGuard
 from runtime.flash_runner import MappingToolExecutor, ToolExecutor
 from runtime.mcp_client import McpError, McpHttpClient
 from runtime.types import ToolCall, ToolResult, ToolSpec
+from shared.protocols.urls import redact_url
 
 logger = logging.getLogger("flashagent.runtime.tools")
 
@@ -189,7 +190,7 @@ async def build_mcp_executor(
     try:
         discovered = await client.list_tools()
     except McpError as exc:
-        logger.warning("MCP 工具发现失败 url=%s error=%s", mcp_url, exc)
+        logger.warning("MCP 工具发现失败 url=%s error=%s", redact_url(mcp_url), exc)
         await client.aclose()
         return None, None, [], set()
     names = {spec.name for spec in discovered}

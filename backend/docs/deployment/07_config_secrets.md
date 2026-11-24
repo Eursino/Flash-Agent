@@ -243,6 +243,14 @@ curl -s -b /tmp/fa.cookies -X POST \
 - 结果按 `tool_cache_version` 缓存，发现失败**不覆盖**旧缓存（返回 `502 MCP_DISCOVERY_FAILED`）；
 - `risk_level`：`read_only` / `business_write` / `privileged`；写工具默认需要审批。
 
+> **`endpoint` 语义（AUD-006）**：它是**完整 JSON-RPC 端点**（示例里的 `…/mcp`），
+> 不是前缀。只写 `http://mock-mcp:8091` 时自动补 `/mcp`（兼容历史简写）；写成前缀
+> （如 `http://mock-mcp:8091/api`）会**原样**请求 `/api` —— 发现返回 404、工具面为空，
+> 且**不会再**自动追加 `/mcp`。完整归一矩阵与升级注意见 `05_runtime.md §2.4`。
+> URL 内嵌 `user:pass@` 在创建期即 `400 INVALID_URL`；查询串不会进 502 报文与审计
+> （脱敏为 `?…`）。发现失败同样写审计（`mcp.server.discover` / `outcome=failure`，
+> 独立提交，审计面可见）。
+
 `settings` 允许的键：`allowed_tools`、`write_approval`、`connect_timeout_ms`、`call_timeout_ms`、
 `discover_cache_ttl_seconds`、`env`、`working_dir` 等（其余键会被拒绝）。
 

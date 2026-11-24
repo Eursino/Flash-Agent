@@ -9,7 +9,7 @@ from __future__ import annotations
 import itertools
 import json
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
@@ -17,11 +17,22 @@ from runtime.approvals import normalize_risk_level
 from runtime.flash_runner import ToolExecutor
 from runtime.tool_selector import ToolSelector
 from runtime.types import ToolCall, ToolResult, ToolSpec
+from shared.protocols.urls import redact_url
 
 PROTOCOL_VERSION = "2025-06-18"
 
 #: 只配置 host（或 host 根路径）时补上的 JSON-RPC 路径；MCP 规范约定单一 HTTP 端点。
 DEFAULT_RPC_PATH = "/mcp"
+
+#: 允许的出站 scheme（m-5：旧实现不校验 scheme，``ftp://h:1/mcp`` 会原样通过，
+#: 错误文案却写着「必须是 http(s) URL」——运维/前端据此误判配置合法）。
+ALLOWED_SCHEMES = frozenset({"http", "https"})
+
+#: 404 时的排查提示（M-2：前缀式旧配置在新语义下会 404，不能让运维无从下手）。
+_NOT_FOUND_HINT = (
+    "；提示：endpoint 必须是完整 JSON-RPC 端点（如 http://host:8091/mcp），"
+    "有路径即按该路径请求（不再自动追加 /mcp）"
+)
 
 
 class McpError(RuntimeError):
@@ -37,18 +48,36 @@ def mcp_endpoint_url(endpoint: str) -> str:
     mock/真实网关都回 404 → Console「发现工具」稳定 502 ``MCP_DISCOVERY_FAILED``
     （同一端点人工直连却正常，正是审计 AUD-006 的现象）。
 
-    规则：有路径就按用户配置的路径原样使用（endpoint 即端点）；只有「只有
-    scheme://host[:port]」这种没有路径的写法才补默认的 ``/mcp``（兼容老记录/简写）。
+    规则（**部署契约**，见 ``docs/deployment/05_runtime.md`` §2.4 与
+    ``docs/deployment/07_config_secrets.md`` §3.2）：
+
+    - 有路径 → 按用户配置的路径原样使用（endpoint 即端点），**不追加**任何东西；
+    - 只有 ``scheme://host[:port]``（可带查询串）→ 补默认 ``/mcp``（兼容老记录/简写）；
+    - scheme 只接受 ``http``/``https``；userinfo 原样保留（出站认证可能需要，但任何
+      日志/审计/502 出口都必须先经 ``shared.protocols.urls.redact_url`` 脱敏）。
+
+    语义变更影响 5 处调用点（``console/api/routes/resources.py`` 的
+    ``_default_mcp_fetcher``、``runtime/tool_runtime.py`` 的 ``build_mcp_executor``、
+    ``runtime/channel_tools.py``、``runtime/case_runner.py``、``runtime/test_executor.py``），
+    逐点回归断言见 ``tests/test_aud006007_review_r2.py``。
     """
     text = str(endpoint or "").strip()
     if not text:
         raise McpError("MCP endpoint 未配置")
     parsed = urlsplit(text)
-    if not parsed.scheme or not parsed.netloc:
+    if parsed.scheme.lower() not in ALLOWED_SCHEMES:
+        raise McpError(
+            f"MCP endpoint 必须是 http(s) URL（当前 scheme: {parsed.scheme or '空'}）"
+        )
+    if not parsed.netloc:
         raise McpError("MCP endpoint 必须是 http(s) URL")
-    if parsed.path.strip("/"):
-        return text.rstrip("/")
-    return text.rstrip("/") + DEFAULT_RPC_PATH
+    path = parsed.path.rstrip("/")
+    if not path.strip("/"):
+        # m-5：先剥离 query 再补默认路径，否则 ``http://h:1?token=abc`` 会被拼成
+        # ``http://h:1?token=abc/mcp`` 这种不可解析的地址。
+        path = DEFAULT_RPC_PATH
+    return urlunsplit((parsed.scheme.lower(), parsed.netloc, path, parsed.query,
+                       parsed.fragment))
 
 
 class McpHttpClient:
@@ -104,7 +133,12 @@ class McpHttpClient:
         except httpx.HTTPError as exc:
             raise McpError(f"MCP 连接失败: {exc}") from exc
         if response.status_code >= 400:
-            raise McpError(f"MCP HTTP {response.status_code}（{self.rpc_url}）")
+            # 审查 m-2：报文回显的是 ``rpc_url``，必须脱敏（userinfo / 查询串都可能
+            # 带凭据）；404 额外带上「endpoint 语义」提示，让前缀式旧配置一眼可诊断。
+            hint = _NOT_FOUND_HINT if response.status_code == 404 else ""
+            raise McpError(
+                f"MCP HTTP {response.status_code}（{redact_url(self.rpc_url)}）{hint}"
+            )
         data = response.json()
         if "error" in data:
             raise McpError(f"MCP 错误: {data['error'].get('message')}")

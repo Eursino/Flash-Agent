@@ -46,7 +46,7 @@ from console.api.schemas import (
 from console.db.models import ConfigTemplate, ConfigVersion, Runtime
 from console.security.rbac import resolve_runtime_scope_chain
 from console.services import config_service, runner_policy_service, test_service
-from console.services.audit_service import record_audit
+from console.services.audit_service import record_audit, record_failure_audit_committed
 from shared.protocols.roles import Permission
 
 router = APIRouter(tags=["config"])
@@ -203,9 +203,11 @@ def publish_runner_policy(
     )
     outcome = config_service.validate_version(db, version.id)
     if not outcome.valid:
-        record_audit(
+        # 请求将以异常结束（依赖层 rollback）→ 失败审计必须显式提交才留得住
+        # （AUD-006 M-1：统一走 record_failure_audit_committed）。
+        record_failure_audit_committed(
             db, action="runner.policy.publish", target_type="config_version",
-            target_id=version.id, outcome="failure", actor_id=principal.user_id,
+            target_id=version.id, actor_id=principal.user_id,
             request_id=request_id(request) or None, ip_address=client_ip(request) or None,
             # SEC-005：发布被拒 = 未发布 → 仍未发布（结论与错误码进快照）。
             before={"status": version.status},
@@ -213,8 +215,6 @@ def publish_runner_policy(
                    "error_count": len(outcome.errors)},
             detail={"errors": outcome.errors[:20], "runtime_id": runtime_id},
         )
-        # 请求将以异常结束（依赖层 rollback）→ 失败审计必须显式提交才留得住。
-        db.commit()
         raise ApiError(
             400,
             "RUNNER_POLICY_INVALID",

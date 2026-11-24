@@ -1,0 +1,180 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+rootdir: /opt/data/profiles/backend_dev/cache/scratch/wt-t_870352eb
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 981 items
+
+tests/test_aud006007_review_r2.py ..........................             [  2%]
+tests/test_aud006_mcp_discovery.py .................                     [  4%]
+tests/test_aud007_approval_session_journal.py ..........                 [  5%]
+tests/test_audit_aud004_005.py ..                                        [  5%]
+tests/test_audit_tool_chain_approval.py .............                    [  6%]
+tests/test_auth_rbac.py ................F                                [  8%]
+tests/test_backup.py .....                                               [  9%]
+tests/test_bug_r3_001_provider_failure.py .........                      [ 10%]
+tests/test_bug_r4_002_rejection_receipt.py .......                       [ 10%]
+tests/test_c04_upgrade.py .............                                  [ 12%]
+tests/test_channels_scope_limits.py ..........                           [ 13%]
+tests/test_cm003_cm006_runtime_filters.py ....                           [ 13%]
+tests/test_config_center.py ......                                       [ 14%]
+tests/test_console_api.py .............                                  [ 15%]
+tests/test_context_budget.py ..........                                  [ 16%]
+tests/test_control_protocol.py .....                                     [ 17%]
+tests/test_db_schema.py ............                                     [ 18%]
+tests/test_def001_rollback_body.py ..                                    [ 18%]
+tests/test_def003_last_good_probe.py ....                                [ 18%]
+tests/test_def005_writegate_lifetime.py ......                           [ 19%]
+tests/test_def006_004_test_terminal.py ......                            [ 20%]
+tests/test_def006r_rollback_operation.py ....                            [ 20%]
+tests/test_def013_fleet_config_status.py ...                             [ 20%]
+tests/test_def014_wecom_reply_protocol.py ......                         [ 21%]
+tests/test_def015_approval_control_api.py ............                   [ 22%]
+tests/test_def016_secret_referrers.py .....                              [ 23%]
+tests/test_def017_effective_first_hit_race.py ......                     [ 23%]
+tests/test_def017_template_crud.py ......................                [ 25%]
+tests/test_def_pv001_provider_secret_ref.py ......................       [ 28%]
+tests/test_effects_and_complex.py .........                              [ 29%]
+tests/test_envelope.py .............                                     [ 30%]
+tests/test_fr012_no_duplicate_write.py .....                             [ 30%]
+tests/test_fr013_dry_run_compare.py .......                              [ 31%]
+tests/test_fr013_test_center.py .....                                    [ 32%]
+tests/test_fs_guard.py ................................................. [ 37%]
+..................................s...........                           [ 41%]
+tests/test_governance_api.py .......                                     [ 42%]
+tests/test_groups_canary.py ....                                         [ 43%]
+tests/test_info05_read_after_write.py ..                                 [ 43%]
+tests/test_info06_noop_rollback.py ..                                    [ 43%]
+tests/test_info_compose_ownership_labels.py ........                     [ 44%]
+tests/test_m08_m11_contract.py .........                                 [ 45%]
+tests/test_minor04_last_good_preflight.py ..                             [ 45%]
+tests/test_minor09_channel_atomic.py ..                                  [ 45%]
+tests/test_minor11_openapi_alignment.py ....                             [ 45%]
+tests/test_mocks.py .............                                        [ 47%]
+tests/test_n11_health_wiring.py ..........                               [ 48%]
+tests/test_node_docker_tls.py .............                              [ 49%]
+tests/test_node_docker_tls_deploy.py ...........                         [ 50%]
+tests/test_node_security.py .........                                    [ 51%]
+tests/test_node_supervisor.py .....................                      [ 53%]
+tests/test_openapi_contract_sync.py Fs                                   [ 54%]
+tests/test_operation_idempotency.py .........                            [ 54%]
+tests/test_operation_jobs.py .........                                   [ 55%]
+tests/test_profile_injection.py ....................                     [ 57%]
+tests/test_provider_discovery.py ........................                [ 60%]
+tests/test_resources_api.py ...............                              [ 61%]
+tests/test_review_fixes.py ................                              [ 63%]
+tests/test_review_r2_fixes.py .............                              [ 64%]
+tests/test_review_r5_fixes.py ........................                   [ 67%]
+tests/test_rt001_startup_schema.py .............                         [ 68%]
+tests/test_runtime_runner.py ..........................                  [ 71%]
+tests/test_script_entrypoints.py ........                                [ 72%]
+tests/test_sec005_audit_before_after.py ....                             [ 72%]
+tests/test_sec007_confirmation_gate.py ........................          [ 74%]
+tests/test_secrets_api.py .......                                        [ 75%]
+tests/test_storage_failclosed.py .......                                 [ 76%]
+tests/test_test_cases_reports.py ....................................... [ 80%]
+.........                                                                [ 81%]
+tests/test_test_feedback_round1.py .......................               [ 83%]
+tests/test_ui12_runner_policy.py .................................       [ 86%]
+tests/test_vendor_adapter.py ........                                    [ 87%]
+tests/test_wecom_channel.py ....................                         [ 89%]
+tests/test_wecom_creation_defaults.py ..............                     [ 91%]
+tests/test_wecom_media_inbound.py ............                           [ 92%]
+tests/test_wecom_protocol.py .............                               [ 93%]
+tests/test_wecom_runtime_wiring.py ..................................... [ 97%]
+..                                                                       [ 97%]
+tests/test_write_gate_config.py ......................                   [100%]
+
+=================================== FAILURES ===================================
+___________ test_login_timing_unknown_vs_existing_user_within_ratio ____________
+
+app = <fastapi.applications.FastAPI object at 0x7f3855d3c050>
+client = <starlette.testclient.TestClient object at 0x7f3855a067a0>
+
+    def test_login_timing_unknown_vs_existing_user_within_ratio(app, client: TestClient) -> None:
+        """账号不存在与口令错误的耗时比必须落在 0.5～2.0（真实 Argon2 校验，非解码失败）。
+    
+        直接计时 ``authenticate()``，避免 HTTP/审计/限流等噪声掩盖哈希层差异；
+        HTTP 层的 401 行为另见 ``test_login_unknown_username_is_401_invalid_credentials``。
+        """
+        import statistics
+        import time
+    
+        from console.api.errors import ApiError
+        from console.services.auth_service import authenticate
+    
+        factory = app.state.session_factory
+    
+        def elapsed(username: str) -> float:
+            with factory() as db:
+                started = time.perf_counter()
+                try:
+                    authenticate(db, username, "WrongPassword123!")
+                except ApiError as exc:
+                    assert exc.status_code == 401
+                else:  # pragma: no cover - 口令错误必须 401
+                    raise AssertionError("错误口令不应通过认证")
+                return time.perf_counter() - started
+    
+        existing = [elapsed("admin") for _ in range(5)]
+        missing = [elapsed("ghost-timing-user") for _ in range(5)]
+        ratio = statistics.median(missing) / statistics.median(existing)
+>       assert 0.5 <= ratio <= 2.0, (
+            f"耗时比异常 ratio={ratio:.2f} existing={statistics.median(existing):.4f}s "
+            f"missing={statistics.median(missing):.4f}s"
+        )
+E       AssertionError: 耗时比异常 ratio=2.07 existing=0.0825s missing=0.1705s
+E       assert 2.068119642610506 <= 2.0
+
+tests/test_auth_rbac.py:269: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+_ test_contract_matches_live_app_spec[/opt/data/profiles/backend_dev/cache/scratch/wt-t_870352eb/docs/contracts/openapi.json] _
+
+contract = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/wt-t_870352eb/docs/contracts/openapi.json')
+
+    @pytest.mark.parametrize("contract", CONTRACT_PATHS, ids=lambda p: str(p))
+    def test_contract_matches_live_app_spec(contract: Path) -> None:
+        if not contract.exists():
+            pytest.skip(f"{contract} 不存在（仅本仓库内副本必测）")
+        spec = _app_spec()
+        exported = json.loads(contract.read_text(encoding="utf-8"))
+    
+        live_paths = set(spec.get("paths", {}))
+        exported_paths = set(exported.get("paths", {}))
+>       assert live_paths == exported_paths, (
+            f"{contract} 与 app spec 的 paths 不一致："
+            f"仅契约有={sorted(exported_paths - live_paths)} "
+            f"仅 app 有={sorted(live_paths - exported_paths)}；"
+            f"改了路由请重跑 scripts/export_openapi.py"
+        )
+E       AssertionError: /opt/data/profiles/backend_dev/cache/scratch/wt-t_870352eb/docs/contracts/openapi.json 与 app spec 的 paths 不一致：仅契约有=[] 仅 app 有=['/api/v1/runtimes/self/provider-secrets:resolve']；改了路由请重跑 scripts/export_openapi.py
+E       assert {'/api/v1/aud...backups', ...} == {'/api/v1/aud...backups', ...}
+E         
+E         Extra items in the left set:
+E         '/api/v1/runtimes/self/provider-secrets:resolve'
+E         Use -v to get more diff
+
+tests/test_openapi_contract_sync.py:45: AssertionError
+=============================== warnings summary ===============================
+../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /opt/data/profiles/backend_dev/cache/scratch/full-r2-final.xml -
+=========================== short test summary info ============================
+FAILED tests/test_auth_rbac.py::test_login_timing_unknown_vs_existing_user_within_ratio
+FAILED tests/test_openapi_contract_sync.py::test_contract_matches_live_app_spec[/opt/data/profiles/backend_dev/cache/scratch/wt-t_870352eb/docs/contracts/openapi.json]
+======= 2 failed, 977 passed, 2 skipped, 1 warning in 584.24s (0:09:44) ========

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -14,6 +15,8 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from console.db.models import AuditEvent
+
+logger = logging.getLogger("flashagent.console.audit")
 
 
 def utc_now() -> str:
@@ -71,6 +74,60 @@ def record_audit(
     db.add(event)
     db.flush()
     return event
+
+
+def record_failure_audit_committed(
+    db: Session,
+    *,
+    action: str,
+    target_type: str,
+    target_id: str,
+    before: Any,
+    after: Any,
+    actor_id: str | None = None,
+    actor_type: str = "user",
+    request_id: str | None = None,
+    ip_address: str | None = None,
+    detail: dict[str, Any] | None = None,
+) -> bool:
+    """写一条 **failure** 审计并**立即提交**（AUD-006 M-1）。
+
+    为什么必须单独提交：``console/api/deps.py::get_db`` 在请求以异常结束时执行
+    ``db.rollback()``，所以「写审计 → 抛错」的路径若不自己 commit，审计行会跟着业务
+    事务一起消失 —— 审计面（``GET /audit-events``）因此完全看不到失败（discover 失败
+    即此缺陷：攻击者反复探测不可达/SSRF 目标可做到零审计痕迹）。``auth.login`` 失败
+    审计里的显式 ``db.commit()`` 就是这条口径的先例。
+
+    审计写失败**只告警**：合规审计是旁路，不能把原本的 401/502 变成 500。返回是否落库。
+
+    静态扫描口径（``tests/test_sec005_audit_before_after.py``）要求 ``record_audit``
+    调用点显式带 ``before=``/``after=``，所以本函数的形参是同名关键字参数，不吞
+    ``**kwargs``。
+    """
+    try:
+        record_audit(
+            db,
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            outcome="failure",
+            actor_id=actor_id,
+            actor_type=actor_type,
+            request_id=request_id,
+            ip_address=ip_address,
+            before=before,
+            after=after,
+            detail=detail,
+        )
+        db.commit()
+        return True
+    except Exception:  # noqa: BLE001 - 审计失败不得改变原错误响应
+        logger.warning("失败审计写入失败 action=%s target=%s", action, target_id, exc_info=True)
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001 - 回滚失败也无处可去，只保留原始告警
+            logger.warning("失败审计回滚失败 action=%s", action, exc_info=True)
+        return False
 
 
 # ---------------------------------------------------------------------------

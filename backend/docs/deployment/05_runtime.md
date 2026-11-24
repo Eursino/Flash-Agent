@@ -65,10 +65,38 @@ docker build -f deploy/Dockerfile.runtime -t flash-agent-runtime:0.1.0 .
 | `FA_RUNTIME_INTERNAL_TOKEN` | **是** | 空 | `/v1/execute`、`/v1/drain` 的口令（请求头 `X-Runtime-Token`）。**未配置时一律 401（fail-closed）** |
 | `FA_RUNNER_MODE` | 否 | `flash` | `flash` / `native`（未安装 nanobot 时自动回退并标注） |
 | `FA_ALLOW_WRITE_TOOLS` | 否 | `0` | 是否允许真实写工具（测试环境保持 `0`） |
-| `FA_MOCK_MCP_URL` / `FA_MCP_URL` | 否 | 空 | MCP 端点（前者优先） |
+| `FA_MOCK_MCP_URL` / `FA_MCP_URL` | 否 | 空 | MCP **完整 JSON-RPC 端点**（含 `/mcp`；前者优先）。语义与升级注意见 §2.4 |
 | `FA_PROVIDER_BASE_URL` / `FA_PROVIDER_MODEL` / `FA_PROVIDER_API_KEY` | 否 | 空 | **仅本地兜底**；正常应由控制面下发配置（§6） |
 | `FA_EFFECT_LEDGER_MAX_ENTRIES` | `2000` | 副作用账本内存上限 |
 | `FA_ALLOW_INSECURE_INTERNAL` | 空 | **仅本地开发**：`1` 时允许无口令访问管理口。生产禁止 |
+
+### 2.4 MCP 端点语义（`FA_MOCK_MCP_URL` / `FA_MCP_URL` / `fa_mcp_servers.endpoint`）
+
+**一句话：填「完整 JSON-RPC 端点」，即包含 `/mcp`（或网关自定义路径）的最终 POST 地址。**
+
+归一只有一处实现（`runtime/mcp_client.py::mcp_endpoint_url`），Console 的「发现工具」
+与 Runtime 的 5 个调用点共用同一口径：
+
+| 配置写法 | 实际 POST | 说明 |
+|---|---|---|
+| `http://mock-mcp:8091/mcp` | `http://mock-mcp:8091/mcp` | ✅ 推荐（UI 占位符与本文全部示例） |
+| `http://mock-mcp:8091/mcp/` | `http://mock-mcp:8091/mcp` | 末尾斜杠被归一 |
+| `https://mcp.example.com/v1/mcp` | 原样 | 带自定义路径按原样使用 |
+| `http://mock-mcp:8091` | `http://mock-mcp:8091/mcp` | 只给 host（历史简写）：补默认 `/mcp` |
+| `http://host/api`（**前缀语义**） | `http://host/api` | ⚠️ **不再**追加 `/mcp` |
+| `http://host:8091?token=abc` | `http://host:8091/mcp?token=abc` | 无路径：先剥离 query 再补默认路径 |
+| `ftp://host/mcp` | — | 拒绝：`MCP endpoint 必须是 http(s) URL` |
+
+> **升级注意（AUD-006 语义变更）**：旧版本对**任何** endpoint 无条件追加 `/mcp`，因此
+> 存在把配置写成「前缀」的部署（例如 `FA_MCP_URL=http://gw:8091/api`，旧版实际请求
+> `/api/mcp`）。升级后这类配置会请求 `/api` → **404 → 工具面为空**：通道侧按「无工具
+> 场景」降级（不报错），Console 发现返回 502 `MCP_DISCOVERY_FAILED`。两个出口都已带上
+> 「有路径即按该路径请求（不再自动追加 `/mcp`）」提示，据此把值改成完整端点即可。
+> 升级前请 grep 一遍 `FA_MCP_URL` / `FA_MOCK_MCP_URL` 与 Console 的
+> `mcp-servers.endpoint`，不要留下前缀式旧值。
+>
+> 另外：URL 内嵌 `user:pass@` 在 Console 创建期即被拒绝（`400 INVALID_URL`）；任何
+> 502 / 审计 / 日志出口的 URL 都会脱敏（userinfo 抹除、查询串折成 `?…`）。
 
 ---
 
