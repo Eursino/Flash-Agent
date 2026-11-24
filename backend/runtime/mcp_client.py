@@ -8,17 +8,25 @@ from __future__ import annotations
 
 import itertools
 import json
+import logging
+from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
 
-from runtime.approvals import resolve_declared_risk
+from runtime.approvals import (
+    RISK_PRIVILEGED,
+    resolve_declared_risk,
+    strict_bool,
+)
 from runtime.flash_runner import ToolExecutor
 from runtime.tool_selector import ToolSelector
 from runtime.types import ToolCall, ToolResult, ToolSpec
 
 PROTOCOL_VERSION = "2025-06-18"
+
+logger = logging.getLogger("flashagent.runtime.mcp_client")
 
 #: 只配置 host（或 host 根路径）时补上的 JSON-RPC 路径；MCP 规范约定单一 HTTP 端点。
 DEFAULT_RPC_PATH = "/mcp"
@@ -26,6 +34,78 @@ DEFAULT_RPC_PATH = "/mcp"
 
 class McpError(RuntimeError):
     pass
+
+
+#: 只读声明的等效键名（``_meta.read_only`` / ``annotations.read_only`` /
+#: ``_meta.readOnlyHint`` / ``annotations.readOnlyHint``）。
+_READ_ONLY_KEYS: tuple[str, ...] = ("read_only", "readOnlyHint")
+#: 风险级声明的等效键名。
+_RISK_LEVEL_KEYS: tuple[str, ...] = ("risk_level", "riskLevel")
+
+
+def declared_read_only(
+    *containers: Any,
+) -> tuple[bool | None, bool]:
+    """解析工具声明的只读性（R2 MINOR-N2：严格布尔 + 别名归一 + 冲突即不可信）。
+
+    返回 ``(declared, malformed)``：
+
+    - ``declared``：``True``/``False`` = 显式且类型正确的声明；``None`` = 未声明；
+    - ``malformed``：声明了但类型不对（``"false"``/``1``/``None``）或**多个等效键
+      互相矛盾** → 整条声明不可信，调用方必须按 ``privileged`` fail-closed。
+
+    旧实现 ``bool(meta.get("read_only"))`` 会把 ``"false"`` 判成 True（只读）→
+    免审批执行（审查 P02d/P10a 亲跑复现）。
+    """
+    values: list[bool] = []
+    malformed = False
+    for container in containers:
+        if container is None:
+            continue
+        if not isinstance(container, Mapping):
+            # 元数据本身不是对象（列表/字符串）：不可信，按「声明了但读不懂」处理。
+            malformed = True
+            continue
+        for key in _READ_ONLY_KEYS:
+            if key not in container:
+                continue
+            parsed = strict_bool(container.get(key))
+            if parsed is None:
+                malformed = True
+            else:
+                values.append(parsed)
+    if len(set(values)) > 1:
+        malformed = True
+    if malformed:
+        return None, True
+    return (values[0] if values else None), False
+
+
+def declared_risk_value(*containers: Any) -> tuple[str, bool]:
+    """解析工具声明的风险级（别名归一；矛盾/非字符串 → 不可信）。"""
+    values: list[str] = []
+    malformed = False
+    for container in containers:
+        if container is None:
+            continue
+        if not isinstance(container, Mapping):
+            malformed = True
+            continue
+        for key in _RISK_LEVEL_KEYS:
+            if key not in container:
+                continue
+            value = container.get(key)
+            if value is None or (isinstance(value, str) and not value.strip()):
+                continue
+            if not isinstance(value, str):
+                malformed = True
+                continue
+            values.append(value.strip().lower())
+    if len(set(values)) > 1:
+        malformed = True
+    if malformed:
+        return "", True
+    return (values[0] if values else ""), False
 
 
 def mcp_endpoint_url(endpoint: str) -> str:
@@ -131,23 +211,32 @@ class McpHttpClient:
             name = tool.get("name")
             if not name:
                 continue
-            meta = tool.get("_meta") or {}
-            annotations = tool.get("annotations") or {}
+            meta = tool.get("_meta")
+            annotations = tool.get("annotations")
             # BLOCKER-1（fail-closed）：**没有元数据的工具不得被当成只读**。
             # 旧实现把 ``read_only`` 缺省成 True，于是任何不写 ``_meta`` 的第三方 MCP
             # 破坏性工具都能免审批直接执行（审查 P18 亲跑复现）。现在：
             # - 只声明 ``read_only``/``readOnlyHint`` 才按声明走；
             # - 完全没有风险元数据 → ``privileged``（最高风险）→ 必挂审批。
-            declared_read_only: bool | None = None
-            if "read_only" in meta:
-                declared_read_only = bool(meta.get("read_only"))
-            elif "readOnlyHint" in annotations:
-                declared_read_only = bool(annotations.get("readOnlyHint"))
-            read_only = declared_read_only is True
-            risk_level = resolve_declared_risk(
-                risk_value=meta.get("risk_level") or annotations.get("riskLevel"),
-                read_only=declared_read_only,
+            # R2 MINOR-N2：声明解析必须是**严格布尔 + 别名归一**——``"false"``/``1``
+            # 之类非布尔真值、等效键互相矛盾、元数据不是对象，一律按「不可信」处理
+            # （``privileged``），绝不用 ``bool()`` 强转把它读成「只读」。
+            declared_read_only_value, read_only_malformed = declared_read_only(
+                meta, annotations
             )
+            risk_value, risk_malformed = declared_risk_value(meta, annotations)
+            if read_only_malformed or risk_malformed:
+                logger.warning(
+                    "MCP 工具 %s 风险元数据不可信（类型/别名冲突），按 privileged 处理",
+                    name,
+                )
+                declared_read_only_value = None
+                risk_level = RISK_PRIVILEGED
+            else:
+                risk_level = resolve_declared_risk(
+                    risk_value=risk_value, read_only=declared_read_only_value
+                )
+            read_only = declared_read_only_value is True
             specs.append(
                 ToolSpec(
                     name=name,

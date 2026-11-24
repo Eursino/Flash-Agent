@@ -1,0 +1,89 @@
+PASS | [PROBE] P01 resolve_declared_risk(None, read_only=None) | got=privileged expected=privileged
+PASS | [PROBE] P01 resolve_declared_risk(None, read_only=False) | got=business_write expected=business_write
+PASS | [PROBE] P01 resolve_declared_risk(None, read_only=True) | got=read_only expected=read_only
+PASS | [PROBE] P01 resolve_declared_risk('business_write', read_only=None) | got=business_write expected=business_write
+PASS | [PROBE] P01 resolve_declared_risk('privileged', read_only=None) | got=privileged expected=privileged
+PASS | [PROBE] P01 resolve_declared_risk('read_only', read_only=None) | got=read_only expected=read_only
+PASS | [PROBE] P01 resolve_declared_risk('banana', read_only=None) | got=privileged expected=privileged
+PASS | [PROBE] P01 resolve_declared_risk('banana', read_only=False) | got=business_write expected=business_write
+PASS | [PROBE] P01 resolve_declared_risk('', read_only=None) | got=privileged expected=privileged
+.PASS | [PROBE] P02a 无元数据工具 read_only is False | False
+PASS | [PROBE] P02b 无元数据工具 effective_risk=privileged | privileged
+PASS | [PROBE] P02c 显式 readOnlyHint=true → read_only + 不需审批 | read_only=True risk=read_only
+PASS | [PROBE] P02d 类型混淆 _meta.read_only="false" 不得被判只读（fail-closed） | read_only=False risk=privileged
+.PASS | [PROBE] P03a 无元数据破坏性工具必须挂起 | 该任务涉及业务写入，需人工审批后才能执行。
+待执行工具：purge_records（风险级 privileged：高危（需人工确认）；仅限此调用）
+批准后才会真正执行；拒绝则不产生任何业务变更。
+approval_id=f2bfd89e-8
+PASS | [PROBE] P03b 挂起时零真实调用 | []
+PASS | [PROBE] P03c 挂起回执标注 privileged | 该任务涉及业务写入，需人工审批后才能执行。
+待执行工具：purge_records（风险级 privileged：高危（需人工确认）；仅限此调用）
+批准后才会真正执行；拒绝则不产生任何业务变更。
+approval_id=f2bfd89e-8
+PASS | [PROBE] P03d 审批项风险级=privileged | privileged
+PASS | [PROBE] P03e 批准后 executed | executed
+PASS | [PROBE] P03f 批准后恰好 1 次真实调用 | [{'name': 'purge_records', 'arguments': {}}]
+PASS | [PROBE] P03g 回执明示执行工具 | 根据工具结果：共找到 2 条记录。
+
+本次执行工具：purge_records
+.PASS | [PROBE] P04a 显式只读工具不产生审批单 | 根据工具结果：共找到 2 条记录。
+PASS | [PROBE] P04b 显式只读工具直接真实执行 | [{'name': 'list_notes', 'arguments': {}}]
+PASS | [PROBE] P04c 审批项数量为 0 | []
+.PASS | [PROBE] P05a 首轮挂起且零调用 | []
+PASS | [PROBE] P05b 批准 A 后出现未列出 B → pending_more（不是 failed/executed） | pending_more
+PASS | [PROBE] P05c 只执行审批单列出的 A | ['create_ticket']
+PASS | [PROBE] P05d 未批准的删除未发生 | ['T-000001', 'T-020ee3']
+PASS | [PROBE] P05e 审批单 pending 只剩新批 | ['delete_ticket']
+PASS | [PROBE] P05f 审批单记录已执行调用 | [{'call_id': 'call_5ac4e6f7', 'name': 'create_ticket', 'ok': True, 'error_code': None}]
+PASS | [PROBE] P05g 续审回执明示范围与已执行 | 该任务涉及业务写入，需人工审批后才能执行。
+待执行工具：delete_ticket（风险级 business_write：业务写（会改变业务数据）；仅限此调用）
+本次审批单已执行：create_ticket（其余调用需另行确认）
+批准后才会真正执行；拒绝则不产生任何业务变更。
+approval_id=94be39cc-21e9-44df-a8f2-fa3ad433f909
+PASS | [PROBE] P05h 二次批准 executed | executed
+PASS | [PROBE] P05i 两批都真实执行 | ['create_ticket', 'delete_ticket']
+PASS | [PROBE] P05j 删除在二次批准后才发生 | ['T-020ee3']
+PASS | [PROBE] P05k executed_tool_calls 含两次调用 | [{'call_id': 'call_5ac4e6f7', 'name': 'create_ticket', 'ok': True, 'error_code': None}, {'call_id': 'call_c7c7afd0', 'name': 'delete_ticket', 'ok': True, 'error_code': None}]
+.PASS | [PROBE] P06a 首轮挂起（privileged 未执行） | local_exec=[] mcp=[]
+PASS | [PROBE] P06b 首轮审批单只列 create_ticket | ['create_ticket']
+PASS | [PROBE] P06c 批准 A 后请求 privileged → pending_more | pending_more
+PASS | [PROBE] P06d privileged 在二次批准前零执行 | []
+PASS | [PROBE] P06e 范围内 A 已真实执行 | ['create_ticket']
+PASS | [PROBE] P06f 新 pending 是 local_exec（privileged） | ['local_exec'] risk=privileged
+PASS | [PROBE] P06g 二次批准后 executed | executed
+PASS | [PROBE] P06h privileged 在二次批准后才执行 | [{'command': 'touch /tmp/pwned'}]
+.PASS | [PROBE] P07a 范围内同调用（工具+call_id+参数）直通 | {'write_authorized': False, 'require_for': ['business_write', 'privileged'], 'scoped': True, 'authorized_tools': ['create_ticket']}
+PASS | [PROBE] P07b 同工具同 call_id 改参数 → 重新审批 | b797a52be3561ec3d89eb5c0578bb0a0b2fad47fbb6981ba557254910a693736
+PASS | [PROBE] P07c 换 call_id → 重新审批 | None
+PASS | [PROBE] P07d 换成 privileged 工具 → 重新审批（更高风险级） | None
+PASS | [PROBE] P07e 只读工具不受范围限制 | None
+PASS | [PROBE] P07f 未传 call 时 fail-closed（重新审批） | None
+PASS | [PROBE] P07g 空范围时 scoped=False | None
+PASS | [PROBE] P07h scope 与 write_authorized 同时存在时以范围为准 | {'write_authorized': True, 'require_for': ['business_write', 'privileged'], 'scoped': True, 'authorized_tools': ['create_ticket']}
+.PASS | [PROBE] P08a 第 1 次挂起产生审批单 | 该任务涉及业务写入，需人工审批后才能执行。
+待执行工具：create_ticket（风险级 business_write：业务写（会改变业务数据）；仅限此调用）
+PASS | [PROBE] P08b 第 2 次挂起产生审批单 | 该任务涉及业务写入，需人工审批后才能执行。
+待执行工具：create_ticket（风险级 business_write：业务写（会改变业务数据）；仅限此调用）
+PASS | [PROBE] P08c 第 3 次挂起产生审批单 | 该任务涉及业务写入，需人工审批后才能执行。
+待执行工具：create_ticket（风险级 business_write：业务写（会改变业务数据）；仅限此调用）
+PASS | [PROBE] P08d 3 次挂起后失败计数仍为 0 | 0
+PASS | [PROBE] P08e 3 次挂起后无 unhealthy 版本 | None
+PASS | [PROBE] P08f applied 版本未回退 | v-current
+PASS | [PROBE] P08g 生效配置 tools.allowed 未回退 | before=['create_ticket', 'delete_ticket', 'get_runtime_status', 'search_docs'] after=['create_ticket', 'delete_ticket', 'get_runtime_status', 'search_docs']
+PASS | [PROBE] P08h 指标样本 suspended=true 且 error_count=0 | [{'_seq': 1, 'bucket_start': '2026-11-24T11:46:00Z', 'sample_count': 1, 'success_count': 0, 'error_count': 0, 'suspended': True, 'ttft_p95_ms': None, 'ttfv_p95_ms': None, 'total_p95_ms': 55, 'model_calls_avg': 1.0, 'tool_rounds_avg': 0.0, 'recovery_calls': 0, 'dry_run': False}, {'_seq': 2, 'bucket_start': '2026-11-24T11:46:00Z', 'sample_count': 1, 'success_count': 0, 'error_count': 0, 'suspended': True, 'ttft_p95_ms': None, 'ttfv_p95_ms': None, 'total_p95_ms': 26, 'model_calls_avg': 1.0, 'tool_rounds_avg': 0.0, 'recovery_calls': 0, 'dry_run': False}, {'_seq': 3, 'bucket_start': '2026-11-24T11:46:00Z', 'sample_count': 1, 'success_count': 0, 'error_count': 0, 'suspended': True, 'ttft_p95_ms': None, 'ttfv_p95_ms': None, 'total_p95_ms': 109, 'model_calls_avg': 1.0, 'tool_rounds_avg': 0.0, 'recovery_calls': 0, 'dry_run': False}]
+PASS | [PROBE] P08i 反向对照：连续 3 次真实失败仍标记 unhealthy（N-11 未被关掉） | codes=[None, None, 'RUNNER_EXECUTION_FAILURES'] unhealthy=v-current
+.PASS | [PROBE] P09a 未授权首轮挂起且零调用 | pending=['create_ticket'] calls=[]
+PASS | [PROBE] P09b 无凭据自造已批准调用 → 403 且零副作用 | 403 calls=[]
+PASS | [PROBE] P09c 用错误密钥伪造凭据 → 403 且零副作用 | 403 calls=[]
+PASS | [PROBE] P09d 凭据与参数不一致（篡改）→ 403 且零副作用 | 403 calls=[]
+PASS | [PROBE] P09e 正确凭据 → 200 + 真实写落库 | 200 calls=['create_ticket'] tickets=1
+PASS | [PROBE] P09f 同一凭据重放 → 不产生第二次真实写（效果账本幂等） | status=200 tickets=1
+PASS | [PROBE] P09g [安全] 仅 write_authorized=true（无审批单/无凭据）不得产生真实写 | status=200 new_writes=0 tickets=1 body=executed
+.PASS | [PROBE] P10a [安全] _meta.read_only="false"（字符串）不得被判只读而免审批执行 | approval_created=True executed=[] reply=该任务涉及业务写入，需人工审批后才能执行。
+待执行工具：danger（风险级 privileged：高危（需人工确认）；仅限此调用）
+批准后才会真正执行；拒绝则不产生任何业务变更。
+approval_id=542615fe-e512-440
+.PASS | [PROBE] P11a 未授权时 privileged 挂起且零执行 | []
+PASS | [PROBE] P11b [安全] 仅 write_authorized=true 不得让 privileged 免审批执行 | status=200 ran=[]
+.
+11 passed in 7.51s

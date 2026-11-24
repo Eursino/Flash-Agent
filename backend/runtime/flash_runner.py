@@ -342,7 +342,10 @@ class FlashRunner:
         """重放已批准的工具调用；返回 ``RunResult`` 表示在这里终止（预算/策略不许）。"""
         calls = [
             ToolCall(
-                id=str(item.get("id") or f"approved-{index}"),
+                # 别名归一与 ``runtime.approvals.canonical_call`` 同口径：call_id 可能以
+                # ``id``/``call_id`` 给出，两种情况都要重放成同一个指纹（否则审批范围
+                # 会因为「换个键名」而失配成重新挂起）。
+                id=str(item.get("id") or item.get("call_id") or f"approved-{index}"),
                 name=str(item.get("name") or ""),
                 arguments=dict(item.get("arguments") or {}),
             )

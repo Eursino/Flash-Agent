@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Protocol
 
 from runtime.approvals import (
+    CallFingerprintError,
     describe_risk,
     highest_risk,
     issue_approval_credential,
@@ -1054,13 +1055,33 @@ class WeComChannel:
             approved_calls = [
                 dict(tool) for tool in (item.get("pending_tool_calls") or [])
             ]
+            # MINOR-1 / R2 MAJOR-N1：凭据绑定「审批单号 + 规范化调用指纹」。若调用无法
+            # 规范化（类型可疑/别名冲突），签不出凭据 → 不放行：释放领取权并如实报失败，
+            # 绝不退化成「无凭据重放」或「强转序列化后放行」。
+            try:
+                credential = issue_approval_credential(approval_id, approved_calls)
+            except CallFingerprintError as exc:
+                released = self.approvals.release(
+                    approval_id, error="approval_unbindable"
+                )
+                logger.warning(
+                    "approval credential issuance failed approval=%s error=%s",
+                    approval_id,
+                    exc,
+                )
+                return {
+                    "status": "failed",
+                    "approval_id": approval_id,
+                    "error": "APPROVAL_UNBINDABLE",
+                    "item": approval_payload(released),
+                }
             resume_context = ChannelRunContext(
                 write_approval_required=self.config.write_approval_required,
                 approval_id=approval_id,
                 approved_tool_calls=approved_calls,
                 # MINOR-1：审批凭据绑定审批单号 + 这批调用的指纹，Runtime 执行前校验。
                 # 内网令牌持有者无法伪造（密钥只在进程内/显式配置）。
-                approval_credential=issue_approval_credential(approval_id, approved_calls),
+                approval_credential=credential,
                 approved=True,
                 channel=self.config.name or self.config.bot_id or self.config.runtime_id,
             )

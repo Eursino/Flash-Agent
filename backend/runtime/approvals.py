@@ -29,9 +29,10 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import os
 import secrets
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 logger = logging.getLogger("flashagent.runtime.approvals")
@@ -133,8 +134,14 @@ class ToolApprovalPolicy:
         self.authorized_calls: list[dict[str, Any]] = [
             dict(item) for item in (authorized_calls or []) if isinstance(item, Mapping)
         ]
+        # 无法规范化的「已批准调用」一律不进授权集合（fail-closed）：宁可重新挂起，
+        # 也绝不让一个类型可疑的调用因为序列化兜底而免审执行。
         self._authorized_fingerprints = frozenset(
-            call_fingerprint(item) for item in self.authorized_calls
+            fingerprint
+            for fingerprint in (
+                try_call_fingerprint(item) for item in self.authorized_calls
+            )
+            if fingerprint
         )
 
     @property
@@ -143,8 +150,9 @@ class ToolApprovalPolicy:
         return bool(self.authorized_calls)
 
     def allows_call(self, call: Any) -> bool:
-        """该调用是否**就是**审批单里列出的那一次（工具 + call_id + 参数）。"""
-        return call_fingerprint(call) in self._authorized_fingerprints
+        """该调用是否**就是**审批单里列出的那一次（工具 + call_id + 规范化参数）。"""
+        fingerprint = try_call_fingerprint(call)
+        return fingerprint is not None and fingerprint in self._authorized_fingerprints
 
     def required_risk(self, spec: Any, call: Any | None = None) -> str | None:
         """该工具是否必须在执行前挂起？返回需要审批的风险级，或 ``None``（直通）。"""
@@ -229,28 +237,144 @@ def approval_signing_key() -> bytes:
     return _EPHEMERAL_SIGNING_KEY
 
 
-def _call_fields(call: Any) -> tuple[str, str, dict[str, Any]]:
+# ---------------------------------------------------------------------------
+# 调用指纹与审批凭据（MINOR-1 / R2 MAJOR-N1）：规范化必须彻底，否则等效写法可绕过绑定
+# ---------------------------------------------------------------------------
+#: 字段别名：审批单（Runtime 自己固化）与请求体（调用方/Console）可能用不同键名表达
+#: **同一语义**。别名必须归一到同一个规范形态，否则「换个键名」就能让指纹/凭据失配
+#: （安全侧表现为误拦，反向则可能让不同动作撞同一指纹）。
+_NAME_KEYS: tuple[str, ...] = ("name", "tool_name")
+_ID_KEYS: tuple[str, ...] = ("id", "call_id", "tool_call_id")
+_ARGUMENT_KEYS: tuple[str, ...] = ("arguments", "args")
+#: 嵌套深度上限：参数是 JSON，正常业务不会超过；超限一律拒绝（fail-closed）。
+_MAX_CANONICAL_DEPTH = 32
+
+
+class CallFingerprintError(ValueError):
+    """工具调用无法规范化（类型不可信/别名冲突/嵌套异常）→ 绑定校验必须 fail-closed。
+
+    「无法规范化」绝不允许退化成「看起来不同但放行」：审批范围判定按「不是审批单里的
+    调用」处理（重新挂起），凭据校验直接判失败（403）。
+    """
+
+
+def strict_bool(value: Any) -> bool | None:
+    """严格布尔判定（R2 MINOR-N2）：只有真正的 ``True``/``False`` 才算声明。
+
+    ``"false"``、``"0"``、``1``、``0``、``None`` 等一律视为**未声明**（``None``），
+    由调用方按 fail-closed 处理。旧实现用 ``bool(...)`` 强转，于是 MCP 声明
+    ``"_meta": {"read_only": "false"}``（字符串）会被当成「只读」→ 免审批执行。
+    """
+    if value is True or value is False:
+        return value
+    return None
+
+
+def _declared_field(call: Mapping[str, Any], keys: Sequence[str], label: str) -> Any:
+    """在别名键里取唯一值；多个别名同时给出且不一致 → 冲突（fail-closed）。"""
+    found: list[tuple[str, Any]] = []
+    for key in keys:
+        if key not in call:
+            continue
+        value = call.get(key)
+        if value is None or (isinstance(value, str) and not value.strip()):
+            continue
+        found.append((key, value))
+    if not found:
+        return None
+    first_key, first = found[0]
+    for key, value in found[1:]:
+        if value != first:
+            raise CallFingerprintError(
+                f"{label}字段别名冲突：{first_key}={first!r} 与 {key}={value!r}"
+            )
+    return first
+
+
+def _canonical_value(value: Any, *, depth: int = 0) -> Any:
+    """把参数值规范化成**类型确定**的 JSON 形态（嵌套逐层展开）。
+
+    - 字典：键必须是字符串，递归展开后按名字排序（JSON 序列化时 ``sort_keys`` 生效）；
+    - 列表/元组：递归展开；
+    - 数字统一（``1.0`` → ``1``）但**不跨类型合并**（``100`` ≠ ``"100"`` ≠ ``True``）；
+    - ``NaN``/``Infinity``、``Decimal``/``set``/``bytes`` 等无法可靠序列化的类型 →
+      :class:`CallFingerprintError`（fail-closed，绝不 ``default=str`` 强转成同一指纹）。
+    """
+    if depth > _MAX_CANONICAL_DEPTH:
+        raise CallFingerprintError("工具参数嵌套过深（疑似递归/攻击）")
+    if value is None or isinstance(value, str):
+        return value
+    # bool 必须在 int 之前判断（Python 里 True 是 int 的子类）
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if math.isnan(value) or math.isinf(value):
+            raise CallFingerprintError("工具参数含 NaN/Infinity，无法规范化")
+        return int(value) if value.is_integer() else value
+    if isinstance(value, Mapping):
+        canonical: dict[str, Any] = {}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise CallFingerprintError(f"参数字典的键必须是字符串：{key!r}")
+            canonical[key] = _canonical_value(item, depth=depth + 1)
+        return canonical
+    if isinstance(value, (list, tuple)):
+        return [_canonical_value(item, depth=depth + 1) for item in value]
+    raise CallFingerprintError(f"工具参数含不可规范化类型：{type(value).__name__}")
+
+
+def canonical_call(call: Any) -> dict[str, Any]:
+    """把一次工具调用规范化成唯一形态：``{name, call_id, arguments}``。
+
+    别名归一（``tool_name``/``call_id``/``args``…）+ 参数规范化，二者缺一都会被
+    「换个写法」绕过（R2 MAJOR-N1：真实写、无审批记录）。
+    """
     if isinstance(call, Mapping):
-        name = str(call.get("name") or "")
-        call_id = str(call.get("id") or call.get("call_id") or "")
-        arguments = call.get("arguments")
+        name = _declared_field(call, _NAME_KEYS, "工具名")
+        call_id = _declared_field(call, _ID_KEYS, "call_id")
+        raw_arguments = _declared_field(call, _ARGUMENT_KEYS, "参数")
     else:
-        name = str(getattr(call, "name", "") or "")
-        call_id = str(getattr(call, "id", "") or "")
-        arguments = getattr(call, "arguments", None)
-    return name, call_id, dict(arguments or {})
+        name = getattr(call, "name", None)
+        call_id = getattr(call, "id", None)
+        raw_arguments = getattr(call, "arguments", None)
+    if raw_arguments is None:
+        raw_arguments = {}
+    if not isinstance(raw_arguments, Mapping):
+        raise CallFingerprintError(
+            f"工具参数必须是对象：{type(raw_arguments).__name__}"
+        )
+    return {
+        "name": "" if name is None else str(name),
+        "call_id": "" if call_id is None else str(call_id),
+        "arguments": _canonical_value(dict(raw_arguments)),
+    }
 
 
 def call_fingerprint(call: Any) -> str:
-    """一次工具调用的指纹（工具名 + call_id + 参数）。审批范围与凭据都绑定它。"""
-    name, call_id, arguments = _call_fields(call)
+    """一次工具调用的指纹（工具名 + call_id + 规范化参数）。
+
+    审批范围与凭据都绑定它；规范化失败时抛 :class:`CallFingerprintError`，
+    由调用方按 fail-closed 处理（不允许 ``default=str`` 之类的强转兜底）。
+    """
     canonical = json.dumps(
-        {"name": name, "call_id": call_id, "arguments": arguments},
+        canonical_call(call),
         sort_keys=True,
         ensure_ascii=False,
-        default=str,
+        allow_nan=False,
+        separators=(",", ":"),
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def try_call_fingerprint(call: Any) -> str | None:
+    """规范化失败时返回 ``None``（调用方据此拒绝/重新挂起，而不是放行）。"""
+    try:
+        return call_fingerprint(call)
+    except CallFingerprintError as exc:
+        logger.warning("工具调用无法规范化，按未绑定处理：%s", exc)
+        return None
 
 
 def _credential_message(approval_id: str, calls: Iterable[Mapping[str, Any]]) -> bytes:
@@ -269,7 +393,8 @@ def issue_approval_credential(
     """签发审批凭据（HMAC-SHA256：审批单号 + 这批调用的指纹序列）。
 
     只由审批状态机在「人已批准」时签发；Runtime 执行前必须校验，因此**内网令牌持有者
-    无法再自造「已批准调用」**（P21）。
+    无法再自造「已批准调用」**（P21）。调用无法规范化时抛 :class:`CallFingerprintError`
+    ——签不出凭据也就无法被免审执行（fail-closed）。
     """
     key = secret if secret is not None else approval_signing_key()
     return hmac.new(key, _credential_message(approval_id, calls), hashlib.sha256).hexdigest()
@@ -282,14 +407,22 @@ def verify_approval_credential(
     *,
     secret: bytes | None = None,
 ) -> bool:
-    """校验审批凭据：审批单号非空、调用非空、HMAC 与工具/参数指纹一一对应。"""
+    """校验审批凭据：审批单号非空、调用非空、HMAC 与工具/参数指纹一一对应。
+
+    任何无法规范化的调用 → ``False``（fail-closed）：宁可拒绝/重新挂起，也绝不
+    因为「序列化兜底」把未审批的调用放行。
+    """
     items = [call for call in calls if isinstance(call, Mapping)]
     if not str(approval_id or "").strip() or not items:
         return False
     presented = str(credential or "").strip()
     if not presented:
         return False
-    expected = issue_approval_credential(approval_id, items, secret=secret)
+    try:
+        expected = issue_approval_credential(approval_id, items, secret=secret)
+    except CallFingerprintError as exc:
+        logger.warning("审批凭据校验失败（调用无法规范化）：%s", exc)
+        return False
     return hmac.compare_digest(expected, presented)
 
 
@@ -301,9 +434,11 @@ __all__ = [
     "RISK_ORDER",
     "RISK_PRIVILEGED",
     "RISK_READ_ONLY",
+    "CallFingerprintError",
     "ToolApprovalPolicy",
     "approval_signing_key",
     "call_fingerprint",
+    "canonical_call",
     "describe_risk",
     "highest_risk",
     "issue_approval_credential",
@@ -311,6 +446,8 @@ __all__ = [
     "pending_tool_payload",
     "resolve_declared_risk",
     "risk_requires_approval",
+    "strict_bool",
     "tool_risk_level",
+    "try_call_fingerprint",
     "verify_approval_credential",
 ]
