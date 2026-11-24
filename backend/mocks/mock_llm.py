@@ -49,6 +49,9 @@ app.state.scenario_override = None
 #: 工具名覆盖（AUD-001/003 效果级验证用）：默认按「优先只读工具」挑选，
 #: 置位后强制模型请求指定工具（例如业务写 ``create_ticket``）。
 app.state.tool_override = None
+#: 工具参数覆盖（t_a7e0a397）：置位后模型请求该工具时使用这组参数
+#: （例如 local_exec 的 ``{"command": ..., "workdir": ...}``）。
+app.state.tool_arguments = None
 
 
 def _record(body: dict[str, Any], scenario: str, authorization: str | None = None) -> None:
@@ -306,6 +309,12 @@ def _build_tool_call(body: dict[str, Any]) -> dict[str, str]:
         arguments = {"title": "同步数据任务", "body": "由 mock-llm 触发的业务写"}
     elif preferred == "delete_ticket":
         arguments = {"ticket_id": "T-000001"}
+    elif preferred == "local_exec":
+        # t_a7e0a397：默认跑一条无副作用的命令；测试可整体覆盖参数。
+        arguments = {"command": "echo mock-local-exec", "workdir": "skills", "timeout": 10}
+    override_arguments = app.state.tool_arguments
+    if isinstance(override_arguments, dict) and override_arguments:
+        arguments = dict(override_arguments)
     return {
         "id": f"call_{uuid.uuid4().hex[:8]}",
         "name": preferred,

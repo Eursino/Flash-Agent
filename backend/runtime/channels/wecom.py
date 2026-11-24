@@ -26,9 +26,14 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Protocol
+from typing import Any, Awaitable, Callable, Iterable, Protocol
 
-from runtime.approvals import describe_risk, highest_risk, normalize_risk_level
+from runtime.approvals import (
+    approval_digest,
+    describe_risk,
+    highest_risk,
+    normalize_risk_level,
+)
 from runtime.config_store import RuntimeStateStore
 from runtime.context_budget import SessionKey, is_reset_command
 from runtime.channels.media import (
@@ -348,6 +353,7 @@ class ApprovalStore:
         *,
         pending_tool_calls: list[dict[str, Any]],
         approval_reason: str = "risk_level",
+        executed_call_ids: Iterable[str] = (),
     ) -> dict[str, Any]:
         """把**新的**待审批调用并入同一条审批项并重新挂起（挂起续审，WC-006 多工具任务）。
 
@@ -355,18 +361,37 @@ class ApprovalStore:
         （用户看到的应是「还需再确认这一批」）。这里把新调用并入原审批项、清空上一轮决策
         与领取权、状态回到 ``pending``，下一次批准从同一审批单继续执行。
 
-        重放幂等：调用按 ``(name, call_id)`` 去重合并；重复执行由 ``NonIdempotentWriteGuard``
-        的效果账本（``name:call_id``）兜底，已执行过的调用只回放结果、不会重复写。
+        重放幂等：调用按 ``(name, call_id, 参数指纹)`` 去重合并（同一 call_id 换参数是新的
+        待审批条目，R2 MAJOR-N1）；重复执行由 ``NonIdempotentWriteGuard`` 的效果账本
+        （``name:call_id``）兜底，已执行过的调用只回放结果、不会重复写。
+
+        ``executed_call_ids``（MAJOR-3）：上一批**已经真实执行过**的调用在审批单上打
+        ``executed=True``，回执据此标注「已执行、批准也不会重复执行」—— 审批人看到的是
+        「哪条还需要确认」，而不是把已执行的再报成待执行。
         """
         item = self._items.get(approval_id)
         if item is None:
             raise KeyError(approval_id)
         if item.get("executed"):
             return item
+        already = {str(call_id) for call_id in executed_call_ids if str(call_id)}
         existing = [dict(tool) for tool in (item.get("pending_tool_calls") or [])]
-        seen = {(tool.get("name"), tool.get("id")) for tool in existing}
+        for tool in existing:
+            if str(tool.get("id") or "") in already:
+                tool["executed"] = True
+        # 去重键 = 工具名 + call_id + **参数指纹**（R2 MAJOR-N1）：同一个 call_id 换了参数
+        # 是「另一条待审批调用」，不能因为 (name,id) 相同就被丢掉 —— 否则审批单里留下的是
+        # 旧参数、模型请求的新命令既不显示也永远执行不到，「审批所见 = 实际执行」不成立。
+        def _key(tool: dict[str, Any]) -> tuple[str, str, str]:
+            return (
+                str(tool.get("name") or ""),
+                str(tool.get("id") or ""),
+                approval_digest(tool.get("name"), tool.get("arguments")),
+            )
+
+        seen = {_key(tool) for tool in existing}
         for tool in pending_tool_calls:
-            key = (tool.get("name"), tool.get("id"))
+            key = _key(tool)
             if key in seen:
                 continue
             seen.add(key)
@@ -494,6 +519,11 @@ def approval_notice(item: dict[str, Any]) -> str:
         for tool in pending[:5]:
             name = str(tool.get("name") or "")
             risk = normalize_risk_level(tool.get("risk_level"))
+            if tool.get("executed"):
+                # MAJOR-3：上一批已真实执行的调用 —— 如实标注「不会再执行」，
+                # 不让审批人以为批准后它会再跑一次（效果账本按 call_id 去重）。
+                lines.append(f"已执行工具：{name}（已执行，批准也不会重复执行）")
+                continue
             lines.append(f"待执行工具：{name}（风险级 {risk}：{describe_risk(risk)}）")
         if len(pending) > 5:
             lines.append(f"（另有 {len(pending) - 5} 个工具调用同批待审批）")
@@ -1041,7 +1071,11 @@ class WeComChannel:
             # 并入同一审批项并重新挂起，等下一次人工确认从同一审批单继续 ——
             # 绝不把已执行的部分报成 failed（真实链路曾因此误报「执行失败」）。
             extended = self.approvals.extend(
-                approval_id, pending_tool_calls=run.pending_tool_calls
+                approval_id,
+                pending_tool_calls=run.pending_tool_calls,
+                # MAJOR-3：上一批真实执行过的调用在审批单上标 executed，
+                # 回执不再把已执行调用报成「待执行」。
+                executed_call_ids=run.executed_call_ids,
             )
             notice = approval_notice(extended)
             logger.info(
@@ -1057,6 +1091,43 @@ class WeComChannel:
                 "item": approval_payload(extended),
                 "reply": notice,
                 "segments": chunk_message(notice, max_chars=self.config.max_segment_chars),
+            }
+        if not run.succeeded and run.executed:
+            # MAJOR-3（回执与副作用一致）：本批「已批准的工具调用」**真的执行过**了
+            # （tool_results 里有成功结果），只是后续轮次没走完（轮次/模型预算耗尽）。
+            # 旧实现按 ``succeeded`` 判定，把这种情况报成 ``failed/executed=false``：
+            # 审计说「没执行」而磁盘上已经改了，并且 ``failed`` 会诱导运维再批准重试 ——
+            # 每次重试都是新 call_id，效果账本无法去重，非幂等命令会被重复执行。
+            # 现在：如实 ``executed=true`` + ``partial=true`` + ``run_status``。
+            notice = run.notice
+            summary = (
+                f"已批准的操作已真实执行（工具调用成功 {run.executed_tools} 次），"
+                "但任务后续步骤未完成。"
+            )
+            reply = f"{summary}\n{notice}" if notice and notice != summary else summary
+            segments = chunk_message(reply, max_chars=self.config.max_segment_chars)
+            outcome = {
+                "status": "executed",
+                "partial": True,
+                "run_status": run.run_status or "incomplete",
+                "executed_tools": run.executed_tools,
+                "reply": reply,
+                "segments": segments,
+            }
+            self.approvals.mark_executed(approval_id, outcome)
+            logger.warning(
+                "approval executed partially approval=%s run_status=%s tools=%d",
+                approval_id, outcome["run_status"], run.executed_tools,
+            )
+            return {
+                "status": "executed",
+                "approval_id": approval_id,
+                "item": approval_payload(item),
+                "partial": True,
+                "run_status": outcome["run_status"],
+                "executed_tools": run.executed_tools,
+                "reply": reply,
+                "segments": segments,
             }
         if not run.succeeded:
             # BUG-R3-001：Runtime 内部失败（Provider 500/超时/空回复…）旧实现只取

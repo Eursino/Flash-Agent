@@ -101,7 +101,9 @@ class RuntimeStateStore:
         self._metrics_seq = 0
         self.metrics_dropped = 0
         # 人类指令 t_e8b3677c 第 3 点：启动即按本地生效配置缓存 body.profile 拼装结果。
+        # t_a7e0a397：同时把技能脚本物化到工作区（启动后就可用，不必等下一次收敛）。
         self._system_prompt = ""
+        self._skill_sync: dict[str, Any] | None = None
         self._refresh_channel_system_prompt()
 
     # --- 基础 IO ---
@@ -227,10 +229,22 @@ class RuntimeStateStore:
         return profile if isinstance(profile, dict) and profile else None
 
     def _refresh_channel_system_prompt(self) -> str:
-        """按当前生效配置重算通道 ``system_prompt``（SOUL→AGENTS→Skills + 模型自述行）。"""
+        """按当前生效配置重算通道 ``system_prompt``（SOUL→AGENTS→Skills + 模型自述行）。
+
+        t_a7e0a397：技能脚本也要在同一时刻物化到工作区（技能可用性闭环的落盘半边），
+        并在技能段后追加「技能目录路径提示」，让模型知道脚本的真实位置与执行方式。
+        """
         body = self.effective_config() or {}
+        profile = self.effective_profile()
         identity = resolve_provider_identity(body.get("provider"))
-        prompt = build_system_prompt(self.effective_profile(), provider=identity, truncate=True)
+        skill_root = self.skill_root()
+        # 管理员禁用 local_exec 时如实告诉模型「脚本无法执行」（不虚构执行能力）。
+        from runtime.local_exec import local_exec_enabled
+
+        prompt = build_system_prompt(
+            profile, provider=identity, truncate=True, skill_root=str(skill_root),
+            exec_enabled=local_exec_enabled(body),
+        )
         # 发布期已拒绝超长；走到截断说明配置绕过了 Console（手工落盘/历史数据），如实告警。
         if TRUNCATION_MARKER in prompt:
             logger.warning(
@@ -239,7 +253,40 @@ class RuntimeStateStore:
                 self.applied_version_id(),
             )
         self._system_prompt = prompt
+        self._sync_workspace_skills(profile)
         return prompt
+
+    # --- 技能制品落盘（t_a7e0a397）---
+    def workspace_root(self) -> Path:
+        """工作区根：``FA_RUNTIME_WORKSPACE`` 优先（compose 挂 ``/workspace``）。"""
+        explicit = (os.environ.get("FA_RUNTIME_WORKSPACE", "") or "").strip()
+        if explicit:
+            return Path(explicit)
+        return self.root.parent / "workspace"
+
+    def skill_root(self) -> Path:
+        """技能落盘目录（``<workspace>/skills``）。"""
+        return self.workspace_root() / "skills"
+
+    def _sync_workspace_skills(self, profile: dict[str, Any] | None) -> None:
+        """把生效 profile 的技能文件物化到工作区（结果缓存供诊断，不阻断配置收敛）。"""
+        from runtime.skill_workspace import sync_skill_workspace
+
+        try:
+            result = sync_skill_workspace(profile, self.workspace_root())
+        except Exception as exc:  # noqa: BLE001 - 落盘失败不能让配置收敛整体失败
+            logger.warning("技能落盘异常: %s: %s", type(exc).__name__, exc)
+            self._skill_sync = {
+                "ok": False, "errors": [{"code": "SKILL_SYNC_CRASH", "detail": str(exc)}],
+            }
+            return
+        self._skill_sync = result.as_dict()
+        if not result.ok:
+            logger.warning("技能落盘存在错误: %s", result.errors)
+
+    def last_skill_sync(self) -> dict[str, Any] | None:
+        """最近一次技能落盘结果（诊断/证据用，不含敏感信息）。"""
+        return self._skill_sync
 
     def channel_system_prompt(self) -> str:
         """通道对话要注入的 ``system_prompt``（启动/收敛时已缓存，逐条消息不重算）。"""

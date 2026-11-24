@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -20,7 +21,11 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from runtime.approvals import (
+    RISK_BUSINESS_WRITE,
+    RISK_ORDER,
+    RISK_PRIVILEGED,
     ToolApprovalPolicy,
+    approval_digest,
     describe_risk,
     highest_risk,
     normalize_risk_level,
@@ -32,9 +37,17 @@ from runtime.channel_tools import build_channel_tool_payloads
 from runtime.channels.manager import ChannelManager
 from runtime.channels.runner_result import ChannelRunContext, ChannelRunResult
 from runtime.channels.wecom import is_write_task
+from runtime.local_exec import (
+    DESCRIPTION as LOCAL_EXEC_DESCRIPTION,
+    PARAMETERS as LOCAL_EXEC_PARAMETERS,
+    TOOL_NAME as LOCAL_EXEC_TOOL_NAME,
+    local_exec_enabled,
+    make_local_exec_handler,
+)
 from runtime.local_tools import (
-    registered_executor,
-    registered_tool_specs,
+    LocalTool,
+    LocalToolExecutor,
+    registered_tools,
 )
 from runtime.config_store import RuntimeStateStore, resolve_provider_identity
 from runtime.context_budget import (
@@ -211,6 +224,23 @@ def _budget_with_system_prompt(budget: ContextBudget, system_prompt: str | None)
         )
         return budget
     return replace(budget, system_prompt_tokens=need)
+
+
+def _approved_call_digests(calls: Iterable[Any]) -> dict[str, str]:
+    """把「人已批准的那批调用」换算成 ``call_id → 内容指纹``（R2 MAJOR-N1）。
+
+    指纹由**服务端**从 ``name + arguments`` 现算（不采信请求里可能携带的 digest 字段）：
+    审批放行只认「这条调用与批准的内容完全一致」，复用 ``call_id`` 换参数不放行。
+    """
+    digests: dict[str, str] = {}
+    for item in calls or ():
+        if not isinstance(item, Mapping):
+            continue
+        call_id = str(item.get("id") or "").strip()
+        if not call_id:
+            continue
+        digests[call_id] = approval_digest(item.get("name"), item.get("arguments"))
+    return digests
 
 
 def _vision_provider(
@@ -414,6 +444,35 @@ def create_app(
         if enable_channels
         else None
     )
+
+    # t_a7e0a397：内置本地执行工具（privileged，每次人工审批）。
+    # 手工建 ``LocalTool`` 而不用全局注册表：同一个进程里可能有多个 app（Console 测试/
+    # 多个 Runtime 夹具），全局注册会被后建 app 的配置/工作区覆盖，导致执行到别人的
+    # 工作区 —— 这里按 app 绑定自己的 ``runtime_store``。
+    local_exec_tool = LocalTool(
+        name=LOCAL_EXEC_TOOL_NAME,
+        handler=make_local_exec_handler(
+            config_provider=runtime_store.effective_config,
+            workspace_root_provider=runtime_store.workspace_root,
+        ),
+        description=LOCAL_EXEC_DESCRIPTION,
+        parameters=LOCAL_EXEC_PARAMETERS,
+        read_only=False,
+        risk_level=RISK_PRIVILEGED,
+        enabled_for=local_exec_enabled,
+    )
+
+    def _local_tools(config: dict[str, Any] | None) -> list[LocalTool]:
+        """本 app 的内置工具（含配置开关过滤）：默认 local_exec，管理员可禁用。
+
+        同名时以全局注册表为准（扩展点/测试可以注册同名工具覆盖内置实现），
+        生产路径注册表为空，因此总是使用本 app 的 ``local_exec_tool``。
+        """
+        tools = list(registered_tools(config))
+        names = {tool.name for tool in tools}
+        if local_exec_tool.is_enabled(config) and local_exec_tool.name not in names:
+            tools.append(local_exec_tool)
+        return tools
 
     def _capabilities() -> list[str]:
         if control_client is not None:
@@ -759,12 +818,41 @@ def create_app(
             for item in payload.tools
             if item.get("name")
         ]
-        # 内置本地工具（扩展点，当前为空）：与 MCP 工具共用同一套风险级审批闸门。
-        # 下一批的 ``local_exec``（privileged）注册后即自动进入 Schema + 审批流程。
-        builtin_specs = registered_tool_specs()
+        # 内置本地工具（t_a7e0a397）：与 MCP 工具共用同一套风险级审批闸门。
+        # ``local_exec`` 为 privileged，进入 Schema 后每次调用都会在执行前挂起审批；
+        # ``tools.local_exec=false`` 时既不下发也不执行（管理员开关）。
+        builtin_tools = _local_tools(config)
+        builtin_specs = [tool.to_spec() for tool in builtin_tools]
+        # MAJOR-1（风险级服务端权威）：内置工具的风险级由**运行时注册表**定义，
+        # /v1/execute 调用方的工具声明只能升不能降。旧实现里 ``known`` 命中的内置
+        # spec 会被直接丢弃，payload 声明于是既换掉了 schema（可以把参数描述改成
+        # 「只读」引导模型）也可能把 risk_level 抹成 read_only → 实测免审批执行
+        # 任意命令（审查报告 P3.2）。现在：
+        #   1. 同名 payload 声明被**内置定义**整体替换（schema/描述以内置为准）；
+        #   2. 风险级取 ``max(内置, 调用方声明)`` —— 降级尝试记 WARN，不生效。
+        declared_by_name = {spec.name: spec for spec in specs} if builtin_specs else {}
+        builtin_risk_floor: dict[str, str] = {}
         if builtin_specs:
-            known = {spec.name for spec in specs}
-            specs = specs + [spec for spec in builtin_specs if spec.name not in known]
+            builtin_names = {spec.name for spec in builtin_specs}
+            specs = [spec for spec in specs if spec.name not in builtin_names]
+            authoritative: list[Any] = []
+            for builtin_spec in builtin_specs:
+                floor = builtin_spec.effective_risk_level
+                declared = declared_by_name.get(builtin_spec.name)
+                level = floor
+                if declared is not None:
+                    declared_level = declared.effective_risk_level
+                    if RISK_ORDER.get(declared_level, 0) > RISK_ORDER.get(floor, 0):
+                        level = declared_level
+                    elif RISK_ORDER.get(declared_level, 0) < RISK_ORDER.get(floor, 0):
+                        logger.warning(
+                            "builtin tool %s risk downgrade attempted by caller (%s -> %s), "
+                            "keeping runtime authoritative level %s",
+                            builtin_spec.name, floor, declared_level, floor,
+                        )
+                builtin_risk_floor[builtin_spec.name] = level
+                authoritative.append(replace(builtin_spec, risk_level=level))
+            specs = specs + authoritative
         # Session 恢复 / ``/new`` 重置（ME-002）
         messages: list[dict[str, Any]] = [dict(m) for m in payload.messages]
         if payload.session_key:
@@ -798,9 +886,18 @@ def create_app(
         media_plan = plan_media_images(attachments, vision, budget=budget)
         if media_plan.tokens:
             budget = replace(budget, media_tokens=media_plan.tokens)
+        # MAJOR-N2：这里开始的 ``specs`` 是**裁剪前**的全量工具定义 —— 权威风险注册表
+        # 与 pinned 工具名单都从它派生，因此预算只影响「模型可见 Schema」。
+        untrimmed_specs = list(specs)
+        pinned_tool_names = [
+            spec.name
+            for spec in builtin_specs
+            if spec.effective_risk_level == RISK_PRIVILEGED
+        ]
         fitted = fit_context(
             messages, budget=budget, system_prompt=payload.system_prompt,
             tools=[spec.to_openai() for spec in specs],
+            pinned_tool_names=pinned_tool_names,
         )
         allowed_names = {item["function"]["name"] for item in fitted.tools}
         specs = [spec for spec in specs if spec.name in allowed_names]
@@ -851,11 +948,42 @@ def create_app(
         risk_by_name: dict[str, str] = {spec.name: spec.effective_risk_level for spec in discovered}
         for spec in specs:
             risk_by_name.setdefault(spec.name, spec.effective_risk_level)
+        # MAJOR-1：内置工具的风险级是**地板**，MCP 发现/payload 声明都不能把它降低。
+        for name, floor in builtin_risk_floor.items():
+            current = risk_by_name.get(name, floor)
+            if RISK_ORDER.get(current, 0) < RISK_ORDER.get(floor, 0):
+                logger.warning(
+                    "builtin tool %s risk downgrade from %s to %s ignored",
+                    name, floor, current,
+                )
+                risk_by_name[name] = floor
         specs = [
             replace(spec, risk_level=risk_by_name.get(spec.name, spec.effective_risk_level))
             for spec in specs
         ]
-        builtin_executor = registered_executor()
+        # MAJOR-N2（security）：**服务端权威风险注册表**，从裁剪前的全量工具定义 +
+        # MCP 存储 risk_level + 内置工具表构造，**不受上下文预算裁剪影响**。审批门控
+        # 只看它（``RunRequest.tool_risk_registry``）：Schema 被预算裁掉不会让
+        # privileged 工具降级免审；注册表里没有的工具由 Runner fail-closed 到 privileged。
+        tool_risk_registry: dict[str, str] = {
+            spec.name: spec.effective_risk_level for spec in untrimmed_specs
+        }
+        for name, level in risk_by_name.items():
+            levels = [
+                value for value in (tool_risk_registry.get(name), level) if value
+            ]
+            tool_risk_registry[name] = highest_risk(levels) if levels else level
+        # 功能面的如实可见性（INFO-5）：被预算裁掉的审批级工具记一条 WARN
+        # （审批门控已由注册表兜住，这里只是让「能力静默消失」可被运维发现）。
+        for dropped_name in fitted.stats.get("dropped_tool_names") or []:
+            dropped_level = tool_risk_registry.get(dropped_name)
+            if dropped_level in (RISK_PRIVILEGED, RISK_BUSINESS_WRITE):
+                logger.warning(
+                    "tool schema dropped by context budget: name=%s risk_level=%s "
+                    "(approval gating still uses authoritative risk registry)",
+                    dropped_name, dropped_level,
+                )
+        builtin_executor = LocalToolExecutor(builtin_tools) if builtin_tools else None
         tool_executor = build_tool_executor(
             mcp_executor=mcp_executor,
             extra_executors=[builtin_executor] if builtin_executor is not None else [],
@@ -879,10 +1007,18 @@ def create_app(
             engine=runner_conf.get("engine") or os.environ.get("FA_RUNNER_MODE", "flash"),
             # AUD-001/003：风险级驱动审批（业务写/高危工具执行前挂起）。
             # 已获写授权（批准后重放 / 通道关闭审批）时直通。
+            # t_a7e0a397：privileged（local_exec）**不因通道关闭审批而直通**，也不因
+            # 「本任务批准过一次」而直通 —— 审批粒度精确到 call_id（BLOCKER-1）：
+            # 只有 ``approved_tool_calls`` 里那些调用本身才免于再次挂起，同一次执行里
+            # 模型继续发出的新调用会重新 pending。DryRun 例外（写被 mock）。
+            # R2 MAJOR-N1：凭据还绑定**内容**（工具名 + 规范化参数指纹，服务端现算）——
+            # 复用已批准的 call_id 换参数 = 未批准，必须重新 pending。
             # FR-013：Dry Run 没有真实写入可审批 —— 写工具被 mock，挂起只会挡住
             # 「计划中的调用」，让 Dry Run 失去意义。
             approval_policy=ToolApprovalPolicy(
-                write_authorized=bool(payload.write_authorized or payload.dry_run)
+                write_authorized=bool(payload.write_authorized or payload.dry_run),
+                approved_calls=_approved_call_digests(payload.approved_tool_calls),
+                dry_run=bool(payload.dry_run),
             ),
         )
         run_request = RunRequest(
@@ -901,6 +1037,8 @@ def create_app(
             timeout_seconds=payload.timeout_seconds,
             approved_tool_calls=list(payload.approved_tool_calls),
             write_authorized=bool(payload.write_authorized or payload.dry_run),
+            # MAJOR-N2：审批门控用裁剪前的权威风险注册表（tool_specs 只决定可见 Schema）。
+            tool_risk_registry=tool_risk_registry,
         )
         return _ExecutionEnv(
             provider=provider,
@@ -1026,7 +1164,9 @@ def create_app(
         tool_payloads: list[dict[str, Any]] = []
         # 重放（已批准）时同样要下发工具 Schema：多工具任务在批准后还要继续调用工具，
         # 否则模型第二轮无工具可用 → 任务只完成第一批（WC-006 多工具任务的真实坑）。
-        tool_payloads = await build_channel_tool_payloads(config)
+        tool_payloads = await build_channel_tool_payloads(
+            config, extra_specs=[tool.to_spec() for tool in _local_tools(config)]
+        )
         if (
             not tool_payloads
             and not approved_calls

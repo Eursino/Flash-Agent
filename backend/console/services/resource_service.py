@@ -44,6 +44,14 @@ from shared.protocols.channel_schema import (
     normalize_channel_settings,
 )
 from shared.protocols.config_schema import MAX_CHANNELS
+from shared.protocols.skill_artifacts import (
+    MAX_SKILL_FILES,
+    SkillPathError,
+    is_allowed_skill_script,
+    is_skill_asset_path,
+    validate_skill_file_body,
+    validate_skill_file_path,
+)
 from shared.protocols.providers import (
     CONTEXT_WINDOW_TOKENS_DEFAULT,
     CONTEXT_WINDOW_TOKENS_RANGE,
@@ -148,7 +156,21 @@ def normalize_artifact_path(kind: str, path: str | None) -> str:
     if not _SAFE_PATH.match(candidate):
         raise ApiError(400, "ARTIFACT_PATH_INVALID", "path 含不允许的字符")
     if kind in _MARKDOWN_KINDS and not candidate.endswith(".md"):
-        raise ApiError(400, "ARTIFACT_EXTENSION", f"{kind} 只允许 .md 文件")
+        # t_a7e0a397：SKILL 目录下允许**文本脚本**（skills/<name>/scripts/x.py），
+        # 但它们只参与落盘，不进 system_prompt；扩展名白名单 + 结构/层级校验。
+        if not (kind == "SKILL" and is_allowed_skill_script(candidate)):
+            raise ApiError(
+                400,
+                "ARTIFACT_EXTENSION",
+                f"{kind} 只允许 .md 文件" if kind != "SKILL"
+                else "SKILL 只允许 .md 文档与 skills/<name>/ 下的文本脚本"
+                     "（.py/.sh/.js/.mjs）",
+            )
+    if kind == "SKILL" and is_skill_asset_path(candidate):
+        try:
+            candidate = validate_skill_file_path(candidate)
+        except SkillPathError as exc:
+            raise ApiError(400, "ARTIFACT_PATH_INVALID", str(exc)) from exc
     # 解析后必须仍位于 profile 目录之下（双保险）
     resolved = "/workspace/profile/" + candidate
     if "/../" in resolved or not resolved.startswith("/workspace/profile/"):
@@ -176,6 +198,28 @@ def create_artifact(
         raise ApiError(400, "ARTIFACT_EMPTY", "artifact 内容不能为空")
     if len(body.encode("utf-8")) > _MAX_ARTIFACT_BYTES:
         raise ApiError(413, "ARTIFACT_TOO_LARGE", "artifact 内容超过 256KB")
+    if kind == "SKILL" and is_skill_asset_path(normalized):
+        # SEC-008 内容约束：技能脚本必须是文本、无 NUL、不超上限（与落盘侧同源）。
+        try:
+            validate_skill_file_body(normalized, body)
+        except SkillPathError as exc:
+            raise ApiError(400, "ARTIFACT_CONTENT_INVALID", str(exc)) from exc
+        existing_paths = db.scalars(
+            select(ProfileArtifact.path)
+            .where(
+                ProfileArtifact.profile_id == profile.id,
+                ProfileArtifact.kind == "SKILL",
+            )
+            .distinct()
+        ).all()
+        skill_paths = {item for item in existing_paths if is_skill_asset_path(item)}
+        if normalized not in skill_paths and len(skill_paths) >= MAX_SKILL_FILES:
+            raise ApiError(
+                400,
+                "ARTIFACT_TOO_MANY_SKILL_FILES",
+                f"该 Profile 的技能文件数已达上限 {MAX_SKILL_FILES}",
+                details={"profile_id": profile.id, "count": len(skill_paths)},
+            )
     latest = db.scalar(
         select(ProfileArtifact)
         .where(

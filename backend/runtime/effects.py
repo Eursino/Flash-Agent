@@ -36,6 +36,16 @@ NO_EFFECT_ERROR_CODES = frozenset({
     "TOOL_NOT_FOUND",
     "TOOL_NOT_AUTHORIZED",
     "WRITE_APPROVAL_REQUIRED",
+    # t_a7e0a397 local_exec：以下错误在执行前就被拒绝（参数非法 / 工作区越界 /
+    # 管理员禁用 / 解释器不可用），命令根本没有启动 —— 可以安全地允许重试。
+    # 注意 **不含** ``LOCAL_EXEC_TIMEOUT``：超时是「命令已启动并被 SIGKILL」，
+    # 可能已经产生了部分副作用，必须按「结果未知」处理（绝不自动重试）。
+    "LOCAL_EXEC_DISABLED",
+    "LOCAL_EXEC_WORKDIR_INVALID",
+    "LOCAL_EXEC_WORKDIR_ESCAPE",
+    "LOCAL_EXEC_ARGUMENT_INVALID",
+    "LOCAL_EXEC_COMMAND_INVALID",
+    "LOCAL_EXEC_UNAVAILABLE",
 })
 
 #: N-10：账本容量上限。只有**终态**（succeeded/failed）条目会被淘汰；
@@ -244,7 +254,8 @@ class NonIdempotentWriteGuard:
             )
             return ToolResult(
                 call_id=call.id, name=call.name,
-                content="写操作未确认成功（可能已生效），已禁止自动重试；请对账后再决定是否重试。",
+                content=f"写操作未确认成功（{code}，可能已生效），已禁止自动重试；"
+                "请对账后再决定是否重试。",
                 is_error=True, error_code="EFFECT_OUTCOME_UNKNOWN",
             )
         self.ledger.succeed(key, tool=call.name, content=result.content)

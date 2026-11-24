@@ -12,11 +12,19 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
-from runtime.approvals import ToolApprovalPolicy, pending_tool_payload
+from runtime.approvals import (
+    APPROVAL_REQUIRED_RISKS,
+    ToolApprovalPolicy,
+    authoritative_risk_level,
+    highest_risk,
+    pending_tool_payload,
+    tool_risk_level,
+)
 from runtime.budget import BudgetExhausted, StrictModelBudget
 from runtime.modes import ModePolicy, resolve_policy
 from runtime.provider import ChatProvider, ProviderError
@@ -35,6 +43,8 @@ from runtime.types import (
     ToolResult,
     ToolSpec,
 )
+
+logger = logging.getLogger(__name__)
 
 USER_MESSAGE_BUDGET = "本次执行已达到预算上限，任务未能完成。可缩小问题范围或申请更高预算后重试。"
 USER_MESSAGE_TOOL_BUDGET = "本次执行已达到工具调用轮次上限，任务未能完成。"
@@ -313,16 +323,43 @@ class FlashRunner:
 
         ``approval_policy is None`` 表示该执行器没有风险级信息（历史只读路径）：
         不挂起，保持旧行为。策略在 ``write_authorized=True`` 时不挂起（已批准/已授权）。
+
+        MAJOR-N2（security）：风险级来自 ``request.tool_risk_registry``（服务端权威
+        注册表，**不受上下文预算裁剪影响**），``tool_specs`` 只用来补全待审批回执的
+        描述。spec 缺失（Schema 被预算裁掉 / 工具未声明）一律 fail-closed 到
+        ``privileged`` —— 绝不会因为「模型看不到工具定义」就免审批执行。
         """
         if self.approval_policy is None or not calls:
             return []
         pending: list[dict[str, Any]] = []
         for call in calls:
             spec = self._spec_for(request, call.name)
-            risk = self.approval_policy.required_risk(spec if spec is not None else {"read_only": False})
-            if risk is None:
+            risk = authoritative_risk_level(
+                call.name, registry=request.tool_risk_registry, spec=spec
+            )
+            if spec is not None:
+                # 定义与注册表应一致；取较高者（注册表更权威，绝不因可见 Schema 降级）
+                risk = highest_risk([risk, tool_risk_level(spec)])
+            if spec is None and risk in APPROVAL_REQUIRED_RISKS:
+                logger.warning(
+                    "tool %s has no visible spec (context budget trimmed?) but "
+                    "authoritative risk is %s -> approval gate keeps %s",
+                    call.name, risk, risk,
+                )
+            # BLOCKER-1：按 **call_id** 判断 —— privileged 只有「人批准过的那一次调用」
+            # 才直通；同一次执行里模型继续发出的新调用会重新挂起待审批。
+            # MAJOR-N1：光有 call_id 不够 —— 凭据绑定「工具名 + 规范化参数」，同 id 换参
+            # 视为未批准（重新挂起，策略侧记 WARN）。
+            gate = self.approval_policy.required_risk(
+                spec if spec is not None else {"read_only": False},
+                call_id=call.id,
+                name=call.name,
+                arguments=call.arguments,
+                risk_level=risk,
+            )
+            if gate is None:
                 continue
-            pending.append(pending_tool_payload(call, risk, spec=spec))
+            pending.append(pending_tool_payload(call, gate, spec=spec))
         return pending
 
     async def _replay_approved_calls(
@@ -362,7 +399,14 @@ class FlashRunner:
         messages.append(_assistant_tool_calls_message(calls))
         for call in calls:
             # 人已批准：执行端不再重复挂起，但仍要过 selector 的**授权**校验。
-            result = await self._execute_tool(call, approved=True)
+            # MAJOR-N1：凭据**一次性消费** —— 无论这次重放成功、执行前失败（如 workdir 非法，
+            # 效果账本会把该条目删掉允许重试）还是被拒，凭据都立即失效。模型后续再发同一个
+            # call_id（无论参数是否相同）都必须重新挂起审批，不存在「重试即免审」的路径。
+            try:
+                result = await self._execute_tool(call, approved=True)
+            finally:
+                if self.approval_policy is not None:
+                    self.approval_policy.consume_approved(call.id)
             tool_results.append(result)
             if not result.is_error:
                 tools_used.append(call.name)

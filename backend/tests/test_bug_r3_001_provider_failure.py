@@ -271,6 +271,10 @@ async def test_end_to_end_provider_500_approval_failed_then_retry(tmp_path: Path
                 "context_window": 32768,
             },
             "runner": {"engine": "flash", "max_model_calls": 2, "max_tool_rounds": 0},
+            # 本用例验证的是「无工具场景」关键词兜底审批（t_a7e0a397 之后内置
+            # local_exec 默认存在，会进入工具目录使兜底分支不再触发；这里显式禁用，
+            # 还原「一个工具都没有」的场景，与用例原始意图一致）。
+            "tools": {"local_exec": False},
             "channels": [{
                 "name": "qa-test-wecom",
                 "channel_type": "wecom",

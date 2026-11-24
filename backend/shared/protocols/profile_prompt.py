@@ -35,6 +35,14 @@ import hashlib
 from typing import Any, Iterable
 
 from shared.protocols.providers import VENDOR_SPECS, detect_vendor, normalize_vendor
+from shared.protocols.skill_artifacts import (
+    SKILL_DIR_NAME,
+    SKILL_FILE_NAME,
+    is_skill_asset_path,
+    is_skill_prompt_path,
+    validate_skill_file_path,
+    validate_skill_file_body,
+)
 
 #: ``ExecuteRequest.system_prompt`` 的上限（``runtime/service.py`` 同值）。
 PROFILE_PROMPT_MAX_CHARS = 65536
@@ -49,8 +57,8 @@ DOCUMENT_HEADER = "<!-- profile: {kind} {path} v{version} sha256={sha256} -->"
 DOCUMENT_ORDER: tuple[str, ...] = ("SOUL", "AGENTS", "SKILL")
 
 #: Skills 只认 ``skills/*/SKILL.md``（人类指令第 2 点）。
-SKILL_PATH_PREFIX = "skills/"
-SKILL_FILE_NAME = "SKILL.md"
+#: 单一事实源：``shared.protocols.skill_artifacts.is_skill_prompt_path``。
+SKILL_PATH_PREFIX = SKILL_DIR_NAME + "/"
 
 #: 运行期兜底截断时追加的墓碑。
 TRUNCATION_MARKER = "\n\n…[profile 超出 65536 字符上限，已截断]"
@@ -93,15 +101,6 @@ class ProfilePromptTooLong(ProfilePromptError):
         self.limit = limit
 
 
-def is_skill_prompt_path(path: str | None) -> bool:
-    """``skills/<name>/SKILL.md`` 才是要注入对话的技能文档。"""
-    candidate = str(path or "")
-    if not candidate.startswith(SKILL_PATH_PREFIX) or not candidate.endswith(SKILL_FILE_NAME):
-        return False
-    middle = candidate[len(SKILL_PATH_PREFIX): -len(SKILL_FILE_NAME)]
-    return middle.endswith("/") and len(middle.rstrip("/")) > 0
-
-
 def is_prompt_document(document: dict[str, Any]) -> bool:
     """该内联文档是否参与 system_prompt 拼装（USER/MEMORY/OTHER 不注入）。"""
     kind = str(document.get("kind") or "").strip().upper()
@@ -110,6 +109,89 @@ def is_prompt_document(document: dict[str, Any]) -> bool:
     if kind == "SKILL":
         return is_skill_prompt_path(document.get("path"))
     return False
+
+
+def profile_skill_files(profile: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """``body.profile.skill_files``：随技能落盘的组成文件（脚本等，逐条校验）。
+
+    非法条目（路径穿越/非白名单扩展名/内容超限/sha 不符）**跳过**（不落盘、不进内联），
+    绝不因为一条脏数据让整个 profile 失效；Console 发布侧按同一份约束写入。
+    """
+    if not isinstance(profile, dict):
+        return []
+    raw = profile.get("skill_files")
+    if not isinstance(raw, list):
+        return []
+    items: list[dict[str, Any]] = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            path = validate_skill_file_path(entry.get("path"))
+            body = validate_skill_file_body(path, entry.get("body"))
+        except ValueError:
+            continue
+        digest = document_sha256(body)
+        declared = str(entry.get("sha256") or "")
+        if declared and declared != digest:
+            # 完整性守卫：sha256 与逐字内容不符的条目一律不落盘（可核验可审计）。
+            continue
+        items.append(
+            {
+                "path": path,
+                "version": int(entry.get("version") or 0),
+                "sha256": digest,
+                "body": body,
+            }
+        )
+    items.sort(key=lambda item: str(item["path"]))
+    return items
+
+
+def skill_names(profile: dict[str, Any] | None) -> list[str]:
+    """该 profile 涉及的全部技能名（有 SKILL.md 或有脚本文件即算），按名称升序。"""
+    names: set[str] = set()
+    for document in prompt_documents(profile):
+        path = str(document.get("path") or "")
+        if is_skill_prompt_path(path):
+            parts = path.split("/")
+            if len(parts) >= 3:
+                names.add(parts[1])
+    for entry in profile_skill_files(profile):
+        parts = str(entry["path"]).split("/")
+        if len(parts) >= 3:
+            names.add(parts[1])
+    return sorted(name for name in names if name)
+
+
+def skill_workspace_hint(
+    profile: dict[str, Any] | None, skill_root: str, *, exec_enabled: bool = True
+) -> str:
+    """技能目录路径提示（system_prompt 技能段后追加）。
+
+    模型看到 SKILL.md 里的「运行 scripts/x.py」时，必须知道**真实落盘路径**与可用
+    的执行手段，否则写了技能也用不了（人类实测 t_a7e0a397）。只列出确实存在的技能名，
+    不虚构路径；``exec_enabled=False``（管理员禁用 local_exec）时如实说明脚本无法执行。
+    """
+    names = skill_names(profile)
+    if not names or not skill_root:
+        return ""
+    root = str(skill_root).rstrip("/")
+    listed = "、".join(f"{name}（{root}/{name}/）" for name in names)
+    if not exec_enabled:
+        return (
+            f"技能文件已落盘到工作区：{listed}。"
+            "注意：管理员已禁用本地执行工具 local_exec，脚本暂时无法执行；"
+            "请基于 SKILL 文档的内容作答，不要声称已运行脚本。"
+        )
+    return (
+        "技能文件已落盘到工作区："
+        f"{listed}。SKILL 文档里提到的 ``scripts/…`` 等脚本请用 ``local_exec`` 工具运行；"
+        "``workdir`` 传该技能在**工作区内的相对目录**（例如 ``"
+        f"skills/{names[0]}``；省略 ``workdir`` 表示工作区根目录，不要传绝对路径），"
+        "命令里用相对路径（例如 ``python3 scripts/run.py``）。"
+        "``local_exec`` 属于高危操作，每次执行都需要人工审批。"
+    )
 
 
 def _order_key(document: dict[str, Any]) -> tuple[int, str]:
@@ -208,28 +290,35 @@ def build_system_prompt(
     provider: dict[str, Any] | None = None,
     max_chars: int = PROFILE_PROMPT_MAX_CHARS,
     truncate: bool = False,
+    skill_root: str | None = None,
+    exec_enabled: bool = True,
 ) -> str:
     """拼装通道对话用的 ``system_prompt``。
 
     - ``profile``：配置版本里内联的 ``body.profile``（``None``/空 → 只有自述行）；
     - ``provider``：当次生效的 ``provider`` 段（vendor/model/base_url 决定自述行）；
+    - ``skill_root``：技能落盘目录（Runtime 传真实工作区 ``<workspace>/skills``）；
+      传入时在技能段后追加「技能目录路径提示」，让模型知道脚本的真实位置与执行方式
+      （t_a7e0a397 技能可用性闭环）；
     - ``truncate=False``（Console 发布校验）：超限抛 :class:`ProfilePromptTooLong`；
     - ``truncate=True``（Runtime 兜底）：按上限截断文档段，自述行保留。
     """
     provider = provider or {}
     documents_text = assemble_documents(profile)
+    hint = skill_workspace_hint(profile, skill_root, exec_enabled=exec_enabled) if skill_root else ""
     identity = model_identity_line(
         vendor=resolve_vendor(provider),
         model=str(provider.get("model") or ""),
         base_url=str(provider.get("base_url") or ""),
     )
-    parts = [part for part in (documents_text, identity) if part]
+    parts = [part for part in (documents_text, hint, identity) if part]
     prompt = SECTION_SEPARATOR.join(parts)
     if len(prompt) <= max_chars:
         return prompt
     if not truncate:
         raise ProfilePromptTooLong(len(prompt), limit=max_chars)
-    return _truncate_prompt(documents_text, identity, max_chars)
+    tail = SECTION_SEPARATOR.join(part for part in (hint, identity) if part)
+    return _truncate_prompt(documents_text, tail, max_chars)
 
 
 def _truncate_prompt(documents_text: str, identity: str, max_chars: int) -> str:
