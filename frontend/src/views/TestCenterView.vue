@@ -84,6 +84,8 @@ const form = reactive<CreateTestRequest & { runtime_id: string }>({
   timeout_seconds: 40,
   save_transcript: false,
   profile_id: undefined,
+  // SEC-007 卡契约重生成带入：后端 TestRunCreate 新增必填 dry_run（真实执行=false）
+  dry_run: false,
 })
 
 async function openCreate(): Promise<void> {

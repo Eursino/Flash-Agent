@@ -15,12 +15,15 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { runtimesApi } from '@/api/modules/runtimes'
 import { operationsApi } from '@/api/modules/operations'
 import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
+import { useHighRiskConfirmation } from '@/composables/useHighRiskConfirmation'
 import { useAuthStore } from '@/stores/auth'
 import { DEVICE_STATUS_DISPLAY, deviceStatusDisplay } from '@/utils/stateMachine'
+import { isConfirmationCancelled } from '@/utils/confirmation'
 import { formatDateTime, newIdempotencyKey, relativeTime, shortSha } from '@/utils/format'
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import OperationConfirmDialog from '@/components/OperationConfirmDialog.vue'
+import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import TokenOnceDialog from '@/components/TokenOnceDialog.vue'
 import type {
   DeviceStatus,
@@ -33,6 +36,8 @@ import type {
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
+/** SEC-007：recreate 统一二次确认（执行者优先；restart/start/stop 不受影响） */
+const hr = useHighRiskConfirmation()
 
 const page = ref(1)
 const pageSize = ref(20)
@@ -107,6 +112,8 @@ async function issueToken(row: RuntimeInfo): Promise<void> {
 const confirmVisible = ref(false)
 const confirmTarget = ref<RuntimeInfo | null>(null)
 const batchMode = ref(false)
+/** SEC-007：确认失败/取消时复位 OperationConfirmDialog 的 submitting（避免按钮卡 loading） */
+const opDialogRef = ref<{ finish: () => void } | null>(null)
 /** BUG-R4-004：确认对话框承载的操作类型（restart / recreate），复用同一高风险确认模式 */
 const confirmOperation = ref<'restart' | 'recreate'>('restart')
 
@@ -137,18 +144,34 @@ function askBatchRestart(): void {
 async function onConfirm(payload: { reason: string; grace_period_seconds: number }): Promise<void> {
   const targets = batchMode.value ? selection.value : confirmTarget.value ? [confirmTarget.value] : []
   const opType = confirmOperation.value
+  const params = { ...payload, require_healthy_after: true }
   try {
     let firstJobId = ''
     for (const rt of targets) {
       // OperationCreate{operation_type, params}（B-04）+ Idempotency-Key（B-10）
-      const op = await operationsApi.createForRuntime(
-        rt.id,
-        {
-          operation_type: opType,
-          params: { ...payload, require_healthy_after: true },
-        },
-        { idempotencyKey: newIdempotencyKey() },
-      )
+      // SEC-007：recreate 需二次确认凭据（intent={params}，与规范化后参数同形）；
+      // restart/start/stop 不受闸门影响，保持原路径。幂等键一次生成，重放复用。
+      const idempotencyKey = newIdempotencyKey()
+      const op =
+        opType === 'recreate'
+          ? await hr.run(
+              {
+                action: 'runtime.recreate', targetType: 'runtime',
+                targetId: rt.id, targetName: rt.name,
+                intent: { params },
+              },
+              (cred) =>
+                operationsApi.createForRuntime(
+                  rt.id,
+                  { operation_type: opType, params },
+                  { idempotencyKey, confirmation: cred },
+                ),
+            )
+          : await operationsApi.createForRuntime(
+              rt.id,
+              { operation_type: opType, params },
+              { idempotencyKey },
+            )
       if (!firstJobId) firstJobId = op.id
     }
     confirmVisible.value = false
@@ -156,7 +179,8 @@ async function onConfirm(payload: { reason: string; grace_period_seconds: number
     ElMessage.success(`已创建 ${targets.length} 个${label} Job，跳转跟踪`)
     void router.push(`/operations?job=${firstJobId}`)
   } catch (e) {
-    ElMessage.error(errorMessage(e))
+    opDialogRef.value?.finish()
+    if (!isConfirmationCancelled(e)) ElMessage.error(errorMessage(e))
   }
 }
 
@@ -333,11 +357,19 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
     </el-card>
 
     <OperationConfirmDialog
+      ref="opDialogRef"
       v-model="confirmVisible"
       :operation-type="confirmOperation"
       :runtime="confirmTarget"
       :node="null"
       @confirm="onConfirm"
+    />
+
+    <!-- SEC-007 高风险操作统一二次确认（容器重建） -->
+    <HighRiskConfirmDialog
+      v-bind="hr.dialogProps.value"
+      @confirm="hr.confirmAndExecute"
+      @cancel="hr.cancel"
     />
     <TokenOnceDialog v-model="tokenVisible" :enrollment="enrollment" />
   </div>

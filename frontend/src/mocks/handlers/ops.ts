@@ -17,6 +17,7 @@ import { hasRuntimeScope } from '@/utils/permissions'
 import { ALLOWED_OPERATION_PARAMS, HIGH_RISK_OPERATIONS, OPERATION_TYPES } from '@/utils/stateMachine'
 import { validateTestTimeout } from '@/utils/validation'
 import { API, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
+import { confirmationAuditDetail, consumeConfirmation, enforceConfirmation, readConfirmationHeaders } from '../confirmationService'
 import { nextId, nowIso, operations, runtimes, seededRandom, tests } from '../db'
 import { advanceOperation, advanceTest, scheduleOperationPushes, scheduleTestPushes } from '../jobs'
 import { applyOperationSideEffects } from './config'
@@ -72,7 +73,22 @@ export const opsHandlers = [
     if (!reason.trim()) return fail(422, 'VALIDATION_ERROR', '操作必须填写原因（审计要求）')
     if (rt.status === 'revoked') return fail(409, 'STATE', '已注销 Runtime 不可操作')
     const idem = request.headers.get('Idempotency-Key')
-    if (!idem) return fail(422, 'IDEMPOTENCY_KEY_REQUIRED', '写操作必须携带 Idempotency-Key')
+    if (!idem) return fail(422, 'IDEMPOTENCY_KEY_REQUIRED', '写操作必须携带 Idempotency-Key 头')
+    // SEC-007 闸门（镜像 create_runtime_operation）：recreate 在参数校验之后、
+    // 幂等回放/建 Operation 之前设闸；intent={"params": 规范化后参数}（白名单过滤后与提交同形）。
+    // restart/start/stop/upgrade/rollback 不受影响。幂等回放同样先过闸，但回放不消费凭据。
+    let confirmation: Awaited<ReturnType<typeof enforceConfirmation>> | null = null
+    if (body.operation_type === 'recreate') {
+      confirmation = await enforceConfirmation({
+        user: ctx.user,
+        requestId: ctx.requestId,
+        action: 'runtime.recreate',
+        targetType: 'runtime',
+        targetId: rt.id,
+        intent: { params: rawParams },
+        ...readConfirmationHeaders(request),
+      })
+    }
     const cached = idempotencyStore.get(idem)
     if (cached) {
       const existing = operations.find((o) => o.id === cached)
@@ -98,11 +114,16 @@ export const opsHandlers = [
     operations.unshift(op)
     idempotencyStore.set(idem, op.id)
     scheduleOperationPushes(op)
+    // SEC-007：成功才消费凭据（上方幂等回放已提前返回，回放不消费）；审计附确认链
+    if (confirmation) {
+      consumeConfirmation(ctx.user, ctx.requestId, confirmation)
+    }
     auditSuccess(ctx, `runtime.${body.operation_type}`, 'runtime', rt.id, {
       operation_id: op.id,
       reason,
       high_risk: HIGH_RISK_OPERATIONS.includes(body.operation_type),
       in_flight_tasks: rt.in_flight_tasks ?? 0,
+      ...(confirmation ? { confirmation: confirmationAuditDetail(confirmation) } : {}),
     }, rt.name)
     return ok(op, ctx.requestId)
   })),

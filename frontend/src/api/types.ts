@@ -894,6 +894,40 @@ export interface OverviewData {
 }
 
 // ---------------------------------------------------------------------------
+// SEC-007 高风险操作二次确认凭据（契约 Confirmation* schema，后端 b6d7cf3）
+// 三段式：POST /confirmations 发起 → POST /confirmations/{id}/confirm 确认
+//        → 原请求附 X-Confirmation-Id / X-Confirm-Token 执行。
+// ---------------------------------------------------------------------------
+
+/** 受闸门保护的 7 类动作（ConfirmationCreate.action 枚举） */
+export type ConfirmationAction = S['ConfirmationCreate']['action']
+export type ConfirmationTargetType = S['ConfirmationCreate']['target_type']
+/** 凭据生命周期（后端 confirmation_service 状态机） */
+export type ConfirmationStatus = 'pending' | 'confirmed' | 'consumed' | 'expired' | 'cancelled'
+/** 确认方式：token=发起人本人持 token 确认；approver=另一位管理员无 token 审批 */
+export type ConfirmMethod = 'token' | 'approver' | ''
+
+export type ConfirmationCreate = S['ConfirmationCreate']
+/** 创建响应：**唯一**回显 confirm_token 的地方（一次性敏感值，禁止落日志/持久化） */
+export type ConfirmationCreated = S['ConfirmationCreatedOut']
+/** 可回读视图（不含 token） */
+export type Confirmation = S['ConfirmationOut']
+
+/** 执行原请求时附加的确认凭据（client 转成两个 header） */
+export interface ConfirmationCredential {
+  confirmationId: string
+  confirmToken: string
+}
+
+/** 审计 detail.confirmation 确认链摘要（后端 audit_detail() 逐字镜像） */
+export interface AuditConfirmationDetail {
+  confirmation_id: string
+  confirmed_by: string | null
+  confirm_method: string
+  intent_sha256: string
+}
+
+// ---------------------------------------------------------------------------
 // [FE] WebSocket 事件信封（管理端事件流；真实通道未就绪时前端以轮询兜底，M-15）
 // ---------------------------------------------------------------------------
 

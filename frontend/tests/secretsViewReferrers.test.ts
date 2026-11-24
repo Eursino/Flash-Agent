@@ -21,9 +21,10 @@ import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SecretsView from '@/views/SecretsView.vue'
 import { secretsApi } from '@/api/modules/secrets'
+import { confirmationsApi } from '@/api/modules/confirmations'
 import { ApiError } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
-import type { SecretBinding, SecretMeta, SecretReferrers } from '@/api/types'
+import type { SecretBinding, SecretMeta, SecretReferrers, Confirmation, ConfirmationCreated } from '@/api/types'
 
 /** jsdom 无 ResizeObserver（el-table 依赖）——最小替身 */
 class ResizeObserverStub {
@@ -132,6 +133,16 @@ beforeEach(async () => {
   vi.spyOn(secretsApi, 'referrers').mockImplementation(async (id: string) => {
     return REFERRERS[id] ?? { secret_id: id, references: [], references_count: 0 }
   })
+  // SEC-007：删除改走统一确认弹窗（issue→confirm→带凭据重放）。
+  // 本文件聚焦 409 文案/刷新行为，确认三段式以 spy 替身供凭据（wire 语义由 sec007 套件覆盖）。
+  vi.spyOn(confirmationsApi, 'create').mockResolvedValue({
+    id: 'conf-def016', action: 'secret.delete', target_type: 'secret', target_id: 'sec-x',
+    intent_sha256: 'sha256:def016', status: 'pending', expires_at: '2026-11-22T00:05:00Z',
+    confirm_token: 'tok-def016',
+  } as ConfirmationCreated)
+  vi.spyOn(confirmationsApi, 'confirm').mockResolvedValue({
+    id: 'conf-def016', status: 'confirmed', confirmed_by: 'usr-admin', confirm_method: 'token',
+  } as Confirmation)
   const pinia = createPinia()
   setActivePinia(pinia)
   // canManage 在 setup 求值：挂载前授予密钥管理权限（镜像 main.ts 单一 pinia）
@@ -248,7 +259,7 @@ describe('DEF-016 fail-closed：查询失败不得宣称可安全删除', () => 
 })
 
 describe('DEF-016 删除 409 SECRET_IN_USE —— 逐字展示后端文案', () => {
-  /** 真实用户路径：点删除 → 确认框点「删除」 */
+  /** 真实用户路径（SEC-007 后）：点删除 → 统一确认弹窗填原因 → 「确认并执行」 */
   async function clickDelete(rowIndex: number): Promise<void> {
     const rows = [...host.querySelectorAll('.el-table__body-wrapper tbody tr.el-table__row')] as HTMLElement[]
     const btns = [...rows[rowIndex].querySelectorAll('button')] as HTMLElement[]
@@ -256,30 +267,50 @@ describe('DEF-016 删除 409 SECRET_IN_USE —— 逐字展示后端文案', () 
     expect(del, '删除按钮应可见（canManage）').toBeTruthy()
     del!.click()
     await flush()
-    const confirmBtn = document.querySelector('.el-message-box__btns .el-button--primary') as HTMLElement
-    expect(confirmBtn, '确认框应出现').toBeTruthy()
-    confirmBtn.click()
+    const dlg = document.querySelector('[data-test="high-risk-confirm-dialog"]') as HTMLElement
+    expect(dlg, 'SEC-007 确认弹窗应出现').toBeTruthy()
+    const reason = dlg.querySelector('[data-test="confirmation-reason"]') as HTMLTextAreaElement
+    reason.value = 'DEF-016 视图回归删除'
+    reason.dispatchEvent(new Event('input', { bubbles: true }))
     await flush()
+    const submit = dlg.querySelector('[data-test="confirmation-submit"]') as HTMLButtonElement
+    expect(submit.disabled).toBe(false)
+    submit.click()
+    // issue→confirm→remove 均为 spy 替身（微任务即决）；轮询至弹窗关闭
+    for (let i = 0; i < 60; i++) {
+      const overlay = dlg.closest('.el-overlay') as HTMLElement | null
+      if (!document.contains(dlg) || (overlay && overlay.style.display === 'none')) break
+      await flush()
+    }
     await flush()
   }
 
   it('409 SECRET_IN_USE → el-message--error 逐字后端 message，密钥仍在列表', async () => {
     const backendMessage = '密钥仍被 Provider / MCP / 通道引用，先解除引用再删除'
-    vi.spyOn(secretsApi, 'remove').mockRejectedValue(
-      new ApiError(409, { code: 'SECRET_IN_USE', message: backendMessage, details: { references_count: 1 } }, 'req-409'),
-    )
+    // SEC-007 闸门镜像：首次无凭据 → 403 CONFIRMATION_REQUIRED；带凭据重放 → 409 业务拒绝
+    vi.spyOn(secretsApi, 'remove').mockImplementation(async (_id: string, cred?: { confirmationId: string }) => {
+      if (!cred) throw new ApiError(403, { code: 'CONFIRMATION_REQUIRED', message: '该操作需要二次确认' }, 'req-gate')
+      throw new ApiError(409, { code: 'SECRET_IN_USE', message: backendMessage, details: { references_count: 1 } }, 'req-409')
+    })
     const callsBefore = listCalls
     await clickDelete(1)
     const msg = document.querySelector('.el-message--error')
     expect(msg, '应出现错误 toast').toBeTruthy()
     expect(msg!.textContent).toContain(backendMessage)
+    // 重放确实携带了确认凭据（第二段式生效）
+    const calls = (secretsApi.remove as ReturnType<typeof vi.fn>).mock.calls
+    expect(calls.length).toBe(2)
+    expect(calls[1][1]).toEqual({ confirmationId: 'conf-def016', confirmToken: 'tok-def016' })
     // 409 后刷新引用展示（reloadAll），密钥未被删除仍在列表
     expect(listCalls).toBeGreaterThan(callsBefore)
     expect(host.textContent).toContain('wecom-bot-secret')
   })
 
   it('删除成功 → 刷新列表与两类引用数据', async () => {
-    vi.spyOn(secretsApi, 'remove').mockResolvedValue({ ok: true })
+    vi.spyOn(secretsApi, 'remove').mockImplementation(async (_id: string, cred?: { confirmationId: string }) => {
+      if (!cred) throw new ApiError(403, { code: 'CONFIRMATION_REQUIRED', message: '该操作需要二次确认' }, 'req-gate')
+      return { ok: true }
+    })
     const refCallsBefore = (secretsApi.referrers as ReturnType<typeof vi.fn>).mock.calls.length
     await clickDelete(3)
     expect(document.querySelector('.el-message--success')?.textContent).toContain('已删除')

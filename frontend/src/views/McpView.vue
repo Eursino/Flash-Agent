@@ -13,14 +13,20 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { mcpApi } from '@/api/modules/mcp'
 import { secretsApi } from '@/api/modules/secrets'
 import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
+import { useHighRiskConfirmation } from '@/composables/useHighRiskConfirmation'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
+import { isConfirmationCancelled, mcpEffectiveRisk } from '@/utils/confirmation'
 import { validateAllowedTools, validateMcpForm } from '@/utils/validation'
 import PageState from '@/components/PageState.vue'
+import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import type { McpServer, McpServerInput, McpServerPatch, McpSettings, McpTool, Page, RiskLevel, SecretMeta } from '@/api/types'
 
 const auth = useAuthStore()
 const canEdit = auth.hasPermission('configs:write')
+/** SEC-007：privileged 有效风险级的 create/patch/delete 走统一二次确认（执行者优先，
+ *  后端闸门 403 CONFIRMATION_REQUIRED 触发；read_only/business_write 不受影响） */
+const hr = useHighRiskConfirmation()
 
 const RISK_LABEL: Record<RiskLevel, string> = {
   read_only: '只读',
@@ -141,35 +147,59 @@ async function save(): Promise<void> {
     if (editing.value) {
       // McpServerPatch：无 etag（If-Match 不适用）；clear_tool_cache=false 保留工具发现缓存
       const patch: McpServerPatch = { ...input, clear_tool_cache: false }
-      await mcpApi.update(editing.value.id, patch)
+      const target = editing.value
+      // SEC-007：intent={server_id, changes}，与 PATCH 请求体同形；非 privileged 直接成功无弹窗
+      await hr.run(
+        {
+          action: 'mcp.server.update', targetType: 'mcp_server',
+          targetId: target.id, targetName: target.name,
+          intent: { server_id: target.id, changes: patch },
+        },
+        (cred) => mcpApi.update(target.id, patch, undefined, cred),
+      )
       ElMessage.success('MCP 服务器已更新')
     } else {
-      await mcpApi.create(input)
+      // SEC-007：intent=创建请求体（只含显式提交字段），target_id=name
+      await hr.run(
+        {
+          action: 'mcp.server.create', targetType: 'mcp_server',
+          targetId: input.name, targetName: input.name,
+          intent: input,
+        },
+        (cred) => mcpApi.create(input, cred),
+      )
       ElMessage.success('MCP 服务器已创建')
     }
     dialogVisible.value = false
     await list.reload()
   } catch (e) {
-    ElMessage.error(errorMessage(e))
+    if (!isConfirmationCancelled(e)) ElMessage.error(errorMessage(e))
   } finally {
     saving.value = false
   }
 }
 
 async function remove(row: McpServer): Promise<void> {
-  try {
-    await ElMessageBox.confirm(`确认删除 MCP 服务器「${row.name}」？`, '删除 MCP 服务器', {
-      type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消',
-    })
-  } catch {
-    return
+  // SEC-007：privileged 删除由统一确认弹窗承载（原因必填+凭据）；
+  // read_only/business_write 保持原轻量确认（后端不设闸，不加额外弹窗）
+  if (mcpEffectiveRisk(row) !== 'privileged') {
+    try {
+      await ElMessageBox.confirm(`确认删除 MCP 服务器「${row.name}」？`, '删除 MCP 服务器', {
+        type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消',
+      })
+    } catch {
+      return
+    }
   }
   try {
-    await mcpApi.remove(row.id)
+    await hr.run(
+      { action: 'mcp.server.delete', targetType: 'mcp_server', targetId: row.id, targetName: row.name, intent: {} },
+      (cred) => mcpApi.remove(row.id, cred),
+    )
     ElMessage.success('已删除')
     await list.reload()
   } catch (e) {
-    ElMessage.error(errorMessage(e))
+    if (!isConfirmationCancelled(e)) ElMessage.error(errorMessage(e))
   }
 }
 
@@ -217,15 +247,25 @@ async function saveAllowed(): Promise<void> {
   savingAllowed.value = true
   try {
     // 白名单经 settings.allowed_tools 保存（后端契约）；clear_tool_cache=false 保留发现缓存
-    const updated = await mcpApi.update(drawerServer.value.id, {
+    const patch: McpServerPatch = {
       clear_tool_cache: false,
       settings: { ...drawerServer.value.settings, allowed_tools: allowedDraft.value },
-    })
+    }
+    const target = drawerServer.value
+    // SEC-007：privileged 服务器的白名单变更同样过闸（intent={server_id, changes}）
+    const updated = await hr.run(
+      {
+        action: 'mcp.server.update', targetType: 'mcp_server',
+        targetId: target.id, targetName: target.name,
+        intent: { server_id: target.id, changes: patch },
+      },
+      (cred) => mcpApi.update(target.id, patch, undefined, cred),
+    )
     drawerServer.value = updated
     ElMessage.success('工具白名单已保存（空白名单 = 不暴露任何工具）')
     await list.reload()
   } catch (e) {
-    ElMessage.error(errorMessage(e))
+    if (!isConfirmationCancelled(e)) ElMessage.error(errorMessage(e))
   } finally {
     savingAllowed.value = false
   }
@@ -396,5 +436,12 @@ async function saveAllowed(): Promise<void> {
         </el-button>
       </div>
     </el-drawer>
+
+    <!-- SEC-007 高风险操作统一二次确认（privileged MCP 变更） -->
+    <HighRiskConfirmDialog
+      v-bind="hr.dialogProps.value"
+      @confirm="hr.confirmAndExecute"
+      @cancel="hr.cancel"
+    />
   </div>
 </template>

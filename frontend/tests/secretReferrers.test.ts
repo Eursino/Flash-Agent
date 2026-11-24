@@ -24,8 +24,10 @@ import { configHandlers } from '@/mocks/handlers/config'
 import { opsHandlers } from '@/mocks/handlers/ops'
 import { adminHandlers } from '@/mocks/handlers/admin'
 import { deviceHandlers } from '@/mocks/handlers/device'
+import { confirmationHandlers } from '@/mocks/handlers/confirmations'
+import { confirmationsApi } from '@/api/modules/confirmations'
 import { DEMO_PASSWORD, initDb } from '@/mocks/db'
-import type { SecretReferrers } from '@/api/types'
+import type { SecretReferrers, ConfirmationCredential } from '@/api/types'
 
 vi.mock('@/views/LoginView.vue', () => ({ default: { render: () => null } }))
 
@@ -36,6 +38,7 @@ const server = setupServer(
   ...opsHandlers,
   ...adminHandlers,
   ...deviceHandlers,
+  ...confirmationHandlers,
 )
 
 beforeAll(async () => {
@@ -123,6 +126,17 @@ describe('DEF-016 GET /secrets/{id}/referrers —— 契约形状', () => {
 })
 
 describe('DEF-016 删除守卫 —— 与 referrers 查询同源', () => {
+  /** SEC-007（后端 b6d7cf3）：secret.delete 一律设闸且先于 404/409 守卫——
+   * 删除类用例必须先走三段式取得一次性凭据，再断言删除守卫本身的语义。 */
+  async function deleteCred(targetId: string): Promise<ConfirmationCredential> {
+    const created = await confirmationsApi.create({
+      action: 'secret.delete', target_type: 'secret', target_id: targetId,
+      intent: {}, reason: 'DEF-016 回归：删除守卫测试',
+    })
+    await confirmationsApi.confirm(created.id, { token: created.confirm_token })
+    return { confirmationId: created.id, confirmToken: created.confirm_token }
+  }
+
   it('仅有配置引用（无绑定）→ 409 SECRET_IN_USE，details.references 与 GET 逐条一致', async () => {
     const refs = await apiGet<SecretReferrers>('/secrets/sec-wecom/referrers')
     // 删除前密钥仍在列表
@@ -130,7 +144,7 @@ describe('DEF-016 删除守卫 —— 与 referrers 查询同源', () => {
     expect(before.items.some((s) => s.id === 'sec-wecom')).toBe(true)
     let caught: ApiError | null = null
     try {
-      await apiDelete('/secrets/sec-wecom')
+      await apiDelete('/secrets/sec-wecom', { confirmation: await deleteCred('sec-wecom') })
     } catch (e) {
       caught = e as ApiError
     }
@@ -149,7 +163,7 @@ describe('DEF-016 删除守卫 —— 与 referrers 查询同源', () => {
   it('有显式绑定 → 绑定分支优先：409「密钥仍被资源绑定，先解除绑定再删除」details.bindings=2', async () => {
     let caught: ApiError | null = null
     try {
-      await apiDelete('/secrets/sec-provider')
+      await apiDelete('/secrets/sec-provider', { confirmation: await deleteCred('sec-provider') })
     } catch (e) {
       caught = e as ApiError
     }
@@ -161,7 +175,7 @@ describe('DEF-016 删除守卫 —— 与 referrers 查询同源', () => {
   })
 
   it('两来源皆空 → 删除成功；随后 referrers 查询 404', async () => {
-    const res = await apiDelete<{ ok: boolean }>('/secrets/sec-unused')
+    const res = await apiDelete<{ ok: boolean }>('/secrets/sec-unused', { confirmation: await deleteCred('sec-unused') })
     expect(res.ok).toBe(true)
     const page = await apiList<{ id: string }>('/secrets')
     expect(page.items.some((s) => s.id === 'sec-unused')).toBe(false)
@@ -178,7 +192,7 @@ describe('DEF-016 删除守卫 —— 与 referrers 查询同源', () => {
   it('删除未知密钥 → 404 SECRET_NOT_FOUND（旧 mock 的 NOT_FOUND 码不得再现）', async () => {
     let caught: ApiError | null = null
     try {
-      await apiDelete('/secrets/sec-not-exist')
+      await apiDelete('/secrets/sec-not-exist', { confirmation: await deleteCred('sec-not-exist') })
     } catch (e) {
       caught = e as ApiError
     }

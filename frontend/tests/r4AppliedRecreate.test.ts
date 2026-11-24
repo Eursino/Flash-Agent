@@ -33,6 +33,8 @@ import { configHandlers } from '@/mocks/handlers/config'
 import { opsHandlers } from '@/mocks/handlers/ops'
 import { adminHandlers } from '@/mocks/handlers/admin'
 import { deviceHandlers } from '@/mocks/handlers/device'
+import { confirmationHandlers } from '@/mocks/handlers/confirmations'
+import { confirmationsApi } from '@/api/modules/confirmations'
 import { configVersions, DEMO_PASSWORD, initDb, operations, runtimes } from '@/mocks/db'
 import { advanceOperation, computeOperation } from '@/mocks/jobs'
 import {
@@ -78,7 +80,7 @@ describe('A. applied 状态映射同源（version_lifecycle 派生态）', () =>
 
 // ============================================================================
 // B. 契约层：真实 MSW handlers × 真实 api client（mock 镜像后端事实）
-const server = setupServer(...authHandlers, ...resourceHandlers, ...configHandlers, ...opsHandlers, ...adminHandlers, ...deviceHandlers)
+const server = setupServer(...authHandlers, ...resourceHandlers, ...configHandlers, ...opsHandlers, ...adminHandlers, ...deviceHandlers, ...confirmationHandlers)
 let versionsSnapshot: ConfigVersion[] = []
 let runtimesSnapshot: RuntimeInfo[] = []
 let operationsSnapshot: Operation[] = []
@@ -119,10 +121,17 @@ describe('B. mock 契约镜像（version_lifecycle / rollback_runtime / operatio
   })
 
   it('recreate 操作：创建成功，时间线镜像 Node _recreate（draining/stopping/recreating/health_checking，无 pulling）', async () => {
+    // SEC-007（后端 b6d7cf3）：recreate 设闸——先三段式取凭据（intent 与执行 params 同形）
+    const params = { reason: 'R4 重建契约冒烟', grace_period_seconds: 30, require_healthy_after: true }
+    const created = await confirmationsApi.create({
+      action: 'runtime.recreate', target_type: 'runtime', target_id: 'rt-fin-01',
+      intent: { params }, reason: 'R4 重建契约冒烟',
+    })
+    await confirmationsApi.confirm(created.id, { token: created.confirm_token })
     const op = await operationsApi.createForRuntime('rt-fin-01', {
       operation_type: 'recreate',
-      params: { reason: 'R4 重建契约冒烟', grace_period_seconds: 30, require_healthy_after: true },
-    })
+      params,
+    }, { confirmation: { confirmationId: created.id, confirmToken: created.confirm_token } })
     expect(op.operation_type).toBe('recreate')
     const computed = computeOperation(op, Date.parse(op.created_at) + 30_000)
     const phases = computed.events.map((e) => e.phase)

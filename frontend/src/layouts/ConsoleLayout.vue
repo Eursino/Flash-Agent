@@ -70,6 +70,7 @@ const groups: MenuGroup[] = [
       { path: '/users', title: '用户与角色', permission: 'users:read', icon: 'User' },
       { path: '/secrets', title: '密钥管理', permission: 'secrets:read', icon: 'Key' },
       { path: '/audit-backup', title: '审计与备份', permission: 'audit:read', icon: 'Tickets' },
+      { path: '/confirmations', title: '高风险审批工作台', permission: 'audit:read', icon: 'Stamp' },
     ],
   },
 ]

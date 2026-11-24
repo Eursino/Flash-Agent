@@ -10,19 +10,24 @@
  *  两来源皆空才显示「无引用，可安全删除」；任一查询失败 fail-closed 显示「未知」，绝不宣称可安全删除。
  */
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { secretsApi } from '@/api/modules/secrets'
 import { ApiError } from '@/api/client'
 import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
+import { useHighRiskConfirmation } from '@/composables/useHighRiskConfirmation'
 import { useAuthStore } from '@/stores/auth'
+import { isConfirmationCancelled } from '@/utils/confirmation'
 import { formatDateTime } from '@/utils/format'
 import { validateSecretName, validateSecretValue } from '@/utils/validation'
 import PageState from '@/components/PageState.vue'
 import SecretValueInput from '@/components/SecretValueInput.vue'
+import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import type { Page, SecretBinding, SecretMeta, SecretReferrer, SecretReferrers } from '@/api/types'
 
 const auth = useAuthStore()
 const canManage = auth.hasPermission('secrets:read')
+/** SEC-007：rotate/delete/rekey 全部被后端设闸 → 统一二次确认（执行者优先） */
+const hr = useHighRiskConfirmation()
 
 const RESOURCE_TYPE_LABELS: Record<string, string> = {
   provider: 'Provider',
@@ -201,33 +206,40 @@ async function rotate(): Promise<void> {
   rotating.value = true
   try {
     // SecretRotate 字段为 value（B-06）
-    await secretsApi.rotate(rotateTarget.value.id, { value: rotateValue.value })
+    // SEC-007：intent={"value": 新值} 与轮换请求体同形；403 CONFIRMATION_REQUIRED → 统一确认弹窗
+    const target = rotateTarget.value
+    const value = rotateValue.value
+    await hr.run(
+      {
+        action: 'secret.rotate', targetType: 'secret',
+        targetId: target.id, targetName: target.name,
+        intent: { value },
+      },
+      (cred) => secretsApi.rotate(target.id, { value }, cred),
+    )
     ElMessage.success('Secret 已轮换；旧值立即失效')
     rotateVisible.value = false
     rotateValue.value = ''
     await list.reload()
   } catch (e) {
-    rotateError.value = errorMessage(e)
+    if (!isConfirmationCancelled(e)) rotateError.value = errorMessage(e)
   } finally {
     rotating.value = false
   }
 }
 
 async function remove(row: SecretMeta): Promise<void> {
+  // SEC-007：删除密钥一律被后端设闸 → 统一二次确认弹窗（原因必填+凭据）承载确认，
+  // 取代原轻量 ElMessageBox；取消时原请求绝不发送（幂等）
   try {
-    await ElMessageBox.confirm(
-      `确认删除 Secret「${row.name}」？被 Provider / MCP / Channel 等引用时将拒绝删除。`,
-      '删除 Secret',
-      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+    await hr.run(
+      { action: 'secret.delete', targetType: 'secret', targetId: row.id, targetName: row.name, intent: {} },
+      (cred) => secretsApi.remove(row.id, cred),
     )
-  } catch {
-    return
-  }
-  try {
-    await secretsApi.remove(row.id)
     ElMessage.success('已删除')
     await reloadAll()
   } catch (e) {
+    if (isConfirmationCancelled(e)) return
     // DEF-016：后端删除守卫返回 409 SECRET_IN_USE（旧前端误判 IN_USE，真实后端从不返回该码）；
     // 文案逐字展示后端 message（与 referrers 查询同源，含绑定/引用处置指引），并刷新引用展示
     if (e instanceof ApiError && e.code === 'SECRET_IN_USE') {
@@ -236,6 +248,24 @@ async function remove(row: SecretMeta): Promise<void> {
     } else {
       ElMessage.error(errorMessage(e))
     }
+  }
+}
+
+// --- SEC-007：主密钥 rekey（全库重加密；闸门 target_id="all"，intent={}） ---------
+const rekeying = ref(false)
+async function rekey(): Promise<void> {
+  rekeying.value = true
+  try {
+    await hr.run(
+      { action: 'secret.rekey', targetType: 'secret', targetId: 'all', targetName: '全部密钥', intent: {} },
+      (cred) => secretsApi.rekey(cred),
+    )
+    ElMessage.success('主密钥 rekey 完成：全部密钥已用新主密钥重加密')
+    await reloadAll()
+  } catch (e) {
+    if (!isConfirmationCancelled(e)) ElMessage.error(errorMessage(e))
+  } finally {
+    rekeying.value = false
   }
 }
 </script>
@@ -247,7 +277,10 @@ async function remove(row: SecretMeta): Promise<void> {
         <h2 class="fa-page-title">Secret 管理</h2>
         <p class="fa-page-desc">密钥默认掩码、只写不读回；轮换立即生效；审计不记录明文（SEC-004）</p>
       </div>
-      <el-button v-if="canManage" type="primary" @click="openCreate">新建 Secret</el-button>
+      <div v-if="canManage" class="secret-header-actions">
+        <el-button type="warning" plain :loading="rekeying" data-test="rekey-btn" @click="rekey">主密钥 Rekey</el-button>
+        <el-button type="primary" @click="openCreate">新建 Secret</el-button>
+      </div>
     </div>
 
     <PageState
@@ -377,5 +410,19 @@ async function remove(row: SecretMeta): Promise<void> {
         <el-button type="primary" :loading="rotating" @click="rotate">确认轮换</el-button>
       </template>
     </el-dialog>
+
+    <!-- SEC-007 高风险操作统一二次确认（轮换/删除/rekey） -->
+    <HighRiskConfirmDialog
+      v-bind="hr.dialogProps.value"
+      @confirm="hr.confirmAndExecute"
+      @cancel="hr.cancel"
+    />
   </div>
 </template>
+
+<style scoped lang="scss">
+.secret-header-actions {
+  display: flex;
+  gap: 8px;
+}
+</style>

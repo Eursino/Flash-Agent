@@ -9,6 +9,7 @@ import { resourceHandlers } from './handlers/resources'
 import { configHandlers } from './handlers/config'
 import { runnerPolicyHandlers } from './handlers/runnerPolicy'
 import { opsHandlers } from './handlers/ops'
+import { confirmationHandlers } from './handlers/confirmations'
 import { adminHandlers } from './handlers/admin'
 import { deviceHandlers } from './handlers/device'
 
@@ -18,6 +19,7 @@ export const worker = setupWorker(
   ...configHandlers,
   ...runnerPolicyHandlers,
   ...opsHandlers,
+  ...confirmationHandlers,
   ...adminHandlers,
   ...deviceHandlers,
 )

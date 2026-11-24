@@ -209,6 +209,8 @@ export interface RequestOptions {
   idempotencyKey?: string
   /** If-Match 乐观锁（配置草稿 PATCH 必填，缺失 428 / 不匹配 409 ETAG_MISMATCH） */
   ifMatch?: string
+  /** SEC-007 二次确认凭据：高风险操作执行时附加两个 header（后端强制闸） */
+  confirmation?: { confirmationId: string; confirmToken: string }
   signal?: AbortSignal
 }
 
@@ -216,6 +218,10 @@ function buildConfig(opts?: RequestOptions): AxiosRequestConfig {
   const headers: Record<string, string> = {}
   if (opts?.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey
   if (opts?.ifMatch) headers['If-Match'] = opts.ifMatch
+  if (opts?.confirmation) {
+    headers['X-Confirmation-Id'] = opts.confirmation.confirmationId
+    headers['X-Confirm-Token'] = opts.confirmation.confirmToken
+  }
   return { headers, signal: opts?.signal }
 }
 

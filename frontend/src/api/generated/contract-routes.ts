@@ -1,6 +1,6 @@
 /**
  * 自动生成（scripts/gen-contract.mjs）—— 请勿手改。
- * 来源：docs/contracts/openapi.json（115 条 path+method）。
+ * 来源：docs/contracts/openapi.json（124 条 path+method）。
  */
 export const CONTRACT_ROUTES = [
   { method: 'get', path: '/api/v1/audit-events/export' },
@@ -39,6 +39,10 @@ export const CONTRACT_ROUTES = [
   { method: 'get', path: '/api/v1/config-versions/diff' },
   { method: 'get', path: '/api/v1/config-versions' },
   { method: 'post', path: '/api/v1/config-versions' },
+  { method: 'post', path: '/api/v1/confirmations/{confirmation_id}/confirm' },
+  { method: 'get', path: '/api/v1/confirmations/{confirmation_id}' },
+  { method: 'get', path: '/api/v1/confirmations' },
+  { method: 'post', path: '/api/v1/confirmations' },
   { method: 'post', path: '/api/v1/devices/rotate' },
   { method: 'post', path: '/api/v1/enroll/node' },
   { method: 'post', path: '/api/v1/enroll/runtime' },
@@ -95,6 +99,8 @@ export const CONTRACT_ROUTES = [
   { method: 'get', path: '/api/v1/runtimes/{runtime_id}/metrics' },
   { method: 'post', path: '/api/v1/runtimes/{runtime_id}/operations' },
   { method: 'get', path: '/api/v1/runtimes/{runtime_id}/state' },
+  { method: 'post', path: '/api/v1/runtimes/{runtime_id}/tests/cases/{case_id}' },
+  { method: 'get', path: '/api/v1/runtimes/{runtime_id}/tests/export' },
   { method: 'get', path: '/api/v1/runtimes/{runtime_id}/tests' },
   { method: 'post', path: '/api/v1/runtimes/{runtime_id}/tests' },
   { method: 'get', path: '/api/v1/runtimes/{runtime_id}/upgrade-readiness' },
@@ -112,6 +118,9 @@ export const CONTRACT_ROUTES = [
   { method: 'delete', path: '/api/v1/secrets/{secret_id}' },
   { method: 'get', path: '/api/v1/secrets' },
   { method: 'post', path: '/api/v1/secrets' },
+  { method: 'get', path: '/api/v1/test-cases/{case_id}' },
+  { method: 'get', path: '/api/v1/test-cases' },
+  { method: 'get', path: '/api/v1/tests/{test_id}/export' },
   { method: 'get', path: '/api/v1/tests/{test_id}' },
   { method: 'patch', path: '/api/v1/users/{user_id}' },
   { method: 'get', path: '/api/v1/users' },

@@ -15,6 +15,9 @@ import type {
   ConfigBody,
   ConfigTemplate,
   ConfigVersion,
+  ConfirmationAction,
+  ConfirmationStatus,
+  ConfirmationTargetType,
   Grant,
   McpServer,
   NodeInfo,
@@ -575,6 +578,35 @@ export const secretBindings: SecretBinding[] = [
   { id: 'bind-2', secret_id: 'sec-provider', resource_type: 'provider', resource_id: 'prov-mock-gpt', purpose: 'api_key', created_at: hoursAgo(24 * 9) },
   { id: 'bind-4', secret_id: 'sec-mcp', resource_type: 'mcp', resource_id: 'mcp-crm', purpose: 'bearer_token', created_at: hoursAgo(24 * 9) },
 ]
+
+// ---------------------------------------------------------------------------
+// SEC-007 确认凭据（镜像 fa_confirmations；token 仅存 sha256，永不回显）
+// ---------------------------------------------------------------------------
+
+export interface MockConfirmation {
+  id: string
+  action: ConfirmationAction
+  target_type: ConfirmationTargetType
+  target_id: string
+  intent_sha256: string
+  reason: string
+  status: ConfirmationStatus
+  requested_by: string
+  requested_at: string
+  expires_at: string
+  confirmed_by: string | null
+  confirmed_at: string | null
+  confirm_method: 'token' | 'approver' | null
+  consumed_by: string | null
+  consumed_at: string | null
+  /** 内部字段：绝不序列化到任何响应 */
+  token_sha256: string
+}
+
+export const confirmations: MockConfirmation[] = []
+
+/** 镜像 settings.confirmation_ttl_seconds / confirmation_require_second_approver（默认值） */
+export const confirmationSettings = { ttl_seconds: 300, require_second_approver: false }
 
 // ---------------------------------------------------------------------------
 // 配置模板 / 版本（ConfigTemplateOut / ConfigVersionOut）

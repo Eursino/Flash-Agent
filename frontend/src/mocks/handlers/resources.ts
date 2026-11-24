@@ -53,6 +53,13 @@ import { hasGlobalPermission, hasPermission, hasRuntimeScope } from '@/utils/per
 import { registerEnrollmentToken } from './device'
 import { API, auditFailure, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import {
+  confirmationAuditDetail,
+  consumeConfirmation,
+  enforceConfirmation,
+  mcpChangeIsHighRisk,
+  readConfirmationHeaders,
+} from '../confirmationService'
+import {
   approvalDerivedStatus,
   approvalOut,
   artifacts,
@@ -1019,6 +1026,20 @@ export const resourceHandlers = [
     const body = (await request.json()) as McpServerInput
     const errors = validateMcpForm(body)
     if (Object.keys(errors).length > 0) return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
+    // SEC-007 闸门（镜像 create_mcp_server）：新建无已发现工具，仅配置级 risk_level=privileged 设闸；
+    // intent=显式提交的创建体，target_id=name。与后端一致：MCP 路径只 enforce 不 consume
+    // （凭据保持 confirmed 至 TTL 到期），审计亦不附确认链。
+    if (mcpChangeIsHighRisk(null, body.risk_level ?? null)) {
+      await enforceConfirmation({
+        user: ctx.user,
+        requestId: ctx.requestId,
+        action: 'mcp.server.create',
+        targetType: 'mcp_server',
+        targetId: body.name,
+        intent: body,
+        ...readConfirmationHeaders(request),
+      })
+    }
     // 镜像后端 validate_mcp_settings：allowed_tools 存于 settings，输出派生
     const settings = { allowed_tools: [] as string[], ...(body.settings ?? {}) }
     const server = {
@@ -1047,6 +1068,21 @@ export const resourceHandlers = [
     if (!m) return fail(404, 'NOT_FOUND', 'MCP Server 不存在')
     // 镜像后端 McpServerPatch：仅已知字段；settings 整体替换语义；allowed_tools 由 settings 派生；无 etag
     const body = (await request.json()) as McpServerPatch
+    // SEC-007 闸门（镜像 patch_mcp_server）：变更后有效风险级 = 变更后配置值与已发现工具
+    // （settings.tool_cache.tools）最坏档取大者；intent={server_id, changes}。只 enforce 不 consume。
+    const resultingRisk = body.risk_level ?? m.risk_level
+    const cachedTools = (m.settings as { tool_cache?: { tools?: Array<McpTool | Record<string, unknown>> } } | null)?.tool_cache?.tools
+    if (mcpChangeIsHighRisk(cachedTools, resultingRisk)) {
+      await enforceConfirmation({
+        user: ctx.user,
+        requestId: ctx.requestId,
+        action: 'mcp.server.update',
+        targetType: 'mcp_server',
+        targetId: m.id,
+        intent: { server_id: m.id, changes: body },
+        ...readConfirmationHeaders(request),
+      })
+    }
     const mergedSettings = { ...m.settings, ...(body.settings ?? {}) }
     const merged = {
       ...m,
@@ -1076,10 +1112,24 @@ export const resourceHandlers = [
     return ok(m, ctx.requestId)
   })),
 
-  http.delete(`${API}/mcp-servers/:id`, guarded('configs:write', async (ctx, { params }) => {
+  http.delete(`${API}/mcp-servers/:id`, guarded('configs:write', async (ctx, { request, params }) => {
     const idx = mcpServers.findIndex((x) => x.id === params.id)
     if (idx < 0) return fail(404, 'NOT_FOUND', 'MCP Server 不存在')
     const m = mcpServers[idx]
+    // SEC-007 闸门（镜像 delete_mcp_server）：当前有效风险级=privileged 设闸，intent={}；
+    // 与后端一致：只 enforce 不 consume，审计不附确认链
+    const cachedTools = (m.settings as { tool_cache?: { tools?: Array<McpTool | Record<string, unknown>> } } | null)?.tool_cache?.tools
+    if (mcpChangeIsHighRisk(cachedTools, m.risk_level)) {
+      await enforceConfirmation({
+        user: ctx.user,
+        requestId: ctx.requestId,
+        action: 'mcp.server.delete',
+        targetType: 'mcp_server',
+        targetId: m.id,
+        intent: {},
+        ...readConfirmationHeaders(request),
+      })
+    }
     if (configVersions.some((v) => v.status !== 'retired' && bodyReferences(v.body, m.id)))
       return fail(409, 'IN_USE', 'MCP 仍被配置版本引用，不可删除')
     mcpServers.splice(idx, 1)
@@ -1392,6 +1442,16 @@ export const resourceHandlers = [
     const s = secrets.find((x) => x.id === params.id)
     if (!s) return fail(404, 'NOT_FOUND', 'Secret 不存在')
     const body = (await request.json()) as RotateSecretRequest
+    // SEC-007 闸门（镜像 rotate_secret）：404 之后、值校验之前设闸；intent={"value": 新值}
+    const confirmation = await enforceConfirmation({
+      user: ctx.user,
+      requestId: ctx.requestId,
+      action: 'secret.rotate',
+      targetType: 'secret',
+      targetId: s.id,
+      intent: { value: body.value },
+      ...readConfirmationHeaders(request),
+    })
     const valueErr = validateSecretValue(body.value ?? '')
     if (valueErr) return fail(422, 'VALIDATION_ERROR', valueErr)
     s.key_version += 1
@@ -1399,7 +1459,9 @@ export const resourceHandlers = [
     s.configured = true
     s.rotated_at = nowIso()
     s.updated_at = nowIso()
-    auditSuccess(ctx, 'secret.rotate', 'secret', s.id, { key_version: s.key_version }, s.name)
+    // 成功才消费凭据（失败不消费，可重试）；审计记录确认链（confirmed_by 等）
+    consumeConfirmation(ctx.user, ctx.requestId, confirmation)
+    auditSuccess(ctx, 'secret.rotate', 'secret', s.id, { key_version: s.key_version, confirmation: confirmationAuditDetail(confirmation) }, s.name)
     return ok(s, ctx.requestId)
   })),
 
@@ -1411,13 +1473,24 @@ export const resourceHandlers = [
     return ok({ ...s, value: '********' }, ctx.requestId)
   })),
 
-  http.post(`${API}/secrets\\:rekey`, guarded('secrets:read', async (ctx) => {
+  http.post(`${API}/secrets\\:rekey`, guarded('secrets:read', async (ctx, { request }) => {
+    // SEC-007 闸门（镜像 rekey_secrets）：target_id="all"，intent={}
+    const confirmation = await enforceConfirmation({
+      user: ctx.user,
+      requestId: ctx.requestId,
+      action: 'secret.rekey',
+      targetType: 'secret',
+      targetId: 'all',
+      intent: {},
+      ...readConfirmationHeaders(request),
+    })
     for (const s of secrets) {
       s.key_version += 1
       s.rotated_at = nowIso()
       s.updated_at = nowIso()
     }
-    auditSuccess(ctx, 'secret.rekey', 'secret', '*', { message: '批量重加密', count: secrets.length })
+    consumeConfirmation(ctx.user, ctx.requestId, confirmation)
+    auditSuccess(ctx, 'secret.rekey', 'secret', '*', { message: '批量重加密', count: secrets.length, confirmation: confirmationAuditDetail(confirmation) })
     return ok({ rekeyed: secrets.length }, ctx.requestId)
   })),
 
@@ -1431,7 +1504,18 @@ export const resourceHandlers = [
 
   // DEF-016：删除守卫逐字镜像后端 delete_secret()——先显式绑定、后配置引用，
   // 409 码 SECRET_IN_USE（旧 mock 误用 IN_USE/NOT_FOUND，真实后端从不返回这两个码）
-  http.delete(`${API}/secrets/:id`, guarded('secrets:write', async (ctx, { params }) => {
+  http.delete(`${API}/secrets/:id`, guarded('secrets:write', async (ctx, { request, params }) => {
+    // SEC-007 闸门（镜像 delete_secret）：先于 404/在用检查设闸；intent={}；
+    // 失败（404/409 SECRET_IN_USE）不消费凭据，删除成功才 consume
+    const confirmation = await enforceConfirmation({
+      user: ctx.user,
+      requestId: ctx.requestId,
+      action: 'secret.delete',
+      targetType: 'secret',
+      targetId: String(params.id),
+      intent: {},
+      ...readConfirmationHeaders(request),
+    })
     const idx = secrets.findIndex((x) => x.id === params.id)
     if (idx < 0) return fail(404, 'SECRET_NOT_FOUND', '密钥不存在')
     const s = secrets[idx]
@@ -1442,7 +1526,8 @@ export const resourceHandlers = [
     if (refs.length > 0)
       return fail(409, 'SECRET_IN_USE', '密钥仍被 Provider / MCP / 通道引用，先解除引用再删除', { references: refs, references_count: refs.length })
     secrets.splice(idx, 1)
-    auditSuccess(ctx, 'secret.delete', 'secret', s.id, {}, s.name)
+    consumeConfirmation(ctx.user, ctx.requestId, confirmation)
+    auditSuccess(ctx, 'secret.delete', 'secret', s.id, { confirmation: confirmationAuditDetail(confirmation) }, s.name)
     return ok({ ok: true }, ctx.requestId)
   })),
 

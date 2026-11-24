@@ -151,6 +151,13 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/AuditBackupView.vue'),
         meta: { permission: 'audit:read', title: '审计与备份' },
       },
+      {
+        // SEC-007：高风险操作审批工作台（四眼原则；列表需 audit:read）
+        path: 'confirmations',
+        name: 'confirmations',
+        component: () => import('@/views/ApprovalWorkbenchView.vue'),
+        meta: { permission: 'audit:read', title: '高风险审批工作台' },
+      },
     ],
   },
   {

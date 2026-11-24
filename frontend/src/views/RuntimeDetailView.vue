@@ -17,6 +17,8 @@ import { runtimesApi } from '@/api/modules/runtimes'
 import { operationsApi } from '@/api/modules/operations'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/composables/useAsyncData'
+import { useHighRiskConfirmation } from '@/composables/useHighRiskConfirmation'
+import { isConfirmationCancelled } from '@/utils/confirmation'
 import { formatDateTime, shortSha } from '@/utils/format'
 import { entriesFromFlatChanges, formatDiffValue, type JsonDiffEntry } from '@/utils/diff'
 import {
@@ -28,6 +30,7 @@ import {
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import OperationConfirmDialog from '@/components/OperationConfirmDialog.vue'
+import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import type { ConfigSource, EffectiveConfig, Operation, ProfileManifestEntry, RuntimeConfigDiff, RuntimeInfo } from '@/api/types'
 
 const route = useRoute()
@@ -135,6 +138,9 @@ function onTabChange(tab: string | number): void {
 const confirmVisible = ref(false)
 /** BUG-R4-004：确认对话框承载的操作类型（restart / recreate），复用同一高风险确认模式 */
 const confirmOperation = ref<'restart' | 'recreate'>('restart')
+/** SEC-007：recreate 统一二次确认（执行者优先；restart 不受影响） */
+const hr = useHighRiskConfirmation()
+const opDialogRef = ref<{ finish: () => void } | null>(null)
 
 function askOperation(op: 'restart' | 'recreate'): void {
   confirmOperation.value = op
@@ -143,17 +149,35 @@ function askOperation(op: 'restart' | 'recreate'): void {
 
 async function onOperationConfirmed(payload: { reason: string; grace_period_seconds: number }): Promise<void> {
   const opType = confirmOperation.value
+  const params = { ...payload, require_healthy_after: true }
   try {
     // OperationCreate{operation_type, params}（B-04：扁平字段后端不识别）
-    const op = await operationsApi.createForRuntime(runtimeId.value, {
-      operation_type: opType,
-      params: { ...payload, require_healthy_after: true },
-    })
+    // SEC-007：recreate 需凭据（intent={params}，与规范化后参数同形）；restart 保持原路径
+    const op =
+      opType === 'recreate'
+        ? await hr.run(
+            {
+              action: 'runtime.recreate', targetType: 'runtime',
+              targetId: runtimeId.value, targetName: runtime.value?.name,
+              intent: { params },
+            },
+            (cred) =>
+              operationsApi.createForRuntime(
+                runtimeId.value,
+                { operation_type: opType, params },
+                { confirmation: cred },
+              ),
+          )
+        : await operationsApi.createForRuntime(runtimeId.value, {
+            operation_type: opType,
+            params,
+          })
     confirmVisible.value = false
     ElMessage.success(opType === 'recreate' ? '重建任务已创建' : '重启任务已创建')
     void router.push({ name: 'job-progress', params: { id: op.id } })
   } catch (e) {
-    ElMessage.error(errorMessage(e))
+    opDialogRef.value?.finish()
+    if (!isConfirmationCancelled(e)) ElMessage.error(errorMessage(e))
   }
 }
 
@@ -394,11 +418,19 @@ onMounted(load)
     </PageState>
 
     <OperationConfirmDialog
+      ref="opDialogRef"
       v-model="confirmVisible"
       :operation-type="confirmOperation"
       :runtime="runtime"
       :node="null"
       @confirm="onOperationConfirmed"
+    />
+
+    <!-- SEC-007 高风险操作统一二次确认（容器重建） -->
+    <HighRiskConfirmDialog
+      v-bind="hr.dialogProps.value"
+      @confirm="hr.confirmAndExecute"
+      @cancel="hr.cancel"
     />
   </div>
 </template>

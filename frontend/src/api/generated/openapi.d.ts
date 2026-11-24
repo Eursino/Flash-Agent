@@ -549,6 +549,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/confirmations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 确认凭据列表（审批待办） */
+        get: operations["list_confirmations_api_v1_confirmations_get"];
+        put?: never;
+        /** 发起高风险操作确认（返回一次性 confirm_token） */
+        post: operations["create_confirmation_api_v1_confirmations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/confirmations/{confirmation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 确认凭据状态 */
+        get: operations["get_confirmation_api_v1_confirmations__confirmation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/confirmations/{confirmation_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 确认凭据（本人 token 二次确认 / 另一位管理员审批） */
+        post: operations["confirm_confirmation_api_v1_confirmations__confirmation_id__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/devices/rotate": {
         parameters: {
             query?: never;
@@ -644,7 +696,7 @@ export interface paths {
         /** MCP Server 列表 */
         get: operations["list_mcp_servers_api_v1_mcp_servers_get"];
         put?: never;
-        /** 创建 MCP Server */
+        /** 创建 MCP Server（privileged 需二次确认凭据） */
         post: operations["create_mcp_server_api_v1_mcp_servers_post"];
         delete?: never;
         options?: never;
@@ -663,11 +715,11 @@ export interface paths {
         get: operations["get_mcp_server_api_v1_mcp_servers__server_id__get"];
         put?: never;
         post?: never;
-        /** 删除 MCP Server */
+        /** 删除 MCP Server（high-risk 需二次确认凭据） */
         delete: operations["delete_mcp_server_api_v1_mcp_servers__server_id__delete"];
         options?: never;
         head?: never;
-        /** 更新 MCP Server（含工具白名单） */
+        /** 更新 MCP Server（高风险变更需二次确认凭据） */
         patch: operations["patch_mcp_server_api_v1_mcp_servers__server_id__patch"];
         trace?: never;
     };
@@ -1387,6 +1439,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runtimes/{runtime_id}/tests/cases/{case_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 按预置用例发起测试（TEST-004：参数预填，需 Idempotency-Key） */
+        post: operations["run_test_case_api_v1_runtimes__runtime_id__tests_cases__case_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runtimes/{runtime_id}/tests/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 导出该 Runtime 的脱敏测试报告（JSON/Markdown，TEST-005） */
+        get: operations["export_runtime_tests_api_v1_runtimes__runtime_id__tests_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runtimes/{runtime_id}/upgrade-readiness": {
         parameters: {
             query?: never;
@@ -1467,7 +1553,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** 删除密钥（需先解绑） */
+        /** 删除密钥（需先解绑；SEC-007：需二次确认凭据） */
         delete: operations["delete_secret_api_v1_secrets__secret_id__delete"];
         options?: never;
         head?: never;
@@ -1500,7 +1586,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 轮换密钥值 */
+        /** 轮换密钥值（SEC-007：需二次确认凭据） */
         post: operations["rotate_secret_api_v1_secrets__secret_id__rotate_post"];
         delete?: never;
         options?: never;
@@ -1534,8 +1620,42 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 主密钥轮换后重新加密全部密文 */
+        /** 主密钥轮换后重新加密全部密文（SEC-007：需二次确认凭据） */
         post: operations["rekey_secrets_api_v1_secrets_rekey_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/test-cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 预置测试用例库（TEST-004：含预填参数与断言清单） */
+        get: operations["list_test_cases_api_v1_test_cases_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/test-cases/{case_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 预置用例详情（参数预填 + 断言清单） */
+        get: operations["get_test_case_api_v1_test_cases__case_id__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1551,6 +1671,23 @@ export interface paths {
         };
         /** 测试详情与真实计数 */
         get: operations["get_test_api_v1_tests__test_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tests/{test_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 导出单个测试 Job 的脱敏报告（TEST-005） */
+        get: operations["export_test_run_api_v1_tests__test_id__export_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1784,6 +1921,33 @@ export interface components {
             stop_reason?: string | null;
             /** Updated At */
             updated_at: string;
+        };
+        /**
+         * CaseRunCreate
+         * @description 按预置用例发起测试的覆盖参数（等级由用例锁定，不允许传 level）。
+         *
+         *     ``extra="forbid"``：传 ``level`` 之类的字段直接 400，避免「用例结论」与「等级」错配。
+         */
+        CaseRunCreate: {
+            /** Mode */
+            mode?: ("direct" | "fast_tool" | "complex") | null;
+            /** Profile Id */
+            profile_id?: string | null;
+            /** Prompt */
+            prompt?: string | null;
+            /**
+             * Save Transcript
+             * @default false
+             */
+            save_transcript: boolean;
+            /** Timeout Seconds */
+            timeout_seconds?: number | null;
+            /** Tool Policy */
+            tool_policy?: ("mock_write_tools" | "read_only") | null;
+            /** Tools */
+            tools?: {
+                [key: string]: unknown;
+            }[] | null;
         };
         /**
          * ChannelApprovalOut
@@ -2083,6 +2247,10 @@ export interface components {
         };
         /** ChannelTypeSettingsOut */
         ChannelTypeSettingsOut: {
+            /** Creation Defaults */
+            creation_defaults?: {
+                [key: string]: unknown;
+            };
             /** Defaults */
             defaults: {
                 [key: string]: unknown;
@@ -2349,6 +2517,126 @@ export interface components {
             /** Change Summary */
             change_summary?: string | null;
         };
+        /** ConfirmationConfirm */
+        ConfirmationConfirm: {
+            /** Token */
+            token?: string | null;
+        };
+        /**
+         * ConfirmationCreate
+         * @description 发起一次高风险操作确认。
+         *
+         *     ``intent`` 必须与随后执行接口的请求体**逐字段一致**：服务端只保存它的
+         *     sha256，执行时重算比对，防止「确认 A 执行 B」的偷换。
+         */
+        ConfirmationCreate: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "secret.rotate" | "secret.delete" | "secret.rekey" | "mcp.server.create" | "mcp.server.update" | "mcp.server.delete" | "runtime.recreate";
+            /** Intent */
+            intent?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Target Id */
+            target_id: string;
+            /**
+             * Target Type
+             * @enum {string}
+             */
+            target_type: "secret" | "mcp_server" | "runtime";
+            /** Ttl Seconds */
+            ttl_seconds?: number | null;
+        };
+        /** ConfirmationCreatedOut */
+        ConfirmationCreatedOut: {
+            /** Action */
+            action: string;
+            /**
+             * Confirm Method
+             * @default
+             */
+            confirm_method: string;
+            /** Confirm Token */
+            confirm_token: string;
+            /** Confirmed At */
+            confirmed_at?: string | null;
+            /** Confirmed By */
+            confirmed_by?: string | null;
+            /** Consumed At */
+            consumed_at?: string | null;
+            /** Consumed By */
+            consumed_by?: string | null;
+            /** Expires At */
+            expires_at: string;
+            /** Id */
+            id: string;
+            /** Intent Sha256 */
+            intent_sha256: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Requested At */
+            requested_at: string;
+            /** Requested By */
+            requested_by?: string | null;
+            /** Status */
+            status: string;
+            /** Target Id */
+            target_id: string;
+            /** Target Type */
+            target_type: string;
+        };
+        /**
+         * ConfirmationOut
+         * @description 凭据的可回读视图：**不含 token**（token 只在创建响应出现一次）。
+         */
+        ConfirmationOut: {
+            /** Action */
+            action: string;
+            /**
+             * Confirm Method
+             * @default
+             */
+            confirm_method: string;
+            /** Confirmed At */
+            confirmed_at?: string | null;
+            /** Confirmed By */
+            confirmed_by?: string | null;
+            /** Consumed At */
+            consumed_at?: string | null;
+            /** Consumed By */
+            consumed_by?: string | null;
+            /** Expires At */
+            expires_at: string;
+            /** Id */
+            id: string;
+            /** Intent Sha256 */
+            intent_sha256: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Requested At */
+            requested_at: string;
+            /** Requested By */
+            requested_by?: string | null;
+            /** Status */
+            status: string;
+            /** Target Id */
+            target_id: string;
+            /** Target Type */
+            target_type: string;
+        };
         /** DataEnvelope[ArtifactOut] */
         DataEnvelope_ArtifactOut_: {
             data: components["schemas"]["ArtifactOut"];
@@ -2418,6 +2706,18 @@ export interface components {
         /** DataEnvelope[ConfigVersionOut] */
         DataEnvelope_ConfigVersionOut_: {
             data: components["schemas"]["ConfigVersionOut"];
+            /** Request Id */
+            request_id: string;
+        };
+        /** DataEnvelope[ConfirmationCreatedOut] */
+        DataEnvelope_ConfirmationCreatedOut_: {
+            data: components["schemas"]["ConfirmationCreatedOut"];
+            /** Request Id */
+            request_id: string;
+        };
+        /** DataEnvelope[ConfirmationOut] */
+        DataEnvelope_ConfirmationOut_: {
+            data: components["schemas"]["ConfirmationOut"];
             /** Request Id */
             request_id: string;
         };
@@ -3113,6 +3413,19 @@ export interface components {
         PageEnvelope_ConfigVersionOut_: {
             /** Items */
             items: components["schemas"]["ConfigVersionOut"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Request Id */
+            request_id: string;
+            /** Total */
+            total: number;
+        };
+        /** PageEnvelope[ConfirmationOut] */
+        PageEnvelope_ConfirmationOut_: {
+            /** Items */
+            items: components["schemas"]["ConfirmationOut"][];
             /** Page */
             page: number;
             /** Page Size */
@@ -3933,6 +4246,13 @@ export interface components {
         };
         /** TestCreate */
         TestCreate: {
+            /** Compare Engines */
+            compare_engines?: ("flash" | "native")[];
+            /**
+             * Dry Run
+             * @default false
+             */
+            dry_run: boolean;
             /**
              * Level
              * @enum {string}
@@ -5232,6 +5552,139 @@ export interface operations {
             };
         };
     };
+    list_confirmations_api_v1_confirmations_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+                action?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageEnvelope_ConfirmationOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_confirmation_api_v1_confirmations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmationCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_ConfirmationCreatedOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_confirmation_api_v1_confirmations__confirmation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                confirmation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_ConfirmationOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    confirm_confirmation_api_v1_confirmations__confirmation_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                confirmation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmationConfirm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_ConfirmationOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     rotate_device_api_v1_devices_rotate_post: {
         parameters: {
             query?: never;
@@ -5419,7 +5872,10 @@ export interface operations {
     create_mcp_server_api_v1_mcp_servers_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Confirmation-Id"?: string | null;
+                "X-Confirm-Token"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -5483,7 +5939,10 @@ export interface operations {
     delete_mcp_server_api_v1_mcp_servers__server_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Confirmation-Id"?: string | null;
+                "X-Confirm-Token"?: string | null;
+            };
             path: {
                 server_id: string;
             };
@@ -5512,7 +5971,10 @@ export interface operations {
     patch_mcp_server_api_v1_mcp_servers__server_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Confirmation-Id"?: string | null;
+                "X-Confirm-Token"?: string | null;
+            };
             path: {
                 server_id: string;
             };
@@ -7139,6 +7601,8 @@ export interface operations {
             query?: never;
             header?: {
                 "Idempotency-Key"?: string | null;
+                "X-Confirmation-Id"?: string | null;
+                "X-Confirm-Token"?: string | null;
             };
             path: {
                 runtime_id: string;
@@ -7260,6 +7724,82 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataEnvelope_TestOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    run_test_case_api_v1_runtimes__runtime_id__tests_cases__case_id__post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                runtime_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaseRunCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_TestOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    export_runtime_tests_api_v1_runtimes__runtime_id__tests_export_get: {
+        parameters: {
+            query?: {
+                format?: "json" | "markdown";
+                limit?: number;
+                case_id?: string | null;
+                level?: string | null;
+                status?: string | null;
+                baseline_test_id?: string | null;
+            };
+            header?: never;
+            path: {
+                runtime_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
@@ -7467,7 +8007,10 @@ export interface operations {
     delete_secret_api_v1_secrets__secret_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Confirmation-Id"?: string | null;
+                "X-Confirm-Token"?: string | null;
+            };
             path: {
                 secret_id: string;
             };
@@ -7527,7 +8070,10 @@ export interface operations {
     rotate_secret_api_v1_secrets__secret_id__rotate_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Confirmation-Id"?: string | null;
+                "X-Confirm-Token"?: string | null;
+            };
             path: {
                 secret_id: string;
             };
@@ -7593,6 +8139,38 @@ export interface operations {
     rekey_secrets_api_v1_secrets_rekey_post: {
         parameters: {
             query?: never;
+            header?: {
+                "X-Confirmation-Id"?: string | null;
+                "X-Confirm-Token"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_dict_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_test_cases_api_v1_test_cases_get: {
+        parameters: {
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -7606,6 +8184,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataEnvelope_dict_"];
+                };
+            };
+        };
+    };
+    get_test_case_api_v1_test_cases__case_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_dict_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -7628,6 +8237,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataEnvelope_TestOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    export_test_run_api_v1_tests__test_id__export_get: {
+        parameters: {
+            query?: {
+                format?: "json" | "markdown";
+                baseline_test_id?: string | null;
+            };
+            header?: never;
+            path: {
+                test_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */

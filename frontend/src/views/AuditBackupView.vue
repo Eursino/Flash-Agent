@@ -6,9 +6,10 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { auditApi, backupsApi } from '@/api/modules/audit'
 import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
+import { auditConfirmation } from '@/utils/confirmation'
 import { formatDateTime } from '@/utils/format'
 import PageState from '@/components/PageState.vue'
-import type { AuditEvent, AuditOutcome, Backup, Page } from '@/api/types'
+import type { AuditConfirmationDetail, AuditEvent, AuditOutcome, Backup, Page } from '@/api/types'
 
 const auth = useAuthStore()
 const canViewAudit = auth.hasPermission('audit:read')
@@ -74,6 +75,15 @@ const detailEvent = ref<AuditEvent | null>(null)
 function openDetail(e: AuditEvent): void {
   detailEvent.value = e
   detailVisible.value = true
+}
+
+// --- SEC-007：高风险操作审计携带 detail.confirmation（确认人/方式/凭据 ID/意图摘要） ---
+function confirmerOf(e: AuditEvent): AuditConfirmationDetail | null {
+  return auditConfirmation(e.detail)
+}
+const CONFIRM_METHOD_LABEL: Record<string, string> = {
+  token: '本人确认',
+  approver: '他人审批',
 }
 
 // --- M-13：审计导出（GET /audit-events/export，服务端脱敏 + 哈希链版本） ------
@@ -231,6 +241,18 @@ onMounted(async () => {
                 <template #default="{ row }">{{ formatDateTime(row.created_at) }}</template>
               </el-table-column>
               <el-table-column prop="actor_name" label="操作者" width="110" />
+              <!-- SEC-007：确认人可追溯（detail.confirmation；无确认凭据的事件显示 —） -->
+              <el-table-column label="确认人" width="150">
+                <template #default="{ row }">
+                  <template v-if="confirmerOf(row as AuditEvent)">
+                    <span data-test="audit-confirmer">{{ confirmerOf(row as AuditEvent)?.confirmed_by ?? '—' }}</span>
+                    <el-tag size="small" type="info" style="margin-left: 4px">
+                      {{ CONFIRM_METHOD_LABEL[confirmerOf(row as AuditEvent)?.confirm_method ?? ''] ?? '—' }}
+                    </el-tag>
+                  </template>
+                  <span v-else class="fa-muted">—</span>
+                </template>
+              </el-table-column>
               <el-table-column prop="action" label="动作" min-width="150" />
               <el-table-column label="目标" min-width="160">
                 <template #default="{ row }">
@@ -326,6 +348,13 @@ onMounted(async () => {
           <el-descriptions-item label="结果">{{ OUTCOME_LABEL[detailEvent.outcome as AuditOutcome] ?? detailEvent.outcome }}</el-descriptions-item>
           <el-descriptions-item label="来源 IP">{{ detailEvent.ip_address ?? '—' }}</el-descriptions-item>
           <el-descriptions-item label="请求 ID">{{ detailEvent.request_id ?? '—' }}</el-descriptions-item>
+          <el-descriptions-item v-if="confirmerOf(detailEvent)" label="确认凭据">
+            <span class="fa-mono">{{ confirmerOf(detailEvent)?.confirmation_id }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item v-if="confirmerOf(detailEvent)" label="确认人">
+            {{ confirmerOf(detailEvent)?.confirmed_by ?? '—' }}
+            （{{ CONFIRM_METHOD_LABEL[confirmerOf(detailEvent)?.confirm_method ?? ''] ?? confirmerOf(detailEvent)?.confirm_method }}）
+          </el-descriptions-item>
         </el-descriptions>
         <pre class="fa-mono" style="margin-top: 12px; background: var(--el-fill-color-lighter); padding: 12px; border-radius: 6px; font-size: 12px; white-space: pre-wrap">{{ JSON.stringify(detailEvent.detail, null, 2) }}</pre>
         <p class="fa-muted">审计事件不可修改或删除（SEC-005）。</p>
