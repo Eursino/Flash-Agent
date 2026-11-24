@@ -54,7 +54,7 @@ config-template（模板，绑定 scope）
     "enable_thinking": false,          // 不支持时 UI 必须显示"不支持"
     "reasoning_effort": "none",        // none | low | medium | high
     "extra_params": {},
-    "api_key_ref": "my-provider-key"   // 见 §5：V1 只是占位，运行时不解析
+    "api_key_ref": "my-provider-key"   // 见 §5：Runtime 按引用解析（Console secrets → CONFIG_FETCH 注入）
   },
   "tools": {
     "allowed": [],
@@ -435,7 +435,7 @@ curl -s -X POST http://127.0.0.1:18000/api/v1/secret-bindings \
 
 删除密钥前必须先解绑（否则 `409 SECRET_IN_USE`）。
 
-### 5.6 `api_key_ref` 已接线（DEF-PV001-01 修复后）
+### 5.6 `api_key_ref` 已接线（DEF-PV001-01 修复后，统一口径）
 
 修复前（PV-001 实测）：配置体 `provider.api_key_ref` 只是占位，Runtime 只读
 `provider.api_key`（schema 禁止）与 `FA_PROVIDER_API_KEY`，因此**测试中心 L2/L4 对带密钥端点恒 401**
@@ -448,13 +448,20 @@ curl -s -X POST http://127.0.0.1:18000/api/v1/secret-bindings \
 | 配置体 | `provider.api_key_ref` = Console 密钥管理里的 SecretRef **名称**（仍禁止明文 `api_key`） |
 | Runtime 取值 | `POST /api/v1/runtimes/self/provider-secrets:resolve`，设备凭据（`X-Device-Credential`）鉴权；Cmd 只放行该 Runtime **生效配置里引用过**的引用名，逐次审计 `secret.resolve`（不含明文），响应 `no-store` |
 | 解析顺序 | `provider.api_key`（内部）→ 显式注入 → `api_key_ref`（密钥管理取值）→ `FA_PROVIDER_API_KEY`；引用失败会回落 env 并在结果里如实标注来源 |
-| 注入 | 解析出的值以 `Authorization: Bearer <v>` 发给上游；**无引用且无 env 时不发该头**（无密钥端点不回归） |
+| 注入 | 解析出的值以 `Authorization: Bearer *** 发给上游；**无引用且无 env 时不发该头**（无密钥端点不回归） |
 | 可观测 | 测试结果带 `provider_auth = {source, api_key_ref, resolved, configured}`（**无明文**） |
 
 实测（本机 Console+Runtime 全真实链路，端点 `192.168.112.241:8085/v1`，密钥值不回显）：
 L2 Provider / L4 Agent E2E / 生产 `/v1/execute` 均通过且 `source=api_key_ref`；
 无密钥 Mock 端点 L2 通过且 `source=none`；坏密钥 → 401 如实失败
 （证据 `docs/evidence/def_pv001_fix/probe.json`，回归 `tests/test_def_pv001_provider_secret_ref.py`）。
+
+**互补的推送路径（媒体批 M2）**：Console 亦可在 `CONFIG_FETCH` 应答附加独立 `secrets` 字段
+（引用名 → 明文），Runtime 落盘 `<state>/secrets.json`（0600），配置体仍是引用；
+`provider.vision.api_key_ref` / `providers[].api_key_ref` 同样按引用取密钥。
+**vision 密钥独立隔离（M2/M2b）**：视觉旁路只用 vision 自己的密钥（`FA_VISION_API_KEY` 或
+vision 引用），跨端点绝不回落主模型密钥；inline vision 变体同口径。
+明文 `api_key` 进配置体被 Schema 拒绝（`additionalProperties: false`），永不进版本快照/导出。
 
 运维仍可继续用环境变量注入（兼容旧部署）：
 
@@ -464,8 +471,8 @@ export FA_PROVIDER_API_KEY="$(cat /opt/flash-agent/secrets/provider.key)"
 docker run -d ... -e FA_PROVIDER_API_KEY="$FA_PROVIDER_API_KEY" flash-agent-runtime:0.1.0
 ```
 
-边界：视觉（`provider.vision.api_key_ref`）已进入 Console 侧放行集合，但 Runtime 的视觉旁路
-调用仍复用主 Provider 密钥（`FA_VISION_API_KEY`/主密钥），本卡未改写该旁路。
+边界：视觉（`provider.vision.api_key_ref`）已进入 Console 侧放行集合；Runtime 视觉旁路
+**只用 vision 自己的密钥**（`FA_VISION_API_KEY`/vision 引用），跨端点不回落主模型密钥（M2/M2b 已修复）。
 
 ---
 
@@ -474,7 +481,7 @@ docker run -d ... -e FA_PROVIDER_API_KEY="$FA_PROVIDER_API_KEY" flash-agent-runt
 | 能力 | 状态 | 依据 |
 |---|---|---|
 | MCP `stdio` / `sse` 传输 | ❌ V1 不交付 | `console/api/schemas.py`（`McpServerCreate` validator） |
-| 配置体 `api_key_ref` 自动解析 | ✅ 已接线（DEF-PV001-01） | Runtime 经设备凭据 `POST /api/v1/runtimes/self/provider-secrets:resolve` 取值，生产与测试中心共用 `runtime/provider_credentials.resolve_provider_api_key`；`FA_PROVIDER_API_KEY` 仍作兼容兜底 |
+| 配置体 `api_key_ref` 自动解析 | ✅ 已接线（DEF-PV001-01 统一口径） | Runtime 经设备凭据 `POST /api/v1/runtimes/self/provider-secrets:resolve` 取值，生产与测试中心共用 `runtime/provider_credentials.resolve_provider_api_key`；`FA_PROVIDER_API_KEY` 仍作兼容兜底；vision 密钥独立隔离（M2/M2b） |
 | 浏览器侧 `/api/v1/ws/events` | ❌ 不交付 | 前端降级为轮询（`src/utils/jobEvents.ts`） |
 | 真实企微长连接（生产接入） | 部署后实测（R2） | Runtime 已实现真实协议（`aibot_subscribe`/`ping`/`aibot_msg_callback`/`aibot_respond_msg`，见 §4.3）；测试环境只用协议级 Mock（`mocks/mock_wecom.py`），真实凭据只在部署环境注入 |
 | 企微 `corp_id` 等非白名单键 | ❌ 不支持 | 白名单校验（实测 `INVALID_CHANNEL_SETTING`） |

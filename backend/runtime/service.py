@@ -14,7 +14,7 @@ import os
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -45,14 +45,20 @@ from runtime.context_budget import (
 )
 from runtime.control_client import RuntimeClientConfig, RuntimeControlClient
 from runtime.media_context import (
+    MAX_INLINE_IMAGE_BYTES,
+    ImagePlan,
     MediaOutcome,
+    image_data_url,
+    image_total_bytes_limit,
     parse_attachments,
+    plan_image_injection,
     prepare_model_input,
     resolve_workspace_root,
 )
 from runtime.provider import OpenAICompatibleProvider
 from runtime.provider_credentials import provider_api_key_ref, resolve_provider_api_key
 from runtime.runner_factory import RunnerFactory
+from runtime.secret_ref import SecretRefError, redact_ref, resolve_api_key
 from runtime.test_executor import sanitized_config
 from runtime.tool_runtime import (
     build_mcp_executor,
@@ -208,24 +214,48 @@ def _budget_with_system_prompt(budget: ContextBudget, system_prompt: str | None)
 
 
 def _vision_provider(
-    vision: dict[str, Any], *, timeout_seconds: float, main_provider: dict[str, Any]
-) -> OpenAICompatibleProvider | None:
-    """构造「看图专用」Provider（双 provider 组合）；配置不全返回 ``None``。"""
+    vision: dict[str, Any],
+    *,
+    timeout_seconds: float,
+    secret_lookup: Mapping[str, str],
+    main_has_key: bool,
+) -> tuple[OpenAICompatibleProvider | None, str]:
+    """构造「看图专用」Provider；返回 ``(provider, 失败原因)``。
+
+    MAJOR-M2：凭证只接受**该用途自己的**密钥 —— ``vision.api_key_ref`` 的解析结果，
+    或显式环境变量 ``FA_VISION_API_KEY``。**绝不**回落到主模型 ``api_key``（那会把主
+    供应商的密钥发到另一家视觉供应商的端点）。无独立密钥时 fail-closed 并给出如实原因。
+    """
     base_url = str(vision.get("base_url") or "")
     model = str(vision.get("model") or "")
     if not base_url or not model:
-        return None
-    api_key = (
-        os.environ.get("FA_VISION_API_KEY", "")
-        or str(main_provider.get("api_key") or "")
-        or os.environ.get("FA_PROVIDER_API_KEY", "")
-    )
-    return OpenAICompatibleProvider(
-        base_url=base_url,
-        model=model,
-        api_key=api_key,
-        # 视觉预解析是旁路调用：超时不超过主请求，留出主模型作答的时间。
-        timeout_seconds=max(5.0, min(float(timeout_seconds), 60.0)),
+        return None, "视觉 provider 配置不完整（缺少 base_url 或 model）"
+    ref = str(vision.get("api_key_ref") or "")
+    try:
+        if ref:
+            api_key = resolve_api_key(ref, secret_lookup)
+        else:
+            api_key = os.environ.get("FA_VISION_API_KEY", "")
+            if not api_key and main_has_key:
+                raise SecretRefError(
+                    "VISION_KEY_MISSING",
+                    "视觉 provider 未配置独立密钥（vision.api_key_ref 或 FA_VISION_API_KEY），"
+                    "已拒绝复用主模型密钥",
+                )
+    except SecretRefError as exc:
+        logger.warning(
+            "vision credential rejected code=%s ref=%s", exc.code, redact_ref(ref)
+        )
+        return None, exc.message
+    return (
+        OpenAICompatibleProvider(
+            base_url=base_url,
+            model=model,
+            api_key=api_key,
+            # 视觉预解析是旁路调用：超时不超过主请求，留出主模型作答的时间。
+            timeout_seconds=max(5.0, min(float(timeout_seconds), 60.0)),
+        ),
+        "",
     )
 
 
@@ -236,20 +266,11 @@ async def _describe_with(
     workspace: Path,
 ) -> str:
     """调视觉模型把图片转成文字描述（data:base64 多模态，与主链路同一形态）。"""
-    import base64 as _b64
-
     blocks: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
     for item in images:
-        data = (workspace / item.path).read_bytes()
-        blocks.append(
-            {
-                "type": "image_url",
-                "image_url": {
-                    "url": f"data:{item.mime or 'image/png'};base64,"
-                           f"{_b64.b64encode(data).decode('ascii')}",
-                },
-            }
-        )
+        # MAJOR-M3：分片读取 + 分片 base64，避免大图整块内存翻倍。
+        url = image_data_url(workspace / item.path, item.mime)
+        blocks.append({"type": "image_url", "image_url": {"url": url}})
     request = ModelCallRequest(
         messages=[{"role": "user", "content": blocks}],
         temperature=0.0,
@@ -260,6 +281,27 @@ async def _describe_with(
     return str(response.content or "")
 
 
+def plan_media_images(
+    attachments: list[Any], vision: dict[str, Any], *, budget: ContextBudget
+) -> ImagePlan:
+    """图片注入计划：token 估算先落进 ``ContextBudget``，再 fit_context（MAJOR-M3）。
+
+    四道闸：``vision.max_images`` → 单张 ``vision.max_bytes`` → 单请求图片总字节
+    （``FA_VISION_MAX_TOTAL_BYTES``）→ ``ContextBudget.media_token_capacity``。
+    任一越界即降级（跳过该张）并在回执里如实说明，绝不把超限图片塞进请求。
+    """
+    images = [item for item in attachments if item.kind == "image"]
+    if not images or not vision.get("enabled"):
+        return ImagePlan()
+    return plan_image_injection(
+        images,
+        max_images=int(vision.get("max_images") or 0) or len(images),
+        max_bytes=int(vision.get("max_bytes") or MAX_INLINE_IMAGE_BYTES),
+        total_bytes=image_total_bytes_limit(),
+        token_budget=budget.media_token_capacity,
+    )
+
+
 async def prepare_media_input(
     *,
     payload: ExecuteRequest,
@@ -267,18 +309,39 @@ async def prepare_media_input(
     provider_conf: dict[str, Any],
     messages: list[dict[str, Any]],
     workspace_root: Path,
+    attachments: list[Any] | None = None,
+    errors: list[dict[str, Any]] | None = None,
+    vision: dict[str, Any] | None = None,
+    plan: ImagePlan | None = None,
+    secret_lookup: Mapping[str, str] | None = None,
 ) -> MediaOutcome:
-    """附件 → 模型请求上下文（原生多模态 / 双 provider / 如实回执）。"""
-    if not payload.attachments:
-        return MediaOutcome(messages=[dict(message) for message in messages])
-    attachments, errors = parse_attachments(payload.attachments, workspace=workspace_root)
-    vision = resolve_vision_route(provider_conf, config.get("providers") or [])
+    """附件 → 模型请求上下文（原生多模态 / 双 provider / 如实回执）。
+
+    附件解析、图片计划、vision 路由可以（也应该）由调用方在 ``fit_context`` **之前**
+    做完再传进来 —— 否则图片 token 会游离在上下文预算之外（MAJOR-M3）。
+    """
+    if attachments is None:
+        if not payload.attachments:
+            return MediaOutcome(messages=[dict(message) for message in messages])
+        attachments, errors = parse_attachments(payload.attachments, workspace=workspace_root)
+    errors = list(errors or [])
+    if vision is None:
+        vision = resolve_vision_route(provider_conf, config.get("providers") or [])
     provider: OpenAICompatibleProvider | None = None
     describer = None
     if vision.get("enabled") and vision.get("mode") == VISION_MODE_DELEGATED:
-        provider = _vision_provider(
-            vision, timeout_seconds=payload.timeout_seconds, main_provider=provider_conf
+        main_has_key = bool(
+            str(provider_conf.get("api_key") or os.environ.get("FA_PROVIDER_API_KEY", ""))
         )
+        provider, vision_error = _vision_provider(
+            vision,
+            timeout_seconds=payload.timeout_seconds,
+            secret_lookup=secret_lookup or {},
+            main_has_key=main_has_key,
+        )
+        if provider is None and vision_error:
+            # 如实告知「为什么没解析」，绝不再偷偷用主模型密钥补位。
+            vision = {**vision, "error": vision_error}
 
     async def _describe(images, prompt="") -> str:  # noqa: ANN001 - 局部闭包
         assert provider is not None
@@ -295,6 +358,7 @@ async def prepare_media_input(
             vision=vision,
             workspace=workspace_root,
             describe_images=describer,
+            plan=plan,
         )
     finally:
         if provider is not None:
@@ -660,6 +724,9 @@ def create_app(
         # DEF-PV001-01：密钥解析口径与测试中心（L1~L4）**完全一致**——
         # api_key_ref → 密钥管理取值（Console 设备身份）→ Bearer；无引用时回落
         # FA_PROVIDER_API_KEY。两条路径共用 ``resolve_provider_api_key``，不再分叉。
+        # 集成裁决（lead 合并 t_2662a663）：主 Provider 采 PV-001 统一口径（更新、
+        # R2 security 0、21/21 复测验证）；媒体 M2 的 vision 密钥隔离在 _vision_provider
+        # 独立保留（自动合并），不在此分叉。
         secret_lookup = (
             control_client.secret_resolver.resolve if control_client is not None else None
         )
@@ -718,6 +785,19 @@ def create_app(
         budget = ContextBudget.for_window(window)
         # 人类指令 t_e8b3677c 第 3 点：Profile 拼装结果随 ExecuteRequest 下发为 system 消息。
         budget = _budget_with_system_prompt(budget, payload.system_prompt)
+        # MAJOR-M3：图片注入**先**算计划（张数/单张/单请求总字节/上下文 token 估算），
+        # token 估算作为固定占用写进 ContextBudget，然后才 fit_context —— 图片不再
+        # 游离于预算之外（旧实现是 fit 之后才读图，1024 token 窗口也能塞 2.67MiB）。
+        workspace_root = resolve_workspace_root(root)
+        attachments, attachment_errors = (
+            parse_attachments(payload.attachments, workspace=workspace_root)
+            if payload.attachments
+            else ([], [])
+        )
+        vision = resolve_vision_route(provider_conf, config.get("providers") or [])
+        media_plan = plan_media_images(attachments, vision, budget=budget)
+        if media_plan.tokens:
+            budget = replace(budget, media_tokens=media_plan.tokens)
         fitted = fit_context(
             messages, budget=budget, system_prompt=payload.system_prompt,
             tools=[spec.to_openai() for spec in specs],
@@ -731,7 +811,12 @@ def create_app(
             config=config,
             provider_conf=provider_conf,
             messages=fitted.messages,
-            workspace_root=resolve_workspace_root(root),
+            workspace_root=workspace_root,
+            attachments=attachments,
+            errors=attachment_errors,
+            vision=vision,
+            plan=media_plan,
+            secret_lookup=secret_lookup,
         )
         # M-01：生产路径接入真实 MCP 只读工具（旧实现是空 MappingToolExecutor({})，
         # 任何工具调用都只能拿到 TOOL_NOT_FOUND）；M-02：allowed 的 None/[] 严格区分。

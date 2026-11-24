@@ -24,7 +24,7 @@ from console.db.models import (
     Runtime,
     RuntimeGroupMember,
 )
-from console.services import profile_inline_service, provider_health
+from console.services import profile_inline_service, provider_health, secret_injection
 from shared.protocols import config_merge
 from shared.protocols.config_schema import (
     CONFIG_SCHEMA_VERSION,
@@ -109,7 +109,21 @@ def _partial_schema(schema: dict[str, Any]) -> dict[str, Any]:
 
 
 def validate_effective_config(db: Session, runtime_id: str) -> ValidationOutcome:
-    return validate_config_body(effective_config(db, runtime_id), partial=False)
+    body = effective_config(db, runtime_id)
+    outcome = validate_config_body(body, partial=False)
+    errors = list(outcome.errors)
+    # MAJOR-M2：SecretRef 必须真的能解析（否则 Runtime 侧只能 fail-closed，
+    # 与其让「配了不生效」上线，不如在下发前 409 暴露）。
+    errors.extend(secret_ref_errors(db, body))
+    return ValidationOutcome(valid=not errors, errors=errors)
+
+
+def secret_ref_errors(db: Session, body: dict[str, Any] | None) -> list[str]:
+    """配置体里无法解析的 SecretRef → 可读错误（引用名，不含明文）。"""
+    return [
+        f"api_key_ref: 密钥引用 {name} 不存在或无法解密（请在 Console 先创建该密钥）"
+        for name in secret_injection.unresolved_refs(db, body)
+    ]
 
 
 def create_template(
@@ -421,6 +435,9 @@ def validate_version(db: Session, version_id: str) -> ValidationOutcome:
         _, profile_error = profile_inline_service.profile_prompt_preview(db, body)
         if profile_error:
             errors.append(f"profile: {profile_error}")
+    if not errors:
+        # MAJOR-M2：api_key_ref 必须能解析（否则发布/下发后 Runtime 只能 fail-closed）
+        errors.extend(secret_ref_errors(db, body))
     if not errors:
         version.status = "validated"
         db.add(version)

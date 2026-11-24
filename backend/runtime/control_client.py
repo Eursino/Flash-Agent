@@ -551,6 +551,10 @@ class RuntimeControlClient:
                     raise ConfigApplyError(
                         "CHANGE_CLASS_INVALID", f"未知变更等级 {change_class}"
                     )
+                # MAJOR-M2：Console 在 CONFIG_FETCH 中注入 SecretRef 明文（只落 0600
+                # 状态文件，不进配置体/日志/遥测）；没有注入时覆盖为空（fail-closed）。
+                if "secrets" in result:
+                    self.store.save_secret_values(result.get("secrets") or {})
                 await self._send(
                     ws,
                     make_envelope(

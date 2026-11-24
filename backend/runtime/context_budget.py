@@ -88,6 +88,10 @@ class ContextBudget:
     tool_schema_tokens: int = 4096
     tool_result_max_tokens: int = 2048
     output_reserve: int = 2048
+    #: MAJOR-M3：本次请求图片占用的 token 估算（由 media_context 估算后写入）。
+    #: 它是**固定占用**：历史窗口按 ``total - 其它固定项 - media_tokens`` 收缩，
+    #: 图片不再游离于预算之外。
+    media_tokens: int = 0
     compression_ratio: float = 0.8
     min_history_tokens: int = 1024
 
@@ -95,10 +99,13 @@ class ContextBudget:
         if self.total_tokens < 4096:
             raise ValueError("context window 必须 >= 4096")
         fixed = (
-            self.system_prompt_tokens + self.tool_schema_tokens + self.output_reserve
+            self.system_prompt_tokens
+            + self.tool_schema_tokens
+            + self.output_reserve
+            + max(0, int(self.media_tokens))
         )
         if fixed >= self.total_tokens:
-            raise ValueError("系统提示词/工具 Schema/输出预留之和超出上下文窗口")
+            raise ValueError("系统提示词/工具 Schema/输出预留/图片之和超出上下文窗口")
 
     @property
     def history_tokens(self) -> int:
@@ -107,8 +114,25 @@ class ContextBudget:
             self.total_tokens
             - self.system_prompt_tokens
             - self.tool_schema_tokens
-            - self.output_reserve,
+            - self.output_reserve
+            - max(0, int(self.media_tokens)),
         )
+
+    @property
+    def media_token_capacity(self) -> int:
+        """图片最多能占用多少 token（同时受窗口比例与剩余固定空间约束）。
+
+        比例上限用 ``total // 8``（32K 窗口约 4096 tokens）避免图片挤掉对话；
+        剩余空间再扣掉最小历史窗口，保证「放得下图片」与「还留得下历史」同时成立。
+        """
+        remaining = (
+            self.total_tokens
+            - self.system_prompt_tokens
+            - self.tool_schema_tokens
+            - self.output_reserve
+            - self.min_history_tokens
+        )
+        return max(0, min(self.total_tokens // 8, remaining))
 
     @property
     def compression_threshold(self) -> int:
@@ -121,6 +145,8 @@ class ContextBudget:
             "tool_schema_tokens": self.tool_schema_tokens,
             "tool_result_max_tokens": self.tool_result_max_tokens,
             "output_reserve": self.output_reserve,
+            "media_tokens": max(0, int(self.media_tokens)),
+            "media_token_capacity": self.media_token_capacity,
             "history_tokens": self.history_tokens,
             "compression_threshold": self.compression_threshold,
         }

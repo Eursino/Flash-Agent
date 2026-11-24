@@ -823,7 +823,7 @@ class WeComChannel:
             message.unsupported_type = msg_type
             reply = (
                 f"暂不支持该消息类型（{msg_type or 'unknown'}）。"
-                "目前支持：文本、图片、文件、语音。"
+                "目前支持：文本、图片、文件、语音、视频。"
             )
             logger.warning(
                 "channel inbound unsupported msg_id=%s type=%s", message.msg_id, msg_type,

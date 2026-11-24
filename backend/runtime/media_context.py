@@ -21,6 +21,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import logging
+import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,8 +39,104 @@ VISION_PREPASS_PROMPT = (
 )
 #: 单张图片注入多模态前的二次大小上限（防止 base64 撑爆请求体）。
 MAX_INLINE_IMAGE_BYTES = 10 * 1024 * 1024
+#: MAJOR-M3：**单请求**图片总字节独立硬上限（与 max_images/max_bytes 并列的第二道闸）。
+#: 10 张 × 10 MiB 的旧口径会把请求顶到 130 MiB 级；这里给整体上限兜底。
+MAX_TOTAL_IMAGE_BYTES = 8 * 1024 * 1024
+#: 图片 token 估算：每 512 字节按 1 token 保守估算（含 base64 展开与视觉编码开销），
+#: 下限 85 tokens（OpenAI low-detail 单图基线）。宁可少注入，不让请求超窗。
+IMAGE_BYTES_PER_TOKEN = 512
+MIN_IMAGE_TOKENS = 85
 #: 视觉模型描述注入主模型上下文的字符上限。
 MAX_CAPTION_CHARS = 8000
+
+
+def estimate_image_tokens(size_bytes: int) -> int:
+    """图片 → token 估算（确定性、保守；不解析图片尺寸，避免引入 PIL 依赖）。"""
+    return max(MIN_IMAGE_TOKENS, int(math.ceil(max(0, int(size_bytes)) / IMAGE_BYTES_PER_TOKEN)))
+
+
+def image_total_bytes_limit() -> int:
+    """单请求图片总字节上限（``FA_VISION_MAX_TOTAL_BYTES`` 可覆盖）。"""
+    raw = os.environ.get("FA_VISION_MAX_TOTAL_BYTES", "")
+    if raw:
+        try:
+            return max(1, int(raw))
+        except ValueError:
+            pass
+    return MAX_TOTAL_IMAGE_BYTES
+
+
+@dataclass(slots=True)
+class ImagePlan:
+    """图片注入计划：**在 fit_context 之前**就把张数/字节/token 定下来（MAJOR-M3）。"""
+
+    usable: list[MediaAttachment] = field(default_factory=list)
+    skipped: list[MediaAttachment] = field(default_factory=list)
+    tokens: int = 0
+    bytes_total: int = 0
+    #: 被跳过的原因（写进如实回执，用户/审查都能看出为什么没解析）
+    skip_reason: str = ""
+    token_budget: int = 0
+
+    @property
+    def injected(self) -> int:
+        return len(self.usable)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "injected_images": self.injected,
+            "skipped_images": len(self.skipped),
+            "tokens": self.tokens,
+            "bytes_total": self.bytes_total,
+            "token_budget": self.token_budget,
+            "skip_reason": self.skip_reason,
+            "skipped": [item.display for item in self.skipped],
+        }
+
+
+def plan_image_injection(
+    images: list[MediaAttachment],
+    *,
+    max_images: int,
+    max_bytes: int,
+    total_bytes: int,
+    token_budget: int | None = None,
+) -> ImagePlan:
+    """按「张数 → 单张字节 → 单请求总字节 → 上下文 token 预算」四道闸筛选图片。
+
+    逐张累加，任一道闸越界即停止注入该张（计入 ``skipped``），**绝不**为了「看起来
+    支持」把超限图片塞进请求。``token_budget=None`` 表示调用方没有预算信息（例如
+    直接调用本模块的测试），此时跳过 token 闸但仍然执行其余三道。
+    """
+    plan = ImagePlan(
+        token_budget=max(0, int(token_budget)) if token_budget is not None else 0,
+        bytes_total=0,
+    )
+    per_image_cap = max(1, min(int(max_bytes or MAX_INLINE_IMAGE_BYTES), MAX_INLINE_IMAGE_BYTES))
+    total_cap = max(1, int(total_bytes or image_total_bytes_limit()))
+    limit_count = max(0, int(max_images))
+    for item in images:
+        if len(plan.usable) >= limit_count:
+            plan.skipped.append(item)
+            plan.skip_reason = plan.skip_reason or "张数上限"
+            continue
+        if item.size > per_image_cap:
+            plan.skipped.append(item)
+            plan.skip_reason = plan.skip_reason or "单张大小上限"
+            continue
+        if plan.bytes_total + item.size > total_cap:
+            plan.skipped.append(item)
+            plan.skip_reason = plan.skip_reason or "单请求图片总字节上限"
+            continue
+        cost = estimate_image_tokens(item.size)
+        if token_budget is not None and plan.tokens + cost > max(0, int(token_budget)):
+            plan.skipped.append(item)
+            plan.skip_reason = plan.skip_reason or "上下文预算不足"
+            continue
+        plan.usable.append(item)
+        plan.tokens += cost
+        plan.bytes_total += item.size
+    return plan
 
 
 @dataclass(slots=True)
@@ -71,6 +168,8 @@ class MediaOutcome:
     errors: list[dict[str, Any]] = field(default_factory=list)
     caption: str = ""
     vision_model: str = ""
+    #: MAJOR-M3：图片注入计划的实际取值（token/字节/跳过原因），随结果返回便于审查。
+    plan_stats: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -80,6 +179,7 @@ class MediaOutcome:
             "errors": list(self.errors),
             "receipt": self.receipt,
             "vision_model": self.vision_model,
+            "plan": dict(self.plan_stats),
         }
 
 
@@ -166,10 +266,25 @@ def attachment_context_lines(
     return lines
 
 
-def _image_data_url(path: Path, mime: str) -> str:
-    data = path.read_bytes()
-    encoded = base64.b64encode(data).decode("ascii")
-    return f"data:{mime or 'image/png'};base64,{encoded}"
+def image_data_url(path: Path, mime: str, *, chunk_size: int = 64 * 1024) -> str:
+    """图片 → ``data:<mime>;base64,...``（**分片**读取与编码，不再整块再拷一份）。"""
+    encoded = bytearray()
+    remainder = b""
+    with path.open("rb") as handle:
+        while True:
+            chunk = handle.read(chunk_size)
+            if not chunk:
+                break
+            data = remainder + chunk
+            cut = len(data) - (len(data) % 3)  # base64 按 3 字节对齐
+            if cut:
+                encoded += base64.b64encode(data[:cut])
+                remainder = data[cut:]
+            else:
+                remainder = data
+    if remainder:
+        encoded += base64.b64encode(remainder)
+    return f"data:{mime or 'image/png'};base64,{bytes(encoded).decode('ascii')}"
 
 
 def _vision_unsupported_receipt(images: list[MediaAttachment], *, reason: str = "") -> str:
@@ -193,8 +308,13 @@ async def prepare_model_input(
     vision: dict[str, Any],
     workspace: Path,
     describe_images: VisionDescriber | None = None,
+    plan: ImagePlan | None = None,
 ) -> MediaOutcome:
-    """把附件注入 ``messages``（原生多模态 / 视觉预解析 / 如实回执）。"""
+    """把附件注入 ``messages``（原生多模态 / 视觉预解析 / 如实回执）。
+
+    ``plan`` 由调用方（Runtime ``_prepare``）在 **fit_context 之前**算好：图片的
+    token 估算已经进 ``ContextBudget.media_tokens``，这里只按计划执行注入（MAJOR-M3）。
+    """
     outcome = MediaOutcome(messages=[dict(message) for message in messages],
                            mode=str(vision.get("mode") or "disabled"))
     outcome.errors = list(errors)
@@ -214,34 +334,35 @@ async def prepare_model_input(
         )
         return outcome
 
-    max_images = int(vision.get("max_images") or 0) or len(images)
-    max_bytes = int(vision.get("max_bytes") or MAX_INLINE_IMAGE_BYTES)
-    usable: list[MediaAttachment] = []
-    skipped: list[str] = []
-    for item in images:
-        if len(usable) >= max_images:
-            skipped.append(item.display)
-            continue
-        if item.size > min(max_bytes, MAX_INLINE_IMAGE_BYTES):
-            skipped.append(item.display)
-            continue
-        usable.append(item)
-    if not usable:
-        outcome.receipt = _vision_unsupported_receipt(
-            images, reason="图片超过视觉输入上限（张数或大小）"
+    if plan is None:
+        # 兼容直接调用本模块的路径（无预算信息）：仍然执行张数/单张/总字节三道闸。
+        plan = plan_image_injection(
+            images,
+            max_images=int(vision.get("max_images") or 0) or len(images),
+            max_bytes=int(vision.get("max_bytes") or MAX_INLINE_IMAGE_BYTES),
+            total_bytes=image_total_bytes_limit(),
         )
+    outcome.plan_stats = plan.as_dict()
+    usable, skipped = plan.usable, plan.skipped
+    if not usable:
+        reason = (
+            "图片超出上下文预算，已降级为只保存不解析"
+            if plan.skip_reason == "上下文预算不足"
+            else "图片超过视觉输入上限（张数或大小）"
+        )
+        outcome.receipt = _vision_unsupported_receipt(images, reason=reason)
         return outcome
     if skipped:
         outcome.receipt = (
-            f"本次仅解析前 {len(usable)} 张图片（{('、'.join(skipped))} 超过视觉输入上限），"
-            "全部图片已保存至工作区。"
+            f"本次仅解析前 {len(usable)} 张图片（{('、'.join(item.display for item in skipped))}"
+            f" 超过{plan.skip_reason or '视觉输入上限'}），全部图片已保存至工作区。"
         )
 
     if mode == "native":
         parts: list[dict[str, Any]] = []
         for item in usable:
             try:
-                url = _image_data_url(workspace / item.path, item.mime)
+                url = image_data_url(workspace / item.path, item.mime)
             except OSError:
                 outcome.errors.append(
                     {"code": "ATTACHMENT_UNREADABLE", "name": item.display}
@@ -257,7 +378,10 @@ async def prepare_model_input(
 
     # delegated：看图走视觉 provider，描述注入主模型上下文（对话仍在主模型）。
     if describe_images is None:
-        outcome.receipt = _vision_unsupported_receipt(images, reason="视觉服务不可用")
+        detail = str(vision.get("error") or "").strip()
+        outcome.receipt = _vision_unsupported_receipt(
+            images, reason=detail or "视觉服务不可用"
+        )
         return outcome
     try:
         caption = await describe_images(usable, VISION_PREPASS_PROMPT)
@@ -342,12 +466,18 @@ __all__ = [
     "ATTACHMENT_KINDS",
     "IMAGE_MIMES",
     "MAX_CAPTION_CHARS",
+    "MAX_INLINE_IMAGE_BYTES",
+    "MAX_TOTAL_IMAGE_BYTES",
+    "ImagePlan",
     "MediaAttachment",
     "MediaOutcome",
     "VISION_PREPASS_PROMPT",
     "attachment_context_lines",
+    "estimate_image_tokens",
     "file_digest",
+    "image_total_bytes_limit",
     "parse_attachments",
+    "plan_image_injection",
     "prepare_model_input",
     "resolve_workspace_root",
 ]

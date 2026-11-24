@@ -18,6 +18,7 @@ from console.services import (
     config_service,
     operation_service,
     runtime_service,
+    secret_injection,
     telemetry_service,
     test_case_service,
     test_service,
@@ -252,6 +253,9 @@ def _handle_config_fetch(
         )
     manifest = config_service.desired_manifest(db, device_id) or {}
     effective = config_service.effective_config(db, device_id)
+    # MAJOR-M2：SecretRef 解析结果随下发一次交付（引用名 → 明文，独立字段，不进 body）。
+    # 配置体/版本快照/导出永远只有引用；Runtime 落 0600 状态文件后按引用取用。
+    injected_secrets = secret_injection.runtime_secret_values(db, effective)
     return _ack(
         envelope, device_type=device_type, device_id=device_id,
         result={
@@ -263,6 +267,7 @@ def _handle_config_fetch(
             "change_class": manifest.get("change_class", "component_restart"),
             "changed_paths": manifest.get("changed_paths", []),
             "body": effective,
+            "secrets": injected_secrets,
             "fetched_at": rfc3339(utc_now()),
         },
     )

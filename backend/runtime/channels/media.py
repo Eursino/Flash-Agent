@@ -43,15 +43,18 @@ base64 解码（32 字节），IV 取密钥前 16 字节，明文按 PKCS#7 填�
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
+import ipaddress
 import logging
 import os
 import re
+import socket
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Protocol
-from urllib.parse import urlparse
+from typing import Any, Callable, Iterable, Protocol
+from urllib.parse import urljoin, urlparse
 
 import httpx
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -227,7 +230,11 @@ MEDIA_LABEL = {"image": "图片", "file": "文件", "voice": "语音", "video": 
 MEDIA_ERROR_TEXT: dict[str, str] = {
     "MISSING_URL": "消息缺少下载地址",
     "MEDIA_ID_UNSUPPORTED": "该消息只提供 media_id，当前协议不支持直接下载",
-    "BAD_SCHEME": "下载地址协议不被允许（只支持 http/https）",
+    "BAD_URL": "下载地址非法",
+    "BAD_SCHEME": "下载地址协议不被允许（只支持 https；明文 http 仅限白名单）",
+    "BLOCKED_HOST": "下载地址指向内网/保留地址，已拒绝",
+    "DNS_FAILED": "下载地址解析失败",
+    "TOO_MANY_REDIRECTS": "重定向次数超过上限",
     "DOWNLOAD_FAILED": "下载失败",
     "TOO_LARGE": "超过大小上限",
     "DECRYPT_FAILED": "解密失败（aeskey 非法或数据损坏）",
@@ -295,6 +302,171 @@ def safe_extension(name: str, *, fallback: str = "") -> str:
 
 
 # ---------------------------------------------------------------------------
+# 目标地址策略（SSRF 面收口：MAJOR-M4）
+# ---------------------------------------------------------------------------
+#: 拒绝目标解析到这些网段：私网 / 回环 / 链路本地（含云元数据 169.254.169.254）/
+#: 保留 / 组播 / 未指定 / CGNAT。判定用「解析后的地址」，不能只看 URL 字面量
+#: （``http://internal.example`` 这类域名同样会解析到内网）。
+BLOCKED_IPV4_NETWORKS = (
+    ipaddress.ip_network("0.0.0.0/8"),
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("100.64.0.0/10"),    # CGNAT（RFC 6598）
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("169.254.0.0/16"),   # 链路本地：含 169.254.169.254 元数据
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.0.0.0/24"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("198.18.0.0/15"),
+    ipaddress.ip_network("224.0.0.0/4"),
+    ipaddress.ip_network("240.0.0.0/4"),
+)
+BLOCKED_IPV6_NETWORKS = (
+    ipaddress.ip_network("::/128"),
+    ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("fc00::/7"),         # 唯一本地地址
+    ipaddress.ip_network("fe80::/10"),        # 链路本地
+    ipaddress.ip_network("ff00::/8"),         # 组播
+)
+#: 重定向默认上限（跟随次数，不是跳数）。
+DEFAULT_MAX_REDIRECTS = 3
+
+
+def _env_host_set(name: str) -> frozenset[str]:
+    raw = os.environ.get(name, "") or ""
+    return frozenset(item.strip().lower() for item in raw.split(",") if item.strip())
+
+
+def _host_matches(host: str, allowed: frozenset[str]) -> bool:
+    """主机白名单匹配：精确名；``*.example.com`` 匹配任意子域。"""
+    candidate = (host or "").strip().lower().rstrip(".")
+    if not candidate:
+        return False
+    for entry in allowed:
+        pattern = entry.rstrip(".")
+        if pattern == candidate:
+            return True
+        if pattern.startswith("*.") and candidate.endswith(pattern[1:]):
+            return True
+    return False
+
+
+def blocked_address_reason(address: str) -> str | None:
+    """``"10.1.2.3"`` → 拒绝原因；公网地址返回 ``None``。"""
+    try:
+        parsed = ipaddress.ip_address(address)
+    except ValueError:
+        return "地址非法"
+    # IPv4-mapped IPv6（::ffff:127.0.0.1）必须按内层地址判定，否则绕过。
+    mapped = getattr(parsed, "ipv4_mapped", None)
+    if mapped is not None:
+        parsed = mapped
+    networks = BLOCKED_IPV4_NETWORKS if parsed.version == 4 else BLOCKED_IPV6_NETWORKS
+    for network in networks:
+        if parsed in network:
+            if parsed.is_loopback:
+                return "回环地址"
+            if parsed.is_link_local:
+                return "链路本地地址（含云元数据）"
+            if parsed.is_multicast:
+                return "组播地址"
+            if str(parsed) in {"0.0.0.0", "::"}:
+                return "未指定地址"
+            return "私网/保留地址"
+    return None
+
+
+def resolve_target_addresses(
+    host: str, port: int, resolver: Callable[[str, int], list[str]] | None = None
+) -> list[str]:
+    """解析目标主机的全部地址（解析失败抛 ``MediaError("DNS_FAILED")``）。"""
+    text = (host or "").strip()
+    if not text:
+        raise MediaError("BAD_URL", "下载地址缺少主机名")
+    if resolver is None:
+        def _getaddrinfo(hostname: str, port_number: int) -> list[str]:
+            infos = socket.getaddrinfo(
+                hostname, port_number or 443, type=socket.SOCK_STREAM
+            )
+            return [str(info[4][0]) for info in infos]
+
+        resolver = _getaddrinfo
+
+    try:
+        raw = resolver(text, port)
+    except MediaError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - 解析失败统一成稳定错误码
+        raise MediaError("DNS_FAILED", f"下载地址解析失败: {type(exc).__name__}") from exc
+    addresses = [str(item) for item in raw or [] if str(item).strip()]
+    if not addresses:
+        raise MediaError("DNS_FAILED", "下载地址未解析出任何地址")
+    return addresses
+
+
+@dataclass(frozen=True, slots=True)
+class MediaHostPolicy:
+    """下载目标策略（默认 fail-closed）。
+
+    - 只允许 ``https``；``http`` 仅当主机在 ``http_allowed_hosts`` 白名单（受控环境）；
+    - 目标解析结果命中私网/回环/链路本地/元数据/保留网段一律拒绝（每次重定向后**再次**校验）；
+    - ``private_allowed_hosts`` 只用于测试/联调明确登记的主机，部署不得放内网地址。
+
+    .. warning::
+       校验与实际连接存在固有 TOCTOU 窗口（DNS rebinding）：这里逐跳校验解析结果，
+       生产部署应同时在网络层阻断 Runtime → 内网/元数据网段的出站。
+    """
+
+    http_allowed_hosts: frozenset[str] = frozenset()
+    private_allowed_hosts: frozenset[str] = frozenset()
+    max_redirects: int = DEFAULT_MAX_REDIRECTS
+    #: 测试注入点：``(host, port) -> [ip, ...]``；缺省走 ``socket.getaddrinfo``。
+    resolver: Callable[[str, int], list[str]] | None = None
+
+    @classmethod
+    def from_env(cls) -> "MediaHostPolicy":
+        return cls(
+            http_allowed_hosts=_env_host_set("FA_MEDIA_HTTP_ALLOWED_HOSTS"),
+            private_allowed_hosts=_env_host_set("FA_MEDIA_ALLOW_PRIVATE_HOSTS"),
+            max_redirects=_env_int("FA_MEDIA_MAX_REDIRECTS", DEFAULT_MAX_REDIRECTS, minimum=0),
+        )
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "http_allowed_hosts": sorted(self.http_allowed_hosts),
+            "private_allowed_hosts": sorted(self.private_allowed_hosts),
+            "max_redirects": self.max_redirects,
+        }
+
+    def validate(self, url: str) -> str:
+        """校验一次请求目标；返回规范化 URL，非法直接抛 :class:`MediaError`。"""
+        parsed = urlparse(url)
+        scheme = parsed.scheme.lower()
+        host = (parsed.hostname or "").strip().lower()
+        if parsed.username or parsed.password:
+            raise MediaError("BAD_URL", "下载地址不得内嵌凭据")
+        if scheme == "https":
+            pass
+        elif scheme == "http":
+            if not _host_matches(host, self.http_allowed_hosts):
+                raise MediaError(
+                    "BAD_SCHEME",
+                    "明文 http 下载仅允许受控白名单主机（FA_MEDIA_HTTP_ALLOWED_HOSTS）",
+                )
+        else:
+            raise MediaError("BAD_SCHEME", f"下载地址 scheme 不被允许: {scheme or '空'}")
+        port = parsed.port or (443 if scheme == "https" else 80)
+        addresses = resolve_target_addresses(host, port, self.resolver)
+        if not _host_matches(host, self.private_allowed_hosts):
+            for address in addresses:
+                reason = blocked_address_reason(address)
+                if reason:
+                    raise MediaError(
+                        "BLOCKED_HOST", f"下载目标 {host} 解析到{reason}，已拒绝"
+                    )
+        return url
+
+
+# ---------------------------------------------------------------------------
 # 下载
 # ---------------------------------------------------------------------------
 class MediaFetcher(Protocol):
@@ -302,41 +474,76 @@ class MediaFetcher(Protocol):
 
 
 class HttpMediaFetcher:
-    """``httpx`` 实现的下载器（可注入 client 便于测试）。"""
+    """``httpx`` 实现的下载器（可注入 client / 目标策略便于测试）。
 
-    def __init__(self, client: httpx.AsyncClient | None = None) -> None:
+    与旧实现的关键差异（MAJOR-M4）：**不自动跟随重定向**，每一跳都单独过
+    :meth:`MediaHostPolicy.validate`（scheme + 解析地址），重定向次数有上限。
+    """
+
+    def __init__(
+        self,
+        client: httpx.AsyncClient | None = None,
+        policy: MediaHostPolicy | None = None,
+    ) -> None:
         self._client = client
         self._owns_client = client is None
+        self.policy = policy or MediaHostPolicy.from_env()
 
     async def aclose(self) -> None:
         if self._client is not None and self._owns_client:
             await self._client.aclose()
             self._client = None
 
+    async def _validated(self, url: str) -> str:
+        # DNS 解析是阻塞调用：放到线程里，避免卡住事件循环。
+        return await asyncio.to_thread(self.policy.validate, url)
+
     async def fetch(self, url: str, *, max_bytes: int, timeout: float) -> bytes:
-        scheme = urlparse(url).scheme.lower()
-        if scheme not in {"http", "https"}:
-            raise MediaError("BAD_SCHEME", f"下载地址 scheme 不被允许: {scheme or '空'}")
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=timeout, follow_redirects=True)
+            # 重定向由本方法逐跳处理（每跳重新校验），因此显式关闭自动跟随。
+            self._client = httpx.AsyncClient(timeout=timeout, follow_redirects=False)
         client = self._client
+        current = await self._validated(url)
+        redirects = 0
         try:
-            async with client.stream("GET", url, timeout=timeout) as response:
-                if response.status_code >= 400:
-                    raise MediaError("DOWNLOAD_FAILED", f"下载失败 HTTP {response.status_code}")
-                length = response.headers.get("content-length")
-                if length and length.isdigit() and int(length) > max_bytes:
-                    raise MediaError(
-                        "TOO_LARGE", f"Content-Length {length} 超过上限 {max_bytes}"
-                    )
-                chunks: list[bytes] = []
-                total = 0
-                async for chunk in response.aiter_bytes():
-                    total += len(chunk)
-                    if total > max_bytes:
-                        raise MediaError("TOO_LARGE", f"下载中超过上限 {max_bytes}")
-                    chunks.append(chunk)
-                return b"".join(chunks)
+            while True:
+                async with client.stream(
+                    "GET", current, timeout=timeout, follow_redirects=False
+                ) as response:
+                    location = response.headers.get("location")
+                    if response.is_redirect and location:
+                        if redirects >= self.policy.max_redirects:
+                            raise MediaError(
+                                "TOO_MANY_REDIRECTS",
+                                f"重定向超过 {self.policy.max_redirects} 次，已拒绝",
+                            )
+                        redirects += 1
+                        target = urljoin(current, location)
+                        # 关键：重定向目标**重新**过 scheme + 地址校验
+                        # （否则内网跳板/元数据端点可绕过首跳检查）。
+                        current = await self._validated(target)
+                        logger.info(
+                            "wecom media redirect hop=%d host=%s",
+                            redirects, urlparse(current).hostname or "",
+                        )
+                        continue
+                    if response.status_code >= 400:
+                        raise MediaError(
+                            "DOWNLOAD_FAILED", f"下载失败 HTTP {response.status_code}"
+                        )
+                    length = response.headers.get("content-length")
+                    if length and length.isdigit() and int(length) > max_bytes:
+                        raise MediaError(
+                            "TOO_LARGE", f"Content-Length {length} 超过上限 {max_bytes}"
+                        )
+                    chunks: list[bytes] = []
+                    total = 0
+                    async for chunk in response.aiter_bytes():
+                        total += len(chunk)
+                        if total > max_bytes:
+                            raise MediaError("TOO_LARGE", f"下载中超过上限 {max_bytes}")
+                        chunks.append(chunk)
+                    return b"".join(chunks)
         except httpx.TimeoutException as exc:
             raise MediaError("DOWNLOAD_FAILED", f"下载超时: {type(exc).__name__}") from exc
         except httpx.HTTPError as exc:

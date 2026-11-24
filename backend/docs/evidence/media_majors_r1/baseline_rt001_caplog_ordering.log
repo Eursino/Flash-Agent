@@ -1,0 +1,834 @@
+################################################################
+# 基线归属证据：rt001 5 条 caplog 失败 = 既存顺序污染（非本卡改动）
+# 基线版本：干净 main 21bf326（隔离 detached worktree）
+# worktree：/opt/data/profiles/backend_dev/cache/scratch/wt-t1480-base
+# 解释器：/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/bin/python（Python 3.13.5）
+# 采集时间：2026-11-24T10:45:14Z
+#
+# 结论矩阵：
+#   rt001 单跑            → 13 passed（全绿）
+#   m08 + rt001           → 5 条 rt001 caplog 失败（+1 条 m08 既存失败）
+#   fr013 + rt001         → rt001 全绿（fr013 自身 4 条既存失败）
+#   fr013 + m08 + rt001   → 与全量一致：5 条 rt001 caplog 失败
+# → 触发源是 m08（建 app 触发 alembic 迁移，console/migrations/env.py:20
+#   fileConfig(disable_existing_loggers=True) 把已存在的 flashagent.runtime.store
+#   logger 置 disabled，后续 caplog 捕获为空），属既存污染，与本卡媒体改动无交集。
+################################################################
+
+=================== RUN 1: rt001 单跑（对照组，应为全绿） ===================
+$ PYTHONPATH=$PWD /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/bin/python -m pytest -o addopts="" -q tests/test_rt001_startup_schema.py
+-------------------------------------------------------------
+.............                                                            [100%]
+=============================== warnings summary ===============================
+../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+13 passed, 1 warning in 1.02s
+-------------------------------------------------------------
+EXIT=0  （注：若上一行为 3 failed 等统计行，退出码即为该次 pytest 的真实退出码）
+
+=================== RUN 2: m08 + rt001（验证 m08 是否触发污染） ===================
+$ PYTHONPATH=$PWD /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/bin/python -m pytest -o addopts="" -q tests/test_m08_m11_contract.py tests/test_rt001_startup_schema.py
+-------------------------------------------------------------
+........FFFFF..F......                                                   [100%]
+=================================== FAILURES ===================================
+______________________ test_operations_list_and_audit_dto ______________________
+
+client = <starlette.testclient.TestClient object at 0x7fbb876f3ce0>
+admin_headers = {'X-CSRF-Token': '-7qLYvL2unGgjEMwHC8QWdBMzE5euvwsIR1vcXtTss4', 'Origin': 'http://localhost:5173'}
+
+    def test_operations_list_and_audit_dto(client: TestClient, admin_headers) -> None:
+        """GET /operations（M-11/UI-15）与 AuditEventOut 补字段。"""
+        runtime_id = _create_runtime(client, admin_headers, "ops-list-rt")
+        created = client.post(
+            f"/api/v1/runtimes/{runtime_id}/operations",
+            json={"operation_type": "restart", "params": {}},
+            headers={**admin_headers, "Idempotency-Key": "ops-list-1"},
+        )
+        assert created.status_code == 201, created.text
+        operation_id = created.json()["data"]["id"]
+    
+        listing = client.get(f"/api/v1/operations?runtime_id={runtime_id}")
+        assert listing.status_code == 200, listing.text
+        assert listing.json()["total"] == 1
+        assert listing.json()["items"][0]["id"] == operation_id
+        assert listing.json()["items"][0]["runtime_id"] == runtime_id
+    
+        filtered = client.get(f"/api/v1/operations?runtime_id={runtime_id}&status=succeeded")
+        assert filtered.json()["total"] == 0
+    
+        audit = client.get("/api/v1/audit-events?action=operation.create").json()["items"]
+        assert audit, "创建 Operation 必须留审计"
+        event = audit[0]
+        assert event["actor_name"] == "admin"
+        assert event["after_sha256"]
+        assert isinstance(event["detail"], dict)
+>       assert event["before_sha256"] is None
+E       AssertionError: assert '4ae057f5106130da09fb7534162cbeb5e0bf9c789c81c44daed277462453c459' is None
+
+tests/test_m08_m11_contract.py:293: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+_ test_startup_refuses_to_serve_when_critical_fields_missing[missing provider.base_url-body0-provider.base_url] _
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-492/test_startup_refuses_to_serve_0')
+label = 'missing provider.base_url'
+body = {'schema_version': '1.0', 'runner': {'engine': 'flash', 'mode': 'fast_tool', 'max_model_calls': 2, 'max_tool_rounds': ...k-small', 'temperature': 0.2, 'max_tokens': 1024}, 'tools': {'allowed': [], 'denied': [], 'max_tools_per_request': 16}}
+expected_field = 'provider.base_url'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fbb87ddac10>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7fbb883f4ec0>
+
+    @pytest.mark.parametrize(
+        ("label", "body", "expected_field"),
+        [
+            ("missing provider.base_url", _broken(drop=["provider.base_url"]), "provider.base_url"),
+            ("missing runner section", _broken(drop=["runner"]), "runner.mode"),
+            (
+                "non-integer max_model_calls",
+                _broken(patch={"runner": {**default_runtime_config()["runner"],
+                                          "max_model_calls": "abc"}}),
+                "runner.max_model_calls",
+            ),
+            ("missing schema_version", _broken(drop=["schema_version"]), "schema_version"),
+        ],
+    )
+    def test_startup_refuses_to_serve_when_critical_fields_missing(
+        tmp_path: Path, label: str, body: dict, expected_field: str, monkeypatch, caplog
+    ) -> None:
+        monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", INTERNAL_TOKEN)
+        monkeypatch.setenv("FA_LAST_GOOD_PROBE", "0")
+        monkeypatch.delenv("FA_RUNTIME_ID", raising=False)
+        caplog.set_level(logging.ERROR, logger="flashagent.runtime.store")
+    
+        store = _store(tmp_path, body)
+        app = create_app(store=store, client=None, state_dir=str(tmp_path / "rt"),
+                         enable_channels=False)
+    
+        with pytest.raises(StartupSchemaError) as excinfo:
+            with TestClient(app):
+                pytest.fail(f"{label}: 缺关键字段仍启动并进入服务状态（RT-001 未生效）")
+    
+        errors = excinfo.value.validation.errors
+        assert any(error.startswith(expected_field) for error in errors), (label, errors)
+        # 明确错误日志（不是 traceback 也不是静默）
+>       assert "STARTUP_SCHEMA_INVALID" in caplog.text
+E       AssertionError: assert 'STARTUP_SCHEMA_INVALID' in ''
+E        +  where '' = <_pytest.logging.LogCaptureFixture object at 0x7fbb883f4ec0>.text
+
+tests/test_rt001_startup_schema.py:105: AssertionError
+_ test_startup_refuses_to_serve_when_critical_fields_missing[missing runner section-body1-runner.mode] _
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-492/test_startup_refuses_to_serve_1')
+label = 'missing runner section'
+body = {'schema_version': '1.0', 'provider': {'base_url': 'http://mock-llm:8090/v1', 'model': 'mock-small', 'temperature': 0.2, 'max_tokens': 1024}, 'tools': {'allowed': [], 'denied': [], 'max_tools_per_request': 16}}
+expected_field = 'runner.mode'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fbb87b76430>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7fbb87e62210>
+
+    @pytest.mark.parametrize(
+        ("label", "body", "expected_field"),
+        [
+            ("missing provider.base_url", _broken(drop=["provider.base_url"]), "provider.base_url"),
+            ("missing runner section", _broken(drop=["runner"]), "runner.mode"),
+            (
+                "non-integer max_model_calls",
+                _broken(patch={"runner": {**default_runtime_config()["runner"],
+                                          "max_model_calls": "abc"}}),
+                "runner.max_model_calls",
+            ),
+            ("missing schema_version", _broken(drop=["schema_version"]), "schema_version"),
+        ],
+    )
+    def test_startup_refuses_to_serve_when_critical_fields_missing(
+        tmp_path: Path, label: str, body: dict, expected_field: str, monkeypatch, caplog
+    ) -> None:
+        monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", INTERNAL_TOKEN)
+        monkeypatch.setenv("FA_LAST_GOOD_PROBE", "0")
+        monkeypatch.delenv("FA_RUNTIME_ID", raising=False)
+        caplog.set_level(logging.ERROR, logger="flashagent.runtime.store")
+    
+        store = _store(tmp_path, body)
+        app = create_app(store=store, client=None, state_dir=str(tmp_path / "rt"),
+                         enable_channels=False)
+    
+        with pytest.raises(StartupSchemaError) as excinfo:
+            with TestClient(app):
+                pytest.fail(f"{label}: 缺关键字段仍启动并进入服务状态（RT-001 未生效）")
+    
+        errors = excinfo.value.validation.errors
+        assert any(error.startswith(expected_field) for error in errors), (label, errors)
+        # 明确错误日志（不是 traceback 也不是静默）
+>       assert "STARTUP_SCHEMA_INVALID" in caplog.text
+E       AssertionError: assert 'STARTUP_SCHEMA_INVALID' in ''
+E        +  where '' = <_pytest.logging.LogCaptureFixture object at 0x7fbb87e62210>.text
+
+tests/test_rt001_startup_schema.py:105: AssertionError
+_ test_startup_refuses_to_serve_when_critical_fields_missing[non-integer max_model_calls-body2-runner.max_model_calls] _
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-492/test_startup_refuses_to_serve_2')
+label = 'non-integer max_model_calls'
+body = {'schema_version': '1.0', 'runner': {'engine': 'flash', 'mode': 'fast_tool', 'max_model_calls': 'abc', 'max_tool_round...k-small', 'temperature': 0.2, 'max_tokens': 1024}, 'tools': {'allowed': [], 'denied': [], 'max_tools_per_request': 16}}
+expected_field = 'runner.max_model_calls'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fbb879f4d50>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7fbb87befd90>
+
+    @pytest.mark.parametrize(
+        ("label", "body", "expected_field"),
+        [
+            ("missing provider.base_url", _broken(drop=["provider.base_url"]), "provider.base_url"),
+            ("missing runner section", _broken(drop=["runner"]), "runner.mode"),
+            (
+                "non-integer max_model_calls",
+                _broken(patch={"runner": {**default_runtime_config()["runner"],
+                                          "max_model_calls": "abc"}}),
+                "runner.max_model_calls",
+            ),
+            ("missing schema_version", _broken(drop=["schema_version"]), "schema_version"),
+        ],
+    )
+    def test_startup_refuses_to_serve_when_critical_fields_missing(
+        tmp_path: Path, label: str, body: dict, expected_field: str, monkeypatch, caplog
+    ) -> None:
+        monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", INTERNAL_TOKEN)
+        monkeypatch.setenv("FA_LAST_GOOD_PROBE", "0")
+        monkeypatch.delenv("FA_RUNTIME_ID", raising=False)
+        caplog.set_level(logging.ERROR, logger="flashagent.runtime.store")
+    
+        store = _store(tmp_path, body)
+        app = create_app(store=store, client=None, state_dir=str(tmp_path / "rt"),
+                         enable_channels=False)
+    
+        with pytest.raises(StartupSchemaError) as excinfo:
+            with TestClient(app):
+                pytest.fail(f"{label}: 缺关键字段仍启动并进入服务状态（RT-001 未生效）")
+    
+        errors = excinfo.value.validation.errors
+        assert any(error.startswith(expected_field) for error in errors), (label, errors)
+        # 明确错误日志（不是 traceback 也不是静默）
+>       assert "STARTUP_SCHEMA_INVALID" in caplog.text
+E       AssertionError: assert 'STARTUP_SCHEMA_INVALID' in ''
+E        +  where '' = <_pytest.logging.LogCaptureFixture object at 0x7fbb87befd90>.text
+
+tests/test_rt001_startup_schema.py:105: AssertionError
+_ test_startup_refuses_to_serve_when_critical_fields_missing[missing schema_version-body3-schema_version] _
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-492/test_startup_refuses_to_serve_3')
+label = 'missing schema_version'
+body = {'runner': {'engine': 'flash', 'mode': 'fast_tool', 'max_model_calls': 2, 'max_tool_rounds': 1, ...}, 'provider': {'ba...k-small', 'temperature': 0.2, 'max_tokens': 1024}, 'tools': {'allowed': [], 'denied': [], 'max_tools_per_request': 16}}
+expected_field = 'schema_version'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fbb87a52990>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7fbb87b6ad70>
+
+    @pytest.mark.parametrize(
+        ("label", "body", "expected_field"),
+        [
+            ("missing provider.base_url", _broken(drop=["provider.base_url"]), "provider.base_url"),
+            ("missing runner section", _broken(drop=["runner"]), "runner.mode"),
+            (
+                "non-integer max_model_calls",
+                _broken(patch={"runner": {**default_runtime_config()["runner"],
+                                          "max_model_calls": "abc"}}),
+                "runner.max_model_calls",
+            ),
+            ("missing schema_version", _broken(drop=["schema_version"]), "schema_version"),
+        ],
+    )
+    def test_startup_refuses_to_serve_when_critical_fields_missing(
+        tmp_path: Path, label: str, body: dict, expected_field: str, monkeypatch, caplog
+    ) -> None:
+        monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", INTERNAL_TOKEN)
+        monkeypatch.setenv("FA_LAST_GOOD_PROBE", "0")
+        monkeypatch.delenv("FA_RUNTIME_ID", raising=False)
+        caplog.set_level(logging.ERROR, logger="flashagent.runtime.store")
+    
+        store = _store(tmp_path, body)
+        app = create_app(store=store, client=None, state_dir=str(tmp_path / "rt"),
+                         enable_channels=False)
+    
+        with pytest.raises(StartupSchemaError) as excinfo:
+            with TestClient(app):
+                pytest.fail(f"{label}: 缺关键字段仍启动并进入服务状态（RT-001 未生效）")
+    
+        errors = excinfo.value.validation.errors
+        assert any(error.startswith(expected_field) for error in errors), (label, errors)
+        # 明确错误日志（不是 traceback 也不是静默）
+>       assert "STARTUP_SCHEMA_INVALID" in caplog.text
+E       AssertionError: assert 'STARTUP_SCHEMA_INVALID' in ''
+E        +  where '' = <_pytest.logging.LogCaptureFixture object at 0x7fbb87b6ad70>.text
+
+tests/test_rt001_startup_schema.py:105: AssertionError
+_________________ test_applied_invalid_falls_back_to_last_good _________________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-492/test_applied_invalid_falls_bac0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fbb87bbf800>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7fbb878ec640>
+
+    def test_applied_invalid_falls_back_to_last_good(tmp_path: Path, monkeypatch, caplog) -> None:
+        monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", INTERNAL_TOKEN)
+        monkeypatch.setenv("FA_LAST_GOOD_PROBE", "0")
+        monkeypatch.delenv("FA_RUNTIME_ID", raising=False)
+        caplog.set_level(logging.WARNING, logger="flashagent.runtime.store")
+    
+        store = _store(tmp_path, _broken(drop=["provider"]), valid_history=True)
+        app = create_app(store=store, client=None, state_dir=str(tmp_path / "rt"),
+                         enable_channels=False)
+        with TestClient(app) as api:
+            health = api.get("/health").json()
+            ready = api.get("/ready")
+            config = api.get("/v1/config").json()
+    
+        assert ready.status_code == 200, ready.text
+        validation = health["startup_validation"]
+        assert validation["ok"] is True
+        assert validation["status"] == "fallback_last_good"
+        assert validation["source"] == "last_good"
+        assert validation["version_id"] == "v-good"
+        assert validation["fallback_from_version_id"] == "v-bad"
+        # 生效配置真的是 last_good（不是坏版本）
+        assert config["config"]["provider"]["base_url"] == "http://mock-llm:8090/v1"
+        assert store.effective_config()["provider"]["model"] == "mock-small"
+        # 坏版本被标记 unhealthy，config.json 的 last_error 写明原因与回退目标
+        summary = config["summary"]
+        assert summary["unhealthy_version_id"] == "v-bad"
+        assert summary["last_error"]["code"] == "STARTUP_SCHEMA_INVALID"
+        assert summary["last_error"]["fallback_version_id"] == "v-good"
+>       assert "STARTUP_CONFIG_FALLBACK" in caplog.text
+E       AssertionError: assert 'STARTUP_CONFIG_FALLBACK' in ''
+E        +  where '' = <_pytest.logging.LogCaptureFixture object at 0x7fbb878ec640>.text
+
+tests/test_rt001_startup_schema.py:212: AssertionError
+=============================== warnings summary ===============================
+../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_m08_m11_contract.py::test_operations_list_and_audit_dto - A...
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[missing provider.base_url-body0-provider.base_url]
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[missing runner section-body1-runner.mode]
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[non-integer max_model_calls-body2-runner.max_model_calls]
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[missing schema_version-body3-schema_version]
+FAILED tests/test_rt001_startup_schema.py::test_applied_invalid_falls_back_to_last_good
+6 failed, 16 passed, 1 warning in 15.21s
+-------------------------------------------------------------
+EXIT=0  （注：若上一行为 3 failed 等统计行，退出码即为该次 pytest 的真实退出码）
+
+=================== RUN 3: fr013 + rt001（验证 fr013 是否触发污染） ===================
+$ PYTHONPATH=$PWD /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/bin/python -m pytest -o addopts="" -q tests/test_fr013_dry_run_compare.py tests/test_rt001_startup_schema.py
+-------------------------------------------------------------
+.FFFF...............                                                     [100%]
+=================================== FAILURES ===================================
+_____________ test_dry_run_mocks_writes_and_really_executes_reads ______________
+
+stack = _Stack(llm=<tests.test_fr013_dry_run_compare._Server object at 0x7fdf8a716900>, mcp=<tests.test_fr013_dry_run_compare....th('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-493/test_dry_run_mocks_writes_and_0/runtime'))
+
+    @pytest.mark.asyncio
+    async def test_dry_run_mocks_writes_and_really_executes_reads(stack: _Stack) -> None:
+        mock_llm.app.state.tool_override = "create_ticket"
+        write_body = {
+            "messages": [{"role": "user", "content": "帮我建一个工单"}],
+            "mode": "fast_tool",
+            "tools": [WRITE_TOOL, READ_TOOL],
+            "max_model_calls": 3,
+            "max_tool_rounds": 2,
+            "timeout_seconds": 20,
+            "dry_run": True,
+        }
+        response = await stack.execute(write_body)
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":{"code":"STARTUP_SCHEMA_INVALID","message":"启动期配置校验未通过，拒绝执行","errors":["runner.mode: 'flash' 不在 ['direct', 'fast_tool', 'complex']","runner/mode: 'flash' is not one of ['direct', 'fast_tool', 'complex']"]}}
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_fr013_dry_run_compare.py:234: AssertionError
+------------------------------ Captured log setup ------------------------------
+ERROR    flashagent.runtime.store:config_store.py:536 STARTUP_SCHEMA_INVALID runtime=runtime-dev-1 status=invalid fields=runner.mode: 'flash' 不在 ['direct', 'fast_tool', 'complex']; runner/mode: 'flash' is not one of ['direct', 'fast_tool', 'complex']
+__________________ test_dry_run_is_not_an_approval_suspension __________________
+
+stack = _Stack(llm=<tests.test_fr013_dry_run_compare._Server object at 0x7fdf8a687950>, mcp=<tests.test_fr013_dry_run_compare....th('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-493/test_dry_run_is_not_an_approva0/runtime'))
+
+    @pytest.mark.asyncio
+    async def test_dry_run_is_not_an_approval_suspension(stack: _Stack) -> None:
+        """对照组：非 Dry Run 的同一请求挂在审批；Dry Run 则必须走到完成。"""
+        mock_llm.app.state.tool_override = "create_ticket"
+        body = {
+            "messages": [{"role": "user", "content": "帮我建一个工单"}],
+            "mode": "fast_tool",
+            "tools": [WRITE_TOOL],
+            "max_model_calls": 3,
+            "max_tool_rounds": 2,
+            "timeout_seconds": 20,
+        }
+        gated = (await stack.execute(body)).json()
+>       assert gated["stop_reason"] == "approval_required"
+               ^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'stop_reason'
+
+tests/test_fr013_dry_run_compare.py:291: KeyError
+------------------------------ Captured log setup ------------------------------
+ERROR    flashagent.runtime.store:config_store.py:536 STARTUP_SCHEMA_INVALID runtime=runtime-dev-1 status=invalid fields=runner.mode: 'flash' 不在 ['direct', 'fast_tool', 'complex']; runner/mode: 'flash' is not one of ['direct', 'fast_tool', 'complex']
+___________ test_compare_executes_both_engines_or_degrades_honestly ____________
+
+stack = _Stack(llm=<tests.test_fr013_dry_run_compare._Server object at 0x7fdf8b58bac0>, mcp=<tests.test_fr013_dry_run_compare....th('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-493/test_compare_executes_both_eng0/runtime'))
+
+    @pytest.mark.asyncio
+    async def test_compare_executes_both_engines_or_degrades_honestly(stack: _Stack) -> None:
+        mock_llm.app.state.tool_override = "search_docs"
+        body = {
+            "messages": [{"role": "user", "content": "查一下合同模板"}],
+            "mode": "fast_tool",
+            "tools": [READ_TOOL],
+            "max_model_calls": 3,
+            "max_tool_rounds": 2,
+            "timeout_seconds": 30,
+            "engines": ["flash", "native"],
+        }
+        response = await stack.compare(body)
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":{"code":"STARTUP_SCHEMA_INVALID","message":"启动期配置校验未通过，拒绝执行","errors":["runner.mode: 'flash' 不在 ['direct', 'fast_tool', 'complex']","runner/mode: 'flash' is not one of ['direct', 'fast_tool', 'complex']"]}}
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_fr013_dry_run_compare.py:318: AssertionError
+------------------------------ Captured log setup ------------------------------
+ERROR    flashagent.runtime.store:config_store.py:536 STARTUP_SCHEMA_INVALID runtime=runtime-dev-1 status=invalid fields=runner.mode: 'flash' 不在 ['direct', 'fast_tool', 'complex']; runner/mode: 'flash' is not one of ['direct', 'fast_tool', 'complex']
+_____________ test_compare_rejects_unknown_engine_at_api_boundary ______________
+
+stack = _Stack(llm=<tests.test_fr013_dry_run_compare._Server object at 0x7fdf8a5a6150>, mcp=<tests.test_fr013_dry_run_compare....th('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-493/test_compare_rejects_unknown_e0/runtime'))
+
+    @pytest.mark.asyncio
+    async def test_compare_rejects_unknown_engine_at_api_boundary(stack: _Stack) -> None:
+        body = {
+            "messages": [{"role": "user", "content": "hi"}],
+            "engines": ["flash", "llama_guard"],
+            "dry_run": True,
+        }
+        response = await stack.compare(body)
+>       assert response.status_code == 400, response.text
+E       AssertionError: {"detail":{"code":"STARTUP_SCHEMA_INVALID","message":"启动期配置校验未通过，拒绝执行","errors":["runner.mode: 'flash' 不在 ['direct', 'fast_tool', 'complex']","runner/mode: 'flash' is not one of ['direct', 'fast_tool', 'complex']"]}}
+E       assert 503 == 400
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_fr013_dry_run_compare.py:366: AssertionError
+------------------------------ Captured log setup ------------------------------
+ERROR    flashagent.runtime.store:config_store.py:536 STARTUP_SCHEMA_INVALID runtime=runtime-dev-1 status=invalid fields=runner.mode: 'flash' 不在 ['direct', 'fast_tool', 'complex']; runner/mode: 'flash' is not one of ['direct', 'fast_tool', 'complex']
+=============================== warnings summary ===============================
+../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_fr013_dry_run_compare.py::test_dry_run_mocks_writes_and_really_executes_reads
+FAILED tests/test_fr013_dry_run_compare.py::test_dry_run_is_not_an_approval_suspension
+FAILED tests/test_fr013_dry_run_compare.py::test_compare_executes_both_engines_or_degrades_honestly
+FAILED tests/test_fr013_dry_run_compare.py::test_compare_rejects_unknown_engine_at_api_boundary
+4 failed, 16 passed, 1 warning in 3.73s
+-------------------------------------------------------------
+EXIT=0  （注：若上一行为 3 failed 等统计行，退出码即为该次 pytest 的真实退出码）
+
+=================== RUN 4: fr013 + m08 + rt001（与全量失败顺序一致） ===================
+$ PYTHONPATH=$PWD /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/bin/python -m pytest -o addopts="" -q tests/test_fr013_dry_run_compare.py tests/test_m08_m11_contract.py tests/test_rt001_startup_schema.py
+-------------------------------------------------------------
+.FFFF..........FFFFF..F......                                            [100%]
+=================================== FAILURES ===================================
+_____________ test_dry_run_mocks_writes_and_really_executes_reads ______________
+
+stack = _Stack(llm=<tests.test_fr013_dry_run_compare._Server object at 0x7f4b42c2d6a0>, mcp=<tests.test_fr013_dry_run_compare....th('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-494/test_dry_run_mocks_writes_and_0/runtime'))
+
+    @pytest.mark.asyncio
+    async def test_dry_run_mocks_writes_and_really_executes_reads(stack: _Stack) -> None:
+        mock_llm.app.state.tool_override = "create_ticket"
+        write_body = {
+            "messages": [{"role": "user", "content": "帮我建一个工单"}],
+            "mode": "fast_tool",
+            "tools": [WRITE_TOOL, READ_TOOL],
+            "max_model_calls": 3,
+            "max_tool_rounds": 2,
+            "timeout_seconds": 20,
+            "dry_run": True,
+        }
+        response = await stack.execute(write_body)
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":{"code":"STARTUP_SCHEMA_INVALID","message":"启动期配置校验未通过，拒绝执行","errors":["runner.mode: 'flash' 不在 ['direct', 'fast_tool', 'complex']","runner/mode: 'flash' is not one of ['direct', 'fast_tool', 'complex']"]}}
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_fr013_dry_run_compare.py:234: AssertionError
+------------------------------ Captured log setup ------------------------------
+ERROR    flashagent.runtime.store:config_store.py:536 STARTUP_SCHEMA_INVALID runtime=runtime-dev-1 status=invalid fields=runner.mode: 'flash' 不在 ['direct', 'fast_tool', 'complex']; runner/mode: 'flash' is not one of ['direct', 'fast_tool', 'complex']
+__________________ test_dry_run_is_not_an_approval_suspension __________________
+
+stack = _Stack(llm=<tests.test_fr013_dry_run_compare._Server object at 0x7f4b428ad940>, mcp=<tests.test_fr013_dry_run_compare....th('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-494/test_dry_run_is_not_an_approva0/runtime'))
+
+    @pytest.mark.asyncio
+    async def test_dry_run_is_not_an_approval_suspension(stack: _Stack) -> None:
+        """对照组：非 Dry Run 的同一请求挂在审批；Dry Run 则必须走到完成。"""
+        mock_llm.app.state.tool_override = "create_ticket"
+        body = {
+            "messages": [{"role": "user", "content": "帮我建一个工单"}],
+            "mode": "fast_tool",
+            "tools": [WRITE_TOOL],
+            "max_model_calls": 3,
+            "max_tool_rounds": 2,
+            "timeout_seconds": 20,
+        }
+        gated = (await stack.execute(body)).json()
+>       assert gated["stop_reason"] == "approval_required"
+               ^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'stop_reason'
+
+tests/test_fr013_dry_run_compare.py:291: KeyError
+------------------------------ Captured log setup ------------------------------
+ERROR    flashagent.runtime.store:config_store.py:536 STARTUP_SCHEMA_INVALID runtime=runtime-dev-1 status=invalid fields=runner.mode: 'flash' 不在 ['direct', 'fast_tool', 'complex']; runner/mode: 'flash' is not one of ['direct', 'fast_tool', 'complex']
+___________ test_compare_executes_both_engines_or_degrades_honestly ____________
+
+stack = _Stack(llm=<tests.test_fr013_dry_run_compare._Server object at 0x7f4b42cb9e10>, mcp=<tests.test_fr013_dry_run_compare....th('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-494/test_compare_executes_both_eng0/runtime'))
+
+    @pytest.mark.asyncio
+    async def test_compare_executes_both_engines_or_degrades_honestly(stack: _Stack) -> None:
+        mock_llm.app.state.tool_override = "search_docs"
+        body = {
+            "messages": [{"role": "user", "content": "查一下合同模板"}],
+            "mode": "fast_tool",
+            "tools": [READ_TOOL],
+            "max_model_calls": 3,
+            "max_tool_rounds": 2,
+            "timeout_seconds": 30,
+            "engines": ["flash", "native"],
+        }
+        response = await stack.compare(body)
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":{"code":"STARTUP_SCHEMA_INVALID","message":"启动期配置校验未通过，拒绝执行","errors":["runner.mode: 'flash' 不在 ['direct', 'fast_tool', 'complex']","runner/mode: 'flash' is not one of ['direct', 'fast_tool', 'complex']"]}}
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_fr013_dry_run_compare.py:318: AssertionError
+------------------------------ Captured log setup ------------------------------
+ERROR    flashagent.runtime.store:config_store.py:536 STARTUP_SCHEMA_INVALID runtime=runtime-dev-1 status=invalid fields=runner.mode: 'flash' 不在 ['direct', 'fast_tool', 'complex']; runner/mode: 'flash' is not one of ['direct', 'fast_tool', 'complex']
+_____________ test_compare_rejects_unknown_engine_at_api_boundary ______________
+
+stack = _Stack(llm=<tests.test_fr013_dry_run_compare._Server object at 0x7f4b42824750>, mcp=<tests.test_fr013_dry_run_compare....th('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-494/test_compare_rejects_unknown_e0/runtime'))
+
+    @pytest.mark.asyncio
+    async def test_compare_rejects_unknown_engine_at_api_boundary(stack: _Stack) -> None:
+        body = {
+            "messages": [{"role": "user", "content": "hi"}],
+            "engines": ["flash", "llama_guard"],
+            "dry_run": True,
+        }
+        response = await stack.compare(body)
+>       assert response.status_code == 400, response.text
+E       AssertionError: {"detail":{"code":"STARTUP_SCHEMA_INVALID","message":"启动期配置校验未通过，拒绝执行","errors":["runner.mode: 'flash' 不在 ['direct', 'fast_tool', 'complex']","runner/mode: 'flash' is not one of ['direct', 'fast_tool', 'complex']"]}}
+E       assert 503 == 400
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_fr013_dry_run_compare.py:366: AssertionError
+------------------------------ Captured log setup ------------------------------
+ERROR    flashagent.runtime.store:config_store.py:536 STARTUP_SCHEMA_INVALID runtime=runtime-dev-1 status=invalid fields=runner.mode: 'flash' 不在 ['direct', 'fast_tool', 'complex']; runner/mode: 'flash' is not one of ['direct', 'fast_tool', 'complex']
+______________________ test_operations_list_and_audit_dto ______________________
+
+client = <starlette.testclient.TestClient object at 0x7f4b407d8160>
+admin_headers = {'X-CSRF-Token': 'ACFgiOjLU95WSPFtABgqoHc0y8OdtCBRYl4ws6AL8rk', 'Origin': 'http://localhost:5173'}
+
+    def test_operations_list_and_audit_dto(client: TestClient, admin_headers) -> None:
+        """GET /operations（M-11/UI-15）与 AuditEventOut 补字段。"""
+        runtime_id = _create_runtime(client, admin_headers, "ops-list-rt")
+        created = client.post(
+            f"/api/v1/runtimes/{runtime_id}/operations",
+            json={"operation_type": "restart", "params": {}},
+            headers={**admin_headers, "Idempotency-Key": "ops-list-1"},
+        )
+        assert created.status_code == 201, created.text
+        operation_id = created.json()["data"]["id"]
+    
+        listing = client.get(f"/api/v1/operations?runtime_id={runtime_id}")
+        assert listing.status_code == 200, listing.text
+        assert listing.json()["total"] == 1
+        assert listing.json()["items"][0]["id"] == operation_id
+        assert listing.json()["items"][0]["runtime_id"] == runtime_id
+    
+        filtered = client.get(f"/api/v1/operations?runtime_id={runtime_id}&status=succeeded")
+        assert filtered.json()["total"] == 0
+    
+        audit = client.get("/api/v1/audit-events?action=operation.create").json()["items"]
+        assert audit, "创建 Operation 必须留审计"
+        event = audit[0]
+        assert event["actor_name"] == "admin"
+        assert event["after_sha256"]
+        assert isinstance(event["detail"], dict)
+>       assert event["before_sha256"] is None
+E       AssertionError: assert '4ae057f5106130da09fb7534162cbeb5e0bf9c789c81c44daed277462453c459' is None
+
+tests/test_m08_m11_contract.py:293: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+_ test_startup_refuses_to_serve_when_critical_fields_missing[missing provider.base_url-body0-provider.base_url] _
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-494/test_startup_refuses_to_serve_0')
+label = 'missing provider.base_url'
+body = {'schema_version': '1.0', 'runner': {'engine': 'flash', 'mode': 'fast_tool', 'max_model_calls': 2, 'max_tool_rounds': ...k-small', 'temperature': 0.2, 'max_tokens': 1024}, 'tools': {'allowed': [], 'denied': [], 'max_tools_per_request': 16}}
+expected_field = 'provider.base_url'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f4b411b1a90>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7f4b428a9010>
+
+    @pytest.mark.parametrize(
+        ("label", "body", "expected_field"),
+        [
+            ("missing provider.base_url", _broken(drop=["provider.base_url"]), "provider.base_url"),
+            ("missing runner section", _broken(drop=["runner"]), "runner.mode"),
+            (
+                "non-integer max_model_calls",
+                _broken(patch={"runner": {**default_runtime_config()["runner"],
+                                          "max_model_calls": "abc"}}),
+                "runner.max_model_calls",
+            ),
+            ("missing schema_version", _broken(drop=["schema_version"]), "schema_version"),
+        ],
+    )
+    def test_startup_refuses_to_serve_when_critical_fields_missing(
+        tmp_path: Path, label: str, body: dict, expected_field: str, monkeypatch, caplog
+    ) -> None:
+        monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", INTERNAL_TOKEN)
+        monkeypatch.setenv("FA_LAST_GOOD_PROBE", "0")
+        monkeypatch.delenv("FA_RUNTIME_ID", raising=False)
+        caplog.set_level(logging.ERROR, logger="flashagent.runtime.store")
+    
+        store = _store(tmp_path, body)
+        app = create_app(store=store, client=None, state_dir=str(tmp_path / "rt"),
+                         enable_channels=False)
+    
+        with pytest.raises(StartupSchemaError) as excinfo:
+            with TestClient(app):
+                pytest.fail(f"{label}: 缺关键字段仍启动并进入服务状态（RT-001 未生效）")
+    
+        errors = excinfo.value.validation.errors
+        assert any(error.startswith(expected_field) for error in errors), (label, errors)
+        # 明确错误日志（不是 traceback 也不是静默）
+>       assert "STARTUP_SCHEMA_INVALID" in caplog.text
+E       AssertionError: assert 'STARTUP_SCHEMA_INVALID' in ''
+E        +  where '' = <_pytest.logging.LogCaptureFixture object at 0x7f4b428a9010>.text
+
+tests/test_rt001_startup_schema.py:105: AssertionError
+_ test_startup_refuses_to_serve_when_critical_fields_missing[missing runner section-body1-runner.mode] _
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-494/test_startup_refuses_to_serve_1')
+label = 'missing runner section'
+body = {'schema_version': '1.0', 'provider': {'base_url': 'http://mock-llm:8090/v1', 'model': 'mock-small', 'temperature': 0.2, 'max_tokens': 1024}, 'tools': {'allowed': [], 'denied': [], 'max_tools_per_request': 16}}
+expected_field = 'runner.mode'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f4b41b0ecf0>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7f4b41aeac10>
+
+    @pytest.mark.parametrize(
+        ("label", "body", "expected_field"),
+        [
+            ("missing provider.base_url", _broken(drop=["provider.base_url"]), "provider.base_url"),
+            ("missing runner section", _broken(drop=["runner"]), "runner.mode"),
+            (
+                "non-integer max_model_calls",
+                _broken(patch={"runner": {**default_runtime_config()["runner"],
+                                          "max_model_calls": "abc"}}),
+                "runner.max_model_calls",
+            ),
+            ("missing schema_version", _broken(drop=["schema_version"]), "schema_version"),
+        ],
+    )
+    def test_startup_refuses_to_serve_when_critical_fields_missing(
+        tmp_path: Path, label: str, body: dict, expected_field: str, monkeypatch, caplog
+    ) -> None:
+        monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", INTERNAL_TOKEN)
+        monkeypatch.setenv("FA_LAST_GOOD_PROBE", "0")
+        monkeypatch.delenv("FA_RUNTIME_ID", raising=False)
+        caplog.set_level(logging.ERROR, logger="flashagent.runtime.store")
+    
+        store = _store(tmp_path, body)
+        app = create_app(store=store, client=None, state_dir=str(tmp_path / "rt"),
+                         enable_channels=False)
+    
+        with pytest.raises(StartupSchemaError) as excinfo:
+            with TestClient(app):
+                pytest.fail(f"{label}: 缺关键字段仍启动并进入服务状态（RT-001 未生效）")
+    
+        errors = excinfo.value.validation.errors
+        assert any(error.startswith(expected_field) for error in errors), (label, errors)
+        # 明确错误日志（不是 traceback 也不是静默）
+>       assert "STARTUP_SCHEMA_INVALID" in caplog.text
+E       AssertionError: assert 'STARTUP_SCHEMA_INVALID' in ''
+E        +  where '' = <_pytest.logging.LogCaptureFixture object at 0x7f4b41aeac10>.text
+
+tests/test_rt001_startup_schema.py:105: AssertionError
+_ test_startup_refuses_to_serve_when_critical_fields_missing[non-integer max_model_calls-body2-runner.max_model_calls] _
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-494/test_startup_refuses_to_serve_2')
+label = 'non-integer max_model_calls'
+body = {'schema_version': '1.0', 'runner': {'engine': 'flash', 'mode': 'fast_tool', 'max_model_calls': 'abc', 'max_tool_round...k-small', 'temperature': 0.2, 'max_tokens': 1024}, 'tools': {'allowed': [], 'denied': [], 'max_tools_per_request': 16}}
+expected_field = 'runner.max_model_calls'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f4b41c41240>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7f4b40922850>
+
+    @pytest.mark.parametrize(
+        ("label", "body", "expected_field"),
+        [
+            ("missing provider.base_url", _broken(drop=["provider.base_url"]), "provider.base_url"),
+            ("missing runner section", _broken(drop=["runner"]), "runner.mode"),
+            (
+                "non-integer max_model_calls",
+                _broken(patch={"runner": {**default_runtime_config()["runner"],
+                                          "max_model_calls": "abc"}}),
+                "runner.max_model_calls",
+            ),
+            ("missing schema_version", _broken(drop=["schema_version"]), "schema_version"),
+        ],
+    )
+    def test_startup_refuses_to_serve_when_critical_fields_missing(
+        tmp_path: Path, label: str, body: dict, expected_field: str, monkeypatch, caplog
+    ) -> None:
+        monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", INTERNAL_TOKEN)
+        monkeypatch.setenv("FA_LAST_GOOD_PROBE", "0")
+        monkeypatch.delenv("FA_RUNTIME_ID", raising=False)
+        caplog.set_level(logging.ERROR, logger="flashagent.runtime.store")
+    
+        store = _store(tmp_path, body)
+        app = create_app(store=store, client=None, state_dir=str(tmp_path / "rt"),
+                         enable_channels=False)
+    
+        with pytest.raises(StartupSchemaError) as excinfo:
+            with TestClient(app):
+                pytest.fail(f"{label}: 缺关键字段仍启动并进入服务状态（RT-001 未生效）")
+    
+        errors = excinfo.value.validation.errors
+        assert any(error.startswith(expected_field) for error in errors), (label, errors)
+        # 明确错误日志（不是 traceback 也不是静默）
+>       assert "STARTUP_SCHEMA_INVALID" in caplog.text
+E       AssertionError: assert 'STARTUP_SCHEMA_INVALID' in ''
+E        +  where '' = <_pytest.logging.LogCaptureFixture object at 0x7f4b40922850>.text
+
+tests/test_rt001_startup_schema.py:105: AssertionError
+_ test_startup_refuses_to_serve_when_critical_fields_missing[missing schema_version-body3-schema_version] _
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-494/test_startup_refuses_to_serve_3')
+label = 'missing schema_version'
+body = {'runner': {'engine': 'flash', 'mode': 'fast_tool', 'max_model_calls': 2, 'max_tool_rounds': 1, ...}, 'provider': {'ba...k-small', 'temperature': 0.2, 'max_tokens': 1024}, 'tools': {'allowed': [], 'denied': [], 'max_tools_per_request': 16}}
+expected_field = 'schema_version'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f4b41c40d70>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7f4b41b20050>
+
+    @pytest.mark.parametrize(
+        ("label", "body", "expected_field"),
+        [
+            ("missing provider.base_url", _broken(drop=["provider.base_url"]), "provider.base_url"),
+            ("missing runner section", _broken(drop=["runner"]), "runner.mode"),
+            (
+                "non-integer max_model_calls",
+                _broken(patch={"runner": {**default_runtime_config()["runner"],
+                                          "max_model_calls": "abc"}}),
+                "runner.max_model_calls",
+            ),
+            ("missing schema_version", _broken(drop=["schema_version"]), "schema_version"),
+        ],
+    )
+    def test_startup_refuses_to_serve_when_critical_fields_missing(
+        tmp_path: Path, label: str, body: dict, expected_field: str, monkeypatch, caplog
+    ) -> None:
+        monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", INTERNAL_TOKEN)
+        monkeypatch.setenv("FA_LAST_GOOD_PROBE", "0")
+        monkeypatch.delenv("FA_RUNTIME_ID", raising=False)
+        caplog.set_level(logging.ERROR, logger="flashagent.runtime.store")
+    
+        store = _store(tmp_path, body)
+        app = create_app(store=store, client=None, state_dir=str(tmp_path / "rt"),
+                         enable_channels=False)
+    
+        with pytest.raises(StartupSchemaError) as excinfo:
+            with TestClient(app):
+                pytest.fail(f"{label}: 缺关键字段仍启动并进入服务状态（RT-001 未生效）")
+    
+        errors = excinfo.value.validation.errors
+        assert any(error.startswith(expected_field) for error in errors), (label, errors)
+        # 明确错误日志（不是 traceback 也不是静默）
+>       assert "STARTUP_SCHEMA_INVALID" in caplog.text
+E       AssertionError: assert 'STARTUP_SCHEMA_INVALID' in ''
+E        +  where '' = <_pytest.logging.LogCaptureFixture object at 0x7f4b41b20050>.text
+
+tests/test_rt001_startup_schema.py:105: AssertionError
+_________________ test_applied_invalid_falls_back_to_last_good _________________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-494/test_applied_invalid_falls_bac0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f4b403a8d00>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7f4b408388a0>
+
+    def test_applied_invalid_falls_back_to_last_good(tmp_path: Path, monkeypatch, caplog) -> None:
+        monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", INTERNAL_TOKEN)
+        monkeypatch.setenv("FA_LAST_GOOD_PROBE", "0")
+        monkeypatch.delenv("FA_RUNTIME_ID", raising=False)
+        caplog.set_level(logging.WARNING, logger="flashagent.runtime.store")
+    
+        store = _store(tmp_path, _broken(drop=["provider"]), valid_history=True)
+        app = create_app(store=store, client=None, state_dir=str(tmp_path / "rt"),
+                         enable_channels=False)
+        with TestClient(app) as api:
+            health = api.get("/health").json()
+            ready = api.get("/ready")
+            config = api.get("/v1/config").json()
+    
+        assert ready.status_code == 200, ready.text
+        validation = health["startup_validation"]
+        assert validation["ok"] is True
+        assert validation["status"] == "fallback_last_good"
+        assert validation["source"] == "last_good"
+        assert validation["version_id"] == "v-good"
+        assert validation["fallback_from_version_id"] == "v-bad"
+        # 生效配置真的是 last_good（不是坏版本）
+        assert config["config"]["provider"]["base_url"] == "http://mock-llm:8090/v1"
+        assert store.effective_config()["provider"]["model"] == "mock-small"
+        # 坏版本被标记 unhealthy，config.json 的 last_error 写明原因与回退目标
+        summary = config["summary"]
+        assert summary["unhealthy_version_id"] == "v-bad"
+        assert summary["last_error"]["code"] == "STARTUP_SCHEMA_INVALID"
+        assert summary["last_error"]["fallback_version_id"] == "v-good"
+>       assert "STARTUP_CONFIG_FALLBACK" in caplog.text
+E       AssertionError: assert 'STARTUP_CONFIG_FALLBACK' in ''
+E        +  where '' = <_pytest.logging.LogCaptureFixture object at 0x7f4b408388a0>.text
+
+tests/test_rt001_startup_schema.py:212: AssertionError
+=============================== warnings summary ===============================
+../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_fr013_dry_run_compare.py::test_dry_run_mocks_writes_and_really_executes_reads
+FAILED tests/test_fr013_dry_run_compare.py::test_dry_run_is_not_an_approval_suspension
+FAILED tests/test_fr013_dry_run_compare.py::test_compare_executes_both_engines_or_degrades_honestly
+FAILED tests/test_fr013_dry_run_compare.py::test_compare_rejects_unknown_engine_at_api_boundary
+FAILED tests/test_m08_m11_contract.py::test_operations_list_and_audit_dto - A...
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[missing provider.base_url-body0-provider.base_url]
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[missing runner section-body1-runner.mode]
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[non-integer max_model_calls-body2-runner.max_model_calls]
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[missing schema_version-body3-schema_version]
+FAILED tests/test_rt001_startup_schema.py::test_applied_invalid_falls_back_to_last_good
+10 failed, 19 passed, 1 warning in 14.33s
+-------------------------------------------------------------
+EXIT=0  （注：若上一行为 3 failed 等统计行，退出码即为该次 pytest 的真实退出码）
