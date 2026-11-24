@@ -170,3 +170,100 @@ CONFIG_DESIRED → 设备 ACK(applying) → CONFIG_FAILED → mark_failed(status
 > 说明：本卡交付时 **main/基线本身是红的（16 条，RT-001 回归）**，因此「全量 pytest 绿」在
 > 不带他卡修复的前提下不可达。本卡的验收口径取「**无新增失败 + 本卡修复面全绿 + 已止血一条**」，
 > 基线红已作为独立跟进卡交给 lead（见 `kanban` 卡片 `[跟进] main 全量红：RT-001 runner.mode 与启动 Schema 冲突`）。
+
+## 7. 合并验证（收尾卡 `t_287a83e8`，2026-11-24）
+
+### 7.1 前置：RT-001 夹具修复已入 main（按内容核对，不按 sha）
+
+main 树上逐项核实（lead 已确认 `052d17d` 被并行卡 amend 成 `bec7a2c`，故按内容判定；
+在 `9b8339e` 与终态 `fb78fb8` 上内容一致）：
+
+| 项 | main 实际内容 | 结论 |
+|---|---|---|
+| fr012 夹具 | `tests/test_fr012_no_duplicate_write.py:107,190` → `"mode": "fast_tool"` | ✓ |
+| fr013 夹具 | `tests/test_fr013_dry_run_compare.py:162,226,284,310,351` → `fast_tool` | ✓ |
+| bug_r3_001 夹具 | `:53,428,446` → `fast_tool`，且 `:428` 带 `schema_version` | ✓ |
+| runner.mode 契约 | `shared/protocols/config_schema.py:13` `EXECUTION_MODES = ("direct", "fast_tool", "complex")` —— **未被放宽成含 `flash`** | ✓ |
+| 死默认改名 | `console/config.py:56-57` `runner_engine`（含旧名注释） | ✓ |
+| 通道审计止血 | `resources.py` connect/test/send `before` 为 `channel.channel_type` | ✓ |
+
+### 7.2 rebase 与冲突处置（保双方）
+
+收尾期间 main 仍在前进：本卡先 rebase 到 `9b8339e` 取证，终态再 rebase 到 **`fb78fb8`**
+（`3cc48bc` SEC-007 证据 / `aad5e12` CM-003 R1 必修 / `fb78fb8` CM-003 证据）。终态提交：
+`b721bd1` → **`df1406c`**、`921383e` → **`cd3d5dd`**，其后两笔收尾补充 **`7a79085`**（契约重生成）、
+**`c67f9bb`→本提交**（本日志 + §7 证据；sha 随 amend 变化，以分支 tip 为准）。
+
+三处冲突，两类处置：
+
+**(a) `console/api/routes/resources.py`（hotspot）：保双方。** main `bec7a2c` 的
+`before={"connected": False, "channel_type": ...}` 与分支 `_channel_enabled_state()` 修的是
+同一个 500 根因（`Channel` 无 `enabled` 物理列），合并后 `before` 同时带身份字段与启用态：
+
+```python
+before={"connected": False, "channel_type": channel.channel_type,
+        "enabled": _channel_enabled_state(channel)},
+```
+
+（`test`/`send` 同形。）未删任何一方语义；`test_sec005_audit_before_after.py` 前后态语义
+断言 **4 passed**。
+
+**(b) 迁移撞号：`0009_config_apply_retry` vs main CM-003 R1 的 `0009_runtime_tag_lower_index`**
+（两者 `down_revision` 都是 `0008_runtime_tags` ⇒ 双 head，`upgrade head` 会直接报 Multiple
+heads）。按到达顺序把本卡迁移重编号为 **`0010_config_apply_retry`**：
+`down_revision = "0009_runtime_tag_lower_index"`、`PRAGMA user_version` 9→10（降级回 9），
+DDL 内容一字未改；`tests/test_console_api.py`、`tests/test_db_schema.py` 的 head 版本断言与
+迁移链注释同步 9→10，并保留本卡新增列/索引断言（`alembic heads` 实测单 head =
+`0010_config_apply_retry`）。
+
+### 7.3 全量结果（0 failed）
+
+隔离 worktree `wt-fe287` @ 分支 tip（`36c9753`），`PYTHONPATH=$PWD` + 主仓 `.venv` 解释器、
+`-o addopts=""`、重定向只读 tail：
+
+- **974 例：972 passed / 2 skipped / 0 failed**（419.93s）→ `merge_verification_suite.xml`
+
+（中间态 rebase 到 `9b8339e` 时另跑过一次 959 例 / 957 passed / 2 skipped / 0 failed，结论一致；
+终态数字以本节为准。2 skip 为项目级契约副本参数在隔离 worktree 下不存在时的既有 skip。）
+
+**15 条 RT-001 继承红逐条核销**（基线 `full_suite_baseline_21bf326.xml` 的失败集 → 终态结果，
+逐条 `passed`，机器对照见 `merge_verification_reconcile.log`）：
+
+| # | 用例 | 终态 |
+|---|---|---|
+| 1-4 | `test_fr012_no_duplicate_write.py`（4 条） | passed ×4 |
+| 5-8 | `test_fr013_dry_run_compare.py`（4 条） | passed ×4 |
+| 9 | `test_m08_m11_contract.py::test_operations_list_and_audit_dto` | passed |
+| 10 | `test_bug_r3_001_provider_failure.py::test_legacy_duplicate_user_turn_is_merged_on_retry` | passed |
+| 11-15 | `test_rt001_startup_schema.py`（缺 base_url / 缺 runner 段 / 非整型 max_model_calls / 缺 schema_version / last_good 回退） | passed ×5 |
+
+基线第 16 条 `test_wecom_runtime_wiring.py::test_console_channel_commands_dispatch_to_runtime`
+（本分支 `channel.enabled` 止血面）同样 **passed**。基线失败集 16 条 → 0 条，无新增失败
+（基线 900 例 → 终态 974 例，差额 = main 新增用例（CM-003/SEC-007 等）+ 本分支
+`test_aud004_005_review_r1_fixes.py`）。
+
+### 7.4 合并前发现并补齐：main 漏导出的契约路径（非本分支缺陷）
+
+`test_openapi_contract_sync[<repo>/docs/contracts/openapi.json]` 红：`仅 app 有=
+['/api/v1/runtimes/self/provider-secrets:resolve']`。归因：该路由由 **main `a951a0e`
+（`t_23ff5633`，DEF-PV001-01）** 加入 `console/api/routes/runtime_self.py:128`，但该卡未重跑导出；
+在 **main `9b8339e` 干净树上同样复现**（`wt-main9b` 基线实测 failed），非本分支引入。
+
+处置：按用例提示重跑 `scripts/export_openapi.py` 重生成仓库副本，diff = **+71 / −0**，内容仅为该
+路径与其 `ProviderSecretResolveIn` schema（纯生成产物，无本卡业务语义；独立 commit `7a79085`
+便于归属/回滚）。rebase 到 `fb78fb8` 后复验：契约与 live app spec **全等**（`test_openapi_contract_sync`
+仓库副本参数 passed，CM-003 新增路由无遗漏）。未改业务代码、未放宽任何契约 enum。
+
+### 7.5 已知 flake（非本卡面，已留证）
+
+首次全量（rebase 到 `9b8339e`）时
+`test_fr012_no_duplicate_write.py::test_crash_mid_write_does_not_duplicate_on_restart` 红
+（`RuntimeError: runtime 子进程启动即退出`，子进程 stderr 被用例丢弃）。归因证据：
+
+- 同一用例**孤立连跑 3 次全 passed**（本分支），main 基线孤立连跑 2 次全 passed；
+- 与 `test_openapi_contract_sync.py` 同会话成对跑也 passed；
+- 用探针复刻同一子进程启动（捕获 stderr）**始终 STILL RUNNING**，即不是配置/Schema 问题；
+- 其后两次全量（`9b8339e` 复跑 + `fb78fb8` 终态 §7.3）该用例均 passed。
+
+结论：并行卡高负载下的子进程启动抖动（机器同时跑多卡 pytest），非本分支引入，也非 RT-001 面。
+
