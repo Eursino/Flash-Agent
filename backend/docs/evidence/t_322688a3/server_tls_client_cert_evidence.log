@@ -1,0 +1,142 @@
+==============================================================
+== 2026-11-24T16:30:19+0800 fa-node-a Docker API mTLS 部署验证 ==
+== node 源码 md5: 404ee5fda36250d837aeae05553c511b
+--- 1) node 容器内 backend.inspect（真实 mTLS 链路）
+Traceback (most recent call last):
+  File "/tmp/inspect_probe.py", line 4, in <module>
+    from node.backends import resolve_backend
+ModuleNotFoundError: No module named 'node'
+rm: cannot remove '/tmp/inspect_probe.py': Operation not permitted
+--- 2) restart 前 fa-runtime-1 状态
+StartedAt=2026-11-24T07:42:07.968539917Z Status=running RestartCount=0
+--- 3) 经 Console API 发起 restart Job
+python: can't open file '/tmp/console_restart_job.py': [Errno 2] No such file or directory
+job_rc=2
+--- 4) restart 后 fa-runtime-1 状态
+StartedAt=2026-11-24T07:42:07.968539917Z Status=running RestartCount=0
+--- 5) node 日志尾部（Docker API 调用）
+INFO:     Started server process [1]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8092 (Press CTRL+C to quit)
+INFO:     127.0.0.1:45566 - "GET /health HTTP/1.1" 200 OK
+--- 6) 临时文件清理
+== 2026-11-24T16:30:20+0800 完成 rc=2 ==
+==============================================================
+== 2026-11-24T16:30:34+0800 fa-node-a Docker API mTLS 部署验证 ==
+== node 源码 md5: 404ee5fda36250d837aeae05553c511b
+--- 1) node 容器内 backend.inspect（真实 mTLS 链路）
+backend: DockerApiBackend tls: DockerTlsConfig(ca='/etc/docker/tls/ca.pem', cert='/etc/docker/tls/client-cert.pem', key='/etc/docker/tls/client-key.pem')
+inspect OK: /fa-runtime-1 running
+--- 2) restart 前 fa-runtime-1 状态
+StartedAt=2026-11-24T07:42:07.968539917Z Status=running RestartCount=0
+--- 3) 经 Console API 发起 restart Job
+lstat /root/console_restart_job.py: no such file or directory
+python: can't open file '/data/console_restart_job.py': [Errno 2] No such file or directory
+job_rc=2
+--- 4) restart 后 fa-runtime-1 状态
+StartedAt=2026-11-24T07:42:07.968539917Z Status=running RestartCount=0
+--- 5) node 日志尾部（Docker API 调用）
+INFO:     Started server process [1]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8092 (Press CTRL+C to quit)
+INFO:     127.0.0.1:45566 - "GET /health HTTP/1.1" 200 OK
+--- 6) 临时文件清理
+== 2026-11-24T16:30:35+0800 完成 rc=2 ==
+==============================================================
+== 2026-11-24T16:30:38+0800 fa-node-a Docker API mTLS 部署验证 ==
+== node 源码 md5: 404ee5fda36250d837aeae05553c511b
+--- 1) node 容器内 backend.inspect（真实 mTLS 链路）
+backend: DockerApiBackend tls: DockerTlsConfig(ca='/etc/docker/tls/ca.pem', cert='/etc/docker/tls/client-cert.pem', key='/etc/docker/tls/client-key.pem')
+inspect OK: /fa-runtime-1 running
+--- 2) restart 前 fa-runtime-1 状态
+StartedAt=2026-11-24T07:42:07.968539917Z Status=running RestartCount=0
+--- 3) 经 Console API 发起 restart Job
+login -> 200
+runtimes -> 200
+Traceback (most recent call last):
+  File "/data/console_restart_job.py", line 135, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/data/console_restart_job.py", line 36, in main
+    payload = resp.json()["data"]
+              ~~~~~~~~~~~^^^^^^^^
+KeyError: 'data'
+job_rc=1
+--- 4) restart 后 fa-runtime-1 状态
+StartedAt=2026-11-24T07:42:07.968539917Z Status=running RestartCount=0
+--- 5) node 日志尾部（Docker API 调用）
+INFO:     Started server process [1]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8092 (Press CTRL+C to quit)
+INFO:     127.0.0.1:45566 - "GET /health HTTP/1.1" 200 OK
+--- 6) 临时文件清理
+== 2026-11-24T16:30:40+0800 完成 rc=1 ==
+==============================================================
+== 2026-11-24T16:30:46+0800 fa-node-a Docker API mTLS 部署验证 ==
+== node 源码 md5: 404ee5fda36250d837aeae05553c511b
+--- 1) node 容器内 backend.inspect（真实 mTLS 链路）
+backend: DockerApiBackend tls: DockerTlsConfig(ca='/etc/docker/tls/ca.pem', cert='/etc/docker/tls/client-cert.pem', key='/etc/docker/tls/client-key.pem')
+inspect OK: /fa-runtime-1 running
+--- 2) restart 前 fa-runtime-1 状态
+StartedAt=2026-11-24T07:42:07.968539917Z Status=running RestartCount=0
+--- 3) 经 Console API 发起 restart Job
+login -> 200
+runtimes -> 200
+  runtime: c4843ff3-2421-464d-85d0-65846bcfa83f | rt-1 | online | node: 73036817-85dd-4208-be6a-652416986cf8
+  runtime: 7283e615-3a3c-41be-aac8-d62358fe921d | test | pending | node: 73036817-85dd-4208-be6a-652416986cf8
+  runtime: a8f74997-553e-49c3-9302-2c7be7cee43b | rt-pv001 | online | node: None
+target runtime: c4843ff3-2421-464d-85d0-65846bcfa83f rt-1
+create restart operation -> 201
+operation: {"id": "9070a704-4105-40f2-9ad3-24c711a395e5", "operation_type": "restart", "status": "queued", "phase": "queued"}
+  poll 08:30:47 status=queued phase=queued error=None
+  poll 08:30:50 status=accepted phase=dispatched error=None
+  poll 08:31:04 status=succeeded phase=online error=None
+final: {"id": "9070a704-4105-40f2-9ad3-24c711a395e5", "status": "succeeded", "phase": "online", "started_at": "2026-11-24T08:30:48.234369Z", "finished_at": "2026-11-24T08:31:02.697914Z", "error_code": null, "error_message": null}
+channels: 1
+  channel state: [{"name": "qa-test-wecom", "status": null, "connected": null, "reconnects": null, "runtime_id": "c4843ff3-2421-464d-85d0-65846bcfa83f", "error": null, "http": 200}]
+TIMEOUT waiting for channel connected
+job_rc=1
+--- 4) restart 后 fa-runtime-1 状态
+StartedAt=2026-11-24T08:31:00.625400952Z Status=running RestartCount=0
+--- 5) node 日志尾部（Docker API 调用）
+INFO:     Started server process [1]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8092 (Press CTRL+C to quit)
+INFO:     127.0.0.1:45566 - "GET /health HTTP/1.1" 200 OK
+--- 6) 临时文件清理
+== 2026-11-24T16:33:04+0800 完成 rc=1 ==
+--------------------------------------------------------------
+== 2026-11-24T16:33:35+0800 最终状态 ==
+server backends.py md5: 404ee5fda36250d837aeae05553c511b
+repo 期望 md5:         404ee5fda36250d837aeae05553c511b
+image: flash-agent-node:e9092b75 sha256:4b7e9c25540eee0d1c0f880b3257ff30d9fb3c95ce7d4ed5b89c66f5da03a08c
+node health: {"status":"ok","component":"node","node_id":"73036817-85dd-4208-be6a-652416986cf8","control_connected":true}
+fa-runtime-1: StartedAt=2026-11-24T08:31:00.625400952Z Status=running
+containers:
+fa-pv001-proxy-bad	flash-agent-console:e9092b75	Up 3 minutes (unhealthy)
+fa-node-a	flash-agent-node:e9092b75	Up 4 minutes
+fa-pv001-proxy	flash-agent-console:e9092b75	Up 4 minutes (unhealthy)
+fa-runtime-pv001	flash-agent-runtime:e9092b75	Up 7 minutes (healthy)
+fa-runtime-1	flash-agent-runtime:e9092b75	Up 2 minutes (healthy)
+flash-agent-console-1	flash-agent-console:e9092b75	Up About an hour (healthy)
+flash-agent-mock-mcp-1	flash-agent-console:e9092b75	Up About an hour (healthy)
+flash-agent-mock-llm-1	flash-agent-console:e9092b75	Up About an hour (healthy)
+flash-agent-nginx	nginx:1.27-alpine	Up About an hour
+企微通道运行态（restart 后恢复 connected）:
+      "name": "qa-test-wecom",
+      "status": "connected",
+      "connected": true,
+      "reconnects": 0,
+      "started_at": "2026-11-24T08:31:01.959659Z",
+      "connected_since": "2026-11-24T08:31:04.156571Z"
+        "name": "qa-test-wecom",
+        "status": "connected",
+        "connected": true,
+        "reconnects": 0,
+        "started_at": "2026-11-24T08:31:01.959659Z",
+        "connected_since": "2026-11-24T08:31:04.156571Z"
+== 证据文件: /servers/flash-agent/logs/tls-client-cert-evidence.log ==
