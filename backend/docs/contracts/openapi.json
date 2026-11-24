@@ -1220,6 +1220,11 @@
       },
       "ChannelTypeSettingsOut": {
         "properties": {
+          "creation_defaults": {
+            "additionalProperties": true,
+            "title": "Creation Defaults",
+            "type": "object"
+          },
           "defaults": {
             "additionalProperties": true,
             "title": "Defaults",
@@ -7285,6 +7290,10 @@
         "x-channel-settings-contract": {
           "channel_types": {
             "cli": {
+              "creation_defaults": {
+                "ack_message": "",
+                "max_segment_chars": 1200
+              },
               "defaults": {
                 "ack_message": "",
                 "max_segment_chars": 1200
@@ -7319,6 +7328,12 @@
               }
             },
             "other": {
+              "creation_defaults": {
+                "ack_message": "",
+                "allowed_users": [],
+                "max_segment_chars": 1200,
+                "require_mention": true
+              },
               "defaults": {
                 "ack_message": "",
                 "allowed_users": [],
@@ -7382,6 +7397,12 @@
               }
             },
             "web": {
+              "creation_defaults": {
+                "ack_message": "",
+                "allowed_users": [],
+                "max_segment_chars": 1200,
+                "require_mention": true
+              },
               "defaults": {
                 "ack_message": "",
                 "allowed_users": [],
@@ -7445,6 +7466,23 @@
               }
             },
             "wecom": {
+              "creation_defaults": {
+                "ack_message": "",
+                "agent_id": "",
+                "allowed_groups": [],
+                "allowed_users": [],
+                "app_id": "",
+                "bot_id": "",
+                "dedupe_ttl_seconds": 300,
+                "heartbeat_seconds": 15.0,
+                "long_connection_url": "wss://openws.work.weixin.qq.com",
+                "max_segment_chars": 1200,
+                "outbound_url": "",
+                "reconnect_max_seconds": 30.0,
+                "require_mention": true,
+                "secret_env": "FA_WECOM_BOT_SECRET",
+                "write_approval_required": true
+              },
               "defaults": {
                 "ack_message": "",
                 "agent_id": "",

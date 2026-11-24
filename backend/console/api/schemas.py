@@ -990,6 +990,9 @@ class ChannelSettingSpecOut(BaseModel):
 class ChannelTypeSettingsOut(BaseModel):
     keys: dict[str, ChannelSettingSpecOut]
     defaults: dict[str, Any]
+    #: 新建 Channel 表单预填值（= ``defaults`` 叠加创建期默认层，如企微官方长连接地址）。
+    #: 只供前端表单预填，不参与运行期合并；服务端创建接口也不自动注入。
+    creation_defaults: dict[str, Any] = Field(default_factory=dict)
 
 
 class ChannelSettingsSchemaOut(BaseModel):
