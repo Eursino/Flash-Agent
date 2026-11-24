@@ -26,7 +26,7 @@ from fastapi.testclient import TestClient
 
 from console.control.plane import ControlPlane
 from console.db.base import begin_immediate
-from console.db.models import AuditEvent, Runtime
+from console.db.models import AuditEvent, CanaryRelease, Runtime
 from tests.test_groups_canary import (
     clear_desired,
     make_runtime,
@@ -295,3 +295,36 @@ def test_batch_failure_stops_remaining_members(client, admin_headers):
 
     # 扩大阶段停止不可重试（已下发的批次撤回不了）→ 需新建灰度
     assert advance(client, admin_headers, canary["id"])["status"] == "stopped"
+
+
+# ---------------------------------------------------------------------------
+# 4) 参数与存量兼容
+# ---------------------------------------------------------------------------
+def test_batch_size_validation_and_legacy_rows(client, admin_headers):
+    app = client.app
+    ids = build_fleet(app, 2)
+    group_id = make_group(client, admin_headers, "cfg008-legacy", ids)
+    version_id = publish_version(app, name="cfg008-legacy-v1")
+    clear_desired(app, ids)
+
+    invalid = client.post(
+        f"/api/v1/runtime-groups/{group_id}/canary",
+        json={"config_version_id": version_id, "pilot_runtime_id": ids[0],
+              "batch_size": 0},
+        headers={**admin_headers, "Idempotency-Key": "legacy-0"},
+    )
+    assert invalid.status_code == 400, invalid.text
+
+    canary = create_canary(client, admin_headers, group_id, version_id, ids[0],
+                           key="legacy-1")
+    # 0007 迁移前的存量行 batches_json 为 '[]'：推进不得崩，且补出试点批
+    with app.state.session_factory() as db:
+        begin_immediate(db)
+        db.get(CanaryRelease, canary["id"]).batches_json = "[]"
+        db.commit()
+
+    set_applied(app, ids[0], version_id)
+    resumed = advance(client, admin_headers, canary["id"])
+    assert resumed["status"] in {"expanding", "succeeded"}
+    assert resumed["batches"][0]["phase"] == "pilot"
+    assert resumed["batches"][0]["status"] == "applied"

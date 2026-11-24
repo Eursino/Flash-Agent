@@ -722,6 +722,12 @@ def advance(
         return canary
 
     if canary.status == "pending":
+        if not _batch_list(canary):
+            # 0007 之前创建的灰度没有批次流水：补一条试点批，不伪造历史扩大批次
+            _append_batch(
+                canary, phase="pilot",
+                runtime_ids=[canary.pilot_runtime_id] if canary.pilot_runtime_id else [],
+            )
         ok, stop_reason = _verify_pilot(db, canary, version)
         _finish_batch(
             canary, 0,
@@ -771,7 +777,7 @@ def canary_payload(db: Session, canary: CanaryRelease) -> dict[str, Any]:
         if entry.get("status") in FAILURE_STATUSES:
             failure = entry
             break
-    pilot_entry = results.get(canary.pilot_runtime_id) or {} if canary.pilot_runtime_id else {}
+    pilot_entry = (results.get(canary.pilot_runtime_id) or {}) if canary.pilot_runtime_id else {}
     return {
         "id": canary.id,
         "group_id": canary.group_id,
