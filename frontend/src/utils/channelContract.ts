@@ -11,8 +11,14 @@
  * 与后端逐条一致的语义（勿按旧 UI 直觉修改）：
  * - normalize **只处理显式提交的键**（写入端「只存用户显式给的值」），
  *   默认值由 Runtime 消费端 apply_channel_defaults 补全；
- * - allowed_users/allowed_groups 空列表 = **不限制**（非 fail-closed）；
+ * - allowed_users 空列表 = **未配置（fail-closed）**：运行期拒绝全部入站并回执
+ *   「通道未配置允许用户，请联系管理员」（需求 §6.4）；allowed_groups 空 = 不限制群；
+ *   写入端 normalize 仍接受显式空列表提交（只校验条目形状，不注入默认值）；
  *   白名单条目为任意非空 ≤128 字符字符串（不 trim、无身份格式限制）；
+ * - 两层默认值（勿混用，镜像后端 channel_schema.py 模块文档）：default/defaults =
+ *   运行期合并语义（"" 有含义：long_connection_url 留空=不做长连接、outbound_url
+ *   留空=走长连接回帧出站）；creation_default/creation_defaults = 创建期默认层，
+ *   仅 Console 新建表单预填（如企微官方网关），不参与运行期合并、服务端不自动注入；
  * - 宽松 coerce 镜像 Python：string=str(value)、boolean=bool(value)、
  *   integer=int(value)（截断小数/接受整数字符串、拒 bool）、number=float(value)；
  * - endpoint 走 validate_channel_endpoint_url：允许 query/fragment、拒内嵌
@@ -41,6 +47,8 @@ export type ChannelSettingKind = 'string' | 'string_list' | 'boolean' | 'integer
 export interface ChannelSettingSpec {
   type: ChannelSettingKind
   default: unknown
+  /** 创建期默认层覆盖；undefined = 未声明（镜像后端 CREATION_DEFAULT_UNSET 哨兵），回落运行期 default */
+  creation_default?: unknown
   description: string
   max_length?: number
   max_items?: number
@@ -55,6 +63,13 @@ export interface ChannelSettingSpec {
   deprecated?: boolean
   labels?: Record<string, unknown>
 }
+
+/**
+ * 企微官方长连接网关（镜像后端单源 channel_schema.WECOM_OFFICIAL_LONG_CONNECTION_URL，
+ * 部署指南 07 章 §企微专用 ws 网关）。仅创建期默认层引用；运行期 default 仍是 ""。
+ * 漂移护栏：tests/channelContract.test.ts 对照 OpenAPI creation_defaults 强制同步。
+ */
+export const WECOM_OFFICIAL_LONG_CONNECTION_URL = 'wss://openws.work.weixin.qq.com'
 
 const WECOM_KEYS: Record<string, ChannelSettingSpec> = {
   bot_id: {
@@ -72,10 +87,14 @@ const WECOM_KEYS: Record<string, ChannelSettingSpec> = {
   long_connection_url: {
     type: 'endpoint', default: '', description: '长连接网关地址（ws/wss）；留空表示运行时不做长连接（仅出站）',
     max_length: 500, schemes: ['ws', 'wss'], type_error: 'long_connection_url 必须是 ws/wss URL',
+    // 创建期默认层：新建表单预填企微官方网关；运行期 default 仍是 ""（留空=不做长连接）。
+    creation_default: WECOM_OFFICIAL_LONG_CONNECTION_URL,
   },
   outbound_url: {
     type: 'endpoint', default: '', description: '出站发送地址（http/https POST）；留空表示走长连接回帧',
     max_length: 500, schemes: ['http', 'https'], type_error: 'outbound_url 必须是 http/https URL',
+    // 创建期默认层显式写空（与运行期 default 一致）：企微标准出站即长连接回帧，无需 URL。
+    creation_default: '',
   },
   secret_env: {
     type: 'string', default: 'FA_WECOM_BOT_SECRET',
@@ -83,7 +102,8 @@ const WECOM_KEYS: Record<string, ChannelSettingSpec> = {
     max_length: 64, length_error: 'secret_env 过长', secret: true,
   },
   allowed_users: {
-    type: 'string_list', default: [], description: '允许触发的企微 userid 白名单；空表示不限制用户',
+    type: 'string_list', default: [],
+    description: '允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）',
     max_items: 500, item_max_length: 128,
   },
   allowed_groups: {
@@ -145,6 +165,21 @@ export function channelDefaults(channelType: ChannelType): Record<string, unknow
   const out: Record<string, unknown> = {}
   for (const [key, spec] of Object.entries(specs)) {
     out[key] = Array.isArray(spec.default) ? [...(spec.default as unknown[])] : spec.default
+  }
+  return out
+}
+
+/**
+ * 镜像后端 channel_settings_creation_defaults：**创建期默认层** = 运行期默认值
+ * 叠加创建期覆盖（未声明 creation_default 的键回落 default）。只服务新建 Channel
+ * 表单预填，不参与运行期合并，服务端创建接口也不自动注入本层。
+ */
+export function channelCreationDefaults(channelType: ChannelType): Record<string, unknown> {
+  const specs = CHANNEL_SETTINGS_CONTRACT[channelType]
+  const out: Record<string, unknown> = {}
+  for (const [key, spec] of Object.entries(specs)) {
+    const value = spec.creation_default !== undefined ? spec.creation_default : spec.default
+    out[key] = Array.isArray(value) ? [...(value as unknown[])] : value
   }
   return out
 }
@@ -348,7 +383,7 @@ export function channelSettingsSchemaPayload(): Record<string, unknown> {
     for (const [key, spec] of Object.entries(CHANNEL_SETTINGS_CONTRACT[t])) {
       keys[key] = specAsDict(spec)
     }
-    channelTypes[t] = { keys, defaults: channelDefaults(t) }
+    channelTypes[t] = { keys, defaults: channelDefaults(t), creation_defaults: channelCreationDefaults(t) }
   }
   return {
     channel_types: channelTypes,

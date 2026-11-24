@@ -1,0 +1,179 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/channelContract.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend
+
+ ❯ tests/channelContract.test.ts (15 tests | 2 failed) 45ms
+     × 每个类型的键集 / 类型 / 默认值 / 范围 / deprecated 标记一致 12ms
+     × settings-schema 响应镜像与内联契约深度相等（含 JSON Schema 片段） 16ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/channelContract.test.ts > channelContract ≡ OpenAPI x-channel-settings-contract（逐键漂移护栏） > 每个类型的键集 / 类型 / 默认值 / 范围 / deprecated 标记一致
+AssertionError: wecom.allowed_users.description: expected '允许触发的企微 userid 白名单；空表示不限制用户' to be '允许触发的企微 userid 白名单；**留空 = 未配置（fail-cl…' // Object.is equality
+
+Expected: "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）"
+Received: "允许触发的企微 userid 白名单；空表示不限制用户"
+
+ ❯ tests/channelContract.test.ts:41:61
+     39|         expect(spec.type, `${t}.${key}.type`).toBe(e.type)
+     40|         expect(spec.default, `${t}.${key}.default`).toEqual(e.default)
+     41|         expect(spec.description, `${t}.${key}.description`).toBe(e.des…
+       |                                                             ^
+     42|         for (const field of ['minimum', 'maximum', 'max_length', 'max_…
+     43|           const ev = field === 'secret' ? e.secret_reference : e[field]
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/channelContract.test.ts > channelContract ≡ OpenAPI x-channel-settings-contract（逐键漂移护栏） > settings-schema 响应镜像与内联契约深度相等（含 JSON Schema 片段）
+AssertionError: expected { channel_types: { …(4) }, …(1) } to deeply equal { channel_types: { …(4) }, …(1) }
+
+- Expected
++ Received
+
+@@ -1,12 +1,8 @@
+  {
+    "channel_types": {
+      "cli": {
+-       "creation_defaults": {
+-         "ack_message": "",
+-         "max_segment_chars": 1200,
+-       },
+        "defaults": {
+          "ack_message": "",
+          "max_segment_chars": 1200,
+        },
+        "keys": {
+@@ -37,16 +33,10 @@
+            "type": "integer",
+          },
+        },
+      },
+      "other": {
+-       "creation_defaults": {
+-         "ack_message": "",
+-         "allowed_users": [],
+-         "max_segment_chars": 1200,
+-         "require_mention": true,
+-       },
+        "defaults": {
+          "ack_message": "",
+          "allowed_users": [],
+          "max_segment_chars": 1200,
+          "require_mention": true,
+@@ -64,15 +54,15 @@
+            },
+            "type": "string",
+          },
+          "allowed_users": {
+            "default": [],
+-           "description": "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）",
++           "description": "允许触发的企微 userid 白名单；空表示不限制用户",
+            "max_items": 500,
+            "schema": {
+              "default": [],
+-             "description": "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）",
++             "description": "允许触发的企微 userid 白名单；空表示不限制用户",
+              "items": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string",
+              },
+@@ -106,16 +96,10 @@
+            "type": "boolean",
+          },
+        },
+      },
+      "web": {
+-       "creation_defaults": {
+-         "ack_message": "",
+-         "allowed_users": [],
+-         "max_segment_chars": 1200,
+-         "require_mention": true,
+-       },
+        "defaults": {
+          "ack_message": "",
+          "allowed_users": [],
+          "max_segment_chars": 1200,
+          "require_mention": true,
+@@ -133,15 +117,15 @@
+            },
+            "type": "string",
+          },
+          "allowed_users": {
+            "default": [],
+-           "description": "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）",
++           "description": "允许触发的企微 userid 白名单；空表示不限制用户",
+            "max_items": 500,
+            "schema": {
+              "default": [],
+-             "description": "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）",
++             "description": "允许触发的企微 userid 白名单；空表示不限制用户",
+              "items": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string",
+              },
+@@ -175,27 +159,10 @@
+            "type": "boolean",
+          },
+        },
+      },
+      "wecom": {
+-       "creation_defaults": {
+-         "ack_message": "",
+-         "agent_id": "",
+-         "allowed_groups": [],
+-         "allowed_users": [],
+-         "app_id": "",
+-         "bot_id": "",
+-         "dedupe_ttl_seconds": 300,
+-         "heartbeat_seconds": 15,
+-         "long_connection_url": "wss://openws.work.weixin.qq.com",
+-         "max_segment_chars": 1200,
+-         "outbound_url": "",
+-         "reconnect_max_seconds": 30,
+-         "require_mention": true,
+-         "secret_env": "FA_WECOM_BOT_SECRET",
+-         "write_approval_required": true,
+-       },
+        "defaults": {
+          "ack_message": "",
+          "agent_id": "",
+          "allowed_groups": [],
+          "allowed_users": [],
+@@ -255,15 +222,15 @@
+            },
+            "type": "string_list",
+          },
+          "allowed_users": {
+            "default": [],
+-           "description": "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）",
++           "description": "允许触发的企微 userid 白名单；空表示不限制用户",
+            "max_items": 500,
+            "schema": {
+              "default": [],
+-             "description": "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）",
++             "description": "允许触发的企微 userid 白名单；空表示不限制用户",
+              "items": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string",
+              },
+
+ ❯ tests/channelContract.test.ts:54:44
+     52|   })
+     53|   it('settings-schema 响应镜像与内联契约深度相等（含 JSON Schema 片段）', () => {
+     54|     expect(channelSettingsSchemaPayload()).toEqual(contract)
+       |                                            ^
+     55|   })
+     56|   it('未知键行为声明一致（400 INVALID_CHANNEL_SETTING）', () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 13 passed (15)
+   Start at  10:46:09
+   Duration  376ms (transform 89ms, setup 0ms, import 118ms, tests 45ms, environment 1ms)
+

@@ -1,0 +1,441 @@
+{
+  "channel_types": {
+    "cli": {
+      "creation_defaults": {
+        "ack_message": "",
+        "max_segment_chars": 1200
+      },
+      "defaults": {
+        "ack_message": "",
+        "max_segment_chars": 1200
+      },
+      "keys": {
+        "ack_message": {
+          "default": "",
+          "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+          "max_length": 200,
+          "schema": {
+            "default": "",
+            "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "type": "string"
+        },
+        "max_segment_chars": {
+          "default": 1200,
+          "description": "单条回复最大字符数，超出按此分段（WC-005）",
+          "maximum": 4096,
+          "minimum": 100,
+          "schema": {
+            "default": 1200,
+            "description": "单条回复最大字符数，超出按此分段（WC-005）",
+            "maximum": 4096,
+            "minimum": 100,
+            "type": "integer"
+          },
+          "type": "integer"
+        }
+      }
+    },
+    "other": {
+      "creation_defaults": {
+        "ack_message": "",
+        "allowed_users": [],
+        "max_segment_chars": 1200,
+        "require_mention": true
+      },
+      "defaults": {
+        "ack_message": "",
+        "allowed_users": [],
+        "max_segment_chars": 1200,
+        "require_mention": true
+      },
+      "keys": {
+        "ack_message": {
+          "default": "",
+          "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+          "max_length": 200,
+          "schema": {
+            "default": "",
+            "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "type": "string"
+        },
+        "allowed_users": {
+          "default": [],
+          "description": "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）",
+          "max_items": 500,
+          "schema": {
+            "default": [],
+            "description": "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）",
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 500,
+            "type": "array"
+          },
+          "type": "string_list"
+        },
+        "max_segment_chars": {
+          "default": 1200,
+          "description": "单条回复最大字符数，超出按此分段（WC-005）",
+          "maximum": 4096,
+          "minimum": 100,
+          "schema": {
+            "default": 1200,
+            "description": "单条回复最大字符数，超出按此分段（WC-005）",
+            "maximum": 4096,
+            "minimum": 100,
+            "type": "integer"
+          },
+          "type": "integer"
+        },
+        "require_mention": {
+          "default": true,
+          "description": "群聊必须 @机器人 才响应",
+          "schema": {
+            "default": true,
+            "description": "群聊必须 @机器人 才响应",
+            "type": "boolean"
+          },
+          "type": "boolean"
+        }
+      }
+    },
+    "web": {
+      "creation_defaults": {
+        "ack_message": "",
+        "allowed_users": [],
+        "max_segment_chars": 1200,
+        "require_mention": true
+      },
+      "defaults": {
+        "ack_message": "",
+        "allowed_users": [],
+        "max_segment_chars": 1200,
+        "require_mention": true
+      },
+      "keys": {
+        "ack_message": {
+          "default": "",
+          "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+          "max_length": 200,
+          "schema": {
+            "default": "",
+            "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "type": "string"
+        },
+        "allowed_users": {
+          "default": [],
+          "description": "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）",
+          "max_items": 500,
+          "schema": {
+            "default": [],
+            "description": "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）",
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 500,
+            "type": "array"
+          },
+          "type": "string_list"
+        },
+        "max_segment_chars": {
+          "default": 1200,
+          "description": "单条回复最大字符数，超出按此分段（WC-005）",
+          "maximum": 4096,
+          "minimum": 100,
+          "schema": {
+            "default": 1200,
+            "description": "单条回复最大字符数，超出按此分段（WC-005）",
+            "maximum": 4096,
+            "minimum": 100,
+            "type": "integer"
+          },
+          "type": "integer"
+        },
+        "require_mention": {
+          "default": true,
+          "description": "群聊必须 @机器人 才响应",
+          "schema": {
+            "default": true,
+            "description": "群聊必须 @机器人 才响应",
+            "type": "boolean"
+          },
+          "type": "boolean"
+        }
+      }
+    },
+    "wecom": {
+      "creation_defaults": {
+        "ack_message": "",
+        "agent_id": "",
+        "allowed_groups": [],
+        "allowed_users": [],
+        "app_id": "",
+        "bot_id": "",
+        "dedupe_ttl_seconds": 300,
+        "heartbeat_seconds": 15.0,
+        "long_connection_url": "wss://openws.work.weixin.qq.com",
+        "max_segment_chars": 1200,
+        "outbound_url": "",
+        "reconnect_max_seconds": 30.0,
+        "require_mention": true,
+        "secret_env": "FA_WECOM_BOT_SECRET",
+        "write_approval_required": true
+      },
+      "defaults": {
+        "ack_message": "",
+        "agent_id": "",
+        "allowed_groups": [],
+        "allowed_users": [],
+        "app_id": "",
+        "bot_id": "",
+        "dedupe_ttl_seconds": 300,
+        "heartbeat_seconds": 15.0,
+        "long_connection_url": "",
+        "max_segment_chars": 1200,
+        "outbound_url": "",
+        "reconnect_max_seconds": 30.0,
+        "require_mention": true,
+        "secret_env": "FA_WECOM_BOT_SECRET",
+        "write_approval_required": true
+      },
+      "keys": {
+        "ack_message": {
+          "default": "",
+          "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+          "max_length": 200,
+          "schema": {
+            "default": "",
+            "description": "即时确认语（WC-004）；确认不代表任务已成功执行",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "type": "string"
+        },
+        "agent_id": {
+          "default": "",
+          "deprecated": true,
+          "description": "企微应用 AgentId（历史字段，长连接模式不消费；保留仅为兼容旧配置）",
+          "max_length": 128,
+          "schema": {
+            "default": "",
+            "deprecated": true,
+            "description": "企微应用 AgentId（历史字段，长连接模式不消费；保留仅为兼容旧配置）",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "type": "string"
+        },
+        "allowed_groups": {
+          "default": [],
+          "description": "允许触发的群 chat_id 白名单；空表示不限制群",
+          "max_items": 500,
+          "schema": {
+            "default": [],
+            "description": "允许触发的群 chat_id 白名单；空表示不限制群",
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 500,
+            "type": "array"
+          },
+          "type": "string_list"
+        },
+        "allowed_users": {
+          "default": [],
+          "description": "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）",
+          "max_items": 500,
+          "schema": {
+            "default": [],
+            "description": "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）",
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 500,
+            "type": "array"
+          },
+          "type": "string_list"
+        },
+        "app_id": {
+          "default": "",
+          "deprecated": true,
+          "description": "企微应用 ID（历史字段，长连接模式不消费；保留仅为兼容旧配置）",
+          "max_length": 128,
+          "schema": {
+            "default": "",
+            "deprecated": true,
+            "description": "企微应用 ID（历史字段，长连接模式不消费；保留仅为兼容旧配置）",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "type": "string"
+        },
+        "bot_id": {
+          "default": "",
+          "description": "企微智能机器人 BotID（长连接身份，非密钥）",
+          "max_length": 128,
+          "schema": {
+            "default": "",
+            "description": "企微智能机器人 BotID（长连接身份，非密钥）",
+            "maxLength": 128,
+            "type": "string",
+            "x-labels": {
+              "title": "机器人 ID"
+            }
+          },
+          "type": "string"
+        },
+        "dedupe_ttl_seconds": {
+          "default": 300,
+          "description": "msg_id 去重窗口（秒），断线补发不重复响应（WC-002）",
+          "maximum": 86400,
+          "minimum": 30,
+          "schema": {
+            "default": 300,
+            "description": "msg_id 去重窗口（秒），断线补发不重复响应（WC-002）",
+            "maximum": 86400,
+            "minimum": 30,
+            "type": "integer"
+          },
+          "type": "integer"
+        },
+        "heartbeat_seconds": {
+          "default": 15.0,
+          "description": "长连接心跳间隔（秒）",
+          "maximum": 120,
+          "minimum": 5,
+          "schema": {
+            "default": 15.0,
+            "description": "长连接心跳间隔（秒）",
+            "maximum": 120,
+            "minimum": 5,
+            "type": "number"
+          },
+          "type": "number"
+        },
+        "long_connection_url": {
+          "default": "",
+          "description": "长连接网关地址（ws/wss）；留空表示运行时不做长连接（仅出站）",
+          "max_length": 500,
+          "schema": {
+            "default": "",
+            "description": "长连接网关地址（ws/wss）；留空表示运行时不做长连接（仅出站）",
+            "format": "uri",
+            "type": "string",
+            "x-allowed-schemes": [
+              "ws",
+              "wss"
+            ]
+          },
+          "schemes": [
+            "ws",
+            "wss"
+          ],
+          "type": "endpoint"
+        },
+        "max_segment_chars": {
+          "default": 1200,
+          "description": "单条回复最大字符数，超出按此分段（WC-005）",
+          "maximum": 4096,
+          "minimum": 100,
+          "schema": {
+            "default": 1200,
+            "description": "单条回复最大字符数，超出按此分段（WC-005）",
+            "maximum": 4096,
+            "minimum": 100,
+            "type": "integer"
+          },
+          "type": "integer"
+        },
+        "outbound_url": {
+          "default": "",
+          "description": "出站发送地址（http/https POST）；留空表示走长连接回帧",
+          "max_length": 500,
+          "schema": {
+            "default": "",
+            "description": "出站发送地址（http/https POST）；留空表示走长连接回帧",
+            "format": "uri",
+            "type": "string",
+            "x-allowed-schemes": [
+              "http",
+              "https"
+            ]
+          },
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "type": "endpoint"
+        },
+        "reconnect_max_seconds": {
+          "default": 30.0,
+          "description": "断线重连指数退避上限（秒，硬上限 30）",
+          "maximum": 30,
+          "minimum": 1,
+          "schema": {
+            "default": 30.0,
+            "description": "断线重连指数退避上限（秒，硬上限 30）",
+            "maximum": 30,
+            "minimum": 1,
+            "type": "number"
+          },
+          "type": "number"
+        },
+        "require_mention": {
+          "default": true,
+          "description": "群聊必须 @机器人 才响应",
+          "schema": {
+            "default": true,
+            "description": "群聊必须 @机器人 才响应",
+            "type": "boolean"
+          },
+          "type": "boolean"
+        },
+        "secret_env": {
+          "default": "FA_WECOM_BOT_SECRET",
+          "description": "BotSecret 所在环境变量名（SecretRef 注入点）；留空表示不注入凭据（仅限 Mock）",
+          "max_length": 64,
+          "schema": {
+            "default": "FA_WECOM_BOT_SECRET",
+            "description": "BotSecret 所在环境变量名（SecretRef 注入点）；留空表示不注入凭据（仅限 Mock）",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "secret_reference": true,
+          "type": "string"
+        },
+        "write_approval_required": {
+          "default": true,
+          "description": "写类任务需人工审批后才执行（WC-006）",
+          "schema": {
+            "default": true,
+            "description": "写类任务需人工审批后才执行（WC-006）",
+            "type": "boolean"
+          },
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "unknown_key_behavior": {
+    "code": "INVALID_CHANNEL_SETTING",
+    "message": "未知设置: ['<key>']",
+    "status": 400
+  }
+}
