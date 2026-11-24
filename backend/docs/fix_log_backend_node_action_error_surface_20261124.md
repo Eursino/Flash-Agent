@@ -132,15 +132,31 @@ cat /tmp/node_action.json
 ## 6. 全量 pytest（基线以当时树为准）
 
 ```bash
-# 隔离 worktree @6e04a1a（只含本卡提交，不含其他 worker 的在途改动）
+# 隔离 worktree（只含本卡提交，不含其他 worker 的在途改动）
 git worktree add -f <scratch>/wt-fix 6e04a1a
 cd <scratch>/wt-fix
 <main-repo>/.venv/bin/python -m pytest -o addopts="" -q --junitxml=<scratch>/junit.xml
 ```
 
+### 6.1 本卡提交 `6e04a1a`（基线树）
+
 - 结果：**735 passed / 2 skipped / 0 failed**（exit 0，270.05s）
 - junitxml（权威计数）：`tests=737 failures=0 errors=0 skipped=2`
 - 基线：本卡前 HEAD `cea4d88` 为 729 passed / 2 skipped；本次 **+6 用例 → 735 passed**，skip 不变
+
+### 6.2 本卡 docs 提交 `06f2597`（= 本卡两提交 + 并行落地的兄弟提交 `3e35170`、`9090e88`）
+
+- 结果：**766 passed / 2 failed / 2 skipped**（382.46s）
+- 两条失败**均在兄弟提交的改动域**，与本卡无关（本卡 diff 只碰 `node/` 与两个 node 用例文件）：
+
+| 失败用例 | 失败断言 | 归属 |
+|---|---|---|
+| `tests/test_bug_r3_001_provider_failure.py::test_end_to_end_provider_500_approval_failed_then_retry` | `store.session_messages(...) == []` 实际已记录用户/失败提示消息 | 兄弟提交 `9090e88`（AUD-007 会话日志入账） |
+| `tests/test_wecom_channel.py::test_approval_payload_exposes_control_plane_fields` | 审批 payload 字段变化 | 兄弟提交 `9090e88`（AUD-006/007，runtime/console 域） |
+
+证据：这两条单独放到 `6e04a1a`（仅含本卡提交）→ **2 passed**；放到 `9090e88`（仅兄弟提交，不含本卡 docs）
+→ **2 failed**；放到 `06f2597` → 2 failed。即失败由兄弟提交引入，本卡未触碰其代码或断言。
+
 - 两条 skip 均为既有的环境性跳过，非本卡引入：
   - `tests/test_fs_guard.py::test_f_type_read_is_unsigned`（64 位平台无法复现符号位问题）
   - `tests/test_openapi_contract_sync.py::test_contract_matches_live_app_spec[.../docs/contracts/openapi.json]`

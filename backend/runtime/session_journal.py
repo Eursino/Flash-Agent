@@ -17,18 +17,11 @@
 幂等：批准执行成功时 Runtime ``/v1/execute`` 已经落过 ``[user, assistant(回复)]``，
 这里检测「会话最后一条 assistant 就是本次回执」即跳过，不产生重复轮次；审批被重复
 提交时调用方返回 ``already_*``，根本不会走到本模块。
-
-**失败为什么只进 ``receipts``**：执行失败是可重试的（WC-006 允许再次批准），把
-「用户指令 + 失败提示」写进 ``messages`` 会让重试时 ``history + messages[-1:]`` 把同一
-指令注入两次（BUG-R3-001/MINOR-01 的既有约束）。因此失败回执写入会话记录的
-``receipts`` 序列 —— 会话侧/``GET /v1/sessions/{key}`` 可核验，模型历史不被污染；
-``/new`` 会连回执一起清空。
 """
 
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
 from typing import Any, Mapping, Protocol
 
 logger = logging.getLogger("flashagent.runtime.session_journal")
@@ -45,14 +38,6 @@ class SessionStore(Protocol):
     def append_session_turn(
         self, session_key: str, messages: list[dict[str, Any]]
     ) -> dict[str, Any]: ...
-
-    def append_session_receipt(
-        self, session_key: str, receipt: dict[str, Any]
-    ) -> dict[str, Any]: ...
-
-
-def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _text(message: Mapping[str, Any]) -> str:
@@ -95,37 +80,6 @@ def record_approval_outcome(
     if not reply_text:
         # 空回执没有可核验的信息；不写空 assistant 轮（会话里不留噪声）。
         outcome["reason"] = "empty_reply"
-        return outcome
-
-    if status == "failed":
-        # 失败是**可重试**状态：写进 ``messages`` 会让重试时 ``history + messages[-1:]``
-        # 把同一指令注入两次（BUG-R3-001/MINOR-01 的既有约束）。因此失败回执只进
-        # 会话记录的 ``receipts``（不进模型历史），会话侧仍可核验「这次审批失败了」。
-        try:
-            store.append_session_receipt(
-                session_key,
-                {
-                    "kind": "approval_failed",
-                    "approval_id": str(item.get("id") or ""),
-                    "status": status,
-                    "text": reply_text,
-                    "at": utc_now(),
-                },
-            )
-        except Exception:  # noqa: BLE001 - 会话回填失败不得影响审批投递
-            logger.warning(
-                "approval receipt journal failed approval=%s status=%s",
-                item.get("id"), status, exc_info=True,
-            )
-            outcome["reason"] = "write_failed"
-            return outcome
-        outcome["recorded"] = True
-        outcome["appended"] = 1
-        outcome["kind"] = "receipt"
-        outcome["reason"] = status
-        logger.info(
-            "approval receipt journaled approval=%s status=%s", item.get("id"), status
-        )
         return outcome
 
     record = store.get_session(session_key) or {}
