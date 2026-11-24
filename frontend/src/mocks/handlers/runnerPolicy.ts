@@ -70,6 +70,21 @@ function normalizeRunner(conf: unknown): RunnerPolicyFields {
   return out
 }
 
+/** 深合并（镜像 config_merge.deep_merge）：对象逐键递归，数组/标量整体替换。
+ * 草稿体只固化 runner 段（MAJOR-1），叠加到生效基准时，基准 runner 段里五字段白名单
+ * 之外的键（engine/finalize_on_exhaustion/max_recovery_calls 等）必须保留，
+ * 否则 changed_paths 误报这些键被删除（后端 resolved=deep_merge(base_body, body) 同源）。 */
+function mergeDeep(target: Record<string, unknown>, src: Record<string, unknown>): Record<string, unknown> {
+  for (const [k, v] of Object.entries(src)) {
+    if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
+      target[k] = mergeDeep((target[k] as Record<string, unknown>) ?? {}, v as Record<string, unknown>)
+    } else {
+      target[k] = v
+    }
+  }
+  return target
+}
+
 /** 镜像 policy_template：name='runner-policy' 的 runtime 作用域模板（每 Runtime 一条） */
 function policyTemplate(runtimeId: string): ConfigTemplate | undefined {
   return configTemplates.find(
@@ -282,19 +297,23 @@ export const runnerPolicyHandlers = [
       return fail(400, 'RUNNER_POLICY_INVALID', 'runner 策略校验失败', { issues, policy: merged })
     }
 
-    // 草稿体 = 当前生效 body（剔除 channels）+ merged runner
+    // MAJOR-1（后端 draft_policy 同源）：草稿体**只固化 runner 段**，其余段发布时仍走
+    // 三级继承实时解析；changed_paths = diff(生效基准, deep_merge(基准, 草稿体))。
     const { body: effectiveBody } = buildEffective(runtimeId as string)
     const baseBody = { ...effectiveBody } as ConfigBody
     delete baseBody.channels
-    const body: ConfigBody = { ...baseBody, runner: { ...merged } }
-    if (!body.schema_version) body.schema_version = '1.0'
-    const schemaCheck = validateConfigBody(body, false)
+    const body = { runner: { ...merged } } as unknown as ConfigBody
+    const resolved = mergeDeep(
+      JSON.parse(JSON.stringify(baseBody)) as Record<string, unknown>,
+      body as unknown as Record<string, unknown>,
+    )
+    const schemaCheck = validateConfigBody(resolved, false)
     if (!schemaCheck.valid) {
       return fail(400, 'RUNNER_POLICY_INVALID', '合并后的配置体不满足配置 Schema', {
         issues: [{ field: 'body', code: 'CONFIG_INVALID', message: schemaCheck.errors.join('；') }],
       })
     }
-    const changedPaths = Object.keys(flatDiffChanges(baseBody, body))
+    const changedPaths = Object.keys(flatDiffChanges(baseBody, resolved))
 
     let tpl = tpl0
     let templateCreated = false
@@ -329,7 +348,10 @@ export const runnerPolicyHandlers = [
         status: 'draft', schema_version: '1.0', body, body_sha256: bodySha, etag: bodySha,
         change_summary: (changeSummary as string) || '通过 Runner 策略表单保存',
         created_by: ctx.user.id, created_at: nowIso(), published_at: null,
-        apply_status: 'pending', applied_at: null,
+        // 后端 create_version：apply_status 初始 ''（发布只置 assignment.reconcile_status，
+        // 不动版本级 apply_status）；若此处写 'pending'，version_lifecycle 会把已发布版本
+        // 派生成 'pending'，与后端 publish 响应 status='published' 不符。
+        apply_status: '', applied_at: null,
       }
       configVersions.push(version)
     }
