@@ -1,0 +1,1 @@
+contracts: 86 paths; export_openapi.py 导出两副本逐字节一致（本卡未改 OpenAPI 契约，body.profile 走 dict[str, Any]）
