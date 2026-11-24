@@ -18,7 +18,6 @@ DEF-015（WC-006）：``/channels/{id}/approvals`` 查询写审批列表、``/ch
 from __future__ import annotations
 
 import logging
-import re
 from typing import Any
 
 from fastapi import APIRouter, Header, Query, Request
@@ -69,10 +68,16 @@ from console.services import (
     resource_service,
     secret_service,
 )
-from console.services.audit_service import NO_POST_VALUE, NO_PRIOR_VALUE, record_audit
+from console.services.audit_service import (
+    NO_POST_VALUE,
+    NO_PRIOR_VALUE,
+    record_audit,
+    record_failure_audit_committed,
+)
 from shared.protocols.channel_schema import channel_settings_contract
 from shared.protocols.envelope import EnvelopeType
 from shared.protocols.roles import Permission
+from shared.protocols.urls import redact_urls
 
 router = APIRouter(tags=["resources"])
 
@@ -90,6 +95,23 @@ def _audit(request: Request, db, principal, action: str, target_type: str, targe
     """
     record_audit(
         db, action=action, target_type=target_type, target_id=target_id, outcome=outcome,
+        actor_id=principal.user_id, request_id=request_id(request) or None,
+        ip_address=client_ip(request) or None, before=before, after=after, detail=detail,
+    )
+
+
+def _audit_failure_committed(request: Request, db, principal, action: str, target_type: str,
+                             target_id: str, *, before: Any, after: Any,
+                             detail: dict[str, Any] | None = None) -> bool:  # noqa: ANN001
+    """失败审计：写后**立即独立提交**，保证审计不随业务异常回滚丢失（AUD-006 M-1）。
+
+    ``deps.get_db`` 在请求以异常结束时 ``rollback()``——凡是「写审计 → 抛错」的分支
+    （discover 失败、审批失败、发布被拒…）都必须走本函数，否则审计面看不到任何失败。
+    口径与提交语义集中在 ``record_failure_audit_committed``（审计写失败只告警，不改变
+    原本的错误响应）。
+    """
+    return record_failure_audit_committed(
+        db, action=action, target_type=target_type, target_id=target_id,
         actor_id=principal.user_id, request_id=request_id(request) or None,
         ip_address=client_ip(request) or None, before=before, after=after, detail=detail,
     )
@@ -349,22 +371,16 @@ def discover_provider_models(
         )
     except ApiError as exc:
         # 失败同样留痕（不含任何密钥材料；detail 里只有错误码与 HTTP 状态）。
-        # 注意：请求以异常结束时依赖层会 rollback，所以失败审计必须显式提交。
-        try:
-            record_audit(
-                db, action="provider.preset.discover_models", target_type="provider_preset",
-                target_id=audit_target, outcome="failure",
-                actor_id=principal.user_id, request_id=request_id(request) or None,
-                ip_address=client_ip(request) or None,
-                before={"discovered": False},
-                after={"discovered": False, "error_code": exc.code,
-                       "http_status": exc.status_code},
-                detail={"error_code": exc.code, "http_status": exc.status_code},
-            )
-            db.commit()
-        except Exception:  # noqa: BLE001 - 审计失败不得改变错误响应
-            logger.warning("discover failure audit write failed", exc_info=True)
-            db.rollback()
+        # 注意：请求以异常结束时依赖层会 rollback，所以失败审计必须显式提交
+        # （AUD-006 M-1 起统一走 ``_audit_failure_committed``）。
+        _audit_failure_committed(
+            request, db, principal, "provider.preset.discover_models", "provider_preset",
+            audit_target,
+            before={"discovered": False},
+            after={"discovered": False, "error_code": exc.code,
+                   "http_status": exc.status_code},
+            detail={"error_code": exc.code, "http_status": exc.status_code},
+        )
         raise
     record_audit(
         db, action="provider.preset.discover_models", target_type="provider_preset",
@@ -616,16 +632,21 @@ async def _default_mcp_fetcher(endpoint: str, timeout_seconds: float) -> list[di
     ]
 
 
-#: 发现失败时返回给管理员的诊断摘要上限（字符）。**只给原因、不给完整 URL 查询串**：
-#: endpoint 可能带 access_token，审计/前端都不该看到明文凭据。
+#: 发现失败时返回给管理员的诊断摘要上限（字符）。**只给原因、不给凭据**：
+#: endpoint 可能带 access_token 或 ``user:pass@``，审计/前端都不该看到明文。
 _DISCOVERY_REASON_MAX_CHARS = 300
-_URL_WITH_QUERY = re.compile(r"(https?://[^\s?#]+)\?[^\s]*")
 
 
 def _discovery_reason(exc: BaseException) -> str:
-    """把发现异常压成可判定的诊断摘要（AUD-006：502 只报 ``McpError`` 无法定位）。"""
+    """把发现异常压成可判定的诊断摘要（AUD-006：502 只报 ``McpError`` 无法定位）。
+
+    脱敏走 ``shared.protocols.urls.redact_urls``（抹 userinfo + 查询串）：异常文本里
+    回显的是 ``rpc_url``，而 ``mcp_endpoint_url`` 会原样保留用户配置里的 userinfo
+    （审查 m-2：旧实现只抹 ``?query``，``http://svc:pass@host/mcp`` 的口令会进 502 与
+    审计 ``detail``）。
+    """
     text = str(exc).strip() or type(exc).__name__
-    text = _URL_WITH_QUERY.sub(r"\1?…", text)
+    text = redact_urls(text)
     if len(text) > _DISCOVERY_REASON_MAX_CHARS:
         text = text[:_DISCOVERY_REASON_MAX_CHARS].rstrip() + "…"
     return text
@@ -662,9 +683,16 @@ async def discover_mcp_tools(server_id: str, request: Request, db: DbSession,
             "mcp discover failed server=%s transport=%s error=%s",
             server.id, server.transport, reason,
         )
-        _audit(request, db, principal, "mcp.server.discover", "mcp_server", server.id,
-               outcome="failure", before={"discovered": False},
-               after={"discovered": False, "error": f"{type(exc).__name__}: {reason}"})
+        # AUD-006 M-1：失败审计必须**独立提交**——请求以 502 结束，依赖层会 rollback，
+        # 沿普通写路径落库的审计行会一起消失（审查 PROBE-603-f/606 实测审计面为空）。
+        # detail 里放可判定的失败原因（已脱敏：userinfo/query 都不进审计）。
+        _audit_failure_committed(
+            request, db, principal, "mcp.server.discover", "mcp_server", server.id,
+            before={"discovered": False},
+            after={"discovered": False, "error": f"{type(exc).__name__}: {reason}"},
+            detail={"discovered": False, "transport": server.transport,
+                    "exception": type(exc).__name__, "reason": reason},
+        )
         raise ApiError(
             502, "MCP_DISCOVERY_FAILED",
             f"工具发现失败: {reason}",
@@ -1155,15 +1183,16 @@ async def channel_approve(
         # MINOR-01：失败一律留痕，包含未映射的错误码（如 runner 异常导致的
         # ``COMMAND_REJECTED``、``APPROVAL_DECISION_FAILED``）—— 这类失败最需要审计。
         # 请求以异常结束时依赖层会 rollback，审计必须显式提交。
-        _audit(request, db, principal, "channel.approve", "channel_approval",
-               payload.approval_id, outcome="failure",
-               before={"approval_status": "pending", "approved": None},
-               after={"channel_id": channel.id, "runtime_id": _target_hint(db, channel, runtime_id),
-                      "approved": bool(payload.approved), "error_code": exc.code},
-               detail={"channel_id": channel.id, "approval_id": payload.approval_id,
-                       "approved": bool(payload.approved), "error_code": exc.code,
-                       "decided_by": decided_by})
-        db.commit()
+        _audit_failure_committed(
+            request, db, principal, "channel.approve", "channel_approval",
+            payload.approval_id,
+            before={"approval_status": "pending", "approved": None},
+            after={"channel_id": channel.id, "runtime_id": _target_hint(db, channel, runtime_id),
+                   "approved": bool(payload.approved), "error_code": exc.code},
+            detail={"channel_id": channel.id, "approval_id": payload.approval_id,
+                    "approved": bool(payload.approved), "error_code": exc.code,
+                    "decided_by": decided_by},
+        )
         if mapped is None:
             raise
         raise ApiError(mapped, exc.code, exc.message, details=exc.details) from exc
@@ -1173,12 +1202,13 @@ async def channel_approve(
     status_value = str(outcome.get("status") or "")
     http_status = _APPROVE_HTTP_STATUS.get(status_value)
     if http_status is None:
-        _audit(request, db, principal, "channel.approve", "channel_approval",
-               payload.approval_id, outcome="failure",
-               before={"approval_status": "pending", "approved": None},
-               after={"channel_id": channel.id, "approved": bool(payload.approved),
-                      "error_code": "APPROVAL_DECISION_FAILED"})
-        db.commit()
+        _audit_failure_committed(
+            request, db, principal, "channel.approve", "channel_approval",
+            payload.approval_id,
+            before={"approval_status": "pending", "approved": None},
+            after={"channel_id": channel.id, "approved": bool(payload.approved),
+                   "error_code": "APPROVAL_DECISION_FAILED"},
+        )
         raise ApiError(
             502, "APPROVAL_DECISION_FAILED",
             f"Runtime 返回未定义的审批结果: {status_value or '空'}",

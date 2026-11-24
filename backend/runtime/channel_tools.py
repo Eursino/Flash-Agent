@@ -33,6 +33,7 @@ from runtime.tool_runtime import (
 )
 from runtime.tool_selector import ToolSelector
 from shared.protocols.runner_policy import visible_tools_limit
+from shared.protocols.urls import redact_url
 
 logger = logging.getLogger("flashagent.runtime.channel_tools")
 
@@ -77,7 +78,9 @@ async def build_channel_tool_payloads(
     try:
         discovered = await client.list_tools()
     except McpError as exc:
-        logger.warning("通道工具发现失败 url=%s error=%s（按无工具场景处理）", url, exc)
+        logger.warning(
+            "通道工具发现失败 url=%s error=%s（按无工具场景处理）", redact_url(url), exc
+        )
         return []
     finally:
         await client.aclose()
