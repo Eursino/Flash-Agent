@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import os
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -19,8 +20,13 @@ from pydantic import BaseModel, Field
 
 from runtime.channels.manager import ChannelManager
 from runtime.channels.runner_result import ChannelRunResult
-from runtime.config_store import RuntimeStateStore
-from runtime.context_budget import ContextBudget, fit_context, is_reset_command
+from runtime.config_store import RuntimeStateStore, resolve_provider_identity
+from runtime.context_budget import (
+    ContextBudget,
+    estimate_tokens,
+    fit_context,
+    is_reset_command,
+)
 from runtime.control_client import RuntimeClientConfig, RuntimeControlClient
 from runtime.provider import OpenAICompatibleProvider
 from runtime.runner_factory import RunnerFactory
@@ -83,6 +89,9 @@ class ExecuteRequest(BaseModel):
     session_key: str = Field(default="", max_length=128)
     timeout_seconds: float = Field(default=60.0, gt=0, le=600)
     context_window: int | None = Field(default=None, ge=4096, le=1048576)
+    # 人类指令 t_e8b3677c 第 3 点：通道对话注入的 system_prompt（Profile 拼装结果 +
+    # 模型自述行）。上限与 Profile 拼装上限同值（``PROFILE_PROMPT_MAX_CHARS``）。
+    system_prompt: str | None = Field(default=None, max_length=65536)
 
 
 class ContextFitRequest(BaseModel):
@@ -119,6 +128,30 @@ def _control_enabled(store: RuntimeStateStore) -> bool:
     if not os.environ.get("FA_CONSOLE_URL"):
         return False
     return bool(os.environ.get("FA_ENROLLMENT_TOKEN") or store.load_credential())
+
+
+def _budget_with_system_prompt(budget: ContextBudget, system_prompt: str | None) -> ContextBudget:
+    """让注入的 system_prompt 完整生效（人类指令 t_e8b3677c 第 3 点）。
+
+    默认预算 ``system_prompt_tokens = total/16``（32K 窗口约 2048 tokens）会把 3000+ 字符
+    的 Profile 截断 —— 人格与业务约束被悄悄丢掉是最难排查的失效。这里按**实际长度**扩
+    system 预算；只有当窗口连「Profile + 最小历史 + 工具 + 输出」都放不下时才回落默认预算
+    （由 ``fit_context`` 截断并在 ``stats.system_prompt_truncated`` 如实标记）。
+    """
+    if not system_prompt:
+        return budget
+    need = estimate_tokens(system_prompt)
+    if need <= budget.system_prompt_tokens:
+        return budget
+    fixed = need + budget.tool_schema_tokens + budget.output_reserve + budget.min_history_tokens
+    if fixed >= budget.total_tokens:
+        logger.warning(
+            "system_prompt (%d chars ≈ %d tokens) 超出上下文窗口 %d 的剩余空间，"
+            "将按默认预算截断；请精简 Profile 或提高 context_window",
+            len(system_prompt), need, budget.total_tokens,
+        )
+        return budget
+    return replace(budget, system_prompt_tokens=need)
 
 
 def create_app(
@@ -374,10 +407,10 @@ def create_app(
     async def _execute(payload: ExecuteRequest) -> dict[str, Any]:
         config = runtime_store.effective_config() or {}
         provider_conf = config.get("provider") or {}
-        base_url = provider_conf.get("base_url") or os.environ.get(
-            "FA_PROVIDER_BASE_URL", "http://mock-llm:8090/v1"
-        )
-        model = provider_conf.get("model") or os.environ.get("FA_PROVIDER_MODEL", "mock-small")
+        # Provider 的实际端点/模型与 system_prompt 里的自述行同源（换模型只改配置）。
+        identity = resolve_provider_identity(provider_conf)
+        base_url = identity["base_url"]
+        model = identity["model"]
         runner_conf = config.get("runner") or {}
         # A-08：按供应商适配 thinking/额外参数；非法透传在构造期即失败
         from runtime.compat.vendor_adapter import VendorAdapter
@@ -421,8 +454,11 @@ def create_app(
             or int(provider_conf.get("context_window") or 32768)
         )
         budget = ContextBudget.for_window(window)
+        # 人类指令 t_e8b3677c 第 3 点：Profile 拼装结果随 ExecuteRequest 下发为 system 消息。
+        budget = _budget_with_system_prompt(budget, payload.system_prompt)
         fitted = fit_context(
-            messages, budget=budget, tools=[spec.to_openai() for spec in specs]
+            messages, budget=budget, system_prompt=payload.system_prompt,
+            tools=[spec.to_openai() for spec in specs],
         )
         allowed_names = {item["function"]["name"] for item in fitted.tools}
         specs = [spec for spec in specs if spec.name in allowed_names]
@@ -525,10 +561,14 @@ def create_app(
     #   结构化失败结果，通道侧释放 claim + 标 failed（可再次批准）；
     # - 异常分支同样如实失败（旧实现把「处理失败：X」当成功回复回给用户）。
     async def _channel_runner(session_key: str, text: str) -> ChannelRunResult:
+        # 人类指令 t_e8b3677c：企微通道**必须**注入 system_prompt —— Profile（SOUL→AGENTS
+        # →Skills）拼装结果 + provider 段生成的模型自述行，缓存于 RuntimeStateStore
+        # （启动时从 config.json 恢复、配置收敛时刷新，见 ``channel_system_prompt()``）。
         request = ExecuteRequest(
             messages=[{"role": "user", "content": text}],
             mode=ExecutionMode.FAST_TOOL,
             session_key=session_key,
+            system_prompt=runtime_store.channel_system_prompt() or None,
         )
         try:
             result = await _execute(request)

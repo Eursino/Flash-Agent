@@ -1,0 +1,252 @@
+"""Profile（SOUL → AGENTS → Skills）注入对话的拼装单一事实源（人类指令 t_e8b3677c）。
+
+Console 发布配置版本时把**已发布**制品内联进 ``body.profile``（结构见
+``console.services.profile_inline_service``）；Runtime 在通道对话里用本模块把内联内容
+拼成 ``system_prompt``：
+
+    SOUL 文档 → AGENTS 文档 → 各 ``skills/*/SKILL.md``
+      ├─ 每段之前一行 ``<!-- profile: KIND path vN sha256=... -->`` 便于取证/回归定位；
+      └─ 段与段之间用 ``SECTION_SEPARATOR``（一行 ``---``）隔开。
+
+末尾追加**模型自述行**（运行时常量，不写死在代码里）：
+
+    你当前使用 {vendor} 的 {model}（endpoint {base_url}）；被问到用什么模型时如实回答这个标识。
+
+- ``vendor`` 取 ``shared.protocols.providers.VENDOR_SPECS[...].label``（Provider 预设标识），
+  未显式配置时按 base_url/model 推断，因此**换模型/换供应商只改配置，不改代码**；
+- ``model`` / ``base_url`` 与 ``runtime/service.py::_execute`` 实际使用的取值同源
+  （见 ``runtime.config_store.resolve_provider_identity``）。
+
+超长（>65536）策略（第 5 点，已文档化在 ``docs/fix_log_backend_profile_injection_20261124.md``）：
+
+1. **发布校验期拒绝**（首选，也是线上唯一会发生的路径）：Console 在发布时按真实内联内容
+   拼装一次，超限直接 400 ``PROFILE_PROMPT_TOO_LONG``（错误里带实测字符数与上限），
+   该版本不会进入线上配置；
+2. **运行期兜底截断**（``truncate=True``）：只有「历史配置/手工落盘 body」才会走到这里。
+   文档段按上限截断并追加 ``TRUNCATION_MARKER``，**模型自述行永远保留**（它是「你用什么
+   模型」的唯一真源，被截掉会让回答失真）。
+
+本模块只做纯字符串处理，不依赖 DB/网络，Console 与 Runtime 共用同一条实现。
+"""
+
+from __future__ import annotations
+
+import hashlib
+from typing import Any, Iterable
+
+from shared.protocols.providers import VENDOR_SPECS, detect_vendor, normalize_vendor
+
+#: ``ExecuteRequest.system_prompt`` 的上限（``runtime/service.py`` 同值）。
+PROFILE_PROMPT_MAX_CHARS = 65536
+
+#: 段落分隔行：一行 ``---``，前后各一个空行。
+SECTION_SEPARATOR = "\n\n---\n\n"
+
+#: 每段文档前的一行可追溯标记（HTML 注释，模型不会把它当指令）。
+DOCUMENT_HEADER = "<!-- profile: {kind} {path} v{version} sha256={sha256} -->"
+
+#: 拼装顺序（人类指令第 3 点）：SOUL → AGENTS → 各 SKILL。
+DOCUMENT_ORDER: tuple[str, ...] = ("SOUL", "AGENTS", "SKILL")
+
+#: Skills 只认 ``skills/*/SKILL.md``（人类指令第 2 点）。
+SKILL_PATH_PREFIX = "skills/"
+SKILL_FILE_NAME = "SKILL.md"
+
+#: 运行期兜底截断时追加的墓碑。
+TRUNCATION_MARKER = "\n\n…[profile 超出 65536 字符上限，已截断]"
+
+#: 模型自述行模板（第 4 点，逐字口径）。
+IDENTITY_LINE_TEMPLATE = (
+    "你当前使用 {vendor} 的 {model}（endpoint {base_url}）；"
+    "被问到用什么模型时如实回答这个标识。"
+)
+
+#: provider 段缺省时的 vendor 展示名（模型自述行不能因为配置缺字段就空着）。
+UNKNOWN_VENDOR_LABEL = "未知供应商"
+
+
+class ProfilePromptError(ValueError):
+    """内联 profile 结构非法（映射为 400）。"""
+
+    code = "PROFILE_PROMPT_INVALID"
+
+    def __init__(self, message: str, *, details: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.details = details or {}
+
+
+class ProfilePromptTooLong(ProfilePromptError):
+    """拼装结果超过 ``PROFILE_PROMPT_MAX_CHARS``（发布期拒绝，映射为 400）。"""
+
+    code = "PROFILE_PROMPT_TOO_LONG"
+
+    def __init__(self, chars: int, *, limit: int = PROFILE_PROMPT_MAX_CHARS,
+                 details: dict[str, Any] | None = None) -> None:
+        payload = {"chars": chars, "limit": limit, **(details or {})}
+        super().__init__(
+            f"Profile 拼装后 {chars} 字符，超过 system_prompt 上限 {limit}"
+            "（请精简 SOUL/AGENTS/Skills 或拆分 profile）",
+            details=payload,
+        )
+        self.chars = chars
+        self.limit = limit
+
+
+def is_skill_prompt_path(path: str | None) -> bool:
+    """``skills/<name>/SKILL.md`` 才是要注入对话的技能文档。"""
+    candidate = str(path or "")
+    if not candidate.startswith(SKILL_PATH_PREFIX) or not candidate.endswith(SKILL_FILE_NAME):
+        return False
+    middle = candidate[len(SKILL_PATH_PREFIX): -len(SKILL_FILE_NAME)]
+    return middle.endswith("/") and len(middle.rstrip("/")) > 0
+
+
+def is_prompt_document(document: dict[str, Any]) -> bool:
+    """该内联文档是否参与 system_prompt 拼装（USER/MEMORY/OTHER 不注入）。"""
+    kind = str(document.get("kind") or "").strip().upper()
+    if kind == "SOUL" or kind == "AGENTS":
+        return True
+    if kind == "SKILL":
+        return is_skill_prompt_path(document.get("path"))
+    return False
+
+
+def _order_key(document: dict[str, Any]) -> tuple[int, str]:
+    kind = str(document.get("kind") or "").strip().upper()
+    try:
+        rank = DOCUMENT_ORDER.index(kind)
+    except ValueError:  # pragma: no cover - is_prompt_document 已过滤
+        rank = len(DOCUMENT_ORDER)
+    return rank, str(document.get("path") or "")
+
+
+def prompt_order_key(document: dict[str, Any]) -> tuple[int, str]:
+    """拼装顺序键（SOUL=0 / AGENTS=1 / SKILL=2，同类按 path 升序）。
+
+    Console 发布期内联时用它排 documents/manifest，Runtime 拼装时用同一把键 ——
+    发布物与运行时行为不会因为两套排序而错位。
+    """
+    return _order_key(document)
+
+
+def prompt_documents(profile: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """按 SOUL → AGENTS → SKILL（同类按 path 升序）排出参与拼装的文档。"""
+    if not isinstance(profile, dict):
+        return []
+    documents = profile.get("documents")
+    if not isinstance(documents, list):
+        return []
+    selected = [doc for doc in documents if isinstance(doc, dict) and is_prompt_document(doc)]
+    return sorted(selected, key=_order_key)
+
+
+def document_body(document: dict[str, Any]) -> str:
+    body = document.get("body")
+    return body if isinstance(body, str) else ""
+
+
+def document_header(document: dict[str, Any]) -> str:
+    return DOCUMENT_HEADER.format(
+        kind=str(document.get("kind") or "").strip().upper(),
+        path=str(document.get("path") or ""),
+        version=int(document.get("version") or 0),
+        sha256=str(document.get("sha256") or ""),
+    )
+
+
+def document_sha256(body: str) -> str:
+    """制品 sha256 口径（与 ``console.services.resource_service`` 同源：UTF-8 文本）。"""
+    return hashlib.sha256((body or "").encode("utf-8")).hexdigest()
+
+
+def assemble_documents(profile: dict[str, Any] | None) -> str:
+    """把内联文档拼成一段文本（SOUL → AGENTS → SKILL，分隔行隔开）。"""
+    sections: list[str] = []
+    for document in prompt_documents(profile):
+        body = document_body(document)
+        if not body:
+            continue
+        sections.append(f"{document_header(document)}\n{body}")
+    return SECTION_SEPARATOR.join(sections)
+
+
+def assembled_sha256(profile: dict[str, Any] | None) -> str:
+    """文档段拼装结果的 sha256（不含运行期自述行，随配置版本天然可回滚）。"""
+    return document_sha256(assemble_documents(profile))
+
+
+def vendor_label(vendor: str | None) -> str:
+    """Provider 预设标识（``VENDOR_SPECS[...].label``）；未知 vendor 归一为 generic。"""
+    resolved = normalize_vendor(vendor)
+    spec = VENDOR_SPECS.get(resolved)
+    return spec.label if spec is not None else UNKNOWN_VENDOR_LABEL
+
+
+def resolve_vendor(provider: dict[str, Any] | None) -> str:
+    conf = provider or {}
+    explicit = conf.get("vendor")
+    if explicit:
+        return normalize_vendor(str(explicit))
+    return detect_vendor(
+        base_url=str(conf.get("base_url") or ""), model=str(conf.get("model") or "")
+    )
+
+
+def model_identity_line(*, vendor: str | None, model: str, base_url: str) -> str:
+    """模型自述行：vendor 取预设标识，model/base_url 取当次生效 provider 段。"""
+    if not model:
+        return ""
+    return IDENTITY_LINE_TEMPLATE.format(
+        vendor=vendor_label(vendor), model=model, base_url=base_url or "未配置"
+    )
+
+
+def build_system_prompt(
+    profile: dict[str, Any] | None,
+    *,
+    provider: dict[str, Any] | None = None,
+    max_chars: int = PROFILE_PROMPT_MAX_CHARS,
+    truncate: bool = False,
+) -> str:
+    """拼装通道对话用的 ``system_prompt``。
+
+    - ``profile``：配置版本里内联的 ``body.profile``（``None``/空 → 只有自述行）；
+    - ``provider``：当次生效的 ``provider`` 段（vendor/model/base_url 决定自述行）；
+    - ``truncate=False``（Console 发布校验）：超限抛 :class:`ProfilePromptTooLong`；
+    - ``truncate=True``（Runtime 兜底）：按上限截断文档段，自述行保留。
+    """
+    provider = provider or {}
+    documents_text = assemble_documents(profile)
+    identity = model_identity_line(
+        vendor=resolve_vendor(provider),
+        model=str(provider.get("model") or ""),
+        base_url=str(provider.get("base_url") or ""),
+    )
+    parts = [part for part in (documents_text, identity) if part]
+    prompt = SECTION_SEPARATOR.join(parts)
+    if len(prompt) <= max_chars:
+        return prompt
+    if not truncate:
+        raise ProfilePromptTooLong(len(prompt), limit=max_chars)
+    return _truncate_prompt(documents_text, identity, max_chars)
+
+
+def _truncate_prompt(documents_text: str, identity: str, max_chars: int) -> str:
+    """兜底截断：尽量保留文档前缀，自述行完整保留（永不被截断）。"""
+    tail = identity
+    if not documents_text:
+        return tail[:max_chars]
+    budget = max_chars - len(tail) - len(SECTION_SEPARATOR) - len(TRUNCATION_MARKER)
+    if budget <= 0:  # 自述行本身已到上限：只能裸截断（极端配置）
+        return tail[:max_chars]
+    return f"{documents_text[:budget]}{TRUNCATION_MARKER}{SECTION_SEPARATOR}{tail}"
+
+
+def prompt_char_count(profile: dict[str, Any] | None) -> int:
+    """内联文档段（不含自述行）的字符数，供发布校验与 UI manifest 展示。"""
+    return len(assemble_documents(profile))
+
+
+def iter_prompt_documents(profile: dict[str, Any] | None) -> Iterable[dict[str, Any]]:
+    return iter(prompt_documents(profile))

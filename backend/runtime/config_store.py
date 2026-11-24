@@ -11,16 +11,48 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from shared.protocols.profile_prompt import (
+    PROFILE_PROMPT_MAX_CHARS,
+    TRUNCATION_MARKER,
+    build_system_prompt,
+)
+
 STATE_VERSION = 1
 
 #: 遥测缓冲上限（C-03）：超出时丢弃最旧的样本并计数，防止长时间断连把内存吃满。
 MAX_METRICS_BUFFER = 2000
+
+#: Provider 段落缺省时的兜底（与 ``runtime/service.py::_execute`` 完全同源）。
+DEFAULT_PROVIDER_BASE_URL = "http://mock-llm:8090/v1"
+DEFAULT_PROVIDER_MODEL = "mock-small"
+
+logger = logging.getLogger("flashagent.runtime.store")
+
+
+def resolve_provider_identity(provider: dict[str, Any] | None) -> dict[str, str]:
+    """``provider`` 段 → **实际会被请求**的 base_url / model / vendor。
+
+    顺序刻意与 ``runtime/service.py::_execute`` 一致（配置 → 环境变量 → 内置默认），
+    这样 system_prompt 末尾的模型自述行永远描述真实端点与模型：换模型只改配置即可，
+    不需要改代码（人类指令 t_e8b3677c 第 4 点）。
+    """
+    conf = provider if isinstance(provider, dict) else {}
+    return {
+        "base_url": str(
+            conf.get("base_url") or os.environ.get("FA_PROVIDER_BASE_URL", DEFAULT_PROVIDER_BASE_URL)
+        ),
+        "model": str(
+            conf.get("model") or os.environ.get("FA_PROVIDER_MODEL", DEFAULT_PROVIDER_MODEL)
+        ),
+        "vendor": str(conf.get("vendor") or ""),
+    }
 
 
 def utc_now() -> str:
@@ -59,6 +91,9 @@ class RuntimeStateStore:
         self.metrics_buffer: list[dict[str, Any]] = []
         self._metrics_seq = 0
         self.metrics_dropped = 0
+        # 人类指令 t_e8b3677c 第 3 点：启动即按本地生效配置缓存 body.profile 拼装结果。
+        self._system_prompt = ""
+        self._refresh_channel_system_prompt()
 
     # --- 基础 IO ---
     def _atomic_write(self, path: Path, payload: dict[str, Any], mode: int | None = None) -> None:
@@ -132,6 +167,38 @@ class RuntimeStateStore:
         entry = self.applied or {}
         return entry.get("version_id")
 
+    # --- Profile 注入（人类指令 t_e8b3677c）---
+    def effective_profile(self) -> dict[str, Any] | None:
+        """生效配置里内联的 ``body.profile``。
+
+        body 整体随 ``config.json`` 落盘（:meth:`apply_config` 写入 ``applied``/``last_good``），
+        所以 profile 在**启动**时就从磁盘恢复、在**配置收敛**时随 body 一起更新 —— 与通道
+        长连接收敛、Runtime 回退 last_good 使用同一个「生效配置」口径，不会再出现
+        「配置里有 profile，但对话里没有」的错位。
+        """
+        body = self.effective_config() or {}
+        profile = body.get("profile")
+        return profile if isinstance(profile, dict) and profile else None
+
+    def _refresh_channel_system_prompt(self) -> str:
+        """按当前生效配置重算通道 ``system_prompt``（SOUL→AGENTS→Skills + 模型自述行）。"""
+        body = self.effective_config() or {}
+        identity = resolve_provider_identity(body.get("provider"))
+        prompt = build_system_prompt(self.effective_profile(), provider=identity, truncate=True)
+        # 发布期已拒绝超长；走到截断说明配置绕过了 Console（手工落盘/历史数据），如实告警。
+        if TRUNCATION_MARKER in prompt:
+            logger.warning(
+                "profile system_prompt truncated to %d chars (version=%s)",
+                PROFILE_PROMPT_MAX_CHARS,
+                self.applied_version_id(),
+            )
+        self._system_prompt = prompt
+        return prompt
+
+    def channel_system_prompt(self) -> str:
+        """通道对话要注入的 ``system_prompt``（启动/收敛时已缓存，逐条消息不重算）。"""
+        return self._system_prompt or self._refresh_channel_system_prompt()
+
     def last_good_version_id(self) -> str | None:
         entry = self.last_good or {}
         return entry.get("version_id")
@@ -191,6 +258,8 @@ class RuntimeStateStore:
         )
         self._config["history"] = history[-20:]
         self._atomic_write(self._config_path, self._config)
+        # 配置收敛：profile 拼装结果随新 body 一起刷新（人类指令 t_e8b3677c 第 3 点）。
+        self._refresh_channel_system_prompt()
         return entry
 
     # --- last_good 双指针（M-06） ---
@@ -243,6 +312,7 @@ class RuntimeStateStore:
                         "at": entry["promoted_at"]})
         self._config["history"] = history[-20:]
         self._atomic_write(self._config_path, self._config)
+        self._refresh_channel_system_prompt()
         return entry
 
     def mark_unhealthy(self, *, error_code: str = "RUNTIME_UNHEALTHY") -> None:
@@ -258,6 +328,8 @@ class RuntimeStateStore:
                         "error_code": error_code, "at": utc_now()})
         self._config["history"] = history[-20:]
         self._atomic_write(self._config_path, self._config)
+        # 生效配置回退到 last_good → profile 也必须跟着回退（人类指令 t_e8b3677c）。
+        self._refresh_channel_system_prompt()
 
     def note_execution_result(self, *, success: bool) -> str | None:
         """N-11：把运行期执行结果接入健康信号。
@@ -294,6 +366,8 @@ class RuntimeStateStore:
                         "result": "rolled_back_local", "at": utc_now()})
         self._config["history"] = history[-20:]
         self._atomic_write(self._config_path, self._config)
+        # 本地回退等同一次配置收敛：profile 拼装结果跟着 applied 回退。
+        self._refresh_channel_system_prompt()
         return self._config["applied"]
 
 

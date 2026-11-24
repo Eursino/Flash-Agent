@@ -326,7 +326,11 @@ async def test_end_to_end_provider_500_approval_failed_then_retry(tmp_path: Path
         assert session.get("messages") or [] == [], \
             f"失败尝试不得在会话里留下 user 轮：{session}"
         assert store.session_messages(created.session_key) == []
-        assert [m["role"] for m in _request_messages(mock_llm.app.state.requests[0])] == ["user"], \
+        # 人类指令 t_e8b3677c：通道现在固定注入一份 system_prompt（Profile 拼装 + 模型自述行），
+        # 因此断言只看**对话消息**，同时要求 system 只有一份（不重复注入）。
+        first_roles = [m["role"] for m in _request_messages(mock_llm.app.state.requests[0])]
+        assert first_roles.count("system") == 1, f"system_prompt 必须注入且只有一份：{first_roles}"
+        assert [role for role in first_roles if role != "system"] == ["user"], \
             "单次尝试只带单份指令"
 
         # --- Provider 恢复：再次批准 → executed（只执行一次） ---
@@ -343,9 +347,13 @@ async def test_end_to_end_provider_500_approval_failed_then_retry(tmp_path: Path
 
         # MINOR-01/02：重试请求的上下文必须只有**单份指令**（实测旧实现 roles=[user,user]）
         retry_messages = _request_messages(mock_llm.app.state.requests[-1])
-        assert [m["role"] for m in retry_messages] == ["user"], \
+        retry_roles = [m["role"] for m in retry_messages]
+        assert retry_roles.count("system") == 1, f"重试也要带且只带一份 system_prompt：{retry_roles}"
+        assert [role for role in retry_roles if role != "system"] == ["user"], \
             f"重试上下文不得重复注入同一 user 指令：{retry_messages}"
-        assert [m["content"] for m in retry_messages] == ["新建一个测试任务：BUG-R3-001"]
+        assert [m["content"] for m in retry_messages if m["role"] != "system"] == [
+            "新建一个测试任务：BUG-R3-001"
+        ]
         session = store.get_session(created.session_key) or {}
         assert [m["role"] for m in session.get("messages") or []] == ["user", "assistant"]
         assert [m["content"] for m in session["messages"]].count("新建一个测试任务：BUG-R3-001") == 1

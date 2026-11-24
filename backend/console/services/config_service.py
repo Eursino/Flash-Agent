@@ -24,7 +24,7 @@ from console.db.models import (
     Runtime,
     RuntimeGroupMember,
 )
-from console.services import provider_health
+from console.services import profile_inline_service, provider_health
 from shared.protocols import config_merge
 from shared.protocols.config_schema import (
     CONFIG_SCHEMA_VERSION,
@@ -404,12 +404,21 @@ def validate_version(db: Session, version_id: str) -> ValidationOutcome:
         raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
     if version.status not in {"draft", "validated"}:
         raise ApiError(409, "VERSION_STATE_INVALID", f"当前状态 {version.status} 不可校验")
-    outcome = validate_config_body(json.loads(version.body_json))
-    if outcome.valid:
+    body = json.loads(version.body_json)
+    outcome = validate_config_body(body)
+    errors = list(outcome.errors)
+    # 人类指令 t_e8b3677c：``body.profile`` 是引用（profile_id/slug），发布期内联成已发布
+    # 制品内容。校验阶段先做一次**同源**的解析 + 拼装预检，把「profile 不存在 / 没有已发布
+    # 制品 / 拼装超 65536」这类问题在发布前暴露成可读的校验错误（而不是发布时才 400）。
+    if not errors:
+        _, profile_error = profile_inline_service.profile_prompt_preview(db, body)
+        if profile_error:
+            errors.append(f"profile: {profile_error}")
+    if not errors:
         version.status = "validated"
         db.add(version)
         db.flush()
-    return outcome
+    return ValidationOutcome(valid=not errors, errors=errors)
 
 
 _SCOPE_RANK = {"global": 0, "runtime_group": 1, "runtime": 2}
@@ -431,12 +440,30 @@ def publish_version(
     """发布已校验版本，并把 desired 指向该版本的 Runtime 收敛标记为 pending。
 
     返回 (版本, 受影响的 runtime_id 列表)。实际下发由 WSS/Operation 通道完成（M2）。
+
+    人类指令 t_e8b3677c 第 2 点：**发布时**把 ``body.profile`` 的引用解析成该 profile 下
+    **已发布**的 SOUL/AGENTS/Skills 内联内容（manifest 记 path+sha256+version）并写回
+    版本 body。内联天然落在版本快照里，因此「配置回滚 → profile 一起回滚」不需要额外机制。
     """
     version = db.get(ConfigVersion, version_id)
     if version is None:
         raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
     if version.status != "validated":
         raise ApiError(409, "VERSION_NOT_VALIDATED", "只有已验证版本可以发布")
+    body = json.loads(version.body_json)
+    inlined, _profile = profile_inline_service.inline_profile_for_publish(db, body)
+    if inlined != body:
+        # 落库的是「真正会下发的 body」：sha256/etag 同步刷新，Runtime 回传的校验值才对得上。
+        outcome = validate_config_body(inlined)
+        if not outcome.valid:
+            raise ApiError(
+                400,
+                "CONFIG_INVALID",
+                "Profile 内联后配置 body 校验失败",
+                details={"errors": outcome.errors[:20]},
+            )
+        version.body_json = canonical_json(inlined)
+        version.body_sha256 = body_sha256(inlined)
     version.status = "published"
     version.published_at = utc_now()
     db.add(version)
@@ -880,9 +907,29 @@ def channels_section(db: Session, runtime_id: str | None = None) -> list[dict[st
     return section
 
 
+def _highest_layer_profile(layers: list[config_merge.ConfigLayer]) -> dict[str, Any] | None:
+    """取中最高优先层里内联的 ``profile``（人类指令 t_e8b3677c）。
+
+    profile 是**整体生效**的：回滚/覆盖时应整段替换，而不是把低层的 ``profile_id`` 与
+    高层的 ``documents`` 深合并出「A 的 id + B 的内容」这种不存在的状态。
+    """
+    profile: dict[str, Any] | None = None
+    for layer in config_merge.ordered_layers(layers):
+        candidate = layer.body.get("profile") if isinstance(layer.body, dict) else None
+        if isinstance(candidate, dict) and candidate:
+            profile = candidate
+    return profile
+
+
 def effective_config_detail(db: Session, runtime_id: str) -> dict[str, Any]:
     layers = runtime_layers(db, runtime_id)
     body = config_merge.resolve_effective_config(layers)
+    # 人类指令 t_e8b3677c：profile 整段生效（不做深合并），没有则显式剔除。
+    profile = _highest_layer_profile(layers)
+    if profile is not None:
+        body["profile"] = profile
+    else:
+        body.pop("profile", None)
     # DEF-008 / MAJOR-02：Channel 是「资源表里的运行态配置」，不是模板字段；按 Runtime
     # 归属下发（只下发命中项），有登记就先覆盖，没有登记则显式剔除（避免模板里残留的
     # 旧通道继续下发）。

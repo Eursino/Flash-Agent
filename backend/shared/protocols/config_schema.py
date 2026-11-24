@@ -12,6 +12,71 @@ CONFIG_SCHEMA_VERSION = "1.0"
 
 EXECUTION_MODES = ("direct", "fast_tool", "complex")
 
+#: ``body.profile`` 里内联参与对话的制品类型（SOUL → AGENTS → skills/*/SKILL.md）。
+PROFILE_INLINE_KINDS = ("SOUL", "AGENTS", "SKILL")
+
+#: 单个 profile 内联文档条数上限（SOUL/AGENTS/各 Skill 全算上，防御异常数据）。
+MAX_PROFILE_DOCUMENTS = 128
+
+#: ``body.profile``：Profile 绑定 runtime 并真实生效于对话的**内联载体**（人类指令
+#: t_e8b3677c 第 1 点）。
+#:
+#: 写入侧两种形态：
+#: 1. **草稿/模板**里只放引用 ``{"profile_id": "..."}``（或 ``slug``）；Console 发布
+#:    配置版本时按 profile_service 的**已发布**制品解析并替换成形态 2（未发布制品
+#:    一律不得入线上配置）；
+#: 2. **已发布版本**里的完整内联：``documents``（含逐字 body）+ ``manifest``
+#:    （path/kind/version/sha256，逐字核验用）+ 拼装指纹 ``assembled_sha256``。
+#:
+#: Runtime 只用形态 2 拼装 ``system_prompt``，因此配置回滚（desired 指向旧版本）时
+#: profile 自然随之回滚 —— 内联内容就在版本 body 里，不需要另一次 profile 查询。
+_PROFILE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        # 形态 1：引用（发布期解析成形态 2）
+        "profile_id": {"type": "string", "minLength": 1, "maxLength": 64},
+        "slug": {"type": "string", "minLength": 2, "maxLength": 63},
+        # 形态 2：发布期内联结果（只读，Console 生成）
+        "profile_slug": {"type": "string", "maxLength": 63},
+        "profile_name": {"type": "string", "maxLength": 128},
+        "assembled_sha256": {"type": "string", "maxLength": 64},
+        "prompt_chars": {"type": "integer", "minimum": 0, "maximum": 65536},
+        "prompt_limit": {"type": "integer", "minimum": 1, "maximum": 65536},
+        "manifest": {
+            "type": "array",
+            "maxItems": MAX_PROFILE_DOCUMENTS,
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["kind", "path", "version", "sha256"],
+                "properties": {
+                    "kind": {"type": "string", "enum": list(PROFILE_INLINE_KINDS)},
+                    "path": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "version": {"type": "integer", "minimum": 1},
+                    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                },
+            },
+        },
+        "documents": {
+            "type": "array",
+            "maxItems": MAX_PROFILE_DOCUMENTS,
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["kind", "path", "version", "sha256", "body"],
+                "properties": {
+                    "kind": {"type": "string", "enum": list(PROFILE_INLINE_KINDS)},
+                    "path": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "version": {"type": "integer", "minimum": 1},
+                    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                    "body": {"type": "string", "maxLength": 262144},
+                },
+            },
+        },
+    },
+}
+
 #: 生效配置里 ``channels`` 的最大条数。写入侧（``create_channel``）必须与本常量同源校验：
 #: 只在读取侧限制会让第 17 个通道写进库、随后整份生效配置校验失败（CONFIG_FETCH 409），
 #: 把该 Runtime 的所有配置应用/回滚一起卡死（复审 MAJOR-03）。
@@ -68,6 +133,9 @@ RUNTIME_CONFIG_SCHEMA: dict[str, Any] = {
                 "extra_params": {"type": "object"},
             },
         },
+        # 人类指令 t_e8b3677c：Profile 绑定 runtime 并真实生效于对话（发布期内联、
+        # 随配置版本下发、随配置回滚）。草稿只放引用，已发布版本放完整内联内容。
+        "profile": _PROFILE_SCHEMA,
         "tools": {
             "type": "object",
             "additionalProperties": False,
