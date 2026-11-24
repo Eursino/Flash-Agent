@@ -32,6 +32,14 @@ import {
   MAX_CHANNELS,
   type ChannelType,
 } from '@/utils/channelContract'
+import {
+  TEXT_ONLY_IMAGE_NOTE,
+  TEXT_ONLY_IMAGE_WARNING,
+  visionModeLabel,
+  visionRouteFromBody,
+  visionRouteSummary,
+  type VisionRoute,
+} from '@/utils/visionContract'
 
 const loading = ref(false)
 const rows = ref<Channel[]>([])
@@ -117,8 +125,60 @@ async function loadRuntimes(): Promise<void> {
     runtimes.value = await runtimesApi.listAll()
   } catch {
     /* Runtime 列表失败不阻塞；归属校验由后端兜底（400/404 明示） */
+    return
   }
+  // t_70312917：逐 Runtime 取生效配置推导视觉路由（与运行期 resolve_vision_route 同源）。
+  // 获取失败如实标「未知」（fail-closed，不假装支持图片）。
+  const entries = await Promise.all(
+    runtimes.value.map(async (r) => {
+      try {
+        const eff = await runtimesApi.effectiveConfig(r.id)
+        return [r.id, { route: visionRouteFromBody(eff.body), error: '' }] as const
+      } catch (e) {
+        const msg = e instanceof ApiError ? `[${e.code}] ${e.message}` : '生效配置获取失败'
+        return [r.id, { route: null, error: msg }] as const
+      }
+    }),
+  )
+  visionByRuntime.value = Object.fromEntries(entries)
 }
+
+// --- t_70312917：通道侧视觉能力如实展示 -------------------------------------
+/** runtime_id → 生效配置视觉路由（null route + error = 获取失败，如实「未知」） */
+const visionByRuntime = ref<Record<string, { route: VisionRoute | null; error: string }>>({})
+
+interface VisionDisplay {
+  state: 'no-runtime' | 'unknown' | 'error' | 'disabled' | 'enabled'
+  route: VisionRoute | null
+  error: string
+  runtimeName: string
+}
+
+/** 显式归属优先；留空时镜像后端自动归属规则（恰好 1 个 Runtime → 自动归属它） */
+function effectiveRuntimeId(explicit: string | null | undefined): string | null {
+  if (explicit) return explicit
+  if (runtimes.value.length === 1) return runtimes.value[0].id
+  return null
+}
+
+function visionDisplay(explicit: string | null | undefined): VisionDisplay {
+  const rid = effectiveRuntimeId(explicit)
+  if (!rid) {
+    return {
+      state: runtimes.value.length === 0 ? 'no-runtime' : 'unknown',
+      route: null, error: '', runtimeName: '',
+    }
+  }
+  const runtimeName = runtimes.value.find((r) => r.id === rid)?.name ?? rid
+  const entry = visionByRuntime.value[rid]
+  if (!entry) return { state: 'unknown', route: null, error: '', runtimeName }
+  if (entry.error || !entry.route) return { state: 'unknown', route: null, error: entry.error, runtimeName }
+  if (entry.route.error) return { state: 'error', route: entry.route, error: entry.route.error, runtimeName }
+  return { state: entry.route.enabled ? 'enabled' : 'disabled', route: entry.route, error: '', runtimeName }
+}
+
+/** 对话框内当前归属（含自动规则）的视觉能力提示 */
+const formVision = computed(() => visionDisplay(form.runtime_id || null))
 
 onMounted(() => {
   void load()
@@ -343,6 +403,47 @@ function openApprovals(row: Channel): void {
             <span v-else>{{ runtimeLabel((row as Channel).runtime_id) }}</span>
           </template>
         </el-table-column>
+        <el-table-column label="图片输入" width="170">
+          <template #default="{ row }">
+            <!-- t_70312917：归属 Runtime 生效配置的视觉能力如实展示（resolve_vision_route 同源） -->
+            <el-tag
+              v-if="visionDisplay((row as Channel).runtime_id).state === 'no-runtime'"
+              size="small" type="info" effect="plain"
+            >
+无 Runtime
+</el-tag>
+            <el-tooltip
+              v-else-if="visionDisplay((row as Channel).runtime_id).state === 'unknown'"
+              :content="visionDisplay((row as Channel).runtime_id).error || '生效配置未就绪，视觉能力未知'"
+              placement="top"
+            >
+              <el-tag size="small" type="info" effect="plain">未知</el-tag>
+            </el-tooltip>
+            <el-tooltip
+              v-else-if="visionDisplay((row as Channel).runtime_id).state === 'error'"
+              :content="visionDisplay((row as Channel).runtime_id).error"
+              placement="top"
+            >
+              <el-tag size="small" type="danger" data-test="channel-vision-error">视觉配置无效</el-tag>
+            </el-tooltip>
+            <el-tooltip
+              v-else-if="visionDisplay((row as Channel).runtime_id).state === 'disabled'"
+              :content="TEXT_ONLY_IMAGE_NOTE"
+              placement="top"
+            >
+              <el-tag size="small" type="warning" data-test="channel-vision-disabled">不支持图片输入</el-tag>
+            </el-tooltip>
+            <el-tooltip
+              v-else
+              :content="visionRouteSummary(visionDisplay((row as Channel).runtime_id).route!)"
+              placement="top"
+            >
+              <el-tag size="small" type="success" data-test="channel-vision-enabled">
+                支持图片 · {{ visionModeLabel(visionDisplay((row as Channel).runtime_id).route!.mode) }}
+              </el-tag>
+            </el-tooltip>
+          </template>
+        </el-table-column>
         <el-table-column label="Bot ID" min-width="150" show-overflow-tooltip>
           <template #default="{ row }">
             <span class="fa-mono">{{ str((row as Channel).settings.bot_id) || '—' }}</span>
@@ -434,6 +535,37 @@ function openApprovals(row: Channel): void {
             <el-option v-for="r in runtimes" :key="r.id" :label="`${r.name}（${r.id}）`" :value="r.id" />
           </el-select>
           <div class="fa-muted">{{ runtimeHint }}</div>
+          <!-- t_70312917：归属 Runtime 的视觉能力如实提示（纯文本模型明示不支持图片输入） -->
+          <el-alert
+            v-if="formVision.state === 'disabled'"
+            type="warning"
+            :closable="false"
+            style="margin-top: 6px"
+            data-test="channel-form-vision-disabled"
+            :title="`${TEXT_ONLY_IMAGE_WARNING}（${formVision.runtimeName}）`"
+            :description="TEXT_ONLY_IMAGE_NOTE"
+          />
+          <el-alert
+            v-else-if="formVision.state === 'error'"
+            type="error"
+            :closable="false"
+            style="margin-top: 6px"
+            data-test="channel-form-vision-error"
+            title="视觉配置无效（运行期按不支持图片输入处理）"
+            :description="formVision.error"
+          />
+          <el-alert
+            v-else-if="formVision.state === 'enabled' && formVision.route"
+            type="success"
+            :closable="false"
+            style="margin-top: 6px"
+            data-test="channel-form-vision-enabled"
+            :title="visionRouteSummary(formVision.route)"
+            :description="`上限：${formVision.route.max_images} 张 / 单张 ${(formVision.route.max_bytes / 1048576).toFixed(1)} MiB（${formVision.runtimeName} 生效配置）`"
+          />
+          <div v-else-if="formVision.state === 'unknown'" class="fa-muted" style="margin-top: 6px">
+            视觉能力未知（生效配置未就绪{{ formVision.error ? `：${formVision.error}` : '' }}）；未声明 vision 的模型按不支持图片输入处理。
+          </div>
         </el-form-item>
         <el-form-item label="Bot Secret 引用" :error="formErrors.secret_ref_id">
           <el-select v-model="form.secret_ref_id" clearable placeholder="选择密钥（可留空）" style="width: 100%">

@@ -388,9 +388,41 @@ export type ReconcileStatus = 'in_sync' | 'pending' | 'applying' | 'drift' | 'fa
 export type DeploymentStrategy = 'rolling' | 'immediate'
 
 /**
+ * [WIRE] t_fd917460：provider.vision 视觉能力声明（镜像 config_schema.py）。
+ * enabled=false/缺省 = 不支持图片输入（附件落盘、回复如实说明未解析）；
+ * provider（绑定 body.providers 具名条目）与 base_url+model（内联端点）二选一，运行期 fail-closed。
+ */
+export interface ConfigVisionBlock {
+  enabled?: boolean
+  /** 单条消息最大图片数 1~10（默认 4） */
+  max_images?: number
+  /** 单张图片大小上限（字节）1024~20971520（默认 10485760=10MiB） */
+  max_bytes?: number
+  /** 绑定 body.providers 里的具名视觉 provider（1~128） */
+  provider?: string
+  /** 内联视觉端点（与 provider 二选一） */
+  base_url?: string
+  model?: string
+  /** SecretRef 名称（≤128），非明文 */
+  api_key_ref?: string
+  [key: string]: unknown
+}
+
+/** [WIRE] t_fd917460：body.providers 条目（name/base_url/model 必填；明文密钥永不进配置体） */
+export interface ConfigProviderEntry {
+  name: string
+  label?: string
+  base_url: string
+  model: string
+  vendor?: 'llama_cpp' | 'vllm' | 'strata' | 'openai_compatible' | 'generic'
+  api_key_ref?: string
+  [key: string]: unknown
+}
+
+/**
  * [FE] 配置快照 body（逐键镜像 shared/protocols/config_schema.py RUNTIME_CONFIG_SCHEMA，
  * additionalProperties:false —— 后端 jsonschema 拒绝未知顶层键）。
- * schema_version 为字符串常量 "1.0"；合法顶层键仅 schema_version/runner/provider/tools/channels/profile。
+ * schema_version 为字符串常量 "1.0"；合法顶层键仅 schema_version/runner/provider/providers/tools/channels/profile。
  * channels 由后端按 Runtime 归属自动下发（effective_config_detail 用资源表覆盖/剔除模板 channels），无需手填。
  * session/memory 为历史遗留键（MemorySessionView 在用）：不在后端 schema 内，validate 会被拒绝，
  * 保留类型仅为兼容既有视图编译；配置中心 UI 不引导写入。
@@ -426,8 +458,12 @@ export interface ConfigBody {
     context_window?: number
     stream?: boolean
     extra_params?: Record<string, unknown>
+    /** t_fd917460：视觉能力声明（enabled/max_images/max_bytes/provider|base_url+model/api_key_ref） */
+    vision?: ConfigVisionBlock
     [key: string]: unknown
   }
+  /** t_fd917460：具名 Provider 列表（≤8 项），双 provider 组合的绑定目标；只出现 api_key_ref 引用 */
+  providers?: ConfigProviderEntry[]
   /** 工具白/黑名单（各 ≤64 项）与单请求工具上限 0~32 */
   tools?: {
     allowed?: string[]

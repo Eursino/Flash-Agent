@@ -2,7 +2,9 @@
  * DEF-017：Runtime 配置 Schema 前端镜像（单一契约源 = backend shared/protocols/config_schema.py）。
  *
  * - RUNTIME_CONFIG_SCHEMA 逐键镜像（additionalProperties:false，合法顶层键仅
- *   schema_version/runner/provider/profile/tools/channels）。
+ *   schema_version/runner/provider/profile/tools/channels/providers）。
+ * - provider.vision + 顶层 providers 镜像 t_fd917460（vision 能力声明 + 双 provider 组合）；
+ *   运行期语义（parse_vision/resolve_vision_route）见 utils/visionContract.ts。
  * - body.profile 镜像 _PROFILE_SCHEMA（t_e8b3677c）：引用形态 profile_id/slug；
  *   内联形态（profile_slug/profile_name/assembled_sha256/prompt_chars/prompt_limit/
  *   manifest/documents）由 Console 发布时生成，只读。
@@ -126,6 +128,42 @@ export const RUNTIME_CONFIG_SCHEMA: ConfigSchemaNode = {
         context_window: { type: 'integer', minimum: 1024, maximum: 1048576 },
         stream: { type: 'boolean' },
         extra_params: { type: 'object' },
+        // t_fd917460：视觉（多模态）能力声明 —— 企微入站图片走这里决定
+        // 「原生多模态 / 双 provider 看图 / 不支持如实回执」（运行期语义见 visionContract.ts）
+        vision: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            enabled: { type: 'boolean' },
+            max_images: { type: 'integer', minimum: 1, maximum: 10 },
+            max_bytes: { type: 'integer', minimum: 1024, maximum: 20971520 },
+            // 双 provider：绑定 body.providers 里的具名视觉 provider
+            provider: { type: 'string', minLength: 1, maxLength: 128 },
+            // 或内联视觉端点（与 provider 二选一）
+            base_url: { type: 'string', minLength: 1 },
+            model: { type: 'string', minLength: 1, maxLength: 200 },
+            api_key_ref: { type: 'string', maxLength: 128 },
+          },
+        },
+      },
+    },
+    // t_fd917460：具名 Provider 列表（「主模型 + 视觉模型」双 provider 组合的绑定目标）。
+    // 只出现引用（api_key_ref），明文密钥永不进入配置体。键序镜像后端：位于 provider 与 profile 之间。
+    providers: {
+      type: 'array',
+      maxItems: 8,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['name', 'base_url', 'model'],
+        properties: {
+          name: { type: 'string', minLength: 1, maxLength: 128 },
+          label: { type: 'string', maxLength: 128 },
+          base_url: { type: 'string', minLength: 1 },
+          model: { type: 'string', minLength: 1, maxLength: 200 },
+          vendor: { type: 'string', enum: ['llama_cpp', 'vllm', 'strata', 'openai_compatible', 'generic'] },
+          api_key_ref: { type: 'string', maxLength: 128 },
+        },
       },
     },
     // 键序镜像后端：profile 位于 provider 与 tools 之间（决定同路径错误稳定排序）
@@ -370,8 +408,14 @@ export const CONFIG_BODY_GUIDE: ConfigBodyKeyDoc[] = [
   {
     key: 'provider',
     label: 'Provider 连接',
-    desc: 'base_url/model 必填（有效配置层）；api_key_ref 为密钥引用 ID（明文密钥永不进配置）；temperature 0~2；max_tokens 1~32768；enable_thinking bool；reasoning_effort none|low|medium|high；vendor llama_cpp|vllm|strata|openai_compatible|generic；context_window 1024~1048576；stream bool；extra_params 白名单对象。',
+    desc: 'base_url/model 必填（有效配置层）；api_key_ref 为密钥引用 ID（明文密钥永不进配置）；temperature 0~2；max_tokens 1~32768；enable_thinking bool；reasoning_effort none|low|medium|high；vendor llama_cpp|vllm|strata|openai_compatible|generic；context_window 1024~1048576；stream bool；extra_params 白名单对象；vision 视觉能力声明（见下方 vision 字段说明，未声明=不支持图片输入）。',
     example: '"provider": { "base_url": "http://mock-llm:8090/v1", "model": "mock-small", "api_key_ref": "sec-xxx", "temperature": 0.2 }',
+  },
+  {
+    key: 'provider.vision',
+    label: '视觉能力声明（图片输入）',
+    desc: '可选对象，决定入站图片如何处理：enabled bool（默认 false=不支持图片输入，附件仅落盘、回复如实说明未解析）；max_images 1~10（默认 4）；max_bytes 1024~20971520（默认 10485760=10MiB，单张大小上限）；provider 绑定下方 providers 里的具名视觉 provider（1~128 字符），或 base_url+model 内联视觉端点（二者只能二选一，运行期 fail-closed）；api_key_ref 密钥引用（≤128，非明文）。三模式：disabled=不支持图片输入；native=主模型原生多模态（image_url + data:base64）；delegated=双 provider，看图走视觉模型、对话走主模型。',
+    example: '"vision": { "enabled": true, "max_images": 4, "max_bytes": 10485760, "provider": "vl" }',
   },
   {
     key: 'profile',
@@ -390,6 +434,12 @@ export const CONFIG_BODY_GUIDE: ConfigBodyKeyDoc[] = [
     label: '通道（无需手填）',
     desc: '数组（≤16 项）。生效配置中的 channels 由后端按 Runtime 归属自动下发（资源表覆盖/剔除模板内容）——在「通道管理」登记并绑定 Runtime 即可，模板里手填不会生效。',
     example: '（自动下发，无需手填）',
+  },
+  {
+    key: 'providers',
+    label: '具名 Provider 列表（双模型组合）',
+    desc: '可选数组（≤8 项），「主模型 + 视觉模型」双 provider 组合的绑定目标。每项必填 name（1~128）/base_url/model（1~200）；可选 label（≤128）/vendor（llama_cpp|vllm|strata|openai_compatible|generic）/api_key_ref（≤128，密钥引用，明文密钥永不进配置体）。provider.vision.provider 按 name 绑定这里的视觉 provider：看图走视觉模型，对话走主模型；绑定缺失时运行期 fail-closed 按不支持图片处理并给出原因。',
+    example: '"providers": [{ "name": "vl", "label": "视觉模型", "base_url": "http://vl:8001/v1", "model": "qwen-vl-max", "api_key_ref": "sec-xxx" }]',
   },
 ]
 

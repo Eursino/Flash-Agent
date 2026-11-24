@@ -333,6 +333,24 @@ async function remove(row: ProviderPreset): Promise<void> {
       <el-button @click="search">搜索</el-button>
     </div>
 
+    <el-alert
+      type="info"
+      :closable="false"
+      style="margin-bottom: 12px"
+      data-test="provider-vision-note"
+    >
+      <template #title>
+        视觉能力（图片输入）不是预设字段：在 Runtime 生效配置的 provider.vision 声明（是否支持图片 / 单条消息最大图片数 / 单张大小上限），
+        并可用顶层 providers 组合「主模型 + 视觉模型」（看图走视觉模型，对话走主模型）。
+      </template>
+      <div>
+        纯文本模型（如 deepseek）未声明 vision 时，通道会如实提示「该模型不支持图片输入」，图片仅保存至工作区、不会被解析。
+        <router-link to="/config-publish">
+          <el-button size="small" type="primary" link>去配置发布中心编辑 vision</el-button>
+        </router-link>
+      </div>
+    </el-alert>
+
     <PageState
       :loading="list.loading.value"
       :error="list.error.value"
@@ -392,6 +410,12 @@ async function remove(row: ProviderPreset): Promise<void> {
 
     <!-- 新建 / 编辑 -->
     <el-dialog v-model="dialogVisible" :title="editing ? '编辑 Provider' : '新建 Provider'" width="640px" destroy-on-close>
+      <el-alert
+        type="info"
+        :closable="false"
+        style="margin-bottom: 12px"
+        title="预设不含视觉能力字段：图片输入支持在 Runtime 生效配置 provider.vision 声明（配置发布中心编辑）；未声明的纯文本模型将如实提示不支持图片输入。"
+      />
       <el-form label-width="130px">
         <el-form-item label="名称" required :error="formErrors.name">
           <el-input v-model="form.name" placeholder="例如 qwen-flash-prod" maxlength="100" />
