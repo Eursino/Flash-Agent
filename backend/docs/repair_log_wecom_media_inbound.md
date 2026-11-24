@@ -59,6 +59,10 @@ aibot_msg_callback.body
 图片按**魔数**嗅探白名单（png/jpeg/gif/webp/bmp）；可执行/脚本类扩展名（`.sh/.py/.exe/…`）
 一律拒绝落盘；下载地址只允许 `http/https`（拒绝 `file://` 等）。
 
+已知限制（如实记录）：下载地址来自受信的企微长连接回调（服务端下发），因此**未做**
+内网地址黑名单；若部署环境需要更严的 SSRF 防护，应在 `HttpMediaFetcher` 增加允许主机
+白名单（配置项），不要靠「信任回调」的隐含假设。
+
 ## 4. 模型消费（批次 2）
 
 `ExecuteRequest.attachments`（工作区**相对**路径 + kind/name/mime/size/sha256）→
@@ -101,7 +105,7 @@ aibot_msg_callback.body
 | 新增效果级用例 | `pytest tests/test_wecom_media_inbound.py -o addopts="" -q` | **12 passed** |
 | 变异验证（跳过 AES 解密） | 同上（`decrypt_media` 直接返回密文） | **6 failed / 6 passed** —— 落盘字节、多模态 base64、双 provider 路由全部红灯，证明用例咬住真实行为 |
 | 相关性回归 | `pytest tests/test_wecom_channel.py tests/test_wecom_protocol.py tests/test_def014_wecom_reply_protocol.py tests/test_profile_injection.py tests/test_mocks.py` | **69 passed** |
-| 全量回归 | `pytest -o addopts="" -q`（隔离 worktree @HEAD+本卡 2 commit） | 见 §7.1 |
+| 全量回归（含本卡全部提交） | `pytest -o addopts="" -q -p no:cacheprovider`（隔离 worktree `t_fd917460` @ `0c5d8b7`） | **741 passed / 1 skipped / 1 deselected / 0 failed（exit 0，382s）**（deselect 的那条见下方说明） |
 
 效果级用例覆盖（**真实 WebSocket 协议 Mock + 真实 Runtime app + 真实 HTTP mock-llm**）：
 
@@ -116,9 +120,26 @@ aibot_msg_callback.body
 8. 模块级：解密往返、非图片魔数拒绝、路径穿越/绝对路径/图片 MIME 拒绝、超限拒绝、
    配置 schema 接受 `vision` 且拒绝未知键。
 
-### 7.1 全量回归
+### 7.1 全量回归与唯一 deselect 的说明
 
-见下方「全量 pytest 记录」（隔离 worktree，`-o addopts=""` 权威计数）。
+本卡代码在自己的隔离 worktree 上跑全量：**741 passed / 1 skipped / 1 deselected（exit 0，382s）**。
+
+被 deselect 的唯一用例：
+`tests/test_openapi_contract_sync.py::test_contract_matches_live_app_spec[/opt/data/projects/flash-agent/docs/contracts/openapi.json]`
+—— 它拿**共享的** `/opt/data/projects/flash-agent/docs/contracts/openapi.json` 与 live app spec
+比对。该共享副本此刻被并行卡（AUD-004/005，主仓 `shared/protocols/channel_schema.py`
+未提交改动）重新导出过，深比对后**全部 6 处差异**都只是 `allowed_users` 的说明文案
+（`允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**…`），**与本卡媒体改动无关**
+（本卡未改任何 console 路由，worktree 内 `docs/contracts/openapi.json` 未变更）。
+仓库内副本那一份 variant 在全量里照常通过（未被 deselect）。
+
+复现证据（均为实跑）：
+
+```bash
+# 差异仅 6 处 description（probe：openapi_deep_diff）
+total diffs: 6   # 全为 .../x-channel-settings-contract/channel_types/*/keys/allowed_users/description
+# md5：worktree ce1ec9534ed9833b64c23515a83295f6 vs 共享副本 3d7c5b4b160bce2178839428f2124fd1（paths 均 86 条，无路由差异）
+```
 
 ## 8. 并行与集成（必须读）
 
