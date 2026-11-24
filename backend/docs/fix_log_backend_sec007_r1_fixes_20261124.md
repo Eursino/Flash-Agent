@@ -146,8 +146,8 @@ MINOR-2（幂等 Key 重试被闸门前置拦截，涉及 AT-009 契约）、INF
 | 证据 | 内容 |
 |---|---|
 | `docs/evidence/sec007/r1_sec007_targeted.log` | `tests/test_sec007_confirmation_gate.py` **24 passed**（原 19 + 本卡新增 5） |
-| `docs/evidence/sec007/r1_full_pytest_tail.log` | 全量 `tests=949 / 23 failed / 925 passed / 1 skipped`（尾部摘要 + junit 统计） |
-| `docs/evidence/sec007/r1_attribution.md` | 23 条红灯逐族归因：隔离树（HEAD + 并行卡改动、**无**本卡 console/ 改动）同样失败 |
+| `docs/evidence/sec007/r1_full_pytest_tail.log` | 全量 `tests=964 / 15 failed / 948 passed / 1 skipped`（尾部摘要 + junit 统计；入库后终态采集） |
+| `docs/evidence/sec007/r1_attribution.md` | 红灯逐族归因：隔离树（HEAD + 并行卡改动、**无**本卡 console/ 改动）同样失败；含两次采集对比与提交归属说明 |
 | `docs/evidence/sec007/r1_spec_diff.log` | 三条相关 operation 的 spec 与隔离树一致（本卡未改契约） |
 | 本卡范围内可能被改坏的用例 | `test_aud006_mcp_discovery` / `test_resources_api` / `test_secrets_api` / `test_sec005_*` / `test_governance_api` / `test_groups_canary` / `test_db_schema` / `test_console_api` → **79 passed** |
 
