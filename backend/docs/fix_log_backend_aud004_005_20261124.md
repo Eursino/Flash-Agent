@@ -119,8 +119,19 @@ FAILED tests/test_wecom_channel.py::test_empty_whitelist_fails_closed_with_hones
 
 （文件均在 `docs/evidence/aud004_005/`；后两行的 deselect 命令都是
 `--deselect tests/test_bug_r3_001_provider_failure.py::test_end_to_end_provider_500_approval_failed_then_retry`。
-**验收口径取最后一行**：`551795a` 是本卡的处置提交（撤回断言 + 证据更正），该树相对 `1e4f48d`
-多出的提交是他卡的 SEC-007/RT-001（其新增用例全部通过）；本提交之后的 docs-only 提交不改变测试结果。）
+**验收口径取最后一行**：`551795a` 是本卡的处置提交（撤回断言 + 证据更正）。该树相对 `1e4f48d`
+多出的提交**只有他卡 SEC-007（`b6d7cf3`）**，多出的 19 条用例全部来自
+`tests/test_sec007_confirmation_gate.py`（全绿）。**RT-001（`8e522e0`，08:09）不在该树内**：
+它落在 `551795a`（08:07）之后，`git merge-base --is-ancestor 8e522e0 551795a` = NO。
+本卡的 0 failed 口径**只覆盖 `551795a`**，不随 main 后续推进而扩展：RT-001 落地后，tip `06cf0e8`
+上 `console/api/routes/fleet.py` 引用了当时尚未提交的 `RuntimeFilterOptionsOut`
+（`06cf0e8:console/api/schemas.py` 里没有该类），实测 `--collect-only` 为
+`884 tests collected, 3 errors`（`tests/test_def006_004_test_terminal.py`、
+`tests/test_def006r_rollback_operation.py`、`tests/test_info06_noop_rollback.py` 三个模块 collection error），
+那时任何人跑全量都拿不到数字 —— 这属 RT-001 他卡范围（后由 CM-003 `5c079ee` 提交
+`console/api/schemas.py` 解除，该树 `--collect-only` = 900 collected / 0 error）。
+因此**不能**用「本提交之后的 docs-only 提交不改变测试结果」把本卡的 0 failed 类推到 tip；
+tip 上若另有红点，归对应卡，不属本卡口径。）
 
 结论：
 
