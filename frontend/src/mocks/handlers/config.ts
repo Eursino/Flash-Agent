@@ -23,6 +23,7 @@ import type {
   ConfigReconcile,
   ConfigRollbackRequest,
   ConfigRollbackResult,
+  ConfigTemplate,
   ConfigVersion,
   CreateConfigVersionRequest,
   EffectiveConfig,
@@ -74,31 +75,83 @@ function deepMerge(target: Record<string, unknown>, src: unknown): Record<string
   return target
 }
 
+// --- MAJOR-2 策略层优先级镜像（后端单源，逐语义对齐 config_service.py） -----------------
+
+/** POLICY_TEMPLATE_NAME（shared/protocols/runner_policy.py）：策略模板身份 = 常量名 + runtime 作用域 */
+const POLICY_TEMPLATE_NAME = 'runner-policy'
+/** POLICY_LAYER_PRECEDENCE（shared/protocols/config_merge.py）：策略层显式优先级，永远最后合并 */
+const POLICY_LAYER_PRECEDENCE = 10
+
+/** is_policy_template：判定依据是模板身份（常量名 + 唯一作用域），不猜名字字典序 */
+function isPolicyTemplate(tpl: ConfigTemplate): boolean {
+  return tpl.scope_type === 'runtime' && tpl.name === POLICY_TEMPLATE_NAME
+}
+
+/** template_layer_precedence：策略层 = 10，其它模板一律 0（保持既有顺序语义） */
+function templateLayerPrecedence(tpl: ConfigTemplate): number {
+  return isPolicyTemplate(tpl) ? POLICY_LAYER_PRECEDENCE : 0
+}
+
+/** _layer_body：策略模板只对 runner 段有权威；其余段继续继承 global/group。
+ * 解析期再裁一次，覆盖「修复前已发布版本把整份生效配置固化成 runtime 层」的存量数据。 */
+function layerBodyOf(tpl: ConfigTemplate, version: ConfigVersion): ConfigBody {
+  if (!isPolicyTemplate(tpl)) return version.body
+  const runner = (version.body as Record<string, unknown>).runner
+  return (typeof runner === 'object' && runner !== null && !Array.isArray(runner)
+    ? { runner }
+    : {}) as ConfigBody
+}
+
+/** Python str 码点序比较（排序键 name/id 用；localeCompare 会引入 locale 差异） */
+function cmpStr(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
 /** 三级继承有效配置：global → group → runtime override，返回 body + layers（EffectiveConfigOut）。
  * channels 段不在此处理：由 effective handler 用 channelsSectionForRuntime 按归属覆盖/剔除
- * （镜像 effective_config_detail，与 DEF-008 同源）。 */
+ * （镜像 effective_config_detail，与 DEF-008 同源）。
+ *
+ * MAJOR-2（t_00ba0de4）：镜像后端 runtime_scope_templates + template_layer_precedence +
+ * _layer_body（console/services/config_service.py）——
+ *  1. 同作用域收集**全部**模板（旧实现 find 只取第一份，第二份 runtime 模板静默丢失）；
+ *  2. 每桶按 (precedence, name, id) 排序：策略模板 runner-policy 带显式优先级
+ *     POLICY_LAYER_PRECEDENCE=10 永远最后合并 → 已发布策略必然生效（不再被字典序巧合覆盖）；
+ *  3. 策略层只对 runner 段有权威（_layer_body 裁剪），provider/tools/mcp/profile 继续继承低层；
+ *  4. 无已发布版本的模板不产生层（镜像 runtime_layers 的 continue）。 */
 export function buildEffective(runtimeId: string): { body: Record<string, unknown>; layers: ConfigLayer[] } {
   const rt = runtimes.find((r) => r.id === runtimeId)
   if (!rt) return { body: {}, layers: [] }
   const layers: ConfigLayer[] = []
   const body: Record<string, unknown> = {}
   const layerBodies: Array<{ body?: ConfigBody | null }> = []
-  const pushLayer = (scopeType: ConfigLayer['scope_type'], scopeId: string, name: string, tplId?: string) => {
-    const version = tplId ? latestPublished(tplId) : undefined
-    layers.push({ scope_type: scopeType, scope_id: scopeId, name, version_id: version?.id ?? null, version_no: version?.version_no ?? null })
-    if (version) {
-      deepMerge(body, version.body)
-      layerBodies.push({ body: version.body })
+  const pushTemplate = (scopeType: ConfigLayer['scope_type'], scopeId: string, tpl: ConfigTemplate) => {
+    const version = latestPublished(tpl.id)
+    if (!version) return
+    layers.push({ scope_type: scopeType, scope_id: scopeId, name: tpl.name, version_id: version.id, version_no: version.version_no })
+    const layerBody = layerBodyOf(tpl, version)
+    deepMerge(body, layerBody)
+    layerBodies.push({ body: layerBody })
+  }
+  // 桶内排序镜像 buckets[key].sort(key=(template_layer_precedence, name, id))；
+  // 字符串比较用码点序（Python str 比较），不用 localeCompare。
+  const byLayerOrder = (list: ConfigTemplate[]): ConfigTemplate[] =>
+    [...list].sort(
+      (a, b) =>
+        templateLayerPrecedence(a) - templateLayerPrecedence(b) ||
+        cmpStr(a.name, b.name) ||
+        cmpStr(a.id, b.id),
+    )
+  for (const tpl of byLayerOrder(configTemplates.filter((t) => t.scope_type === 'global'))) {
+    pushTemplate('global', tpl.scope_id, tpl)
+  }
+  for (const gid of rt.group_ids ?? []) {
+    for (const tpl of byLayerOrder(configTemplates.filter((t) => t.scope_type === 'runtime_group' && t.scope_id === gid))) {
+      pushTemplate('runtime_group', gid, tpl)
     }
   }
-  const globalTpl = configTemplates.find((t) => t.scope_type === 'global')
-  if (globalTpl) pushLayer('global', globalTpl.scope_id, globalTpl.name, globalTpl.id)
-  for (const gid of rt.group_ids ?? []) {
-    const tpl = configTemplates.find((t) => t.scope_type === 'runtime_group' && t.scope_id === gid)
-    if (tpl) pushLayer('runtime_group', gid, tpl.name, tpl.id)
+  for (const tpl of byLayerOrder(configTemplates.filter((t) => t.scope_type === 'runtime' && t.scope_id === runtimeId))) {
+    pushTemplate('runtime', runtimeId, tpl)
   }
-  const overrideTpl = configTemplates.find((t) => t.scope_type === 'runtime' && t.scope_id === runtimeId)
-  if (overrideTpl) pushLayer('runtime', runtimeId, overrideTpl.name, overrideTpl.id)
   // t_e8b3677c：profile 整段生效（不做深合并，避免低层 id + 高层 documents 错位）；
   // 取最高含 profile 层的整段，没有则显式剔除（镜像 _highest_layer_profile）
   const profile = effectiveProfileFromLayers(layerBodies)

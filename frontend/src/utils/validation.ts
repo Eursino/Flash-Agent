@@ -462,7 +462,8 @@ const CHANNEL_NAME_MAX = 128
 /**
  * Channel 表单校验：名称 + settings 逐键走后端同款归一化
  * （channelContract.normalizeChannelSettings），错误按键回填表单。
- * 语义以后端为准：白名单空=不限制；未知键/超范围在提交前即拦截。
+ * 语义以后端为准：allowed_users 空=未配置（fail-closed，运行期拒绝全部入站）、
+ * allowed_groups 空=不限制群；写端仍接受显式空列表（M-1）。未知键/超范围在提交前即拦截。
  * bot_id 必填为 wecom 的 UI 级要求（长连接身份），后端允许空。
  *
  * MAJOR-02：传入 runtimeScope 时同步校验归属（resolveChannelRuntimeScope），

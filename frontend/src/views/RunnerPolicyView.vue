@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * UI-12 Runner 策略（M-09 已启用，2026-11-24）：接真实 /runner-policy API 族。
- * - 生效策略 + 全局默认 + 逐字段来源（三级继承可视化：内置默认 → 公司默认 → 分组模板 → Runtime 覆盖）
+ * - 生效策略 + 全局默认 + 逐字段来源（三层覆盖可视化：公司默认 → 分组模板 → Runtime 覆盖，内置默认兜底）
  * - §6.4 五字段可编辑（mode/max_model_calls/max_tool_rounds/max_visible_tools/timeout_seconds），
  *   校验与后端同源（shared/protocols/runner_policy.py 镜像，见 utils/validation.ts）
  * - 保存草稿（PUT，部分更新；只提交 mode 时后端按 §4.2 预设补齐并回显）→ 发布（复用 validate+publish 管线）
@@ -33,7 +33,7 @@ const canEdit = auth.hasPermission('configs:write')
 const canPublish = auth.hasPermission('configs:publish')
 const canTest = auth.hasPermission('tests:write')
 
-/** 三级继承来源标签（与 RuntimeDetailView 配置 tab 同口径） */
+/** 策略来源标签（三层覆盖 + 内置兜底；与 RuntimeDetailView 配置 tab 同口径） */
 const SOURCE_LABEL: Record<string, string> = {
   builtin: '内置默认',
   global: '公司默认',
@@ -115,7 +115,13 @@ async function initForm(view: RunnerPolicy): Promise<void> {
     try {
       const page = await configApi.versions.list({ template_id: view.policy_template_id, page_size: 100 })
       const draft = page.items.find((v) => v.id === view.draft_version?.version_id)
-      if (draft?.body?.runner) base = pickFields(draft.body.runner, base)
+      if (draft?.body?.runner) {
+        base = pickFields(draft.body.runner, base)
+      } else if (!draft) {
+        // N-6（t_00ba0de4）：草稿版本落在前 100 个版本之外（或分页变化）时显式告警，
+        // 不再静默回落生效值——用户看到的表单值与实际提交基准（服务端草稿）可能不同。
+        ElMessage.warning('未能定位草稿版本内容（可能超出最近 100 个版本），表单暂以当前生效策略为基准（保存仍基于服务端草稿合并）')
+      }
     } catch {
       ElMessage.warning('草稿内容读取失败，表单暂以当前生效策略为基准（保存仍基于服务端草稿合并）')
     }
@@ -148,6 +154,7 @@ watch(selectedRuntimeId, (id) => {
   formReady.value = false
   testId.value = null
   testMeta.value = null
+  lastTestFormTimeout.value = null
   if (id) void loadPolicy()
 })
 
@@ -238,6 +245,9 @@ const testing = ref(false)
 const testPrompt = ref('请回复 pong')
 const testId = ref<string | null>(null)
 const testMeta = ref<RunnerPolicyTestResult | null>(null)
+// N-1（t_00ba0de4）：快照「提交试跑时」的超时值。夹取横幅与提交值比较，
+// 而非当前表单值——否则测试后用户再改超时，横幅会漂移甚至误报「已夹取」。
+const lastTestFormTimeout = ref<number | null>(null)
 const testWatch = useJobWatch<TestRun>(
   testId,
   (id) => testsApi.get(id),
@@ -246,13 +256,15 @@ const testWatch = useJobWatch<TestRun>(
 )
 const testRun = computed(() => testWatch.data.value)
 const testTimeoutClamped = computed(() =>
-  !!testMeta.value && !!form.value.timeout_seconds
-  && testMeta.value.timeout_seconds < (form.value.timeout_seconds ?? 0),
+  !!testMeta.value && lastTestFormTimeout.value != null
+  && testMeta.value.timeout_seconds < lastTestFormTimeout.value,
 )
 
 async function runTest(): Promise<void> {
   if (!selectedRuntimeId.value || !canTest || testing.value) return
   testing.value = true
+  // N-1：提交瞬间快照超时（夹取判定基准），此后表单改动不影响本次横幅
+  lastTestFormTimeout.value = form.value.timeout_seconds ?? null
   try {
     const res = await configApi.runner.test(
       {
@@ -290,7 +302,7 @@ onMounted(() => void loadRuntimes())
       <div>
         <h2 class="fa-page-title">Runner 策略</h2>
         <p class="fa-page-desc">
-          三级继承：内置默认 → 公司默认 → 分组模板 → Runtime 覆盖（CFG-002/004）。
+          三层覆盖（公司默认 → 分组模板 → Runtime 覆盖）+ 内置默认兜底（CFG-002/004）。
           direct 模式 max_tool_rounds 必须为 0；max_model_calls 范围 1~20（组织上限）；策略超时 1~600 秒。
         </p>
       </div>
@@ -326,7 +338,7 @@ onMounted(() => void loadRuntimes())
             <el-card class="fa-card">
               <template #header>
                 <div style="display: flex; justify-content: space-between; align-items: center">
-                  <span>生效策略（三级继承）</span>
+                  <span>生效策略（三层覆盖 + 内置兜底）</span>
                   <span>
                     <el-tag v-if="policy.draft_version" size="small" :type="configVersionDisplay(policy.draft_version.status).tag" style="margin-right: 6px">
                       草稿 v{{ policy.draft_version.version_no }} · {{ configVersionDisplay(policy.draft_version.status).label }}
@@ -454,14 +466,18 @@ onMounted(() => void loadRuntimes())
                 :loading="publishing"
                 data-testid="runner-publish"
                 @click="publishDraft"
-              >发布草稿</el-button>
+              >
+发布草稿
+</el-button>
               <el-button
                 v-if="canTest"
                 :loading="testing"
                 :disabled="!formReady"
                 data-testid="runner-test"
                 @click="runTest"
-              >隔离测试（候选策略）</el-button>
+              >
+隔离测试（候选策略）
+</el-button>
               <span v-if="!canEdit" class="fa-muted">当前角色无 configs:write 权限，表单只读</span>
             </el-form-item>
             <el-form-item v-if="canTest" label="测试提示词">

@@ -368,7 +368,7 @@ describe('validateChannelForm（DEF-009：settings 逐键镜像后端契约）',
   it('合法配置无错误', () => {
     expect(validateChannelForm('wecom-ops', channelSettings())).toEqual({})
   })
-  it('空白名单 = 不限制（后端语义，非 fail-closed）', () => {
+  it('空白名单写端接受（运行期 allowed_users 空=fail-closed 拒绝全部入站；allowed_groups 空=不限制群）', () => {
     expect(validateChannelForm('c', channelSettings({ allowed_users: [], allowed_groups: [] }))).toEqual({})
   })
   it('白名单条目为任意非空 ≤128 字符串（无身份格式限制）', () => {

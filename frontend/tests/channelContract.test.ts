@@ -1,12 +1,14 @@
 /**
  * DEF-009 契约漂移护栏：前端镜像必须与后端权威契约逐键一致。
  *
- * 权威来源：docs/contracts/openapi.json
+ * 权威来源（N-7，t_00ba0de4）：FE 仓库内契约快照 tests/contract-snapshot/openapi.json
  *   paths['/api/v1/channels/settings-schema'].get['x-channel-settings-contract']
  * （≡ backend shared/protocols/channel_schema.py ≡ GET /channels/settings-schema）。
  *
- * 后端契约变更（键名/类型/默认值/范围）会让本文件失败，
- * 强制前端同步更新 channelContract.ts —— 防止 DEF-009 类漂移再犯。
+ * 快照逐字节复制自 monorepo docs/contracts/openapi.json（md5 d41cbdc5…），纳入 FE 仓库
+ * 版本管理，避免护栏依赖仓库外可变路径（其它卡改动 monorepo 即翻转本护栏）。
+ * 后端契约变更时，由契约同步流程**一并刷新快照 + channelContract.ts 镜像**，
+ * 本护栏继续强制「镜像 ≡ 契约快照」逐键一致 —— 防止 DEF-009 类漂移再犯。
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -15,13 +17,15 @@ import {
   CHANNEL_SETTINGS_CONTRACT,
   CHANNEL_TYPES,
   ChannelSettingError,
+  channelCreationDefaults,
   channelDefaults,
   channelSettingsSchemaPayload,
   MAX_CHANNELS,
   normalizeChannelSettings,
+  WECOM_OFFICIAL_LONG_CONNECTION_URL,
 } from '@/utils/channelContract'
 
-const OPENAPI_PATH = fileURLToPath(new URL('../../../docs/contracts/openapi.json', import.meta.url))
+const OPENAPI_PATH = fileURLToPath(new URL('./contract-snapshot/openapi.json', import.meta.url))
 const openapi = JSON.parse(readFileSync(OPENAPI_PATH, 'utf8')) as Record<string, any>
 const contract = openapi.paths['/api/v1/channels/settings-schema'].get['x-channel-settings-contract']
 
@@ -59,15 +63,36 @@ describe('channelContract ≡ OpenAPI x-channel-settings-contract（逐键漂移
   })
 })
 
+describe('B-1（t_00ba0de4）创建期默认层 channelCreationDefaults（新建表单预填）', () => {
+  it('新建 wecom：长连接网关预填官方值（非空、可编辑），≡ OpenAPI creation_defaults', () => {
+    const defaults = channelCreationDefaults('wecom')
+    expect(defaults.long_connection_url).toBe(WECOM_OFFICIAL_LONG_CONNECTION_URL)
+    expect(defaults.long_connection_url).toBe('wss://openws.work.weixin.qq.com')
+    expect(String(defaults.long_connection_url).length).toBeGreaterThan(0)
+    // 与权威契约 creation_defaults 逐键一致（护栏）
+    expect(defaults).toEqual(contract.channel_types.wecom.creation_defaults)
+  })
+  it('创建期默认层 ≠ 运行期默认层：wecom 运行期 long_connection_url 仍为空（留空=不做长连接）', () => {
+    expect(channelDefaults('wecom').long_connection_url).toBe('')
+    expect(channelCreationDefaults('wecom').long_connection_url).not.toBe('')
+  })
+  it('每个类型创建期默认层与契约一致；未声明 creation_default 的键回落运行期 default', () => {
+    for (const t of CHANNEL_TYPES) {
+      expect(channelCreationDefaults(t), `${t} creation_defaults`).toEqual(contract.channel_types[t].creation_defaults)
+    }
+  })
+})
+
 /**
  * MINOR-04 漂移护栏：MAX_CHANNELS 不再只断言字面量 16，而是从后端单源
  * shared/protocols/config_schema.py 派生比对（channels.maxItems ≡ MAX_CHANNELS）。
- * openapi.json 未内联生效配置 channels.maxItems，故直接读后端常量文件
- * （与上方 openapi.json 护栏同为 monorepo 相对路径约定）。
- * 后端调高/调低上限时本用例失败，强制前端同步 channelContract.ts。
+ * openapi.json 未内联生效配置 channels.maxItems，故直接读后端常量文件。
+ * N-7（t_00ba0de4）：改读 FE 仓库内快照 tests/contract-snapshot/config_schema.py
+ * （逐字节复制自后端单源，md5 a533c95d…），与上方 openapi 快照同口径，
+ * 不再依赖仓库外可变路径。后端调高/调低上限时由契约同步流程刷新快照，本用例强制前端同步。
  */
 const CONFIG_SCHEMA_PATH = fileURLToPath(
-  new URL('../../../backend/flash-agent-backend/shared/protocols/config_schema.py', import.meta.url),
+  new URL('./contract-snapshot/config_schema.py', import.meta.url),
 )
 
 describe('MAX_CHANNELS ≡ 后端 config_schema.MAX_CHANNELS（MINOR-04 同源漂移护栏）', () => {
@@ -127,7 +152,7 @@ describe('normalizeChannelSettings（镜像后端写入端语义）', () => {
     expect(() => normalizeChannelSettings('wecom', { dedupe_ttl_seconds: 29 }))
       .toThrowError('dedupe_ttl_seconds 超过范围')
   })
-  it('白名单：空=不限制；条目不 trim、任意非空 ≤128 字符串', () => {
+  it('白名单：写端接受显式空列表（运行期空=fail-closed 拒绝全部入站）；条目不 trim、任意非空 ≤128 字符串', () => {
     expect(normalizeChannelSettings('wecom', { allowed_users: [] })).toEqual({ allowed_users: [] })
     expect(normalizeChannelSettings('wecom', { allowed_users: [' 张三 ', '*'] })).toEqual({ allowed_users: [' 张三 ', '*'] })
     expect(() => normalizeChannelSettings('wecom', { allowed_users: [''] })).toThrowError('allowed_users 含非法条目')

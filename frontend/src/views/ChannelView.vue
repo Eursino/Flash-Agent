@@ -6,7 +6,10 @@
  * allowed_users/allowed_groups 白名单 + require_mention/max_segment_chars 等。
  * 旧键 allow_from/mention_required/session_isolation/max_message_length/
  * retry_max/corp_id 后端不认（400 INVALID_CHANNEL_SETTING），已全部移除。
- * 白名单语义以后端为准：空 = 不限制（非 fail-closed）。
+ * 白名单语义以后端契约为准：allowed_users 空 = 未配置（fail-closed，拒绝全部入站，
+ * 回复「通道未配置允许用户，请联系管理员」）；allowed_groups 空 = 不限制群（M-1）。
+ * 创建表单消费 creation_defaults 创建期默认层（B-1）：企微长连接地址预填官方网关
+ * wss://openws.work.weixin.qq.com（可编辑）；运行期默认层 channelDefaults 仅用于编辑回填。
  * 连接状态由 secret_configured 推导（B-09：后端无 connection_status 字段）。
  * 列表查询仅 page/page_size（后端 GET /channels 无 keyword 参数，勿私加）。
  *
@@ -28,6 +31,7 @@ import { num, str, strArr, validateChannelForm } from '@/utils/validation'
 import {
   CHANNEL_SETTINGS_CONTRACT,
   CHANNEL_TYPES,
+  channelCreationDefaults,
   channelDefaults,
   MAX_CHANNELS,
   type ChannelType,
@@ -57,7 +61,7 @@ const form = reactive({
 /** 编辑态原归属：PATCH 仅在归属变化时提交 runtime_id（未变化不触发后端重解析） */
 const originalRuntimeId = ref<string | null>(null)
 // settings 独立 ref（含索引签名的契约 dict）：模板 v-model 直接 settings.<key>
-const settings = ref<ChannelSettings>(channelDefaults('wecom') as ChannelSettings)
+const settings = ref<ChannelSettings>(channelCreationDefaults('wecom') as ChannelSettings)
 // 白名单文本域独立 ref（vue-tsc 3.3.14：reactive 属性 + textarea + v-if 组合会误报 .value）
 const allowedUsersText = ref('')
 const allowedGroupsText = ref('')
@@ -143,10 +147,10 @@ function buildSettings(): ChannelSettings {
   return out
 }
 
-/** 切换类型：重建为该类型契约默认值，保留共有键的已填值 */
+/** 切换类型：重建为该类型创建期默认值（creation_defaults，B-1），保留共有键的已填值 */
 function onTypeChange(t: ChannelType): void {
   const prev = settings.value
-  const next = channelDefaults(t)
+  const next = channelCreationDefaults(t)
   for (const k of ['allowed_users', 'require_mention', 'ack_message', 'max_segment_chars']) {
     if (k in next && prev[k] !== undefined) next[k] = prev[k]
   }
@@ -163,7 +167,8 @@ function openCreate(): void {
   form.secret_ref_id = ''
   form.runtime_id = ''
   originalRuntimeId.value = null
-  settings.value = channelDefaults('wecom') as ChannelSettings
+  // B-1：新建消费创建期默认层（creation_defaults）——企微长连接地址预填官方网关，可编辑
+  settings.value = channelCreationDefaults('wecom') as ChannelSettings
   allowedUsersText.value = ''
   allowedGroupsText.value = ''
   formErrors.value = {}
@@ -271,7 +276,8 @@ function channelTypeTag(t: string): 'primary' | 'success' | 'warning' | 'info' {
   return 'info'
 }
 
-/** 白名单展示（用户 + 群；空 = 不限制，后端契约语义） */
+/** 白名单展示（用户 + 群）：allowed_users 空 = 未配置（fail-closed 拒绝全部入站）；
+ * allowed_groups 空 = 不限制群（后端契约语义，M-1）。 */
 function whitelistOf(row: Channel): { users: string[]; groups: string[] } {
   return {
     users: strArr(row.settings.allowed_users),
@@ -298,7 +304,7 @@ function openApprovals(row: Channel): void {
         <div class="fa-page-title">企微 Channel</div>
         <div class="fa-page-desc">
           长连接身份（Bot ID + SecretRef）+ 归属 Runtime + 用户/群白名单 + 消息策略；设置键与后端
-          settings-schema 契约逐键对齐（DEF-009）。白名单留空 = 不限制（后端语义）。
+          settings-schema 契约逐键对齐（DEF-009）。用户白名单留空 = 未配置（fail-closed）：拒绝全部入站；群白名单留空 = 不限制群。
           通道总数上限 {{ MAX_CHANNELS }}（MAJOR-03，与生效配置 channels.maxItems 同源）。
         </div>
       </div>
@@ -351,7 +357,7 @@ function openApprovals(row: Channel): void {
         <el-table-column label="白名单" width="120">
           <template #default="{ row }">
             <el-tooltip
-              :content="`用户：${whitelistOf(row as Channel).users.join(', ') || '不限制'}；群：${whitelistOf(row as Channel).groups.join(', ') || '不限制'}`"
+              :content="`用户：${whitelistOf(row as Channel).users.join(', ') || '未配置（拒绝全部入站）'}；群：${whitelistOf(row as Channel).groups.join(', ') || '不限制'}`"
               placement="top"
             >
               <span>
@@ -451,7 +457,8 @@ function openApprovals(row: Channel): void {
           <div class="fa-muted">Runtime 侧读取 Bot Secret 的环境变量名（仅引用，不存明文）。</div>
         </el-form-item>
         <el-form-item v-if="hasKey('long_connection_url')" label="长连接地址" :error="formErrors.long_connection_url">
-          <el-input v-model="settings.long_connection_url" placeholder="ws://mock-wecom:8091/ws（留空=不做长连接，仅出站）" maxlength="500" class="fa-mono" />
+          <el-input v-model="settings.long_connection_url" placeholder="wss://openws.work.weixin.qq.com（默认官方网关）" maxlength="500" class="fa-mono" />
+          <div class="fa-muted">默认预填企业微信官方网关（可编辑）；清空 = 不走长连接（仅出站）。</div>
         </el-form-item>
         <el-form-item v-if="hasKey('outbound_url')" label="出站地址" :error="formErrors.outbound_url">
           <el-input v-model="settings.outbound_url" placeholder="http/https://host/path（留空走长连接内出站）" maxlength="500" class="fa-mono" />
@@ -466,7 +473,8 @@ function openApprovals(row: Channel): void {
             placeholder="每行一个用户 ID，如 zhang.san"
           />
           <div class="fa-muted">
-            每行一个 ID（≤128 字符，最多 500 项）；留空 = 不限制用户（后端契约语义），生产建议显式配置。
+            每行一个 ID（≤128 字符，最多 500 项）；留空 = 未配置（fail-closed）：拒绝全部入站，
+            回复「通道未配置允许用户，请联系管理员」。生产必须显式配置。
           </div>
         </el-form-item>
         <el-form-item v-if="hasKey('allowed_groups')" label="群白名单" :error="formErrors.allowed_groups">

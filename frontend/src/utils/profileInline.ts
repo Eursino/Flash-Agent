@@ -40,12 +40,20 @@ export const SKILL_FILE_NAME = 'SKILL.md'
 export const TRUNCATION_MARKER = '\n\n…[profile 超出 65536 字符上限，已截断]'
 export const UNKNOWN_VENDOR_LABEL = '未知供应商'
 
-/** 内联/预检失败（镜像 ApiError / ProfilePromptError → HTTP 状态码映射） */
-export interface ProfileInlineError {
+/** 内联/预检失败（镜像 ApiError / ProfilePromptError → HTTP 状态码映射）。
+ * N-4（t_00ba0de4）：Error 子类（与 ChannelSettingError 风格一致）——
+ * instanceof 可判定、保留调用栈；status/code/details 形状不变，消费端无感。 */
+export class ProfileInlineError extends Error {
   status: number
   code: string
-  message: string
   details?: Record<string, unknown>
+  constructor(status: number, code: string, message: string, details?: Record<string, unknown>) {
+    super(message)
+    this.name = 'ProfileInlineError'
+    this.status = status
+    this.code = code
+    this.details = details
+  }
 }
 
 export type Sha256Fn = (text: string) => Promise<string>
@@ -66,6 +74,21 @@ function pyStr(v: unknown): string {
 
 function isDict(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
+}
+
+/** N-3（t_00ba0de4）：Python len()/切片按**码点**计数；JS .length 是 UTF-16 码元
+ * （emoji 等增补平面字符算 2）。计数/截断统一走码点，与后端逐字对齐，
+ * 且截断绝不切开代理对（不产生 U+FFFD 乱码）。 */
+function codePointLength(s: string): number {
+  let n = 0
+  for (const _ch of s) n++
+  return n
+}
+
+/** Python s[:n] 的码点版镜像 */
+function sliceCodePoints(s: string, n: number): string {
+  if (n <= 0) return ''
+  return Array.from(s).slice(0, n).join('')
 }
 
 // ---------------------------------------------------------------------------
@@ -191,9 +214,10 @@ export function assembleDocuments(profile: unknown): string {
   return sections.join(SECTION_SEPARATOR)
 }
 
-/** prompt_char_count：文档段字符数（不含自述行），供 manifest 展示 */
+/** prompt_char_count：文档段字符数（不含自述行），供 manifest 展示。
+ * N-3：按码点计数（镜像 Python len()），emoji 算 1 而非 UTF-16 的 2。 */
 export function promptCharCount(profile: unknown): number {
-  return assembleDocuments(profile).length
+  return codePointLength(assembleDocuments(profile))
 }
 
 /**
@@ -216,21 +240,23 @@ export function buildSystemPrompt(
     baseUrl: pyStr(conf.base_url),
   })
   const prompt = [documentsText, identity].filter((p) => p).join(SECTION_SEPARATOR)
-  if (prompt.length <= maxChars) return prompt
+  // N-3：上限判定/报错计数/截断一律按码点（镜像 Python len() 与 s[:budget]）
+  const promptChars = codePointLength(prompt)
+  if (promptChars <= maxChars) return prompt
   if (!truncate) {
-    const err: ProfileInlineError = {
-      status: 400,
-      code: 'PROFILE_PROMPT_TOO_LONG',
-      message: `Profile 拼装后 ${prompt.length} 字符，超过 system_prompt 上限 ${maxChars}（请精简 SOUL/AGENTS/Skills 或拆分 profile）`,
-      details: { chars: prompt.length, limit: maxChars },
-    }
-    throw err
+    throw new ProfileInlineError(
+      400,
+      'PROFILE_PROMPT_TOO_LONG',
+      `Profile 拼装后 ${promptChars} 字符，超过 system_prompt 上限 ${maxChars}（请精简 SOUL/AGENTS/Skills 或拆分 profile）`,
+      { chars: promptChars, limit: maxChars },
+    )
   }
   // _truncate_prompt：自述行完整保留
-  if (!documentsText) return identity.slice(0, maxChars)
-  const budget = maxChars - identity.length - SECTION_SEPARATOR.length - TRUNCATION_MARKER.length
-  if (budget <= 0) return identity.slice(0, maxChars)
-  return `${documentsText.slice(0, budget)}${TRUNCATION_MARKER}${SECTION_SEPARATOR}${identity}`
+  if (!documentsText) return sliceCodePoints(identity, maxChars)
+  const budget =
+    maxChars - codePointLength(identity) - codePointLength(SECTION_SEPARATOR) - codePointLength(TRUNCATION_MARKER)
+  if (budget <= 0) return sliceCodePoints(identity, maxChars)
+  return `${sliceCodePoints(documentsText, budget)}${TRUNCATION_MARKER}${SECTION_SEPARATOR}${identity}`
 }
 
 // ---------------------------------------------------------------------------
@@ -291,7 +317,7 @@ async function resolveInline(
   const candidate = (body as Record<string, unknown>).profile
   if (candidate === null || candidate === undefined) return { body, inlined: null, error: null }
   if (!isDict(candidate)) {
-    return { body, inlined: null, error: { status: 400, code: 'PROFILE_REFERENCE_INVALID', message: 'body.profile 必须是对象' } }
+    return { body, inlined: null, error: new ProfileInlineError(400, 'PROFILE_REFERENCE_INVALID', 'body.profile 必须是对象') }
   }
   if (Object.keys(candidate).length === 0) return { body, inlined: null, error: null }
 
@@ -301,11 +327,11 @@ async function resolveInline(
     return {
       body,
       inlined: null,
-      error: {
-        status: 400,
-        code: 'PROFILE_INLINE_MANUAL',
-        message: 'body.profile 只能引用 profile_id / slug；内联内容由发布期按已发布制品生成，不接受手写 documents/manifest',
-      },
+      error: new ProfileInlineError(
+        400,
+        'PROFILE_INLINE_MANUAL',
+        'body.profile 只能引用 profile_id / slug；内联内容由发布期按已发布制品生成，不接受手写 documents/manifest',
+      ),
     }
   }
   const profile = pid
@@ -315,12 +341,12 @@ async function resolveInline(
     return {
       body,
       inlined: null,
-      error: {
-        status: 404,
-        code: 'PROFILE_NOT_FOUND',
-        message: '配置 body.profile 引用的 Profile 不存在',
-        details: { profile_id: pid || null, slug: slug || null },
-      },
+      error: new ProfileInlineError(
+        404,
+        'PROFILE_NOT_FOUND',
+        '配置 body.profile 引用的 Profile 不存在',
+        { profile_id: pid || null, slug: slug || null },
+      ),
     }
   }
 
@@ -329,24 +355,24 @@ async function resolveInline(
     return {
       body,
       inlined: null,
-      error: {
-        status: 400,
-        code: 'PROFILE_NO_PUBLISHED_ARTIFACT',
-        message: `Profile「${profile.name}」没有任何已发布的 SOUL/AGENTS/Skills，发布后不会生效于对话；请先在 Profile 编辑器发布制品`,
-        details: { profile_id: profile.id, slug: profile.slug },
-      },
+      error: new ProfileInlineError(
+        400,
+        'PROFILE_NO_PUBLISHED_ARTIFACT',
+        `Profile「${profile.name}」没有任何已发布的 SOUL/AGENTS/Skills，发布后不会生效于对话；请先在 Profile 编辑器发布制品`,
+        { profile_id: profile.id, slug: profile.slug },
+      ),
     }
   }
   if (artifacts.length > MAX_PROFILE_DOCUMENTS) {
     return {
       body,
       inlined: null,
-      error: {
-        status: 400,
-        code: 'PROFILE_TOO_MANY_DOCUMENTS',
-        message: `Profile 已发布制品 ${artifacts.length} 条超过上限 ${MAX_PROFILE_DOCUMENTS}`,
-        details: { profile_id: profile.id, count: artifacts.length },
-      },
+      error: new ProfileInlineError(
+        400,
+        'PROFILE_TOO_MANY_DOCUMENTS',
+        `Profile 已发布制品 ${artifacts.length} 条超过上限 ${MAX_PROFILE_DOCUMENTS}`,
+        { profile_id: profile.id, count: artifacts.length },
+      ),
     }
   }
 
@@ -360,12 +386,12 @@ async function resolveInline(
       return {
         body,
         inlined: null,
-        error: {
-          status: 409,
-          code: 'PROFILE_ARTIFACT_SHA_MISMATCH',
-          message: `制品 ${artifact.kind}:${artifact.path} v${artifact.version} 的 sha256 与内容不符，拒绝内联（请重新发布该制品）`,
-          details: { artifact_id: artifact.id, stored_sha256: artifact.sha256, computed_sha256: digest },
-        },
+        error: new ProfileInlineError(
+          409,
+          'PROFILE_ARTIFACT_SHA_MISMATCH',
+          `制品 ${artifact.kind}:${artifact.path} v${artifact.version} 的 sha256 与内容不符，拒绝内联（请重新发布该制品）`,
+          { artifact_id: artifact.id, stored_sha256: artifact.sha256, computed_sha256: digest },
+        ),
       }
     }
     const kind = (PROFILE_INLINE_KINDS as readonly string[]).includes(String(artifact.kind))
@@ -386,7 +412,7 @@ async function resolveInline(
     manifest,
     documents,
     assembled_sha256: await hash(documentsText),
-    prompt_chars: documentsText.length,
+    prompt_chars: codePointLength(documentsText),
     prompt_limit: PROFILE_PROMPT_MAX_CHARS,
   }
   // 发布校验期拒绝超长：用该版本自己的 provider 段算自述行，逐字拼一次（含自述行）
