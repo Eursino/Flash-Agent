@@ -25,7 +25,7 @@ from console.security.rbac import (
     resolve_runtime_scope_chain,
     visible_runtime_ids,
 )
-from console.services import backup_service, operation_service
+from console.services import backup_service, confirmation_service, operation_service
 from console.services.audit_service import record_audit
 from shared.protocols.roles import Permission
 
@@ -127,6 +127,8 @@ def create_operation(
     db: DbSession,
     principal: PrincipalDep,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    confirmation_id: str | None = Header(default=None, alias="X-Confirmation-Id"),
+    confirm_token: str | None = Header(default=None, alias="X-Confirm-Token"),
 ):
     principal.require(Permission.RUNTIMES_OPERATE)
     if not idempotency_key or not idempotency_key.strip():
@@ -140,6 +142,18 @@ def create_operation(
     )
 
     params = operation_service.normalize_operation_params(payload.operation_type, payload.params)
+
+    # SEC-007：容器重建（recreate）会重建容器并重新挂载卷，属不可逆高风险动作。
+    # 闸门放在参数校验之后（非法参数先出 400，不占用一次确认凭据）、建 Operation 之前。
+    confirmation = None
+    if payload.operation_type == "recreate":
+        confirmation = confirmation_service.enforce(
+            db, principal=principal, action="runtime.recreate", target_type="runtime",
+            target_id=runtime_id, intent={"params": params},
+            confirmation_id=confirmation_id, token=confirm_token,
+            request_id=request_id(request) or None,
+            ip_address=client_ip(request) or None,
+        )
 
     def prepare_params(current: dict) -> dict:
         """路由级副作用：升级前必须先完成一次在线备份并校验（C-04）。
@@ -189,12 +203,21 @@ def create_operation(
         response.status_code = 200
         return ok(request, _operation_dict(operation))
 
+    audit_after: dict = {"type": operation.operation_type, "runtime_id": runtime_id,
+                         "node_id": operation.node_id, "idempotency_key": key}
+    audit_detail: dict = {}
+    if confirmation is not None:
+        confirmation_service.consume(db, confirmation, principal=principal,
+                                     request_id=request_id(request) or None,
+                                     ip_address=client_ip(request) or None)
+        audit_after["confirmation"] = confirmation_service.audit_detail(confirmation)
+        audit_detail["confirmation"] = confirmation_service.audit_detail(confirmation)
+
     record_audit(
         db, action="operation.create", target_type="operation", target_id=operation.id,
         outcome="success", actor_id=principal.user_id,
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
-        after={"type": operation.operation_type, "runtime_id": runtime_id,
-               "node_id": operation.node_id, "idempotency_key": key},
+        after=audit_after, detail=audit_detail or None,
     )
     return ok(request, _operation_dict(operation))
 

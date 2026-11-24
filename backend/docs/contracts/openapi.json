@@ -2047,6 +2047,320 @@
         "title": "ConfigVersionPatch",
         "type": "object"
       },
+      "ConfirmationConfirm": {
+        "properties": {
+          "token": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          }
+        },
+        "title": "ConfirmationConfirm",
+        "type": "object"
+      },
+      "ConfirmationCreate": {
+        "description": "发起一次高风险操作确认。\n\n``intent`` 必须与随后执行接口的请求体**逐字段一致**：服务端只保存它的\nsha256，执行时重算比对，防止「确认 A 执行 B」的偷换。",
+        "properties": {
+          "action": {
+            "enum": [
+              "secret.rotate",
+              "secret.delete",
+              "secret.rekey",
+              "mcp.server.create",
+              "mcp.server.update",
+              "mcp.server.delete",
+              "runtime.recreate"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "intent": {
+            "additionalProperties": true,
+            "title": "Intent",
+            "type": "object"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Reason",
+            "type": "string"
+          },
+          "target_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Target Id",
+            "type": "string"
+          },
+          "target_type": {
+            "enum": [
+              "secret",
+              "mcp_server",
+              "runtime"
+            ],
+            "title": "Target Type",
+            "type": "string"
+          },
+          "ttl_seconds": {
+            "anyOf": [
+              {
+                "maximum": 3600.0,
+                "minimum": 30.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ttl Seconds"
+          }
+        },
+        "required": [
+          "action",
+          "target_type",
+          "target_id"
+        ],
+        "title": "ConfirmationCreate",
+        "type": "object"
+      },
+      "ConfirmationCreatedOut": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "confirm_method": {
+            "default": "",
+            "title": "Confirm Method",
+            "type": "string"
+          },
+          "confirm_token": {
+            "title": "Confirm Token",
+            "type": "string"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "confirmed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed By"
+          },
+          "consumed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consumed At"
+          },
+          "consumed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consumed By"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "intent_sha256": {
+            "title": "Intent Sha256",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "requested_at": {
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "target_id": {
+            "title": "Target Id",
+            "type": "string"
+          },
+          "target_type": {
+            "title": "Target Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "target_type",
+          "target_id",
+          "intent_sha256",
+          "status",
+          "requested_at",
+          "expires_at",
+          "confirm_token"
+        ],
+        "title": "ConfirmationCreatedOut",
+        "type": "object"
+      },
+      "ConfirmationOut": {
+        "description": "凭据的可回读视图：**不含 token**（token 只在创建响应出现一次）。",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "confirm_method": {
+            "default": "",
+            "title": "Confirm Method",
+            "type": "string"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "confirmed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed By"
+          },
+          "consumed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consumed At"
+          },
+          "consumed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consumed By"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "intent_sha256": {
+            "title": "Intent Sha256",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "requested_at": {
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "target_id": {
+            "title": "Target Id",
+            "type": "string"
+          },
+          "target_type": {
+            "title": "Target Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "target_type",
+          "target_id",
+          "intent_sha256",
+          "status",
+          "requested_at",
+          "expires_at"
+        ],
+        "title": "ConfirmationOut",
+        "type": "object"
+      },
       "DataEnvelope_ArtifactOut_": {
         "properties": {
           "data": {
@@ -2249,6 +2563,40 @@
           "request_id"
         ],
         "title": "DataEnvelope[ConfigVersionOut]",
+        "type": "object"
+      },
+      "DataEnvelope_ConfirmationCreatedOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ConfirmationCreatedOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[ConfirmationCreatedOut]",
+        "type": "object"
+      },
+      "DataEnvelope_ConfirmationOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ConfirmationOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[ConfirmationOut]",
         "type": "object"
       },
       "DataEnvelope_DeviceCredentialOut_": {
@@ -4267,6 +4615,42 @@
           "request_id"
         ],
         "title": "PageEnvelope[ConfigVersionOut]",
+        "type": "object"
+      },
+      "PageEnvelope_ConfirmationOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConfirmationOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "request_id"
+        ],
+        "title": "PageEnvelope[ConfirmationOut]",
         "type": "object"
       },
       "PageEnvelope_McpServerOut_": {
@@ -9078,6 +9462,229 @@
         ]
       }
     },
+    "/api/v1/confirmations": {
+      "get": {
+        "operationId": "list_confirmations_api_v1_confirmations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageEnvelope_ConfirmationOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "确认凭据列表（审批待办）",
+        "tags": [
+          "confirmations"
+        ]
+      },
+      "post": {
+        "operationId": "create_confirmation_api_v1_confirmations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmationCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_ConfirmationCreatedOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "发起高风险操作确认（返回一次性 confirm_token）",
+        "tags": [
+          "confirmations"
+        ]
+      }
+    },
+    "/api/v1/confirmations/{confirmation_id}": {
+      "get": {
+        "operationId": "get_confirmation_api_v1_confirmations__confirmation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "confirmation_id",
+            "required": true,
+            "schema": {
+              "title": "Confirmation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_ConfirmationOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "确认凭据状态",
+        "tags": [
+          "confirmations"
+        ]
+      }
+    },
+    "/api/v1/confirmations/{confirmation_id}/confirm": {
+      "post": {
+        "operationId": "confirm_confirmation_api_v1_confirmations__confirmation_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "confirmation_id",
+            "required": true,
+            "schema": {
+              "title": "Confirmation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmationConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_ConfirmationOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "确认凭据（本人 token 二次确认 / 另一位管理员审批）",
+        "tags": [
+          "confirmations"
+        ]
+      }
+    },
     "/api/v1/devices/rotate": {
       "post": {
         "operationId": "rotate_device_api_v1_devices_rotate_post",
@@ -9320,6 +9927,40 @@
       },
       "post": {
         "operationId": "create_mcp_server_api_v1_mcp_servers_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Confirmation-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirmation-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirm-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirm-Token"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -9352,7 +9993,7 @@
             "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
-        "summary": "创建 MCP Server",
+        "summary": "创建 MCP Server（privileged 需二次确认凭据）",
         "tags": [
           "resources"
         ]
@@ -9369,6 +10010,38 @@
             "schema": {
               "title": "Server Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirmation-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirmation-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirm-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirm-Token"
             }
           }
         ],
@@ -9387,7 +10060,7 @@
             "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
-        "summary": "删除 MCP Server",
+        "summary": "删除 MCP Server（high-risk 需二次确认凭据）",
         "tags": [
           "resources"
         ]
@@ -9443,6 +10116,38 @@
               "title": "Server Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirmation-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirmation-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirm-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirm-Token"
+            }
           }
         ],
         "requestBody": {
@@ -9477,7 +10182,7 @@
             "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
-        "summary": "更新 MCP Server（含工具白名单）",
+        "summary": "更新 MCP Server（高风险变更需二次确认凭据）",
         "tags": [
           "resources"
         ]
@@ -12049,6 +12754,38 @@
               ],
               "title": "Idempotency-Key"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirmation-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirmation-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirm-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirm-Token"
+            }
           }
         ],
         "requestBody": {
@@ -12769,6 +13506,38 @@
               "title": "Secret Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirmation-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirmation-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirm-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirm-Token"
+            }
           }
         ],
         "responses": {
@@ -12786,7 +13555,7 @@
             "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
-        "summary": "删除密钥（需先解绑）",
+        "summary": "删除密钥（需先解绑；SEC-007：需二次确认凭据）",
         "tags": [
           "secrets"
         ]
@@ -12846,6 +13615,38 @@
               "title": "Secret Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirmation-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirmation-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirm-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirm-Token"
+            }
           }
         ],
         "requestBody": {
@@ -12880,7 +13681,7 @@
             "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
-        "summary": "轮换密钥值",
+        "summary": "轮换密钥值（SEC-007：需二次确认凭据）",
         "tags": [
           "secrets"
         ]
@@ -12931,6 +13732,40 @@
     "/api/v1/secrets:rekey": {
       "post": {
         "operationId": "rekey_secrets_api_v1_secrets_rekey_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Confirmation-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirmation-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirm-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirm-Token"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -12941,9 +13776,19 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
-        "summary": "主密钥轮换后重新加密全部密文",
+        "summary": "主密钥轮换后重新加密全部密文（SEC-007：需二次确认凭据）",
         "tags": [
           "secrets"
         ]

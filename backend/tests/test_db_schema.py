@@ -71,13 +71,15 @@ def test_migration_0001_creates_25_baseline_tables(db_path: Path, db_url: str) -
 def test_head_adds_user_sessions_table(db_path: Path, db_url: str) -> None:
     upgrade(db_url, "head")
     tables = _tables(db_path)
-    assert len(tables) == 28
+    assert len(tables) == 29
     assert "fa_user_sessions" in tables
     assert "fa_control_messages" in tables
     assert "fa_canary_releases" in tables
+    # SEC-007：高风险操作二次确认凭据表
+    assert "fa_confirmations" in tables
     with sqlite3.connect(db_path) as conn:
-        # 0006 引入通道的 Runtime 归属，head 的 user_version 随之 +1
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 6
+        # 0006 引入通道的 Runtime 归属、0007 引入二次确认凭据，head 的 user_version 随之 +1
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
 
 
 def test_migration_0006_adds_channel_runtime_scope(db_path: Path, db_url: str) -> None:
@@ -103,7 +105,8 @@ def test_migration_0006_adds_channel_runtime_scope(db_path: Path, db_url: str) -
         assert "runtime_id" in columns
         indexes = {row[1] for row in conn.execute("PRAGMA index_list(fa_channels)")}
         assert "ix_fa_channels_runtime_id" in indexes
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 6
+        # 0007 之后 head 的 user_version = 7；0006 自身写的是 6，这里只断言列/索引/回填
+        assert conn.execute("PRAGMA user_version").fetchone()[0] >= 6
         # 单 Runtime 部署：历史通道回填到唯一 Runtime
         assert conn.execute(
             "SELECT runtime_id FROM fa_channels WHERE id = 'ch-1'"
@@ -149,6 +152,7 @@ def test_downgrade_returns_to_empty_and_upgrade_again(db_path: Path, db_url: str
     upgrade(db_url, "head")
     assert _tables(db_path) == EXPECTED_TABLES | {
         "fa_user_sessions", "fa_control_messages", "fa_canary_releases",
+        "fa_confirmations",
     }
 
 

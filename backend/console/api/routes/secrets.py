@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Header, Query, Request
 
 from console.api.deps import DbSession, PrincipalDep, client_ip, request_id
 from console.api.errors import ApiError
@@ -22,8 +22,8 @@ from console.api.schemas import (
     SecretReferrersOut,
     SecretRotate,
 )
-from console.db.models import Secret, SecretBinding
-from console.services import secret_service
+from console.db.models import Confirmation, Secret, SecretBinding
+from console.services import confirmation_service, secret_service
 from console.services.audit_service import record_audit
 from shared.protocols.roles import Permission
 
@@ -31,11 +31,25 @@ router = APIRouter(tags=["secrets"])
 
 
 def _audit(request: Request, db, principal, action: str, target_id: str, *,  # noqa: ANN001
-           after: dict | None = None, outcome: str = "success") -> None:
+           after: dict | None = None, outcome: str = "success",
+           detail: dict | None = None) -> None:
     record_audit(
         db, action=action, target_type="secret", target_id=target_id, outcome=outcome,
         actor_id=principal.user_id, request_id=request_id(request) or None,
-        ip_address=client_ip(request) or None, after=after,
+        ip_address=client_ip(request) or None, after=after, detail=detail,
+    )
+
+
+def _require_confirmation(
+    db, request: Request, principal, *, action: str, target_id: str,  # noqa: ANN001
+    intent: dict | None, confirmation_id: str | None, token: str | None,
+) -> Confirmation:
+    """SEC-007：密钥轮换/删除/rekey 属高风险，必须有已确认的一次性凭据。"""
+    return confirmation_service.enforce(
+        db, principal=principal, action=action, target_type="secret",
+        target_id=target_id, intent=intent or {}, confirmation_id=confirmation_id,
+        token=token, request_id=request_id(request) or None,
+        ip_address=client_ip(request) or None,
     )
 
 
@@ -70,14 +84,28 @@ def create_secret(payload: SecretCreate, request: Request, db: DbSession,
 
 
 @router.post("/secrets/{secret_id}/rotate", response_model=DataEnvelope[SecretOut],
-             summary="轮换密钥值")
+             summary="轮换密钥值（SEC-007：需二次确认凭据）")
 def rotate_secret(secret_id: str, payload: SecretRotate, request: Request, db: DbSession,
-                  principal: PrincipalDep):
+                  principal: PrincipalDep,
+                  confirmation_id: str | None = Header(default=None, alias="X-Confirmation-Id"),
+                  confirm_token: str | None = Header(default=None, alias="X-Confirm-Token")):
     principal.require_global(Permission.SECRETS_WRITE)
+    if db.get(Secret, secret_id) is None:
+        raise ApiError(404, "SECRET_NOT_FOUND", "密钥不存在")
+    # 凭据绑定「这次要写入的新值」：确认了 A 值就换不成 B 值。
+    confirmation = _require_confirmation(
+        db, request, principal, action="secret.rotate", target_id=secret_id,
+        intent={"value": payload.value}, confirmation_id=confirmation_id, token=confirm_token,
+    )
     secret = secret_service.rotate_secret(db, secret_id, value=payload.value)
+    confirmation_service.consume(db, confirmation, principal=principal,
+                                 request_id=request_id(request) or None,
+                                 ip_address=client_ip(request) or None)
     _audit(request, db, principal, "secret.rotate", secret.id,
            after={"name": secret.name, "key_version": secret.key_version,
-                  "rotated_at": secret.rotated_at})
+                  "rotated_at": secret.rotated_at,
+                  "confirmation": confirmation_service.audit_detail(confirmation)},
+           detail={"confirmation": confirmation_service.audit_detail(confirmation)})
     return ok(request, _secret_out(secret))
 
 
@@ -104,21 +132,46 @@ def reveal_secret(secret_id: str, request: Request, db: DbSession, principal: Pr
     return ok(request, _secret_out(secret, value=plaintext))
 
 
-@router.delete("/secrets/{secret_id}", status_code=204, summary="删除密钥（需先解绑）")
-def delete_secret(secret_id: str, request: Request, db: DbSession, principal: PrincipalDep):
+@router.delete("/secrets/{secret_id}", status_code=204,
+               summary="删除密钥（需先解绑；SEC-007：需二次确认凭据）")
+def delete_secret(secret_id: str, request: Request, db: DbSession, principal: PrincipalDep,
+                  confirmation_id: str | None = Header(default=None, alias="X-Confirmation-Id"),
+                  confirm_token: str | None = Header(default=None, alias="X-Confirm-Token")):
     principal.require_global(Permission.SECRETS_WRITE)
+    # 删除的「内容」就是目标本身，intent 为空对象；凭据仍绑定 action+target_id。
+    confirmation = _require_confirmation(
+        db, request, principal, action="secret.delete", target_id=secret_id,
+        intent={}, confirmation_id=confirmation_id, token=confirm_token,
+    )
     secret = db.get(Secret, secret_id)
     name = secret.name if secret else ""
     secret_service.delete_secret(db, secret_id)
-    _audit(request, db, principal, "secret.delete", secret_id, after={"name": name})
+    confirmation_service.consume(db, confirmation, principal=principal,
+                                 request_id=request_id(request) or None,
+                                 ip_address=client_ip(request) or None)
+    _audit(request, db, principal, "secret.delete", secret_id,
+           after={"name": name,
+                  "confirmation": confirmation_service.audit_detail(confirmation)},
+           detail={"confirmation": confirmation_service.audit_detail(confirmation)})
 
 
 @router.post("/secrets:rekey", response_model=DataEnvelope[dict],
-             summary="主密钥轮换后重新加密全部密文")
-def rekey_secrets(request: Request, db: DbSession, principal: PrincipalDep):
+             summary="主密钥轮换后重新加密全部密文（SEC-007：需二次确认凭据）")
+def rekey_secrets(request: Request, db: DbSession, principal: PrincipalDep,
+                  confirmation_id: str | None = Header(default=None, alias="X-Confirmation-Id"),
+                  confirm_token: str | None = Header(default=None, alias="X-Confirm-Token")):
     principal.require_global(Permission.SECRETS_WRITE)
+    confirmation = _require_confirmation(
+        db, request, principal, action="secret.rekey", target_id="all",
+        intent={}, confirmation_id=confirmation_id, token=confirm_token,
+    )
     result = secret_service.rekey_all(db)
-    _audit(request, db, principal, "secret.rekey", "all", after=result)
+    confirmation_service.consume(db, confirmation, principal=principal,
+                                 request_id=request_id(request) or None,
+                                 ip_address=client_ip(request) or None)
+    _audit(request, db, principal, "secret.rekey", "all",
+           after={**result, "confirmation": confirmation_service.audit_detail(confirmation)},
+           detail={"confirmation": confirmation_service.audit_detail(confirmation)})
     return ok(request, result)
 
 

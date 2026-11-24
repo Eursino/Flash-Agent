@@ -1128,3 +1128,53 @@ class MetricsPurgeRequest(BaseModel):
 class ConfigImportRequest(BaseModel):
     bundle: dict[str, Any]
     dry_run: bool = False
+
+
+# --- SEC-007：高风险操作二次确认凭据 ---
+class ConfirmationCreate(BaseModel):
+    """发起一次高风险操作确认。
+
+    ``intent`` 必须与随后执行接口的请求体**逐字段一致**：服务端只保存它的
+    sha256，执行时重算比对，防止「确认 A 执行 B」的偷换。
+    """
+
+    action: Literal[
+        "secret.rotate", "secret.delete", "secret.rekey",
+        "mcp.server.create", "mcp.server.update", "mcp.server.delete",
+        "runtime.recreate",
+    ]
+    target_type: Literal["secret", "mcp_server", "runtime"]
+    target_id: str = Field(min_length=1, max_length=128)
+    intent: dict[str, Any] = Field(default_factory=dict)
+    reason: str = Field(default="", max_length=500)
+    ttl_seconds: int | None = Field(default=None, ge=30, le=3600)
+
+
+class ConfirmationConfirm(BaseModel):
+    #: 二次确认（申请人本人）必填；审批（另一位管理员）留空。
+    token: str | None = Field(default=None, max_length=200)
+
+
+class ConfirmationOut(BaseModel):
+    """凭据的可回读视图：**不含 token**（token 只在创建响应出现一次）。"""
+
+    id: str
+    action: str
+    target_type: str
+    target_id: str
+    intent_sha256: str
+    reason: str = ""
+    status: str
+    requested_by: str | None = None
+    requested_at: str
+    expires_at: str
+    confirmed_by: str | None = None
+    confirmed_at: str | None = None
+    confirm_method: str = ""
+    consumed_by: str | None = None
+    consumed_at: str | None = None
+
+
+class ConfirmationCreatedOut(ConfirmationOut):
+    #: 一次性明文凭据，仅在本响应出现一次，服务端只存 sha256。
+    confirm_token: str

@@ -21,7 +21,7 @@ import logging
 import re
 from typing import Any
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Header, Query, Request
 
 from console.api.deps import DbSession, PrincipalDep, client_ip, request_id
 from console.api.errors import ApiError
@@ -55,6 +55,7 @@ from console.api.schemas import (
 from console.control.hub import CommandTimeout, DeviceOffline
 from console.db.models import (
     Channel,
+    Confirmation,
     McpServer,
     Profile,
     ProfileArtifact,
@@ -62,7 +63,12 @@ from console.db.models import (
     Runtime,
     Secret,
 )
-from console.services import provider_discovery, resource_service, secret_service
+from console.services import (
+    confirmation_service,
+    provider_discovery,
+    resource_service,
+    secret_service,
+)
 from console.services.audit_service import record_audit
 from shared.protocols.channel_schema import channel_settings_contract
 from shared.protocols.envelope import EnvelopeType
@@ -423,6 +429,32 @@ def delete_provider_preset(preset_id: str, request: Request, db: DbSession,
 # ---------------------------------------------------------------------------
 # MCP Servers
 # ---------------------------------------------------------------------------
+def _mcp_change_needs_confirmation(server: McpServer | None, resulting_risk: str) -> bool:
+    """SEC-007：MCP 变更是否属高风险，需要二次确认凭据。
+
+    口径 = **变更后的有效风险级**（配置值 与 已发现工具里最坏的一档 取大者）。
+    这样「给一个 read_only 的 server 授权一个 privileged 工具」同样会触发闸门，
+    而不是只盯着 ``risk_level`` 字段。
+    """
+    tools: list[dict[str, Any]] = []
+    if server is not None:
+        settings = resource_service.json_load(server.settings_json, {})
+        tools = (settings.get("tool_cache") or {}).get("tools") or []
+    return confirmation_service.mcp_change_is_high_risk(tools, resulting_risk)
+
+
+def _require_mcp_confirmation(
+    db, request: Request, principal, *, action: str, server_id: str,  # noqa: ANN001
+    intent: Any, confirmation_id: str | None, token: str | None,
+) -> Confirmation:
+    return confirmation_service.enforce(
+        db, principal=principal, action=action, target_type="mcp_server",
+        target_id=server_id, intent=intent, confirmation_id=confirmation_id,
+        token=token, request_id=request_id(request) or None,
+        ip_address=client_ip(request) or None,
+    )
+
+
 @router.get("/mcp-servers", response_model=PageEnvelope[McpServerOut], summary="MCP Server 列表")
 def list_mcp_servers(
     request: Request, db: DbSession, principal: PrincipalDep,
@@ -438,18 +470,39 @@ def list_mcp_servers(
 
 
 @router.post("/mcp-servers", response_model=DataEnvelope[McpServerOut], status_code=201,
-             summary="创建 MCP Server")
+             summary="创建 MCP Server（privileged 需二次确认凭据）")
 def create_mcp_server(payload: McpServerCreate, request: Request, db: DbSession,
-                      principal: PrincipalDep):
+                      principal: PrincipalDep,
+                      confirmation_id: str | None = Header(
+                          default=None, alias="X-Confirmation-Id"),
+                      confirm_token: str | None = Header(
+                          default=None, alias="X-Confirm-Token")):
     principal.require_global(Permission.MCP_WRITE)
+    # intent 与创建请求体同形（只含客户端显式提交的字段），前端把同一份 body
+    # 交给 POST /confirmations 的 intent 即可，不必猜服务端默认值。
+    intent = payload.model_dump(exclude_unset=True)
+    confirmation = None
+    if _mcp_change_needs_confirmation(None, payload.risk_level):
+        # 新增一个 privileged server = 一次性引入一组高危工具，属 SEC-007 高风险变更。
+        confirmation = _require_mcp_confirmation(
+            db, request, principal, action="mcp.server.create",
+            server_id=payload.name, intent=intent,
+            confirmation_id=confirmation_id, token=confirm_token,
+        )
     server = resource_service.create_mcp_server(
         db, name=payload.name, transport=payload.transport, endpoint=payload.endpoint,
         settings=payload.settings, risk_level=payload.risk_level,
         secret_ref_id=payload.secret_ref_id,
     )
+    if confirmation is not None:
+        confirmation_service.consume(db, confirmation, principal=principal,
+                                     request_id=request_id(request) or None,
+                                     ip_address=client_ip(request) or None)
     _audit(request, db, principal, "mcp.server.create", "mcp_server", server.id,
            after={"name": server.name, "transport": server.transport,
-                  "risk_level": server.risk_level})
+                  "risk_level": server.risk_level},
+           detail={"confirmation": confirmation_service.audit_detail(confirmation)}
+           if confirmation is not None else None)
     return ok(request, resource_service.mcp_payload(server))
 
 
@@ -464,27 +517,56 @@ def get_mcp_server(server_id: str, request: Request, db: DbSession, principal: P
 
 
 @router.patch("/mcp-servers/{server_id}", response_model=DataEnvelope[McpServerOut],
-              summary="更新 MCP Server（含工具白名单）")
+              summary="更新 MCP Server（高风险变更需二次确认凭据）")
 def patch_mcp_server(server_id: str, payload: McpServerPatch, request: Request, db: DbSession,
-                     principal: PrincipalDep):
+                     principal: PrincipalDep,
+                     confirmation_id: str | None = Header(
+                         default=None, alias="X-Confirmation-Id"),
+                     confirm_token: str | None = Header(
+                         default=None, alias="X-Confirm-Token")):
     principal.require_global(Permission.MCP_WRITE)
     server = db.get(McpServer, server_id)
     if server is None:
         raise ApiError(404, "MCP_NOT_FOUND", "MCP Server 不存在")
     changes = payload.model_dump(exclude_unset=True)
+    intent = {"server_id": server_id, "changes": changes}
+    resulting_risk = str(changes.get("risk_level", server.risk_level))
+    confirmation = None
+    if _mcp_change_needs_confirmation(server, resulting_risk):
+        # 覆盖：升到 privileged、给 privileged server 改组工具白名单/endpoint 等。
+        confirmation = _require_mcp_confirmation(
+            db, request, principal, action="mcp.server.update", server_id=server_id,
+            intent=intent, confirmation_id=confirmation_id, token=confirm_token,
+        )
     before = resource_service.mcp_payload(server)
     resource_service.update_mcp_server(db, server, **changes)
+    if confirmation is not None:
+        confirmation_service.consume(db, confirmation, principal=principal,
+                                     request_id=request_id(request) or None,
+                                     ip_address=client_ip(request) or None)
     _audit(request, db, principal, "mcp.server.update", "mcp_server", server.id,
-           before=before, after=resource_service.mcp_payload(server))
+           before=before, after=resource_service.mcp_payload(server),
+           detail={"confirmation": confirmation_service.audit_detail(confirmation)}
+           if confirmation is not None else None)
     return ok(request, resource_service.mcp_payload(server))
 
 
-@router.delete("/mcp-servers/{server_id}", status_code=204, summary="删除 MCP Server")
-def delete_mcp_server(server_id: str, request: Request, db: DbSession, principal: PrincipalDep):
+@router.delete("/mcp-servers/{server_id}", status_code=204,
+               summary="删除 MCP Server（high-risk 需二次确认凭据）")
+def delete_mcp_server(server_id: str, request: Request, db: DbSession, principal: PrincipalDep,
+                      confirmation_id: str | None = Header(
+                          default=None, alias="X-Confirmation-Id"),
+                      confirm_token: str | None = Header(
+                          default=None, alias="X-Confirm-Token")):
     principal.require_global(Permission.MCP_WRITE)
     server = db.get(McpServer, server_id)
     if server is None:
         raise ApiError(404, "MCP_NOT_FOUND", "MCP Server 不存在")
+    if _mcp_change_needs_confirmation(server, server.risk_level):
+        _require_mcp_confirmation(
+            db, request, principal, action="mcp.server.delete", server_id=server_id,
+            intent={}, confirmation_id=confirmation_id, token=confirm_token,
+        )
     before = resource_service.mcp_payload(server)
     db.delete(server)
     db.flush()

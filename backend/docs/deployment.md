@@ -135,8 +135,9 @@ docker exec -it flash-agent-console-1 python scripts/migrate_and_bootstrap.py \
 
 当前迁移链：`0001_initial`（DDL 基线 25 表）→ `0002_user_sessions` →
 `0003_control_plane` → `0004_m3_resources`（灰度发布表 + 审计触发器 + 指标索引）→
-`0005_artifact_status` → `0006_channel_runtime_scope`（Channel 的 Runtime 归属）。
-迁移到 head 后共 **28 张业务表**（`/ready` 的 `database.table_count` = 28；
+`0005_artifact_status` → `0006_channel_runtime_scope`（Channel 的 Runtime 归属）→
+`0007_confirmations`（SEC-007 高风险二次确认凭据 `fa_confirmations`）。
+迁移到 head 后共 **29 张业务表**（`/ready` 的 `database.table_count` = 29；
 DEF-012 快审 MINOR-04 修正：文档此前停在 0004 / 27 张）。
 
 > **DEF-012 已修复（2026-11-21）**：旧镜像（80ec0fbb 及更早）直接执行本脚本会报

@@ -15,6 +15,7 @@ from console.api.routes import (
     auth,
     config_m2,
     configs,
+    confirmations,
     control,
     enroll,
     fleet,
@@ -116,6 +117,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(ops.router, prefix=api_prefix)
     app.include_router(resources.router, prefix=api_prefix)
     app.include_router(secrets.router, prefix=api_prefix)
+    app.include_router(confirmations.router, prefix=api_prefix)
     app.include_router(groups.router, prefix=api_prefix)
     app.include_router(governance.router, prefix=api_prefix)
     # MINOR-11 / INFO-04：契约与实机行为对齐（422 → 400 VALIDATION_ERROR、幂等键必填）。
