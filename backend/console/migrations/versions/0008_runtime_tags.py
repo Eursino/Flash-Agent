@@ -7,8 +7,11 @@ Create Date: 2026-11-24 (UTC)
 新增 ``fa_runtime_tags``：Runtime 的自由标签（运维业务归属），与「分组」互补。
 
 - ``(runtime_id, tag)`` 唯一：重复打标幂等，不会积累重复行；
-- ``ON DELETE CASCADE``：Runtime 注销后标签一并清理，列表筛选不会命中已注销对象；
-- ``idx_runtime_tags_tag``：按标签筛选（``GET /runtimes?tag=...``）走索引；
+- ``ON DELETE CASCADE``：Runtime **物理删除**时标签一并清理；注销（``status='revoked'``）
+  只是软状态，标签保留、仍会计数进词表/筛选（要排除请显式 `?status=` 过滤）；
+- ``idx_runtime_tags_tag``：标签原样索引（区分大小写的等值/前缀比较）；
+  大小写不敏感的筛选 ``lower(tag) IN (...)`` 由 ``0009`` 的表达式索引
+  ``idx_runtime_tags_tag_lower(lower(tag), runtime_id)`` 支撑；
 - ``length(tag) BETWEEN 1 AND 32``：与 API 侧校验同口径，防止绕过 API 写入脏标签。
 
 只新增表与索引，不改写既有 DDL 与既有行。

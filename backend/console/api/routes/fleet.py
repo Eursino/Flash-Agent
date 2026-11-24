@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import datetime, timezone
 
@@ -85,6 +86,39 @@ def _json_model(raw: str | None) -> str | None:
     return None
 
 
+def _model_expression():
+    """``model`` 维度的**筛选侧**解析表达式（与展示侧同一条优先级）。
+
+    CM-003 R1 审查 MAJOR-1：``model`` 是**单值**维度（「这台机器跑什么模型」）。
+    此前筛选用 ``applied == v OR desired == v``（并集）、展示用 ``applied or desired``
+    （优先），于是处于漂移态（applied=m-large / desired=m-small，新版本已下发未应用）的
+    同一台机器**同时命中两个 model 筛选值**，且筛出来的行回显的是另一个值 —— 与维度语义
+    和修复日志自称的口径都不符。
+
+    统一口径 = 「已上报 applied 配置优先，其次期望版本 body」，两侧共用这条优先级：
+
+    - 展示侧：``_json_model(applied_config_json) or _json_model(desired.body_json)``；
+    - 筛选侧：本表达式 → ``coalesce(nullif(trim(applied),''), nullif(trim(desired),''))``。
+
+    ``nullif(trim(x), '')`` 与 ``_json_model`` 的 ``strip()`` + 「空串视为未知」同口径，
+    避免 ``"  m-x "``/``""`` 这类脏值在两侧得出不同结论。
+
+    「按目标模型（desired）预筛」若将来确有产品需求，必须另开独立参数名（如
+    ``desired_model=``）并在契约中明示 —— 不能与单值 ``model`` 混用同一口径。
+    """
+    applied = case(
+        (
+            func.json_valid(Runtime.applied_config_json) == 1,
+            func.json_extract(Runtime.applied_config_json, "$.provider.model"),
+        ),
+        else_=None,
+    )
+    desired = func.json_extract(ConfigVersion.body_json, "$.provider.model")
+    return func.coalesce(
+        func.nullif(func.trim(applied), ""), func.nullif(func.trim(desired), "")
+    )
+
+
 # --- CM-003 列表筛选/排序 ---
 #: 与 ``fa_runtimes.status`` CHECK 约束同口径。
 _RUNTIME_STATUSES = ("pending", "online", "degraded", "offline", "revoked")
@@ -102,6 +136,15 @@ _SORT_COLUMNS = {
 _SORT_ALIASES = {"version": "runtime_version", "node": "node_id"}
 _TAG_MAX_LEN = 32
 _MAX_TAGS_PER_RUNTIME = 20
+#: 标签字符集白名单（R1 审查 MINOR m4）：``\w``（字母/数字/下划线，Python3 含 CJK 汉字）
+#: 加空格与 ``. : + -``。刻意排除 ``/ , " ' < > \`` 与控制字符：
+#:
+#: - ``/`` 在 ``DELETE /runtimes/{id}/tags/{tag}`` 上是路径分隔符、``,`` 在 ``?tag=`` 上是
+#:   多值分隔符 → 这类标签写进去就**无法寻址/无法筛选**（只能靠整体覆盖删除）；
+#: - ``<script>`` 等标记原样入库、原样回传，前端一旦用 ``innerHTML`` 渲染就是存储型 XSS。
+#:
+#: 写入口径必须与寻址口径一致，所以在写入侧（含标签筛选参数）直接 400。
+_TAG_PATTERN = re.compile(r"^[\w .:+\-]+$")
 
 
 def _multi_values(raw: list[str] | None) -> list[str]:
@@ -138,10 +181,11 @@ def _prefix_of(value: str) -> str:
 
 
 def _normalize_tags(tags: list[str]) -> list[str]:
-    """标签规范化：压空白、去重（大小写不敏感）、长度/数量校验。
+    """标签规范化：压空白、字符集白名单、去重（大小写不敏感）、长度/数量校验。
 
     与迁移里的 ``length(tag) BETWEEN 1 AND 32`` 同口径；校验失败返回 400，而不是
-    让 SQLite CHECK 在 flush 时抛出 500。
+    让 SQLite CHECK 在 flush 时抛出 500。字符集白名单见 ``_TAG_PATTERN``：
+    写进去的标签必须能被 ``/tags/{tag}`` 寻址、被 ``?tag=`` 筛选（R1 审查 MINOR m4）。
     """
     normalized: list[str] = []
     seen: set[str] = set()
@@ -153,6 +197,12 @@ def _normalize_tags(tags: list[str]) -> list[str]:
             raise ApiError(
                 400, "INVALID_TAG", f"标签长度不能超过 {_TAG_MAX_LEN} 个字符",
                 details={"tag": tag[:64]},
+            )
+        if not _TAG_PATTERN.fullmatch(tag):
+            raise ApiError(
+                400, "INVALID_TAG",
+                "标签只能包含字母、数字、下划线、空格与 . : + -",
+                details={"tag": tag[:64], "allowed": r"[\w .:+\-]"},
             )
         key = tag.lower()
         if key in seen:
@@ -180,18 +230,36 @@ def _runtime_tags(db: Session, runtime_id: str) -> list[str]:
 def _replace_runtime_tags(
     db: Session, runtime_id: str, tags: list[str], actor_id: str | None
 ) -> tuple[list[str], list[str], list[str]]:
-    """把 Runtime 的标签集整体替换为 ``tags``（已规范化），返回 (after, added, removed)。"""
+    """把 Runtime 的标签集整体替换为 ``tags``（已规范化），返回 (after, added, removed)。
+
+    ``(runtime_id, tag)`` 唯一约束是**区分大小写**的，而 API 语义是大小写不敏感，因此
+    历史导入/直连写库可能留下 ``prod`` + ``Prod`` 两行。旧实现以 ``lower(tag)`` 为 dict
+    键，重复行会被覆盖 → ``PUT []`` 返回 200 却仍剩一行（R1 审查 MINOR m3）。
+    这里按 ``lower(tag)`` **分组**，删除时整组删掉，「清空/替换」才对脏数据也成立。
+    """
     existing_rows = (
         db.query(RuntimeTag).filter(RuntimeTag.runtime_id == runtime_id).all()
     )
-    existing = {row.tag.lower(): row for row in existing_rows}
+    existing: dict[str, list[RuntimeTag]] = {}
+    for row in existing_rows:
+        existing.setdefault(row.tag.lower(), []).append(row)
     desired = {tag.lower(): tag for tag in tags}
     added: list[str] = []
     removed: list[str] = []
-    for key, row in existing.items():
+    for key, rows in existing.items():
         if key not in desired:
-            removed.append(row.tag)
-            db.delete(row)
+            removed.append(rows[0].tag)
+            for row in rows:
+                db.delete(row)
+        elif len(rows) > 1:
+            # 大小写重复行：替换语义 = 每个逻辑标签一行；保留首行并回写请求里的写法，
+            # 其余重复行删除（响应因此与请求一致）。先 flush 让 UNIQUE(runtime_id, tag)
+            # 腾位，再改写首行写法，避免 DELETE/UPDATE 的执行顺序撞唯一约束。
+            for row in rows[1:]:
+                db.delete(row)
+            db.flush()
+            if rows[0].tag != desired[key]:
+                rows[0].tag = desired[key]
     now = utc_now()
     for key, tag in desired.items():
         if key in existing:
@@ -350,7 +418,9 @@ def _runtimes_payload(runtimes: list[Runtime], db: Session) -> list[dict]:
                 "in_flight_tasks": operation_counts.get(runtime.id, 0)
                 + test_counts.get(runtime.id, 0),
                 "tags": tags_by_runtime.get(runtime.id, []),
-                # 与 model 筛选同口径：已上报 applied 配置优先，其次期望版本 body。
+                # 与 ``?model=`` 筛选同**一条**优先级（R1 审查 MAJOR-1）：已上报 applied
+                # 配置优先，其次期望版本 body；筛选侧用 ``_model_expression()`` 复刻同一
+                # 优先级（含 trim + 空串视为未知），保证「回显值 == 筛选值」。
                 "model": _json_model(runtime.applied_config_json)
                 or _json_model(desired.body_json if desired is not None else None),
             }
@@ -499,7 +569,10 @@ def list_runtimes(
     if allowed is not None:
         query = query.filter(Runtime.id.in_(allowed or ["__none__"]))
     if statuses:
-        query = query.filter(func.lower(Runtime.status).in_(statuses))
+        # ``statuses`` 已小写并通过白名单校验，因此直接比较列值（而不是 ``lower(status)``），
+        # 让既有 ``idx_runtime_status(status, last_seen_at)`` 真正生效（R1 审查 MINOR m6：
+        # 包一层 lower() 会让该索引失效，退化成全表扫描）。
+        query = query.filter(Runtime.status.in_(statuses))
     if nodes:
         query = query.filter(Runtime.node_id.in_(nodes))
     if groups:
@@ -512,6 +585,9 @@ def list_runtimes(
         )
     if tags:
         # AND 语义：按 runtime 分组后要求不同标签数 == 请求标签数。
+        # 标签是大小写不敏感语义，库内保留原写法，因此比较用 ``lower(tag)``；
+        # 该形态由迁移 ``0009`` 的表达式索引 ``idx_runtime_tags_tag_lower(lower(tag),
+        # runtime_id)`` 支撑（``idx_runtime_tags_tag`` 只对区分大小写的前缀/等值比较有效）。
         tag_subquery = (
             select(RuntimeTag.runtime_id)
             .where(func.lower(RuntimeTag.tag).in_([value.lower() for value in tags]))
@@ -534,29 +610,15 @@ def list_runtimes(
             )
         query = query.filter(or_(*version_clauses))
     if models:
-        # 模型不在 fa_runtimes 上：取「已上报 applied 配置」优先，其次「期望版本 body」。
+        # 模型不在 fa_runtimes 上：解析口径 = 「已上报 applied 配置优先，其次期望版本 body」。
+        # 与展示侧同一条优先级（``_model_expression`` / ``_runtimes_payload``），所以
+        # 「筛选值 == 回显值」，一台机器只属于一个 model（R1 审查 MAJOR-1）。
         # 只在外层 join 一次（runtime→config_version 是多对一，不会放大行数）。
         query = query.outerjoin(
             ConfigVersion, ConfigVersion.id == Runtime.desired_version_id
         )
-        applied_model = case(
-            (
-                func.json_valid(Runtime.applied_config_json) == 1,
-                func.json_extract(Runtime.applied_config_json, "$.provider.model"),
-            ),
-            else_=None,
-        )
-        desired_model = func.json_extract(ConfigVersion.body_json, "$.provider.model")
         query = query.filter(
-            or_(
-                *[
-                    or_(
-                        func.lower(applied_model) == value.lower(),
-                        func.lower(desired_model) == value.lower(),
-                    )
-                    for value in models
-                ]
-            )
+            func.lower(_model_expression()).in_([value.lower() for value in models])
         )
     if keyword_value:
         pattern = _contains(keyword_value)
@@ -662,7 +724,10 @@ def replace_runtime_tags(
         db, action="runtime.tags.update", target_type="runtime", target_id=runtime_id,
         outcome="success", actor_id=principal.user_id,
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        # SEC-005：before/after 只落哈希，可读事实走 ``detail``（否则「谁加了哪个标签」
+        # 无法从 sha256 还原 —— R1 审查 MINOR m1）。
         before={"tags": before}, after={"tags": after, "added": added, "removed": removed},
+        detail={"added": added, "removed": removed, "tags_after": after},
     )
     return ok(request, {"runtime_id": runtime_id, "tags": after})
 
@@ -676,25 +741,29 @@ def delete_runtime_tag(runtime_id: str, tag: str, request: Request, db: DbSessio
         raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
     principal.require_scoped(Permission.RUNTIMES_WRITE, resolve_runtime_scope_chain(db, runtime_id))
     normalized = _normalize_tags([tag])[0]
-    row = (
+    # 大小写重复行（脏数据）整组删除：只删一行会让「删了却还在」（R1 审查 MINOR m3）。
+    rows = (
         db.query(RuntimeTag)
         .filter(
             RuntimeTag.runtime_id == runtime_id,
             func.lower(RuntimeTag.tag) == normalized.lower(),
         )
-        .first()
+        .all()
     )
-    if row is None:
+    if not rows:
         raise ApiError(404, "TAG_NOT_FOUND", "该 Runtime 未使用此标签")
     before = _runtime_tags(db, runtime_id)
-    db.delete(row)
+    removed = sorted({row.tag for row in rows})
+    for row in rows:
+        db.delete(row)
     db.flush()
     after = _runtime_tags(db, runtime_id)
     record_audit(
         db, action="runtime.tags.delete", target_type="runtime", target_id=runtime_id,
         outcome="success", actor_id=principal.user_id,
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
-        before={"tags": before}, after={"tags": after, "removed": row.tag},
+        before={"tags": before}, after={"tags": after, "removed": removed},
+        detail={"removed": removed, "tags_after": after},
     )
     return ok(request, {"runtime_id": runtime_id, "tags": after})
 
@@ -766,25 +835,29 @@ def runtime_filter_options(request: Request, db: DbSession, principal: Principal
 
     models: set[str] = set()
     version_ids: set[str] = set()
-    for applied_json, desired_version_id in (
+    runtime_rows = (
         db.query(Runtime.applied_config_json, Runtime.desired_version_id)
         .filter(Runtime.id.in_(runtime_ids))
         .all()
-    ):
-        model = _json_model(applied_json)
-        if model:
-            models.add(model)
+    )
+    for applied_json, desired_version_id in runtime_rows:
         if desired_version_id:
             version_ids.add(desired_version_id)
+    desired_models: dict[str, str | None] = {}
     if version_ids:
-        for (body_json,) in (
-            db.query(ConfigVersion.body_json)
+        for version_id, body_json in (
+            db.query(ConfigVersion.id, ConfigVersion.body_json)
             .filter(ConfigVersion.id.in_(version_ids))
             .all()
         ):
-            model = _json_model(body_json)
-            if model:
-                models.add(model)
+            desired_models[version_id] = _json_model(body_json)
+    for applied_json, desired_version_id in runtime_rows:
+        # 与 ``?model=`` 筛选/列表回显同一条优先级（R1 审查 MAJOR-1）：applied 优先，
+        # 其次期望版本 body。下拉里出现的每个值都能筛到「回显该值」的机器；
+        # 不再把 applied/desired 两个值都塞进选项（否则漂移机器会出现在两个模型下）。
+        model = _json_model(applied_json) or desired_models.get(desired_version_id or "")
+        if model:
+            models.add(model)
     options["models"] = sorted(models, key=str.lower)
 
     tag_rows = (
@@ -806,15 +879,27 @@ def runtime_filter_options(request: Request, db: DbSession, principal: Principal
         .order_by(RuntimeGroup.name)
         .all()
     ]
-    options["nodes"] = [
-        {"id": row[0], "name": row[1]}
-        for row in db.query(Node.id, Node.name)
-        .join(Runtime, Runtime.node_id == Node.id)
-        .filter(Runtime.id.in_(runtime_ids))
-        .distinct()
-        .order_by(Node.name)
-        .all()
-    ]
+    # SEC-002 同口径（R1 审查 MINOR m5）：Node **名称**属于 ``nodes:read`` 的资源，
+    # 只有 ``runtimes:read`` 的主体（如 TESTER）不得经筛选下拉读到它 ——
+    # ``GET /nodes`` 对它是 403，这里却回名称，等于绕过 ``nodes:read``。
+    # 无 ``nodes:read`` 时不回任何 Node 选项（仍可按已在 ``RuntimeOut.node_id`` 暴露的 id 筛选）。
+    options["nodes"] = []
+    if principal.has_permission(Permission.NODES_READ):
+        node_query = (
+            db.query(Node.id, Node.name)
+            .join(Runtime, Runtime.node_id == Node.id)
+            .filter(Runtime.id.in_(runtime_ids))
+        )
+        # 再按 Node 可见范围收窄（scope 用户只看得到自己 Node 的名称）。
+        allowed_nodes = visible_node_ids(db, principal)
+        if allowed_nodes is not None:
+            node_query = node_query.filter(Node.id.in_(allowed_nodes or ["__none__"]))
+        options["nodes"] = [
+            {"id": row[0], "name": row[1]}
+            for row in node_query.distinct().order_by(Node.name).all()
+        ]
+    # ``groups`` 的读权限就是 ``runtimes:read``（``GET /runtime-groups`` 同权限），
+    # 与上面的 Node 越权面不同，不再单独裁剪。
     return ok(request, options)
 
 

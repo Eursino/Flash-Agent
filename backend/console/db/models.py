@@ -18,6 +18,7 @@ from sqlalchemy import (
     PrimaryKeyConstraint,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -241,7 +242,9 @@ class RuntimeTag(Base):
 
     - 一台 Runtime 可带多个标签（≤20），同一标签可跨 Runtime 复用；
     - ``(runtime_id, tag)`` 唯一，重复添加幂等；
-    - Runtime 注销时由外键 ``ON DELETE CASCADE`` 一并清理，避免悬挂标签影响筛选。
+    - Runtime **物理删除**时由外键 ``ON DELETE CASCADE`` 一并清理；注销
+      （``status='revoked'``）只是软状态，标签保留、仍计数进词表/筛选 ——
+      要排除已注销机器请显式加 ``?status=online`` 之类的条件（R1 审查 MINOR m2）。
     """
 
     __tablename__ = "fa_runtime_tags"
@@ -262,6 +265,9 @@ class RuntimeTag(Base):
             "length(tag) BETWEEN 1 AND 32", name="ck_fa_runtime_tags_tag_len"
         ),
         Index("idx_runtime_tags_tag", "tag", "runtime_id"),
+        # 标签筛选是大小写不敏感语义（``lower(tag) IN (...)``）：表达式索引让该查询
+        # 真正走索引（迁移 0009，R1 审查 MINOR m6）。
+        Index("idx_runtime_tags_tag_lower", text("lower(tag)"), text("runtime_id")),
     )
 
 

@@ -80,8 +80,8 @@ def test_head_adds_user_sessions_table(db_path: Path, db_url: str) -> None:
     # CM-006：Runtime 标签表
     assert "fa_runtime_tags" in tables
     with sqlite3.connect(db_path) as conn:
-        # 0006 通道归属、0007 二次确认、0008 Runtime 标签，head 的 user_version 随之 +1
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
+        # 0006 通道归属、0007 二次确认、0008 Runtime 标签、0009 标签表达式索引，head 随之 +1
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
 
 
 def test_migration_0006_adds_channel_runtime_scope(db_path: Path, db_url: str) -> None:
@@ -226,6 +226,8 @@ def test_indexes_exist(db_url: str) -> None:
         "idx_operation_status", "idx_operation_runtime", "idx_operation_events",
         "idx_test_runtime", "idx_metric_time", "idx_audit_time", "idx_audit_actor",
         "idx_profile_artifacts", "idx_user_sessions_user",
+        # CM-006 标签：原样索引 + 大小写不敏感筛选用的表达式索引（0009）
+        "idx_runtime_tags_tag", "idx_runtime_tags_tag_lower",
     }:
         assert expected in names, expected
 
@@ -277,3 +279,101 @@ def test_username_is_case_insensitive_unique(db_url: str) -> None:
                 " VALUES ('u2','admin','h','now','now')"
             )
     engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# CM-006 / 0009 标签表的 schema 级回归（R1 审查 MINOR m9）
+# 审查指出：唯一约束 / CHECK / 索引 / 级联删除此前只有探针证据，CI 删掉某条约束不会红。
+# ---------------------------------------------------------------------------
+def _insert_runtime(conn, runtime_id: str) -> None:
+    conn.exec_driver_sql(
+        "INSERT INTO fa_runtimes (id, name, status, runtime_version, protocol_version,"
+        " capabilities_json, created_at, updated_at) VALUES"
+        f" ('{runtime_id}', '{runtime_id}', 'online', '0.1.0', '1.0', '[]',"
+        " '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+    )
+
+
+def _insert_tag(conn, tag_id: str, runtime_id: str, tag: str) -> None:
+    conn.exec_driver_sql(
+        "INSERT INTO fa_runtime_tags (id, runtime_id, tag, created_at) VALUES"
+        f" ('{tag_id}', '{runtime_id}', '{tag}', '2026-01-01T00:00:00Z')"
+    )
+
+
+def test_runtime_tags_constraints_enforced(db_url: str) -> None:
+    """唯一约束、长度 CHECK、级联删除、表达式索引都必须真实生效。"""
+    upgrade(db_url, "head")
+    engine = create_db_engine(db_url)
+    with engine.begin() as conn:
+        _insert_runtime(conn, "rt-tags-1")
+        _insert_tag(conn, "tag-1", "rt-tags-1", "prod")
+
+    # (runtime_id, tag) 唯一：重复打标不能积累重复行
+    with engine.begin() as conn:
+        with pytest.raises(Exception):
+            _insert_tag(conn, "tag-2", "rt-tags-1", "prod")
+
+    # length(tag) BETWEEN 1 AND 32：绕过 API 的脏标签被 CHECK 挡住
+    for bad_tag in ("", "x" * 33):
+        with engine.begin() as conn:
+            with pytest.raises(Exception):
+                _insert_tag(conn, f"tag-bad-{len(bad_tag)}", "rt-tags-1", bad_tag)
+
+    # 32 字符边界仍然接受
+    with engine.begin() as conn:
+        _insert_tag(conn, "tag-32", "rt-tags-1", "y" * 32)
+
+    # 物理删除 Runtime → 标签级联清空（注销是软状态，不清标签，见 fix_log §5）
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DELETE FROM fa_runtimes WHERE id = 'rt-tags-1'")
+    with engine.begin() as conn:
+        leftover = conn.exec_driver_sql(
+            "SELECT COUNT(*) FROM fa_runtime_tags WHERE runtime_id = 'rt-tags-1'"
+        ).scalar()
+    assert leftover == 0, "物理删除 Runtime 后标签应被外键级联清理"
+    engine.dispose()
+
+
+def test_migration_0009_expression_index_roundtrip(db_url: str) -> None:
+    """0009 只新增表达式索引：升级建索引、降级删索引，标签行不受影响。"""
+
+    def index_names() -> set[str]:
+        engine = create_db_engine(db_url)
+        with engine.begin() as conn:
+            names = {
+                row[0]
+                for row in conn.exec_driver_sql(
+                    "SELECT name FROM sqlite_master WHERE type='index'"
+                )
+            }
+        engine.dispose()
+        return names
+
+    def user_version() -> int:
+        engine = create_db_engine(db_url)
+        with engine.begin() as conn:
+            value = conn.exec_driver_sql("PRAGMA user_version").scalar()
+        engine.dispose()
+        return int(value)
+
+    upgrade(db_url, "head")
+    engine = create_db_engine(db_url)
+    with engine.begin() as conn:
+        index_sql = conn.exec_driver_sql(
+            "SELECT sql FROM sqlite_master WHERE type='index'"
+            " AND name='idx_runtime_tags_tag_lower'"
+        ).scalar()
+        assert index_sql is not None
+        assert "lower(tag)" in index_sql.replace(" ", "").lower()
+    engine.dispose()
+    assert user_version() == 9
+
+    downgrade(db_url, "0008_runtime_tags")
+    names = index_names()
+    assert "idx_runtime_tags_tag_lower" not in names
+    assert "idx_runtime_tags_tag" in names
+    assert user_version() == 8
+
+    upgrade(db_url, "head")
+    assert "idx_runtime_tags_tag_lower" in index_names()
