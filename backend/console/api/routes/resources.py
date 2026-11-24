@@ -576,15 +576,25 @@ def delete_mcp_server(server_id: str, request: Request, db: DbSession, principal
     server = db.get(McpServer, server_id)
     if server is None:
         raise ApiError(404, "MCP_NOT_FOUND", "MCP Server 不存在")
+    confirmation = None
     if _mcp_change_needs_confirmation(server, server.risk_level):
-        _require_mcp_confirmation(
+        confirmation = _require_mcp_confirmation(
             db, request, principal, action="mcp.server.delete", server_id=server_id,
             intent={}, confirmation_id=confirmation_id, token=confirm_token,
         )
     before = resource_service.mcp_payload(server)
     db.delete(server)
     db.flush()
-    _audit(request, db, principal, "mcp.server.delete", "mcp_server", server_id, before=before)
+    # SEC-007 R1 MAJOR-1：删除成功必须**消费**凭据（一次性 + 防重放），审计里带上
+    # 确认人——与 create/patch 的收尾完全一致，否则同一份凭据在资源回滚/同 id 重建
+    # 后还能再用一次，且事后查不到谁确认的。
+    if confirmation is not None:
+        confirmation_service.consume(db, confirmation, principal=principal,
+                                     request_id=request_id(request) or None,
+                                     ip_address=client_ip(request) or None)
+    _audit(request, db, principal, "mcp.server.delete", "mcp_server", server_id, before=before,
+           detail={"confirmation": confirmation_service.audit_detail(confirmation)}
+           if confirmation is not None else None)
 
 
 async def _default_mcp_fetcher(endpoint: str, timeout_seconds: float) -> list[dict[str, Any]]:
@@ -626,6 +636,11 @@ def _discovery_reason(exc: BaseException) -> str:
 async def discover_mcp_tools(server_id: str, request: Request, db: DbSession,
                              principal: PrincipalDep):
     principal.require_global(Permission.MCP_WRITE)
+    # 确认凭据从请求头取（与其它受闸端点同形）。这里不声明成 ``Header(...)`` 参数是为了
+    # 不在本卡变更 OpenAPI 契约——``docs/contracts/openapi.json`` 正被并行卡改写，
+    # 由契约卡统一重导，避免两边互相覆盖。
+    confirmation_id = request.headers.get("X-Confirmation-Id")
+    confirm_token = request.headers.get("X-Confirm-Token")
     server = db.get(McpServer, server_id)
     if server is None:
         raise ApiError(404, "MCP_NOT_FOUND", "MCP Server 不存在")
@@ -656,13 +671,62 @@ async def discover_mcp_tools(server_id: str, request: Request, db: DbSession,
             details={"transport": server.transport, "reason": reason,
                      "exception": type(exc).__name__},
         ) from exc
+
+    # SEC-007 R1 BLOCKER-1：发现会把工具写进授权缓存，并可能把风险级提到 privileged
+    # ——这等价于「新增 privileged 工具授权」，必须与 PATCH 走同一把确认闸。否则
+    # 「低风险建服 + discover」就能无凭据达成 privileged（绕过 SEC-007 的保护面）。
+    previous_risk = server.risk_level
+    resulting_risk = resource_service.classify_risk(tools, previous_risk)
+    new_privileged = resource_service.newly_privileged_tool_names(
+        (settings.get("tool_cache") or {}).get("tools") or [], tools
+    )
+    confirmation = None
+    if resulting_risk == "privileged" and (previous_risk != "privileged" or new_privileged):
+        # intent 只绑定「哪台 server + 从哪个风险级升」，因为工具集由远端 MCP 决定、
+        # 客户端事前不可知（把工具名放进 intent 会造成「确认了 A 集却拿到 B 集」的
+        # 必然失配）；实际写入的工具名由审计记录。
+        intent = {"discover": True, "risk_from": previous_risk}
+        try:
+            confirmation = _require_mcp_confirmation(
+                db, request, principal, action="mcp.server.update", server_id=server_id,
+                intent=intent, confirmation_id=confirmation_id, token=confirm_token,
+            )
+        except ApiError as exc:
+            if exc.code == "CONFIRMATION_REQUIRED":
+                # 把「必须确认的那份 intent」一并回显，前端不用猜摘要输入。
+                exc.details = {
+                    **exc.details, "required_action": "mcp.server.update",
+                    "required_intent": intent, "resulting_risk": resulting_risk,
+                    "new_privileged_tools": new_privileged,
+                }
+            raise
     cache = resource_service.apply_discovery(server, tools)
     db.add(server)
     db.flush()
+    discovered_summary = {
+        "version": cache["version"],
+        "risk_level": server.risk_level,
+        "risk_from": previous_risk,
+        "risk_upgraded": server.risk_level != previous_risk,
+        "privileged_tools": [t["name"] for t in cache["tools"]
+                             if t.get("risk_level") == "privileged"],
+    }
+    if confirmation is not None:
+        confirmation_service.consume(db, confirmation, principal=principal,
+                                     request_id=request_id(request) or None,
+                                     ip_address=client_ip(request) or None)
     _audit(request, db, principal, "mcp.server.discover", "mcp_server", server.id,
-           before={"discovered": False},
+           before={"discovered": False, "risk_level": previous_risk},
            after={"version": cache["version"], "tools": [t["name"] for t in cache["tools"]],
-                  "risk_level": server.risk_level})
+                  "risk_level": server.risk_level,
+                  "risk_upgraded": server.risk_level != previous_risk,
+                  "privileged_tools": [t["name"] for t in cache["tools"]
+                                       if t.get("risk_level") == "privileged"]},
+           # detail 里留可判定的摘要（before/after 只落哈希）：实际写入了哪些 privileged
+           # 工具授权、风险级是否被提升、以及这次变更是谁确认的。
+           detail={"discovered": discovered_summary,
+                   **({"confirmation": confirmation_service.audit_detail(confirmation)}
+                      if confirmation is not None else {})})
     return ok(request, resource_service.mcp_payload(server))
 
 
