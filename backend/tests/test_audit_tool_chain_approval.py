@@ -420,7 +420,8 @@ def test_approval_payload_exposes_risk_level_and_pending_tools():
     assert set(pending) == {
         "id", "status", "executed", "user_id", "chat_type", "chat_id", "msg_id",
         "text", "session_key", "created_at", "decided_at", "decided_by", "result",
-        "approval_reason", "risk_level", "pending_tool_calls", "tool_calls",
+        "approval_reason", "risk_level", "pending_tool_calls", "executed_tool_calls",
+        "tool_calls",
     }
     # 无待审批工具的旧审批项：新字段为空/空列表，不破坏既有语义
     legacy = approval_payload({"id": "a-2", "status": "pending", "executed": False})
@@ -558,7 +559,11 @@ async def test_write_authorized_run_matches_channel_approval_switch(services, mo
 
     走**真实** ``POST /v1/execute``（产品 API，带内网令牌），MCP 侧写审批头
     （``X-MCP-Write-Approval``）只在 ``write_authorized=True`` 时下发。
+
+    MINOR-1：``approved_tool_calls`` 必须绑定审批单凭据（``approval_id`` +
+    ``approval_credential``）；无凭据/伪造凭据一律 403 且零副作用。
     """
+    from runtime.approvals import issue_approval_credential
     monkeypatch.setenv("FA_MCP_URL", services["mcp"].url)
     monkeypatch.delenv("FA_MOCK_MCP_URL", raising=False)
     monkeypatch.setenv("FA_ALLOW_WRITE_TOOLS", "0")
@@ -602,11 +607,41 @@ async def test_write_authorized_run_matches_channel_approval_switch(services, mo
             assert mcp_calls() == [], f"未批准前不得调用写工具：{mcp_calls()}"
 
             # 2) 已授权执行（= 人已批准）：真实调用 + 工单落库
+            approved_calls = raw["pending_tool_calls"]
+            approval_id = "direct-approval-1"
+            # MINOR-1：先证明「自造已批准调用」被拒（内网令牌不够），且零副作用。
+            forged = await api.post(
+                "/v1/execute",
+                json={"messages": [{"role": "user", "content": "同步数据"}],
+                      "tools": tools, "write_enabled": True, "write_authorized": True,
+                      "approved_tool_calls": approved_calls},
+                headers=headers,
+            )
+            assert forged.status_code == 403, forged.text
+            assert "APPROVAL_CREDENTIAL_INVALID" in forged.text
+            assert mcp_calls() == [], f"伪造凭据不得产生任何真实写：{mcp_calls()}"
+            tampered = await api.post(
+                "/v1/execute",
+                json={"messages": [{"role": "user", "content": "同步数据"}],
+                      "tools": tools, "write_enabled": True, "write_authorized": True,
+                      "approval_id": approval_id,
+                      "approval_credential": issue_approval_credential(
+                          approval_id,
+                          [{**approved_calls[0], "arguments": {"title": "被篡改的参数"}}],
+                      ),
+                      "approved_tool_calls": approved_calls},
+                headers=headers,
+            )
+            assert tampered.status_code == 403, tampered.text
+            assert mcp_calls() == []
+
             done = await api.post(
                 "/v1/execute",
                 json={"messages": [{"role": "user", "content": "同步数据"}],
                       "tools": tools, "write_enabled": True, "write_authorized": True,
-                      "approved_tool_calls": raw["pending_tool_calls"]},
+                      "approval_id": approval_id,
+                      "approval_credential": issue_approval_credential(approval_id, approved_calls),
+                      "approved_tool_calls": approved_calls},
                 headers=headers,
             )
             assert done.status_code == 200, done.text
@@ -621,11 +656,15 @@ async def test_write_authorized_run_matches_channel_approval_switch(services, mo
 # ---------------------------------------------------------------------------
 @pytest.mark.asyncio
 async def test_multi_tool_task_approval_executes_all_calls(runtime_env):
-    """任务级审批覆盖后续工具调用：批准后整条任务跑完，不得以 failed 结束。
+    """多工具任务（WC-006）+ MAJOR-1：逐批审批，最终两批都真实执行且从不 failed。
 
-    场景：complex 模式，模型连续两批请求 ``create_ticket``（业务写）。第一批挂起审批，
-    批准后 Runtime 以 write_authorized 重放执行；第二批**不得**再挂起、也不得把任务
-    报成 failed —— 两次调用都真实执行，最终正常作答。
+    场景：complex 模式，模型先请求 ``create_ticket``（第一批），拿到工具结果后再请求
+    第二批（不同参数）。MAJOR-1 的授权范围是**审批单列出的调用**，因此：
+
+    1. 批准第一批 → 第一批真实执行；第二批（审批单未列出）→ 如实挂起续审
+       （``pending_more``，既不是 failed 也不得免审执行）；
+    2. 同一审批单再批准 → 第二批执行完，任务正常作答；
+    3. 两批都落库（效果级），且没有任何调用在未批准时执行。
     """
     mock_llm.app.state.scenario_override = "tool_multi"
     mock_llm.app.state.tool_override = "create_ticket"
@@ -661,33 +700,29 @@ async def test_multi_tool_task_approval_executes_all_calls(runtime_env):
         )
         assert first["ok"] is True, first
         status = first["result"]["status"]
-        # 任务级审批：要么一次跑完（executed），要么如实挂起续审（pending_more）——
-        # 绝不能是 failed。
-        assert status in {"executed", "pending_more"}, first["result"]
-        assert status != "failed"
+        # 第一批执行完就够；第二批必须挂起续审 —— 绝不能是 failed，也不能一次跑完。
+        assert status == "pending_more", first["result"]
+        assert mcp_call_names() == ["create_ticket"], "只有审批单列出的那一批执行"
+        assert len(mock_mcp.app.state.tickets) == 1, mock_mcp.app.state.tickets
 
-        if status == "pending_more":
-            # 挂起续审语义：同一审批单继续，第二次批准把余下调用执行完
-            second = await manager.approve(
-                "wecom-main", approval_id=approval_id, approved=True, decided_by="admin",
-            )
-            assert second["result"]["status"] == "executed", second["result"]
+        second = await manager.approve(
+            "wecom-main", approval_id=approval_id, approved=True, decided_by="admin",
+        )
+        assert second["result"]["status"] == "executed", second["result"]
 
         # 两批业务写都真实执行（效果级：MCP 调用计数与工单账本）
         diagnostics = {
             "calls": mcp_call_names(),
-            "llm": [
-                {"scenario": r["scenario"], "tools": [
-                    t["function"]["name"] for t in (r["body"].get("tools") or [])
-                ], "tools_count": len(r["body"].get("tools") or []),
-                 "roles": [m.get("role") for m in r["body"].get("messages") or []]}
-                for r in llm_requests()
-            ],
+            "tickets": list(mock_mcp.app.state.tickets.values()),
         }
         assert mcp_call_names() == ["create_ticket", "create_ticket"], diagnostics
-        assert len(mock_mcp.app.state.tickets) == 2, mock_mcp.app.state.tickets
+        assert len(mock_mcp.app.state.tickets) == 2, diagnostics
         item = manager.approvals("wecom-main")["items"][0]
         assert item["executed"] is True and item["status"] == "executed"
+        # 审批单可核验：两次真实执行都记在案
+        assert [tool["name"] for tool in item["executed_tool_calls"]] == [
+            "create_ticket", "create_ticket",
+        ], item
 
     await run_runtime(app, body)
 

@@ -28,7 +28,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Protocol
 
-from runtime.approvals import describe_risk, highest_risk, normalize_risk_level
+from runtime.approvals import (
+    describe_risk,
+    highest_risk,
+    issue_approval_credential,
+    normalize_risk_level,
+)
 from runtime.config_store import RuntimeStateStore
 from runtime.context_budget import SessionKey, is_reset_command
 from runtime.channels.media import (
@@ -285,6 +290,9 @@ class ApprovalStore:
             "text": text,
             "approval_reason": approval_reason or ("risk_level" if pending else ""),
             "pending_tool_calls": pending,
+            # MAJOR-1：本次审批单**真实执行过**的调用（挂起续审时逐批累积），
+            # 事后可从审批单核验「批准 A 之后到底执行了哪些工具」。
+            "executed_tool_calls": [],
             "risk_level": highest_risk(
                 str(tool.get("risk_level") or "") for tool in pending
             ) if pending else "",
@@ -340,6 +348,24 @@ class ApprovalStore:
         item["failed_at"] = None
         item["failed_error"] = None
         item["result"] = result
+        # MAJOR-1：执行过的调用纳入审批单可核验范围（回执/控制面都能看到）。
+        # 与上一批的已执行调用**合并**（挂起续审时逐批累积），不是覆盖。
+        if result.get("executed_tool_calls"):
+            merged = [dict(tool) for tool in (item.get("executed_tool_calls") or [])]
+            seen = {
+                (str(entry.get("name") or ""), str(entry.get("call_id") or entry.get("id") or ""))
+                for entry in merged
+            }
+            for tool in result["executed_tool_calls"]:
+                key = (
+                    str(tool.get("name") or ""),
+                    str(tool.get("call_id") or tool.get("id") or ""),
+                )
+                if key in seen:
+                    continue
+                seen.add(key)
+                merged.append(dict(tool))
+            item["executed_tool_calls"] = merged
         self._persist()
 
     def extend(
@@ -348,15 +374,19 @@ class ApprovalStore:
         *,
         pending_tool_calls: list[dict[str, Any]],
         approval_reason: str = "risk_level",
+        executed_tool_calls: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """把**新的**待审批调用并入同一条审批项并重新挂起（挂起续审，WC-006 多工具任务）。
 
-        批准一次后，任务后续又出现写工具调用时，绝不能把已经执行的部分报成 ``failed``
-        （用户看到的应是「还需再确认这一批」）。这里把新调用并入原审批项、清空上一轮决策
-        与领取权、状态回到 ``pending``，下一次批准从同一审批单继续执行。
+        触发场景（MAJOR-1）：批准一批调用后，模型在后续轮次请求了**审批单未列出**的
+        工具调用（新的破坏性工具 / 更高风险级）。这时绝不能把已经执行的部分报成
+        ``failed``（用户看到的应是「还需再确认这一批」），也绝不能免审执行；这里把
+        新一批调用设为该审批单的待执行范围、清空上一轮决策与领取权、状态回到
+        ``pending``，下一次批准从同一审批单继续。
 
-        重放幂等：调用按 ``(name, call_id)`` 去重合并；重复执行由 ``NonIdempotentWriteGuard``
-        的效果账本（``name:call_id``）兜底，已执行过的调用只回放结果、不会重复写。
+        **待执行范围只保留新一批**（不是与旧批合并）：旧批已经真实执行过，合并重放
+        只会重复执行（虽然效果账本会挡掉重复写），也会让审批单显示的「将执行什么」
+        与事实不符。已执行的调用记入 ``executed_tool_calls`` 供事后核验。
         """
         item = self._items.get(approval_id)
         if item is None:
@@ -364,17 +394,35 @@ class ApprovalStore:
         if item.get("executed"):
             return item
         existing = [dict(tool) for tool in (item.get("pending_tool_calls") or [])]
-        seen = {(tool.get("name"), tool.get("id")) for tool in existing}
-        for tool in pending_tool_calls:
-            key = (tool.get("name"), tool.get("id"))
-            if key in seen:
+
+        def _call_key(tool: dict[str, Any]) -> tuple[str, str]:
+            # 待审批项用 ``id``，执行结果用 ``call_id``：两边都归一成同一把键。
+            return (
+                str(tool.get("name") or ""),
+                str(tool.get("id") or tool.get("call_id") or ""),
+            )
+
+        merged_executed = [dict(tool) for tool in (item.get("executed_tool_calls") or [])]
+        executed_keys = {_call_key(entry) for entry in merged_executed}
+        for tool in executed_tool_calls or []:
+            key = _call_key(tool)
+            if key in executed_keys:
                 continue
-            seen.add(key)
-            existing.append(dict(tool))
-        item["pending_tool_calls"] = existing
+            executed_keys.add(key)
+            merged_executed.append(dict(tool))
+        item["executed_tool_calls"] = merged_executed
+        new_batch = [dict(tool) for tool in pending_tool_calls]
+        # 旧批里尚未执行、也不在新一批中的调用仍需批准（只去重，不丢弃未执行项）。
+        for tool in existing:
+            if _call_key(tool) in {_call_key(entry) for entry in new_batch}:
+                continue
+            if _call_key(tool) in executed_keys:
+                continue  # 已执行过，不再要求批准第二次
+            new_batch.append(dict(tool))
+        item["pending_tool_calls"] = new_batch
         item["risk_level"] = highest_risk(
-            str(tool.get("risk_level") or "") for tool in existing
-        ) if existing else ""
+            str(tool.get("risk_level") or "") for tool in new_batch
+        ) if new_batch else ""
         item["approval_reason"] = item.get("approval_reason") or approval_reason
         # 重新挂起：等待下一个人工确认（清空上一轮决策/领取/失败标记）。
         item["status"] = "pending"
@@ -471,6 +519,10 @@ def approval_payload(item: dict[str, Any]) -> dict[str, Any]:
         "approval_reason": str(item.get("approval_reason") or ""),
         "risk_level": str(item.get("risk_level") or ""),
         "pending_tool_calls": [dict(tool) for tool in (item.get("pending_tool_calls") or [])],
+        # MAJOR-1：已真实执行过的调用（含 call_id），审批单因此可事后核验授权范围。
+        "executed_tool_calls": [
+            dict(tool) for tool in (item.get("executed_tool_calls") or [])
+        ],
         "tool_calls": [
             str(tool.get("name") or "") for tool in (item.get("pending_tool_calls") or [])
         ],
@@ -494,11 +546,18 @@ def approval_notice(item: dict[str, Any]) -> str:
         for tool in pending[:5]:
             name = str(tool.get("name") or "")
             risk = normalize_risk_level(tool.get("risk_level"))
-            lines.append(f"待执行工具：{name}（风险级 {risk}：{describe_risk(risk)}）")
+            lines.append(
+                f"待执行工具：{name}（风险级 {risk}：{describe_risk(risk)}；仅限此调用）"
+            )
         if len(pending) > 5:
             lines.append(f"（另有 {len(pending) - 5} 个工具调用同批待审批）")
     else:
         lines.append("当前未接入可执行的工具调用（无工具场景兜底审批）。")
+    executed = item.get("executed_tool_calls") or []
+    if executed:
+        names = "、".join(str(tool.get("name") or "") for tool in executed[:5])
+        lines.append(f"本次审批单已执行：{names}（其余调用需另行确认）")
+    # MAJOR-1：回执必须明示授权范围 —— 人批准的是上面列出的调用，不是整个任务。
     lines.append("批准后才会真正执行；拒绝则不产生任何业务变更。")
     approval_id = str(item.get("id") or "")
     if approval_id:
@@ -959,12 +1018,16 @@ class WeComChannel:
             # AUD-001：批准后必须真的执行「人批准的那批调用」。把审批项里固化的
             # call_id/参数带回去重放（Runtime 会真实调用 MCP 并把结果回填给模型），
             # 而不是重跑一遍纯文本问答（旧实现：executed 但 0 工具调用）。
+            approved_calls = [
+                dict(tool) for tool in (item.get("pending_tool_calls") or [])
+            ]
             resume_context = ChannelRunContext(
                 write_approval_required=self.config.write_approval_required,
                 approval_id=approval_id,
-                approved_tool_calls=[
-                    dict(tool) for tool in (item.get("pending_tool_calls") or [])
-                ],
+                approved_tool_calls=approved_calls,
+                # MINOR-1：审批凭据绑定审批单号 + 这批调用的指纹，Runtime 执行前校验。
+                # 内网令牌持有者无法伪造（密钥只在进程内/显式配置）。
+                approval_credential=issue_approval_credential(approval_id, approved_calls),
                 approved=True,
                 channel=self.config.name or self.config.bot_id or self.config.runtime_id,
             )
@@ -1003,20 +1066,23 @@ class WeComChannel:
             raise
         run = normalize_runner_result(result)
         if run.approval_required:
-            # 多工具任务（WC-006）：任务级审批已覆盖后续调用（重放执行 write_authorized），
-            # 但若执行中又出现**新的**待审批调用（更高风险级/新批次），必须**挂起续审**：
-            # 并入同一审批项并重新挂起，等下一次人工确认从同一审批单继续 ——
-            # 绝不把已执行的部分报成 failed（真实链路曾因此误报「执行失败」）。
+            # 多工具任务（WC-006）+ MAJOR-1：审批范围严格等于审批单列出的调用。
+            # 重放执行里出现了**新的**待审批调用（审批单未列出的工具 / 更高风险级）时，
+            # 必须**挂起续审**：新一批并入同一审批单并重新挂起，等下一次人工确认从同一
+            # 审批单继续 —— 绝不把已执行的部分报成 failed，也绝不免审执行新工具。
             extended = self.approvals.extend(
-                approval_id, pending_tool_calls=run.pending_tool_calls
+                approval_id,
+                pending_tool_calls=run.pending_tool_calls,
+                executed_tool_calls=run.executed_tool_calls,
             )
             notice = approval_notice(extended)
             logger.info(
                 "approval resumed but requires another confirmation approval=%s "
-                "new_tools=%s pending_total=%d",
+                "new_tools=%s pending_total=%d executed_before=%s",
                 approval_id,
                 [tool.get("name") for tool in run.pending_tool_calls],
                 len(extended.get("pending_tool_calls") or []),
+                [tool.get("name") for tool in extended.get("executed_tool_calls") or []],
             )
             return {
                 "status": "pending_more",
@@ -1045,8 +1111,20 @@ class WeComChannel:
                 "error": run.failure_code,
             }
         reply = run.reply
+        # MAJOR-1（b）：执行回执明示「本次真实执行了哪些工具」，审批人可据此核验
+        # 授权范围（旧回执只有一句自然语言，批准 A 后执行了 B 也看不出来）。
+        executed_names = [
+            str(tool.get("name") or "") for tool in run.executed_tool_calls
+        ]
+        if executed_names:
+            reply = f"{reply}\n\n本次执行工具：{'、'.join(dict.fromkeys(executed_names))}"
         segments = chunk_message(reply, max_chars=self.config.max_segment_chars)
-        outcome = {"status": "executed", "reply": reply, "segments": segments}
+        outcome = {
+            "status": "executed",
+            "reply": reply,
+            "segments": segments,
+            "executed_tool_calls": [dict(tool) for tool in run.executed_tool_calls],
+        }
         self.approvals.mark_executed(approval_id, outcome)
         return {"status": "executed", "approval_id": approval_id,
                 "item": approval_payload(item), "segments": segments, "reply": reply}

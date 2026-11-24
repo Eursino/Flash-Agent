@@ -312,14 +312,18 @@ class FlashRunner:
         """本批工具调用里需要「执行前人工审批」的调用（空 = 全部可直通）。
 
         ``approval_policy is None`` 表示该执行器没有风险级信息（历史只读路径）：
-        不挂起，保持旧行为。策略在 ``write_authorized=True`` 时不挂起（已批准/已授权）。
+        不挂起，保持旧行为。``write_authorized=True`` 时整体直通（通道关闭审批 /
+        Dry Run）；处于审批单范围模式（``authorized_calls``）时，**只有审批单列出的
+        那一次调用**直通（MAJOR-1：范围不得扩散到整个任务）。
         """
         if self.approval_policy is None or not calls:
             return []
         pending: list[dict[str, Any]] = []
         for call in calls:
             spec = self._spec_for(request, call.name)
-            risk = self.approval_policy.required_risk(spec if spec is not None else {"read_only": False})
+            risk = self.approval_policy.required_risk(
+                spec if spec is not None else {"read_only": False}, call
+            )
             if risk is None:
                 continue
             pending.append(pending_tool_payload(call, risk, spec=spec))

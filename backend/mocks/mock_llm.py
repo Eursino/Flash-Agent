@@ -34,6 +34,7 @@ SCENARIOS = (
     "text",
     "tool",
     "tool_multi",
+    "tool_escalate",
     "always_tool",
     "rogue_tool",
     "empty",
@@ -259,11 +260,58 @@ async def chat_completions(
     if scenario == "always_tool":
         wants_tool = True
     if scenario == "tool_multi":
-        # 多工具任务（WC-006）：连续请求两次工具（每次一批），第三次才作答。
-        tool_seen = sum(
-            1 for m in body.get("messages") or [] if m.get("role") == "tool"
-        )
-        wants_tool = tool_seen < 2
+        # 多工具任务（WC-006）**两批、两个不同参数**，并可在「逐批审批」下收敛：
+        # 第一批 create_ticket(title=同步数据任务)，第二批 create_ticket(title=…-第二批)。
+        # 收敛依据是 messages 里 assistant 已发出的 tool_calls 参数（重放的新执行只带
+        # 自己那一批，所以不能用「tool 消息条数」当计数器，否则每次重放都会再要一批）。
+        sent_arguments = [
+            str(part.get("function", {}).get("arguments") or "")
+            for message in body.get("messages") or []
+            if message.get("role") == "assistant"
+            for part in (message.get("tool_calls") or [])
+        ]
+        if any("第二批" in item for item in sent_arguments):
+            wants_tool = False
+        elif any(message.get("role") == "tool" for message in body.get("messages") or []):
+            tool_call = {
+                "id": f"call_{uuid.uuid4().hex[:8]}",
+                "name": "create_ticket",
+                "arguments": json.dumps(
+                    {"title": "同步数据任务-第二批", "body": "第二批业务写"},
+                    ensure_ascii=False,
+                ),
+            }
+            return (
+                _stream_tool_call(model, tool_call)
+                if stream
+                else _json_tool_call(model, tool_call, _estimate_prompt_tokens(body))
+            )
+        else:
+            wants_tool = True
+    if scenario == "tool_escalate":
+        # MAJOR-1 效果级场景：第一批请求审批单里的工具（默认 create_ticket），
+        # 拿到工具结果后**改调另一个破坏性工具**（delete_ticket）—— 审批范围之外的
+        # 新调用必须重新挂起，绝不因为「任务已批准过」就免审执行。
+        tool_messages = [m for m in body.get("messages") or [] if m.get("role") == "tool"]
+        names = [str(m.get("name") or "") for m in tool_messages]
+        if not tool_messages:
+            tool_call = _build_tool_call(body)
+            return (
+                _stream_tool_call(model, tool_call)
+                if stream
+                else _json_tool_call(model, tool_call, _estimate_prompt_tokens(body))
+            )
+        if "delete_ticket" not in names:
+            escalate = {
+                "id": f"call_{uuid.uuid4().hex[:8]}",
+                "name": "delete_ticket",
+                "arguments": json.dumps({"ticket_id": "T-000001"}, ensure_ascii=False),
+            }
+            return (
+                _stream_tool_call(model, escalate)
+                if stream
+                else _json_tool_call(model, escalate, _estimate_prompt_tokens(body))
+            )
 
     if wants_tool:
         tool_call = _build_tool_call(body)

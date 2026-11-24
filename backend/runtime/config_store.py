@@ -337,13 +337,18 @@ class RuntimeStateStore:
         # 生效配置回退到 last_good → profile 也必须跟着回退（人类指令 t_e8b3677c）。
         self._refresh_channel_system_prompt()
 
-    def note_execution_result(self, *, success: bool) -> str | None:
+    def note_execution_result(self, *, success: bool, suspended: bool = False) -> str | None:
         """N-11：把运行期执行结果接入健康信号。
 
         连续失败达到 :attr:`health_failure_threshold` 时把当前 ``applied`` 版本标记为异常
         （``effective_config`` 立即回退 last_good，观察窗口也不再推进 last_good）；
         成功一次即清零，阈值 ``<= 0`` 表示关闭该信号。返回触发的错误码或 ``None``。
+
+        ``suspended=True``（审批挂起）是**正常业务流**，既不是成功也不是失败：不计入
+        连续失败、也不清零（MAJOR-2：3 次挂起不该把配置版本判成不健康并回退上一版）。
         """
+        if suspended:
+            return None
         if success:
             self._execution_failures = 0
             return None
@@ -669,6 +674,7 @@ class RuntimeStateStore:
         success: bool,
         recovery_calls: int = 0,
         dry_run: bool = False,
+        suspended: bool = False,
     ) -> None:
         bucket = utc_now()[:16] + ":00Z"  # 分钟桶
         self._metrics_seq += 1
@@ -677,8 +683,11 @@ class RuntimeStateStore:
                 "_seq": self._metrics_seq,
                 "bucket_start": bucket,
                 "sample_count": 1,
-                "success_count": 1 if success else 0,
-                "error_count": 0 if success else 1,
+                # MAJOR-2：审批挂起既不是成功也不是失败（等人确认的正常业务流），
+                # 两个计数都不加，另用 ``suspended`` 标记，避免污染失败率/告警。
+                "success_count": 1 if (success and not suspended) else 0,
+                "error_count": 1 if (not success and not suspended) else 0,
+                "suspended": bool(suspended),
                 "ttft_p95_ms": ttft_ms,
                 "ttfv_p95_ms": ttfv_ms,
                 "total_p95_ms": total_ms,

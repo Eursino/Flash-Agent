@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from runtime.approvals import normalize_risk_level
+from runtime.approvals import resolve_declared_risk
 from runtime.flash_runner import ToolExecutor
 from runtime.tool_selector import ToolSelector
 from runtime.types import ToolCall, ToolResult, ToolSpec
@@ -133,14 +133,20 @@ class McpHttpClient:
                 continue
             meta = tool.get("_meta") or {}
             annotations = tool.get("annotations") or {}
-            read_only = bool(
-                meta.get("read_only", annotations.get("readOnlyHint", True))
-            )
-            # 需求 §2.4 工具分级（AUD-003/P0）：MCP 的 risk_level 是「是否需要审批」的
-            # 唯一事实源；缺失时按 read_only 兜底（fail-closed，未知写工具仍需审批）。
-            risk_level = normalize_risk_level(
-                meta.get("risk_level") or annotations.get("riskLevel"),
-                read_only=read_only,
+            # BLOCKER-1（fail-closed）：**没有元数据的工具不得被当成只读**。
+            # 旧实现把 ``read_only`` 缺省成 True，于是任何不写 ``_meta`` 的第三方 MCP
+            # 破坏性工具都能免审批直接执行（审查 P18 亲跑复现）。现在：
+            # - 只声明 ``read_only``/``readOnlyHint`` 才按声明走；
+            # - 完全没有风险元数据 → ``privileged``（最高风险）→ 必挂审批。
+            declared_read_only: bool | None = None
+            if "read_only" in meta:
+                declared_read_only = bool(meta.get("read_only"))
+            elif "readOnlyHint" in annotations:
+                declared_read_only = bool(annotations.get("readOnlyHint"))
+            read_only = declared_read_only is True
+            risk_level = resolve_declared_risk(
+                risk_value=meta.get("risk_level") or annotations.get("riskLevel"),
+                read_only=declared_read_only,
             )
             specs.append(
                 ToolSpec(

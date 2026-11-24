@@ -24,6 +24,7 @@ from runtime.approvals import (
     describe_risk,
     highest_risk,
     normalize_risk_level,
+    verify_approval_credential,
 )
 from runtime.comparison import Comparison, ComparisonError, compare_engines
 from runtime.dry_run import DRY_RUN_FLAG, DryRunToolExecutor, summarize_tool_results
@@ -63,7 +64,7 @@ from runtime.tool_runtime import (
     write_tools_allowed,
 )
 from runtime.tool_selector import ToolSelector
-from runtime.types import ExecutionMode, ModelCallRequest, RunRequest, ToolSpec
+from runtime.types import ExecutionMode, ModelCallRequest, RunRequest, StopReason, ToolSpec
 from shared.protocols.internal_auth import check_internal_token
 from shared.protocols.providers import VISION_MODE_DELEGATED, resolve_vision_route
 from shared.protocols.runner_policy import visible_tools_limit
@@ -119,7 +120,14 @@ class ExecuteRequest(BaseModel):
     # --- 工具链与风险级审批（AUD-001/002/003） ---
     #: 人已批准的待审批工具调用（通道审批通过后的重放）。Runtime 按原 call_id/参数
     #: **真实执行**并把结果回填给模型，AUD-001 的「批准 = 有副作用」由此闭合。
+    #: MINOR-1：非空时**必须**同时提供 ``approval_id`` + ``approval_credential``
+    #: （审批状态机签发的 HMAC），否则拒绝执行 —— 内网令牌持有者不能自造已批准调用。
     approved_tool_calls: list[dict[str, Any]] = Field(default_factory=list, max_length=16)
+    #: 这批调用所属的审批单号（审批凭据的绑定对象）。
+    approval_id: str = Field(default="", max_length=64)
+    #: 审批凭据：``HMAC(密钥, approval_id + 调用指纹序列)``，由通道审批状态机在
+    #: 「人已批准」时签发；Runtime 逐字节校验（含工具名/参数指纹），防伪造/防篡改。
+    approval_credential: str = Field(default="", max_length=128)
     #: 写工具是否可进入 Schema/执行器。默认 False（直接 API 调用保持 fail-closed，
     #: 写工具照旧被剔除）；通道因自带审批状态机而置 True —— 开启≠免审批，
     #: 风险级闸门仍会在执行前挂起（见 ``write_authorized``）。
@@ -646,6 +654,24 @@ def create_app(
                 await self.mcp_client.aclose()
 
     async def _prepare(payload: ExecuteRequest) -> _ExecutionEnv:
+        # MINOR-1（安全）：``approved_tool_calls`` 是「已获人工批准」的声明，绝不能凭
+        # 请求体自证。非空时必须带审批状态机签发的凭据（approval_id + HMAC 指纹），
+        # 否则直接拒绝 —— 内网令牌泄露/横向移动不再等于「审批闸门形同虚设」。
+        if payload.approved_tool_calls and not verify_approval_credential(
+            payload.approval_id, payload.approved_tool_calls, payload.approval_credential
+        ):
+            logger.warning(
+                "approved_tool_calls rejected: invalid approval credential approval_id=%s tools=%s",
+                payload.approval_id or "-",
+                [str(item.get("name") or "") for item in payload.approved_tool_calls],
+            )
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    "APPROVAL_CREDENTIAL_INVALID: approved_tool_calls 必须绑定有效审批单"
+                    "（approval_id + approval_credential），不接受请求体自证的「已批准调用」"
+                ),
+            )
         config = runtime_store.effective_config() or {}
         provider_conf = config.get("provider") or {}
         # Provider 的实际端点/模型与 system_prompt 里的自述行同源（换模型只改配置）。
@@ -793,11 +819,22 @@ def create_app(
             ),
             engine=runner_conf.get("engine") or os.environ.get("FA_RUNNER_MODE", "flash"),
             # AUD-001/003：风险级驱动审批（业务写/高危工具执行前挂起）。
-            # 已获写授权（批准后重放 / 通道关闭审批）时直通。
+            # MAJOR-1：授权**分两种**——
+            #   * 整体免审批只来自「通道显式关闭审批」或 Dry Run（``write_authorized``）；
+            #   * 批准后的重放是**有界范围**：只放行审批单列出的那次调用
+            #     （``authorized_calls`` = ``approved_tool_calls``）。任务后续请求的
+            #     未列出工具（含更高风险级）→ 重新挂起续审，绝不整段任务放行。
+            # ``write_authorized`` 同时驱动 MCP 写审批头（第二层防线），重放时仍为 True。
             # FR-013：Dry Run 没有真实写入可审批 —— 写工具被 mock，挂起只会挡住
             # 「计划中的调用」，让 Dry Run 失去意义。
             approval_policy=ToolApprovalPolicy(
-                write_authorized=bool(payload.write_authorized or payload.dry_run)
+                write_authorized=bool(
+                    (payload.write_authorized and not payload.approved_tool_calls)
+                    or payload.dry_run
+                ),
+                authorized_calls=(
+                    [] if payload.dry_run else list(payload.approved_tool_calls)
+                ),
             ),
         )
         run_request = RunRequest(
@@ -847,6 +884,11 @@ def create_app(
             result.metadata[DRY_RUN_FLAG] = True
             result.metadata["dry_run_summary"] = summarize_tool_results(result.tool_results)
         trace = result.trace
+        # MAJOR-2：审批**挂起**是正常业务流（等人确认），不是执行失败。
+        # 旧实现把 ``succeeded=False`` 一律计入 N-11 连续失败，3 次挂起就把当前配置
+        # 版本判为不健康并回退上一版（连带把工具权限/通道配置退回去，pending 审批
+        # 反而做不完）。现在挂起单独成一种 outcome：不碰失败计数、不污染失败率。
+        suspended = result.stop_reason is StopReason.APPROVAL_REQUIRED or result.approval_required
         runtime_store.record_execution(
             model_calls=trace.model_calls,
             tool_rounds=trace.tool_rounds,
@@ -856,9 +898,12 @@ def create_app(
             success=result.succeeded,
             recovery_calls=trace.recovery_calls,
             dry_run=env.dry_run,
+            suspended=suspended,
         )
         # N-11：把执行结果作为显式健康信号（成功清零、连续失败标记 unhealthy）。
-        unhealthy_code = runtime_store.note_execution_result(success=result.succeeded)
+        unhealthy_code = runtime_store.note_execution_result(
+            success=result.succeeded, suspended=suspended
+        )
         if unhealthy_code:
             logger.warning(
                 "config version %s marked unhealthy after %d consecutive failures (%s)",
@@ -989,6 +1034,10 @@ def create_app(
         # 人类指令 t_e8b3677c：企微通道**必须**注入 system_prompt —— Profile（SOUL→AGENTS
         # →Skills）拼装结果 + provider 段生成的模型自述行，缓存于 RuntimeStateStore
         # （启动时从 config.json 恢复、配置收敛时刷新，见 ``channel_system_prompt()``）。
+        # MAJOR-1：批准后的重放是**有界授权**（只放行 ``approved_calls`` 列出的调用），
+        # 但 ``write_authorized`` 仍需为 True —— 它驱动 MCP 写审批头（第二层防线），
+        # 否则已批准的真实写会被 MCP 侧拒掉。审批范围由 ``approval_policy`` 强制收窄。
+        replay_scope = bool(approved_calls)
         request = ExecuteRequest(
             messages=[{"role": "user", "content": text}],
             mode=channel_mode,
@@ -996,10 +1045,13 @@ def create_app(
             system_prompt=runtime_store.channel_system_prompt() or None,
             tools=tool_payloads,
             approved_tool_calls=approved_calls,
+            # MINOR-1：审批单号 + 凭据随重放一起下发，Runtime 执行前校验（防自造）。
+            approval_id=str(context.approval_id or ""),
+            approval_credential=str(context.approval_credential or ""),
             # 通道自带审批状态机：写工具可以进入 Schema（否则「需审批」永远触发不到），
-            # 但是否直通由 write_authorized 决定（批准后 / 通道关闭审批）。
+            # 但是否直通由 approval_policy（范围/整体授权）决定。
             write_enabled=write_approval_required,
-            write_authorized=context.write_authorized,
+            write_authorized=bool(context.write_authorized or replay_scope),
             attachments=attachment_payloads,
         )
         try:
