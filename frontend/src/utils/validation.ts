@@ -8,7 +8,10 @@ import type {
   McpServerInput,
   ProviderPresetInput,
   RunnerMode,
-  RunnerPolicy,
+  RunnerPolicyFields,
+  RunnerPolicyIssue,
+  RunnerPolicyLimits,
+  RunnerPolicyPreset,
 } from '@/api/types'
 import {
   CHANNEL_SETTINGS_CONTRACT,
@@ -20,6 +23,7 @@ import {
   type RuntimeScopeRef,
 } from './channelContract'
 import { validateUrlPolicy } from './urlPolicy'
+import { pyRepr } from './configSchema'
 
 export const LIMITS = {
   RUNTIME_NAME_MAX: 100,
@@ -46,6 +50,10 @@ export const LIMITS = {
   TEST_TIMEOUT_MIN: 1,
   // N-M1：契约 TestCreate.timeout_seconds maximum=300（原 600 超限 → 真实后端 400）
   TEST_TIMEOUT_MAX: 300,
+  // UI-12：策略 timeout_seconds 范围 1~600（shared/protocols/runner_policy.py POLICY_RANGES）；
+  // 测试 Job 仍受 TEST_TIMEOUT_MAX=300 夹取（后端如实回报实际值）
+  RUNNER_TIMEOUT_MIN: 1,
+  RUNNER_TIMEOUT_MAX: 600,
   MCP_CONNECT_TIMEOUT_MIN: 100,
   MCP_CONNECT_TIMEOUT_MAX: 60000,
   MCP_CALL_TIMEOUT_MIN: 100,
@@ -215,28 +223,191 @@ export function validateTestTimeout(v: number): string | null {
   return null
 }
 
-/** Runner 策略整体校验 */
+/** Runner 策略超时（§6.4）：1~600 秒（区别于测试超时 1~300） */
+export function validateRunnerTimeout(v: number): string | null {
+  if (!isInt(v)) return '策略超时必须为整数（秒）'
+  if (!inRange(v, LIMITS.RUNNER_TIMEOUT_MIN, LIMITS.RUNNER_TIMEOUT_MAX))
+    return `策略超时必须在 ${LIMITS.RUNNER_TIMEOUT_MIN}~${LIMITS.RUNNER_TIMEOUT_MAX} 秒之间`
+  return null
+}
+
+/** Runner 策略整体校验（§6.4 五字段，UI-12 契约裁剪）。
+ * 服务端权威校验的结构化镜像见 validateRunnerPolicyIssues（错误码/文案与后端同源）。 */
 export function validateRunnerPolicy(
-  policy: RunnerPolicy,
+  policy: RunnerPolicyFields,
   orgLimit: number = LIMITS.MAX_MODEL_CALLS_MAX,
 ): Record<string, string> {
   const errors: Record<string, string> = {}
-  // RunnerPolicy 数值字段契约为 unknown，安全取值后校验
-  const callsErr = validateMaxModelCalls(num(policy.max_model_calls), orgLimit)
+  const callsErr = validateMaxModelCalls(policy.max_model_calls, orgLimit)
   if (callsErr) errors.max_model_calls = callsErr
-  const roundsErr = validateMaxToolRounds(num(policy.max_tool_rounds), policy.mode)
+  const roundsErr = validateMaxToolRounds(policy.max_tool_rounds, policy.mode)
   if (roundsErr) errors.max_tool_rounds = roundsErr
-  const recoveryErr = validateMaxRecoveryCalls(num(policy.max_recovery_calls))
-  if (recoveryErr) errors.max_recovery_calls = recoveryErr
-  const toolsErr = validateMaxVisibleTools(num(policy.max_visible_tools))
+  const toolsErr = validateMaxVisibleTools(policy.max_visible_tools)
   if (toolsErr) errors.max_visible_tools = toolsErr
-  const timeoutErr = validateTestTimeout(num(policy.timeout_seconds))
+  const timeoutErr = validateRunnerTimeout(policy.timeout_seconds)
   if (timeoutErr) errors.timeout_seconds = timeoutErr
-  const tokensErr = validateMaxTokens(num(policy.max_output_tokens))
-  if (tokensErr) errors.max_output_tokens = tokensErr
-  const tempErr = validateTemperature(num(policy.temperature))
-  if (tempErr) errors.temperature = tempErr
   return errors
+}
+
+// --- UI-12 Runner 策略镜像（shared/protocols/runner_policy.py，2026-11-24） --------
+// 后端单一事实源：策略 = 配置 body 的 runner 段。以下常量/校验逐字镜像后端
+// （含错误码与文案），供表单预校验与 mock 权威校验共用；运行期表单上限以
+// GET /runner-policy 返回的 limits 为权威，本镜像仅作缺省与离线兜底。
+
+export const RUNNER_MODES: readonly RunnerMode[] = ['direct', 'fast_tool', 'complex']
+
+/** 模式展示名（与 §4.2 预设 label 一致） */
+export const RUNNER_MODE_LABELS: Record<RunnerMode, string> = {
+  direct: '直接回答（无工具）',
+  fast_tool: '快速工具（单批次）',
+  complex: '复杂任务（多批次）',
+}
+
+export const RUNNER_FIELD_LABELS: Record<keyof RunnerPolicyFields, string> = {
+  mode: '执行模式',
+  max_model_calls: '最大模型调用次数',
+  max_tool_rounds: '最大工具轮次',
+  max_visible_tools: '可见工具数',
+  timeout_seconds: '超时时间（秒）',
+}
+
+/** §6.4 范围 + 组织上限 + 各模式硬上限（镜像 limits_document()） */
+export const RUNNER_LIMITS: RunnerPolicyLimits = {
+  modes: ['direct', 'fast_tool', 'complex'],
+  org_max_model_calls: LIMITS.MAX_MODEL_CALLS_MAX,
+  mode_limits: {
+    direct: { max_model_calls: 1, max_tool_rounds: 0, max_recovery_calls: 0 },
+    fast_tool: { max_model_calls: 2, max_tool_rounds: 1, max_recovery_calls: 1 },
+    complex: { max_model_calls: 16, max_tool_rounds: 8, max_recovery_calls: 4 },
+  },
+  max_model_calls: { min: LIMITS.MAX_MODEL_CALLS_MIN, max: LIMITS.MAX_MODEL_CALLS_MAX },
+  max_tool_rounds: { min: LIMITS.MAX_TOOL_ROUNDS_MIN, max: LIMITS.MAX_TOOL_ROUNDS_MAX },
+  max_visible_tools: { min: LIMITS.MAX_VISIBLE_TOOLS_MIN, max: LIMITS.MAX_VISIBLE_TOOLS_MAX },
+  timeout_seconds: { min: LIMITS.RUNNER_TIMEOUT_MIN, max: LIMITS.RUNNER_TIMEOUT_MAX },
+}
+
+/** §4.2 建议起始预设（镜像 POLICY_PRESETS；应用时按字段覆盖，未列出字段保持当前值） */
+export const RUNNER_PRESETS: RunnerPolicyPreset[] = [
+  {
+    name: 'direct',
+    label: '直接回答（无工具）',
+    description: '单次模型调用、无工具；适合确定性问答与分类。',
+    policy: { mode: 'direct', max_model_calls: 1, max_tool_rounds: 0 },
+  },
+  {
+    name: 'fast_tool',
+    label: '快速工具（单批次）',
+    description: '最多一个工具批次 + 一次最终作答；默认生产模式。',
+    policy: { mode: 'fast_tool', max_model_calls: 2, max_tool_rounds: 1, max_recovery_calls: 0 },
+  },
+  {
+    name: 'complex',
+    label: '复杂任务（多批次）',
+    description: '有上限的多批次工具调用；需授权后按任务选择。',
+    policy: { mode: 'complex', max_model_calls: 6, max_tool_rounds: 4 },
+  },
+]
+
+/** 切换 mode 时补齐「未提交」预算字段的建议值（镜像 MODE_BUDGET_DEFAULTS） */
+export const RUNNER_MODE_BUDGET_DEFAULTS: Record<
+  RunnerMode,
+  { max_model_calls: number; max_tool_rounds: number }
+> = {
+  direct: { max_model_calls: 1, max_tool_rounds: 0 },
+  fast_tool: { max_model_calls: 2, max_tool_rounds: 1 },
+  complex: { max_model_calls: 6, max_tool_rounds: 4 },
+}
+
+/** 镜像 apply_mode_defaults：提交了 mode 且与当前不同 → 未提交的预算取该模式建议值。
+ * 显式提交的值一律尊重（越界照样拒绝），补齐结果会回显，不做静默改写。 */
+export function applyRunnerModeDefaults(
+  values: Partial<RunnerPolicyFields>,
+  current: Partial<RunnerPolicyFields>,
+): Partial<RunnerPolicyFields> {
+  const mode = values.mode
+  if (mode == null || mode === current.mode) return { ...values }
+  const merged: Partial<RunnerPolicyFields> = { ...values }
+  const defaults = RUNNER_MODE_BUDGET_DEFAULTS[mode]
+  if (merged.max_model_calls == null) merged.max_model_calls = defaults.max_model_calls
+  if (merged.max_tool_rounds == null) merged.max_tool_rounds = defaults.max_tool_rounds
+  return merged
+}
+
+/** 镜像 validate_policy_values：校验一份完整策略，返回结构化问题列表。
+ * 空数组 = 通过；校验顺序与后端固定一致（mode → 四数值字段 → direct 语义），
+ * 错误码/文案逐字同源，前端可直接按 field 映射表单。limits 缺省用本地镜像，
+ * 运行期应传入 GET /runner-policy 的 limits（后端权威）。 */
+export function validateRunnerPolicyIssues(
+  values: Partial<RunnerPolicyFields> & Record<string, unknown>,
+  limits: RunnerPolicyLimits = RUNNER_LIMITS,
+): RunnerPolicyIssue[] {
+  const issues: RunnerPolicyIssue[] = []
+  let mode: RunnerMode | null = null
+  const rawMode = values.mode
+  if (typeof rawMode === 'string' && (limits.modes as string[]).includes(rawMode)) {
+    mode = rawMode as RunnerMode
+  } else {
+    issues.push({
+      field: 'mode',
+      code: 'INVALID_MODE',
+      message: `mode 必须是 ${pyRepr(limits.modes)} 之一，当前 ${pyRepr(rawMode)}`,
+    })
+  }
+
+  for (const field of ['max_model_calls', 'max_tool_rounds', 'max_visible_tools', 'timeout_seconds'] as const) {
+    if (!(field in values)) continue
+    const raw = values[field]
+    // 后端 _as_int：严格整型（拒绝 bool/浮点/字符串）
+    if (typeof raw !== 'number' || !Number.isInteger(raw)) {
+      issues.push({ field, code: 'INVALID_TYPE', message: `${field} 必须是整数` })
+      continue
+    }
+    const minimum = limits[field].min
+    const maximum =
+      field === 'max_model_calls'
+        ? Math.min(limits[field].max, limits.org_max_model_calls)
+        : limits[field].max
+    if (raw < minimum || raw > maximum) {
+      const code =
+        field === 'max_model_calls' && raw > maximum ? 'ORG_LIMIT_EXCEEDED' : 'OUT_OF_RANGE'
+      issues.push({ field, code, message: `${field} 必须在 ${minimum}~${maximum} 之间，当前 ${raw}` })
+      continue
+    }
+    if (mode !== null) {
+      const ceiling = limits.mode_limits[mode]
+      if ((field === 'max_model_calls' || field === 'max_tool_rounds') && raw > ceiling[field]) {
+        issues.push({
+          field,
+          code: 'MODE_CEILING_EXCEEDED',
+          message:
+            `${mode} 模式下 ${field} 的硬上限是 ${ceiling[field]}，当前 ${raw}；` +
+            '超出部分运行期会被夹到上限，下发会与实际执行不一致',
+        })
+      }
+    }
+  }
+
+  if (mode === 'direct') {
+    const rounds = values.max_tool_rounds
+    if (typeof rounds === 'number' && Number.isInteger(rounds) && rounds !== 0) {
+      issues.push({
+        field: 'max_tool_rounds',
+        code: 'DIRECT_REQUIRES_ZERO_TOOL_ROUNDS',
+        message: 'direct 模式不允许工具批次，max_tool_rounds 必须为 0（需求 §6.4）',
+      })
+    }
+  }
+  return issues
+}
+
+/** 表单输入上限：min(§6.4 范围上限, 组织上限)；模式硬上限不夹输入，
+ * 越界由 validateRunnerPolicyIssues 如实报错（与后端拒绝口径一致）。 */
+export function runnerFieldRangeMax(
+  field: 'max_model_calls' | 'max_tool_rounds' | 'max_visible_tools' | 'timeout_seconds',
+  limits: RunnerPolicyLimits = RUNNER_LIMITS,
+): number {
+  if (field === 'max_model_calls') return Math.min(limits[field].max, limits.org_max_model_calls)
+  return limits[field].max
 }
 
 // --- MCP（§6.4） ---------------------------------------------------------------

@@ -390,7 +390,7 @@ export type DeploymentStrategy = 'rolling' | 'immediate'
 /**
  * [FE] 配置快照 body（逐键镜像 shared/protocols/config_schema.py RUNTIME_CONFIG_SCHEMA，
  * additionalProperties:false —— 后端 jsonschema 拒绝未知顶层键）。
- * schema_version 为字符串常量 "1.0"；合法顶层键仅 schema_version/runner/provider/tools/channels。
+ * schema_version 为字符串常量 "1.0"；合法顶层键仅 schema_version/runner/provider/tools/channels/profile。
  * channels 由后端按 Runtime 归属自动下发（effective_config_detail 用资源表覆盖/剔除模板 channels），无需手填。
  * session/memory 为历史遗留键（MemorySessionView 在用）：不在后端 schema 内，validate 会被拒绝，
  * 保留类型仅为兼容既有视图编译；配置中心 UI 不引导写入。
@@ -404,6 +404,8 @@ export interface ConfigBody {
     max_model_calls?: number
     max_tool_rounds?: number
     max_recovery_calls?: number
+    /** UI-12（2026-11-24）：最大可见工具数 0~50，0=不暴露工具（后端 config_schema.py 新增） */
+    max_visible_tools?: number
     finalize_on_exhaustion?: boolean
     timeout_seconds?: number
     [key: string]: unknown
@@ -435,11 +437,46 @@ export interface ConfigBody {
   }
   /** 通道段：数组（≤16 项）。后端按 Runtime 归属自动下发，模板手填会被资源表覆盖/剔除 */
   channels?: Array<Record<string, unknown>>
+  /**
+   * [WIRE] Profile 绑定（t_e8b3677c 契约放开）：引用形态 {profile_id} 或 {slug}；
+   * 发布时 Console 内联已发布 SOUL/AGENTS/Skills 生成内联形态（只读，含 manifest），
+   * 随配置下发生效于对话 system_prompt；回滚配置版本即回滚 profile。
+   */
+  profile?: ConfigProfileBlock
   /** @deprecated 遗留键：不在后端 RUNTIME_CONFIG_SCHEMA 内（validate 会拒绝） */
   session?: Record<string, unknown>
   /** @deprecated 遗留键：不在后端 RUNTIME_CONFIG_SCHEMA 内（validate 会拒绝） */
   memory?: Record<string, unknown>
   [key: string]: unknown
+}
+
+/** [WIRE] body.profile.manifest 条目（Console 发布期生成：kind/path/version/sha256 逐字核验） */
+export interface ProfileManifestEntry {
+  kind: 'SOUL' | 'AGENTS' | 'SKILL'
+  path: string
+  version: number
+  sha256: string
+}
+
+/** [WIRE] body.profile.documents 条目 = manifest + 制品正文（发布期内联，只读） */
+export interface ProfileDocument extends ProfileManifestEntry {
+  body: string
+}
+
+/**
+ * [WIRE] body.profile 两形态（镜像 shared/protocols/config_schema.py::_PROFILE_SCHEMA）：
+ * 引用形态 profile_id/slug（创建/编辑时写入）；内联形态由 Console 发布时生成。
+ */
+export interface ConfigProfileBlock {
+  profile_id?: string
+  slug?: string
+  profile_slug?: string
+  profile_name?: string
+  assembled_sha256?: string
+  prompt_chars?: number
+  prompt_limit?: number
+  manifest?: ProfileManifestEntry[]
+  documents?: ProfileDocument[]
 }
 
 /** [WIRE] 配置模板（ConfigTemplateOut）：schema_version 为字符串（后端 str） */
@@ -716,15 +753,125 @@ export type BackupStatus = 'running' | 'succeeded' | 'failed'
 export type Backup = S['BackupOut']
 
 // ---------------------------------------------------------------------------
-// [FE] Runner Policy（M-09 后端缺口：/runner-policy/* 未实现，页面显式降级）
+// UI-12 Runner 策略（M-09 缺口已补齐）[WIRE] /api/v1/runner-policy 族
+// 策略 = 配置 body 的 runner 段（单一事实源），复用三级继承与 validate+publish 管线。
+// openapi 嵌套对象为自由 dict，按约定窄化；形状逐字镜像
+// console/services/runner_policy_service.py（2026-11-24，86 paths 契约）。
 // ---------------------------------------------------------------------------
 
-export interface RunnerPolicy {
+/** [WIRE] §6.4 五个可编辑策略字段（effective / global_default / 草稿 runner 段） */
+export interface RunnerPolicyFields {
   mode: RunnerMode
+  max_model_calls: number
   max_tool_rounds: number
+  max_visible_tools: number
   timeout_seconds: number
-  tool_policy: ToolPolicy
-  [key: string]: unknown
+}
+
+/** [WIRE] 逐字段来源层（sources 值 / overrides 元素）；builtin=无已发布配置时的内置默认。
+ * overrides 元素额外带 field 键（标明是哪个策略字段的覆盖）。 */
+export interface RunnerPolicySource {
+  field?: string
+  scope_type: ConfigScopeType | 'builtin'
+  scope_id: string
+  name: string
+  version_id: string | null
+  version_no: number | null
+}
+
+/** [WIRE] §6.4 范围 + 组织上限 + 各模式硬上限（limits） */
+export interface RunnerPolicyLimits {
+  modes: RunnerMode[]
+  org_max_model_calls: number
+  mode_limits: Record<RunnerMode, { max_model_calls: number; max_tool_rounds: number; max_recovery_calls: number }>
+  max_model_calls: { min: number; max: number }
+  max_tool_rounds: { min: number; max: number }
+  max_visible_tools: { min: number; max: number }
+  timeout_seconds: { min: number; max: number }
+}
+
+/** [WIRE] §4.2 建议起始预设（presets 元素；policy 按字段覆盖，可含 §6.4 之外字段） */
+export interface RunnerPolicyPreset {
+  name: string
+  label: string
+  description: string
+  policy: Partial<RunnerPolicyFields> & Record<string, unknown>
+}
+
+/** [WIRE] 草稿/已发布版本摘要（draft_version / published_version） */
+export interface RunnerPolicyVersionBrief {
+  version_id: string
+  template_id: string
+  version_no: number
+  status: ConfigVersionStatus
+  etag: string
+  change_summary: string
+  created_by: string | null
+  created_at: string
+  published_at: string | null
+}
+
+/** [WIRE] GET /runner-policy 响应（RunnerPolicyOut 窄化）：只读，不懒创建模板 */
+export interface RunnerPolicy {
+  runtime_id: string
+  effective: RunnerPolicyFields
+  global_default: RunnerPolicyFields
+  sources: Record<string, RunnerPolicySource>
+  overrides: RunnerPolicySource[]
+  layers: ConfigLayer[]
+  limits: RunnerPolicyLimits
+  presets: RunnerPolicyPreset[]
+  policy_template_id: string | null
+  draft_version: RunnerPolicyVersionBrief | null
+  published_version: RunnerPolicyVersionBrief | null
+}
+
+/** [WIRE] PUT /runner-policy 请求（RunnerPolicyUpdate）：部分更新，extra=forbid */
+export type RunnerPolicyUpdate = S['RunnerPolicyUpdate']
+
+/** [WIRE] PUT 响应（RunnerPolicyDraftOut 窄化）：草稿未生效，effective_runner 仍为当前生效值 */
+export interface RunnerPolicyDraft {
+  runtime_id: string
+  template_id: string
+  version_id: string
+  version_no: number
+  status: ConfigVersionStatus
+  etag: string
+  body: ConfigBody
+  runner: RunnerPolicyFields
+  effective_runner: RunnerPolicyFields
+  changed_paths: string[]
+  template_created: boolean
+  reused_draft: boolean
+  unchanged: boolean
+  created_by: string | null
+  created_at: string
+}
+
+/** [WIRE] POST /runner-policy/publish 响应（RunnerPolicyPublishOut 窄化） */
+export interface RunnerPolicyPublishResult {
+  version: ConfigVersion
+  affected_runtime_ids: string[]
+  runtime_id: string | null
+  effective_runner: RunnerPolicyFields | null
+}
+
+/** [WIRE] POST /runner-policy/test 请求（RunnerPolicyTestRequest）；需 Idempotency-Key 头 */
+export type RunnerPolicyTestRequest = S['RunnerPolicyTestRequest']
+
+/** [WIRE] POST /runner-policy/test 响应（202；幂等重放 200）：隔离会话 Job + 实际候选策略 */
+export interface RunnerPolicyTestResult {
+  test: TestRun
+  policy: RunnerPolicyFields
+  policy_source: string
+  timeout_seconds: number
+}
+
+/** [WIRE] RUNNER_POLICY_INVALID 的 details.issues 元素（field/code/message） */
+export interface RunnerPolicyIssue {
+  field: string
+  code: string
+  message: string
 }
 
 // ---------------------------------------------------------------------------

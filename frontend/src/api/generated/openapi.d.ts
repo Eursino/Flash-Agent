@@ -268,6 +268,9 @@ export interface paths {
          *       claim 报 ``in_progress``；Provider 故障时返回的 ``user_message`` 会随错误信息一起
          *       带给调用方，并已作为故障提示投递到会话；
          *     - 审批 id 不存在 → 404 ``APPROVAL_NOT_FOUND``（不泄漏其它通道的审批）。
+         *     - 拒绝（``approved=false``）与批准对称：同样向用户会话投递回执（拒绝说明含
+         *       「审批已拒绝」与任务摘要），投递结果在 ``delivery`` 中返回；重放
+         *       （``already_decided``）不重复投递（BUG-R4-002）。
          */
         post: operations["channel_approve_api_v1_channels__channel_id__approve_post"];
         delete?: never;
@@ -941,6 +944,111 @@ export interface paths {
         head?: never;
         /** 更新模型预设 */
         patch: operations["patch_provider_preset_api_v1_provider_presets__preset_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/runner-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 生效 Runner 策略（UI-12）
+         * @description 返回该 Runtime **当前生效**的 runner 策略，以及对照信息。
+         *
+         *     * ``effective``：三级继承合并后的 5 个策略字段（UI 只读展示的权威值）；
+         *     * ``global_default``：公司默认层（``scope_type=global``）的 runner 段 ——
+         *       UI 需要区分「全局默认」与「Runtime 覆盖」（需求 §6.3 ``config source``）；
+         *     * ``sources`` / ``overrides``：逐字段的来源层（global / runtime_group / runtime），
+         *       没有任何覆盖时字段来源就是全局默认；
+         *     * ``limits``：§6.4 取值范围 + 组织上限 + 各模式**硬上限**（运行期会夹到这些值，
+         *       UI 据此把表单上限与后端对齐）；
+         *     * ``presets``：§4.2 建议起始策略（按字段覆盖，不覆盖未列出的字段）；
+         *     * ``draft_version`` / ``published_version``：UI-12 自己的策略模板版本状态。
+         *
+         *     只读：不写任何行（策略模板不存在时返回 ``null``，不做懒创建 —— 草稿由 PUT 产生）。
+         */
+        get: operations["get_runner_policy_api_v1_runner_policy_get"];
+        /**
+         * 保存 Runner 策略草稿（UI-12）
+         * @description 把 UI-12 表单写进**该 Runtime 作用域的配置草稿版本**（不直接下发）。
+         *
+         *     * 字段部分更新：只提交要改的字段，其余保持当前生效值；
+         *     * 草稿体 = 当前生效配置（去掉运行期资源段 ``channels``）+ 合并后的 ``runner``
+         *       段 —— 「其余段继承当前生效」，发布后不会把 provider/tools 清空；
+         *     * 校验（与运行期同一份 ``shared.protocols.runner_policy``）：
+         *       ``mode`` 枚举；``max_model_calls`` 1~20（= 组织上限）；
+         *       ``max_tool_rounds`` 0~10 且 direct 必须 0；``max_visible_tools`` 0~50；
+         *       ``timeout_seconds`` 1~600；另外拒绝超过**该模式硬上限**的值（运行期会夹到上限，
+         *       下发越界值等于让 UI 显示一个不会生效的预算）；
+         *     * 已存在草稿 → 原地更新（内容无变化则不造新版本）；已校验/已发布 → 新建草稿；
+         *     * 权限 ``configs:write`` + CSRF + 作用域；写审计 ``runner.policy.draft``。
+         */
+        put: operations["put_runner_policy_api_v1_runner_policy_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runner-policy/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 发布 Runner 策略草稿（复用校验+发布管线）
+         * @description 复用既有 **validate → publish** 管线（同一状态机、同一下发链路）。
+         *
+         *     * ``configs:publish`` 角色权限 + 覆盖模板作用域（runtime 模板按三级 scope chain 判定）；
+         *     * 校验不通过 → ``400 RUNNER_POLICY_INVALID``（版本保持 draft，不会下发）；
+         *     * 目标 Runtime 的实际下发由既有 ``publish_version`` 完成（desired 指针 + 对账
+         *       pending），本接口不另造下发通道；
+         *     * 审计 ``runner.policy.publish``。``runtime_id`` 可选：给出时额外返回发布后的
+         *       生效策略，便于 UI 一键核验「发布即生效」。
+         */
+        post: operations["publish_runner_policy_api_v1_runner_policy_publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runner-policy/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 用候选 Runner 策略跑隔离测试（L4 式）
+         * @description 在**发布之前**用候选策略试跑（UI-12「测试」按钮）。
+         *
+         *     复用测试中心：创建一个 L4（``agent_e2e``）TestRun，``test_session_id`` 与生产
+         *     session 严格隔离（``test:<runtime>:<run_id>``，TEST-001），由控制面下发给 Runtime
+         *     的真实 flash 内核执行；候选策略随请求下发，运行期只在策略字段上覆盖生效配置
+         *     （不能借测试改 engine / 恢复预算）。
+         *
+         *     * 权限 ``tests:write`` + Runtime 作用域；写操作需 ``Idempotency-Key``（与
+         *       ``POST /runtimes/{id}/tests`` 同口径）；
+         *     * 候选策略按与 PUT 相同的规则校验（不合法的预算不会被打到设备上）；
+         *     * 返回 202 + 测试 Job（``status=queued``）+ 本次实际使用的策略与测试超时；
+         *       真实计数/结论随控制面回报写入（``GET /tests/{id}`` 或同一响应体的 ``metrics``）。
+         */
+        post: operations["test_runner_policy_api_v1_runner_policy_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/runtime-groups": {
@@ -2397,6 +2505,30 @@ export interface components {
             /** Request Id */
             request_id: string;
         };
+        /** DataEnvelope[RunnerPolicyDraftOut] */
+        DataEnvelope_RunnerPolicyDraftOut_: {
+            data: components["schemas"]["RunnerPolicyDraftOut"];
+            /** Request Id */
+            request_id: string;
+        };
+        /** DataEnvelope[RunnerPolicyOut] */
+        DataEnvelope_RunnerPolicyOut_: {
+            data: components["schemas"]["RunnerPolicyOut"];
+            /** Request Id */
+            request_id: string;
+        };
+        /** DataEnvelope[RunnerPolicyPublishOut] */
+        DataEnvelope_RunnerPolicyPublishOut_: {
+            data: components["schemas"]["RunnerPolicyPublishOut"];
+            /** Request Id */
+            request_id: string;
+        };
+        /** DataEnvelope[RunnerPolicyTestOut] */
+        DataEnvelope_RunnerPolicyTestOut_: {
+            data: components["schemas"]["RunnerPolicyTestOut"];
+            /** Request Id */
+            request_id: string;
+        };
         /** DataEnvelope[RuntimeGroupOut] */
         DataEnvelope_RuntimeGroupOut_: {
             data: components["schemas"]["RuntimeGroupOut"];
@@ -3387,6 +3519,189 @@ export interface components {
             /** Affected Runtime Ids */
             affected_runtime_ids: string[];
             version: components["schemas"]["ConfigVersionOut"];
+        };
+        /** RunnerPolicyDraftOut */
+        RunnerPolicyDraftOut: {
+            /** Body */
+            body: {
+                [key: string]: unknown;
+            };
+            /** Changed Paths */
+            changed_paths?: string[];
+            /** Created At */
+            created_at: string;
+            /** Created By */
+            created_by?: string | null;
+            /** Effective Runner */
+            effective_runner: {
+                [key: string]: unknown;
+            };
+            /** Etag */
+            etag: string;
+            /**
+             * Reused Draft
+             * @default false
+             */
+            reused_draft: boolean;
+            /** Runner */
+            runner: {
+                [key: string]: unknown;
+            };
+            /** Runtime Id */
+            runtime_id: string;
+            /** Status */
+            status: string;
+            /**
+             * Template Created
+             * @default false
+             */
+            template_created: boolean;
+            /** Template Id */
+            template_id: string;
+            /**
+             * Unchanged
+             * @default false
+             */
+            unchanged: boolean;
+            /** Version Id */
+            version_id: string;
+            /** Version No */
+            version_no: number;
+        };
+        /** RunnerPolicyOut */
+        RunnerPolicyOut: {
+            /** Draft Version */
+            draft_version?: {
+                [key: string]: unknown;
+            } | null;
+            /** Effective */
+            effective: {
+                [key: string]: unknown;
+            };
+            /** Global Default */
+            global_default: {
+                [key: string]: unknown;
+            };
+            /** Layers */
+            layers?: components["schemas"]["ConfigLayerOut"][];
+            /** Limits */
+            limits?: {
+                [key: string]: unknown;
+            };
+            /** Overrides */
+            overrides?: {
+                [key: string]: unknown;
+            }[];
+            /** Policy Template Id */
+            policy_template_id?: string | null;
+            /** Presets */
+            presets?: {
+                [key: string]: unknown;
+            }[];
+            /** Published Version */
+            published_version?: {
+                [key: string]: unknown;
+            } | null;
+            /** Runtime Id */
+            runtime_id: string;
+            /** Sources */
+            sources?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        /** RunnerPolicyPublishOut */
+        RunnerPolicyPublishOut: {
+            /** Affected Runtime Ids */
+            affected_runtime_ids?: string[];
+            /** Effective Runner */
+            effective_runner?: {
+                [key: string]: unknown;
+            } | null;
+            /** Runtime Id */
+            runtime_id?: string | null;
+            version: components["schemas"]["ConfigVersionOut"];
+        };
+        /** RunnerPolicyPublishRequest */
+        RunnerPolicyPublishRequest: {
+            /** Runtime Id */
+            runtime_id?: string | null;
+            /** Version Id */
+            version_id: string;
+        };
+        /**
+         * RunnerPolicyTestOut
+         * @description UI-12「测试」按钮的响应：测试 Job（隔离会话）+ 本次实际使用的策略。
+         */
+        RunnerPolicyTestOut: {
+            /** Policy */
+            policy: {
+                [key: string]: unknown;
+            };
+            /** Policy Source */
+            policy_source: string;
+            test: components["schemas"]["TestOut"];
+            /** Timeout Seconds */
+            timeout_seconds: number;
+        };
+        /**
+         * RunnerPolicyTestRequest
+         * @description 在**发布之前**用候选策略试跑（复用测试中心隔离会话，L4 式）。
+         */
+        RunnerPolicyTestRequest: {
+            /** Max Model Calls */
+            max_model_calls?: number | null;
+            /** Max Tool Rounds */
+            max_tool_rounds?: number | null;
+            /** Max Visible Tools */
+            max_visible_tools?: number | null;
+            /** Mode */
+            mode?: ("direct" | "fast_tool" | "complex") | null;
+            /**
+             * Prompt
+             * @default 请回复 pong
+             */
+            prompt: string;
+            /** Runtime Id */
+            runtime_id: string;
+            /**
+             * Save Transcript
+             * @default false
+             */
+            save_transcript: boolean;
+            /** Timeout Seconds */
+            timeout_seconds?: number | null;
+            /**
+             * Tool Policy
+             * @default mock_write_tools
+             * @enum {string}
+             */
+            tool_policy: "mock_write_tools" | "read_only";
+            /** Tools */
+            tools?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** RunnerPolicyUpdate */
+        RunnerPolicyUpdate: {
+            /**
+             * Change Summary
+             * @default
+             */
+            change_summary: string;
+            /** Max Model Calls */
+            max_model_calls?: number | null;
+            /** Max Tool Rounds */
+            max_tool_rounds?: number | null;
+            /** Max Visible Tools */
+            max_visible_tools?: number | null;
+            /** Mode */
+            mode?: ("direct" | "fast_tool" | "complex") | null;
+            /** Runtime Id */
+            runtime_id: string;
+            /** Timeout Seconds */
+            timeout_seconds?: number | null;
         };
         /** RuntimeCreate */
         RuntimeCreate: {
@@ -5970,6 +6285,138 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataEnvelope_ProviderPresetOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_runner_policy_api_v1_runner_policy_get: {
+        parameters: {
+            query: {
+                runtime_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_RunnerPolicyOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    put_runner_policy_api_v1_runner_policy_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunnerPolicyUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_RunnerPolicyDraftOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    publish_runner_policy_api_v1_runner_policy_publish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunnerPolicyPublishRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_RunnerPolicyPublishOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    test_runner_policy_api_v1_runner_policy_test_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunnerPolicyTestRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_RunnerPolicyTestOut_"];
                 };
             };
             /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */

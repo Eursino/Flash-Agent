@@ -106,7 +106,7 @@ describe('partial 语义与合法 body', () => {
       schema_version: '1.0',
       runner: {
         engine: 'flash', mode: 'fast_tool', max_model_calls: 2, max_tool_rounds: 1,
-        max_recovery_calls: 0, finalize_on_exhaustion: false, timeout_seconds: 60,
+        max_recovery_calls: 0, finalize_on_exhaustion: false, max_visible_tools: 16, timeout_seconds: 60,
       },
       provider: { base_url: 'http://mock-llm:8090/v1', model: 'mock-small', temperature: 0.2, max_tokens: 1024 },
       tools: { allowed: [], denied: [], max_tools_per_request: 16 },

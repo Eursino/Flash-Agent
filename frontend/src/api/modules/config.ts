@@ -1,9 +1,10 @@
 /** 配置中心 API（§7.3）—— 路径修正：validate/publish 为斜杠（B-05）；
  * 2026-11-19 契约新增 PATCH /config-versions/{id}（If-Match 乐观锁，缺失 428/不匹配 409）。
  * DEF-017（2026-11-22）：模板 GET/PATCH/DELETE /config-templates/{id} 后端已补齐 → 解除降级。
- * 后端仍无 GET/DELETE /config-versions/{id}、无 :preview、无 /runner-policy（显式降级）。
+ * UI-12（2026-11-24）：/runner-policy API 族补齐（GET/PUT + publish + test）→ 解除 M-09 降级。
+ * 后端仍无 GET/DELETE /config-versions/{id}、无 :preview（显式降级）。
  * 下发/回滚经 /runtimes/{id}/config:apply|:rollback（强制 Idempotency-Key）。 */
-import { apiDelete, apiGet, apiList, apiListAll, apiPatch, apiPost, CapabilityUnavailableError } from '../client'
+import { apiDelete, apiGet, apiList, apiListAll, apiPatch, apiPost, apiPut, CapabilityUnavailableError } from '../client'
 import type {
   ConfigApplyRequest,
   ConfigApplyResult,
@@ -17,6 +18,12 @@ import type {
   PatchConfigTemplateRequest,
   PatchConfigVersionRequest,
   PublishResult,
+  RunnerPolicy,
+  RunnerPolicyDraft,
+  RunnerPolicyPublishResult,
+  RunnerPolicyTestRequest,
+  RunnerPolicyTestResult,
+  RunnerPolicyUpdate,
   RuntimeConfigDiff,
   ValidateResult,
 } from '../types'
@@ -82,22 +89,30 @@ export const configApi = {
     apiGet<Record<string, unknown>>('/config-drift', { ...query }),
   export: () => apiGet<unknown>('/config-export'),
   import: (body: Record<string, unknown>) => apiPost<Record<string, unknown>>('/config-import', body),
-  /** [NOT_IMPLEMENTED] /runner-policy 系列后端未实现（M-09）—— 显式降级 */
+  /**
+   * UI-12 Runner 策略（M-09 缺口已补齐，2026-11-24 契约 86 paths）。
+   * 策略 = 配置 body 的 runner 段（单一事实源）：GET 与 config:effective 同解析，
+   * publish 复用 validate+publish 管线，test 复用测试中心隔离会话（L4 式）。
+   */
   runner: {
-    getGlobal: async (): Promise<never> => {
-      throw new CapabilityUnavailableError('Runner 全局策略 /runner-policy/global')
-    },
-    saveGlobal: async (_policy: unknown): Promise<never> => {
-      throw new CapabilityUnavailableError('Runner 全局策略保存 /runner-policy/global')
-    },
-    getOverride: async (_runtimeId: string): Promise<never> => {
-      throw new CapabilityUnavailableError('Runner 覆盖策略 /runtimes/{id}/runner-policy')
-    },
-    saveOverride: async (_runtimeId: string, _policy: unknown): Promise<never> => {
-      throw new CapabilityUnavailableError('Runner 覆盖策略保存 /runtimes/{id}/runner-policy')
-    },
-    resetOverride: async (_runtimeId: string): Promise<never> => {
-      throw new CapabilityUnavailableError('Runner 覆盖策略重置 /runtimes/{id}/runner-policy')
-    },
+    /** 生效策略 + 全局默认 + 逐字段来源 + §4.2 预设 + §6.4 边界/组织上限/模式硬上限 + 草稿/已发布版本。
+     * 只读不写行：策略模板不存在时 policy_template_id=null，草稿由 PUT 产生。 */
+    get: (runtimeId: string, opts?: RequestOptions) =>
+      apiGet<RunnerPolicy>('/runner-policy', { runtime_id: runtimeId }, opts),
+    /** 写 Runtime 作用域草稿（部分更新；基准=当前草稿，无则当前生效策略）。
+     * 校验与运行期同源：400 RUNNER_POLICY_INVALID（details.issues）/ EMPTY_PATCH。 */
+    saveDraft: (body: RunnerPolicyUpdate, opts?: RequestOptions) =>
+      apiPut<RunnerPolicyDraft>('/runner-policy', body, opts),
+    /** 发布草稿（复用 validate+publish 管线；configs:publish）。runtime_id 供作用域校验。 */
+    publish: (versionId: string, runtimeId?: string, opts?: RequestOptions) =>
+      apiPost<RunnerPolicyPublishResult>(
+        '/runner-policy/publish',
+        runtimeId ? { version_id: versionId, runtime_id: runtimeId } : { version_id: versionId },
+        opts,
+      ),
+    /** 发布前用候选策略试跑（L4 agent_e2e 隔离会话；202，幂等重放 200）。
+     * Idempotency-Key 头必填（缺失 400 IDEMPOTENCY_KEY_REQUIRED）。 */
+    test: (body: RunnerPolicyTestRequest, idempotencyKey: string, opts?: RequestOptions) =>
+      apiPost<RunnerPolicyTestResult>('/runner-policy/test', body, { ...opts, idempotencyKey }),
   },
 }

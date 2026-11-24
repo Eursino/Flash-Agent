@@ -4,7 +4,7 @@
  * base_url 协议/内网规则、企微白名单禁止任意用户、Secret 长度。
  */
 import { describe, expect, it } from 'vitest'
-import type { ChannelSettings, McpServerInput, ProviderPresetInput, RunnerPolicy } from '@/api/types'
+import type { ChannelSettings, McpServerInput, ProviderPresetInput, RunnerPolicyFields } from '@/api/types'
 import {
   LIMITS,
   transportWarning,
@@ -267,19 +267,14 @@ describe('Runner 其余预算字段', () => {
   })
 })
 
-function runnerPolicy(overrides: Partial<RunnerPolicy> = {}): RunnerPolicy {
+// UI-12 契约裁剪：策略表单只含 §6.4 五字段（其余 runner 字段由配置中心维护）
+function runnerPolicy(overrides: Partial<RunnerPolicyFields> = {}): RunnerPolicyFields {
   return {
     mode: 'complex',
     max_model_calls: 8,
     max_tool_rounds: 4,
-    max_recovery_calls: 2,
     max_visible_tools: 20,
-    enable_thinking: false,
-    reasoning_effort: 'none',
     timeout_seconds: 120,
-    max_output_tokens: 4096,
-    temperature: 0.7,
-    tool_policy: 'read_only',
     ...overrides,
   }
 }

@@ -2,7 +2,10 @@
  * DEF-017：Runtime 配置 Schema 前端镜像（单一契约源 = backend shared/protocols/config_schema.py）。
  *
  * - RUNTIME_CONFIG_SCHEMA 逐键镜像（additionalProperties:false，合法顶层键仅
- *   schema_version/runner/provider/tools/channels）。
+ *   schema_version/runner/provider/profile/tools/channels）。
+ * - body.profile 镜像 _PROFILE_SCHEMA（t_e8b3677c）：引用形态 profile_id/slug；
+ *   内联形态（profile_slug/profile_name/assembled_sha256/prompt_chars/prompt_limit/
+ *   manifest/documents）由 Console 发布时生成，只读。
  * - validateConfigBody 镜像 console/services/config_service.py::validate_config_body：
  *   partial=true（模板/版本层）递归去掉 required、保留类型/枚举/范围约束；
  *   partial=false（有效配置层）完整 Schema。错误消息逐字镜像 python jsonschema
@@ -27,6 +30,8 @@ export interface ConfigSchemaNode {
   maximum?: number
   minLength?: number
   maxLength?: number
+  /** jsonschema pattern（re.search 语义；本镜像用于 ^[0-9a-f]{64}$ 等锚定模式） */
+  pattern?: string
   maxItems?: number
   required?: string[]
   properties?: Record<string, ConfigSchemaNode>
@@ -35,6 +40,52 @@ export interface ConfigSchemaNode {
 }
 
 const STRING_TOOL_ITEM: ConfigSchemaNode = { type: 'string', minLength: 1, maxLength: 128 }
+
+/** manifest/documents 条目公共字段（键序镜像后端 _PROFILE_SCHEMA items.properties） */
+const PROFILE_DOC_FIELDS: Record<string, ConfigSchemaNode> = {
+  kind: { type: 'string', enum: ['SOUL', 'AGENTS', 'SKILL'] },
+  path: { type: 'string', minLength: 1, maxLength: 200 },
+  version: { type: 'integer', minimum: 1 },
+  sha256: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+}
+
+/**
+ * 逐键镜像 _PROFILE_SCHEMA（t_e8b3677c）：
+ * 形态 1 引用（profile_id/slug，发布期解析）；形态 2 内联结果（只读，Console 生成）。
+ */
+export const PROFILE_SCHEMA: ConfigSchemaNode = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    profile_id: { type: 'string', minLength: 1, maxLength: 64 },
+    slug: { type: 'string', minLength: 2, maxLength: 63 },
+    profile_slug: { type: 'string', maxLength: 63 },
+    profile_name: { type: 'string', maxLength: 128 },
+    assembled_sha256: { type: 'string', maxLength: 64 },
+    prompt_chars: { type: 'integer', minimum: 0, maximum: 65536 },
+    prompt_limit: { type: 'integer', minimum: 1, maximum: 65536 },
+    manifest: {
+      type: 'array',
+      maxItems: 128,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['kind', 'path', 'version', 'sha256'],
+        properties: { ...PROFILE_DOC_FIELDS },
+      },
+    },
+    documents: {
+      type: 'array',
+      maxItems: 128,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['kind', 'path', 'version', 'sha256', 'body'],
+        properties: { ...PROFILE_DOC_FIELDS, body: { type: 'string', maxLength: 262144 } },
+      },
+    },
+  },
+}
 
 /** 逐键镜像 RUNTIME_CONFIG_SCHEMA（键序与后端一致，决定同路径错误的稳定排序） */
 export const RUNTIME_CONFIG_SCHEMA: ConfigSchemaNode = {
@@ -54,6 +105,8 @@ export const RUNTIME_CONFIG_SCHEMA: ConfigSchemaNode = {
         max_tool_rounds: { type: 'integer', minimum: 0, maximum: 16 },
         max_recovery_calls: { type: 'integer', minimum: 0, maximum: 8 },
         finalize_on_exhaustion: { type: 'boolean' },
+        // UI-12（2026-11-24）：后端 config_schema.py 新增 max_visible_tools 0~50（默认 16）
+        max_visible_tools: { type: 'integer', minimum: 0, maximum: 50 },
         timeout_seconds: { type: 'integer', minimum: 1, maximum: 600 },
       },
     },
@@ -75,6 +128,8 @@ export const RUNTIME_CONFIG_SCHEMA: ConfigSchemaNode = {
         extra_params: { type: 'object' },
       },
     },
+    // 键序镜像后端：profile 位于 provider 与 tools 之间（决定同路径错误稳定排序）
+    profile: PROFILE_SCHEMA,
     tools: {
       type: 'object',
       additionalProperties: false,
@@ -116,6 +171,7 @@ export function defaultRuntimeConfig(): Record<string, unknown> {
       max_tool_rounds: 1,
       max_recovery_calls: 0,
       finalize_on_exhaustion: false,
+      max_visible_tools: 16,
       timeout_seconds: 60,
     },
     provider: {
@@ -234,6 +290,9 @@ function walk(schema: ConfigSchemaNode, instance: unknown, path: (string | numbe
     if (schema.maxLength !== undefined && instance.length > schema.maxLength) {
       out.push({ path, msg: `${pyRepr(instance)} is too long` })
     }
+    if (schema.pattern !== undefined && !new RegExp(schema.pattern).test(instance)) {
+      out.push({ path, msg: `${pyRepr(instance)} does not match ${pyRepr(schema.pattern)}` })
+    }
   }
   if (Array.isArray(instance)) {
     if (schema.maxItems !== undefined && instance.length > schema.maxItems) {
@@ -315,6 +374,12 @@ export const CONFIG_BODY_GUIDE: ConfigBodyKeyDoc[] = [
     example: '"provider": { "base_url": "http://mock-llm:8090/v1", "model": "mock-small", "api_key_ref": "sec-xxx", "temperature": 0.2 }',
   },
   {
+    key: 'profile',
+    label: 'Profile 绑定（发布期内联生效）',
+    desc: '可选。引用形态 { "profile_id": "prof-xxx" } 或 { "slug": "finance" }：发布时 Console 把该 Profile 已发布的 SOUL/AGENTS/Skills 制品内联进 body.profile（manifest 记 kind/path/version/sha256），随配置下发生效于对话 system_prompt，可随配置版本回滚。内联形态（manifest/documents 等）由发布自动生成，不接受手写；未发布制品/拼装超 65536 字符会被拒绝。',
+    example: '"profile": { "profile_id": "prof-xxx" }',
+  },
+  {
     key: 'tools',
     label: '工具策略',
     desc: 'allowed/denied 工具名数组（各 ≤64 项，项长 1~128）；max_tools_per_request 0~32。',
@@ -328,5 +393,6 @@ export const CONFIG_BODY_GUIDE: ConfigBodyKeyDoc[] = [
   },
 ]
 
-/** 顶层未知键提示（additionalProperties:false）：preset_ref/profile_ref/session/memory 均非法 */
+/** 顶层未知键提示（additionalProperties:false）：preset_ref/profile_ref/session/memory 均非法；
+ * 注意 profile 自 t_e8b3677c 起是合法键（引用/内联两形态），profile_ref 仍是旧键 */
 export const CONFIG_BODY_FORBIDDEN_KEYS = ['preset_ref', 'profile_ref', 'session', 'memory', 'container']
