@@ -20,6 +20,7 @@
 | `full_suite_after_fix_eb6e5c7.xml` | 干净 detach `eb6e5c7` | tests=839 failures=3 | 本卡撤回断言提交（main `7150494` + 本卡改动）。相对基线**0 新增**失败，且「契约副本」一条已被 `7150494` 修好。 |
 | `full_suite_after_fix_89e0465.xml` | 干净 detach `89e0465`（含本卡提交） | tests=851 failures=1 | main tip 全量。唯一红 = `test_end_to_end_provider_500_approval_failed_then_retry`（兄弟卡 `8e6a495` 删掉 `session_journal` 的 `failed→receipts` 分支）。 |
 | `full_suite_0failed_1e4f48d.xml` | 干净 detach `1e4f48d`（= `89e0465` + 仅文档提交） | tests=850 failures=0（+1 deselected） | **0 failed 凭证**：deselect 上表那条他卡回归用例（命令见下），其余全绿。 |
+| `full_suite_0failed_551795a.xml` | 干净 detach `551795a`（**本卡处置提交**，含撤回断言 + 证据更正） | tests=869 failures=0（+1 deselected） | **验收口径取这一份**：同上 deselect 一条他卡回归用例；相对 `1e4f48d` 多出的用例来自他卡 SEC-007/RT-001（全绿）。 |
 | `diagnostic_89e0465_plus_receipts_restore.xml` | 干净 detach `89e0465` + 按 `6f8f76b` 恢复 `runtime/session_journal.py`（46 行） | tests=851 failures=2 | **诊断**：证明「一行回滚」修不好他卡那条红 —— 该用例转绿，但 AUD-007 的 `test_failure_notice_is_journaled_into_session`、`test_journal_records_every_terminal_status[failed]` 转红（会话写入口径冲突）。 |
 
 ## 2. 复现命令（干净树）

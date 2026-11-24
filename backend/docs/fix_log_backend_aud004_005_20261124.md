@@ -115,9 +115,12 @@ FAILED tests/test_wecom_channel.py::test_empty_whitelist_fails_closed_with_hones
 | 本卡提交 `eb6e5c7`（main `7150494` + 本卡撤回断言） | 839 | **3 failed** / 834 passed / 2 skipped | `full_suite_after_fix_eb6e5c7.xml` |
 | main tip `89e0465`（含本卡提交 `eb6e5c7`），全量 | 851 | **1 failed** / 848 passed / 2 skipped | `full_suite_after_fix_89e0465.xml` |
 | main tip `1e4f48d`（= `89e0465` + 仅文档提交），**deselect 1 条他卡回归用例** | 851 | **0 failed** / 848 passed / 2 skipped / 1 deselected | `full_suite_0failed_1e4f48d.xml` |
+| **本卡处置提交 `551795a`**（含撤回断言 + 本证据提交），**deselect 同一条他卡回归用例** | 869 | **0 failed** / 867 passed / 2 skipped / 1 deselected | `full_suite_0failed_551795a.xml` |
 
-（文件均在 `docs/evidence/aud004_005/`；`1e4f48d` 的 deselect 命令：
-`--deselect tests/test_bug_r3_001_provider_failure.py::test_end_to_end_provider_500_approval_failed_then_retry`。）
+（文件均在 `docs/evidence/aud004_005/`；后两行的 deselect 命令都是
+`--deselect tests/test_bug_r3_001_provider_failure.py::test_end_to_end_provider_500_approval_failed_then_retry`。
+**验收口径取最后一行**：`551795a` 是本卡的处置提交（撤回断言 + 证据更正），该树相对 `1e4f48d`
+多出的提交是他卡的 SEC-007/RT-001（其新增用例全部通过）；本提交之后的 docs-only 提交不改变测试结果。）
 
 结论：
 
