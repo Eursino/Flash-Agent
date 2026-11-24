@@ -869,6 +869,13 @@ async def test_mcp_case_sends_narrow_allowed_tools_header(monkeypatch) -> None:
     assert payload["passed"] is True, (payload["errors"], payload["case"]["expectations"])
     assert payload["case"]["tool_source"] == "mcp"
     assert captured["allowed_tools"] == {"search_docs", "get_weather"}
+    # MCP 侧第二层允许列表头（复审探针方式：直接看真实客户端会发出的头）
+    from runtime.mcp_client import McpHttpClient
+
+    header_client = McpHttpClient(
+        "http://mcp-stub.invalid/mcp", allowed_tools={"search_docs", "get_weather"}
+    )
+    assert header_client._headers()["X-MCP-Allowed-Tools"] == "get_weather,search_docs"
 
 
 @pytest.mark.asyncio

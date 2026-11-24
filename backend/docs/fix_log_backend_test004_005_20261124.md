@@ -80,12 +80,24 @@ tests/test_test_cases_reports.py .........................  35 passed
 
 ## 5. 已知边界（如实）
 
-- 用例执行使用**确定性夹具**（本地 SSE 脚本 + 本地只读工具）；`tool_source` 在结果里
-  标明。这样用例能在任何环境重跑、专门检测引擎回归，不依赖外部模型/MCP 可用性；生产
-  真实链路仍由 L1~L4 + E2E 覆盖。
-- 导出为**同步**生成（单次最多 200 条 Job），超限需缩小范围/时间窗口。
+- 用例执行使用**确定性夹具**（本地 SSE 脚本 + 本地只读工具），`tool_source` 在结果里
+  标明。工具来源由**用例定义**的 `tool_backend` 决定（`fixture` 默认 / `mcp` 显式声明），
+  **不再由部署环境决定**：即使 Runtime 配了 `FA_MOCK_MCP_URL`，夹具用例仍走本地夹具
+  （`tests/test_test_cases_reports.py::test_fixture_cases_ignore_configured_mcp_endpoint`）；
+  只有显式声明 `tool_backend=mcp` 的用例才连真实 MCP，且未配置端点时结构化失败而不是
+  静默降级。生产真实链路仍由 L1~L4 + E2E 覆盖。
+- 用例工具受**同一授权口径**约束（`tools.allowed` / `denied`）：显式白名单外的用例工具
+  既不下发也不执行，被挡下的工具与原因落在 `result_json.case.blocked_tools`；空白名单
+  （控制台默认「未配置任何工具」）下夹具用例按 Runtime 内建只读夹具处理，真实 MCP 用例
+  仍然全禁。真实 MCP 通道同时下发 `X-MCP-Allowed-Tools`（仅本用例获准的工具名）。
+- 导出为**同步**生成（单次最多 200 条 Job），超限需缩小范围/时间窗口。按用例过滤时
+  `case_id` 只存在 `request_json` 里，导出逐页扫描直到凑满 `limit` 或游标耗尽，扫描量
+  通过 `X-Export-Scanned` 如实回报（不会再有「有数据却 404」）。
 - 报告不含 prompt/答案正文（按需求只保留脱敏摘要），排障需要正文时走单次 Job 详情
   （`save_transcript` 显式开启）。
+
+> 复审 r1（BLOCKER-1 / MAJOR-2/3/4 / 安全 MINOR-5/6/7）的修复与证据见
+> [`fix_log_backend_test004_005_r1_fixes_20261124.md`](./fix_log_backend_test004_005_r1_fixes_20261124.md)。
 
 ## 6. 变更文件
 
