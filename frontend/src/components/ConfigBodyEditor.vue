@@ -7,6 +7,8 @@
  *   SOUL/AGENTS/Skills 至 body.profile（manifest 记 kind/path/version/sha256），随配置
  *   下发生效于对话 system_prompt，可随配置版本回滚；内联内容发布期自动生成，不手写。
  * - channels 规则明示：按 Runtime 归属自动下发（effective_config_detail），手填不生效。
+ * - t_70312917：内嵌 VisionRouteEditor —— provider.vision 能力声明 + body.providers 双模型组合
+ *   结构化编辑，实时路由预览与运行期 resolve_vision_route 同源（纯文本模型明示不支持图片输入）。
  * - 校验错误内联展示：utils/configSchema.validateConfigBody（golden 实证逐字镜像后端）。
  */
 import { computed, onMounted, ref } from 'vue'
@@ -14,6 +16,7 @@ import { ElMessage } from 'element-plus'
 import { providersApi } from '@/api/modules/providers'
 import { profilesApi } from '@/api/modules/profiles'
 import { validateConfigBody } from '@/utils/configSchema'
+import VisionRouteEditor from '@/components/VisionRouteEditor.vue'
 import type { Profile, ProviderPreset } from '@/api/types'
 
 const props = withDefaults(defineProps<{ modelValue: string; rows?: number }>(), { rows: 14 })
@@ -71,6 +74,18 @@ const SCHEMA_HELP = [
     example: { profile: { profile_id: 'prof-xxx' } },
   },
   {
+    key: 'vision',
+    title: 'provider.vision —— 视觉能力声明（图片输入）',
+    desc: 'enabled bool（默认 false=不支持图片输入，附件仅落盘、回复如实说明未解析）；max_images 1~10（默认 4）；max_bytes 1024~20971520（默认 10MiB，单张上限）；provider 绑定下方 providers 具名视觉 provider，或 base_url+model 内联端点（二选一，运行期 fail-closed）；api_key_ref 密钥引用（非明文）。三模式：disabled/native（主模型多模态）/delegated（看图走视觉模型、对话走主模型）。可用下方结构化编辑器填写。',
+    example: { provider: { base_url: 'http://mock-llm:8090/v1', model: 'mock-small', vision: { enabled: true, max_images: 4, max_bytes: 10485760, provider: 'vl' } } },
+  },
+  {
+    key: 'providers',
+    title: 'providers —— 具名 Provider 列表（双模型组合）',
+    desc: '数组 ≤8 项，双 provider 组合的绑定目标。每项必填 name（1~128）/base_url/model（1~200）；可选 label/vendor/api_key_ref（密钥引用，明文永不进配置体）。provider.vision.provider 按 name 绑定这里的视觉 provider；绑定缺失运行期 fail-closed 按不支持图片处理。',
+    example: { providers: [{ name: 'vl', label: '视觉模型', base_url: 'http://vl:8001/v1', model: 'qwen-vl-max', api_key_ref: 'sec-xxx' }] },
+  },
+  {
     key: 'tools',
     title: 'tools —— 工具白/黑名单',
     desc: 'allowed / denied 各 ≤64 项（工具名 1~128）；max_tools_per_request 0~32。',
@@ -79,7 +94,20 @@ const SCHEMA_HELP = [
 ] as const
 
 function insertExample(example: Record<string, unknown>): void {
+  // vision 示例：并入既有 provider 段（保留 api_key_ref/temperature 等），不整段覆盖
+  const incomingProvider = example.provider as Record<string, unknown> | undefined
+  if (incomingProvider?.vision && parsed.value.ok) {
+    const existing = (parsed.value.body.provider ?? {}) as Record<string, unknown>
+    if (mergeSection({ ...example, provider: { ...existing, ...incomingProvider } }))
+      ElMessage.success('示例段已插入，可按需修改')
+    return
+  }
   if (mergeSection(example)) ElMessage.success('示例段已插入，可按需修改')
+}
+
+/** vision 结构化编辑器写回：provider 段合并 + providers 整段替换 */
+function onVisionPatch(section: Record<string, unknown>): void {
+  mergeSection(section)
 }
 
 // --- 从资源插入：Provider 预设 -------------------------------------------------
@@ -142,7 +170,7 @@ onMounted(() => { void loadResources() })
     <el-alert
       type="info"
       :closable="false"
-      title="body 顶层仅允许 schema_version / runner / provider / profile / tools / channels 六个键（additionalProperties:false）；schema_version 固定 「1.0」，runner 为必填段。preset_ref / profile_ref / context_budget / container 等旧键不是合法配置，后端会拒绝。"
+      title="body 顶层仅允许 schema_version / runner / provider / providers / profile / tools / channels 七个键（additionalProperties:false）；schema_version 固定 「1.0」，runner 为必填段。preset_ref / profile_ref / context_budget / container 等旧键不是合法配置，后端会拒绝。providers 为双模型组合的具名 Provider 列表，provider.vision 声明视觉能力（见下方编辑器）。"
       style="margin-bottom: 8px"
     />
     <el-alert
@@ -200,6 +228,7 @@ onMounted(() => { void loadResources() })
     </el-collapse>
 
     <el-input v-model="json" type="textarea" :rows="rows" class="fa-mono" spellcheck="false" />
+    <VisionRouteEditor :body="parsed.ok ? parsed.body : null" @patch="onVisionPatch" />
     <el-alert
       v-if="parsed.error"
       type="error"

@@ -158,10 +158,15 @@ describe('UI 引导常量', () => {
     expect(CONFIG_SCHEMA_VERSION).toBe('1.0')
     expect(MAX_CHANNELS).toBe(16)
   })
-  it('schema 面板覆盖六个顶层键（含 profile）且 channels 明示自动下发', () => {
-    expect(CONFIG_BODY_GUIDE.map((g) => g.key)).toEqual(['schema_version', 'runner', 'provider', 'profile', 'tools', 'channels'])
+  it('schema 面板覆盖顶层键（含 profile/vision/providers）且 channels 明示自动下发', () => {
+    expect(CONFIG_BODY_GUIDE.map((g) => g.key)).toEqual([
+      'schema_version', 'runner', 'provider', 'provider.vision', 'profile', 'tools', 'channels', 'providers',
+    ])
     expect(CONFIG_BODY_GUIDE.find((g) => g.key === 'channels')?.desc).toContain('自动下发')
     expect(CONFIG_BODY_GUIDE.find((g) => g.key === 'profile')?.desc).toContain('内联进 body.profile')
+    // t_70312917：vision 能力声明 + 双 provider 组合说明同步到引导面板
+    expect(CONFIG_BODY_GUIDE.find((g) => g.key === 'provider.vision')?.desc).toContain('不支持图片输入')
+    expect(CONFIG_BODY_GUIDE.find((g) => g.key === 'providers')?.desc).toContain('看图走视觉模型')
   })
   it('禁止键清单含 preset_ref/profile_ref/session/memory/container', () => {
     for (const k of ['preset_ref', 'profile_ref', 'session', 'memory', 'container']) {

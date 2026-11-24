@@ -379,10 +379,10 @@ describe('B. ConfigBodyEditor 引导（schema 说明 / 资源插入 / 内联校�
     installCommonSpies()
   })
 
-  it('明示六键限制（additionalProperties:false，含 profile）与 channels 按归属自动下发规则', async () => {
+  it('明示七键限制（additionalProperties:false，含 profile/providers）与 channels 按归属自动下发规则', async () => {
     await mountEditor(JSON.stringify(VALID_BODY, null, 2))
     const text = host.textContent ?? ''
-    expect(text).toContain('schema_version / runner / provider / profile / tools / channels')
+    expect(text).toContain('schema_version / runner / provider / providers / profile / tools / channels')
     expect(text).toContain('additionalProperties:false')
     expect(text).toContain('channels 无需手填')
     expect(text).toContain('按 Runtime 归属自动下发')
@@ -398,8 +398,12 @@ describe('B. ConfigBodyEditor 引导（schema 说明 / 资源插入 / 内联校�
     expect(host.textContent).toContain('provider —— 模型服务')
     expect(host.textContent).toContain('profile —— Profile 绑定（发布期内联生效）')
     expect(host.textContent).toContain('tools —— 工具白/黑名单')
+    // t_70312917：vision 能力声明 + 双 provider 组合说明同步进 schema 面板
+    expect(host.textContent).toContain('provider.vision —— 视觉能力声明')
+    expect(host.textContent).toContain('providers —— 具名 Provider 列表')
     const insertBtns = [...host.querySelectorAll('button')].filter((b) => b.textContent?.includes('插入此示例段'))
-    expect(insertBtns.length).toBe(4)
+    // 合并并集：runner/provider/profile（main）+ vision/providers（t_70312917）+ tools = 6 个示例段
+    expect(insertBtns.length).toBe(6)
     insertBtns[0].click() // runner 示例
     await flush()
     const body = JSON.parse(m.json()) as Record<string, unknown>

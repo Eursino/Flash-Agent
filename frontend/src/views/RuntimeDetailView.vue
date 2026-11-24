@@ -31,6 +31,14 @@ import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import OperationConfirmDialog from '@/components/OperationConfirmDialog.vue'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
+import {
+  TEXT_ONLY_IMAGE_NOTE,
+  TEXT_ONLY_IMAGE_WARNING,
+  formatBytesMiB,
+  visionModeLabel,
+  visionRouteFromBody,
+  visionRouteSummary,
+} from '@/utils/visionContract'
 import type { ConfigSource, EffectiveConfig, Operation, ProfileManifestEntry, RuntimeConfigDiff, RuntimeInfo } from '@/api/types'
 
 const route = useRoute()
@@ -88,6 +96,14 @@ const profileManifest = computed<ProfileManifestEntry[]>(() => {
       typeof (e as ProfileManifestEntry).version === 'number' &&
       typeof (e as ProfileManifestEntry).sha256 === 'string',
   )
+})
+/** t_70312917：生效配置的视觉路由（与运行期 resolve_vision_route 同源；纯文本模型如实提示） */
+const visionRoute = computed(() => (effective.value ? visionRouteFromBody(effective.value.body) : null))
+/** 主模型名（对话端点），用于双模型组合的如实表达 */
+const mainModelName = computed(() => {
+  const provider = (effective.value?.body as Record<string, unknown> | undefined)?.provider
+  const model = (provider as Record<string, unknown> | undefined)?.model
+  return typeof model === 'string' ? model : ''
 })
 
 async function load(): Promise<void> {
@@ -322,6 +338,46 @@ onMounted(load)
               </el-table>
             </template>
             <el-empty v-else-if="!diffLoading" description="差异加载失败或暂无数据" />
+          </div>
+
+          <!-- t_70312917：视觉能力（图片输入）如实展示，与运行期 resolve_vision_route 同源 -->
+          <h3 class="rt-section-title">视觉能力（图片输入）</h3>
+          <div v-loading="effectiveLoading">
+            <template v-if="visionRoute">
+              <el-alert
+                v-if="visionRoute.error"
+                type="error"
+                :closable="false"
+                data-test="runtime-vision-error"
+                title="视觉配置无效（运行期 fail-closed，按不支持图片输入处理）"
+                :description="visionRoute.error"
+              />
+              <el-alert
+                v-else-if="!visionRoute.enabled"
+                type="warning"
+                :closable="false"
+                data-test="runtime-vision-disabled"
+                :title="`${TEXT_ONLY_IMAGE_WARNING}（${mainModelName || '主模型未填写'}）`"
+                :description="TEXT_ONLY_IMAGE_NOTE"
+              />
+              <el-alert
+                v-else
+                type="success"
+                :closable="false"
+                data-test="runtime-vision-enabled"
+              >
+                <template #title>
+                  <el-tag size="small" style="margin-right: 6px">{{ visionModeLabel(visionRoute.mode) }}</el-tag>
+                  {{ visionRouteSummary(visionRoute) }}
+                </template>
+                <div v-if="visionRoute.mode === 'delegated'">
+                  视觉端点：{{ visionRoute.name }} → {{ visionRoute.base_url }}（{{ visionRoute.model }}）；
+                  对话端点：主模型 {{ mainModelName || '未填写' }}。
+                </div>
+                <div>上限：{{ visionRoute.max_images }} 张 / 单张 {{ formatBytesMiB(visionRoute.max_bytes) }}。</div>
+              </el-alert>
+            </template>
+            <el-empty v-else-if="!effectiveLoading" description="生效配置未就绪，视觉能力未知" :image-size="60" />
           </div>
 
           <h3 class="rt-section-title">三级继承有效配置</h3>

@@ -316,6 +316,14 @@ export const providers: ProviderPreset[] = [
     capabilities: { stream: false, tools: false }, secret_configured: false, secret_ref_id: null,
     created_at: hoursAgo(24 * 7), updated_at: hoursAgo(48),
   },
+  {
+    // t_70312917：纯文本模型示例（deepseek）——无 vision 能力声明，挂到通道时如实提示「该模型不支持图片输入」
+    id: 'prov-deepseek', name: 'DeepSeek-Chat（纯文本）', provider_kind: 'openai_compatible', vendor: 'openai',
+    base_url: 'http://127.0.0.1:9103/v1', model_id: 'deepseek-chat',
+    options: { timeout_ms: 60000, max_tokens: 4096, temperature: 0.3, context_window_tokens: 65536, stream: true, enable_thinking: false, reasoning_effort: 'none', extra_params: {} },
+    capabilities: { stream: true, tools: true }, secret_configured: false, secret_ref_id: null,
+    created_at: hoursAgo(24 * 3), updated_at: hoursAgo(12),
+  },
 ]
 
 // ---------------------------------------------------------------------------
@@ -673,7 +681,7 @@ const seedVersions: SeedVersion[] = [
   { id: 'cv-fin-v3', template_id: 'tpl-fin', version_no: 3, status: 'validated', body: cloneBody((b) => { (b.runner as Record<string, unknown>).max_model_calls = 10; (b.runner as Record<string, unknown>).timeout_seconds = 90; b.provider = { base_url: 'http://mock-llm:8090/v1', model: 'mock-gpt-4o', temperature: 0.2, max_tokens: 2048 } }), summary: '切换 Provider 至 Mock GPT-4o + 预算 8→10（组件重启）', created_by: 'usr-editor', age_hours: 6 },
   { id: 'cv-fin-v4', template_id: 'tpl-fin', version_no: 4, status: 'draft', body: cloneBody((b) => { (b.runner as Record<string, unknown>).max_model_calls = 10; (b.runner as Record<string, unknown>).timeout_seconds = 90; b.provider = { base_url: 'http://mock-llm:8090/v1', model: 'mock-gpt-4o', temperature: 0.2, max_tokens: 4096 } }), summary: '输出上限 2048→4096（草稿）', created_by: 'usr-editor', age_hours: 2 },
   { id: 'cv-sup-v1', template_id: 'tpl-sup', version_no: 1, status: 'published', body: cloneBody((b) => { (b.runner as Record<string, unknown>).mode = 'complex'; (b.runner as Record<string, unknown>).max_model_calls = 12; (b.runner as Record<string, unknown>).max_tool_rounds = 4; b.tools = { allowed: ['query_ticket'], denied: [], max_tools_per_request: 16 } }), summary: '客服组初始模板', created_by: 'usr-editor', age_hours: 24 * 11 },
-  { id: 'cv-dev-v1', template_id: 'tpl-dev', version_no: 1, status: 'published', body: cloneBody((b) => { (b.runner as Record<string, unknown>).mode = 'complex'; (b.runner as Record<string, unknown>).max_model_calls = 16; (b.runner as Record<string, unknown>).max_tool_rounds = 8; b.tools = { allowed: ['query_ticket', 'create_ticket'], denied: [], max_tools_per_request: 24 } }), summary: '研发组初始模板', created_by: 'usr-editor', age_hours: 24 * 8 },
+  { id: 'cv-dev-v1', template_id: 'tpl-dev', version_no: 1, status: 'published', body: cloneBody((b) => { (b.runner as Record<string, unknown>).mode = 'complex'; (b.runner as Record<string, unknown>).max_model_calls = 16; (b.runner as Record<string, unknown>).max_tool_rounds = 8; b.tools = { allowed: ['query_ticket', 'create_ticket'], denied: [], max_tools_per_request: 24 }; (b.provider as Record<string, unknown>).vision = { enabled: true, max_images: 6, max_bytes: 10485760, provider: 'vl' }; b.providers = [{ name: 'vl', label: '视觉模型', base_url: 'http://vl:8001/v1', model: 'qwen-vl-max', api_key_ref: 'provider-api-key' }] }), summary: '研发组初始模板', created_by: 'usr-editor', age_hours: 24 * 8 },
   { id: 'cv-rt01-v1', template_id: 'tpl-rt-fin01', version_no: 1, status: 'published', body: cloneBody((b) => { (b.provider as Record<string, unknown>).temperature = 0.1; (b.runner as Record<string, unknown>).timeout_seconds = 180 }), summary: 'rt-fin-01 低温度覆盖', created_by: 'usr-editor', age_hours: 24 * 5 },
 ]
 

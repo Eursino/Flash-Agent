@@ -1,0 +1,1343 @@
+{
+ "validate": [
+  {
+   "name": "vision 未知键",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "enabled": true,
+      "foo": 1
+     }
+    }
+   },
+   "valid": false,
+   "errors": [
+    "provider/vision: Additional properties are not allowed ('foo' was unexpected)"
+   ]
+  },
+  {
+   "name": "vision 非对象",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": "yes"
+    }
+   },
+   "valid": false,
+   "errors": [
+    "provider/vision: 'yes' is not of type 'object'"
+   ]
+  },
+  {
+   "name": "vision.enabled 类型",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "enabled": "yes"
+     }
+    }
+   },
+   "valid": false,
+   "errors": [
+    "provider/vision/enabled: 'yes' is not of type 'boolean'"
+   ]
+  },
+  {
+   "name": "vision.max_images 下限",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "max_images": 0
+     }
+    }
+   },
+   "valid": false,
+   "errors": [
+    "provider/vision/max_images: 0 is less than the minimum of 1"
+   ]
+  },
+  {
+   "name": "vision.max_images 上限",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "max_images": 11
+     }
+    }
+   },
+   "valid": false,
+   "errors": [
+    "provider/vision/max_images: 11 is greater than the maximum of 10"
+   ]
+  },
+  {
+   "name": "vision.max_images 浮点",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "max_images": 2.5
+     }
+    }
+   },
+   "valid": false,
+   "errors": [
+    "provider/vision/max_images: 2.5 is not of type 'integer'"
+   ]
+  },
+  {
+   "name": "vision.max_images 字符串",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "max_images": "4"
+     }
+    }
+   },
+   "valid": false,
+   "errors": [
+    "provider/vision/max_images: '4' is not of type 'integer'"
+   ]
+  },
+  {
+   "name": "vision.max_bytes 下限",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "max_bytes": 1023
+     }
+    }
+   },
+   "valid": false,
+   "errors": [
+    "provider/vision/max_bytes: 1023 is less than the minimum of 1024"
+   ]
+  },
+  {
+   "name": "vision.max_bytes 上限",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "max_bytes": 20971521
+     }
+    }
+   },
+   "valid": false,
+   "errors": [
+    "provider/vision/max_bytes: 20971521 is greater than the maximum of 20971520"
+   ]
+  },
+  {
+   "name": "vision.max_bytes 字符串",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "max_bytes": "10485760"
+     }
+    }
+   },
+   "valid": false,
+   "errors": [
+    "provider/vision/max_bytes: '10485760' is not of type 'integer'"
+   ]
+  },
+  {
+   "name": "vision.provider 空串",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "provider": ""
+     }
+    }
+   },
+   "valid": false,
+   "errors": [
+    "provider/vision/provider: '' should be non-empty"
+   ]
+  },
+  {
+   "name": "vision.provider 超长",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "provider": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     }
+    }
+   },
+   "valid": false,
+   "errors": [
+    "provider/vision/provider: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' is too long"
+   ]
+  },
+  {
+   "name": "vision.base_url 空串",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "base_url": "",
+      "model": "m"
+     }
+    }
+   },
+   "valid": false,
+   "errors": [
+    "provider/vision/base_url: '' should be non-empty"
+   ]
+  },
+  {
+   "name": "vision.model 空串",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "base_url": "http://v:8000/v1",
+      "model": ""
+     }
+    }
+   },
+   "valid": false,
+   "errors": [
+    "provider/vision/model: '' should be non-empty"
+   ]
+  },
+  {
+   "name": "vision.model 超长",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "base_url": "http://v:8000/v1",
+      "model": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"
+     }
+    }
+   },
+   "valid": false,
+   "errors": [
+    "provider/vision/model: 'mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm' is too long"
+   ]
+  },
+  {
+   "name": "vision.api_key_ref 超长",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "api_key_ref": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+     }
+    }
+   },
+   "valid": false,
+   "errors": [
+    "provider/vision/api_key_ref: 'kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk' is too long"
+   ]
+  },
+  {
+   "name": "vision.api_key_ref 类型",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "api_key_ref": 123
+     }
+    }
+   },
+   "valid": false,
+   "errors": [
+    "provider/vision/api_key_ref: 123 is not of type 'string'"
+   ]
+  },
+  {
+   "name": "providers 非数组",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b"
+    },
+    "providers": {
+     "name": "x"
+    }
+   },
+   "valid": false,
+   "errors": [
+    "providers: {'name': 'x'} is not of type 'array'"
+   ]
+  },
+  {
+   "name": "providers 超 8 项",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b"
+    },
+    "providers": [
+     {
+      "name": "p0",
+      "base_url": "http://x/v1",
+      "model": "m"
+     },
+     {
+      "name": "p1",
+      "base_url": "http://x/v1",
+      "model": "m"
+     },
+     {
+      "name": "p2",
+      "base_url": "http://x/v1",
+      "model": "m"
+     },
+     {
+      "name": "p3",
+      "base_url": "http://x/v1",
+      "model": "m"
+     },
+     {
+      "name": "p4",
+      "base_url": "http://x/v1",
+      "model": "m"
+     },
+     {
+      "name": "p5",
+      "base_url": "http://x/v1",
+      "model": "m"
+     },
+     {
+      "name": "p6",
+      "base_url": "http://x/v1",
+      "model": "m"
+     },
+     {
+      "name": "p7",
+      "base_url": "http://x/v1",
+      "model": "m"
+     },
+     {
+      "name": "p8",
+      "base_url": "http://x/v1",
+      "model": "m"
+     }
+    ]
+   },
+   "valid": false,
+   "errors": [
+    "providers: [{'name': 'p0', 'base_url': 'http://x/v1', 'model': 'm'}, {'name': 'p1', 'base_url': 'http://x/v1', 'model': 'm'}, {'name': 'p2', 'base_url': 'http://x/v1', 'model': 'm'}, {'name': 'p3', 'base_url': 'http://x/v1', 'model': 'm'}, {'name': 'p4', 'base_url': 'http://x/v1', 'model': 'm'}, {'name': 'p5', 'base_url': 'http://x/v1', 'model': 'm'}, {'name': 'p6', 'base_url': 'http://x/v1', 'model': 'm'}, {'name': 'p7', 'base_url': 'http://x/v1', 'model': 'm'}, {'name': 'p8', 'base_url': 'http://x/v1', 'model': 'm'}] is too long"
+   ]
+  },
+  {
+   "name": "providers 条目未知键",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b"
+    },
+    "providers": [
+     {
+      "name": "v",
+      "base_url": "http://x/v1",
+      "model": "m",
+      "temperature": 0.5
+     }
+    ]
+   },
+   "valid": false,
+   "errors": [
+    "providers/0: Additional properties are not allowed ('temperature' was unexpected)"
+   ]
+  },
+  {
+   "name": "providers 缺 base_url",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b"
+    },
+    "providers": [
+     {
+      "name": "v",
+      "model": "m"
+     }
+    ]
+   },
+   "valid": true,
+   "errors": []
+  },
+  {
+   "name": "providers 缺 model",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b"
+    },
+    "providers": [
+     {
+      "name": "v",
+      "base_url": "http://x/v1"
+     }
+    ]
+   },
+   "valid": true,
+   "errors": []
+  },
+  {
+   "name": "providers 缺 name",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b"
+    },
+    "providers": [
+     {
+      "base_url": "http://x/v1",
+      "model": "m"
+     }
+    ]
+   },
+   "valid": true,
+   "errors": []
+  },
+  {
+   "name": "providers name 空串",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b"
+    },
+    "providers": [
+     {
+      "name": "",
+      "base_url": "http://x/v1",
+      "model": "m"
+     }
+    ]
+   },
+   "valid": false,
+   "errors": [
+    "providers/0/name: '' should be non-empty"
+   ]
+  },
+  {
+   "name": "providers name 超长",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b"
+    },
+    "providers": [
+     {
+      "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "base_url": "http://x/v1",
+      "model": "m"
+     }
+    ]
+   },
+   "valid": false,
+   "errors": [
+    "providers/0/name: 'nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn' is too long"
+   ]
+  },
+  {
+   "name": "providers label 超长",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b"
+    },
+    "providers": [
+     {
+      "name": "v",
+      "label": "lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll",
+      "base_url": "http://x/v1",
+      "model": "m"
+     }
+    ]
+   },
+   "valid": false,
+   "errors": [
+    "providers/0/label: 'lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll' is too long"
+   ]
+  },
+  {
+   "name": "providers base_url 空串",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b"
+    },
+    "providers": [
+     {
+      "name": "v",
+      "base_url": "",
+      "model": "m"
+     }
+    ]
+   },
+   "valid": false,
+   "errors": [
+    "providers/0/base_url: '' should be non-empty"
+   ]
+  },
+  {
+   "name": "providers model 空串",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b"
+    },
+    "providers": [
+     {
+      "name": "v",
+      "base_url": "http://x/v1",
+      "model": ""
+     }
+    ]
+   },
+   "valid": false,
+   "errors": [
+    "providers/0/model: '' should be non-empty"
+   ]
+  },
+  {
+   "name": "providers vendor enum",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b"
+    },
+    "providers": [
+     {
+      "name": "v",
+      "base_url": "http://x/v1",
+      "model": "m",
+      "vendor": "bogus"
+     }
+    ]
+   },
+   "valid": false,
+   "errors": [
+    "providers/0/vendor: 'bogus' is not one of ['llama_cpp', 'vllm', 'strata', 'openai_compatible', 'generic']"
+   ]
+  },
+  {
+   "name": "providers api_key_ref 类型",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b"
+    },
+    "providers": [
+     {
+      "name": "v",
+      "base_url": "http://x/v1",
+      "model": "m",
+      "api_key_ref": 5
+     }
+    ]
+   },
+   "valid": false,
+   "errors": [
+    "providers/0/api_key_ref: 5 is not of type 'string'"
+   ]
+  },
+  {
+   "name": "providers 条目非对象",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b"
+    },
+    "providers": [
+     "x"
+    ]
+   },
+   "valid": false,
+   "errors": [
+    "providers/0: 'x' is not of type 'object'"
+   ]
+  },
+  {
+   "name": "合法 native",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "enabled": true,
+      "max_images": 6,
+      "max_bytes": 5242880
+     }
+    }
+   },
+   "valid": true,
+   "errors": []
+  },
+  {
+   "name": "合法 delegated-bind",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "enabled": true,
+      "provider": "vl"
+     }
+    },
+    "providers": [
+     {
+      "name": "vl",
+      "label": "视觉模型",
+      "base_url": "http://vl:8001/v1",
+      "model": "qwen-vl-max",
+      "api_key_ref": "VL_KEY"
+     }
+    ]
+   },
+   "valid": true,
+   "errors": []
+  },
+  {
+   "name": "合法 delegated-inline",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "enabled": true,
+      "base_url": "http://vl:8001/v1",
+      "model": "qwen-vl-max",
+      "api_key_ref": "VL_KEY"
+     }
+    }
+   },
+   "valid": true,
+   "errors": []
+  },
+  {
+   "name": "合法 disabled 显式",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "enabled": false
+     }
+    }
+   },
+   "valid": true,
+   "errors": []
+  },
+  {
+   "name": "多错误排序 vision+providers",
+   "body": {
+    "schema_version": "1.0",
+    "provider": {
+     "base_url": "http://llm:8000/v1",
+     "model": "qwen3-8b",
+     "vision": {
+      "enabled": true,
+      "max_images": 99,
+      "bogus": 1
+     }
+    },
+    "providers": [
+     {
+      "name": "v"
+     }
+    ]
+   },
+   "valid": false,
+   "errors": [
+    "provider/vision: Additional properties are not allowed ('bogus' was unexpected)",
+    "provider/vision/max_images: 99 is greater than the maximum of 10"
+   ]
+  }
+ ],
+ "parse_vision": [
+  {
+   "name": "None",
+   "raw": null,
+   "ok": true,
+   "value": {
+    "enabled": false,
+    "mode": "disabled",
+    "max_images": 4,
+    "max_bytes": 10485760,
+    "provider": "",
+    "base_url": "",
+    "model": "",
+    "api_key_ref": ""
+   }
+  },
+  {
+   "name": "非对象",
+   "raw": "yes",
+   "ok": false,
+   "error": "provider.vision 必须是对象"
+  },
+  {
+   "name": "未知键",
+   "raw": {
+    "enabled": true,
+    "foo": 1
+   },
+   "ok": false,
+   "error": "provider.vision 含未知键: ['foo']"
+  },
+  {
+   "name": "未知键多个排序",
+   "raw": {
+    "zeta": 1,
+    "alpha": 2
+   },
+   "ok": false,
+   "error": "provider.vision 含未知键: ['alpha', 'zeta']"
+  },
+  {
+   "name": "max_images 0",
+   "raw": {
+    "max_images": 0
+   },
+   "ok": false,
+   "error": "vision.max_images 必须在 1~10 之间（当前 0）"
+  },
+  {
+   "name": "max_images 11",
+   "raw": {
+    "max_images": 11
+   },
+   "ok": false,
+   "error": "vision.max_images 必须在 1~10 之间（当前 11）"
+  },
+  {
+   "name": "max_images 浮点",
+   "raw": {
+    "max_images": 2.5
+   },
+   "ok": false,
+   "error": "vision.max_images 必须是整数"
+  },
+  {
+   "name": "max_images 字符串",
+   "raw": {
+    "max_images": "4"
+   },
+   "ok": false,
+   "error": "vision.max_images 必须是整数"
+  },
+  {
+   "name": "max_images bool",
+   "raw": {
+    "max_images": true
+   },
+   "ok": false,
+   "error": "vision.max_images 必须是整数"
+  },
+  {
+   "name": "max_images null 取默认",
+   "raw": {
+    "max_images": null
+   },
+   "ok": true,
+   "value": {
+    "enabled": false,
+    "mode": "disabled",
+    "max_images": 4,
+    "max_bytes": 10485760,
+    "provider": "",
+    "base_url": "",
+    "model": "",
+    "api_key_ref": ""
+   }
+  },
+  {
+   "name": "max_bytes 1023",
+   "raw": {
+    "max_bytes": 1023
+   },
+   "ok": false,
+   "error": "vision.max_bytes 必须在 1024~20971520 之间（当前 1023）"
+  },
+  {
+   "name": "max_bytes 超限",
+   "raw": {
+    "max_bytes": 20971521
+   },
+   "ok": false,
+   "error": "vision.max_bytes 必须在 1024~20971520 之间（当前 20971521）"
+  },
+  {
+   "name": "enabled 字符串 true",
+   "raw": {
+    "enabled": "TRUE"
+   },
+   "ok": true,
+   "value": {
+    "enabled": true,
+    "mode": "native",
+    "max_images": 4,
+    "max_bytes": 10485760,
+    "provider": "",
+    "base_url": "",
+    "model": "",
+    "api_key_ref": ""
+   }
+  },
+  {
+   "name": "enabled 字符串 0",
+   "raw": {
+    "enabled": "0"
+   },
+   "ok": true,
+   "value": {
+    "enabled": false,
+    "mode": "disabled",
+    "max_images": 4,
+    "max_bytes": 10485760,
+    "provider": "",
+    "base_url": "",
+    "model": "",
+    "api_key_ref": ""
+   }
+  },
+  {
+   "name": "enabled 非法字符串",
+   "raw": {
+    "enabled": "yes"
+   },
+   "ok": false,
+   "error": "vision.enabled 必须是布尔值"
+  },
+  {
+   "name": "enabled 数字",
+   "raw": {
+    "enabled": 1
+   },
+   "ok": false,
+   "error": "vision.enabled 必须是布尔值"
+  },
+  {
+   "name": "互斥",
+   "raw": {
+    "provider": "vl",
+    "base_url": "http://v/v1"
+   },
+   "ok": false,
+   "error": "vision.provider 与 vision.base_url 只能二选一（绑定或内联）"
+  },
+  {
+   "name": "inline 缺 model",
+   "raw": {
+    "base_url": "http://v/v1"
+   },
+   "ok": false,
+   "error": "vision 内联端点必须同时给 model"
+  },
+  {
+   "name": "provider 数字转字符串",
+   "raw": {
+    "provider": 123
+   },
+   "ok": true,
+   "value": {
+    "enabled": false,
+    "mode": "disabled",
+    "max_images": 4,
+    "max_bytes": 10485760,
+    "provider": "123",
+    "base_url": "",
+    "model": "",
+    "api_key_ref": ""
+   }
+  },
+  {
+   "name": "空串归一",
+   "raw": {
+    "provider": "",
+    "base_url": "",
+    "model": "",
+    "api_key_ref": ""
+   },
+   "ok": true,
+   "value": {
+    "enabled": false,
+    "mode": "disabled",
+    "max_images": 4,
+    "max_bytes": 10485760,
+    "provider": "",
+    "base_url": "",
+    "model": "",
+    "api_key_ref": ""
+   }
+  },
+  {
+   "name": "合法绑定",
+   "raw": {
+    "enabled": true,
+    "provider": "vl",
+    "max_images": 6
+   },
+   "ok": true,
+   "value": {
+    "enabled": true,
+    "mode": "delegated",
+    "max_images": 6,
+    "max_bytes": 10485760,
+    "provider": "vl",
+    "base_url": "",
+    "model": "",
+    "api_key_ref": ""
+   }
+  }
+ ],
+ "routes": [
+  {
+   "name": "无 vision",
+   "provider": {
+    "base_url": "http://llm:8000/v1",
+    "model": "qwen3-8b"
+   },
+   "providers": null,
+   "route": {
+    "enabled": false,
+    "mode": "disabled",
+    "max_images": 4,
+    "max_bytes": 10485760,
+    "name": "",
+    "base_url": "http://llm:8000/v1",
+    "model": "qwen3-8b",
+    "api_key_ref": ""
+   }
+  },
+  {
+   "name": "provider 非对象",
+   "provider": "x",
+   "providers": null,
+   "route": {
+    "enabled": false,
+    "mode": "disabled",
+    "max_images": 4,
+    "max_bytes": 10485760,
+    "name": "",
+    "base_url": "",
+    "model": "",
+    "api_key_ref": ""
+   }
+  },
+  {
+   "name": "vision 非对象",
+   "provider": {
+    "base_url": "http://llm:8000/v1",
+    "model": "qwen3-8b",
+    "vision": "x"
+   },
+   "providers": null,
+   "route": {
+    "enabled": false,
+    "mode": "disabled",
+    "max_images": 4,
+    "max_bytes": 10485760,
+    "name": "",
+    "base_url": "",
+    "model": "",
+    "api_key_ref": "",
+    "error": "provider.vision 必须是对象"
+   }
+  },
+  {
+   "name": "enabled false",
+   "provider": {
+    "base_url": "http://llm:8000/v1",
+    "model": "qwen3-8b",
+    "vision": {
+     "enabled": false
+    }
+   },
+   "providers": null,
+   "route": {
+    "enabled": false,
+    "mode": "disabled",
+    "max_images": 4,
+    "max_bytes": 10485760,
+    "name": "",
+    "base_url": "http://llm:8000/v1",
+    "model": "qwen3-8b",
+    "api_key_ref": ""
+   }
+  },
+  {
+   "name": "native",
+   "provider": {
+    "base_url": "http://llm:8000/v1",
+    "model": "qwen3-8b",
+    "vision": {
+     "enabled": true
+    }
+   },
+   "providers": null,
+   "route": {
+    "enabled": true,
+    "mode": "native",
+    "max_images": 4,
+    "max_bytes": 10485760,
+    "name": "",
+    "base_url": "http://llm:8000/v1",
+    "model": "qwen3-8b",
+    "api_key_ref": ""
+   }
+  },
+  {
+   "name": "native 带上限",
+   "provider": {
+    "base_url": "http://llm:8000/v1",
+    "model": "qwen3-8b",
+    "vision": {
+     "enabled": true,
+     "max_images": 6,
+     "max_bytes": 2097152
+    }
+   },
+   "providers": null,
+   "route": {
+    "enabled": true,
+    "mode": "native",
+    "max_images": 6,
+    "max_bytes": 2097152,
+    "name": "",
+    "base_url": "http://llm:8000/v1",
+    "model": "qwen3-8b",
+    "api_key_ref": ""
+   }
+  },
+  {
+   "name": "绑定缺失",
+   "provider": {
+    "base_url": "http://llm:8000/v1",
+    "model": "qwen3-8b",
+    "vision": {
+     "enabled": true,
+     "provider": "vl"
+    }
+   },
+   "providers": null,
+   "route": {
+    "enabled": false,
+    "mode": "disabled",
+    "max_images": 4,
+    "max_bytes": 10485760,
+    "name": "",
+    "base_url": "http://llm:8000/v1",
+    "model": "qwen3-8b",
+    "api_key_ref": "",
+    "error": "vision.provider 'vl' 未在 body.providers 中声明"
+   }
+  },
+  {
+   "name": "绑定成功",
+   "provider": {
+    "base_url": "http://llm:8000/v1",
+    "model": "qwen3-8b",
+    "vision": {
+     "enabled": true,
+     "provider": "vl",
+     "max_images": 6
+    }
+   },
+   "providers": [
+    {
+     "name": "vl",
+     "base_url": "http://vl:8001/v1",
+     "model": "qwen-vl-max",
+     "api_key_ref": "VL_KEY"
+    }
+   ],
+   "route": {
+    "enabled": true,
+    "mode": "delegated",
+    "max_images": 6,
+    "max_bytes": 10485760,
+    "name": "vl",
+    "base_url": "http://vl:8001/v1",
+    "model": "qwen-vl-max",
+    "api_key_ref": "VL_KEY"
+   }
+  },
+  {
+   "name": "绑定条目缺 model",
+   "provider": {
+    "base_url": "http://llm:8000/v1",
+    "model": "qwen3-8b",
+    "vision": {
+     "enabled": true,
+     "provider": "vl"
+    }
+   },
+   "providers": [
+    {
+     "name": "vl",
+     "base_url": "http://vl:8001/v1"
+    }
+   ],
+   "route": {
+    "enabled": true,
+    "mode": "delegated",
+    "max_images": 4,
+    "max_bytes": 10485760,
+    "name": "vl",
+    "base_url": "http://vl:8001/v1",
+    "model": "",
+    "api_key_ref": ""
+   }
+  },
+  {
+   "name": "绑定首个匹配",
+   "provider": {
+    "base_url": "http://llm:8000/v1",
+    "model": "qwen3-8b",
+    "vision": {
+     "enabled": true,
+     "provider": "vl"
+    }
+   },
+   "providers": [
+    {
+     "name": "vl",
+     "base_url": "http://vl:8001/v1",
+     "model": "qwen-vl-max",
+     "api_key_ref": "VL_KEY"
+    },
+    {
+     "name": "vl",
+     "base_url": "http://other/v1",
+     "model": "other"
+    }
+   ],
+   "route": {
+    "enabled": true,
+    "mode": "delegated",
+    "max_images": 4,
+    "max_bytes": 10485760,
+    "name": "vl",
+    "base_url": "http://vl:8001/v1",
+    "model": "qwen-vl-max",
+    "api_key_ref": "VL_KEY"
+   }
+  },
+  {
+   "name": "inline",
+   "provider": {
+    "base_url": "http://llm:8000/v1",
+    "model": "qwen3-8b",
+    "vision": {
+     "enabled": true,
+     "base_url": "http://vl:8001/v1",
+     "model": "qwen-vl-max"
+    }
+   },
+   "providers": null,
+   "route": {
+    "enabled": true,
+    "mode": "delegated",
+    "max_images": 4,
+    "max_bytes": 10485760,
+    "name": "inline:qwen-vl-max",
+    "base_url": "http://vl:8001/v1",
+    "model": "qwen-vl-max",
+    "api_key_ref": ""
+   }
+  },
+  {
+   "name": "inline 密钥回退主模型",
+   "provider": {
+    "base_url": "http://llm:8000/v1",
+    "model": "qwen3-8b",
+    "api_key_ref": "MAIN_KEY",
+    "vision": {
+     "enabled": true,
+     "base_url": "http://vl:8001/v1",
+     "model": "qwen-vl-max"
+    }
+   },
+   "providers": null,
+   "route": {
+    "enabled": true,
+    "mode": "delegated",
+    "max_images": 4,
+    "max_bytes": 10485760,
+    "name": "inline:qwen-vl-max",
+    "base_url": "http://vl:8001/v1",
+    "model": "qwen-vl-max",
+    "api_key_ref": "MAIN_KEY"
+   }
+  },
+  {
+   "name": "非法配置 fail-closed",
+   "provider": {
+    "base_url": "http://llm:8000/v1",
+    "model": "qwen3-8b",
+    "vision": {
+     "enabled": true,
+     "max_images": 99
+    }
+   },
+   "providers": null,
+   "route": {
+    "enabled": false,
+    "mode": "disabled",
+    "max_images": 4,
+    "max_bytes": 10485760,
+    "name": "",
+    "base_url": "",
+    "model": "",
+    "api_key_ref": "",
+    "error": "vision.max_images 必须在 1~10 之间（当前 99）"
+   }
+  },
+  {
+   "name": "providers 含非 dict 条目",
+   "provider": {
+    "base_url": "http://llm:8000/v1",
+    "model": "qwen3-8b",
+    "vision": {
+     "enabled": true,
+     "provider": "vl"
+    }
+   },
+   "providers": [
+    "x",
+    {
+     "name": "vl",
+     "base_url": "http://vl:8001/v1",
+     "model": "qwen-vl-max",
+     "api_key_ref": "VL_KEY"
+    }
+   ],
+   "route": {
+    "enabled": true,
+    "mode": "delegated",
+    "max_images": 4,
+    "max_bytes": 10485760,
+    "name": "vl",
+    "base_url": "http://vl:8001/v1",
+    "model": "qwen-vl-max",
+    "api_key_ref": "VL_KEY"
+   }
+  }
+ ],
+ "contract": {
+  "option": "vision",
+  "fields": {
+   "enabled": {
+    "type": "boolean",
+    "default": false
+   },
+   "max_images": {
+    "type": "integer",
+    "default": 4,
+    "minimum": 1,
+    "maximum": 10
+   },
+   "max_bytes": {
+    "type": "integer",
+    "default": 10485760,
+    "minimum": 1024,
+    "maximum": 20971520
+   },
+   "provider": {
+    "type": "string",
+    "description": "绑定 body.providers 里的视觉 provider"
+   },
+   "base_url": {
+    "type": "string",
+    "description": "内联视觉端点（与 provider 二选一）"
+   },
+   "model": {
+    "type": "string"
+   },
+   "api_key_ref": {
+    "type": "string",
+    "description": "SecretRef 名称，非明文"
+   }
+  },
+  "modes": [
+   "disabled",
+   "native",
+   "delegated"
+  ],
+  "modes_explained": {
+   "disabled": "不支持图片输入：附件落盘，回复如实说明未解析",
+   "native": "主模型原生多模态：content 走 image_url + data:base64",
+   "delegated": "双 provider：看图走视觉模型，对话走主模型"
+  },
+  "providers_option": "providers",
+  "provider_entry_fields": [
+   "name",
+   "label",
+   "base_url",
+   "model",
+   "vendor",
+   "api_key_ref"
+  ],
+  "max_providers": 8
+ }
+}
