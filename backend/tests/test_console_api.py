@@ -308,8 +308,8 @@ def test_ready_reports_wal_and_schema(client: TestClient) -> None:
     assert database["busy_timeout_role"] == "backstop"
     assert database["table_count"] == 30
     # user_version 跟随 Alembic head：0001(1) → … → 0008 Runtime 标签(8) →
-    # 0009 标签表达式索引(9) → 0010 配置重试账本(10)
-    assert database["user_version"] == 10
+    # 0009 标签表达式索引(9) → 0010 配置重试账本(10) → 0011 灰度批次(11)
+    assert database["user_version"] == 11
 
 
 def test_viewer_cannot_create_operation_even_with_key(client: TestClient, admin_headers) -> None:

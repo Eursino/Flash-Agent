@@ -18,6 +18,9 @@ APP_VERSION = "0.1.0"
 # 0001 基线 25 张 + 0002 会话表 + 0004 灰度发布记录表 + 0005 artifact 状态 + 0006 channel 归属
 # + 0007 高风险二次确认凭据 = 29 张业务表（DEF-012 快审 MINOR-04：此前写 27，
 # 迁移链与 /ready 口径都已落后）。
+# 0008 Runtime 标签 = 30 张；0009 只给 fa_canary_releases 加列（batch_size /
+# batches_json / idempotency_key），表数不变。下界常量仍取 29：只迁到 0007 的
+# 存量库在滚动升级期间不该被判 503。
 # 判定仍是「下界」（len < EXPECTED_TABLES 才 503），旧库不会误报。
 EXPECTED_TABLES = 29
 

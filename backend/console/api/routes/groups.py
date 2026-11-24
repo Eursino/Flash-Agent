@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Header, Query, Request, Response
 
 from console.api.deps import DbSession, PrincipalDep, client_ip, request_id
 from console.api.errors import ApiError
@@ -149,6 +149,11 @@ def batch_publish(
     version = db.get(ConfigVersion, payload.config_version_id)
     if version is None:
         raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
+    # MAJOR-N1：活跃灰度期间不得向灰度成员发布另一个版本（同版本重复下发由批次门控收敛）。
+    canary_service.guard_publish_targets(
+        db, [member.id for member in canary_service.members(db, group.id)],
+        target_version_id=version.id,
+    )
     result = canary_service.batch_publish(
         db, group, version, require_ready=payload.require_ready
     )
@@ -168,37 +173,90 @@ def create_canary(
     group_id: str,
     payload: CanaryCreate,
     request: Request,
+    response: Response,
     db: DbSession,
     principal: PrincipalDep,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ):
+    """创建灰度：**只把目标版本下发给试点一台**，其余成员退回当前已应用版本。
+
+    幂等：同一 ``Idempotency-Key`` 重放返回原灰度（200 + 同一条记录），不会建出第二条；
+    同组已有进行中的灰度 → 409 ``CANARY_ALREADY_ACTIVE``（互斥，避免两条灰度互踩 desired）。
+    """
     principal.require_global(Permission.CONFIGS_PUBLISH)
-    _require_idempotency(idempotency_key)
+    key = _require_idempotency(idempotency_key)
     group = db.get(RuntimeGroup, group_id)
     if group is None:
         raise ApiError(404, "GROUP_NOT_FOUND", "分组不存在")
-    canary = canary_service.create_canary(
+    canary, replayed = canary_service.create_canary(
         db, group=group, version_id=payload.config_version_id,
         pilot_runtime_id=payload.pilot_runtime_id, created_by=principal.user_id,
+        batch_size=payload.batch_size, idempotency_key=key,
     )
-    _audit(request, db, principal, "config.canary.create", "canary_release", canary.id,
-           after={"group_id": group_id, "version_id": payload.config_version_id,
-                  "pilot_runtime_id": canary.pilot_runtime_id})
+    if replayed:
+        response.status_code = 200
+    else:
+        _audit(request, db, principal, "config.canary.create", "canary_release", canary.id,
+               after={"group_id": group_id, "version_id": payload.config_version_id,
+                      "pilot_runtime_id": canary.pilot_runtime_id,
+                      "batch_size": canary.batch_size,
+                      "idempotency_key": key})
     return ok(request, canary_service.canary_payload(db, canary))
 
 
 @router.post("/canary/{canary_id}/advance", response_model=DataEnvelope[CanaryOut],
-             summary="推进灰度（试点验证后扩大到分组；失败停止）")
-def advance_canary(canary_id: str, request: Request, db: DbSession, principal: PrincipalDep):
+             summary="推进灰度（试点验证后逐批扩大；失败停止）")
+def advance_canary(
+    canary_id: str,
+    request: Request,
+    db: DbSession,
+    principal: PrincipalDep,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+):
+    """一次调用 = 一次人工确认。
+
+    - 试点阶段：校验试点已应用且健康观察通过，不通过即停止（后续一台都不下发）；
+    - 扩大阶段：先复核已下发成员健康（异常即停）→ 结算上一批（未应用完不放下一批，
+      超观察窗口判 ``MEMBER_APPLY_TIMEOUT``）→ 再向下一批（``batch_size`` 台）下发；
+    - 全量应用后转 ``succeeded``。每批都会写入 ``config.canary.batch`` 审计行。
+
+    同一个 ``Idempotency-Key`` 重放不会重复扩批（客户端重试不会整批跳过观察窗口）。
+    """
     principal.require_global(Permission.CONFIGS_PUBLISH)
     canary = db.get(CanaryRelease, canary_id)
     if canary is None:
         raise ApiError(404, "CANARY_NOT_FOUND", "灰度发布不存在")
-    prior_status = canary.status
-    canary_service.advance(db, canary)
+    canary_service.advance(
+        db, canary, idempotency_key=idempotency_key,
+        apply_timeout_seconds=float(
+            getattr(request.app.state.settings, "canary_apply_timeout_seconds",
+                    canary_service.DEFAULT_CANARY_APPLY_TIMEOUT_SECONDS)
+        ),
+        actor_id=principal.user_id,
+        request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+    )
     _audit(request, db, principal, "config.canary.advance", "canary_release", canary.id,
-           before={"status": prior_status, "stop_reason": canary.stop_reason},
-           after={"status": canary.status, "stop_reason": canary.stop_reason})
+           after={"status": canary.status, "phase": canary.phase,
+                  "stop_reason": canary.stop_reason})
+    return ok(request, canary_service.canary_payload(db, canary))
+
+
+@router.post("/canary/{canary_id}/abort", response_model=DataEnvelope[CanaryOut],
+             summary="取消进行中的灰度（收口为 stopped，不再永驻 expanding）")
+def abort_canary(canary_id: str, request: Request, db: DbSession, principal: PrincipalDep):
+    """人工取消：``stopped`` + ``stop_reason=ABORTED``，写 ``config.canary.abort`` 审计。
+
+    已下发的命令撤回不了，但未下发的成员保持原配置，且状态机有明确终态；
+    非活跃状态 → 409（不让运维误以为取消成功）。
+    """
+    principal.require_global(Permission.CONFIGS_PUBLISH)
+    canary = db.get(CanaryRelease, canary_id)
+    if canary is None:
+        raise ApiError(404, "CANARY_NOT_FOUND", "灰度发布不存在")
+    canary_service.abort(
+        db, canary, actor_id=principal.user_id,
+        request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+    )
     return ok(request, canary_service.canary_payload(db, canary))
 
 

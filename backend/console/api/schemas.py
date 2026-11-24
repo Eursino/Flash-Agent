@@ -1139,6 +1139,16 @@ class BatchPublishRequest(BaseModel):
 class CanaryCreate(BaseModel):
     config_version_id: str = Field(min_length=1, max_length=64)
     pilot_runtime_id: str | None = Field(default=None, max_length=64)
+    #: 扩大阶段每批成员数：1 = 逐台扩大（默认，最保守）；N = 每批 N 台。
+    batch_size: int = Field(default=1, ge=1, le=100)
+
+    @field_validator("batch_size", mode="before")
+    @classmethod
+    def _reject_bool(cls, value: object) -> object:
+        """``batch_size: true`` 不能被宽松转换成 1（复审 INFO-1）：布尔不是批量粒度。"""
+        if isinstance(value, bool):
+            raise ValueError("batch_size 必须是 1~100 的整数")
+        return value
 
 
 class CanaryOut(BaseModel):
@@ -1152,6 +1162,15 @@ class CanaryOut(BaseModel):
     results: dict[str, Any] = Field(default_factory=dict)
     applied_count: int = 0
     member_count: int = 0
+    batch_size: int = 1
+    #: 批次流水：seq / phase / runtime_ids / status / 起止时间 / stop_reason
+    batches: list[dict[str, Any]] = Field(default_factory=list)
+    #: 进度：planned_batches / completed_batches / applied_count / percent
+    progress: dict[str, Any] = Field(default_factory=dict)
+    #: 试点应用后的健康观察结果（checks 逐项 ok）
+    pilot_health: dict[str, Any] | None = None
+    #: 失败 Runtime 与差异（desired/applied/error/config_diff/health）
+    failure: dict[str, Any] | None = None
     stop_reason: str | None = None
     created_by: str | None = None
     created_at: str

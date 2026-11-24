@@ -51,21 +51,6 @@ def publish_version(app, name: str = "canary-template", max_model_calls: int = 2
         return version.id
 
 
-def clear_desired(app, runtime_ids: list[str]) -> None:
-    """模拟「发布后、灰度前」的初始状态：这些成员尚未被下发目标版本。"""
-    with app.state.session_factory() as db:
-        begin_immediate(db)
-        for runtime_id in runtime_ids:
-            runtime = db.get(Runtime, runtime_id)
-            runtime.desired_version_id = None
-            db.add(runtime)
-            assignment = config_service.ensure_assignment(db, runtime_id)
-            assignment.desired_version_id = None
-            assignment.reconcile_status = "in_sync"
-            db.add(assignment)
-        db.commit()
-
-
 def set_applied(app, runtime_id: str, version_id: str) -> None:
     with app.state.session_factory() as db:
         begin_immediate(db)
@@ -129,7 +114,8 @@ def test_canary_pilot_then_expand(client, admin_headers):
     client.post(f"/api/v1/runtime-groups/{group['id']}/members",
                 json={"runtime_ids": ids}, headers=admin_headers)
     version_id = publish_version(app, name="canary-v1")
-    clear_desired(app, ids[1:])
+    # 发布会把 desired 指向全局模板的全部 Runtime —— 灰度创建时会把非试点成员
+    # 退回「当前已应用版本」（此处从未应用 → desired 置空），因此不需要测试专用复位。
 
     created = client.post(
         f"/api/v1/runtime-groups/{group['id']}/canary",
@@ -177,7 +163,6 @@ def test_canary_member_not_ready_stops_expansion(client, admin_headers):
     client.post(f"/api/v1/runtime-groups/{group['id']}/members",
                 json={"runtime_ids": [ready, not_ready]}, headers=admin_headers)
     version_id = publish_version(app, name="readiness-v1")
-    clear_desired(app, [not_ready])
 
     canary = client.post(
         f"/api/v1/runtime-groups/{group['id']}/canary",
