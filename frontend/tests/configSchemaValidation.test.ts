@@ -158,9 +158,10 @@ describe('UI 引导常量', () => {
     expect(CONFIG_SCHEMA_VERSION).toBe('1.0')
     expect(MAX_CHANNELS).toBe(16)
   })
-  it('schema 面板覆盖五个顶层键且 channels 明示自动下发', () => {
-    expect(CONFIG_BODY_GUIDE.map((g) => g.key)).toEqual(['schema_version', 'runner', 'provider', 'tools', 'channels'])
+  it('schema 面板覆盖六个顶层键（含 profile）且 channels 明示自动下发', () => {
+    expect(CONFIG_BODY_GUIDE.map((g) => g.key)).toEqual(['schema_version', 'runner', 'provider', 'profile', 'tools', 'channels'])
     expect(CONFIG_BODY_GUIDE.find((g) => g.key === 'channels')?.desc).toContain('自动下发')
+    expect(CONFIG_BODY_GUIDE.find((g) => g.key === 'profile')?.desc).toContain('内联进 body.profile')
   })
   it('禁止键清单含 preset_ref/profile_ref/session/memory/container', () => {
     for (const k of ['preset_ref', 'profile_ref', 'session', 'memory', 'container']) {

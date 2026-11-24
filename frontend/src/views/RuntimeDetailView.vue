@@ -28,7 +28,7 @@ import {
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import OperationConfirmDialog from '@/components/OperationConfirmDialog.vue'
-import type { ConfigSource, EffectiveConfig, Operation, RuntimeConfigDiff, RuntimeInfo } from '@/api/types'
+import type { ConfigSource, EffectiveConfig, Operation, ProfileManifestEntry, RuntimeConfigDiff, RuntimeInfo } from '@/api/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -51,11 +51,13 @@ const effectiveLoading = ref(false)
 /** DiffOut.changes 为后端 _flat_diff 扁平 dict {path:{before,after}}（DEF-017 旅程实证）；非法形状 → 空列表，不虚构 */
 const diffEntries = computed<JsonDiffEntry[]>(() => entriesFromFlatChanges(diff.value?.changes))
 
-/** 生效配置 body 扁平化为 path → 值（三级继承结果展示） */
+/** 生效配置 body 扁平化为 path → 值（三级继承结果展示）；
+ * body.profile 子树由专门面板呈现（manifest 表格），不混入扁平化行 */
 const effectiveRows = computed(() => {
   const body = effective.value?.body ?? {}
   const rows: { path: string; value: string }[] = []
   const walk = (v: unknown, base: string): void => {
+    if (base === 'profile') return
     if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
       for (const [k, val] of Object.entries(v)) walk(val, base ? `${base}.${k}` : k)
       return
@@ -64,6 +66,25 @@ const effectiveRows = computed(() => {
   }
   walk(body, '')
   return rows
+})
+
+/** t_e8b3677c：body.profile 内联结果（发布期 Console 生成）——如实呈现，缺失不虚构 */
+const effectiveProfile = computed<Record<string, unknown> | null>(() => {
+  const p = (effective.value?.body as Record<string, unknown> | undefined)?.profile
+  return p && typeof p === 'object' && !Array.isArray(p) ? (p as Record<string, unknown>) : null
+})
+const profileManifest = computed<ProfileManifestEntry[]>(() => {
+  const m = effectiveProfile.value?.manifest
+  if (!Array.isArray(m)) return []
+  return m.filter(
+    (e): e is ProfileManifestEntry =>
+      !!e &&
+      typeof e === 'object' &&
+      typeof (e as ProfileManifestEntry).kind === 'string' &&
+      typeof (e as ProfileManifestEntry).path === 'string' &&
+      typeof (e as ProfileManifestEntry).version === 'number' &&
+      typeof (e as ProfileManifestEntry).sha256 === 'string',
+  )
 })
 
 async function load(): Promise<void> {
@@ -297,6 +318,35 @@ onMounted(load)
                   <template #default="{ row }"><span class="fa-mono">{{ row.scope_id }}</span></template>
                 </el-table-column>
               </el-table>
+              <!-- t_e8b3677c：Profile 内联 manifest（发布期生成，随配置下发生效于对话） -->
+              <template v-if="effectiveProfile">
+                <h4 class="rt-profile-title">Profile 内联（body.profile，发布期生成）</h4>
+                <p class="fa-muted">
+                  {{ effectiveProfile.profile_name ?? effectiveProfile.profile_slug ?? effectiveProfile.profile_id ?? '—' }}
+                  <template v-if="effectiveProfile.profile_slug">（{{ effectiveProfile.profile_slug }}）</template>
+                  · 拼装提示词 {{ effectiveProfile.prompt_chars ?? '—' }} / {{ effectiveProfile.prompt_limit ?? '—' }} 字符
+                  · 按 SOUL→AGENTS→SKILL 注入对话 system_prompt，回滚配置版本即回滚 Profile
+                </p>
+                <el-table v-if="profileManifest.length" :data="profileManifest" stripe size="small" style="margin-bottom: 12px">
+                  <el-table-column prop="kind" label="类型" width="90" />
+                  <el-table-column prop="path" label="制品路径" min-width="220">
+                    <template #default="{ row }"><span class="fa-mono">{{ row.path }}</span></template>
+                  </el-table-column>
+                  <el-table-column label="版本" width="80">
+                    <template #default="{ row }">v{{ row.version }}</template>
+                  </el-table-column>
+                  <el-table-column label="SHA-256" min-width="140">
+                    <template #default="{ row }">
+                      <el-tooltip :content="row.sha256" placement="top">
+                        <span class="fa-mono">{{ shortSha(row.sha256) }}</span>
+                      </el-tooltip>
+                    </template>
+                  </el-table-column>
+                </el-table>
+                <el-alert v-else type="info" :closable="false" style="margin-bottom: 12px">
+                  body.profile 未返回 manifest 字段，无法展示制品清单。
+                </el-alert>
+              </template>
               <el-table :data="effectiveRows" stripe size="small">
                 <el-table-column prop="path" label="字段路径" min-width="240">
                   <template #default="{ row }"><span class="fa-mono">{{ row.path }}</span></template>
@@ -360,5 +410,9 @@ onMounted(load)
 }
 .rt-tag {
   margin-right: 6px;
+}
+.rt-profile-title {
+  margin: 16px 0 8px;
+  font-size: 14px;
 }
 </style>

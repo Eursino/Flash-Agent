@@ -6,8 +6,8 @@
  * 本文件以真实 SFC × Element Plus 挂载 + API spy 替身断言三条闭环路径：
  *  A. 模板管理：列表作用域展示 / 创建（作用域选择器 + 校验 + payload）/ 编辑（PATCH 仅变更字段、
  *     no-op 不提交）/ 删除（409 TEMPLATE_IN_USE 引用清单如实展示）/ 409 SCOPE_LOCKED 逐字 + 已发布清单；
- *  B. ConfigBodyEditor 引导：五键限制与 channels 自动下发明示 / schema 示例一键插入 /
- *     Provider 预设 → provider 段真实映射（含密钥引用）/ Profile 如实说明不插假键 / 内联校验错误；
+ *  B. ConfigBodyEditor 引导：六键限制（含 profile）与 channels 自动下发明示 / schema 示例一键插入 /
+ *     Provider 预设 → provider 段真实映射（含密钥引用）/ Profile 引用插入与发布期内联生效口径（t_0977225d）/ 内联校验错误；
  *  C. UI-04 跳转：Runtime 详情配置 tab「去配置」→ config-publish?scope_type=runtime&scope_id=X，
  *     目标页预筛该作用域模板 + 新建模板预选作用域 + 清除预筛恢复全量。
  * wire 契约/信封/schema parity 由 configSchemaValidation.test.ts 与 mock handlers 覆盖，两层互补。
@@ -379,10 +379,10 @@ describe('B. ConfigBodyEditor 引导（schema 说明 / 资源插入 / 内联校�
     installCommonSpies()
   })
 
-  it('明示五键限制（additionalProperties:false）与 channels 按归属自动下发规则', async () => {
+  it('明示六键限制（additionalProperties:false，含 profile）与 channels 按归属自动下发规则', async () => {
     await mountEditor(JSON.stringify(VALID_BODY, null, 2))
     const text = host.textContent ?? ''
-    expect(text).toContain('schema_version / runner / provider / tools / channels')
+    expect(text).toContain('schema_version / runner / provider / profile / tools / channels')
     expect(text).toContain('additionalProperties:false')
     expect(text).toContain('channels 无需手填')
     expect(text).toContain('按 Runtime 归属自动下发')
@@ -396,9 +396,10 @@ describe('B. ConfigBodyEditor 引导（schema 说明 / 资源插入 / 内联校�
     await flush()
     expect(host.textContent).toContain('runner —— 运行策略')
     expect(host.textContent).toContain('provider —— 模型服务')
+    expect(host.textContent).toContain('profile —— Profile 绑定（发布期内联生效）')
     expect(host.textContent).toContain('tools —— 工具白/黑名单')
     const insertBtns = [...host.querySelectorAll('button')].filter((b) => b.textContent?.includes('插入此示例段'))
-    expect(insertBtns.length).toBe(3)
+    expect(insertBtns.length).toBe(4)
     insertBtns[0].click() // runner 示例
     await flush()
     const body = JSON.parse(m.json()) as Record<string, unknown>
@@ -427,23 +428,31 @@ describe('B. ConfigBodyEditor 引导（schema 说明 / 资源插入 / 内联校�
     expect(messageTexts().join('|')).toContain('含密钥引用')
   })
 
-  it('Profile 选择：如实说明不属于配置 body（不插假键），展示 profile_id 供复制/跳转', async () => {
+  it('Profile 选择：明示发布期内联生效口径，插入 body.profile 引用（t_0977225d）', async () => {
     const m = await mountEditor(JSON.stringify(VALID_BODY, null, 2))
-    const before = m.json()
     const header = [...host.querySelectorAll('.el-collapse-item__header')]
       .find((h2) => h2.textContent?.includes('从资源插入')) as HTMLElement
     header.click()
     await flush()
     await pickOption('选择 Profile（SOUL/AGENTS/Skills）', '客服 Profile（support）')
     const text = host.textContent ?? ''
-    expect(text).toContain('不属于配置 body')
-    expect(text).toContain('schema 无 profile 键')
+    // 新口径：发布时内联已发布制品 → 随配置下发生效于对话，可回滚（旧「不属于配置 body」文案已作废）
+    expect(text).toContain('发布时由 Console 内联已发布 SOUL/AGENTS/Skills 至配置 body.profile')
+    expect(text).toContain('随配置下发生效于对话 system_prompt')
+    expect(text).toContain('回滚配置版本即回滚 Profile')
     expect(text).toContain('prof-1')
     expect(text).toContain('去 Profile 编辑器')
-    // body 不被插入非法 profile 键
-    expect(m.json()).toBe(before)
+    expect(text).not.toContain('不属于配置 body')
+    expect(text).not.toContain('插入会被后端拒绝')
+    // 未点插入前 body 不变
     expect(JSON.parse(m.json())).not.toHaveProperty('profile')
-    expect(JSON.parse(m.json())).not.toHaveProperty('profile_ref')
+    ;([...host.querySelectorAll('button')] as HTMLElement[])
+      .find((b) => b.textContent?.includes('插入 profile 引用'))!.click()
+    await flush()
+    const body = JSON.parse(m.json()) as { profile: Record<string, unknown> }
+    expect(body.profile).toEqual({ profile_id: 'prof-1' })
+    expect(body).not.toHaveProperty('profile_ref')
+    expect(messageTexts().join('|')).toContain('发布时内联已发布 SOUL/AGENTS/Skills，生效于对话')
   })
 
   it('内联校验：非法顶层键 preset_ref → 逐字镜像后端错误；修正后显示校验通过', async () => {

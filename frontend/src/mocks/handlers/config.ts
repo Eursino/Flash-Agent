@@ -10,6 +10,9 @@
  * 后端缺口（不假装实现，模块已降级）：GET/DELETE /config-versions/{id}、:preview。
  * UI-12（2026-11-24）：/runner-policy 系列已由 ./runnerPolicy.ts 镜像真实契约（86 paths），
  * 本文件导出 latestPublished/buildEffective/versionOut/publishTargets/createConfigOperation 供其复用。
+ * t_0977225d（2026-11-24）：body.profile 发布期内联镜像（utils/profileInline.ts）——
+ * validate 预检（profile: 前缀错误）/ publish 内联写回 + sha256/etag 刷新 /
+ * effective 三级继承 profile 整段替换（无则剔除），与 config_service 同源。
  */
 import { http } from 'msw'
 import type {
@@ -34,14 +37,17 @@ import { channelsSectionForRuntime } from '@/utils/channelContract'
 import { canonicalJsonString, validateConfigBody } from '@/utils/configSchema'
 import { changedOnly, diffJson, flatDiffChanges } from '@/utils/diff'
 import { hasRuntimeScope } from '@/utils/permissions'
+import { effectiveProfileFromLayers, inlineProfileForPublish, profilePromptPreview } from '@/utils/profileInline'
 import { API, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import {
+  artifacts,
   channels,
   configTemplates,
   configVersions,
   nextId,
   nowIso,
   operations,
+  profiles,
   runtimes,
   secrets,
   sha256Hex,
@@ -76,10 +82,14 @@ export function buildEffective(runtimeId: string): { body: Record<string, unknow
   if (!rt) return { body: {}, layers: [] }
   const layers: ConfigLayer[] = []
   const body: Record<string, unknown> = {}
+  const layerBodies: Array<{ body?: ConfigBody | null }> = []
   const pushLayer = (scopeType: ConfigLayer['scope_type'], scopeId: string, name: string, tplId?: string) => {
     const version = tplId ? latestPublished(tplId) : undefined
     layers.push({ scope_type: scopeType, scope_id: scopeId, name, version_id: version?.id ?? null, version_no: version?.version_no ?? null })
-    if (version) deepMerge(body, version.body)
+    if (version) {
+      deepMerge(body, version.body)
+      layerBodies.push({ body: version.body })
+    }
   }
   const globalTpl = configTemplates.find((t) => t.scope_type === 'global')
   if (globalTpl) pushLayer('global', globalTpl.scope_id, globalTpl.name, globalTpl.id)
@@ -89,6 +99,11 @@ export function buildEffective(runtimeId: string): { body: Record<string, unknow
   }
   const overrideTpl = configTemplates.find((t) => t.scope_type === 'runtime' && t.scope_id === runtimeId)
   if (overrideTpl) pushLayer('runtime', runtimeId, overrideTpl.name, overrideTpl.id)
+  // t_e8b3677c：profile 整段生效（不做深合并，避免低层 id + 高层 documents 错位）；
+  // 取最高含 profile 层的整段，没有则显式剔除（镜像 _highest_layer_profile）
+  const profile = effectiveProfileFromLayers(layerBodies)
+  if (profile !== undefined) body.profile = profile
+  else delete body.profile
   return { body, layers }
 }
 
@@ -550,9 +565,18 @@ export const configHandlers = [
     if (v.status !== 'draft' && v.status !== 'validated')
       return fail(409, 'VERSION_STATE_INVALID', `当前状态 ${v.status} 不可校验`)
     const outcome = validateConfigBody(v.body, true)
-    if (outcome.valid) v.status = 'validated'
-    auditSuccess(ctx, 'config.version.validate', 'config_version', v.id, { valid: outcome.valid })
-    const result: ValidateResult = { valid: outcome.valid, errors: outcome.errors }
+    const errors = [...outcome.errors]
+    // t_e8b3677c：schema 无错时做 profile 内联同源预检（镜像 validate_version →
+    // profile_prompt_preview），把「profile 不存在 / 无已发布制品 / 超 65536」
+    // 在发布前暴露成 `profile: …` 校验错误
+    if (errors.length === 0) {
+      const preview = await profilePromptPreview(v.body, { profiles, artifacts, sha256: sha256Hex })
+      if (preview.error) errors.push(`profile: ${preview.error}`)
+    }
+    const valid = errors.length === 0
+    if (valid) v.status = 'validated'
+    auditSuccess(ctx, 'config.version.validate', 'config_version', v.id, { valid })
+    const result: ValidateResult = { valid, errors }
     return ok(result, ctx.requestId)
   })),
   http.post(`${API}/config-versions/:id/publish`, guarded('configs:publish', async (ctx, { request, params }) => {
@@ -568,6 +592,21 @@ export const configHandlers = [
     if (!scopeOk)
       return fail(403, 'FORBIDDEN', `缺少权限 configs:publish 或超出资源范围 [('${tpl.scope_type}', '${tpl.scope_id}')]`)
     if (v.status !== 'validated') return fail(409, 'VERSION_NOT_VALIDATED', '只有已验证版本可以发布')
+    // t_e8b3677c：发布期把 body.profile 引用内联成已发布 SOUL/AGENTS/Skills（manifest 记
+    // kind/path/version/sha256）写回版本 body；内联落在版本快照里 → 回滚配置即回滚 Profile。
+    // 镜像 publish_version：错误码/文案逐字（404 PROFILE_NOT_FOUND / 400 手写/无制品/超长 /
+    // 409 sha 不符）；内联后 body 重新过 schema，sha256/etag 同步刷新
+    const inlineRes = await inlineProfileForPublish(v.body, { profiles, artifacts, sha256: sha256Hex })
+    if (inlineRes.error)
+      return fail(inlineRes.error.status, inlineRes.error.code, inlineRes.error.message, inlineRes.error.details)
+    if (inlineRes.inlined) {
+      const recheck = validateConfigBody(inlineRes.body, true)
+      if (!recheck.valid)
+        return fail(400, 'CONFIG_INVALID', 'Profile 内联后配置 body 校验失败', { errors: recheck.errors.slice(0, 20) })
+      v.body = inlineRes.body
+      v.body_sha256 = await sha256Hex(canonicalJsonString(v.body))
+      v.etag = v.body_sha256
+    }
     const targets = publishTargets(v)
     const idem = request.headers.get('Idempotency-Key') ?? uuid()
     const cachedId = configIdempotencyStore.get(idem)

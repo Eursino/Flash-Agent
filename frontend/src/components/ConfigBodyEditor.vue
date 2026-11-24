@@ -3,8 +3,9 @@
  *
  * - schema 说明面板：键含义 + 示例片段 + 一键插入示例（与 shared/protocols/config_schema.py 同源）。
  * - 从资源插入：Provider 预设 → provider 段（base_url/model/vendor/api_key_ref/options）；
- *   Profile → 引用复制 + 跳转（真实 body additionalProperties:false，无 profile 键，
- *   SOUL/AGENTS/Skills 在 Profile 编辑器管理、测试运行按 profile_id 引用——不插入必被拒的假键）。
+ *   Profile → 插入 body.profile 引用（t_e8b3677c 契约放开）：发布时 Console 内联已发布
+ *   SOUL/AGENTS/Skills 至 body.profile（manifest 记 kind/path/version/sha256），随配置
+ *   下发生效于对话 system_prompt，可随配置版本回滚；内联内容发布期自动生成，不手写。
  * - channels 规则明示：按 Runtime 归属自动下发（effective_config_detail），手填不生效。
  * - 校验错误内联展示：utils/configSchema.validateConfigBody（golden 实证逐字镜像后端）。
  */
@@ -64,6 +65,12 @@ const SCHEMA_HELP = [
     example: { provider: { base_url: 'http://mock-llm:8090/v1', model: 'mock-small', temperature: 0.2, max_tokens: 2048 } },
   },
   {
+    key: 'profile',
+    title: 'profile —— Profile 绑定（发布期内联生效）',
+    desc: '可选。引用形态 { "profile_id": "prof-xxx" } 或 { "slug": "finance" }：发布时 Console 内联该 Profile 已发布的 SOUL/AGENTS/Skills 至 body.profile（manifest 记 kind/path/version/sha256），随配置下发生效于对话 system_prompt，可回滚。内联形态由发布自动生成，不接受手写；未发布制品/超 65536 字符会被拒绝。',
+    example: { profile: { profile_id: 'prof-xxx' } },
+  },
+  {
     key: 'tools',
     title: 'tools —— 工具白/黑名单',
     desc: 'allowed / denied 各 ≤64 项（工具名 1~128）；max_tools_per_request 0~32。',
@@ -105,10 +112,17 @@ function insertProvider(): void {
     ElMessage.success(`已插入 Provider「${p.name}」的 provider 段${p.secret_ref_id ? '（含密钥引用）' : '（未配置密钥引用）'}`)
 }
 
-// --- 从资源插入：Profile 引用（如实说明，不插假键） -----------------------------
+// --- 从资源插入：Profile 引用（发布期内联生效，t_e8b3677c） ---------------------
 const profiles = ref<Profile[]>([])
 const profileId = ref('')
 const selectedProfile = computed(() => profiles.value.find((p) => p.id === profileId.value) ?? null)
+
+function insertProfileRef(): void {
+  const p = selectedProfile.value
+  if (!p) { ElMessage.warning('请先选择 Profile'); return }
+  if (mergeSection({ profile: { profile_id: p.id } }))
+    ElMessage.success(`已插入 Profile「${p.name}」引用（body.profile.profile_id）；发布时内联已发布 SOUL/AGENTS/Skills，生效于对话`)
+}
 
 async function copyProfileRef(): Promise<void> {
   if (!selectedProfile.value) return
@@ -128,7 +142,7 @@ onMounted(() => { void loadResources() })
     <el-alert
       type="info"
       :closable="false"
-      title="body 顶层仅允许 schema_version / runner / provider / tools / channels 五个键（additionalProperties:false）；schema_version 固定 「1.0」，runner 为必填段。preset_ref / profile_ref / context_budget / container 等旧键不是合法配置，后端会拒绝。"
+      title="body 顶层仅允许 schema_version / runner / provider / profile / tools / channels 六个键（additionalProperties:false）；schema_version 固定 「1.0」，runner 为必填段。preset_ref / profile_ref / context_budget / container 等旧键不是合法配置，后端会拒绝。"
       style="margin-bottom: 8px"
     />
     <el-alert
@@ -160,6 +174,7 @@ onMounted(() => { void loadResources() })
               <el-select v-model="profileId" filterable clearable placeholder="选择 Profile（SOUL/AGENTS/Skills）" style="width: 320px">
                 <el-option v-for="p in profiles" :key="p.id" :label="`${p.name}（${p.slug}）`" :value="p.id" />
               </el-select>
+              <el-button type="primary" plain style="margin-left: 8px" :disabled="!profileId" @click="insertProfileRef">插入 profile 引用</el-button>
             </el-form-item>
           </el-form>
           <el-alert
@@ -169,8 +184,8 @@ onMounted(() => { void loadResources() })
             style="margin-top: 4px"
           >
             <template #title>
-              Profile「{{ selectedProfile.name }}」不属于配置 body（schema 无 profile 键，插入会被后端拒绝）。
-              SOUL/AGENTS/Skills 在 Profile 编辑器管理，测试运行时按 profile_id 引用。
+              Profile「{{ selectedProfile.name }}」发布时由 Console 内联已发布 SOUL/AGENTS/Skills 至配置 body.profile（manifest 记 kind/path/version/sha256），随配置下发生效于对话 system_prompt；回滚配置版本即回滚 Profile。
+              点「插入 profile 引用」写入 { profile: { profile_id } }；内联内容发布时自动生成，无需手写。
             </template>
             <div style="margin-top: 6px">
               <el-tag class="fa-mono">{{ selectedProfile.id }}</el-tag>

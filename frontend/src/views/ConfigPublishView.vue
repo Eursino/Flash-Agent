@@ -33,9 +33,9 @@ import DiffViewer from '@/components/DiffViewer.vue'
 import JobProgressPanel from '@/components/JobProgressPanel.vue'
 import ConfigBodyEditor from '@/components/ConfigBodyEditor.vue'
 import type {
-  Canary, ChangeType, ConfigBody, ConfigTemplate, ConfigVersion,
+  Canary, ChangeType, ConfigBody, ConfigProfileBlock, ConfigTemplate, ConfigVersion,
   CreateConfigTemplateRequest, PatchConfigTemplateRequest,
-  Page, PublishResult, RuntimeConfigDiff, RuntimeInfo, ValidateResult,
+  Page, ProfileManifestEntry, PublishResult, RuntimeConfigDiff, RuntimeInfo, ValidateResult,
 } from '@/api/types'
 
 const auth = useAuthStore()
@@ -510,6 +510,20 @@ const CHANGE_TYPE_TAG: Record<ChangeType, 'success' | 'warning' | 'danger'> = {
   container_recreate: 'danger',
 }
 
+/** t_e8b3677c：发布期内联的 body.profile（PublishOut.version.body 如实返回）——
+ * 展示 manifest（kind/path/version/sha256），不虚构字段；后端未返回则不展示 */
+const publishedProfile = computed<ConfigProfileBlock | null>(() => {
+  const p = publishResult.value?.version.body?.profile
+  return p && typeof p === 'object' && !Array.isArray(p) ? p : null
+})
+const publishedManifest = computed<ProfileManifestEntry[]>(() =>
+  (publishedProfile.value?.manifest ?? []).filter(
+    (m): m is ProfileManifestEntry =>
+      !!m && typeof m === 'object' && typeof m.kind === 'string' && typeof m.path === 'string'
+      && typeof m.version === 'number' && typeof m.sha256 === 'string',
+  ),
+)
+
 async function openPublish(v: ConfigVersion): Promise<void> {
   publishVersion.value = v
   publishResult.value = null
@@ -973,6 +987,28 @@ onMounted(async () => {
           :closable="false"
           :title="`版本 v${publishResult.version.version_no} 已发布，影响 ${publishResult.affected_runtime_ids.length} 个 Runtime；实际下发经 reconcile 通道收敛，可在 Runtime 详情查看配置状态。`"
         />
+        <template v-if="publishedProfile">
+          <p style="margin: 12px 0 4px; font-weight: 600">Profile 内联（body.profile，发布期生成）</p>
+          <p class="fa-muted" style="margin: 0 0 8px">
+            {{ publishedProfile.profile_name ?? publishedProfile.profile_slug ?? publishedProfile.profile_id ?? '—' }}
+            <template v-if="publishedProfile.prompt_chars != null">
+              · 拼装 {{ publishedProfile.prompt_chars }} / {{ publishedProfile.prompt_limit ?? 65536 }} 字符
+            </template>
+            —— 已发布 SOUL/AGENTS/Skills 内联进版本快照，随配置下发生效于对话 system_prompt；回滚配置版本即回滚 Profile。
+          </p>
+          <el-table v-if="publishedManifest.length" :data="publishedManifest" size="small" max-height="200">
+            <el-table-column prop="kind" label="类型" width="90" />
+            <el-table-column prop="path" label="制品路径" min-width="200" />
+            <el-table-column label="版本" width="80">
+              <template #default="{ row }">v{{ row.version }}</template>
+            </el-table-column>
+            <el-table-column label="SHA-256" width="160">
+              <template #default="{ row }">
+                <el-tooltip :content="row.sha256" placement="top"><code>{{ row.sha256.slice(0, 12) }}…</code></el-tooltip>
+              </template>
+            </el-table-column>
+          </el-table>
+        </template>
       </template>
 
       <template #footer>
