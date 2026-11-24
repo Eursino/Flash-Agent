@@ -254,6 +254,9 @@ async def chat_completions(
     wants_tool = scenario in {"tool", "always_tool"} or (
         scenario == "tool" and not any(m.get("role") == "tool" for m in body.get("messages") or [])
     )
+    #: 多批次场景的批次序号（0 = 首批）：批次之间必须是**不同的业务载荷**，
+    #: 否则 FR-012 的业务意图去重键会把它们判成同一意图（同一意图只写一次）。
+    batch_index = 0
     if scenario == "tool":
         wants_tool = not any(m.get("role") == "tool" for m in body.get("messages") or [])
     if scenario == "always_tool":
@@ -264,9 +267,10 @@ async def chat_completions(
             1 for m in body.get("messages") or [] if m.get("role") == "tool"
         )
         wants_tool = tool_seen < 2
+        batch_index = tool_seen
 
     if wants_tool:
-        tool_call = _build_tool_call(body)
+        tool_call = _build_tool_call(body, batch=batch_index)
         return (
             _stream_tool_call(model, tool_call)
             if stream
@@ -283,7 +287,12 @@ async def chat_completions(
     )
 
 
-def _build_tool_call(body: dict[str, Any]) -> dict[str, str]:
+def _build_tool_call(body: dict[str, Any], *, batch: int = 0) -> dict[str, str]:
+    """构造一次工具调用；``batch`` 是多批次任务的批次序号（0 = 首批）。
+
+    多批次场景要给**不同的业务载荷**：FR-012 的去重键是「工具 + 规范化参数哈希 +
+    会话」，同一载荷的第二批会被正确判成同一意图而回放（不会写第二笔）。
+    """
     tools = body.get("tools") or []
     available = []
     for tool in tools:
@@ -301,6 +310,9 @@ def _build_tool_call(body: dict[str, Any]) -> dict[str, str]:
     arguments: dict[str, Any] = {"q": "合同 模板"} if preferred == "search_docs" else {}
     if preferred == "create_ticket":
         arguments = {"title": "同步数据任务", "body": "由 mock-llm 触发的业务写"}
+        if batch:
+            # 第二批及以后：换成另一批数据的标题 —— 与首批是不同业务意图。
+            arguments["title"] = f"同步数据任务（第 {batch + 1} 批）"
     elif preferred == "delete_ticket":
         arguments = {"ticket_id": "T-000001"}
     return {

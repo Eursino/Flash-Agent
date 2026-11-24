@@ -24,6 +24,7 @@ from runtime.provider import ChatProvider, OpenAICompatibleProvider
 from runtime.runner_factory import RunnerFactory
 from runtime.tool_runtime import (
     build_tool_executor,
+    classify_tool_semantics,
     resolve_authorized_tools,
     resolve_denied_tools,
 )
@@ -246,7 +247,22 @@ class RuntimeTestExecutor:
         compare_requested = [
             str(item) for item in (request.get("compare_engines") or []) if str(item)
         ]
+        # MAJOR-3（测试中心口径）：对比执行跑多次，非 Dry Run 会让同一业务写被执行
+        # 多次；测试中心没有人类确认交互（也没有确认闸），因此强制 Dry Run 并如实回执。
+        compare_forced_dry_run = bool(compare_requested) and not bool(request.get("dry_run"))
+        if compare_forced_dry_run:
+            dry_run = True
         specs = _tool_specs(request.get("tools") or [])
+        # BLOCKER-1：与生产路径同源 —— 只读白名单才是直通面，其余（写/冲突/未知）mock。
+        declared: dict[str, bool | None] = {}
+        for item in request.get("tools") or []:
+            raw_name = str(item.get("name") or "")
+            if not raw_name:
+                continue
+            declared[raw_name] = bool(item["read_only"]) if "read_only" in item else None
+        semantics = classify_tool_semantics(
+            declared=declared, scope={spec.name for spec in specs}
+        )
         provider = self._build_provider(config, timeout)
         mcp_client = None
         handlers: dict[str, Callable[[dict[str, Any]], Any]] = {}
@@ -289,7 +305,9 @@ class RuntimeTestExecutor:
         )
         if dry_run:
             executor = DryRunToolExecutor(
-                executor, write_tools={spec.name for spec in specs if not spec.read_only}
+                executor,
+                read_tools=semantics.read_only,
+                unverified_tools=semantics.unverified,
             )
         engine = str(runner_conf.get("engine") or "flash")
         factory = RunnerFactory(
@@ -357,12 +375,16 @@ class RuntimeTestExecutor:
             "stop_reason": result.stop_reason.value,
             "engine": result.engine,
             "dry_run": dry_run,
+            # MAJOR-3：对比请求没给 dry_run 时被强制为 Dry Run —— 如实回执，不静默改语义。
+            "compare_forced_dry_run": compare_forced_dry_run,
             "tools_used": result.tools_used,
             "summary": (result.final_content or "")[:200],
             "test_session_id": request.get("test_session_id"),
         }
         if dry_run:
-            payload["dry_run_summary"] = summarize_tool_results(result.tool_results)
+            payload["dry_run_summary"] = summarize_tool_results(
+                result.tool_results, unverified_tools=semantics.unverified
+            )
         if comparison is not None:
             payload["comparison"] = comparison.summary()
         budget_model = runner_conf.get("max_model_calls") or 2

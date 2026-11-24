@@ -2,7 +2,10 @@
 
 规则：
 
-- 每个写操作必须有稳定的 ``idempotency_key``（工具调用 ID 或业务键）；
+- 每个写操作必须有稳定的 ``idempotency_key``，且键必须基于**业务意图**而不是
+  通道/模型给的 ``call id``（``business_intent_key``：工具名 + 规范化参数哈希 +
+  会话）。审计实测缺陷（MAJOR-2）：键里含 call id 时，模型自己重发一次（新 call
+  id、参数相同）会绕过账本再写一笔业务；按意图记账后，换 id 的同一意图仍然回放。
 - 已成功的效果**只回放结果，不重复执行**；
 - 标记为 ``started`` 但未完成（进程崩溃/超时/取消）→ 返回 ``EFFECT_OUTCOME_UNKNOWN``，
   **绝不自动重试**，交由对账/人工确认（reconcile_required）；
@@ -12,6 +15,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import tempfile
@@ -163,6 +167,35 @@ class EffectLedger:
         entry = self._entries.get(key)
         return entry is not None and entry.status == STATUS_SUCCEEDED
 
+    def keys_for_tool(self, tool: str) -> list[str]:
+        """按工具名列出账本键（对账/排障用；不改变状态）。"""
+        return sorted(key for key, entry in self._entries.items() if entry.tool == tool)
+
+
+
+def canonical_arguments(arguments: Any) -> str:
+    """把工具参数规范化成稳定字符串（键序/空白无关），用于业务意图摘要。"""
+    return json.dumps(
+        arguments if arguments is not None else {},
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+
+
+def business_intent_key(
+    tool: str, arguments: Any, *, session_key: str | None = None
+) -> str:
+    """写工具的账本键：**工具 + 规范化参数哈希 + 会话**（FR-012 / MAJOR-2）。
+
+    键里刻意不含 ``call id``：``call id`` 是通道/模型侧的传输身份，同一业务意图
+    换一个 id 重发（模型自主重试、上游重放、并发两轮）必须命中同一条账本记录，
+    否则「业务写恰一次」只在「同一 call id」这一种情形下成立。
+    """
+    digest = hashlib.sha256(canonical_arguments(arguments).encode("utf-8")).hexdigest()
+    return f"{tool}:intent={digest[:32]}:session={session_key or '-'}"
+
 
 class NonIdempotentWriteGuard:
     """把「写工具」包成最多成功一次的执行器。"""
@@ -174,11 +207,17 @@ class NonIdempotentWriteGuard:
         is_write: Callable[[str], bool] | None = None,
         default_timeout_seconds: float = 30.0,
         idempotency_key: Callable[[ToolCall], str] | None = None,
+        session_key: str | None = None,
     ) -> None:
         self.ledger = ledger
         self.is_write = is_write or (lambda _name: True)
         self.default_timeout_seconds = default_timeout_seconds
-        self.idempotency_key = idempotency_key or (lambda call: f"{call.name}:{call.id}")
+        self.session_key = session_key or ""
+        self.idempotency_key = idempotency_key or (
+            lambda call: business_intent_key(
+                call.name, call.arguments, session_key=self.session_key
+            )
+        )
 
     def key_for(self, call: ToolCall) -> str:
         return self.idempotency_key(call)
@@ -209,11 +248,12 @@ class NonIdempotentWriteGuard:
         timeout_seconds: float | None = None,
     ) -> ToolResult:
         key = self.key_for(call)
+        if not self.is_write(call.name):
+            # 只读工具永不进账本：既不留条目，也不会被写条目的回放/拒写污染。
+            return await handler(call)
         replayed = self.replay(call)
         if replayed is not None:
             return replayed
-        if not self.is_write(call.name):
-            return await handler(call)
         self.ledger.begin(key, call.name)
         timeout = timeout_seconds or self.default_timeout_seconds
         try:

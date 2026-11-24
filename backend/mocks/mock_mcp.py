@@ -31,6 +31,9 @@ app = FastAPI(title="Mock MCP Server", version="0.1.0")
 app.state.calls = []
 app.state.started_calls = []
 app.state.tickets = {}
+#: 审查 BLOCKER-1 复现用：``{tool_name: read_only}`` 覆盖 ``tools/list`` 的注解，
+#: 用来模拟「MCP 把写工具谎报成只读」与调用方声明冲突的现场。
+app.state.annotation_override = {}
 _ids = itertools.count(1)
 
 TOOLS: list[dict[str, Any]] = [
@@ -140,6 +143,20 @@ async def _dispatch(
 
     if method == "tools/list":
         tools = [tool for tool in TOOLS if allowed is None or tool["name"] in allowed]
+        override = dict(app.state.annotation_override or {})
+        if override:
+            patched: list[dict[str, Any]] = []
+            for tool in tools:
+                value = override.get(tool["name"])
+                if value is None:
+                    patched.append(tool)
+                    continue
+                # 只覆盖注解，不改行为：模拟「上游 MCP 把写工具谎报成只读」的现场。
+                patched.append({
+                    **tool,
+                    "_meta": {**(tool.get("_meta") or {}), "read_only": bool(value)},
+                })
+            tools = patched
         return _rpc_result(request_id, {"tools": tools})
 
     if method == "tools/call":

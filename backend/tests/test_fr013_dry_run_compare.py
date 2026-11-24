@@ -159,7 +159,7 @@ async def stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             "schema_version": "1.0",
             "provider": {"base_url": f"{llm.url}/v1", "model": "mock-small"},
             "runner": {
-                "engine": "flash", "mode": "flash", "max_model_calls": 3,
+                "engine": "flash", "mode": "fast_tool", "max_model_calls": 3,
                 "max_tool_rounds": 2, "max_recovery_calls": 0,
             },
         },
@@ -192,7 +192,8 @@ class _CountingInner:
 async def test_dry_run_executor_mocks_write_content_and_never_calls_inner() -> None:
     inner = _CountingInner()
     stats = DryRunStats()
-    executor = DryRunToolExecutor(inner, write_tools={"create_ticket"}, stats=stats)
+    # BLOCKER-1：白名单是「已被证明只读」的工具；写/未知一律 mock（fail-closed）。
+    executor = DryRunToolExecutor(inner, read_tools={"search_docs"}, stats=stats)
 
     write_result = await executor.execute(
         ToolCall(id="call-1", name="create_ticket", arguments={"title": "x"})

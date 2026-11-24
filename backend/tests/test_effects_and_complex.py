@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 
-from runtime.effects import EffectLedger, NonIdempotentWriteGuard
+from runtime.effects import EffectLedger, NonIdempotentWriteGuard, business_intent_key
 from runtime.flash_runner import FlashRunner, MappingToolExecutor
 from runtime.modes import DEFAULT_POLICIES, resolve_policy
 from runtime.provider import ProviderError, ScriptedProvider
@@ -99,7 +99,8 @@ async def test_effect_ledger_survives_restart(tmp_path):
 
     await guard.execute_guarded(_tool_call("call-x"), handler)
     reloaded = EffectLedger(path)
-    assert reloaded.get(_tool_call("call-x").name + ":call-x").status == "succeeded"
+    # MAJOR-2：账本键是业务意图基（工具 + 规范化参数哈希 + 会话），不含 call id。
+    assert reloaded.get(business_intent_key("create_ticket", {"title": "x"})).status == "succeeded"
     calls = 0
 
     async def should_not_run(call: ToolCall) -> ToolResult:

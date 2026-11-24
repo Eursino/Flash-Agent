@@ -21,7 +21,8 @@ from __future__ import annotations
 import json
 import logging
 import os
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,74 @@ logger = logging.getLogger("flashagent.runtime.tools")
 
 ALLOW_WRITE_TOOLS_ENV = "FA_ALLOW_WRITE_TOOLS"
 MCP_URL_ENVS = ("FA_MCP_URL", "FA_MOCK_MCP_URL")
+
+
+@dataclass(frozen=True, slots=True)
+class ToolSemantics:
+    """一批工具的「写/只读」判定结果（BLOCKER-1 的单一事实源）。
+
+    判定规则（fail-closed）：
+
+    - 任一来源说「写」→ ``write``（注解与声明冲突也算写，冲突不当只读）；
+    - 所有来源都一致说「只读」且至少有一个来源给过证据 → ``read_only``；
+    - 没有任何来源给出证据（或只有 ``None`` 这种"不知道"） → ``unverified``，
+      与写工具同样对待（mock / 不进 Schema / 需要审批）。
+
+    ``blocked`` = ``write | unverified``：Dry Run 的 mock 面、Schema 剔除面、
+    效果账本与风险级审批都用这一个集合，避免「判断哪算写工具」出现第二份口径。
+    """
+
+    read_only: frozenset[str]
+    write: frozenset[str]
+    unverified: frozenset[str]
+
+    @property
+    def blocked(self) -> frozenset[str]:
+        return self.write | self.unverified
+
+
+def classify_tool_semantics(
+    *,
+    declared: Mapping[str, bool | None] | None = None,
+    discovered: Iterable[ToolSpec] = (),
+    builtin: Iterable[ToolSpec] = (),
+    scope: Iterable[str] | None = None,
+) -> ToolSemantics:
+    """把「MCP 注解 + 调用方声明 + 内置工具 + 请求范围」合成写/只读判定。
+
+    ``declared`` 的值为 ``None`` 表示调用方**没声明** ``read_only``（不是"只读"）；
+    缺省值不能当成只读证据，否则「注解缺失 + 声明缺失」会被判成安全。
+    """
+    evidence: dict[str, list[bool]] = {}
+    for name, value in (declared or {}).items():
+        if not name:
+            continue
+        evidence.setdefault(str(name), [])
+        if value is not None:
+            evidence[str(name)].append(bool(value))
+    for source in (discovered, builtin):
+        for spec in source:
+            if not spec.name:
+                continue
+            evidence.setdefault(spec.name, []).append(bool(spec.read_only))
+    for name in scope or ():
+        evidence.setdefault(str(name), [])
+
+    read_only: set[str] = set()
+    write: set[str] = set()
+    unverified: set[str] = set()
+    for name, votes in evidence.items():
+        if not votes:
+            unverified.add(name)
+        elif all(votes):
+            read_only.add(name)
+        else:
+            write.add(name)
+    return ToolSemantics(
+        read_only=frozenset(read_only),
+        write=frozenset(write),
+        unverified=frozenset(unverified),
+    )
 
 
 def resolve_mcp_url() -> str:
@@ -160,12 +229,15 @@ def build_effect_guard(
     *,
     write_tools: Iterable[str],
     timeout_seconds: float = 30.0,
+    session_key: str | None = None,
 ) -> NonIdempotentWriteGuard:
     write_names = frozenset(write_tools)
     return NonIdempotentWriteGuard(
         load_effect_ledger(state_dir),
         is_write=lambda name: name in write_names,
         default_timeout_seconds=timeout_seconds,
+        # MAJOR-2：账本键 = 工具 + 规范化参数哈希 + 会话（不含 call id）。
+        session_key=session_key,
     )
 
 
@@ -207,13 +279,15 @@ def build_tool_executor(
     write_tools: Iterable[str] = (),
     state_dir: str | Path | None = None,
     effect_timeout_seconds: float = 30.0,
+    session_key: str | None = None,
 ) -> ToolExecutor:
     """组装真正用于执行的 ToolExecutor（两条路径共用）。
 
     - ``mcp_executor`` 优先（真实 MCP 调用）；
     - ``extra_executors``：内置本地工具等非 MCP 执行器（按顺序兜底路由）；
     - 否则退化为 ``MappingToolExecutor(handlers)``（测试/本地 Mock）；
-    - 统一在外层包 ``GuardedToolExecutor``，写工具永不重复执行。
+    - 统一在外层包 ``GuardedToolExecutor``，写工具永不重复执行
+      （账本键含会话，键 = 工具 + 规范化参数哈希 + 会话）。
     """
     base: ToolExecutor = mcp_executor or MappingToolExecutor(handlers or {})
     extras = list(extra_executors)
@@ -221,7 +295,10 @@ def build_tool_executor(
         CompositeToolExecutor(base, extras) if extras else base
     )
     guard = build_effect_guard(
-        state_dir, write_tools=write_tools, timeout_seconds=effect_timeout_seconds
+        state_dir,
+        write_tools=write_tools,
+        timeout_seconds=effect_timeout_seconds,
+        session_key=session_key,
     )
     return GuardedToolExecutor(inner, guard, write_tools=write_tools)
 
@@ -234,9 +311,11 @@ __all__ = [
     "CompositeToolExecutor",
     "GuardedToolExecutor",
     "McpToolExecutor",
+    "ToolSemantics",
     "build_effect_guard",
     "build_mcp_executor",
     "build_tool_executor",
+    "classify_tool_semantics",
     "describe_excluded",
     "load_effect_ledger",
     "resolve_authorized_tools",
