@@ -85,4 +85,4 @@ PASS | 7.2 RunRequest 仍暴露 write_authorized 字段（服务端派生后写�
 [PROBE-FAIL-DETAIL] 3.6 tool_name 别名：凭据通过但审批调用被静默丢弃（无写） | status=200 calls=['create_ticket'] tickets=1
 [PROBE-FAIL-DETAIL] 6.3 dry_run + 自相矛盾元数据（read_only=true & risk_level=privileged）→ 不得真实执行 | status=200 calls=[{'name': 'ev_contradict', 'arguments': {}}] approval=False tools_used=['ev_contradict']
 .
-14 passed in 4.97s
+14 passed in 4.65s

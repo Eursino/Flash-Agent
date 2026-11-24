@@ -2,7 +2,8 @@
 
 - **卡**：`t_e76b3a49`（[修复] FlashAgent 后端 - 审批规范化校验执行双侧（安全））
 - **被审提交**：`ff2fa21`（分支 `t_259da1d1`，R2 MAJOR-N1 修复）
-- **本修复**：分支 `t_259da1d1` 之上继续（父提交 `ff2fa21`；**未 push**）
+- **本修复**：分支 `t_259da1d1` 之上继续（父提交 `ff2fa21`；随后 `Merge branch 'main' into
+  t_259da1d1` 对齐 `main@93bee35`，**未 push**）
 - **审查报告**：`docs/code_review_report_approval_r3.md`（approved=false，1 MAJOR / 2 MINOR / 5 INFO）
 - **口径**：所有结论以**真实进程内 uvicorn + 真实 mock-mcp + 真实内置 `local_exec` + 真实 `/v1/execute`**
   的效果为准；关键数字来自亲跑日志（`docs/evidence/approval_r3_fix/`）。
@@ -98,17 +99,21 @@ test_def015_approval_control_api test_fr012_no_duplicate_write test_effects_and_
 test_review_fixes test_channels_scope_limits test_wecom_channel
 ```
 
-日志：`targeted_suites.log`。
+合入 `main@93bee35` 后复跑 5 个审批核心套件：**69 passed**（26.88s）。
+日志：`targeted_suites.log` / `targeted_suites_after_merge_main.log`。
 
 ### 3.4 全量 pytest（本卡分支，junit 权威计数）
 
-```
-1025 例 / 1023 passed / 0 failed / 0 errors / 2 skipped（359.67s）
-```
+| 版本 | 结果 |
+|---|---|
+| 修复提交（`ff2fa21` + 本卡修复） | **1025 例 / 1023 passed / 0 failed / 0 errors / 2 skipped**（359.67s） |
+| 合入 `main@93bee35` 后的分支 tip（**最终交付状态**） | **1033 例 / 1031 passed / 0 failed / 0 errors / 2 skipped**（375.64s） |
 
-日志/`junitxml`：`full_pytest.log` / `full_pytest.xml`。基线（审查方 R3 亲跑）为 1013 例
-1012 passed / 1 skipped / 0 failed —— 本卡新增 12 例，**0 failed 保持**；skip 2 例均为
-`tests/test_fs_guard.py` 的平台相关用例（64 位符号位，环境差异，与本次改动无关）。
+日志/`junitxml`：`full_pytest_pre_merge.log`、`full_pytest.log` + `full_pytest.xml`（合并后）。
+基线（审查方 R3 亲跑）为 1013 例 1012 passed / 1 skipped / 0 failed —— 本卡新增 12 例，
+**0 failed 保持**；skip 2 例均为 `tests/test_fs_guard.py` 的平台相关用例（64 位符号位，环境差异，
+与本次改动无关）。合入 main 后用例数增加来自 main 侧新增的 `tests/test_rt001_sec005_r1_majors.py`
+等（与本卡无关）。
 
 ## 4. R1 / R2 闭环项不回归
 
