@@ -81,7 +81,11 @@ from runtime.media_context import (
     resolve_workspace_root,
 )
 from runtime.provider import OpenAICompatibleProvider
-from runtime.provider_credentials import provider_api_key_ref, resolve_provider_api_key
+from runtime.provider_credentials import (
+    SOURCE_NONE,
+    provider_api_key_ref,
+    resolve_provider_api_key,
+)
 from runtime.runner_factory import RunnerFactory
 from runtime.secret_ref import SecretRefError, redact_ref, resolve_api_key
 from runtime.test_executor import sanitized_config
@@ -1149,6 +1153,25 @@ def create_app(
         api_key, key_source = await resolve_provider_api_key(
             provider_conf, secret_lookup=secret_lookup
         )
+        # M2（fail-closed，媒体 R1 第 3 条验收）：配置里**显式声明**了 ``api_key_ref``
+        # 却一个字节都没解析出来（既没有密钥管理取值，也没有可回落的环境变量）时，绝不
+        # 拿空密钥去出网 —— 那是「静默降级成无认证调用」。直接 400 让运维先补密钥。
+        declared_ref = provider_api_key_ref(provider_conf)
+        if declared_ref and key_source == SOURCE_NONE:
+            logger.warning(
+                "provider api_key_ref unresolved -> fail-closed ref=%s", declared_ref
+            )
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "SECRET_REF_UNRESOLVED",
+                    "ref": declared_ref,
+                    "message": (
+                        f"主模型 api_key_ref {declared_ref} 未被解析出密钥"
+                        "（Console 未注入 / 密钥不存在），已按 fail-closed 拒绝执行"
+                    ),
+                },
+            )
         logger.debug(
             "provider api key source=%s ref=%s", key_source, provider_api_key_ref(provider_conf)
         )
@@ -1281,7 +1304,11 @@ def create_app(
             errors=attachment_errors,
             vision=vision,
             plan=media_plan,
-            secret_lookup=secret_lookup,
+            # M2（dual provider）：视觉端点的 ``api_key_ref`` 由 **Runtime 落盘的密钥表**
+            # 解析（Console CONFIG_FETCH → 0600 落盘）。主 Provider 用的是异步 resolver，
+            # 两者口径不同：把 callable 塞进同步查表会让视觉路由永远解析不到密钥 →
+            # 静默退化成「只发文字描述」（实测双 provider 视觉端点 0 请求）。
+            secret_lookup=runtime_store.secret_values(),
         )
         # M-01：生产路径接入真实 MCP 只读工具（旧实现是空 MappingToolExecutor({})，
         # 任何工具调用都只能拿到 TOOL_NOT_FOUND）；M-02：allowed 的 None/[] 严格区分。

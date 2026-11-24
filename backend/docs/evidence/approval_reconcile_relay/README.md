@@ -46,26 +46,32 @@
 
 | 运行 | 命令要点 | 结果 |
 | --- | --- | --- |
-| 全量（本分支） | `pytest -o addopts="" --junitxml=full2.xml` | **1204 passed, 6 failed, 2 skipped**（`full2.log`） |
-| 全量基线（`main@9380181` 隔离 worktree） | 同命令，仅跑同 6 例 | **6 failed**，与上表**同一批 test id**（`baseline1.log`） |
-| 审批/技能/DryRun/媒体定向 | 16 个文件 | **214 passed, 2 failed**（同基线 2 例，`targeted_final.log`） |
+| **全量（最终）** | `pytest -o addopts="" --junitxml=full3.xml` | **1210 passed, 2 skipped, 0 failed**（1212 例，`full3.log`） |
+| 全量（收尾前） | 同上，`full2.xml` | 1204 passed, 6 failed, 2 skipped（`full2.log`） |
+| 全量基线（`main@9380181` 隔离 worktree） | 同命令，跑同 6 例 | **6 failed**，与上表**同一批 test id**（`baseline1.log`） |
+| 6 例红修复后定向 | `test_db_schema.py` + 4 文件 | **41 passed**（`fix6.log`） |
+| 审批/技能/DryRun/媒体定向（最终） | 16 个文件 | 见 `targeted_clean.log` |
 | 审批核心定向（首轮） | 7 个文件 | 87 passed（`targeted1.log`） |
 | DryRun 定向（修后） | 2 个文件 | 28 passed（`dryrun4.log`） |
 
-**基线同红 6 例**（本分支与 `main@9380181` 逐条一致，均非本次审批调和引入）：
+**收尾前 6 例红**（本分支与 `main@9380181` 逐条一致，均非审批调和引入；已在 §3.1 一并修掉）：
+`test_console_api.py::test_ready_reports_wal_and_schema`、
+`test_db_schema.py::{test_head_adds_user_sessions_table,test_migration_0011_adds_canary_batches,test_migration_0009_expression_index_roundtrip}`、
+`test_vision_secret_ref.py::test_execute_fails_closed_when_provider_ref_unresolved`、
+`test_wecom_media_inbound.py::test_dual_provider_vision_endpoint_gets_its_own_secret`。
 
-- `test_console_api.py::test_ready_reports_wal_and_schema`、`test_db_schema.py::{test_head_adds_user_sessions_table,test_migration_0011_adds_canary_batches,test_migration_0009_expression_index_roundtrip}`
-  —— `console/migrations/versions/0011_canary_batches.py` 的 `PRAGMA user_version = 9`
-  （应为 11，降级应为 10；`t_0e7e20d6` 把 `0009_canary_batches` 改名 0011 时漏改），
-  且 `test_migration_0009_expression_index_roundtrip` 的 head 期望仍写 10。
-- `test_vision_secret_ref.py::test_execute_fails_closed_when_provider_ref_unresolved`
-  —— `/v1/execute` 缺「主模型 `api_key_ref` 未解析 → 400 `SECRET_REF_UNRESOLVED`」实现
-  （`git log -S` 全历史无该实现），与 `provider_credentials` 文档化的「回落环境变量」口径冲突。
-- `test_wecom_media_inbound.py::test_dual_provider_vision_endpoint_gets_its_own_secret`
-  —— 双 provider 视觉端点未收到看图请求（媒体路由侧，基线同红）。
+### 3.1 6 例基线红：根因与修复（本卡内完成）
 
-已另开两张子卡分别跟踪（见本卡 completion 的 `created_cards`），未在本卡内越界修改他人功能的
-迁移与媒体路由。
+| 失败 | 根因 | 修复 |
+| --- | --- | --- |
+| DB 4 例（`user_version == 9`） | `0011_canary_batches.py` 改名重挂到 0010 之后时漏改 `PRAGMA user_version`（写 9 / 降级 8）；`test_migration_0009_expression_index_roundtrip` 的 head 期望仍是 10 | PRAGMA 改 **11 / 降级 10**；该用例期望改 11 |
+| `test_execute_fails_closed_when_provider_ref_unresolved` | 验收项只有测试没有实现（`git log -S` 全历史无 `SECRET_REF_UNRESOLVED`）：主模型 `api_key_ref` 未解析时拿**空密钥**出网，静默降级成无认证调用 | `_prepare`：**显式配置了 ref 且解析为空**（`SOURCE_NONE`）→ 400 `SECRET_REF_UNRESOLVED`（含 `ref`，不含明文）。未配置 ref 时仍按 PV-001 回落 `FA_PROVIDER_API_KEY`，两套口径不冲突 |
+| `test_dual_provider_vision_endpoint_gets_its_own_secret` | `_prepare` 把主 Provider 的**异步 resolver**（`control_client.secret_resolver.resolve`，channel-only 运行时为 `None`）传给了 `prepare_media_input`，而 `_vision_provider` 走的是**同步查表** `resolve_api_key(ref, Mapping)` → 视觉 `api_key_ref` 永远解析不到 → 静默退化成「只发文字描述，0 次看图请求」 | 视觉路由改用 **Runtime 落盘的密钥表** `runtime_store.secret_values()`（Console CONFIG_FETCH → 0600 落盘）；主 Provider 仍用异步 resolver。凭证隔离不变（跨端点不继承主密钥） |
+
+**存量库提示（DB）**：已跑过 0011 的 Console 库 `alembic_version=0011_canary_batches` 但
+`PRAGMA user_version=9`。修迁移脚本只影响新库；存量库需运维执行一次
+`PRAGMA user_version = 11`（`/ready` 回显的 `user_version` 会随之正确），或由 Console 侧
+按 `alembic_version` 自检校正 —— 这条已写进本卡给 lead 的交接说明。
 
 ## 4. 契约与迁移
 

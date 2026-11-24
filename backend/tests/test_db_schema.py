@@ -428,8 +428,8 @@ def test_migration_0009_expression_index_roundtrip(db_url: str) -> None:
         assert index_sql is not None
         assert "lower(tag)" in index_sql.replace(" ", "").lower()
     engine.dispose()
-    # head 现为 0010（AUD-004/005 合并进来的配置重试账本，链接在 0009 之后）
-    assert user_version() == 10
+    # head 现为 0011（CFG-008 灰度批次挂在 0010 之后）：user_version 跟随 head
+    assert user_version() == 11
 
     downgrade(db_url, "0008_runtime_tags")
     names = index_names()

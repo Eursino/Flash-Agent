@@ -52,7 +52,8 @@ def upgrade() -> None:
         " ON fa_canary_releases (created_by, idempotency_key)"
         " WHERE idempotency_key <> ''"
     )
-    op.execute("PRAGMA user_version = 9")
+    # 0009(标签表达式索引) → 0010(配置重试账本) → 本迁移是 head：user_version 跟随 head。
+    op.execute("PRAGMA user_version = 11")
 
 
 def downgrade() -> None:
@@ -60,4 +61,4 @@ def downgrade() -> None:
     op.execute("ALTER TABLE fa_canary_releases DROP COLUMN idempotency_key")
     op.execute("ALTER TABLE fa_canary_releases DROP COLUMN batches_json")
     op.execute("ALTER TABLE fa_canary_releases DROP COLUMN batch_size")
-    op.execute("PRAGMA user_version = 8")
+    op.execute("PRAGMA user_version = 10")
