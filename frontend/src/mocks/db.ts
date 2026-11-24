@@ -23,7 +23,6 @@ import type {
   ProfileArtifact,
   ProviderPreset,
   RoleCode,
-  RunnerPolicy,
   RuntimeGroup,
   RuntimeInfo,
   SecretBinding,
@@ -594,13 +593,10 @@ function cloneBody(overrides: (b: ConfigBody) => void): ConfigBody {
   return b
 }
 
-/** 全局 Runner 策略（公司默认）与 Runtime 级覆盖（UI-12 继承展示） */
-export const runnerPolicyGlobal: RunnerPolicy = {
-  mode: 'fast_tool', max_model_calls: 6, max_tool_rounds: 1, max_recovery_calls: 1, max_visible_tools: 12,
-  enable_thinking: false, reasoning_effort: 'none', timeout_seconds: 120, max_output_tokens: 4096, temperature: 0.3,
-  tool_policy: 'read_only',
-}
-export const runnerOverrides = new Map<string, RunnerPolicy>()
+/** UI-12（2026-11-24）：Runner 策略不再有独立种子——策略 = 配置 body 的 runner 段，
+ * 全局默认取公司默认模板（defaultConfigBody().runner），Runtime 覆盖由
+ * PUT /runner-policy 懒创建 name='runner-policy' 的 runtime 作用域模板产生
+ * （镜像 runner_policy_service：GET 只读不懒创建，草稿由 PUT 产生）。 */
 
 export const configTemplates: ConfigTemplate[] = [
   { id: 'tpl-global', name: '公司默认配置', scope_type: 'global', scope_id: '', schema_version: '1.0', created_by: 'usr-admin', body: defaultConfigBody(), created_at: hoursAgo(24 * 15), updated_at: hoursAgo(24) },

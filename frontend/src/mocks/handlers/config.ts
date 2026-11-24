@@ -7,7 +7,9 @@
  *    diff→DiffOut{left,right,changes}、effective→EffectiveConfigOut{body,layers,runtime_id,sha256}。
  *  - PATCH 版本 If-Match 必填（etag=body_sha256）：缺失 428 / 不匹配 409。
  *  - body 校验与 shared/protocols/config_schema.py 同源（utils/configSchema.ts，golden 实证）。
- * 后端缺口（不假装实现，模块已降级）：GET/DELETE /config-versions/{id}、:preview、/runner-policy 系列。
+ * 后端缺口（不假装实现，模块已降级）：GET/DELETE /config-versions/{id}、:preview。
+ * UI-12（2026-11-24）：/runner-policy 系列已由 ./runnerPolicy.ts 镜像真实契约（86 paths），
+ * 本文件导出 latestPublished/buildEffective/versionOut/publishTargets/createConfigOperation 供其复用。
  */
 import { http } from 'msw'
 import type {
@@ -47,7 +49,7 @@ import {
 } from '../db'
 import { advanceOperation, scheduleOperationPushes } from '../jobs'
 
-function latestPublished(templateId: string): ConfigVersion | undefined {
+export function latestPublished(templateId: string): ConfigVersion | undefined {
   return configVersions
     .filter((v) => v.template_id === templateId && v.status === 'published')
     .sort((a, b) => b.version_no - a.version_no)[0]
@@ -69,7 +71,7 @@ function deepMerge(target: Record<string, unknown>, src: unknown): Record<string
 /** 三级继承有效配置：global → group → runtime override，返回 body + layers（EffectiveConfigOut）。
  * channels 段不在此处理：由 effective handler 用 channelsSectionForRuntime 按归属覆盖/剔除
  * （镜像 effective_config_detail，与 DEF-008 同源）。 */
-function buildEffective(runtimeId: string): { body: Record<string, unknown>; layers: ConfigLayer[] } {
+export function buildEffective(runtimeId: string): { body: Record<string, unknown>; layers: ConfigLayer[] } {
   const rt = runtimes.find((r) => r.id === runtimeId)
   if (!rt) return { body: {}, layers: [] }
   const layers: ConfigLayer[] = []
@@ -158,7 +160,7 @@ function assertNameScopeFree(name: string, scopeType: string, scopeId: string, e
 }
 
 /** 模板下全部版本（version_no 升序）——删除守卫与 scope 锁定共用同一来源 */
-function templateVersions(templateId: string): ConfigVersion[] {
+export function templateVersions(templateId: string): ConfigVersion[] {
   return configVersions
     .filter((v) => v.template_id === templateId)
     .sort((a, b) => a.version_no - b.version_no)
@@ -171,7 +173,7 @@ function versionLifecycle(v: ConfigVersion): ConfigVersion['status'] {
 }
 
 /** 版本 wire 序列化：status 取 lifecycle 派生值；内部逻辑仍用 DB status（published 判定不受影响） */
-function versionOut(v: ConfigVersion): ConfigVersion {
+export function versionOut(v: ConfigVersion): ConfigVersion {
   return { ...v, status: versionLifecycle(v) }
 }
 
@@ -195,7 +197,7 @@ function templateCreateFields(body: Record<string, unknown>): Array<{ loc: strin
 }
 
 /** 创建配置应用 Operation（发布/应用/回滚共用）；Operation 为 lean 契约形状（params/result/events） */
-function createConfigOperation(
+export function createConfigOperation(
   runtimeIds: string[],
   version: ConfigVersion,
   kind: 'config_apply' | 'config_rollback',
@@ -282,7 +284,7 @@ export function applyOperationSideEffects(op: Operation): void {
 
 /** 发布目标镜像 publish_version()：模板 scope 命中的 Runtime，且排除已有更高层级
  * 已发布模板的 Runtime（三级继承优先级：低层发布不覆盖高层 desired）。 */
-function publishTargets(v: ConfigVersion): string[] {
+export function publishTargets(v: ConfigVersion): string[] {
   const tpl = configTemplates.find((t) => t.id === v.template_id)
   if (!tpl) return []
   const rank: Record<string, number> = { global: 0, runtime_group: 1, runtime: 2 }

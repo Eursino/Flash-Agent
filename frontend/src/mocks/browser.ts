@@ -7,6 +7,7 @@ import { initDb } from './db'
 import { authHandlers } from './handlers/auth'
 import { resourceHandlers } from './handlers/resources'
 import { configHandlers } from './handlers/config'
+import { runnerPolicyHandlers } from './handlers/runnerPolicy'
 import { opsHandlers } from './handlers/ops'
 import { adminHandlers } from './handlers/admin'
 import { deviceHandlers } from './handlers/device'
@@ -15,6 +16,7 @@ export const worker = setupWorker(
   ...authHandlers,
   ...resourceHandlers,
   ...configHandlers,
+  ...runnerPolicyHandlers,
   ...opsHandlers,
   ...adminHandlers,
   ...deviceHandlers,
