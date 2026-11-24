@@ -347,8 +347,10 @@ async def test_compare_executes_both_engines_or_degrades_honestly(stack: _Stack)
         assert data["differences"]["native"]["comparable"] is False
 
     # 同任务口径：两次执行共用同一 prompt / mode / 工具面
+    # 工具面 = 请求声明的 1 个只读工具 + 内置 local_exec（t_a7e0a397，两个引擎相同，
+    # 因此差异表仍是同口径比较；dry_run 下写类工具被 mock，不会真的执行命令）
     assert data["task"]["mode"] == "fast_tool"
-    assert data["task"]["tool_specs"] == 1
+    assert data["task"]["tool_specs"] == 2
     assert data["task"]["prompt_sha256_12"]
     # flash 那次是真实请求（mock-llm 必须收到）
     assert len(mock_llm.app.state.requests) >= 1
