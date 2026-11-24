@@ -5,6 +5,15 @@ Console 写入校验、OpenAPI 文档、Runtime 生效配置消费三处共用�
 
 每个键都带类型、默认值与取值范围；``channel_settings_contract()`` 输出的结构直接作为
 ``GET /api/v1/channels/settings-schema`` 的契约（前端据此对齐表单，无需读源码）。
+
+**两层默认值（勿混用）**
+
+* ``default`` / ``defaults``：**运行期合并语义**。``""`` 在这些键上有既定含义
+  （``long_connection_url`` 留空=不做长连接、``outbound_url`` 留空=走长连接回帧出站），
+  ``apply_channel_defaults()`` 只认这一层，改不得。
+* ``creation_default`` / ``creation_defaults``：**创建期默认层**。只用于 Console
+  「新建 Channel」表单预填（人体工学：省掉每次手填官方网关地址），**不参与**运行期
+  合并，也不由服务端在创建时自动注入。它仍然是本模块的单一事实源，前端不得二次硬编码。
 """
 
 from __future__ import annotations
@@ -16,6 +25,24 @@ from urllib.parse import urlparse
 
 CODE_INVALID_TYPE = "INVALID_CHANNEL_TYPE"
 CODE_INVALID_SETTING = "INVALID_CHANNEL_SETTING"
+
+#: 企微官方长连接网关（部署指南 07 章 §企微：专用 ws 网关，**不是**
+#: ``https://qyapi.weixin.qq.com/cgi-bin/websocket``）。Runtime 协议层
+#: （``runtime.channels.wecom_protocol.DEFAULT_BOT_WS_URL``）与创建期默认层都引用本常量，
+#: 避免同一地址出现第二份字面量。
+WECOM_OFFICIAL_LONG_CONNECTION_URL = "wss://openws.work.weixin.qq.com"
+
+
+class _CreationDefaultUnset:
+    """哨兵：该键未声明创建期默认（新建表单直接回落到运行期 ``default``）。"""
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:  # pragma: no cover - 仅调试可读性
+        return "<creation-default-unset>"
+
+
+CREATION_DEFAULT_UNSET = _CreationDefaultUnset()
 
 
 class ChannelSettingError(ValueError):
@@ -45,6 +72,8 @@ class SettingSpec:
     length_error: str | None = None
     secret: bool = False
     deprecated: bool = False
+    #: 创建期默认层：仅用于「新建 Channel」表单预填；未声明时回落到 ``default``。
+    creation_default: Any = CREATION_DEFAULT_UNSET
     labels: dict[str, Any] = field(default_factory=dict)
 
     def json_schema(self) -> dict[str, Any]:
@@ -125,11 +154,17 @@ _WECOM: dict[str, SettingSpec] = {
         "endpoint", "", "长连接网关地址（ws/wss）；留空表示运行时不做长连接（仅出站）",
         max_length=500, schemes=("ws", "wss"),
         type_error="long_connection_url 必须是 ws/wss URL",
+        # 创建期默认层：新建表单预填企微官方网关（部署指南 07 §企微）。
+        # 运行期 ``default`` 仍是 ""（留空=不做长连接），两者互不影响。
+        creation_default=WECOM_OFFICIAL_LONG_CONNECTION_URL,
     ),
     "outbound_url": SettingSpec(
         "endpoint", "", "出站发送地址（http/https POST）；留空表示走长连接回帧",
         max_length=500, schemes=("http", "https"),
         type_error="outbound_url 必须是 http(s) URL",
+        # 创建期默认层显式写空：企微机器人标准出站就是长连接回帧，无需 URL。
+        # 与运行期 default 一致，但显式声明让「别让人误填 URL」在契约里可见。
+        creation_default="",
     ),
     "secret_env": SettingSpec(
         "string", "FA_WECOM_BOT_SECRET",
@@ -204,16 +239,34 @@ def channel_setting_keys(channel_type: str) -> frozenset[str]:
 
 
 def channel_settings_defaults(channel_type: str) -> dict[str, Any]:
+    """运行期默认值（``apply_channel_defaults`` 用的那一层）。"""
     return {key: spec.default for key, spec in CHANNEL_SETTINGS.get(channel_type, {}).items()}
 
 
+def channel_settings_creation_defaults(channel_type: str) -> dict[str, Any]:
+    """**创建期默认层**：新建 Channel 表单的预填值 = 运行期默认值叠加创建期覆盖。
+
+    只服务前端表单预填（见模块文档「两层默认值」），**不参与**运行期合并——
+    因此 ``long_connection_url`` 的 ``""`` 语义（留空=不做长连接）不受影响；
+    服务端创建接口也不自动注入本层（用户不填就还是空）。
+    """
+    return {
+        key: (spec.default if spec.creation_default is CREATION_DEFAULT_UNSET
+              else spec.creation_default)
+        for key, spec in CHANNEL_SETTINGS.get(channel_type, {}).items()
+    }
+
+
 def channel_settings_contract() -> dict[str, Any]:
-    """全部通道类型的设置契约（类型/默认值/范围/说明）。"""
+    """全部通道类型的设置契约（类型/默认值/范围/说明 + 创建期默认层）。"""
     return {
         "channel_types": {
             channel_type: {
                 "keys": {key: spec.as_dict() for key, spec in specs.items()},
                 "defaults": {key: spec.default for key, spec in specs.items()},
+                # 新建表单预填（人体工学层）：前端建 Channel 时直接用这组值，
+                # 不要拿 ``defaults``（那是运行期语义，"" 有含义）。
+                "creation_defaults": channel_settings_creation_defaults(channel_type),
             }
             for channel_type, specs in CHANNEL_SETTINGS.items()
         },

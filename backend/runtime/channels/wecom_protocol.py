@@ -48,11 +48,16 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlparse
+
+from shared.protocols.channel_schema import WECOM_OFFICIAL_LONG_CONNECTION_URL
 
 #: 官方长连接网关（专用 ws，无需公网回调地址）。
-DEFAULT_BOT_WS_URL = "wss://openws.work.weixin.qq.com"
+#: 单一事实源在 ``shared.protocols.channel_schema``（Console 契约 / 创建期默认层同源），
+#: 协议层只引用不另写字面量（MINOR-05：默认值不得有第二套硬编码）。
+DEFAULT_BOT_WS_URL = WECOM_OFFICIAL_LONG_CONNECTION_URL
 #: 官方网关 host（用于「真实网关必须有密钥」的安全判定）。
-OFFICIAL_GATEWAY_HOST = "openws.work.weixin.qq.com"
+OFFICIAL_GATEWAY_HOST = urlparse(WECOM_OFFICIAL_LONG_CONNECTION_URL).hostname or ""
 
 CMD_SUBSCRIBE = "aibot_subscribe"
 CMD_MSG_CALLBACK = "aibot_msg_callback"
