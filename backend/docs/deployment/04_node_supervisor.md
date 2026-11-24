@@ -47,7 +47,7 @@ docker build -f deploy/Dockerfile.node -t flash-agent-node:0.1.0 .
 | `FA_NODE_STATE_DIR` | **是** | `./var/node` | 凭证持久化目录，**容器部署必须设为 `/data` 并挂持久卷** |
 | `FA_HEARTBEAT_INTERVAL_SECONDS` | 否 | `15` | 心跳间隔 |
 | `FA_NODE_ACTION_TOKEN` | **是** | 空 | `/actions/*` 的动作口令；**未配置时一律 401（fail-closed）** |
-| `FA_NODE_RUNTIME_CONTAINER` | **是** | `flash-agent-runtime` | 本 Node 管理的 Runtime **容器名** |
+| `FA_NODE_RUNTIME_CONTAINER` | **是** | `flash-agent-runtime` | 本 Node 管理的 Runtime **容器名**。必须与**实际容器名逐字相同**（Node 用 `GET /containers/{name}/json` 精确查找，Docker 名称查找无前缀回退）：compose 路径本仓库已固定为 `flash-agent-runtime`（见 §5.1），`docker run` 路径则是你 `--name` 的值（本指南示例 `fa-runtime-1`，见 §3.3）。名字对不上 → inspect 404 → 容器动作全部失败 |
 | `FA_NODE_RUNTIME_HEALTH_URL` | **是** | `http://runtime:8080/health` | 动作后健康探测地址 |
 | `FA_NODE_RUNTIME_ID` | 建议 | 空 | 本 Node 期望管理的 Runtime id；设置了会额外校验 Label 里的 `runtime_id` |
 | `FA_NODE_DOCKER_API` | 生产**是** | 空 | Docker API 地址；**必须 TLS**（`tcp://host:2376` 会被规范化为 `https://host:2376`） |
@@ -131,12 +131,17 @@ docker run -d --name fa-node-a --network flash-agent_default \
   -e FA_NODE_ENROLLMENT_TOKEN=<上一步的令牌> \
   -e FA_NODE_STATE_DIR=/data \
   -e FA_NODE_ACTION_TOKEN=<openssl rand -hex 32 的结果> \
-  -e FA_NODE_RUNTIME_CONTAINER=flash-agent-runtime \
+  -e FA_NODE_RUNTIME_CONTAINER=fa-runtime-1 \
   -e FA_NODE_RUNTIME_HEALTH_URL=http://runtime:8080/health \
   -v fa-node-a-data:/data \
   flash-agent-node:0.1.0 \
   uvicorn node.service:app --host 0.0.0.0 --port 8092
 ```
+
+`FA_NODE_RUNTIME_CONTAINER=fa-runtime-1` 必须**等于 05 章 §3.3 里 `docker run --name` 的实际容器名**
+（本指南统一用 `fa-runtime-1`）；compose 路径的固定名是 `flash-agent-runtime`（见 §5.1）。
+Node 只做精确名查找（Docker 无前缀回退），名字写成 `flash-agent-runtime` 而容器实际叫
+`fa-runtime-1` 时会 inspect 404，restart/start/stop 全部失败。
 
 > 首次挂新具名卷时，卷目录属主是 `root:root`，uid 10001 写不进去。先改一次属主：
 > ```bash
@@ -271,7 +276,12 @@ Node 在执行任何动作前会 `inspect` 目标容器并校验三个 Label：
 4. 后端不支持 `inspect`（无法校验）→ 拒绝执行；
 5. 动作本身还必须在白名单内：`restart / start / stop / health / reconcile / recreate / upgrade / rollback`；
 6. **禁止参数透传**：`/actions/{action}` 不接受任意镜像名/shell 参数；镜像类动作的目标镜像必须由
-   Console 下发且符合"固定 tag 或 sha256 digest"。
+   Console 下发且符合"固定 tag 或 sha256 digest"；
+7. **目标容器名必须等于实际容器名**：Node 用 `GET /containers/{目标名}/json` 做**精确名**查找
+   （Docker 名称查找无前缀回退），所以 `FA_NODE_RUNTIME_CONTAINER` 写错不是"拒绝"，而是 inspect
+   `404`（动作直接失败）。compose v2 在服务未声明 `container_name` 时按 `<project>-<service>-1`
+   命名，本仓库 `deploy/docker-compose.yml` 已把 runtime 的 `container_name` 固定为
+   `flash-agent-runtime`（§5.1）；`docker run` 路径则必须填 `--name` 的实际值。
 
 因此 Runtime 容器创建时**必须**带这三个 Label（05 章 §3 的命令里已包含）：
 
@@ -286,6 +296,9 @@ Node 在执行任何动作前会 `inspect` 目标容器并校验三个 Label：
 用 `deploy/docker-compose.yml` 起 Runtime 时**不需要额外手工加 Label**——`runtime` 服务已内置：
 
 ```yaml
+    # 容器名必须与 node 侧 FA_NODE_RUNTIME_CONTAINER 逐字一致（Node 精确名 inspect）；
+    # 不写这一行 compose v2 会按 <project>-<service>-1 命名成 flash-agent-runtime-1
+    container_name: flash-agent-runtime
     labels:
       com.flashagent.managed: "true"
       com.flashagent.node_id: ${FA_NODE_ID:-node-dev-1}
@@ -294,8 +307,13 @@ Node 在执行任何动作前会 `inspect` 目标容器并校验三个 Label：
       FA_RUNTIME_ID: ${FA_RUNTIME_ID:-runtime-dev-1}
 ```
 
-两条路径语义完全一致（Label 三件套 + 容器内 `FA_RUNTIME_ID`），只是入口不同：
+两条路径语义完全一致（Label 三件套 + 容器内 `FA_RUNTIME_ID` + 容器名对齐），只是入口不同：
 
+- **容器名**：compose 路径由 `container_name: flash-agent-runtime` 固定，`node` 服务的
+  `FA_NODE_RUNTIME_CONTAINER` 也是同一个字面量（也与 Node 代码默认值一致），所以 inspect
+  找得到；若你删掉/改写 `container_name`，必须把 `node.environment.FA_NODE_RUNTIME_CONTAINER`
+  改成同一个值（compose v2 默认名是 `flash-agent-runtime-1`，v1 是 `flash-agent_runtime_1`），
+  否则 `GET /containers/{name}/json` 直接 404，动作全部失败；
 - Label 的 `runtime_id` 与容器内 `FA_RUNTIME_ID` 取自**同一个变量**（`${FA_RUNTIME_ID}`），
   所以容器身份与 Label 不可能互相漂移；
 - 但该值**必须等于 Console 里注册的 Runtime id**（`POST /api/v1/runtimes` 响应里的 `id`，
@@ -309,7 +327,10 @@ Node 在执行任何动作前会 `inspect` 目标容器并校验三个 Label：
   同一个 `${FA_RUNTIME_ID}`，因此旁路路径也具备 `runtime_id` 强校验。
 
 改完 Label 后的既有容器需要重建才生效：`docker compose --profile full up -d --force-recreate runtime`；
-直接 `restart` 不会更新 Label（Compose 的 Label 是创建期属性）。
+直接 `restart` 不会更新 Label（Compose 的 Label 是创建期属性）。**容器名同理是创建期属性**：从旧的
+默认名（`flash-agent-runtime-1`）切到固定名时，`--force-recreate` 会新建名为 `flash-agent-runtime`
+的容器，旧容器可能仍以停止态存在，需 `docker rm -f flash-agent-runtime-1`（或先 `docker compose
+--profile full down`）清理，避免误操作到旧容器。
 
 `FA_NODE_VERIFY_LABELS=0` 可以关掉校验，但**只允许在单测/临时排障时用**：关掉之后任何能访问
 Node 管理口的人都可以操作本机任意容器。
