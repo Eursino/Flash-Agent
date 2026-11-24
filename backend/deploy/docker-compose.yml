@@ -89,6 +89,13 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.runtime
     <<: *common-security
+    # C-02：归属 Label（与 05 章 docker run 的 --label 等价，缺任一即被 Node 拒绝）。
+    # runtime_id 必须等于 Console 注册的 Runtime id；此处与 environment.FA_RUNTIME_ID
+    # 同源（同一个 ${FA_RUNTIME_ID}），因此容器内 FA_RUNTIME_ID 与 Label 恒等。
+    labels:
+      com.flashagent.managed: "true"
+      com.flashagent.node_id: ${FA_NODE_ID:-node-dev-1}
+      com.flashagent.runtime_id: ${FA_RUNTIME_ID:-runtime-dev-1}
     environment:
       FA_RUNTIME_ID: ${FA_RUNTIME_ID:-runtime-dev-1}
       FA_RUNTIME_CONFIG_DIR: /data
@@ -122,6 +129,9 @@ services:
       FA_NODE_ID: ${FA_NODE_ID:-node-dev-1}
       FA_NODE_RUNTIME_CONTAINER: flash-agent-runtime
       FA_NODE_RUNTIME_HEALTH_URL: http://runtime:8080/health
+      # 可选强校验：HTTP 旁路（/actions/*）额外要求容器 Label 的 runtime_id 与之一致。
+      # 与 runtime 服务 Label 同源（同一个 ${FA_RUNTIME_ID}），因此两者恒等，不会误拒。
+      FA_NODE_RUNTIME_ID: ${FA_RUNTIME_ID:-runtime-dev-1}
       # 通过 Docker API over TLS 操作容器；禁止 docker.sock，也禁止明文 http://
       FA_NODE_DOCKER_API: ${FA_NODE_DOCKER_API:-}
       # B-03：动作口令强制注入；Node 会据此拒绝任何无口令请求
