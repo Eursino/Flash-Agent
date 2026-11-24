@@ -161,28 +161,27 @@ VERDICT: PASS (10/10 checks)
 
 ### 3.4 全量 pytest
 
-在**隔离 worktree**（`git worktree add <scratch>/wt-container-name 202360c`，即只含本卡提交的
-干净树；共享工作目录里另有其他 worker 的在途改动，不参与本卡验收）执行：
+在**隔离 worktree**（`git worktree add <scratch>/wt-container-name <commit>`，即只含目标提交的干净树；
+共享工作目录里同期有其他 worker 的在途改动，不参与本卡验收）执行，`-o addopts=""` + `--junitxml`：
 
-```
-<主仓 .venv>/bin/python -m pytest -o addopts="" -q --junitxml=…
-→ 695 passed, 2 skipped, 1 warning in 239.22s   (exit 0)
-```
+| 提交 | 内容 | 结果 |
+|---|---|---|
+| `2746977`（本卡两个 commit，**含**同期已提交的 profile-injection） | 本卡提交后的集成口径 | **729 passed, 2 skipped, 0 failed**（exit 0，228s） |
+| `202360c`（本卡代码/用例/指南 commit，不含上述同期提交） | 只验本卡改动 | **695 passed, 2 skipped, 0 failed**（exit 0，239s） |
 
-- 基线对照：本卡改动前同一棵树的用例数 = 695 − 3（本卡新增）= 692——已用
-  `git checkout 4412f2a -- tests/test_info_compose_ownership_labels.py` + `--collect-only` 实测该文件
-  当时收集 **5** 个用例（本卡为 8 个），差值即 3；
-- `2 skipped`：`test_fs_guard::test_f_type_read_is_unsigned`（平台限制，既有）+ 
-  `test_openapi_contract_sync[<外部 docs 副本>]`（worktree 内不存在 `/opt/data/profiles/backend_dev/
-  cache/docs/contracts/openapi.json`，**worktree 环境导致**，与改动无关）——与上一卡快审记录的
-  「worktree 多 1 个 skip」一致。
-
-共享工作目录（含其他 worker 未提交的在途改动）同一时刻的全量结果为
-`728 passed, 1 failed, 1 skipped`，唯一失败是
-`tests/test_bug_r3_001_provider_failure.py::test_end_to_end_provider_500_approval_failed_then_retry`。
-**与本次改动无关的证据**：在只含本卡提交的干净 worktree 里单独跑该文件 →
-`9 passed`；失败来自同期未提交的 `runtime/*`、`shared/protocols/*` 在途改动。本卡文件树中
-`git status` 亦不含该失败相关路径。
+- `2 skipped` 均为环境/平台既有 skip：`test_fs_guard::test_f_type_read_is_unsigned`（64 位平台）、
+  `test_openapi_contract_sync[<外部 docs 副本>]`（worktree 内不存在
+  `/opt/data/profiles/backend_dev/cache/docs/contracts/openapi.json`，**worktree 环境导致**，
+  与改动无关——与上一卡快审记录一致）；
+- 新用例 8 个全部 passed（原 5 个 + 本卡 3 个）。
+- **与卡面基线 664 的口径差异**：664 是 `t_0e039f2c` 当时的树；此后 UI-12 runner-policy
+  （`4b7b9f6` 记录 693）与 profile-injection（`7009779`）陆续合入，测试数已增长。可比的口径是：
+  本卡只**新增 3 个用例**，全量 **0 failed / exit 0**；用 `git checkout 4412f2a --
+  tests/test_info_compose_ownership_labels.py` + `--collect-only` 实测该文件当时为 5 个用例、
+  本卡为 8 个，增量即 3。
+- 共享工作目录在**他人未提交改动**期间的一次全量跑出现
+  `tests/test_bug_r3_001_provider_failure.py::test_end_to_end_provider_500_approval_failed_then_retry`
+  失败；该改动随后提交（`7009779`）后，上表 HEAD 口径已复跑为 0 failed，确认与本卡无关。
 
 ## 4. 影响面与后续动作
 
