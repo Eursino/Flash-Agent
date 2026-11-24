@@ -219,11 +219,16 @@ async def test_failure_notice_is_journaled_into_session(tmp_path):
             CHANNEL, approval_id=approval_id, approved=True, decided_by="qa_tester"
         )
         assert decided["result"]["status"] == "failed"
-        assert decided["result"]["session_journal"]["recorded"] is True
-        messages = session_messages(manager)
-        assert messages[-1]["role"] == "assistant"
-        assert "本次执行未完成" in messages[-1]["content"]
-        assert messages[0]["content"] == TASK_TEXT
+        journal = decided["result"]["session_journal"]
+        assert journal["recorded"] is True and journal["kind"] == "receipt", journal
+
+        receipts = manager.store.session_receipts(SESSION_KEY)
+        assert len(receipts) == 1
+        assert receipts[0]["kind"] == "approval_failed"
+        assert "本次执行未完成" in receipts[0]["text"]
+        assert receipts[0]["approval_id"] == approval_id
+        # 失败可重试 → 不得污染模型历史（BUG-R3-001/MINOR-01）
+        assert manager.store.session_messages(SESSION_KEY) == []
     finally:
         await manager.aclose()
 
@@ -278,8 +283,8 @@ def test_journal_skips_without_store_or_reply():
     assert store.written == []
 
 
-@pytest.mark.parametrize("status", ["executed", "failed", "rejected"])
-def test_journal_records_every_terminal_status(tmp_path, status: str):
+@pytest.mark.parametrize("status", ["executed", "rejected"])
+def test_journal_records_terminal_status_into_messages(tmp_path, status: str):
     store = RuntimeStateStore(tmp_path / "rt")
     item = {"id": "a-2", "session_key": SESSION_KEY, "text": TASK_TEXT}
     outcome = record_approval_outcome(store, item, status=status, reply=f"回执-{status}")
@@ -287,3 +292,16 @@ def test_journal_records_every_terminal_status(tmp_path, status: str):
     messages = store.session_messages(SESSION_KEY)
     assert [m["role"] for m in messages] == ["user", "assistant"]
     assert messages[-1]["content"] == f"回执-{status}"
+
+
+def test_journal_failure_goes_to_receipts_only(tmp_path):
+    store = RuntimeStateStore(tmp_path / "rt")
+    item = {"id": "a-3", "session_key": SESSION_KEY, "text": TASK_TEXT}
+    outcome = record_approval_outcome(store, item, status="failed", reply="执行失败说明")
+    assert outcome["recorded"] is True and outcome["kind"] == "receipt"
+    assert store.session_messages(SESSION_KEY) == []
+    receipts = store.session_receipts(SESSION_KEY)
+    assert [r["text"] for r in receipts] == ["执行失败说明"]
+    # ``/new`` 连回执一起清空
+    store.reset_session(SESSION_KEY)
+    assert store.session_receipts(SESSION_KEY) == []
