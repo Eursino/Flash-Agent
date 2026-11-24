@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import itertools
 import json
 import time
@@ -28,6 +29,7 @@ PROTOCOL_VERSION = "2025-06-18"
 
 app = FastAPI(title="Mock MCP Server", version="0.1.0")
 app.state.calls = []
+app.state.started_calls = []
 app.state.tickets = {}
 _ids = itertools.count(1)
 
@@ -83,12 +85,14 @@ def health() -> dict:
 @app.get("/__mock/stats")
 def stats() -> dict:
     return {"calls": app.state.calls, "count": len(app.state.calls),
+            "started": app.state.started_calls, "started_count": len(app.state.started_calls),
             "tickets": list(app.state.tickets.values())}
 
 
 @app.post("/__mock/reset")
 def reset() -> dict:
     app.state.calls = []
+    app.state.started_calls = []
     app.state.tickets = {}
     return {"reset": True}
 
@@ -141,6 +145,16 @@ async def _dispatch(
     if method == "tools/call":
         name = params.get("name", "")
         arguments = params.get("arguments") or {}
+        # 记录「到达 MCP 的调用」——在延迟之前登记，才能证明超时/取消/崩溃后**没有**
+        # 第二次调用打到业务系统（`state.calls` 是完成后的记录，会被延迟掩盖）。
+        app.state.started_calls.append({"at": time.time(), "name": name, "arguments": arguments})
+        # FR-012/FR-013 效果级验证：`_delay_seconds` 模拟「业务系统慢响应/挂起」。
+        # 只影响 Mock（真机由真实业务系统决定响应时间），上限 30s 防止压测失控；
+        # 必须是 async 等待 —— 同步 sleep 会阻塞事件循环，客户端的超时/取消永远
+        # 打不到服务端，测出来的「不重复写」是假的。
+        delay = min(30.0, max(0.0, float(arguments.get("_delay_seconds") or 0)))
+        if delay:
+            await asyncio.sleep(delay)
         return _call_tool(request_id, name, arguments, allowed, write_approval)
 
     return _rpc_error(request_id, -32601, f"Method not found: {method}")

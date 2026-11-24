@@ -480,6 +480,14 @@ class TestCreate(BaseModel):
     save_transcript: bool = False
     profile_id: str | None = Field(default=None, max_length=64)
     tools: list[dict[str, Any]] = Field(default_factory=list, max_length=32)
+    #: FR-013 Dry Run：只读工具真实执行、写工具以 mock 替代（不落真实业务），
+    #: 测试记录（request/metrics/result）均标记 dry_run。
+    dry_run: bool = False
+    #: FR-013 对比执行：同一测试任务在指定引擎上各跑一次（目前 flash / native），
+    #: 结果写入 result.comparison（调用数/延迟/结果差异，native 不可用如实降级）。
+    compare_engines: list[Literal["flash", "native"]] = Field(
+        default_factory=list, max_length=2
+    )
 
 
 class TestOut(BaseModel):

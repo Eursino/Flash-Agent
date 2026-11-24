@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from console.api.errors import ApiError
 from console.db.models import TestRun
 from shared.protocols.tests import (
+    COMPARABLE_ENGINES,
     LEVEL_LABELS,
     TEST_LEVELS,
     TOOL_POLICIES,
@@ -47,11 +48,14 @@ def create_test_run(
     tools: list[dict[str, Any]] | None = None,
     profile_id: str | None = None,
     runner_policy: dict[str, Any] | None = None,
+    dry_run: bool = False,
+    compare_engines: list[str] | None = None,
 ) -> tuple[TestRun, bool]:
     if level not in TEST_LEVELS:
         raise ApiError(400, "INVALID_TEST_LEVEL", f"level 必须是 {list(TEST_LEVELS)}")
     if tool_policy not in TOOL_POLICIES:
         raise ApiError(400, "INVALID_TOOL_POLICY", f"tool_policy 必须是 {list(TOOL_POLICIES)}")
+    engines = _normalize_compare_engines(compare_engines)
     existing = db.scalar(
         select(TestRun).where(
             TestRun.created_by == created_by,
@@ -90,6 +94,9 @@ def create_test_run(
             "tools": tools or [],
             # UI-12：发布前用候选策略试跑（运行期 test_executor 只接受策略字段覆盖）。
             "runner_policy": runner_policy or {},
+            # FR-013：Dry Run 与 flash/native 对比执行随测试请求下发（契约字段）。
+            "dry_run": bool(dry_run),
+            "compare_engines": engines,
         },
         ensure_ascii=False,
     )
@@ -153,9 +160,18 @@ def apply_result(db: Session, run: TestRun, payload: dict[str, Any]) -> TestRun:
         "stop_reason": payload.get("stop_reason"),
         "errors": payload.get("errors") or [],
         "engine": payload.get("engine"),
+        # FR-013：Dry Run / 对比执行的结果必须可辨（否则演练结论会被当成真实执行）。
+        "dry_run": bool(payload.get("dry_run") or request_payload(run).get("dry_run")),
         "summary": payload.get("summary") or "",
         "test_session_id": request_payload(run).get("test_session_id"),
     }
+    if result["dry_run"]:
+        metrics["dry_run"] = True
+    if payload.get("dry_run_summary") is not None:
+        result["dry_run_summary"] = payload["dry_run_summary"]
+    if payload.get("comparison") is not None:
+        # 调用数/延迟/结果差异 + 降级原因（native 不可用时如实说明，不回填 flash 成绩）
+        result["comparison"] = payload["comparison"]
     if request_payload(run).get("save_transcript"):
         # 明确 opt-in 才保存脱敏摘要；默认不落完整输入（需求 §7.4-D）
         result["transcript"] = payload.get("transcript")
@@ -284,3 +300,28 @@ def _load(raw: str) -> dict[str, Any]:
         return value if isinstance(value, dict) else {}
     except ValueError:
         return {}
+
+
+def _normalize_compare_engines(raw: list[str] | None) -> list[str]:
+    """FR-013 对比引擎白名单化：去重保序，未知引擎直接 400（不静默丢弃）。
+
+    静默过滤会让调用方以为「对比了 native」，实际只跑了 flash —— 与审计
+    「拿 flash 成绩冒充 native」是同一类失真，所以在 API 边界就拒绝。
+    """
+    if not raw:
+        return []
+    engines: list[str] = []
+    for item in raw:
+        name = str(item or "").strip().lower()
+        if not name:
+            continue
+        if name not in COMPARABLE_ENGINES:
+            raise ApiError(
+                400,
+                "INVALID_COMPARE_ENGINE",
+                f"compare_engines 只支持 {list(COMPARABLE_ENGINES)}，收到 {name}",
+            )
+        if name not in engines:
+            engines.append(name)
+    return engines
+

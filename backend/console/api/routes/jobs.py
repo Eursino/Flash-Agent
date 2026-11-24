@@ -70,6 +70,9 @@ def create_test(
         created_by=principal.user_id,
         tools=payload.tools,
         profile_id=payload.profile_id,
+        # FR-013：Dry Run / 对比执行随测试 Job 落库并下发（契约字段）
+        dry_run=payload.dry_run,
+        compare_engines=payload.compare_engines,
     )
     if replayed:
         response.status_code = 200

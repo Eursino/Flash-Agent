@@ -27,6 +27,17 @@ STATUS_SUCCEEDED = "succeeded"
 STATUS_FAILED = "failed"
 STATUS_UNKNOWN = "unknown"
 
+#: 只有这些错误码**证明业务效果没有发生**，才允许从账本移除、以新幂等键重试：
+#: 工具不存在 / 未授权 / 被服务端审批闸门拒绝 —— 请求都没进业务逻辑。
+#: 其余错误（``MCP_ERROR`` 传输超时、``TOOL_EXECUTION_FAILED`` 工具内部异常、
+#: 未知错误码）一律按「结果未知」处理：业务系统**可能已经写入**，重试就会重复写
+#: （FR-012；实测 MCP 写请求超时后旧实现把账本条目删掉，重试真的写了第二笔）。
+NO_EFFECT_ERROR_CODES = frozenset({
+    "TOOL_NOT_FOUND",
+    "TOOL_NOT_AUTHORIZED",
+    "WRITE_APPROVAL_REQUIRED",
+})
+
 #: N-10：账本容量上限。只有**终态**（succeeded/failed）条目会被淘汰；
 #: started/unknown 表示"效果未知"，必须保留（否则重启后会被当成未执行而重复执行）。
 MAX_EFFECT_ENTRIES = int(os.environ.get("FA_EFFECT_LEDGER_MAX_ENTRIES", "2000") or 2000)
@@ -218,13 +229,24 @@ class NonIdempotentWriteGuard:
             self.ledger.mark_unknown(key, tool=call.name, reason="写操作被取消，结果未知")
             raise
         if result.is_error:
-            self.ledger.fail(
-                key, tool=call.name, error_code=result.error_code or "TOOL_EXECUTION_FAILED",
-                content=result.content,
+            code = result.error_code or "TOOL_EXECUTION_FAILED"
+            if code in NO_EFFECT_ERROR_CODES:
+                # 明确没有生效（未找到/未授权/被审批拒绝）：可以安全地允许重试
+                self.ledger.fail(
+                    key, tool=call.name, error_code=code, content=result.content,
+                )
+                self._entries_allow_retry(key)
+                return result
+            # 结果不确定（传输超时/MCP 5xx/工具内部异常）：远端可能已经写入。
+            # 按「未知」记账并禁止自动重试 —— 这是 FR-012 的唯一安全口径。
+            self.ledger.mark_unknown(
+                key, tool=call.name, reason=f"写操作失败但结果不确定（{code}）",
             )
-            # 工具明确失败：允许调用方决定是否以新的幂等键重试，但不自动重放
-            self._entries_allow_retry(key)
-            return result
+            return ToolResult(
+                call_id=call.id, name=call.name,
+                content="写操作未确认成功（可能已生效），已禁止自动重试；请对账后再决定是否重试。",
+                is_error=True, error_code="EFFECT_OUTCOME_UNKNOWN",
+            )
         self.ledger.succeed(key, tool=call.name, content=result.content)
         return result
 

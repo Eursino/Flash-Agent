@@ -36,6 +36,10 @@ TOOL_POLICY_MOCK_WRITE = "mock_write_tools"
 TOOL_POLICY_READ_ONLY = "read_only"
 TOOL_POLICIES: tuple[str, ...] = (TOOL_POLICY_MOCK_WRITE, TOOL_POLICY_READ_ONLY)
 
+#: FR-013：可对比的 Runner 引擎（与 ``runtime.runner_factory.VALID_ENGINES`` 同源语义）。
+#: 这里是 Console↔Runtime 的请求契约，不要在两端各写一份字面量。
+COMPARABLE_ENGINES: tuple[str, ...] = ("flash", "native")
+
 
 def test_session_id(*, runtime_id: str, run_id: str) -> str:
     """隔离的测试会话标识；绝不与生产 session_key 相交。"""

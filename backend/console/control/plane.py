@@ -412,8 +412,14 @@ class ControlPlane:
                 "save_transcript": bool(request.get("save_transcript", False)),
                 "test_session_id": request.get("test_session_id"),
                 "tools": request.get("tools") or [],
+                # TEST-004：预置用例快照随请求下发（运行期据此走确定性场景 + 断言）
+                "case_id": request.get("case_id"),
+                "case": request.get("case") or None,
                 # UI-12：候选策略随测试请求下发（运行期只在策略字段上覆盖生效配置）
                 "runner_policy": request.get("runner_policy") or {},
+                # FR-013：Dry Run / flash-vs-native 对比执行随控制消息下发
+                "dry_run": bool(request.get("dry_run", False)),
+                "compare_engines": request.get("compare_engines") or [],
                 "applied_version_id": runtime.applied_version_id if runtime else None,
             }
             test_service.mark_running(db, run)

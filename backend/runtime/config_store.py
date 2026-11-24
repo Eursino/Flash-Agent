@@ -472,6 +472,37 @@ class RuntimeStateStore:
             if m.get("role") in {"user", "assistant", "system"} and m.get("content")
         ]
 
+    def append_session_receipt(
+        self, session_key: str, receipt: dict[str, Any], *, test: bool = False
+    ) -> dict[str, Any]:
+        """把**不进入模型历史**的会话回执追加到会话记录（AUD-007）。
+
+        为什么单独一层：审批执行失败是可重试的，把「用户指令 + 失败提示」写进
+        ``messages`` 会让重试时的 ``history + messages[-1:]`` 把同一指令注入两次
+        （BUG-R3-001/MINOR-01 的既有约束）。因此失败回执照旧**不落 messages**，
+        但必须落进会话记录（``receipts``），会话侧与 ``/v1/sessions`` 才能核验
+        「这次审批最后怎么了」。
+        """
+        if not session_key:
+            return {}
+        directory = self.root / ("test_sessions" if test else "sessions")
+        path = self._session_file(directory, session_key)
+        record = {"session_key": session_key, "messages": [], "updated_at": utc_now()}
+        if path.exists():
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
+        record["receipts"] = (record.get("receipts") or []) + [dict(receipt)]
+        record["updated_at"] = utc_now()
+        self._atomic_write(path, record)
+        return record
+
+    def session_receipts(self, session_key: str, *, test: bool = False) -> list[dict[str, Any]]:
+        """会话回执序列（审批终态回执；不进模型历史）。"""
+        record = self.get_session(session_key, test=test) or {}
+        return [dict(item) for item in (record.get("receipts") or []) if isinstance(item, dict)]
+
     def reset_session(self, session_key: str, *, test: bool = False) -> dict[str, Any]:
         """``/new``：清空会话历史但保留 Session 记录与恢复标记。"""
         directory = self.root / ("test_sessions" if test else "sessions")
@@ -479,6 +510,9 @@ class RuntimeStateStore:
         record = {
             "session_key": session_key,
             "messages": [],
+            # AUD-007：``/new`` 视同清空会话 —— 审批回执序列一起清掉，避免下一段
+            # 对话还挂着上一段任务的「执行失败/被拒」痕迹。
+            "receipts": [],
             "reset_at": utc_now(),
             "updated_at": utc_now(),
         }
@@ -500,6 +534,7 @@ class RuntimeStateStore:
         total_ms: int,
         success: bool,
         recovery_calls: int = 0,
+        dry_run: bool = False,
     ) -> None:
         bucket = utc_now()[:16] + ":00Z"  # 分钟桶
         self._metrics_seq += 1
@@ -516,8 +551,12 @@ class RuntimeStateStore:
                 "model_calls_avg": float(model_calls),
                 "tool_rounds_avg": float(tool_rounds),
                 "recovery_calls": recovery_calls,
+                # FR-013：Dry Run 是「模拟执行」，样本上必须可辨，否则聚合指标会把
+                # 演练流量算进生产效应（Console 侧不读该键，仅随样本文本保留）。
+                "dry_run": bool(dry_run),
             }
         )
+
         if len(self.metrics_buffer) > MAX_METRICS_BUFFER:
             overflow = len(self.metrics_buffer) - MAX_METRICS_BUFFER
             del self.metrics_buffer[:overflow]
