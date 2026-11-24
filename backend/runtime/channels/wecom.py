@@ -26,7 +26,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Protocol
+from typing import Any, Awaitable, Callable, Iterable, Protocol
 
 from runtime.approvals import describe_risk, highest_risk, normalize_risk_level
 from runtime.config_store import RuntimeStateStore
@@ -348,6 +348,7 @@ class ApprovalStore:
         *,
         pending_tool_calls: list[dict[str, Any]],
         approval_reason: str = "risk_level",
+        executed_call_ids: Iterable[str] = (),
     ) -> dict[str, Any]:
         """把**新的**待审批调用并入同一条审批项并重新挂起（挂起续审，WC-006 多工具任务）。
 
@@ -357,13 +358,21 @@ class ApprovalStore:
 
         重放幂等：调用按 ``(name, call_id)`` 去重合并；重复执行由 ``NonIdempotentWriteGuard``
         的效果账本（``name:call_id``）兜底，已执行过的调用只回放结果、不会重复写。
+
+        ``executed_call_ids``（MAJOR-3）：上一批**已经真实执行过**的调用在审批单上打
+        ``executed=True``，回执据此标注「已执行、批准也不会重复执行」—— 审批人看到的是
+        「哪条还需要确认」，而不是把已执行的再报成待执行。
         """
         item = self._items.get(approval_id)
         if item is None:
             raise KeyError(approval_id)
         if item.get("executed"):
             return item
+        already = {str(call_id) for call_id in executed_call_ids if str(call_id)}
         existing = [dict(tool) for tool in (item.get("pending_tool_calls") or [])]
+        for tool in existing:
+            if str(tool.get("id") or "") in already:
+                tool["executed"] = True
         seen = {(tool.get("name"), tool.get("id")) for tool in existing}
         for tool in pending_tool_calls:
             key = (tool.get("name"), tool.get("id"))
@@ -494,6 +503,11 @@ def approval_notice(item: dict[str, Any]) -> str:
         for tool in pending[:5]:
             name = str(tool.get("name") or "")
             risk = normalize_risk_level(tool.get("risk_level"))
+            if tool.get("executed"):
+                # MAJOR-3：上一批已真实执行的调用 —— 如实标注「不会再执行」，
+                # 不让审批人以为批准后它会再跑一次（效果账本按 call_id 去重）。
+                lines.append(f"已执行工具：{name}（已执行，批准也不会重复执行）")
+                continue
             lines.append(f"待执行工具：{name}（风险级 {risk}：{describe_risk(risk)}）")
         if len(pending) > 5:
             lines.append(f"（另有 {len(pending) - 5} 个工具调用同批待审批）")
@@ -1008,7 +1022,11 @@ class WeComChannel:
             # 并入同一审批项并重新挂起，等下一次人工确认从同一审批单继续 ——
             # 绝不把已执行的部分报成 failed（真实链路曾因此误报「执行失败」）。
             extended = self.approvals.extend(
-                approval_id, pending_tool_calls=run.pending_tool_calls
+                approval_id,
+                pending_tool_calls=run.pending_tool_calls,
+                # MAJOR-3：上一批真实执行过的调用在审批单上标 executed，
+                # 回执不再把已执行调用报成「待执行」。
+                executed_call_ids=run.executed_call_ids,
             )
             notice = approval_notice(extended)
             logger.info(

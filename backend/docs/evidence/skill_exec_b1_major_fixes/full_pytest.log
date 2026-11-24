@@ -14,7 +14,7 @@
 =================================== FAILURES ===================================
 ___________ test_end_to_end_provider_500_approval_failed_then_retry ____________
 
-tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-445/test_end_to_end_provider_500_a0')
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-466/test_end_to_end_provider_500_a0')
 
     @pytest.mark.asyncio
     async def test_end_to_end_provider_500_approval_failed_then_retry(tmp_path: Path) -> None:
@@ -102,10 +102,10 @@ E             Use -v to get more diff
 tests/test_bug_r3_001_provider_failure.py:333: AssertionError
 ----------------------------- Captured stderr call -----------------------------
 WARNI [flashagent.runtime.channels] channel qa-test-wecom credential missing secret_env=FA_WECOM_BOT_SECRET secret_ref=-
-WARNI [flashagent.runtime.channels.wecom] approval runner failed approval=db4c2d98-4be4-4732-9ba6-462dcdc91d28 code=RUNNER_PROVIDER_ERROR
+WARNI [flashagent.runtime.channels.wecom] approval runner failed approval=859c5466-d2d4-4f10-b47a-5d26e2206956 code=RUNNER_PROVIDER_ERROR
 ------------------------------ Captured log call -------------------------------
 WARNING  flashagent.runtime.channels:manager.py:252 channel qa-test-wecom credential missing secret_env=FA_WECOM_BOT_SECRET secret_ref=-
-WARNING  flashagent.runtime.channels.wecom:wecom.py:1073 approval runner failed approval=db4c2d98-4be4-4732-9ba6-462dcdc91d28 code=RUNNER_PROVIDER_ERROR
+WARNING  flashagent.runtime.channels.wecom:wecom.py:1091 approval runner failed approval=859c5466-d2d4-4f10-b47a-5d26e2206956 code=RUNNER_PROVIDER_ERROR
 _ test_contract_matches_live_app_spec[/opt/data/projects/flash-agent/docs/contracts/openapi.json] _
 
 contract = PosixPath('/opt/data/projects/flash-agent/docs/contracts/openapi.json')
@@ -125,17 +125,14 @@ contract = PosixPath('/opt/data/projects/flash-agent/docs/contracts/openapi.json
             f"仅 app 有={sorted(live_paths - exported_paths)}；"
             f"改了路由请重跑 scripts/export_openapi.py"
         )
-E       AssertionError: /opt/data/projects/flash-agent/docs/contracts/openapi.json 与 app spec 的 paths 不一致：仅契约有=['/api/v1/canary/{canary_id}/abort', '/api/v1/confirmations', '/api/v1/confirmations/{confirmation_id}', '/api/v1/confirmations/{confirmation_id}/confirm', '/api/v1/runtime-filter-options', '/api/v1/runtime-tags', '/api/v1/runtimes/{runtime_id}/tags', '/api/v1/runtimes/{runtime_id}/tags/{tag}'] 仅 app 有=[]；改了路由请重跑 scripts/export_openapi.py
+E       AssertionError: /opt/data/projects/flash-agent/docs/contracts/openapi.json 与 app spec 的 paths 不一致：仅契约有=['/api/v1/confirmations', '/api/v1/confirmations/{confirmation_id}', '/api/v1/confirmations/{confirmation_id}/confirm'] 仅 app 有=[]；改了路由请重跑 scripts/export_openapi.py
 E       assert {'/api/v1/aud...backups', ...} == {'/api/v1/aud...backups', ...}
 E         
 E         Extra items in the right set:
-E         '/api/v1/confirmations/{confirmation_id}/confirm'
-E         '/api/v1/runtimes/{runtime_id}/tags/{tag}'
 E         '/api/v1/confirmations'
-E         '/api/v1/runtime-filter-options'
-E         '/api/v1/confirmations/{confirmation_id}'...
-E         
-E         ...Full output truncated, use '-vv' to show
+E         '/api/v1/confirmations/{confirmation_id}/confirm'
+E         '/api/v1/confirmations/{confirmation_id}'
+E         Use -v to get more diff
 
 tests/test_openapi_contract_sync.py:45: AssertionError
 =============================== warnings summary ===============================
@@ -147,5 +144,5 @@ tests/test_openapi_contract_sync.py:45: AssertionError
 =========================== short test summary info ============================
 FAILED tests/test_bug_r3_001_provider_failure.py::test_end_to_end_provider_500_approval_failed_then_retry
 FAILED tests/test_openapi_contract_sync.py::test_contract_matches_live_app_spec[/opt/data/projects/flash-agent/docs/contracts/openapi.json]
-2 failed, 873 passed, 1 skipped, 1 warning in 429.14s (0:07:09)
+2 failed, 873 passed, 1 skipped, 1 warning in 485.72s (0:08:05)
 exit=1

@@ -18,7 +18,7 @@
 | MAJOR-4 cwd≠沙箱 | 文档把 `workdir` 限制写成文件系统边界（「改不到 `/data`」） | 文档如实降级 + 风险告知 + 加固项；并用探针证明「可读密钥/可写状态」这一风险真实存在 |
 
 全量 pytest（本分支干净 worktree，重定向落盘）：**`2 failed, 873 passed, 1 skipped`**
-（429s）。两条 failed 均为**修复前既有红灯**（本轮在 `a97782d` 基线上独立复现，见 §6）。
+（485.72s）。两条 failed 均为**修复前既有红灯**（本轮在 `a97782d` 基线上独立复现，见 §6）。
 
 ---
 
@@ -52,7 +52,8 @@
   - 批准前：`counter.txt` 不存在（零副作用），审批项 `risk_level=privileged`；
   - 第 1 次批准后：`counter.txt` **恰好 1 行**；返回 `status=pending_more`，审批项回到
     `pending`，新增一条 `call_id` 不同的 `privileged` 待审批调用；
-  - **未再批准时仍只有 1 行**（第 2 次调用没有执行）；
+  - **未再批准时仍只有 1 行**（第 2 次调用没有执行）；续审审批单上第 1 条标
+    `executed=true`，回执文案区分「已执行工具」与「待执行工具」；
   - 第 2 次批准后：**恰好 2 行**（第 1 次调用由效果账本去重，不重复执行）。
 - 审查者探针复跑（`docs/evidence/skill_exec_b1_major_fixes/reviewer_probes_after_fix.log`）：
   `PROBE P2.2_exec_count=1 status=pending_more`、`PROBE P2.4_second_exec_needs_new_approval PASS`
@@ -143,6 +144,9 @@
   「已批准的操作已真实执行（工具调用成功 N 次），但任务后续步骤未完成」；审批项
   `mark_executed`（`executed=true`、清 `failed`）。真的没执行（Provider 故障且零工具结果）
   才走原 `failed` 路径。
+- 续审审批单同样不虚报：`ApprovalStore.extend(executed_call_ids=…)` 把**上一批已真实执行**
+  的调用标 `executed=true`，`approval_notice` 显示「已执行工具：local_exec（已执行，批准
+  也不会重复执行）」，新调用才是「待执行工具」—— 避免审批人以为已执行的会再跑一次。
 
 ### 效果证据
 
@@ -198,7 +202,7 @@ PYTHONPATH=$PWD /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv
   -m pytest -o addopts="" -q -p no:cacheprovider
 ```
 
-结果：**`2 failed, 873 passed, 1 skipped in 429.14s`**
+结果：**`2 failed, 873 passed, 1 skipped in 485.72s`**
 （证据 `docs/evidence/skill_exec_b1_major_fixes/full_pytest.log`；定向 87 passed：
 `targeted_tests.log`；审查者探针复跑：`reviewer_probes_after_fix.log`）。
 

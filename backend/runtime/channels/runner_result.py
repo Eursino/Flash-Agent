@@ -56,6 +56,9 @@ class ChannelRunResult:
     executed: bool = False
     #: 本批真实执行成功的工具调用条数（回执可核验的量化证据）。
     executed_tools: int = 0
+    #: 本批真实执行成功（``is_error=False``）的 call_id 列表：续审时据此在审批单上
+    #: 标注「这条已经执行过、批准也不会重复执行」，避免把已执行调用当新调用再批一次。
+    executed_call_ids: list[str] = field(default_factory=list)
     #: 执行后续状态：``completed`` / ``incomplete``（已执行但任务未收尾）/ ``failed``。
     run_status: str = ""
 
@@ -80,6 +83,11 @@ class ChannelRunResult:
         ]
         executed_tools = sum(1 for item in tool_results if not item.get("is_error"))
         executed = executed_tools > 0
+        executed_call_ids = [
+            str(item.get("call_id"))
+            for item in tool_results
+            if not item.get("is_error") and item.get("call_id")
+        ]
         succeeded = bool(result.get("succeeded"))
         if executed and not succeeded:
             run_status = "incomplete" if str(state or "") == "incomplete" else "failed"
@@ -97,6 +105,7 @@ class ChannelRunResult:
             approval_reason="risk_level" if pending else "",
             executed=executed,
             executed_tools=executed_tools,
+            executed_call_ids=executed_call_ids,
             run_status=run_status,
         )
 
@@ -132,6 +141,7 @@ class ChannelRunResult:
             "approval_reason": self.approval_reason,
             "executed": self.executed,
             "executed_tools": self.executed_tools,
+            "executed_call_ids": list(self.executed_call_ids),
             "run_status": self.run_status,
         }
 

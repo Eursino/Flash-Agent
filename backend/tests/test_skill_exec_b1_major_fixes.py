@@ -147,6 +147,11 @@ async def test_b1_second_privileged_call_requires_new_approval(rt: Rt) -> None:
         ]
         assert new_calls, "第 2 次 privileged 调用必须产生新的待审批调用"
         assert all(tool["risk_level"] == "privileged" for tool in new_calls)
+        # 回执如实：已执行的那条不再显示为「待执行」，新调用才是待审批对象
+        done = [tool for tool in item["pending_tool_calls"] if tool["id"] == first_call_id]
+        assert done and done[0].get("executed") is True, item["pending_tool_calls"]
+        assert "已执行工具" in first["result"]["reply"], first["result"]["reply"]
+        assert "待执行工具：local_exec" in first["result"]["reply"], first["result"]["reply"]
         # 关键断言：第 2 次调用在**没有新批准**之前不执行
         assert len(counter.read_text(encoding="utf-8").split()) == 1, (
             "第 2 次 privileged 调用未经新的人工批准就被执行（BLOCKER-1 未修复）"
