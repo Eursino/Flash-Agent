@@ -498,12 +498,18 @@ def audit_detail(row: Confirmation) -> dict[str, Any]:
             "confirm_method": row.confirm_method, "intent_sha256": row.intent_sha256}
 
 
-def mcp_change_is_high_risk(tools: list[dict[str, Any]], resulting_risk: str) -> bool:
+def mcp_change_is_high_risk(cached_tools: list[dict[str, Any]], resulting_risk: str) -> bool:
     """MCP 变更是否属于高风险（SEC-007 的 privileged 口径）。
 
-    判定用**变更后的有效风险级**：配置的风险级与已发现工具里最坏的一档取较大值
-    （复用 ``resource_service.classify_risk`` 口径，避免两处算法漂移）。
-    """
-    from console.services.resource_service import classify_risk
+    判定用**变更后的有效风险级** = max(存储的 ``risk_level``, 缓存快照里最坏的一档)，
+    口径集中在 ``resource_service.effective_mcp_risk``（避免两处算法漂移）。
 
-    return classify_risk(tools, resulting_risk) == "privileged"
+    SEC-007 R2 MAJOR-1：``cached_tools`` 是**缓存快照**形状
+    ``{name, description, risk_level, allowed}``，必须按快照自己的 ``risk_level``
+    标签判定；套只认 fetch 规格（``_meta``/``annotations``）的分类器会把
+    privileged 一律读成 read_only，等于给「无凭据洗白 privileged 服务器」开后门。
+    形状不可识别 → fail-closed 按最高风险处理。
+    """
+    from console.services.resource_service import effective_mcp_risk
+
+    return effective_mcp_risk(resulting_risk, cached_tools) == "privileged"

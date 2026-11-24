@@ -443,18 +443,30 @@ def delete_provider_preset(preset_id: str, request: Request, db: DbSession,
 # ---------------------------------------------------------------------------
 # MCP Servers
 # ---------------------------------------------------------------------------
+def _mcp_cached_tools(server: McpServer | None) -> list[dict[str, Any]]:
+    """已存储服务器的工具缓存快照（``settings_json.tool_cache.tools``）。"""
+    if server is None:
+        return []
+    settings = resource_service.json_load(server.settings_json, {})
+    tools = (settings.get("tool_cache") or {}).get("tools") or []
+    return tools if isinstance(tools, list) else []
+
+
 def _mcp_change_needs_confirmation(server: McpServer | None, resulting_risk: str) -> bool:
     """SEC-007：MCP 变更是否属高风险，需要二次确认凭据。
 
-    口径 = **变更后的有效风险级**（配置值 与 已发现工具里最坏的一档 取大者）。
-    这样「给一个 read_only 的 server 授权一个 privileged 工具」同样会触发闸门，
-    而不是只盯着 ``risk_level`` 字段。
+    口径 = **变更后的有效风险级** = max(存储的 ``risk_level``, 缓存快照里最坏的一档)，
+    收敛在 ``resource_service.effective_mcp_risk``。缓存侧按快照自己的 ``risk_level``
+    标签判定——快照形状没有 ``_meta``/``annotations``，喂给 fetch 规格分类器会把
+    privileged 读成 read_only，等于允许无凭据把 privileged 服务器「洗白」后任意
+    patch/delete（SEC-007 R2 MAJOR-1）。形状不可识别 → fail-closed 按最高风险处理。
+
+    这样「给一个 read_only 的 server 授权一个 privileged 工具」以及「带着 privileged
+    缓存把配置降级」都会触发闸门，而不是只盯着 ``risk_level`` 字段。
     """
-    tools: list[dict[str, Any]] = []
-    if server is not None:
-        settings = resource_service.json_load(server.settings_json, {})
-        tools = (settings.get("tool_cache") or {}).get("tools") or []
-    return confirmation_service.mcp_change_is_high_risk(tools, resulting_risk)
+    return confirmation_service.mcp_change_is_high_risk(
+        _mcp_cached_tools(server), resulting_risk
+    )
 
 
 def _require_mcp_confirmation(
@@ -676,10 +688,11 @@ async def discover_mcp_tools(server_id: str, request: Request, db: DbSession,
     # ——这等价于「新增 privileged 工具授权」，必须与 PATCH 走同一把确认闸。否则
     # 「低风险建服 + discover」就能无凭据达成 privileged（绕过 SEC-007 的保护面）。
     previous_risk = server.risk_level
-    resulting_risk = resource_service.classify_risk(tools, previous_risk)
-    new_privileged = resource_service.newly_privileged_tool_names(
-        (settings.get("tool_cache") or {}).get("tools") or [], tools
-    )
+    cached_tools = _mcp_cached_tools(server)
+    # 有效风险级同时含**缓存快照**：配置被降级但缓存里仍有 privileged 工具时，
+    # 不得因「配置说 read_only」就把发现判低（SEC-007 R2 MAJOR-1 洗白链条）。
+    resulting_risk = resource_service.effective_mcp_risk(previous_risk, cached_tools, tools)
+    new_privileged = resource_service.newly_privileged_tool_names(cached_tools, tools)
     confirmation = None
     if resulting_risk == "privileged" and (previous_risk != "privileged" or new_privileged):
         # intent 只绑定「哪台 server + 从哪个风险级升」，因为工具集由远端 MCP 决定、

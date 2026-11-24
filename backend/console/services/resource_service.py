@@ -562,10 +562,20 @@ def update_mcp_server(db: Session, server: McpServer, **changes: Any) -> McpServ
 
 
 _RISK_ORDER = {"read_only": 0, "business_write": 1, "privileged": 2}
+#: 形状不可识别时的 fail-closed 档位：宁可多要一次凭据，也不能把 privileged 判低。
+_UNKNOWN_RISK = "privileged"
+
+
+def _worst_risk(levels: "list[str]") -> str:
+    worst = "read_only"
+    for level in levels:
+        if level in _RISK_ORDER and _RISK_ORDER[level] > _RISK_ORDER[worst]:
+            worst = level
+    return worst
 
 
 def tool_risk_level(tool: dict[str, Any]) -> str:
-    """单个工具的风险档（口径单一事实源，``classify_risk`` 与发现闸门共用）。"""
+    """**MCP fetch 规格**形状 ``{name, _meta|annotations}`` 的单个工具风险档。"""
     meta = tool.get("_meta") or tool.get("annotations") or {}
     level = meta.get("risk_level")
     if level is None:
@@ -573,13 +583,58 @@ def tool_risk_level(tool: dict[str, Any]) -> str:
     return level if level in _RISK_ORDER else "read_only"
 
 
+def cached_tool_risk_level(tool: dict[str, Any]) -> str:
+    """**缓存快照**形状 ``{name, description, risk_level, allowed}`` 的权威风险档。
+
+    SEC-007 R2 MAJOR-1：``tool_cache`` 里的 ``risk_level`` 是 discover 当时落库的
+    权威标签，闸门必须**直接认它**。快照没有 ``_meta``/``annotations``，如果拿
+    ``tool_risk_level`` 去套（只认 fetch 规格），privileged 会被读成 read_only——
+    等于允许无凭据把 privileged 服务器「洗白」。
+
+    形状不可识别（非 dict / 缺 ``risk_level`` / 非法值）一律 fail-closed 按最高风险
+    处理；若缓存里存的是 fetch 规格形状（历史数据 / 注入），按规格口径分类。
+    """
+    if not isinstance(tool, dict):
+        return _UNKNOWN_RISK
+    level = tool.get("risk_level")
+    if isinstance(level, str) and level in _RISK_ORDER:
+        return level
+    if isinstance(tool.get("_meta"), dict) or isinstance(tool.get("annotations"), dict):
+        return tool_risk_level(tool)
+    return _UNKNOWN_RISK
+
+
+def cached_tools_risk_level(tools: list[dict[str, Any]] | None) -> str:
+    """缓存快照集合里最坏的一档风险级。"""
+    return _worst_risk([cached_tool_risk_level(tool) for tool in (tools or [])])
+
+
 def classify_risk(tools: list[dict[str, Any]], configured: str) -> str:
+    """fetch 规格集合的分类口径（发现路径用；已存储服务器请用 ``effective_mcp_risk``）。"""
     worst = configured if configured in _RISK_ORDER else "read_only"
     for tool in tools:
         level = tool_risk_level(tool)
         if _RISK_ORDER[level] > _RISK_ORDER[worst]:
             worst = level
     return worst
+
+
+def effective_mcp_risk(
+    configured: str,
+    cached_tools: list[dict[str, Any]] | None = None,
+    fetched_tools: list[dict[str, Any]] | None = None,
+) -> str:
+    """MCP 服务器**变更后的有效风险级**——create/patch/delete/discover 闸门唯一口径。
+
+    = max(存储的权威 ``risk_level``, 缓存快照里最坏的一档, fetch 规格里最坏的一档)。
+
+    只按 fetch 规格判定**已存储**服务器是错的：规格只在发现那一刻存在于内存，库里
+    留下的是快照（没有 ``_meta``/``annotations``）。这里两条路径各用自己的形状，
+    存储值/未知形状一律 fail-closed 取最高风险。
+    """
+    configured_level = configured if configured in _RISK_ORDER else _UNKNOWN_RISK
+    fetched_level = _worst_risk([tool_risk_level(tool) for tool in (fetched_tools or [])])
+    return _worst_risk([configured_level, cached_tools_risk_level(cached_tools), fetched_level])
 
 
 def newly_privileged_tool_names(
@@ -592,13 +647,26 @@ def newly_privileged_tool_names(
     二次确认凭据；缓存里已有的 privileged 工具重复发现不再要求凭据（避免把日常
     刷新也卡死）。
     """
-    known = {str(t.get("name")) for t in cached if t.get("risk_level") == "privileged"}
+    known = {str(t.get("name")) for t in cached if cached_tool_risk_level(t) == "privileged"}
     names = {
         str(tool.get("name"))
         for tool in fetched
         if tool.get("name") and tool_risk_level(tool) == "privileged"
     }
     return sorted(names - known)
+
+
+def fetched_tool_snapshot_level(tool: dict[str, Any]) -> str:
+    """给发现结果打快照标签：显式顶层 ``risk_level`` 优先，否则按 fetch 规格口径。
+
+    MINOR-1（SEC-007 R2）：旧实现只认 ``_meta.risk_level``，用 ``annotations`` 声明
+    privileged 的工具会被记成 read_only，缓存标签与闸门口径漂移（导致例行刷新永久
+    被卡）。这里与 ``tool_risk_level`` 同源。
+    """
+    level = tool.get("risk_level")
+    if isinstance(level, str) and level in _RISK_ORDER:
+        return level
+    return tool_risk_level(tool)
 
 
 def apply_discovery(
@@ -613,10 +681,7 @@ def apply_discovery(
         {
             "name": tool.get("name"),
             "description": str(tool.get("description") or "")[:500],
-            "risk_level": (
-                (tool.get("_meta") or {}).get("risk_level")
-                or ("read_only" if (tool.get("_meta") or {}).get("read_only", True) else "business_write")
-            ),
+            "risk_level": fetched_tool_snapshot_level(tool),
             "allowed": (not allowed) or tool.get("name") in allowed,
         }
         for tool in tools
