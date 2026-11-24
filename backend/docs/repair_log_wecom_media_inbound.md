@@ -160,6 +160,46 @@ git merge --no-ff t_fd917460     # 预期仅 service.py / wecom.py / manager.py 
 `hotspot:` `runtime/service.py`、`runtime/channels/wecom.py`、`runtime/channels/manager.py`
 —— 多卡并行改同一文件的冲突热点，建议编排侧后续串行化这三个文件。
 
+### 8.1 合入结果（集成卡 t_a137363c）
+
+- 合并提交：`89e0465`（`--no-ff`；first parent `20bcf04`＝合入时的 main tip，
+  second parent `58e10e4`＝本分支证据定稿）。
+- 冲突文件与处理口径（**双方改动全保留**，未整文件取一侧）：
+  - `runtime/service.py`：`ExecuteRequest` 同时保留审批字段
+    （`approved_tool_calls`/`write_enabled`/`write_authorized`/`dry_run`）与 `attachments`；
+    `_prepare()` 里的媒体块接到 FR-013 抽出的 `_ExecutionEnv`（新增 `media` 字段，
+    `RunRequest.messages=media.messages`，`_execute` 写 `metadata["media"]=media.as_dict()`）；
+    `_channel_runner` 同时接受 `ChannelRunContext`（审批 runner）与附件列表
+    （`accepts_media` 旧三参约定），附件按 `(kind,path,sha256)` 幂等去重后进
+    `ExecuteRequest.attachments`，同时保留 `tools`/审批字段与关键词兜底闸门。
+  - `runtime/channels/wecom.py`：导入取并集；`ApprovalStore.create` 同一审批项同时落
+    `approval_reason`/`pending_tool_calls`/`risk_level` 与 `attachments`（批准后重放仍带
+    附件上下文）；白名单处 AUD-004 空白名单 fail-closed 如实回执与本报「校验在下载之前」
+    的拒绝日志同处生效；合并后**同名的两个** `_invoke_runner` 收敛为一个（审批 runner 走
+    `context.attachments`，旧 runner 走两参 / `accepts_media` 三参）；挂起回执统一用
+    `approval_notice`（含待执行工具与风险级）；`approve` 重放路径同时支持
+    `resume_context`（AUD-001 真实重放）与附件回填。
+  - `runtime/channels/manager.py`：建通道同时注入 `approval_runner`（AUD）与
+    `media=MediaIngestor`（媒体）。
+  - `runtime/channels/runner_result.py`（非冲突，为承接附件新增字段）：
+    `ChannelRunContext.attachments`。
+- 合入后验证（隔离 worktree，内容＝`89e0465` 树）：
+  - `tests/test_wecom_media_inbound.py` → **12 passed**；
+  - 定向（wecom channel/wiring + audit tool chain + aud006/007 + aud004/005）→ **101 passed**；
+  - 全量 `pytest -o addopts="" -q` → **848 passed / 2 skipped / 1 failed**。
+  - 唯一失败 `tests/test_bug_r3_001_provider_failure.py::test_end_to_end_provider_500_approval_failed_then_retry`
+    （「失败尝试不落 user 轮」断言）在**未合并的 main `7150494` 上同样失败**
+    （基线全量：833 passed / 2 skipped / 3 failed，另 2 条 FR-013 用例已被并行提交
+    `aade374` 修好）→ 属既有失败，与本卡无关；合入本身使通过数 833 → 848（+15）。
+- openapi 副本：仓库内 `backend/flash-agent-backend/docs/contracts/openapi.json` 与 app
+  spec 一致（`tests/test_openapi_contract_sync.py` 仓库副本 1 passed）；「三副本」中的
+  `frontend/.../docs/contracts/openapi.json` **不存在**（前端无该副本）；项目级
+  `/opt/data/projects/flash-agent/docs/contracts/openapi.json` 当时**领先于 main**
+  （多出并行卡 SEC-007 的 `/api/v1/confirmations*` 3 条路由 + 6 处 secrets 相关差异），
+  属并行卡在途导出，本卡未覆写。
+- worktree：合入并验证后 `git worktree remove /opt/data/projects/flash-agent/.worktrees/t_fd917460`
+  （分支 `t_fd917460` 保留）。
+
 ## 9. 未完成项（已在看板建卡，不在本卡范围）
 
 **出站媒体工具**（lead 规格第 4 点：「把 /workspace 下文件/图片发回企微」）**未实现**：
