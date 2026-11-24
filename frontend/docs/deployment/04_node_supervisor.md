@@ -51,6 +51,7 @@ docker build -f deploy/Dockerfile.node -t flash-agent-node:0.1.0 .
 | `FA_NODE_RUNTIME_HEALTH_URL` | **是** | `http://runtime:8080/health` | 动作后健康探测地址 |
 | `FA_NODE_RUNTIME_ID` | 建议 | 空 | 本 Node 期望管理的 Runtime id；设置了会额外校验 Label 里的 `runtime_id` |
 | `FA_NODE_DOCKER_API` | 生产**是** | 空 | Docker API 地址；**必须 TLS**（`tcp://host:2376` 会被规范化为 `https://host:2376`） |
+| `FA_NODE_DOCKER_TLS_DIR` | compose 时 | `./docker-tls` | **宿主**证书目录，compose 以只读方式挂到容器内 `/etc/docker/tls`（只放 ca/client 证书与 client 私钥，不含 `ca-key.pem`） |
 | `FA_NODE_DOCKER_TLS_CA` | mTLS 时**是** | 空 | CA 证书路径；Docker 26 的 `--tls` 也要求客户端证书，见 §4.2 |
 | `FA_NODE_DOCKER_TLS_CERT` | mTLS 时**是** | 空 | 客户端证书路径（与 KEY 必须成对） |
 | `FA_NODE_DOCKER_TLS_KEY` | mTLS 时**是** | 空 | 客户端私钥路径（容器内 uid 10001 必须可读） |
@@ -233,7 +234,15 @@ subjectKeyIdentifier=hash
 EOF
 openssl genrsa -out ca-key.pem 4096
 openssl req -new -x509 -days 3650 -sha256 -key ca-key.pem -out ca.pem -config ca.cnf
+# CA 私钥：谁拿到它就能签任意客户端证书 = 直接获得 Docker root 能力
+sudo chmod 600 ca-key.pem   # 实测测试服务器上曾遗留 0644，必须收敛
 ```
+
+> **CA 私钥保护（实测踩过）**：`openssl genrsa` 的产物默认权限取决于 umask，测试服务器上
+> `/etc/docker/tls/ca-key.pem` 实测是 `-rw-r--r-- root root`——同机任意用户可读取，就能伪造
+> mTLS 客户端证书。部署时**必须** `chmod 600 ca-key.pem`（更严格的做法：`umask 077` 再生成，
+> 或签发完客户端证书后把 CA 私钥离线保存，只在签发时短暂上线）。CA 私钥**不要**放进
+> Node 的证书目录，也不要挂进容器。
 
 > `basicConstraints=critical,CA:TRUE` **和** `keyUsage=critical,keyCertSign,cRLSign` 两行都不能省，
 > 且必须 `critical`。OpenSSL 3 / Python 3.13 的链校验很严：CA 缺 `keyUsage` 直接报
@@ -303,8 +312,78 @@ EOF
 sudo systemctl daemon-reload && sudo systemctl restart docker
 ```
 
-2376 只对 Node 主机放行（Docker API ≈ 宿主 root）。等价写法是 `daemon.json` 里
-`"hosts"` + `"tls": true` + `"tlscacert"/"tlscert"/"tlskey"`，但**二选一**。
+> 等价写法是 `daemon.json` 里 `"hosts"` + `"tls": true` + `"tlscacert"/"tlscert"/"tlskey"`，
+> 但与上面的 `-H` 写法**二选一**（同时存在 dockerd 会启动失败）。
+
+#### 4.2.4a 防火墙收敛：2376 只对 Node 放行（**必做，且必须自己验收**）
+
+Docker API 权限 ≈ 宿主 root，2376 必须按**源地址**收口。这里给的是可执行规程；
+文末记录测试服务器的**实际状态**（比目标宽，尚未收敛），照抄前请先跑验收命令。
+
+**步骤 1：查明现状（先看再改）**
+
+```bash
+sudo firewall-cmd --get-active-zones
+sudo firewall-cmd --zone=public --list-rich-rules
+sudo firewall-cmd --zone=docker --list-all          # 本机容器访问宿主走的 zone
+ss -ltnp | grep 2376                                # dockerd 实际监听地址
+```
+
+**步骤 2A：Node 在独立主机上（推荐形态）——按 /32 放行，删掉所有宽网段规则**
+
+```bash
+NODE_IP=192.168.112.60            # 换成该 Node 主机的真实地址
+# 先加精确规则，再删宽规则（顺序不能反：先删会短暂断掉 Node）
+sudo firewall-cmd --permanent --add-rich-rule="rule family=ipv4 source address=${NODE_IP}/32 port port=2376 protocol=tcp accept"
+sudo firewall-cmd --permanent --remove-rich-rule='rule family=ipv4 source address=192.168.112.0/24 port port=2376 protocol=tcp accept'
+sudo firewall-cmd --permanent --remove-rich-rule='rule family=ipv4 source address=172.16.0.0/12 port port=2376 protocol=tcp accept'
+sudo firewall-cmd --reload
+# 验收 1：只剩精确规则
+sudo firewall-cmd --zone=public --list-rich-rules
+# 验收 2：从 Node 主机访问必须 200/OK
+curl -sS --cacert /etc/docker/tls/ca.pem --cert /etc/docker/tls/client-cert.pem \
+  --key /etc/docker/tls/client-key.pem https://<监听 IP>:2376/_ping; echo " exit=$?"
+# 验收 3：从非授权主机（例如你的办公机）必须超时/拒绝 —— 这条才是真正的证据
+timeout 5 curl -sS https://<监听 IP>:2376/_ping; echo " exit=$?"   # 期望 exit!=0
+```
+
+**步骤 2B：Node 跑在同一台宿主的容器里（compose）——还要收 docker zone**
+
+容器 → 宿主 IP 的流量落在 firewalld 的 `docker` zone（接口 `docker0` / `br-*`），
+而该 zone 默认 `target: ACCEPT`：**此时 public zone 的 rich rule 完全不参与**，
+任何本机容器都能连 2376。要真正收口，把这个 zone 改成 default-drop 再逐条放行：
+
+```bash
+# 只放行 compose 默认网段（fa-node 所在网络）访问 2376
+sudo firewall-cmd --permanent --zone=docker --set-target=DROP
+sudo firewall-cmd --permanent --zone=docker --add-rich-rule='rule family=ipv4 source address=172.16.0.0/12 port port=2376 protocol=tcp accept'
+sudo firewall-cmd --reload
+sudo firewall-cmd --zone=docker --list-all          # 验收：target: DROP + 上述 rich rule
+```
+
+> ⚠️ `--set-target=DROP` 会同时影响容器访问宿主**其它**端口（例如容器 → 宿主:`FA_CONSOLE_PORT`）。
+> 若你的部署依赖这类访问，需按需再补 `--add-rich-rule` 逐条放行；容器之间的通信
+> （compose 服务名/容器 IP）走 FORWARD 链，不受影响。
+> 回滚：`sudo firewall-cmd --permanent --zone=docker --set-target=ACCEPT && sudo firewall-cmd --reload`。
+>
+> 更彻底的路子是把 Node 容器放到独立网络并只保留必要出站，或让 dockerd 只监听一个
+> Node 专用网段的地址（`-H tcp://<node-reachable-ip>:2376`）。
+
+**测试服务器的实际状态（2026-11-24 实测，**未收敛**，如实记录）**
+
+```text
+$ firewall-cmd --zone=public --list-rich-rules
+rule family="ipv4" source address="192.168.112.0/24" port port="2376" protocol="tcp" accept
+rule family="ipv4" source address="172.16.0.0/12"   port port="2376" protocol="tcp" accept
+$ firewall-cmd --zone=docker --list-all      # target: ACCEPT（容器→宿主 2376 全放行）
+$ ss -ltnp | grep 2376
+LISTEN 192.168.112.55:2376  ("dockerd",pid=10628,fd=4)
+```
+
+即：**LAN 侧放开到整个 /24 与 172.16/12，容器侧未收口**。本次只做文档与规程（不擅自改
+共享测试服务器的防火墙，避免影响其它并行工作），部署到生产时按 2A/2B 收敛，并把
+上面的三条验收命令作为上线门禁。
+
 
 #### 4.2.5 连通性验证（Node 宿主机上）
 
@@ -329,6 +408,56 @@ curl -sS --cacert /etc/docker/tls/ca.pem https://<监听 IP>:2376/_ping; echo " 
 三个变量**都不配**时行为与旧版本一致（httpx 默认校验、不加载客户端证书）——
 在 Docker 26 上必然连不上，属于配置缺失，不是代码回退。
 
+**启动与 `/ready` 的降级告警（MINOR-2，代码已实现）**：TLS 材料在进程启动时（异步、不占
+事件循环）预检一次，之后每次 `GET /ready` 都报告 `docker_tls`，**不再"静默 healthy"**：
+
+```bash
+docker exec fa-node-a python -c "import json,urllib.request;d=json.load(urllib.request.urlopen('http://127.0.0.1:8092/ready'));print(json.dumps({'status':d['status'],'docker_tls':d['docker_tls'],'degraded_reasons':d['degraded_reasons']},ensure_ascii=False,indent=2))"
+```
+
+| `docker_tls.state` | 含义 | `/ready` 的 `status` |
+|---|---|---|
+| `ok` | 三件套可用，SSLContext 已加载（并缓存） | `ok` |
+| `missing` | 配了 `FA_NODE_DOCKER_API` 但三件套全空 | **`degraded`**（`docker_tls_missing`） |
+| `error` | 材料不可用（缺文件/半套/加密私钥/证书与私钥不匹配），`error` 字段带原因 | **`degraded`**（`docker_tls_error`） |
+| `not_configured` | 未配置 Docker API（开发态） | `ok`（不涉及 TLS） |
+
+> HTTP 状态码仍是 200（body 里带 `status`），所以**健康检查必须判 `status` 字段**而不是
+> 只看 HTTP 码 —— `deploy/docker-compose.yml` 的 node healthcheck 已经这样写：
+> TLS 配错时容器显示 `unhealthy`，而不是"healthy 但动作全 503"。
+> 失败不缓存：就地修好挂载/属主后 `/ready` 会自动转 `ok`，无需重启。
+
+**compose 部署路径（MAJOR-1，已打通）**：`deploy/docker-compose.yml` 的 `node` 服务已经
+透传三个变量 + `SSL_CERT_FILE`，并把宿主证书目录只读挂到容器内 `/etc/docker/tls`：
+
+```yaml
+    environment:
+      FA_NODE_DOCKER_API: ${FA_NODE_DOCKER_API:-}
+      FA_NODE_DOCKER_TLS_CA: ${FA_NODE_DOCKER_TLS_CA:-}
+      FA_NODE_DOCKER_TLS_CERT: ${FA_NODE_DOCKER_TLS_CERT:-}
+      FA_NODE_DOCKER_TLS_KEY: ${FA_NODE_DOCKER_TLS_KEY:-}
+      SSL_CERT_FILE: ${SSL_CERT_FILE:-}
+    volumes:
+      - ${FA_NODE_DOCKER_TLS_DIR:-./docker-tls}:/etc/docker/tls:ro   # 只放 ca/client 两件 + key
+```
+
+因此 compose 部署只需在 `deploy/.env` 里写（**不要**把证书打进镜像）：
+
+```bash
+FA_NODE_DOCKER_API=tcp://192.168.112.55:2376
+FA_NODE_DOCKER_TLS_DIR=/etc/flash-agent/docker-tls     # 宿主目录（默认 ./docker-tls）
+FA_NODE_DOCKER_TLS_CA=/etc/docker/tls/ca.pem           # 容器内路径（挂载点固定为这个目录）
+FA_NODE_DOCKER_TLS_CERT=/etc/docker/tls/client-cert.pem
+FA_NODE_DOCKER_TLS_KEY=/etc/docker/tls/client-key.pem
+SSL_CERT_FILE=/etc/docker/tls/ca.pem
+```
+
+宿主目录里只放 `ca.pem` / `client-cert.pem` / `client-key.pem`（**不要放 `ca-key.pem`**），
+`client-key.pem` 属主需为 uid 10001 且 `chmod 600`。仓库内默认目录 `deploy/docker-tls/`
+已存在（带 `.gitkeep`）并被 `.gitignore` 忽略证书文件。
+
+**`docker run` 部署路径**：
+
 ```bash
 docker run -d --name fa-node-a --network flash-agent_default \
   ...（§3.3 的全部原有 env 原样保留）... \
@@ -349,12 +478,28 @@ docker run -d --name fa-node-a --network flash-agent_default \
 > 末尾那行**启动命令必须写**：镜像默认 `CMD` 是 `python -m node.supervisor health`（一次性探测），
 > 不覆盖的话容器起来跑一次健康检查就退出，`--restart unless-stopped` 会让它反复重启。
 
-#### 4.3.1 TLS 版本封顶（TLS 1.2）
+#### 4.3.1 TLS 版本：不封顶（TLS1.2/TLS1.3 均可）
 
-配了客户端证书时，`node/backends.py` 会把 SSLContext 的 `maximum_version` 封顶
-**TLSv1_2**：Docker 26（Go 1.21）与 Python 3.13 / OpenSSL 3 的 **TLS 1.3 客户端证书协商不兼容**，
-握手直接收到 `certificate_required` alert；实测 TLS 1.2 + mTLS 正常返回 200、TLS 1.3 必失败。
-只配 CA（无客户端证书）时不封顶。这是 deliberate 的兼容性设置，不要为了「用新协议」去掉。
+代码**不再**把 `maximum_version` 封顶到 TLSv1_2，客户端与 dockerd 自行协商到 TLS1.3。
+
+> **事实纠正（2026-11-24 真机复测，推翻旧结论）**：早前写的"TLS1.3 客户端证书协商不兼容、
+> 握手必失败、必须封顶 1.2"是**错的**。真实原因是当时握手**完全没带客户端证书**，服务端回
+> `TLSV13_ALERT_CERTIFICATE_REQUIRED`（这个 alert 恰恰是 TLS1.3 的证书请求路径），与协议版本无关。
+>
+> 复测对象：测试服务器 Docker **26.1.4**，同一套客户端证书，分别从宿主（Python 3.13 / OpenSSL 3）
+> 与 `fa-node-a` 容器内（Python 3.13.18 / OpenSSL **3.5.7**）各跑一遍：
+>
+> | 客户端版本策略 | 协商结果 | `/_ping` |
+> |---|---|---|
+> | 不封顶（1.2–1.3，**当前实现**） | **TLSv1.3** `TLS_AES_128_GCM_SHA256` | 200 OK |
+> | 封顶 1.2（旧实现） | TLSv1.2 `ECDHE-RSA-AES128-GCM-SHA256` | 200 OK |
+> | 强制 1.3 | TLSv1.3 | 200 OK |
+> | 只带 CA、不带客户端证书 | 握手失败 `certificate_required` | — |
+>
+> 产品代码原样（`DockerApiBackend(...).inspect("fa-runtime-1")`）在不封顶的情况下返回
+> `Name=/fa-runtime-1 Status=running`。保留 TLS1.2 的最低版本（不强制 1.3），旧服务端仍可协商。
+> 若你的环境确实只支持 TLS1.2，为兼容更老的 dockerd，可在网络层用 `openssl s_client -tls1_2`
+> 自测，但**不要**再把"1.3 必失败"当事实引用。
 
 #### 4.3.2 自测（Node 容器内）
 
@@ -464,7 +609,9 @@ Node 管理口的人都可以操作本机任意容器。
 | `/actions/*` 必须配置 `FA_NODE_ACTION_TOKEN` | 该口是控制面旁路；口令缺失时实现直接 401 |
 | 8092 端口不发布到宿主机 / 不放行防火墙 | 与上一条同源，缩小攻击面 |
 | `FA_NODE_VERIFY_LABELS` 保持 `1` | 防止 Node 被诱导操作别人的容器 |
-| 2376 只对 Node 主机放行 | Docker API 权限等于宿主 root |
+| 2376 **按源地址**收口（只放行 Node 主机 / Node 容器网段），并按 §4.2.4a 验收 | Docker API 权限等于宿主 root；**"只对 Node 放行"是一句目标，不是默认状态** —— 现状与验收命令见 §4.2.4a |
+| mTLS 三件套必须配齐且 `client-key.pem` 仅 uid 10001 可读 | Docker 26 的 `--tls` 要求客户端证书；私钥泄漏 = 拿到 Docker root |
+| `ca-key.pem` 必须 `chmod 600`（且不挂进容器、最好离线保存） | 持 CA 私钥可签任意客户端证书 |
 | Node 容器 `cap_drop: ALL` + `no-new-privileges` | compose 已内置 |
 | 镜像必须固定 tag/digest | 防止 `latest` 漂移导致回滚不可复现 |
 
@@ -520,6 +667,13 @@ print(urllib.request.urlopen(req).read().decode())"
 
 # 5) Console 侧状态
 curl -s -b /tmp/fa.cookies http://127.0.0.1:18000/api/v1/nodes | python3 -m json.tool
+
+# 6) mTLS 就绪状态：必须是 docker_tls.state=ok / status=ok
+#    （missing/error 时动作会 503，容器也会 unhealthy —— 见 §4.3）
+docker exec fa-node-a python -c "import json,urllib.request;d=json.load(urllib.request.urlopen('http://127.0.0.1:8092/ready'));print(d['status'], d['docker_tls'])"
+
+# 7) 容器内私钥可读性（uid 10001）
+docker exec fa-node-a sh -c 'test -r /etc/docker/tls/client-key.pem && echo KEY_READ_OK'
 ```
 
 > 第 4 步在**未配置** `FA_NODE_DOCKER_API` 时会拿到 `503 BACKEND_UNAVAILABLE`（预期）；

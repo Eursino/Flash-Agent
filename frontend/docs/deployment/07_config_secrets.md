@@ -395,6 +395,13 @@ FA_NODE_ID=node-dev-1
 
 # ---- Node 操作容器用的 Docker API（必须 TLS）----
 FA_NODE_DOCKER_API=
+# Docker API 客户端证书（mTLS）：三项都是容器内路径，必须同时配置（Docker 26 的 --tls 要求客户端证书）
+# 宿主证书目录（compose 默认 ./docker-tls）只放 ca.pem/client-cert.pem/client-key.pem，不带 ca-key.pem
+FA_NODE_DOCKER_TLS_DIR=
+FA_NODE_DOCKER_TLS_CA=
+FA_NODE_DOCKER_TLS_CERT=
+FA_NODE_DOCKER_TLS_KEY=
+SSL_CERT_FILE=
 
 # ---- 仅本地开发/单测可放行无口令内部管理口（生产禁止）----
 # FA_ALLOW_INSECURE_INTERNAL=1
@@ -486,6 +493,11 @@ FA_NODE_RUNTIME_ID=
 FA_NODE_ALLOWED_RUNTIMES=
 FA_NODE_VERIFY_LABELS=1
 FA_NODE_DOCKER_API=                    # 必须 tcp://host:2376 或 https://...
+# mTLS 客户端证书（Docker 26 的 --tls 要求客户端证书）：三项都是 Node 进程可见路径，必须成对/整套
+FA_NODE_DOCKER_TLS_CA=                 # 例：/etc/docker/tls/ca.pem
+FA_NODE_DOCKER_TLS_CERT=               # 例：/etc/docker/tls/client-cert.pem
+FA_NODE_DOCKER_TLS_KEY=                # 例：/etc/docker/tls/client-key.pem（容器内 uid 10001 可读）
+SSL_CERT_FILE=                         # 可选：/etc/docker/tls/ca.pem（容器内其它 TLS 客户端兜底）
 
 # 仅本地开发：放行无口令内部管理口（生产禁止）
 # FA_ALLOW_INSECURE_INTERNAL=1

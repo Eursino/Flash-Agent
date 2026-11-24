@@ -236,8 +236,20 @@ compose 创建的卷通常没问题（镜像里已 `chown` 过 `/data`），**�
 ### 5.4 Node 动作返回 `503 BACKEND_UNAVAILABLE`
 
 **原因**：`FA_NODE_DOCKER_API` 没配，或配置不合法（`http://`、裸 host、`docker.sock` 都会被拒）。
+也可能是 mTLS 客户端证书材料缺失/损坏（Docker 26 的 `--tls` 要求客户端证书）。
 
-**解决**：配 `tcp://host:2376` 或 `https://host:2376`（见 04 章 §4）。
+**解决**：先看 `GET /ready` 的 `docker_tls`（**不用等第一次点"重启"才排查**）：
+
+```bash
+docker exec fa-node-a python -c "import json,urllib.request;d=json.load(urllib.request.urlopen('http://127.0.0.1:8092/ready'));print(d['status'], json.dumps(d['docker_tls'], ensure_ascii=False))"
+```
+
+| `docker_tls.state` | 处理 |
+|---|---|
+| `missing` | 三个 `FA_NODE_DOCKER_TLS_CA/CERT/KEY` 都没配：按 04 章 §4.3 配齐（compose 路径确认 `deploy/.env` 与 `FA_NODE_DOCKER_TLS_DIR`） |
+| `error` | 看 `error` 字段：文件不存在/半套/`证书与私钥不匹配`/`加密私钥`；容器 uid 10001 读不到私钥 → `chown 10001:10001` + `chmod 600`，修好即自愈（无需重启） |
+| `ok` 但仍 503 | 多半是地址不合法或 2376 被防火墙拦；按 04 章 §4.2.4a 验收 |
+
 配置了 `docker.sock` 会被明确拒绝：`禁止使用 docker.sock；请配置 Docker API over TLS`。
 
 ### 5.5 升级 Operation `reconcile_required`

@@ -136,6 +136,35 @@ docker inspect flash-agent-node-a --format '{{range .Config.Env}}{{println .}}{{
 # 期望 tcp://host:2376 或 https://host:2376
 ```
 
+- [ ] **C6a** mTLS 三件套已注入且材料可用（`/ready` 不再是静默 healthy）
+
+```bash
+# 1) 容器内有三个变量（值应是容器内路径）
+docker exec flash-agent-node-a sh -c 'env | grep FA_NODE_DOCKER_TLS_ || echo "MISSING: 未配客户端证书"'
+# 2) 私钥对 uid 10001 可读
+docker exec flash-agent-node-a sh -c 'test -r "$FA_NODE_DOCKER_TLS_KEY" && echo KEY_READ_OK'
+# 3) /ready 必须是 status=ok + docker_tls.state=ok
+docker exec flash-agent-node-a python -c "import json,urllib.request;d=json.load(urllib.request.urlopen('http://127.0.0.1:8092/ready'));print(d['status'], d['docker_tls'])"
+# 期望：ok {'state': 'ok', ...}；degraded/error 说明材料缺失或不可用，动作会 503
+docker inspect flash-agent-node-a --format '{{.State.Health.Status}}'   # compose 起的话应为 healthy
+```
+
+- [ ] **C6b** CA 私钥权限收敛（持它可签任意客户端证书 = Docker root）
+
+```bash
+sudo stat -c '%a %U %n' /etc/docker/tls/ca-key.pem    # 期望 600 root
+```
+
+- [ ] **C6c** 2376 已按源地址收口（**不是"配了就行"，要拿非授权源验证**）
+
+```bash
+sudo firewall-cmd --zone=public --list-rich-rules      # 期望只有 Node 主机 /32（无 /24、无 172.16/12）
+sudo firewall-cmd --zone=docker --list-all             # Node 在容器里时：target 不应是 ACCEPT
+timeout 5 curl -sS https://<监听 IP>:2376/_ping; echo " exit=$?"   # 非授权源：期望失败
+```
+
+> 规程与测试服务器实测现状见 `docs/deployment/04_node_supervisor.md` §4.2.4a。
+
 - [ ] **C7** `FA_NODE_VERIFY_LABELS=1`（归属校验开启）
 
 ---
