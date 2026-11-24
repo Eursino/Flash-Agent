@@ -5760,6 +5760,20 @@
         "title": "ProviderPresetPatch",
         "type": "object"
       },
+      "ProviderSecretResolveIn": {
+        "properties": {
+          "refs": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Refs",
+            "type": "array"
+          }
+        },
+        "title": "ProviderSecretResolveIn",
+        "type": "object"
+      },
       "PublishOut": {
         "properties": {
           "affected_runtime_ids": {
@@ -12624,6 +12638,63 @@
         "summary": "预登记 Runtime",
         "tags": [
           "fleet"
+        ]
+      }
+    },
+    "/api/v1/runtimes/self/provider-secrets:resolve": {
+      "post": {
+        "operationId": "resolve_provider_secrets_api_v1_runtimes_self_provider_secrets_resolve_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Device-Credential",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Credential"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderSecretResolveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "Runtime 自取 Provider SecretRef 明文（设备凭据；仅限生效配置引用过的引用名）",
+        "tags": [
+          "runtime-self"
         ]
       }
     },
