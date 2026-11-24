@@ -166,6 +166,19 @@ def apply_config(
             "applied_version_id": runtime.applied_version_id,
         }
         config_service.set_desired(db, runtime_id, version.id)
+        # RT-001 / MAJOR-1：desired 一旦推进，下一次 CONFIG_FETCH 就会把合并后的有效配置
+        # 下发给 Runtime 热应用。因此在**推进指针的同一事务里**用与启动期相同的口径复核；
+        # 不合规则整笔 apply 拒绝（异常 → 回滚，desired 不前进，不会出现「已下发坏配置」）。
+        outcome = config_service.validate_effective_config(db, runtime_id)
+        if not outcome.valid:
+            raise ApiError(
+                400,
+                "CONFIG_INVALID",
+                "该版本应用后有效配置未通过 Schema 校验（缺关键字段不得静默回落）: "
+                + "; ".join(outcome.errors[:5]),
+                details={"errors": outcome.errors[:20], "runtime_id": runtime_id,
+                         "version_id": version.id},
+            )
         operation_service.transition(
             db, operation, "accepted", phase="config_pending",
             message="等待 Runtime 拉取并应用配置",

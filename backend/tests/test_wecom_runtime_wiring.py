@@ -190,6 +190,9 @@ def test_effective_config_schema_accepts_channels():
     body = {
         "schema_version": "1.0",
         "runner": {"mode": "fast_tool", "max_model_calls": 2, "max_tool_rounds": 1},
+        # RT-001 MAJOR-1：``provider`` 是有效配置的必填关键段（缺它会静默回落 env，
+        # 见 docs/fix_log_backend_rt001_sec005_r1_majors_20261124.md）。
+        "provider": {"base_url": "http://mock-llm:8090/v1", "model": "mock-small"},
         "channels": [
             {
                 "id": "ch-1", "name": "wecom-main", "channel_type": "wecom",

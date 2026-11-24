@@ -44,9 +44,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
-from jsonschema import Draft202012Validator
-
-from shared.protocols.config_schema import RUNTIME_CONFIG_SCHEMA
+from shared.protocols.config_schema import (
+    EXECUTION_MODES,
+    RUNTIME_CONFIG_SCHEMA,
+    config_errors as _config_errors,
+    critical_config_errors,
+    schema_errors as _schema_errors,
+)
 
 #: 启动校验的错误码（日志/接口/落盘统一用这个码，便于审计检索）。
 STARTUP_INVALID_CODE = "STARTUP_SCHEMA_INVALID"
@@ -57,16 +61,9 @@ RUNTIME_ID_INVALID_CODE = "RUNTIME_ID_INVALID"
 
 RUNTIME_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 
-EXECUTION_MODES = ("direct", "fast_tool", "complex")
-
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-
-
-def _is_int(value: Any) -> bool:
-    # bool 是 int 的子类，``True`` 不能当成合法预算。
-    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def runtime_id_errors(runtime_id: str | None, *, declared: str | None = None) -> list[str]:
@@ -90,67 +87,23 @@ def runtime_id_errors(runtime_id: str | None, *, declared: str | None = None) ->
 
 
 def critical_field_errors(body: Any) -> list[str]:
-    """关键字段清单（见模块 docstring 的 RK 表）。"""
-    errors: list[str] = []
-    if not isinstance(body, dict):
-        return ["<root>: 配置体不是对象"]
+    """关键字段清单（见模块 docstring 的 RK 表）。
 
-    if "schema_version" not in body:
-        errors.append("schema_version: 缺失（缓存配置必须声明契约版本）")
-    elif not isinstance(body.get("schema_version"), str):
-        errors.append("schema_version: 必须是字符串")
-
-    runner = body.get("runner")
-    if not isinstance(runner, dict):
-        errors.append("runner: 缺失或不是对象（执行预算无从而知）")
-        runner = {}
-    mode = runner.get("mode")
-    if mode is None:
-        errors.append("runner.mode: 缺失")
-    elif mode not in EXECUTION_MODES:
-        errors.append(f"runner.mode: {mode!r} 不在 {list(EXECUTION_MODES)}")
-    for key, low, high in (
-        ("max_model_calls", 1, 64),
-        ("max_tool_rounds", 0, 16),
-    ):
-        value = runner.get(key)
-        if value is None:
-            errors.append(f"runner.{key}: 缺失")
-        elif not _is_int(value):
-            errors.append(f"runner.{key}: {value!r} 不是整数（拒绝执行而不是 500）")
-        elif not low <= value <= high:
-            errors.append(f"runner.{key}: {value} 超出 {low}..{high}")
-
-    provider = body.get("provider")
-    if not isinstance(provider, dict):
-        errors.append("provider: 缺失或不是对象（不再静默回落环境变量）")
-        provider = {}
-    base_url = provider.get("base_url")
-    if not isinstance(base_url, str) or not base_url.strip():
-        errors.append("provider.base_url: 缺失或为空")
-    model = provider.get("model")
-    if not isinstance(model, str) or not model.strip():
-        errors.append("provider.model: 缺失或为空")
-    return errors
+    RT-001 / MAJOR-1：实现已抽到 ``shared.protocols.config_schema.critical_config_errors``
+    （单一实现）。Console 的下发/热应用复核与 Runtime 启动期必须同源，否则「启动拒绝、
+    热更新放行」的绕过会重现。
+    """
+    return critical_config_errors(body)
 
 
 def schema_errors(body: Any) -> list[str]:
     """契约 Schema 的其余错误（关键字段之外的类型/枚举/上限）。"""
-    if not isinstance(body, dict):
-        return ["<root>: 配置体不是对象"]
-    return [
-        f"{'/'.join(str(part) for part in error.absolute_path) or '<root>'}: {error.message}"
-        for error in Draft202012Validator(RUNTIME_CONFIG_SCHEMA).iter_errors(body)
-    ]
+    return _schema_errors(body)
 
 
 def config_errors(body: Any) -> list[str]:
     """关键字段 + 契约 Schema 的合并错误清单（去重、保序）。"""
-    merged: list[str] = []
-    for item in [*critical_field_errors(body), *schema_errors(body)]:
-        if item not in merged:
-            merged.append(item)
-    return merged
+    return _config_errors(body)
 
 
 @dataclass
