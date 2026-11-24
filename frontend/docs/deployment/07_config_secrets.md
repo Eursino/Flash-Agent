@@ -95,18 +95,39 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/provider-preset
     "base_url":"http://mock-llm:8090/v1",
     "model_id":"mock-small",
     "provider_kind":"openai_compatible",
-    "options":{"temperature":0.2,"max_tokens":1024},
+    "options":{"temperature":0.2,"max_tokens":1024,
+               "context_window_tokens":32768,"timeout_ms":120000},
     "secret_ref_id":"<secret_id>"
   }'
 ```
+
+> **无密钥 Provider（本地模型，CR-001）**：`secret_ref_id` 可以省略或传 `null`，
+> 上游不需要 `Authorization` 时也能正常保存与调用；密钥本身**没有最小长度限制**
+> （1 个字符也合法），但仍拒绝空字符串（空值请改用"不绑定密钥"）。
+
+`options` 的 **PV-003 标准配置项是一等字段**（BUG-001 修复后的规范名）：
+
+| 字段 | 范围 | 默认 |
+|---|---|---|
+| `context_window_tokens` | 2048~1048576（CR-002：上限 1M） | 32768 |
+| `timeout_ms` | 1000~600000（毫秒） | 120000 |
+| `max_tokens` | 1~131072 | 1024 |
+| `temperature` | 0~2 | 0.2 |
+| `stream` / `enable_thinking` | bool | `true` / 未设置 |
+| `reasoning_effort` | none/low/medium/high | 未设置 |
+| `vendor` | llama_cpp/vllm/strata/openai_compatible/generic | 按 base_url 推断 |
+| `extra_params` | PV-004 白名单 | `{}` |
+
+历史字段名 `context_window` / `timeout_seconds` 仍可作为**入参**被接受并归一
+（秒→毫秒），但响应里只出现规范名；两者取值冲突会 400 拒绝。
 
 实测响应（`options` 会被规范化并补全能力矩阵）：
 
 ```json
 {"id":"5fae9140-...","name":"mock-small-preset",
  "vendor":"openai_compatible",
- "options":{"temperature":0.2,"max_tokens":1024,"context_window":32768,"stream":true,
-            "timeout_seconds":30.0,"extra_params":{},
+ "options":{"vendor":"openai_compatible","context_window_tokens":32768,"timeout_ms":120000,
+            "max_tokens":1024,"temperature":0.2,"stream":true,"extra_params":{},
             "capabilities":{"vendor":"openai_compatible","label":"OpenAI 兼容通用端点",
                             "streaming":"verified","tool_calls":"verified",
                             "thinking_disable":"unsupported","reasoning_effort":"unverified"}},
@@ -116,7 +137,48 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/provider-preset
 `capabilities` 的含义是**"不支持就明说不支持"**（需求 FR-009）：UI 不应把
 `thinking_disable=unsupported` 渲染成可开关项。
 
-### 2.3 切换真实模型（生产，需要出网）
+### 2.3 模型发现（CR-003 / PV-005）
+
+填好 Base URL + 密钥（或留空）后，可让 Console 代理上游 `GET {base_url}/models`
+加载模型列表（权限：`providers:write` 或 `configs:write`，即 config_editor 及以上）：
+
+```bash
+# 未保存场景：base_url + 无密钥（本地模型）
+curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/provider-presets/discover-models \
+  -H 'Content-Type: application/json' -H 'Origin: http://localhost:5173' -H "X-CSRF-Token: $CSRF" \
+  -d '{"base_url":"http://mock-llm:8090/v1","timeout_ms":5000}'
+
+# 已保存场景：直接引用 preset（复用其 base_url 与 secret_ref）
+curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/provider-presets/discover-models \
+  -H 'Content-Type: application/json' -H 'Origin: http://localhost:5173' -H "X-CSRF-Token: $CSRF" \
+  -d '{"preset_id":"<preset_id>"}'
+```
+
+实测响应：
+
+```json
+{"base_url":"http://mock-llm:8090/v1","preset_id":null,"auth_mode":"none",
+ "models":[{"id":"mock-small","owned_by":"mock","created":1700000000}],
+ "count":1,"upstream_status":200}
+```
+
+约定与错误分类（前端按错误码提示，不要只显示"连接失败"）：
+
+| 情形 | HTTP | 错误码 |
+|---|---|---|
+| 上游不可达 / DNS / 连接被拒 | 502 | `PROVIDER_DISCOVERY_NETWORK_ERROR` |
+| 上游超时（`timeout_ms` 可覆盖，默认 `FA_PROVIDER_DISCOVERY_TIMEOUT_MS`=5000） | 504 | `PROVIDER_DISCOVERY_TIMEOUT` |
+| 上游 401/403（密钥错误或缺失） | 400 | `PROVIDER_DISCOVERY_UNAUTHORIZED` |
+| 上游 404（Base URL 版本段不对）或非 JSON / 缺 `data` | 502 | `PROVIDER_DISCOVERY_INCOMPATIBLE` |
+| 上游其它 4xx/5xx | 502 | `PROVIDER_DISCOVERY_UPSTREAM_ERROR` |
+| `base_url` 与 `preset_id` 同时给 / 都不给 | 400 | `DISCOVERY_TARGET_CONFLICT` / `DISCOVERY_TARGET_REQUIRED` |
+| `api_key` 与 `secret_ref_id` 同时给 | 400 | `DISCOVERY_CREDENTIAL_CONFLICT` |
+
+安全边界：inline `api_key` 只用于当次上游请求（不落库、不写日志、不回显），
+审计只记 `base_url` / `auth_mode` / `model_count` / 错误码；Base URL 拒绝内嵌
+`user:pass@`、不跟随上游重定向、响应体 1 MB 上限、模型条目上限 500。
+
+### 2.4 切换真实模型（生产，需要出网）
 
 ```json
 "provider": {
@@ -181,6 +243,14 @@ curl -s -b /tmp/fa.cookies -X POST \
 - 结果按 `tool_cache_version` 缓存，发现失败**不覆盖**旧缓存（返回 `502 MCP_DISCOVERY_FAILED`）；
 - `risk_level`：`read_only` / `business_write` / `privileged`；写工具默认需要审批。
 
+> **`endpoint` 语义（AUD-006）**：它是**完整 JSON-RPC 端点**（示例里的 `…/mcp`），
+> 不是前缀。只写 `http://mock-mcp:8091` 时自动补 `/mcp`（兼容历史简写）；写成前缀
+> （如 `http://mock-mcp:8091/api`）会**原样**请求 `/api` —— 发现返回 404、工具面为空，
+> 且**不会再**自动追加 `/mcp`。完整归一矩阵与升级注意见 `05_runtime.md §2.4`。
+> URL 内嵌 `user:pass@` 在创建期即 `400 INVALID_URL`；查询串不会进 502 报文与审计
+> （脱敏为 `?…`）。发现失败同样写审计（`mcp.server.discover` / `outcome=failure`，
+> 独立提交，审计面可见）。
+
 `settings` 允许的键：`allowed_tools`、`write_approval`、`connect_timeout_ms`、`call_timeout_ms`、
 `discover_cache_ttl_seconds`、`env`、`working_dir` 等（其余键会被拒绝）。
 
@@ -192,7 +262,7 @@ curl -s -b /tmp/fa.cookies -X POST \
 
 | channel_type | 允许的 settings 键 |
 |---|---|
-| `wecom` | `bot_id`、`app_id`、`agent_id`、`long_connection_url`、`allowed_users`、`allowed_groups`、`require_mention`、`ack_message`、`max_segment_chars`、`write_approval_required`、`dedupe_ttl_seconds`、`reconnect_max_seconds` |
+| `wecom` | `bot_id`、`long_connection_url`、`outbound_url`、`secret_env`、`allowed_users`、`allowed_groups`、`require_mention`、`ack_message`、`max_segment_chars`、`write_approval_required`、`dedupe_ttl_seconds`、`reconnect_max_seconds`、`heartbeat_seconds`（`app_id`/`agent_id` 为兼容旧配置的 deprecated 键，长连接模式不消费） |
 | `web` | `allowed_users`、`require_mention`、`ack_message`、`max_segment_chars` |
 | `cli` | `ack_message`、`max_segment_chars` |
 | `other` | `allowed_users`、`require_mention`、`ack_message`、`max_segment_chars` |
@@ -204,14 +274,26 @@ curl -s -b /tmp/fa.cookies -X POST \
 # {"error":{"code":"INVALID_CHANNEL_SETTING","message":"未知设置: ['corp_id']"}}
 ```
 
-`long_connection_url` **必须是 http(s) URL**（不是 `wss://`）：
+`long_connection_url` **必须是 ws/wss URL**（不是 http/https）；真实企微智能机器人长连接网关是
+`wss://openws.work.weixin.qq.com`（专用 ws 网关，不是 `https://qyapi.weixin.qq.com/cgi-bin/websocket`）：
 
 ```bash
-# 错：wss://... → {"error":{"code":"INVALID_URL","message":"long_connection_url 必须是 http(s) URL"}}
-# 对：https://...
+# 错：https://... / http://... → 400
+# {"error":{"code":"INVALID_URL","message":"long_connection_url 必须是 ws/wss URL"}}
+# 对：wss://openws.work.weixin.qq.com（真实部署）/ ws://127.0.0.1:8092/ws（协议级 Mock）
 ```
 
+口径说明（前端对齐）：**键白名单/类型/范围** 错误 → 400 `INVALID_CHANNEL_SETTING`；
+**端点 scheme 不符 / URL 内嵌凭据 / 指向链路本地或云元数据地址** → 400 `INVALID_URL`，
+消息首段即出错的设置键名（如 `long_connection_url`、`outbound_url`）。
+
+留空 = 该 Runtime 不做长连接（仅出站）；`bot_id` + `secret_env` 配齐后才会真正订阅。
+
 ### 4.2 正确创建示例（实测 201）
+
+单 Runtime 部署可省略 `runtime_id`（自动归属唯一 Runtime）；多 Runtime 必须显式指定，
+否则 400 `CHANNEL_RUNTIME_REQUIRED`；同一 `bot_id` 只允许登记一次，跨 Runtime 重复登记
+返回 409 `CHANNEL_BOT_CONFLICT`。
 
 ```bash
 curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/channels \
@@ -219,11 +301,11 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/channels \
   -d '{
     "name":"wecom-test",
     "channel_type":"wecom",
+    "runtime_id":"<runtime_id>",
     "settings":{
-      "bot_id":"bot-docs-demo",
-      "app_id":"ww-docs-demo",
-      "agent_id":"1000002",
-      "long_connection_url":"https://qyapi.weixin.qq.com/cgi-bin/websocket",
+      "bot_id":"<企微智能机器人 BotID>",
+      "long_connection_url":"wss://openws.work.weixin.qq.com",
+      "secret_env":"FA_WECOM_BOT_SECRET",
       "allowed_users":["zhangsan"],
       "require_mention":true,
       "write_approval_required":true
@@ -235,15 +317,34 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/channels \
 实测响应：
 
 ```json
-{"id":"b62d8263-...","name":"wecom-test","channel_type":"wecom",
+{"id":"b62d8263-...","name":"wecom-test","channel_type":"wecom","runtime_id":"<runtime_id>",
  "settings":{"allowed_users":["zhangsan"],"require_mention":true,"write_approval_required":true,
-             "bot_id":"bot-docs-demo","app_id":"ww-docs-demo","agent_id":"1000002",
-             "long_connection_url":"https://qyapi.weixin.qq.com/cgi-bin/websocket"},
+             "bot_id":"<…>","long_connection_url":"wss://openws.work.weixin.qq.com",
+             "secret_env":"FA_WECOM_BOT_SECRET"},
  "secret_ref_id":"c0c544ec-...","secret_configured":true}
 ```
 
-> 就绪检查（readiness）里有一条：**登记了企微 Channel 但 Runtime 未声明 `wecom_ws` 能力 → blocker**。
-> 测试环境不接真实企微时，不要登记 wecom Channel，否则升级就绪评估会一直有阻塞项。
+### 4.3 长连接协议（Runtime 侧，真实企微智能机器人协议）
+
+Runtime 按企业微信官方 SDK（`WecomTeam/wecom-aibot-python-sdk` 1.0.1，Node 侧
+`@wecom/aibot-node-sdk` 1.0.6）实现订阅式长连接（MINOR-10：旧文档误引第三方移植包
+`wecom-aibot-sdk-python` 0.1.7）：
+
+1. 连 `wss://openws.work.weixin.qq.com`；
+2. 发 `{"cmd":"aibot_subscribe","headers":{"req_id":"aibot_subscribe_<…>"},"body":{"bot_id":…,"secret":…}}`，
+   服务端用**同一 req_id** 回 `errcode=0`；
+3. 空闲时发 `{"cmd":"ping","headers":{"req_id":"ping_<…>"}}`，连续 2 次无 ack 判定链路已死并重连（≤30s 退避）；
+4. 收 `aibot_msg_callback`（消息体在 `body`：`msgid/chattype/from.userid/chatid/text.content/...`）；
+5. 回包 `{"cmd":"aibot_respond_msg","headers":{"req_id":"<原回调 req_id>"},"body":{"msgtype":"text","text":{"content":…}}}`；
+   回包不带原 req_id 会被服务端拒绝（协议级 Mock 同样返回 `errcode=40003`）；
+6. 主动发送用 `{"cmd":"aibot_send_msg","body":{"chatid":…,"msgtype":"text",…}}`；
+7. 同 bot 的新连接上线会把旧连接踢下线（`aibot_event_callback` 的 `disconnected_event`），
+   被踢方**不再重连**，避免两个实例互踢。
+
+> 就绪检查（readiness）里有一条：**本 Runtime 归属的企微 Channel 存在、但 Runtime 未声明
+> `wecom_ws` 能力 → blocker**。当前 Runtime 构建默认声明该能力；未归属到某 Runtime 的通道
+> 不会影响该 Runtime 的就绪评估，多 Runtime 下历史未归属通道还会产生
+> `CHANNEL_RUNTIME_UNASSIGNED` 警告，请尽快为其显式指定 `runtime_id`。
 
 ---
 
@@ -334,26 +435,37 @@ curl -s -X POST http://127.0.0.1:18000/api/v1/secret-bindings \
 
 删除密钥前必须先解绑（否则 `409 SECRET_IN_USE`）。
 
-### 5.6 ⚠️ 能力边界：`api_key_ref` 在 V1 未接线
+### 5.6 `api_key_ref` 已接线（DEF-PV001-01 修复后）
 
-实测结论：
+修复前（PV-001 实测）：配置体 `provider.api_key_ref` 只是占位，Runtime 只读
+`provider.api_key`（schema 禁止）与 `FA_PROVIDER_API_KEY`，因此**测试中心 L2/L4 对带密钥端点恒 401**
+（生产 `/v1/execute` 靠 env 正常，测试路径拿不到 → 同一 Runtime 上「生产通、测试不通」）。
 
-| 检查 | 结果 |
+修复后的实际链路（生产与测试中心**同一口径**）：
+
+| 环节 | 行为 |
 |---|---|
-| 配置体写 `provider.api_key_ref` | Schema 校验通过（字段已预留） |
-| 配置体写 `provider.api_key` | **被拒绝**（`additionalProperties: false`） |
-| Runtime 取密钥的实际代码路径 | `provider.api_key`（schema 不允许）→ 回退 `FA_PROVIDER_API_KEY` 环境变量 |
+| 配置体 | `provider.api_key_ref` = Console 密钥管理里的 SecretRef **名称**（仍禁止明文 `api_key`） |
+| Runtime 取值 | `POST /api/v1/runtimes/self/provider-secrets:resolve`，设备凭据（`X-Device-Credential`）鉴权；Cmd 只放行该 Runtime **生效配置里引用过**的引用名，逐次审计 `secret.resolve`（不含明文），响应 `no-store` |
+| 解析顺序 | `provider.api_key`（内部）→ 显式注入 → `api_key_ref`（密钥管理取值）→ `FA_PROVIDER_API_KEY`；引用失败会回落 env 并在结果里如实标注来源 |
+| 注入 | 解析出的值以 `Authorization: Bearer <v>` 发给上游；**无引用且无 env 时不发该头**（无密钥端点不回归） |
+| 可观测 | 测试结果带 `provider_auth = {source, api_key_ref, resolved, configured}`（**无明文**） |
 
-也就是说：**目前模型 API Key 只能通过 Runtime 的 `FA_PROVIDER_API_KEY` 环境变量注入**，
-`api_key_ref` 还只是一个占位字段。这属于 V1 缺口，请不要在文档/交付里声称"SecretRef 自动下发到模型调用"。
+实测（本机 Console+Runtime 全真实链路，端点 `192.168.112.241:8085/v1`，密钥值不回显）：
+L2 Provider / L4 Agent E2E / 生产 `/v1/execute` 均通过且 `source=api_key_ref`；
+无密钥 Mock 端点 L2 通过且 `source=none`；坏密钥 → 401 如实失败
+（证据 `docs/evidence/def_pv001_fix/probe.json`，回归 `tests/test_def_pv001_provider_secret_ref.py`）。
 
-在测试服务器上正确的做法（仍然算"不落盘明文"）：
+运维仍可继续用环境变量注入（兼容旧部署）：
 
 ```bash
-# 从文件读入环境变量启动 Runtime（不回显、不进命令行历史）
+# 环境变量方式（不落盘明文、不回显、不进命令行历史）
 export FA_PROVIDER_API_KEY="$(cat /opt/flash-agent/secrets/provider.key)"
 docker run -d ... -e FA_PROVIDER_API_KEY="$FA_PROVIDER_API_KEY" flash-agent-runtime:0.1.0
 ```
+
+边界：视觉（`provider.vision.api_key_ref`）已进入 Console 侧放行集合，但 Runtime 的视觉旁路
+调用仍复用主 Provider 密钥（`FA_VISION_API_KEY`/主密钥），本卡未改写该旁路。
 
 ---
 
@@ -362,9 +474,9 @@ docker run -d ... -e FA_PROVIDER_API_KEY="$FA_PROVIDER_API_KEY" flash-agent-runt
 | 能力 | 状态 | 依据 |
 |---|---|---|
 | MCP `stdio` / `sse` 传输 | ❌ V1 不交付 | `console/api/schemas.py`（`McpServerCreate` validator） |
-| 配置体 `api_key_ref` 自动解析 | ❌ 未接线 | `shared/protocols/config_schema.py` 有字段；`runtime/*` 只读 `provider.api_key` / env |
+| 配置体 `api_key_ref` 自动解析 | ✅ 已接线（DEF-PV001-01） | Runtime 经设备凭据 `POST /api/v1/runtimes/self/provider-secrets:resolve` 取值，生产与测试中心共用 `runtime/provider_credentials.resolve_provider_api_key`；`FA_PROVIDER_API_KEY` 仍作兼容兜底 |
 | 浏览器侧 `/api/v1/ws/events` | ❌ 不交付 | 前端降级为轮询（`src/utils/jobEvents.ts`） |
-| 真实企微长连接（生产接入） | 测试环境不接 | Channel 只做配置登记；Runtime 侧 `runtime/channels/wecom.py` 仅 Mock 场景验证 |
+| 真实企微长连接（生产接入） | 部署后实测（R2） | Runtime 已实现真实协议（`aibot_subscribe`/`ping`/`aibot_msg_callback`/`aibot_respond_msg`，见 §4.3）；测试环境只用协议级 Mock（`mocks/mock_wecom.py`），真实凭据只在部署环境注入 |
 | 企微 `corp_id` 等非白名单键 | ❌ 不支持 | 白名单校验（实测 `INVALID_CHANNEL_SETTING`） |
 
 ---
@@ -458,6 +570,7 @@ FA_STORAGE_GUARD_ENABLED=true
 FA_PROVIDER_BASE_URL=http://mock-llm:8090/v1
 FA_PROVIDER_MODEL=mock-small
 FA_PROVIDER_API_KEY=
+FA_PROVIDER_DISCOVERY_TIMEOUT_MS=5000   # CR-003 模型发现默认上游超时（毫秒，1000~600000）
 FA_RUNNER_MODE=flash
 
 # ===== Runtime =====
