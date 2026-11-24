@@ -21,6 +21,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from runtime.approvals import (
+    RISK_BUSINESS_WRITE,
     RISK_ORDER,
     RISK_PRIVILEGED,
     ToolApprovalPolicy,
@@ -749,9 +750,18 @@ def create_app(
         budget = ContextBudget.for_window(window)
         # 人类指令 t_e8b3677c 第 3 点：Profile 拼装结果随 ExecuteRequest 下发为 system 消息。
         budget = _budget_with_system_prompt(budget, payload.system_prompt)
+        # MAJOR-N2：这里开始的 ``specs`` 是**裁剪前**的全量工具定义 —— 权威风险注册表
+        # 与 pinned 工具名单都从它派生，因此预算只影响「模型可见 Schema」。
+        untrimmed_specs = list(specs)
+        pinned_tool_names = [
+            spec.name
+            for spec in builtin_specs
+            if spec.effective_risk_level == RISK_PRIVILEGED
+        ]
         fitted = fit_context(
             messages, budget=budget, system_prompt=payload.system_prompt,
             tools=[spec.to_openai() for spec in specs],
+            pinned_tool_names=pinned_tool_names,
         )
         allowed_names = {item["function"]["name"] for item in fitted.tools}
         specs = [spec for spec in specs if spec.name in allowed_names]
@@ -810,6 +820,28 @@ def create_app(
             replace(spec, risk_level=risk_by_name.get(spec.name, spec.effective_risk_level))
             for spec in specs
         ]
+        # MAJOR-N2（security）：**服务端权威风险注册表**，从裁剪前的全量工具定义 +
+        # MCP 存储 risk_level + 内置工具表构造，**不受上下文预算裁剪影响**。审批门控
+        # 只看它（``RunRequest.tool_risk_registry``）：Schema 被预算裁掉不会让
+        # privileged 工具降级免审；注册表里没有的工具由 Runner fail-closed 到 privileged。
+        tool_risk_registry: dict[str, str] = {
+            spec.name: spec.effective_risk_level for spec in untrimmed_specs
+        }
+        for name, level in risk_by_name.items():
+            levels = [
+                value for value in (tool_risk_registry.get(name), level) if value
+            ]
+            tool_risk_registry[name] = highest_risk(levels) if levels else level
+        # 功能面的如实可见性（INFO-5）：被预算裁掉的审批级工具记一条 WARN
+        # （审批门控已由注册表兜住，这里只是让「能力静默消失」可被运维发现）。
+        for dropped_name in fitted.stats.get("dropped_tool_names") or []:
+            dropped_level = tool_risk_registry.get(dropped_name)
+            if dropped_level in (RISK_PRIVILEGED, RISK_BUSINESS_WRITE):
+                logger.warning(
+                    "tool schema dropped by context budget: name=%s risk_level=%s "
+                    "(approval gating still uses authoritative risk registry)",
+                    dropped_name, dropped_level,
+                )
         builtin_executor = LocalToolExecutor(builtin_tools) if builtin_tools else None
         tool_executor = build_tool_executor(
             mcp_executor=mcp_executor,
@@ -864,6 +896,8 @@ def create_app(
             timeout_seconds=payload.timeout_seconds,
             approved_tool_calls=list(payload.approved_tool_calls),
             write_authorized=bool(payload.write_authorized or payload.dry_run),
+            # MAJOR-N2：审批门控用裁剪前的权威风险注册表（tool_specs 只决定可见 Schema）。
+            tool_risk_registry=tool_risk_registry,
         )
         return _ExecutionEnv(
             provider=provider,

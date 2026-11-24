@@ -19,6 +19,7 @@ Context Budget 构成（总窗口 16K / 32K 必须覆盖）：
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -155,14 +156,30 @@ def _truncate_message(message: dict[str, Any], max_tokens: int) -> tuple[dict[st
     return truncated, True
 
 
+def _tool_schema_name(tool: dict[str, Any]) -> str:
+    """OpenAI 工具 Schema 的工具名（``{"type": "function", "function": {...}}``）。"""
+    function = tool.get("function") if isinstance(tool, dict) else None
+    if isinstance(function, dict):
+        return str(function.get("name") or "")
+    if isinstance(tool, dict):
+        return str(tool.get("name") or "")
+    return ""
+
+
 def fit_context(
     messages: list[dict[str, Any]],
     *,
     budget: ContextBudget,
     system_prompt: str | None = None,
     tools: list[dict[str, Any]] | None = None,
+    pinned_tool_names: Iterable[str] | None = None,
 ) -> FittedContext:
-    """把消息与工具裁剪到预算内；绝不丢掉最新一条消息。"""
+    """把消息与工具裁剪到预算内；绝不丢掉最新一条消息。
+
+    ``pinned_tool_names``（MAJOR-N2）：这些工具的 Schema **不因预算被丢弃**（内置
+    privileged 工具如 ``local_exec``）。预算只决定「模型可见 Schema」，审批门控另有
+    服务端权威风险注册表兜底；pinned 只是保证技能执行这类核心能力不会静默消失。
+    """
     stats: dict[str, Any] = {
         "budget": budget.as_dict(),
         "input_messages": len(messages),
@@ -182,17 +199,29 @@ def fit_context(
             stats["system_prompt_truncated"] = True
         prepared.append({"role": "system", "content": system_prompt})
 
-    # 2) 工具 Schema：按顺序保留直到预算耗尽
+    # 2) 工具 Schema：按顺序保留直到预算耗尽（pinned 工具即使超预算也保留）
+    pinned_names = {str(name) for name in (pinned_tool_names or ()) if name}
     kept_tools: list[dict[str, Any]] = []
+    dropped_tool_names: list[str] = []
+    pinned_kept: list[str] = []
     used_tool_tokens = 0
     for tool in tools or []:
+        name = _tool_schema_name(tool)
         cost = estimate_tokens(str(tool))
-        if used_tool_tokens + cost > budget.tool_schema_tokens:
+        over_budget = used_tool_tokens + cost > budget.tool_schema_tokens
+        if over_budget and name not in pinned_names:
             stats["dropped_tools"] += 1
+            dropped_tool_names.append(name)
             continue
+        if over_budget:
+            # MAJOR-N2：privileged/核心工具固定保留，如实记录「超预算保留」。
+            pinned_kept.append(name)
+            stats["tool_schema_budget_exceeded"] = True
         kept_tools.append(tool)
         used_tool_tokens += cost
     stats["tool_schema_tokens_used"] = used_tool_tokens
+    stats["dropped_tool_names"] = dropped_tool_names
+    stats["pinned_tools_kept"] = pinned_kept
 
     # 3) 工具结果先截断
     normalized: list[dict[str, Any]] = []

@@ -12,7 +12,13 @@
    - ``business_write``：业务写，**执行前**必须人工审批；
    - ``privileged``：高危（删除/授权/资金…），同样必须人工审批，且不因审批关闭而直通。
    缺失/未知取值一律按 ``business_write`` 处理（fail-closed，绝不因为 MCP 少写一个
-   字段就变成免审批）。
+   字段就变成免审批）。**工具定义整体缺失**（``spec is None``，例如 Schema 被上下文
+   预算裁掉）一律按 ``privileged`` 处理（MAJOR-N2）。
+
+   **风险级来源 = 服务端权威注册表，不是模型可见的工具 Schema**（MAJOR-N2）：上下文
+   预算只决定「模型能看见哪些工具」，审批门控用 :func:`authoritative_risk_level` 解析的
+   权威表（内置工具表 + MCP 存储 ``risk_level``），spec 被裁掉不会把 privileged 工具
+   降级成免审批；未知工具 ``fail-closed`` 到 ``privileged``。
 2. :class:`ToolApprovalPolicy` 决定「本次执行里某个工具是否必须挂起待审批」：
    ``write_authorized=True`` 表示**这一次执行**已经拿到写授权（人已批准整单，或通道显式关闭了
    审批开关），此时不再重复挂起 ``business_write``。**例外（t_a7e0a397 / BLOCKER-1）**：
@@ -94,7 +100,13 @@ def tool_risk_level(spec: Any) -> str:
 
     Mapping（例如 Runner 里没有 spec 时的兜底 ``{"read_only": False}``）同样支持；
     缺失字段一律 fail-closed 到 ``business_write``。
+
+    ``spec is None``（工具**完全找不到定义**）→ fail-closed 到**最高风险**
+    ``privileged``：调用方要么给出权威注册表，要么按未声明的高危工具处理
+    （MAJOR-N2：上下文预算可能裁掉工具 Schema，绝不能让「看不到定义」= 「只读/业务写」）。
     """
+    if spec is None:
+        return RISK_PRIVILEGED
     if isinstance(spec, Mapping):
         return normalize_risk_level(
             spec.get("risk_level"), read_only=spec.get("read_only")
@@ -102,6 +114,36 @@ def tool_risk_level(spec: Any) -> str:
     level = getattr(spec, "risk_level", None)
     read_only = getattr(spec, "read_only", None)
     return normalize_risk_level(level, read_only=read_only if read_only is not None else False)
+
+
+def authoritative_risk_level(
+    name: Any,
+    *,
+    registry: Mapping[str, str] | None = None,
+    spec: Any | None = None,
+) -> str:
+    """**服务端权威**风险级：注册表优先，其次工具定义，缺失一律 ``privileged``。
+
+    MAJOR-N2（security）：审批门控**不得**依赖 ``RunRequest.tool_specs`` ——
+    那份列表可能被上下文预算裁剪（``runtime.context_budget.fit_context``），
+    工具 Schema 被裁掉后如果按「没有 spec = business_write」处理，写授权上下文
+    （审批通过后的重放天然 ``write_authorized=True``）里就会直通执行
+    （``local_exec`` 这类 privileged 工具免审批）。
+
+    - ``registry``：服务端构造的「工具名 → 风险级」权威表（内置工具表 + MCP 存储
+      ``risk_level``），**不受预算裁剪影响**；
+    - 注册表命中但取值非法 → ``privileged``（fail-closed，绝不因脏数据降级）；
+    - 注册表未命中 → 用工具定义（``spec``）；
+    - 两者都没有（工具未声明/未发现）→ ``privileged``（未知工具一律当高危）。
+    """
+    key = str(name or "")
+    if registry and key in registry:
+        raw = str(registry.get(key) or "").strip().lower()
+        return raw if raw in RISK_LEVELS else RISK_PRIVILEGED
+    if spec is not None:
+        return tool_risk_level(spec)
+    return RISK_PRIVILEGED
+
 
 
 def risk_requires_approval(risk_level: str) -> bool:
@@ -193,15 +235,25 @@ class ToolApprovalPolicy:
         call_id: str | None = None,
         name: Any = None,
         arguments: Any = None,
+        risk_level: str | None = None,
     ) -> str | None:
         """该工具调用是否必须在执行前挂起？返回需要审批的风险级，或 ``None``（直通）。
+
+        ``risk_level``（MAJOR-N2）：调用方给出的**权威风险级**（服务端注册表解析结果）。
+        给了就用它，``spec`` 只用来在缺失时兜底 —— 上下文预算裁剪 ``tool_specs`` 不会
+        改变审批门控。不给则退回工具定义（旧调用方），定义缺失 → ``privileged``（fail-closed）。
 
         ``privileged`` 只有在该 ``call_id`` 的**内容指纹**与 ``approved_calls`` 里记录的
         一致、且凭据**尚未被消费**时才直通（人已批准过**这一条内容**，且只批准一次）。
         ``call_id`` 命中但工具名/参数变了 → 记 WARN 并按「未批准」处理（重新挂起）；
         凭据已被重放消费 → 同样重新挂起（并记 WARN，便于审计追查复用行为）。
         """
-        level = tool_risk_level(spec)
+        if risk_level is not None:
+            text_level = str(risk_level).strip().lower()
+            # 权威取值非法 → fail-closed 最高风险（不因脏数据降级为 business_write）
+            level = text_level if text_level in RISK_LEVELS else RISK_PRIVILEGED
+        else:
+            level = tool_risk_level(spec)
         if level not in self.require_for:
             return None
         if level == RISK_PRIVILEGED and self.privileged_always:
@@ -303,6 +355,7 @@ __all__ = [
     "RISK_READ_ONLY",
     "ToolApprovalPolicy",
     "approval_digest",
+    "authoritative_risk_level",
     "describe_risk",
     "highest_risk",
     "normalize_risk_level",

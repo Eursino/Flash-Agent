@@ -200,6 +200,11 @@ class RunRequest:
     approved_tool_calls: list[dict[str, Any]] = field(default_factory=list)
     #: 本次执行是否已拿到写授权（批准后重放 / 通道关闭审批）：为 True 时不再挂起。
     write_authorized: bool = False
+    #: **服务端权威风险注册表**（工具名 → 风险级），由 Runtime 在裁剪上下文预算**之前**
+    #: 构造（内置工具表 + MCP 存储 ``risk_level`` + 调用方声明），供审批门控使用。
+    #: MAJOR-N2：``tool_specs`` 只决定模型可见 Schema（可能被预算裁掉），风险判定
+    #: 只看这份注册表；两者都没有的工具按 ``privileged`` fail-closed。
+    tool_risk_registry: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
