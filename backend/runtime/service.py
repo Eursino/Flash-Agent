@@ -20,6 +20,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from runtime.approvals import (
+    RISK_PRIVILEGED,
     ToolApprovalPolicy,
     describe_risk,
     highest_risk,
@@ -32,9 +33,17 @@ from runtime.channel_tools import build_channel_tool_payloads
 from runtime.channels.manager import ChannelManager
 from runtime.channels.runner_result import ChannelRunContext, ChannelRunResult
 from runtime.channels.wecom import is_write_task
+from runtime.local_exec import (
+    DESCRIPTION as LOCAL_EXEC_DESCRIPTION,
+    PARAMETERS as LOCAL_EXEC_PARAMETERS,
+    TOOL_NAME as LOCAL_EXEC_TOOL_NAME,
+    local_exec_enabled,
+    make_local_exec_handler,
+)
 from runtime.local_tools import (
-    registered_executor,
-    registered_tool_specs,
+    LocalTool,
+    LocalToolExecutor,
+    registered_tools,
 )
 from runtime.config_store import RuntimeStateStore, resolve_provider_identity
 from runtime.context_budget import (
@@ -337,6 +346,35 @@ def create_app(
         else None
     )
 
+    # t_a7e0a397：内置本地执行工具（privileged，每次人工审批）。
+    # 手工建 ``LocalTool`` 而不用全局注册表：同一个进程里可能有多个 app（Console 测试/
+    # 多个 Runtime 夹具），全局注册会被后建 app 的配置/工作区覆盖，导致执行到别人的
+    # 工作区 —— 这里按 app 绑定自己的 ``runtime_store``。
+    local_exec_tool = LocalTool(
+        name=LOCAL_EXEC_TOOL_NAME,
+        handler=make_local_exec_handler(
+            config_provider=runtime_store.effective_config,
+            workspace_root_provider=runtime_store.workspace_root,
+        ),
+        description=LOCAL_EXEC_DESCRIPTION,
+        parameters=LOCAL_EXEC_PARAMETERS,
+        read_only=False,
+        risk_level=RISK_PRIVILEGED,
+        enabled_for=local_exec_enabled,
+    )
+
+    def _local_tools(config: dict[str, Any] | None) -> list[LocalTool]:
+        """本 app 的内置工具（含配置开关过滤）：默认 local_exec，管理员可禁用。
+
+        同名时以全局注册表为准（扩展点/测试可以注册同名工具覆盖内置实现），
+        生产路径注册表为空，因此总是使用本 app 的 ``local_exec_tool``。
+        """
+        tools = list(registered_tools(config))
+        names = {tool.name for tool in tools}
+        if local_exec_tool.is_enabled(config) and local_exec_tool.name not in names:
+            tools.append(local_exec_tool)
+        return tools
+
     def _capabilities() -> list[str]:
         if control_client is not None:
             base = list(control_client.config.capabilities)
@@ -636,9 +674,11 @@ def create_app(
             for item in payload.tools
             if item.get("name")
         ]
-        # 内置本地工具（扩展点，当前为空）：与 MCP 工具共用同一套风险级审批闸门。
-        # 下一批的 ``local_exec``（privileged）注册后即自动进入 Schema + 审批流程。
-        builtin_specs = registered_tool_specs()
+        # 内置本地工具（t_a7e0a397）：与 MCP 工具共用同一套风险级审批闸门。
+        # ``local_exec`` 为 privileged，进入 Schema 后每次调用都会在执行前挂起审批；
+        # ``tools.local_exec=false`` 时既不下发也不执行（管理员开关）。
+        builtin_tools = _local_tools(config)
+        builtin_specs = [tool.to_spec() for tool in builtin_tools]
         if builtin_specs:
             known = {spec.name for spec in specs}
             specs = specs + [spec for spec in builtin_specs if spec.name not in known]
@@ -714,7 +754,7 @@ def create_app(
             replace(spec, risk_level=risk_by_name.get(spec.name, spec.effective_risk_level))
             for spec in specs
         ]
-        builtin_executor = registered_executor()
+        builtin_executor = LocalToolExecutor(builtin_tools) if builtin_tools else None
         tool_executor = build_tool_executor(
             mcp_executor=mcp_executor,
             extra_executors=[builtin_executor] if builtin_executor is not None else [],
@@ -738,10 +778,14 @@ def create_app(
             engine=runner_conf.get("engine") or os.environ.get("FA_RUNNER_MODE", "flash"),
             # AUD-001/003：风险级驱动审批（业务写/高危工具执行前挂起）。
             # 已获写授权（批准后重放 / 通道关闭审批）时直通。
+            # t_a7e0a397：privileged（local_exec）**不因通道关闭审批而直通** —— 只有
+            # 「人已批准的重放」（approved_calls）与 DryRun（写被 mock）才例外。
             # FR-013：Dry Run 没有真实写入可审批 —— 写工具被 mock，挂起只会挡住
             # 「计划中的调用」，让 Dry Run 失去意义。
             approval_policy=ToolApprovalPolicy(
-                write_authorized=bool(payload.write_authorized or payload.dry_run)
+                write_authorized=bool(payload.write_authorized or payload.dry_run),
+                approved_calls=bool(payload.approved_tool_calls),
+                dry_run=bool(payload.dry_run),
             ),
         )
         run_request = RunRequest(
@@ -885,7 +929,9 @@ def create_app(
         tool_payloads: list[dict[str, Any]] = []
         # 重放（已批准）时同样要下发工具 Schema：多工具任务在批准后还要继续调用工具，
         # 否则模型第二轮无工具可用 → 任务只完成第一批（WC-006 多工具任务的真实坑）。
-        tool_payloads = await build_channel_tool_payloads(config)
+        tool_payloads = await build_channel_tool_payloads(
+            config, extra_specs=[tool.to_spec() for tool in _local_tools(config)]
+        )
         if (
             not tool_payloads
             and not approved_calls

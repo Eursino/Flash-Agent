@@ -64,34 +64,42 @@ async def build_channel_tool_payloads(
     config: dict[str, Any] | None,
     *,
     timeout_seconds: float = 30.0,
+    extra_specs: "list[Any] | None" = None,
 ) -> list[dict[str, Any]]:
     """发现 MCP 工具并按配置筛选后返回可下发 Schema（失败 → 空列表，绝不抛给通道）。
 
     MCP 不可达/无配置时返回 ``[]``：通道随后按「无工具场景」处理（关键词兜底审批），
     绝不把「工具发现失败」变成「假装有工具」或「假装执行成功」。
+
+    ``extra_specs``：调用方（``runtime/service.py``）按**自己 app 的生效配置**构造的
+    内置工具 Schema（t_a7e0a397 ``local_exec``）——不使用全局注册表，避免同进程内多个
+    app/夹具互相覆盖；内置工具与 MCP 工具同样过 ``tools.allowed/denied`` 与
+    ``runner.max_visible_tools`` 筛选。
     """
     url = resolve_mcp_url()
-    if not url:
-        return []
-    client = McpHttpClient(url, timeout_seconds=min(max(timeout_seconds, 1.0), 30.0))
-    try:
-        discovered = await client.list_tools()
-    except McpError as exc:
-        logger.warning("通道工具发现失败 url=%s error=%s（按无工具场景处理）", url, exc)
-        return []
-    finally:
-        await client.aclose()
-
-    selection = channel_tool_selector(config).explain(discovered)
-    if selection.excluded:
-        logger.debug("通道工具被过滤: %s", selection.excluded)
-    payloads = [tool_payload_from_spec(spec) for spec in selection.specs]
-    # 内置本地工具（扩展点）：与 MCP 工具同源筛选/同源审批（下一批 local_exec）。
-    builtin = channel_tool_selector(config).select(registered_tool_specs())
+    payloads: list[dict[str, Any]] = []
+    if url:
+        client = McpHttpClient(url, timeout_seconds=min(max(timeout_seconds, 1.0), 30.0))
+        try:
+            discovered = await client.list_tools()
+        except McpError as exc:
+            logger.warning("通道工具发现失败 url=%s error=%s（按无工具场景处理）", url, exc)
+            discovered = []
+        finally:
+            await client.aclose()
+        selection = channel_tool_selector(config).explain(discovered)
+        if selection.excluded:
+            logger.debug("通道工具被过滤: %s", selection.excluded)
+        payloads = [tool_payload_from_spec(spec) for spec in selection.specs]
+    # 内置本地工具（扩展点）：与 MCP 工具同源筛选/同源审批（local_exec / 全局注册表）。
+    builtin_specs = [*registered_tool_specs(config), *(extra_specs or [])]
+    builtin = channel_tool_selector(config).select(builtin_specs)
     seen = {item["name"] for item in payloads}
-    payloads.extend(
-        tool_payload_from_spec(spec) for spec in builtin if spec.name not in seen
-    )
+    for spec in builtin:
+        if spec.name in seen:
+            continue
+        seen.add(spec.name)
+        payloads.append(tool_payload_from_spec(spec))
     return payloads
 
 

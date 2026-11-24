@@ -19,6 +19,7 @@ lead 预告的下一批（``t_a7e0a397``）会新增 ``local_exec``（``risk_lev
 
 from __future__ import annotations
 
+import inspect
 import json
 import time
 from collections.abc import Callable, Iterable
@@ -29,7 +30,11 @@ from runtime.approvals import normalize_risk_level
 from runtime.types import ToolCall, ToolResult, ToolSpec
 
 #: 内置工具处理器：接收工具参数，返回字符串或任意可 JSON 序列化的对象（可以是协程）。
-LocalToolHandler = Callable[[dict[str, Any]], Any]
+#: 也允许 ``(arguments, call)`` 两参形态（需要 call_id 的工具，如 local_exec）。
+LocalToolHandler = Callable[..., Any]
+
+#: 配置开关谓词：``enabled_for(config) -> bool``；缺省表示「总是可用」。
+LocalToolPredicate = Callable[[dict[str, Any] | None], bool]
 
 
 @dataclass(slots=True)
@@ -42,10 +47,31 @@ class LocalTool:
     parameters: dict[str, Any] = field(default_factory=dict)
     read_only: bool = False
     risk_level: str = ""
+    #: 配置开关（t_a7e0a397）：返回 False 表示该配置下工具不下发、执行端也拒绝。
+    enabled_for: LocalToolPredicate | None = None
 
     @property
     def effective_risk_level(self) -> str:
         return normalize_risk_level(self.risk_level, read_only=self.read_only)
+
+    def is_enabled(self, config: dict[str, Any] | None) -> bool:
+        if self.enabled_for is None:
+            return True
+        try:
+            return bool(self.enabled_for(config))
+        except Exception:  # noqa: BLE001 - 开关谓词异常按「不可用」fail-closed
+            return False
+
+    def handler_takes_call(self) -> bool:
+        try:
+            parameters = inspect.signature(self.handler).parameters.values()
+        except (TypeError, ValueError):  # pragma: no cover - 内建函数等无法签名
+            return False
+        positional = [
+            item for item in parameters
+            if item.kind in (item.POSITIONAL_ONLY, item.POSITIONAL_OR_KEYWORD)
+        ]
+        return len(positional) >= 2
 
     def to_spec(self) -> ToolSpec:
         return ToolSpec(
@@ -69,11 +95,14 @@ def register_local_tool(
     parameters: dict[str, Any] | None = None,
     read_only: bool = False,
     risk_level: str = "",
+    enabled_for: LocalToolPredicate | None = None,
 ) -> LocalTool:
     """注册一个内置工具（覆盖同名注册）。
 
     ``risk_level`` 缺省时按 ``read_only`` fail-closed 推导：只读 → ``read_only``，
     写类 → ``business_write``。``local_exec`` 这类高危工具应显式传 ``privileged``。
+    ``enabled_for`` 是配置开关谓词（t_a7e0a397）：返回 False 时该配置下工具既不下发
+    也不允许执行（例如管理员设置 ``tools.local_exec=false``）。
     """
     if not name:
         raise ValueError("内置工具必须有名称")
@@ -84,24 +113,38 @@ def register_local_tool(
         parameters=dict(parameters or {}),
         read_only=bool(read_only),
         risk_level=risk_level,
+        enabled_for=enabled_for,
     )
     _REGISTRY[name] = tool
     return tool
 
 
-def registered_tools() -> list[LocalTool]:
-    return [tool for tool in _REGISTRY.values()]
+def registered_tools(config: dict[str, Any] | None = None) -> list[LocalTool]:
+    """注册表中的内置工具；传 ``config`` 时按各工具的配置开关过滤。"""
+    if config is None:
+        return [tool for tool in _REGISTRY.values()]
+    return [tool for tool in _REGISTRY.values() if tool.is_enabled(config)]
 
 
-def registered_tool_specs() -> list[ToolSpec]:
-    """注册表中的工具 Schema（供 ``/v1/execute`` 与通道工具目录合并）。"""
-    return [tool.to_spec() for tool in _REGISTRY.values()]
+#: 配置未提供的哨兵：``registered_tool_specs()`` 不传参 = 不过滤（历史行为）。
+_UNSET: Any = object()
 
 
-def registered_write_tools() -> set[str]:
+def registered_tool_specs(config: Any = _UNSET) -> list[ToolSpec]:
+    """注册表中的工具 Schema（供 ``/v1/execute`` 与通道工具目录合并）。
+
+    ``config`` 传入生效配置时按工具开关过滤（t_a7e0a397：``tools.local_exec``）；
+    不传参（历史调用/测试）时返回全部已注册工具。
+    """
+    tools = registered_tools() if config is _UNSET else registered_tools(config)
+    return [tool.to_spec() for tool in tools]
+
+
+def registered_write_tools(config: Any = _UNSET) -> set[str]:
     """写类内置工具名（用于非幂等效果账本与「未授权写工具不下发」）。"""
+    tools = registered_tools() if config is _UNSET else registered_tools(config)
     return {
-        tool.name for tool in _REGISTRY.values() if tool.effective_risk_level != "read_only"
+        tool.name for tool in tools if tool.effective_risk_level != "read_only"
     }
 
 
@@ -125,9 +168,24 @@ class LocalToolExecutor:
                 is_error=True, error_code="TOOL_NOT_FOUND",
             )
         try:
-            value = tool.handler(dict(call.arguments or {}))
+            arguments = dict(call.arguments or {})
+            value = (
+                tool.handler(arguments, call)
+                if tool.handler_takes_call()
+                else tool.handler(arguments)
+            )
             if hasattr(value, "__await__"):
                 value = await value  # type: ignore[misc]
+            if isinstance(value, ToolResult):
+                # 处理器可以直接返回结构化结果（需要自定义 error_code 的内置工具）
+                result = value
+                if not result.call_id:
+                    result = ToolResult(
+                        call_id=call.id, name=call.name, content=result.content,
+                        is_error=result.is_error, error_code=result.error_code,
+                        elapsed_ms=result.elapsed_ms,
+                    )
+                return result
             content = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
             return ToolResult(
                 call_id=call.id, name=call.name, content=content,

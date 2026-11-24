@@ -32,7 +32,11 @@ from sqlalchemy.orm import Session
 from console.api.errors import ApiError
 from console.db.models import Profile, ProfileArtifact
 from console.services import resource_service
-from shared.protocols.config_schema import MAX_PROFILE_DOCUMENTS, PROFILE_INLINE_KINDS
+from shared.protocols.config_schema import (
+    MAX_PROFILE_DOCUMENTS,
+    MAX_PROFILE_SKILL_FILES,
+    PROFILE_INLINE_KINDS,
+)
 from shared.protocols.profile_prompt import (
     PROFILE_PROMPT_MAX_CHARS,
     ProfilePromptError,
@@ -42,6 +46,12 @@ from shared.protocols.profile_prompt import (
     document_sha256,
     is_skill_prompt_path,
     prompt_order_key,
+)
+from shared.protocols.skill_artifacts import (
+    is_allowed_skill_script,
+    is_skill_asset_path,
+    validate_skill_file_body,
+    validate_skill_file_path,
 )
 
 
@@ -76,6 +86,75 @@ def effective_published_artifacts(
         if current is None or _published_order(row) > _published_order(current):
             best[key] = row
     return [best[key] for key in sorted(best)]
+
+
+def effective_published_skill_files(
+    db: Session, profile_id: str
+) -> list[ProfileArtifact]:
+    """``path`` 维度上当前生效的**技能组成文件**（脚本等，t_a7e0a397）。
+
+    只收 ``SKILL`` 制品里 ``skills/<name>/…``（非 SKILL.md）且扩展名在白名单内的文件；
+    这些文件**不进 system_prompt**，而是随配置版本内联后由 Runtime 物化到工作区。
+    """
+    rows = resource_service.list_artifacts(
+        db, profile_id=profile_id, latest_only=False, published_only=True
+    )
+    best: dict[str, ProfileArtifact] = {}
+    for row in rows:
+        if row.kind != "SKILL" or not is_skill_asset_path(row.path):
+            continue
+        if not is_allowed_skill_script(row.path):
+            continue
+        current = best.get(row.path)
+        if current is None or _published_order(row) > _published_order(current):
+            best[row.path] = row
+    return [best[path] for path in sorted(best)]
+
+
+def _inline_skill_files(db: Session, profile: Profile) -> list[dict[str, Any]]:
+    """把已发布技能组成文件内联进 ``body.profile.skill_files``（逐条校验 + sha 核验）。"""
+    rows = effective_published_skill_files(db, profile.id)
+    if len(rows) > MAX_PROFILE_SKILL_FILES:
+        raise ApiError(
+            400,
+            "PROFILE_TOO_MANY_SKILL_FILES",
+            f"Profile 已发布技能文件 {len(rows)} 条超过上限 {MAX_PROFILE_SKILL_FILES}",
+            details={"profile_id": profile.id, "count": len(rows)},
+        )
+    items: list[dict[str, Any]] = []
+    for row in rows:
+        try:
+            path = validate_skill_file_path(row.path)
+            body_text = validate_skill_file_body(path, row.body or "")
+        except ValueError as exc:
+            raise ApiError(
+                400,
+                "PROFILE_SKILL_FILE_INVALID",
+                f"技能文件 {row.path} v{row.version} 不合法：{exc}",
+                details={"artifact_id": row.id, "path": row.path},
+            ) from exc
+        digest = document_sha256(body_text)
+        if row.sha256 and row.sha256 != digest:
+            raise ApiError(
+                409,
+                "PROFILE_SKILL_FILE_SHA_MISMATCH",
+                f"技能文件 {row.path} v{row.version} 的 sha256 与内容不符，拒绝内联"
+                "（请重新发布该制品）",
+                details={
+                    "artifact_id": row.id,
+                    "stored_sha256": row.sha256,
+                    "computed_sha256": digest,
+                },
+            )
+        items.append(
+            {
+                "path": path,
+                "version": int(row.version or 0),
+                "sha256": digest,
+                "body": body_text,
+            }
+        )
+    return items
 
 
 def _resolve_profile(db: Session, reference: dict[str, Any]) -> Profile:
@@ -185,12 +264,15 @@ def inline_profile_for_publish(
 
     documents.sort(key=prompt_order_key)
     manifest.sort(key=prompt_order_key)
+    # t_a7e0a397：技能组成文件（脚本等）——只参与落盘，不进 system_prompt。
+    skill_files = _inline_skill_files(db, profile)
     inlined: dict[str, Any] = {
         "profile_id": profile.id,
         "profile_slug": profile.slug,
         "profile_name": profile.name,
         "manifest": manifest,
         "documents": documents,
+        "skill_files": skill_files,
         "assembled_sha256": assembled_sha256({"documents": documents}),
         "prompt_chars": len(assemble_documents({"documents": documents})),
         "prompt_limit": PROFILE_PROMPT_MAX_CHARS,

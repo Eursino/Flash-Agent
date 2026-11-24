@@ -18,6 +18,9 @@ PROFILE_INLINE_KINDS = ("SOUL", "AGENTS", "SKILL")
 #: 单个 profile 内联文档条数上限（SOUL/AGENTS/各 Skill 全算上，防御异常数据）。
 MAX_PROFILE_DOCUMENTS = 128
 
+#: 单个 profile 内联的**技能组成文件**（脚本等）条数上限（t_a7e0a397）。
+MAX_PROFILE_SKILL_FILES = 64
+
 #: ``body.profile``：Profile 绑定 runtime 并真实生效于对话的**内联载体**（人类指令
 #: t_e8b3677c 第 1 点）。
 #:
@@ -67,6 +70,24 @@ _PROFILE_SCHEMA: dict[str, Any] = {
                 "required": ["kind", "path", "version", "sha256", "body"],
                 "properties": {
                     "kind": {"type": "string", "enum": list(PROFILE_INLINE_KINDS)},
+                    "path": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "version": {"type": "integer", "minimum": 1},
+                    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                    "body": {"type": "string", "maxLength": 262144},
+                },
+            },
+        },
+        # t_a7e0a397：技能组成文件（脚本等）——只参与**落盘**，不进 system_prompt。
+        # 发布期从已发布 SKILL 制品（skills/<name>/... 非 SKILL.md）内联；Runtime 配置
+        # 收敛时按 path+sha256 物化到 <workspace>/skills/<name>/ 并清理旧版本文件。
+        "skill_files": {
+            "type": "array",
+            "maxItems": MAX_PROFILE_SKILL_FILES,
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["path", "version", "sha256", "body"],
+                "properties": {
                     "path": {"type": "string", "minLength": 1, "maxLength": 200},
                     "version": {"type": "integer", "minimum": 1},
                     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
@@ -192,6 +213,10 @@ RUNTIME_CONFIG_SCHEMA: dict[str, Any] = {
                     "items": {"type": "string", "minLength": 1, "maxLength": 128},
                 },
                 "max_tools_per_request": {"type": "integer", "minimum": 0, "maximum": 32},
+                # t_a7e0a397：内置本地执行工具开关（默认启用；管理员可禁）。
+                # 启用时 local_exec 进入工具目录，且**每次调用都必须人工审批**
+                # （risk_level=privileged，不因通道关闭审批而直通）。
+                "local_exec": {"type": "boolean"},
             },
         },
         # DEF-008：已登记 Channel 必须进入生效配置，否则 Runtime 无从实例化长连接。

@@ -16,6 +16,9 @@
 2. :class:`ToolApprovalPolicy` 决定「本次执行里某个工具是否必须挂起待审批」：
    ``write_authorized=True`` 表示本次执行已经拿到写授权（人已批准，或通道显式关闭了
    审批开关），此时不再重复挂起；否则 ``business_write``/``privileged`` 一律挂起。
+   **例外（t_a7e0a397）**：``privileged``（如内置 ``local_exec``）不因「通道关闭审批」
+   而直通 —— 只有「人已批准的那批调用重放」（``approved_calls``）与 DryRun
+   （``dry_run``，写被 mock）才例外；否则关掉通道审批就能拿到免审批的本地执行能力。
 3. :func:`pending_tool_payload` 把待审批的工具调用固化成可持久化/可回执的结构，
    批准后由 Runner 按**原始 call_id 与参数**重放（结果才能回到同一段对话里）。
 
@@ -92,21 +95,40 @@ class ToolApprovalPolicy:
         *,
         write_authorized: bool = False,
         require_for: Iterable[str] = APPROVAL_REQUIRED_RISKS,
+        approved_calls: bool = False,
+        dry_run: bool = False,
+        privileged_always: bool = True,
     ) -> None:
         self.write_authorized = bool(write_authorized)
         self.require_for = frozenset(normalize_risk_level(item) for item in require_for)
+        # t_a7e0a397：``privileged``（如 local_exec）**每次都需人工审批** —— 通道管理员
+        # 关闭 ``write_approval_required`` 也不能让它直通。唯一例外：
+        #  - ``approved_calls=True``：本次执行就是「人已批准的那批调用」的重放；
+        #  - ``dry_run=True``：写工具被 mock，没有真实副作用可审批（见 FR-013）。
+        self.approved_calls = bool(approved_calls)
+        self.dry_run = bool(dry_run)
+        self.privileged_always = bool(privileged_always)
 
     def required_risk(self, spec: Any) -> str | None:
         """该工具是否必须在执行前挂起？返回需要审批的风险级，或 ``None``（直通）。"""
+        level = tool_risk_level(spec)
+        if level not in self.require_for:
+            return None
+        if level == RISK_PRIVILEGED and self.privileged_always:
+            if self.approved_calls or self.dry_run:
+                return None
+            return level
         if self.write_authorized:
             return None
-        level = tool_risk_level(spec)
-        return level if level in self.require_for else None
+        return level
 
     def describe(self) -> dict[str, Any]:
         return {
             "write_authorized": self.write_authorized,
             "require_for": sorted(self.require_for),
+            "privileged_always": self.privileged_always,
+            "approved_calls": self.approved_calls,
+            "dry_run": self.dry_run,
         }
 
 
