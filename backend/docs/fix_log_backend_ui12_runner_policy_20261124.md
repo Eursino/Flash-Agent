@@ -101,11 +101,30 @@ runner 策略**不是**新配置体系，它就是生效配置 `body["runner"]` 
 3. UI-12 之外的 runner 字段（`engine`、`max_recovery_calls`、`finalize_on_exhaustion`）
    仍走配置中心原表单，本门面不接管，也不在预设里臆造取值（§4.2 明文之外的字段一律不填）。
 
-## 8. 证据
+## 8. 真实 HTTP 冒烟（真实 uvicorn + 真实 SQLite + 真实 RBAC/CSRF）
+
+`bash /opt/data/profiles/backend_dev/cache/scratch/ui12_smoke.sh`（脚本会迁移 + bootstrap +
+起 uvicorn:18080，跑完即 kill）→ **SMOKE OK**，记录见
+`docs/evidence/ui12_runner_policy/real_uvicorn_smoke.log`，逐项：
+
+1. `GET /runner-policy` → effective = 公司默认 fast_tool 2/1/16/60，`sources.mode=global`；
+2. `PUT`（complex 6/4/12/90）→ 草稿 v1，`effective` 仍 fast_tool（草稿未下发）；
+3. `PUT`（direct + max_tool_rounds=1）→ 真实 **400 `RUNNER_POLICY_INVALID`**
+   （`MODE_CEILING_EXCEEDED` + `DIRECT_REQUIRES_ZERO_TOOL_ROUNDS` 两条 issue）；
+4. `POST /runner-policy/test` → **202**，`agent_e2e` queued，
+   `test_session_id=test:<runtime>:<run_id>`，回显策略 = 下发的候选策略，timeout 90；
+5. `POST /runner-policy/publish` → published，`affected_runtime_ids=[runtime]`，
+   `effective_runner` 立即变 complex；
+6. `GET /runtimes/{id}/config:effective` → runner 段与策略完全一致（单一事实源）；
+7. 发布后 `GET /runner-policy` → `sources.mode` 指向 `runner-policy` 模板 v1（runtime 层）；
+8. 审计表：`runner.policy.draft` / `.test` / `.publish` 各 1 条 success。
+
+## 9. 证据
 
 - `docs/evidence/ui12_runner_policy/full_pytest.log` / `full_pytest.xml`（全量测试输出与
   JUnit 计数：693 passed / 1 skipped / 220.73s）
 - `docs/evidence/ui12_runner_policy/module_pytest.log`（本模块 29 例）
 - `docs/evidence/ui12_runner_policy/related_pytest.log`（配置中心/契约同步/运行期等 101 例）
+- `docs/evidence/ui12_runner_policy/real_uvicorn_smoke.log`（真实 HTTP 冒烟，SMOKE OK）
 - `docs/contracts/openapi.json` 与项目级 `docs/contracts/openapi.json` 同 sha256
   （`83954c0cb9ffca8ca5563ba4e63c36fc2236408e4e7d6784a0002f7f8e14f60f`）
