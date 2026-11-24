@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 
+import httpx
 import pytest
 
 from node.control_client import NodeClientConfig, NodeControlClient
@@ -220,3 +221,65 @@ async def test_reconcile_action_when_unhealthy() -> None:
     progress = [e for e in ws.sent if e.type is EnvelopeType.OPERATION_PROGRESS]
     assert progress
     assert progress[-1].payload["status"] == "reconcile_required"
+
+
+# --- 错误面收敛：WSS 路径的 inspect 404 / 连接故障 ---
+def _http_404(container: str = "flash-agent-runtime") -> Exception:
+    """真实的 ``httpx.HTTPStatusError``（``raise_for_status`` 抛出，不是手搓）。"""
+    request = httpx.Request("GET", f"https://docker:2376/containers/{container}/json")
+    response = httpx.Response(404, json={"message": f"No such container: {container}"},
+                              request=request)
+    try:
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        return exc
+    raise AssertionError("404 未抛出 HTTPStatusError")
+
+
+class InspectFailingBackend(SimBackend):
+    """inspect 抛指定异常：模拟目标容器名/后端配错。"""
+
+    def __init__(self, exc: Exception) -> None:
+        super().__init__()
+        self.exc = exc
+
+    async def inspect(self, container: str) -> dict:
+        raise self.exc
+
+
+async def test_wss_inspect_404_is_rejected_not_uncertain() -> None:
+    """容器不存在 → COMMAND_REJECTED 拒绝回执（修复前会被兜底成 OPERATION_UNCERTAIN）。"""
+    backend = InspectFailingBackend(_http_404())
+    client = build_client(backend)
+    ws = FakeWS()
+    await client._handle(ws, operation_envelope())
+    await asyncio.sleep(0.2)
+
+    assert backend.calls == []  # fail-closed：没有执行任何容器动作
+    progress = [e for e in ws.sent if e.type is EnvelopeType.OPERATION_PROGRESS]
+    assert progress
+    assert progress[-1].payload["phase"] == "rejected"
+    assert progress[-1].payload["status"] == "failed"
+    assert "COMMAND_REJECTED" in progress[-1].payload["message"]
+    assert "目标容器不存在" in progress[-1].payload["message"]
+    assert client.rejections[-1]["code"] == "COMMAND_REJECTED"
+
+
+async def test_wss_inspect_transport_failure_is_backend_unavailable() -> None:
+    """连接/TLS 故障 → reconcile_required + BACKEND_UNAVAILABLE（不谎报成功）。"""
+    backend = InspectFailingBackend(
+        httpx.ConnectError(
+            "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed",
+            request=httpx.Request("GET", "https://docker:2376/containers/x/json"),
+        )
+    )
+    client = build_client(backend)
+    ws = FakeWS()
+    await client._handle(ws, operation_envelope())
+    await asyncio.sleep(0.2)
+
+    assert backend.calls == []
+    progress = [e for e in ws.sent if e.type is EnvelopeType.OPERATION_PROGRESS]
+    assert progress
+    assert progress[-1].payload["status"] == "reconcile_required"
+    assert "BACKEND_UNAVAILABLE" in progress[-1].payload["message"]

@@ -22,9 +22,9 @@ import httpx
 
 from node.backends import BackendUnavailable, resolve_backend
 from node.ownership import (
+    ensure_container_owned,
     is_runtime_allowed,
     parse_allowlist,
-    verify_container_ownership,
 )
 from node.supervisor import (
     ALLOWED_ACTIONS,
@@ -367,16 +367,16 @@ class NodeControlClient:
         progressed: list[dict[str, Any]] = []
         try:
             if self.config.verify_labels:
-                inspect = getattr(self.backend, "inspect", None)
-                if inspect is not None:
-                    detail = await inspect(self.supervisor.config.container)
-                    ownership = verify_container_ownership(
-                        detail, node_id=self.node_id or "", runtime_id=runtime_id
-                    )
-                    if not ownership.ok:
-                        raise CommandRejected(
-                            "归属校验失败: " + "; ".join(ownership.errors)
-                        )
+                # 与 HTTP 旁路共用同一套「inspect + 归属校验 + 错误面收敛」：
+                # 404（容器不存在）→ CommandRejected → 拒绝回执；
+                # 连接/TLS/其它非 2xx → BackendUnavailable → reconcile_required。
+                # 修复前这里把 httpx 异常交给下方兜底分支，被记成 OPERATION_UNCERTAIN。
+                await ensure_container_owned(
+                    self.backend,
+                    self.supervisor.config.container,
+                    node_id=self.node_id or "",
+                    runtime_id=runtime_id,
+                )
             if payload.get("reconcile"):
                 result = await self.supervisor.execute("reconcile")
             else:

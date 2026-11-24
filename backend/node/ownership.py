@@ -6,12 +6,22 @@
 - Node 只能操作自己名下的 Runtime（local allowlist），未知 runtime_id 一律拒绝；
 - 命令只允许 Supervisor 的白名单（restart/start/stop/health/reconcile），
   禁止任意 shell、Compose 文件、镜像名或参数透传。
+
+``ensure_container_owned`` 是「inspect + 归属校验 + 错误面收敛」的唯一入口：HTTP 旁路
+（``node/service.py``）与 WSS 路径（``node/control_client.py``）都调它，保证后端 404/不可达
+等故障在两条入口上给出同一套业务语义（400 ``COMMAND_REJECTED`` / 503 ``BACKEND_UNAVAILABLE``），
+而不是漏成 HTTP 500。
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
+
+import httpx
+
+from node.backends import BackendUnavailable
+from node.supervisor import CommandRejected
 
 LABEL_MANAGED = "com.flashagent.managed"
 LABEL_NODE_ID = "com.flashagent.node_id"
@@ -75,3 +85,58 @@ def is_runtime_allowed(runtime_id: str, allowed_runtime_ids: set[str] | frozense
 
 def parse_allowlist(raw: str | None) -> set[str]:
     return {item.strip() for item in (raw or "").split(",") if item.strip()}
+
+
+async def ensure_container_owned(
+    backend: Any,
+    container: str,
+    *,
+    node_id: str,
+    runtime_id: str | None = None,
+    unsupported_message: str = "容器后端不支持归属 Label 校验",
+) -> None:
+    """inspect 目标容器并校验归属 Label；**无法校验一律 fail-closed**。
+
+    HTTP 旁路（``node/service.py``）与 WSS 路径（``node/control_client.py``）共用本函数，
+    保证两条入口对后端故障给出同一套语义。错误面收敛（此前 ``httpx`` 异常会原样漏到
+    FastAPI → HTTP 500，或被 WSS 的兜底分支记成 ``OPERATION_UNCERTAIN``）：
+
+    | 后端结果 | 抛出异常 | HTTP 旁路 | WSS |
+    |---|---|---|---|
+    | 后端没有 ``inspect`` | ``CommandRejected`` | 400 ``COMMAND_REJECTED`` | 拒绝回执 |
+    | ``inspect`` 404（容器不存在 = 名字/后端配错） | ``CommandRejected`` | 400 ``COMMAND_REJECTED`` | 拒绝回执 |
+    | ``inspect`` 其它非 2xx（4xx/5xx） | ``BackendUnavailable`` | 503 ``BACKEND_UNAVAILABLE`` | ``reconcile_required`` |
+    | 连接/TLS/超时（``httpx.RequestError``） | ``BackendUnavailable`` | 503 | ``reconcile_required`` |
+    | 后端抛其它异常 | ``BackendUnavailable`` | 503 | ``reconcile_required`` |
+    | Label 缺失/不符 | ``CommandRejected`` | 400 | 拒绝回执 |
+
+    语义要点：404 是**部署方配错**（``FA_NODE_RUNTIME_CONTAINER`` 与实际容器名不一致），
+    属于干净的 4xx 业务拒绝，Console 可据此提示配置问题；只有「后端本身不可用/状态未知」
+    才用 503 或 ``reconcile_required``，避免污染告警与重试策略。
+    """
+    inspect = getattr(backend, "inspect", None)
+    if inspect is None:
+        raise CommandRejected(unsupported_message)
+    try:
+        detail = await inspect(container)
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        if status == 404:
+            raise CommandRejected(
+                f"目标容器不存在（{container}），无法校验归属，拒绝执行；"
+                "请核对 FA_NODE_RUNTIME_CONTAINER 与容器实际名称"
+            ) from exc
+        raise BackendUnavailable(
+            f"容器后端 inspect 失败（HTTP {status}），无法校验归属: {exc}"
+        ) from exc
+    except httpx.RequestError as exc:
+        raise BackendUnavailable(
+            f"容器后端不可达（{type(exc).__name__}），无法校验归属: {exc}"
+        ) from exc
+    except Exception as exc:  # 兜底：归属校验失败的未知异常同样不得漏成 500
+        raise BackendUnavailable(
+            f"归属校验时容器后端异常（{type(exc).__name__}），拒绝执行: {exc}"
+        ) from exc
+    result = verify_container_ownership(detail, node_id=node_id, runtime_id=runtime_id)
+    if not result.ok:
+        raise CommandRejected("归属校验失败: " + "; ".join(result.errors))

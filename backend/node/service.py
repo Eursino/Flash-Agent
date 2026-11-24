@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse
 
 from node.backends import BackendUnavailable, resolve_backend
 from node.control_client import NodeClientConfig, NodeControlClient
-from node.ownership import verify_container_ownership
+from node.ownership import ensure_container_owned
 from node.supervisor import ALLOWED_ACTIONS, CommandRejected, Supervisor, SupervisorConfig
 from shared.protocols.internal_auth import check_internal_token
 
@@ -53,20 +53,21 @@ async def _verify_action_ownership(supervisor: Supervisor) -> None:
     WSS 路径（``node/control_client.py``）在下发动作前校验 Docker Label；HTTP 旁路
     此前直接调 ``supervisor.execute``，等于绕过了归属校验。这里补齐，并且
     「后端不支持 inspect」时 fail-closed（不能校验就不执行）。
+
+    后端故障的错误面收敛在 ``node/ownership.py::ensure_container_owned`` 里统一处理：
+    容器不存在（inspect 404）→ ``CommandRejected`` → 400 ``COMMAND_REJECTED``；
+    连接/TLS/其它非 2xx → ``BackendUnavailable`` → 503 ``BACKEND_UNAVAILABLE``。
+    不再让 ``httpx`` 异常漏成 HTTP 500。
     """
     if not _verify_labels_enabled():
         return
-    inspect = getattr(supervisor.backend, "inspect", None)
-    if inspect is None:
-        raise CommandRejected("容器后端不支持归属 Label 校验，拒绝执行旁路动作")
-    detail = await inspect(supervisor.config.container)
-    result = verify_container_ownership(
-        detail,
+    await ensure_container_owned(
+        supervisor.backend,
+        supervisor.config.container,
         node_id=supervisor.config.node_id or "",
         runtime_id=_expected_runtime_id(),
+        unsupported_message="容器后端不支持归属 Label 校验，拒绝执行旁路动作",
     )
-    if not result.ok:
-        raise CommandRejected("归属校验失败: " + "; ".join(result.errors))
 
 
 def _control_enabled() -> bool:

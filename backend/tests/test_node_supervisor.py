@@ -277,3 +277,122 @@ def test_docker_backend_requires_tls() -> None:
         DockerApiBackend("docker:2376")
     assert DockerApiBackend("tcp://docker:2376").base_url == "https://docker:2376"
     assert DockerApiBackend("https://docker:2376/").base_url == "https://docker:2376"
+
+
+# --- 错误面收敛：inspect 404 / 连接故障不得漏成 HTTP 500 ---
+def _http_status_error(status: int, url: str) -> Exception:
+    """构造真实的 ``httpx.HTTPStatusError``（走 ``raise_for_status``，不是手搓异常）。"""
+    import httpx
+
+    request = httpx.Request("GET", url)
+    response = httpx.Response(status, json={"message": f"docker api {status}"}, request=request)
+    try:
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:  # noqa: PERF203 - 就是要这个异常
+        return exc
+    raise AssertionError(f"HTTP {status} 未抛出 HTTPStatusError")
+
+
+class InspectFailingBackend(NoopBackend):
+    """inspect 抛指定异常，用来模拟「目标容器名/后端配错」的真实故障。"""
+
+    def __init__(self, exc: Exception) -> None:
+        super().__init__()
+        self.exc = exc
+
+    async def inspect(self, container: str):  # noqa: ANN201 - 测试替身
+        raise self.exc
+
+
+def _service_with(backend, *, container: str = "flash-agent-runtime"):
+    from node.supervisor import Supervisor
+
+    import node.service as node_service
+
+    supervisor = Supervisor(
+        SupervisorConfig(node_id="node-1", container=container, health_url="http://x/health"),
+        backend,
+    )
+    return node_service.create_app(supervisor=supervisor, client=None)
+
+
+@pytest.fixture()
+def node_action_env(monkeypatch):
+    monkeypatch.setenv("FA_NODE_ACTION_TOKEN", NODE_TEST_TOKEN)
+    monkeypatch.setenv("FA_NODE_ID", "node-1")
+    monkeypatch.delenv("FA_NODE_RUNTIME_ID", raising=False)
+    monkeypatch.delenv("FA_NODE_VERIFY_LABELS", raising=False)
+    return {"X-Node-Token": NODE_TEST_TOKEN}
+
+
+def test_node_action_inspect_404_is_command_rejected_not_500(node_action_env) -> None:
+    """容器名配错（Docker inspect 404）→ 400 COMMAND_REJECTED；**不得**是 500。"""
+    from fastapi.testclient import TestClient
+
+    backend = InspectFailingBackend(
+        _http_status_error(404, "https://docker:2376/containers/flash-agent-runtime/json")
+    )
+    app = _service_with(backend)
+    # raise_server_exceptions=False：500 会以响应形式返回，否则断言 "不是 500" 无从谈起
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.post("/actions/restart", headers=node_action_env)
+
+    assert response.status_code != 500, response.text
+    assert response.status_code == 400, response.text
+    body = response.json()
+    assert body["error"]["code"] == "COMMAND_REJECTED"
+    assert "目标容器不存在" in body["error"]["message"]
+    assert "FA_NODE_RUNTIME_CONTAINER" in body["error"]["message"]
+    # fail-closed：无法校验归属就不执行任何容器动作
+    assert backend.calls == []
+
+
+def test_node_action_inspect_connect_error_is_backend_unavailable(node_action_env) -> None:
+    """连接/TLS 类故障 → 503 BACKEND_UNAVAILABLE（不是 500，也不是 400）。"""
+    import httpx
+    from fastapi.testclient import TestClient
+
+    backend = InspectFailingBackend(
+        httpx.ConnectError(
+            "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed",
+            request=httpx.Request("GET", "https://docker:2376/containers/x/json"),
+        )
+    )
+    app = _service_with(backend)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.post("/actions/restart", headers=node_action_env)
+
+    assert response.status_code == 503, response.text
+    assert response.json()["error"]["code"] == "BACKEND_UNAVAILABLE"
+    assert backend.calls == []
+
+
+async def test_docker_backend_inspect_404_maps_to_command_rejected() -> None:
+    """真实 ``DockerApiBackend.inspect``（MockTransport 返回 404）+ 归属校验入口的端到端映射。"""
+    import httpx
+
+    from node.ownership import ensure_container_owned
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"message": "No such container: flash-agent-runtime"})
+
+    http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    backend = DockerApiBackend("https://docker:2376", client=http_client)
+    with pytest.raises(CommandRejected):
+        await ensure_container_owned(backend, "flash-agent-runtime", node_id="node-1")
+    await http_client.aclose()
+
+
+async def test_docker_backend_inspect_transport_failure_maps_to_backend_unavailable() -> None:
+    import httpx
+
+    from node.ownership import ensure_container_owned
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    backend = DockerApiBackend("https://docker:2376", client=http_client)
+    with pytest.raises(BackendUnavailable):
+        await ensure_container_owned(backend, "flash-agent-runtime", node_id="node-1")
+    await http_client.aclose()
