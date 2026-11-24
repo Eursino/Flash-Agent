@@ -76,6 +76,12 @@ curl http://127.0.0.1:18000/ready
 `no-new-privileges`；Runtime 只挂载 `/data`、`/workspace`，**不挂载 docker.sock**；
 Node 通过 `FA_NODE_DOCKER_API`（Docker API over TCP）操作容器，未配置时拒绝容器动作。
 
+Docker API 需要 mTLS 时，compose 的 `node` 服务已透传 `FA_NODE_DOCKER_TLS_CA/CERT/KEY`
+并把宿主证书目录（`FA_NODE_DOCKER_TLS_DIR`，默认 `deploy/docker-tls/`）只读挂到容器内
+`/etc/docker/tls`（变量见 `deploy/.env.example`，证书生成与防火墙收敛见
+`docs/deployment/04_node_supervisor.md` §4）。材料缺失/损坏时 `GET /ready` 返回
+`status=degraded` 且容器健康检查转为 `unhealthy`，**不会静默 healthy**。
+
 ## 关键设计
 
 ### 预算与终止状态（FR-002/004/005/006）

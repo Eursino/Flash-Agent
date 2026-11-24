@@ -159,7 +159,7 @@ async def stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             "schema_version": "1.0",
             "provider": {"base_url": f"{llm.url}/v1", "model": "mock-small"},
             "runner": {
-                "engine": "flash", "mode": "flash", "max_model_calls": 3,
+                "engine": "flash", "mode": "fast_tool", "max_model_calls": 3,
                 "max_tool_rounds": 2, "max_recovery_calls": 0,
             },
         },

@@ -12,17 +12,35 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
 
-from node.backends import BackendUnavailable, resolve_backend
+from node.backends import BackendUnavailable, docker_tls_report, resolve_backend
 from node.control_client import NodeClientConfig, NodeControlClient
 from node.ownership import ensure_container_owned
 from node.supervisor import ALLOWED_ACTIONS, CommandRejected, Supervisor, SupervisorConfig
 from shared.protocols.internal_auth import check_internal_token
+
+logger = logging.getLogger(__name__)
+
+
+def _degraded_reasons(tls_report: dict) -> list[str]:
+    """把 TLS 准备状态翻译成 ``/ready`` 的降级原因（没有任何降级项时为空）。"""
+    reasons: list[str] = []
+    if not tls_report.get("degraded"):
+        return reasons
+    state = tls_report.get("state")
+    if state == "missing":
+        reasons.append("docker_tls_missing")
+    elif state == "error":
+        reasons.append("docker_tls_error")
+    else:  # pragma: no cover - 只有新增 state 才会走到
+        reasons.append(f"docker_tls_{state}")
+    return reasons
 
 
 def _action_token() -> str:
@@ -99,6 +117,17 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):  # noqa: ANN001, ANN202
+        # MINOR-2/3：启动时**异步**预检一次 TLS 材料（读盘 + 解私钥不占事件循环），
+        # 失败只记录降级状态并告警，不阻止进程启动（与"动作 fail-closed"口径一致）。
+        app.state.docker_tls = await asyncio.to_thread(
+            docker_tls_report, node_supervisor.backend
+        )
+        if app.state.docker_tls.get("degraded"):
+            logger.warning(
+                "Docker API 客户端 TLS 降级（%s）：%s；/ready 会报告 degraded，容器动作将 503",
+                app.state.docker_tls.get("state"),
+                app.state.docker_tls.get("error") or app.state.docker_tls.get("detail"),
+            )
         task = None
         if node_client is not None:
             task = asyncio.create_task(node_client.run_forever(), name="node-control")
@@ -118,6 +147,9 @@ def create_app(
     app = FastAPI(title="FlashAgent Node Supervisor", version="0.1.0", lifespan=lifespan)
     app.state.supervisor = node_supervisor
     app.state.control_client = node_client
+    # 未经过 lifespan（例如被 import 后直接读 app）时也有一个保守值：启动时会覆盖
+    app.state.docker_tls = {"state": "unknown", "enabled": False, "error": None,
+                            "degraded": False, "detail": "TLS 材料尚未预检"}
 
     @app.get("/health")
     def health() -> dict:
@@ -130,8 +162,20 @@ def create_app(
 
     @app.get("/ready")
     def ready() -> dict:
+        """就绪探针：TLS 材料不可用时返回 ``status=degraded`` + 原因（MINOR-2）。
+
+        HTTP 仍为 200 —— 降级信息只走 body，编排层/健康检查应按 ``status`` 字段判定
+        （compose 的 node healthcheck 已经这样判）。成功构造过的 SSLContext 已在
+        ``DockerApiBackend`` 里缓存，因此正常状态下这里零磁盘 I/O；失败状态会重试，
+        运维就地修好挂载/权限后无需重启即可自愈。
+        """
+        tls_report = docker_tls_report(node_supervisor.backend)
+        app.state.docker_tls = tls_report
+        reasons = _degraded_reasons(tls_report)
         return {
-            "status": "ok",
+            "status": "degraded" if reasons else "ok",
+            "degraded_reasons": reasons,
+            "docker_tls": tls_report,
             "action_whitelist": sorted(ALLOWED_ACTIONS),
             "runtime_container": node_supervisor.config.container,
             "control_enabled": node_client is not None,

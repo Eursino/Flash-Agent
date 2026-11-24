@@ -16,3 +16,7 @@ dist/
 build/
 *.egg-info/
 .DS_Store
+# Node 的 Docker API 客户端证书（mTLS）：宿主目录只放 ca.pem/client-cert.pem/client-key.pem，
+# 私钥与 CA 私钥都不许入库（compose 默认挂载 deploy/docker-tls）。
+deploy/docker-tls/*
+!deploy/docker-tls/.gitkeep

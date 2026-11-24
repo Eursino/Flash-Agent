@@ -140,6 +140,13 @@ services:
       FA_NODE_RUNTIME_ID: ${FA_RUNTIME_ID:-runtime-dev-1}
       # 通过 Docker API over TLS 操作容器；禁止 docker.sock，也禁止明文 http://
       FA_NODE_DOCKER_API: ${FA_NODE_DOCKER_API:-}
+      # Docker API 客户端证书（mTLS）：三个变量都是**容器内**路径，必须同时配置才启用。
+      # 不配时 /ready 会报 docker_tls.state=missing（degraded），容器动作 503 —— 不静默 healthy。
+      FA_NODE_DOCKER_TLS_CA: ${FA_NODE_DOCKER_TLS_CA:-}
+      FA_NODE_DOCKER_TLS_CERT: ${FA_NODE_DOCKER_TLS_CERT:-}
+      FA_NODE_DOCKER_TLS_KEY: ${FA_NODE_DOCKER_TLS_KEY:-}
+      # 可选：让容器内其它 Python TLS 客户端默认信任本 CA（Docker API 链路不依赖它）
+      SSL_CERT_FILE: ${SSL_CERT_FILE:-}
       # B-03：动作口令强制注入；Node 会据此拒绝任何无口令请求
       FA_NODE_ACTION_TOKEN: ${FA_NODE_ACTION_TOKEN:?必须设置 FA_NODE_ACTION_TOKEN（见 .env.example）}
     depends_on:
@@ -149,12 +156,19 @@ services:
     # B-03：动作口不发布到宿主（仅 console 经内网/WSS 下发）
     expose:
       - "8092"
+    # mTLS 证书目录（宿主 → 容器只读）。宿主目录（FA_NODE_DOCKER_TLS_DIR，默认 ./docker-tls）
+    # 只放 ca.pem / client-cert.pem / client-key.pem —— 绝不要把 ca-key.pem 带进来。
+    # 三个 FA_NODE_DOCKER_TLS_* 变量应指向本挂载点下的文件，例如 /etc/docker/tls/ca.pem。
+    volumes:
+      - ${FA_NODE_DOCKER_TLS_DIR:-./docker-tls}:/etc/docker/tls:ro
     tmpfs:
       - /tmp
+    # 健康检查按 /ready 的 status 判定（而不是只看 HTTP 200）：TLS 材料配了但不可用时
+    # container 会显示 unhealthy，而不是"静默 healthy、动作全 503"。
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8092/health', timeout=2).status==200 else 1)"]
+      test: ["CMD", "python", "-c", "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8092/ready', timeout=3)); raise SystemExit(0 if d.get('status')=='ok' else 1)"]
       interval: 15s
-      timeout: 3s
+      timeout: 4s
       start_period: 10s
       retries: 3
     # 无 docker.sock 挂载、无 privileged

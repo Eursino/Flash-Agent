@@ -14,12 +14,22 @@
 - 新增 `DockerTlsConfig`：读 `FA_NODE_DOCKER_TLS_CA / CERT / KEY`，构造
   `ssl.create_default_context(cafile=CA)` + `load_cert_chain(cert, key)`，以
   `httpx.AsyncClient(verify=<SSLContext>)` 传入；三个变量全空时**完全保持旧行为**。
-- 配了客户端证书时 `context.maximum_version = TLSv1_2`：Python 3.13/OpenSSL 3 与
-  Docker 26 的 TLS 1.3 客户端证书协商不兼容（`certificate_required` alert），实测
-  TLS1.2 + mTLS 返回 200、TLS1.3 必失败。
+- ~~配了客户端证书时 `context.maximum_version = TLSv1_2`~~：**该结论当时写错了，已撤销**
+  （见本卡 §6 更正）。真实原因是不带客户端证书时服务端回
+  `TLSV13_ALERT_CERTIFICATE_REQUIRED`，与 TLS1.3 协议本身无关；后续提交已去掉封顶。
 - 半套配置（只给 CERT 或只给 KEY）/ 证书不可读 → `BackendUnavailable`（渲染成
   `503 BACKEND_UNAVAILABLE`），错误信息提示容器 uid 10001 的属主问题；不静默降级。
 - `resolve_backend()` / `build_backend_from_env()` 均带上 env 配置。
+
+### 6. 事后更正（2026-11-24，t_b6f39f17 真机复测）
+
+- 「TLS1.3 + 客户端证书必失败、必须封顶 1.2」**被真机证伪**：同一台 Docker 26.1.4，
+  不封顶 → 协商 `TLSv1.3`、`/_ping` 200、`inspect` 成功；容器内 Python 3.13.18 /
+  OpenSSL 3.5.7 同样 `TLSv1.3` 200。cap 已从 `node/backends.py` 移除，指南 04 章 §4.3.1
+  改为实测口径（详见 `docs/evidence/t_b6f39f17/`）。
+- 下文 §3 的 `57 passed` 是 **main tip** 上的数字；在被审提交树 `78096e9` 上同一命令是
+  **48 passed / 9 errors**（`tests/test_control_protocol.py` 因其它卡未提交的
+  `RuntimeFilterOptionsOut` 断链，属 WIP，与本卡 diff 无关）。
 
 ## 3. 测试证据
 
@@ -82,4 +92,4 @@ $ .venv/bin/python -m pytest -o addopts="" -q tests/test_node_docker_tls.py \
 - 服务端证书必须带 `authorityKeyIdentifier`（Python 3.13 严格校验）+ SAN 含访问 IP；
 - 客户端私钥需 `chown 10001`（容器非 root），否则读不了；
 - `FA_NODE_DOCKER_TLS_CA/CERT/KEY` 与 `SSL_CERT_FILE` 的用途与挂载写法；
-- TLS 1.2 封顶的理由；镜像默认 CMD 是一次性 health，服务化必须显式给启动命令。
+- ~~TLS 1.2 封顶的理由~~ → 更正为「TLS 版本不封顶，1.2/1.3 均可」+ 真机复测矩阵；镜像默认 CMD 是一次性 health，服务化必须显式给启动命令。

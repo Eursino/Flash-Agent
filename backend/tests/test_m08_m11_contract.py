@@ -12,6 +12,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from console.db.models import RuntimeGroup, RuntimeGroupMember
+from console.services.audit_service import NO_PRIOR_VALUE, content_hash
 from shared.protocols.config_schema import default_runtime_config
 from tests.conftest import auth_headers, login
 
@@ -290,4 +291,8 @@ def test_operations_list_and_audit_dto(client: TestClient, admin_headers) -> Non
     assert event["actor_name"] == "admin"
     assert event["after_sha256"]
     assert isinstance(event["detail"], dict)
-    assert event["before_sha256"] is None
+    # SEC-005 口径（docs/security/audit_before_after.md）：创建类操作的目标此前不存在，
+    # before 用显式语义快照 ``NO_PRIOR_VALUE``（``{"exists": False}``）而非 null，
+    # 保证每条写操作审计都有 before/after 哈希可抽查。
+    assert event["before_sha256"] == content_hash(NO_PRIOR_VALUE)
+    assert event["before_sha256"] is not None

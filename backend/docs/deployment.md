@@ -22,6 +22,10 @@
 安全基线（三镜像一致）：非 root（uid/gid 10001）、`cap_drop: ALL`、
 `no-new-privileges: true`；Runtime 仅挂载 `/data`、`/workspace`，**不挂载 docker.sock**；
 Node 通过 `FA_NODE_DOCKER_API`（Docker API over TCP）操作容器，未配置时明确拒绝容器动作。
+Docker API 走 mTLS 时，compose 的 `node` 服务已透传 `FA_NODE_DOCKER_TLS_CA/CERT/KEY`
+并把宿主证书目录（`FA_NODE_DOCKER_TLS_DIR`，默认 `deploy/docker-tls`）只读挂到
+`/etc/docker/tls`；材料缺失/损坏时 `GET /ready` 返回 `status=degraded`（不再是静默 healthy）。
+完整证书生成、防火墙收敛与验收步骤见 `docs/deployment/04_node_supervisor.md` §4.2–§4.3。
 
 ---
 
@@ -120,6 +124,8 @@ docker exec flash-agent-console-1 python /app/smoke.py
 | `FA_STORAGE_GUARD_ENABLED` | 磁盘写前预检开关（默认 true） | 保持 `true` |
 | `FA_CONTROL_HEARTBEAT_INTERVAL_SECONDS` / `FA_CONTROL_OFFLINE_THRESHOLD_SECONDS` | 心跳 15s / 离线 45s | 按网络调整 |
 | `FA_NODE_DOCKER_API` | Node 的 Docker API over TCP 地址 | 必须显式配置，禁 docker.sock |
+| `FA_NODE_DOCKER_TLS_CA` / `_CERT` / `_KEY` | Docker API 客户端证书（mTLS）三件套 | Docker 26 的 `--tls` 要求客户端证书：**必须整套配置**（容器内路径，`client-key.pem` 需 uid 10001 可读）；缺失/损坏时 `/ready` 报 `degraded`、容器动作 503 |
+| `FA_NODE_DOCKER_TLS_DIR` | compose 的宿主证书目录（默认 `./docker-tls`） | 只读挂到容器内 `/etc/docker/tls`；目录里只放 ca/client 证书与 client 私钥，**不放 `ca-key.pem`** |
 | `FA_RUNNER_MODE` | `flash` / `native` | 未安装 nanobot 时自动回退并标注 |
 
 敏感值只从环境变量/密管读取；仓库中禁止出现真实密钥（`.env` 已在 `.gitignore`）。
@@ -288,7 +294,7 @@ curl -s http://127.0.0.1:18000/ready
 | `/ready` = `migrating` | 迁移未完成 | 手动执行 `scripts/migrate_and_bootstrap.py` |
 | `/ready` = `storage_full` | 磁盘空间低于阈值 | 清理空间；见 §7 |
 | Runtime 一直 `offline` | WSS 未连通 / Token 失效 | 看 Runtime 日志；重新签发 Enrollment Token |
-| Node 拒绝容器动作 | 未配置 `FA_NODE_DOCKER_API` | 配置 Docker API over TCP；禁止 docker.sock |
+| Node 拒绝容器动作 | 未配置 `FA_NODE_DOCKER_API`，或 mTLS 材料缺失/损坏 | 配置 Docker API over TCP（禁止 docker.sock）；看 `GET /ready` 的 `docker_tls.state`（`missing`=三件套没配、`error`=证书读不到/不配对/加密私钥） |
 | 升级后 Operation `reconcile_required` | 回滚后仍不健康 | 人工检查镜像/卷；按 §5.3 兜底 |
 | 登录 401/403 | Cookie/CSRF/Origin 不匹配 | 检查 `FA_ALLOWED_ORIGINS` 与 `FA_COOKIE_SECURE` |
 | `/health` 响应偶发秒级 | 长写事务（备份/导入）与只读请求争锁 | 已修复：写闸移出事件循环 + 活跃时间写非阻塞跳过；若仍出现，看 `FA_GATE_SLOW_WARN` 日志里的长事务 hint |

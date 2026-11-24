@@ -877,7 +877,7 @@ async def channel_connect(
         request, db, channel, "connect", {}, runtime_id=runtime_id, timeout_seconds=timeout,
     )
     _audit(request, db, principal, "channel.connect", "channel", channel.id,
-           before={"connected": False, "enabled": channel.enabled},
+           before={"connected": False, "channel_type": channel.channel_type},
            after={"runtime_id": target, "status": (result.get("channel") or {}).get("status")})
     return ok(request, {"ok": True, "action": "connect", "channel_name": channel.name,
                         "runtime_id": target, **result})
@@ -906,7 +906,7 @@ async def channel_test(
         runtime_id=runtime_id, timeout_seconds=float(body.get("timeout_seconds") or 15),
     )
     _audit(request, db, principal, "channel.test", "channel", channel.id,
-           before={"tested": False, "enabled": channel.enabled},
+           before={"tested": False, "channel_type": channel.channel_type},
            after={"runtime_id": target, "delivery": result.get("delivery")})
     return ok(request, {"ok": True, "action": "test", "channel_name": channel.name,
                         "runtime_id": target, **result})
@@ -940,7 +940,7 @@ async def channel_send(
         runtime_id=runtime_id, timeout_seconds=payload.timeout_seconds,
     )
     _audit(request, db, principal, "channel.send", "channel", channel.id,
-           before={"sent": False, "enabled": channel.enabled},
+           before={"sent": False, "channel_type": channel.channel_type},
            after={"runtime_id": target, "segments": result.get("segments"),
                   "chat_type": payload.chat_type})
     return ok(request, {"ok": True, "action": "send", "channel_name": channel.name,

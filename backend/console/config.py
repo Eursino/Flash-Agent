@@ -51,7 +51,10 @@ class Settings(BaseSettings):
     provider_api_key: str = ""
     # CR-003：模型发现代理的默认上游超时（毫秒，可被请求级 timeout_ms 覆盖）
     provider_discovery_timeout_ms: int = 5000
-    runner_mode: str = "flash"
+    # engine 维度（flash / native），**不是**执行 mode（``runner.mode`` ∈
+    # direct/fast_tool/complex，见 shared/protocols/config_schema.py 与 RT-001 启动校验）。
+    # 旧名 ``runner_mode`` 把「引擎」误读成「执行模式」，且当前无任何代码消费者。
+    runner_engine: str = "flash"
 
     # 管理控制通道（需求 §7.5：15s 心跳 / 45s 离线阈值，均可配置）
     control_heartbeat_interval_seconds: float = 15.0

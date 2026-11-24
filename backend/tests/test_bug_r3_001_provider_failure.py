@@ -419,12 +419,14 @@ async def test_legacy_duplicate_user_turn_is_merged_on_retry(
         store.apply_config(
             version_id="v-legacy-dup", version_no=1, sha256="0" * 64,
             body={
+                "schema_version": "1.0",
                 "provider": {
                     "base_url": f"http://127.0.0.1:{llm.port}/v1",
                     "model": "mock-small",
                     "context_window": 32768,
                 },
-                "runner": {"engine": "flash", "max_model_calls": 1, "max_tool_rounds": 0},
+                "runner": {"engine": "flash", "mode": "fast_tool",
+                           "max_model_calls": 1, "max_tool_rounds": 0},
             },
             change_class="minor",
         )

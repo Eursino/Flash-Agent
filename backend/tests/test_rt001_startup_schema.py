@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 from pathlib import Path
@@ -30,6 +31,50 @@ from runtime.startup_validation import StartupSchemaError
 from shared.protocols.config_schema import default_runtime_config
 
 INTERNAL_TOKEN = "rt001-token"
+STORE_LOGGER = "flashagent.runtime.store"
+
+
+class _LogCollector(logging.Handler):
+    """显式挂在目标 logger 上的收集器。
+
+    ``caplog`` 依赖 root handler + ``propagate`` 链：全量套件里其他用例只要把
+    ``flashagent*`` 的 ``propagate`` 关掉、把 logger ``disabled`` 掉，或全局
+    ``logging.disable(...)``，本文件的断言就会在**没有真实回归**的情况下空转
+    （实测全量跑时 ``caplog.text`` 为 ``''``）。所以这里直接把 handler 挂到
+    目标 logger 上，并在捕获期间临时修正 ``disabled``/``level``/全局闸门。
+    """
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.DEBUG)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:  # pragma: no cover - 直通
+        self.messages.append(record.getMessage())
+
+    @property
+    def text(self) -> str:
+        return "\n".join(self.messages)
+
+
+@contextlib.contextmanager
+def _captured_logs(logger_name: str = STORE_LOGGER):
+    logger = logging.getLogger(logger_name)
+    collector = _LogCollector()
+    previous_disabled = logger.disabled
+    previous_level = logger.level
+    previous_disable = logging.root.manager.disable
+    logger.addHandler(collector)
+    try:
+        logger.disabled = False
+        logger.setLevel(logging.DEBUG)
+        logging.disable(logging.NOTSET)
+        yield collector
+    finally:
+        logger.removeHandler(collector)
+        logger.disabled = previous_disabled
+        logger.setLevel(previous_level)
+        logging.disable(previous_disable)
+
 
 
 def _entry(version_id: str, body: dict, *, sha: str = "sha") -> dict:
@@ -84,26 +129,26 @@ def _broken(**mutate) -> dict:  # noqa: ANN003
     ],
 )
 def test_startup_refuses_to_serve_when_critical_fields_missing(
-    tmp_path: Path, label: str, body: dict, expected_field: str, monkeypatch, caplog
+    tmp_path: Path, label: str, body: dict, expected_field: str, monkeypatch
 ) -> None:
     monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", INTERNAL_TOKEN)
     monkeypatch.setenv("FA_LAST_GOOD_PROBE", "0")
     monkeypatch.delenv("FA_RUNTIME_ID", raising=False)
-    caplog.set_level(logging.ERROR, logger="flashagent.runtime.store")
 
     store = _store(tmp_path, body)
-    app = create_app(store=store, client=None, state_dir=str(tmp_path / "rt"),
-                     enable_channels=False)
 
-    with pytest.raises(StartupSchemaError) as excinfo:
-        with TestClient(app):
-            pytest.fail(f"{label}: 缺关键字段仍启动并进入服务状态（RT-001 未生效）")
+    with _captured_logs() as logs:
+        app = create_app(store=store, client=None, state_dir=str(tmp_path / "rt"),
+                         enable_channels=False)
+        with pytest.raises(StartupSchemaError) as excinfo:
+            with TestClient(app):
+                pytest.fail(f"{label}: 缺关键字段仍启动并进入服务状态（RT-001 未生效）")
 
     errors = excinfo.value.validation.errors
     assert any(error.startswith(expected_field) for error in errors), (label, errors)
-    # 明确错误日志（不是 traceback 也不是静默）
-    assert "STARTUP_SCHEMA_INVALID" in caplog.text
-    assert expected_field in caplog.text
+    # 明确错误日志（不是 traceback 也不是静默；显式 handler 断言真实落日志）
+    assert "STARTUP_SCHEMA_INVALID" in logs.text, logs.text
+    assert expected_field in logs.text, logs.text
     # 状态如实落盘（重启后仍能查到上次为什么没起来）
     startup = json.loads((tmp_path / "rt" / "startup.json").read_text(encoding="utf-8"))
     assert startup["ok"] is False
@@ -180,19 +225,19 @@ def test_valid_config_starts_and_reports_validation(tmp_path: Path, monkeypatch)
 # ---------------------------------------------------------------------------
 # 4) applied 坏 + last_good 好 → 回退 last_good（不再指向坏版本）
 # ---------------------------------------------------------------------------
-def test_applied_invalid_falls_back_to_last_good(tmp_path: Path, monkeypatch, caplog) -> None:
+def test_applied_invalid_falls_back_to_last_good(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", INTERNAL_TOKEN)
     monkeypatch.setenv("FA_LAST_GOOD_PROBE", "0")
     monkeypatch.delenv("FA_RUNTIME_ID", raising=False)
-    caplog.set_level(logging.WARNING, logger="flashagent.runtime.store")
 
     store = _store(tmp_path, _broken(drop=["provider"]), valid_history=True)
-    app = create_app(store=store, client=None, state_dir=str(tmp_path / "rt"),
-                     enable_channels=False)
-    with TestClient(app) as api:
-        health = api.get("/health").json()
-        ready = api.get("/ready")
-        config = api.get("/v1/config").json()
+    with _captured_logs() as logs:
+        app = create_app(store=store, client=None, state_dir=str(tmp_path / "rt"),
+                         enable_channels=False)
+        with TestClient(app) as api:
+            health = api.get("/health").json()
+            ready = api.get("/ready")
+            config = api.get("/v1/config").json()
 
     assert ready.status_code == 200, ready.text
     validation = health["startup_validation"]
@@ -209,7 +254,7 @@ def test_applied_invalid_falls_back_to_last_good(tmp_path: Path, monkeypatch, ca
     assert summary["unhealthy_version_id"] == "v-bad"
     assert summary["last_error"]["code"] == "STARTUP_SCHEMA_INVALID"
     assert summary["last_error"]["fallback_version_id"] == "v-good"
-    assert "STARTUP_CONFIG_FALLBACK" in caplog.text
+    assert "STARTUP_CONFIG_FALLBACK" in logs.text, logs.text
 
 
 # ---------------------------------------------------------------------------

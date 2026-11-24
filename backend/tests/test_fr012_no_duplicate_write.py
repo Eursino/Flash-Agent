@@ -187,7 +187,7 @@ def _bootstrap_config(state_dir: Path, llm_base_url: str) -> None:
             "schema_version": "1.0",
             "provider": {"base_url": llm_base_url, "model": "mock-small"},
             "runner": {
-                "engine": "flash", "mode": "flash", "max_model_calls": 2,
+                "engine": "flash", "mode": "fast_tool", "max_model_calls": 2,
                 "max_tool_rounds": 1, "max_recovery_calls": 0,
             },
         },

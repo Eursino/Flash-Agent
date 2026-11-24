@@ -66,24 +66,44 @@ TLS_CA_ENV = "FA_NODE_DOCKER_TLS_CA"
 TLS_CERT_ENV = "FA_NODE_DOCKER_TLS_CERT"
 TLS_KEY_ENV = "FA_NODE_DOCKER_TLS_KEY"
 
+# /ready 暴露的 TLS 准备状态（见 ``docker_tls_report``）
+TLS_STATE_OK = "ok"
+TLS_STATE_MISSING = "missing"
+TLS_STATE_ERROR = "error"
+TLS_STATE_NOT_CONFIGURED = "not_configured"
+
 
 def _env_path(name: str) -> str | None:
     raw = (os.environ.get(name) or "").strip()
     return raw or None
 
 
+def _reject_key_password() -> str:
+    """加密私钥的显式拒绝（MINOR-3）。
+
+    ``ssl.SSLContext.load_cert_chain`` 对加密私钥会退回**交互式** ``Enter PEM pass
+    phrase:`` 提示；Node 是非交互服务，提示要么挂住事件循环、要么以莫名的
+    ``OSError(EINVAL)`` 收敛。这里显式抛错，把"私钥有口令"变成一个可读的配置错误。
+    """
+    raise BackendUnavailable(
+        f"{TLS_KEY_ENV} 是加密私钥（需要 OpenSSL 口令）：Node 非交互运行，拒绝口令提示。"
+        "请用 `openssl genrsa -out client-key.pem 4096` 生成无口令私钥（部署指南 04 章 §4.2.3）"
+    )
+
+
 @dataclass(frozen=True)
 class DockerTlsConfig:
     """Docker API 客户端证书配置（全空 = 不启用客户端 TLS 参数，保持旧行为）。
 
-    实现要点（实测坑，见部署指南 04 章）：
+    实现要点（踩过的坑见部署指南 04 章）：
 
     - 用 ``ssl.create_default_context(cafile=CA)`` 建上下文再由 httpx ``verify=ctx``，
       这样 CA 校验与客户端证书加载走同一份 SSLContext；
-    - 配了客户端证书时把 ``maximum_version`` 封顶 ``TLSv1_2``：Docker 26（Go 1.21）
-      与 Python 3.13/OpenSSL 3 的 TLS 1.3 客户端证书协商不兼容，握手报
-      ``certificate_required`` alert；
-    - 证书/私钥读取失败一律 ``BackendUnavailable``（fail-closed），不静默降级成无证书连接。
+    - **不封顶 TLS 版本**：2026-11-24 在测试服务器（Docker 26.1.4）复测，TLS1.3 + 客户端
+      证书协商成功（``negotiated=TLSv1.3``、``/_ping`` 200，Node 容器内 Python 3.13 /
+      OpenSSL 3.5.7 亦同）。早前"TLS1.3 必失败"的真实原因是握手**没带客户端证书**
+      （``TLSV13_ALERT_CERTIFICATE_REQUIRED``），不是协议不兼容，因此不再封顶；
+    - 证书/私钥读取失败、加密私钥一律 ``BackendUnavailable``（fail-closed），不静默降级成无证书连接。
     """
 
     ca: str | None = None
@@ -117,9 +137,8 @@ class DockerTlsConfig:
                 else ssl.create_default_context()
             )
             if self.cert and self.key:
-                context.load_cert_chain(self.cert, self.key)
-                # Docker 26 + Python 3.13：TLS 1.3 客户端证书协商失败，必须封顶 1.2
-                context.maximum_version = ssl.TLSVersion.TLSv1_2
+                # password 回调只在私钥**有口令**时被调用：显式拒绝，不进入交互式提示
+                context.load_cert_chain(self.cert, self.key, password=_reject_key_password)
         except ssl.SSLError as exc:
             raise BackendUnavailable(f"Docker API 客户端 TLS 配置非法：{exc}") from exc
         except OSError as exc:
@@ -135,7 +154,34 @@ __all__ = [
     "UnavailableBackend", "IMAGE_PATTERN", "ImageRejected", "validate_image",
     "resolve_backend", "build_backend_from_env", "normalize_docker_api_url",
     "DockerTlsConfig", "TLS_CA_ENV", "TLS_CERT_ENV", "TLS_KEY_ENV",
+    "TLS_STATE_OK", "TLS_STATE_MISSING", "TLS_STATE_ERROR", "TLS_STATE_NOT_CONFIGURED",
+    "docker_tls_report",
 ]
+
+
+def docker_tls_report(backend: Any) -> dict[str, Any]:
+    """Docker API 客户端 TLS 的**准备状态**（``/ready`` 用，永不抛异常）。
+
+    MINOR-2：TLS 材料错误不再只在首个容器动作暴露 —— 启动时与 ``/ready`` 都显式报告。
+    ``state`` 取值：
+
+    - ``ok``：三件套可用、``SSLContext`` 构造成功（并已缓存，后续请求不再读盘）；
+    - ``missing``：配了 ``FA_NODE_DOCKER_API`` 但三个 TLS 变量全空 —— Docker 26 的
+      ``--tls`` 要求客户端证书，容器动作预计 503（配置缺失，不是静默降级）；
+    - ``error``：三件套配了但材料不可用（缺文件/半套/加密私钥/证书与私钥不匹配…），
+      动作 fail-closed 503；
+    - ``not_configured``：连 Docker API 都没配（开发态 ``UnavailableBackend``），不涉及 TLS。
+    """
+    probe = getattr(backend, "tls_report", None)
+    if probe is None:
+        return {
+            "state": TLS_STATE_NOT_CONFIGURED,
+            "enabled": False,
+            "error": None,
+            "degraded": False,
+            "detail": "未配置容器执行后端（FA_NODE_DOCKER_API），容器动作会 503",
+        }
+    return probe()
 
 
 class DockerApiBackend:
@@ -149,10 +195,59 @@ class DockerApiBackend:
         self._owns_client = client is None
         self.timeout_seconds = timeout_seconds
         self.tls = tls or DockerTlsConfig()
+        # MINOR-2/3：SSLContext 只构造一次（成功的上下文缓存复用，避免每请求同步读盘/解私钥）
+        self._context: ssl.SSLContext | None = None
+        self._context_ready = False
+
+    def build_context_once(self) -> ssl.SSLContext | None:
+        """构造并缓存客户端 SSLContext（幂等）。
+
+        - 成功（含"未配置 TLS → ``None``"）后不再读盘，后续请求零 I/O；
+        - 失败不缓存（只有成功的上下文才缓存），下次调用会重试：运维就地修好
+          挂载/权限后 ``/ready`` 与容器动作能自愈，不必重启进程。
+        """
+        if self._context_ready:
+            return self._context
+        context = self.tls.build_context()
+        self._context = context
+        self._context_ready = True
+        return context
+
+    def tls_report(self) -> dict[str, Any]:
+        """TLS 准备状态（供 ``docker_tls_report`` / ``/ready`` 使用，永不抛异常）。"""
+        if not self.tls.enabled:
+            return {
+                "state": TLS_STATE_MISSING,
+                "enabled": False,
+                "error": None,
+                "degraded": True,
+                "detail": (
+                    f"已配置 FA_NODE_DOCKER_API={self.base_url} 但未配置 "
+                    f"{TLS_CA_ENV}/{TLS_CERT_ENV}/{TLS_KEY_ENV}：Docker 26 的 --tls 要求"
+                    "客户端证书，容器动作会 503（见部署指南 04 章 §4.3）"
+                ),
+            }
+        try:
+            self.build_context_once()
+        except BackendUnavailable as exc:
+            return {
+                "state": TLS_STATE_ERROR,
+                "enabled": True,
+                "error": str(exc),
+                "degraded": True,
+                "detail": "Docker API 客户端 TLS 材料不可用（fail-closed，容器动作会 503）",
+            }
+        return {
+            "state": TLS_STATE_OK,
+            "enabled": True,
+            "error": None,
+            "degraded": False,
+            "detail": "客户端 TLS 材料已加载（CA + 客户端证书/私钥）",
+        }
 
     def _http(self) -> httpx.AsyncClient:
         if self._client is None:
-            context = self.tls.build_context()
+            context = self.build_context_once()
             kwargs: dict[str, Any] = {"timeout": self.timeout_seconds}
             if context is not None:
                 # httpx 0.28 支持 verify=<SSLContext>：CA 校验 + 客户端证书都由它承载

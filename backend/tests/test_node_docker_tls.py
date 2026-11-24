@@ -3,28 +3,28 @@
 覆盖：
 - 未配置三件套时行为不变（不传 ``verify``，沿用 httpx 默认）；
 - CA → ``httpx verify=<SSLContext>``；证书+私钥 → 同一个上下文里 ``load_cert_chain``；
-- 配了客户端证书时 ``maximum_version`` 封顶 TLSv1_2（Docker 26 + Python 3.13 的 TLS 1.3
-  客户端证书协商不兼容，实测 ``certificate_required`` alert）；
-- 半套配置 / 证书不可读 → ``BackendUnavailable``（fail-closed，不静默降级）；
+- **不封顶 TLS 版本**（2026-11-24 真机复测：TLS1.3 + 客户端证书可用；本地真实握手断言
+  实际协商版本是 ``TLSv1.3``，而不是只断言属性）；
+- 半套配置 / 证书不可读 / 加密私钥 → ``BackendUnavailable``（fail-closed，不静默降级，
+  也不进入交互式口令提示）；
+- SSLContext 缓存：成功构造后不再读盘；
+- ``tls_report`` 的四态（``ok|missing|error|not_configured``，MINOR-2）；
 - **真实 mTLS 握手**：本地起一个要求客户端证书的 TLS echo server，``inspect`` 走完整
-  httpx → SSLContext → TLS1.2 + 客户端证书 → 200 链路；不带客户端证书必须连不上。
+  httpx → SSLContext → TLS1.3 + 客户端证书 → 200 链路；不带客户端证书、或客户端信任
+  另一套 CA（服务端证书由别的 CA 签发）都必须连不上。
+
+证书材料由 ``tests/docker_tls_certs.py`` 生成（与部署闭环用例共用）。
 """
 
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import json
 import ssl
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
 import pytest
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID, ObjectIdentifier
 
 from node.backends import (
     TLS_CA_ENV,
@@ -33,9 +33,12 @@ from node.backends import (
     BackendUnavailable,
     DockerApiBackend,
     DockerTlsConfig,
+    UnavailableBackend,
     build_backend_from_env,
+    docker_tls_report,
     resolve_backend,
 )
+from tests.docker_tls_certs import client_and_server_material, foreign_material
 
 TLS_ENVS = (TLS_CA_ENV, TLS_CERT_ENV, TLS_KEY_ENV)
 
@@ -47,143 +50,18 @@ def _clean_tls_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
-# --- 证书夹具（纯 cryptography 生成，不依赖 openssl CLI）-------------------------
-
-
-def _name(common_name: str) -> x509.Name:
-    return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
-
-
-def _write_pem(path: Path, data: bytes) -> str:
-    path.write_bytes(data)
-    return str(path)
-
-
-def _write_key(path: Path, key) -> str:
-    return _write_pem(
-        path,
-        key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        ),
-    )
-
-
-def _write_cert(path: Path, cert: x509.Certificate) -> str:
-    return _write_pem(path, cert.public_bytes(serialization.Encoding.PEM))
-
-
-def _key_usage(*, ca: bool = False) -> x509.KeyUsage:
-    return x509.KeyUsage(
-        digital_signature=True,
-        content_commitment=False,
-        key_encipherment=not ca,
-        data_encipherment=False,
-        key_agreement=False,
-        key_cert_sign=ca,
-        crl_sign=ca,
-        encipher_only=False,
-        decipher_only=False,
-    )
-
-
-def _make_cert(
-    *,
-    common_name: str,
-    public_key,
-    issuer_cert: x509.Certificate,
-    issuer_key,
-    san: list[x509.GeneralName] | None = None,
-    eku: ObjectIdentifier | None = None,
-    is_ca: bool = False,
-) -> x509.Certificate:
-    now = datetime.now(timezone.utc)
-    builder = (
-        x509.CertificateBuilder()
-        .subject_name(_name(common_name))
-        .issuer_name(issuer_cert.subject)
-        .public_key(public_key)
-        .serial_number(x509.random_serial_number())
-        .not_valid_before(now - timedelta(days=1))
-        .not_valid_after(now + timedelta(days=30))
-        # CA 的 basicConstraints 必须 critical（OpenSSL 3 / Python 3.13 严格校验）
-        .add_extension(x509.BasicConstraints(ca=is_ca, path_length=None), critical=True)
-        .add_extension(_key_usage(ca=is_ca), critical=True)
-        .add_extension(
-            x509.SubjectKeyIdentifier.from_public_key(public_key), critical=False
-        )
-        # 服务端/客户端证书带 AKI：Python 3.13 链校验要求
-        .add_extension(
-            x509.AuthorityKeyIdentifier.from_issuer_public_key(issuer_key.public_key()),
-            critical=False,
-        )
-    )
-    if san:
-        builder = builder.add_extension(x509.SubjectAlternativeName(san), critical=False)
-    if eku is not None:
-        builder = builder.add_extension(x509.ExtendedKeyUsage([eku]), critical=False)
-    return builder.sign(issuer_key, hashes.SHA256())
-
-
-def _make_ca() -> tuple[object, x509.Certificate]:
-    """自签 CA：``basicConstraints`` + ``keyUsage(keyCertSign)`` 都必须 critical。
-
-    OpenSSL 3（Python 3.13）校验很严：CA 不带 keyUsage 扩展时客户端直接报
-    ``CA cert does not include key usage extension``。
-    """
-    ca_key = ec.generate_private_key(ec.SECP256R1())
-    now = datetime.now(timezone.utc)
-    subject = _name("fa-docker-test-ca")
-    ca_cert = (
-        x509.CertificateBuilder()
-        .subject_name(subject)
-        .issuer_name(subject)
-        .public_key(ca_key.public_key())
-        .serial_number(x509.random_serial_number())
-        .not_valid_before(now - timedelta(days=1))
-        .not_valid_after(now + timedelta(days=30))
-        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
-        .add_extension(_key_usage(ca=True), critical=True)
-        .add_extension(
-            x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()), critical=False
-        )
-        .sign(ca_key, hashes.SHA256())
-    )
-    return ca_key, ca_cert
+# --- 证书夹具（生成器在 tests/docker_tls_certs.py，供两个 TLS 用例文件共用）-------
 
 
 @pytest.fixture(scope="module")
 def tls_material(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
-    base = tmp_path_factory.mktemp("docker-tls")
-    ca_key, ca_cert = _make_ca()
-    client_key = ec.generate_private_key(ec.SECP256R1())
-    client_cert = _make_cert(
-        common_name="fa-node-client",
-        public_key=client_key.public_key(),
-        issuer_cert=ca_cert,
-        issuer_key=ca_key,
-        eku=ExtendedKeyUsageOID.CLIENT_AUTH,
-    )
-    server_key = ec.generate_private_key(ec.SECP256R1())
-    server_cert = _make_cert(
-        common_name="127.0.0.1",
-        public_key=server_key.public_key(),
-        issuer_cert=ca_cert,
-        issuer_key=ca_key,
-        san=[
-            x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
-            x509.DNSName("localhost"),
-        ],
-        eku=ExtendedKeyUsageOID.SERVER_AUTH,
-    )
-    return {
-        "ca": _write_cert(base / "ca.pem", ca_cert),
-        "client_cert": _write_cert(base / "client-cert.pem", client_cert),
-        "client_key": _write_key(base / "client-key.pem", client_key),
-        "server_cert": _write_cert(base / "server-cert.pem", server_cert),
-        "server_key": _write_key(base / "server-key.pem", server_key),
-    }
+    return client_and_server_material(tmp_path_factory.mktemp("docker-tls"))
+
+
+@pytest.fixture(scope="module")
+def foreign_ca(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
+    """另一套完全独立的 CA（用于「客户端信任的 CA 不是服务端证书签发者」负向用例）。"""
+    return foreign_material(tmp_path_factory.mktemp("docker-tls-foreign"))
 
 
 # --- 配置解析 / SSLContext 构造 ------------------------------------------------
@@ -217,13 +95,13 @@ def test_ca_only_verifies_server_and_keeps_default_tls_versions(
     assert isinstance(context, ssl.SSLContext)
     assert context.verify_mode == ssl.CERT_REQUIRED
     assert context.check_hostname is True
-    # 只校验服务端时不封顶 TLS 版本（保持协议能力，客户端证书才是 Docker 26 的坑）
     assert context.maximum_version == ssl.TLSVersion.MAXIMUM_SUPPORTED
 
 
-def test_client_cert_loaded_into_context_and_tls_capped_to_1_2(
+def test_client_cert_loaded_and_tls_version_not_capped(
     monkeypatch: pytest.MonkeyPatch, tls_material: dict[str, str]
 ) -> None:
+    """MINOR-1：不再封顶 TLS1.2 —— 真机实测 TLS1.3 + 客户端证书可用。"""
     monkeypatch.setenv(TLS_CA_ENV, tls_material["ca"])
     monkeypatch.setenv(TLS_CERT_ENV, tls_material["client_cert"])
     monkeypatch.setenv(TLS_KEY_ENV, tls_material["client_key"])
@@ -235,7 +113,8 @@ def test_client_cert_loaded_into_context_and_tls_capped_to_1_2(
     assert context.verify_mode == ssl.CERT_REQUIRED
     # 断言客户端证书真的装进了同一个上下文（load_cert_chain 成功即可用）
     assert context.get_ca_certs()
-    assert context.maximum_version == ssl.TLSVersion.TLSv1_2
+    assert context.maximum_version == ssl.TLSVersion.MAXIMUM_SUPPORTED
+    assert context.minimum_version != ssl.TLSVersion.TLSv1_3  # 不强制 1.3，兼容旧服务端
 
 
 def test_backend_wires_ssl_context_into_httpx_verify(
@@ -258,8 +137,36 @@ def test_backend_wires_ssl_context_into_httpx_verify(
 
     verify = captured["verify"]
     assert isinstance(verify, ssl.SSLContext)
-    assert verify.maximum_version == ssl.TLSVersion.TLSv1_2
+    assert verify.maximum_version == ssl.TLSVersion.MAXIMUM_SUPPORTED
     assert captured["timeout"] == 30.0
+
+
+def test_ssl_context_is_built_once_and_cached(
+    monkeypatch: pytest.MonkeyPatch, tls_material: dict[str, str]
+) -> None:
+    """MINOR-3：证书加载不能每次请求都做（同步读盘 + 解私钥会拖慢事件循环）。"""
+    calls = {"n": 0}
+    original = DockerTlsConfig.build_context
+
+    def counting(self):  # noqa: ANN001
+        calls["n"] += 1
+        return original(self)
+
+    monkeypatch.setattr(DockerTlsConfig, "build_context", counting)
+    backend = DockerApiBackend(
+        "tcp://192.168.112.55:2376",
+        tls=DockerTlsConfig(
+            ca=tls_material["ca"],
+            cert=tls_material["client_cert"],
+            key=tls_material["client_key"],
+        ),
+    )
+    first = backend.build_context_once()
+    second = backend.build_context_once()
+    backend._http()  # noqa: SLF001
+    backend._http()  # noqa: SLF001
+    assert calls["n"] == 1
+    assert first is second
 
 
 def test_cert_without_key_is_fail_closed(
@@ -281,6 +188,26 @@ def test_unreadable_ca_is_fail_closed_and_mentions_ownership(tmp_path: Path) -> 
     assert "10001" in message
 
 
+def test_encrypted_private_key_is_rejected_without_prompt(
+    tls_material: dict[str, str],
+) -> None:
+    """MINOR-3：加密私钥必须显式报错，不能退回 ``Enter PEM pass phrase:`` 交互提示。
+
+    用例在任何情况下都会返回（不读 stdin）；若实现退回交互提示，这里会挂住/拿到
+    ``OSError(EINVAL)``，断言就失败。
+    """
+    config = DockerTlsConfig(
+        ca=tls_material["ca"],
+        cert=tls_material["client_cert"],
+        key=tls_material["client_key_encrypted"],
+    )
+    with pytest.raises(BackendUnavailable) as excinfo:
+        config.build_context()
+    message = str(excinfo.value)
+    assert "加密私钥" in message
+    assert TLS_KEY_ENV in message
+
+
 def test_resolve_backend_carries_env_tls_config(
     monkeypatch: pytest.MonkeyPatch, tls_material: dict[str, str]
 ) -> None:
@@ -297,7 +224,44 @@ def test_resolve_backend_carries_env_tls_config(
         assert backend.tls.key == tls_material["client_key"]
 
 
-# --- 真实 mTLS 握手（不是 mock：TLS1.2 + 客户端证书的完整链路）-------------------
+# --- tls_report（MINOR-2：/ready 可见的准备状态）--------------------------------
+
+
+def test_tls_report_states(tls_material: dict[str, str], tmp_path: Path) -> None:
+    api = "tcp://192.168.112.55:2376"
+    # 1) 完全没配 Docker API：不涉及 TLS
+    assert docker_tls_report(UnavailableBackend())["state"] == "not_configured"
+    # 2) 配了 API 但三件套全空 → missing（degraded）
+    no_tls = docker_tls_report(DockerApiBackend(api))
+    assert no_tls["state"] == "missing"
+    assert no_tls["degraded"] is True
+    # 3) 三件套可用 → ok
+    ok_backend = DockerApiBackend(
+        api,
+        tls=DockerTlsConfig(
+            ca=tls_material["ca"],
+            cert=tls_material["client_cert"],
+            key=tls_material["client_key"],
+        ),
+    )
+    ok_report = docker_tls_report(ok_backend)
+    assert ok_report["state"] == "ok" and ok_report["degraded"] is False
+    # 4) 材料坏掉（CA 路径不存在）→ error（degraded，带原因）
+    bad = docker_tls_report(
+        DockerApiBackend(
+            api,
+            tls=DockerTlsConfig(
+                ca=str(tmp_path / "nope.pem"),
+                cert=tls_material["client_cert"],
+                key=tls_material["client_key"],
+            ),
+        )
+    )
+    assert bad["state"] == "error" and bad["degraded"] is True
+    assert "TLS 证书读取失败" in bad["error"]
+
+
+# --- 真实 mTLS 握手（不是 mock：TLS1.3 + 客户端证书的完整链路）-------------------
 
 
 def _server_context(material: dict[str, str]) -> ssl.SSLContext:
@@ -309,7 +273,14 @@ def _server_context(material: dict[str, str]) -> ssl.SSLContext:
 
 
 async def _start_echo_server(material: dict[str, str], payload: dict[str, object]):
+    observed: dict[str, str] = {}
+
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        ssl_object = writer.get_extra_info("ssl_object")
+        if ssl_object is not None:
+            observed["version"] = ssl_object.version()
+            cipher = ssl_object.cipher()
+            observed["cipher"] = cipher[0] if cipher else ""
         await reader.readuntil(b"\r\n\r\n")
         body = json.dumps(payload).encode()
         writer.write(
@@ -323,13 +294,19 @@ async def _start_echo_server(material: dict[str, str], payload: dict[str, object
 
     server = await asyncio.start_server(handle, "127.0.0.1", 0, ssl=_server_context(material))
     port = server.sockets[0].getsockname()[1]
-    return server, port
+    return server, port, observed
 
 
-async def test_inspect_over_real_mtls_handshake(tls_material: dict[str, str]) -> None:
-    """完整链路：httpx → verify=SSLContext(TLS1.2) + 客户端证书 → 服务端 200 → 解析 JSON。"""
+async def test_inspect_over_real_mtls_handshake_with_tls13(
+    tls_material: dict[str, str],
+) -> None:
+    """完整链路：httpx → verify=SSLContext + 客户端证书 → 服务端 200，且实际协商 TLS1.3。
+
+    MINOR-1/MINOR-6：断言的是**服务端观测到的实际协商版本**，而不是 ``context.maximum_version``
+    属性 —— 若将来有人重新加回封顶，这条用例会失败。
+    """
     payload = {"Name": "/fa-runtime-1", "State": {"Status": "running"}}
-    server, port = await _start_echo_server(tls_material, payload)
+    server, port, observed = await _start_echo_server(tls_material, payload)
     async with server:
         backend = DockerApiBackend(
             f"https://127.0.0.1:{port}",
@@ -344,11 +321,12 @@ async def test_inspect_over_real_mtls_handshake(tls_material: dict[str, str]) ->
         finally:
             await backend.aclose()
     assert detail == payload
+    assert observed["version"] == "TLSv1.3", observed
 
 
 async def test_handshake_without_client_cert_is_rejected(tls_material: dict[str, str]) -> None:
     """反证：只有 CA、没有客户端证书时握手被拒 —— 证明上面的成功来自客户端证书。"""
-    server, port = await _start_echo_server(tls_material, {"Name": "/x"})
+    server, port, _ = await _start_echo_server(tls_material, {"Name": "/x"})
     async with server:
         backend = DockerApiBackend(
             f"https://127.0.0.1:{port}",
@@ -356,6 +334,30 @@ async def test_handshake_without_client_cert_is_rejected(tls_material: dict[str,
         )
         try:
             with pytest.raises((httpx.ConnectError, httpx.ReadError, httpx.RemoteProtocolError)):
+                await backend.inspect("fa-runtime-1")
+        finally:
+            await backend.aclose()
+
+
+async def test_handshake_with_foreign_ca_is_rejected(
+    tls_material: dict[str, str], foreign_ca: dict[str, str]
+) -> None:
+    """MINOR-6：服务端证书由**别的 CA** 签发时必须校验失败（证明 verify=<ctx> 真的生效）。
+
+    客户端信任 ``ca.pem``，服务端用 ``foreign_ca`` 的证书 → ``CERTIFICATE_VERIFY_FAILED``。
+    """
+    server, port, _ = await _start_echo_server(foreign_ca, {"Name": "/x"})
+    async with server:
+        backend = DockerApiBackend(
+            f"https://127.0.0.1:{port}",
+            tls=DockerTlsConfig(
+                ca=tls_material["ca"],
+                cert=tls_material["client_cert"],
+                key=tls_material["client_key"],
+            ),
+        )
+        try:
+            with pytest.raises(httpx.ConnectError):
                 await backend.inspect("fa-runtime-1")
         finally:
             await backend.aclose()
