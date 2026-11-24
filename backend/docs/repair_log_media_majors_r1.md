@@ -135,15 +135,40 @@
 
 | 运行 | 结果 |
 |---|---|
-| 本卡 4 个媒体文件定向 | **69 passed**（media_ssrf 28 / media_budget 12 / wecom_media_inbound 15 / vision_secret_ref 10） |
-| 相关集（config_center / context_budget / control_protocol / secrets_api / def016 / wecom_channel / wecom_protocol / wecom_runtime_wiring / def014 / profile_injection / mocks） | 143 passed + 1 failed（`test_console_channel_commands_dispatch_to_runtime`，**干净 main `21bf326` 同样失败**：`AttributeError: 'Channel' object has no attribute 'enabled'` @ `console/api/routes/resources.py:943`，主仓该文件存在他卡未提交改动） |
-| 全量（第一次，修复测试污染前） | 940 passed / 1 skipped / **16 failed** |
-| 其中 11 条 | 在**干净 main `21bf326`** 的隔离 worktree 上同样失败（runner.mode `'flash'` 已不在枚举 `['direct','fast_tool','complex']` 等），属并行卡在途改动，**非本卡** |
-| 其中 5 条（rt001 caplog） | 本卡新增的 Console 用例建 app/跑迁移会把已存在的 Runtime logger 置 disabled → 污染 `caplog`。已在 `test_vision_secret_ref.py` 加 autouse fixture 保存/恢复 logger 状态；复跑 `vision_secret_ref + rt001` → 23 passed |
-| 全量（定稿） | 见 `docs/evidence/media_majors_r1/full_suite.log` / `.xml` |
+| 本卡 4 个媒体文件定向 | **69 passed**（media_ssrf 28 / media_budget 12 / wecom_media_inbound 15 / vision_secret_ref 10，日志 `targeted_media_suites.log`） |
+| 相关集（config_center / context_budget / control_protocol / secrets_api / def016 / wecom_channel / wecom_protocol / wecom_runtime_wiring / def014 / profile_injection / mocks） | 143 passed + 1 failed（`test_console_channel_commands_dispatch_to_runtime`，**干净 main `21bf326` 同样失败**：`AttributeError: 'Channel' object has no attribute 'enabled'` @ `console/api/routes/resources.py:943`，主仓该文件存在他卡未提交改动；单独对照日志 `baseline_wiring.log` = 1 failed） |
+| 全量（第一次） | **940 passed / 1 skipped / 16 failed**（957 例，728.84s，`full_suite_run1.log`） |
+| 全量（定稿复跑） | **940 passed / 1 skipped / 16 failed**（957 例，539.90s，`full_suite.log` / `full_suite.xml`；与第一次 **16 条 FAILED 逐行完全相同**，`diff` 为空 → 结果可复现） |
 
-> 说明：全量里 11 条既存失败集中在 `test_fr012/test_fr013/test_bug_r3_001/test_rt001(部分)/test_m08_m11_contract`，
-> 根因是 `runner.mode='flash'` 与当前 `EXECUTION_MODES` 枚举不一致（并行卡改枚举未回改这些用例），与本卡改动无交集。
+**16 条失败的归属（全部既存，无一条由本卡引入）**
+
+| 归因 | 条数 | 用例 | 证据 |
+|---|---|---|---|
+| 既存：`runner.mode='flash'` 已不在 `EXECUTION_MODES` 枚举内（并行卡改枚举未回改用例） | 10 | `test_fr012_no_duplicate_write` ×4、`test_fr013_dry_run_compare` ×4、`test_bug_r3_001_provider_failure` ×1、`test_m08_m11_contract` ×1 | 干净 main `21bf326` 隔离 worktree 跑同一批用例 → **11 failed / 71 passed**，FAILED 集合与上表逐行相同（`baseline_main_21bf326_same_tests.log`） |
+| 既存：他卡在途改动（`Channel.enabled` 不存在） | 1 | `test_wecom_runtime_wiring::test_console_channel_commands_dispatch_to_runtime` | `baseline_wiring.log`（干净 main 单跑该文件 = 1 failed） |
+| **既存顺序污染**：`test_rt001_startup_schema` 的 5 条 caplog 断言 | 5 | `test_startup_refuses_to_serve_when_critical_fields_missing` ×4（`assert "STARTUP_SCHEMA_INVALID" in caplog.text` → 捕获为空）+ `test_applied_invalid_falls_back_to_last_good`（`assert "STARTUP_CONFIG_FALLBACK" in caplog.text` → 捕获为空） | `baseline_rt001_caplog_ordering.log`（干净 main `21bf326` 四组隔离实验，见下） |
+
+**caplog 5 条的口径更正（相对本日志草稿）**
+
+草稿曾把 5 条 rt001 caplog 失败写成「本卡新增 Console 用例建 app/跑迁移污染 caplog」，**该归因不成立**，现更正为
+**既存顺序污染**：污染源是同在 `tests/` 里的 `test_m08_m11_contract`，与本卡新增用例无关。干净 main `21bf326` 上的四组实验
+（`baseline_rt001_caplog_ordering.log`，同一解释器、同一 `-o addopts=""` 口径）：
+
+| 实验 | 结果 | 结论 |
+|---|---|---|
+| `rt001` 单跑 | **13 passed** | 用例本身在干净树上全绿 |
+| `m08` + `rt001` | **6 failed**（1 条 m08 既存 + **5 条 rt001 caplog**） | m08 就是触发源 |
+| `fr013` + `rt001` | 4 failed（全是 fr013 自身既存）+ rt001 全绿 | fr013 不触发 |
+| `fr013` + `m08` + `rt001` | **10 failed**，其中 5 条 rt001 与全量失败**完全相同** | 与全量顺序一致，可复现 |
+
+机制：m08 建 app 时触发 alembic 迁移，`console/migrations/env.py:20` 的 `fileConfig(config.config_file_name)`
+（alembic 默认 `disable_existing_loggers=True`）把已存在的 `flashagent.runtime.store` logger 置 `disabled`，
+之后 rt001 的 `caplog` 只捕获到空串。本卡 4 个 MAJOR 的改动全部在 `runtime/`、`console/services/`、`console/control/`
+与媒体相关测试，与 `test_rt001_startup_schema` / `test_m08_m11_contract` 无交集。
+
+> `tests/test_vision_secret_ref.py` 里保留的 logger 保存/恢复 autouse fixture 是**防御性加固**（避免本文件自己的用例
+> 受同样机制影响），它不是这 5 条失败的修复项——定稿全量里 5 条依然出现，属既有技术债，建议由 `test_m08_m11_contract`
+> 或 `test_rt001_startup_schema` 的归属卡（在自身用例内重置 logger）单独收口。
 
 ---
 
