@@ -261,15 +261,16 @@ Node 在执行任何动作前会 `inspect` 目标容器并校验三个 Label：
 |---|---|
 | `com.flashagent.managed` | `true` |
 | `com.flashagent.node_id` | 本 Node 的 `FA_NODE_ID` |
-| `com.flashagent.runtime_id` | 目标 Runtime id（配置了 `FA_NODE_RUNTIME_ID` 时强校验） |
+| `com.flashagent.runtime_id` | **必须存在，且等于 Console 注册的 Runtime id**（即该容器的 `FA_RUNTIME_ID`）。WSS 路径（Console 下发 `runtime_id`）恒强校验；HTTP 旁路仅在配置了 `FA_NODE_RUNTIME_ID` 时强校验 |
 
 规则：
 
 1. 三个 Label **缺任何一个**即拒绝（fail-closed）；
 2. Label 里的 `node_id` 与本机不一致 → 拒绝（"容器属于 Node X，不是本机 Y"）；
-3. 后端不支持 `inspect`（无法校验）→ 拒绝执行；
-4. 动作本身还必须在白名单内：`restart / start / stop / health / reconcile / recreate / upgrade / rollback`；
-5. **禁止参数透传**：`/actions/{action}` 不接受任意镜像名/shell 参数；镜像类动作的目标镜像必须由
+3. 配置了 `FA_NODE_RUNTIME_ID`（或动作来自 Console 下发）时，Label 里的 `runtime_id` 与目标不一致 → 拒绝（"容器属于 Runtime A，不是目标 B"）；
+4. 后端不支持 `inspect`（无法校验）→ 拒绝执行；
+5. 动作本身还必须在白名单内：`restart / start / stop / health / reconcile / recreate / upgrade / rollback`；
+6. **禁止参数透传**：`/actions/{action}` 不接受任意镜像名/shell 参数；镜像类动作的目标镜像必须由
    Console 下发且符合"固定 tag 或 sha256 digest"。
 
 因此 Runtime 容器创建时**必须**带这三个 Label（05 章 §3 的命令里已包含）：
@@ -279,6 +280,36 @@ Node 在执行任何动作前会 `inspect` 目标容器并校验三个 Label：
 --label com.flashagent.node_id=<node_id> \
 --label com.flashagent.runtime_id=<runtime_id>
 ```
+
+### 5.1 compose 部署路径（与上面的 `docker run` 等价）
+
+用 `deploy/docker-compose.yml` 起 Runtime 时**不需要额外手工加 Label**——`runtime` 服务已内置：
+
+```yaml
+    labels:
+      com.flashagent.managed: "true"
+      com.flashagent.node_id: ${FA_NODE_ID:-node-dev-1}
+      com.flashagent.runtime_id: ${FA_RUNTIME_ID:-runtime-dev-1}
+    environment:
+      FA_RUNTIME_ID: ${FA_RUNTIME_ID:-runtime-dev-1}
+```
+
+两条路径语义完全一致（Label 三件套 + 容器内 `FA_RUNTIME_ID`），只是入口不同：
+
+- Label 的 `runtime_id` 与容器内 `FA_RUNTIME_ID` 取自**同一个变量**（`${FA_RUNTIME_ID}`），
+  所以容器身份与 Label 不可能互相漂移；
+- 但该值**必须等于 Console 里注册的 Runtime id**（`POST /api/v1/runtimes` 响应里的 `id`，
+  见 05 章 §3.1）——compose 的默认值 `runtime-dev-1` 只是占位：
+  `FA_RUNTIME_ID=<Console 注册 id>` 必须显式设置。否则 Console 下发 `restart` 时 Node 会以
+  「容器属于 Runtime A，不是目标 B」拒绝（`COMMAND_REJECTED`）；
+- `FA_NODE_ID` 同时决定本机 Node 的 `FA_NODE_ID` 与 Label 的 `node_id`，与 `docker run` 里手工
+  填 `<node_id>` 等价；
+- Node 侧的 `FA_NODE_RUNTIME_ID` 是**可选强校验**：HTTP 旁路 `/actions/*` 配了它才强校验
+  `runtime_id`；WSS 路径的 `runtime_id` 始终来自 Console 操作下发并恒强校验。compose 已把它设为
+  同一个 `${FA_RUNTIME_ID}`，因此旁路路径也具备 `runtime_id` 强校验。
+
+改完 Label 后的既有容器需要重建才生效：`docker compose --profile full up -d --force-recreate runtime`；
+直接 `restart` 不会更新 Label（Compose 的 Label 是创建期属性）。
 
 `FA_NODE_VERIFY_LABELS=0` 可以关掉校验，但**只允许在单测/临时排障时用**：关掉之后任何能访问
 Node 管理口的人都可以操作本机任意容器。

@@ -123,6 +123,23 @@ docker run -d --name fa-runtime-1 --network flash-agent_default \
   flash-agent-runtime:0.1.0
 ```
 
+> **compose 部署路径与上面的 `docker run` 等价**：`deploy/docker-compose.yml` 的 `runtime` 服务已内置
+> 同一组 Label，并让 `FA_RUNTIME_ID` 同时驱动「容器环境变量 + `com.flashagent.runtime_id` Label」：
+>
+> ```yaml
+>     labels:
+>       com.flashagent.managed: "true"
+>       com.flashagent.node_id: ${FA_NODE_ID:-node-dev-1}
+>       com.flashagent.runtime_id: ${FA_RUNTIME_ID:-runtime-dev-1}
+> ```
+>
+> 两条路径的硬约束相同：**Label 的 `runtime_id` 必须等于 Console 注册的 Runtime id**（即 §3.1 预登记
+> 响应里的 `id`，也正是 `FA_RUNTIME_ID` 要设的值）；`node_id` Label 必须等于该 Runtime 在 Console
+> 绑定的 node_id（本机 `FA_NODE_ID`）。compose 默认值 `runtime-dev-1` / `node-dev-1` 只是占位，
+> 真机必须用 `FA_RUNTIME_ID=<Console id>`、`FA_NODE_ID=<Console node id>` 覆盖。Node 侧
+> `FA_NODE_RUNTIME_ID` 为可选强校验（HTTP 旁路 `/actions/*`）；compose 已设为同一个
+> `${FA_RUNTIME_ID}`，因此旁路同样强校验，且不可能与 Label 不一致。
+
 ### 3.4 被注册链路做了什么
 
 ```
@@ -276,7 +293,7 @@ curl -s -b /tmp/fa.cookies \
 | `FA_RUNTIME_ID` | ✅ | Console 里的 id，重复会导致凭证错绑 |
 | `/data` 卷 | ✅ | 共用卷会让凭证/配置互相覆盖 |
 | `/workspace` 卷 | ✅ | 除非你确实想共享工作区 |
-| `com.flashagent.runtime_id` Label | ✅ | Node 归属校验依据 |
+| `com.flashagent.runtime_id` Label | ✅ | Node 归属校验依据；**必须等于 Console 注册的 runtime id**（= 该实例的 `FA_RUNTIME_ID`），不能自由起名 |
 | `FA_RUNTIME_INTERNAL_TOKEN` | 建议 | 可按实例不同（口令泄漏影响面更小） |
 | `com.flashagent.node_id` Label | 按拓扑 | 必须等于 Console 里该 Runtime 绑定的 `node_id` |
 
@@ -371,7 +388,13 @@ try:
     urllib.request.urlopen(req); print('FAIL')
 except urllib.error.HTTPError as e: print('OK status=',e.code)"
 
-# 5) Console 侧
+# 5) 归属 Label 三件套（缺任一 → Node 拒绝 restart/start/stop；compose 与 docker run 都必须有）
+docker inspect fa-runtime-1 --format '{{json .Config.Labels}}'
+# 期望含：com.flashagent.managed=true
+#         com.flashagent.node_id=<Console 上该 Runtime 绑定的 node_id>
+#         com.flashagent.runtime_id=<Console 注册的 runtime id>（= 容器内 FA_RUNTIME_ID）
+
+# 6) Console 侧
 curl -s -b /tmp/fa.cookies http://127.0.0.1:18000/api/v1/runtimes | python3 -m json.tool
 ```
 
