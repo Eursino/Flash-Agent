@@ -1105,6 +1105,37 @@ def set_desired(
     return runtime, version, assignment
 
 
+def hold_desired(db: Session, runtime_id: str) -> tuple[str | None, str | None]:
+    """把 desired **退回该 Runtime 当前已应用的版本**（从未应用过则置空）。
+
+    用途（CFG-008 / B-1）：``publish_version`` 会把 desired 扇出到模板范围内的**全部**
+    Runtime，这是非灰度发布的既有语义（M2 下发链）。灰度只应影响试点批次，因此灰度
+    创建时用它把非试点成员退回「它们此刻运行的配置」——``desired == applied`` 的
+    Runtime 不会进入 ``_collect_config_pushes`` 的下发面，爆炸半径收敛为试点一台。
+
+    返回 ``(回退后的 desired, 回退前的 desired)``，供 API 如实记录「收敛了谁」。
+    退回目标只取 ``applied_version_id``：不从 ``last_good`` 猜，也不复制别的成员的
+    指针；没有已应用版本就置空（等灰度批次显式下发），绝不假装已应用。
+    """
+    runtime = db.get(Runtime, runtime_id)
+    if runtime is None:
+        raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
+    prior = runtime.desired_version_id
+    target = runtime.applied_version_id
+    runtime.desired_version_id = target
+    runtime.updated_at = utc_now()
+    assignment = ensure_assignment(db, runtime_id)
+    assignment.desired_version_id = target
+    # desired 已回退到「设备当前运行的版本」→ 收敛完成，不再待下发
+    assignment.reconcile_status = "in_sync"
+    assignment.last_error_code = None
+    assignment.updated_at = utc_now()
+    db.add(runtime)
+    db.add(assignment)
+    db.flush()
+    return target, prior
+
+
 def mark_applying(db: Session, runtime_id: str, version_id: str) -> ConfigVersion | None:
     version = db.get(ConfigVersion, version_id)
     if version is None:

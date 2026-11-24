@@ -18,6 +18,7 @@ from sqlalchemy import (
     PrimaryKeyConstraint,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -733,6 +734,12 @@ class CanaryRelease(Base):
     - ``batch_size``：扩大阶段每批下发的成员数（1 = 逐台扩大），进度可算；
     - ``batches_json``：**不可变的批次流水**（seq / 成员 / 状态 / 起止时间 / 停止原因），
       与 ``audit_service`` 的 ``config.canary.batch`` 审计行互为佐证。
+
+    0009 追加：
+    - ``idempotency_key``：``(created_by, idempotency_key)`` 唯一（部分索引，空键不约束），
+      前端重试/双击不会建出第二条灰度；
+    - ``phase`` 语义不变；``status`` 仍只有 pending/pilot_applied/expanding/succeeded/
+      stopped/failed（人工取消也用 ``stopped`` + ``stop_reason=ABORTED``，不新增枚举）。
     """
 
     __tablename__ = "fa_canary_releases"
@@ -753,6 +760,7 @@ class CanaryRelease(Base):
     results_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
     batch_size: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
     batches_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="[]")
+    idempotency_key: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     stop_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[str | None] = mapped_column(
         Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
@@ -769,6 +777,12 @@ class CanaryRelease(Base):
         CheckConstraint("json_valid(results_json)", name="ck_fa_canary_results_json"),
         Index("idx_canary_group", "group_id", "created_at"),
         Index("idx_canary_status", "status", "updated_at"),
+        # 0009：幂等键唯一。空键（存量行 / 未走 API 的内部调用）不参与唯一约束，
+        # 因此用部分索引而不是 UniqueConstraint —— 否则存量行会互相冲突。
+        Index(
+            "uq_canary_idempotency", "created_by", "idempotency_key",
+            unique=True, sqlite_where=text("idempotency_key <> ''"),
+        ),
     )
 
 

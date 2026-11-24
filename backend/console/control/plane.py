@@ -30,10 +30,26 @@ from console.db.models import (
     Runtime,
     TestRun,
 )
-from console.services import config_service, operation_service, test_service
+from console.services import canary_service, config_service, operation_service, test_service
 from shared.protocols.envelope import EnvelopeType
 
 logger = logging.getLogger("flashagent.console.control.plane")
+
+
+def _canary_confined(confinement: list[dict[str, Any]], runtime: Runtime) -> bool:
+    """灰度批次门控（CFG-008 / B-1）：活跃灰度编排中的版本只对**已确认批次**下发。
+
+    返回 True 表示「此刻不许下发」。发布本身仍会把 desired 扇出到全机队，但灰度一旦
+    活跃，未确认成员即使 desired 指向目标版本也不进下发面 —— 爆炸半径由灰度批次决定。
+    """
+    for entry in confinement:
+        if entry["config_version_id"] != runtime.desired_version_id:
+            continue
+        if runtime.id not in entry["members"]:
+            continue
+        return runtime.id not in entry["allowed"]
+    return False
+
 
 
 def _now() -> datetime:
@@ -298,10 +314,18 @@ class ControlPlane:
         runtimes = db.query(Runtime).filter(
             Runtime.status.in_(["online", "degraded"])
         ).all()
+        # CFG-008 / B-1：活跃灰度只向已确认批次下发（发布扇出的 desired 会被门控挡住）。
+        confinement = canary_service.dispatch_confinement(db)
         for runtime in runtimes:
             if not runtime.desired_version_id:
                 continue
             if runtime.applied_version_id == runtime.desired_version_id:
+                continue
+            if confinement and _canary_confined(confinement, runtime):
+                logger.info(
+                    "灰度门控：跳过未确认成员 runtime=%s desired=%s",
+                    runtime.id, runtime.desired_version_id,
+                )
                 continue
             assignment = config_service.ensure_assignment(db, runtime.id)
             if assignment.reconcile_status in {"applying"}:

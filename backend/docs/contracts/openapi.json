@@ -7904,9 +7904,52 @@
         ]
       }
     },
+    "/api/v1/canary/{canary_id}/abort": {
+      "post": {
+        "description": "人工取消：``stopped`` + ``stop_reason=ABORTED``，写 ``config.canary.abort`` 审计。\n\n已下发的命令撤回不了，但未下发的成员保持原配置，且状态机有明确终态；\n非活跃状态 → 409（不让运维误以为取消成功）。",
+        "operationId": "abort_canary_api_v1_canary__canary_id__abort_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "canary_id",
+            "required": true,
+            "schema": {
+              "title": "Canary Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_CanaryOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "取消进行中的灰度（收口为 stopped，不再永驻 expanding）",
+        "tags": [
+          "groups"
+        ]
+      }
+    },
     "/api/v1/canary/{canary_id}/advance": {
       "post": {
-        "description": "一次调用 = 一次人工确认。\n\n- 试点阶段：校验试点已应用且健康观察通过，不通过即停止（后续一台都不下发）；\n- 扩大阶段：只向下一批（``batch_size`` 台）下发，批次内任一失败即停止；\n- 全量应用后转 ``succeeded``。每批都会写入 ``config.canary.batch`` 审计行。",
+        "description": "一次调用 = 一次人工确认。\n\n- 试点阶段：校验试点已应用且健康观察通过，不通过即停止（后续一台都不下发）；\n- 扩大阶段：先复核已下发成员健康（异常即停）→ 结算上一批（未应用完不放下一批，\n  超观察窗口判 ``MEMBER_APPLY_TIMEOUT``）→ 再向下一批（``batch_size`` 台）下发；\n- 全量应用后转 ``succeeded``。每批都会写入 ``config.canary.batch`` 审计行。\n\n同一个 ``Idempotency-Key`` 重放不会重复扩批（客户端重试不会整批跳过观察窗口）。",
         "operationId": "advance_canary_api_v1_canary__canary_id__advance_post",
         "parameters": [
           {
@@ -7916,6 +7959,22 @@
             "schema": {
               "title": "Canary Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
             }
           }
         ],
@@ -12052,6 +12111,7 @@
     },
     "/api/v1/runtime-groups/{group_id}/canary": {
       "post": {
+        "description": "创建灰度：**只把目标版本下发给试点一台**，其余成员退回当前已应用版本。\n\n幂等：同一 ``Idempotency-Key`` 重放返回原灰度（200 + 同一条记录），不会建出第二条；\n同组已有进行中的灰度 → 409 ``CANARY_ALREADY_ACTIVE``（互斥，避免两条灰度互踩 desired）。",
         "operationId": "create_canary_api_v1_runtime_groups__group_id__canary_post",
         "parameters": [
           {

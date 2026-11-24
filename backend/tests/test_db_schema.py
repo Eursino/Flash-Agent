@@ -85,7 +85,10 @@ def test_head_adds_user_sessions_table(db_path: Path, db_url: str) -> None:
 
 
 def test_migration_0009_adds_canary_batches(db_path: Path, db_url: str) -> None:
-    """0009：灰度记录增加 batch_size / batches_json，存量行回填 1 / []（不伪造历史批次）。"""
+    """0009：batch_size / batches_json / idempotency_key + 幂等部分唯一索引。
+
+    存量行回填 1 / [] / ''（不伪造历史批次、不伪造幂等键）。
+    """
     upgrade(db_url, "0008_runtime_tags")
     with sqlite3.connect(db_path) as conn:
         conn.execute(
@@ -98,11 +101,37 @@ def test_migration_0009_adds_canary_batches(db_path: Path, db_url: str) -> None:
     upgrade(db_url, "head")
     with sqlite3.connect(db_path) as conn:
         columns = {row[1] for row in conn.execute("PRAGMA table_info(fa_canary_releases)")}
-        assert {"batch_size", "batches_json"} <= columns
+        assert {"batch_size", "batches_json", "idempotency_key"} <= columns
         assert conn.execute(
-            "SELECT batch_size, batches_json FROM fa_canary_releases WHERE id = 'c-1'"
-        ).fetchone() == (1, "[]")
+            "SELECT batch_size, batches_json, idempotency_key"
+            " FROM fa_canary_releases WHERE id = 'c-1'"
+        ).fetchone() == (1, "[]", "")
+        indexes = {row[1] for row in conn.execute("PRAGMA index_list(fa_canary_releases)")}
+        assert "uq_canary_idempotency" in indexes
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
+        # 空键不参与唯一约束：存量行不会互相冲突
+        conn.execute(
+            "INSERT INTO fa_canary_releases (id, group_id, config_version_id, status, phase,"
+            " members_json, results_json, created_at, updated_at) VALUES"
+            " ('c-2', 'g-1', 'v-1', 'pending', 'pilot', '[]', '{}',"
+            " '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+        )
+        conn.commit()
+        # 非空键 + 同 created_by 重复 → 唯一约束生效
+        conn.execute(
+            "INSERT INTO fa_canary_releases (id, group_id, config_version_id, status, phase,"
+            " members_json, results_json, idempotency_key, created_by, created_at, updated_at)"
+            " VALUES ('c-3', 'g-1', 'v-1', 'pending', 'pilot', '[]', '{}', 'k-1', 'u-1',"
+            " '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+        )
+        conn.commit()
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO fa_canary_releases (id, group_id, config_version_id, status,"
+                " phase, members_json, results_json, idempotency_key, created_by,"
+                " created_at, updated_at) VALUES ('c-4', 'g-1', 'v-1', 'pending', 'pilot',"
+                " '[]', '{}', 'k-1', 'u-1', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+            )
 
 
 def test_migration_0006_adds_channel_runtime_scope(db_path: Path, db_url: str) -> None:

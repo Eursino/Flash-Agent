@@ -1,15 +1,22 @@
 """Runtime 分组、批量发布与灰度发布（CM-006 / CFG-008）。
 
-灰度状态机：
+灰度状态机（**下发面按批次门控**，见 ``dispatch_confinement``）：
 
-    pending / pilot_applied → (advance: 试点已应用) → expanding → succeeded
-                            ↘ (试点未应用 / 扩大会员不 ready) → stopped
+    pending → (advance: 试点已应用 + 健康) → pilot_applied
+            → (advance: 结算上一批 + 下发下一批) → expanding → … → succeeded
+            ↘ (试点/扩大阶段任一环节异常) → stopped
+            ↘ (人工 cancel) → stopped / ABORTED
 
-- ``pending``：已创建，试点期望版本已设置；
-- ``pilot_applied``：试点已回报 applied（advance 时检测）；
-- ``expanding``：正在向分组其余成员下发；
-- ``succeeded``：所有成员 applied 均等于目标版本；
-- ``stopped``：试点/扩大阶段失败，**剩余成员保持原配置不变**，results 记录每台结果。
+- ``pending``：已创建，**只有试点**被置 desired；其余成员退回「当前已应用版本」，
+  不进入控制面下发面（B-1）；
+- ``pilot_applied``：试点已回报 applied 且健康观察通过；
+- ``expanding``：正在按 ``batch_size`` 逐批向其余成员下发；
+- ``succeeded``：**全部成员** applied 均等于目标版本（100%，不接受 skipped 充数）；
+- ``stopped``：试点/扩大阶段失败或人工取消，**剩余成员保持原配置不变**，
+  results 记录每台结果与差异。
+
+``_collect_config_pushes`` 通过 ``dispatch_confinement()`` 读活跃灰度的下发面：
+即使有人在中途再次「发布」把 desired 扇出到全机队，未确认批次的成员也不会被下发。
 
 批量发布（``batch_publish``）逐台记录结果，不用一个失败掩盖整批。
 """
@@ -38,19 +45,40 @@ from console.services.audit_service import record_audit
 ACTIVE_CANARY_STATUSES = frozenset({"pending", "pilot_applied", "expanding"})
 #: 扩大阶段每批成员数的上限（超过就没有「灰度」意义了，直接全量即可）。
 CANARY_BATCH_SIZE_MAX = 100
+#: Idempotency-Key 落库长度上限（与 Operation / TestRun 同口径）。
+IDEMPOTENCY_KEY_MAX_LENGTH = 128
+#: 批次「应用观察窗口」默认值；路由层用 ``Settings.canary_apply_timeout_seconds`` 覆盖。
+DEFAULT_CANARY_APPLY_TIMEOUT_SECONDS = 1800
 #: 可人工重试的停止原因：试点侧问题（未应用/不健康）修好后允许重新推进；
 #: 扩大阶段停止不可重试 —— 已向成员下发的批次无法「撤回」，要新开灰度。
 RETRYABLE_STOP_REASONS = frozenset({"PILOT_NOT_APPLIED", "PILOT_UNHEALTHY"})
+#: 试点记录丢失（``pilot_runtime_id`` 为空）时 results 里的显式占位键。
+PILOT_RESULT_KEY = "__pilot__"
 #: results 中表示「该成员已被本灰度覆盖过」的状态（用于计算下一批）。
 TARGETED_STATUSES = frozenset({"desired_set", "applied"})
 #: results 中表示「失败/阻塞」的状态（用于展示失败 Runtime 与差异）。
-FAILURE_STATUSES = frozenset({"pilot_missing", "pilot_not_applied", "pilot_unhealthy",
-                              "blocked", "failed"})
+FAILURE_STATUSES = frozenset({
+    "pilot_missing", "pilot_not_applied", "pilot_unhealthy", "blocked", "failed",
+    # 修复轮新增：成员注销/丢失、应用后不健康、应用超时都必须如实失败，不得静默吸收
+    "unavailable", "unhealthy", "apply_timeout",
+})
 
 
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _parse_ts(value: Any) -> datetime | None:
+    """解析批次流水里的 RFC3339 时间戳（坏值返回 None，不抛）。"""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
 
 
 def _load(value: str | None, default: Any) -> Any:
@@ -209,9 +237,18 @@ def _save_batches(canary: CanaryRelease, batches: list[dict[str, Any]]) -> None:
 
 
 def _append_batch(
-    canary: CanaryRelease, *, phase: str, runtime_ids: list[str], status: str = "running"
+    canary: CanaryRelease,
+    *,
+    phase: str,
+    runtime_ids: list[str],
+    status: str = "running",
+    advance_key: str | None = None,
 ) -> int:
-    """追加一条批次流水，返回其 ``seq``（只追加，不回改历史）。"""
+    """追加一条批次流水，返回其 ``seq``（只追加，不回改历史）。
+
+    ``advance_key`` 记录「是哪一次人工确认放出这一批」的 Idempotency-Key：
+    同一个 key 重放时 ``advance`` 直接返回、不再新开批次（M3 幂等）。
+    """
     batches = _batch_list(canary)
     seq = len(batches)
     now = utc_now()
@@ -224,9 +261,65 @@ def _append_batch(
         "stop_reason": None,
         "started_at": now,
         "finished_at": None if status == "running" else now,
+        "advance_key": advance_key,
     })
     _save_batches(canary, batches)
     return seq
+
+
+def _annotate_batch(canary: CanaryRelease, seq: int, *, advance_key: str | None) -> None:
+    batches = _batch_list(canary)
+    for entry in batches:
+        if entry.get("seq") == seq:
+            entry["advance_key"] = advance_key
+    _save_batches(canary, batches)
+
+
+def _advance_key_seen(canary: CanaryRelease, advance_key: str | None) -> bool:
+    if not advance_key:
+        return False
+    return any(entry.get("advance_key") == advance_key for entry in _batch_list(canary))
+
+
+def targeted_runtime_ids(canary: CanaryRelease) -> set[str]:
+    """本次灰度**已确认下发**的 Runtime 集合：试点 + 已结算批次的实际下发面。
+
+    这是「灰度允许的下发面」的权威来源：``dispatch_confinement`` 用它裁剪控制面，
+    ``_intercept_unhealthy`` 用它决定每批要复核哪些成员。
+    """
+    targeted: set[str] = set()
+    if canary.pilot_runtime_id:
+        targeted.add(canary.pilot_runtime_id)
+    for entry in _batch_list(canary):
+        if entry.get("status") == "running":
+            continue
+        for runtime_id in (
+            entry.get("dispatched_runtime_ids") or entry.get("runtime_ids") or []
+        ):
+            targeted.add(runtime_id)
+    return targeted
+
+
+def dispatch_confinement(db: Session) -> list[dict[str, Any]]:
+    """活跃灰度的**下发面收敛表**（B-1：发布只把 desired 下发到已确认批次）。
+
+    控制面每 tick 调一次：若某 Runtime 的 desired 指向的版本正被一个活跃灰度编排，
+    且该 Runtime 属于灰度成员、但还没被任何已确认批次覆盖，则**不许下发**。
+    这样即使有人在中途再次「发布」把模板范围内所有 Runtime 的 desired 改写，
+    灰度未确认的成员也不会提前拿到新配置 —— 爆炸半径由灰度批次决定，而不是发布。
+    """
+    rows = db.scalars(
+        select(CanaryRelease).where(CanaryRelease.status.in_(ACTIVE_CANARY_STATUSES))
+    ).all()
+    return [
+        {
+            "canary_id": canary.id,
+            "config_version_id": canary.config_version_id,
+            "members": set(_load(canary.members_json, [])),
+            "allowed": targeted_runtime_ids(canary),
+        }
+        for canary in rows
+    ]
 
 
 def _finish_batch(
@@ -259,7 +352,12 @@ def _audit_batch(
     request_id: str | None,
     ip_address: str | None,
 ) -> None:
-    """灰度批次审计：每批一条（试点批 seq=0 也在内），供审计页追溯「哪一批、哪些台」。"""
+    """灰度批次审计：每批一条（试点批 seq=0 也在内），供审计页追溯「哪一批、哪些台」。
+
+    SEC-005：批次审计是一次状态迁移（``running`` → 终态），
+    ``before`` = 下发瞬间的计划面，``after`` = 结算后的实际下发面/终态。
+    """
+    seq = batch.get("seq")
     record_audit(
         db,
         action="config.canary.batch",
@@ -269,6 +367,21 @@ def _audit_batch(
         actor_id=actor_id,
         request_id=request_id,
         ip_address=ip_address,
+        before={
+            "batch_seq": seq,
+            "status": "running",
+            "runtime_ids": batch.get("runtime_ids") or [],
+            "config_version_id": canary.config_version_id,
+        },
+        after={
+            "batch_seq": seq,
+            "phase": batch.get("phase"),
+            "status": batch.get("status"),
+            "runtime_ids": batch.get("runtime_ids"),
+            "dispatched_runtime_ids": batch.get("dispatched_runtime_ids") or [],
+            "stop_reason": batch.get("stop_reason"),
+            "config_version_id": canary.config_version_id,
+        },
         detail={
             "batch_seq": batch.get("seq"),
             "phase": batch.get("phase"),
@@ -290,8 +403,11 @@ def _audit_canary(
     actor_id: str | None,
     request_id: str | None,
     ip_address: str | None,
+    before: dict[str, Any],
+    after: dict[str, Any],
     detail: dict[str, Any] | None = None,
 ) -> None:
+    """灰度级审计（创建/停止/成功/取消）：SEC-005 要求显式前后态。"""
     record_audit(
         db,
         action=action,
@@ -301,8 +417,25 @@ def _audit_canary(
         actor_id=actor_id,
         request_id=request_id,
         ip_address=ip_address,
+        before=before,
+        after=after,
         detail=detail or {},
     )
+
+
+def _canary_snapshot(canary: CanaryRelease) -> dict[str, Any]:
+    """审计用的灰度状态快照（不含 results 细节，避免把配置内容写进审计）。"""
+    return {
+        "status": canary.status,
+        "phase": canary.phase,
+        "stop_reason": canary.stop_reason,
+        "pilot_runtime_id": canary.pilot_runtime_id,
+        "member_count": len(_load(canary.members_json, [])),
+        "completed_batches": sum(
+            1 for entry in _batch_list(canary) if entry.get("status") != "running"
+        ),
+    }
+
 
 
 # --- 失败差异（desired / applied / error / config_diff）---------------------
@@ -395,11 +528,15 @@ def _health_observation(db: Session, runtime: Runtime, version: ConfigVersion) -
         desired_sha = config_service.body_sha256(desired_body)
     except Exception:  # 配置层级损坏 → 无法确认生效，按不健康处理
         desired_sha = None
-    sha_ok = True
-    if runtime.effective_config_sha256 and desired_sha:
-        sha_ok = runtime.effective_config_sha256 == desired_sha
-    checks.append({"check": "effective_config_sha256", "ok": sha_ok,
-                   "value": runtime.effective_config_sha256, "expected": desired_sha})
+    # fail-closed（复审 MINOR-1）：设备没上报 ``effective_config_sha256`` 时**不能**默认放行，
+    # 否则「门禁可绕过」：设备应用了别的配置（或根本没应用）也能被判健康并继续扩大。
+    reported_sha = runtime.effective_config_sha256 or ""
+    sha_ok = bool(desired_sha) and bool(reported_sha) and reported_sha == desired_sha
+    checks.append({
+        "check": "effective_config_sha256", "ok": sha_ok,
+        "value": runtime.effective_config_sha256, "expected": desired_sha,
+        "reason": None if sha_ok else ("sha_unreported" if not reported_sha else "sha_mismatch"),
+    })
     last_good_ok = runtime.last_good_version_id == version.id
     checks.append({"check": "last_good_confirmed", "ok": last_good_ok, "required": False,
                    "value": runtime.last_good_version_id, "expected": version.id})
@@ -415,6 +552,17 @@ def _health_observation(db: Session, runtime: Runtime, version: ConfigVersion) -
     }
 
 
+def _find_by_idempotency_key(
+    db: Session, created_by: str | None, key: str
+) -> CanaryRelease | None:
+    query = select(CanaryRelease).where(CanaryRelease.idempotency_key == key)
+    if created_by is None:
+        query = query.where(CanaryRelease.created_by.is_(None))
+    else:
+        query = query.where(CanaryRelease.created_by == created_by)
+    return db.scalar(query)
+
+
 def create_canary(
     db: Session,
     *,
@@ -423,13 +571,52 @@ def create_canary(
     pilot_runtime_id: str | None,
     created_by: str | None,
     batch_size: int = 1,
-) -> CanaryRelease:
-    if not isinstance(batch_size, int) or not 1 <= batch_size <= CANARY_BATCH_SIZE_MAX:
+    idempotency_key: str = "",
+) -> tuple[CanaryRelease, bool]:
+    """创建灰度：**只给试点置 desired**，其余成员退回「当前已应用版本」。
+
+    返回 ``(灰度, 是否幂等重放)``。
+
+    爆炸半径（B-1）：``publish_version`` 会把 desired 扇出到模板范围内的全部 Runtime，
+    因此这里必须把非试点成员收敛回去 —— 否则「先 1 台」只是事后观察。
+    收敛目标只取成员自己的 ``applied_version_id``（没应用过就置空）：
+    不猜、不复制别人的指针，也不假装它们已经升级。
+
+    幂等（M3）：``(created_by, idempotency_key)`` 唯一，同键重放返回原灰度；
+    同键但目标（分组/版本）不同 → 409，绝不把旧灰度当本次结果静默返回。
+    同组活跃灰度唯一：已有 pending/pilot_applied/expanding 的灰度 → 409。
+    """
+    if isinstance(batch_size, bool) or not isinstance(batch_size, int) \
+            or not 1 <= batch_size <= CANARY_BATCH_SIZE_MAX:
         raise ApiError(
             400, "INVALID_BATCH_SIZE",
             f"batch_size 必须在 1~{CANARY_BATCH_SIZE_MAX} 之间（1 = 逐台扩大）",
         )
+    key = (idempotency_key or "")[:IDEMPOTENCY_KEY_MAX_LENGTH]
+    if key:
+        existing = _find_by_idempotency_key(db, created_by, key)
+        if existing is not None:
+            if existing.group_id != group.id or existing.config_version_id != version_id:
+                raise ApiError(
+                    409, "IDEMPOTENCY_KEY_CONFLICT",
+                    "该 Idempotency-Key 已用于另一个灰度（分组或版本不同）",
+                    details={"canary_id": existing.id, "group_id": existing.group_id,
+                             "config_version_id": existing.config_version_id},
+                )
+            return existing, True
     version = _require_published(db, version_id)
+    active = db.scalar(
+        select(CanaryRelease).where(
+            CanaryRelease.group_id == group.id,
+            CanaryRelease.status.in_(ACTIVE_CANARY_STATUSES),
+        )
+    )
+    if active is not None:
+        raise ApiError(
+            409, "CANARY_ALREADY_ACTIVE",
+            "该分组已有进行中的灰度发布，请先推进完成或取消后再新建",
+            details={"canary_id": active.id, "status": active.status},
+        )
     member_rows = members(db, group.id)
     if not member_rows:
         raise ApiError(409, "GROUP_EMPTY", "分组没有 Runtime，无法灰度")
@@ -449,6 +636,19 @@ def create_canary(
             409, "PILOT_NOT_READY", "试点 Runtime 未满足升级条件",
             details={"blockers": report["blockers"]},
         )
+
+    # B-1：收敛爆炸半径 —— 先把非试点成员退回当前已应用版本，再给试点置 desired。
+    reverted: list[dict[str, Any]] = []
+    for runtime in member_rows:
+        if runtime.id == pilot.id:
+            continue
+        held, prior = config_service.hold_desired(db, runtime.id)
+        reverted.append({
+            "runtime_id": runtime.id,
+            "previous_desired_version_id": prior,
+            "desired_version_id": held,
+            "applied_version_id": runtime.applied_version_id,
+        })
     config_service.set_desired(db, pilot.id, version.id)
     now = utc_now()
     canary = CanaryRelease(
@@ -466,6 +666,7 @@ def create_canary(
         ),
         batch_size=batch_size,
         batches_json="[]",
+        idempotency_key=key,
         created_by=created_by,
         created_at=now,
         updated_at=now,
@@ -475,7 +676,8 @@ def create_canary(
     _append_batch(canary, phase="pilot", runtime_ids=[pilot.id])
     db.add(canary)
     db.flush()
-    return canary
+    return canary, False
+
 
 
 def _set_result(
@@ -503,6 +705,7 @@ def _stop(
     ip_address: str | None = None,
     detail: dict[str, Any] | None = None,
 ) -> None:
+    prior = _canary_snapshot(canary)
     canary.status = "stopped"
     canary.stop_reason = reason
     canary.updated_at = utc_now()
@@ -511,6 +714,7 @@ def _stop(
     _audit_canary(
         db, canary, action="config.canary.stop", outcome="failure",
         actor_id=actor_id, request_id=request_id, ip_address=ip_address,
+        before=prior, after=_canary_snapshot(canary),
         detail={**(detail or {}), "stop_reason": reason},
     )
 
@@ -521,7 +725,8 @@ def _verify_pilot(
     """试点阶段：应用 + 健康观察。返回 ``(是否通过, 停止原因)``。"""
     runtime = db.get(Runtime, canary.pilot_runtime_id) if canary.pilot_runtime_id else None
     if runtime is None:
-        _set_result(canary, canary.pilot_runtime_id or "pilot", status="pilot_missing")
+        # 用显式的非成员键记录失败：payload 会扫非成员键，不再留「有结果但看不到」的幽灵记录
+        _set_result(canary, canary.pilot_runtime_id or PILOT_RESULT_KEY, status="pilot_missing")
         return False, "PILOT_MISSING"
     if runtime.applied_version_id != version.id:
         _set_result(
@@ -560,6 +765,7 @@ def _expand_next_batch(
     canary: CanaryRelease,
     version: ConfigVersion,
     *,
+    advance_key: str | None = None,
     actor_id: str | None = None,
     request_id: str | None = None,
     ip_address: str | None = None,
@@ -578,7 +784,7 @@ def _expand_next_batch(
         return
     canary.status = "expanding"
     canary.phase = "expand"
-    seq = _append_batch(canary, phase="expand", runtime_ids=batch)
+    seq = _append_batch(canary, phase="expand", runtime_ids=batch, advance_key=advance_key)
     dispatched: list[str] = []
 
     def _stop_batch(reason: str, detail: dict[str, Any]) -> None:
@@ -592,8 +798,18 @@ def _expand_next_batch(
     for runtime_id in batch:
         runtime = db.get(Runtime, runtime_id)
         if runtime is None or runtime.status == "revoked":
-            _set_result(canary, runtime_id, status="skipped", reason="RUNTIME_UNAVAILABLE")
-            continue
+            # M2：被注销/丢失的成员**不得静默吸收**。本批如实判失败并停止；
+            # succeeded 只允许 100% 应用，绝不用 skipped 充数。
+            reason = f"MEMBER_UNAVAILABLE:{runtime_id}"
+            _set_result(
+                canary, runtime_id,
+                {"status": "unavailable", "runtime_id": runtime_id,
+                 "version_id": version.id, "dispatched": runtime_id in dispatched,
+                 "error": {"code": "RUNTIME_UNAVAILABLE",
+                           "message": "成员已被注销或已从控制面丢失"}},
+            )
+            _stop_batch(reason, {"runtime_id": runtime_id, "status": "unavailable"})
+            return
         report = readiness_service.evaluate(db, runtime_id)
         if not report["ready"]:
             _set_result(
@@ -629,9 +845,175 @@ def _expand_next_batch(
         dispatched.append(runtime_id)
 
     _finish_batch(canary, seq, status="desired_set", dispatched=dispatched)
+    # 本批的 config.canary.batch 审计在「结算」时写（applied / timeout / unavailable），
+    # 一批一条、终态为准；下发瞬间的权威记录是 batches_json（status=desired_set + dispatched）。
+
+
+def _intercept_unhealthy(
+    db: Session,
+    canary: CanaryRelease,
+    version: ConfigVersion,
+    *,
+    actor_id: str | None = None,
+    request_id: str | None = None,
+    ip_address: str | None = None,
+) -> bool:
+    """扩大阶段的健康拦截（M1）：**每批都复核**已下发成员，不只试点。
+
+    进入扩大阶段后，试点或任何一个已确认批次的成员转 ``degraded`` / 应用后哈希不符 /
+    版本报错，都必须立刻停止后续下发 —— 这正是灰度要防的场景（原实现只在试点阶段
+    检查一次，试点中途退化后下一批照常外扩）。
+
+    只复核「已 applied 的成员」：还没应用完的成员由 ``_settle_open_batch`` 判
+    「等待 / 超时」。
+
+    返回 True 表示已因健康异常停止。
+    """
+    results = _load(canary.results_json, {})
+    for runtime_id in sorted(targeted_runtime_ids(canary)):
+        entry = results.get(runtime_id) or {}
+        if entry.get("status") in FAILURE_STATUSES:
+            continue  # 已有失败结论，交给 _settle_open_batch / _finalize
+        runtime = db.get(Runtime, runtime_id)
+        if runtime is None or runtime.status == "revoked":
+            continue  # 成员消失/注销 → _settle_open_batch 如实判失败
+        if runtime.applied_version_id != version.id:
+            continue  # 尚未应用 → 由 _settle_open_batch 判等待/超时
+        health = _health_observation(db, runtime, version)
+        if health["ok"]:
+            continue
+        is_pilot = runtime_id == canary.pilot_runtime_id
+        reason = "PILOT_DEGRADED_MIDWAY" if is_pilot else f"MEMBER_UNHEALTHY:{runtime_id}"
+        _set_result(
+            canary, runtime_id,
+            _diff_record(
+                db, runtime, version, status="unhealthy",
+                error={"code": reason,
+                       "message": ("试点在扩大阶段转为不健康" if is_pilot
+                                   else "已下发成员在观测窗口内转为不健康")},
+                health=health,
+            ),
+        )
+        _stop(db, canary, reason, actor_id=actor_id, request_id=request_id,
+              ip_address=ip_address,
+              detail={"stage": "expand", "runtime_id": runtime_id, "health": health})
+        return True
+    return False
+
+
+def _settle_open_batch(
+    db: Session,
+    canary: CanaryRelease,
+    version: ConfigVersion,
+    *,
+    apply_timeout_seconds: float,
+    actor_id: str | None = None,
+    request_id: str | None = None,
+    ip_address: str | None = None,
+) -> str:
+    """结算最后一个**未结算**批次，返回 ``settled`` / ``waiting`` / ``stopped``。
+
+    - 成员已注销/丢失 → M2 如实失败（``MEMBER_UNAVAILABLE:<id>``），不静默吸收；
+    - 成员迟迟不 applied 且超过观察窗口 → M4 判失败（``MEMBER_APPLY_TIMEOUT:<id>``），
+      灰度不会永驻 ``expanding``；窗口内则 ``waiting``，本次推进不新开批次
+      （这就是「一次确认扩一批」的幂等门禁：上一批没应用完，绝不放到下一批）；
+    - 全部 applied → 批次状态 ``desired_set → applied``，可以继续扩批。
+    """
     batches = _batch_list(canary)
-    _audit_batch(db, canary, batch=batches[seq], outcome="success",
-                 actor_id=actor_id, request_id=request_id, ip_address=ip_address)
+    if not batches:
+        return "settled"
+    last = batches[-1]
+    if last.get("status") not in {"running", "desired_set"}:
+        return "settled"
+    seq = int(last.get("seq", -1))
+    dispatched = list(last.get("dispatched_runtime_ids") or last.get("runtime_ids") or [])
+    not_applied: list[str] = []
+
+    def _fail_batch(reason: str, detail: dict[str, Any]) -> str:
+        _finish_batch(canary, seq, status="stopped", stop_reason=reason, dispatched=dispatched)
+        current = _batch_list(canary)
+        if 0 <= seq < len(current):
+            _audit_batch(db, canary, batch=current[seq], outcome="failure",
+                         actor_id=actor_id, request_id=request_id, ip_address=ip_address)
+        _stop(db, canary, reason, actor_id=actor_id, request_id=request_id,
+              ip_address=ip_address, detail={"batch_seq": seq, **detail})
+        return "stopped"
+
+    for runtime_id in dispatched:
+        runtime = db.get(Runtime, runtime_id)
+        if runtime is None or runtime.status == "revoked":
+            _set_result(
+                canary, runtime_id,
+                {"status": "unavailable", "runtime_id": runtime_id,
+                 "version_id": version.id,
+                 "error": {"code": "RUNTIME_UNAVAILABLE",
+                           "message": "批次成员已被注销或已从控制面丢失"}},
+            )
+            return _fail_batch(f"MEMBER_UNAVAILABLE:{runtime_id}",
+                               {"runtime_id": runtime_id, "status": "unavailable"})
+        if runtime.applied_version_id != version.id:
+            not_applied.append(runtime_id)
+
+    if not_applied:
+        started = _parse_ts(last.get("started_at"))
+        now = datetime.now(timezone.utc)
+        waited = max(0.0, (now - started).total_seconds()) if started else 0.0
+        if apply_timeout_seconds > 0 and waited < apply_timeout_seconds:
+            return "waiting"
+        for runtime_id in not_applied:
+            runtime = db.get(Runtime, runtime_id)
+            _set_result(
+                canary, runtime_id,
+                _diff_record(
+                    db, runtime, version, status="apply_timeout",
+                    error={"code": "MEMBER_APPLY_TIMEOUT",
+                           "message": (f"批次下发后 {int(waited)}s 仍未应用目标版本"
+                                       f"（观察窗口 {int(apply_timeout_seconds)}s）")},
+                ) if runtime is not None else {
+                    "status": "apply_timeout", "runtime_id": runtime_id,
+                    "version_id": version.id,
+                    "error": {"code": "MEMBER_APPLY_TIMEOUT",
+                              "message": "Runtime 已丢失，无法确认应用结果"},
+                },
+            )
+        return _fail_batch(
+            f"MEMBER_APPLY_TIMEOUT:{not_applied[0]}",
+            {"runtime_ids": not_applied, "waited_seconds": int(waited),
+             "apply_timeout_seconds": int(apply_timeout_seconds)},
+        )
+
+    for runtime_id in dispatched:
+        _set_result(
+            canary, runtime_id, status="applied", desired_version_id=version.id,
+            applied_version_id=version.id, error=None,
+        )
+    _finish_batch(canary, seq, status="applied", dispatched=dispatched)
+    current = _batch_list(canary)
+    if 0 <= seq < len(current):
+        _audit_batch(db, canary, batch=current[seq], outcome="success",
+                     actor_id=actor_id, request_id=request_id, ip_address=ip_address)
+    return "settled"
+
+
+def _member_counts(db: Session, canary: CanaryRelease, version: ConfigVersion) -> dict[str, int]:
+    """逐台统计（以真实落库的 applied 为准，不看状态字符串）。"""
+    results = _load(canary.results_json, {})
+    members_list = _load(canary.members_json, [])
+    counts = {"member_count": len(members_list), "applied_count": 0,
+              "not_applied_count": 0, "skipped_count": 0, "failed_count": 0}
+    for runtime_id in members_list:
+        entry = results.get(runtime_id) or {}
+        status = entry.get("status")
+        runtime = db.get(Runtime, runtime_id)
+        if runtime is not None and runtime.applied_version_id == version.id:
+            counts["applied_count"] += 1
+            continue
+        counts["not_applied_count"] += 1
+        if status == "skipped":
+            counts["skipped_count"] += 1
+        elif status in FAILURE_STATUSES:
+            counts["failed_count"] += 1
+    return counts
 
 
 def _finalize(
@@ -643,34 +1025,34 @@ def _finalize(
     request_id: str | None = None,
     ip_address: str | None = None,
 ) -> None:
-    """汇总：全量应用 → succeeded；出现失败 → stopped；仍未覆盖完 → 继续等待。"""
-    members_list = _load(canary.members_json, [])
+    """汇总：**100% 应用** → succeeded；出现失败 → stopped；仍未覆盖完 → 继续等待。
+
+    M2：``succeeded`` 只允许「全部成员 applied」这一种情况。被注销/丢失/应用超时
+    的成员一律进 ``failure`` 并停止并发 ``config.canary.succeed``，绝不出现
+    「status=succeeded 而 percent=66.7」的假成功。
+    """
     results = _load(canary.results_json, {})
+    members_list = _load(canary.members_json, [])
     failure_reason: str | None = None
     awaiting_dispatch = False
-    all_applied = True
     for runtime_id in members_list:
         entry = results.get(runtime_id) or {}
         status = entry.get("status")
         if status in FAILURE_STATUSES:
             failure_reason = failure_reason or canary.stop_reason or f"MEMBER_FAILED:{runtime_id}"
             continue
-        if status == "skipped":
-            continue
         if status not in COVERED_STATUSES:
             awaiting_dispatch = True
-        runtime = db.get(Runtime, runtime_id)
-        if runtime is None or runtime.status == "revoked":
-            continue
-        if runtime.applied_version_id != version.id:
-            all_applied = False
     if version.apply_status == "failed":
         failure_reason = failure_reason or "VERSION_APPLY_FAILED"
+    counts = _member_counts(db, canary, version)
     if failure_reason:
         _stop(db, canary, failure_reason, actor_id=actor_id, request_id=request_id,
-              ip_address=ip_address, detail={"stage": "finalize"})
+              ip_address=ip_address, detail={"stage": "finalize", **counts})
         return
-    if all_applied and not awaiting_dispatch:
+    complete = counts["applied_count"] == counts["member_count"] > 0
+    if complete and not awaiting_dispatch:
+        prior = _canary_snapshot(canary)
         canary.status = "succeeded"
         canary.phase = "done"
         canary.updated_at = utc_now()
@@ -679,8 +1061,8 @@ def _finalize(
         _audit_canary(
             db, canary, action="config.canary.succeed", outcome="success",
             actor_id=actor_id, request_id=request_id, ip_address=ip_address,
-            detail={"config_version_id": version.id,
-                    "member_count": len(members_list)},
+            before=prior, after=_canary_snapshot(canary),
+            detail={"config_version_id": version.id, **counts},
         )
         return
     canary.updated_at = utc_now()
@@ -692,24 +1074,37 @@ def advance(
     db: Session,
     canary: CanaryRelease,
     *,
+    idempotency_key: str | None = None,
+    apply_timeout_seconds: float = DEFAULT_CANARY_APPLY_TIMEOUT_SECONDS,
     actor_id: str | None = None,
     request_id: str | None = None,
     ip_address: str | None = None,
 ) -> CanaryRelease:
-    """推进灰度：一次调用 = 一次人工确认。可重复调用（幂等）。
+    """推进灰度：一次调用 = 一次人工确认，**每批都要重新健康检查与结算**。
 
     阶段语义：
 
     1. ``pending`` → 校验试点**已应用且健康观察通过**；不通过即停止（后续 0 下发）。
        试点问题（未应用/不健康）修好后允许再次 advance 重试；
-    2. ``pilot_applied``/``expanding`` → 只下发**下一批**（``batch_size`` 台）；
-       批次内任一成员不 ready / 下发失败 → 停止，剩余成员一台都不下发；
+    2. ``pilot_applied``/``expanding`` →
+       a. **健康拦截**（M1）：试点 + 每个已确认批次的成员逐台复核，异常即停；
+       b. **结算上一批**（M3/M4）：上一批还有成员未 applied → 本次推进不新开批次
+          （等待中），超过观察窗口 → 判 ``MEMBER_APPLY_TIMEOUT`` 失败；
+       c. 结算通过 → 只下发**下一批**（``batch_size`` 台）；批次内任一成员不 ready /
+          下发失败 / 已注销 → 停止，剩余成员一台都不下发；
     3. 全量应用 → ``succeeded``（phase=done）。
 
-    ``stopped`` 默认不再推进：扩大阶段已下发的批次无法撤回，要重新灰度请新建。
+    幂等（M3）：带 ``Idempotency-Key`` 且该 key 已放出过某一批 → 直接返回，不重复扩批；
+    无 key 时靠「上一批未应用完不放下一批」兜住客户端重试。
+
+    ``stopped`` 默认不再推进：扩大阶段已下发的批次无法撤回，要重新灰度请新建；
+    人工取消请用 ``abort``。
     """
+    key = (idempotency_key or "").strip()[:IDEMPOTENCY_KEY_MAX_LENGTH] or None
     if canary.status in {"succeeded", "failed"}:
         return canary
+    if _advance_key_seen(canary, key):
+        return canary  # 幂等重放：同一 key 已经推进过一次
     if canary.status == "stopped":
         if canary.stop_reason not in RETRYABLE_STOP_REASONS:
             return canary
@@ -723,7 +1118,7 @@ def advance(
 
     if canary.status == "pending":
         if not _batch_list(canary):
-            # 0007 之前创建的灰度没有批次流水：补一条试点批，不伪造历史扩大批次
+            # 0009 之前创建的灰度没有批次流水：补一条试点批，不伪造历史扩大批次
             _append_batch(
                 canary, phase="pilot",
                 runtime_ids=[canary.pilot_runtime_id] if canary.pilot_runtime_id else [],
@@ -735,6 +1130,7 @@ def advance(
             stop_reason=stop_reason,
             dispatched=[canary.pilot_runtime_id] if canary.pilot_runtime_id else [],
         )
+        _annotate_batch(canary, 0, advance_key=key)
         batches = _batch_list(canary)
         _audit_batch(db, canary, batch=batches[0],
                      outcome="success" if ok else "failure",
@@ -748,7 +1144,24 @@ def advance(
         canary.phase = "expand"
 
     if canary.status in {"pilot_applied", "expanding"} and canary.phase != "done":
-        _expand_next_batch(db, canary, version, actor_id=actor_id,
+        # a. 扩大阶段同样健康检查 + 异常拦截（M1）
+        if _intercept_unhealthy(db, canary, version, actor_id=actor_id,
+                                request_id=request_id, ip_address=ip_address):
+            return canary
+        # b. 结算上一批：未应用完不放下一批；超时判失败（M3/M4）
+        outcome = _settle_open_batch(
+            db, canary, version, apply_timeout_seconds=apply_timeout_seconds,
+            actor_id=actor_id, request_id=request_id, ip_address=ip_address,
+        )
+        if outcome == "stopped":
+            return canary
+        if outcome == "waiting":
+            # 上一次确认放出的批次还没应用完 → 本次推进不扩批（幂等的「确认」语义）
+            _finalize(db, canary, version, actor_id=actor_id,
+                      request_id=request_id, ip_address=ip_address)
+            return canary
+        # c. 只下发下一批
+        _expand_next_batch(db, canary, version, advance_key=key, actor_id=actor_id,
                            request_id=request_id, ip_address=ip_address)
         if canary.status == "stopped":
             return canary
@@ -758,14 +1171,71 @@ def advance(
     return canary
 
 
+def abort(
+    db: Session,
+    canary: CanaryRelease,
+    *,
+    reason: str = "ABORTED",
+    actor_id: str | None = None,
+    request_id: str | None = None,
+    ip_address: str | None = None,
+) -> CanaryRelease:
+    """人工取消进行中的灰度（M4：不必改库就能收尾）。
+
+    已下发批次的命令无法撤回，但可以把状态机收口：``stopped`` + ``stop_reason``
+    （默认 ``ABORTED``），未下发的成员保持原配置；写 ``config.canary.abort`` 审计，
+    不做无声终止。非活跃状态 → 409（不让运维误以为取消成功）。
+    """
+    if canary.status not in ACTIVE_CANARY_STATUSES:
+        raise ApiError(
+            409, "CANARY_NOT_ACTIVE",
+            f"灰度当前状态为 {canary.status}，无需取消",
+            details={"status": canary.status, "stop_reason": canary.stop_reason},
+        )
+    prior = _canary_snapshot(canary)
+    batches = _batch_list(canary)
+    open_batch = batches[-1] if batches and batches[-1].get("status") in {
+        "running", "desired_set",
+    } else None
+    if open_batch is not None:
+        _finish_batch(
+            canary, int(open_batch.get("seq", -1)), status="stopped",
+            stop_reason=reason,
+            dispatched=open_batch.get("dispatched_runtime_ids") or [],
+        )
+        current = _batch_list(canary)
+        seq = int(open_batch.get("seq", -1))
+        if 0 <= seq < len(current):
+            _audit_batch(db, canary, batch=current[seq], outcome="failure",
+                         actor_id=actor_id, request_id=request_id, ip_address=ip_address)
+    canary.status = "stopped"
+    canary.stop_reason = reason
+    canary.updated_at = utc_now()
+    db.add(canary)
+    db.flush()
+    _audit_canary(
+        db, canary, action="config.canary.abort", outcome="success",
+        actor_id=actor_id, request_id=request_id, ip_address=ip_address,
+        before=prior, after=_canary_snapshot(canary),
+        detail={"stop_reason": reason,
+                "batch_seq": (open_batch or {}).get("seq"),
+                "targeted_runtime_ids": sorted(targeted_runtime_ids(canary))},
+    )
+    return canary
+
+
+
 def canary_payload(db: Session, canary: CanaryRelease) -> dict[str, Any]:
     results = _load(canary.results_json, {})
     members_list = _load(canary.members_json, [])
-    applied = sum(
-        1 for runtime_id in members_list
-        if (db.get(Runtime, runtime_id) and db.get(Runtime, runtime_id).applied_version_id
-            == canary.config_version_id)
+    version = db.get(ConfigVersion, canary.config_version_id)
+    counts = (
+        _member_counts(db, canary, version) if version is not None
+        else {"member_count": len(members_list), "applied_count": 0,
+              "not_applied_count": len(members_list), "skipped_count": 0,
+              "failed_count": 0}
     )
+    applied = counts["applied_count"]
     batches = _batch_list(canary)
     batch_size = max(1, int(canary.batch_size or 1))
     eligible = [rid for rid in members_list if rid != canary.pilot_runtime_id]
@@ -777,6 +1247,14 @@ def canary_payload(db: Session, canary: CanaryRelease) -> dict[str, Any]:
         if entry.get("status") in FAILURE_STATUSES:
             failure = entry
             break
+    if failure is None:
+        # 试点记录丢失等「非成员键」的失败也要能看到（MINOR-2：不再出现幽灵键无展示）
+        for runtime_id, entry in results.items():
+            if runtime_id in members_list or not isinstance(entry, dict):
+                continue
+            if entry.get("status") in FAILURE_STATUSES:
+                failure = entry
+                break
     pilot_entry = (results.get(canary.pilot_runtime_id) or {}) if canary.pilot_runtime_id else {}
     return {
         "id": canary.id,
@@ -795,8 +1273,13 @@ def canary_payload(db: Session, canary: CanaryRelease) -> dict[str, Any]:
             "batch_size": batch_size,
             "planned_batches": planned,
             "completed_batches": completed,
-            "member_count": len(members_list),
+            "member_count": counts["member_count"],
             "applied_count": applied,
+            # M2：失败/跳过必须显式计数，succeeded 只在 applied==member_count 时成立
+            "not_applied_count": counts["not_applied_count"],
+            "skipped_count": counts["skipped_count"],
+            "failed_count": counts["failed_count"],
+            "complete": applied == counts["member_count"] > 0,
             "percent": round(applied * 100 / len(members_list), 1) if members_list else 0.0,
         },
         "pilot_health": pilot_entry.get("health"),

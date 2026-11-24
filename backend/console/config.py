@@ -77,6 +77,18 @@ class Settings(BaseSettings):
     confirmation_ttl_seconds: int = 300
     confirmation_require_second_approver: bool = False
 
+    # CFG-008：灰度批次的应用观察窗口（秒）。批次已下发但成员迟迟不回报 applied
+    # 超过该时长 → advance 判定该批失败（stop_reason=MEMBER_APPLY_TIMEOUT:<id>），
+    # 灰度不会永驻 expanding。
+    canary_apply_timeout_seconds: int = 1800
+
+    @field_validator("canary_apply_timeout_seconds")
+    @classmethod
+    def _positive_canary_timeout(cls, value: int) -> int:
+        if value <= 0:
+            raise ValueError("灰度应用观察窗口必须为正数")
+        return value
+
     @field_validator("control_heartbeat_interval_seconds", "control_offline_threshold_seconds")
     @classmethod
     def _positive_interval(cls, value: float) -> float:

@@ -1142,6 +1142,14 @@ class CanaryCreate(BaseModel):
     #: 扩大阶段每批成员数：1 = 逐台扩大（默认，最保守）；N = 每批 N 台。
     batch_size: int = Field(default=1, ge=1, le=100)
 
+    @field_validator("batch_size", mode="before")
+    @classmethod
+    def _reject_bool(cls, value: object) -> object:
+        """``batch_size: true`` 不能被宽松转换成 1（复审 INFO-1）：布尔不是批量粒度。"""
+        if isinstance(value, bool):
+            raise ValueError("batch_size 必须是 1~100 的整数")
+        return value
+
 
 class CanaryOut(BaseModel):
     id: str

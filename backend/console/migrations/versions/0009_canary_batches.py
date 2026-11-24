@@ -1,4 +1,4 @@
-"""0009 — 灰度批次流水与批量粒度（CFG-008）
+"""0009 — 灰度批次流水、批量粒度与幂等键（CFG-008）
 
 Revision ID: 0009_canary_batches
 Revises: 0008_runtime_tags
@@ -10,11 +10,14 @@ CFG-008 要求「1 台试点 → 按分组批量扩大 → 全量」，且每阶
 
 1. ``batch_size``：扩大阶段每批的成员数（1 = 逐台扩大；>1 = 分组批量）；
 2. ``batches_json``：批次流水（seq / phase / runtime_ids / status / 起止时间 /
-   stop_reason）—— 进度与「哪一批被停下」的权威来源，追加式，不回改历史批次。
+   stop_reason）—— 进度与「哪一批被停下」的权威来源，追加式，不回改历史批次；
+3. ``idempotency_key``：灰度创建的幂等键。``(created_by, idempotency_key)`` 唯一
+   （**部分索引**，空键不约束），重复提交同一 Idempotency-Key 返回同一条灰度，
+   不会建出两条互相踩 desired 的 pending 灰度。
 
-只做 ADD COLUMN，不改写 0004 建立的 DDL 与既有行；存量灰度记录的回填值为
-``batch_size=1`` / ``batches_json='[]'``（既有记录的扩大行为本就是一次性全量，
-不伪造历史批次）。
+只做 ADD COLUMN + 一条部分唯一索引，不改写 0004 建立的 DDL 与既有行；存量灰度
+记录的回填值为 ``batch_size=1`` / ``batches_json='[]'`` / ``idempotency_key=''``
+（既有记录的扩大行为本就是一次性全量，不伪造历史批次）。
 
 编号说明：CFG-008 开发期本迁移原为 ``0007_canary_batches``，与并行卡 SEC-007 的
 ``0007_confirmations``、CM-006 的 ``0008_runtime_tags`` 撞号；合入 main 时统一
@@ -40,10 +43,20 @@ def upgrade() -> None:
     op.execute(
         "ALTER TABLE fa_canary_releases ADD COLUMN batches_json TEXT NOT NULL DEFAULT '[]'"
     )
+    op.execute(
+        "ALTER TABLE fa_canary_releases ADD COLUMN idempotency_key TEXT NOT NULL DEFAULT ''"
+    )
+    op.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_canary_idempotency"
+        " ON fa_canary_releases (created_by, idempotency_key)"
+        " WHERE idempotency_key <> ''"
+    )
     op.execute("PRAGMA user_version = 9")
 
 
 def downgrade() -> None:
+    op.execute("DROP INDEX IF EXISTS uq_canary_idempotency")
+    op.execute("ALTER TABLE fa_canary_releases DROP COLUMN idempotency_key")
     op.execute("ALTER TABLE fa_canary_releases DROP COLUMN batches_json")
     op.execute("ALTER TABLE fa_canary_releases DROP COLUMN batch_size")
     op.execute("PRAGMA user_version = 8")
