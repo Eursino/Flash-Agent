@@ -200,14 +200,18 @@ class IngestResult:
         return MEDIA_ERROR_TEXT.get(str(error.get("code") or ""), "接收失败")
 
     def context_lines(self) -> list[str]:
-        """注入模型上下文的附件说明（**路径 + 类型 + 名称**，含失败如实回执）。"""
+        """注入模型上下文的附件说明（**路径 + 类型 + 名称**，含失败如实回执）。
+
+        与 ``runtime.media_context.attachment_context_lines`` **同格式**：通道先把说明
+        写进消息文本（用户可见/审批记录），Runtime 侧据此幂等去重，模型只看到一份清单。
+        """
         lines: list[str] = []
         for item in self.attachments:
             label = MEDIA_LABEL.get(item.kind, item.kind)
             display = item.name or Path(item.path).name
             lines.append(
                 f"[{label}: {display} | 类型 {item.mime or '未知'} | 大小 {item.size} 字节"
-                f" | 已保存至工作区 {item.path}]"
+                f" | 工作区路径 {item.path}]"
             )
         for error in self.errors:
             label = MEDIA_LABEL.get(str(error.get("kind") or ""), str(error.get("kind") or "媒体"))

@@ -249,9 +249,9 @@ async def test_image_frame_downloaded_decrypted_and_sent_multimodal(
         assert len(images) == 1, content
         expected = "data:image/png;base64," + base64.b64encode(PNG_BYTES).decode("ascii")
         assert images[0]["image_url"]["url"] == expected
-        # 上下文里同样带工作区路径（模型可以再引用文件）
+        # 上下文里同样带工作区路径（模型可以再引用文件），且不重复注入两份附件清单
         joined = json.dumps(content, ensure_ascii=False)
-        assert "media/dm_zhangsan/m-img-1_0.png" in joined
+        assert joined.count("media/dm_zhangsan/m-img-1_0.png") == 1, joined
         assert "当前模型不支持视觉" not in "".join(item["text"] for item in replies)
         # 分类计数（WC-002）
         assert manager.state("wecom-media")["inbound_types"].get("image") == 1

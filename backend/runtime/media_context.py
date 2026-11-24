@@ -76,10 +76,7 @@ class MediaOutcome:
         return {
             "mode": self.mode,
             "injected_images": self.injected_images,
-            "attachments": [
-                {"kind": line.split("|")[0].strip("["), "line": line}
-                for line in self.context_lines
-            ],
+            "context_lines": list(self.context_lines),
             "errors": list(self.errors),
             "receipt": self.receipt,
             "vision_model": self.vision_model,
@@ -287,7 +284,11 @@ async def prepare_model_input(
 
 
 def _append_text(messages: list[dict[str, Any]], extra: str) -> None:
-    """把说明追加到最后一条 user 消息（没有则新增一条）。"""
+    """把说明追加到最后一条 user 消息（没有则新增一条）。
+
+    通道侧已经把附件说明写进消息文本（用户可见/审批记录需要），这里幂等去重：
+    同一段说明已经在上下文里就不再重复注入，避免模型看到两份附件清单。
+    """
     if not extra.strip():
         return
     for message in reversed(messages):
@@ -295,8 +296,15 @@ def _append_text(messages: list[dict[str, Any]], extra: str) -> None:
             continue
         content = message.get("content")
         if isinstance(content, str):
+            if extra.strip() in content:
+                return
             message["content"] = f"{content}\n\n{extra}" if content.strip() else extra
         elif isinstance(content, list):
+            existing = "\n".join(
+                str(part.get("text") or "") for part in content if isinstance(part, dict)
+            )
+            if extra.strip() in existing:
+                return
             content.append({"type": "text", "text": extra})
         else:
             message["content"] = extra
