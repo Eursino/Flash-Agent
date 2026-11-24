@@ -50,6 +50,7 @@ from runtime.channels.wecom_protocol import (
     markdown_body,
 )
 from runtime.config_store import RuntimeStateStore
+from runtime.session_journal import record_approval_outcome
 
 logger = logging.getLogger("flashagent.runtime.channels")
 
@@ -600,6 +601,13 @@ class ChannelManager:
                 trace_id=approval_id,
             )
             result["delivery"] = delivered
+            # AUD-007：终态回执必须落进**同一会话历史**，会话侧才能核验「最终执行状态」。
+            # 回执文本与主动发送的完全一致（执行结果 / 失败提示 / 拒绝说明），
+            # 幂等跳过由 ``record_approval_outcome`` 负责（Runtime 已落盘时不重复）。
+            journal = record_approval_outcome(
+                self.store, before, status=status, reply=str(result.get("reply") or "")
+            )
+            result["session_journal"] = journal
         ok = status in {"executed", "rejected", "already_executed", "already_decided", "in_progress"}
         response: dict[str, Any] = {"ok": ok, "result": result}
         if not ok:

@@ -9,6 +9,7 @@ from __future__ import annotations
 import itertools
 import json
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -18,9 +19,35 @@ from runtime.types import ToolCall, ToolResult, ToolSpec
 
 PROTOCOL_VERSION = "2025-06-18"
 
+#: 只配置 host（或 host 根路径）时补上的 JSON-RPC 路径；MCP 规范约定单一 HTTP 端点。
+DEFAULT_RPC_PATH = "/mcp"
+
 
 class McpError(RuntimeError):
     pass
+
+
+def mcp_endpoint_url(endpoint: str) -> str:
+    """把配置的 MCP endpoint 归一成**实际 POST JSON-RPC 的地址**（AUD-006）。
+
+    ``fa_mcp_servers.endpoint`` 的语义是「MCP 端点本身」—— UI 输入框占位符就是
+    ``http://127.0.0.1:9100/mcp``，部署文档同样写 ``http://mock-mcp:8091/mcp``。
+    旧实现无条件再拼一次 ``/mcp``，于是 ``…:8091/mcp`` 变成 ``…:8091/mcp/mcp``，
+    mock/真实网关都回 404 → Console「发现工具」稳定 502 ``MCP_DISCOVERY_FAILED``
+    （同一端点人工直连却正常，正是审计 AUD-006 的现象）。
+
+    规则：有路径就按用户配置的路径原样使用（endpoint 即端点）；只有「只有
+    scheme://host[:port]」这种没有路径的写法才补默认的 ``/mcp``（兼容老记录/简写）。
+    """
+    text = str(endpoint or "").strip()
+    if not text:
+        raise McpError("MCP endpoint 未配置")
+    parsed = urlsplit(text)
+    if not parsed.scheme or not parsed.netloc:
+        raise McpError("MCP endpoint 必须是 http(s) URL")
+    if parsed.path.strip("/"):
+        return text.rstrip("/")
+    return text.rstrip("/") + DEFAULT_RPC_PATH
 
 
 class McpHttpClient:
@@ -34,6 +61,8 @@ class McpHttpClient:
         write_approval: bool = False,
     ) -> None:
         self.base_url = base_url.rstrip("/")
+        # AUD-006：真正 POST 的地址只做一次归一（endpoint 已是 ``/mcp`` 时不再重复拼接）。
+        self.rpc_url = mcp_endpoint_url(base_url)
         self._client = client
         self._owns_client = client is None
         self.timeout_seconds = timeout_seconds
@@ -69,12 +98,12 @@ class McpHttpClient:
         }
         try:
             response = await self._http().post(
-                f"{self.base_url}/mcp", json=payload, headers=self._headers()
+                self.rpc_url, json=payload, headers=self._headers()
             )
         except httpx.HTTPError as exc:
             raise McpError(f"MCP 连接失败: {exc}") from exc
         if response.status_code >= 400:
-            raise McpError(f"MCP HTTP {response.status_code}")
+            raise McpError(f"MCP HTTP {response.status_code}（{self.rpc_url}）")
         data = response.json()
         if "error" in data:
             raise McpError(f"MCP 错误: {data['error'].get('message')}")

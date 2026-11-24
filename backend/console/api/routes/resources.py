@@ -18,6 +18,7 @@ DEF-015（WC-006）：``/channels/{id}/approvals`` 查询写审批列表、``/ch
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from fastapi import APIRouter, Query, Request
@@ -509,6 +510,21 @@ async def _default_mcp_fetcher(endpoint: str, timeout_seconds: float) -> list[di
     ]
 
 
+#: 发现失败时返回给管理员的诊断摘要上限（字符）。**只给原因、不给完整 URL 查询串**：
+#: endpoint 可能带 access_token，审计/前端都不该看到明文凭据。
+_DISCOVERY_REASON_MAX_CHARS = 300
+_URL_WITH_QUERY = re.compile(r"(https?://[^\s?#]+)\?[^\s]*")
+
+
+def _discovery_reason(exc: BaseException) -> str:
+    """把发现异常压成可判定的诊断摘要（AUD-006：502 只报 ``McpError`` 无法定位）。"""
+    text = str(exc).strip() or type(exc).__name__
+    text = _URL_WITH_QUERY.sub(r"\1?…", text)
+    if len(text) > _DISCOVERY_REASON_MAX_CHARS:
+        text = text[:_DISCOVERY_REASON_MAX_CHARS].rstrip() + "…"
+    return text
+
+
 @router.post("/mcp-servers/{server_id}/discover", response_model=DataEnvelope[McpServerOut],
              summary="工具发现（结果按版本缓存，可注入 Mock）")
 async def discover_mcp_tools(server_id: str, request: Request, db: DbSession,
@@ -530,9 +546,19 @@ async def discover_mcp_tools(server_id: str, request: Request, db: DbSession,
     try:
         tools = await fetcher(server.endpoint, timeout_seconds)
     except Exception as exc:  # 发现失败不改变既有缓存
+        reason = _discovery_reason(exc)
+        logger.warning(
+            "mcp discover failed server=%s transport=%s error=%s",
+            server.id, server.transport, reason,
+        )
         _audit(request, db, principal, "mcp.server.discover", "mcp_server", server.id,
-               outcome="failure", after={"error": f"{type(exc).__name__}: {str(exc)[:200]}"})
-        raise ApiError(502, "MCP_DISCOVERY_FAILED", f"工具发现失败: {type(exc).__name__}") from exc
+               outcome="failure", after={"error": f"{type(exc).__name__}: {reason}"})
+        raise ApiError(
+            502, "MCP_DISCOVERY_FAILED",
+            f"工具发现失败: {reason}",
+            details={"transport": server.transport, "reason": reason,
+                     "exception": type(exc).__name__},
+        ) from exc
     cache = resource_service.apply_discovery(server, tools)
     db.add(server)
     db.flush()
