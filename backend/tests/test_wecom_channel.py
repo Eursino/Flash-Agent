@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from runtime.channels.wecom import (
+    ALLOWED_USERS_UNCONFIGURED_NOTICE,
     InboundMessage,
     WeComChannel,
     WeComConfig,
@@ -113,6 +114,55 @@ async def test_whitelist_and_mention_trigger(tmp_path):
     ))
     assert wrong_group.status == "ignored"
     assert wrong_group.reason == "GROUP_NOT_ALLOWED"
+
+
+@pytest.mark.asyncio
+async def test_empty_whitelist_fails_closed_with_honest_receipt(tmp_path):
+    """AUD-004（需求 §6.4）：空白名单 = 未配置 → 拒绝处理 + 如实回执，绝无 runner 调用。"""
+    calls: list[str] = []
+
+    async def runner(session_key: str, text: str) -> str:
+        calls.append(text)
+        return "不该被执行"
+
+    channel = WeComChannel(_config(allowed_users=[]), runner=runner, state_dir=tmp_path)
+    result = await channel.handle(_msg(text="你好", msg_id="aud004-1", user_id="intruder-default"))
+    assert result.status == "rejected"
+    assert result.reason == "ALLOWED_USERS_UNCONFIGURED"
+    assert result.reply == ALLOWED_USERS_UNCONFIGURED_NOTICE
+    assert result.segments == [ALLOWED_USERS_UNCONFIGURED_NOTICE]
+    assert calls == [], "空白名单不得调用 runner（旧实现 fail-open：未授权消息被完整处理）"
+
+
+@pytest.mark.asyncio
+async def test_whitespace_only_whitelist_is_treated_as_unconfigured(tmp_path):
+    """只有空白字符的条目不算「配置了白名单」，同样 fail-closed。"""
+    channel = WeComChannel(_config(allowed_users=["  ", ""]), state_dir=tmp_path)
+    result = await channel.handle(_msg(msg_id="aud004-2", user_id="intruder-default"))
+    assert result.status == "rejected"
+    assert result.reason == "ALLOWED_USERS_UNCONFIGURED"
+    assert result.segments == [ALLOWED_USERS_UNCONFIGURED_NOTICE]
+
+
+@pytest.mark.asyncio
+async def test_non_empty_whitelist_semantics_unchanged(tmp_path):
+    """既有非空白名单语义不变：未登记用户静默忽略（0 回执 0 模型调用），登记用户照常处理。"""
+    calls: list[str] = []
+
+    async def runner(session_key: str, text: str) -> str:
+        calls.append(text)
+        return "答复"
+
+    channel = WeComChannel(_config(), runner=runner, state_dir=tmp_path)
+    denied = await channel.handle(_msg(msg_id="aud004-3", user_id="stranger"))
+    assert denied.status == "ignored"
+    assert denied.reason == "USER_NOT_ALLOWED"
+    assert denied.segments == [] and denied.reply == ""
+    assert calls == []
+
+    allowed = await channel.handle(_msg(msg_id="aud004-4", user_id="zhangsan"))
+    assert allowed.status == "replied"
+    assert calls == ["你好"]
 
 
 @pytest.mark.asyncio
@@ -359,7 +409,13 @@ def test_approval_payload_exposes_control_plane_fields():
     assert set(pending) == {
         "id", "status", "executed", "user_id", "chat_type", "chat_id", "msg_id",
         "text", "session_key", "created_at", "decided_at", "decided_by", "result",
+        # AUD-001/003：审批项必须暴露「批准后到底会执行什么」（风险级 + 待执行工具）
+        "approval_reason", "risk_level", "pending_tool_calls", "tool_calls",
     }
+    # 无待审批工具的旧审批项：新字段为空/空列表，不破坏既有语义
+    assert pending["approval_reason"] == ""
+    assert pending["risk_level"] == ""
+    assert pending["tool_calls"] == [] and pending["pending_tool_calls"] == []
     # 存储里已执行项仍是 approved；对外必须是 executed（最终执行状态可判定）
     executed = approval_payload({
         "id": "a-2", "status": "approved", "executed": True,

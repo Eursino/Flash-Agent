@@ -31,6 +31,7 @@ from mocks.mock_wecom import reset_state as reset_mock_state
 from runtime.channels.manager import ChannelManager
 from runtime.channels.transports import WeComBotTransport
 from runtime.channels.wecom_protocol import stream_body, text_body
+from runtime.channels.wecom import ALLOWED_USERS_UNCONFIGURED_NOTICE
 from runtime.config_store import RuntimeStateStore
 from runtime.control_client import RuntimeClientConfig
 from runtime.service import create_app as create_runtime_app
@@ -648,6 +649,35 @@ async def test_duplicate_callback_is_not_reprocessed(tmp_path, wecom_server):
         await asyncio.sleep(0.4)
         assert len(wecom_server.replies_for("dup-1")) == 1, "重复 msgid 不应重复回包"
         assert len(calls) == 1, f"重复 msg_id 不应重复执行 runner: {calls}"
+    finally:
+        await manager.aclose()
+
+
+async def test_empty_allowed_users_rejects_inbound_over_long_connection(tmp_path, wecom_server):
+    """AUD-004 效果级（需求 §6.4）：空白名单 → 入站被拒 + 如实回执，0 runner 调用。
+
+    走真实长连接协议链（aibot 回调注入 → ChannelManager → WeComChannel → 回包），
+    只把企微网关换成协议级 Mock；断言的是「用户可感知效果」而不是函数返回值。
+    """
+    calls: list[str] = []
+
+    async def runner(session_key: str, text: str) -> str:
+        calls.append(text)
+        return "不该被执行"
+
+    manager = make_manager(tmp_path, runner=runner)
+    try:
+        await manager.apply_config(channel_config(
+            long_connection_url=wecom_server.ws_url, allowed_users=[],
+        ))
+        await wait_for(lambda: manager.state("wecom-main")["connected"], label="连接")
+        wecom_server.push(text="你好", user_id="intruder-default", msg_id="aud004-ws-1")
+
+        replies = await wait_for(lambda: wecom_server.replies_for("aud004-ws-1"),
+                                 label="空白名单拒绝回执")
+        assert "".join(item["text"] for item in replies) == ALLOWED_USERS_UNCONFIGURED_NOTICE
+        assert calls == [], f"空白名单不得调用 runner：{calls}"
+        assert wecom_server.state()["rejected"] == []
     finally:
         await manager.aclose()
 

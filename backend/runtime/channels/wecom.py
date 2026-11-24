@@ -45,6 +45,11 @@ logger = logging.getLogger("flashagent.runtime.channels.wecom")
 WRITE_HINTS = ("创建", "新建", "提交", "修改", "删除", "写入", "create", "update", "delete",
                "submit", "insert", "patch", "write")
 
+#: AUD-004（需求 §6.4「禁止默认任意用户」）：``allowed_users`` 为空 = **未配置**，
+#: 语义是 fail-closed（拒绝所有入站），绝不等于「不限制用户」。命中时的回执文案
+#: 必须如实说明原因，不能静默丢弃（用户/管理员要能看出是配置缺失而不是链路故障）。
+ALLOWED_USERS_UNCONFIGURED_NOTICE = "通道未配置允许用户，请联系管理员"
+
 #: 断线重连退避的硬上限（需求 WC-002：≤30s）。契约层已拒绝 >30 的配置，
 #: 这里再夹一次，保证历史库中已存的大值也不会让退避突破 30 秒。
 RECONNECT_MAX_CAP_SECONDS: float = 30.0
@@ -461,10 +466,21 @@ class WeComChannel:
             base / "wecom_approvals.json" if base else None
         )
         self.log: list[dict[str, Any]] = []
+        #: AUD-004：空白名单告警只打一次（每条入站都 WARNING 会在被扫描时刷屏）。
+        self._warned_unconfigured = False
 
     # --- 校验 ---
     def _allowed(self, message: InboundMessage) -> tuple[bool, str]:
-        if self.config.allowed_users and message.user_id not in self.config.allowed_users:
+        # AUD-004：空白名单（含只有空白字符的条目）视为**未配置** → fail-closed。
+        # 旧实现是 ``if allowed_users and user not in ...``，空列表直接放行所有人，
+        # 与需求 §6.4「禁止默认任意用户」相反；这里把「未配置」与「不在白名单」分开，
+        # 以便分别给出如实回执 / 静默忽略（后者沿用既有语义，不新增回执）。
+        allowed_users = [
+            str(user).strip() for user in (self.config.allowed_users or []) if str(user).strip()
+        ]
+        if not allowed_users:
+            return False, "ALLOWED_USERS_UNCONFIGURED"
+        if message.user_id not in allowed_users:
             return False, "USER_NOT_ALLOWED"
         if message.chat_type == "group":
             if self.config.allowed_groups and message.chat_id not in self.config.allowed_groups:
@@ -488,6 +504,22 @@ class WeComChannel:
 
         allowed, reason = self._allowed(message)
         if not allowed:
+            if reason == "ALLOWED_USERS_UNCONFIGURED":
+                # AUD-004：fail-closed 不等于「静默丢弃」。空白名单是**配置缺失**，
+                # 必须如实回执（否则用户以为消息丢了、管理员看不出根因）。
+                if not self._warned_unconfigured:
+                    self._warned_unconfigured = True
+                    logger.warning(
+                        "通道 %s 未配置 allowed_users，入站消息按 fail-closed 拒绝"
+                        "（需求 §6.4 禁止默认任意用户）；请在通道配置中登记允许用户",
+                        self.config.name or self.config.bot_id or self.config.runtime_id,
+                    )
+                notice = ALLOWED_USERS_UNCONFIGURED_NOTICE
+                return HandleResult(
+                    status="rejected", trace_id=trace_id, session_key=session_key,
+                    segments=chunk_message(notice, max_chars=self.config.max_segment_chars),
+                    reply=notice, reason=reason,
+                )
             return HandleResult(status="ignored", trace_id=trace_id,
                                 session_key=session_key, reason=reason)
 

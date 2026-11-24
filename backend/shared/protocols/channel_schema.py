@@ -172,7 +172,9 @@ _WECOM: dict[str, SettingSpec] = {
         max_length=64, length_error="secret_env 过长", secret=True,
     ),
     "allowed_users": SettingSpec(
-        "string_list", [], "允许触发的企微 userid 白名单；空表示不限制用户",
+        "string_list", [],
+        "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执"
+        "「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）",
         max_items=500, item_max_length=128,
     ),
     "allowed_groups": SettingSpec(

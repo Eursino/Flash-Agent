@@ -67,7 +67,7 @@ def _config(**overrides: Any) -> WeComConfig:
     base = dict(
         bot_id="bot-1",
         runtime_id="rt-wecom",
-        allowed_users=[],
+        allowed_users=["ZhuJun"],
         allowed_groups=[],
         require_mention=False,
         ack_message="",
@@ -276,6 +276,7 @@ async def test_end_to_end_provider_500_approval_failed_then_retry(tmp_path: Path
                 "channel_type": "wecom",
                 "settings": {
                     "bot_id": "bot-local",
+                    "allowed_users": ["ZhuJun"],
                     "write_approval_required": True,
                     "ack_message": "",
                     "require_mention": False,

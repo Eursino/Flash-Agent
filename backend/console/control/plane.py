@@ -291,7 +291,13 @@ class ControlPlane:
 
     def _collect_config_pushes(self, db: Any) -> list[CommandSpec]:
         specs: list[CommandSpec] = []
-        runtimes = db.query(Runtime).filter(Runtime.status == "online").all()
+        # AUD-005：``degraded`` 的 Runtime 控制连接仍在（``_sweep_offline`` 已把真正
+        # 断连的置 offline），必须继续下发配置 —— 否则一份坏配置把 Runtime 打成
+        # degraded 后，Console 再也不下发修复版本，rollback/reapply 同样卡死，
+        # 形成「不自愈死锁」。offline 依然不下发（设备收不到命令）。
+        runtimes = db.query(Runtime).filter(
+            Runtime.status.in_(["online", "degraded"])
+        ).all()
         for runtime in runtimes:
             if not runtime.desired_version_id:
                 continue
@@ -310,6 +316,12 @@ class ControlPlane:
             assignment.updated_at = config_service.utc_now()
             db.add(assignment)
             db.flush()
+            if runtime.status == "degraded":
+                # 可观测：degraded 下发是自愈路径，出问题时能从日志追到是哪次修复尝试。
+                logger.info(
+                    "向 degraded Runtime 下发配置（自愈）runtime=%s desired=%s applied=%s",
+                    runtime.id, runtime.desired_version_id, runtime.applied_version_id,
+                )
             specs.append(
                 CommandSpec(
                     kind="config",

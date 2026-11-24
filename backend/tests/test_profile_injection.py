@@ -724,6 +724,9 @@ async def test_channel_e2e_injects_profile_into_model_request(tmp_path: Path) ->
                 "channel_type": "wecom",
                 "settings": {
                     "bot_id": "bot-profile-e2e",
+                    # AUD-004：白名单为 fail-closed，未登记的用户入站会被拒绝；
+                    # 本用例验证 Profile 注入，显式登记被测用户。
+                    "allowed_users": ["ZhuJun"],
                     "write_approval_required": False,
                     "ack_message": "",
                     "require_mention": False,

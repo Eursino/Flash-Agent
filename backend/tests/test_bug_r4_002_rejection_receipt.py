@@ -38,7 +38,7 @@ def _config(**overrides: Any) -> WeComConfig:
     base = dict(
         bot_id="bot-1",
         runtime_id="rt-wecom",
-        allowed_users=[],
+        allowed_users=["ZhuJun"],
         allowed_groups=[],
         require_mention=False,
         ack_message="",
@@ -107,7 +107,9 @@ def _outbound_sink() -> tuple[FastAPI, list[dict[str, Any]]]:
 def _manager_config(*, outbound_url: str, **settings: Any) -> dict[str, Any]:
     base = {
         "bot_id": "bot-1",
-        "allowed_users": [],
+        # AUD-004：空白名单已改为 fail-closed（拒绝所有入站），这里显式登记被测用户，
+        # 保持本用例「非空白名单语义」不变。
+        "allowed_users": ["ZhuJun"],
         "allowed_groups": [],
         "require_mention": False,
         "ack_message": "",
