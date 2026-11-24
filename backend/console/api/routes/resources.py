@@ -871,6 +871,57 @@ def _channel_enabled_state(channel: Channel) -> bool:
     return bool(settings.get("enabled", True))
 
 
+#: 通道命令动作 → 审计 before 快照里的「动作尚未发生」标记（SEC-005 命令类口径，
+#: 与成功路径的 before 完全一致，失败/成功两行的 before 因此可直接对比）。
+_CHANNEL_ACTION_FLAG = {"connect": "connected", "test": "tested", "send": "sent"}
+
+
+def _channel_command_before(action: str, channel: Channel) -> dict[str, Any]:
+    return {
+        _CHANNEL_ACTION_FLAG.get(action, "attempted"): False,
+        "channel_type": channel.channel_type,
+        "enabled": _channel_enabled_state(channel),
+    }
+
+
+def _audit_channel_command_failure(
+    request: Request,
+    db,  # noqa: ANN001
+    principal,  # noqa: ANN001
+    *,
+    action: str,
+    channel: Channel,
+    error: ApiError,
+    runtime_id: str | None,
+    detail_extra: dict[str, Any] | None = None,
+) -> None:
+    """SEC-005 / MAJOR-2：通道命令**失败路径**同样落审计（含错误码与原因）。
+
+    离线（503）/超时（504）/Runtime 拒绝（502）都在成功审计之前抛出，旧实现因此完全
+    没有痕迹，与 ``docs/security/audit_before_after.md``「失败 / 拒绝同样必须留痕并提交」
+    矛盾。请求以异常结束时依赖层会 rollback，所以这里显式 ``commit()`` 再让调用方
+    re-raise（与 ``channel_approve`` 的失败审计同一做法）。
+    """
+    target = _target_hint(db, channel, runtime_id)
+    detail: dict[str, Any] = {
+        "channel_id": channel.id,
+        "channel_name": channel.name,
+        "action": action,
+        "error_code": error.code,
+        "reason": error.message,
+    }
+    if detail_extra:
+        detail.update(detail_extra)
+    _audit(
+        request, db, principal, f"channel.{action}", "channel", channel.id,
+        outcome="failure",
+        before=_channel_command_before(action, channel),
+        after={"runtime_id": target, "error_code": error.code, "reason": error.message},
+        detail=detail,
+    )
+    db.commit()
+
+
 async def _dispatch_channel_command(
     request: Request,
     db,  # noqa: ANN001
@@ -950,9 +1001,16 @@ async def channel_connect(
     if channel is None:
         raise ApiError(404, "CHANNEL_NOT_FOUND", "Channel 不存在")
     timeout = (payload or ChannelCommandRequest()).timeout_seconds
-    target, result = await _dispatch_channel_command(
-        request, db, channel, "connect", {}, runtime_id=runtime_id, timeout_seconds=timeout,
-    )
+    try:
+        target, result = await _dispatch_channel_command(
+            request, db, channel, "connect", {}, runtime_id=runtime_id, timeout_seconds=timeout,
+        )
+    except ApiError as exc:
+        _audit_channel_command_failure(
+            request, db, principal, action="connect", channel=channel, error=exc,
+            runtime_id=runtime_id,
+        )
+        raise
     _audit(request, db, principal, "channel.connect", "channel", channel.id,
            before={"connected": False, "channel_type": channel.channel_type,
                    "enabled": _channel_enabled_state(channel)},
@@ -973,16 +1031,23 @@ async def channel_test(
     if channel is None:
         raise ApiError(404, "CHANNEL_NOT_FOUND", "Channel 不存在")
     body = (payload or ChannelCommandRequest()).model_dump()
-    target, result = await _dispatch_channel_command(
-        request, db, channel, "test",
-        {
-            "text": body.get("text"),
-            "chat_type": body.get("chat_type"),
-            "chat_id": body.get("chat_id"),
-            "user_id": body.get("user_id"),
-        },
-        runtime_id=runtime_id, timeout_seconds=float(body.get("timeout_seconds") or 15),
-    )
+    try:
+        target, result = await _dispatch_channel_command(
+            request, db, channel, "test",
+            {
+                "text": body.get("text"),
+                "chat_type": body.get("chat_type"),
+                "chat_id": body.get("chat_id"),
+                "user_id": body.get("user_id"),
+            },
+            runtime_id=runtime_id, timeout_seconds=float(body.get("timeout_seconds") or 15),
+        )
+    except ApiError as exc:
+        _audit_channel_command_failure(
+            request, db, principal, action="test", channel=channel, error=exc,
+            runtime_id=runtime_id,
+        )
+        raise
     _audit(request, db, principal, "channel.test", "channel", channel.id,
            before={"tested": False, "channel_type": channel.channel_type,
                    "enabled": _channel_enabled_state(channel)},
@@ -1008,16 +1073,24 @@ async def channel_send(
         raise ApiError(400, "CHAT_ID_REQUIRED", "群聊发送必须指定 chat_id")
     if payload.chat_type == "single" and not payload.user_id:
         raise ApiError(400, "USER_ID_REQUIRED", "私聊发送必须指定 user_id")
-    target, result = await _dispatch_channel_command(
-        request, db, channel, "send",
-        {
-            "text": payload.text,
-            "chat_type": payload.chat_type,
-            "chat_id": payload.chat_id,
-            "user_id": payload.user_id,
-        },
-        runtime_id=runtime_id, timeout_seconds=payload.timeout_seconds,
-    )
+    try:
+        target, result = await _dispatch_channel_command(
+            request, db, channel, "send",
+            {
+                "text": payload.text,
+                "chat_type": payload.chat_type,
+                "chat_id": payload.chat_id,
+                "user_id": payload.user_id,
+            },
+            runtime_id=runtime_id, timeout_seconds=payload.timeout_seconds,
+        )
+    except ApiError as exc:
+        _audit_channel_command_failure(
+            request, db, principal, action="send", channel=channel, error=exc,
+            runtime_id=runtime_id,
+            detail_extra={"chat_type": payload.chat_type},
+        )
+        raise
     _audit(request, db, principal, "channel.send", "channel", channel.id,
            before={"sent": False, "channel_type": channel.channel_type,
                    "enabled": _channel_enabled_state(channel)},

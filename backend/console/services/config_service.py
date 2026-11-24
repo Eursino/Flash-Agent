@@ -29,6 +29,7 @@ from shared.protocols import config_merge
 from shared.protocols.config_schema import (
     CONFIG_SCHEMA_VERSION,
     RUNTIME_CONFIG_SCHEMA,
+    config_errors,
     default_runtime_config,
 )
 from shared.protocols.roles import SCOPE_RUNTIME, SCOPE_RUNTIME_GROUP, VALID_SCOPE_TYPES
@@ -78,9 +79,14 @@ def validate_config_body(body: dict[str, Any], *, partial: bool = True) -> Valid
 
     - ``partial=True``（模板/版本层）：允许只写要覆盖的字段，类型与取值范围仍然校验，
       这样三级继承才有意义；
-    - ``partial=False``（有效配置）：必须满足完整 Schema（含必填项），用于下发前检查。
+    - ``partial=False``（有效配置）：必须满足完整 Schema（含必填项），并与 Runtime 启动期
+      / 热应用**同源**判定（``config_errors``：关键字段清单 + 契约 Schema）。RT-001 /
+      MAJOR-1：两处口径必须一致，否则「启动期拒绝、热更新放行」的绕过会复现。
     """
-    schema = _partial_schema(RUNTIME_CONFIG_SCHEMA) if partial else RUNTIME_CONFIG_SCHEMA
+    if not partial:
+        errors = config_errors(body)
+        return ValidationOutcome(valid=not errors, errors=errors)
+    schema = _partial_schema(RUNTIME_CONFIG_SCHEMA)
     validator = Draft202012Validator(schema)
     errors = [
         f"{'/'.join(str(part) for part in error.absolute_path) or '<root>'}: {error.message}"
@@ -465,6 +471,20 @@ def publish_version(
             )
         version.body_json = canonical_json(inlined)
         version.body_sha256 = body_sha256(inlined)
+    # RT-001 / MAJOR-1：发布即推进 affected Runtime 的 desired 指针，**下发通道**必须与
+    # 启动期同一校验口径。这里给发布前每个受影响 Runtime 记一份「有效配置错误」快照，
+    # 发布后再复核：「本次发布是否让它新增了校验错误」→ 是则整笔发布拒绝（缺 provider
+    # 这类关键字段的层绝不能让 desired 变成会被 Runtime 静默回落 env 的配置）。
+    # 用「新增错误」而不是「是否有错误」，是为了不误伤三级继承里合法的增量层（低层
+    # 已经不合法的历史数据不会阻止无关模板发布）。
+    template_pre = db.get(ConfigTemplate, version.template_id)
+    baseline_errors: dict[str, set[str]] = {}
+    if template_pre is not None:
+        pre_scope = (template_pre.scope_type, template_pre.scope_id)
+        for runtime in db.scalars(select(Runtime)).all():
+            if not _template_applies(db, runtime.id, pre_scope):
+                continue
+            baseline_errors[runtime.id] = set(validate_effective_config(db, runtime.id).errors)
     version.status = "published"
     version.published_at = utc_now()
     db.add(version)
@@ -495,6 +515,24 @@ def publish_version(
             db.add(assignment)
             affected.append(runtime.id)
     db.flush()
+    # 发布后复核：本次发布是否让某个受影响 Runtime 的有效配置**新增**校验错误。
+    introduced: dict[str, list[str]] = {}
+    for runtime_id in affected:
+        new_errors = sorted(
+            set(validate_effective_config(db, runtime_id).errors)
+            - baseline_errors.get(runtime_id, set())
+        )
+        if new_errors:
+            introduced[runtime_id] = new_errors[:10]
+    if introduced:
+        first_runtime, first_errors = next(iter(introduced.items()))
+        raise ApiError(
+            400,
+            "CONFIG_INVALID",
+            f"该版本发布后有效配置新增校验错误（Runtime {first_runtime}）: "
+            + "; ".join(first_errors[:5]),
+            details={"runtimes": introduced},
+        )
     return version, affected
 
 

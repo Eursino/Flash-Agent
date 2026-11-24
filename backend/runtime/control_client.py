@@ -19,13 +19,12 @@ from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
 import httpx
-from jsonschema import Draft202012Validator
 
 from runtime.config_store import RuntimeStateStore, utc_now
 from runtime.secret_client import ConsoleSecretResolver
 from runtime.test_executor import RUNTIME_VERSION, RuntimeTestExecutor
 from shared.protocols.config_merge import CHANGE_CLASSES, body_sha256
-from shared.protocols.config_schema import RUNTIME_CONFIG_SCHEMA
+from shared.protocols.config_schema import config_errors
 from shared.protocols.envelope import (
     PROTOCOL_VERSION,
     Envelope,
@@ -540,11 +539,11 @@ class RuntimeControlClient:
                 computed = body_sha256(body)
                 if expected_sha and computed != expected_sha:
                     raise ConfigApplyError("CONFIG_HASH_MISMATCH", "配置哈希校验失败")
-                errors = [
-                    f"{'/'.join(str(part) for part in error.absolute_path) or '<root>'}: "
-                    f"{error.message}"
-                    for error in Draft202012Validator(RUNTIME_CONFIG_SCHEMA).iter_errors(body)
-                ]
+                # RT-001 / MAJOR-1：热应用必须与**启动期同一校验口径**（关键字段清单 +
+                # 契约 Schema，单一实现见 shared.protocols.config_schema.config_errors）。
+                # 只看 Schema 会漏掉「provider 缺失」这类关键字段 → 应用后又静默回落
+                # env/内置默认；这里直接拒收并回 CONFIG_FAILED，last_good 不变。
+                errors = config_errors(body)
                 if errors:
                     raise ConfigApplyError("CONFIG_SCHEMA_INVALID", "; ".join(errors[:5]))
                 change_class = str(result.get("change_class") or "component_restart")
