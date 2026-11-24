@@ -6,8 +6,14 @@
 - 模型响应由本地 ``httpx.MockTransport`` 生成的 **SSE 帧**提供，走的是**真实的**
   ``OpenAICompatibleProvider`` 解析路径（流式分帧、tool_calls 增量、usage），
   不是伪造一个 ``ModelCallResponse`` 对象直接塞给 Runner；
-- 工具执行走**真实的** ``build_tool_executor`` 组合（含效果账本外层）；配了 MCP 端点
-  时走真实 MCP 调用，否则用本地只读夹具，并在结果里如实标注 ``tool_source``；
+- 工具执行走**真实的** ``build_tool_executor`` 组合（含效果账本外层）；
+- **工具来源由用例定义决定，不由部署环境决定**（MAJOR-2）：用例 ``tool_backend``
+  为 ``fixture``（默认）时永远走本地只读夹具 —— 即使部署里配了 ``FA_MOCK_MCP_URL``
+  也不会被真实 MCP 取代（否则「工具超时」用例在接了工具面的环境里彻底失去意义）；
+  只有显式声明 ``tool_backend=mcp`` 的用例才连真实 MCP 端点；
+- **用例执行与生产同一授权口径**（MAJOR-3）：``tools.allowed`` 显式列出时（含空
+  列表），白名单外的用例工具既不下发给模型也不执行；走真实 MCP 时同时下发
+  ``X-MCP-Allowed-Tools``（只含本用例获准的工具名）作为 MCP 侧第二层允许列表；
 - 断言读真实 trace（model_calls / tool_rounds / recovery_calls / tools_used）与真实
   墙钟耗时，而不是读我们自己填的状态字段；
 - 用例断言**决定** ``passed``：例如「工具超时」用例期望 state=timeout —— 真的被掐断
@@ -19,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from dataclasses import dataclass
 from typing import Any, Callable
 
 import httpx
@@ -29,6 +36,7 @@ from runtime.mcp_client import McpHttpClient
 from runtime.provider import OpenAICompatibleProvider
 from runtime.tool_runtime import (
     build_tool_executor,
+    resolve_authorized_tools,
     resolve_denied_tools,
 )
 from runtime.tool_selector import ToolSelector
@@ -65,15 +73,16 @@ async def run_preset_case(
 ) -> dict[str, Any]:
     """按预置用例执行一次真实 run，并返回带断言结论的 payload。"""
     started = time.monotonic()
-    specs, tool_source = _resolve_tools(case, request, mcp_url=mcp_url)
-    handlers, closeables = _build_handlers(specs, timeout=timeout, mcp_url=mcp_url)
-    provider, transport, client = _build_provider(case, specs, timeout=timeout)
+    config = _config(store)
+    plan = _plan_tools(case, request, config=config, mcp_url=mcp_url)
+    handlers, closeables = _build_handlers(plan.specs, timeout=timeout, mcp_url=plan.mcp_url)
+    provider, transport, client = _build_provider(case, plan.specs, timeout=timeout)
     selector = ToolSelector(
-        # 用例是引擎回归夹具：工具授权按用例声明（生产 ``tools.allowed`` 的严格语义由
-        # 生产执行路径覆盖），但管理员显式 deny 一律生效 —— 夹具不能绕过硬性拒绝。
-        authorized=None,
-        denied=resolve_denied_tools(_config(store)),
-        max_tools=visible_tools_limit((_config(store).get("runner") or {})),
+        # 用例执行与生产路径同一授权口径（MAJOR-3）：授权集合 = 用例声明 ∩ tools.allowed，
+        # 显式 deny 一律生效 —— 夹具不能绕过既有的工具授权语义。
+        authorized=plan.authorized,
+        denied=plan.denied,
+        max_tools=visible_tools_limit((config.get("runner") or {})),
         read_only_only=str(case.get("tool_policy") or "read_only") == "read_only",
     )
     executor = build_tool_executor(
@@ -89,7 +98,7 @@ async def run_preset_case(
     run_request = RunRequest(
         messages=messages,
         mode=ExecutionMode(str(case.get("mode") or "fast_tool")),
-        tool_specs=specs,
+        tool_specs=plan.specs,
         max_model_calls=overrides.get("max_model_calls"),
         max_tool_rounds=overrides.get("max_tool_rounds"),
         max_recovery_calls=overrides.get("max_recovery_calls"),
@@ -131,6 +140,13 @@ async def run_preset_case(
     failures = [item for item in assertions if not item["ok"]]
 
     errors = list(ctx["errors"])
+    if plan.blocked:
+        # 工具被授权口径挡住时如实说明：用例「未通过」的原因必须可解释，不能让人以为
+        # 是引擎回归。断言会据此失败（工具没执行 → tools_used/tool_rounds 不达标）。
+        errors.append(
+            "用例工具未获授权，未下发/未执行: "
+            + "; ".join(f"{item['name']}({item['reason']})" for item in plan.blocked)
+        )
     if not passed:
         errors.append(
             "用例断言失败: "
@@ -166,7 +182,10 @@ async def run_preset_case(
             "scenario": case.get("scenario"),
             "level": case.get("level"),
             "mode": case.get("mode"),
-            "tool_source": tool_source,
+            "tool_backend": plan.tool_backend,
+            "tool_source": plan.tool_source,
+            # 被授权口径挡下、未下发的工具（含原因）；空列表 = 用例声明全部获准。
+            "blocked_tools": plan.blocked,
             "engine_version": CASE_ENGINE_VERSION,
             "expectations": assertions,
             "assertions_total": len(assertions),
@@ -215,21 +234,83 @@ def _config(store: Any) -> dict[str, Any]:
         return {}
 
 
-def _resolve_tools(
-    case: dict[str, Any], request: dict[str, Any], *, mcp_url: str
-) -> tuple[list[ToolSpec], str]:
-    """用例声明的工具名 → ToolSpec 列表；请求体可覆盖描述但不能换成别的工具。"""
-    names = [str(item) for item in case.get("tools") or []]
+@dataclass(slots=True)
+class _ToolPlan:
+    """用例工具计划：走哪套后端 + 哪些工具获准下发/执行。
+
+    - ``tool_backend`` / ``tool_source``：由**用例定义**决定（MAJOR-2），环境不再改变它；
+    - ``authorized``：用例声明与 ``tools.allowed`` 的交集（执行期再校验一次）；
+    - ``blocked``：被授权口径挡下、因此不下发也不执行的工具及原因（MAJOR-3）；
+    - ``mcp_url``：实际要连的 MCP 端点（夹具用例恒为空）。
+    """
+
+    specs: list[ToolSpec]
+    tool_backend: str
+    tool_source: str
+    authorized: frozenset[str]
+    denied: frozenset[str]
+    blocked: list[dict[str, str]]
+    mcp_url: str
+
+
+def _plan_tools(
+    case: dict[str, Any],
+    request: dict[str, Any],
+    *,
+    config: dict[str, Any],
+    mcp_url: str,
+) -> _ToolPlan:
+    """用例声明的工具名 → ToolSpec 列表，并按生产授权口径裁剪。
+
+    工具来源只看用例：``tool_backend=fixture``（默认）即使部署配了 MCP 端点也走本地
+    夹具；``tool_backend=mcp`` 才连真实 MCP，且未配置端点时**结构化失败**而不是静默
+    降级到夹具（否则报告里的 ``tool_source`` 会骗人）。
+
+    授权：``tools.allowed`` 的严格语义（M-02）在用例路径同样生效 —— 显式非空白名单
+    里的工具才允许下发/执行；``denied`` 一律生效。三态说明：
+
+    - ``allowed`` 为 ``None``（未配置该键）→ 不做工具级限制；
+    - ``allowed`` 为非空集合 → 用例工具必须在内，否则不下发也不执行；
+    - ``allowed`` 为空列表（控制台默认配置「未配置任何工具」）→ 生产 Agent 路径等于
+      全禁；**夹具用例**声明的工具是 Runtime 内建只读夹具（进程内固定返回、不建 MCP
+      客户端、无外部面），按内建允许处理，否则默认部署下 3 个工具类用例永远判红；
+      **真实 MCP 用例**在空白名单下仍然全禁（一个外部调用都不发）。
+    """
+    try:
+        backend = cases_proto.case_tool_backend(case)
+    except ValueError as exc:
+        raise CaseExecutionError(str(exc)) from exc
+    if backend == cases_proto.TOOL_BACKEND_MCP and not mcp_url:
+        raise CaseExecutionError(
+            f"用例 {case.get('id')!r} 声明 tool_backend=mcp，但 Runtime 未配置 MCP 端点"
+        )
+    real_mcp = backend == cases_proto.TOOL_BACKEND_MCP
+    server = "mcp" if real_mcp else "case_fixture"
+    allowed = resolve_authorized_tools(config)
+    denied = resolve_denied_tools(config)
     requested = {
         str((item or {}).get("name")): item
         for item in (request.get("tools") or [])
         if isinstance(item, dict) and item.get("name")
     }
     specs: list[ToolSpec] = []
-    for name in names:
+    blocked: list[dict[str, str]] = []
+    for raw_name in case.get("tools") or []:
+        name = str(raw_name)
         fixture = cases_proto.FIXTURE_TOOLS.get(name)
         if fixture is None:
             raise CaseExecutionError(f"用例引用了未知工具夹具: {name}")
+        reason = None
+        if name in denied:
+            reason = "denied"
+        elif allowed is not None and name not in allowed:
+            # 显式白名单（非空）：白名单外一律不下发/不执行。
+            # 空白名单：夹具用例按内建允许，真实 MCP 用例全禁 —— 见 docstring 的三态说明。
+            if allowed or real_mcp:
+                reason = "not_authorized"
+        if reason is not None:
+            blocked.append({"name": name, "reason": reason})
+            continue
         base = dict(fixture["spec"])
         override = requested.get(name) or {}
         specs.append(
@@ -238,10 +319,19 @@ def _resolve_tools(
                 description=str(override.get("description") or base.get("description") or ""),
                 parameters=override.get("parameters") or base.get("parameters") or {},
                 read_only=bool(base.get("read_only", True)),
-                server="mcp" if mcp_url else "case_fixture",
+                server=server,
             )
         )
-    return specs, ("mcp" if mcp_url else "local_fixture")
+    return _ToolPlan(
+        specs=specs,
+        tool_backend=backend,
+        tool_source="mcp" if backend == cases_proto.TOOL_BACKEND_MCP else "local_fixture",
+        # 执行期授权集合 = 已获准的用例工具（空集 = 一个都不许执行，不会退化成「不限制」）。
+        authorized=frozenset(spec.name for spec in specs),
+        denied=denied,
+        blocked=blocked,
+        mcp_url=mcp_url if backend == cases_proto.TOOL_BACKEND_MCP else "",
+    )
 
 
 def _build_handlers(
@@ -250,8 +340,14 @@ def _build_handlers(
     handlers: dict[str, Callable[[dict[str, Any]], Any]] = {}
     closeables: list[Any] = []
     client: McpHttpClient | None = None
-    if mcp_url:
-        client = McpHttpClient(mcp_url, timeout_seconds=timeout)
+    if mcp_url and specs:
+        # MCP 侧第二层允许列表（MAJOR-3）：只下发本用例真正获准的工具名（最窄集合），
+        # 与 Runtime 侧的选择器构成两层防线。
+        client = McpHttpClient(
+            mcp_url,
+            timeout_seconds=timeout,
+            allowed_tools={spec.name for spec in specs},
+        )
         closeables.append(client)
     for spec in specs:
         fixture = cases_proto.FIXTURE_TOOLS[spec.name]

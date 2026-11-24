@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 #: Runtime 侧模型响应脚本（见 ``runtime.case_runner``）。
@@ -88,6 +89,69 @@ FIXTURE_TOOLS: dict[str, dict[str, Any]] = {
 #: 用例期望里的比较运算（只允许这四种，避免表达式注入）。
 COMPARISONS: tuple[str, ...] = ("==", ">=", "<=", ">")
 
+#: 用例执行时工具的来源：
+#:
+#: - ``fixture``（默认）：Runtime 内置确定性夹具 —— **不依赖外部 MCP 可用性**；
+#: - ``mcp``：真实 MCP 端点 —— 只有显式声明的用例才允许连外部工具面（会引入
+#:   环境不确定性，所以必须是用例定义里的显式选择，而不是「部署里配了 MCP 就自动改道」）。
+TOOL_BACKEND_FIXTURE = "fixture"
+TOOL_BACKEND_MCP = "mcp"
+TOOL_BACKENDS: tuple[str, ...] = (TOOL_BACKEND_FIXTURE, TOOL_BACKEND_MCP)
+
+#: 用例快照必须固化的字段（Console 发起 Job 时写进 ``request_json.case``）。
+#:
+#: Runtime 的用例执行器会消费这里的每一个字段：少一个，真实下发路径上就会执行偏
+#: （例如丢了 ``context`` → 短上下文用例永远判红；丢了 ``runner_overrides`` →
+#: 断连恢复用例没有恢复预算）。新增用例字段必须同步这张表，并有回归断言固化
+#: 「用例定义里的键 ⊆ 快照字段」。
+CASE_SNAPSHOT_FIELDS: tuple[str, ...] = (
+    "id",
+    "name",
+    "requirement",
+    "description",
+    "level",
+    "mode",
+    "scenario",
+    "prompt",
+    "tool_policy",
+    "timeout_seconds",
+    "tools",
+    "expectations",
+    "context",
+    "runner_overrides",
+    "tool_backend",
+)
+
+
+def case_snapshot(case: dict[str, Any]) -> dict[str, Any]:
+    """用例 → 可固化进 Job 的快照（只拷语义字段，嵌套值深拷贝）。
+
+    只拷贝 :data:`CASE_SNAPSHOT_FIELDS` 里的字段，避免把调用方塞进来的其它键
+    一起落库；返回的副本与事实源完全解耦，用例库后续改版不影响历史 Job。
+    """
+    snapshot: dict[str, Any] = {}
+    for field in CASE_SNAPSHOT_FIELDS:
+        if field not in case:
+            continue
+        value = case[field]
+        if field == "tools":
+            snapshot[field] = [str(name) for name in value or []]
+        elif isinstance(value, (dict, list)):
+            snapshot[field] = json.loads(json.dumps(value, ensure_ascii=False))
+        else:
+            snapshot[field] = value
+    return snapshot
+
+
+def case_tool_backend(case: dict[str, Any]) -> str:
+    """用例声明的工具来源（未声明 → 本地夹具；非法值直接报错，不静默降级）。"""
+    backend = str(case.get("tool_backend") or TOOL_BACKEND_FIXTURE).strip()
+    if backend not in TOOL_BACKENDS:
+        raise ValueError(
+            f"用例 {case.get('id')!r} 的 tool_backend 非法: {backend!r}（可选 {TOOL_BACKENDS}）"
+        )
+    return backend
+
 
 PRESET_CASES: tuple[dict[str, Any], ...] = (
     {
@@ -120,6 +184,8 @@ PRESET_CASES: tuple[dict[str, Any], ...] = (
         "tool_policy": "read_only",
         "timeout_seconds": 20,
         "tools": ["search_docs"],
+        # 夹具用例：工具在 Runtime 内置只读夹具上执行（不依赖外部 MCP 可用性）。
+        "tool_backend": TOOL_BACKEND_FIXTURE,
         "scenario": SCENARIO_TOOL_ONCE,
         "expectations": [
             {"name": "state_equals", "value": "completed"},
@@ -140,6 +206,7 @@ PRESET_CASES: tuple[dict[str, Any], ...] = (
         "tool_policy": "read_only",
         "timeout_seconds": 20,
         "tools": ["search_docs", "get_weather"],
+        "tool_backend": TOOL_BACKEND_FIXTURE,
         "scenario": SCENARIO_PARALLEL_TOOLS,
         "expectations": [
             {"name": "state_equals", "value": "completed"},
@@ -162,6 +229,7 @@ PRESET_CASES: tuple[dict[str, Any], ...] = (
         "tool_policy": "read_only",
         "timeout_seconds": 2,
         "tools": ["slow_lookup"],
+        "tool_backend": TOOL_BACKEND_FIXTURE,
         "scenario": SCENARIO_SLOW_TOOL,
         "expectations": [
             {"name": "state_equals", "value": "timeout"},
@@ -291,6 +359,9 @@ def case_public(case: dict[str, Any]) -> dict[str, Any]:
         "description": case.get("description", ""),
         "level": case["level"],
         "scenario": case.get("scenario", SCENARIO_TEXT),
+        # 工具来源由用例定义决定（fixture / mcp），不由部署环境决定 —— 前端据此展示
+        # 「这条用例是否依赖真实 MCP」，执行结果里也会如实标 tool_source。
+        "tool_backend": case_tool_backend(case),
         "request": prefilled_request(case),
         "expectations": [dict(item) for item in case.get("expectations") or []],
     }
@@ -298,11 +369,17 @@ def case_public(case: dict[str, Any]) -> dict[str, Any]:
 
 __all__ = [
     "CASES_BY_ID",
+    "CASE_SNAPSHOT_FIELDS",
     "COMPARISONS",
     "FIXTURE_TOOLS",
     "PRESET_CASES",
     "SCENARIOS",
+    "TOOL_BACKENDS",
+    "TOOL_BACKEND_FIXTURE",
+    "TOOL_BACKEND_MCP",
     "case_public",
+    "case_snapshot",
+    "case_tool_backend",
     "case_tool_specs",
     "get_case",
     "list_cases",
