@@ -858,6 +858,19 @@ def _resolve_channel_runtime(db, requested: str | None, channel: Channel | None 
     return runtime.id
 
 
+def _channel_enabled_state(channel: Channel) -> bool:
+    """通道「启用」标记只存在于 ``settings_json``（没有物理列）。
+
+    SEC-005 审计 before 快照需要它，但旧实现直接读 ``channel.enabled`` —— 属性不存在，
+    ``/channels/{id}/connect|test|send`` 三个端点在写审计时抛 ``AttributeError`` → 500。
+    这里统一按 settings 的 ``enabled`` 读取（缺省视为启用，与通道契约一致）。
+    """
+    settings = resource_service.json_load(channel.settings_json, {})
+    if not isinstance(settings, dict):
+        return True
+    return bool(settings.get("enabled", True))
+
+
 async def _dispatch_channel_command(
     request: Request,
     db,  # noqa: ANN001
@@ -941,7 +954,8 @@ async def channel_connect(
         request, db, channel, "connect", {}, runtime_id=runtime_id, timeout_seconds=timeout,
     )
     _audit(request, db, principal, "channel.connect", "channel", channel.id,
-           before={"connected": False, "channel_type": channel.channel_type},
+           before={"connected": False, "channel_type": channel.channel_type,
+                   "enabled": _channel_enabled_state(channel)},
            after={"runtime_id": target, "status": (result.get("channel") or {}).get("status")})
     return ok(request, {"ok": True, "action": "connect", "channel_name": channel.name,
                         "runtime_id": target, **result})
@@ -970,7 +984,8 @@ async def channel_test(
         runtime_id=runtime_id, timeout_seconds=float(body.get("timeout_seconds") or 15),
     )
     _audit(request, db, principal, "channel.test", "channel", channel.id,
-           before={"tested": False, "channel_type": channel.channel_type},
+           before={"tested": False, "channel_type": channel.channel_type,
+                   "enabled": _channel_enabled_state(channel)},
            after={"runtime_id": target, "delivery": result.get("delivery")})
     return ok(request, {"ok": True, "action": "test", "channel_name": channel.name,
                         "runtime_id": target, **result})
@@ -1004,7 +1019,8 @@ async def channel_send(
         runtime_id=runtime_id, timeout_seconds=payload.timeout_seconds,
     )
     _audit(request, db, principal, "channel.send", "channel", channel.id,
-           before={"sent": False, "channel_type": channel.channel_type},
+           before={"sent": False, "channel_type": channel.channel_type,
+                   "enabled": _channel_enabled_state(channel)},
            after={"runtime_id": target, "segments": result.get("segments"),
                   "chat_type": payload.chat_type})
     return ok(request, {"ok": True, "action": "send", "channel_name": channel.name,
