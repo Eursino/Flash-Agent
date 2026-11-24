@@ -699,6 +699,11 @@ class CanaryRelease(Base):
 
     试点先应用；``advance`` 才扩大到一个分组；试点或扩大阶段失败即停止，
     剩余 Runtime 保持原配置不变（``results_json`` 记录逐台结果与差异）。
+
+    0007 追加：
+    - ``batch_size``：扩大阶段每批下发的成员数（1 = 逐台扩大），进度可算；
+    - ``batches_json``：**不可变的批次流水**（seq / 成员 / 状态 / 起止时间 / 停止原因），
+      与 ``audit_service`` 的 ``config.canary.batch`` 审计行互为佐证。
     """
 
     __tablename__ = "fa_canary_releases"
@@ -717,6 +722,8 @@ class CanaryRelease(Base):
     )
     members_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="[]")
     results_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
+    batch_size: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    batches_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="[]")
     stop_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[str | None] = mapped_column(
         Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True

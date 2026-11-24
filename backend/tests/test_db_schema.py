@@ -76,8 +76,29 @@ def test_head_adds_user_sessions_table(db_path: Path, db_url: str) -> None:
     assert "fa_control_messages" in tables
     assert "fa_canary_releases" in tables
     with sqlite3.connect(db_path) as conn:
-        # 0006 引入通道的 Runtime 归属，head 的 user_version 随之 +1
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 6
+        # 0007 引入灰度批次流水，head 的 user_version 随之 +1
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
+
+
+def test_migration_0007_adds_canary_batches(db_path: Path, db_url: str) -> None:
+    """0007：灰度记录增加 batch_size / batches_json，存量行回填 1 / []（不伪造历史批次）。"""
+    upgrade(db_url, "0006_channel_runtime_scope")
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "INSERT INTO fa_canary_releases (id, group_id, config_version_id, status, phase,"
+            " members_json, results_json, created_at, updated_at) VALUES"
+            " ('c-1', 'g-1', 'v-1', 'pending', 'pilot', '[]', '{}',"
+            " '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+        )
+        conn.commit()
+    upgrade(db_url, "head")
+    with sqlite3.connect(db_path) as conn:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(fa_canary_releases)")}
+        assert {"batch_size", "batches_json"} <= columns
+        assert conn.execute(
+            "SELECT batch_size, batches_json FROM fa_canary_releases WHERE id = 'c-1'"
+        ).fetchone() == (1, "[]")
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
 
 
 def test_migration_0006_adds_channel_runtime_scope(db_path: Path, db_url: str) -> None:
@@ -103,7 +124,7 @@ def test_migration_0006_adds_channel_runtime_scope(db_path: Path, db_url: str) -
         assert "runtime_id" in columns
         indexes = {row[1] for row in conn.execute("PRAGMA index_list(fa_channels)")}
         assert "ix_fa_channels_runtime_id" in indexes
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
         # 单 Runtime 部署：历史通道回填到唯一 Runtime
         assert conn.execute(
             "SELECT runtime_id FROM fa_channels WHERE id = 'ch-1'"

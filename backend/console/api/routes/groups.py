@@ -173,23 +173,35 @@ def create_canary(
     canary = canary_service.create_canary(
         db, group=group, version_id=payload.config_version_id,
         pilot_runtime_id=payload.pilot_runtime_id, created_by=principal.user_id,
+        batch_size=payload.batch_size,
     )
     _audit(request, db, principal, "config.canary.create", "canary_release", canary.id,
            after={"group_id": group_id, "version_id": payload.config_version_id,
-                  "pilot_runtime_id": canary.pilot_runtime_id})
+                  "pilot_runtime_id": canary.pilot_runtime_id,
+                  "batch_size": canary.batch_size})
     return ok(request, canary_service.canary_payload(db, canary))
 
 
 @router.post("/canary/{canary_id}/advance", response_model=DataEnvelope[CanaryOut],
-             summary="推进灰度（试点验证后扩大到分组；失败停止）")
+             summary="推进灰度（试点验证后逐批扩大；失败停止）")
 def advance_canary(canary_id: str, request: Request, db: DbSession, principal: PrincipalDep):
+    """一次调用 = 一次人工确认。
+
+    - 试点阶段：校验试点已应用且健康观察通过，不通过即停止（后续一台都不下发）；
+    - 扩大阶段：只向下一批（``batch_size`` 台）下发，批次内任一失败即停止；
+    - 全量应用后转 ``succeeded``。每批都会写入 ``config.canary.batch`` 审计行。
+    """
     principal.require_global(Permission.CONFIGS_PUBLISH)
     canary = db.get(CanaryRelease, canary_id)
     if canary is None:
         raise ApiError(404, "CANARY_NOT_FOUND", "灰度发布不存在")
-    canary_service.advance(db, canary)
+    canary_service.advance(
+        db, canary, actor_id=principal.user_id,
+        request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+    )
     _audit(request, db, principal, "config.canary.advance", "canary_release", canary.id,
-           after={"status": canary.status, "stop_reason": canary.stop_reason})
+           after={"status": canary.status, "phase": canary.phase,
+                  "stop_reason": canary.stop_reason})
     return ok(request, canary_service.canary_payload(db, canary))
 
 

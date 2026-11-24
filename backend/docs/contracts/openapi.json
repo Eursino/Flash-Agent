@@ -363,6 +363,13 @@
       },
       "CanaryCreate": {
         "properties": {
+          "batch_size": {
+            "default": 1,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Batch Size",
+            "type": "integer"
+          },
           "config_version_id": {
             "maxLength": 64,
             "minLength": 1,
@@ -395,6 +402,19 @@
             "title": "Applied Count",
             "type": "integer"
           },
+          "batch_size": {
+            "default": 1,
+            "title": "Batch Size",
+            "type": "integer"
+          },
+          "batches": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Batches",
+            "type": "array"
+          },
           "config_version_id": {
             "title": "Config Version Id",
             "type": "string"
@@ -413,6 +433,18 @@
               }
             ],
             "title": "Created By"
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure"
           },
           "group_id": {
             "title": "Group Id",
@@ -438,6 +470,18 @@
             "title": "Phase",
             "type": "string"
           },
+          "pilot_health": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pilot Health"
+          },
           "pilot_runtime_id": {
             "anyOf": [
               {
@@ -448,6 +492,11 @@
               }
             ],
             "title": "Pilot Runtime Id"
+          },
+          "progress": {
+            "additionalProperties": true,
+            "title": "Progress",
+            "type": "object"
           },
           "results": {
             "additionalProperties": true,
@@ -7246,6 +7295,7 @@
     },
     "/api/v1/canary/{canary_id}/advance": {
       "post": {
+        "description": "一次调用 = 一次人工确认。\n\n- 试点阶段：校验试点已应用且健康观察通过，不通过即停止（后续一台都不下发）；\n- 扩大阶段：只向下一批（``batch_size`` 台）下发，批次内任一失败即停止；\n- 全量应用后转 ``succeeded``。每批都会写入 ``config.canary.batch`` 审计行。",
         "operationId": "advance_canary_api_v1_canary__canary_id__advance_post",
         "parameters": [
           {
@@ -7280,7 +7330,7 @@
             "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
-        "summary": "推进灰度（试点验证后扩大到分组；失败停止）",
+        "summary": "推进灰度（试点验证后逐批扩大；失败停止）",
         "tags": [
           "groups"
         ]
