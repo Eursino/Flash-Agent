@@ -36,7 +36,12 @@ PUBLIC_PATHS = frozenset(
         "/api/v1/auth/login",
     }
 )
-PUBLIC_PREFIXES = ("/api/v1/enroll/", "/api/v1/devices/rotate")
+PUBLIC_PREFIXES = (
+    "/api/v1/enroll/",
+    "/api/v1/devices/rotate",
+    # DEF-PV001-01：Runtime 自服务端点用设备凭据鉴权（无用户会话），路由内自查身份。
+    "/api/v1/runtimes/self/",
+)
 
 
 class RequestContextMiddleware(BaseHTTPMiddleware):

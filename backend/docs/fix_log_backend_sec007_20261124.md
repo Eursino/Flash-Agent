@@ -40,7 +40,8 @@
 | 文件 | 变更 |
 |---|---|
 | `console/api/routes/secrets.py` | rotate / delete / rekey 接入闸门；审计带 `confirmation`（可读 detail） |
-| `console/api/routes/resources.py` | MCP create / patch / delete 接入闸门（按**变更后有效风险级**判定）；审计带 `confirmation` |
+| `console/api/routes/resources.py` | MCP create / patch / delete 接入闸门（按**变更后有效风险级**判定）；审计带 `confirmation`。**R1**：delete 执行后消费凭据；`POST /mcp-servers/{id}/discover` 在写缓存前接入同一把闸门（见 `fix_log_backend_sec007_r1_fixes_20261124.md`） |
+| `console/services/confirmation_service.py` | **R1**：`intent_sha256` 由裸 sha256 改为服务端密钥 HMAC-SHA256（`intent_hmac_key()`），摘要不可离线重算 |
 | `console/api/routes/ops.py` | `operation_type == "recreate"` 接入闸门（参数校验之后、建 Operation 之前） |
 | `console/api/routes/health.py` | `EXPECTED_TABLES` 28 → 29（0007 新增一张表） |
 | `console/config.py` | `confirmation_ttl_seconds=300`、`confirmation_require_second_approver=False` |
@@ -58,7 +59,7 @@
 | `secret.delete` | `secrets:write`（全局） | `secret` | 总是 |
 | `secret.rekey` | `secrets:write`（全局） | `secret`（`target_id="all"`） | 总是 |
 | `mcp.server.create` | `mcp:write`（全局） | `mcp_server` | 变更后有效风险级 = `privileged` |
-| `mcp.server.update` | `mcp:write`（全局） | `mcp_server` | 变更后有效风险级 = `privileged` |
+| `mcp.server.update` | `mcp:write`（全局） | `mcp_server` | 变更后有效风险级 = `privileged`；**R1 起也覆盖 `POST /mcp-servers/{id}/discover`**（发现会写工具授权、可能抬风险级） |
 | `mcp.server.delete` | `mcp:write`（全局） | `mcp_server` | 当前有效风险级 = `privileged` |
 | `runtime.recreate` | `runtimes:operate`（+ scope 校验） | `runtime` | 总是 |
 
@@ -118,6 +119,7 @@ POST /api/v1/confirmations/{id}/confirm
 | `secret.delete` / `secret.rekey` | `{}` |
 | `mcp.server.create` | 创建请求体（只含显式提交的字段，等同 `exclude_unset`） |
 | `mcp.server.update` | `{"server_id": "<id>", "changes": <PATCH 请求体>}` |
+| `mcp.server.update`（用于 `POST /mcp-servers/{id}/discover`） | `{"discover": true, "risk_from": "<当前 risk_level>"}`（**R1**；工具集由远端决定、事前不可知，故不绑定工具名；`403` 的 `details.required_intent` 会回显这份 intent） |
 | `runtime.recreate` | `{"params": <已规范化的 params>}` |
 
 ## 4. 不变式
@@ -126,10 +128,10 @@ POST /api/v1/confirmations/{id}/confirm
    无凭据时库里的值/行/Operation **确实没变**（测试用 reveal / 列表 / 行数断言，不看返回码）。
 2. **一次性**：凭据消费后 `status=consumed`，重放 409；执行失败（如 409 SECRET_IN_USE）
    不消费凭据，可用同一凭据重试（失败不是高危动作）。
-3. **绑定内容**：`intent_sha256` 覆盖 action + target_type + target_id + intent，
-   确认 A 无法执行 B。
-4. **不落明文**：库里只存 `token_sha256` 与 `intent_sha256`；列表/详情响应**不含**
-   `confirm_token`（创建响应除外，且只出现一次）。
+3. **绑定内容**：`intent_sha256` 覆盖 action + target_type + target_id + intent（**R1 起为服务端
+   密钥 HMAC-SHA256**，无密钥不可离线重算），确认 A 无法执行 B。
+4. **不落明文**：库里只存 `token_sha256`（一次性随机 token 的摘要）与 `intent_sha256`；列表/详情
+   响应**不含** `confirm_token`（创建响应除外，且只出现一次）。
 5. **可追溯**：`confirmation.create` / `confirmation.confirm` / `confirmation.consume` /
    `confirmation.denied` 四类审计事件；被保护操作的审计 `detail.confirmation.confirmed_by`
    给出确认人账号 id（`GET /audit-events?action=secret.rotate` 可直接读到）。

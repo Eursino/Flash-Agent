@@ -22,6 +22,7 @@ import httpx
 from jsonschema import Draft202012Validator
 
 from runtime.config_store import RuntimeStateStore, utc_now
+from runtime.secret_client import ConsoleSecretResolver
 from runtime.test_executor import RUNTIME_VERSION, RuntimeTestExecutor
 from shared.protocols.config_merge import CHANGE_CLASSES, body_sha256
 from shared.protocols.config_schema import RUNTIME_CONFIG_SCHEMA
@@ -129,11 +130,21 @@ class RuntimeControlClient:
         *,
         store: RuntimeStateStore | None = None,
         executor: RuntimeTestExecutor | None = None,
+        secret_resolver: ConsoleSecretResolver | None = None,
     ) -> None:
         self.config = config or RuntimeClientConfig.from_env()
         self.store = store or RuntimeStateStore(self.config.state_dir)
+        # DEF-PV001-01：``api_key_ref`` → 密钥管理取值（Console 设备身份鉴权）。
+        # 凭据/runtime_id 在 enrollment 之后才有，故用惰性 callable 读取。
+        self.secret_resolver = secret_resolver or ConsoleSecretResolver(
+            console_url=lambda: self.config.console_url,
+            runtime_id=lambda: self.runtime_id or "",
+            credential=lambda: self.credential or "",
+        )
         self.executor = executor or RuntimeTestExecutor(
-            self.store, mcp_url=self.config.mcp_url
+            self.store,
+            mcp_url=self.config.mcp_url,
+            secret_lookup=self.secret_resolver.resolve,
         )
         self.runtime_id: str | None = None
         self.credential: str | None = None

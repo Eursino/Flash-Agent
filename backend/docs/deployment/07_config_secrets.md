@@ -427,26 +427,37 @@ curl -s -X POST http://127.0.0.1:18000/api/v1/secret-bindings \
 
 删除密钥前必须先解绑（否则 `409 SECRET_IN_USE`）。
 
-### 5.6 ⚠️ 能力边界：`api_key_ref` 在 V1 未接线
+### 5.6 `api_key_ref` 已接线（DEF-PV001-01 修复后）
 
-实测结论：
+修复前（PV-001 实测）：配置体 `provider.api_key_ref` 只是占位，Runtime 只读
+`provider.api_key`（schema 禁止）与 `FA_PROVIDER_API_KEY`，因此**测试中心 L2/L4 对带密钥端点恒 401**
+（生产 `/v1/execute` 靠 env 正常，测试路径拿不到 → 同一 Runtime 上「生产通、测试不通」）。
 
-| 检查 | 结果 |
+修复后的实际链路（生产与测试中心**同一口径**）：
+
+| 环节 | 行为 |
 |---|---|
-| 配置体写 `provider.api_key_ref` | Schema 校验通过（字段已预留） |
-| 配置体写 `provider.api_key` | **被拒绝**（`additionalProperties: false`） |
-| Runtime 取密钥的实际代码路径 | `provider.api_key`（schema 不允许）→ 回退 `FA_PROVIDER_API_KEY` 环境变量 |
+| 配置体 | `provider.api_key_ref` = Console 密钥管理里的 SecretRef **名称**（仍禁止明文 `api_key`） |
+| Runtime 取值 | `POST /api/v1/runtimes/self/provider-secrets:resolve`，设备凭据（`X-Device-Credential`）鉴权；Cmd 只放行该 Runtime **生效配置里引用过**的引用名，逐次审计 `secret.resolve`（不含明文），响应 `no-store` |
+| 解析顺序 | `provider.api_key`（内部）→ 显式注入 → `api_key_ref`（密钥管理取值）→ `FA_PROVIDER_API_KEY`；引用失败会回落 env 并在结果里如实标注来源 |
+| 注入 | 解析出的值以 `Authorization: Bearer <v>` 发给上游；**无引用且无 env 时不发该头**（无密钥端点不回归） |
+| 可观测 | 测试结果带 `provider_auth = {source, api_key_ref, resolved, configured}`（**无明文**） |
 
-也就是说：**目前模型 API Key 只能通过 Runtime 的 `FA_PROVIDER_API_KEY` 环境变量注入**，
-`api_key_ref` 还只是一个占位字段。这属于 V1 缺口，请不要在文档/交付里声称"SecretRef 自动下发到模型调用"。
+实测（本机 Console+Runtime 全真实链路，端点 `192.168.112.241:8085/v1`，密钥值不回显）：
+L2 Provider / L4 Agent E2E / 生产 `/v1/execute` 均通过且 `source=api_key_ref`；
+无密钥 Mock 端点 L2 通过且 `source=none`；坏密钥 → 401 如实失败
+（证据 `docs/evidence/def_pv001_fix/probe.json`，回归 `tests/test_def_pv001_provider_secret_ref.py`）。
 
-在测试服务器上正确的做法（仍然算"不落盘明文"）：
+运维仍可继续用环境变量注入（兼容旧部署）：
 
 ```bash
-# 从文件读入环境变量启动 Runtime（不回显、不进命令行历史）
+# 环境变量方式（不落盘明文、不回显、不进命令行历史）
 export FA_PROVIDER_API_KEY="$(cat /opt/flash-agent/secrets/provider.key)"
 docker run -d ... -e FA_PROVIDER_API_KEY="$FA_PROVIDER_API_KEY" flash-agent-runtime:0.1.0
 ```
+
+边界：视觉（`provider.vision.api_key_ref`）已进入 Console 侧放行集合，但 Runtime 的视觉旁路
+调用仍复用主 Provider 密钥（`FA_VISION_API_KEY`/主密钥），本卡未改写该旁路。
 
 ---
 
@@ -455,7 +466,7 @@ docker run -d ... -e FA_PROVIDER_API_KEY="$FA_PROVIDER_API_KEY" flash-agent-runt
 | 能力 | 状态 | 依据 |
 |---|---|---|
 | MCP `stdio` / `sse` 传输 | ❌ V1 不交付 | `console/api/schemas.py`（`McpServerCreate` validator） |
-| 配置体 `api_key_ref` 自动解析 | ❌ 未接线 | `shared/protocols/config_schema.py` 有字段；`runtime/*` 只读 `provider.api_key` / env |
+| 配置体 `api_key_ref` 自动解析 | ✅ 已接线（DEF-PV001-01） | Runtime 经设备凭据 `POST /api/v1/runtimes/self/provider-secrets:resolve` 取值，生产与测试中心共用 `runtime/provider_credentials.resolve_provider_api_key`；`FA_PROVIDER_API_KEY` 仍作兼容兜底 |
 | 浏览器侧 `/api/v1/ws/events` | ❌ 不交付 | 前端降级为轮询（`src/utils/jobEvents.ts`） |
 | 真实企微长连接（生产接入） | 部署后实测（R2） | Runtime 已实现真实协议（`aibot_subscribe`/`ping`/`aibot_msg_callback`/`aibot_respond_msg`，见 §4.3）；测试环境只用协议级 Mock（`mocks/mock_wecom.py`），真实凭据只在部署环境注入 |
 | 企微 `corp_id` 等非白名单键 | ❌ 不支持 | 白名单校验（实测 `INVALID_CHANNEL_SETTING`） |

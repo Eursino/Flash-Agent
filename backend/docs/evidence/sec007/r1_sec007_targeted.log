@@ -1,0 +1,41 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0 -- /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /opt/data/projects/flash-agent/backend/flash-agent-backend
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 24 items
+
+tests/test_sec007_confirmation_gate.py::test_secret_rotate_without_confirmation_is_rejected PASSED [  4%]
+tests/test_sec007_confirmation_gate.py::test_secret_rotate_with_confirmation_executes_and_is_single_use PASSED [  8%]
+tests/test_sec007_confirmation_gate.py::test_confirmation_is_bound_to_intent_not_just_target PASSED [ 12%]
+tests/test_sec007_confirmation_gate.py::test_unconfirmed_credential_cannot_execute PASSED [ 16%]
+tests/test_sec007_confirmation_gate.py::test_wrong_token_and_expired_credential_are_rejected PASSED [ 20%]
+tests/test_sec007_confirmation_gate.py::test_secret_delete_requires_confirmation PASSED [ 25%]
+tests/test_sec007_confirmation_gate.py::test_rekey_requires_confirmation PASSED [ 29%]
+tests/test_sec007_confirmation_gate.py::test_privileged_mcp_create_requires_confirmation PASSED [ 33%]
+tests/test_sec007_confirmation_gate.py::test_low_risk_mcp_create_needs_no_confirmation PASSED [ 37%]
+tests/test_sec007_confirmation_gate.py::test_mcp_risk_escalation_requires_confirmation PASSED [ 41%]
+tests/test_sec007_confirmation_gate.py::test_runtime_recreate_requires_confirmation PASSED [ 45%]
+tests/test_sec007_confirmation_gate.py::test_recreate_intent_params_must_match PASSED [ 50%]
+tests/test_sec007_confirmation_gate.py::test_restart_is_not_gated PASSED [ 54%]
+tests/test_sec007_confirmation_gate.py::test_audit_records_confirmer PASSED [ 58%]
+tests/test_sec007_confirmation_gate.py::test_second_admin_can_approve_without_token PASSED [ 62%]
+tests/test_sec007_confirmation_gate.py::test_self_approval_forbidden_when_four_eyes_enabled PASSED [ 66%]
+tests/test_sec007_confirmation_gate.py::test_confirmation_list_never_echoes_token PASSED [ 70%]
+tests/test_sec007_confirmation_gate.py::test_viewer_cannot_issue_or_execute PASSED [ 75%]
+tests/test_sec007_confirmation_gate.py::test_scoped_runtime_admin_keeps_its_scope PASSED [ 79%]
+tests/test_sec007_confirmation_gate.py::test_discover_privileged_tools_requires_confirmation PASSED [ 83%]
+tests/test_sec007_confirmation_gate.py::test_discover_confirmation_is_single_use_and_replay_rejected PASSED [ 87%]
+tests/test_sec007_confirmation_gate.py::test_discover_without_new_privileged_tools_stays_ungated PASSED [ 91%]
+tests/test_sec007_confirmation_gate.py::test_mcp_delete_consumes_credential_and_audits_confirmer PASSED [ 95%]
+tests/test_sec007_confirmation_gate.py::test_secret_intent_digest_is_keyed_and_not_offline_verifiable PASSED [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 24 passed, 1 warning in 31.00s ========================

@@ -1,0 +1,6 @@
+# 探针：对比 discover / mcp-servers/{id} / confirmations 三条 OpenAPI operation
+# 对照：隔离树 wt_head（HEAD 内容，无本卡 console/ 改动） vs 当前工作区
+# 时间：2026-11-24 10:07:44Z
+/api/v1/mcp-servers/{server_id}/discover: spec=IDENTICAL
+/api/v1/mcp-servers/{server_id}: spec=IDENTICAL
+/api/v1/confirmations: spec=IDENTICAL

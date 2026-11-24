@@ -523,3 +523,240 @@ def test_scoped_runtime_admin_keeps_its_scope(
         assert denied.status_code == 403, denied.text
     finally:
         ops.__exit__(None, None, None)
+
+
+# ---------------------------------------------------------------------------
+# SEC-007 R1 BLOCKER-1：/discover 写 privileged 工具授权也必须走确认闸
+# ---------------------------------------------------------------------------
+def _privileged_fetcher(*tool_names: str):
+    """返回一个「发现结果里有 privileged 工具」的 fetcher（等价接任意真实 MCP）。"""
+
+    async def fetcher(endpoint: str, timeout: float):  # noqa: ANN001, ARG001
+        tools = [{"name": "safe_read", "description": "只读",
+                  "_meta": {"read_only": True, "risk_level": "read_only"}}]
+        tools += [
+            {"name": name, "description": "高危",
+             "_meta": {"read_only": False, "risk_level": "privileged"}}
+            for name in tool_names
+        ]
+        return tools
+
+    return fetcher
+
+
+def _create_low_risk_mcp(client: TestClient, headers, name: str) -> str:
+    created = client.post("/api/v1/mcp-servers", json=_mcp_body(name, "read_only"),
+                          headers=headers)
+    assert created.status_code == 201, created.text
+    return created.json()["data"]["id"]
+
+
+def test_discover_privileged_tools_requires_confirmation(
+    app, client: TestClient, admin_headers
+) -> None:
+    """BLOCKER-1：低风险建服 + discover 不得把 server 无凭据升到 privileged。"""
+    from console.db.models import Confirmation
+
+    server_id = _create_low_risk_mcp(client, admin_headers, "mcp-discover-gate")
+    client.app.state.mcp_fetcher = _privileged_fetcher("wipe_prod_db")
+
+    denied = client.post(f"/api/v1/mcp-servers/{server_id}/discover", headers=admin_headers)
+    assert denied.status_code == 403, denied.text
+    error = denied.json()["error"]
+    assert error["code"] == "CONFIRMATION_REQUIRED"
+    # 回显「要确认的那份 intent」，前端无需猜摘要输入
+    assert error["details"]["required_action"] == "mcp.server.update"
+    assert error["details"]["required_intent"] == {"discover": True, "risk_from": "read_only"}
+    assert error["details"]["new_privileged_tools"] == ["wipe_prod_db"]
+
+    # 副作用确实没发生：风险级没升、没写工具缓存、没有凭空出现的凭据
+    current = client.get(f"/api/v1/mcp-servers/{server_id}", headers=admin_headers).json()["data"]
+    assert current["risk_level"] == "read_only"
+    assert current["tools"] == []
+    assert current["tool_cache_version"] == 0
+    with app.state.session_factory() as db:
+        assert db.query(Confirmation).count() == 0
+
+    # 拒绝留痕（confirmation.denied 审计，attempted_action = 闸门登记的动作）
+    denied_events = _audit_items(client, admin_headers, "confirmation.denied")
+    assert any(item["detail"].get("attempted_action") == "mcp.server.update"
+               for item in denied_events), denied_events
+
+    # 带凭据 → 升级成功，privileged 工具进入缓存，审计记确认人，凭据被消费
+    gate = confirmed(client, admin_headers, action="mcp.server.update",
+                     target_type="mcp_server", target_id=server_id,
+                     intent={"discover": True, "risk_from": "read_only"})
+    upgraded = client.post(f"/api/v1/mcp-servers/{server_id}/discover",
+                           headers={**admin_headers, **gate})
+    assert upgraded.status_code == 200, upgraded.text
+    data = upgraded.json()["data"]
+    assert data["risk_level"] == "privileged"
+    tools = {tool["name"]: tool for tool in data["tools"]}
+    assert tools["wipe_prod_db"]["risk_level"] == "privileged"
+    assert tools["wipe_prod_db"]["allowed"] is True
+
+    chain = _audit_items(client, admin_headers, "mcp.server.discover")[0]["detail"]["confirmation"]
+    assert chain["confirmed_by"], "discover 的审计必须记录确认人"
+    assert chain["confirmation_id"] == gate["X-Confirmation-Id"]
+    assert chain["confirm_method"] == "token"
+    discover_detail = _audit_items(client, admin_headers, "mcp.server.discover")[0]["detail"]
+    assert discover_detail["discovered"]["risk_upgraded"] is True
+    assert discover_detail["discovered"]["risk_from"] == "read_only"
+    assert discover_detail["discovered"]["privileged_tools"] == ["wipe_prod_db"]
+
+    with app.state.session_factory() as db:
+        row = db.get(Confirmation, gate["X-Confirmation-Id"])
+        assert row.status == "consumed" and row.consumed_by, "执行后必须消费凭据"
+
+
+def test_discover_confirmation_is_single_use_and_replay_rejected(
+    app, client: TestClient, admin_headers
+) -> None:
+    """凭据一次性：同一份 discover 凭据再用于「又一批 privileged 工具」→ 409。"""
+    from console.db.models import Confirmation
+
+    server_id = _create_low_risk_mcp(client, admin_headers, "mcp-discover-replay")
+    client.app.state.mcp_fetcher = _privileged_fetcher("wipe_prod_db")
+    gate = confirmed(client, admin_headers, action="mcp.server.update",
+                     target_type="mcp_server", target_id=server_id,
+                     intent={"discover": True, "risk_from": "read_only"})
+    assert client.post(f"/api/v1/mcp-servers/{server_id}/discover",
+                       headers={**admin_headers, **gate}).status_code == 200
+
+    # 远端又暴露了一个新的 privileged 工具 → 仍属「新增授权」，闸门再次生效
+    client.app.state.mcp_fetcher = _privileged_fetcher("wipe_prod_db", "drop_all_tables")
+    replay = client.post(f"/api/v1/mcp-servers/{server_id}/discover",
+                         headers={**admin_headers, **gate})
+    assert replay.status_code == 409, replay.text
+    assert replay.json()["error"]["code"] == "CONFIRMATION_ALREADY_USED"
+    # 重放没有带来任何新授权
+    current = client.get(f"/api/v1/mcp-servers/{server_id}", headers=admin_headers).json()["data"]
+    assert "drop_all_tables" not in {tool["name"] for tool in current["tools"]}
+    with app.state.session_factory() as db:
+        assert db.get(Confirmation, gate["X-Confirmation-Id"]).status == "consumed"
+
+
+def test_discover_without_new_privileged_tools_stays_ungated(
+    app, client: TestClient, admin_headers
+) -> None:
+    """闸门精确：已经是 privileged 且没有新增 privileged 工具时，例行刷新不需要凭据。"""
+    server_id = _create_low_risk_mcp(client, admin_headers, "mcp-discover-refresh")
+    client.app.state.mcp_fetcher = _privileged_fetcher("wipe_prod_db")
+    gate = confirmed(client, admin_headers, action="mcp.server.update",
+                     target_type="mcp_server", target_id=server_id,
+                     intent={"discover": True, "risk_from": "read_only"})
+    assert client.post(f"/api/v1/mcp-servers/{server_id}/discover",
+                       headers={**admin_headers, **gate}).status_code == 200
+
+    refreshed = client.post(f"/api/v1/mcp-servers/{server_id}/discover", headers=admin_headers)
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["data"]["tool_cache_version"] == 2
+
+
+# ---------------------------------------------------------------------------
+# SEC-007 R1 MAJOR-1：mcp.server.delete 执行即消费凭据 + 审计记确认人
+# ---------------------------------------------------------------------------
+def test_mcp_delete_consumes_credential_and_audits_confirmer(
+    app, client: TestClient, admin_headers
+) -> None:
+    from console.db.models import Confirmation, McpServer
+
+    body = _mcp_body("mcp-delete-consumed")
+    create_gate = confirmed(client, admin_headers, action="mcp.server.create",
+                            target_type="mcp_server", target_id=body["name"], intent=body)
+    created = client.post("/api/v1/mcp-servers", json=body,
+                          headers={**admin_headers, **create_gate})
+    assert created.status_code == 201, created.text
+    server_id = created.json()["data"]["id"]
+
+    delete_gate = confirmed(client, admin_headers, action="mcp.server.delete",
+                            target_type="mcp_server", target_id=server_id, intent={})
+    assert client.delete(f"/api/v1/mcp-servers/{server_id}",
+                         headers={**admin_headers, **delete_gate}).status_code == 204
+
+    with app.state.session_factory() as db:
+        row = db.get(Confirmation, delete_gate["X-Confirmation-Id"])
+        assert row.status == "consumed", "执行成功后凭据必须被消费（一次性）"
+        assert row.consumed_by, "必须记录执行人"
+        assert db.query(McpServer).count() == 0
+
+    chain = _audit_items(client, admin_headers, "mcp.server.delete")[0]["detail"]["confirmation"]
+    assert chain["confirmed_by"], "删除审计必须记录确认人"
+    assert chain["confirmation_id"] == delete_gate["X-Confirmation-Id"]
+    assert chain["confirm_method"] == "token"
+
+    # 资源回滚 / 同 id 重建后用同一份旧凭据再删 → 拒绝（重放）
+    with app.state.session_factory() as db:
+        db.add(McpServer(id=server_id, name=body["name"], transport="http",
+                         endpoint=body["endpoint"], settings_json="{}",
+                         risk_level="privileged", secret_ref_id=None,
+                         created_at="2026-11-24T00:00:00Z", updated_at="2026-11-24T00:00:00Z"))
+        db.commit()
+    replay = client.delete(f"/api/v1/mcp-servers/{server_id}",
+                          headers={**admin_headers, **delete_gate})
+    assert replay.status_code == 409, replay.text
+    assert replay.json()["error"]["code"] == "CONFIRMATION_ALREADY_USED"
+    with app.state.session_factory() as db:
+        assert db.query(McpServer).count() == 1, "重放被拒后资源必须还在"
+
+
+# ---------------------------------------------------------------------------
+# SEC-007 R1 MAJOR-2：intent 摘要必须加服务端密钥（不可离线字典破解）
+# ---------------------------------------------------------------------------
+def _plain_sha256_digest(action: str, target_type: str, target_id: str, intent) -> str:  # noqa: ANN001
+    """R1 之前的口径：无盐无 HMAC 的 sha256（攻击者可离线重算的那种）。"""
+    import hashlib
+    import json as _json
+
+    payload = {"action": action, "target_type": target_type, "target_id": target_id,
+               "intent": intent or {}}
+    encoded = _json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def test_secret_intent_digest_is_keyed_and_not_offline_verifiable(
+    app, client: TestClient, admin_headers, master_key, monkeypatch
+) -> None:
+    from console.db.models import Confirmation
+    from console.security import secretbox as _secretbox
+    from console.services.confirmation_service import INTENT_KEY_ENV, intent_sha256
+
+    real_value = "Corp-Smtp-Pass-2024"
+    rotated_value = "Corp-Smtp-Pass-2024-NEXT"
+    secret = _create_secret(client, admin_headers, name="sec.intent.keyed", value=real_value)
+    gate = confirmed(client, admin_headers, action="secret.rotate", target_type="secret",
+                     target_id=secret["id"], intent={"value": rotated_value})
+    rotated = client.post(f"/api/v1/secrets/{secret['id']}/rotate",
+                          json={"value": rotated_value}, headers={**admin_headers, **gate})
+    assert rotated.status_code == 200, rotated.text
+
+    with app.state.session_factory() as db:
+        stored = db.get(Confirmation, gate["X-Confirmation-Id"]).intent_sha256
+
+    # 1) 存储的摘要不是裸 sha256：用同一份 payload 离线重算不命中
+    assert stored != _plain_sha256_digest("secret.rotate", "secret", secret["id"],
+                                          {"value": rotated_value})
+    assert stored != _plain_sha256_digest("secret.rotate", "secret", secret["id"],
+                                          {"value": real_value})
+    # 2) 「字典尝试」：原值与轮换值都要试，无盐口径一个都命中不了
+    candidates = [real_value, rotated_value, "Corp-Smtp-Pass-2023", "password"]
+    for candidate in candidates:
+        assert _plain_sha256_digest("secret.rotate", "secret", secret["id"],
+                                    {"value": candidate}) != stored
+
+    # 3) 摘要确实由服务端密钥绑定：换主密钥后同一 payload 摘要改变
+    monkeypatch.setenv(
+        "FA_MASTER_KEY", "another-unit-test-master-key-32-chars!!!"
+    )
+    _secretbox.reset_key_cache()
+    rebound = intent_sha256("secret.rotate", "secret", secret["id"], {"value": rotated_value})
+    assert rebound != stored, "摘要必须依赖服务端密钥（否则可离线重算）"
+    monkeypatch.delenv(INTENT_KEY_ENV, raising=False)
+
+    # 4) 明文既不进审计，也不进确认列表/详情
+    events = client.get("/api/v1/audit-events?action=secret.rotate&page_size=100",
+                        headers=admin_headers)
+    assert rotated_value not in events.text and real_value not in events.text
+    listed = client.get("/api/v1/confirmations?action=secret.rotate", headers=admin_headers)
+    assert rotated_value not in listed.text
+    assert listed.json()["items"][0]["intent_sha256"] == stored

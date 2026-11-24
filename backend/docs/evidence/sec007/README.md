@@ -10,6 +10,10 @@
 | `full_pytest.log` | 全量回归（`-o addopts=""`，junit 统计见末尾） |
 | `targeted_sec007.log` | SEC-007 专项 18 个效果级用例 |
 | `openapi_export.log` | 契约重新导出 + `cmp` 字节一致 |
+| `r1_sec007_targeted.log` | **R1**：SEC-007 专项 24 个效果级用例（新增 discover 闸门 / delete 消费 / intent HMAC） |
+| `r1_full_pytest_tail.log` | **R1**：全量回归尾部摘要 + junit 统计（`tests=949 / 23 failed`） |
+| `r1_attribution.md` | **R1**：23 条红灯的隔离树对照归因（均与 R1 三项修复无关） |
+| `r1_spec_diff.log` | **R1**：`discover` 等三条 operation 的 spec 与「无本卡改动」的树逐字节一致 |
 
 ## 复核命令
 

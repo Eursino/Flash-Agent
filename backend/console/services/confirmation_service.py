@@ -35,24 +35,37 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
+import os
 import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
 from console.db.models import Confirmation
+from console.security import secretbox
 from console.security.rbac import Principal
 from console.services.audit_service import NO_PRIOR_VALUE, record_audit, utc_now
 from shared.protocols.roles import Permission
+
+logger = logging.getLogger("flashagent.console.confirmations")
 
 #: 默认凭据有效期（秒）：够人完成一次确认，过期后必须重新发起。
 DEFAULT_TTL_SECONDS = 300
 MIN_TTL_SECONDS = 30
 MAX_TTL_SECONDS = 3600
+
+#: intent 摘要 HMAC 密钥的显式注入口（推荐生产使用，与主密钥解耦、轮换互不影响）。
+INTENT_KEY_ENV = "FA_CONFIRMATION_INTENT_KEY"
+_INTENT_HKDF_SALT = b"flashagent-confirmation-intent-v1"
+_INTENT_HKDF_INFO = b"fa_confirmations/intent-digest"
+_fallback_key_warned = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,11 +116,66 @@ def _require_action_permission(principal: Principal, spec: GatedAction) -> None:
         principal.require(spec.permission)
 
 
+def _hkdf(raw: bytes) -> bytes:
+    return HKDF(
+        algorithm=hashes.SHA256(), length=32,
+        salt=_INTENT_HKDF_SALT, info=_INTENT_HKDF_INFO,
+    ).derive(raw)
+
+
+def intent_hmac_key() -> bytes:
+    """intent 摘要的 **服务端 HMAC 密钥**（SEC-007 R1 MAJOR-2）。
+
+    为什么不能再用裸 ``sha256``：``action / target_type / target_id`` 对读审计的人是
+    已知量，裸摘要等价于对明文值的**无盐可穷举摘要**——拿到 ``GET /confirmations``
+    的 ``AUDIT_READ`` 角色、或拿到库/备份离线的人，都能用字典逐值验证密钥明文
+    （确认性验证 oracle）。加服务端密钥后，没有密钥就无法离线重算摘要。
+
+    密钥来源（按优先级，全部走 HKDF 派生，**永不入库、永不打日志**）：
+
+    1. ``FA_CONFIRMATION_INTENT_KEY``：显式注入，推荐；
+    2. ``FA_MASTER_KEY`` 派生的子密钥：``secret.*`` 类操作必然已注入主密钥，
+       因此密钥明文类 intent 天然受保护（DB 泄露不产生可验证摘要）；
+    3. 兜底：``FA_SESSION_SECRET`` 派生（仅用于「未配置任何密钥的高风险 MCP/重建
+       场景」，这类 intent 不含任何密钥明文，摘要只防偷换）。
+
+    注意：密钥/主密钥轮换会让**在途**凭据的 intent 摘要失配（凭据有效期 ≤ 1 小时，
+    重新发起即可），这是有意的取舍。
+    """
+    global _fallback_key_warned
+    explicit = (os.environ.get(INTENT_KEY_ENV) or "").strip()
+    if explicit:
+        return _hkdf(explicit.encode("utf-8"))
+    try:
+        return _hkdf(secretbox.current_key().key)
+    except secretbox.SecretKeyUnavailable:
+        pass
+    from console.config import get_settings
+
+    fallback = (get_settings().session_secret or "").strip()
+    if not fallback:
+        # 连会话密钥都没有的部署不该走到这里（启动期已强制），fail-closed 而不是退回裸哈希。
+        raise ApiError(
+            500, "CONFIRMATION_INTENT_KEY_UNAVAILABLE",
+            "缺少 intent 摘要密钥：请注入 FA_CONFIRMATION_INTENT_KEY 或 FA_MASTER_KEY",
+        )
+    if not _fallback_key_warned:
+        logger.warning(
+            "未配置 %s 且未注入 FA_MASTER_KEY：intent 摘要密钥降级为 FA_SESSION_SECRET 派生"
+            "（建议生产显式注入 %s）",
+            INTENT_KEY_ENV, INTENT_KEY_ENV,
+        )
+        _fallback_key_warned = True
+    return _hkdf(fallback.encode("utf-8"))
+
+
 def intent_sha256(action: str, target_type: str, target_id: str, intent: Any) -> str:
-    """把「动作 + 目标 + 变更内容」规范化后取摘要。
+    """把「动作 + 目标 + 变更内容」规范化后取 **HMAC-SHA256** 摘要。
 
     规范化统一走 ``json.dumps(sort_keys=True, ensure_ascii=False)``，保证
-    同一份 payload（键序不同、中文正常）算出同一个摘要。
+    同一份 payload（键序不同、中文正常）算出同一个摘要；密钥见
+    :func:`intent_hmac_key`——摘要对无密钥者**不可离线重算**，因此审计/库里
+    即使出现摘要，也无法用来反查或验证密钥明文（MAJOR-2）。
     """
     payload = {
         "action": action,
@@ -116,7 +184,7 @@ def intent_sha256(action: str, target_type: str, target_id: str, intent: Any) ->
         "intent": intent if intent is not None else {},
     }
     encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    return hmac.new(intent_hmac_key(), encoded.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def _token_hash(token: str) -> str:

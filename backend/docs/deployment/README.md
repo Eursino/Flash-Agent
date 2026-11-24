@@ -209,7 +209,7 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/runtimes/$RT/te
 |---|---|
 | MCP `stdio` / `sse` 传输 | ❌ V1 不交付（接口层直接拒绝） |
 | 浏览器实时事件 `/api/v1/ws/events` | ❌ 不交付（前端自动轮询兜底） |
-| 配置体 `provider.api_key_ref` 自动解析 | ❌ 未接线；API Key 走 Runtime 环境变量 `FA_PROVIDER_API_KEY` |
+| 配置体 `provider.api_key_ref` 自动解析 | ✅ 已接线（DEF-PV001-01）：Runtime 凭设备身份向 Console 取值；`FA_PROVIDER_API_KEY` 仅作兼容兜底 |
 | Console 重启后在途 Operation 自动对账 | ❌ 需人工 `POST /operations/{id}/reconcile` |
 | 单 Node 管理多 Runtime 的镜像升级/回滚 | ❌ 不交付（`FA_NODE_RUNTIME_CONTAINER` 为单值） |
 | Node 的 Docker API 客户端证书（mTLS） | ❌ 未实现；测试环境用 `tlsverify:false` + 防火墙限制 |

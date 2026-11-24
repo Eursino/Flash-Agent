@@ -269,7 +269,7 @@ docker inspect flash-agent-console-1 --format '{{range .Config.Env}}{{println .}
 |---|---|
 | MCP `stdio` / `sse` | ❌ 不交付 |
 | 浏览器 `/api/v1/ws/events` | ❌ 不交付（轮询兜底） |
-| 配置体 `api_key_ref` 自动解析 | ❌ 未接线 |
+| 配置体 `api_key_ref` 自动解析 | ✅ 已接线（DEF-PV001-01）：Runtime 凭设备身份向 Console 取值，生产与测试中心同口径 |
 | Console 重启后在途 Operation 自动对账 | ❌ 需人工 reconcile |
 | 单 Node 管多 Runtime 的镜像升级 | ❌ 不交付 |
 

@@ -172,6 +172,10 @@ def apply_result(db: Session, run: TestRun, payload: dict[str, Any]) -> TestRun:
     if payload.get("comparison") is not None:
         # 调用数/延迟/结果差异 + 降级原因（native 不可用时如实说明，不回填 flash 成绩）
         result["comparison"] = payload["comparison"]
+    # DEF-PV001-01：Provider 密钥来源快照（引用名/来源类型，**不含明文**）随结果回执。
+    # 401 类失败时无需抓包即可判定「密钥从哪来 / api_key_ref 是否真的生效」。
+    if payload.get("provider_auth") is not None:
+        result["provider_auth"] = payload["provider_auth"]
     if request_payload(run).get("save_transcript"):
         # 明确 opt-in 才保存脱敏摘要；默认不落完整输入（需求 §7.4-D）
         result["transcript"] = payload.get("transcript")

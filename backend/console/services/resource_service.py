@@ -561,17 +561,44 @@ def update_mcp_server(db: Session, server: McpServer, **changes: Any) -> McpServ
     return server
 
 
+_RISK_ORDER = {"read_only": 0, "business_write": 1, "privileged": 2}
+
+
+def tool_risk_level(tool: dict[str, Any]) -> str:
+    """单个工具的风险档（口径单一事实源，``classify_risk`` 与发现闸门共用）。"""
+    meta = tool.get("_meta") or tool.get("annotations") or {}
+    level = meta.get("risk_level")
+    if level is None:
+        level = "read_only" if meta.get("read_only", meta.get("readOnlyHint", True)) else "business_write"
+    return level if level in _RISK_ORDER else "read_only"
+
+
 def classify_risk(tools: list[dict[str, Any]], configured: str) -> str:
-    order = {"read_only": 0, "business_write": 1, "privileged": 2}
-    worst = configured if configured in order else "read_only"
+    worst = configured if configured in _RISK_ORDER else "read_only"
     for tool in tools:
-        meta = tool.get("_meta") or tool.get("annotations") or {}
-        level = meta.get("risk_level")
-        if level is None:
-            level = "read_only" if meta.get("read_only", meta.get("readOnlyHint", True)) else "business_write"
-        if level in order and order[level] > order[worst]:
+        level = tool_risk_level(tool)
+        if _RISK_ORDER[level] > _RISK_ORDER[worst]:
             worst = level
     return worst
+
+
+def newly_privileged_tool_names(
+    cached: list[dict[str, Any]], fetched: list[dict[str, Any]]
+) -> list[str]:
+    """本次发现会**新写入**的 privileged 工具名（已在缓存里授权过的不算）。
+
+    SEC-007 R1 BLOCKER-1：`POST /mcp-servers/{id}/discover` 会把工具写进授权缓存，
+    等于「新增 privileged 工具授权」。这里给出「新增」集合，供路由判定是否需要
+    二次确认凭据；缓存里已有的 privileged 工具重复发现不再要求凭据（避免把日常
+    刷新也卡死）。
+    """
+    known = {str(t.get("name")) for t in cached if t.get("risk_level") == "privileged"}
+    names = {
+        str(tool.get("name"))
+        for tool in fetched
+        if tool.get("name") and tool_risk_level(tool) == "privileged"
+    }
+    return sorted(names - known)
 
 
 def apply_discovery(

@@ -1,0 +1,235 @@
+{
+  "started_at": "2026-11-24T10:00:07Z",
+  "finished_at": "2026-11-24T10:00:18Z",
+  "passed": true,
+  "steps": [
+    {
+      "step": "Console + Mock LLM/MCP 启动",
+      "status": "ok",
+      "at": "2026-11-24T10:00:09Z",
+      "detail": {
+        "console": "http://127.0.0.1:42596",
+        "mock_llm": "http://127.0.0.1:60231"
+      }
+    },
+    {
+      "step": "完成",
+      "status": "ok",
+      "at": "2026-11-24T10:00:17Z",
+      "detail": {
+        "finished_at": "2026-11-24T10:00:17Z"
+      }
+    }
+  ],
+  "checks": [
+    {
+      "check": "造数：密钥已创建（明文不回读）",
+      "passed": true,
+      "detail": {
+        "id": "eb8bbdc0-2006-4333-b8cf-743ff013db5b",
+        "name": "def-pv001-real-llm-key",
+        "algorithm": "AES-256-GCM",
+        "key_version": 1,
+        "fingerprint": "1d31dd38bc95",
+        "configured": true,
+        "rotated_at": null,
+        "created_at": "2026-11-24T10:00:09.879633Z",
+        "updated_at": "2026-11-24T10:00:09.879633Z"
+      }
+    },
+    {
+      "check": "造数：带密钥 Provider 预设（secret_ref + 自定义模型 ID）",
+      "passed": true,
+      "detail": {
+        "preset": "def-pv001-real-llm",
+        "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS",
+        "secret_configured": true
+      }
+    },
+    {
+      "check": "预设连接发现（Console→上游 /models，走密钥解密链路）",
+      "passed": true,
+      "detail": {
+        "preset_id": null,
+        "auth_mode": "secret_ref",
+        "count": 1,
+        "upstream_status": 200
+      }
+    },
+    {
+      "check": "配置发布：provider.api_key_ref 生效（无明文）",
+      "passed": true,
+      "detail": {
+        "version_id": "6c0fa387-8dde-474c-beda-9004256f7cab"
+      }
+    },
+    {
+      "check": "Runtime 上线并应用带 api_key_ref 的配置",
+      "passed": true,
+      "detail": {
+        "runtime_id": "c1271d4e-f865-4680-85be-c37a7e36726d",
+        "status": "online",
+        "control_connected": true,
+        "last_seen_at": "2026-11-24T10:00:10.645851Z",
+        "runtime_version": "0.1.0",
+        "capabilities": [
+          "flash",
+          "mcp",
+          "config_two_phase",
+          "telemetry",
+          "fast_runner",
+          "wecom_ws",
+          "channels"
+        ],
+        "applied_version_id": "6c0fa387-8dde-474c-beda-9004256f7cab",
+        "desired_version_id": "6c0fa387-8dde-474c-beda-9004256f7cab",
+        "last_good_version_id": "6c0fa387-8dde-474c-beda-9004256f7cab",
+        "effective_config_sha256": "c45b054a53d656704b9a91edc8851e24ea0ce240fdc70a240d77cd06150f95fb",
+        "reconcile": {
+          "runtime_id": "c1271d4e-f865-4680-85be-c37a7e36726d",
+          "desired_version_id": "6c0fa387-8dde-474c-beda-9004256f7cab",
+          "applied_version_id": "6c0fa387-8dde-474c-beda-9004256f7cab",
+          "last_good_version_id": "6c0fa387-8dde-474c-beda-9004256f7cab",
+          "effective_config_sha256": "c45b054a53d656704b9a91edc8851e24ea0ce240fdc70a240d77cd06150f95fb",
+          "reconcile_status": "in_sync",
+          "last_error_code": null,
+          "has_drift": false,
+          "last_reconciled_at": "2026-11-24T10:00:10.645851Z",
+          "desired_manifest": {
+            "version_id": "6c0fa387-8dde-474c-beda-9004256f7cab",
+            "version_no": 1,
+            "sha256": "c45b054a53d656704b9a91edc8851e24ea0ce240fdc70a240d77cd06150f95fb",
+            "version_sha256": "c45b054a53d656704b9a91edc8851e24ea0ce240fdc70a240d77cd06150f95fb",
+            "change_class": "hot_reload",
+            "changed_paths": [],
+            "template_id": "d41035db-eba3-4e4a-9274-0d38436e296b",
+            "template_name": "def-pv001-global",
+            "published_at": "2026-11-24T10:00:10.161845Z"
+          },
+          "evaluated_sha256": "c45b054a53d656704b9a91edc8851e24ea0ce240fdc70a240d77cd06150f95fb"
+        }
+      }
+    },
+    {
+      "check": "TC-L2 Provider 对真实带密钥端点 200 通过",
+      "passed": true,
+      "detail": {
+        "status": "succeeded",
+        "result": {
+          "passed": true,
+          "finish_reason": "stop",
+          "state": null,
+          "stop_reason": null,
+          "errors": [],
+          "engine": null,
+          "dry_run": false,
+          "summary": "Provider 连通（model=Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS）",
+          "test_session_id": "test:c1271d4e-f865-4680-85be-c37a7e36726d:bfbc8e05-0c8f-46c9-aa81-f2e558368177",
+          "provider_auth": {
+            "source": "api_key_ref",
+            "api_key_ref": "def-pv001-real-llm-key",
+            "resolved": true,
+            "configured": true
+          }
+        }
+      }
+    },
+    {
+      "check": "TC-L2 密钥来源 = api_key_ref（密钥管理取值，非 env）",
+      "passed": true,
+      "detail": {
+        "source": "api_key_ref",
+        "api_key_ref": "def-pv001-real-llm-key",
+        "resolved": true,
+        "configured": true
+      }
+    },
+    {
+      "check": "TC-L4 Agent E2E 对真实带密钥端点通过",
+      "passed": true,
+      "detail": {
+        "status": "succeeded",
+        "result": {
+          "passed": true,
+          "finish_reason": "stop",
+          "state": "completed",
+          "stop_reason": "completed",
+          "errors": [],
+          "engine": "flash",
+          "dry_run": false,
+          "summary": "我是通义千问，一个由阿里巴巴通义实验室研发的大语言模型，致力于以清晰、真诚、有用的方式与你对话。",
+          "test_session_id": "test:c1271d4e-f865-4680-85be-c37a7e36726d:9225557a-f7c5-49b0-9b95-8c6be18f0303",
+          "provider_auth": {
+            "source": "api_key_ref",
+            "api_key_ref": "def-pv001-real-llm-key",
+            "resolved": true,
+            "configured": true
+          }
+        },
+        "metrics": {
+          "stage": "succeeded",
+          "model_calls": 1,
+          "tool_rounds": 0,
+          "ttft_ms": 831,
+          "ttfv_ms": 2167,
+          "total_ms": 2520,
+          "recovery_calls": 0,
+          "prompt_tokens": 56,
+          "completion_tokens": 92,
+          "level": "agent_e2e",
+          "test_session_id": "test:c1271d4e-f865-4680-85be-c37a7e36726d:9225557a-f7c5-49b0-9b95-8c6be18f0303"
+        }
+      }
+    },
+    {
+      "check": "TC-L4 密钥来源 = api_key_ref",
+      "passed": true,
+      "detail": {
+        "source": "api_key_ref",
+        "api_key_ref": "def-pv001-real-llm-key",
+        "resolved": true,
+        "configured": true
+      }
+    },
+    {
+      "check": "生产路径 /v1/execute 用 api_key_ref 成功（同一口径）",
+      "passed": true,
+      "detail": {
+        "state": "completed",
+        "stop_reason": "completed",
+        "model_calls": 1,
+        "final_content": "pong"
+      }
+    },
+    {
+      "check": "无密钥端点 L2 不回归（通过且 source=none）",
+      "passed": true,
+      "detail": {
+        "status": "succeeded",
+        "provider_auth": {
+          "source": "none",
+          "api_key_ref": "",
+          "resolved": false,
+          "configured": false
+        }
+      }
+    },
+    {
+      "check": "负向：坏密钥 → 401 如实失败（不被当成通过）",
+      "passed": true,
+      "detail": {
+        "status": "failed",
+        "provider_auth": {
+          "source": "api_key_ref",
+          "api_key_ref": "def-pv001-bad-key",
+          "resolved": true,
+          "configured": true
+        },
+        "errors": [
+          "ProviderError: Provider HTTP 401: {\"error\": {\"type\": \"authentication_error\", \"message\": \"missing or wrong API key\"}}"
+        ]
+      }
+    }
+  ],
+  "artifacts": {}
+}

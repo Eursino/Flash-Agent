@@ -21,6 +21,11 @@ from runtime.dry_run import DryRunToolExecutor, summarize_tool_results
 from runtime.flash_runner import FlashRunner
 from runtime.mcp_client import McpError, McpHttpClient
 from runtime.provider import ChatProvider, OpenAICompatibleProvider
+from runtime.provider_credentials import (
+    SecretLookup,
+    describe_api_key_source,
+    resolve_provider_api_key,
+)
 from runtime.runner_factory import RunnerFactory
 from runtime.tool_runtime import (
     build_tool_executor,
@@ -44,11 +49,17 @@ class RuntimeTestExecutor:
         mcp_url: str = "",
         provider_factory: Callable[[dict[str, Any], float], ChatProvider] | None = None,
         env_provider: dict[str, Any] | None = None,
+        secret_lookup: SecretLookup | None = None,
     ) -> None:
         self.store = store
         self.mcp_url = mcp_url
         self._provider_factory = provider_factory
         self._env_provider = env_provider or {}
+        #: DEF-PV001-01：``api_key_ref`` 取值回调（与生产 /v1/execute 同一解析口径）。
+        #: 由 ``RuntimeControlClient`` 注入 Console 设备身份客户端；未注入时该路径不可用。
+        self._secret_lookup = secret_lookup
+        #: 最近一次密钥来源快照（含引用名/来源类型，**不含明文**），失败回执也带上。
+        self._last_provider_auth: dict[str, Any] = {}
 
     # --- 入口 ---
     async def run(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -77,6 +88,9 @@ class RuntimeTestExecutor:
                 "model_calls": 0,
                 "tool_rounds": 0,
             }
+            if self._last_provider_auth:
+                # 401 类失败的排障关键：密钥来自哪个引用/来源（不含明文）。
+                payload["provider_auth"] = dict(self._last_provider_auth)
         payload.setdefault("level", level)
         payload["elapsed_ms"] = int((time.monotonic() - started) * 1000)
         return payload
@@ -166,7 +180,9 @@ class RuntimeTestExecutor:
     # --- L2 ---
     async def _provider_check(self, request: dict[str, Any], timeout: float) -> dict[str, Any]:
         config = self.store.effective_config() or {}
-        provider = self._build_provider(config, timeout)
+        # DEF-PV001-01：与生产 /v1/execute 同一密钥解析口径（api_key_ref→密钥管理→Bearer）。
+        api_key, key_source = await self._resolve_api_key(config)
+        provider = self._build_provider(config, timeout, api_key=api_key)
         started = time.monotonic()
         try:
             response = await provider.complete(
@@ -188,6 +204,10 @@ class RuntimeTestExecutor:
             "total_ms": elapsed,
             "finish_reason": response.finish_reason,
             "summary": f"Provider 连通（model={getattr(provider, 'model', '')}）",
+            # 排障用：密钥来源（引用名/来源类型），不含明文。
+            "provider_auth": describe_api_key_source(
+                (config.get("provider") or {}), key_source, resolved=bool(api_key)
+            ),
         }
 
     # --- L3 ---
@@ -247,7 +267,9 @@ class RuntimeTestExecutor:
             str(item) for item in (request.get("compare_engines") or []) if str(item)
         ]
         specs = _tool_specs(request.get("tools") or [])
-        provider = self._build_provider(config, timeout)
+        # DEF-PV001-01：与生产路径同一密钥解析口径（api_key_ref→密钥管理→Bearer）。
+        api_key, key_source = await self._resolve_api_key(config)
+        provider = self._build_provider(config, timeout, api_key=api_key)
         mcp_client = None
         handlers: dict[str, Callable[[dict[str, Any]], Any]] = {}
         if self.mcp_url:
@@ -360,6 +382,10 @@ class RuntimeTestExecutor:
             "tools_used": result.tools_used,
             "summary": (result.final_content or "")[:200],
             "test_session_id": request.get("test_session_id"),
+            # 排障用：密钥来源（引用名/来源类型），不含明文。
+            "provider_auth": describe_api_key_source(
+                (config.get("provider") or {}), key_source, resolved=bool(api_key)
+            ),
         }
         if dry_run:
             payload["dry_run_summary"] = summarize_tool_results(result.tool_results)
@@ -402,7 +428,23 @@ class RuntimeTestExecutor:
         return payload
 
     # --- Provider ---
-    def _build_provider(self, config: dict[str, Any], timeout: float) -> ChatProvider:
+    async def _resolve_api_key(self, config: dict[str, Any]) -> tuple[str, str]:
+        """统一密钥解析：``api_key_ref`` 优先于 env，明文永不进日志（DEF-PV001-01）。"""
+        provider_conf = config.get("provider") or {}
+        value, source = await resolve_provider_api_key(
+            provider_conf,
+            secret_lookup=self._secret_lookup,
+            injected_api_key=str(self._env_provider.get("api_key") or ""),
+        )
+        # 认证类失败（401）时也要能回答「密钥从哪来」：来源快照随结果/异常回执带走。
+        self._last_provider_auth = describe_api_key_source(
+            provider_conf, source, resolved=bool(value)
+        )
+        return value, source
+
+    def _build_provider(
+        self, config: dict[str, Any], timeout: float, *, api_key: str = ""
+    ) -> ChatProvider:
         if self._provider_factory is not None:
             return self._provider_factory(config, timeout)
         provider_conf = config.get("provider") or {}
@@ -413,7 +455,7 @@ class RuntimeTestExecutor:
         return OpenAICompatibleProvider(
             base_url=base_url,
             model=model,
-            api_key=provider_conf.get("api_key") or self._env_provider.get("api_key", ""),
+            api_key=api_key,
             timeout_seconds=timeout,
         )
 

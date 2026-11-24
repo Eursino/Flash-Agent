@@ -51,6 +51,7 @@ from runtime.media_context import (
     resolve_workspace_root,
 )
 from runtime.provider import OpenAICompatibleProvider
+from runtime.provider_credentials import provider_api_key_ref, resolve_provider_api_key
 from runtime.runner_factory import RunnerFactory
 from runtime.test_executor import sanitized_config
 from runtime.tool_runtime import (
@@ -656,10 +657,22 @@ def create_app(
         from runtime.compat.vendor_adapter import VendorAdapter
 
         adapter = VendorAdapter.from_config(provider_conf)
+        # DEF-PV001-01：密钥解析口径与测试中心（L1~L4）**完全一致**——
+        # api_key_ref → 密钥管理取值（Console 设备身份）→ Bearer；无引用时回落
+        # FA_PROVIDER_API_KEY。两条路径共用 ``resolve_provider_api_key``，不再分叉。
+        secret_lookup = (
+            control_client.secret_resolver.resolve if control_client is not None else None
+        )
+        api_key, key_source = await resolve_provider_api_key(
+            provider_conf, secret_lookup=secret_lookup
+        )
+        logger.debug(
+            "provider api key source=%s ref=%s", key_source, provider_api_key_ref(provider_conf)
+        )
         provider = OpenAICompatibleProvider(
             base_url=base_url,
             model=model,
-            api_key=provider_conf.get("api_key") or os.environ.get("FA_PROVIDER_API_KEY", ""),
+            api_key=api_key,
             timeout_seconds=payload.timeout_seconds,
             vendor=adapter.vendor,
             enable_thinking=adapter.enable_thinking,
