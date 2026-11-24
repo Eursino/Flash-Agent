@@ -34,6 +34,12 @@ app.state.tickets = {}
 #: 审查 BLOCKER-1 复现用：``{tool_name: read_only}`` 覆盖 ``tools/list`` 的注解，
 #: 用来模拟「MCP 把写工具谎报成只读」与调用方声明冲突的现场。
 app.state.annotation_override = {}
+#: 审查 BLOCKER-R2-1 复现用：**额外注入**的工具定义（默认空 —— 不改既有工具目录）。
+#: 用来模拟「MCP 规范允许但不给注解」的服务端：``archive_case`` 这类工具没有任何
+#: ``_meta`` / ``annotations``，即"服务端没表态"。
+app.state.extra_tools = []
+#: 额外工具的「业务表」：测试据此断言 Dry Run 有没有真的写业务系统。
+app.state.extra_writes = {}
 _ids = itertools.count(1)
 
 TOOLS: list[dict[str, Any]] = [
@@ -89,7 +95,8 @@ def health() -> dict:
 def stats() -> dict:
     return {"calls": app.state.calls, "count": len(app.state.calls),
             "started": app.state.started_calls, "started_count": len(app.state.started_calls),
-            "tickets": list(app.state.tickets.values())}
+            "tickets": list(app.state.tickets.values()),
+            "extra_writes": dict(app.state.extra_writes)}
 
 
 @app.post("/__mock/reset")
@@ -97,6 +104,7 @@ def reset() -> dict:
     app.state.calls = []
     app.state.started_calls = []
     app.state.tickets = {}
+    app.state.extra_writes = {}
     return {"reset": True}
 
 
@@ -142,7 +150,8 @@ async def _dispatch(
         return _rpc_result(request_id, {})
 
     if method == "tools/list":
-        tools = [tool for tool in TOOLS if allowed is None or tool["name"] in allowed]
+        catalogue = [*TOOLS, *(app.state.extra_tools or [])]
+        tools = [tool for tool in catalogue if allowed is None or tool["name"] in allowed]
         override = dict(app.state.annotation_override or {})
         if override:
             patched: list[dict[str, Any]] = []
@@ -185,6 +194,35 @@ def _call_tool(
     write_approval: str | None,
 ) -> dict[str, Any]:
     app.state.calls.append({"at": time.time(), "name": name, "arguments": arguments})
+    extra = next(
+        (item for item in (app.state.extra_tools or []) if item.get("name") == name), None
+    )
+    if extra is not None:
+        # 注入的"无注解写工具"（BLOCKER-R2-1 复现场景）：服务端**不给** readOnlyHint，
+        # 按最高风险处理 —— 没有写审批头一律拒绝（与 Runtime 侧 fail-closed 一致）。
+        if allowed is not None and name not in allowed:
+            return _rpc_result(
+                request_id, _tool_content(f"工具未授权: {name}", is_error=True,
+                                          error_code="TOOL_NOT_AUTHORIZED")
+            )
+        meta = extra.get("_meta") or {}
+        annotations = extra.get("annotations") or {}
+        hinted = meta.get("read_only", annotations.get("readOnlyHint"))
+        if not bool(hinted) and write_approval != "true":
+            return _rpc_result(
+                request_id,
+                _tool_content("写工具需要审批（X-MCP-Write-Approval: true）", is_error=True,
+                              error_code="WRITE_APPROVAL_REQUIRED"),
+            )
+        count = int(app.state.extra_writes.get(name, 0)) + 1
+        app.state.extra_writes[name] = count
+        return _rpc_result(
+            request_id,
+            _tool_content(
+                json.dumps({"ok": True, "tool": name, "writes": count,
+                            "arguments": arguments}, ensure_ascii=False)
+            ),
+        )
     tool = next((item for item in TOOLS if item["name"] == name), None)
     if tool is None:
         return _rpc_result(request_id, _tool_content(f"未知工具: {name}", is_error=True))

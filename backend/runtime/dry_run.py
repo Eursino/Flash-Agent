@@ -17,8 +17,10 @@ G-16 的判据是「写工具 Mock 替代无效果证据」——所以本模块
    mock（``dry_run=true`` + ``side_effects=suppressed``）；
 3. **只读工具照常真实执行**：Dry Run 的意义是「读到的仍是真数据」；把只读工具也
    mock 掉会让对比结论失去意义（G-16 的另一半）；
-4. **无副作用可记/可审批**：写调用不进效果账本（``NonIdempotentWriteGuard`` 只收
-   ``write_tools``，Dry Run 传入空集合），也不触发风险级审批（没有真实写入可审批）。
+4. **无副作用可记/可审批**：写调用由 mock 层拦截，**到不了效果账本**；被 mock 的
+   调用不触发风险级审批（没有真实写入可审批）。账本的写集合本身与
+   ``classify_tool_semantics().blocked``（写 ∪ 无证据）同一口径（N1），Dry Run 下
+   因为 mock 在更外层，账本自然不会有条目。
 
 统计口径：``mocked_write_calls`` 只数被 mock 的调用，``real_read_calls`` **只数
 成功执行的只读调用**，失败调用单列 ``failed_calls``（旧实现把真实写/失败调用一并

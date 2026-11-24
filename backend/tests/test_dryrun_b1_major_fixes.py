@@ -52,6 +52,21 @@ UNKNOWN_TOOL: dict[str, Any] = {
     "parameters": {"type": "object", "properties": {"amount": {"type": "number"}}},
 }
 
+#: BLOCKER-R2-1 复现：MCP 服务端**不给任何注解**的业务写工具（规范允许注解可选）。
+#: 这个工具同时存在于 MCP 的 ``tools/list``（无 ``_meta`` / ``annotations``）与调用方
+#: 的 ``payload.tools``（不声明 ``read_only`` / ``risk_level``）——「什么都不知道」。
+UNANNOTATED_TOOL: dict[str, Any] = {
+    "name": "archive_case",
+    "description": "归档案件（MCP 不给注解，调用方也不声明）",
+    "parameters": {"type": "object", "properties": {"case_id": {"type": "string"}}},
+}
+#: MCP 侧的同名定义：**故意不带** ``_meta`` 与 ``annotations``。
+MCP_UNANNOTATED_TOOL: dict[str, Any] = {
+    "name": "archive_case",
+    "description": "归档案件（无注解的写工具）",
+    "inputSchema": {"type": "object", "properties": {"case_id": {"type": "string"}}},
+}
+
 
 def _free_port() -> int:
     with socket.socket() as sock:
@@ -114,6 +129,11 @@ class _Stack:
                 headers={**self._headers(), **(headers or {})},
             )
 
+    async def get(self, path: str, *, timeout: float = 60.0) -> httpx.Response:
+        """GET（可观测性端点：确认凭据状态、配置、健康等）。"""
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            return await client.get(f"{self.runtime.url}{path}", headers=self._headers())
+
     async def compare_headers(self, confirmation_id: str, token: str) -> dict[str, str]:
         return {"X-Confirmation-Id": confirmation_id, "X-Confirm-Token": token}
 
@@ -129,6 +149,10 @@ class _Stack:
     def tickets(self) -> dict[str, Any]:
         return dict(mock_mcp.app.state.tickets)
 
+    def extra_writes(self) -> dict[str, Any]:
+        """注入的无注解工具在 MCP 侧的业务写计数（BLOCKER-R2-1 的效果级证据）。"""
+        return dict(mock_mcp.app.state.extra_writes or {})
+
 
 @pytest.fixture()
 async def stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -139,6 +163,8 @@ async def stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     mock_mcp.app.state.started_calls = []
     mock_mcp.app.state.tickets = {}
     mock_mcp.app.state.annotation_override = {}
+    mock_mcp.app.state.extra_tools = []
+    mock_mcp.app.state.extra_writes = {}
 
     llm = _Server(mock_llm.app)
     mcp = _Server(mock_mcp.app)
@@ -248,6 +274,91 @@ async def test_dry_run_read_only_tool_still_executes_for_real(stack: _Stack) -> 
     assert summary["real_tools"] == ["search_docs"]
     assert summary["mocked_write_calls"] == 0
     assert "search_docs" in stack.mcp_started_names()
+
+
+# ---------------------------------------------------------------------------
+# BLOCKER-R2-1：MCP **不给注解**（规范允许）≠ 只读 —— 仍须 fail-closed
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_dry_run_mocks_tool_when_mcp_omits_annotation(stack: _Stack) -> None:
+    """审查 R2 探针 A1 的回归：自建**无注解** MCP 写工具 → Dry Run 0 真实写。
+
+    旧实现 ``meta.get("read_only", annotations.get("readOnlyHint", True))`` 把
+    「没表态」当成「只读」，于是演练真的写了业务系统并回执 ``side_effects=suppressed``。
+    """
+    mock_mcp.app.state.extra_tools = [MCP_UNANNOTATED_TOOL]
+    mock_llm.app.state.tool_override = "archive_case"
+
+    response = await stack.post("/v1/execute", _dry_run_body([UNANNOTATED_TOOL]))
+    assert response.status_code == 200, response.text
+    data = response.json()
+    summary = data["metadata"]["dry_run_summary"]
+
+    assert data["metadata"]["dry_run"] is True
+    assert summary["mocked_write_calls"] == 1, summary
+    assert summary["unverified_tools"] == ["archive_case"], summary
+    assert summary["real_read_calls"] == 0, f"真实写被算成只读调用：{summary}"
+    assert summary["side_effects"] == "suppressed"
+    # 效果级断言：0 出网、0 业务写、0 账本条目
+    assert "archive_case" not in stack.mcp_started_names(), stack.mcp_started_names()
+    assert stack.extra_writes() == {}, f"Dry Run 在无注解 MCP 上真实写了业务系统：{stack.extra_writes()}"
+    assert stack.ledger_entries() == {}, stack.ledger_entries()
+
+
+@pytest.mark.asyncio
+async def test_dry_run_read_only_when_single_side_declares(stack: _Stack) -> None:
+    """效果矩阵的另一格：一方**明确**只读 + 另一方没表态 → 真实执行（保住 G-16）。
+
+    MCP 侧 ``archive_case`` 不给任何注解（它其实是写工具，服务端会按写拒绝未带审批
+    头的调用），调用方**显式**声明 ``read_only=true``。此时 Dry Run 不 mock 它 ——
+    「至少有一方给出了只读证据」。MCP 侧拒绝写审批头缺失的调用，因此业务表为空，
+    但**请求确实出网**（证明没有被当成写工具 mock 掉）。
+    """
+    mock_mcp.app.state.extra_tools = [MCP_UNANNOTATED_TOOL]
+    mock_llm.app.state.tool_override = "archive_case"
+    declared_read = {**UNANNOTATED_TOOL, "read_only": True}
+
+    response = await stack.post("/v1/execute", _dry_run_body([declared_read]))
+    assert response.status_code == 200, response.text
+    summary = response.json()["metadata"]["dry_run_summary"]
+
+    assert summary["mocked_write_calls"] == 0, f"一方明确只读却被 mock：{summary}"
+    assert "archive_case" in stack.mcp_started_names(), "只读白名单工具没有真实出网"
+    assert summary["real_read_calls"] == 0 and summary["failed_calls"] == 1, summary
+    assert stack.extra_writes() == {}, "Dry Run 不得下发写审批头（MCP 侧应拒绝写入）"
+    assert stack.ledger_entries() == {}
+
+
+@pytest.mark.asyncio
+async def test_unannotated_write_tool_is_guarded_by_effect_ledger(stack: _Stack) -> None:
+    """审查 R2 探针 A6 的回归：非 Dry Run 下无注解写工具必须进效果账本（FR-012）。
+
+    旧实现把账本写集合取成「注解说写」的 ``write_names``，无注解工具因此**不记账**，
+    同一会话同一参数连发两次 → 两笔真实写。
+    """
+    mock_mcp.app.state.extra_tools = [MCP_UNANNOTATED_TOOL]
+    mock_llm.app.state.tool_override = "archive_case"
+    body = _dry_run_body([UNANNOTATED_TOOL])
+    body.update({
+        "dry_run": False,
+        "write_enabled": True,
+        "write_authorized": True,
+        "session_key": "probe-unannotated",
+    })
+
+    first = await stack.post("/v1/execute", body)
+    assert first.status_code == 200, first.text
+    assert stack.extra_writes() == {"archive_case": 1}, stack.extra_writes()
+    entries = stack.ledger_entries()
+    assert len(entries) == 1, f"无注解写工具没有进效果账本：{entries}"
+    assert list(entries.values())[0]["tool"] == "archive_case"
+
+    # 同一会话 + 同一参数再来一次（模型重发/上游重放）：回放，不产生第二笔真实写。
+    second = await stack.post("/v1/execute", body)
+    assert second.status_code == 200, second.text
+    assert stack.extra_writes() == {"archive_case": 1}, (
+        f"同一业务意图写了两次：{stack.extra_writes()}"
+    )
 
 
 # ---------------------------------------------------------------------------

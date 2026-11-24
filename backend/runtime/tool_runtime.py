@@ -36,6 +36,9 @@ logger = logging.getLogger("flashagent.runtime.tools")
 ALLOW_WRITE_TOOLS_ENV = "FA_ALLOW_WRITE_TOOLS"
 MCP_URL_ENVS = ("FA_MCP_URL", "FA_MOCK_MCP_URL")
 
+#: 老式工具规格替身没有 ``read_only_evidence`` 属性时用的哨兵（退回 ``read_only``）。
+_NO_EVIDENCE_FIELD = object()
+
 
 @dataclass(frozen=True, slots=True)
 class ToolSemantics:
@@ -72,6 +75,11 @@ def classify_tool_semantics(
 
     ``declared`` 的值为 ``None`` 表示调用方**没声明** ``read_only``（不是"只读"）；
     缺省值不能当成只读证据，否则「注解缺失 + 声明缺失」会被判成安全。
+
+    ``discovered`` / ``builtin`` 里的 :class:`~runtime.types.ToolSpec` 按
+    ``read_only_evidence`` **三态**投票（BLOCKER-R2-1）：``None`` = 该来源没表态，
+    不投票；只有明确 ``True``/``False`` 才算证据。老式替身对象（没有该属性）退回
+    按 ``read_only`` 投票，保持向后兼容。
     """
     evidence: dict[str, list[bool]] = {}
     for name, value in (declared or {}).items():
@@ -84,7 +92,14 @@ def classify_tool_semantics(
         for spec in source:
             if not spec.name:
                 continue
-            evidence.setdefault(spec.name, []).append(bool(spec.read_only))
+            evidence.setdefault(spec.name, [])
+            vote = getattr(spec, "read_only_evidence", _NO_EVIDENCE_FIELD)
+            if vote is _NO_EVIDENCE_FIELD:
+                vote = spec.read_only
+            if vote is None:
+                # 没有表态的来源不投票：缺席不是「只读证据」。
+                continue
+            evidence[spec.name].append(bool(vote))
     for name in scope or ():
         evidence.setdefault(str(name), [])
 
@@ -230,6 +245,8 @@ def build_effect_guard(
     write_tools: Iterable[str],
     timeout_seconds: float = 30.0,
     session_key: str | None = None,
+    idempotency_fields: Mapping[str, Iterable[str] | None] | None = None,
+    no_dedupe_tools: Iterable[str] = (),
 ) -> NonIdempotentWriteGuard:
     write_names = frozenset(write_tools)
     return NonIdempotentWriteGuard(
@@ -238,6 +255,9 @@ def build_effect_guard(
         default_timeout_seconds=timeout_seconds,
         # MAJOR-2：账本键 = 工具 + 规范化参数哈希 + 会话（不含 call id）。
         session_key=session_key,
+        # N6：去重口径可显式声明（参数子集 / 关闭合并），默认仍是「全部参数 + 会话」。
+        idempotency_fields=idempotency_fields,
+        no_dedupe_tools=no_dedupe_tools,
     )
 
 
@@ -280,6 +300,8 @@ def build_tool_executor(
     state_dir: str | Path | None = None,
     effect_timeout_seconds: float = 30.0,
     session_key: str | None = None,
+    idempotency_fields: Mapping[str, Iterable[str] | None] | None = None,
+    no_dedupe_tools: Iterable[str] = (),
 ) -> ToolExecutor:
     """组装真正用于执行的 ToolExecutor（两条路径共用）。
 
@@ -299,6 +321,8 @@ def build_tool_executor(
         write_tools=write_tools,
         timeout_seconds=effect_timeout_seconds,
         session_key=session_key,
+        idempotency_fields=idempotency_fields,
+        no_dedupe_tools=no_dedupe_tools,
     )
     return GuardedToolExecutor(inner, guard, write_tools=write_tools)
 

@@ -27,6 +27,7 @@ import json
 import os
 import secrets
 import tempfile
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -38,12 +39,31 @@ ACTION_COMPARE_REAL_WRITE = "compare.real_write"
 
 STATUS_PENDING = "pending"
 STATUS_CONFIRMED = "confirmed"
+#: N2：执行侧已占用（预留），尚未提交 —— 失败可 release 回 confirmed 重试。
+STATUS_RESERVED = "reserved"
 STATUS_CONSUMED = "consumed"
 STATUS_EXPIRED = "expired"
 
 DEFAULT_TTL_SECONDS = 300
 MIN_TTL_SECONDS = 30
 MAX_TTL_SECONDS = 3600
+
+#: N3：确认存储容量上限（只淘汰**终态**记录：consumed/expired）。
+MAX_CONFIRMATION_ENTRIES = int(
+    os.environ.get("FA_CONFIRMATION_MAX_ENTRIES", "500") or 500
+)
+#: N3：终态记录保留时长（秒）—— 超过即淘汰，避免状态文件无限增长。
+CONFIRMATION_RETENTION_SECONDS = int(
+    os.environ.get("FA_CONFIRMATION_RETENTION_SECONDS", "3600") or 3600
+)
+#: N3：`create` 速率上限（窗口内最多签发多少条凭据；持内部令牌者不能无限撑大文件）。
+CONFIRMATION_CREATE_LIMIT = int(
+    os.environ.get("FA_CONFIRMATION_CREATE_LIMIT", "60") or 60
+)
+CONFIRMATION_CREATE_WINDOW_SECONDS = float(
+    os.environ.get("FA_CONFIRMATION_CREATE_WINDOW_SECONDS", "60") or 60
+)
+_TERMINAL_STATUSES = frozenset({STATUS_CONSUMED, STATUS_EXPIRED})
 
 
 class ConfirmationError(Exception):
@@ -89,6 +109,8 @@ class ConfirmationRecord:
     created_at: str = ""
     expires_at: str = ""
     confirmed_at: str | None = None
+    #: N2：执行侧预留时间（reserve 时写入；release 时清空）。
+    reserved_at: str | None = None
     consumed_at: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
@@ -101,6 +123,7 @@ class ConfirmationRecord:
             "created_at": self.created_at,
             "expires_at": self.expires_at,
             "confirmed_at": self.confirmed_at,
+            "reserved_at": self.reserved_at,
             "consumed_at": self.consumed_at,
         }
 
@@ -113,6 +136,7 @@ class ConfirmationRecord:
             "created_at": self.created_at,
             "expires_at": self.expires_at,
             "confirmed_at": self.confirmed_at,
+            "reserved_at": self.reserved_at,
             "consumed_at": self.consumed_at,
         }
 
@@ -120,9 +144,30 @@ class ConfirmationRecord:
 class ConfirmationStore:
     """一次性确认凭据存储（Runtime 状态目录，重启后仍生效）。"""
 
-    def __init__(self, path: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        path: str | Path | None = None,
+        *,
+        max_entries: int | None = None,
+        retention_seconds: int | None = None,
+        create_limit: int | None = None,
+        create_window_seconds: float | None = None,
+    ) -> None:
         self.path = Path(path) if path is not None else None
         self._records: dict[str, ConfirmationRecord] = {}
+        # N3：容量/保留/限流全部可配（测试可注入小值）。终态记录淘汰，未决记录保留。
+        self.max_entries = MAX_CONFIRMATION_ENTRIES if max_entries is None else int(max_entries)
+        self.retention_seconds = (
+            CONFIRMATION_RETENTION_SECONDS if retention_seconds is None
+            else int(retention_seconds)
+        )
+        self.create_limit = CONFIRMATION_CREATE_LIMIT if create_limit is None else int(create_limit)
+        self.create_window_seconds = (
+            CONFIRMATION_CREATE_WINDOW_SECONDS if create_window_seconds is None
+            else float(create_window_seconds)
+        )
+        self._create_stamps: list[float] = []
+        self.pruned_entries = 0
         if self.path is not None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self._load()
@@ -141,7 +186,38 @@ class ConfirmationStore:
             except TypeError:
                 continue
 
+    def _prune(self) -> None:
+        """N3：淘汰终态记录（先按保留时长，再按容量上限）；未决/预留记录永远保留。
+
+        ``started`` 式的"进行中"状态不允许清理：清掉 pending/confirmed/reserved
+        记录只会让运行中的确认凭空失效，而不是减少攻击面。
+        """
+        if self.retention_seconds > 0:
+            now = utc_now()
+            for key, record in list(self._records.items()):
+                if record.status not in _TERMINAL_STATUSES:
+                    continue
+                stamp = record.consumed_at or record.confirmed_at or record.created_at
+                try:
+                    age = (now - _parse_ts(stamp)).total_seconds()
+                except (TypeError, ValueError):
+                    continue
+                if age > self.retention_seconds:
+                    self._records.pop(key, None)
+                    self.pruned_entries += 1
+        overflow = len(self._records) - self.max_entries
+        if overflow <= 0:
+            return
+        candidates = [
+            record for record in self._records.values() if record.status in _TERMINAL_STATUSES
+        ]
+        candidates.sort(key=lambda record: (record.created_at or "", record.id))
+        for record in candidates[:overflow]:
+            self._records.pop(record.id, None)
+            self.pruned_entries += 1
+
     def _persist(self) -> None:
+        self._prune()
         if self.path is None:
             return
         payload = {"version": 1, "entries": {k: v.as_dict() for k, v in self._records.items()}}
@@ -157,6 +233,21 @@ class ConfirmationStore:
                 os.unlink(tmp_name)
 
     # --- 三段式 ---
+    def _check_rate_limit(self) -> None:
+        """N3：签发速率上限（滑动窗口）。持内部令牌者不能无限签发把状态文件撑大。"""
+        if self.create_limit <= 0:
+            return
+        now = time.monotonic()
+        window = self.create_window_seconds
+        self._create_stamps = [stamp for stamp in self._create_stamps if now - stamp < window]
+        if len(self._create_stamps) >= self.create_limit:
+            raise ConfirmationError(
+                "CONFIRMATION_RATE_LIMITED",
+                f"确认凭据签发过于频繁（{self.create_limit}/{int(window)}s），请稍后重试",
+                status_code=429,
+            )
+        self._create_stamps.append(now)
+
     def create(
         self,
         *,
@@ -171,6 +262,7 @@ class ConfirmationStore:
                 f"ttl_seconds 必须在 {MIN_TTL_SECONDS}~{MAX_TTL_SECONDS} 之间",
                 status_code=400,
             )
+        self._check_rate_limit()
         token = secrets.token_urlsafe(32)
         now = utc_now()
         record = ConfirmationRecord(
@@ -199,11 +291,21 @@ class ConfirmationStore:
             raise ConfirmationError(
                 "CONFIRMATION_ALREADY_USED", "确认凭据已被使用，需重新发起", status_code=409
             )
+        # 过期判定必须早于「预留中」：进程在执行中被杀会留下 reserved 记录，
+        # 若先报 IN_PROGRESS，该凭据会永久卡住（TTL 到了也解不开）。
         if record.expires_at and _parse_ts(record.expires_at) <= utc_now():
             record.status = STATUS_EXPIRED
+            record.reserved_at = None
             self._persist()
             raise ConfirmationError(
                 "CONFIRMATION_EXPIRED", "确认凭据已过期，需重新发起", status_code=409
+            )
+        if record.status == STATUS_RESERVED:
+            # N2：另一路执行已占用该凭据（正在跑），不允许并发进入真实写。
+            raise ConfirmationError(
+                "CONFIRMATION_IN_PROGRESS",
+                "确认凭据正被另一次执行占用（一次性语义），请勿并发重放",
+                status_code=409,
             )
 
     def confirm(self, confirmation_id: str, token: str | None) -> ConfirmationRecord:
@@ -222,7 +324,7 @@ class ConfirmationStore:
         self._persist()
         return record
 
-    def consume(
+    def reserve(
         self,
         confirmation_id: str,
         token: str | None,
@@ -230,7 +332,14 @@ class ConfirmationStore:
         action: str,
         intent: Any,
     ) -> ConfirmationRecord:
-        """执行侧校验并一次性消费：动作/摘要/token/未过期/已确认/未使用 全通过。"""
+        """执行前**预留**凭据：动作/摘要/token/未过期/已确认/未使用 全通过后标记 reserved。
+
+        N2：凭据生命周期改成「预留 → 执行 → 提交/释放」——
+        - 执行**成功**才 ``commit``（标记 consumed，一次性）；
+        - 执行失败 ``release``（回到 confirmed，可**用同一凭据重试**）；
+        - 预留期间并发的第二次请求得到 ``CONFIRMATION_IN_PROGRESS``，
+          不会被放行成第二笔真实写。
+        """
         record = self._load_record(confirmation_id)
         self._check_alive(record)
         if record.action != action:
@@ -254,10 +363,47 @@ class ConfirmationStore:
                 "确认凭据与本次对比意图不符（任务/工具/引擎不同），拒绝执行",
                 status_code=403,
             )
+        record.status = STATUS_RESERVED
+        record.reserved_at = _iso(utc_now())
+        self._persist()
+        return record
+
+    def commit(self, confirmation_id: str) -> ConfirmationRecord:
+        """N2：执行成功后提交（reserved → consumed，一次性生效）。"""
+        record = self._load_record(confirmation_id)
+        if record.status != STATUS_RESERVED:
+            raise ConfirmationError(
+                "CONFIRMATION_NOT_RESERVED",
+                f"确认凭据当前状态为 {record.status}，不能提交（须先 reserve）",
+                status_code=409,
+            )
         record.status = STATUS_CONSUMED
         record.consumed_at = _iso(utc_now())
         self._persist()
         return record
+
+    def release(self, confirmation_id: str, *, reason: str = "") -> ConfirmationRecord:
+        """N2：执行失败时释放（reserved → confirmed，同凭据可重试直到 TTL 用完）。"""
+        record = self._load_record(confirmation_id)
+        if record.status != STATUS_RESERVED:
+            # 幂等：已经 release/consume 过的调用不再报错，避免把"清理失败"变成主错误。
+            return record
+        record.status = STATUS_CONFIRMED
+        record.reserved_at = None
+        self._persist()
+        return record
+
+    def consume(
+        self,
+        confirmation_id: str,
+        token: str | None,
+        *,
+        action: str,
+        intent: Any,
+    ) -> ConfirmationRecord:
+        """兼容入口：预留 + 立即提交（一次性消费，等价于旧的 ``consume``）。"""
+        self.reserve(confirmation_id, token, action=action, intent=intent)
+        return self.commit(confirmation_id)
 
     def get(self, confirmation_id: str) -> ConfirmationRecord | None:
         return self._records.get(str(confirmation_id or "").strip())
@@ -265,10 +411,15 @@ class ConfirmationStore:
 
 __all__ = [
     "ACTION_COMPARE_REAL_WRITE",
+    "CONFIRMATION_CREATE_LIMIT",
+    "CONFIRMATION_CREATE_WINDOW_SECONDS",
+    "CONFIRMATION_RETENTION_SECONDS",
     "ConfirmationError",
     "ConfirmationRecord",
     "ConfirmationStore",
     "DEFAULT_TTL_SECONDS",
+    "MAX_CONFIRMATION_ENTRIES",
+    "STATUS_RESERVED",
     "intent_sha256",
     "token_sha256",
 ]

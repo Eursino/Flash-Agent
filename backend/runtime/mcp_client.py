@@ -28,6 +28,45 @@ class McpError(RuntimeError):
     pass
 
 
+def read_only_hint(meta: dict[str, Any], annotations: dict[str, Any]) -> bool | None:
+    """从 MCP ``tools/list`` 的元数据里取「只读表态」，**三态**：True/False/None。
+
+    审查 BLOCKER-R2-1：MCP 规范里 ``annotations.readOnlyHint`` 与 ``_meta`` 都是
+    **可选**的 hint —— 服务端不给注解 = 它**没表态**，不等于「只读」。旧实现
+    ``meta.get("read_only", annotations.get("readOnlyHint", True))`` 把缺席当只读，
+    于是 Dry Run 在无注解服务器上真实写业务系统。这里返回 ``None`` 表示"没有证据"，
+    由调用方按最高风险处理（mock / 审批），绝不默认成只读。
+
+    取值归一：``bool`` 原样；``int/float`` 按真值；字符串只认
+    ``true/1/yes/on`` 与 ``false/0/no/off``；其余（乱填的注解）一律 ``None``（fail-closed）。
+    """
+    for value in (
+        (meta or {}).get("read_only"),
+        (meta or {}).get("readOnlyHint"),
+        (annotations or {}).get("readOnlyHint"),
+        (annotations or {}).get("read_only"),
+    ):
+        flag = _as_flag(value)
+        if flag is not None:
+            return flag
+    return None
+
+
+def _as_flag(value: Any) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return bool(value)
+    text = str(value).strip().lower()
+    if text in {"true", "1", "yes", "on"}:
+        return True
+    if text in {"false", "0", "no", "off"}:
+        return False
+    return None
+
+
 def mcp_endpoint_url(endpoint: str) -> str:
     """把配置的 MCP endpoint 归一成**实际 POST JSON-RPC 的地址**（AUD-006）。
 
@@ -133,9 +172,10 @@ class McpHttpClient:
                 continue
             meta = tool.get("_meta") or {}
             annotations = tool.get("annotations") or {}
-            read_only = bool(
-                meta.get("read_only", annotations.get("readOnlyHint", True))
-            )
+            # BLOCKER-R2-1：注解**缺席 = 没表态**，不是「只读」。三态证据往下传，
+            # 由 classify_tool_semantics 统一投票；无证据的工具按写处理（fail-closed）。
+            evidence = read_only_hint(meta, annotations)
+            read_only = bool(evidence) if evidence is not None else False
             # 需求 §2.4 工具分级（AUD-003/P0）：MCP 的 risk_level 是「是否需要审批」的
             # 唯一事实源；缺失时按 read_only 兜底（fail-closed，未知写工具仍需审批）。
             risk_level = normalize_risk_level(
@@ -150,6 +190,7 @@ class McpHttpClient:
                     read_only=read_only,
                     server=self.base_url,
                     risk_level=risk_level,
+                    read_only_evidence=evidence,
                 )
             )
         return specs

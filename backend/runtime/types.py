@@ -59,6 +59,25 @@ class ToolSpec:
     #: MCP ``_meta.risk_level``（read_only/business_write/privileged）。空串表示
     #: 服务端未声明，由 :attr:`effective_risk_level` 按 ``read_only`` fail-closed 推导。
     risk_level: str = ""
+    #: 只读**证据**（三态，审查 BLOCKER-R2-1）：
+    #:
+    #: - ``True`` / ``False``：该来源**明确表态**（MCP 给了 ``readOnlyHint``
+    #:   / ``_meta.read_only``，或这是本仓自己的内置工具注册表）；
+    #: - ``None``（默认）：该来源**没表态** —— 不参与写/只读投票。
+    #:
+    #: 缺省 ``read_only=True`` 只是「Schema 渲染用的兜底值」，**不是证据**：
+    #: 旧实现让缺省值参与投票，于是 MCP 不返回注解时整个工具目录被当成只读，
+    #: Dry Run 变成「全真实执行」。判定口径见
+    #: :func:`runtime.tool_runtime.classify_tool_semantics`。
+    read_only_evidence: bool | None = None
+    #: FR-012 去重口径：参与「业务意图键」的参数子集（``None`` = 全部参数的规范化
+    #: 摘要，即现状）。工具参数里有易变字段（时间戳/请求 id）时可只取业务主键，
+    #: 让「同一业务意图」换参数外壳也能命中同一条账本记录。
+    idempotency_fields: tuple[str, ...] | None = None
+    #: FR-012 去重开关：``False`` 表示该工具的重复调用**不合并**（账本键带上
+    #: ``call id``）。用于「同一会话同一参数确实是两次合法写」的工具；崩溃/超时
+    #: 的未知效果保护仍然生效（账本照记，只是不做意图回放）。
+    dedupe: bool = True
 
     @property
     def effective_risk_level(self) -> str:
