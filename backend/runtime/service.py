@@ -21,7 +21,9 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from runtime.approvals import (
+    CallFingerprintError,
     ToolApprovalPolicy,
+    canonical_calls,
     describe_risk,
     highest_risk,
     resolve_declared_risk,
@@ -735,7 +737,28 @@ def create_app(
         # 请求体自证。非空时必须带审批状态机签发的凭据（approval_id + HMAC 指纹），
         # 否则直接拒绝 —— 内网令牌泄露/横向移动不再等于「审批闸门形同虚设」。
         # 指纹/凭据校验对「无法规范化」的调用 fail-closed（见 runtime.approvals）。
-        approved_calls = [dict(item) for item in payload.approved_tool_calls]
+        # R3 MAJOR-N1（安全）：规范化必须**同时**作用于校验与执行两侧。旧实现只把别名
+        # 归一用在指纹计算上，执行端仍按原始键名取值 → ``args`` 别名「校验通过、以空
+        # 参数真实写」，``tool_call_id`` 别名让幂等键漂移成 ``approved-N`` → 同一审批单
+        # + 同一凭据可重复真实写。这里一次性把它规范化成 ``{name, call_id, arguments}``，
+        # 下游（审批范围/重放/MCP 写审批判定）只看到这一份规范形态。
+        approved_calls: list[dict[str, Any]] = []
+        if payload.approved_tool_calls:
+            try:
+                approved_calls = canonical_calls(payload.approved_tool_calls)
+            except CallFingerprintError as exc:
+                logger.warning(
+                    "approved_tool_calls rejected: not canonicalizable approval_id=%s error=%s",
+                    payload.approval_id or "-",
+                    exc,
+                )
+                raise HTTPException(
+                    status_code=403,
+                    detail=(
+                        "APPROVAL_CREDENTIAL_INVALID: approved_tool_calls 无法规范化"
+                        "（别名冲突/参数类型不可信），按未批准处理"
+                    ),
+                )
         if approved_calls:
             if not verify_approval_credential(
                 payload.approval_id, approved_calls, payload.approval_credential

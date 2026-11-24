@@ -352,6 +352,29 @@ def canonical_call(call: Any) -> dict[str, Any]:
     }
 
 
+def canonical_calls(calls: Iterable[Any]) -> list[dict[str, Any]]:
+    """把一批「已获批准的调用」规范化成唯一形态（**校验与执行同一口径**）。
+
+    R3 MAJOR-N1（安全）：规范化若只落在指纹计算（校验边界），执行边界仍按原始键名
+    取值，同一份请求就会有**两种解释** —— ``args`` 别名校验通过、执行端 ``arguments``
+    取到 ``None`` → 以空参数真实写；``tool_call_id`` 别名让执行端合成 ``approved-N``
+    作幂等键 → 同一审批单 + 同一凭据可重复真实写。因此边界处只保留规范形态
+    （``{name, call_id, arguments}``），下游不得再读原始键名。
+
+    任何无法规范化的条目（非 Mapping / 别名冲突 / 参数类型不可序列化 / 嵌套过深）
+    一律抛 :class:`CallFingerprintError`（fail-closed），调用方据此拒绝整个请求，
+    绝不允许「裸拷贝后放行」。
+    """
+    canonical: list[dict[str, Any]] = []
+    for index, call in enumerate(calls):
+        if not isinstance(call, Mapping):
+            raise CallFingerprintError(
+                f"第 {index} 条已批准调用不是对象：{type(call).__name__}"
+            )
+        canonical.append(canonical_call(call))
+    return canonical
+
+
 def call_fingerprint(call: Any) -> str:
     """一次工具调用的指纹（工具名 + call_id + 规范化参数）。
 
@@ -439,6 +462,7 @@ __all__ = [
     "approval_signing_key",
     "call_fingerprint",
     "canonical_call",
+    "canonical_calls",
     "describe_risk",
     "highest_risk",
     "issue_approval_credential",

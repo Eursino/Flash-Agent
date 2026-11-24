@@ -12,11 +12,18 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
-from runtime.approvals import ToolApprovalPolicy, pending_tool_payload
+from runtime.approvals import (
+    CallFingerprintError,
+    ToolApprovalPolicy,
+    call_fingerprint,
+    canonical_call,
+    pending_tool_payload,
+)
 from runtime.budget import BudgetExhausted, StrictModelBudget
 from runtime.modes import ModePolicy, resolve_policy
 from runtime.provider import ChatProvider, ProviderError
@@ -35,6 +42,8 @@ from runtime.types import (
     ToolResult,
     ToolSpec,
 )
+
+logger = logging.getLogger(__name__)
 
 USER_MESSAGE_BUDGET = "本次执行已达到预算上限，任务未能完成。可缩小问题范围或申请更高预算后重试。"
 USER_MESSAGE_TOOL_BUDGET = "本次执行已达到工具调用轮次上限，任务未能完成。"
@@ -339,19 +348,53 @@ class FlashRunner:
         tools_used: list[str],
         tool_results: list[ToolResult],
     ) -> RunResult | None:
-        """重放已批准的工具调用；返回 ``RunResult`` 表示在这里终止（预算/策略不许）。"""
-        calls = [
-            ToolCall(
-                # 别名归一与 ``runtime.approvals.canonical_call`` 同口径：call_id 可能以
-                # ``id``/``call_id`` 给出，两种情况都要重放成同一个指纹（否则审批范围
-                # 会因为「换个键名」而失配成重新挂起）。
-                id=str(item.get("id") or item.get("call_id") or f"approved-{index}"),
-                name=str(item.get("name") or ""),
-                arguments=dict(item.get("arguments") or {}),
+        """重放已批准的工具调用；返回 ``RunResult`` 表示在这里终止（预算/策略不许）。
+
+        R3 MAJOR-N1（安全）：执行边界**不得**再按原始键名取值。``runtime.service._prepare``
+        已把 ``approved_tool_calls`` 规范成 ``{name, call_id, arguments}``，这里再用同一个
+        :func:`runtime.approvals.canonical_call` 取一次（纵深防御：其它内部调用方也可能
+        直接构造 ``RunRequest``）—— 校验与执行看到的必须是**同一份**规范调用。
+        """
+        calls: list[ToolCall] = []
+        for index, item in enumerate(request.approved_tool_calls):
+            try:
+                canonical = canonical_call(item)
+            except CallFingerprintError as exc:
+                # 无法规范化 → 绝不「空参执行」，也不许静默丢弃：如实报错（fail-closed）。
+                logger.warning(
+                    "approved call not canonicalizable, not executed index=%s error=%s",
+                    index,
+                    exc,
+                )
+                tool_results.append(
+                    ToolResult(
+                        call_id=f"approved-invalid-{index}",
+                        name="",
+                        content=f"已批准调用无法规范化，未执行：{exc}",
+                        is_error=True,
+                        error_code="APPROVED_CALL_INVALID",
+                    )
+                )
+                continue
+            name = canonical["name"]
+            if not name:
+                logger.warning("approved call without tool name, not executed index=%s", index)
+                tool_results.append(
+                    ToolResult(
+                        call_id=canonical["call_id"] or f"approved-invalid-{index}",
+                        name="",
+                        content="已批准调用缺少工具名，未执行。",
+                        is_error=True,
+                        error_code="APPROVED_CALL_INVALID",
+                    )
+                )
+                continue
+            # call_id 缺失时用**调用自身指纹**派生稳定 id（不用位置序号）：同一审批单
+            # 反复重放必须落到同一个效果账本键，否则一次审批可被重放成多次真实写。
+            call_id = canonical["call_id"] or f"approved-{call_fingerprint(canonical)[:16]}"
+            calls.append(
+                ToolCall(id=call_id, name=name, arguments=dict(canonical["arguments"]))
             )
-            for index, item in enumerate(request.approved_tool_calls)
-            if item.get("name")
-        ]
         if not calls:
             return None
         try:
