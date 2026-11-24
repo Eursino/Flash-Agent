@@ -11,7 +11,9 @@
 from __future__ import annotations
 
 import os
+import ssl
 import time
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -54,10 +56,85 @@ def normalize_docker_api_url(base_url: str) -> str:
         )
     return raw.rstrip("/")
 
+
+# --- Docker API 客户端 TLS（mTLS）--------------------------------------------
+# 三个环境变量与 docker CLI 的 --tlscacert/--tlscert/--tlskey 等价：
+#   FA_NODE_DOCKER_TLS_CA    CA 证书（verify 用它校验服务端）
+#   FA_NODE_DOCKER_TLS_CERT  客户端证书（dockerd 要求 mTLS 时必填）
+#   FA_NODE_DOCKER_TLS_KEY   客户端私钥（与证书成对）
+TLS_CA_ENV = "FA_NODE_DOCKER_TLS_CA"
+TLS_CERT_ENV = "FA_NODE_DOCKER_TLS_CERT"
+TLS_KEY_ENV = "FA_NODE_DOCKER_TLS_KEY"
+
+
+def _env_path(name: str) -> str | None:
+    raw = (os.environ.get(name) or "").strip()
+    return raw or None
+
+
+@dataclass(frozen=True)
+class DockerTlsConfig:
+    """Docker API 客户端证书配置（全空 = 不启用客户端 TLS 参数，保持旧行为）。
+
+    实现要点（实测坑，见部署指南 04 章）：
+
+    - 用 ``ssl.create_default_context(cafile=CA)`` 建上下文再由 httpx ``verify=ctx``，
+      这样 CA 校验与客户端证书加载走同一份 SSLContext；
+    - 配了客户端证书时把 ``maximum_version`` 封顶 ``TLSv1_2``：Docker 26（Go 1.21）
+      与 Python 3.13/OpenSSL 3 的 TLS 1.3 客户端证书协商不兼容，握手报
+      ``certificate_required`` alert；
+    - 证书/私钥读取失败一律 ``BackendUnavailable``（fail-closed），不静默降级成无证书连接。
+    """
+
+    ca: str | None = None
+    cert: str | None = None
+    key: str | None = None
+
+    @classmethod
+    def from_env(cls) -> "DockerTlsConfig":
+        return cls(
+            ca=_env_path(TLS_CA_ENV),
+            cert=_env_path(TLS_CERT_ENV),
+            key=_env_path(TLS_KEY_ENV),
+        )
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.ca or self.cert or self.key)
+
+    def build_context(self) -> ssl.SSLContext | None:
+        """构造客户端 SSLContext；未配置 TLS 时返回 ``None``（沿用 httpx 默认校验）。"""
+        if not self.enabled:
+            return None
+        if bool(self.cert) != bool(self.key):
+            raise BackendUnavailable(
+                f"{TLS_CERT_ENV} 与 {TLS_KEY_ENV} 必须成对配置（只配其中一个无法做 mTLS）"
+            )
+        try:
+            context = (
+                ssl.create_default_context(cafile=self.ca)
+                if self.ca
+                else ssl.create_default_context()
+            )
+            if self.cert and self.key:
+                context.load_cert_chain(self.cert, self.key)
+                # Docker 26 + Python 3.13：TLS 1.3 客户端证书协商失败，必须封顶 1.2
+                context.maximum_version = ssl.TLSVersion.TLSv1_2
+        except ssl.SSLError as exc:
+            raise BackendUnavailable(f"Docker API 客户端 TLS 配置非法：{exc}") from exc
+        except OSError as exc:
+            raise BackendUnavailable(
+                f"Docker API 客户端 TLS 证书读取失败（{exc}）；"
+                "检查挂载路径与属主（容器以 uid 10001 运行，client-key.pem 必须对它可读）"
+            ) from exc
+        return context
+
+
 __all__ = [
     "BackendUnavailable", "RecreateFailed", "DockerApiBackend", "NoopBackend",
     "UnavailableBackend", "IMAGE_PATTERN", "ImageRejected", "validate_image",
     "resolve_backend", "build_backend_from_env", "normalize_docker_api_url",
+    "DockerTlsConfig", "TLS_CA_ENV", "TLS_CERT_ENV", "TLS_KEY_ENV",
 ]
 
 
@@ -65,15 +142,22 @@ class DockerApiBackend:
     """Docker Engine HTTP API 的最小封装（stop/start/inspect/recreate/rollback）。"""
 
     def __init__(self, base_url: str, *, timeout_seconds: float = 30.0,
-                 client: httpx.AsyncClient | None = None) -> None:
+                 client: httpx.AsyncClient | None = None,
+                 tls: DockerTlsConfig | None = None) -> None:
         self.base_url = normalize_docker_api_url(base_url)
         self._client = client
         self._owns_client = client is None
         self.timeout_seconds = timeout_seconds
+        self.tls = tls or DockerTlsConfig()
 
     def _http(self) -> httpx.AsyncClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=self.timeout_seconds)
+            context = self.tls.build_context()
+            kwargs: dict[str, Any] = {"timeout": self.timeout_seconds}
+            if context is not None:
+                # httpx 0.28 支持 verify=<SSLContext>：CA 校验 + 客户端证书都由它承载
+                kwargs["verify"] = context
+            self._client = httpx.AsyncClient(**kwargs)
         return self._client
 
     async def aclose(self) -> None:
@@ -249,11 +333,12 @@ def resolve_backend() -> Any:
     """按环境构造后端：配置了 Docker API 就用它，否则返回 UnavailableBackend。
 
     绝不隐式回退到 docker.sock / docker CLI（C-02 约束）。
+    TLS 客户端证书三件套（``FA_NODE_DOCKER_TLS_CA/CERT/KEY``）未配置时保持旧行为。
     """
     host = os.environ.get("FA_NODE_DOCKER_API", "")
     if not host:
         return UnavailableBackend()
-    return DockerApiBackend(host)
+    return DockerApiBackend(host, tls=DockerTlsConfig.from_env())
 
 
 def build_backend_from_env() -> Any:
@@ -262,4 +347,4 @@ def build_backend_from_env() -> Any:
         raise BackendUnavailable(
             "未配置 FA_NODE_DOCKER_API（Docker API over TCP）；Supervisor 拒绝隐式使用 docker.sock"
         )
-    return DockerApiBackend(host)
+    return DockerApiBackend(host, tls=DockerTlsConfig.from_env())
