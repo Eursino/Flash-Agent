@@ -19,8 +19,11 @@ from typing import Any, Protocol
 
 from runtime.approvals import (
     APPROVAL_REQUIRED_RISKS,
+    CallFingerprintError,
     ToolApprovalPolicy,
     authoritative_risk_level,
+    call_fingerprint,
+    canonical_call,
     highest_risk,
     pending_tool_payload,
     tool_risk_level,
@@ -322,12 +325,17 @@ class FlashRunner:
         """本批工具调用里需要「执行前人工审批」的调用（空 = 全部可直通）。
 
         ``approval_policy is None`` 表示该执行器没有风险级信息（历史只读路径）：
-        不挂起，保持旧行为。策略在 ``write_authorized=True`` 时不挂起（已批准/已授权）。
+        不挂起，保持旧行为。``write_authorized=True`` 时整体直通（通道关闭审批 /
+        Dry Run）；处于审批单范围模式（``authorized_calls``）时，**只有审批单列出的
+        那一次调用**直通（MAJOR-1：范围不得扩散到整个任务）。
 
         MAJOR-N2（security）：风险级来自 ``request.tool_risk_registry``（服务端权威
         注册表，**不受上下文预算裁剪影响**），``tool_specs`` 只用来补全待审批回执的
         描述。spec 缺失（Schema 被预算裁掉 / 工具未声明）一律 fail-closed 到
         ``privileged`` —— 绝不会因为「模型看不到工具定义」就免审批执行。
+
+        R4（调和）：调用本身（``ToolCall``）直接交给策略层，由 ``canonical_call``
+        规范化后判定 —— 校验边界与执行边界用的是同一份规范调用。
         """
         if self.approval_policy is None or not calls:
             return []
@@ -346,15 +354,13 @@ class FlashRunner:
                     "authoritative risk is %s -> approval gate keeps %s",
                     call.name, risk, risk,
                 )
-            # BLOCKER-1：按 **call_id** 判断 —— privileged 只有「人批准过的那一次调用」
-            # 才直通；同一次执行里模型继续发出的新调用会重新挂起待审批。
-            # MAJOR-N1：光有 call_id 不够 —— 凭据绑定「工具名 + 规范化参数」，同 id 换参
-            # 视为未批准（重新挂起，策略侧记 WARN）。
+            # BLOCKER-1：按 **call_id + 内容** 判断 —— privileged 只有「人批准过的那一次
+            # 调用」才直通；同一次执行里模型继续发出的新调用会重新挂起待审批。
+            # MAJOR-N1：凭据绑定「工具名 + 规范化参数」，同 id 换参视为未批准（策略侧记 WARN）。
+            # R4：把调用整体交给策略层，规范化（别名/类型）与执行端同一口径。
             gate = self.approval_policy.required_risk(
                 spec if spec is not None else {"read_only": False},
-                call_id=call.id,
-                name=call.name,
-                arguments=call.arguments,
+                call,
                 risk_level=risk,
             )
             if gate is None:
@@ -372,16 +378,56 @@ class FlashRunner:
         tools_used: list[str],
         tool_results: list[ToolResult],
     ) -> RunResult | None:
-        """重放已批准的工具调用；返回 ``RunResult`` 表示在这里终止（预算/策略不许）。"""
-        calls = [
-            ToolCall(
-                id=str(item.get("id") or f"approved-{index}"),
-                name=str(item.get("name") or ""),
-                arguments=dict(item.get("arguments") or {}),
+        """重放已批准的工具调用；返回 ``RunResult`` 表示在这里终止（预算/策略不许）。
+
+        R3 MAJOR-N1（安全）：执行边界**不得**再按原始键名取值。``runtime.service._prepare``
+        已把 ``approved_tool_calls`` 规范成 ``{name, call_id, arguments}``，这里再用同一个
+        :func:`runtime.approvals.canonical_call` 取一次（纵深防御：其它内部调用方也可能
+        直接构造 ``RunRequest``）—— 校验与执行看到的必须是**同一份**规范调用。
+        """
+        calls: list[ToolCall] = []
+        #: 与 ``calls`` 一一对应的**规范形态**审批单条目（一次性消费按内容精确核销）。
+        approved_refs: list[dict[str, Any]] = []
+        for index, item in enumerate(request.approved_tool_calls):
+            try:
+                canonical = canonical_call(item)
+            except CallFingerprintError as exc:
+                # 无法规范化 → 绝不「空参执行」，也不许静默丢弃：如实报错（fail-closed）。
+                logger.warning(
+                    "approved call not canonicalizable, not executed index=%s error=%s",
+                    index,
+                    exc,
+                )
+                tool_results.append(
+                    ToolResult(
+                        call_id=f"approved-invalid-{index}",
+                        name="",
+                        content=f"已批准调用无法规范化，未执行：{exc}",
+                        is_error=True,
+                        error_code="APPROVED_CALL_INVALID",
+                    )
+                )
+                continue
+            name = canonical["name"]
+            if not name:
+                logger.warning("approved call without tool name, not executed index=%s", index)
+                tool_results.append(
+                    ToolResult(
+                        call_id=canonical["call_id"] or f"approved-invalid-{index}",
+                        name="",
+                        content="已批准调用缺少工具名，未执行。",
+                        is_error=True,
+                        error_code="APPROVED_CALL_INVALID",
+                    )
+                )
+                continue
+            # call_id 缺失时用**调用自身指纹**派生稳定 id（不用位置序号）：同一审批单
+            # 反复重放必须落到同一个效果账本键，否则一次审批可被重放成多次真实写。
+            call_id = canonical["call_id"] or f"approved-{call_fingerprint(canonical)[:16]}"
+            calls.append(
+                ToolCall(id=call_id, name=name, arguments=dict(canonical["arguments"]))
             )
-            for index, item in enumerate(request.approved_tool_calls)
-            if item.get("name")
-        ]
+            approved_refs.append(canonical)
         if not calls:
             return None
         try:
@@ -397,16 +443,17 @@ class FlashRunner:
             )
         trace.begin_tool_round()
         messages.append(_assistant_tool_calls_message(calls))
-        for call in calls:
+        for call, approved_ref in zip(calls, approved_refs):
             # 人已批准：执行端不再重复挂起，但仍要过 selector 的**授权**校验。
             # MAJOR-N1：凭据**一次性消费** —— 无论这次重放成功、执行前失败（如 workdir 非法，
             # 效果账本会把该条目删掉允许重试）还是被拒，凭据都立即失效。模型后续再发同一个
             # call_id（无论参数是否相同）都必须重新挂起审批，不存在「重试即免审」的路径。
+            # R4：按**审批单条目的规范形态**核销（无 call_id 的调用也能精确消费）。
             try:
                 result = await self._execute_tool(call, approved=True)
             finally:
                 if self.approval_policy is not None:
-                    self.approval_policy.consume_approved(call.id)
+                    self.approval_policy.consume_approved(approved_ref)
             tool_results.append(result)
             if not result.is_error:
                 tools_used.append(call.name)

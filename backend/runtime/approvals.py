@@ -60,9 +60,13 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import logging
-from collections.abc import Iterable, Mapping
+import math
+import os
+import secrets
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -93,6 +97,27 @@ def normalize_risk_level(value: Any, *, read_only: bool | None = None) -> str:
     if read_only is True:
         return RISK_READ_ONLY
     return RISK_BUSINESS_WRITE
+
+
+def resolve_declared_risk(*, risk_value: Any, read_only: bool | None) -> str:
+    """按 MCP ``tools/list`` 的**声明**解析工具风险级（fail-closed，BLOCKER-1）。
+
+    旧实现在 ``_meta.read_only``/``annotations.readOnlyHint`` **都缺失**时按
+    ``read_only=True`` 兜底，于是没有任何元数据的破坏性工具被判「只读」→ 免审批
+    直接执行（审查 P18 亲跑复现）。这里改成按「声明了没有」而不是「声明了什么」
+    兜底：
+
+    - 显式 ``risk_level``/``riskLevel`` 可信 → 原样归一；
+    - 只声明 ``read_only``（或缺省 false）→ 只读 / 业务写；
+    - **完全没有元数据（既无 risk_level 也无任何只读声明）→ ``privileged``（最高
+      风险）**：未知工具一律走审批，绝不因为服务端少写一个字段就变成免审批。
+    """
+    text = str(risk_value or "").strip().lower()
+    if text in RISK_LEVELS:
+        return text
+    if read_only is None:
+        return RISK_PRIVILEGED
+    return RISK_READ_ONLY if read_only else RISK_BUSINESS_WRITE
 
 
 def tool_risk_level(spec: Any) -> str:
@@ -195,11 +220,21 @@ def highest_risk(levels: Iterable[str]) -> str:
 class ToolApprovalPolicy:
     """风险级驱动审批策略（替换关键词启发式，AUD-003）。
 
-    ``write_authorized`` 是**本次执行**的写授权（不是一个全局开关）：
+    两种「已授权」语义**必须分开**（MAJOR-1）：
 
-    - 通道收到「需审批」结果后挂起，人批准后再以 ``write_authorized=True`` 重放；
-    - 通道配置显式关闭审批（``write_approval_required=false``）时直通；
-    - 其余情况（``/v1/execute`` 直连、通道未批准）一律挂起。
+    - ``write_authorized=True``：**整体**免审批（通道配置显式关闭审批 / Dry Run）。
+      只有这两条产品路径可以整体放行。
+    - ``authorized_calls=[...]``：**审批单范围**内的免审批（批准后的重放）。审批范围
+      严格等于审批单明确列出的那次工具调用（工具名 + call_id + 参数指纹）；模型在
+      后续轮次请求的**未列出**工具（哪怕同任务）一律重新挂起，绝不因为「任务已批准
+      过」就扩大到整个任务。
+
+    两者同时存在时以范围为准（scope 优先，更严格）。
+
+    凭据另有「一次性」语义（``consume_approved``）：重放后凭据立即失效，模型后续再发
+    同一个 ``call_id``（同参或换参）都必须重新审批。``call_id`` 只是索引，凭据内容绑定
+    「工具名 + 规范化参数」（``approval_digest`` / 审批单范围指纹二选一命中即算批准）。
+    调用入参统一走 :func:`canonical_call` 规范化（R3/R4：校验与执行同一口径）。
     """
 
     def __init__(
@@ -208,29 +243,129 @@ class ToolApprovalPolicy:
         write_authorized: bool = False,
         require_for: Iterable[str] = APPROVAL_REQUIRED_RISKS,
         approved_calls: Mapping[str, str] | None = None,
+        authorized_calls: Iterable[Mapping[str, Any]] | None = None,
         dry_run: bool = False,
         privileged_always: bool = True,
     ) -> None:
         self.write_authorized = bool(write_authorized)
         self.require_for = frozenset(normalize_risk_level(item) for item in require_for)
-        # BLOCKER-1：``privileged``（如 local_exec）**每次调用都要人批准**。
-        # 放行条件精确到「那一次调用的内容」—— 人批准的是「这一次工具调用」，不是整个 run。
-        # MAJOR-N1：凭据 = ``call_id → approval_digest(name, arguments)``；只比 call_id
-        # 字符串会被模型「复用已批准的 id 换参数」绕过（已批准调用执行前失败时尤其容易）。
+        # MAJOR-1（审批范围）：``authorized_calls`` = 审批单**明确列出**的那几次调用。
+        # R3 MAJOR-N1（调和后唯一口径）：入参在这里立即规范化成 ``{name, call_id,
+        # arguments}``，校验边界与执行边界看到的是同一份调用；无法规范化的一律不进
+        # 授权集合（fail-closed：宁可重新挂起，也不让可疑类型靠序列化兜底免审）。
+        self.authorized_calls: list[dict[str, Any]] = []
+        for index, item in enumerate(authorized_calls or []):
+            try:
+                self.authorized_calls.append(canonical_call(item))
+            except CallFingerprintError as exc:
+                logger.warning(
+                    "已批准调用无法规范化，不进入审批范围：index=%s error=%s", index, exc
+                )
+        #: 审批单范围指纹（工具名 + call_id + 规范化参数）—— ``allows_call`` 的唯一口径。
+        self._authorized_fingerprints = frozenset(
+            fingerprint
+            for fingerprint in (
+                try_call_fingerprint(item) for item in self.authorized_calls
+            )
+            if fingerprint
+        )
+        #: ``call_id → 该 id 下所有已批准调用指纹``（一次性消费按 id 精确到内容）。
+        self._fingerprints_by_call_id: dict[str, set[str]] = {}
+        for item in self.authorized_calls:
+            if item["call_id"]:
+                self._fingerprints_by_call_id.setdefault(item["call_id"], set()).add(
+                    call_fingerprint(item)
+                )
+        #: BLOCKER-1 + R2 MAJOR-N1：``call_id → approval_digest(工具名, 规范化参数)``。
+        #: 显式传入的摘要优先（既有调用方）；审批单列出的调用按同一口径派生 ——
+        #: ``call_id`` 命中但内容变了 → 重新挂起（不能「复用已批准的 id 换参数」）。
         self.approved_calls: dict[str, str] = {
             str(call_id): str(digest)
             for call_id, digest in (approved_calls or {}).items()
             if str(call_id or "").strip() and str(digest or "").strip()
         }
-        #: 已被重放消费掉的凭据（一次性）。保留指纹只为审计可辨识
-        #: 「同参重放」与「换参复用」两种后续调用，二者都不再放行。
+        for item in self.authorized_calls:
+            if item["call_id"]:
+                self.approved_calls.setdefault(
+                    item["call_id"], approval_digest(item["name"], item["arguments"])
+                )
+        #: 已被重放消费掉的凭据（一次性，见 :meth:`consume_approved`）。
+        #: ``consumed_call_ids`` 供审计/回执；指纹集合覆盖「无 call_id」的调用。
         self.consumed_call_ids: set[str] = set()
+        self._consumed_fingerprints: set[str] = set()
         self.dry_run = bool(dry_run)
         self.privileged_always = bool(privileged_always)
+
+    @property
+    def scoped(self) -> bool:
+        """本次执行是否处于「审批单范围」模式（批准后重放）。"""
+        return bool(self.authorized_calls)
+
+    def allows_call(self, call: Any) -> bool:
+        """该调用是否**就是**审批单里列出的那一次（工具 + call_id + 规范化参数）。
+
+        只回答「在审批范围内」；凭据是否已被消费由 :meth:`required_risk` 判定。
+        无法规范化的调用 → ``False``（fail-closed）。
+        """
+        fingerprint = try_call_fingerprint(call)
+        return fingerprint is not None and fingerprint in self._authorized_fingerprints
+
+    def _holds_approval(
+        self,
+        *,
+        call_id: str,
+        name: Any,
+        arguments: Any,
+        fingerprint: str | None,
+    ) -> bool:
+        """该调用是否持有**未消费**的审批凭据（内容绑定 + 一次性）。
+
+        两条凭据来源共用同一判定，任一命中即视为「人批准过这一条内容」：
+
+        - ``approved_calls``（``call_id → approval_digest(工具名, 参数)``）；
+        - 审批单范围指纹（含 ``call_id``，R4 单一规范化）。
+
+        不通过时按原因留 WARN（换参复用 / 已消费重放），便于事后审计追查。
+        """
+        if call_id and call_id in self.approved_calls:
+            stored = self.approved_calls[call_id]
+            current = approval_digest(name, arguments)
+            if stored != current:
+                logger.warning(
+                    "approved call_id reused with different arguments: "
+                    "call_id=%s tool=%s approved_digest=%s current_digest=%s "
+                    "-> approval required again",
+                    call_id,
+                    name,
+                    stored[:12],
+                    current[:12],
+                )
+                return False
+            if call_id in self.consumed_call_ids:
+                logger.warning(
+                    "approved call_id reused after its approval credential was "
+                    "consumed: call_id=%s tool=%s -> approval required again",
+                    call_id,
+                    name,
+                )
+                return False
+            return True
+        if fingerprint is not None and fingerprint in self._authorized_fingerprints:
+            if fingerprint in self._consumed_fingerprints:
+                logger.warning(
+                    "approved call reused after its approval credential was "
+                    "consumed: call_id=%s tool=%s -> approval required again",
+                    call_id,
+                    name,
+                )
+                return False
+            return True
+        return False
 
     def required_risk(
         self,
         spec: Any,
+        call: Any | None = None,
         *,
         call_id: str | None = None,
         name: Any = None,
@@ -239,14 +374,18 @@ class ToolApprovalPolicy:
     ) -> str | None:
         """该工具调用是否必须在执行前挂起？返回需要审批的风险级，或 ``None``（直通）。
 
-        ``risk_level``（MAJOR-N2）：调用方给出的**权威风险级**（服务端注册表解析结果）。
-        给了就用它，``spec`` 只用来在缺失时兜底 —— 上下文预算裁剪 ``tool_specs`` 不会
-        改变审批门控。不给则退回工具定义（旧调用方），定义缺失 → ``privileged``（fail-closed）。
+        两种调用形态等价（R4 调和后以**规范化调用**为准，字段形态保留给既有调用方）：
 
-        ``privileged`` 只有在该 ``call_id`` 的**内容指纹**与 ``approved_calls`` 里记录的
-        一致、且凭据**尚未被消费**时才直通（人已批准过**这一条内容**，且只批准一次）。
-        ``call_id`` 命中但工具名/参数变了 → 记 WARN 并按「未批准」处理（重新挂起）；
-        凭据已被重放消费 → 同样重新挂起（并记 WARN，便于审计追查复用行为）。
+        - ``required_risk(spec, call)``：``call`` 是工具调用（``ToolCall`` / Mapping，
+          别名键 ``tool_name``/``call_id``/``args`` 同样识别）；
+        - ``required_risk(spec, call_id=..., name=..., arguments=...)``：按字段给出。
+
+        ``risk_level``（MAJOR-N2）：调用方给出的**权威风险级**（服务端注册表解析结果）。
+        给了就用它，``spec`` 只在缺失时兜底 —— 上下文预算裁剪 ``tool_specs`` 不会改变
+        审批门控。不给则退回工具定义，定义缺失 → ``privileged``（fail-closed）。
+
+        ``privileged``（``privileged_always``）只有「人批准过这一条内容」且凭据**未被
+        消费**时才直通；范围模式（``scoped``）下未列出的调用一律重新挂起。
         """
         if risk_level is not None:
             text_level = str(risk_level).strip().lower()
@@ -256,59 +395,93 @@ class ToolApprovalPolicy:
             level = tool_risk_level(spec)
         if level not in self.require_for:
             return None
+        canonical: dict[str, Any] | None = None
+        if call is not None:
+            try:
+                canonical = canonical_call(call)
+            except CallFingerprintError as exc:
+                # 不可规范化的调用不可信：既不在审批范围、也签不出凭据 → 一律挂起。
+                logger.warning("工具调用无法规范化，按未批准处理：%s", exc)
+                return level
+            call_name = canonical["name"]
+            bare_call_id = canonical["call_id"]
+            call_arguments = canonical["arguments"]
+            fingerprint = call_fingerprint(canonical)
+        else:
+            call_name = "" if name is None else str(name)
+            bare_call_id = str(call_id or "").strip()
+            call_arguments = arguments if arguments is not None else {}
+            fingerprint = None
+        if self._holds_approval(
+            call_id=bare_call_id,
+            name=call_name,
+            arguments=call_arguments,
+            fingerprint=fingerprint,
+        ):
+            return None
         if level == RISK_PRIVILEGED and self.privileged_always:
             if self.dry_run:
                 return None
-            key = str(call_id or "")
-            digest = self.approved_calls.get(key) if key else None
-            if digest is not None:
-                current = approval_digest(name, arguments)
-                if digest != current:
-                    logger.warning(
-                        "approved call_id reused with different arguments: "
-                        "call_id=%s tool=%s approved_digest=%s current_digest=%s "
-                        "-> approval required again",
-                        key,
-                        name,
-                        digest[:12],
-                        current[:12],
-                    )
-                elif key in self.consumed_call_ids:
-                    logger.warning(
-                        "approved call_id reused after its approval credential was "
-                        "consumed: call_id=%s tool=%s -> approval required again",
-                        key,
-                        name,
-                    )
-                else:
-                    return None
+            return level
+        if self.scoped:
             return level
         if self.write_authorized:
             return None
         return level
 
-    def consume_approved(self, call_id: str) -> bool:
-        """一次性消费该 ``call_id`` 的审批凭据（重放后调用，返回是否真的消费掉）。
+    def consume_approved(self, call: Any) -> bool:
+        """一次性消费审批凭据（重放后调用，返回是否真的消费掉）。
 
-        语义见模块文档：一张凭据只换**一次执行尝试**。无论重放结果如何（成功 / 执行前
-        失败 / 被拒），凭据都不再有效 —— 模型后续再发同一个 ``call_id`` 必须重新审批。
-        指纹保留在 ``approved_calls`` 里（仅供审计区分「同参重放」与「换参复用」），
-        放行判定同时看 ``consumed_call_ids``。
+        ``call`` 可以是 ``call_id`` 字符串（按 id 核销），也可以是**调用本身**
+        （``ToolCall`` / 规范形态 ``{name, call_id, arguments}``，按内容指纹精确核销，
+        连没有 ``call_id`` 的调用也不会漏）。语义见模块文档：一张凭据只换**一次执行
+        尝试**。无论重放结果如何（成功 / 执行前失败 / 被拒），凭据都不再有效 —— 模型
+        后续再发同一个 ``call_id`` 必须重新审批。凭据本身留在 ``approved_calls`` /
+        审批范围内（仅供审计区分「同参重放」与「换参复用」），放行判定同时看
+        ``consumed_call_ids`` 与 ``_consumed_fingerprints``。
         """
-        key = str(call_id or "")
-        if not key or key not in self.approved_calls or key in self.consumed_call_ids:
+        key = ""
+        fingerprint: str | None = None
+        if isinstance(call, str):
+            key = call.strip()
+        else:
+            try:
+                canonical = canonical_call(call)
+            except CallFingerprintError:
+                return False
+            key = canonical["call_id"]
+            fingerprint = call_fingerprint(canonical)
+        if not key and fingerprint is None:
             return False
-        self.consumed_call_ids.add(key)
-        return True
+        consumed = False
+        if key and key in self.approved_calls and key not in self.consumed_call_ids:
+            self.consumed_call_ids.add(key)
+            consumed = True
+        for known in self._fingerprints_by_call_id.get(key, ()):
+            if known not in self._consumed_fingerprints:
+                self._consumed_fingerprints.add(known)
+                consumed = True
+        if (
+            fingerprint is not None
+            and fingerprint not in self._consumed_fingerprints
+            and fingerprint in self._authorized_fingerprints
+        ):
+            self._consumed_fingerprints.add(fingerprint)
+            consumed = True
+        return consumed
 
     def describe(self) -> dict[str, Any]:
         return {
+            "write_authorized": self.write_authorized,
+            "require_for": sorted(self.require_for),
             "write_authorized": self.write_authorized,
             "require_for": sorted(self.require_for),
             "privileged_always": self.privileged_always,
             "approved_call_ids": sorted(self.approved_calls),
             "consumed_call_ids": sorted(self.consumed_call_ids),
             "dry_run": self.dry_run,
+            "scoped": self.scoped,
+            "authorized_tools": [str(item.get("name") or "") for item in self.authorized_calls],
         }
 
 
@@ -346,20 +519,269 @@ def describe_risk(level: str) -> str:
     }.get(normalize_risk_level(level), "业务写（会改变业务数据）")
 
 
+# ---------------------------------------------------------------------------
+# 审批凭据绑定（MINOR-1）：``approved_tool_calls`` 不得被内网调用方自造
+# ---------------------------------------------------------------------------
+#: 审批凭据签名密钥（跨进程部署时由运维显式配置；未配置则用**本进程随机密钥**，
+#: 外部调用方即使持有 Runtime 内网令牌也无法伪造——凭据只能在进程内由审批状态机签发）。
+APPROVAL_SIGNING_KEY_ENV = "FA_APPROVAL_SIGNING_KEY"
+_EPHEMERAL_SIGNING_KEY: bytes | None = None
+
+
+def approval_signing_key() -> bytes:
+    """审批凭据签名密钥。
+
+    **刻意不派生自 ``FA_RUNTIME_INTERNAL_TOKEN``**：否则令牌泄露即可伪造已批准调用，
+    MINOR-1 的缺陷依旧成立。未配置密钥时用每进程随机密钥（fail-closed）：
+    只有本进程内的审批状态机（``ApprovalStore.decide`` → ``WeComChannel.approve``）
+    能签发，跨进程部署需要显式配置同一个 ``FA_APPROVAL_SIGNING_KEY``。
+    """
+    global _EPHEMERAL_SIGNING_KEY
+    configured = str(os.environ.get(APPROVAL_SIGNING_KEY_ENV) or "").strip()
+    if configured:
+        return configured.encode("utf-8")
+    if _EPHEMERAL_SIGNING_KEY is None:
+        _EPHEMERAL_SIGNING_KEY = secrets.token_bytes(32)
+    return _EPHEMERAL_SIGNING_KEY
+
+
+# ---------------------------------------------------------------------------
+# 调用指纹与审批凭据（MINOR-1 / R2 MAJOR-N1）：规范化必须彻底，否则等效写法可绕过绑定
+# ---------------------------------------------------------------------------
+#: 字段别名：审批单（Runtime 自己固化）与请求体（调用方/Console）可能用不同键名表达
+#: **同一语义**。别名必须归一到同一个规范形态，否则「换个键名」就能让指纹/凭据失配
+#: （安全侧表现为误拦，反向则可能让不同动作撞同一指纹）。
+_NAME_KEYS: tuple[str, ...] = ("name", "tool_name")
+_ID_KEYS: tuple[str, ...] = ("id", "call_id", "tool_call_id")
+_ARGUMENT_KEYS: tuple[str, ...] = ("arguments", "args")
+#: 嵌套深度上限：参数是 JSON，正常业务不会超过；超限一律拒绝（fail-closed）。
+_MAX_CANONICAL_DEPTH = 32
+
+
+class CallFingerprintError(ValueError):
+    """工具调用无法规范化（类型不可信/别名冲突/嵌套异常）→ 绑定校验必须 fail-closed。
+
+    「无法规范化」绝不允许退化成「看起来不同但放行」：审批范围判定按「不是审批单里的
+    调用」处理（重新挂起），凭据校验直接判失败（403）。
+    """
+
+
+def strict_bool(value: Any) -> bool | None:
+    """严格布尔判定（R2 MINOR-N2）：只有真正的 ``True``/``False`` 才算声明。
+
+    ``"false"``、``"0"``、``1``、``0``、``None`` 等一律视为**未声明**（``None``），
+    由调用方按 fail-closed 处理。旧实现用 ``bool(...)`` 强转，于是 MCP 声明
+    ``"_meta": {"read_only": "false"}``（字符串）会被当成「只读」→ 免审批执行。
+    """
+    if value is True or value is False:
+        return value
+    return None
+
+
+def _declared_field(call: Mapping[str, Any], keys: Sequence[str], label: str) -> Any:
+    """在别名键里取唯一值；多个别名同时给出且不一致 → 冲突（fail-closed）。"""
+    found: list[tuple[str, Any]] = []
+    for key in keys:
+        if key not in call:
+            continue
+        value = call.get(key)
+        if value is None or (isinstance(value, str) and not value.strip()):
+            continue
+        found.append((key, value))
+    if not found:
+        return None
+    first_key, first = found[0]
+    for key, value in found[1:]:
+        if value != first:
+            raise CallFingerprintError(
+                f"{label}字段别名冲突：{first_key}={first!r} 与 {key}={value!r}"
+            )
+    return first
+
+
+def _canonical_value(value: Any, *, depth: int = 0) -> Any:
+    """把参数值规范化成**类型确定**的 JSON 形态（嵌套逐层展开）。
+
+    - 字典：键必须是字符串，递归展开后按名字排序（JSON 序列化时 ``sort_keys`` 生效）；
+    - 列表/元组：递归展开；
+    - 数字统一（``1.0`` → ``1``）但**不跨类型合并**（``100`` ≠ ``"100"`` ≠ ``True``）；
+    - ``NaN``/``Infinity``、``Decimal``/``set``/``bytes`` 等无法可靠序列化的类型 →
+      :class:`CallFingerprintError`（fail-closed，绝不 ``default=str`` 强转成同一指纹）。
+    """
+    if depth > _MAX_CANONICAL_DEPTH:
+        raise CallFingerprintError("工具参数嵌套过深（疑似递归/攻击）")
+    if value is None or isinstance(value, str):
+        return value
+    # bool 必须在 int 之前判断（Python 里 True 是 int 的子类）
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if math.isnan(value) or math.isinf(value):
+            raise CallFingerprintError("工具参数含 NaN/Infinity，无法规范化")
+        return int(value) if value.is_integer() else value
+    if isinstance(value, Mapping):
+        canonical: dict[str, Any] = {}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise CallFingerprintError(f"参数字典的键必须是字符串：{key!r}")
+            canonical[key] = _canonical_value(item, depth=depth + 1)
+        return canonical
+    if isinstance(value, (list, tuple)):
+        return [_canonical_value(item, depth=depth + 1) for item in value]
+    raise CallFingerprintError(f"工具参数含不可规范化类型：{type(value).__name__}")
+
+
+def canonical_call(call: Any) -> dict[str, Any]:
+    """把一次工具调用规范化成唯一形态：``{name, call_id, arguments}``。
+
+    别名归一（``tool_name``/``call_id``/``args``…）+ 参数规范化，二者缺一都会被
+    「换个写法」绕过（R2 MAJOR-N1：真实写、无审批记录）。
+    """
+    if isinstance(call, Mapping):
+        name = _declared_field(call, _NAME_KEYS, "工具名")
+        call_id = _declared_field(call, _ID_KEYS, "call_id")
+        raw_arguments = _declared_field(call, _ARGUMENT_KEYS, "参数")
+    else:
+        name = getattr(call, "name", None)
+        call_id = getattr(call, "id", None)
+        raw_arguments = getattr(call, "arguments", None)
+    if raw_arguments is None:
+        raw_arguments = {}
+    if not isinstance(raw_arguments, Mapping):
+        raise CallFingerprintError(
+            f"工具参数必须是对象：{type(raw_arguments).__name__}"
+        )
+    return {
+        "name": "" if name is None else str(name),
+        "call_id": "" if call_id is None else str(call_id),
+        "arguments": _canonical_value(dict(raw_arguments)),
+    }
+
+
+def canonical_calls(calls: Iterable[Any]) -> list[dict[str, Any]]:
+    """把一批「已获批准的调用」规范化成唯一形态（**校验与执行同一口径**）。
+
+    R3 MAJOR-N1（安全）：规范化若只落在指纹计算（校验边界），执行边界仍按原始键名
+    取值，同一份请求就会有**两种解释** —— ``args`` 别名校验通过、执行端 ``arguments``
+    取到 ``None`` → 以空参数真实写；``tool_call_id`` 别名让执行端合成 ``approved-N``
+    作幂等键 → 同一审批单 + 同一凭据可重复真实写。因此边界处只保留规范形态
+    （``{name, call_id, arguments}``），下游不得再读原始键名。
+
+    任何无法规范化的条目（非 Mapping / 别名冲突 / 参数类型不可序列化 / 嵌套过深）
+    一律抛 :class:`CallFingerprintError`（fail-closed），调用方据此拒绝整个请求，
+    绝不允许「裸拷贝后放行」。
+    """
+    canonical: list[dict[str, Any]] = []
+    for index, call in enumerate(calls):
+        if not isinstance(call, Mapping):
+            raise CallFingerprintError(
+                f"第 {index} 条已批准调用不是对象：{type(call).__name__}"
+            )
+        canonical.append(canonical_call(call))
+    return canonical
+
+
+def call_fingerprint(call: Any) -> str:
+    """一次工具调用的指纹（工具名 + call_id + 规范化参数）。
+
+    审批范围与凭据都绑定它；规范化失败时抛 :class:`CallFingerprintError`，
+    由调用方按 fail-closed 处理（不允许 ``default=str`` 之类的强转兜底）。
+    """
+    canonical = json.dumps(
+        canonical_call(call),
+        sort_keys=True,
+        ensure_ascii=False,
+        allow_nan=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def try_call_fingerprint(call: Any) -> str | None:
+    """规范化失败时返回 ``None``（调用方据此拒绝/重新挂起，而不是放行）。"""
+    try:
+        return call_fingerprint(call)
+    except CallFingerprintError as exc:
+        logger.warning("工具调用无法规范化，按未绑定处理：%s", exc)
+        return None
+
+
+def _credential_message(approval_id: str, calls: Iterable[Mapping[str, Any]]) -> bytes:
+    ordered = sorted(call_fingerprint(call) for call in calls)
+    canonical = json.dumps(
+        {"approval_id": str(approval_id or ""), "calls": ordered},
+        sort_keys=True,
+        ensure_ascii=False,
+    )
+    return canonical.encode("utf-8")
+
+
+def issue_approval_credential(
+    approval_id: str, calls: Iterable[Mapping[str, Any]], *, secret: bytes | None = None
+) -> str:
+    """签发审批凭据（HMAC-SHA256：审批单号 + 这批调用的指纹序列）。
+
+    只由审批状态机在「人已批准」时签发；Runtime 执行前必须校验，因此**内网令牌持有者
+    无法再自造「已批准调用」**（P21）。调用无法规范化时抛 :class:`CallFingerprintError`
+    ——签不出凭据也就无法被免审执行（fail-closed）。
+    """
+    key = secret if secret is not None else approval_signing_key()
+    return hmac.new(key, _credential_message(approval_id, calls), hashlib.sha256).hexdigest()
+
+
+def verify_approval_credential(
+    approval_id: str,
+    calls: Iterable[Mapping[str, Any]],
+    credential: str,
+    *,
+    secret: bytes | None = None,
+) -> bool:
+    """校验审批凭据：审批单号非空、调用非空、HMAC 与工具/参数指纹一一对应。
+
+    任何无法规范化的调用 → ``False``（fail-closed）：宁可拒绝/重新挂起，也绝不
+    因为「序列化兜底」把未审批的调用放行。
+    """
+    items = [call for call in calls if isinstance(call, Mapping)]
+    if not str(approval_id or "").strip() or not items:
+        return False
+    presented = str(credential or "").strip()
+    if not presented:
+        return False
+    try:
+        expected = issue_approval_credential(approval_id, items, secret=secret)
+    except CallFingerprintError as exc:
+        logger.warning("审批凭据校验失败（调用无法规范化）：%s", exc)
+        return False
+    return hmac.compare_digest(expected, presented)
+
+
 __all__ = [
     "APPROVAL_REQUIRED_RISKS",
+    "APPROVAL_SIGNING_KEY_ENV",
     "RISK_BUSINESS_WRITE",
     "RISK_LEVELS",
     "RISK_ORDER",
     "RISK_PRIVILEGED",
     "RISK_READ_ONLY",
+    "CallFingerprintError",
     "ToolApprovalPolicy",
     "approval_digest",
+    "approval_signing_key",
     "authoritative_risk_level",
+    "call_fingerprint",
+    "canonical_call",
+    "canonical_calls",
     "describe_risk",
     "highest_risk",
+    "issue_approval_credential",
     "normalize_risk_level",
     "pending_tool_payload",
+    "resolve_declared_risk",
     "risk_requires_approval",
+    "strict_bool",
     "tool_risk_level",
+    "try_call_fingerprint",
+    "verify_approval_credential",
 ]

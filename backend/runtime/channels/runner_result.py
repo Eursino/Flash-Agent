@@ -61,6 +61,9 @@ class ChannelRunResult:
     executed_call_ids: list[str] = field(default_factory=list)
     #: 执行后续状态：``completed`` / ``incomplete``（已执行但任务未收尾）/ ``failed``。
     run_status: str = ""
+    #: 本次执行**真实执行过**的工具调用（MAJOR-1：回执/审批项必须能事后核验
+    #: 「批准 A 之后到底执行了什么」，而不是只有一句自然语言回复）。
+    executed_tool_calls: list[dict[str, Any]] = field(default_factory=list)
 
     @classmethod
     def from_execute_result(cls, result: Mapping[str, Any]) -> "ChannelRunResult":
@@ -80,6 +83,16 @@ class ChannelRunResult:
         # MAJOR-3：以真实工具结果为「执行过」的证据（不是以 succeeded 反推）。
         tool_results = [
             item for item in (result.get("tool_results") or []) if isinstance(item, Mapping)
+        ]
+        # MAJOR-1：逐条工具回执（call_id / 工具名 / 成败 / 错误码）——审批单可事后核验。
+        executed_tool_calls = [
+            {
+                "call_id": str(item.get("call_id") or ""),
+                "name": str(item.get("name") or ""),
+                "ok": not bool(item.get("is_error")),
+                "error_code": item.get("error_code"),
+            }
+            for item in tool_results
         ]
         executed_tools = sum(1 for item in tool_results if not item.get("is_error"))
         executed = executed_tools > 0
@@ -107,6 +120,7 @@ class ChannelRunResult:
             executed_tools=executed_tools,
             executed_call_ids=executed_call_ids,
             run_status=run_status,
+            executed_tool_calls=executed_tool_calls,
         )
 
     @property
@@ -143,23 +157,30 @@ class ChannelRunResult:
             "executed_tools": self.executed_tools,
             "executed_call_ids": list(self.executed_call_ids),
             "run_status": self.run_status,
+            "executed_tool_calls": [dict(item) for item in self.executed_tool_calls],
         }
 
 
 @dataclass(slots=True)
 class ChannelRunContext:
-    """通道 → Runtime runner 的运行上下文（AUD-002/003）。
+    """通道 → Runtime runner 的运行上下文（AUD-002/003 + MAJOR-1）。
 
     通道把「本通道的审批开关」与「人已批准的工具调用」随每条消息传给 Runtime：
 
-    - ``write_approval_required=False`` → 本次执行视为已获写授权（运维显式关闭审批）；
-    - ``approved_tool_calls`` 非空 → 审批通过后的重放：Runtime 真实执行这批调用并把
-      结果回填给模型（AUD-001 闭环），而不是重跑一遍仅文本的问答。
+    - ``write_approval_required=False`` → 本次执行**整体**免审批（运维显式关闭审批）；
+    - ``approved_tool_calls`` 非空 → 审批通过后的重放：Runtime 真实执行**这一批**
+      调用并把结果回填给模型（AUD-001 闭环）。``approval_id`` + ``approval_credential``
+      是这批调用的审批凭据（MINOR-1），Runtime 执行前校验，防内网调用方自造。
+
+    注意（MAJOR-1）：批准后的重放**不是**对整个任务免审批 —— 审批范围严格等于
+    ``approved_tool_calls`` 列出的调用，任务后续出现的其他工具调用会重新挂起续审。
     """
 
     write_approval_required: bool = True
     approval_id: str = ""
     approved_tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    #: 审批凭据（HMAC：审批单号 + 这批调用的指纹）。只有审批状态机在「人已批准」时签发。
+    approval_credential: str = ""
     channel: str = ""
     #: 领取本次审批的决策已完成（人已批准）：重放不再重复挂起（否则会自锁成死循环）。
     approved: bool = False
@@ -169,12 +190,20 @@ class ChannelRunContext:
     attachments: list[Any] = field(default_factory=list)
 
     @property
+    def approval_disabled(self) -> bool:
+        """通道配置显式关闭了审批（唯一可以「整体免审批」的产品路径）。"""
+        return not bool(self.write_approval_required)
+
+    @property
     def write_authorized(self) -> bool:
-        return (
-            self.approved
-            or not self.write_approval_required
-            or bool(self.approved_tool_calls)
-        )
+        """是否**整体**免写审批。
+
+        旧实现把「本次是人批准后的重放」也算成整体授权，于是批准 ``create_ticket``
+        后未列出的 ``delete_ticket``/``privileged`` 工具全被免审执行（MAJOR-1）。
+        现在整体授权**只**来自「通道关闭审批」；批准后的重放走 ``approved_tool_calls``
+        的有界范围。
+        """
+        return self.approval_disabled
 
 
 def normalize_runner_result(value: Any) -> ChannelRunResult:

@@ -1,0 +1,5 @@
+
+[PROBE-3.6] approval_args={'title': '同步数据任务', 'body': '由 mock-llm 触发的业务写'}
+[PROBE-3.6] status=200 calls=['create_ticket'] executed_args=[{'title': '同步数据任务', 'body': '由 mock-llm 触发的业务写'}] titles=['同步数据任务']
+.
+1 passed in 1.54s

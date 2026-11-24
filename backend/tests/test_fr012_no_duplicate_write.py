@@ -39,6 +39,9 @@ from runtime.service import create_app as create_runtime_app
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_TOKEN = "fr012-runtime-token"
 CALL_ID = "call-fr012-fixed-1"
+#: MINOR-1：审批凭据签名密钥必须是**跨进程**可复现的（崩溃用例会在子进程里起 Runtime），
+#: 否则测试进程签发的凭据到了子进程就校验失败（403）。
+os.environ.setdefault("FA_APPROVAL_SIGNING_KEY", "fr012-approval-signing-key")
 
 WRITE_TOOL: dict[str, Any] = {
     "name": "create_ticket",
@@ -103,6 +106,17 @@ class _Stack:
 
     def write_body(self, *, delay: float, timeout: float, call_id: str = CALL_ID) -> dict[str, Any]:
         """生产写路径：审批已批准的固定 call_id 重放（+ 一次文本收尾）。"""
+        approved = [
+            {
+                "id": call_id,
+                "name": "create_ticket",
+                "arguments": {"title": "FR-012 幂等验证", "_delay_seconds": delay},
+            }
+        ]
+        # MINOR-1：重放必须带审批单凭据（approval_id + HMAC），否则 Runtime 403。
+        from runtime.approvals import issue_approval_credential
+
+        approval_id = "fr012-approval"
         return {
             "messages": [{"role": "user", "content": "帮我创建工单"}],
             "mode": "fast_tool",
@@ -110,13 +124,9 @@ class _Stack:
             "max_model_calls": 2,
             "max_tool_rounds": 1,
             "timeout_seconds": timeout,
-            "approved_tool_calls": [
-                {
-                    "id": call_id,
-                    "name": "create_ticket",
-                    "arguments": {"title": "FR-012 幂等验证", "_delay_seconds": delay},
-                }
-            ],
+            "approved_tool_calls": approved,
+            "approval_id": approval_id,
+            "approval_credential": issue_approval_credential(approval_id, approved),
             "write_enabled": True,
             "write_authorized": True,
         }

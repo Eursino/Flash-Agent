@@ -26,11 +26,15 @@ from runtime.approvals import (
     RISK_BUSINESS_WRITE,
     RISK_ORDER,
     RISK_PRIVILEGED,
+    CallFingerprintError,
     ToolApprovalPolicy,
     approval_digest,
+    canonical_calls,
     describe_risk,
     highest_risk,
-    normalize_risk_level,
+    resolve_declared_risk,
+    strict_bool,
+    verify_approval_credential,
 )
 from runtime.comparison import Comparison, ComparisonError, compare_engines, normalize_engines
 from runtime.confirmations import (
@@ -90,7 +94,7 @@ from runtime.tool_runtime import (
     write_tools_allowed,
 )
 from runtime.tool_selector import ToolSelector
-from runtime.types import ExecutionMode, ModelCallRequest, RunRequest, ToolSpec
+from runtime.types import ExecutionMode, ModelCallRequest, RunRequest, StopReason, ToolSpec
 from shared.protocols.internal_auth import check_internal_token
 from shared.protocols.providers import VISION_MODE_DELEGATED, resolve_vision_route
 from shared.protocols.runner_policy import visible_tools_limit
@@ -146,13 +150,23 @@ class ExecuteRequest(BaseModel):
     # --- 工具链与风险级审批（AUD-001/002/003） ---
     #: 人已批准的待审批工具调用（通道审批通过后的重放）。Runtime 按原 call_id/参数
     #: **真实执行**并把结果回填给模型，AUD-001 的「批准 = 有副作用」由此闭合。
+    #: MINOR-1：非空时**必须**同时提供 ``approval_id`` + ``approval_credential``
+    #: （审批状态机签发的 HMAC），否则拒绝执行 —— 内网令牌持有者不能自造已批准调用。
     approved_tool_calls: list[dict[str, Any]] = Field(default_factory=list, max_length=16)
+    #: 这批调用所属的审批单号（审批凭据的绑定对象）。
+    approval_id: str = Field(default="", max_length=64)
+    #: 审批凭据：``HMAC(密钥, approval_id + 调用指纹序列)``，由通道审批状态机在
+    #: 「人已批准」时签发；Runtime 逐字节校验（含工具名/参数指纹），防伪造/防篡改。
+    approval_credential: str = Field(default="", max_length=128)
     #: 写工具是否可进入 Schema/执行器。默认 False（直接 API 调用保持 fail-closed，
     #: 写工具照旧被剔除）；通道因自带审批状态机而置 True —— 开启≠免审批，
     #: 风险级闸门仍会在执行前挂起（见 ``write_authorized``）。
     write_enabled: bool = False
-    #: 本次执行是否已获写授权（批准后重放 / 通道关闭审批）：True 时写工具直通执行，
-    #: 且 MCP 请求带 ``X-MCP-Write-Approval``（MCP 侧第二层防线）。
+    #: **不再具备授权力**（R2 MAJOR-N1）：整体免审批只由**服务端上下文**给出
+    #: （通道配置显式 ``write_approval_required=false``）或 Dry Run。直接 ``/v1/execute``
+    #: 带 ``write_authorized=true`` 不会得到任何免审批效果——写工具照常挂起；要真实写
+    #: 必须走 ``approval_id + approval_credential + approved_tool_calls``（审批单范围）。
+    #: 字段保留仅为兼容旧请求体（避免 422 噪声），值一律被忽略并记 warning。
     write_authorized: bool = False
     #: FR-013 Dry Run：写工具以 mock 替代（不出网、无副作用、不进效果账本），
     #: 只读工具照常真实执行；结果 metadata 标记 ``dry_run`` 与实测计数。
@@ -173,6 +187,9 @@ class CompareRequest(ExecuteRequest):
     先 ``POST /v1/compare/confirmation``（同一份 body）拿一次性 token，再
     ``POST /v1/compare/confirmation/{id}/confirm`` 二次确认，最后带
     ``X-Confirmation-Id`` + ``X-Confirm-Token`` 调本接口；缺凭据一律 403。
+
+    对照执行同样受审批语义约束（R2 MAJOR-N1）：请求体的 ``write_authorized`` 不授予
+    任何免审批权限，工具级闸门仍按「审批单列出的调用 + 内容指纹」判定。
     """
 
     dry_run: bool = True
@@ -306,6 +323,10 @@ def _approved_call_digests(calls: Iterable[Any]) -> dict[str, str]:
 
     指纹由**服务端**从 ``name + arguments`` 现算（不采信请求里可能携带的 digest 字段）：
     审批放行只认「这条调用与批准的内容完全一致」，复用 ``call_id`` 换参数不放行。
+
+    注：生产路径已由 :class:`ToolApprovalPolicy` 从**规范化**审批单条目（
+    ``canonical_calls`` 的输出）派生同一摘要，不再经过原始键名；本函数保留为
+    「主模型（call_id → 摘要）」口径的适配器与单测入口，别名键请先规范化再传入。
     """
     digests: dict[str, str] = {}
     for item in calls or ():
@@ -316,6 +337,72 @@ def _approved_call_digests(calls: Iterable[Any]) -> dict[str, str]:
             continue
         digests[call_id] = approval_digest(item.get("name"), item.get("arguments"))
     return digests
+
+
+def _payload_tool_spec(item: Mapping[str, Any]) -> ToolSpec | None:
+    """请求体 ``tools[]`` → ``ToolSpec``（R2 等效字段：严格布尔 + fail-closed 判级）。
+
+    请求体的风险声明**只对「服务器未知的工具」有意义**（未知工具没有执行器，调用会被
+    ``TOOL_NOT_FOUND`` 拦下，不产生副作用）；服务器已知的工具（MCP 发现结果 / 内置
+    注册表）一律以服务端声明为准，见 :func:`_apply_authoritative_risk`。
+
+    判级口径与 MCP 声明同源（``resolve_declared_risk``）：没有 ``risk_level`` 也没有
+    **严格布尔** ``read_only=True`` → ``privileged``（挂起审批），避免「不写字段」或
+    「写个字符串 `"false"`」被读成只读而免审批。
+
+    N6（main）：``idempotency_fields`` / ``dedupe`` 仍由调用方声明（效果账本口径）。
+    """
+    name = str(item.get("name") or "").strip()
+    if not name:
+        return None
+    declared_read_only = strict_bool(item.get("read_only"))
+    if "read_only" in item and declared_read_only is None:
+        logger.warning(
+            "工具 %s 的 read_only 声明类型不合法（%r），按未声明处理（fail-closed）",
+            name,
+            item.get("read_only"),
+        )
+    risk_level = resolve_declared_risk(
+        risk_value=item.get("risk_level"), read_only=declared_read_only
+    )
+    return ToolSpec(
+        name=name,
+        description=str(item.get("description") or ""),
+        parameters=item.get("parameters") or {"type": "object", "properties": {}},
+        read_only=declared_read_only is True,
+        risk_level=risk_level,
+        # N6：调用方可显式声明「哪几个参数算业务意图」/「该工具不做同参数合并」。
+        idempotency_fields=_idempotency_fields(item.get("idempotency_fields")),
+        dedupe=bool(item.get("dedupe", True)),
+    )
+
+
+def _apply_authoritative_risk(
+    specs: list[ToolSpec],
+    authoritative_specs: Iterable[ToolSpec],
+) -> list[ToolSpec]:
+    """服务端已知工具的风险级/只读性**覆盖**请求体声明（R2 MAJOR-N1 同源缺陷）。
+
+    旧实现把请求体 ``tools[]`` 的 ``risk_level`` 当作该工具的风险级（``setdefault``
+    顺序上请求体先命中），于是调用方把内置 ``local_exec`` 声明成
+    ``read_only=true`` 就能跳过审批闸门。工具的风险级属于**服务端事实**：
+    MCP ``tools/list`` 的声明或内置注册表说了算，请求体不得降级。
+    """
+    authoritative = {spec.name: spec for spec in authoritative_specs}
+    merged: list[ToolSpec] = []
+    for spec in specs:
+        source = authoritative.get(spec.name)
+        if source is None:
+            merged.append(spec)
+            continue
+        merged.append(
+            replace(
+                spec,
+                risk_level=source.effective_risk_level,
+                read_only=bool(source.read_only),
+            )
+        )
+    return merged
 
 
 def _vision_provider(
@@ -954,7 +1041,67 @@ def create_app(
             if self.mcp_client is not None:
                 await self.mcp_client.aclose()
 
-    async def _prepare(payload: ExecuteRequest) -> _ExecutionEnv:
+    async def _prepare(
+        payload: ExecuteRequest, *, trusted_write_authorization: bool = False
+    ) -> _ExecutionEnv:
+        """构造一次执行所需的运行期对象（``/v1/execute`` / ``/v1/compare`` / 通道共用）。
+
+        ``trusted_write_authorization`` 是**服务端**派生值，**不是**请求体字段：只有
+        ``_channel_runner`` 在通道配置显式关闭审批（``ChannelRunContext.approval_disabled``）
+        时才传 True。R2 MAJOR-N1：请求体 ``write_authorized=true`` 不再表示任何授权
+        （旧实现等于「令牌持有者自证整任务免审批」，与 R1 的 BLOCKER 同效）。
+        """
+        # MINOR-1（安全）：``approved_tool_calls`` 是「已获人工批准」的声明，绝不能凭
+        # 请求体自证。非空时必须带审批状态机签发的凭据（approval_id + HMAC 指纹），
+        # 否则直接拒绝 —— 内网令牌泄露/横向移动不再等于「审批闸门形同虚设」。
+        # 指纹/凭据校验对「无法规范化」的调用 fail-closed（见 runtime.approvals）。
+        # R3 MAJOR-N1（安全）：规范化必须**同时**作用于校验与执行两侧。旧实现只把别名
+        # 归一用在指纹计算上，执行端仍按原始键名取值 → ``args`` 别名「校验通过、以空
+        # 参数真实写」，``tool_call_id`` 别名让幂等键漂移成 ``approved-N`` → 同一审批单
+        # + 同一凭据可重复真实写。这里一次性把它规范化成 ``{name, call_id, arguments}``，
+        # 下游（审批范围/重放/MCP 写审批判定）只看到这一份规范形态。
+        approved_calls: list[dict[str, Any]] = []
+        if payload.approved_tool_calls:
+            try:
+                approved_calls = canonical_calls(payload.approved_tool_calls)
+            except CallFingerprintError as exc:
+                logger.warning(
+                    "approved_tool_calls rejected: not canonicalizable approval_id=%s error=%s",
+                    payload.approval_id or "-",
+                    exc,
+                )
+                raise HTTPException(
+                    status_code=403,
+                    detail=(
+                        "APPROVAL_CREDENTIAL_INVALID: approved_tool_calls 无法规范化"
+                        "（别名冲突/参数类型不可信），按未批准处理"
+                    ),
+                )
+        if approved_calls:
+            if not verify_approval_credential(
+                payload.approval_id, approved_calls, payload.approval_credential
+            ):
+                logger.warning(
+                    "approved_tool_calls rejected: invalid approval credential approval_id=%s tools=%s",
+                    payload.approval_id or "-",
+                    [str(item.get("name") or "") for item in approved_calls],
+                )
+                raise HTTPException(
+                    status_code=403,
+                    detail=(
+                        "APPROVAL_CREDENTIAL_INVALID: approved_tool_calls 必须绑定有效审批单"
+                        "（approval_id + approval_credential），不接受请求体自证的「已批准调用」"
+                    ),
+                )
+        elif payload.write_authorized:
+            # MAJOR-N1：请求体单字段不得授予「整任务免审批」。这里只记日志并**忽略**，
+            # 让写工具照常走风险级闸门（挂起 → 人工批准 → 凭据重放），不产生免审写。
+            logger.warning(
+                "ignoring request-body write_authorized=true without approval credential "
+                "(server-derived authorization only; write tools stay gated)"
+            )
+        # 整体免审批：仅服务端上下文（通道显式关闭审批）或 Dry Run（见各处 `or payload.dry_run`）。
+        overall_write_authorization = bool(trusted_write_authorization)
         config = runtime_store.effective_config() or {}
         provider_conf = config.get("provider") or {}
         # Provider 的实际端点/模型与 system_prompt 里的自述行同源（换模型只改配置）。
@@ -991,21 +1138,11 @@ def create_app(
             reasoning_effort=adapter.reasoning_effort,
             extra_params=adapter.extra_params,
         )
+        # 工具 Schema：请求体条目按**严格布尔 + fail-closed** 判级（无声明 → privileged）。
         specs = [
-            ToolSpec(
-                name=item.get("name", ""),
-                description=item.get("description", ""),
-                parameters=item.get("parameters") or {"type": "object", "properties": {}},
-                read_only=bool(item.get("read_only", True)),
-                risk_level=normalize_risk_level(
-                    item.get("risk_level"), read_only=bool(item.get("read_only", True))
-                ),
-                # N6：调用方可显式声明「哪几个参数算业务意图」/「该工具不做同参数合并」。
-                idempotency_fields=_idempotency_fields(item.get("idempotency_fields")),
-                dedupe=bool(item.get("dedupe", True)),
-            )
-            for item in payload.tools
-            if item.get("name")
+            spec
+            for spec in (_payload_tool_spec(item) for item in payload.tools if isinstance(item, Mapping))
+            if spec is not None
         ]
         # 内置本地工具（t_a7e0a397）：与 MCP 工具共用同一套风险级审批闸门。
         # ``local_exec`` 为 privileged，进入 Schema 后每次调用都会在执行前挂起审批；
@@ -1131,7 +1268,11 @@ def create_app(
             mcp_url=resolve_mcp_url(),
             timeout_seconds=payload.timeout_seconds,
             requested_tools={spec.name for spec in specs} or None,
-            write_approval=bool(payload.write_authorized and not payload.dry_run),
+            # MAJOR-N1：写审批头只来自**服务端**授权（通道关闭审批）或**已校验凭据**的
+            # 审批单范围重放；请求体的 ``write_authorized`` 不再驱动这一层防线。
+            write_approval=bool(
+                (overall_write_authorization or approved_calls) and not payload.dry_run
+            ),
         )
         # BLOCKER-1（安全）：写/只读判定 = 「MCP 注解 ∪ 调用方声明 ∪ 内置工具」的
         # fail-closed 合成 —— 任一来源说写、注解与声明冲突、或压根没有只读证据的
@@ -1156,6 +1297,12 @@ def create_app(
             # 未授权的写面（含"无可信只读证据"的工具）整体不下发：没有证据就是
             # 不能执行，而不是"默认只读"。
             specs = [spec for spec in specs if spec.name not in protected_names]
+        # 内置写工具同样受「未授权不下发」约束（缺省 fail-closed）。
+        builtin_write_names = {
+            spec.name for spec in builtin_specs if not spec.read_only
+        }
+        if not write_enabled and builtin_write_names:
+            specs = [spec for spec in specs if spec.name not in builtin_write_names]
         if mcp_executor is not None:
             # MCP 路由同样只放行最终 Schema 内的工具：模型点名被剔除/未下发的工具
             # 必须明确 TOOL_NOT_FOUND，不能顺着已知工具表真的出网。
@@ -1164,9 +1311,14 @@ def create_app(
             mcp_executor.known_tools = {spec.name for spec in specs} & {
                 spec.name for spec in discovered
             }
-        # 工具风险级：MCP 发现结果优先，但语义判定为写/未知的工具**至少**按业务写
-        # 审批（旧实现只看 MCP 注解，冲突时会把写工具放成 read_only 绕过审批闸门）。
-        risk_by_name: dict[str, str] = {spec.name: spec.effective_risk_level for spec in discovered}
+        # 工具风险级以**服务端事实**为准：MCP 发现结果 + 内置注册表（请求体声明不得降级）。
+        # 旧实现 ``risk_by_name.setdefault`` 让请求体 ``tools[]`` 的声明先命中，于是把内置
+        # ``local_exec`` 声明成 ``read_only=true`` 即可跳过审批闸门（R2 等效字段绕过）。
+        workspace_specs = [*discovered, *builtin_specs]
+        specs = _apply_authoritative_risk(specs, workspace_specs)
+        risk_by_name: dict[str, str] = {
+            spec.name: spec.effective_risk_level for spec in workspace_specs
+        }
         for spec in specs:
             risk_by_name.setdefault(spec.name, spec.effective_risk_level)
         # MAJOR-1（技能）：内置工具的风险级是**地板**，MCP 发现/payload 声明都不能把它降低。
@@ -1250,18 +1402,29 @@ def create_app(
             ),
             engine=runner_conf.get("engine") or os.environ.get("FA_RUNNER_MODE", "flash"),
             # AUD-001/003：风险级驱动审批（业务写/高危工具执行前挂起）。
-            # 已获写授权（批准后重放 / 通道关闭审批）时直通。
+            # MAJOR-1：授权**分两种**——
+            #   * 整体免审批只来自**服务端**上下文（通道显式关闭审批，由
+            #     ``trusted_write_authorization`` 传入）或 Dry Run；
+            #   * 批准后的重放是**有界范围**：只放行审批单列出的那次调用
+            #     （``authorized_calls`` = 已校验凭据的 ``approved_tool_calls``）。任务
+            #     后续请求的未列出工具（含更高风险级）→ 重新挂起续审，绝不整段任务放行。
+            # MAJOR-N1：请求体的 ``write_authorized`` **不参与**这里的判定（旧实现让它
+            # 单字段直通 business_write/privileged，与 R1 BLOCKER 同效）。
             # t_a7e0a397：privileged（local_exec）**不因通道关闭审批而直通**，也不因
-            # 「本任务批准过一次」而直通 —— 审批粒度精确到 call_id（BLOCKER-1）：
-            # 只有 ``approved_tool_calls`` 里那些调用本身才免于再次挂起，同一次执行里
-            # 模型继续发出的新调用会重新 pending。DryRun 例外（写被 mock）。
-            # R2 MAJOR-N1：凭据还绑定**内容**（工具名 + 规范化参数指纹，服务端现算）——
+            # 「本任务批准过一次」而直通 —— 审批粒度精确到 call_id + 内容指纹：只有
+            # ``approved_tool_calls`` 里那些调用本身才免于再次挂起，同一次执行里模型
+            # 继续发出的新调用会重新 pending。DryRun 例外（写被 mock）。
+            # R2 MAJOR-N1：凭据绑定**内容**（工具名 + 规范化参数指纹，服务端现算）——
             # 复用已批准的 call_id 换参数 = 未批准，必须重新 pending。
             # FR-013：Dry Run 没有真实写入可审批 —— 写工具被 mock，挂起只会挡住
             # 「计划中的调用」，让 Dry Run 失去意义。
+            # R4：``authorized_calls`` 用**已规范化**的审批单条目（校验与执行同一口径）；
+            # 一次性消费与「call_id 换参重新挂起」由策略层负责。
             approval_policy=ToolApprovalPolicy(
-                write_authorized=bool(payload.write_authorized or payload.dry_run),
-                approved_calls=_approved_call_digests(payload.approved_tool_calls),
+                write_authorized=bool(overall_write_authorization or payload.dry_run),
+                authorized_calls=(
+                    [] if payload.dry_run else list(approved_calls)
+                ),
                 dry_run=bool(payload.dry_run),
             ),
         )
@@ -1279,8 +1442,10 @@ def create_app(
             max_tokens=int(provider_conf.get("max_tokens", 1024)),
             session_key=payload.session_key,
             timeout_seconds=payload.timeout_seconds,
-            approved_tool_calls=list(payload.approved_tool_calls),
-            write_authorized=bool(payload.write_authorized or payload.dry_run),
+            approved_tool_calls=list(approved_calls),
+            write_authorized=bool(
+                overall_write_authorization or approved_calls or payload.dry_run
+            ),
             # MAJOR-N2：审批门控用裁剪前的权威风险注册表（tool_specs 只决定可见 Schema）。
             tool_risk_registry=tool_risk_registry,
         )
@@ -1295,8 +1460,14 @@ def create_app(
             unverified_tools=frozenset(unverified_names),
         )
 
-    async def _execute(payload: ExecuteRequest) -> dict[str, Any]:
-        env = await _prepare(payload)
+    async def _execute(
+        payload: ExecuteRequest, *, trusted_write_authorization: bool = False
+    ) -> dict[str, Any]:
+        # ``trusted_write_authorization`` 只能由服务端代码（``_channel_runner``）传入，
+        # HTTP 入口永远是默认 False —— 请求体无法自证「整任务免审批」（R2 MAJOR-N1）。
+        env = await _prepare(
+            payload, trusted_write_authorization=trusted_write_authorization
+        )
         try:
             result = await env.factory.run(env.run_request)
         except Exception:
@@ -1317,6 +1488,11 @@ def create_app(
                 result.tool_results, unverified_tools=env.unverified_tools
             )
         trace = result.trace
+        # MAJOR-2：审批**挂起**是正常业务流（等人确认），不是执行失败。
+        # 旧实现把 ``succeeded=False`` 一律计入 N-11 连续失败，3 次挂起就把当前配置
+        # 版本判为不健康并回退上一版（连带把工具权限/通道配置退回去，pending 审批
+        # 反而做不完）。现在挂起单独成一种 outcome：不碰失败计数、不污染失败率。
+        suspended = result.stop_reason is StopReason.APPROVAL_REQUIRED or result.approval_required
         runtime_store.record_execution(
             model_calls=trace.model_calls,
             tool_rounds=trace.tool_rounds,
@@ -1326,9 +1502,12 @@ def create_app(
             success=result.succeeded,
             recovery_calls=trace.recovery_calls,
             dry_run=env.dry_run,
+            suspended=suspended,
         )
         # N-11：把执行结果作为显式健康信号（成功清零、连续失败标记 unhealthy）。
-        unhealthy_code = runtime_store.note_execution_result(success=result.succeeded)
+        unhealthy_code = runtime_store.note_execution_result(
+            success=result.succeeded, suspended=suspended
+        )
         if unhealthy_code:
             logger.warning(
                 "config version %s marked unhealthy after %d consecutive failures (%s)",
@@ -1530,6 +1709,13 @@ def create_app(
         # 人类指令 t_e8b3677c：企微通道**必须**注入 system_prompt —— Profile（SOUL→AGENTS
         # →Skills）拼装结果 + provider 段生成的模型自述行，缓存于 RuntimeStateStore
         # （启动时从 config.json 恢复、配置收敛时刷新，见 ``channel_system_prompt()``）。
+        # MAJOR-1：批准后的重放是**有界授权**（只放行 ``approved_calls`` 列出的调用），
+        # 审批范围由 ``approval_policy``（``authorized_calls``）强制收窄；已批准的重放仍
+        # 需要 MCP 写审批头（第二层防线），但它由**已校验凭据的审批范围**在 ``_prepare``
+        # 内部派生，不再靠请求体字段自证。
+        # R2 MAJOR-N1：整体免审批只来自服务端上下文 —— ``context.write_authorized``
+        # （= 通道配置显式关闭审批）经**内部参数**传入，不写进请求体（避免同一字段既被
+        # 内部使用又可被外部 HTTP 调用方伪造）。已批准的重放走审批单范围（凭据校验）。
         request = ExecuteRequest(
             messages=[{"role": "user", "content": text}],
             mode=channel_mode,
@@ -1537,14 +1723,20 @@ def create_app(
             system_prompt=runtime_store.channel_system_prompt() or None,
             tools=tool_payloads,
             approved_tool_calls=approved_calls,
+            # MINOR-1：审批单号 + 凭据随重放一起下发，Runtime 执行前校验（防自造）。
+            approval_id=str(context.approval_id or ""),
+            approval_credential=str(context.approval_credential or ""),
             # 通道自带审批状态机：写工具可以进入 Schema（否则「需审批」永远触发不到），
-            # 但是否直通由 write_authorized 决定（批准后 / 通道关闭审批）。
+            # 但是否直通由 approval_policy（范围/整体授权）决定。
             write_enabled=write_approval_required,
-            write_authorized=context.write_authorized,
             attachments=attachment_payloads,
         )
         try:
-            result = await _execute(request)
+            result = await _execute(
+                request,
+                # 服务端派生：通道显式关闭审批才整体免审批（不是请求体字段）。
+                trusted_write_authorization=bool(context.write_authorized),
+            )
         except Exception as exc:  # noqa: BLE001 - 通道侧必须给出可读失败，不吞异常细节
             logger.warning(
                 "channel runner failed error=%s", type(exc).__name__, exc_info=True
