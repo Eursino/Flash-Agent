@@ -1,0 +1,22 @@
+PROBE tree_fixmark= effective_mcp_risk
+PROBE A_repoint 403
+PROBE A_allow_tools 403
+PROBE A_rename 403
+PROBE A_delete 403
+PROBE A_row_after True exists= True
+PROBE A_repoint_with_cred 200
+PROBE B_downgrade 403
+PROBE B_delete 403
+PROBE B_risk_still privileged
+PROBE B_downgrade_with_cred 200 read_only
+PROBE B_delete_after_downgrade 403
+PROBE B_delete_with_cred 204
+PROBE C_patch 200
+PROBE C_delete 204
+PROBE E_downgrade_no_cache 403
+PROBE E_rename_no_cache 403
+PROBE E_delete_no_cache 403
+PROBE E_risk_still privileged
+PROBE D_patch_unknown 403
+PROBE D_patch_bogus 403
+PROBE D_bad_config_rejected_by_db IntegrityError
