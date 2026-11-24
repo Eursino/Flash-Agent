@@ -395,6 +395,41 @@ async def test_reject_does_not_call_mcp_tool(runtime_env):
 
 
 # ---------------------------------------------------------------------------
+# 2b. AUD-001/003 控制面契约：审批项必须暴露「批准后到底会执行什么」
+#     （风险级 + 待执行工具；本断言原被 AUD-004/005 提交夹带，现随本卡用例一起校验）
+# ---------------------------------------------------------------------------
+def test_approval_payload_exposes_risk_level_and_pending_tools():
+    """``approval_payload`` 暴露 risk_level / approval_reason / pending_tool_calls / tool_calls。"""
+    from runtime.channels.wecom import approval_payload
+
+    pending = approval_payload({
+        "id": "a-1", "status": "pending", "user_id": "zhangsan", "chat_type": "single",
+        "chat_id": "", "msg_id": "m-1", "text": "帮我创建一张工单",
+        "session_key": "rt|wecom|zhangsan|dm:zhangsan", "created_at": "2026-11-21T00:00:00Z",
+        "decided_at": None, "decided_by": None, "executed": False,
+        "approval_reason": "risk_level", "risk_level": "business_write",
+        "pending_tool_calls": [
+            {"call_id": "c-1", "name": "create_ticket", "arguments": {"title": "x"},
+             "risk_level": "business_write"},
+        ],
+    })
+    assert pending["approval_reason"] == "risk_level"
+    assert pending["risk_level"] == "business_write"
+    assert [tool["name"] for tool in pending["pending_tool_calls"]] == ["create_ticket"]
+    assert pending["tool_calls"] == ["create_ticket"]
+    assert set(pending) == {
+        "id", "status", "executed", "user_id", "chat_type", "chat_id", "msg_id",
+        "text", "session_key", "created_at", "decided_at", "decided_by", "result",
+        "approval_reason", "risk_level", "pending_tool_calls", "tool_calls",
+    }
+    # 无待审批工具的旧审批项：新字段为空/空列表，不破坏既有语义
+    legacy = approval_payload({"id": "a-2", "status": "pending", "executed": False})
+    assert legacy["approval_reason"] == ""
+    assert legacy["risk_level"] == ""
+    assert legacy["tool_calls"] == [] and legacy["pending_tool_calls"] == []
+
+
+# ---------------------------------------------------------------------------
 # 3. AUD-003 反向：关键词命中但只调用只读工具 → 不应产生审批
 # ---------------------------------------------------------------------------
 @pytest.mark.asyncio

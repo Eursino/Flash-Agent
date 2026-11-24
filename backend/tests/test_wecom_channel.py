@@ -406,16 +406,13 @@ def test_approval_payload_exposes_control_plane_fields():
     })
     assert pending["status"] == "pending"
     assert pending["executed"] is False
-    assert set(pending) == {
+    # DEF-015 控制面判定所需字段必须在（WC-006 列表/最终状态语义）；
+    # 对外结构的**完整**字段集由 AUD-001/003 负责：
+    # tests/test_audit_tool_chain_approval.py::test_approval_payload_exposes_risk_level_and_pending_tools
+    assert {
         "id", "status", "executed", "user_id", "chat_type", "chat_id", "msg_id",
         "text", "session_key", "created_at", "decided_at", "decided_by", "result",
-        # AUD-001/003：审批项必须暴露「批准后到底会执行什么」（风险级 + 待执行工具）
-        "approval_reason", "risk_level", "pending_tool_calls", "tool_calls",
-    }
-    # 无待审批工具的旧审批项：新字段为空/空列表，不破坏既有语义
-    assert pending["approval_reason"] == ""
-    assert pending["risk_level"] == ""
-    assert pending["tool_calls"] == [] and pending["pending_tool_calls"] == []
+    } <= set(pending)
     # 存储里已执行项仍是 approved；对外必须是 executed（最终执行状态可判定）
     executed = approval_payload({
         "id": "a-2", "status": "approved", "executed": True,
