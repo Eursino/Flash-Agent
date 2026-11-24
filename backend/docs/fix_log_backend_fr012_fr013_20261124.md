@@ -78,10 +78,9 @@
 
 ## 5. 已知未提交 / 需注意
 
-1. `runtime/test_executor.py` 含本卡改动（Dry Run / compare_engines 接线、`record_execution(dry_run=)`），
-   但同文件被并行卡 `t_664aea27`（TEST-004 预置用例，新增 `runtime/case_runner.py` 仍未跟踪）
-   修改；整体提交会把他人半成品带进本卡并让 HEAD 导入失败，故本卡未提交该文件，
-   当前共享工作树已包含并在全量测试中通过。
+1. `runtime/test_executor.py`（Dry Run / compare_engines 接线、`record_execution(dry_run=)`）
+   最初因并行卡 `t_664aea27` 的同文件未提交改动而暂缓；其 TEST-004 提交（`669e1dd`）落地后，
+   剩余 diff 只剩本卡改动，已随 `aade374` 提交。
 2. `docs/contracts/openapi.json`（仓库 + 项目级副本）在并行卡再生后与工作树一致；
    本卡未提交该产物以避免打包他人的路由改动。**HEAD 上 contract 同步测试会失败**
    （与本卡无关：改动前实测已有 `/api/v1/runner-policy/publish` 漂移；收尾复测时的漂移
