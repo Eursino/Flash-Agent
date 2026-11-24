@@ -84,7 +84,8 @@
    当前共享工作树已包含并在全量测试中通过。
 2. `docs/contracts/openapi.json`（仓库 + 项目级副本）在并行卡再生后与工作树一致；
    本卡未提交该产物以避免打包他人的路由改动。**HEAD 上 contract 同步测试会失败**
-   （与本卡无关：改动前实测已有 `/api/v1/runner-policy/publish` 漂移），
+   （与本卡无关：改动前实测已有 `/api/v1/runner-policy/publish` 漂移；收尾复测时的漂移
+   来源是并行卡的 `/api/v1/confirmations` 新路由与 secrets/mcp-servers 变更），
    待并行卡收敛后统一 `scripts/export_openapi.py` 重导。
 3. 审计矩阵 `docs/requirements_coverage_audit.md` 由补证/审计卡维护，本卡未改动；
    建议据本日志把 G-14/G-15/G-16 转入「待补证复核」。
