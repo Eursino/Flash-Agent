@@ -1,0 +1,7 @@
+task: t_bfff3703
+date_utc: 2026-11-24T13:18:52Z
+HEAD: a4fd3230909503145cc13f0672a70346d73efe03
+branch: main
+commands: npm run test / npm run build / npm run lint
+results: VITEST_RC=0 (29 files, 592/592) BUILD_RC=0 LINT_RC=0
+note: 三门禁在合并提交 a4fd323 干净工作树上重跑；日志见 gates_test.txt / gates_build.txt / gates_lint.txt
