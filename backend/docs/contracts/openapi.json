@@ -2905,6 +2905,23 @@
         "title": "DataEnvelope[RunnerPolicyTestOut]",
         "type": "object"
       },
+      "DataEnvelope_RuntimeFilterOptionsOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RuntimeFilterOptionsOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[RuntimeFilterOptionsOut]",
+        "type": "object"
+      },
       "DataEnvelope_RuntimeGroupOut_": {
         "properties": {
           "data": {
@@ -2971,6 +2988,23 @@
           "request_id"
         ],
         "title": "DataEnvelope[RuntimeStateOut]",
+        "type": "object"
+      },
+      "DataEnvelope_RuntimeTagsOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RuntimeTagsOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[RuntimeTagsOut]",
         "type": "object"
       },
       "DataEnvelope_SecretBindingOut_": {
@@ -4977,6 +5011,42 @@
         "title": "PageEnvelope[RuntimeOut]",
         "type": "object"
       },
+      "PageEnvelope_RuntimeTagSummaryOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeTagSummaryOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "request_id"
+        ],
+        "title": "PageEnvelope[RuntimeTagSummaryOut]",
+        "type": "object"
+      },
       "PageEnvelope_SecretBindingOut_": {
         "properties": {
           "items": {
@@ -6229,6 +6299,91 @@
         "title": "RuntimeCreate",
         "type": "object"
       },
+      "RuntimeFilterGroupOption": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "RuntimeFilterGroupOption",
+        "type": "object"
+      },
+      "RuntimeFilterNodeOption": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "RuntimeFilterNodeOption",
+        "type": "object"
+      },
+      "RuntimeFilterOptionsOut": {
+        "description": "列表筛选下拉数据源（CM-003）：只统计当前主体可见的 Runtime。",
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeFilterGroupOption"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeFilterNodeOption"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "statuses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Statuses",
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeTagSummaryOut"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "versions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "title": "RuntimeFilterOptionsOut",
+        "type": "object"
+      },
       "RuntimeGroupCreate": {
         "properties": {
           "description": {
@@ -6449,6 +6604,17 @@
             ],
             "title": "Last Seen At"
           },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -6475,6 +6641,13 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
           },
           "updated_at": {
             "title": "Updated At",
@@ -6609,6 +6782,60 @@
           "runtime_version"
         ],
         "title": "RuntimeStateOut",
+        "type": "object"
+      },
+      "RuntimeTagSummaryOut": {
+        "properties": {
+          "runtime_count": {
+            "title": "Runtime Count",
+            "type": "integer"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag",
+          "runtime_count"
+        ],
+        "title": "RuntimeTagSummaryOut",
+        "type": "object"
+      },
+      "RuntimeTagsOut": {
+        "properties": {
+          "runtime_id": {
+            "title": "Runtime Id",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "runtime_id",
+          "tags"
+        ],
+        "title": "RuntimeTagsOut",
+        "type": "object"
+      },
+      "RuntimeTagsUpdate": {
+        "description": "整体覆盖的标签集合（CM-006）。空数组 = 清空。",
+        "properties": {
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "title": "RuntimeTagsUpdate",
         "type": "object"
       },
       "SecretBindingCreate": {
@@ -11581,6 +11808,28 @@
         ]
       }
     },
+    "/api/v1/runtime-filter-options": {
+      "get": {
+        "description": "筛选下拉的数据源：只统计当前主体可见的 Runtime，避免下拉里出现越权对象。",
+        "operationId": "runtime_filter_options_api_v1_runtime_filter_options_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_RuntimeFilterOptionsOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Runtime 列表筛选选项（状态/模型/版本/标签/分组/节点）",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/v1/runtime-groups": {
       "get": {
         "operationId": "list_groups_api_v1_runtime_groups_get",
@@ -11991,8 +12240,66 @@
         ]
       }
     },
+    "/api/v1/runtime-tags": {
+      "get": {
+        "description": "按标签聚合：供 UI 下拉与「同标签机器数」展示；只统计可见 Runtime。",
+        "operationId": "list_runtime_tags_api_v1_runtime_tags_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageEnvelope_RuntimeTagSummaryOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "标签词表（含使用计数）",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/v1/runtimes": {
       "get": {
+        "description": "CM-003：服务端筛选/排序/关键词检索 + 分页。\n\n设计要点：\n\n- 各维度之间 **AND**，同维度多值之间 **OR**；标签是唯一例外（多个 tag 必须全部具备，\n  语义 = 「同时带 prod 和 canary 的机器」）。\n- ``total`` 是**筛选后**的总数（不是当前页条数）：前端据此翻页；跨页检索因此可用\n  （关键词命中第 3 页的机器时，第 1 页就能搜到）。\n- 排序字段走白名单映射，非法值 400 而不是拼进 SQL；翻页有 ``id`` 兜底排序，重复\n  ``created_at`` 时顺序稳定、不会漏条/重复。\n- 所有筛选在 SQL 层完成（不是取全表在 Python 里过滤），50 台与 5 万台是同一条查询路径。",
         "operationId": "list_runtimes_api_v1_runtimes_get",
         "parameters": [
           {
@@ -12016,6 +12323,240 @@
               "minimum": 1,
               "title": "Page Size",
               "type": "integer"
+            }
+          },
+          {
+            "description": "状态，可重复或逗号分隔（OR）",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "状态，可重复或逗号分隔（OR）",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "分组 ID（OR）",
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "分组 ID（OR）",
+              "title": "Group Id"
+            }
+          },
+          {
+            "description": "Node ID（OR）",
+            "in": "query",
+            "name": "node_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Node ID（OR）",
+              "title": "Node Id"
+            }
+          },
+          {
+            "description": "模型名（精确，大小写不敏感；OR）",
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "模型名（精确，大小写不敏感；OR）",
+              "title": "Model"
+            }
+          },
+          {
+            "description": "Runtime 版本（子串）或版本 ID 前缀",
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Runtime 版本（子串）或版本 ID 前缀",
+              "title": "Version"
+            }
+          },
+          {
+            "description": "名称/ID 关键词（子串，大小写不敏感）",
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "名称/ID 关键词（子串，大小写不敏感）",
+              "title": "Keyword"
+            }
+          },
+          {
+            "description": "keyword 的别名",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "keyword 的别名",
+              "title": "Q"
+            }
+          },
+          {
+            "description": "keyword 的别名（兼容旧调用）",
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "keyword 的别名（兼容旧调用）",
+              "title": "Name"
+            }
+          },
+          {
+            "description": "标签（AND：必须同时具备）",
+            "in": "query",
+            "name": "tag",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "标签（AND：必须同时具备）",
+              "title": "Tag"
+            }
+          },
+          {
+            "description": "排序字段：created_at/updated_at/name/status/last_seen_at/runtime_version/id/node_id",
+            "in": "query",
+            "name": "sort_by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序字段：created_at/updated_at/name/status/last_seen_at/runtime_version/id/node_id",
+              "title": "Sort By"
+            }
+          },
+          {
+            "description": "asc|desc（默认 asc）",
+            "in": "query",
+            "name": "sort_order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "asc|desc（默认 asc）",
+              "title": "Sort Order"
+            }
+          },
+          {
+            "description": "sort_by 的别名，前缀 '-' 表示降序（如 sort=-created_at）",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "sort_by 的别名，前缀 '-' 表示降序（如 sort=-created_at）",
+              "title": "Sort"
             }
           }
         ],
@@ -12041,7 +12582,7 @@
             "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
-        "summary": "Runtime 列表",
+        "summary": "Runtime 列表（筛选/排序/检索）",
         "tags": [
           "fleet"
         ]
@@ -12865,6 +13406,150 @@
         "summary": "Runtime 控制面状态（在线/版本/对账）",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/api/v1/runtimes/{runtime_id}/tags": {
+      "get": {
+        "operationId": "get_runtime_tags_api_v1_runtimes__runtime_id__tags_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime_id",
+            "required": true,
+            "schema": {
+              "title": "Runtime Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_RuntimeTagsOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "Runtime 标签",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "put": {
+        "description": "把标签整体替换为请求集合：已存在的保留、缺的删除、新的添加。\n\nPUT 而非 PATCH：标签是集合语义，整体替换让重试幂等（同一请求重放结果一致），\n也避免「增量添加」在并发下出现重复/竞态。",
+        "operationId": "replace_runtime_tags_api_v1_runtimes__runtime_id__tags_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime_id",
+            "required": true,
+            "schema": {
+              "title": "Runtime Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuntimeTagsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_RuntimeTagsOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "覆盖 Runtime 标签（幂等）",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/v1/runtimes/{runtime_id}/tags/{tag}": {
+      "delete": {
+        "operationId": "delete_runtime_tag_api_v1_runtimes__runtime_id__tags__tag__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime_id",
+            "required": true,
+            "schema": {
+              "title": "Runtime Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tag",
+            "required": true,
+            "schema": {
+              "title": "Tag",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_RuntimeTagsOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "删除单个标签",
+        "tags": [
+          "fleet"
         ]
       }
     },

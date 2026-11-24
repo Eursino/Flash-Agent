@@ -71,15 +71,17 @@ def test_migration_0001_creates_25_baseline_tables(db_path: Path, db_url: str) -
 def test_head_adds_user_sessions_table(db_path: Path, db_url: str) -> None:
     upgrade(db_url, "head")
     tables = _tables(db_path)
-    assert len(tables) == 29
+    assert len(tables) == 30
     assert "fa_user_sessions" in tables
     assert "fa_control_messages" in tables
     assert "fa_canary_releases" in tables
     # SEC-007：高风险操作二次确认凭据表
     assert "fa_confirmations" in tables
+    # CM-006：Runtime 标签表
+    assert "fa_runtime_tags" in tables
     with sqlite3.connect(db_path) as conn:
-        # 0006 引入通道的 Runtime 归属、0007 引入二次确认凭据，head 的 user_version 随之 +1
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
+        # 0006 通道归属、0007 二次确认、0008 Runtime 标签，head 的 user_version 随之 +1
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
 
 
 def test_migration_0006_adds_channel_runtime_scope(db_path: Path, db_url: str) -> None:
@@ -153,6 +155,7 @@ def test_downgrade_returns_to_empty_and_upgrade_again(db_path: Path, db_url: str
     assert _tables(db_path) == EXPECTED_TABLES | {
         "fa_user_sessions", "fa_control_messages", "fa_canary_releases",
         "fa_confirmations",
+        "fa_runtime_tags",
     }
 
 

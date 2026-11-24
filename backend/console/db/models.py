@@ -236,6 +236,35 @@ class RuntimeGroupMember(Base):
     __table_args__ = (PrimaryKeyConstraint("group_id", "runtime_id"),)
 
 
+class RuntimeTag(Base):
+    """CM-006：Runtime 自由标签（运维视角的业务归属，与「分组」互补）。
+
+    - 一台 Runtime 可带多个标签（≤20），同一标签可跨 Runtime 复用；
+    - ``(runtime_id, tag)`` 唯一，重复添加幂等；
+    - Runtime 注销时由外键 ``ON DELETE CASCADE`` 一并清理，避免悬挂标签影响筛选。
+    """
+
+    __tablename__ = "fa_runtime_tags"
+
+    id: Mapped[str] = _text(pk=True)
+    runtime_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_runtimes.id", ondelete="CASCADE"), nullable=False
+    )
+    tag: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("runtime_id", "tag", name="uq_fa_runtime_tags_runtime_tag"),
+        CheckConstraint(
+            "length(tag) BETWEEN 1 AND 32", name="ck_fa_runtime_tags_tag_len"
+        ),
+        Index("idx_runtime_tags_tag", "tag", "runtime_id"),
+    )
+
+
 class EnrollmentToken(Base):
     __tablename__ = "fa_enrollment_tokens"
 

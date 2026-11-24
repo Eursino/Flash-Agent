@@ -142,8 +142,50 @@ class RuntimeOut(BaseModel):
     effective_config_sha256: str | None = None
     config_status: str = ""
     in_flight_tasks: int = 0
+    # CM-006 / CM-003：标签与当前模型（已上报 applied 配置优先，其次期望版本 body；
+    # 无纳管配置时为 null）。列表与详情同口径，供服务端筛选与 UI 展示。
+    tags: list[str] = Field(default_factory=list)
+    model: str | None = None
     created_at: str
     updated_at: str
+
+
+class RuntimeTagsUpdate(BaseModel):
+    """整体覆盖的标签集合（CM-006）。空数组 = 清空。"""
+
+    tags: list[str] = Field(default_factory=list, max_length=20)
+
+
+class RuntimeTagsOut(BaseModel):
+    runtime_id: str
+    tags: list[str]
+
+
+class RuntimeTagSummaryOut(BaseModel):
+    tag: str
+    runtime_count: int
+
+
+class RuntimeFilterGroupOption(BaseModel):
+    id: str
+    name: str
+
+
+class RuntimeFilterNodeOption(BaseModel):
+    id: str
+    name: str
+
+
+class RuntimeFilterOptionsOut(BaseModel):
+    """列表筛选下拉数据源（CM-003）：只统计当前主体可见的 Runtime。"""
+
+    statuses: list[str] = Field(default_factory=list)
+    models: list[str] = Field(default_factory=list)
+    versions: list[str] = Field(default_factory=list)
+    tags: list[RuntimeTagSummaryOut] = Field(default_factory=list)
+    groups: list[RuntimeFilterGroupOption] = Field(default_factory=list)
+    nodes: list[RuntimeFilterNodeOption] = Field(default_factory=list)
+
 
 
 class RuntimeCreate(BaseModel):
