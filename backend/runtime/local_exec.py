@@ -10,20 +10,24 @@
 约束                  实现
 ====================  ==========================================================
 风险级                ``privileged``：**每次调用**都由 ``ToolApprovalPolicy`` 在执行前
-                      挂起，人工批准后才执行（拒绝 → 不执行并如实回执）
+                      挂起，人工批准后才执行（拒绝 → 不执行并如实回执）；审批粒度
+                      = call_id，批准过一次不会让同一次执行的后续新调用免审
 审批不可被通道开关绕过  ``approvals.ToolApprovalPolicy`` 对 privileged 有单独分支：
-                      通道关闭写审批也不能直通，只有「人工批准后的重放」/ DryRun 例外
-工作目录              ``workdir`` 必须是**工作区内相对路径**（realpath 包含检查，
-                      拒绝绝对路径 / ``..`` / 反斜杠 / 盘符 / 符号链接逃逸）
-超时                  默认 20s，上限 120s；超时对**整个进程组** SIGKILL（不会留下
-                      子进程继续写文件）
+                      通道关闭写审批也不能直通，只有「该 call_id 已批准的重放」/ DryRun 例外
+工作目录              ``workdir`` 只决定默认工作目录（工作区相对路径 / ``.`` = 根，
+                      realpath 包含检查，拒绝绝对路径 / ``..`` / 反斜杠 / 盘符 /
+                      符号链接逃逸）；**它不是文件系统边界**，命令仍可读写容器内其它
+                      可读路径（见下方「隔离层」）
+超时                  默认 20s，上限 120s；超时对**整个进程组** SIGKILL（``setsid``
+                      自建进程组的子进程可逃逸，容器即边界）
 输出上限              每条流 64KB，超出截断并标记 ``stdout_truncated``
 环境变量              白名单（PATH/LANG/TZ/HOME=workdir/FA_WORKSPACE），不传 Provider
-                      密钥等任何 ``FA_*`` 敏感变量
-隔离层                **容器即隔离层**：命令在 Runtime 容器内执行，只能看到挂载进容器
-                      的工作区与容器文件系统，不接触宿主（部署边界见
-                      ``docs/deployment/05_runtime.md``）；本工具不做额外的
-                      namespace/chroot 沙箱
+                      密钥等任何 ``FA_*`` 敏感变量（仅覆盖环境变量；磁盘上的同一份密钥
+                      在容器内仍可读 —— 已知限制，见部署文档 §5.1）
+隔离层                **容器即隔离层**：命令在 Runtime 容器内执行，不接触宿主（无宿主
+                      挂载 / docker.sock，cap_drop ALL）。本工具不做 namespace/chroot
+                      沙箱，**也不做敏感路径拒读**：容器内 ``/data``（配置/凭证/账本）
+                      对获批命令可达，部署加固方式见 ``docs/deployment/05_runtime.md`` §5.1
 效果账本              声明为写工具（``read_only=False``），由
                       ``GuardedToolExecutor`` 包装：同一 call_id 不会重复执行
 ====================  ==========================================================
@@ -68,7 +72,8 @@ ENV_ALLOWLIST: tuple[str, ...] = (
 
 DESCRIPTION = (
     "在工作区（容器内 /workspace）里执行一条 shell 命令，用于运行技能脚本"
-    "（例如 python3 scripts/run.py）。workdir 只能填工作区内的相对目录（默认工作区根），"
+    "（例如 python3 scripts/run.py）。workdir 传工作区内的相对目录"
+    "（例如 skills/report；省略或 \".\" = 工作区根；不接受绝对路径），"
     "命令在容器内执行，不接触宿主机。高危操作：每次调用都需要人工审批，批准后才会执行；"
     "超时会强制终止整个进程组，输出有大小上限。"
 )
@@ -87,7 +92,10 @@ PARAMETERS: dict[str, Any] = {
         "workdir": {
             "type": "string",
             "maxLength": 200,
-            "description": "工作区内的相对目录（默认工作区根）；拒绝绝对路径与 .. 穿越。",
+            "description": (
+                "工作区内的相对目录，例如 skills/report；省略或 \".\" 表示工作区根。"
+                "拒绝绝对路径与 .. 穿越。"
+            ),
         },
         "timeout": {
             "type": "number",
@@ -145,7 +153,14 @@ def _workspace_root(workspace_root: str | Path | None) -> Path:
 def resolve_workdir(root: Path, workdir: str | None) -> tuple[Path, str]:
     """把 ``workdir`` 解析成工作区内的绝对目录；返回 ``(绝对目录, 相对路径)``。
 
-    拒绝：绝对路径、``~``、反斜杠、盘符、NUL、``..``/空片段、realpath 越界、非目录。
+    契约（与 ``profile_prompt.skill_workspace_hint`` 给模型的示例一致，MAJOR-2）：
+
+    - 省略/空串/``.``/``./`` → 工作区根（``(root, ".")``）；
+    - 其余一律是**工作区内相对路径**（如 ``skills/report``），前缀 ``./`` 会被归一；
+    - 拒绝：绝对路径、``~``、反斜杠、盘符、NUL、``..``/空片段、realpath 越界、非目录。
+
+    旧实现把 ``.`` 与 ``./`` 当非法片段直接拒绝，而 system_prompt 又给模型**绝对路径**
+    示例（审查报告 P6.1/P6.3/P4.1）—— 模型按提示词调用必然失败，白烧一次人工审批。
     """
     raw = str(workdir or "").strip()
     if not raw:
@@ -155,11 +170,19 @@ def resolve_workdir(root: Path, workdir: str | None) -> tuple[Path, str]:
     if "\\" in raw or "\x00" in raw or ":" in raw:
         raise LocalExecError("LOCAL_EXEC_WORKDIR_INVALID", "workdir 不允许反斜杠/盘符/控制字符")
     if raw.startswith("/") or raw.startswith("~"):
-        raise LocalExecError("LOCAL_EXEC_WORKDIR_INVALID", "workdir 必须是工作区内相对路径")
-    parts = [part for part in raw.split("/") if part]
-    if any(part in {".", ".."} for part in parts):
-        raise LocalExecError("LOCAL_EXEC_WORKDIR_INVALID", "workdir 不允许 . 或 .. 片段")
-    candidate = root.joinpath(*parts) if parts else root
+        raise LocalExecError(
+            "LOCAL_EXEC_WORKDIR_INVALID",
+            "workdir 必须是工作区内相对路径（例如 skills/report），不要传绝对路径",
+        )
+    # ``.`` / ``./`` / ``skills/./report`` 之类的当前目录片段按「无该片段」处理。
+    while raw.startswith("./"):
+        raw = raw[2:]
+    parts = [part for part in raw.split("/") if part and part != "."]
+    if not parts:
+        return root, "."
+    if any(part == ".." for part in parts):
+        raise LocalExecError("LOCAL_EXEC_WORKDIR_INVALID", "workdir 不允许 .. 片段")
+    candidate = root.joinpath(*parts)
     resolved = candidate.resolve()
     if resolved != root and root not in resolved.parents:
         raise LocalExecError("LOCAL_EXEC_WORKDIR_ESCAPE", "workdir 解析后越出工作区，已拒绝")

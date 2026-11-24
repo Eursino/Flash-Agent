@@ -856,6 +856,9 @@ _APPROVE_HTTP_STATUS: dict[str, int] = {
     "executed": 200,
     "rejected": 200,
     "already_executed": 200,
+    # BLOCKER-1：已执行本批调用，但同一次执行里又出现**新的** privilege 调用需要
+    # 再次人工确认（审批粒度 = 每次工具调用）→ 不是失败，如实 200 并挂起续审。
+    "pending_more": 200,
     "already_decided": 409,
     "in_progress": 409,
     "failed": 502,
@@ -867,6 +870,7 @@ _APPROVE_MESSAGES: dict[str, str] = {
     "already_executed": "该审批此前已执行，本次未重复执行",
     "already_decided": "该审批已被决策，本次未改变状态",
     "in_progress": "该审批正在执行中，本次未重复执行",
+    "pending_more": "已执行已批准的调用；后续新的高危调用需再次人工确认",
     "failed": "审批已通过，但本次执行失败（可再次批准重试）",
 }
 

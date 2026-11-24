@@ -186,9 +186,10 @@ def skill_workspace_hint(
         )
     return (
         "技能文件已落盘到工作区："
-        f"{listed}。SKILL 文档里提到的 ``scripts/…`` 等脚本请用 ``local_exec`` 工具运行，"
-        "``workdir`` 传该技能目录（例如 ``"
-        f"{root}/{names[0]}``），命令里用相对路径（例如 ``python3 scripts/run.py``）。"
+        f"{listed}。SKILL 文档里提到的 ``scripts/…`` 等脚本请用 ``local_exec`` 工具运行；"
+        "``workdir`` 传该技能在**工作区内的相对目录**（例如 ``"
+        f"skills/{names[0]}``；省略 ``workdir`` 表示工作区根目录，不要传绝对路径），"
+        "命令里用相对路径（例如 ``python3 scripts/run.py``）。"
         "``local_exec`` 属于高危操作，每次执行都需要人工审批。"
     )
 

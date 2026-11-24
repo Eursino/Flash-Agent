@@ -1025,6 +1025,43 @@ class WeComChannel:
                 "reply": notice,
                 "segments": chunk_message(notice, max_chars=self.config.max_segment_chars),
             }
+        if not run.succeeded and run.executed:
+            # MAJOR-3（回执与副作用一致）：本批「已批准的工具调用」**真的执行过**了
+            # （tool_results 里有成功结果），只是后续轮次没走完（轮次/模型预算耗尽）。
+            # 旧实现按 ``succeeded`` 判定，把这种情况报成 ``failed/executed=false``：
+            # 审计说「没执行」而磁盘上已经改了，并且 ``failed`` 会诱导运维再批准重试 ——
+            # 每次重试都是新 call_id，效果账本无法去重，非幂等命令会被重复执行。
+            # 现在：如实 ``executed=true`` + ``partial=true`` + ``run_status``。
+            notice = run.notice
+            summary = (
+                f"已批准的操作已真实执行（工具调用成功 {run.executed_tools} 次），"
+                "但任务后续步骤未完成。"
+            )
+            reply = f"{summary}\n{notice}" if notice and notice != summary else summary
+            segments = chunk_message(reply, max_chars=self.config.max_segment_chars)
+            outcome = {
+                "status": "executed",
+                "partial": True,
+                "run_status": run.run_status or "incomplete",
+                "executed_tools": run.executed_tools,
+                "reply": reply,
+                "segments": segments,
+            }
+            self.approvals.mark_executed(approval_id, outcome)
+            logger.warning(
+                "approval executed partially approval=%s run_status=%s tools=%d",
+                approval_id, outcome["run_status"], run.executed_tools,
+            )
+            return {
+                "status": "executed",
+                "approval_id": approval_id,
+                "item": approval_payload(item),
+                "partial": True,
+                "run_status": outcome["run_status"],
+                "executed_tools": run.executed_tools,
+                "reply": reply,
+                "segments": segments,
+            }
         if not run.succeeded:
             # BUG-R3-001：Runtime 内部失败（Provider 500/超时/空回复…）旧实现只取
             # ``final_content`` → 空串 → 记 executed、投递 MESSAGE_TEXT_REQUIRED、

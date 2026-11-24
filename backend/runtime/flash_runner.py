@@ -319,7 +319,11 @@ class FlashRunner:
         pending: list[dict[str, Any]] = []
         for call in calls:
             spec = self._spec_for(request, call.name)
-            risk = self.approval_policy.required_risk(spec if spec is not None else {"read_only": False})
+            # BLOCKER-1：按 **call_id** 判断 —— privileged 只有「人批准过的那一次调用」
+            # 才直通；同一次执行里模型继续发出的新调用会重新挂起待审批。
+            risk = self.approval_policy.required_risk(
+                spec if spec is not None else {"read_only": False}, call_id=call.id
+            )
             if risk is None:
                 continue
             pending.append(pending_tool_payload(call, risk, spec=spec))

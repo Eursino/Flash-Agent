@@ -20,6 +20,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from runtime.approvals import (
+    RISK_ORDER,
     RISK_PRIVILEGED,
     ToolApprovalPolicy,
     describe_risk,
@@ -679,9 +680,36 @@ def create_app(
         # ``tools.local_exec=false`` 时既不下发也不执行（管理员开关）。
         builtin_tools = _local_tools(config)
         builtin_specs = [tool.to_spec() for tool in builtin_tools]
+        # MAJOR-1（风险级服务端权威）：内置工具的风险级由**运行时注册表**定义，
+        # /v1/execute 调用方的工具声明只能升不能降。旧实现里 ``known`` 命中的内置
+        # spec 会被直接丢弃，payload 声明于是既换掉了 schema（可以把参数描述改成
+        # 「只读」引导模型）也可能把 risk_level 抹成 read_only → 实测免审批执行
+        # 任意命令（审查报告 P3.2）。现在：
+        #   1. 同名 payload 声明被**内置定义**整体替换（schema/描述以内置为准）；
+        #   2. 风险级取 ``max(内置, 调用方声明)`` —— 降级尝试记 WARN，不生效。
+        declared_by_name = {spec.name: spec for spec in specs} if builtin_specs else {}
+        builtin_risk_floor: dict[str, str] = {}
         if builtin_specs:
-            known = {spec.name for spec in specs}
-            specs = specs + [spec for spec in builtin_specs if spec.name not in known]
+            builtin_names = {spec.name for spec in builtin_specs}
+            specs = [spec for spec in specs if spec.name not in builtin_names]
+            authoritative: list[Any] = []
+            for builtin_spec in builtin_specs:
+                floor = builtin_spec.effective_risk_level
+                declared = declared_by_name.get(builtin_spec.name)
+                level = floor
+                if declared is not None:
+                    declared_level = declared.effective_risk_level
+                    if RISK_ORDER.get(declared_level, 0) > RISK_ORDER.get(floor, 0):
+                        level = declared_level
+                    elif RISK_ORDER.get(declared_level, 0) < RISK_ORDER.get(floor, 0):
+                        logger.warning(
+                            "builtin tool %s risk downgrade attempted by caller (%s -> %s), "
+                            "keeping runtime authoritative level %s",
+                            builtin_spec.name, floor, declared_level, floor,
+                        )
+                builtin_risk_floor[builtin_spec.name] = level
+                authoritative.append(replace(builtin_spec, risk_level=level))
+            specs = specs + authoritative
         # Session 恢复 / ``/new`` 重置（ME-002）
         messages: list[dict[str, Any]] = [dict(m) for m in payload.messages]
         if payload.session_key:
@@ -750,6 +778,15 @@ def create_app(
         risk_by_name: dict[str, str] = {spec.name: spec.effective_risk_level for spec in discovered}
         for spec in specs:
             risk_by_name.setdefault(spec.name, spec.effective_risk_level)
+        # MAJOR-1：内置工具的风险级是**地板**，MCP 发现/payload 声明都不能把它降低。
+        for name, floor in builtin_risk_floor.items():
+            current = risk_by_name.get(name, floor)
+            if RISK_ORDER.get(current, 0) < RISK_ORDER.get(floor, 0):
+                logger.warning(
+                    "builtin tool %s risk downgrade from %s to %s ignored",
+                    name, floor, current,
+                )
+                risk_by_name[name] = floor
         specs = [
             replace(spec, risk_level=risk_by_name.get(spec.name, spec.effective_risk_level))
             for spec in specs
@@ -778,13 +815,19 @@ def create_app(
             engine=runner_conf.get("engine") or os.environ.get("FA_RUNNER_MODE", "flash"),
             # AUD-001/003：风险级驱动审批（业务写/高危工具执行前挂起）。
             # 已获写授权（批准后重放 / 通道关闭审批）时直通。
-            # t_a7e0a397：privileged（local_exec）**不因通道关闭审批而直通** —— 只有
-            # 「人已批准的重放」（approved_calls）与 DryRun（写被 mock）才例外。
+            # t_a7e0a397：privileged（local_exec）**不因通道关闭审批而直通**，也不因
+            # 「本任务批准过一次」而直通 —— 审批粒度精确到 call_id（BLOCKER-1）：
+            # 只有 ``approved_tool_calls`` 里那些调用本身才免于再次挂起，同一次执行里
+            # 模型继续发出的新调用会重新 pending。DryRun 例外（写被 mock）。
             # FR-013：Dry Run 没有真实写入可审批 —— 写工具被 mock，挂起只会挡住
             # 「计划中的调用」，让 Dry Run 失去意义。
             approval_policy=ToolApprovalPolicy(
                 write_authorized=bool(payload.write_authorized or payload.dry_run),
-                approved_calls=bool(payload.approved_tool_calls),
+                approved_call_ids={
+                    str(item.get("id") or "")
+                    for item in payload.approved_tool_calls
+                    if isinstance(item, dict)
+                },
                 dry_run=bool(payload.dry_run),
             ),
         )
