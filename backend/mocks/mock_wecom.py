@@ -32,6 +32,7 @@ import uuid
 from typing import Any
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import Response
 
 from runtime.channels.wecom_protocol import (
     ERRCODE_INVALID_MESSAGE_TYPE,
@@ -78,6 +79,8 @@ def reset_state() -> None:
     state.rejected = []
     state.frames = []
     state.errors = []
+    #: 登机的加密媒体（name → {ciphertext,size}），供 /__mock/media/{name} 下发。
+    state.media = {}
 
 
 reset_state()
@@ -190,6 +193,49 @@ async def _deliver(frame: dict[str, Any]) -> int:
             if conn in state.connections:
                 state.connections.remove(conn)
     return sent
+
+
+@app.post("/__mock/media")
+async def media_register(payload: dict[str, Any]) -> dict:
+    """登记一个**企微加密媒体文件**（t_fd917460）。
+
+    真实企微回调给的是 ``url`` + ``aeskey``，文件本身是 AES-256-CBC 密文。Mock 按
+    同一形态返回密文：测试用 ``plaintext_b64`` + ``aeskey`` 登记后拿到 ``url``，
+    再把它塞进 ``image``/``file`` 段的回调体，即可端到端验证「下载 → 解密 → 落盘」。
+    """
+    import base64 as _b64
+
+    from cryptography.hazmat.primitives import padding as _padding
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+    state = _state()
+    name = str(payload.get("name") or f"media-{uuid.uuid4().hex[:8]}.bin")
+    aeskey = str(payload.get("aeskey") or "")
+    plaintext = _b64.b64decode(str(payload.get("plaintext_b64") or ""))
+    if not aeskey:
+        return {"ok": False, "error": "aeskey required"}
+    key = _b64.b64decode(aeskey + "=" * (-len(aeskey) % 4))
+    padder = _padding.PKCS7(128).padder()
+    padded = padder.update(plaintext) + padder.finalize()
+    encryptor = Cipher(algorithms.AES(key), modes.CBC(key[:16])).encryptor()
+    ciphertext = encryptor.update(padded) + encryptor.finalize()
+    state.media[name] = {"ciphertext": ciphertext, "size": len(ciphertext)}
+    return {
+        "ok": True,
+        "name": name,
+        "path": f"/__mock/media/{name}",
+        "ciphertext_size": len(ciphertext),
+        "plaintext_size": len(plaintext),
+    }
+
+
+@app.get("/__mock/media/{name}")
+async def media_download(name: str) -> Response:
+    state = _state()
+    entry = state.media.get(name)
+    if entry is None:
+        return Response(content=b"not found", status_code=404)
+    return Response(content=entry["ciphertext"], media_type="application/octet-stream")
 
 
 @app.post("/__mock/push")

@@ -131,6 +131,47 @@ RUNTIME_CONFIG_SCHEMA: dict[str, Any] = {
                 "context_window": {"type": "integer", "minimum": 1024, "maximum": 1048576},
                 "stream": {"type": "boolean"},
                 "extra_params": {"type": "object"},
+                # t_fd917460：视觉（多模态）能力声明 —— 企微入站图片走这里决定
+                # 「原生多模态 / 双 provider 看图 / 不支持如实回执」。
+                "vision": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "enabled": {"type": "boolean"},
+                        "max_images": {"type": "integer", "minimum": 1, "maximum": 10},
+                        "max_bytes": {
+                            "type": "integer", "minimum": 1024, "maximum": 20971520,
+                        },
+                        # 双 provider：绑定 body.providers 里的具名视觉 provider
+                        "provider": {"type": "string", "minLength": 1, "maxLength": 128},
+                        # 或内联视觉端点（与 provider 二选一）
+                        "base_url": {"type": "string", "format": "uri", "minLength": 1},
+                        "model": {"type": "string", "minLength": 1, "maxLength": 200},
+                        "api_key_ref": {"type": "string", "maxLength": 128},
+                    },
+                },
+            },
+        },
+        # t_fd917460：具名 Provider 列表（「主模型 + 视觉模型」双 provider 组合的
+        # 绑定目标）。只出现引用（api_key_ref），明文密钥永不进入配置体。
+        "providers": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["name", "base_url", "model"],
+                "properties": {
+                    "name": {"type": "string", "minLength": 1, "maxLength": 128},
+                    "label": {"type": "string", "maxLength": 128},
+                    "base_url": {"type": "string", "format": "uri", "minLength": 1},
+                    "model": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "vendor": {
+                        "type": "string",
+                        "enum": ["llama_cpp", "vllm", "strata", "openai_compatible", "generic"],
+                    },
+                    "api_key_ref": {"type": "string", "maxLength": 128},
+                },
             },
         },
         # 人类指令 t_e8b3677c：Profile 绑定 runtime 并真实生效于对话（发布期内联、

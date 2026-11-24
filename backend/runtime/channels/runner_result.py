@@ -127,6 +127,10 @@ class ChannelRunContext:
     channel: str = ""
     #: 领取本次审批的决策已完成（人已批准）：重放不再重复挂起（否则会自锁成死循环）。
     approved: bool = False
+    #: 入站附件（图片/文件…）：``Attachment`` 对象或其 payload dict。通道在调用 runner
+    #: 前填入，Runtime 侧转成多模态/工作区路径上下文（t_fd917460）；重放路径同样携带，
+    #: 避免「带图写任务」批准后附件丢失。
+    attachments: list[Any] = field(default_factory=list)
 
     @property
     def write_authorized(self) -> bool:

@@ -363,3 +363,223 @@ def build_request_patch(
     patch.update(cleaned)
     report = {**thinking_report, "extra_params": sorted(cleaned)}
     return patch, report
+
+
+# ---------------------------------------------------------------------------
+# 视觉（多模态）能力声明（t_fd917460：企微入站图片）
+# ---------------------------------------------------------------------------
+#: 生效配置 ``body.provider.vision``（可选段）。三种形态：
+#:
+#: - ``enabled=false``（或缺省）→ 主模型不接受图片：附件落盘 + **如实回执**
+#:   「该模型不支持图片输入」，绝不静默丢弃；
+#: - ``enabled=true`` 且未绑定视觉 provider → **主模型原生多模态**：
+#:   ``content`` 构造 ``{"type":"image_url","image_url":{"url":"data:<mime>;base64,..."}}``；
+#: - ``enabled=true`` 且绑定视觉 provider（``provider`` 指向 ``body.providers`` 里的名字，
+#:   或直接内联 ``base_url``/``model``）→ **双 provider**：看图走视觉模型（runner 里
+#:   预解析成文字），对话仍走主模型。
+OPTION_VISION = "vision"
+
+#: ``body.providers``：具名 Provider 列表（双 provider 组合的绑定目标）。
+OPTION_PROVIDERS = "providers"
+MAX_PROVIDERS = 8
+
+#: 单个 provider 条目允许的键（不含明文密钥：``api_key_ref`` 只是引用名）。
+PROVIDER_ENTRY_FIELDS: tuple[str, ...] = (
+    "name", "label", "base_url", "model", "vendor", "api_key_ref",
+)
+
+#: ``vision`` 段允许的键（未知键 400，避免「配了但没生效」）。
+VISION_OPTION_FIELDS: tuple[str, ...] = (
+    "enabled", "max_images", "max_bytes", "provider", "base_url", "model", "api_key_ref",
+)
+
+VISION_MAX_IMAGES_RANGE: tuple[int, int] = (1, 10)
+VISION_MAX_BYTES_RANGE: tuple[int, int] = (1024, 20 * 1024 * 1024)
+VISION_MAX_IMAGES_DEFAULT = 4
+VISION_MAX_BYTES_DEFAULT = 10 * 1024 * 1024
+
+VISION_MODE_DISABLED = "disabled"
+VISION_MODE_NATIVE = "native"
+VISION_MODE_DELEGATED = "delegated"
+VISION_MODES: tuple[str, ...] = (VISION_MODE_DISABLED, VISION_MODE_NATIVE, VISION_MODE_DELEGATED)
+
+
+@dataclass(frozen=True, slots=True)
+class VisionSpec:
+    """视觉能力声明（``body.provider.vision`` 的归一结果）。"""
+
+    enabled: bool = False
+    max_images: int = VISION_MAX_IMAGES_DEFAULT
+    max_bytes: int = VISION_MAX_BYTES_DEFAULT
+    #: 绑定到 ``body.providers`` 里的视觉 provider 名称；空 = 主模型原生多模态
+    provider: str = ""
+    #: 内联视觉端点（与 ``provider`` 二选一；都空时走主模型）
+    base_url: str = ""
+    model: str = ""
+    api_key_ref: str = ""
+
+    @property
+    def mode(self) -> str:
+        if not self.enabled:
+            return VISION_MODE_DISABLED
+        return VISION_MODE_DELEGATED if self.provider or self.base_url else VISION_MODE_NATIVE
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "enabled": self.enabled,
+            "mode": self.mode,
+            "max_images": self.max_images,
+            "max_bytes": self.max_bytes,
+            "provider": self.provider,
+            "base_url": self.base_url,
+            "model": self.model,
+            "api_key_ref": self.api_key_ref,
+        }
+
+
+def _coerce_bool(value: Any, *, field: str) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().lower() in {"true", "false", "1", "0"}:
+        return value.strip().lower() in {"true", "1"}
+    raise ProviderSpecError(f"vision.{field} 必须是布尔值")
+
+
+def _coerce_int(value: Any, *, field: str, bounds: tuple[int, int]) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ProviderSpecError(f"vision.{field} 必须是整数")
+    low, high = bounds
+    if not low <= value <= high:
+        raise ProviderSpecError(f"vision.{field} 必须在 {low}~{high} 之间（当前 {value}）")
+    return value
+
+
+def parse_vision(value: dict[str, Any] | None) -> VisionSpec:
+    """校验 ``body.provider.vision`` → :class:`VisionSpec`（未知键/非法值即报错）。
+
+    配置错误必须在**发布期/加载期**暴露（400），不能等到用户发图才发现「配了没生效」。
+    """
+    if value is None:
+        return VisionSpec()
+    if not isinstance(value, dict):
+        raise ProviderSpecError("provider.vision 必须是对象")
+    unknown = set(value) - set(VISION_OPTION_FIELDS)
+    if unknown:
+        raise ProviderSpecError(f"provider.vision 含未知键: {sorted(unknown)}")
+    spec = VisionSpec(
+        enabled=_coerce_bool(value.get("enabled", False), field="enabled"),
+        max_images=_coerce_int(
+            value.get("max_images", VISION_MAX_IMAGES_DEFAULT),
+            field="max_images", bounds=VISION_MAX_IMAGES_RANGE,
+        ) if value.get("max_images") is not None else VISION_MAX_IMAGES_DEFAULT,
+        max_bytes=_coerce_int(
+            value.get("max_bytes", VISION_MAX_BYTES_DEFAULT),
+            field="max_bytes", bounds=VISION_MAX_BYTES_RANGE,
+        ) if value.get("max_bytes") is not None else VISION_MAX_BYTES_DEFAULT,
+        provider=str(value.get("provider") or ""),
+        base_url=str(value.get("base_url") or ""),
+        model=str(value.get("model") or ""),
+        api_key_ref=str(value.get("api_key_ref") or ""),
+    )
+    if spec.provider and spec.base_url:
+        raise ProviderSpecError("vision.provider 与 vision.base_url 只能二选一（绑定或内联）")
+    if spec.base_url and not spec.model:
+        raise ProviderSpecError("vision 内联端点必须同时给 model")
+    return spec
+
+
+def resolve_vision_route(
+    provider: dict[str, Any] | None,
+    providers: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """``body.provider`` + ``body.providers`` → 视觉路由（runner 直接消费）。
+
+    返回 ``{enabled, mode, max_images, max_bytes, name, base_url, model, api_key_ref}``：
+
+    - ``mode=disabled``：禁用（或配置非法时 fail-closed 成禁用，绝不假装能看图）；
+    - ``mode=native``：主模型原生多模态（``base_url``/``model`` 即主模型）；
+    - ``mode=delegated``：看图走绑定/内联的视觉 provider。
+    """
+    conf = provider if isinstance(provider, dict) else {}
+    try:
+        spec = parse_vision(conf.get(OPTION_VISION) if "vision" in conf else None)
+    except ProviderSpecError as exc:
+        return {
+            "enabled": False, "mode": VISION_MODE_DISABLED,
+            "max_images": VISION_MAX_IMAGES_DEFAULT,
+            "max_bytes": VISION_MAX_BYTES_DEFAULT,
+            "name": "", "base_url": "", "model": "", "api_key_ref": "",
+            "error": str(exc),
+        }
+    main_base = str(conf.get("base_url") or "")
+    main_model = str(conf.get("model") or "")
+    route: dict[str, Any] = {
+        "enabled": spec.enabled,
+        "mode": spec.mode,
+        "max_images": spec.max_images,
+        "max_bytes": spec.max_bytes,
+        "name": "",
+        "base_url": main_base,
+        "model": main_model,
+        "api_key_ref": str(conf.get("api_key_ref") or ""),
+    }
+    if spec.mode != VISION_MODE_DELEGATED:
+        return route
+    if spec.base_url:
+        route.update(name=f"inline:{spec.model}", base_url=spec.base_url, model=spec.model,
+                     api_key_ref=spec.api_key_ref
+                     or str(conf.get("api_key_ref") or ""))
+        return route
+    for entry in providers or []:
+        if not isinstance(entry, dict):
+            continue
+        if str(entry.get("name") or "") != spec.provider:
+            continue
+        route.update(
+            name=spec.provider,
+            base_url=str(entry.get("base_url") or ""),
+            model=str(entry.get("model") or ""),
+            api_key_ref=str(entry.get("api_key_ref") or ""),
+        )
+        return route
+    # 绑定了不存在的 provider：fail-closed（记错误，不静默退回主模型假装支持）。
+    route.update(
+        enabled=False, mode=VISION_MODE_DISABLED,
+        error=f"vision.provider {spec.provider!r} 未在 body.providers 中声明",
+    )
+    return route
+
+
+def vision_contract() -> dict[str, Any]:
+    """视觉能力契约（Console/UI 提示联动用；不含任何密钥明文）。"""
+    return {
+        "option": OPTION_VISION,
+        "fields": {
+            "enabled": {"type": "boolean", "default": False},
+            "max_images": {
+                "type": "integer",
+                "default": VISION_MAX_IMAGES_DEFAULT,
+                "minimum": VISION_MAX_IMAGES_RANGE[0],
+                "maximum": VISION_MAX_IMAGES_RANGE[1],
+            },
+            "max_bytes": {
+                "type": "integer",
+                "default": VISION_MAX_BYTES_DEFAULT,
+                "minimum": VISION_MAX_BYTES_RANGE[0],
+                "maximum": VISION_MAX_BYTES_RANGE[1],
+            },
+            "provider": {"type": "string", "description": "绑定 body.providers 里的视觉 provider"},
+            "base_url": {"type": "string", "description": "内联视觉端点（与 provider 二选一）"},
+            "model": {"type": "string"},
+            "api_key_ref": {"type": "string", "description": "SecretRef 名称，非明文"},
+        },
+        "modes": list(VISION_MODES),
+        "modes_explained": {
+            VISION_MODE_DISABLED: "不支持图片输入：附件落盘，回复如实说明未解析",
+            VISION_MODE_NATIVE: "主模型原生多模态：content 走 image_url + data:base64",
+            VISION_MODE_DELEGATED: "双 provider：看图走视觉模型，对话走主模型",
+        },
+        "providers_option": OPTION_PROVIDERS,
+        "provider_entry_fields": list(PROVIDER_ENTRY_FIELDS),
+        "max_providers": MAX_PROVIDERS,
+    }

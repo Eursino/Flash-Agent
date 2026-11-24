@@ -335,6 +335,10 @@ def extract_text(body: dict[str, Any]) -> str:
     - ``text.content`` / ``voice.content``（企微语音已转写）；
     - ``image`` → ``[图片]``；``file`` → ``[文件: name]``；
     - ``mixed.msg_item`` 逐项拼接（文本 + 图片占位）。
+
+    注意：这里的媒体占位符只是**协议层的纯文本**。真正的媒体处理见
+    :func:`extract_media_refs` + ``runtime.channels.media.MediaIngestor``（下载/解密/
+    落盘后由通道把**工作区路径**写进消息上下文，媒体不再被静默丢弃）。
     """
     msgtype = str(body.get("msgtype") or "")
     if msgtype == "text":
@@ -370,6 +374,58 @@ def extract_text(body: dict[str, Any]) -> str:
     if msgtype == "event":
         return ""
     return f"[{msgtype}]" if msgtype else ""
+
+
+#: 回调 ``msgtype`` 中属于「媒体」的类型（需要下载 + 解密 + 落盘）。
+MEDIA_MSG_TYPES = frozenset({"image", "file", "voice", "video"})
+#: 当前实现能完整处理的消息类型（其余类型必须**如实回执不支持**，不许静默丢弃）。
+SUPPORTED_MSG_TYPES = frozenset({"text", "voice", "image", "file", "mixed", "event"})
+
+
+def message_type(body: dict[str, Any]) -> str:
+    """回调体的消息类型（``msgtype``）；缺失/非法一律返回空串。"""
+    value = body.get("msgtype")
+    return str(value) if isinstance(value, str) else ""
+
+
+def _media_ref_from(
+    kind: str, info: Any, *, name: str = ""
+) -> dict[str, Any]:
+    """单个媒体段 → 下载所需字段（官方 SDK：``url`` + ``aeskey``，``file`` 另带 ``name``）。"""
+    data = info if isinstance(info, dict) else {}
+    display_name = name or str(data.get("name") or data.get("file_name") or "")
+    return {
+        "kind": kind,
+        "url": str(data.get("url") or ""),
+        "aeskey": str(data.get("aeskey") or data.get("aes_key") or ""),
+        "media_id": str(data.get("media_id") or ""),
+        "name": display_name,
+    }
+
+
+def extract_media_refs(body: dict[str, Any]) -> list[dict[str, Any]]:
+    """抽出消息体里**需要下载**的媒体引用（图片/文件/语音/视频 + ``mixed`` 逐项）。
+
+    返回纯字典（``kind/url/aeskey/media_id/name``），由通道侧转成
+    ``runtime.channels.media.MediaRef`` 并执行下载/解密/落盘 —— 协议层不碰网络、
+    不碰磁盘，只做字段解析（图片段的 ``image.url``/``image.aeskey`` 与文件段
+    ``file.url``/``file.aeskey``/``file.name`` 同源官方 SDK 示例）。
+    """
+    msgtype = message_type(body)
+    refs: list[dict[str, Any]] = []
+    if msgtype in {"image", "file", "voice", "video"}:
+        refs.append(_media_ref_from(msgtype, body.get(msgtype)))
+        return refs
+    if msgtype == "mixed":
+        info = body.get("mixed")
+        items = info.get("msg_item") if isinstance(info, dict) else None
+        for item in items or []:
+            if not isinstance(item, dict):
+                continue
+            item_type = str(item.get("msgtype") or "")
+            if item_type in MEDIA_MSG_TYPES:
+                refs.append(_media_ref_from(item_type, item.get(item_type)))
+    return refs
 
 
 def mentions_bot(body: dict[str, Any]) -> bool:
