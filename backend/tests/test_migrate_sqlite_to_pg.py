@@ -997,6 +997,19 @@ def _pg_scalar(target_url: str, sql: str, params: tuple[Any, ...] = ()) -> Any:
             return row[0] if row else None
 
 
+def _pg_columns(target_url: str, table: str) -> set[str]:
+    """目标库某表的列名集合（用于断言旧版元数据表已补列）。"""
+    import psycopg
+
+    with psycopg.connect(**_pg_kwargs(target_url)) as connection:
+        with connection.cursor() as cur:
+            cur.execute(
+                "SELECT column_name FROM information_schema.columns WHERE table_name = %s",
+                (table,),
+            )
+            return {str(row[0]) for row in cur.fetchall()}
+
+
 def _seed_mixed_case_pks(path: Path) -> None:
     """追加「大小写/标点」主键行：SQLite BINARY 序与 PG en_US.utf8 默认序不同。"""
     connection = sqlite3.connect(path)
@@ -1123,6 +1136,54 @@ def test_rollback_requires_yes_and_migration_metadata(
     assert forced["report"]["rollback_guards"]["forced"] is True
     assert forced["report"]["rollback"]["metadata_table_present"] is False
     assert set(_target_counts(target_url, table_names).values()) == {0}
+
+
+def test_legacy_metadata_table_self_heals_source_head(
+    tmp_path: Path, source_url: str, target_url: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """W4-1h R1 MINOR：旧版 ``_migrate_run``（无 ``source_head`` 列）不再抛裸 UndefinedColumn。
+
+    旧版工具建的表只有 ``table_name/rows/sha256/done_at``。对这样的目标库跑
+    ``--resume`` / ``--fresh`` / ``--rollback`` 时，工具必须自举 ``ADD COLUMN`` 或给出
+    可操作文案，而不是把驱动异常（UndefinedColumn）直接喷给运维。
+    """
+    meta = TOOL.MIGRATION_META_TABLE
+    assert _run_tool(
+        tmp_path, source_url, target_url, "--allow-empty-json", "--fresh"
+    )["exit_code"] == 0
+    assert "source_head" in _pg_columns(target_url, meta)
+
+    def _downgrade_metadata_table() -> None:
+        """把元数据表还原成旧版结构（数据保留，只删列）。"""
+        _pg_execute(target_url, f'ALTER TABLE "{meta}" DROP COLUMN source_head')
+        capsys.readouterr()
+
+    # ① --resume：自举补列 + 指纹一致 → 全部 skip，exit 0，stdout 明确说明补列
+    _downgrade_metadata_table()
+    resumed = _run_tool(tmp_path, source_url, target_url, "--allow-empty-json", "--resume")
+    captured = capsys.readouterr()
+    assert resumed["exit_code"] == 0, resumed
+    assert "已幂等补列" in captured.out
+    assert "UndefinedColumn" not in captured.out + captured.err
+    assert "source_head" in _pg_columns(target_url, meta)
+    assert resumed["report"]["copy"]["skipped_resumed"], resumed["report"]["copy"]
+    assert resumed["report"]["verify"]["ok"] is True
+
+    # ② --fresh：非空库优雅拒绝（文案是「非空/存在迁移元数据」，不是驱动异常）
+    _downgrade_metadata_table()
+    fresh = _run_tool(tmp_path, source_url, target_url, "--allow-empty-json", "--fresh")
+    captured = capsys.readouterr()
+    assert fresh["exit_code"] == 1, fresh
+    assert "UndefinedColumn" not in captured.out + captured.err
+    assert "source_head" not in fresh["report"]["error"]
+
+    # ③ --rollback --yes：自举补列后正常清空并删元数据表
+    _downgrade_metadata_table()
+    rollback = _run_tool(tmp_path, source_url, target_url, "--rollback", "--yes")
+    captured = capsys.readouterr()
+    assert rollback["exit_code"] == 0, rollback
+    assert "UndefinedColumn" not in captured.out + captured.err
+    assert rollback["report"]["rollback"]["metadata_table_present"] is False
 
 
 def test_rollback_clears_unplanned_fa_leftovers(

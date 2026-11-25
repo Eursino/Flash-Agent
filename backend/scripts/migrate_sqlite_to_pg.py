@@ -92,6 +92,9 @@ from shared.protocols.urls import redact_url, redact_urls  # noqa: E402
 #: 迁移元数据表（只属于本工具，不进产品 schema；设计 §7.3）。
 MIGRATION_META_TABLE = "_migrate_run"
 
+#: 元数据表里的「源库 alembic head」列（早期版本没有它，见 ``PgTarget.ensure_metadata_source_head_column``）。
+METADATA_SOURCE_HEAD_COLUMN = "source_head"
+
 #: 冻结的 v1.0→0014 SQLite 迁移链（W4-6 退役前 @ ab559ab 逐 revision 抓取，见 README）。
 #: 只被 ``--upgrade-source`` 使用；运行期（``deploy/entrypoint-console.sh``）仍是 PG-only。
 FROZEN_UPGRADE_DIR = ROOT / "scripts" / "sqlite_upgrade"
@@ -679,6 +682,9 @@ class PgTarget:
             self.server_version = str(version).strip()
         self.connection.commit()
         self._columns_cache: dict[str, list[TargetColumn]] = {}
+        # W4-1h R1 MINOR：旧版工具建的 ``_migrate_run`` 没有 ``source_head`` 列。
+        # 首次需要读/写元数据时自举补列（幂等）；成功后置位避免反复内省。
+        self._metadata_source_head_ready = False
 
     def close(self) -> None:
         try:
@@ -783,8 +789,66 @@ class PgTarget:
             row = cur.fetchone()
             return str(row[0]) if row else None
 
+    def metadata_columns(self) -> set[str]:
+        """``_migrate_run`` 现有列名（表不存在 → 空集合）。"""
+        with self.connection.cursor() as cur:
+            cur.execute(
+                "SELECT attname FROM pg_attribute"
+                " WHERE attrelid = to_regclass(%s) AND attnum > 0 AND NOT attisdropped",
+                (MIGRATION_META_TABLE,),
+            )
+            return {str(row[0]) for row in cur.fetchall()}
+
+    def ensure_metadata_source_head_column(self) -> bool:
+        """旧版 ``_migrate_run``（无 ``source_head`` 列）自举补列；返回是否补了。
+
+        W4-1h R1 MINOR：``_migrate_run`` 早期版本只有 ``table_name/rows/sha256/done_at``，
+        对这样的目标库执行 ``--resume`` / ``--verify-only`` / ``--rollback`` 时旧代码会抛裸
+        ``UndefinedColumn``（驱动异常直接冒到运维面前，且无法判断是数据问题还是工具版本问题）。
+        这里用 ``ADD COLUMN IF NOT EXISTS`` 幂等补齐（可空列，不改已有行），补不上（无 DDL
+        权限等）则收敛成可操作的 ``MigrationError`` —— 仍然 fail-closed，但不再泄漏驱动栈。
+        """
+        with self.connection.cursor() as cur:
+            cur.execute("SELECT to_regclass(%s)", (MIGRATION_META_TABLE,))
+            if cur.fetchone()[0] is None:
+                return False
+        if METADATA_SOURCE_HEAD_COLUMN in self.metadata_columns():
+            return False
+        try:
+            with self.connection.cursor() as cur:
+                cur.execute(
+                    f'ALTER TABLE "{MIGRATION_META_TABLE}"'
+                    f" ADD COLUMN IF NOT EXISTS {METADATA_SOURCE_HEAD_COLUMN} text"
+                )
+            self.connection.commit()
+        except Exception as exc:  # noqa: BLE001 - 收敛成可操作文案（fail-closed 不放宽）
+            with contextlib.suppress(Exception):
+                self.connection.rollback()
+            raise MigrationError(
+                f"目标库迁移元数据表 {MIGRATION_META_TABLE} 是旧版结构（缺 "
+                f"{METADATA_SOURCE_HEAD_COLUMN} 列），自动补列失败：{exc}。\n"
+                "处置：用目标库 schema owner 执行 "
+                f'ALTER TABLE "{MIGRATION_META_TABLE}" ADD COLUMN '
+                f"{METADATA_SOURCE_HEAD_COLUMN} text; 后重跑；"
+                "或先 --rollback --yes 重建元数据表。"
+            ) from exc
+        return True
+
+    def _metadata_ready(self) -> None:
+        """惰性保证元数据表有新结构（每条命令最多内省一次）。"""
+        if self._metadata_source_head_ready:
+            return
+        if self.ensure_metadata_source_head_column():
+            _print(
+                f"[info] 迁移元数据表 {MIGRATION_META_TABLE} 为旧版结构（无 "
+                f"{METADATA_SOURCE_HEAD_COLUMN} 列）→ 已幂等补列（仅建表结构，不改数据）"
+            )
+        self._metadata_source_head_ready = True
+
     def metadata_tables(self) -> dict[str, dict[str, Any]]:
         """``_migrate_run`` 内容（不存在时返回空字典）。"""
+        # 旧版表先自举补列：--resume/--verify-only/--rollback 读元数据不再裸 UndefinedColumn。
+        self._metadata_ready()
         with self.connection.cursor() as cur:
             cur.execute("SELECT to_regclass(%s)", (MIGRATION_META_TABLE,))
             if cur.fetchone()[0] is None:
@@ -867,12 +931,15 @@ class PgTarget:
                 " table_name text PRIMARY KEY,"
                 " rows bigint NOT NULL,"
                 " sha256 text NOT NULL,"
-                " source_head text,"
+                f" {METADATA_SOURCE_HEAD_COLUMN} text,"
                 " done_at timestamptz NOT NULL DEFAULT now())"
             )
         self.connection.commit()
+        # 表已存在但是旧版结构（CREATE ... IF NOT EXISTS 不会补列）→ 自举补列。
+        self._metadata_ready()
 
     def record_meta(self, table: str, rows: int, sha256: str, source_head: str | None) -> None:
+        self._metadata_ready()  # 旧版表兜底：migrate/verify 之外直接调用也不会裸 UndefinedColumn
         with self.connection.cursor() as cur:
             cur.execute(
                 f'INSERT INTO "{MIGRATION_META_TABLE}" (table_name, rows, sha256, source_head)'
