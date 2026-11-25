@@ -122,5 +122,9 @@ python scripts/migrate_sqlite_to_pg.py --source ... --target ... --rollback   # 
 
 1. 本卡只证明**工具正确性**（真机 PG16 + 隔离库）；生产同构规模计时、两次演练与回退 10 分钟 `/ready` 属 W4-2。
 2. 迁移窗口的「Console 只读冻结」由部署层（API 只读开关 / 停写）承担，工具只做 preflight 一致性与「读取行数≠preflight 计数」检测（会 fail-closed）。
-3. 源库必须已在 Alembic head（否则 preflight 直接失败并提示先跑 `migrate_and_bootstrap.py`）——不在本工具里自动升级源库，避免同时改两端 schema。
+3. 源库必须已在 Alembic head（否则 preflight 直接失败）。**v1.1 W4-6 R1 更新**：源库升级不再经
+   `migrate_and_bootstrap.py`（运行期入口已 PG-only fail-closed），改用
+   `python scripts/migrate_sqlite_to_pg.py --source <源库> --upgrade-source`——
+   沿冻结链 0001→0014 升级**源库副本**（原库只读、sha256 不变），再用 `--source` 指向副本迁移。
+   不在正式迁移里自动升级源库（避免同时改两端 schema）的边界不变。
 4. `--allow-empty-json` 的兜底映射需在 `--verify-only` 时带同一开关（报告会记录 preflight policy）；该约束已写进工具 docstring。

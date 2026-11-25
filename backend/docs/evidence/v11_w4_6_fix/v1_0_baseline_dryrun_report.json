@@ -1,0 +1,430 @@
+{
+  "tool": "migrate_sqlite_to_pg",
+  "version": "v1.1-w4-1",
+  "started_at": "2026-11-25T20:26:45Z",
+  "source_url": "sqlite:////opt/data/profiles/backend_dev/cache/scratch/drill_w46fix/sources/v1_0_baseline.upgraded.db",
+  "target_url": "postgresql+psycopg://192.168.112.55:5432/flashagent?…",
+  "mode": "dry-run",
+  "options": {
+    "resume": false,
+    "fresh": false,
+    "batch_size": 1000,
+    "allow_empty_json": false,
+    "no_schema": false,
+    "upgrade_source": false
+  },
+  "preflight": {
+    "checks": [
+      {
+        "check": "source_file_integrity",
+        "passed": true,
+        "detail": "ok"
+      },
+      {
+        "check": "source_fk_integrity",
+        "passed": true,
+        "detail": {
+          "violations": 0
+        }
+      },
+      {
+        "check": "source_json_valid",
+        "passed": true,
+        "detail": {
+          "empty_string_columns": {},
+          "invalid_columns": {},
+          "policy": "strict"
+        }
+      },
+      {
+        "check": "source_primary_keys",
+        "passed": true,
+        "detail": []
+      },
+      {
+        "check": "source_head_matches_code",
+        "passed": true,
+        "detail": {
+          "head": "0014_backup_metadata"
+        }
+      }
+    ],
+    "ok": true,
+    "schema_gaps": []
+  },
+  "copy": {},
+  "sequences": [],
+  "verify": {},
+  "upgrade_source": {},
+  "ok": true,
+  "code_head": "0014_backup_metadata",
+  "source": {
+    "path": "/opt/data/profiles/backend_dev/cache/scratch/drill_w46fix/sources/v1_0_baseline.upgraded.db",
+    "size_bytes": 593920,
+    "integrity": "ok",
+    "alembic_head": "0014_backup_metadata",
+    "tables": 36,
+    "rows": 14,
+    "per_table_rows": {
+      "fa_backups": 0,
+      "fa_control_messages": 0,
+      "fa_device_credentials": 0,
+      "fa_nodes": 1,
+      "fa_roles": 1,
+      "fa_runtime_groups": 0,
+      "fa_secrets": 0,
+      "fa_users": 1,
+      "fa_audit_events": 2,
+      "fa_config_templates": 1,
+      "fa_confirmations": 0,
+      "fa_enrollment_tokens": 0,
+      "fa_mcp_servers": 0,
+      "fa_profiles": 1,
+      "fa_provider_presets": 0,
+      "fa_secret_bindings": 0,
+      "fa_skills": 0,
+      "fa_user_roles": 1,
+      "fa_user_sessions": 0,
+      "fa_config_versions": 1,
+      "fa_profile_artifacts": 1,
+      "fa_skill_versions": 0,
+      "fa_config_skill_snapshots": 0,
+      "fa_runtimes": 1,
+      "fa_skill_bindings": 0,
+      "fa_skill_dependencies": 0,
+      "fa_skill_files": 0,
+      "fa_canary_releases": 0,
+      "fa_channels": 0,
+      "fa_config_assignments": 1,
+      "fa_metric_samples": 2,
+      "fa_operations": 0,
+      "fa_runtime_group_members": 0,
+      "fa_runtime_tags": 0,
+      "fa_test_runs": 0,
+      "fa_operation_events": 0
+    },
+    "json_columns": {
+      "fa_control_messages.response_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_nodes.capabilities_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_roles.permissions_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_audit_events.detail_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_config_templates.body_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_mcp_servers.settings_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_provider_presets.options_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_skills.labels_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_config_versions.applied_config_json": {
+        "empty_string": 0,
+        "null": 1,
+        "invalid_json": 0
+      },
+      "fa_config_versions.body_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_runtimes.applied_config_json": {
+        "empty_string": 0,
+        "null": 1,
+        "invalid_json": 0
+      },
+      "fa_runtimes.capabilities_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_runtimes.health_components_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_canary_releases.batches_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_canary_releases.members_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_canary_releases.results_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_channels.settings_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_operations.request_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_operations.result_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_test_runs.metrics_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_test_runs.request_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_test_runs.result_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      }
+    },
+    "blob_columns": {
+      "fa_secrets.encrypted_value": {
+        "non_null_rows": 0,
+        "bytes": 0
+      },
+      "fa_secrets.nonce": {
+        "non_null_rows": 0,
+        "bytes": 0
+      }
+    }
+  },
+  "plan": {
+    "copy_order": [
+      "fa_backups",
+      "fa_control_messages",
+      "fa_device_credentials",
+      "fa_nodes",
+      "fa_roles",
+      "fa_runtime_groups",
+      "fa_secrets",
+      "fa_users",
+      "fa_audit_events",
+      "fa_config_templates",
+      "fa_confirmations",
+      "fa_enrollment_tokens",
+      "fa_mcp_servers",
+      "fa_profiles",
+      "fa_provider_presets",
+      "fa_secret_bindings",
+      "fa_skills",
+      "fa_user_roles",
+      "fa_user_sessions",
+      "fa_config_versions",
+      "fa_profile_artifacts",
+      "fa_skill_versions",
+      "fa_config_skill_snapshots",
+      "fa_runtimes",
+      "fa_skill_bindings",
+      "fa_skill_dependencies",
+      "fa_skill_files",
+      "fa_canary_releases",
+      "fa_channels",
+      "fa_config_assignments",
+      "fa_metric_samples",
+      "fa_operations",
+      "fa_runtime_group_members",
+      "fa_runtime_tags",
+      "fa_test_runs",
+      "fa_operation_events"
+    ]
+  },
+  "target": {
+    "database": "flashagent",
+    "schema": "t_drill_v1_0_baseline_ec8761f4",
+    "server_version": "PostgreSQL 16.16 (Debian 16.16-1.pgdg12+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit",
+    "alembic_head": null,
+    "table_count": 0,
+    "empty": true
+  },
+  "dry_run": {
+    "would_copy": [
+      {
+        "table": "fa_backups",
+        "rows": 0
+      },
+      {
+        "table": "fa_control_messages",
+        "rows": 0
+      },
+      {
+        "table": "fa_device_credentials",
+        "rows": 0
+      },
+      {
+        "table": "fa_nodes",
+        "rows": 1
+      },
+      {
+        "table": "fa_roles",
+        "rows": 1
+      },
+      {
+        "table": "fa_runtime_groups",
+        "rows": 0
+      },
+      {
+        "table": "fa_secrets",
+        "rows": 0
+      },
+      {
+        "table": "fa_users",
+        "rows": 1
+      },
+      {
+        "table": "fa_audit_events",
+        "rows": 2
+      },
+      {
+        "table": "fa_config_templates",
+        "rows": 1
+      },
+      {
+        "table": "fa_confirmations",
+        "rows": 0
+      },
+      {
+        "table": "fa_enrollment_tokens",
+        "rows": 0
+      },
+      {
+        "table": "fa_mcp_servers",
+        "rows": 0
+      },
+      {
+        "table": "fa_profiles",
+        "rows": 1
+      },
+      {
+        "table": "fa_provider_presets",
+        "rows": 0
+      },
+      {
+        "table": "fa_secret_bindings",
+        "rows": 0
+      },
+      {
+        "table": "fa_skills",
+        "rows": 0
+      },
+      {
+        "table": "fa_user_roles",
+        "rows": 1
+      },
+      {
+        "table": "fa_user_sessions",
+        "rows": 0
+      },
+      {
+        "table": "fa_config_versions",
+        "rows": 1
+      },
+      {
+        "table": "fa_profile_artifacts",
+        "rows": 1
+      },
+      {
+        "table": "fa_skill_versions",
+        "rows": 0
+      },
+      {
+        "table": "fa_config_skill_snapshots",
+        "rows": 0
+      },
+      {
+        "table": "fa_runtimes",
+        "rows": 1
+      },
+      {
+        "table": "fa_skill_bindings",
+        "rows": 0
+      },
+      {
+        "table": "fa_skill_dependencies",
+        "rows": 0
+      },
+      {
+        "table": "fa_skill_files",
+        "rows": 0
+      },
+      {
+        "table": "fa_canary_releases",
+        "rows": 0
+      },
+      {
+        "table": "fa_channels",
+        "rows": 0
+      },
+      {
+        "table": "fa_config_assignments",
+        "rows": 1
+      },
+      {
+        "table": "fa_metric_samples",
+        "rows": 2
+      },
+      {
+        "table": "fa_operations",
+        "rows": 0
+      },
+      {
+        "table": "fa_runtime_group_members",
+        "rows": 0
+      },
+      {
+        "table": "fa_runtime_tags",
+        "rows": 0
+      },
+      {
+        "table": "fa_test_runs",
+        "rows": 0
+      },
+      {
+        "table": "fa_operation_events",
+        "rows": 0
+      }
+    ],
+    "would_apply_schema": true,
+    "target_non_empty": false
+  },
+  "finished_at": "2026-11-25T20:26:45Z",
+  "duration_s": 0.523,
+  "exit_code": 0
+}
