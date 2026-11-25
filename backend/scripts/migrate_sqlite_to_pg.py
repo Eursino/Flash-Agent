@@ -1,0 +1,1820 @@
+"""SQLite → PostgreSQL 存量数据迁移工具（v1.1 W4-1；设计 §7）。
+
+用途
+----
+把 v1.0 的 SQLite 生产库（``FA_DATABASE_URL=sqlite:////data/flash_agent_console.db``）
+**一次性**导入 v1.1 的 PostgreSQL 库（唯一发布目标）。工具只搬运数据，不改变产品
+schema：PG 侧的表结构由 Alembic（``console/migrations``）建立。
+
+阶段（与设计 §7.1 一一对应）
+----------------------------
+0) ``preflight``：以 ``mode=ro&immutable=1`` **只读**打开源库 → ``integrity_check`` /
+   ``foreign_key_check`` / 逐表行数 / JSON 空串与非法值计数 / BLOB 字节数 / alembic head；
+   同时判定目标库状态（空库 → 跑 Alembic 建表；已有表 → 判定 schema 是否匹配）。
+1) ``schema``   ：目标库为 0 张 ``fa_`` 表时执行 ``alembic upgrade head``（``--no-schema`` 关闭）。
+2) ``copy``     ：按**外键拓扑顺序**逐表搬运；**单表一个事务**（表内批量 INSERT，失败整表回滚），
+   行数与指纹（``_migrate_run`` 元数据表）与数据在**同一事务**提交 → ``--resume`` 精确跳过已完成表。
+3) ``sequences``：``setval(pg_get_serial_sequence(...))`` 对齐 IDENTITY（``fa_metric_samples.id``）。
+4) ``verify``   ：7 项校验（见 :data:`VERIFY_CHECKS`），任一不过 → 退出码 1。
+
+安全与保真
+----------
+- **Secret 密文原样搬家**：``fa_secrets.encrypted_value`` / ``nonce`` 以 ``bytea`` 直传
+  （不经 base64、不解密）；本工具**不读取主密钥**，也不 import 任何加解密模块 ——
+  迁移机上不需要主密钥。校验只比密文 sha256。
+- 审计/配置版本 ``body_json``/``detail_json`` 走 ``jsonb``：JSON **语义逐字保留**
+  （``jsonb`` 会规范化空白/键序，指纹因此按「按主键排序的规范化 JSON」计算，两侧等价）。
+- 目标 URL 中的口令**永不打印**：所有回显走 ``shared.protocols.urls.redact_url(s)``。
+
+用法
+----
+    # 演练：只看源库指纹与目标库状态，不写任何东西
+    python scripts/migrate_sqlite_to_pg.py \
+        --source sqlite:////data/flash_agent_console.db \
+        --target "postgresql+psycopg://user:pass@host:5432/flashagent?sslmode=require" \
+        --dry-run --report /tmp/migrate_dryrun.json
+
+    # 正式迁移（可在任意时刻 Ctrl-C：已完成表带元数据提交，重跑自动续传）
+    python scripts/migrate_sqlite_to_pg.py --source ... --target ... --resume
+
+    # 迁移后独立复核 / 回退（清空目标库数据，保留 schema）
+    python scripts/migrate_sqlite_to_pg.py --source ... --target ... --verify-only
+    python scripts/migrate_sqlite_to_pg.py --source ... --target ... --rollback
+
+退出码：``0`` 全部通过；``1`` 校验失败或迁移出错；``2`` 参数/环境错误；
+``3`` 故障注入（``--fail-after``）模拟的中断，用于 ``--resume`` 幂等演练。
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import datetime as _dt
+import functools
+import hashlib
+import json
+import re
+import sqlite3
+import sys
+import time
+import urllib.parse
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Iterator, Sequence
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from sqlalchemy.engine import make_url  # noqa: E402
+
+from shared.protocols.urls import redact_url, redact_urls  # noqa: E402
+
+#: 迁移元数据表（只属于本工具，不进产品 schema；设计 §7.3）。
+MIGRATION_META_TABLE = "_migrate_run"
+
+#: 不搬运的表：SQLite 内部表 + Alembic 版本表（由目标库自己的 Alembic 维护）+ 本工具元数据。
+SKIP_TABLES = frozenset({"alembic_version", "sqlite_sequence", MIGRATION_META_TABLE})
+
+#: 7 项校验（顺序即报告顺序，缺一不可；设计 §7.2）。
+VERIFY_CHECKS: tuple[str, ...] = (
+    "row_counts",            # 1) 逐表行数逐一相等
+    "content_fingerprint",   # 2) 每表内容指纹 sha256 + 抽样逐字段比对
+    "pk_set_hash",           # 3) 主键集合哈希一致
+    "secret_ciphertext",     # 4) Secret 密文/随机数逐行无损（只比 sha256）
+    "alembic_head",          # 5) 源/目标 Alembic head 一致且等于代码 head
+    "foreign_keys",          # 6) 两端外键无孤儿
+    "business_invariants",   # 7) 业务不变量 + metric_samples 序列
+)
+
+#: 设计 §5.4：允许空串兜底成数组的 JSON 列（静态兜底；运行期以 ORM ``server_default='[]'``
+#: 为准，见 :func:`array_json_columns`）；其余空串按对象 ``{}`` 兜底。
+ARRAY_JSON_COLUMNS = frozenset(
+    {
+        ("fa_roles", "permissions_json"),
+        ("fa_nodes", "capabilities_json"),
+        ("fa_runtimes", "capabilities_json"),
+        ("fa_runtime_groups", "members_json"),
+        ("fa_canary_releases", "batches_json"),
+        ("fa_skills", "labels_json"),
+    }
+)
+
+
+@functools.lru_cache(maxsize=1)
+def array_json_columns() -> frozenset[tuple[str, str]]:
+    """数组型 JSON 列（``server_default='[]'``）：空串兜底成 ``[]`` 而不是 ``{}``。
+
+    静态集合是兜底；能用 ORM 元数据时以元数据为准（新增数组列不必改这里）。
+    """
+    found = set(ARRAY_JSON_COLUMNS)
+    try:
+        from console.db.json import JSONText
+        from console.db.models import Base
+    except Exception:  # noqa: BLE001 - 纯脚本场景（无 ORM）时退回静态集合
+        return frozenset(found)
+    for table in Base.metadata.tables.values():
+        for column in table.columns:
+            if not isinstance(column.type, JSONText):
+                continue
+            default = column.server_default
+            text = str(getattr(default, "arg", default)) if default is not None else ""
+            if "[]" in text:
+                found.add((table.name, column.name))
+    return frozenset(found)
+
+
+#: 指纹里需要「只比 sha256、绝不出明文」的表。
+SECRET_TABLES = frozenset({"fa_secrets"})
+
+_ISO = "%Y-%m-%dT%H:%M:%SZ"
+
+
+class MigrationError(RuntimeError):
+    """可预期的迁移失败（带中文可读文案；调用方转成退出码 1）。"""
+
+
+class UsageError(RuntimeError):
+    """参数 / 环境错误（退出码 2）。"""
+
+
+class SimulatedCrash(RuntimeError):
+    """故障注入（``--fail-after``）：模拟迁移中途进程被杀。"""
+
+
+# ---------------------------------------------------------------------------
+# 小工具
+# ---------------------------------------------------------------------------
+
+
+def utc_now() -> str:
+    return _dt.datetime.now(_dt.timezone.utc).strftime(_ISO)
+
+
+def sha256_hex(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def canonical_json(value: Any) -> str:
+    """规范化 JSON 文本（键排序、紧凑分隔符、不转义中文）——两侧指纹的唯一口径。"""
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def _cell_bytes(value: Any, *, is_json: bool) -> bytes:
+    """行内单列值的规范化字节（长度前缀由 :func:`hash_row` 加，保证拼接无歧义）。"""
+    if value is None:
+        return b"N"
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        raw = bytes(value)
+        return b"B" + len(raw).to_bytes(8, "big") + raw
+    if is_json:
+        obj: Any = value
+        if isinstance(obj, str):
+            try:
+                obj = json.loads(obj)
+            except json.JSONDecodeError:
+                return b"J!" + obj.encode("utf-8")
+        return b"J" + canonical_json(obj).encode("utf-8")
+    if isinstance(value, bool):
+        return b"b1" if value else b"b0"
+    if isinstance(value, float):
+        # SQLite REAL / PG double precision 都是 IEEE-754 双精度；repr 是最短无损表示。
+        return b"F" + repr(value).encode("ascii")
+    if isinstance(value, int):
+        return b"I" + str(value).encode("ascii")
+    return b"S" + str(value).encode("utf-8")
+
+
+def hash_row(cells: Sequence[tuple[Any, bool]]) -> bytes:
+    """一行（列序固定）的规范化哈希输入。"""
+    hasher = hashlib.sha256()
+    for value, is_json in cells:
+        payload = _cell_bytes(value, is_json=is_json)
+        hasher.update(len(payload).to_bytes(8, "big"))
+        hasher.update(payload)
+    return hasher.digest()
+
+
+class RowHasher:
+    """逐行规范化指纹（copy 与 verify 共用同一口径）。
+
+    ``allow_empty_json`` 打开时，源侧空串 JSON 按设计 §5.4 的兜底值参与指纹
+    （``fa_roles.permissions_json`` 的 ``''`` 与目标侧的 ``'[]'`` 因此**等价**），
+    这样「迁移时兜底映射」不会被 verify 误判成内容漂移；映射行数记在 preflight 报告里。
+    """
+
+    def __init__(
+        self,
+        table: str,
+        columns: Sequence[str],
+        json_columns: frozenset[str],
+        *,
+        allow_empty_json: bool,
+    ) -> None:
+        self.table = table
+        self.columns = tuple(columns)
+        self.json_columns = json_columns
+        self.allow_empty_json = allow_empty_json
+
+    def cell(self, column: str, value: Any) -> bytes:
+        is_json = column in self.json_columns
+        if is_json and self.allow_empty_json and isinstance(value, str) and value == "":
+            value = "[]" if (self.table, column) in array_json_columns() else "{}"
+        return _cell_bytes(value, is_json=is_json)
+
+    def digest(self, row: Sequence[Any]) -> bytes:
+        hasher = hashlib.sha256()
+        for column, value in zip(self.columns, row):
+            payload = self.cell(column, value)
+            hasher.update(len(payload).to_bytes(8, "big"))
+            hasher.update(payload)
+        return hasher.digest()
+
+    def differ(self, left: Sequence[Any], right: Sequence[Any]) -> list[str]:
+        """返回内容不同的列名（只报列名，不回显值）。"""
+        return [
+            column
+            for column, left_value, right_value in zip(self.columns, left, right)
+            if self.cell(column, left_value) != self.cell(column, right_value)
+        ]
+
+
+
+_SQLITE_URL_RE = re.compile(r"^sqlite(?:\+(?:pysqlite|apsw))?://", re.IGNORECASE)
+
+
+def sqlite_path_from_url(url: str) -> Path:
+    """``sqlite:///rel.db`` / ``sqlite:////abs.db`` → 文件路径（不做任何写入）。"""
+    if not _SQLITE_URL_RE.match(url.strip()):
+        raise UsageError("--source 必须是 sqlite:/// 形式的 URL（源库为 v1.0 SQLite 历史库）")
+    parsed = make_url(url)
+    database = parsed.database or ""
+    if not database or database == ":memory:":
+        raise UsageError("--source 指向内存库或空路径：迁移工具只接受落盘的 SQLite 文件")
+    path = Path(database).expanduser()
+    if not path.is_absolute():
+        path = (Path.cwd() / path).resolve()
+    if not path.is_file():
+        raise UsageError(f"--source 文件不存在：{path}")
+    return path
+
+
+def validate_target_url(url: str) -> Any:
+    raw = (url or "").strip()
+    if not raw:
+        raise UsageError("--target 不能为空（需 postgresql+psycopg://... URL）")
+    try:
+        parsed = make_url(raw)
+    except Exception as exc:  # noqa: BLE001 - 畸形 URL 一律 fail-closed，且不回显内容
+        raise UsageError("--target 无法解析为合法数据库 URL（内容不回显）") from exc
+    if parsed.get_backend_name().lower() != "postgresql":
+        raise UsageError(
+            f"--target 的方言 {parsed.get_backend_name()!r} 不受支持："
+            "v1.1 唯一目标库是 PostgreSQL（postgresql+psycopg://...）"
+        )
+    if parsed.drivername != "postgresql+psycopg":
+        raise UsageError(
+            f"--target 驱动 {parsed.drivername!r} 不受支持：请使用 postgresql+psycopg://"
+            "（psycopg 3，与 console/db/dialect/postgres.py 一致）"
+        )
+    return parsed
+
+
+def pg_connect_kwargs(parsed: Any) -> dict[str, Any]:
+    """SQLAlchemy URL → ``psycopg.connect`` 关键字（只透传已知 libpq 参数，不回显口令）。"""
+    query = {str(key): str(value) for key, value in parsed.query.items()}
+    kwargs: dict[str, Any] = {
+        "host": parsed.host or "localhost",
+        "port": int(parsed.port or 5432),
+        "user": parsed.username,
+        "password": parsed.password,
+        "dbname": parsed.database or "flashagent",
+        "connect_timeout": int(query.pop("connect_timeout", 10)),
+        "application_name": "fa-migrate-sqlite-to-pg",
+    }
+    for key in ("sslmode", "options", "target_session_attrs", "channel_binding"):
+        if key in query:
+            kwargs[key] = query.pop(key)
+    return kwargs
+
+
+def code_alembic_head() -> str:
+    """代码侧（``console/migrations``）的 head —— 目标库必须停在这里。"""
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    config = Config(str(ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(ROOT / "console" / "migrations"))
+    head = ScriptDirectory.from_config(config).get_current_head()
+    if not head:
+        raise MigrationError("无法解析 Alembic head（console/migrations 不可读）")
+    return head
+
+
+def model_json_columns() -> frozenset[tuple[str, str]]:
+    """ORM 里声明为 ``JSONText`` 的列（= v1.0 的 TEXT+json_valid → v1.1 的 jsonb）。
+
+    用模型元数据而不是目标库内省，``--dry-run``（目标库还没建表）也能给出 JSON 列清单。
+    """
+    from console.db.json import JSONText
+    from console.db.models import Base
+
+    columns: set[tuple[str, str]] = set()
+    for table in Base.metadata.tables.values():
+        for column in table.columns:
+            if isinstance(column.type, JSONText):
+                columns.add((table.name, column.name))
+    return frozenset(columns)
+
+
+# ---------------------------------------------------------------------------
+# 源库（SQLite，只读）
+# ---------------------------------------------------------------------------
+
+
+class SqliteSource:
+    """只读 SQLite 源（``mode=ro&immutable=1``：不加锁、不写 WAL、不改 mtime）。"""
+
+    def __init__(self, url: str) -> None:
+        self.url = url
+        self.path = sqlite_path_from_url(url)
+        quoted = urllib.parse.quote(str(self.path))
+        self._connection = sqlite3.connect(
+            f"file:{quoted}?mode=ro&immutable=1", uri=True, isolation_level=None
+        )
+        self._connection.text_factory = str
+
+    def close(self) -> None:
+        self._connection.close()
+
+    def __enter__(self) -> SqliteSource:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
+    # -- 结构与体检 ------------------------------------------------------
+    def query(self, sql: str, params: Sequence[Any] = ()) -> list[tuple]:
+        """只读查询（参数化；调用方只传本工具内部常量 SQL）。"""
+        return list(self._connection.execute(sql, tuple(params)).fetchall())
+
+    def table_names(self) -> list[str]:
+        rows = self.query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
+        return [row[0] for row in rows if row[0] not in SKIP_TABLES]
+
+    def columns_of(self, table: str) -> tuple[str, ...]:
+        rows = self.query(f'PRAGMA table_info("{table}")')
+        return tuple(row[1] for row in rows)
+
+    def primary_key_of(self, table: str) -> tuple[str, ...]:
+        rows = self.query(f'PRAGMA table_info("{table}")')
+        ordered = sorted((row for row in rows if row[5]), key=lambda row: row[5])
+        return tuple(row[1] for row in ordered)
+
+    def foreign_keys(self) -> list[tuple[str, str, str, str]]:
+        """``(child, parent, child_column, parent_column)``，仅表间外键。"""
+        edges: list[tuple[str, str, str, str]] = []
+        for table in self.table_names():
+            for row in self.query(f'PRAGMA foreign_key_list("{table}")'):
+                parent = row[2]
+                if parent == table:
+                    continue
+                edges.append((table, parent, row[3], row[4]))
+        return edges
+
+    def integrity_check(self) -> list[str]:
+        return [row[0] for row in self.query("PRAGMA integrity_check")]
+
+    def foreign_key_check(self) -> list[tuple[Any, ...]]:
+        return [tuple(row) for row in self.query("PRAGMA foreign_key_check")]
+
+    def user_version(self) -> int:
+        rows = self.query("PRAGMA user_version")
+        return int(rows[0][0]) if rows else 0
+
+    def alembic_head(self) -> str | None:
+        try:
+            rows = self.query("SELECT version_num FROM alembic_version")
+        except sqlite3.Error:
+            return None
+        return str(rows[0][0]) if rows else None
+
+    def count_rows(self, table: str) -> int:
+        return int(self.query(f'SELECT COUNT(*) FROM "{table}"')[0][0])
+
+    # -- 数据 -----------------------------------------------------------
+    def iter_rows(self, table: str, columns: Sequence[str], pk: Sequence[str]) -> Iterator[tuple]:
+        column_sql = ", ".join(f'"{column}"' for column in columns)
+        order_sql = ", ".join(f'"{column}"' for column in pk)
+        cursor = self._connection.execute(f'SELECT {column_sql} FROM "{table}" ORDER BY {order_sql}')
+        for row in cursor:
+            yield tuple(row)
+
+    def fetch_by_pk(
+        self, table: str, columns: Sequence[str], pk: Sequence[str], key: Sequence[Any]
+    ) -> list[tuple]:
+        column_sql = ", ".join(f'"{column}"' for column in columns)
+        where_sql = " AND ".join(f'"{column}" = ?' for column in pk)
+        rows = self._connection.execute(
+            f'SELECT {column_sql} FROM "{table}" WHERE {where_sql}', tuple(key)
+        ).fetchall()
+        return [tuple(row) for row in rows]
+
+    def pk_hashes(self, table: str, pk: Sequence[str]) -> str:
+        """主键集合哈希（按主键升序遍历，逐行规范化后串联再 sha256）。"""
+        hasher = hashlib.sha256()
+        for row in self.iter_rows(table, pk, pk):
+            hasher.update(hash_row([(value, False) for value in row]))
+        return hasher.hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# 目标库（PostgreSQL）
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class TargetColumn:
+    name: str
+    data_type: str
+    udt_name: str
+    nullable: bool
+    is_identity: bool
+    identity_generation: str | None
+    column_default: str | None
+
+
+class PgTarget:
+    """PostgreSQL 目标库。所有写入都显式事务化（单表一事务）。"""
+
+    def __init__(self, url: str) -> None:
+        self.url = url
+        self.parsed = validate_target_url(url)
+        import psycopg
+
+        self.connection = psycopg.connect(**pg_connect_kwargs(self.parsed))
+        with self.connection.cursor() as cur:
+            cur.execute("SELECT current_schema(), version()")
+            schema, version = cur.fetchone()
+            self.schema = schema
+            self.server_version = str(version).strip()
+        self.connection.commit()
+
+    def close(self) -> None:
+        try:
+            self.connection.close()
+        except Exception:  # noqa: BLE001 - 关闭失败不影响结论
+            pass
+
+    def __enter__(self) -> PgTarget:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
+    # -- 内省 -----------------------------------------------------------
+    def tables(self) -> list[str]:
+        with self.connection.cursor() as cur:
+            cur.execute(
+                "SELECT table_name FROM information_schema.tables"
+                " WHERE table_schema = %s AND table_type = 'BASE TABLE' ORDER BY table_name",
+                (self.schema,),
+            )
+            return [row[0] for row in cur.fetchall()]
+
+    def columns_of(self, table: str) -> list[TargetColumn]:
+        with self.connection.cursor() as cur:
+            cur.execute(
+                "SELECT column_name, data_type, udt_name, is_nullable, is_identity,"
+                " identity_generation, column_default FROM information_schema.columns"
+                " WHERE table_schema = %s AND table_name = %s ORDER BY ordinal_position",
+                (self.schema, table),
+            )
+            return [
+                TargetColumn(
+                    name=row[0],
+                    data_type=row[1],
+                    udt_name=row[2],
+                    nullable=row[3] == "YES",
+                    is_identity=row[4] == "YES",
+                    identity_generation=row[5],
+                    column_default=row[6],
+                )
+                for row in cur.fetchall()
+            ]
+
+    def primary_key(self, table: str) -> tuple[str, ...]:
+        with self.connection.cursor() as cur:
+            cur.execute(
+                "SELECT a.attname FROM pg_index i"
+                " JOIN pg_class c ON c.oid = i.indrelid"
+                " JOIN pg_namespace n ON n.oid = c.relnamespace"
+                " JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(i.indkey)"
+                " WHERE i.indisprimary AND c.relname = %s AND n.nspname = %s"
+                " ORDER BY array_position(i.indkey, a.attnum)",
+                (table, self.schema),
+            )
+            return tuple(row[0] for row in cur.fetchall())
+
+    def foreign_keys(self) -> list[dict[str, Any]]:
+        """目标库单/复合外键（列按约束内顺序）。"""
+        sql = (
+            "SELECT con.conname, child.relname, parent.relname,"
+            " array_agg(a.attname ORDER BY ord.ord), array_agg(pa.attname ORDER BY ord.ord)"
+            " FROM pg_constraint con"
+            " JOIN pg_class child ON child.oid = con.conrelid"
+            " JOIN pg_class parent ON parent.oid = con.confrelid"
+            " JOIN pg_namespace n ON n.oid = child.relnamespace"
+            " CROSS JOIN LATERAL generate_subscripts(con.conkey, 1) AS ord(ord)"
+            " JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = con.conkey[ord.ord]"
+            " JOIN pg_attribute pa ON pa.attrelid = con.confrelid"
+            "   AND pa.attnum = con.confkey[ord.ord]"
+            " WHERE con.contype = 'f' AND n.nspname = %s"
+            " GROUP BY con.conname, child.relname, parent.relname"
+            " ORDER BY child.relname, con.conname"
+        )
+        with self.connection.cursor() as cur:
+            cur.execute(sql, (self.schema,))
+            return [
+                {
+                    "name": row[0],
+                    "child": row[1],
+                    "parent": row[2],
+                    "child_columns": list(row[3]),
+                    "parent_columns": list(row[4]),
+                }
+                for row in cur.fetchall()
+            ]
+
+    def count_rows(self, table: str) -> int:
+        return int(self.scalar(f'SELECT COUNT(*) FROM "{table}"') or 0)
+
+    def alembic_head(self) -> str | None:
+        with self.connection.cursor() as cur:
+            cur.execute("SELECT to_regclass('alembic_version')")
+            if cur.fetchone()[0] is None:
+                return None
+            cur.execute("SELECT version_num FROM alembic_version")
+            row = cur.fetchone()
+            return str(row[0]) if row else None
+
+    def metadata_tables(self) -> dict[str, dict[str, Any]]:
+        """``_migrate_run`` 内容（不存在时返回空字典）。"""
+        with self.connection.cursor() as cur:
+            cur.execute("SELECT to_regclass(%s)", (MIGRATION_META_TABLE,))
+            if cur.fetchone()[0] is None:
+                return {}
+            cur.execute(
+                f'SELECT table_name, rows, sha256, done_at FROM "{MIGRATION_META_TABLE}"'
+                " ORDER BY table_name"
+            )
+            return {
+                row[0]: {"rows": int(row[1]), "sha256": row[2], "done_at": str(row[3])}
+                for row in cur.fetchall()
+            }
+
+    def scalar(self, sql: str, params: Sequence[Any] = ()) -> Any:
+        with self.connection.cursor() as cur:
+            cur.execute(sql, tuple(params) or None)
+            row = cur.fetchone()
+            return row[0] if row else None
+
+    def rows(self, sql: str, params: Sequence[Any] = ()) -> list[tuple]:
+        with self.connection.cursor() as cur:
+            cur.execute(sql, tuple(params) or None)
+            return [tuple(row) for row in cur.fetchall()]
+
+    # -- 写操作 ---------------------------------------------------------
+    def ensure_schema(self, head: str) -> None:
+        """在目标库执行 ``alembic upgrade head``（与 ``scripts/migrate_and_bootstrap.py`` 同口径）。
+
+        与生产入口一致地走 ``-x db_url``（env.py 里优先级最高，``FA_DATABASE_URL`` 不会
+        覆盖它）；URL 里的 ``%`` 必须写成 ``%%``，否则 configparser 插值会吃掉
+        ``options=-csearch_path%3D...`` 这类 libpq 参数（隔离 schema 场景必踩）。
+        """
+        import argparse as _argparse
+
+        from alembic import command
+        from alembic.config import Config
+
+        config = Config(
+            str(ROOT / "alembic.ini"),
+            cmd_opts=_argparse.Namespace(x=[f"db_url={self.url}"]),
+        )
+        config.set_main_option("script_location", str(ROOT / "console" / "migrations"))
+        config.set_main_option("sqlalchemy.url", self.url.replace("%", "%%"))
+        command.upgrade(config, head)
+
+    def ensure_metadata_table(self) -> None:
+        with self.connection.cursor() as cur:
+            cur.execute(
+                f'CREATE TABLE IF NOT EXISTS "{MIGRATION_META_TABLE}" ('
+                " table_name text PRIMARY KEY,"
+                " rows bigint NOT NULL,"
+                " sha256 text NOT NULL,"
+                " source_head text,"
+                " done_at timestamptz NOT NULL DEFAULT now())"
+            )
+        self.connection.commit()
+
+    def record_meta(self, table: str, rows: int, sha256: str, source_head: str | None) -> None:
+        with self.connection.cursor() as cur:
+            cur.execute(
+                f'INSERT INTO "{MIGRATION_META_TABLE}" (table_name, rows, sha256, source_head)'
+                " VALUES (%s, %s, %s, %s)"
+                " ON CONFLICT (table_name) DO UPDATE SET rows = EXCLUDED.rows,"
+                " sha256 = EXCLUDED.sha256, source_head = EXCLUDED.source_head, done_at = now()",
+                (table, rows, sha256, source_head),
+            )
+
+    def delete_all(self, table: str) -> None:
+        with self.connection.cursor() as cur:
+            cur.execute(f'DELETE FROM "{table}"')
+
+    def truncate_all(self, tables: Sequence[str]) -> None:
+        if not tables:
+            return
+        names = ", ".join(f'"{name}"' for name in tables)
+        with self.connection.cursor() as cur:
+            cur.execute(f"TRUNCATE TABLE {names} RESTART IDENTITY")
+
+    def drop_metadata_table(self) -> None:
+        with self.connection.cursor() as cur:
+            cur.execute(f'DROP TABLE IF EXISTS "{MIGRATION_META_TABLE}"')
+
+    def sequence_state(self, table: str, column: str) -> dict[str, Any] | None:
+        """对齐 IDENTITY/序列：``setval(max(id))``，并回读序列状态（不消费 nextval）。"""
+        with self.connection.cursor() as cur:
+            cur.execute("SELECT pg_get_serial_sequence(%s, %s)", (self._qualified(table), column))
+            sequence = cur.fetchone()[0]
+            if not sequence:
+                return None
+            cur.execute(f'SELECT MAX("{column}") FROM "{table}"')
+            max_id = cur.fetchone()[0]
+            cur.execute(
+                "SELECT setval(%s, COALESCE(%s, 1), %s)", (sequence, max_id, max_id is not None)
+            )
+            cur.execute(f"SELECT last_value, is_called FROM {sequence}")
+            last_value, is_called = cur.fetchone()
+        return {
+            "table": table,
+            "column": column,
+            "sequence": sequence,
+            "max_id": max_id,
+            "last_value": int(last_value),
+            "is_called": bool(is_called),
+            "nextval": int(last_value) + 1 if is_called else int(last_value),
+        }
+
+    def _qualified(self, table: str) -> str:
+        return f'"{self.schema}"."{table}"'
+
+    @contextlib.contextmanager
+    def unit_of_work(self) -> Iterator[None]:
+        """顶层事务（**真提交**，而不是隐式的 SAVEPOINT）。
+
+        psycopg3 的 ``connection.transaction()`` 在「已有事务进行中」时只开 SAVEPOINT：
+        退出时释放保存点、**不落盘**。而本工具的读操作（``COUNT(*)``/内省）会隐式开启
+        事务 —— 若直接套 ``with transaction()``，单表事务会变成保存点，进程被杀时
+        ``--resume`` 依赖的元数据全部丢失（W4-1 演练实测暴露）。这里先显式提交，
+        保证进入的是一段真正的顶层事务。
+        """
+        self.connection.commit()
+        with self.connection.transaction():
+            yield
+
+    def iter_rows(self, table: str, columns: Sequence[str], pk: Sequence[str]) -> Iterator[tuple]:
+        column_sql = ", ".join(f'"{column}"' for column in columns)
+        order_sql = ", ".join(f'"{column}"' for column in pk)
+        # 服务端游标：大表（metric_samples/audit_events）不整表进内存。
+        with self.connection.cursor(name=f"fa_verify_{table}") as cur:
+            cur.itersize = 2000
+            cur.execute(f'SELECT {column_sql} FROM "{table}" ORDER BY {order_sql}')
+            for row in cur:
+                yield tuple(row)
+        self.connection.commit()
+
+    def fetch_by_pk(
+        self, table: str, columns: Sequence[str], pk: Sequence[str], key: Sequence[Any]
+    ) -> list[tuple]:
+        column_sql = ", ".join(f'"{column}"' for column in columns)
+        where_sql = " AND ".join(f'"{column}" = %s' for column in pk)
+        return self.rows(f'SELECT {column_sql} FROM "{table}" WHERE {where_sql}', list(key))
+
+    def pk_hashes(self, table: str, pk: Sequence[str]) -> str:
+        hasher = hashlib.sha256()
+        for row in self.iter_rows(table, pk, pk):
+            hasher.update(hash_row([(value, False) for value in row]))
+        return hasher.hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# 迁移计划
+# ---------------------------------------------------------------------------
+
+
+@dataclass(slots=True)
+class TablePlan:
+    name: str
+    columns: tuple[str, ...]
+    pk: tuple[str, ...]
+    source_rows: int
+    json_columns: frozenset[str] = frozenset()
+    overriding_system_value: bool = False
+
+
+def topological_order(
+    tables: Sequence[str], edges: Sequence[tuple[str, str, str, str]]
+) -> list[str]:
+    """按外键拓扑排序（父表先于子表）；出现环 → fail-closed。"""
+    pending = set(tables)
+    parents: dict[str, set[str]] = {table: set() for table in tables}
+    for child, parent, _child_column, _parent_column in edges:
+        if child in pending and parent in pending and child != parent:
+            parents[child].add(parent)
+    ordered: list[str] = []
+    while pending:
+        ready = sorted(table for table in pending if not (parents[table] & pending))
+        if not ready:
+            raise MigrationError(f"外键存在环，无法确定搬运顺序：{sorted(pending)}")
+        for table in ready:
+            ordered.append(table)
+            pending.discard(table)
+    return ordered
+
+
+def plan_tables(
+    source: SqliteSource,
+    target: PgTarget | None,
+    *,
+    json_columns: frozenset[tuple[str, str]],
+) -> tuple[list[TablePlan], list[dict[str, Any]]]:
+    """源库表 → 迁移计划；同时返回目标 schema 的列差异（空目标库时为空）。"""
+    plans: list[TablePlan] = []
+    gaps: list[dict[str, Any]] = []
+    target_tables = set(target.tables()) if target is not None else set()
+    for name in topological_order(source.table_names(), source.foreign_keys()):
+        source_columns = source.columns_of(name)
+        pk = source.primary_key_of(name)
+        if not pk:
+            raise MigrationError(f"源库表 {name} 没有主键：无法保证 --resume 与指纹可比，拒绝迁移")
+        columns = source_columns
+        overriding = False
+        if target is not None and name in target_tables:
+            target_columns = {column.name: column for column in target.columns_of(name)}
+            missing = [column for column in source_columns if column not in target_columns]
+            extra_required = [
+                column.name
+                for column in target_columns.values()
+                if column.name not in source_columns and not column.nullable
+            ]
+            if missing or extra_required:
+                gaps.append(
+                    {
+                        "table": name,
+                        "missing_in_target": missing,
+                        "required_in_target_but_absent_in_source": extra_required,
+                    }
+                )
+                continue
+            columns = tuple(column for column in source_columns if column in target_columns)
+            overriding = any(
+                target_columns[column].is_identity
+                and (target_columns[column].identity_generation or "").upper() == "ALWAYS"
+                for column in columns
+            )
+        plans.append(
+            TablePlan(
+                name=name,
+                columns=columns,
+                pk=pk,
+                source_rows=source.count_rows(name),
+                json_columns=frozenset(
+                    column
+                    for (table, column) in json_columns
+                    if table == name and column in columns
+                ),
+                overriding_system_value=overriding,
+            )
+        )
+    return plans, gaps
+
+
+# ---------------------------------------------------------------------------
+# preflight
+# ---------------------------------------------------------------------------
+
+
+def preflight_json_stats(
+    source: SqliteSource, plans: Sequence[TablePlan]
+) -> dict[str, dict[str, int]]:
+    """JSON 列的「空串 / NULL / 非法 JSON」计数（设计 §5.4：非法值默认 fail-closed）。"""
+    stats: dict[str, dict[str, int]] = {}
+    for plan in plans:
+        for column in sorted(plan.json_columns):
+            empty = nulls = invalid = 0
+            for (value,) in source.query(f'SELECT "{column}" FROM "{plan.name}"'):
+                if value is None:
+                    nulls += 1
+                    continue
+                if isinstance(value, (bytes, bytearray, memoryview)):
+                    value = bytes(value).decode("utf-8", "replace")
+                if isinstance(value, str):
+                    if value == "":
+                        empty += 1
+                        continue
+                    try:
+                        json.loads(value)
+                    except json.JSONDecodeError:
+                        invalid += 1
+            stats[f"{plan.name}.{column}"] = {
+                "empty_string": empty,
+                "null": nulls,
+                "invalid_json": invalid,
+            }
+    return stats
+
+
+def blob_stats(source: SqliteSource, plans: Sequence[TablePlan]) -> dict[str, dict[str, Any]]:
+    """BLOB 列（密文）字节统计 —— 只报列名/行数/字节数，绝不回显内容。"""
+    stats: dict[str, dict[str, Any]] = {}
+    for plan in plans:
+        for column in ("encrypted_value", "nonce"):
+            if column not in plan.columns:
+                continue
+            row = source.query(
+                f'SELECT COUNT(*), COALESCE(SUM(LENGTH("{column}")), 0) FROM "{plan.name}"'
+                f' WHERE "{column}" IS NOT NULL'
+            )[0]
+            stats[f"{plan.name}.{column}"] = {
+                "non_null_rows": int(row[0]),
+                "bytes": int(row[1]),
+            }
+    return stats
+
+
+def check_source_preflight(
+    source: SqliteSource,
+    plans: Sequence[TablePlan],
+    json_stats: dict[str, dict[str, int]],
+    *,
+    allow_empty_json: bool,
+) -> list[dict[str, Any]]:
+    checks: list[dict[str, Any]] = []
+
+    integrity = source.integrity_check()
+    checks.append(
+        {
+            "check": "source_integrity_check",
+            "passed": integrity == ["ok"],
+            "detail": integrity[:5],
+        }
+    )
+    fk_violations = source.foreign_key_check()
+    checks.append(
+        {
+            "check": "source_foreign_key_check",
+            "passed": not fk_violations,
+            "detail": fk_violations[:10],
+        }
+    )
+    empty_hits = {key: value for key, value in json_stats.items() if value["empty_string"]}
+    invalid_hits = {key: value for key, value in json_stats.items() if value["invalid_json"]}
+    checks.append(
+        {
+            "check": "source_json_valid",
+            "passed": not invalid_hits and (allow_empty_json or not empty_hits),
+            "detail": {
+                "empty_string_columns": empty_hits,
+                "invalid_columns": invalid_hits,
+                "policy": "allow-empty-json" if allow_empty_json else "strict",
+            },
+        }
+    )
+    missing_pk = [plan.name for plan in plans if not plan.pk]
+    checks.append(
+        {"check": "source_primary_keys", "passed": not missing_pk, "detail": missing_pk}
+    )
+    return checks
+
+
+# ---------------------------------------------------------------------------
+# copy
+# ---------------------------------------------------------------------------
+
+
+def _coerce_value(
+    value: Any,
+    column: TargetColumn | None,
+    *,
+    is_json: bool,
+    table: str,
+    column_name: str,
+    allow_empty_json: bool,
+) -> Any:
+    """源值 → 目标列可绑定的 Python 值（JSON 文本 → Jsonb；BLOB → bytes 直传）。"""
+    if is_json:
+        if value is None:
+            return None
+        if isinstance(value, (bytes, bytearray, memoryview)):
+            value = bytes(value).decode("utf-8")
+        if isinstance(value, str):
+            if value == "":
+                if not allow_empty_json:
+                    raise MigrationError(
+                        f"{table}.{column_name} 存在空串 JSON（目标 jsonb 拒绝）："
+                        "按 §5.4 应显式 --allow-empty-json 并计入报告"
+                    )
+                value = "[]" if (table, column_name) in array_json_columns() else "{}"
+            try:
+                value = json.loads(value)
+            except json.JSONDecodeError as exc:
+                raise MigrationError(
+                    f"{table}.{column_name} 不是合法 JSON：{exc.msg}（第 {exc.colno} 字符）"
+                ) from exc
+        from psycopg.types.json import Jsonb
+
+        return Jsonb(value)
+    if value is None:
+        return None
+    if column is None:
+        return value
+    udt = column.udt_name
+    if udt == "bytea":
+        if isinstance(value, (bytes, bytearray, memoryview)):
+            return bytes(value)
+        # 源是 TEXT 但目标是 bytea（不该出现）：绝不 base64 猜测，直接 fail-closed。
+        raise MigrationError(f"{table}.{column_name} 源值不是 BLOB，目标列却是 bytea：拒绝猜测编码")
+    if udt == "bool":
+        return bool(value)
+    if udt in {"int2", "int4", "int8"}:
+        return int(value)
+    if udt in {"float4", "float8", "numeric"}:
+        return float(value)
+    if udt in {"text", "bpchar"} or udt.startswith("varchar"):
+        if isinstance(value, (bytes, bytearray, memoryview)):
+            return bytes(value).decode("utf-8", "replace")
+        return value if isinstance(value, str) else str(value)
+    return value
+
+
+def copy_tables(
+    source: SqliteSource,
+    target: PgTarget,
+    plans: Sequence[TablePlan],
+    *,
+    batch_size: int,
+    allow_empty_json: bool,
+    resume: bool,
+    fresh: bool,
+    source_head: str | None,
+    fail_after: int | None,
+    progress: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """逐表搬运（单表一个事务：数据 + 元数据一起提交，绝不留半截表）。
+
+    ``progress`` 原地更新（调用方在中断时也能看到已提交的表）；返回值与它等价。
+    """
+    result: dict[str, Any] = progress if progress is not None else {}
+    result.setdefault("tables", [])
+    result.setdefault("skipped_resumed", [])
+    target_tables = set(target.tables())
+    existing_meta = target.metadata_tables()
+    non_empty = {
+        name: target.count_rows(name)
+        for name in (plan.name for plan in plans)
+        if name in target_tables and target.count_rows(name) > 0
+    }
+    if fresh and (non_empty or existing_meta):
+        raise MigrationError(
+            "--fresh 要求目标库为空，但下列表非空或存在迁移元数据："
+            f"{sorted(non_empty) or sorted(existing_meta)}"
+        )
+    if not resume and not fresh and non_empty:
+        raise MigrationError(
+            "目标库已有数据且未指定 --resume/--fresh：拒绝覆盖。"
+            f"非空表：{sorted(non_empty)[:5]}（续传用 --resume，重来用 --rollback）"
+        )
+
+    copied: list[dict[str, Any]] = result["tables"]
+    skipped: list[dict[str, Any]] = result["skipped_resumed"]
+    for plan in plans:
+        target_columns = {column.name: column for column in target.columns_of(plan.name)}
+        columns = [column for column in plan.columns if column in target_columns]
+        json_columns = plan.json_columns
+        expected_rows = plan.source_rows
+
+        if resume and plan.name in existing_meta:
+            marker = existing_meta[plan.name]
+            if marker["rows"] == expected_rows:
+                skipped.append(
+                    {
+                        "table": plan.name,
+                        "rows": marker["rows"],
+                        "sha256": marker["sha256"],
+                        "reason": "resume: 元数据表记录已完成",
+                    }
+                )
+                continue
+
+        started = time.monotonic()
+        hasher = hashlib.sha256()
+        row_hasher = RowHasher(
+            plan.name, columns, json_columns, allow_empty_json=allow_empty_json
+        )
+        row_count = 0
+        column_sql = ", ".join(f'"{column}"' for column in columns)
+        placeholders = ", ".join(["%s"] * len(columns))
+        override = " OVERRIDING SYSTEM VALUE" if plan.overriding_system_value else ""
+        statement = f'INSERT INTO "{plan.name}" ({column_sql}){override} VALUES ({placeholders})'
+
+        # 单表一个**顶层事务**（unit_of_work 保证是真 COMMIT，不是 SAVEPOINT）：
+        # 数据与 `_migrate_run` 记录一起落盘，进程被杀也不会留半截表。
+        with target.unit_of_work():
+            if target.count_rows(plan.name) > 0:
+                # 元数据缺失/不一致但表里有数据：整表替换（保证「不留半截、不重复」）。
+                target.delete_all(plan.name)
+            batch: list[tuple[Any, ...]] = []
+            with target.connection.cursor() as cur:
+                for row in source.iter_rows(plan.name, columns, plan.pk):
+                    hasher.update(row_hasher.digest(row))
+                    batch.append(
+                        tuple(
+                            _coerce_value(
+                                value,
+                                target_columns[column],
+                                is_json=column in json_columns,
+                                table=plan.name,
+                                column_name=column,
+                                allow_empty_json=allow_empty_json,
+                            )
+                            for column, value in zip(columns, row)
+                        )
+                    )
+                    row_count += 1
+                    if len(batch) >= batch_size:
+                        cur.executemany(statement, batch)
+                        batch.clear()
+                if batch:
+                    cur.executemany(statement, batch)
+            if row_count != expected_rows:
+                raise MigrationError(
+                    f"{plan.name} 读取 {row_count} 行与 preflight 计数 {expected_rows} 不一致："
+                    "源库在迁移期间被写入（生产窗口应先冻结写入再迁移）"
+                )
+            fingerprint = hasher.hexdigest()
+            target.record_meta(plan.name, row_count, fingerprint, source_head)
+        copied.append(
+            {
+                "table": plan.name,
+                "rows": row_count,
+                "sha256": fingerprint,
+                "seconds": round(time.monotonic() - started, 3),
+                "identity_override": plan.overriding_system_value,
+            }
+        )
+        if fail_after is not None and len(copied) + len(skipped) >= fail_after:
+            raise SimulatedCrash(
+                f"--fail-after {fail_after}：已在提交 {len(copied)} 张表后模拟进程中断"
+                "（用于 --resume 幂等演练）"
+            )
+    return result
+
+
+# ---------------------------------------------------------------------------
+# verify（7 项）
+# ---------------------------------------------------------------------------
+
+
+@dataclass(slots=True)
+class VerifyContext:
+    source: SqliteSource
+    target: PgTarget
+    plans: Sequence[TablePlan]
+    code_head: str
+    sample_rows: int = 200
+    allow_empty_json: bool = False
+
+
+def _pk_key(plan: TablePlan, row: Sequence[Any]) -> tuple[Any, ...]:
+    index = {column: position for position, column in enumerate(plan.columns)}
+    return tuple(row[index[column]] for column in plan.pk)
+
+
+def _check_row_counts(ctx: VerifyContext) -> dict[str, Any]:
+    mismatches = []
+    per_table: dict[str, int] = {}
+    for plan in ctx.plans:
+        source_rows = ctx.source.count_rows(plan.name)
+        target_rows = ctx.target.count_rows(plan.name)
+        per_table[plan.name] = target_rows
+        if source_rows != target_rows:
+            mismatches.append({"table": plan.name, "source": source_rows, "target": target_rows})
+    return {
+        "name": "row_counts",
+        "passed": not mismatches,
+        "detail": {
+            "tables": len(per_table),
+            "target_rows": sum(per_table.values()),
+            "mismatches": mismatches,
+        },
+    }
+
+
+def _check_content_fingerprint(ctx: VerifyContext) -> dict[str, Any]:
+    per_table: dict[str, dict[str, Any]] = {}
+    mismatches: list[dict[str, Any]] = []
+    sampled = 0
+    for plan in ctx.plans:
+        json_columns = plan.json_columns
+        row_hasher = RowHasher(
+            plan.name, plan.columns, json_columns,
+            allow_empty_json=ctx.allow_empty_json,
+        )
+        source_hasher = hashlib.sha256()
+        target_hasher = hashlib.sha256()
+        source_rows = 0
+        row_diffs: list[dict[str, Any]] = []
+        source_iter = ctx.source.iter_rows(plan.name, plan.columns, plan.pk)
+        target_iter = ctx.target.iter_rows(plan.name, plan.columns, plan.pk)
+        while True:
+            source_row = next(source_iter, None)
+            target_row = next(target_iter, None)
+            if source_row is None and target_row is None:
+                break
+            if source_row is None or target_row is None:
+                row_diffs.append({"diff": "两侧行数不同"})
+                break
+            source_rows += 1
+            source_bytes = row_hasher.digest(source_row)
+            target_bytes = row_hasher.digest(target_row)
+            source_hasher.update(source_bytes)
+            target_hasher.update(target_bytes)
+            if len(row_diffs) < 20 and source_bytes != target_bytes:
+                # 脱敏：只报主键与列名，绝不回显值（fa_secrets 连长度都不报）。
+                row_diffs.append(
+                    {
+                        "pk": list(_pk_key(plan, source_row)),
+                        "columns": row_hasher.differ(source_row, target_row),
+                        "note": "只比 sha256，不回显明文"
+                        if plan.name in SECRET_TABLES
+                        else "该行字段 sha256 不同",
+                    }
+                )
+        per_table[plan.name] = {
+            "source_sha256": source_hasher.hexdigest(),
+            "target_sha256": target_hasher.hexdigest(),
+            "rows": source_rows,
+            "match": source_hasher.digest() == target_hasher.digest(),
+        }
+        if not per_table[plan.name]["match"]:
+            mismatches.append({"table": plan.name, "diff": row_diffs})
+
+        # 抽样逐字段比对（设计 §7.2 第 6 条：200 行；fa_secrets 只比密文 sha）
+        if plan.source_rows and ctx.sample_rows:
+            step = max(1, plan.source_rows // ctx.sample_rows)
+            keys: list[tuple[Any, ...]] = []
+            for index, row in enumerate(ctx.source.iter_rows(plan.name, plan.columns, plan.pk)):
+                if index % step == 0:
+                    keys.append(_pk_key(plan, row))
+                if len(keys) >= ctx.sample_rows:
+                    break
+            for key in keys:
+                source_match = ctx.source.fetch_by_pk(plan.name, plan.columns, plan.pk, key)
+                target_match = ctx.target.fetch_by_pk(plan.name, plan.columns, plan.pk, key)
+                sampled += 1
+                if not source_match or len(source_match) != len(target_match):
+                    mismatches.append(
+                        {"table": plan.name, "sample_pk": list(key), "diff": "抽样行缺失"}
+                    )
+                    break
+                bad_column = None
+                for column, left, right in zip(plan.columns, source_match[0], target_match[0]):
+                    if plan.name in SECRET_TABLES and column in {"encrypted_value", "nonce"}:
+                        left = sha256_hex(bytes(left)) if left is not None else None
+                        right = sha256_hex(bytes(right)) if right is not None else None
+                        left_cell = _cell_bytes(left, is_json=False)
+                        right_cell = _cell_bytes(right, is_json=False)
+                    else:
+                        left_cell = row_hasher.cell(column, left)
+                        right_cell = row_hasher.cell(column, right)
+                    if left_cell != right_cell:
+                        bad_column = column
+                        break
+                if bad_column is not None:
+                    mismatches.append(
+                        {
+                            "table": plan.name,
+                            "sample_pk": list(key),
+                            "column": bad_column,
+                            "diff": "抽样逐字段比对不一致",
+                        }
+                    )
+    return {
+        "name": "content_fingerprint",
+        "passed": not mismatches,
+        "detail": {
+            "tables": len(per_table),
+            "sampled_rows": sampled,
+            "fingerprints": per_table,
+            "mismatches": mismatches[:20],
+        },
+    }
+
+
+def _check_pk_set_hash(ctx: VerifyContext) -> dict[str, Any]:
+    mismatches = []
+    per_table: dict[str, str] = {}
+    for plan in ctx.plans:
+        source_hash = ctx.source.pk_hashes(plan.name, plan.pk)
+        target_hash = ctx.target.pk_hashes(plan.name, plan.pk)
+        per_table[plan.name] = source_hash
+        if source_hash != target_hash:
+            mismatches.append({"table": plan.name, "source": source_hash, "target": target_hash})
+    return {
+        "name": "pk_set_hash",
+        "passed": not mismatches,
+        "detail": {"tables": len(per_table), "mismatches": mismatches},
+    }
+
+
+def _check_secret_ciphertext(ctx: VerifyContext) -> dict[str, Any]:
+    table = "fa_secrets"
+    plan = next((plan for plan in ctx.plans if plan.name == table), None)
+    if plan is None:
+        return {
+            "name": "secret_ciphertext",
+            "passed": True,
+            "detail": {"note": "源库无 fa_secrets 表（跳过）"},
+        }
+    columns = tuple(
+        column
+        for column in ("id", "encrypted_value", "nonce", "key_version", "algorithm")
+        if column in plan.columns
+    )
+
+    def digest_index(fetch: Iterator[tuple]) -> tuple[dict[Any, str], list[Any]]:
+        index: dict[Any, str] = {}
+        order: list[Any] = []
+        for row in fetch:
+            record = dict(zip(columns, row))
+            cipher = record.get("encrypted_value")
+            nonce = record.get("nonce")
+            if not isinstance(cipher, (bytes, bytearray, memoryview)) or not isinstance(
+                nonce, (bytes, bytearray, memoryview)
+            ):
+                index[record["id"]] = "NOT_BLOB"
+            else:
+                index[record["id"]] = sha256_hex(
+                    bytes(cipher)
+                    + b"\x00"
+                    + bytes(nonce)
+                    + b"\x00"
+                    + str(record.get("key_version")).encode()
+                    + b"\x00"
+                    + str(record.get("algorithm")).encode()
+                )
+            order.append(record["id"])
+        return index, order
+
+    source_index, source_order = digest_index(ctx.source.iter_rows(table, columns, plan.pk))
+    target_index, _ = digest_index(ctx.target.iter_rows(table, columns, plan.pk))
+    mismatches = [
+        {"id": key, "source_sha256": source_index[key], "target_sha256": target_index.get(key)}
+        for key in source_order
+        if target_index.get(key) != source_index.get(key)
+    ]
+    extra = sorted(str(key) for key in set(target_index) - set(source_index))
+    return {
+        "name": "secret_ciphertext",
+        "passed": not mismatches and not extra,
+        "detail": {
+            "rows": len(source_order),
+            "mismatches": mismatches[:10],
+            "extra_in_target": extra[:10],
+            "note": "只比密文 sha256：主密钥未参与迁移，未解密任何值",
+        },
+    }
+
+
+def _check_alembic_head(ctx: VerifyContext) -> dict[str, Any]:
+    source_head = ctx.source.alembic_head()
+    target_head = ctx.target.alembic_head()
+    passed = bool(source_head) and source_head == target_head == ctx.code_head
+    return {
+        "name": "alembic_head",
+        "passed": passed,
+        "detail": {"source": source_head, "target": target_head, "code": ctx.code_head},
+    }
+
+
+def _check_foreign_keys(ctx: VerifyContext) -> dict[str, Any]:
+    source_violations = ctx.source.foreign_key_check()
+    orphans: list[dict[str, Any]] = []
+    checked = 0
+    copied = {plan.name for plan in ctx.plans}
+    for foreign_key in ctx.target.foreign_keys():
+        child = foreign_key["child"]
+        parent = foreign_key["parent"]
+        if child not in copied:
+            continue
+        child_columns = foreign_key["child_columns"]
+        parent_columns = foreign_key["parent_columns"]
+        not_null = " AND ".join(f'c."{column}" IS NOT NULL' for column in child_columns)
+        on = " AND ".join(
+            f'p."{parent_column}" = c."{child_column}"'
+            for child_column, parent_column in zip(child_columns, parent_columns)
+        )
+        count = int(
+            ctx.target.scalar(
+                f'SELECT COUNT(*) FROM "{child}" c WHERE {not_null}'
+                f' AND NOT EXISTS (SELECT 1 FROM "{parent}" p WHERE {on})'
+            )
+            or 0
+        )
+        checked += 1
+        if count:
+            orphans.append(
+                {"constraint": foreign_key["name"], "child": child, "parent": parent,
+                 "orphans": count}
+            )
+    return {
+        "name": "foreign_keys",
+        "passed": not orphans and not source_violations,
+        "detail": {
+            "target_constraints_checked": checked,
+            "orphans": orphans,
+            "source_foreign_key_check": source_violations[:10],
+        },
+    }
+
+
+def _check_business_invariants(ctx: VerifyContext) -> dict[str, Any]:
+    target = ctx.target
+    tables = {plan.name for plan in ctx.plans}
+    items: list[dict[str, Any]] = []
+
+    def item(name: str, passed: bool, detail: Any = None) -> None:
+        items.append({"item": name, "passed": bool(passed), "detail": detail})
+
+    if "fa_runtimes" in tables and "fa_config_versions" in tables:
+        dangling = int(
+            target.scalar(
+                'SELECT COUNT(*) FROM "fa_runtimes" r WHERE r."applied_version_id" IS NOT NULL'
+                ' AND NOT EXISTS (SELECT 1 FROM "fa_config_versions" v'
+                ' WHERE v."id" = r."applied_version_id")'
+            )
+            or 0
+        )
+        item("runtimes.applied_version_id 均可解析", dangling == 0, {"dangling": dangling})
+
+    if "fa_profile_artifacts" in tables:
+        bad = int(
+            target.scalar(
+                'SELECT COUNT(*) FROM "fa_profile_artifacts"'
+                " WHERE sha256 IS DISTINCT FROM encode(sha256(convert_to(body, 'UTF8')), 'hex')"
+            )
+            or 0
+        )
+        item("profile_artifacts.sha256 == sha256(body)", bad == 0, {"violations": bad})
+
+    if "fa_config_versions" in tables:
+        rows = target.rows(
+            'SELECT "template_id", COUNT(*), MAX("version_no"), MIN("version_no")'
+            ' FROM "fa_config_versions" GROUP BY "template_id"'
+        )
+        gaps = [
+            {
+                "template_id": row[0],
+                "count": int(row[1]),
+                "max": row[2],
+                "min": row[3],
+            }
+            for row in rows
+            if int(row[1]) != int(row[2] or 0) or int(row[3] or 1) != 1
+        ]
+        item("config_versions 每模板 version_no 连续", not gaps, {"gaps": gaps[:10]})
+
+    if "fa_audit_events" in tables:
+        source_bounds = ctx.source.query(
+            'SELECT COUNT(*), MIN("created_at"), MAX("created_at") FROM "fa_audit_events"'
+        )[0]
+        target_bounds = target.rows(
+            'SELECT COUNT(*), MIN("created_at"), MAX("created_at") FROM "fa_audit_events"'
+        )[0]
+        item(
+            "audit_events 条数与最早/最晚时间一致",
+            tuple(str(value) for value in source_bounds)
+            == tuple(str(value) for value in target_bounds),
+            {
+                "source": [str(value) for value in source_bounds],
+                "target": [str(value) for value in target_bounds],
+            },
+        )
+
+    if "fa_metric_samples" in tables:
+        max_id = target.scalar('SELECT MAX("id") FROM "fa_metric_samples"')
+        state = target.sequence_state("fa_metric_samples", "id")
+        passed = state is not None and (max_id is None or state["nextval"] > int(max_id))
+        item(
+            "metric_samples 序列 nextval > max(id)",
+            passed,
+            {"max_id": max_id, "sequence": state},
+        )
+
+    if "fa_config_assignments" in tables and "fa_runtimes" in tables:
+        dangling = int(
+            target.scalar(
+                'SELECT COUNT(*) FROM "fa_config_assignments" a'
+                ' WHERE NOT EXISTS (SELECT 1 FROM "fa_runtimes" r WHERE r."id" = a."runtime_id")'
+            )
+            or 0
+        )
+        item("config_assignments.runtime_id 全覆盖", dangling == 0, {"dangling": dangling})
+
+    return {
+        "name": "business_invariants",
+        "passed": all(entry["passed"] for entry in items),
+        "detail": {"items": items},
+    }
+
+
+def run_verify(ctx: VerifyContext) -> dict[str, Any]:
+    checks = [
+        _check_row_counts(ctx),
+        _check_content_fingerprint(ctx),
+        _check_pk_set_hash(ctx),
+        _check_secret_ciphertext(ctx),
+        _check_alembic_head(ctx),
+        _check_foreign_keys(ctx),
+        _check_business_invariants(ctx),
+    ]
+    names = tuple(check["name"] for check in checks)
+    if names != VERIFY_CHECKS:  # pragma: no cover - 防御：清单被改坏时立刻失败
+        raise MigrationError(f"校验清单不一致：{list(names)} != {list(VERIFY_CHECKS)}")
+    passed = sum(1 for check in checks if check["passed"])
+    return {
+        "checks": checks,
+        "passed": passed,
+        "failed": len(checks) - passed,
+        "ok": passed == len(checks),
+        "required": list(VERIFY_CHECKS),
+    }
+
+
+# ---------------------------------------------------------------------------
+# rollback
+# ---------------------------------------------------------------------------
+
+
+def run_rollback(
+    target: PgTarget, plans: Sequence[TablePlan], *, report: dict[str, Any]
+) -> dict[str, Any]:
+    """回退：清空目标库所有迁移表（保留 schema）+ 删除迁移元数据表。"""
+    present = set(target.tables())
+    tables = [plan.name for plan in plans if plan.name in present]
+    with target.unit_of_work():
+        target.truncate_all(list(reversed(tables)))
+        target.drop_metadata_table()
+    remaining = {name: target.count_rows(name) for name in tables}
+    leftovers = {name: rows for name, rows in remaining.items() if rows}
+    meta_present = target.metadata_tables()
+    result = {
+        "tables_truncated": len(tables),
+        "remaining_rows": leftovers,
+        "metadata_table_present": bool(meta_present),
+        "alembic_head": target.alembic_head(),
+        "ok": not leftovers and not meta_present,
+    }
+    report["rollback"] = result
+    return result
+
+
+# ---------------------------------------------------------------------------
+# 主流程
+# ---------------------------------------------------------------------------
+
+
+def _print(message: str) -> None:
+    print(message, flush=True)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="SQLite → PostgreSQL 存量数据迁移工具"
+        "（preflight/copy/sequences/verify/resume/rollback）",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--source", required=True, help="源库：sqlite:////data/flash_agent_console.db")
+    parser.add_argument("--target", required=True, help="目标库：postgresql+psycopg://...")
+    parser.add_argument("--dry-run", action="store_true", help="只做 preflight 与计划，不写目标库")
+    parser.add_argument("--resume", action="store_true",
+                        help="断点续传：跳过已完成（元数据行数一致）的表")
+    parser.add_argument("--fresh", action="store_true", help="要求目标库为空（拒绝非空库，防误覆盖）")
+    parser.add_argument("--rollback", action="store_true",
+                        help="回退：清空目标库数据并删除迁移元数据表（保留 schema）")
+    parser.add_argument("--verify-only", action="store_true", help="只跑 7 项校验（迁移后复核）")
+    parser.add_argument("--no-schema", action="store_true", help="不自动执行 alembic upgrade head")
+    parser.add_argument(
+        "--allow-empty-json",
+        action="store_true",
+        help="空串 JSON 按 §5.4 兜底（数组列 '[]'/对象列 '{}'）并计入报告",
+    )
+    parser.add_argument("--batch-size", type=int, default=1000, help="单批 INSERT 行数（默认 1000）")
+    parser.add_argument("--sample-rows", type=int, default=200, help="抽样逐字段比对行数（默认 200）")
+    parser.add_argument("--report", default="", help="JSON 报告输出路径")
+    parser.add_argument("--json", action="store_true", help="把 JSON 报告打印到 stdout")
+    parser.add_argument(
+        "--fail-after",
+        type=int,
+        default=None,
+        help="故障注入：提交 N 张表后中断（演练 --resume 幂等；退出码 3）",
+    )
+    return parser
+
+
+def _sequence_columns(target: PgTarget, table: str) -> list[TargetColumn]:
+    """需要 setval 的列：IDENTITY 或带 nextval(...) 默认值的列。"""
+    return [
+        column
+        for column in target.columns_of(table)
+        if column.is_identity or (column.column_default or "").startswith("nextval(")
+    ]
+
+
+def _run(args: argparse.Namespace, report: dict[str, Any]) -> int:
+    code_head = code_alembic_head()
+    json_columns = model_json_columns()
+    report["code_head"] = code_head
+
+    with SqliteSource(args.source) as source:
+        # ---- 0) preflight（源库侧永远先做：只读） ----
+        plans, _ = plan_tables(source, None, json_columns=json_columns)
+        json_stats = preflight_json_stats(source, plans)
+        blob_stat = blob_stats(source, plans)
+        # `--rollback` 只清空目标库，不搬任何 JSON：不做「空串 JSON strict」闸门
+        # （否则一个与回退无关的历史脏值会挡住回退 —— 回退必须是可用的逃生通道）。
+        checks = check_source_preflight(
+            source,
+            plans,
+            json_stats,
+            allow_empty_json=args.allow_empty_json or args.rollback,
+        )
+        source_head = source.alembic_head()
+        if source_head == code_head or args.rollback:
+            checks.append(
+                {"check": "source_head_matches_code", "passed": True, "detail": {"head": code_head}}
+            )
+        else:
+            checks.append(
+                {
+                    "check": "source_head_matches_code",
+                    "passed": False,
+                    "detail": {
+                        "source": source_head,
+                        "code": code_head,
+                        "hint": "先在源库执行 scripts/migrate_and_bootstrap.py --database-url <source>"
+                        " 升级到 head 再迁移",
+                    },
+                }
+            )
+        report["source"] = {
+            "path": str(source.path),
+            "size_bytes": source.path.stat().st_size,
+            "user_version": source.user_version(),
+            "alembic_head": source_head,
+            "tables": len(plans),
+            "rows": sum(plan.source_rows for plan in plans),
+            "per_table_rows": {plan.name: plan.source_rows for plan in plans},
+            "json_columns": json_stats,
+            "blob_columns": blob_stat,
+        }
+        report["plan"] = {"copy_order": [plan.name for plan in plans]}
+        report["preflight"] = {
+            "checks": checks,
+            "ok": all(check["passed"] for check in checks),
+        }
+        for check in checks:
+            _print(f"[{'PASS' if check['passed'] else 'FAIL'}] preflight:{check['check']}")
+        if not report["preflight"]["ok"]:
+            raise MigrationError("preflight 未通过，拒绝迁移（源库需先修复/升级到 head）")
+
+        # ---- 目标库 ----
+        target = PgTarget(args.target)
+        try:
+            target_tables = set(target.tables()) - {MIGRATION_META_TABLE}
+            target_head = target.alembic_head()
+            is_empty = not target_tables
+            report["target"] = {
+                "database": target.parsed.database,
+                "schema": target.schema,
+                "server_version": target.server_version,
+                "alembic_head": target_head,
+                "table_count": len(target_tables),
+                "empty": is_empty,
+            }
+            _print(
+                f"[info] target schema={target.schema} tables={len(target_tables)} "
+                f"empty={is_empty} head={target_head}"
+            )
+
+            if args.rollback:
+                rollback_plans, _ = plan_tables(
+                    source, None if is_empty else target, json_columns=json_columns
+                )
+                result = run_rollback(target, rollback_plans, report=report)
+                _print(
+                    f"[{'PASS' if result['ok'] else 'FAIL'}] rollback: "
+                    f"清空 {result['tables_truncated']} 张表，剩余非空 {result['remaining_rows']}"
+                )
+                return 0 if result["ok"] else 1
+
+            # ---- 1) schema ----
+            if is_empty and not args.dry_run:
+                if args.no_schema:
+                    raise MigrationError(
+                        "目标库为空且指定了 --no-schema：请先人工 alembic upgrade head"
+                    )
+                _print(f"[info] 目标库为空 → alembic upgrade head（{code_head}）")
+                target.ensure_schema(code_head)
+                report["schema_applied"] = True
+                target_head = target.alembic_head()
+            elif not is_empty and target_head != code_head and not args.dry_run:
+                raise MigrationError(
+                    f"目标库 schema 与代码 head 不匹配（target={target_head} code={code_head}）："
+                    "拒绝迁移（先对目标库执行 alembic upgrade head，或 --rollback 后重建）"
+                )
+
+            plans, gaps = plan_tables(
+                source,
+                None if args.dry_run and is_empty else target,
+                json_columns=json_columns,
+            )
+            report["preflight"]["schema_gaps"] = gaps
+            if gaps:
+                raise MigrationError(f"源库与目标库 schema 不一致：{gaps[:5]}")
+
+            if args.dry_run:
+                report["dry_run"] = {
+                    "would_copy": [
+                        {"table": plan.name, "rows": plan.source_rows} for plan in plans
+                    ],
+                    "would_apply_schema": is_empty,
+                    "target_non_empty": not is_empty,
+                }
+                _print(
+                    f"[PASS] dry-run：{len(plans)} 张表 / "
+                    f"{sum(plan.source_rows for plan in plans)} 行待迁移（未写入目标库）"
+                )
+                return 0
+
+            target.ensure_metadata_table()
+
+            # ---- 2) copy ----
+            if args.verify_only:
+                report["copy"] = {"tables": [], "skipped_resumed": [], "skipped": True}
+            else:
+                _print(f"[info] copy：{len(plans)} 张表（外键拓扑顺序）")
+                report["copy"] = {"tables": [], "skipped_resumed": []}
+                copy_tables(
+                    source,
+                    target,
+                    plans,
+                    batch_size=args.batch_size,
+                    allow_empty_json=args.allow_empty_json,
+                    resume=args.resume,
+                    fresh=args.fresh,
+                    source_head=source_head,
+                    fail_after=args.fail_after,
+                    progress=report["copy"],
+                )
+                for entry in report["copy"]["tables"]:
+                    _print(
+                        f"[PASS] copy:{entry['table']} rows={entry['rows']} "
+                        f"sha256={entry['sha256'][:12]}… {entry['seconds']}s"
+                    )
+                for entry in report["copy"]["skipped_resumed"]:
+                    _print(f"[SKIP] copy:{entry['table']} rows={entry['rows']}（resume 已完成）")
+                report["copy"]["rows"] = sum(
+                    entry["rows"] for entry in report["copy"]["tables"]
+                )
+
+                # ---- 3) sequences ----
+                target.connection.commit()
+                for plan in plans:
+                    for column in _sequence_columns(target, plan.name):
+                        state = target.sequence_state(plan.name, column.name)
+                        if state is not None:
+                            report["sequences"].append(state)
+                            _print(
+                                f"[PASS] sequences:{plan.name}.{column.name} "
+                                f"max_id={state['max_id']} nextval={state['nextval']}"
+                            )
+                target.connection.commit()
+
+            # ---- 4) verify ----
+            ctx = VerifyContext(
+                source=source,
+                target=target,
+                plans=plans,
+                code_head=code_head,
+                sample_rows=args.sample_rows,
+                allow_empty_json=args.allow_empty_json,
+            )
+            report["verify"] = run_verify(ctx)
+            for check in report["verify"]["checks"]:
+                _print(f"[{'PASS' if check['passed'] else 'FAIL'}] verify:{check['name']}")
+            _print(f"[info] verify: {report['verify']['passed']}/{len(VERIFY_CHECKS)} 项通过")
+            return 0 if report["verify"]["ok"] else 1
+        finally:
+            target.close()
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    started = time.monotonic()
+    report: dict[str, Any] = {"tool": "migrate_sqlite_to_pg", "version": "v1.1-w4-1"}
+    args: argparse.Namespace | None = None
+    exit_code = 1
+    try:
+        args = build_parser().parse_args(argv)
+        if args.batch_size < 1:
+            raise UsageError("--batch-size 必须 >= 1")
+        if args.sample_rows < 0:
+            raise UsageError("--sample-rows 必须 >= 0")
+        if args.dry_run and (args.rollback or args.fresh or args.verify_only):
+            raise UsageError("--dry-run 不能与 --rollback/--fresh/--verify-only 组合")
+        if args.rollback and (args.fresh or args.verify_only or args.resume):
+            raise UsageError("--rollback 不能与 --fresh/--verify-only/--resume 组合")
+
+        report.update(
+            {
+                "started_at": utc_now(),
+                "source_url": redact_url(args.source),
+                "target_url": redact_url(args.target),
+                "mode": (
+                    "rollback" if args.rollback
+                    else "verify-only" if args.verify_only
+                    else "dry-run" if args.dry_run
+                    else "migrate"
+                ),
+                "options": {
+                    "resume": args.resume,
+                    "fresh": args.fresh,
+                    "batch_size": args.batch_size,
+                    "allow_empty_json": args.allow_empty_json,
+                    "no_schema": args.no_schema,
+                },
+                "preflight": {"checks": [], "ok": False},
+                "copy": {},
+                "sequences": [],
+                "verify": {},
+                "ok": False,
+            }
+        )
+        exit_code = _run(args, report)
+        report["ok"] = exit_code == 0
+    except SimulatedCrash as exc:
+        report["interrupted"] = str(exc)
+        report["ok"] = False
+        _print(f"[INTERRUPTED] {exc}")
+        exit_code = 3
+    except UsageError as exc:
+        report["error"] = str(exc)
+        print(f"[usage] ERROR {exc}", file=sys.stderr, flush=True)
+        exit_code = 2
+    except MigrationError as exc:
+        report["error"] = redact_urls(str(exc))
+        print(f"[migrate] ERROR {report['error']}", file=sys.stderr, flush=True)
+        exit_code = 1
+    except Exception as exc:  # noqa: BLE001 - 驱动/网络异常统一收敛为退出码 1
+        message = redact_urls(f"{type(exc).__name__}: {exc}")
+        report["error"] = message
+        print(f"[migrate] ERROR {message}", file=sys.stderr, flush=True)
+        exit_code = 1
+    return _finish(report, args, started, exit_code)
+
+
+def _finish(
+    report: dict[str, Any], args: argparse.Namespace | None, started: float, exit_code: int
+) -> int:
+    report.setdefault("ok", False)
+    report["finished_at"] = utc_now()
+    report["duration_s"] = round(time.monotonic() - started, 3)
+    report["exit_code"] = exit_code
+    payload = json.dumps(report, ensure_ascii=False, indent=2, default=str)
+    if args is not None and args.report:
+        path = Path(args.report)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(payload + "\n", encoding="utf-8")
+        _print(f"[report] {path}")
+    if args is not None and args.json:
+        print(payload)
+    _print(
+        f"[summary] ok={report['ok']} exit={exit_code} duration={report['duration_s']}s "
+        f"mode={report.get('mode')}"
+    )
+    return exit_code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
