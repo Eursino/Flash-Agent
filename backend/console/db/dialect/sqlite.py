@@ -52,7 +52,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from sqlalchemy import Engine, JSON, create_engine, event, text
+from sqlalchemy import Engine, JSON, create_engine, event, func, text
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
@@ -799,6 +799,21 @@ class SQLiteProfile(StorageProfile):
     @property
     def json_type(self) -> TypeEngine[object]:
         return JSON()
+
+    def json_text(self, column, *path: str):  # noqa: ANN001, ANN201
+        """JSON 路径取值：``json_extract(col, '$.a.b')``（PG 侧是 ``->>``）。"""
+        if not path:
+            raise ValueError("json_text 需要至少一个路径段")
+        return func.json_extract(column, "$." + ".".join(path))
+
+    def json_type_check(self, column: str, *, allow_array: bool = False) -> str:  # noqa: ARG002
+        """JSON 列 CHECK 的 SQLite 渲染：``json_valid(col)``（数组/对象不区分）。"""
+        return f"json_valid({column})"
+
+    def greatest(self, *expressions):  # noqa: ANN001, ANN201
+        """逐行最大值：SQLite 的标量 ``max(a, b)``（PG 侧是 ``greatest``）。"""
+        return func.max(*expressions)
+
 
     def insert_statement(self, model: type[object]) -> Insert:
         return sqlite_insert(model)

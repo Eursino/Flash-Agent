@@ -77,10 +77,10 @@ def ingest_batch(
                         "sample_count": MetricSample.sample_count + excluded.sample_count,
                         "success_count": MetricSample.success_count + excluded.success_count,
                         "error_count": MetricSample.error_count + excluded.error_count,
-                        "ttft_p95_ms": _max_nullable(MetricSample.ttft_p95_ms, excluded.ttft_p95_ms),
-                        "ttfv_p95_ms": _max_nullable(MetricSample.ttfv_p95_ms, excluded.ttfv_p95_ms),
+                        "ttft_p95_ms": _max_nullable(profile, MetricSample.ttft_p95_ms, excluded.ttft_p95_ms),
+                        "ttfv_p95_ms": _max_nullable(profile, MetricSample.ttfv_p95_ms, excluded.ttfv_p95_ms),
                         "total_p95_ms": _max_nullable(
-                            MetricSample.total_p95_ms, excluded.total_p95_ms
+                            profile, MetricSample.total_p95_ms, excluded.total_p95_ms
                         ),
                         "model_calls_avg": func.coalesce(
                             excluded.model_calls_avg, MetricSample.model_calls_avg
@@ -109,10 +109,14 @@ def _int_opt(value: Any) -> int | None:
         return None
 
 
-def _max_nullable(current: Any, candidate: Any) -> Any:
-    """``max(a, b)`` 且忽略 NULL：``NULLIF(MAX(COALESCE(a,-1), COALESCE(b,-1)), -1)``。"""
+def _max_nullable(profile: Any, current: Any, candidate: Any) -> Any:
+    """``max(a, b)`` 且忽略 NULL：``NULLIF(MAX(COALESCE(a,-1), COALESCE(b,-1)), -1)``。
+
+    「逐行最大值」两方言函数名不同（SQLite 标量 ``max()`` / PG ``greatest()``），
+    统一走方言 profile，业务层不判断方言（v1.1 §5.2）。
+    """
     return func.nullif(
-        func.max(func.coalesce(current, -1), func.coalesce(candidate, -1)), -1
+        profile.greatest(func.coalesce(current, -1), func.coalesce(candidate, -1)), -1
     )
 
 

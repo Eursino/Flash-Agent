@@ -113,6 +113,18 @@ class StorageProfile(Protocol):
         """JSON 列类型（SQLite: ``JSON`` → TEXT；PG: ``JSONB``）。"""
         ...
 
+    def json_text(self, column: Any, *path: str) -> Any:
+        """JSON 路径取值表达式（SQLite: ``json_extract``；PG: ``->`` / ``->>``）。"""
+        ...
+
+    def json_type_check(self, column: str, *, allow_array: bool = False) -> str:
+        """JSON 列 CHECK 的方言渲染（SQLite: ``json_valid``；PG: ``jsonb_typeof``）。"""
+        ...
+
+    def greatest(self, *expressions: Any) -> Any:
+        """逐行最大值（SQLite: 标量 ``max()``；PG: ``greatest()``）。"""
+        ...
+
     def insert_statement(self, model: type[object]) -> Insert:
         """方言 insert 构造（upsert 的上游：``insert(...).on_conflict_do_update(...)``）。"""
         ...

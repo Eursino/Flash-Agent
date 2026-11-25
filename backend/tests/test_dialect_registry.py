@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import JSON, text
+from sqlalchemy.orm import Session
 
 from console.db import base
 from console.db.dialect import (
@@ -74,15 +75,21 @@ def test_unknown_dialect_fails_closed(bad_url: str) -> None:
 
 
 def test_pg_url_requires_psycopg_driver_and_does_not_leak_secret() -> None:
-    # 无驱动后缀 → 明确拒绝（v1.1 只接受 postgresql+psycopg://）
+    # 无驱动后缀 → 明确拒绝（v1.1 只接受 postgresql+psycopg://），且错误信息不含密码
     with pytest.raises(ValueError) as excinfo:
         create_db_engine("postgresql://user:super-secret@db.example/flashagent")
     assert "psycopg" in str(excinfo.value)
     assert "super-secret" not in str(excinfo.value)
 
-    # 合法 URL 走 PG profile 骨架 → W3-2 前显式 NotImplemented（绝不静默降级到 SQLite）
-    with pytest.raises(NotImplementedError):
-        create_db_engine("postgresql+psycopg://u:p@db.example/flashagent")
+    # 合法 URL 走 PG profile 建引擎（W3-2 起为真实实现）：不建连、不连库，池参数就位
+    engine = create_db_engine("postgresql+psycopg://u:super-secret@db.example/flashagent")
+    try:
+        assert engine.dialect.name == "postgresql"
+        assert engine.pool.size() == 16
+        assert engine.pool._pre_ping is True  # noqa: SLF001 - 断言池配置
+        assert "super-secret" not in str(engine.url)
+    finally:
+        engine.dispose()
 
 
 # ------------------------------------------------------- SQLite equivalence
@@ -222,16 +229,58 @@ def test_pg_skeleton_error_mapping(sqlstate: str, kind: DbErrorKind, retryable: 
     assert POSTGRES_PROFILE.is_retryable(exc) is retryable
 
 
-def test_pg_skeleton_has_no_write_gate_semantics() -> None:
+def test_pg_profile_has_no_write_gate_semantics() -> None:
     assert POSTGRES_PROFILE.capabilities.supports_write_gate is False
     assert POSTGRES_PROFILE.capabilities.supports_begin_immediate is False
     assert POSTGRES_PROFILE.capabilities.supports_advisory_locks is True
-    assert POSTGRES_PROFILE.begin_immediate(None) is False  # type: ignore[arg-type]
-    assert POSTGRES_PROFILE.try_begin_immediate(None) is False  # type: ignore[arg-type]
+    # PG 无闸可抢：两个接口都返回 True（= 现在可以直接写），
+    # 否则 _touch_last_seen 这类「尽力而为」路径会永远跳过写入（W3-2）。
+    assert POSTGRES_PROFILE.begin_immediate(None) is True  # type: ignore[arg-type]
+    assert POSTGRES_PROFILE.try_begin_immediate(None) is True  # type: ignore[arg-type]
+    assert POSTGRES_PROFILE.holds_write_gate(None) is False  # type: ignore[arg-type]
+    assert POSTGRES_PROFILE.session_class() is Session
+
+
+# ------------------------------------------------- SQLite 侧 JSON/upsert 等价性
+
+def test_sqlite_json_helpers_match_v10_semantics(engine) -> None:
+    """``json_text``/``json_type_check`` 在 SQLite 侧仍渲染成 v1.0 的 ``json_extract``/``json_valid``。"""
+    from console.db.json import JSONDoc, json_text, json_type_check
+    from console.db.models import ConfigVersion
+
+    expression = json_text(engine, ConfigVersion.body_json, "model", "name")
+    compiled = expression.compile(dialect=engine.dialect)
+    assert "json_extract" in str(compiled)
+    assert any("$.model.name" in str(value) for value in compiled.params.values())
+    assert json_type_check(engine, "body_json") == "json_valid(body_json)"
+    assert json_type_check(engine, "members_json", allow_array=True) == "json_valid(members_json)"
+    assert isinstance(JSONDoc, JSON)
+
+
+def test_sqlite_greatest_is_scalar_max(engine) -> None:
+    """逐行最大值：SQLite 用标量 ``max()``（PG 用 ``greatest()``，见 test_pg_profile）。"""
+    from console.db.dialect.sqlite import SQLITE_PROFILE
+
+    expression = SQLITE_PROFILE.greatest(text("a"), text("b"))
+    assert "max(" in str(expression.compile(dialect=engine.dialect)).lower()
+
+
+def test_sqlite_upsert_helper_is_on_conflict(engine) -> None:
+    from console.db.models import MetricSample
+    from console.db.upsert import upsert_statement
+
+    statement = upsert_statement(
+        engine,
+        MetricSample,
+        {"runtime_id": "rt", "bucket_start": "b", "sample_count": 3},
+        index_elements=[MetricSample.runtime_id, MetricSample.bucket_start],
+    )
+    sql = str(statement.compile(dialect=engine.dialect))
+    assert "ON CONFLICT" in sql
+    assert "excluded.sample_count" in sql
 
 
 # ------------------------------------------------- business-layer confinement
-
 
 def test_business_layer_has_zero_dialect_adapter_hits() -> None:
     """门禁：``console/api|services|control``、``runtime`` 0 处 adapter 命中。"""
