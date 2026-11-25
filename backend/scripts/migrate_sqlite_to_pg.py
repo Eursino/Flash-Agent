@@ -2128,12 +2128,11 @@ def _run(args: argparse.Namespace, report: dict[str, Any]) -> int:
     json_columns = model_json_columns()
     report["code_head"] = code_head
 
-    if not args.rollback:
-        # R2 M-1：任何只读快照 / 文件复制之前先确认源库 WAL 已 checkpoint。
-        # `--rollback` 只清空目标库、不读源库数据行，保留为逃生通道（不在此挡）。
-        report["source_wal"] = assert_wal_checkpointed(
-            sqlite_path_from_url(args.source), purpose=f"{report.get('mode')} 源库体检"
-        )
+    # R2 M-1：任何只读快照 / 文件复制之前先确认源库 WAL 已 checkpoint。
+    # 所有模式（含 --rollback）都读源库，因此统一 fail-closed；运维动作见报错文案。
+    report["source_wal"] = assert_wal_checkpointed(
+        sqlite_path_from_url(args.source), purpose=f"{report.get('mode')} 源库体检"
+    )
 
     with SqliteSource(args.source) as source:
         # ---- 0) preflight（源库侧永远先做：只读） ----
