@@ -59,15 +59,15 @@ function pathError(fullPath: string): string | null {
   return null
 }
 
-function bodyError(body: unknown): string | null {
-  if (typeof body !== 'string' || body.length === 0) return '技能文件内容不能为空'
+function bodyError(body: unknown, relPath = ''): string | null {
+  // 镜像后端 validate_skill_file_body：`not text.strip()` —— 纯空白也视为空（禁止放宽）
+  if (typeof body !== 'string' || body.trim().length === 0) return '技能文件内容不能为空'
   if (body.includes('\u0000')) return '技能文件内容不允许 NUL 字符（只收文本脚本）'
   if (utf8Bytes(body) > MAX_SKILL_FILE_BYTES) {
     return `技能文件超过 ${MAX_SKILL_FILE_BYTES} 字节上限（实测 ${utf8Bytes(body)}）`
   }
-  // 只收文本：除 \t\n\r 外的 C0 控制字符视为二进制
-  // eslint-disable-next-line no-control-regex -- 镜像后端文本脚本校验（C0 控制字符拒收）
-  if (/[\x01-\x08\x0b\x0c\x0e-\x1f]/.test(body)) return '技能脚本必须是文本脚本，不收二进制内容'
+  // 镜像后端二进制判定：脚本后缀 + 前 8 字符含 %PDF- 魔数（shared/protocols/skill_artifacts.py）
+  if (isAllowedScript(relPath) && body.slice(0, 8).includes('%PDF-')) return '技能脚本必须是文本脚本，不收二进制内容'
   return null
 }
 
@@ -223,7 +223,7 @@ async function prepareFiles(skill: MockSkill, files: SkillFileWrite[]): Promise<
     if (!isAllowedScript(relPath)) {
       throw skillError(400, 'SKILL_FILE_TYPE_NOT_ALLOWED', '技能附属文件只收白名单文本脚本（.py/.sh/.js/.mjs）', { rel_path: relPath })
     }
-    const err = bodyError(item.body)
+    const err = bodyError(item.body, relPath)
     if (err) throw skillError(400, 'SKILL_FILE_INVALID', `技能文件不合规：${err}`, { rel_path: relPath })
     const digest = await sha256Hex(item.body)
     const declared = String(item.sha256 ?? '').trim().toLowerCase()
@@ -762,7 +762,7 @@ export const skillHandlers = [
     if (skill.status === 'archived') {
       throw skillError(409, 'SKILL_ARCHIVED', '技能已归档，不能再新建版本', { skill_id: skill.id, slug: skill.name })
     }
-    const entryErr = bodyError(body.skill_md)
+    const entryErr = bodyError(body.skill_md, ENTRY_REL_PATH)
     if (entryErr) {
       throw skillError(400, 'SKILL_ENTRY_INVALID', `SKILL.md 不合规：${entryErr}`, { rel_path: ENTRY_REL_PATH })
     }
@@ -826,7 +826,7 @@ export const skillHandlers = [
       throw skillError(409, 'SKILL_TOO_MANY_FILES', `技能文件数 ${version.files.length} 超过上限 ${MAX_SKILL_FILES}`, { file_count: version.files.length, limit: MAX_SKILL_FILES })
     }
     for (const file of version.files) {
-      const err = bodyError(file.body)
+      const err = bodyError(file.body, file.rel_path)
       if (err) throw skillError(409, 'SKILL_FILE_INVALID', `技能文件不合规：${err}`, { version: version.version, rel_path: file.rel_path })
       if (file.content_kind === 'script' && !isAllowedScript(file.rel_path)) {
         throw skillError(409, 'SKILL_FILE_TYPE_NOT_ALLOWED', '技能附属文件只收白名单文本脚本（.py/.sh/.js/.mjs）', { version: version.version, rel_path: file.rel_path })
