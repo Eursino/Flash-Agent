@@ -1,0 +1,61 @@
+{
+  "repo": "/opt/data/projects/flash-agent/.worktrees/t_2482852c_before",
+  "code_head": "0014_backup_metadata",
+  "git": "52ec3c0 docs(evidence): W4-6-fix 证据 —— 真实 v1.0/GA 源库 --upgrade-source 端到端 7/7 + dry-run 对称 + 脱敏 0 泄漏 + PG 矩阵 1407 passed/0 failed",
+  "m1_upgrade_source": {
+    "exit": 0,
+    "stdout_tail": [
+      "[info] upgrade-source：源库 /opt/data/profiles/backend_dev/cache/scratch/m1m2probe-6qe4kw8y/stamped_head_v1_0.db 表=25 integrity=ok（只读；以下只写副本）",
+      "[SKIP] upgrade-source：副本已在 head（0014_backup_metadata），不重复升级",
+      "[PASS] upgrade-source：0 个 revision 应用到副本 /opt/data/profiles/backend_dev/cache/scratch/m1m2probe-6qe4kw8y/m1_copy.db（head=0014_backup_metadata，表=25）；原库 sha256 未变=True",
+      "[info] 下一步：python scripts/migrate_sqlite_to_pg.py --source sqlite:////opt/data/profiles/backend_dev/cache/scratch/m1m2probe-6qe4kw8y/m1_copy.db --target postgresql+psycopg://... --dry-run",
+      "[report] /opt/data/profiles/backend_dev/cache/scratch/m1m2probe-6qe4kw8y/m1.json",
+      "[summary] ok=True exit=0 duration=0.246s mode=upgrade-source"
+    ],
+    "stderr_tail": []
+  },
+  "m1_report": {
+    "ok": true,
+    "error": null,
+    "verify_passed": null,
+    "upgrade_schema_gaps": null,
+    "preflight_shape_passed": null,
+    "preflight_shape_detail": null
+  },
+  "m2_upgrade": {
+    "exit": 0,
+    "stdout_tail": [
+      "[PASS] upgrade-source:0013_config_skill_ack statements=4",
+      "[PASS] upgrade-source:0014_backup_metadata statements=4",
+      "[PASS] upgrade-source：14 个 revision 应用到副本 /opt/data/profiles/backend_dev/cache/scratch/m1m2probe-6qe4kw8y/v1_0.upgraded.db（head=0014_backup_metadata，表=36）；原库 sha256 未变=True",
+      "[info] 下一步：python scripts/migrate_sqlite_to_pg.py --source sqlite:////opt/data/profiles/backend_dev/cache/scratch/m1m2probe-6qe4kw8y/v1_0.upgraded.db --target postgresql+psycopg://... --dry-run",
+      "[report] /opt/data/profiles/backend_dev/cache/scratch/m1m2probe-6qe4kw8y/m2_up.json",
+      "[summary] ok=True exit=0 duration=0.315s mode=upgrade-source"
+    ],
+    "stderr_tail": []
+  },
+  "m2_migrate": {
+    "exit": 1,
+    "stdout_tail": [
+      "[PASS] preflight:source_head_matches_code",
+      "[info] target schema=probe_m1m2_before tables=0 empty=True head=None",
+      "[info] 目标库为空 → alembic upgrade head（0014_backup_metadata）",
+      "[info] copy：36 张表（外键拓扑顺序）",
+      "[report] /opt/data/profiles/backend_dev/cache/scratch/m1m2probe-6qe4kw8y/m2.json",
+      "[summary] ok=False exit=1 duration=1.365s mode=migrate"
+    ],
+    "stderr_tail": [
+      "[migrate] ERROR CheckViolation: new row for relation \"fa_nodes\" violates check constraint \"fa_nodes_capabilities_json_check\"",
+      "DETAIL:  Failing row contains (n-1, node-a, , online, 1.0.0, 1.0, {\"cpu\": 4}, null, 2026-11-01T00:00:00Z, 2026-11-01T00:00:00Z)."
+    ]
+  },
+  "m2_report": {
+    "ok": false,
+    "error": "CheckViolation: new row for relation \"fa_nodes\" violates check constraint \"fa_nodes_capabilities_json_check\"\nDETAIL:  Failing row contains (n-1, node-a, , online, 1.0.0, 1.0, {\"cpu\": 4}, null, 2026-11-01T00:00:00Z, 2026-11-01T00:00:00Z).",
+    "verify_passed": null,
+    "upgrade_schema_gaps": null,
+    "preflight_shape_passed": null,
+    "preflight_shape_detail": null
+  },
+  "workdir": "/opt/data/profiles/backend_dev/cache/scratch/m1m2probe-6qe4kw8y"
+}

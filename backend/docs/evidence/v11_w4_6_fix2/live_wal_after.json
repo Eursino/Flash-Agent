@@ -1,0 +1,92 @@
+{
+  "repo": "/opt/data/profiles/backend_dev/cache/scratch/w4-6",
+  "git": "b40cdcf refactor(migrate): 副本 checkpoint 走 SQLAlchemy 引擎 + 单点常量；JSON 形状指引改 json_type（SQLite 耦合门禁 10/10）",
+  "wal_bytes_live": 12392,
+  "source_true_fa_users": 2,
+  "A_migrate_v1_0_source": {
+    "exit": 1,
+    "stdout_tail": [
+      "[report] /opt/data/profiles/backend_dev/cache/scratch/walprobe-tl5a73fr/r1.json",
+      "[summary] ok=False exit=1 duration=0.428s mode=migrate"
+    ],
+    "stderr_tail": [
+      "[migrate] ERROR 源库存在未 checkpoint 的 WAL（/opt/data/profiles/backend_dev/cache/scratch/walprobe-tl5a73fr/flash_agent_console.db-wal = 12392 字节）：以 immutable 只读 / 文件复制方式得到的快照读不到这些**已提交**行，迁移会在此前提下静默丢行（verify 仍全绿）。请先停掉 console（或断开所有 SQLite 连接），再对源库执行 sqlite3 /opt/data/profiles/backend_dev/cache/scratch/walprobe-tl5a73fr/flash_agent_console.db \"PRAGMA wal_checkpoint(TRUNCATE);\", 确认 /opt/data/profiles/backend_dev/cache/scratch/walprobe-tl5a73fr/flash_agent_console.db-wal 为空（或不存在）后重跑（migrate 源库体检）。"
+    ]
+  },
+  "A_report": {
+    "ok": false,
+    "error": "源库存在未 checkpoint 的 WAL（/opt/data/profiles/backend_dev/cache/scratch/walprobe-tl5a73fr/flash_agent_console.db-wal = 12392 字节）：以 immutable 只读 / 文件复制方式得到的快照读不到这些**已提交**行，迁移会在此前提下静默丢行（verify 仍全绿）。请先停掉 console（或断开所有 SQLite 连接），再对源库执行 sqlite3 /opt/data/profiles/backend_dev/cache/scratch/walprobe-tl5a73fr/flash_agent_console.db \"PRAGMA wal_checkpoint(TRUNCATE);\", 确认 /opt/data/profiles/backend_dev/cache/scratch/walprobe-tl5a73fr/flash_agent_console.db-wal 为空（或不存在）后重跑（migrate 源库体检）。",
+    "verify_passed": null,
+    "verify_required": 0,
+    "schema_gaps": null
+  },
+  "B_upgrade_source_live_wal": {
+    "exit": 1,
+    "stdout_tail": [
+      "[report] /opt/data/profiles/backend_dev/cache/scratch/walprobe-tl5a73fr/r2.json",
+      "[summary] ok=False exit=1 duration=0.209s mode=upgrade-source"
+    ],
+    "stderr_tail": [
+      "[migrate] ERROR 源库存在未 checkpoint 的 WAL（/opt/data/profiles/backend_dev/cache/scratch/walprobe-tl5a73fr/flash_agent_console.db-wal = 12392 字节）：以 immutable 只读 / 文件复制方式得到的快照读不到这些**已提交**行，迁移会在此前提下静默丢行（verify 仍全绿）。请先停掉 console（或断开所有 SQLite 连接），再对源库执行 sqlite3 /opt/data/profiles/backend_dev/cache/scratch/walprobe-tl5a73fr/flash_agent_console.db \"PRAGMA wal_checkpoint(TRUNCATE);\", 确认 /opt/data/profiles/backend_dev/cache/scratch/walprobe-tl5a73fr/flash_agent_console.db-wal 为空（或不存在）后重跑（--upgrade-source）。"
+    ]
+  },
+  "B_report": {
+    "ok": false,
+    "error": "源库存在未 checkpoint 的 WAL（/opt/data/profiles/backend_dev/cache/scratch/walprobe-tl5a73fr/flash_agent_console.db-wal = 12392 字节）：以 immutable 只读 / 文件复制方式得到的快照读不到这些**已提交**行，迁移会在此前提下静默丢行（verify 仍全绿）。请先停掉 console（或断开所有 SQLite 连接），再对源库执行 sqlite3 /opt/data/profiles/backend_dev/cache/scratch/walprobe-tl5a73fr/flash_agent_console.db \"PRAGMA wal_checkpoint(TRUNCATE);\", 确认 /opt/data/profiles/backend_dev/cache/scratch/walprobe-tl5a73fr/flash_agent_console.db-wal 为空（或不存在）后重跑（--upgrade-source）。",
+    "verify_passed": null,
+    "verify_required": 0,
+    "schema_gaps": null
+  },
+  "B_copy_created": false,
+  "wal_bytes_after_checkpoint": 0,
+  "D_upgrade_after_checkpoint": {
+    "exit": 0,
+    "stdout_tail": [
+      "[PASS] upgrade-source:0011_canary_batches statements=5",
+      "[PASS] upgrade-source:0012_skill_model statements=12",
+      "[PASS] upgrade-source:0013_config_skill_ack statements=4",
+      "[PASS] upgrade-source:0014_backup_metadata statements=4",
+      "[PASS] upgrade-source：14 个 revision 应用到副本 /opt/data/profiles/backend_dev/cache/scratch/walprobe-tl5a73fr/copy.db（head=0014_backup_metadata，表=36，schema 与 PlannedSchema 一致）；原库 sha256 未变=True",
+      "[info] 下一步：python scripts/migrate_sqlite_to_pg.py --source sqlite:////opt/data/profiles/backend_dev/cache/scratch/walprobe-tl5a73fr/copy.db --target postgresql+psycopg://... --dry-run",
+      "[report] /opt/data/profiles/backend_dev/cache/scratch/walprobe-tl5a73fr/r3.json",
+      "[summary] ok=True exit=0 duration=0.571s mode=upgrade-source"
+    ],
+    "stderr_tail": []
+  },
+  "D_report": {
+    "ok": true,
+    "error": null,
+    "verify_passed": null,
+    "verify_required": 0,
+    "schema_gaps": []
+  },
+  "E_migrate_copy": {
+    "exit": 0,
+    "stdout_tail": [
+      "[PASS] verify:pk_set_hash",
+      "[PASS] verify:secret_ciphertext",
+      "[PASS] verify:alembic_head",
+      "[PASS] verify:foreign_keys",
+      "[PASS] verify:business_invariants",
+      "[info] verify: 7/7 项通过",
+      "[report] /opt/data/profiles/backend_dev/cache/scratch/walprobe-tl5a73fr/r4.json",
+      "[summary] ok=True exit=0 duration=2.183s mode=migrate"
+    ],
+    "stderr_tail": [
+      "INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）",
+      "INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）"
+    ]
+  },
+  "E_migrate_report": {
+    "ok": true,
+    "error": null,
+    "verify_passed": 7,
+    "verify_required": 7,
+    "schema_gaps": null
+  },
+  "E_pg": {
+    "pg_fa_users_total": 2,
+    "pg_u_wal_rows": 1
+  },
+  "workdir": "/opt/data/profiles/backend_dev/cache/scratch/walprobe-tl5a73fr"
+}
