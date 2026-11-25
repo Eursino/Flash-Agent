@@ -25,7 +25,7 @@
       "passed": true
     },
     "metric_identity_increments": {
-      "detail": "id1=3 id2=4",
+      "detail": "id1=1 id2=2",
       "passed": true
     },
     "partial_unique_empty_key_allowed": {

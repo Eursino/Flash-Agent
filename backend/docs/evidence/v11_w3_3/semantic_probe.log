@@ -1,6 +1,6 @@
 [OK] username_lower_unique_enforced: UniqueViolation sqlstate=23505
 [OK] jsonb_array_column_rejects_object: CheckViolation sqlstate=23514
-[OK] metric_identity_increments: id1=3 id2=4
+[OK] metric_identity_increments: id1=1 id2=2
 [OK] secret_bytea_roundtrip: octet_length=(3, 2)
 [OK] partial_unique_empty_key_allowed: 两条空幂等键记录均可写入
 [OK] partial_unique_nonempty_key_enforced: UniqueViolation sqlstate=23505

@@ -36,8 +36,34 @@ down_revision: str | None = "0010_config_apply_retry"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+_SQLITE = "sqlite"
+_POSTGRES = "postgresql"
+
+#: PostgreSQL 分支（v1.1 W3-3）：`batches_json` 为批次流水数组 → JSONB + 'array'；
+#: 部分唯一索引语义双方言一致（空幂等键不约束）。
+_PG_UPGRADE: tuple[str, ...] = (
+    "ALTER TABLE fa_canary_releases ADD COLUMN batch_size INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE fa_canary_releases ADD COLUMN batches_json JSONB NOT NULL "
+    "DEFAULT '[]'::jsonb CHECK (jsonb_typeof(batches_json) = 'array')",
+    "ALTER TABLE fa_canary_releases ADD COLUMN idempotency_key TEXT NOT NULL DEFAULT ''",
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_canary_idempotency"
+    " ON fa_canary_releases (created_by, idempotency_key)"
+    " WHERE idempotency_key <> ''",
+)
+
+_PG_DOWNGRADE: tuple[str, ...] = (
+    "DROP INDEX IF EXISTS uq_canary_idempotency",
+    "ALTER TABLE fa_canary_releases DROP COLUMN idempotency_key",
+    "ALTER TABLE fa_canary_releases DROP COLUMN batches_json",
+    "ALTER TABLE fa_canary_releases DROP COLUMN batch_size",
+)
+
 
 def upgrade() -> None:
+    if op.get_bind().dialect.name == _POSTGRES:
+        for statement in _PG_UPGRADE:
+            op.execute(statement)
+        return
     op.execute(
         "ALTER TABLE fa_canary_releases ADD COLUMN batch_size INTEGER NOT NULL DEFAULT 1"
     )
@@ -57,6 +83,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    if op.get_bind().dialect.name == _POSTGRES:
+        for statement in _PG_DOWNGRADE:
+            op.execute(statement)
+        return
     op.execute("DROP INDEX IF EXISTS uq_canary_idempotency")
     op.execute("ALTER TABLE fa_canary_releases DROP COLUMN idempotency_key")
     op.execute("ALTER TABLE fa_canary_releases DROP COLUMN batches_json")

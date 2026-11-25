@@ -28,8 +28,35 @@ down_revision: str | None = "0007_confirmations"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+_SQLITE = "sqlite"
+_POSTGRES = "postgresql"
+
+#: PostgreSQL 分支（v1.1 W3-3）：表结构/DML 双方言一致，仅 user_version 差异。
+_PG_UPGRADE: tuple[str, ...] = (
+    """
+    CREATE TABLE IF NOT EXISTS fa_runtime_tags (
+      id TEXT PRIMARY KEY,
+      runtime_id TEXT NOT NULL REFERENCES fa_runtimes(id) ON DELETE CASCADE,
+      tag TEXT NOT NULL CHECK (length(tag) BETWEEN 1 AND 32),
+      created_by TEXT REFERENCES fa_users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      CONSTRAINT uq_fa_runtime_tags_runtime_tag UNIQUE (runtime_id, tag)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_runtime_tags_tag ON fa_runtime_tags(tag, runtime_id)",
+)
+
+_PG_DOWNGRADE: tuple[str, ...] = (
+    "DROP INDEX IF EXISTS idx_runtime_tags_tag",
+    "DROP TABLE IF EXISTS fa_runtime_tags",
+)
+
 
 def upgrade() -> None:
+    if op.get_bind().dialect.name == _POSTGRES:
+        for statement in _PG_UPGRADE:
+            op.execute(statement)
+        return
     op.execute(
         """
         CREATE TABLE IF NOT EXISTS fa_runtime_tags (
@@ -50,6 +77,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    if op.get_bind().dialect.name == _POSTGRES:
+        for statement in _PG_DOWNGRADE:
+            op.execute(statement)
+        return
     op.execute("DROP INDEX IF EXISTS idx_runtime_tags_tag")
     op.execute("DROP TABLE IF EXISTS fa_runtime_tags")
     op.execute("PRAGMA user_version = 7")

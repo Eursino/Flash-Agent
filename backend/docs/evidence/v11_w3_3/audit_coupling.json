@@ -1,0 +1,4114 @@
+{
+  "repo_root": "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d",
+  "scanned_files": 297,
+  "ignored_comment_or_docstring_lines": 12302,
+  "totals": {
+    "hits": 409,
+    "product_hits": 220,
+    "test_hits": 189,
+    "product_blocking": 157,
+    "product_adapter": 50,
+    "product_adapter_business": 0,
+    "product_review": 13,
+    "by_severity": {
+      "adapter": 132,
+      "blocking": 247,
+      "review": 30
+    },
+    "files_with_product_hits": 37
+  },
+  "confinement": {
+    "business_prefixes": [
+      "console/api/",
+      "console/services/",
+      "console/control/",
+      "runtime/"
+    ],
+    "business_adapter_hits": 0,
+    "business_adapter": []
+  },
+  "rules": {
+    "sqlite3_import": {
+      "label": "import sqlite3（Python sqlite3 模块直依赖）",
+      "severity": "blocking",
+      "hits": 15,
+      "files": [
+        "console/api/errors.py",
+        "console/db/backup.py",
+        "console/db/dialect/sqlite.py",
+        "console/db/storage.py",
+        "scripts/backup_restore_drill.py",
+        "scripts/probes/probe_write_gate_hol.py",
+        "tests/test_audit_sqlite_coupling.py",
+        "tests/test_backup.py",
+        "tests/test_cm003_r1_fixes.py",
+        "tests/test_db_schema.py",
+        "tests/test_info05_read_after_write.py",
+        "tests/test_review_fixes.py",
+        "tests/test_script_entrypoints.py",
+        "tests/test_skill_model_schema.py",
+        "tests/test_storage_failclosed.py"
+      ]
+    },
+    "sqlite3_api": {
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "hits": 56,
+      "files": [
+        "console/api/errors.py",
+        "console/db/backup.py",
+        "console/db/dialect/sqlite.py",
+        "console/db/storage.py",
+        "scripts/backup_restore_drill.py",
+        "scripts/probes/probe_write_gate_hol.py",
+        "tests/test_audit_sqlite_coupling.py",
+        "tests/test_backup.py",
+        "tests/test_cm003_r1_fixes.py",
+        "tests/test_db_schema.py",
+        "tests/test_info05_read_after_write.py",
+        "tests/test_review_fixes.py",
+        "tests/test_script_entrypoints.py",
+        "tests/test_skill_model_schema.py",
+        "tests/test_storage_failclosed.py"
+      ]
+    },
+    "pragma": {
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "hits": 65,
+      "files": [
+        "console/db/backup.py",
+        "console/db/dialect/sqlite.py",
+        "console/migrations/env.py",
+        "console/migrations/versions/0001_initial.py",
+        "console/migrations/versions/0002_user_sessions.py",
+        "console/migrations/versions/0003_control_plane.py",
+        "console/migrations/versions/0004_m3_resources.py",
+        "console/migrations/versions/0005_artifact_status.py",
+        "console/migrations/versions/0006_channel_runtime_scope.py",
+        "console/migrations/versions/0007_confirmations.py",
+        "console/migrations/versions/0008_runtime_tags.py",
+        "console/migrations/versions/0009_runtime_tag_lower_index.py",
+        "console/migrations/versions/0010_config_apply_retry.py",
+        "console/migrations/versions/0011_canary_batches.py",
+        "console/migrations/versions/0012_skill_model.py",
+        "scripts/probes/probe_write_gate_hol.py",
+        "tests/test_audit_sqlite_coupling.py",
+        "tests/test_db_schema.py",
+        "tests/test_migration_dialects.py",
+        "tests/test_review_fixes.py",
+        "tests/test_skill_model_schema.py"
+      ]
+    },
+    "begin_immediate": {
+      "label": "BEGIN IMMEDIATE（SQLite 写锁语义）",
+      "severity": "blocking",
+      "hits": 6,
+      "files": [
+        "console/db/dialect/sqlite.py",
+        "scripts/probes/probe_write_gate_hol.py",
+        "tests/test_audit_sqlite_coupling.py"
+      ]
+    },
+    "user_version": {
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "hits": 49,
+      "files": [
+        "console/db/dialect/postgres.py",
+        "console/db/dialect/sqlite.py",
+        "console/migrations/versions/0001_initial.py",
+        "console/migrations/versions/0002_user_sessions.py",
+        "console/migrations/versions/0003_control_plane.py",
+        "console/migrations/versions/0004_m3_resources.py",
+        "console/migrations/versions/0005_artifact_status.py",
+        "console/migrations/versions/0006_channel_runtime_scope.py",
+        "console/migrations/versions/0007_confirmations.py",
+        "console/migrations/versions/0008_runtime_tags.py",
+        "console/migrations/versions/0009_runtime_tag_lower_index.py",
+        "console/migrations/versions/0010_config_apply_retry.py",
+        "console/migrations/versions/0011_canary_batches.py",
+        "console/migrations/versions/0012_skill_model.py",
+        "tests/test_audit_sqlite_coupling.py",
+        "tests/test_console_api.py",
+        "tests/test_db_schema.py",
+        "tests/test_dialect_registry.py",
+        "tests/test_migration_dialects.py",
+        "tests/test_pg_profile.py",
+        "tests/test_skill_model_schema.py"
+      ]
+    },
+    "json_valid_sql": {
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "hits": 40,
+      "files": [
+        "console/api/routes/fleet.py",
+        "console/db/dialect/sqlite.py",
+        "console/db/models.py",
+        "console/migrations/versions/0001_initial.py",
+        "console/migrations/versions/0004_m3_resources.py",
+        "console/migrations/versions/0012_skill_model.py",
+        "tests/test_audit_sqlite_coupling.py",
+        "tests/test_dialect_registry.py",
+        "tests/test_skill_model_schema.py"
+      ]
+    },
+    "json_extract_sql": {
+      "label": "json_extract()/func.json_extract（SQLite JSON1，PG 为 jsonb 运算符）",
+      "severity": "blocking",
+      "hits": 3,
+      "files": [
+        "console/api/routes/fleet.py",
+        "console/db/dialect/sqlite.py"
+      ]
+    },
+    "sqlite_dialect": {
+      "label": "显式 sqlite 方言对象/插入构造",
+      "severity": "blocking",
+      "hits": 2,
+      "files": [
+        "console/db/dialect/sqlite.py"
+      ]
+    },
+    "sqlite_url": {
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "hits": 66,
+      "files": [
+        "console/config.py",
+        "console/db/dialect/sqlite.py",
+        "scripts/backfill_skill_model.py",
+        "scripts/backup_restore_drill.py",
+        "scripts/export_openapi.py",
+        "scripts/migrate_and_bootstrap.py",
+        "scripts/probes/probe_concurrency.py",
+        "scripts/probes/probe_def003_def001.py",
+        "scripts/probes/probe_def005_concurrency.py",
+        "scripts/probes/probe_def006_def004.py",
+        "scripts/probes/probe_def017_template_crud.py",
+        "scripts/probes/probe_def017r2_first_hit_race.py",
+        "scripts/probes/probe_fix_evidence.py",
+        "scripts/probes/probe_m05_m06_evidence.py",
+        "scripts/probes/probe_review_r5_fixes.py",
+        "scripts/probes/probe_write_gate_hol.py",
+        "scripts/probes/probe_writegate_12w.py",
+        "tests/conftest.py",
+        "tests/e2e/harness.py",
+        "tests/test_audit_sqlite_coupling.py",
+        "tests/test_dialect_registry.py",
+        "tests/test_fs_guard.py",
+        "tests/test_info05_read_after_write.py",
+        "tests/test_migration_dialects.py",
+        "tests/test_openapi_contract_sync.py",
+        "tests/test_script_entrypoints.py"
+      ]
+    },
+    "sqlite_file_binding": {
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "hits": 42,
+      "files": [
+        "console/db/backup.py",
+        "console/db/dialect/sqlite.py",
+        "console/db/fsguard.py",
+        "console/db/storage.py",
+        "scripts/backup_restore_drill.py",
+        "tests/test_db_schema.py",
+        "tests/test_fs_guard.py",
+        "tests/test_script_entrypoints.py",
+        "tests/test_skill_model_schema.py"
+      ]
+    },
+    "wal_sync": {
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "hits": 21,
+      "files": [
+        "console/db/backup.py",
+        "console/db/dialect/postgres.py",
+        "console/db/dialect/sqlite.py",
+        "console/migrations/env.py",
+        "scripts/backup_restore_drill.py",
+        "tests/test_audit_sqlite_coupling.py",
+        "tests/test_console_api.py",
+        "tests/test_db_schema.py",
+        "tests/test_dialect_registry.py",
+        "tests/test_pg_profile.py",
+        "tests/test_review_fixes.py"
+      ]
+    },
+    "backup_api": {
+      "label": "sqlite3 在线备份/完整性检查 API",
+      "severity": "blocking",
+      "hits": 8,
+      "files": [
+        "console/db/backup.py",
+        "scripts/backup_restore_drill.py"
+      ]
+    },
+    "connection_kwargs": {
+      "label": "pysqlite 连接参数（check_same_thread / timeout）",
+      "severity": "adapter",
+      "hits": 3,
+      "files": [
+        "console/db/dialect/sqlite.py",
+        "console/migrations/env.py",
+        "scripts/probes/probe_write_gate_hol.py"
+      ]
+    },
+    "rowid_autoincrement": {
+      "label": "rowid / AUTOINCREMENT / WITHOUT ROWID 等 SQLite 表特性",
+      "severity": "blocking",
+      "hits": 3,
+      "files": [
+        "console/migrations/versions/0001_initial.py",
+        "tests/test_migration_dialects.py",
+        "tests/test_skill_model_schema.py"
+      ]
+    },
+    "fs_guard": {
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "hits": 30,
+      "files": [
+        "console/config.py",
+        "console/db/fsguard.py",
+        "tests/test_fs_guard.py"
+      ]
+    }
+  },
+  "files": [
+    {
+      "file": "console/db/dialect/sqlite.py",
+      "hits": 39
+    },
+    {
+      "file": "console/db/backup.py",
+      "hits": 28
+    },
+    {
+      "file": "console/migrations/versions/0001_initial.py",
+      "hits": 19
+    },
+    {
+      "file": "console/db/models.py",
+      "hits": 17
+    },
+    {
+      "file": "console/db/fsguard.py",
+      "hits": 14
+    },
+    {
+      "file": "scripts/backup_restore_drill.py",
+      "hits": 11
+    },
+    {
+      "file": "console/migrations/env.py",
+      "hits": 7
+    },
+    {
+      "file": "console/db/storage.py",
+      "hits": 6
+    },
+    {
+      "file": "console/migrations/versions/0004_m3_resources.py",
+      "hits": 6
+    },
+    {
+      "file": "scripts/probes/probe_write_gate_hol.py",
+      "hits": 6
+    },
+    {
+      "file": "console/migrations/versions/0012_skill_model.py",
+      "hits": 5
+    },
+    {
+      "file": "console/migrations/versions/0002_user_sessions.py",
+      "hits": 4
+    },
+    {
+      "file": "console/migrations/versions/0003_control_plane.py",
+      "hits": 4
+    },
+    {
+      "file": "console/migrations/versions/0005_artifact_status.py",
+      "hits": 4
+    },
+    {
+      "file": "console/migrations/versions/0006_channel_runtime_scope.py",
+      "hits": 4
+    },
+    {
+      "file": "console/migrations/versions/0007_confirmations.py",
+      "hits": 4
+    },
+    {
+      "file": "console/migrations/versions/0008_runtime_tags.py",
+      "hits": 4
+    },
+    {
+      "file": "console/migrations/versions/0009_runtime_tag_lower_index.py",
+      "hits": 4
+    },
+    {
+      "file": "console/migrations/versions/0010_config_apply_retry.py",
+      "hits": 4
+    },
+    {
+      "file": "console/migrations/versions/0011_canary_batches.py",
+      "hits": 4
+    },
+    {
+      "file": "console/api/errors.py",
+      "hits": 3
+    },
+    {
+      "file": "console/api/routes/fleet.py",
+      "hits": 3
+    },
+    {
+      "file": "console/db/dialect/postgres.py",
+      "hits": 3
+    },
+    {
+      "file": "scripts/backfill_skill_model.py",
+      "hits": 3
+    },
+    {
+      "file": "console/config.py",
+      "hits": 2
+    },
+    {
+      "file": "scripts/export_openapi.py",
+      "hits": 1
+    },
+    {
+      "file": "scripts/migrate_and_bootstrap.py",
+      "hits": 1
+    },
+    {
+      "file": "scripts/probes/probe_concurrency.py",
+      "hits": 1
+    },
+    {
+      "file": "scripts/probes/probe_def003_def001.py",
+      "hits": 1
+    },
+    {
+      "file": "scripts/probes/probe_def005_concurrency.py",
+      "hits": 1
+    },
+    {
+      "file": "scripts/probes/probe_def006_def004.py",
+      "hits": 1
+    },
+    {
+      "file": "scripts/probes/probe_def017_template_crud.py",
+      "hits": 1
+    },
+    {
+      "file": "scripts/probes/probe_def017r2_first_hit_race.py",
+      "hits": 1
+    },
+    {
+      "file": "scripts/probes/probe_fix_evidence.py",
+      "hits": 1
+    },
+    {
+      "file": "scripts/probes/probe_m05_m06_evidence.py",
+      "hits": 1
+    },
+    {
+      "file": "scripts/probes/probe_review_r5_fixes.py",
+      "hits": 1
+    },
+    {
+      "file": "scripts/probes/probe_writegate_12w.py",
+      "hits": 1
+    }
+  ],
+  "hits": [
+    {
+      "rule": "sqlite3_import",
+      "label": "import sqlite3（Python sqlite3 模块直依赖）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/api/errors.py",
+      "line": 10,
+      "snippet": "import sqlite3"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/api/errors.py",
+      "line": 152,
+      "snippet": "@app.exception_handler(sqlite3.OperationalError)"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/api/errors.py",
+      "line": 153,
+      "snippet": "async def _sqlite_error(request: Request, exc: sqlite3.OperationalError) -> JSONResponse:"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/api/routes/fleet.py",
+      "line": 111,
+      "snippet": "func.json_valid(Runtime.applied_config_json) == 1,"
+    },
+    {
+      "rule": "json_extract_sql",
+      "label": "json_extract()/func.json_extract（SQLite JSON1，PG 为 jsonb 运算符）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/api/routes/fleet.py",
+      "line": 112,
+      "snippet": "func.json_extract(Runtime.applied_config_json, \"$.provider.model\"),"
+    },
+    {
+      "rule": "json_extract_sql",
+      "label": "json_extract()/func.json_extract（SQLite JSON1，PG 为 jsonb 运算符）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/api/routes/fleet.py",
+      "line": 116,
+      "snippet": "desired = func.json_extract(ConfigVersion.body_json, \"$.provider.model\")"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/config.py",
+      "line": 24,
+      "snippet": "database_url: str = \"sqlite:///./var/flash_agent_console.db\""
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "product",
+      "file": "console/config.py",
+      "line": 165,
+      "snippet": "\"FA_DB_FS_GUARD_ENABLED=%r 无法识别，按「开启」处理（存储守卫 fail-closed）\","
+    },
+    {
+      "rule": "sqlite3_import",
+      "label": "import sqlite3（Python sqlite3 模块直依赖）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 11,
+      "snippet": "import sqlite3"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 48,
+      "snippet": "def database_path(engine: Engine) -> Path:"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 57,
+      "snippet": "source_path = database_path(engine)"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 70,
+      "snippet": "with sqlite3.connect(str(source_path), timeout=BUSY_TIMEOUT_MS / 1000) as src:"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 71,
+      "snippet": "src.execute(\"PRAGMA busy_timeout=5000\")"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 72,
+      "snippet": "with sqlite3.connect(str(target_path)) as dst:"
+    },
+    {
+      "rule": "backup_api",
+      "label": "sqlite3 在线备份/完整性检查 API",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 73,
+      "snippet": "src.backup(dst)"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 74,
+      "snippet": "dst.execute(\"PRAGMA journal_mode=DELETE\")"
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 74,
+      "snippet": "dst.execute(\"PRAGMA journal_mode=DELETE\")"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 75,
+      "snippet": "except sqlite3.Error as exc: # pragma: no cover - 依赖文件系统故障"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 95,
+      "snippet": "with sqlite3.connect(f\"file:{backup_path}?mode=ro\", uri=True) as conn:"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 96,
+      "snippet": "integrity = conn.execute(\"PRAGMA integrity_check\").fetchone()"
+    },
+    {
+      "rule": "backup_api",
+      "label": "sqlite3 在线备份/完整性检查 API",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 96,
+      "snippet": "integrity = conn.execute(\"PRAGMA integrity_check\").fetchone()"
+    },
+    {
+      "rule": "backup_api",
+      "label": "sqlite3 在线备份/完整性检查 API",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 98,
+      "snippet": "raise BackupError(f\"integrity_check 失败: {integrity}\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 99,
+      "snippet": "fk_violations = conn.execute(\"PRAGMA foreign_key_check\").fetchall()"
+    },
+    {
+      "rule": "backup_api",
+      "label": "sqlite3 在线备份/完整性检查 API",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 99,
+      "snippet": "fk_violations = conn.execute(\"PRAGMA foreign_key_check\").fetchall()"
+    },
+    {
+      "rule": "backup_api",
+      "label": "sqlite3 在线备份/完整性检查 API",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 101,
+      "snippet": "raise BackupError(f\"foreign_key_check 发现 {len(fk_violations)} 条违规\")"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 105,
+      "snippet": "\"SELECT name FROM sqlite_master WHERE type='table' \""
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 109,
+      "snippet": "except sqlite3.Error as exc:"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 137,
+      "snippet": "with sqlite3.connect(str(target)) as checkpoint:"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 138,
+      "snippet": "checkpoint.execute(\"PRAGMA wal_checkpoint(TRUNCATE)\")"
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 138,
+      "snippet": "checkpoint.execute(\"PRAGMA wal_checkpoint(TRUNCATE)\")"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 141,
+      "snippet": "with sqlite3.connect(str(backup)) as src, sqlite3.connect(str(target)) as dst:"
+    },
+    {
+      "rule": "backup_api",
+      "label": "sqlite3 在线备份/完整性检查 API",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 142,
+      "snippet": "src.backup(dst)"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 143,
+      "snippet": "with sqlite3.connect(str(target)) as dst:"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 144,
+      "snippet": "dst.execute(\"PRAGMA journal_mode=WAL\")"
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 144,
+      "snippet": "dst.execute(\"PRAGMA journal_mode=WAL\")"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/backup.py",
+      "line": 145,
+      "snippet": "except sqlite3.Error as exc:"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/postgres.py",
+      "line": 602,
+      "snippet": "\"user_version\": None,"
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/dialect/postgres.py",
+      "line": 631,
+      "snippet": "\"journal_mode\": None,"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/postgres.py",
+      "line": 638,
+      "snippet": "\"user_version\": None, # 设计 §5.3：字段保留、语义标注（版本看 alembic_head）"
+    },
+    {
+      "rule": "sqlite3_import",
+      "label": "import sqlite3（Python sqlite3 模块直依赖）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 47,
+      "snippet": "import sqlite3"
+    },
+    {
+      "rule": "sqlite_dialect",
+      "label": "显式 sqlite 方言对象/插入构造",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 56,
+      "snippet": "from sqlalchemy.dialects.sqlite import insert as sqlite_insert"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 198,
+      "snippet": "cursor.execute(\"PRAGMA synchronous=FULL\")"
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 198,
+      "snippet": "cursor.execute(\"PRAGMA synchronous=FULL\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 199,
+      "snippet": "cursor.execute(\"PRAGMA foreign_keys=ON\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 201,
+      "snippet": "cursor.execute(f\"PRAGMA busy_timeout={sqlite_busy_timeout_ms()}\")"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 243,
+      "snippet": "path = fsguard.database_path(database_url)"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 247,
+      "snippet": "connection = sqlite3.connect(str(path), timeout=BUSY_TIMEOUT_MS / 1000)"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 248,
+      "snippet": "except sqlite3.Error:"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 251,
+      "snippet": "connection.execute(f\"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 252,
+      "snippet": "connection.execute(\"PRAGMA journal_mode=WAL\")"
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 252,
+      "snippet": "connection.execute(\"PRAGMA journal_mode=WAL\")"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 253,
+      "snippet": "except sqlite3.Error:"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 262,
+      "snippet": "return f\"sqlite:///{resolved}\""
+    },
+    {
+      "rule": "connection_kwargs",
+      "label": "pysqlite 连接参数（check_same_thread / timeout）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 276,
+      "snippet": "\"check_same_thread\": False,"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 303,
+      "snippet": "if not database_url.startswith(\"sqlite:\"):"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 306,
+      "snippet": "return Path(\"/\" + raw) if database_url.startswith(\"sqlite:////\") else Path(raw)"
+    },
+    {
+      "rule": "begin_immediate",
+      "label": "BEGIN IMMEDIATE（SQLite 写锁语义）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 515,
+      "snippet": "\"BEGIN IMMEDIATE\","
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 517,
+      "snippet": "sqlite3.OperationalError("
+    },
+    {
+      "rule": "begin_immediate",
+      "label": "BEGIN IMMEDIATE（SQLite 写锁语义）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 671,
+      "snippet": "session.execute(text(\"BEGIN IMMEDIATE\"))"
+    },
+    {
+      "rule": "begin_immediate",
+      "label": "BEGIN IMMEDIATE（SQLite 写锁语义）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 712,
+      "snippet": "session.execute(text(\"BEGIN IMMEDIATE\"))"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 759,
+      "snippet": "\"journal_mode\": conn.exec_driver_sql(\"PRAGMA journal_mode\").scalar(),"
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 759,
+      "snippet": "\"journal_mode\": conn.exec_driver_sql(\"PRAGMA journal_mode\").scalar(),"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 760,
+      "snippet": "\"synchronous\": conn.exec_driver_sql(\"PRAGMA synchronous\").scalar(),"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 761,
+      "snippet": "\"foreign_keys\": conn.exec_driver_sql(\"PRAGMA foreign_keys\").scalar(),"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 762,
+      "snippet": "\"busy_timeout\": conn.exec_driver_sql(\"PRAGMA busy_timeout\").scalar(),"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 763,
+      "snippet": "\"user_version\": conn.exec_driver_sql(\"PRAGMA user_version\").scalar(),"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 763,
+      "snippet": "\"user_version\": conn.exec_driver_sql(\"PRAGMA user_version\").scalar(),"
+    },
+    {
+      "rule": "json_extract_sql",
+      "label": "json_extract()/func.json_extract（SQLite JSON1，PG 为 jsonb 运算符）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 807,
+      "snippet": "return func.json_extract(column, \"$.\" + \".\".join(path))"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 811,
+      "snippet": "return f\"json_valid({column})\""
+    },
+    {
+      "rule": "sqlite_dialect",
+      "label": "显式 sqlite 方言对象/插入构造",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 819,
+      "snippet": "return sqlite_insert(model)"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 857,
+      "snippet": "return {\"user_version\": conn.exec_driver_sql(\"PRAGMA user_version\").scalar()}"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 857,
+      "snippet": "return {\"user_version\": conn.exec_driver_sql(\"PRAGMA user_version\").scalar()}"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 866,
+      "snippet": "\"SELECT name FROM sqlite_master WHERE type='table' \""
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 871,
+      "snippet": "\"journal_mode\": pragmas[\"journal_mode\"],"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 880,
+      "snippet": "\"user_version\": pragmas[\"user_version\"],"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 888,
+      "snippet": "path = storage.database_file(engine)"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 894,
+      "snippet": "return storage.database_file(engine)"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/dialect/sqlite.py",
+      "line": 904,
+      "snippet": "path = storage.database_file(engine)"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "product",
+      "file": "console/db/fsguard.py",
+      "line": 76,
+      "snippet": "NETWORK_FILESYSTEM_TYPES: dict[int, str] = {"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "product",
+      "file": "console/db/fsguard.py",
+      "line": 95,
+      "snippet": "NETWORK_FILESYSTEM_TYPES.update(CLUSTER_FILESYSTEM_TYPES)"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "product",
+      "file": "console/db/fsguard.py",
+      "line": 136,
+      "snippet": "raw = os.environ.get(\"FA_DB_FS_GUARD_ENABLED\")"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/fsguard.py",
+      "line": 198,
+      "snippet": "def database_path(database_url: str) -> Path | None:"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "product",
+      "file": "console/db/fsguard.py",
+      "line": 274,
+      "snippet": "fn = getattr(libc, \"statfs\", None) or getattr(libc, \"statfs64\", None)"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "product",
+      "file": "console/db/fsguard.py",
+      "line": 276,
+      "snippet": "raise OSError(\"当前平台 libc 未提供 statfs(2)，无法校验存储类型\")"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "product",
+      "file": "console/db/fsguard.py",
+      "line": 294,
+      "snippet": "f\"当前平台 {sys.platform!r} 的 struct statfs 布局与 Linux 不同，\""
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "product",
+      "file": "console/db/fsguard.py",
+      "line": 297,
+      "snippet": "builtin = getattr(os, \"statfs\", None)"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "product",
+      "file": "console/db/fsguard.py",
+      "line": 310,
+      "snippet": "if f_type in NETWORK_FILESYSTEM_TYPES:"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "product",
+      "file": "console/db/fsguard.py",
+      "line": 311,
+      "snippet": "return NETWORK_FILESYSTEM_TYPES[f_type]"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "product",
+      "file": "console/db/fsguard.py",
+      "line": 318,
+      "snippet": "return f_type in NETWORK_FILESYSTEM_TYPES"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "product",
+      "file": "console/db/fsguard.py",
+      "line": 331,
+      "snippet": "\"存储类型守卫已关闭（FA_DB_FS_GUARD_ENABLED=0）：跳过网络文件系统检测，\""
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "product",
+      "file": "console/db/fsguard.py",
+      "line": 356,
+      "snippet": "\"仅排障逃生阀：FA_DB_FS_GUARD_ENABLED=0（启动会留下 WARNING，非本地盘上仍不建议）。\""
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/fsguard.py",
+      "line": 379,
+      "snippet": "path = database_path(database_url)"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/models.py",
+      "line": 64,
+      "snippet": "CheckConstraint(\"json_valid(permissions_json)\", name=\"ck_fa_roles_permissions_json\"),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/models.py",
+      "line": 107,
+      "snippet": "CheckConstraint(\"json_valid(capabilities_json)\", name=\"ck_fa_nodes_capabilities_json\"),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/models.py",
+      "line": 133,
+      "snippet": "CheckConstraint(\"json_valid(body_json)\", name=\"ck_fa_config_templates_body_json\"),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/models.py",
+      "line": 180,
+      "snippet": "CheckConstraint(\"json_valid(body_json)\", name=\"ck_fa_config_versions_body_json\"),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/models.py",
+      "line": 224,
+      "snippet": "CheckConstraint(\"json_valid(capabilities_json)\", name=\"ck_fa_runtimes_capabilities_json\"),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/models.py",
+      "line": 388,
+      "snippet": "CheckConstraint(\"json_valid(options_json)\", name=\"ck_fa_provider_presets_options_json\"),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/models.py",
+      "line": 463,
+      "snippet": "CheckConstraint(\"json_valid(settings_json)\", name=\"ck_fa_mcp_servers_settings_json\"),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/models.py",
+      "line": 494,
+      "snippet": "CheckConstraint(\"json_valid(settings_json)\", name=\"ck_fa_channels_settings_json\"),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/models.py",
+      "line": 572,
+      "snippet": "CheckConstraint(\"json_valid(request_json)\", name=\"ck_fa_operations_request_json\"),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/models.py",
+      "line": 574,
+      "snippet": "\"result_json IS NULL OR json_valid(result_json)\", name=\"ck_fa_operations_result_json\""
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/models.py",
+      "line": 635,
+      "snippet": "CheckConstraint(\"json_valid(request_json)\", name=\"ck_fa_test_runs_request_json\"),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/models.py",
+      "line": 636,
+      "snippet": "CheckConstraint(\"json_valid(metrics_json)\", name=\"ck_fa_test_runs_metrics_json\"),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/models.py",
+      "line": 637,
+      "snippet": "CheckConstraint(\"json_valid(result_json)\", name=\"ck_fa_test_runs_result_json\"),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/models.py",
+      "line": 692,
+      "snippet": "CheckConstraint(\"json_valid(detail_json)\", name=\"ck_fa_audit_events_detail_json\"),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/models.py",
+      "line": 800,
+      "snippet": "CheckConstraint(\"json_valid(members_json)\", name=\"ck_fa_canary_members_json\"),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/models.py",
+      "line": 801,
+      "snippet": "CheckConstraint(\"json_valid(results_json)\", name=\"ck_fa_canary_results_json\"),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/models.py",
+      "line": 933,
+      "snippet": "CheckConstraint(\"json_valid(labels_json)\", name=\"ck_fa_skills_labels_json\"),"
+    },
+    {
+      "rule": "sqlite3_import",
+      "label": "import sqlite3（Python sqlite3 模块直依赖）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/storage.py",
+      "line": 19,
+      "snippet": "import sqlite3"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/storage.py",
+      "line": 70,
+      "snippet": "def database_file(engine) -> Path | None: # noqa: ANN001 - 避免与 sqlalchemy 循环导入"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/db/storage.py",
+      "line": 81,
+      "snippet": "path = database_file(engine)"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/storage.py",
+      "line": 88,
+      "snippet": "def unwrap_sqlite_error(exc: BaseException) -> sqlite3.Error | None:"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/storage.py",
+      "line": 95,
+      "snippet": "if isinstance(exc, sqlite3.Error):"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/db/storage.py",
+      "line": 98,
+      "snippet": "if isinstance(original, sqlite3.Error):"
+    },
+    {
+      "rule": "connection_kwargs",
+      "label": "pysqlite 连接参数（check_same_thread / timeout）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/migrations/env.py",
+      "line": 52,
+      "snippet": "{\"check_same_thread\": False, \"timeout\": 5}"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/env.py",
+      "line": 70,
+      "snippet": "cursor.execute(\"PRAGMA journal_mode=WAL\")"
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/migrations/env.py",
+      "line": 70,
+      "snippet": "cursor.execute(\"PRAGMA journal_mode=WAL\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/env.py",
+      "line": 71,
+      "snippet": "cursor.execute(\"PRAGMA synchronous=FULL\")"
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "console/migrations/env.py",
+      "line": 71,
+      "snippet": "cursor.execute(\"PRAGMA synchronous=FULL\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/env.py",
+      "line": 72,
+      "snippet": "cursor.execute(\"PRAGMA foreign_keys=ON\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/env.py",
+      "line": 73,
+      "snippet": "cursor.execute(\"PRAGMA busy_timeout=5000\")"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0001_initial.py",
+      "line": 44,
+      "snippet": "permissions_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(permissions_json)),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0001_initial.py",
+      "line": 65,
+      "snippet": "capabilities_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(capabilities_json)),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0001_initial.py",
+      "line": 78,
+      "snippet": "body_json TEXT NOT NULL CHECK (json_valid(body_json)),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0001_initial.py",
+      "line": 92,
+      "snippet": "body_json TEXT NOT NULL CHECK (json_valid(body_json)),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0001_initial.py",
+      "line": 109,
+      "snippet": "capabilities_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(capabilities_json)),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0001_initial.py",
+      "line": 192,
+      "snippet": "options_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(options_json)),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0001_initial.py",
+      "line": 229,
+      "snippet": "settings_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(settings_json)),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0001_initial.py",
+      "line": 241,
+      "snippet": "settings_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(settings_json)),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0001_initial.py",
+      "line": 270,
+      "snippet": "request_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(request_json)),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0001_initial.py",
+      "line": 271,
+      "snippet": "result_json TEXT CHECK (result_json IS NULL OR json_valid(result_json)),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0001_initial.py",
+      "line": 300,
+      "snippet": "request_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(request_json)),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0001_initial.py",
+      "line": 301,
+      "snippet": "metrics_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(metrics_json)),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0001_initial.py",
+      "line": 302,
+      "snippet": "result_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(result_json)),"
+    },
+    {
+      "rule": "rowid_autoincrement",
+      "label": "rowid / AUTOINCREMENT / WITHOUT ROWID 等 SQLite 表特性",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0001_initial.py",
+      "line": 311,
+      "snippet": "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0001_initial.py",
+      "line": 337,
+      "snippet": "detail_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(detail_json)),"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0001_initial.py",
+      "line": 772,
+      "snippet": "op.execute(\"PRAGMA user_version = 1\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0001_initial.py",
+      "line": 772,
+      "snippet": "op.execute(\"PRAGMA user_version = 1\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0001_initial.py",
+      "line": 780,
+      "snippet": "op.execute(\"PRAGMA user_version = 0\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0001_initial.py",
+      "line": 780,
+      "snippet": "op.execute(\"PRAGMA user_version = 0\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0002_user_sessions.py",
+      "line": 76,
+      "snippet": "op.execute(\"PRAGMA user_version = 2\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0002_user_sessions.py",
+      "line": 76,
+      "snippet": "op.execute(\"PRAGMA user_version = 2\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0002_user_sessions.py",
+      "line": 86,
+      "snippet": "op.execute(\"PRAGMA user_version = 1\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0002_user_sessions.py",
+      "line": 86,
+      "snippet": "op.execute(\"PRAGMA user_version = 1\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0003_control_plane.py",
+      "line": 110,
+      "snippet": "op.execute(\"PRAGMA user_version = 3\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0003_control_plane.py",
+      "line": 110,
+      "snippet": "op.execute(\"PRAGMA user_version = 3\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0003_control_plane.py",
+      "line": 127,
+      "snippet": "op.execute(\"PRAGMA user_version = 2\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0003_control_plane.py",
+      "line": 127,
+      "snippet": "op.execute(\"PRAGMA user_version = 2\")"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0004_m3_resources.py",
+      "line": 107,
+      "snippet": "members_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(members_json)),"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0004_m3_resources.py",
+      "line": 108,
+      "snippet": "results_json TEXT NOT NULL DEFAULT '{{}}' CHECK (json_valid(results_json)),"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0004_m3_resources.py",
+      "line": 148,
+      "snippet": "op.execute(\"PRAGMA user_version = 4\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0004_m3_resources.py",
+      "line": 148,
+      "snippet": "op.execute(\"PRAGMA user_version = 4\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0004_m3_resources.py",
+      "line": 162,
+      "snippet": "op.execute(\"PRAGMA user_version = 3\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0004_m3_resources.py",
+      "line": 162,
+      "snippet": "op.execute(\"PRAGMA user_version = 3\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0005_artifact_status.py",
+      "line": 73,
+      "snippet": "op.execute(\"PRAGMA user_version = 5\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0005_artifact_status.py",
+      "line": 73,
+      "snippet": "op.execute(\"PRAGMA user_version = 5\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0005_artifact_status.py",
+      "line": 86,
+      "snippet": "op.execute(\"PRAGMA user_version = 4\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0005_artifact_status.py",
+      "line": 86,
+      "snippet": "op.execute(\"PRAGMA user_version = 4\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0006_channel_runtime_scope.py",
+      "line": 65,
+      "snippet": "op.execute(\"PRAGMA user_version = 6\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0006_channel_runtime_scope.py",
+      "line": 65,
+      "snippet": "op.execute(\"PRAGMA user_version = 6\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0006_channel_runtime_scope.py",
+      "line": 75,
+      "snippet": "op.execute(\"PRAGMA user_version = 5\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0006_channel_runtime_scope.py",
+      "line": 75,
+      "snippet": "op.execute(\"PRAGMA user_version = 5\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0007_confirmations.py",
+      "line": 108,
+      "snippet": "op.execute(\"PRAGMA user_version = 7\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0007_confirmations.py",
+      "line": 108,
+      "snippet": "op.execute(\"PRAGMA user_version = 7\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0007_confirmations.py",
+      "line": 119,
+      "snippet": "op.execute(\"PRAGMA user_version = 6\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0007_confirmations.py",
+      "line": 119,
+      "snippet": "op.execute(\"PRAGMA user_version = 6\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0008_runtime_tags.py",
+      "line": 76,
+      "snippet": "op.execute(\"PRAGMA user_version = 8\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0008_runtime_tags.py",
+      "line": 76,
+      "snippet": "op.execute(\"PRAGMA user_version = 8\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0008_runtime_tags.py",
+      "line": 86,
+      "snippet": "op.execute(\"PRAGMA user_version = 7\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0008_runtime_tags.py",
+      "line": 86,
+      "snippet": "op.execute(\"PRAGMA user_version = 7\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0009_runtime_tag_lower_index.py",
+      "line": 55,
+      "snippet": "op.execute(\"PRAGMA user_version = 9\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0009_runtime_tag_lower_index.py",
+      "line": 55,
+      "snippet": "op.execute(\"PRAGMA user_version = 9\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0009_runtime_tag_lower_index.py",
+      "line": 64,
+      "snippet": "op.execute(\"PRAGMA user_version = 8\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0009_runtime_tag_lower_index.py",
+      "line": 64,
+      "snippet": "op.execute(\"PRAGMA user_version = 8\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0010_config_apply_retry.py",
+      "line": 82,
+      "snippet": "op.execute(\"PRAGMA user_version = 10\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0010_config_apply_retry.py",
+      "line": 82,
+      "snippet": "op.execute(\"PRAGMA user_version = 10\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0010_config_apply_retry.py",
+      "line": 93,
+      "snippet": "op.execute(\"PRAGMA user_version = 9\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0010_config_apply_retry.py",
+      "line": 93,
+      "snippet": "op.execute(\"PRAGMA user_version = 9\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0011_canary_batches.py",
+      "line": 82,
+      "snippet": "op.execute(\"PRAGMA user_version = 11\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0011_canary_batches.py",
+      "line": 82,
+      "snippet": "op.execute(\"PRAGMA user_version = 11\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0011_canary_batches.py",
+      "line": 94,
+      "snippet": "op.execute(\"PRAGMA user_version = 10\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0011_canary_batches.py",
+      "line": 94,
+      "snippet": "op.execute(\"PRAGMA user_version = 10\")"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0012_skill_model.py",
+      "line": 87,
+      "snippet": "return \"labels_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(labels_json))\""
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0012_skill_model.py",
+      "line": 227,
+      "snippet": "op.execute(\"PRAGMA user_version = 12\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0012_skill_model.py",
+      "line": 227,
+      "snippet": "op.execute(\"PRAGMA user_version = 12\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0012_skill_model.py",
+      "line": 235,
+      "snippet": "op.execute(\"PRAGMA user_version = 11\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "console/migrations/versions/0012_skill_model.py",
+      "line": 235,
+      "snippet": "op.execute(\"PRAGMA user_version = 11\")"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/backfill_skill_model.py",
+      "line": 54,
+      "snippet": "DEFAULT_DATABASE_URL = \"sqlite:///./var/flash_agent_console.db\""
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/backfill_skill_model.py",
+      "line": 63,
+      "snippet": "if database_url.startswith(\"sqlite:\"):"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/backfill_skill_model.py",
+      "line": 72,
+      "snippet": "dialect = \"sqlite\" if database_url.startswith(\"sqlite:\") else database_url.split(\":\", 1)[0]"
+    },
+    {
+      "rule": "sqlite3_import",
+      "label": "import sqlite3（Python sqlite3 模块直依赖）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "scripts/backup_restore_drill.py",
+      "line": 30,
+      "snippet": "import sqlite3"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "scripts/backup_restore_drill.py",
+      "line": 62,
+      "snippet": "with sqlite3.connect(str(path)) as conn:"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/backup_restore_drill.py",
+      "line": 70,
+      "snippet": "\"SELECT COUNT(*) FROM sqlite_master WHERE type='table' \""
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/backup_restore_drill.py",
+      "line": 104,
+      "snippet": "database_url = f\"sqlite:///{db_path}\""
+    },
+    {
+      "rule": "backup_api",
+      "label": "sqlite3 在线备份/完整性检查 API",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "scripts/backup_restore_drill.py",
+      "line": 139,
+      "snippet": "check(\"备份 integrity_check = ok\", verify[\"integrity\"] == \"ok\", verify[\"integrity\"])"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "scripts/backup_restore_drill.py",
+      "line": 143,
+      "snippet": "with sqlite3.connect(str(db_path)) as conn:"
+    },
+    {
+      "rule": "backup_api",
+      "label": "sqlite3 在线备份/完整性检查 API",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "scripts/backup_restore_drill.py",
+      "line": 168,
+      "snippet": "check(\"恢复后 integrity_check = ok\", restore_report[\"integrity\"] == \"ok\","
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/backup_restore_drill.py",
+      "line": 181,
+      "snippet": "check(\"恢复后恢复 WAL 模式\", pragmas[\"journal_mode\"] == \"wal\", pragmas[\"journal_mode\"])"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/backup_restore_drill.py",
+      "line": 194,
+      "snippet": "empty_pragmas = read_pragmas(create_db_engine(f\"sqlite:///{new_db}\"))"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "scripts/backup_restore_drill.py",
+      "line": 203,
+      "snippet": "with sqlite3.connect(f\"file:{path}?mode=ro\", uri=True) as conn:"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/backup_restore_drill.py",
+      "line": 205,
+      "snippet": "\"SELECT name FROM sqlite_master WHERE type='table' \""
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/export_openapi.py",
+      "line": 31,
+      "snippet": "database_url=\"sqlite:///./var/openapi_export.db\","
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/migrate_and_bootstrap.py",
+      "line": 50,
+      "snippet": "default=os.environ.get(\"FA_DATABASE_URL\", \"sqlite:///./var/flash_agent_console.db\"),"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/probes/probe_concurrency.py",
+      "line": 107,
+      "snippet": "database_url = f\"sqlite:///{db_file}\""
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/probes/probe_def003_def001.py",
+      "line": 230,
+      "snippet": "db_url = f\"sqlite:///{workdir / 'console.db'}\""
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/probes/probe_def005_concurrency.py",
+      "line": 92,
+      "snippet": "db_url = f\"sqlite:///{db_path}\""
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/probes/probe_def006_def004.py",
+      "line": 188,
+      "snippet": "db_url = f\"sqlite:///{workdir / 'console.db'}\""
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/probes/probe_def017_template_crud.py",
+      "line": 95,
+      "snippet": "db_url = f\"sqlite:///{workdir / 'console.db'}\""
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/probes/probe_def017r2_first_hit_race.py",
+      "line": 189,
+      "snippet": "db_url = f\"sqlite:///{workdir / 'console.db'}\""
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/probes/probe_fix_evidence.py",
+      "line": 123,
+      "snippet": "url = f\"sqlite:///{db_path}\""
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/probes/probe_m05_m06_evidence.py",
+      "line": 114,
+      "snippet": "database_url = f\"sqlite:///{workdir / 'console.db'}\""
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/probes/probe_review_r5_fixes.py",
+      "line": 93,
+      "snippet": "db_url = f\"sqlite:///{workdir / 'console.db'}\""
+    },
+    {
+      "rule": "sqlite3_import",
+      "label": "import sqlite3（Python sqlite3 模块直依赖）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "scripts/probes/probe_write_gate_hol.py",
+      "line": 32,
+      "snippet": "import sqlite3"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "scripts/probes/probe_write_gate_hol.py",
+      "line": 157,
+      "snippet": "connection = sqlite3.connect(str(self.db_file), timeout=30, check_same_thread=False)"
+    },
+    {
+      "rule": "connection_kwargs",
+      "label": "pysqlite 连接参数（check_same_thread / timeout）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/probes/probe_write_gate_hol.py",
+      "line": 157,
+      "snippet": "connection = sqlite3.connect(str(self.db_file), timeout=30, check_same_thread=False)"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "scripts/probes/probe_write_gate_hol.py",
+      "line": 159,
+      "snippet": "connection.execute(\"PRAGMA busy_timeout=30000\")"
+    },
+    {
+      "rule": "begin_immediate",
+      "label": "BEGIN IMMEDIATE（SQLite 写锁语义）",
+      "severity": "blocking",
+      "scope": "product",
+      "file": "scripts/probes/probe_write_gate_hol.py",
+      "line": 160,
+      "snippet": "connection.execute(\"BEGIN IMMEDIATE\")"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/probes/probe_write_gate_hol.py",
+      "line": 180,
+      "snippet": "database_url = f\"sqlite:///{db_file}\""
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "product",
+      "file": "scripts/probes/probe_writegate_12w.py",
+      "line": 148,
+      "snippet": "database_url = f\"sqlite:///{db_file}\""
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/conftest.py",
+      "line": 56,
+      "snippet": "return f\"sqlite:///{db_path}\""
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/e2e/harness.py",
+      "line": 149,
+      "snippet": "return f\"sqlite:///{self.db_path}\""
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_audit_sqlite_coupling.py",
+      "line": 22,
+      "snippet": "FIXTURE = '''\"\"\"模块 docstring：这里提到 PRAGMA user_version 与 json_valid，但都不是可执行耦合。\"\"\""
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_audit_sqlite_coupling.py",
+      "line": 22,
+      "snippet": "FIXTURE = '''\"\"\"模块 docstring：这里提到 PRAGMA user_version 与 json_valid，但都不是可执行耦合。\"\"\""
+    },
+    {
+      "rule": "sqlite3_import",
+      "label": "import sqlite3（Python sqlite3 模块直依赖）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_audit_sqlite_coupling.py",
+      "line": 24,
+      "snippet": "import sqlite3 # 驱动直依赖（应命中 sqlite3_import）"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_audit_sqlite_coupling.py",
+      "line": 26,
+      "snippet": "SQL_WAL = \"PRAGMA journal_mode=WAL\" # 字符串里的真实 SQL（应命中 pragma）"
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_audit_sqlite_coupling.py",
+      "line": 26,
+      "snippet": "SQL_WAL = \"PRAGMA journal_mode=WAL\" # 字符串里的真实 SQL（应命中 pragma）"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_audit_sqlite_coupling.py",
+      "line": 27,
+      "snippet": "CHECK_SQL = \"CHECK (json_valid(payload))\" # 真实 DDL（应命中 json_valid_sql）"
+    },
+    {
+      "rule": "begin_immediate",
+      "label": "BEGIN IMMEDIATE（SQLite 写锁语义）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_audit_sqlite_coupling.py",
+      "line": 28,
+      "snippet": "BEGIN_SQL = \"BEGIN IMMEDIATE\" # 真实 SQL（应命中 begin_immediate）"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_audit_sqlite_coupling.py",
+      "line": 30,
+      "snippet": "# 纯注释：sqlite3.connect / PRAGMA busy_timeout / user_version 都不应命中"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_audit_sqlite_coupling.py",
+      "line": 30,
+      "snippet": "# 纯注释：sqlite3.connect / PRAGMA busy_timeout / user_version 都不应命中"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_audit_sqlite_coupling.py",
+      "line": 30,
+      "snippet": "# 纯注释：sqlite3.connect / PRAGMA busy_timeout / user_version 都不应命中"
+    },
+    {
+      "rule": "begin_immediate",
+      "label": "BEGIN IMMEDIATE（SQLite 写锁语义）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_audit_sqlite_coupling.py",
+      "line": 32,
+      "snippet": "\"\"\"函数 docstring：json_extract / BEGIN IMMEDIATE 也不应命中。\"\"\""
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_audit_sqlite_coupling.py",
+      "line": 33,
+      "snippet": "return sqlite3.connect(\"console.db\")"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_audit_sqlite_coupling.py",
+      "line": 37,
+      "snippet": "ROW = sqlite3.connect(\"x.db\")"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_audit_sqlite_coupling.py",
+      "line": 73,
+      "snippet": "assert \"user_version\" not in by_rule"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_audit_sqlite_coupling.py",
+      "line": 155,
+      "snippet": "BUSINESS_SAMPLE = 'DB_URL = \"sqlite:///./var/x.db\"\\n'"
+    },
+    {
+      "rule": "sqlite3_import",
+      "label": "import sqlite3（Python sqlite3 模块直依赖）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_backup.py",
+      "line": 5,
+      "snippet": "import sqlite3"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_backup.py",
+      "line": 31,
+      "snippet": "with sqlite3.connect(db_file) as conn:"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_backup.py",
+      "line": 73,
+      "snippet": "with sqlite3.connect(result.file_path) as conn:"
+    },
+    {
+      "rule": "sqlite3_import",
+      "label": "import sqlite3（Python sqlite3 模块直依赖）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_cm003_r1_fixes.py",
+      "line": 18,
+      "snippet": "import sqlite3"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_cm003_r1_fixes.py",
+      "line": 406,
+      "snippet": "with sqlite3.connect(app.state.engine.url.database) as raw:"
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_console_api.py",
+      "line": 301,
+      "snippet": "assert database[\"journal_mode\"].lower() == \"wal\""
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_console_api.py",
+      "line": 314,
+      "snippet": "assert database[\"user_version\"] == 12"
+    },
+    {
+      "rule": "sqlite3_import",
+      "label": "import sqlite3（Python sqlite3 模块直依赖）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 6,
+      "snippet": "import sqlite3"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 37,
+      "snippet": "with sqlite3.connect(db_file) as conn:"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 41,
+      "snippet": "\"SELECT name FROM sqlite_master WHERE type='table' \""
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 54,
+      "snippet": "with sqlite3.connect(db_file) as conn:"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 56,
+      "snippet": "\"SELECT type, name, sql FROM sqlite_master \""
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 67,
+      "snippet": "with sqlite3.connect(db_path) as conn:"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 68,
+      "snippet": "assert conn.execute(\"PRAGMA user_version\").fetchone()[0] == 1"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 68,
+      "snippet": "assert conn.execute(\"PRAGMA user_version\").fetchone()[0] == 1"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 87,
+      "snippet": "with sqlite3.connect(db_path) as conn:"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 91,
+      "snippet": "assert conn.execute(\"PRAGMA user_version\").fetchone()[0] == 12"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 91,
+      "snippet": "assert conn.execute(\"PRAGMA user_version\").fetchone()[0] == 12"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 93,
+      "snippet": "row[1] for row in conn.execute(\"PRAGMA table_info(fa_config_assignments)\")"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 98,
+      "snippet": "row[1] for row in conn.execute(\"PRAGMA table_info(fa_runtimes)\")"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 110,
+      "snippet": "with sqlite3.connect(db_path) as conn:"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 119,
+      "snippet": "with sqlite3.connect(db_path) as conn:"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 120,
+      "snippet": "columns = {row[1] for row in conn.execute(\"PRAGMA table_info(fa_canary_releases)\")}"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 126,
+      "snippet": "indexes = {row[1] for row in conn.execute(\"PRAGMA index_list(fa_canary_releases)\")}"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 129,
+      "snippet": "assert conn.execute(\"PRAGMA user_version\").fetchone()[0] == 12"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 129,
+      "snippet": "assert conn.execute(\"PRAGMA user_version\").fetchone()[0] == 12"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 146,
+      "snippet": "with pytest.raises(sqlite3.IntegrityError):"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 158,
+      "snippet": "with sqlite3.connect(db_path) as conn:"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 173,
+      "snippet": "with sqlite3.connect(db_path) as conn:"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 174,
+      "snippet": "columns = {row[1] for row in conn.execute(\"PRAGMA table_info(fa_channels)\")}"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 176,
+      "snippet": "indexes = {row[1] for row in conn.execute(\"PRAGMA index_list(fa_channels)\")}"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 179,
+      "snippet": "assert conn.execute(\"PRAGMA user_version\").fetchone()[0] >= 6"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 179,
+      "snippet": "assert conn.execute(\"PRAGMA user_version\").fetchone()[0] >= 6"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 191,
+      "snippet": "with sqlite3.connect(baseline_db) as conn:"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 219,
+      "snippet": "with sqlite3.connect(db_path) as conn:"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 220,
+      "snippet": "assert conn.execute(\"PRAGMA user_version\").fetchone()[0] == 0"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 220,
+      "snippet": "assert conn.execute(\"PRAGMA user_version\").fetchone()[0] == 0"
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 255,
+      "snippet": "assert pragmas[\"journal_mode\"].lower() == \"wal\""
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 272,
+      "snippet": "assert conn.exec_driver_sql(\"PRAGMA foreign_keys\").scalar() == 1"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 290,
+      "snippet": "con = sqlite3.connect(engine.url.database)"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 291,
+      "snippet": "names = {row[0] for row in con.execute(\"SELECT name FROM sqlite_master WHERE type='index'\")}"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 418,
+      "snippet": "\"SELECT name FROM sqlite_master WHERE type='index'\""
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 424,
+      "snippet": "def user_version() -> int:"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 427,
+      "snippet": "value = conn.exec_driver_sql(\"PRAGMA user_version\").scalar()"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 427,
+      "snippet": "value = conn.exec_driver_sql(\"PRAGMA user_version\").scalar()"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 435,
+      "snippet": "\"SELECT sql FROM sqlite_master WHERE type='index'\""
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 442,
+      "snippet": "assert user_version() == 12"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_db_schema.py",
+      "line": 448,
+      "snippet": "assert user_version() == 8"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_dialect_registry.py",
+      "line": 40,
+      "snippet": "return f\"sqlite:///{tmp_path / 'console.db'}\""
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_dialect_registry.py",
+      "line": 102,
+      "snippet": "assert pragmas[\"journal_mode\"] == \"wal\""
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_dialect_registry.py",
+      "line": 137,
+      "snippet": "\"journal_mode\","
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_dialect_registry.py",
+      "line": 144,
+      "snippet": "\"user_version\","
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_dialect_registry.py",
+      "line": 147,
+      "snippet": "assert database[\"journal_mode\"] == \"wal\""
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_dialect_registry.py",
+      "line": 159,
+      "snippet": "memory_engine = sa_create_engine(\"sqlite://\")"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_dialect_registry.py",
+      "line": 198,
+      "snippet": "assert local_database_path(\"sqlite:///./var/x.db\") == Path(\"var/x.db\")"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_dialect_registry.py",
+      "line": 199,
+      "snippet": "assert local_database_path(\"sqlite:////abs/x.db\") == Path(\"/abs/x.db\")"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_dialect_registry.py",
+      "line": 255,
+      "snippet": "assert json_type_check(engine, \"body_json\") == \"json_valid(body_json)\""
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_dialect_registry.py",
+      "line": 256,
+      "snippet": "assert json_type_check(engine, \"members_json\", allow_array=True) == \"json_valid(members_json)\""
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 21,
+      "snippet": "NETWORK_FILESYSTEM_TYPES,"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 61,
+      "snippet": "monkeypatch.delenv(\"FA_DB_FS_GUARD_ENABLED\", raising=False)"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 71,
+      "snippet": "assert str(database_path(\"sqlite:////data/x.db\")) == \"/data/x.db\""
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 71,
+      "snippet": "assert str(database_path(\"sqlite:////data/x.db\")) == \"/data/x.db\""
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 72,
+      "snippet": "assert database_path(\"sqlite:///:memory:\") is None"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 72,
+      "snippet": "assert database_path(\"sqlite:///:memory:\") is None"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 73,
+      "snippet": "assert database_path(\"sqlite:///file:x?mode=memory&cache=shared\") is None"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 73,
+      "snippet": "assert database_path(\"sqlite:///file:x?mode=memory&cache=shared\") is None"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 76,
+      "snippet": "database_path(\"postgresql://localhost/x\")"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 94,
+      "snippet": "@pytest.mark.parametrize(\"f_type\", sorted(NETWORK_FILESYSTEM_TYPES))"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 114,
+      "snippet": "(\"sqlite:////data/x.db\", Path(\"/data/x.db\")), # 普通绝对路径"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 115,
+      "snippet": "(\"sqlite+pysqlite:////data/x.db\", Path(\"/data/x.db\")), # 显式驱动"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 116,
+      "snippet": "(\"sqlite:///file:/data/x.db?uri=true\", Path(\"/data/x.db\")), # file: URI（绕过写法）"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 116,
+      "snippet": "(\"sqlite:///file:/data/x.db?uri=true\", Path(\"/data/x.db\")), # file: URI（绕过写法）"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 117,
+      "snippet": "(\"sqlite:///file:///data/x.db?uri=true\", Path(\"/data/x.db\")), # 空 authority"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 117,
+      "snippet": "(\"sqlite:///file:///data/x.db?uri=true\", Path(\"/data/x.db\")), # 空 authority"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 118,
+      "snippet": "(\"sqlite:///file://localhost/data/x.db?uri=true\", Path(\"/data/x.db\")), # localhost"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 118,
+      "snippet": "(\"sqlite:///file://localhost/data/x.db?uri=true\", Path(\"/data/x.db\")), # localhost"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 119,
+      "snippet": "(\"sqlite:///file:/data/a%20b.db?uri=true\", Path(\"/data/a b.db\")), # 百分号编码"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 119,
+      "snippet": "(\"sqlite:///file:/data/a%20b.db?uri=true\", Path(\"/data/a b.db\")), # 百分号编码"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 120,
+      "snippet": "(\"sqlite:///file:/data/x.db\", Path(\"/data/x.db\")), # 无 uri=true 也按 URI 解析"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 124,
+      "snippet": "assert database_path(url) == expected"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 130,
+      "snippet": "(\"sqlite:///var/x.db\", Path.cwd() / \"var\" / \"x.db\"),"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 131,
+      "snippet": "(\"sqlite:///./var/x.db\", Path.cwd() / \"var\" / \"x.db\"),"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 132,
+      "snippet": "(\"sqlite:///file:rel/x.db?uri=true\", Path.cwd() / \"rel\" / \"x.db\"),"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 132,
+      "snippet": "(\"sqlite:///file:rel/x.db?uri=true\", Path.cwd() / \"rel\" / \"x.db\"),"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 133,
+      "snippet": "(\"sqlite:///file:./rel/x.db?mode=rwc&uri=true\", Path.cwd() / \"rel\" / \"x.db\"),"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 133,
+      "snippet": "(\"sqlite:///file:./rel/x.db?mode=rwc&uri=true\", Path.cwd() / \"rel\" / \"x.db\"),"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 138,
+      "snippet": "assert database_path(url) == expected"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 144,
+      "snippet": "\"sqlite://\", # 无数据库名"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 145,
+      "snippet": "\"sqlite:///:memory:\","
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 146,
+      "snippet": "\"sqlite:///file::memory:?cache=shared&uri=true\","
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 146,
+      "snippet": "\"sqlite:///file::memory:?cache=shared&uri=true\","
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 147,
+      "snippet": "\"sqlite:///file:memdb1?mode=memory&cache=shared&uri=true\","
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 147,
+      "snippet": "\"sqlite:///file:memdb1?mode=memory&cache=shared&uri=true\","
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 152,
+      "snippet": "assert database_path(url) is None"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 165,
+      "snippet": "\"sqlite:///file://remote/data/x.db?uri=true\", # 非法 authority"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 165,
+      "snippet": "\"sqlite:///file://remote/data/x.db?uri=true\", # 非法 authority"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 171,
+      "snippet": "database_path(url)"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 188,
+      "snippet": "url = f\"sqlite:///file:{real_dir / 'console.db'}?uri=true\""
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 200,
+      "snippet": "\"sqlite:///{path}\", # 普通绝对路径"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 201,
+      "snippet": "\"sqlite:///file:{path}?uri=true\", # file: URI 形式"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 201,
+      "snippet": "\"sqlite:///file:{path}?uri=true\", # file: URI 形式"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 202,
+      "snippet": "\"sqlite+pysqlite:///{path}\","
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 207,
+      "snippet": "statfs = fake_statfs(NFS)"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 208,
+      "snippet": "monkeypatch.setattr(fsguard, \"statfs_f_type\", statfs)"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 214,
+      "snippet": "assert statfs.calls == [str(data_dir)]"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 277,
+      "snippet": "raise OSError(\"statfs unavailable\")"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 291,
+      "snippet": "assert any(\"FA_DB_FS_GUARD_ENABLED\" in record.message for record in caplog.records)"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 295,
+      "snippet": "monkeypatch.setenv(\"FA_DB_FS_GUARD_ENABLED\", \"0\")"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 305,
+      "snippet": "monkeypatch.setenv(\"FA_DB_FS_GUARD_ENABLED\", raw)"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 310,
+      "snippet": "monkeypatch.setenv(\"FA_DB_FS_GUARD_ENABLED\", \"0\")"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 315,
+      "snippet": "assert assert_database_storage_local(\"sqlite:///:memory:\")[\"checked\"] is False"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 319,
+      "snippet": "statfs = fake_statfs(EXT4)"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 320,
+      "snippet": "monkeypatch.setattr(fsguard, \"statfs_f_type\", statfs)"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 323,
+      "snippet": "info = assert_database_storage_local(f\"sqlite:///{data_dir / 'console.db'}\", enabled=True)"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 325,
+      "snippet": "assert statfs.calls == [str(data_dir)]"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 383,
+      "snippet": "code = main([\"--database-url\", f\"sqlite:///{tmp_path / 'console.db'}\"])"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 388,
+      "snippet": "code = main([\"--database-url\", f\"sqlite:///{tmp_path / 'console.db'}\"])"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 396,
+      "snippet": "assert main([\"--database-url\", \"sqlite:///:memory:\"]) == 0"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 421,
+      "snippet": "code = main([\"--database-url\", f\"sqlite:///file:{tmp_path / 'x.db'}?uri=true\"])"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 431,
+      "snippet": "assert \"statfs\" in str(excinfo.value)"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 462,
+      "snippet": "monkeypatch.delenv(\"FA_DB_FS_GUARD_ENABLED\", raising=False)"
+    },
+    {
+      "rule": "fs_guard",
+      "label": "热库文件系统守卫（statfs 魔数 / 网络盘拒绝）",
+      "severity": "review",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 467,
+      "snippet": "assert any(\"FA_DB_FS_GUARD_ENABLED\" in record.message for record in caplog.records)"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_fs_guard.py",
+      "line": 477,
+      "snippet": "code = migrate_and_bootstrap.main([\"--database-url\", f\"sqlite:///{nfs_dir / 'console.db'}\"])"
+    },
+    {
+      "rule": "sqlite3_import",
+      "label": "import sqlite3（Python sqlite3 模块直依赖）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_info05_read_after_write.py",
+      "line": 24,
+      "snippet": "import sqlite3"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_info05_read_after_write.py",
+      "line": 121,
+      "snippet": "db_path = Path(app.state.settings.database_url.replace(\"sqlite:///\", \"\"))"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_info05_read_after_write.py",
+      "line": 147,
+      "snippet": "with sqlite3.connect(db_path) as conn:"
+    },
+    {
+      "rule": "rowid_autoincrement",
+      "label": "rowid / AUTOINCREMENT / WITHOUT ROWID 等 SQLite 表特性",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_migration_dialects.py",
+      "line": 49,
+      "snippet": "SQLITE_ONLY_TOKENS = (\"PRAGMA\", \"json_valid\", \"AUTOINCREMENT\", \" BLOB\", \"COLLATE NOCASE\")"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_migration_dialects.py",
+      "line": 68,
+      "snippet": "script = ScriptDirectory.from_config(alembic_config(\"sqlite:///unused.db\"))"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_migration_dialects.py",
+      "line": 94,
+      "snippet": "assert \"PRAGMA user_version\" in source"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_migration_dialects.py",
+      "line": 94,
+      "snippet": "assert \"PRAGMA user_version\" in source"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_openapi_contract_sync.py",
+      "line": 29,
+      "snippet": "database_url=\"sqlite:///./var/openapi_contract_sync.db\","
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_pg_profile.py",
+      "line": 670,
+      "snippet": "assert version[\"user_version\"] is None # PG 不写 user_version"
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_pg_profile.py",
+      "line": 675,
+      "snippet": "\"journal_mode\","
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_pg_profile.py",
+      "line": 682,
+      "snippet": "\"user_version\","
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_pg_profile.py",
+      "line": 686,
+      "snippet": "assert health[\"user_version\"] is None"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_pg_profile.py",
+      "line": 752,
+      "snippet": "assert database[\"user_version\"] is None"
+    },
+    {
+      "rule": "sqlite3_import",
+      "label": "import sqlite3（Python sqlite3 模块直依赖）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_review_fixes.py",
+      "line": 15,
+      "snippet": "import sqlite3"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_review_fixes.py",
+      "line": 55,
+      "snippet": "sqlite3.OperationalError(\"database is locked\"),"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_review_fixes.py",
+      "line": 63,
+      "snippet": "sqlite3.OperationalError(\"database or disk is full\"),"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_review_fixes.py",
+      "line": 89,
+      "snippet": "busy = SaOperationalError(\"q\", {}, sqlite3.OperationalError(\"database is locked\"))"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_review_fixes.py",
+      "line": 90,
+      "snippet": "full = SaOperationalError(\"q\", {}, sqlite3.OperationalError(\"database or disk is full\"))"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_review_fixes.py",
+      "line": 93,
+      "snippet": "assert isinstance(unwrap_sqlite_error(busy), sqlite3.OperationalError)"
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_review_fixes.py",
+      "line": 102,
+      "snippet": "assert pragmas[\"journal_mode\"].lower() == \"wal\""
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_review_fixes.py",
+      "line": 146,
+      "snippet": "journal_mode = db.execute(text(\"PRAGMA journal_mode\")).scalar()"
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_review_fixes.py",
+      "line": 146,
+      "snippet": "journal_mode = db.execute(text(\"PRAGMA journal_mode\")).scalar()"
+    },
+    {
+      "rule": "wal_sync",
+      "label": "WAL / synchronous 假设",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_review_fixes.py",
+      "line": 148,
+      "snippet": "assert str(journal_mode).lower() == \"wal\", f\"必须 WAL，实际 {journal_mode}\""
+    },
+    {
+      "rule": "sqlite3_import",
+      "label": "import sqlite3（Python sqlite3 模块直依赖）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_script_entrypoints.py",
+      "line": 34,
+      "snippet": "import sqlite3"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_script_entrypoints.py",
+      "line": 107,
+      "snippet": "assert_database_storage_local(f\"sqlite:///{path / 'probe.db'}\")"
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_script_entrypoints.py",
+      "line": 129,
+      "snippet": "f\"sqlite:///{db_path}\","
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_script_entrypoints.py",
+      "line": 158,
+      "snippet": "env[\"FA_DATABASE_URL\"] = f\"sqlite:///{env_db}\""
+    },
+    {
+      "rule": "sqlite_url",
+      "label": "sqlite:// URL 分支（配置/校验/文档）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_script_entrypoints.py",
+      "line": 164,
+      "snippet": "f\"sqlite:///{cli_db}\","
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_script_entrypoints.py",
+      "line": 178,
+      "snippet": "with sqlite3.connect(cli_db) as conn:"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_script_entrypoints.py",
+      "line": 179,
+      "snippet": "names = {row[0] for row in conn.execute(\"SELECT name FROM sqlite_master WHERE type='table'\")}"
+    },
+    {
+      "rule": "sqlite3_import",
+      "label": "import sqlite3（Python sqlite3 模块直依赖）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_skill_model_schema.py",
+      "line": 15,
+      "snippet": "import sqlite3"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_skill_model_schema.py",
+      "line": 60,
+      "snippet": "with sqlite3.connect(db_path) as conn:"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_skill_model_schema.py",
+      "line": 62,
+      "snippet": "\"SELECT type, name, sql FROM sqlite_master \""
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_skill_model_schema.py",
+      "line": 69,
+      "snippet": "with sqlite3.connect(db_path) as conn:"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_skill_model_schema.py",
+      "line": 73,
+      "snippet": "\"SELECT name FROM sqlite_master WHERE type='table'\""
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_skill_model_schema.py",
+      "line": 80,
+      "snippet": "with sqlite3.connect(db_path) as conn:"
+    },
+    {
+      "rule": "pragma",
+      "label": "PRAGMA 语句（journal_mode/synchronous/foreign_keys/busy_timeout…）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_skill_model_schema.py",
+      "line": 81,
+      "snippet": "return conn.execute(\"PRAGMA user_version\").fetchone()[0]"
+    },
+    {
+      "rule": "user_version",
+      "label": "PRAGMA user_version（SQLite 版本号旁路）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_skill_model_schema.py",
+      "line": 81,
+      "snippet": "return conn.execute(\"PRAGMA user_version\").fetchone()[0]"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_skill_model_schema.py",
+      "line": 132,
+      "snippet": "con = sqlite3.connect(db_path)"
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_skill_model_schema.py",
+      "line": 135,
+      "snippet": "\"SELECT name FROM sqlite_master WHERE type='index'\""
+    },
+    {
+      "rule": "sqlite_file_binding",
+      "label": "SQLite 文件级假设（file: URI / 数据库文件路径 / 同卷备份）",
+      "severity": "adapter",
+      "scope": "test",
+      "file": "tests/test_skill_model_schema.py",
+      "line": 140,
+      "snippet": "\"SELECT sql FROM sqlite_master WHERE type='table' AND name='fa_profile_artifacts'\""
+    },
+    {
+      "rule": "rowid_autoincrement",
+      "label": "rowid / AUTOINCREMENT / WITHOUT ROWID 等 SQLite 表特性",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_skill_model_schema.py",
+      "line": 447,
+      "snippet": "assert \"AUTOINCREMENT\" not in joined"
+    },
+    {
+      "rule": "json_valid_sql",
+      "label": "json_valid() CHECK 约束（SQLite JSON1）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_skill_model_schema.py",
+      "line": 456,
+      "snippet": "assert \"labels_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(labels_json))\" in joined"
+    },
+    {
+      "rule": "sqlite3_import",
+      "label": "import sqlite3（Python sqlite3 模块直依赖）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_storage_failclosed.py",
+      "line": 16,
+      "snippet": "import sqlite3"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_storage_failclosed.py",
+      "line": 114,
+      "snippet": "assert is_disk_full_error(sqlite3.OperationalError(\"database or disk is full\"))"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_storage_failclosed.py",
+      "line": 115,
+      "snippet": "assert is_disk_full_error(sqlite3.OperationalError(\"disk is full\"))"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_storage_failclosed.py",
+      "line": 116,
+      "snippet": "assert not is_disk_full_error(sqlite3.OperationalError(\"no such table: x\"))"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_storage_failclosed.py",
+      "line": 117,
+      "snippet": "assert is_busy_error(sqlite3.OperationalError(\"database is locked\"))"
+    },
+    {
+      "rule": "sqlite3_api",
+      "label": "sqlite3.* 驱动 API（connect/异常类型/backup API）",
+      "severity": "blocking",
+      "scope": "test",
+      "file": "tests/test_storage_failclosed.py",
+      "line": 118,
+      "snippet": "assert not is_busy_error(sqlite3.OperationalError(\"disk I/O error\"))"
+    }
+  ]
+}
