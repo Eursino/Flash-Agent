@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterable
 
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
@@ -269,6 +270,13 @@ def binding_count_map(db: Session, skill_ids: list[str]) -> dict[str, int]:
     return counts
 
 
+def _like_escape(value: str) -> str:
+    """LIKE 通配符转义（``q`` 里的 ``%``/``_`` 按字面匹配，不放大成全表扫描）。"""
+    return (
+        value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    )
+
+
 def create_skill(
     db: Session,
     *,
@@ -297,8 +305,13 @@ def create_skill(
         created_at=now,
         updated_at=now,
     )
-    db.add(skill)
-    db.flush()
+    try:
+        db.add(skill)
+        db.flush()
+    except IntegrityError as exc:  # 并发创建同名技能（唯一索引兜底）
+        db.rollback()
+        raise ApiError(409, "SKILL_NAME_TAKEN", "技能名称已存在（全局唯一）",
+                       details={"name": normalized}) from exc
     return skill
 
 
@@ -313,12 +326,12 @@ def list_skills(
 ) -> tuple[list[dict[str, Any]], int]:
     query = select(Skill)
     if q:
-        keyword = f"%{q.strip().lower()}%"
+        keyword = f"%{_like_escape(q.strip().lower())}%"
         query = query.where(
             or_(
-                func.lower(Skill.name).like(keyword),
-                func.lower(Skill.display_name).like(keyword),
-                func.lower(Skill.description).like(keyword),
+                func.lower(Skill.name).like(keyword, escape="\\"),
+                func.lower(Skill.display_name).like(keyword, escape="\\"),
+                func.lower(Skill.description).like(keyword, escape="\\"),
             )
         )
     if status:
@@ -418,6 +431,11 @@ def update_skill(
     status: str | None = None,
 ) -> Skill:
     """元数据更新（名称仅未发布过版本时可改；风险级别不可低于已发布脚本的实际风险）。"""
+    if all(
+        value is None
+        for value in (name, display_name, description, labels, risk_level, status)
+    ):
+        raise ApiError(400, "SKILL_UPDATE_EMPTY", "PATCH 未提供任何可更新字段")
     if name is not None and name != skill.name:
         normalized = validate_skill_name(name)
         _, published = latest_versions(db, skill.id)

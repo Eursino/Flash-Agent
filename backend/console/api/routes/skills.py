@@ -194,12 +194,10 @@ def patch_skill(
     principal: PrincipalDep,
 ):
     principal.require_global(Permission.PROFILES_WRITE)
-    before = {"error": "SKILL_NOT_FOUND", "skill_id": skill_id}
-    snapshot_before: dict[str, Any] = before
+    before: Any = {"error": "SKILL_NOT_FOUND", "skill_id": skill_id}
     try:
         skill = skill_service.require_skill(db, skill_id)
-        snapshot_before = _snapshot(skill, latest=skill_service.latest_versions(db, skill.id))
-        before = snapshot_before
+        before = _snapshot(skill, latest=skill_service.latest_versions(db, skill.id))
         skill_service.update_skill(
             db,
             skill,
@@ -222,7 +220,7 @@ def patch_skill(
     after = _snapshot(skill, latest=latest)
     _audit(
         request, db, principal, "skill.update", "skill", skill.id,
-        before=snapshot_before, after=after,
+        before=before, after=after,
     )
     return ok(request, after)
 

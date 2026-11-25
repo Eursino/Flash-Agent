@@ -24,8 +24,6 @@ from sqlalchemy import select
 
 from console.db.models import (
     AuditEvent,
-    Profile,
-    Skill,
     SkillBinding,
     SkillDependency,
     SkillFile,
@@ -108,11 +106,6 @@ def _unbind(app, binding_id: str) -> None:
         assert binding is not None
         db.delete(binding)
         db.commit()
-
-
-def _skill_row(app, skill_id: str) -> Skill | None:
-    with app.state.session_factory() as db:
-        return db.get(Skill, skill_id)
 
 
 # ---------------------------------------------------------------------------
@@ -211,6 +204,18 @@ def test_list_search_status_filter_and_pagination(client, admin_headers) -> None
     bad_status = client.get("/api/v1/skills?status=bogus", headers=admin_headers)
     assert bad_status.status_code == 400
     assert bad_status.json()["error"]["code"] == "SKILL_STATUS_INVALID"
+
+    # LIKE 通配符按字面匹配（% / _ 不放大成「匹配一切」）
+    assert client.get("/api/v1/skills?q=%25", headers=admin_headers).json()["total"] == 0
+    assert client.get("/api/v1/skills?q=_", headers=admin_headers).json()["total"] == 0
+
+
+def test_patch_empty_body_rejected(client, admin_headers) -> None:
+    skill = _create_skill(client, admin_headers)
+    response = client.patch(f"/api/v1/skills/{skill['id']}", json={},
+                            headers=admin_headers)
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "SKILL_UPDATE_EMPTY"
 
 
 def test_patch_metadata_and_reference_summary(client, admin_headers, app) -> None:
