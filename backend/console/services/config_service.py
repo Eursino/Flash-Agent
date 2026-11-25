@@ -20,6 +20,7 @@ from console.db.base import (
     begin_immediate,
     can_write_in_place,
     create_session_factory,
+    lock_critical_section,
 )
 from console.db.models import (
     ConfigAssignment,
@@ -53,6 +54,24 @@ def canonical_json(body: dict[str, Any]) -> str:
 
 def body_sha256(body: dict[str, Any]) -> str:
     return hashlib.sha256(canonical_json(body).encode("utf-8")).hexdigest()
+
+
+def canonical_stored(raw: str) -> str:
+    """列里读回的 JSON 文本 → 规范形（跨方言比较用）。
+
+    PG 的 ``JSONText`` 读回是 ``json.dumps`` **默认分隔符**（``"k": 1``，见
+    ``console/db/json.py``，为与 v1.0 SQLite 存量文本逐字对齐），而 ``canonical_json``
+    是紧凑分隔符；直接比较字符串会让「同值 PATCH」在 PG 上被判成有变更（W3-5c PG
+    矩阵红：``test_patch_same_value_is_idempotent_noop``）。这里只用于**比较**，
+    存储口径不变（写入仍是 ``canonical_json``）。
+    """
+    try:
+        loaded = json.loads(raw)
+    except (TypeError, ValueError):
+        return raw
+    if not isinstance(loaded, dict):
+        return raw
+    return canonical_json(loaded)
 
 
 @dataclass(frozen=True, slots=True)
@@ -332,7 +351,7 @@ def update_template(
         changed.append("scope")
     if body is not None:
         canonical = canonical_json(body)
-        if canonical != template.body_json:
+        if canonical != canonical_stored(template.body_json):
             template.body_json = canonical
             template.schema_version = CONFIG_SCHEMA_VERSION
             changed.append("body")
@@ -886,6 +905,8 @@ def ensure_assignment(db: Session, runtime_id: str) -> ConfigAssignment:
 
 
 COMPANY_DEFAULT_TEMPLATE_NAME = "company-default"
+#: 公司默认模板懒初始化的临界区键（PG advisory lock 的 hashtext 入参；进程内一致即可）。
+COMPANY_DEFAULT_LOCK_KEY = "config:company-default:init"
 
 
 # ---------------------------------------------------------------------------
@@ -1104,6 +1125,16 @@ def ensure_company_default(db: Session) -> ConfigVersion | None:
     if _global_template(db) is not None:
         return None
     if can_write_in_place(db):
+        # W3-5c：PG 没有进程内写闸（``holds_write_gate`` 恒 False），``can_write_in_place``
+        # 为 True 只是「就地写安全」，并不代表「只有一个写者」——两个并发首访 GET
+        # （``config:diff`` + ``config:effective``）会同时走到这里、都 INSERT，后者撞
+        # ``fa_config_templates_name_scope_type_scope_id_key`` → UniqueViolation → 500。
+        # 用事务级临界区（PG = ``pg_advisory_xact_lock``，SQLite = 写闸/``BEGIN IMMEDIATE``，
+        # 已是唯一写者时是 no-op）把「复查 → 创建」串起来：后到者在锁内复查命中，
+        # 空返回，由调用方随后重读 buckets 拿到胜者已提交的模板（README §C1）。
+        lock_critical_section(db, key=COMPANY_DEFAULT_LOCK_KEY)
+        if _global_template(db) is not None:
+            return None
         return _create_company_default(db)
     if not isinstance(db.get_bind(), Engine):
         # 会话绑定在显式 Connection 上（脚本 / 测试的手工会话）：没有独立连接可开短写

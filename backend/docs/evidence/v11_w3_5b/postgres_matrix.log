@@ -1,0 +1,292 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+rootdir: /opt/data/projects/flash-agent/.worktrees/t_d3a1286d
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 1464 items / 185 deselected / 1279 selected
+
+tests/test_approval_alias_execution_r3.py ............                   [  0%]
+tests/test_approval_credential_canonical.py ............................ [  3%]
+......                                                                   [  3%]
+tests/test_approval_security_semantics.py .....                          [  3%]
+tests/test_aud004_005_review_r1_fixes.py ....                            [  4%]
+tests/test_aud006007_review_r2.py ..........................             [  6%]
+tests/test_aud006_mcp_discovery.py .................                     [  7%]
+tests/test_aud007_approval_session_journal.py ..........                 [  8%]
+tests/test_audit_aud004_005.py ..                                        [  8%]
+tests/test_audit_sqlite_coupling.py .........                            [  9%]
+tests/test_audit_tool_chain_approval.py .............                    [ 10%]
+tests/test_auth_rbac.py .................                                [ 11%]
+tests/test_bug_r3_001_provider_failure.py .........                      [ 12%]
+tests/test_bug_r4_002_rejection_receipt.py .......                       [ 12%]
+tests/test_c04_upgrade.py .............                                  [ 13%]
+tests/test_cfg008_canary_rollout.py .................                    [ 15%]
+tests/test_channels_scope_limits.py ..........                           [ 16%]
+tests/test_cm003_cm006_runtime_filters.py ....                           [ 16%]
+tests/test_cm003_r1_fixes.py ............                                [ 17%]
+tests/test_config_center.py ......                                       [ 17%]
+tests/test_console_api.py ............                                   [ 18%]
+tests/test_context_budget.py ..........                                  [ 19%]
+tests/test_control_protocol.py .....                                     [ 19%]
+tests/test_def001_rollback_body.py ..                                    [ 20%]
+tests/test_def003_last_good_probe.py ....                                [ 20%]
+tests/test_def006_004_test_terminal.py ......                            [ 20%]
+tests/test_def006r_rollback_operation.py ....                            [ 21%]
+tests/test_def013_fleet_config_status.py ...                             [ 21%]
+tests/test_def014_wecom_reply_protocol.py ......                         [ 21%]
+tests/test_def015_approval_control_api.py ............                   [ 22%]
+tests/test_def016_secret_referrers.py .....                              [ 23%]
+tests/test_def017_effective_first_hit_race.py FF...                      [ 23%]
+tests/test_def017_template_crud.py .....F................                [ 25%]
+tests/test_def_pv001_provider_secret_ref.py ......................       [ 26%]
+tests/test_dialect_registry.py ........................                  [ 28%]
+tests/test_dryrun_b1_major_fixes.py ...........                          [ 29%]
+tests/test_dryrun_r2_minors.py .................                         [ 31%]
+tests/test_effects_and_complex.py .........                              [ 31%]
+tests/test_envelope.py .............                                     [ 32%]
+tests/test_fr012_no_duplicate_write.py ......                            [ 33%]
+tests/test_fr013_dry_run_compare.py .......                              [ 33%]
+tests/test_fr013_test_center.py .....                                    [ 34%]
+tests/test_governance_api.py .......                                     [ 34%]
+tests/test_groups_canary.py ....                                         [ 35%]
+tests/test_info05_read_after_write.py .                                  [ 35%]
+tests/test_info06_noop_rollback.py ..                                    [ 35%]
+tests/test_info_compose_ownership_labels.py ........                     [ 35%]
+tests/test_local_exec_skill_workspace.py ...........                     [ 36%]
+tests/test_m08_m11_contract.py .........                                 [ 37%]
+tests/test_major_n2_risk_registry.py .........                           [ 38%]
+tests/test_media_budget.py ................                              [ 39%]
+tests/test_media_ssrf.py ............................                    [ 41%]
+tests/test_migration_dialects.py ...........................             [ 43%]
+tests/test_minor04_last_good_preflight.py ..                             [ 43%]
+tests/test_minor09_channel_atomic.py ..                                  [ 44%]
+tests/test_minor11_openapi_alignment.py ....                             [ 44%]
+tests/test_mocks.py .............                                        [ 45%]
+tests/test_n11_health_wiring.py ..........                               [ 46%]
+tests/test_node_docker_tls.py .............                              [ 47%]
+tests/test_node_docker_tls_deploy.py ...........                         [ 48%]
+tests/test_node_security.py .........                                    [ 48%]
+tests/test_node_supervisor.py .....................                      [ 50%]
+tests/test_openapi_contract_sync.py ..                                   [ 50%]
+tests/test_operation_idempotency.py .........                            [ 51%]
+tests/test_operation_jobs.py .........                                   [ 51%]
+tests/test_pg_backup.py ..............                                   [ 53%]
+tests/test_pg_matrix.py .....                                            [ 53%]
+tests/test_pg_profile.py ......................                          [ 55%]
+tests/test_profile_injection.py ....................                     [ 56%]
+tests/test_provider_discovery.py ........................                [ 58%]
+tests/test_resources_api.py ...............                              [ 59%]
+tests/test_review_r2_fixes.py ............                               [ 60%]
+tests/test_review_r5_fixes.py ........................                   [ 62%]
+tests/test_rt001_sec005_r1_majors.py ........                            [ 63%]
+tests/test_rt001_startup_schema.py .............                         [ 64%]
+tests/test_runtime_runner.py ..........................                  [ 66%]
+tests/test_script_entrypoints.py ........                                [ 66%]
+tests/test_sec005_audit_before_after.py ....                             [ 67%]
+tests/test_sec007_confirmation_gate.py ........................          [ 69%]
+tests/test_sec007_r2_effective_risk.py .......                           [ 69%]
+tests/test_sec008_approval_call_binding.py ........                      [ 70%]
+tests/test_secrets_api.py .......                                        [ 70%]
+tests/test_skill_api.py ............................                     [ 72%]
+tests/test_skill_artifact_deprecation.py .........                       [ 73%]
+tests/test_skill_backfill.py ....................                        [ 75%]
+tests/test_skill_binding_inline.py ....................                  [ 76%]
+tests/test_skill_exec_b1_major_fixes.py ........                         [ 77%]
+tests/test_skill_mount_api.py .......................................... [ 80%]
+.                                                                        [ 80%]
+tests/test_skill_publish_integration.py ..............                   [ 81%]
+tests/test_skill_w1_fix_r1.py .........                                  [ 82%]
+tests/test_test_cases_reports.py ....................................... [ 85%]
+.........                                                                [ 86%]
+tests/test_test_feedback_round1.py .......................               [ 88%]
+tests/test_ui12_runner_policy.py .................................       [ 90%]
+tests/test_vendor_adapter.py ........                                    [ 91%]
+tests/test_vision_secret_ref.py ..........                               [ 92%]
+tests/test_wecom_channel.py ....................                         [ 93%]
+tests/test_wecom_creation_defaults.py ..............                     [ 94%]
+tests/test_wecom_media_inbound.py ...............                        [ 95%]
+tests/test_wecom_protocol.py .............                               [ 96%]
+tests/test_wecom_runtime_wiring.py ..................................... [ 99%]
+..                                                                       [100%]
+
+=================================== FAILURES ===================================
+____________ test_concurrent_first_hit_service_level_is_idempotent _____________
+
+app = <fastapi.applications.FastAPI object at 0x7f08ef3ee490>
+
+    def test_concurrent_first_hit_service_level_is_idempotent(app) -> None:
+        """8 个并发首访者（各自一个会话，与线程池里的请求同形）全部成功且只建一份。"""
+        runtime_id = make_runtime(app)
+        workers = 8
+        barrier = threading.Barrier(workers)
+        results: list[dict] = [{} for _ in range(workers)]
+        errors: list[BaseException] = []
+    
+        def worker(index: int) -> None:
+            try:
+                with app.state.session_factory() as db:
+                    barrier.wait(timeout=15)
+                    detail = config_service.effective_config_detail(db, runtime_id)
+                    # 与 ``get_db`` 的请求收尾一致：成功才提交
+                    db.commit()
+                    results[index] = {"layer_count": len(detail["layers"]), "body": detail["body"]}
+            except BaseException as exc:  # noqa: BLE001 - 并发用例要看到**哪一个**线程炸
+                errors.append(exc)
+    
+        threads = [threading.Thread(target=worker, args=(index,)) for index in range(workers)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=60)
+    
+>       assert not errors, f"并发首访出现异常（应为 0）：{errors!r}"
+E       AssertionError: 并发首访出现异常（应为 0）：[IntegrityError('(psycopg.errors.UniqueViolation) duplicate key value violates unique constraint "fa_config_templates_name_scope_type_scope_id_key"\nDETAIL:  Key (name, scope_type, scope_id)=(company-default, global, ) already exists.'), IntegrityError('(psycopg.errors.UniqueViolation) duplicate key value violates unique constraint "fa_config_templates_name_scope_type_scope_id_key"\nDETAIL:  Key (name, scope_type, scope_id)=(company-default, global, ) already exists.'), IntegrityError('(psycopg.errors.UniqueViolation) duplicate key value violates unique constraint "fa_config_templates_name_scope_type_scope_id_key"\nDETAIL:  Key (name, scope_type, scope_id)=(company-default, global, ) already exists.'), IntegrityError('(psycopg.errors.UniqueViolation) duplicate key value violates unique constraint "fa_config_templates_name_scope_type_scope_id_key"\nDETAIL:  Key (name, scope_type, scope_id)=(company-default, global, ) already exists.'), IntegrityError('(psycopg.errors.UniqueViolation) duplicate key value violates unique constraint "fa_config_templates_name_scope_type_scope_id_key"\nDETAIL:  Key (name, scope_type, scope_id)=(company-default, global, ) already exists.'), IntegrityError('(psycopg.errors.UniqueViolation) duplicate key value violates unique constraint "fa_config_templates_name_scope_type_scope_id_key"\nDETAIL:  Key (name, scope_type, scope_id)=(company-default, global, ) already exists.'), IntegrityError('(psycopg.errors.UniqueViolation) duplicate key value violates unique constraint "fa_config_templates_name_scope_type_scope_id_key"\nDETAIL:  Key (name, scope_type, scope_id)=(company-default, global, ) already exists.')]
+E       assert not [IntegrityError('(psycopg.errors.UniqueViolation) duplicate key value violates unique constraint "fa_config_templates_...scope_type_scope_id_key"\nDETAIL:  Key (name, scope_type, scope_id)=(company-default, global, ) already exists.'), ...]
+
+tests/test_def017_effective_first_hit_race.py:116: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+___________ test_concurrent_first_hit_http_mixed_effective_and_diff ____________
+
+client = <starlette.testclient.TestClient object at 0x7f08ee5545a0>
+
+    def test_concurrent_first_hit_http_mixed_effective_and_diff(client) -> None:
+        """真实 HTTP 并发首访（模拟前端 onTabChange 的 diff + effective 同时发）。"""
+        from tests.conftest import ORIGIN
+    
+        app = client.app
+        runtime_id = make_runtime(app)
+        per_request = 30
+        effective_path = f"/api/v1/runtimes/{runtime_id}/config:effective"
+        diff_path = f"/api/v1/runtimes/{runtime_id}/config:diff"
+        login = client.post(
+            "/api/v1/auth/login",
+            json={"username": "admin", "password": "AdminPassw0rd!2026"},
+            headers={"Origin": ORIGIN},
+        )
+        assert login.status_code == 200, login.text
+    
+        for round_index in range(per_request):
+            if round_index > 0:
+                reset_to_first_visit(app)
+            paths = [diff_path, effective_path, effective_path, diff_path]
+            barrier = threading.Barrier(len(paths))
+            responses: list = [None] * len(paths)
+    
+            def worker(index: int, path: str) -> None:
+                barrier.wait(timeout=15)
+                responses[index] = client.get(path)
+    
+            threads = [
+                threading.Thread(target=worker, args=(index, path))
+                for index, path in enumerate(paths)
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=60)
+    
+            statuses = [response.status_code for response in responses if response is not None]
+            assert len(statuses) == len(paths), f"第 {round_index + 1} 轮有请求未返回"
+>           assert statuses == [200] * len(paths), (
+                f"第 {round_index + 1} 轮并发首访出现非 200："
+                f"{[(r.status_code, r.text[:200]) for r in responses]}"
+            )
+E           AssertionError: 第 1 轮并发首访出现非 200：[(200, '{"data":{"left":"none","right":"d2899bae-3953-42d5-bd34-59a636985625","changes":{"provider":{"before":null,"after":{"model":"mock-small","base_url":"http://mock-llm:8090/v1","max_tokens":1024,"tempera'), (500, '{"error":{"code":"INTERNAL_ERROR","message":"数据库错误","details":{}},"request_id":"4138e1033e5e470dbc92846bf16fa30a"}'), (500, '{"error":{"code":"INTERNAL_ERROR","message":"数据库错误","details":{}},"request_id":"1061c6e3162440c8b56a09ed0cef994f"}'), (500, '{"error":{"code":"INTERNAL_ERROR","message":"数据库错误","details":{}},"request_id":"1936474123ce46cd8b3545643b9cde39"}')]
+E           assert [200, 500, 500, 500] == [200, 200, 200, 200]
+E             
+E             At index 1 diff: 500 != 200
+E             Use -v to get more diff
+
+tests/test_def017_effective_first_hit_race.py:165: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+___________________ test_patch_same_value_is_idempotent_noop ___________________
+
+client = <starlette.testclient.TestClient object at 0x7f08eee96140>
+admin_headers = {'X-CSRF-Token': 'UzQSJYkI482-k63Mqn0H2CZZXpr0Hgyf1VYKXMocx4Q', 'Origin': 'http://localhost:5173'}
+app = <fastapi.applications.FastAPI object at 0x7f08ef106fd0>
+
+    def test_patch_same_value_is_idempotent_noop(client, admin_headers, app) -> None:
+        created = _create_template(client, admin_headers, name="tpl-same")
+        before_audits = len(_audit(app, "config.template.update"))
+    
+        response = client.patch(
+            f"/api/v1/config-templates/{created['id']}",
+            json={"name": "tpl-same", "body": MIN_BODY},
+            headers=admin_headers,
+        )
+        assert response.status_code == 200, response.text
+        data = response.json()["data"]
+        assert data["name"] == "tpl-same"
+>       assert data["updated_at"] == created["updated_at"], "无实际变更不得改 updated_at"
+E       AssertionError: 无实际变更不得改 updated_at
+E       assert '2026-11-25T12:27:02.780165Z' == '2026-11-25T12:27:02.758998Z'
+E         
+E         - 2026-11-25T12:27:02.758998Z
+E         ?                       ----
+E         + 2026-11-25T12:27:02.780165Z
+E         ?                      ++++
+
+tests/test_def017_template_crud.py:230: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+=============================== warnings summary ===============================
+../../backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /opt/data/projects/flash-agent/.worktrees/t_d3a1286d/docs/evidence/v11_w3_5b/junit/postgres_matrix.xml -
+=========================== short test summary info ============================
+FAILED tests/test_def017_effective_first_hit_race.py::test_concurrent_first_hit_service_level_is_idempotent
+FAILED tests/test_def017_effective_first_hit_race.py::test_concurrent_first_hit_http_mixed_effective_and_diff
+FAILED tests/test_def017_template_crud.py::test_patch_same_value_is_idempotent_noop
+==== 3 failed, 1276 passed, 185 deselected, 1 warning in 790.59s (0:13:10) =====
