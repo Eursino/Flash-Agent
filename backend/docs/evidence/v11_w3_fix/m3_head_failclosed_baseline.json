@@ -1,0 +1,18 @@
+{
+  "case": "m3_head_failclosed",
+  "label": "baseline",
+  "tree": "/opt/data/profiles/backend_dev/cache/scratch/w3fix/base",
+  "_alembic_expected_head": {
+    "result": "returned",
+    "value": null,
+    "log_lines": [
+      "无法解析 alembic head（跳过 head 比对）：script directory missing (probe injection)"
+    ]
+  },
+  "verify_startup": {
+    "startup_allowed": true,
+    "migrations_ready": true,
+    "alembic_expected_head": null,
+    "failures": []
+  }
+}

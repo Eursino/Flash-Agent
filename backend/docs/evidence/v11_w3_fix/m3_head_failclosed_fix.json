@@ -1,0 +1,16 @@
+{
+  "case": "m3_head_failclosed",
+  "label": "fix",
+  "tree": "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d",
+  "_alembic_expected_head": {
+    "result": "raised",
+    "exception": "AlembicHeadUnavailableError",
+    "message": "无法解析 alembic 迁移脚本 head（fail-closed）：RuntimeError: script directory missing (probe injection)",
+    "log_lines": ""
+  },
+  "verify_startup": {
+    "startup_allowed": false,
+    "exception": "PostgresStartupError",
+    "failures_masked": "无法解析 alembic 迁移脚本 head（fail-closed）：RuntimeError: script directory missing (probe injection)"
+  }
+}

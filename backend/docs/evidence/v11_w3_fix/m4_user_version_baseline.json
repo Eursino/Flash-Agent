@@ -1,0 +1,19 @@
+{
+  "case": "m4_user_version",
+  "label": "baseline",
+  "tree": "/opt/data/profiles/backend_dev/cache/scratch/w3fix/base",
+  "at_head": {
+    "user_version": 12,
+    "alembic_head": "0014_backup_metadata"
+  },
+  "after_downgrade_1": {
+    "user_version": 12,
+    "alembic_head": "0013_config_skill_ack"
+  },
+  "after_downgrade_2": {
+    "user_version": 12,
+    "alembic_head": "0012_skill_model"
+  },
+  "user_version_matches_head_number": false,
+  "declared_convention": "SQLite user_version 跟随 alembic head（0014 ⇒ 14）；PG 不写 user_version"
+}

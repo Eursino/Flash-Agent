@@ -1,0 +1,106 @@
+{
+  "case": "m1_error_mapping",
+  "label": "baseline",
+  "tree": "/opt/data/profiles/backend_dev/cache/scratch/w3fix/base",
+  "cases": [
+    {
+      "case": "constructed_53100",
+      "driver_class": "DiskFull",
+      "sqlstate": "53100",
+      "expected_status": 507,
+      "expected_code": "STORAGE_FULL",
+      "status": 500,
+      "code": "INTERNAL_ERROR",
+      "retry_after": null,
+      "retryable": null,
+      "body_masked": "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"数据库错误\",\"details\":{}},\"request_id\":\"\"}"
+    },
+    {
+      "case": "constructed_53200",
+      "driver_class": "OutOfMemory",
+      "sqlstate": "53200",
+      "expected_status": 507,
+      "expected_code": "STORAGE_FULL",
+      "status": 500,
+      "code": "INTERNAL_ERROR",
+      "retry_after": null,
+      "retryable": null,
+      "body_masked": "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"数据库错误\",\"details\":{}},\"request_id\":\"\"}"
+    },
+    {
+      "case": "constructed_53300",
+      "driver_class": "TooManyConnections",
+      "sqlstate": "53300",
+      "expected_status": 503,
+      "expected_code": "DB_BUSY",
+      "status": 500,
+      "code": "INTERNAL_ERROR",
+      "retry_after": null,
+      "retryable": null,
+      "body_masked": "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"数据库错误\",\"details\":{}},\"request_id\":\"\"}"
+    },
+    {
+      "case": "constructed_57P03",
+      "driver_class": "CannotConnectNow",
+      "sqlstate": "57P03",
+      "expected_status": 503,
+      "expected_code": "DB_UNAVAILABLE",
+      "status": 500,
+      "code": "INTERNAL_ERROR",
+      "retry_after": null,
+      "retryable": null,
+      "body_masked": "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"数据库错误\",\"details\":{}},\"request_id\":\"\"}"
+    },
+    {
+      "case": "constructed_57014",
+      "driver_class": "QueryCanceled",
+      "sqlstate": "57014",
+      "expected_status": 503,
+      "expected_code": "DB_BUSY",
+      "status": 500,
+      "code": "INTERNAL_ERROR",
+      "retry_after": null,
+      "retryable": null,
+      "body_masked": "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"数据库错误\",\"details\":{}},\"request_id\":\"\"}"
+    },
+    {
+      "case": "constructed_40001",
+      "driver_class": "SerializationFailure",
+      "sqlstate": "40001",
+      "expected_status": 503,
+      "expected_code": "DB_BUSY",
+      "status": 500,
+      "code": "INTERNAL_ERROR",
+      "retry_after": null,
+      "retryable": null,
+      "body_masked": "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"数据库错误\",\"details\":{}},\"request_id\":\"\"}"
+    },
+    {
+      "case": "real_pg_57014",
+      "driver_class": "server-generated",
+      "sqlstate": "57014",
+      "expected_status": 503,
+      "expected_code": "DB_BUSY",
+      "status": 500,
+      "code": "INTERNAL_ERROR",
+      "retry_after": null,
+      "retryable": null,
+      "body_masked": "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"数据库错误\",\"details\":{}},\"request_id\":\"\"}"
+    },
+    {
+      "case": "real_pg_40001",
+      "driver_class": "server-generated",
+      "sqlstate": "40001",
+      "expected_status": 503,
+      "expected_code": "DB_BUSY",
+      "status": 500,
+      "code": "INTERNAL_ERROR",
+      "retry_after": null,
+      "retryable": null,
+      "body_masked": "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"数据库错误\",\"details\":{}},\"request_id\":\"\"}"
+    }
+  ],
+  "all_500": true,
+  "matched_expected": 0,
+  "total": 8
+}

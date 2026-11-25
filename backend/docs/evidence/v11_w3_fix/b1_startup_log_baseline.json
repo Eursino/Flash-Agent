@@ -1,0 +1,14 @@
+{
+  "case": "b1_startup_log",
+  "label": "baseline",
+  "tree": "/opt/data/profiles/backend_dev/cache/scratch/w3fix/base",
+  "startup_line_captured": true,
+  "startup_line_masked": "FlashAgent Console 启动 env=test db=postgresql+psycopg://***PG_OWNER_USER***:***REDACTED-PG_OWNER_PASSWORD***@192.168.112.55:5432/flashagent?sslmode=disable&options=-csearch_path%3Dw3fix_b1_9869c48d84",
+  "password_leaked_into_startup_log": true,
+  "password_occurrences": 1,
+  "password_offset_in_line": 72,
+  "password_length": 28,
+  "userinfo_present_in_db_field": true,
+  "query_string_visible_in_db_field": true,
+  "log_line_count": 2
+}

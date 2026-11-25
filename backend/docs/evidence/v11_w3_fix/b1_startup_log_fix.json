@@ -1,0 +1,14 @@
+{
+  "case": "b1_startup_log",
+  "label": "fix",
+  "tree": "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d",
+  "startup_line_captured": true,
+  "startup_line_masked": "FlashAgent Console 启动 env=test db=postgresql+psycopg://192.168.112.55:5432/flashagent?…",
+  "password_leaked_into_startup_log": false,
+  "password_occurrences": 0,
+  "password_offset_in_line": -1,
+  "password_length": 0,
+  "userinfo_present_in_db_field": false,
+  "query_string_visible_in_db_field": false,
+  "log_line_count": 2
+}

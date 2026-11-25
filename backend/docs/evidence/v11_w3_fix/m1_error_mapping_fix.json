@@ -1,0 +1,106 @@
+{
+  "case": "m1_error_mapping",
+  "label": "fix",
+  "tree": "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d",
+  "cases": [
+    {
+      "case": "constructed_53100",
+      "driver_class": "DiskFull",
+      "sqlstate": "53100",
+      "expected_status": 507,
+      "expected_code": "STORAGE_FULL",
+      "status": 507,
+      "code": "STORAGE_FULL",
+      "retry_after": null,
+      "retryable": false,
+      "body_masked": "{\"error\":{\"code\":\"STORAGE_FULL\",\"message\":\"磁盘已满，本次写入未生效（fail-closed）\",\"details\":{\"retryable\":false}},\"request_id\":\"\"}"
+    },
+    {
+      "case": "constructed_53200",
+      "driver_class": "OutOfMemory",
+      "sqlstate": "53200",
+      "expected_status": 507,
+      "expected_code": "STORAGE_FULL",
+      "status": 507,
+      "code": "STORAGE_FULL",
+      "retry_after": null,
+      "retryable": false,
+      "body_masked": "{\"error\":{\"code\":\"STORAGE_FULL\",\"message\":\"磁盘已满，本次写入未生效（fail-closed）\",\"details\":{\"retryable\":false}},\"request_id\":\"\"}"
+    },
+    {
+      "case": "constructed_53300",
+      "driver_class": "TooManyConnections",
+      "sqlstate": "53300",
+      "expected_status": 503,
+      "expected_code": "DB_BUSY",
+      "status": 503,
+      "code": "DB_BUSY",
+      "retry_after": "1",
+      "retryable": true,
+      "body_masked": "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"\"}"
+    },
+    {
+      "case": "constructed_57P03",
+      "driver_class": "CannotConnectNow",
+      "sqlstate": "57P03",
+      "expected_status": 503,
+      "expected_code": "DB_UNAVAILABLE",
+      "status": 503,
+      "code": "DB_UNAVAILABLE",
+      "retry_after": "5",
+      "retryable": true,
+      "body_masked": "{\"error\":{\"code\":\"DB_UNAVAILABLE\",\"message\":\"数据库暂不可用，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"\"}"
+    },
+    {
+      "case": "constructed_57014",
+      "driver_class": "QueryCanceled",
+      "sqlstate": "57014",
+      "expected_status": 503,
+      "expected_code": "DB_BUSY",
+      "status": 503,
+      "code": "DB_BUSY",
+      "retry_after": "1",
+      "retryable": true,
+      "body_masked": "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"\"}"
+    },
+    {
+      "case": "constructed_40001",
+      "driver_class": "SerializationFailure",
+      "sqlstate": "40001",
+      "expected_status": 503,
+      "expected_code": "DB_BUSY",
+      "status": 503,
+      "code": "DB_BUSY",
+      "retry_after": "1",
+      "retryable": true,
+      "body_masked": "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库并发冲突（重试已耗尽），请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"\"}"
+    },
+    {
+      "case": "real_pg_57014",
+      "driver_class": "server-generated",
+      "sqlstate": "57014",
+      "expected_status": 503,
+      "expected_code": "DB_BUSY",
+      "status": 503,
+      "code": "DB_BUSY",
+      "retry_after": "1",
+      "retryable": true,
+      "body_masked": "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库繁忙，请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"\"}"
+    },
+    {
+      "case": "real_pg_40001",
+      "driver_class": "server-generated",
+      "sqlstate": "40001",
+      "expected_status": 503,
+      "expected_code": "DB_BUSY",
+      "status": 503,
+      "code": "DB_BUSY",
+      "retry_after": "1",
+      "retryable": true,
+      "body_masked": "{\"error\":{\"code\":\"DB_BUSY\",\"message\":\"数据库并发冲突（重试已耗尽），请稍后重试\",\"details\":{\"retryable\":true}},\"request_id\":\"\"}"
+    }
+  ],
+  "all_500": false,
+  "matched_expected": 8,
+  "total": 8
+}

@@ -1,0 +1,9 @@
+{
+  "case": "m2_occupied_objects",
+  "label": "baseline",
+  "tree": "/opt/data/profiles/backend_dev/cache/scratch/w3fix/base",
+  "baseline_query_is_public_only": "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name LIKE 'fa\\_%'",
+  "product_helper_present": false,
+  "baseline_nonempty_rows": 0,
+  "baseline_would_reject": false
+}
