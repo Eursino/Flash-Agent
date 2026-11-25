@@ -58,13 +58,24 @@ def main(argv: list[str] | None = None) -> int:
     # command 才走 entrypoint；`docker run <image>`、k8s manifest 或人工执行本脚本时
     # 此前没有任何"迁移前"保护 —— 迁移会先把库/WAL 写到网络盘，lifespan 才拦。
     # 这里复用同一守卫（FA_DB_FS_GUARD_ENABLED=0 仍是逃生阀）。
-    from console.db.fsguard import StorageFilesystemError, assert_database_storage_local
+    # v1.1 方言分流（W3-ep M-2）：守卫只对 SQLite 热库有意义。旧实现无条件调用：
+    # PG DSN 会被判成「非 SQLite 方言」→ exit 2 → 即使 entrypoint 跳过了 fsguard，
+    # 容器仍会在迁移这一步退出。PG 的连通性/版本/扩展/TLS/head 预检由 profile
+    # verify_startup（uvicorn lifespan）fail-closed 承担，迁移脚本不重复该判定。
+    from console.db.fsguard import StorageFilesystemError, assert_database_storage_local, is_sqlite_url
 
-    try:
-        assert_database_storage_local(args.database_url)
-    except StorageFilesystemError as exc:
-        print(f"[fsguard] ERROR {exc}", file=sys.stderr)
-        return 2
+    if is_sqlite_url(args.database_url):
+        try:
+            assert_database_storage_local(args.database_url)
+        except StorageFilesystemError as exc:
+            print(f"[fsguard] ERROR {exc}", file=sys.stderr)
+            return 2
+    else:
+        print(
+            "[fsguard] SKIP 方言非 SQLite（热库存储守卫仅对 SQLite 生效）；"
+            "PG 预检由启动期 profile.verify_startup fail-closed 承担",
+            file=sys.stderr,
+        )
 
     if not args.admin_password:
         print("警告：未提供管理员口令，仅执行迁移与角色初始化", file=sys.stderr)

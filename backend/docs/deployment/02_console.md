@@ -252,13 +252,28 @@ docker exec flash-agent-console-1 ls -la /data
 
 | 环节 | 行为 |
 |---|---|
-| 容器 entrypoint（迁移之前） | `python -m console.db.fsguard --database-url "$FA_DATABASE_URL"`（由**容器内** shell 展开），网络盘直接退出，**不会先把库/迁移写到网络盘** |
-| uvicorn 启动（lifespan） | 再校验一次，失败即 `Application startup failed`（容器退出，不会半死不活） |
-| `scripts/migrate_and_bootstrap.py` | 迁移脚本自身也先做同一次检测（`docker run <image>`、k8s、人工执行等绕过 entrypoint 的路径同样拦住） |
+| 容器 entrypoint（迁移之前） | **仅 SQLite 方言**：`python -m console.db.fsguard --database-url "$FA_DATABASE_URL"`（由**容器内** shell 展开），网络盘直接退出，**不会先把库/迁移写到网络盘**；PG 方言跳过（见下「方言口径」） |
+| uvicorn 启动（lifespan） | 再校验一次（SQLite = 存储守卫、PG = 连通性/版本/扩展/TLS/head 预检），失败即 `Application startup failed`（容器退出，不会半死不活） |
+| `scripts/migrate_and_bootstrap.py` | 迁移脚本自身也先做同一次 SQLite 存储检测（`docker run <image>`、k8s、人工执行等绕过 entrypoint 的路径同样拦住）；PG 方言下跳过该检测（PG 预检在 lifespan） |
 | 判定依据 | `statfs(2)` 的 `f_type`：NFS `0x6969`、SMB/CIFS（`0xFF534D42`/`0xFE534D42`/`0x517B`）、FUSE `0x65735546`、Ceph `0x00C36400`、Lustre `0x0BD00BD0`、AFS、9P、CODA、GPFS、NCP；集群文件系统 OCFS2 同样拒绝 |
 | URL 解析 | 按 SQLAlchemy/pysqlite 真实语义解析（绝对/相对/`file:` URI/`sqlite+pysqlite`），解析不了即 **fail-closed**（见 §4.3） |
 | 未知类型 | 按本地盘放行（Linux 本地文件系统无法穷举，只能显式列出已知网络盘） |
-| 逃生阀 | `FA_DB_FS_GUARD_ENABLED=0`（默认 `true`），启动打印 WARNING；只在确认安全的特殊环境（如本地 `fuse-overlayfs`）用 |
+| 逃生阀 | `FA_DB_FS_GUARD_ENABLED=0`（默认 `true`），启动打印 WARNING；只在确认安全的特殊环境（如本地 `fuse-overlayfs`）用。WARNING / `SKIP` 行里的 URL 已脱敏（抹掉 userinfo 与查询串），不会把 DSN 口令写进日志 |
+
+#### 方言口径（v1.1：fsguard 仅 SQLite 生效）
+
+PG 是 v1.1 的唯一发布目标，而存储守卫只对 SQLite 热库（WAL + 本地文件锁）有意义。
+因此 **`FA_DATABASE_URL` 的 scheme 决定是否跑 fsguard**（`deploy/entrypoint-console.sh`
+与 `scripts/migrate_and_bootstrap.py` 同口径：scheme 以 `sqlite` 开头才跑）：
+
+| `FA_DATABASE_URL` | entrypoint / 迁移脚本 | 谁做 fail-closed 预检 |
+|---|---|---|
+| `sqlite://…` / `sqlite+pysqlite://…` | 跑 `python -m console.db.fsguard`（行为与 v1.0 完全一致） | fsguard（存储类型 + 版本/写闸） |
+| `postgresql+psycopg://…` | 打印 `[entrypoint] 方言非 SQLite：跳过 fsguard…` 后直接进入迁移 | `console.db.dialect.postgres` 的 `profile.verify_startup`（连通性 / 服务端版本 / `vector` 扩展 / TLS / alembic head / 只读副本），在 uvicorn lifespan 启动期 fail-closed |
+
+> 旧行为（v1.1 早期提交）：entrypoint 无条件跑 fsguard → PG DSN 被判成「非 SQLite 方言」
+> 直接 `exit 1`，Console 容器**永远起不来**（迁移脚本同样会 `exit 2`）。排查 PG 部署启动失败时，
+> 若日志出现 `[fsguard] ERROR … 仅支持 SQLite`，说明跑的是旧镜像。
 
 错误信息会直接指出文档位置与处理办法，形如：
 
@@ -277,6 +292,11 @@ docker exec flash-agent-console-1 sh -c \
 # 期望：[fsguard] 校验 URL=sqlite:////data/flash_agent_console.db
 #       [fsguard] OK 热库路径=/data/flash_agent_console.db 文件系统=ext2/ext3/ext4 (f_type=0x0000ef53)
 ```
+
+> **PG 部署的等价自查**：v1.1 发布基线是 PostgreSQL，fsguard 只认 SQLite（手动对 PG DSN
+> 跑上面这条会 `exit 1`，这是工具的方言契约，不是故障）。PG 侧的自查看 `GET /ready` 的
+> `database` 块与启动日志的 `storage_profile=postgresql / schema_version=…`；预检不过时
+> 容器会启动失败并在日志给出 `verify_startup` 的失败项（连通性/版本/`vector` 扩展/TLS/head）。
 
 > 允许放网络盘的东西：**备份产物**。在线备份 API 导出的 `.db` 是普通文件快照，放 NFS/对象存储没问题
 > （见 08 章 §1）。不允许的是 **热库本身**以及它的 `-wal`/`-shm`。

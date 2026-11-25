@@ -150,6 +150,22 @@ _FILE_URI_SCHEME = "file"
 _FILE_URI_ALLOWED_HOSTS = {"", "localhost"}
 
 
+def is_sqlite_url(database_url: str) -> bool:
+    """``FA_DATABASE_URL`` 是否走 SQLite 方言 —— fsguard 只对 SQLite 热库有意义。
+
+    v1.1（W3-ep M-2）：PG 是唯一发布目标，其连通性/版本/扩展/TLS/迁移 head 预检由
+    ``console.db.dialect.postgres.profile.verify_startup`` fail-closed 承担（uvicorn
+    lifespan 启动期执行）。容器入口 ``deploy/entrypoint-console.sh`` 与
+    ``scripts/migrate_and_bootstrap.py`` 都按本口径（scheme 以 ``sqlite`` 开头）分流：
+    把 PG DSN 传进只认 SQLite 的存储守卫只会 fail-closed 拒启动（旧行为：入口 exit 1 /
+    迁移 exit 2，PG 部署下 Console 容器起不来）。
+
+    实现上**不做 URL 解析**：入口是 POSIX sh，只能做前缀判定；这里与 shell 保持同口径，
+    避免「脚本放行、Python 拒绝」这种两套规则。
+    """
+    return (database_url or "").strip().lower().startswith(_SQLITE_PREFIX)
+
+
 def _query_value(value: object) -> str:
     """把 URL query 值规整成小写字符串（重复键取最后一个）。"""
     if value is None:
@@ -331,8 +347,11 @@ def assert_local_filesystem(
     if not guard_enabled(enabled):
         logger.warning(
             "存储类型守卫已关闭（FA_DB_FS_GUARD_ENABLED=0）：跳过网络文件系统检测，"
-            "热库路径=%s；Console 热库必须位于本地盘（%s）",
-            path,
+            "热库 URL/路径=%s；Console 热库必须位于本地盘（%s）",
+            # B-2（W3-ep）：``path`` 可能是调用方传入的**原始 DSN**（带口令的 PG URL），
+            # 也可能只是普通文件路径。``_describe_url`` 走 redact_url：URL 抹掉 userinfo
+            # 与查询串，非 URL 文本原样返回，两种入参都安全。
+            _describe_url(str(path)),
             DOC_HINT,
         )
         return {"checked": False, "reason": "guard-disabled", "path": str(path)}
@@ -423,7 +442,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         reason = info.get("reason")
         hint = "（内存库豁免：无磁盘文件；生产环境必须是文件库）" if reason == MEMORY_SKIP_REASON else ""
-        print(f"[fsguard] SKIP {info.get('path')!r} ({reason}){hint}", flush=True)
+        # B-2（W3-ep）：guard-disabled 时 ``info['path']`` 是调用方传入的原始 DSN
+        # （entrypoint 会把 FA_DATABASE_URL 原样传进来），必须走脱敏口径再输出。
+        print(f"[fsguard] SKIP {_describe_url(str(info.get('path') or ''))!r} ({reason}){hint}", flush=True)
     return 0
 
 

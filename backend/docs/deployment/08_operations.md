@@ -245,6 +245,9 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/backups \
 # 2) 热库必须在本地盘（输出 OK 才继续；ERROR 说明 /data 挂在 NFS，先按 02 章 §4 挪本地盘）
 #    注意：变量必须在**容器内**展开。写成 docker exec … "$FA_DATABASE_URL" 会由宿主机
 #    先展开（宿主机没有这个变量）→ 传空串 → 旧版只打 SKIP 且 exit 0，等于什么都没查。
+#    v1.1 方言口径：本步只对 SQLite 部署有意义（fsguard 仅 SQLite）；PG 发布基线下
+#    跳过 fsguard，等价自查是第 3) 步的 /ready 与启动日志 storage_profile=postgresql
+#    （见 02 章 §4「方言口径」）。
 docker exec flash-agent-console-1 sh -c \
   'python -m console.db.fsguard --database-url "$FA_DATABASE_URL"'
 # 期望两行：
