@@ -21,19 +21,15 @@ R2 现象：压测期 ``GET /tests/{id}`` 有 3/983 次在 ``POST`` 返回 202 �
 from __future__ import annotations
 
 import socket
-import sqlite3
 import threading
 import time
 import uuid
-from pathlib import Path
 
 import httpx
-import pytest
 import uvicorn
 
 from tests.conftest import ADMIN_PASSWORD, ORIGIN
 
-COMMIT_DELAY_SECONDS = 1.0
 
 
 def _free_port() -> int:
@@ -65,22 +61,6 @@ class _LiveServer:
     def __exit__(self, *_exc) -> None:
         self.server.should_exit = True
         self.thread.join(timeout=20)
-
-
-@pytest.fixture()
-def slow_commit(monkeypatch: pytest.MonkeyPatch):
-    """把 commit 人为放慢（模拟压测时排在写闸后面的真实提交延迟）。"""
-    # v1.1 W3-7：``GatedSession`` 是 SQLite 方言实现，已从 ``console.db.base`` 移出。
-    from console.db.dialect.sqlite import GatedSession
-
-    original = GatedSession.commit
-
-    def slow_commit(self):  # noqa: ANN001 - 与父类同签名
-        time.sleep(COMMIT_DELAY_SECONDS)
-        return original(self)
-
-    monkeypatch.setattr(GatedSession, "commit", slow_commit)
-    return COMMIT_DELAY_SECONDS
 
 
 def _login(base_url: str) -> tuple[httpx.Client, str]:

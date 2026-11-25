@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# v1.1 方言矩阵（设计 §9.1）：SQLite 过渡期回归 + PostgreSQL 全量（发布基线）。
+# v1.1 方言矩阵（设计 §9.1）：**PostgreSQL 全量**是唯一发布基线。
+#
+# v1.1 W4-6：SQLite 方言退役（运行时 + 测试面），SQLite 过渡期回归矩阵随之下线；
+# `tests/conftest.py` 也不再接受 `FA_TEST_DB_DIALECT=sqlite`。因此本脚本只剩 PG 一条 job
+# ——保留旧的 sqlite 参数只会让人以为还有第二条矩阵在跑（历史数字见
+# `docs/evidence/v11_w3_5c/`、`docs/evidence/v11_w4_1/` 的归档）。
 #
 # 用法：
-#   scripts/test_matrix.sh sqlite                    # 过渡期回归（默认，无需 PG）
-#   scripts/test_matrix.sh postgres                  # PG 全量（需 FA_TEST_PG_URL）
-#   scripts/test_matrix.sh both                      # 两条都跑
-#   PYTHON=/path/to/.venv/bin/python scripts/test_matrix.sh both
+#   scripts/test_matrix.sh                  # PG 全量（需 FA_TEST_PG_URL）
+#   scripts/test_matrix.sh postgres         # 同上（显式）
+#   PYTHON=/path/to/.venv/bin/python scripts/test_matrix.sh postgres
 #
 # 环境变量：
 #   FA_TEST_PG_URL   形如 postgresql+psycopg://user:pass@host:5432/flashagent?sslmode=disable
@@ -14,7 +18,7 @@
 #   JUNIT_DIR        JUnit XML 输出目录（默认 var/test-evidence）
 #   PYTHON           解释器（默认 python3；CI 建议显式指向后端 venv）
 #
-# 门禁（G7）：两条 job 都 0 failed；**发布基线以 PG 全量为准**——PG 出现任何 failed 即阻断发布。
+# 门禁（G7）：PG 全量 0 failed；任何 failed 即阻断发布。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -39,12 +43,6 @@ load_pg_env() {
   export FA_TEST_PG_URL
 }
 
-run_sqlite() {
-  echo "== SQLite 过渡期回归（-m 'not pg_only'）"
-  ( cd "$ROOT" && "$PYTHON" -m pytest -o addopts="" -m "not pg_only" \
-      --junitxml="$JUNIT_DIR/sqlite_matrix.xml" "$@" )
-}
-
 run_postgres() {
   load_pg_env
   echo "== PostgreSQL 全量（-m 'not sqlite_only'，每用例独立 schema）"
@@ -53,9 +51,11 @@ run_postgres() {
       --junitxml="$JUNIT_DIR/postgres_matrix.xml" "$@" )
 }
 
-case "${1:-sqlite}" in
-  sqlite)   run_sqlite "${@:2}" ;;
+case "${1:-postgres}" in
   postgres) run_postgres "${@:2}" ;;
-  both)     run_sqlite "${@:2}"; run_postgres "${@:2}" ;;
-  *) echo "用法: $0 {sqlite|postgres|both} [pytest 额外参数...]" >&2; exit 2 ;;
+  sqlite|both)
+    echo "SQLite 过渡期矩阵已随 v1.1 W4-6 方言退役下线；唯一矩阵是 PostgreSQL（scripts/test_matrix.sh [postgres]）" >&2
+    exit 2
+    ;;
+  *) echo "用法: $0 [postgres] [pytest 额外参数...]" >&2; exit 2 ;;
 esac

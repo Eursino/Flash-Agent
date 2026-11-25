@@ -373,9 +373,11 @@ class SqliteSource:
     1. 连接串是 ``file:<path>?mode=ro&immutable=1&uri=true``：不加锁、不写 WAL、
        不改 mtime（设计 §7.1 第 0 步）—— 生产库在迁移窗口里仍是**只读**的；
     2. 结构内省走 SQLAlchemy ``inspect()``，``integrity_check`` / ``foreign_key_check``
-       复用 W3-7 收敛到 ``console.db.dialect.sqlite_backup.verify_backup`` 的方言实现。
-       这样本工具**不需要**自己拼 SQLite 专有语句（v1.1 耦合审计里 scripts 也计 product
-       影响面，见 ``scripts/audit/audit_sqlite_coupling.py``）。
+       由本工具自带的 :meth:`verify_sqlite_source`（``mode=ro`` 只读连接）执行
+       —— W4-6 退役了 ``console.db.dialect.sqlite_backup``，本工具**不再**依赖任何
+       运行时方言模块。这样本工具**不需要**自己拼 SQLite 专有语句以外的耦合逻辑
+       （v1.1 耦合审计里 scripts 也计 product 影响面，见
+       ``scripts/audit/audit_sqlite_coupling.py``）。
     """
 
     def __init__(self, url: str) -> None:

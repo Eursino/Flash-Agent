@@ -14,9 +14,11 @@ PG 全量矩阵会把它整个排除；B-1 的 ``test_startup_log_uses_redacted_
 
 - B-2：逃生阀 ``FA_DB_FS_GUARD_ENABLED=0`` + 带口令 PG DSN → stdout/stderr 口令 0 命中、
   无 ``user:pass@``（修复前 fsguard.py:331-338 的 WARNING 与 :426 的 SKIP 各命中 1 次）；
-- M-2：``scripts/migrate_and_bootstrap.py`` 在 PG DSN 下**不得**调用只认 SQLite 的存储守卫
-  （旧实现 exit 2 → 即使 entrypoint 跳过 fsguard，容器仍会在迁移步骤退出）；
-- 分流口径：``fsguard.is_sqlite_url`` 与 entrypoint 的 shell 前缀判定一致。
+- M-2（W4-6 后口径）：``scripts/migrate_and_bootstrap.py`` **只接受** postgresql 且
+  **完全不调用** fsguard；``sqlite*`` URL 在方言闸 exit 2 并指向存量导入工具
+  （``scripts/migrate_sqlite_to_pg.py``），不会落到 Alembic/守卫；
+- 分流口径：``fsguard.is_sqlite_url`` 仍是「``sqlite*`` 前缀 + 去空白」判定（W4-6 后入口
+  已直接拒绝 ``sqlite*``，该判定保留给导入工具/CLI 使用，语义不变）。
 """
 
 from __future__ import annotations
@@ -104,8 +106,8 @@ def test_fsguard_cli_guard_enabled_pg_dsn_fails_closed_without_leaking() -> None
 
 
 # ---------------------------------------------------------------- M-2：迁移脚本分流
-def test_is_sqlite_url_matches_entrypoint_shell_prefix() -> None:
-    """``is_sqlite_url`` 与 ``deploy/entrypoint-console.sh`` 的 ``sqlite*`` 判定同口径。"""
+def test_is_sqlite_url_matches_historical_sqlite_prefix() -> None:
+    """``is_sqlite_url`` 保留「``sqlite*`` 前缀 + 去空白」口径（入口已改为拒绝 sqlite*，判定供导入工具用）。"""
     from console.db.fsguard import is_sqlite_url
 
     assert is_sqlite_url("sqlite:////data/flash_agent_console.db")
@@ -117,8 +119,8 @@ def test_is_sqlite_url_matches_entrypoint_shell_prefix() -> None:
     assert not is_sqlite_url(None)  # type: ignore[arg-type]
 
 
-def test_migrate_script_skips_fsguard_guard_on_pg_dsn(monkeypatch, capsys) -> None:
-    """M-2：PG DSN 下迁移脚本不得调用只认 SQLite 的存储守卫（旧实现 exit 2）。"""
+def test_migrate_script_does_not_call_fsguard_on_pg_dsn(monkeypatch, capsys) -> None:
+    """M-2：PG DSN 下迁移脚本不得调用只认 SQLite 的存储守卫（fsguard 已随 W4-6 收敛为导入工具 CLI）。"""
     from console.db import base as db_base
     from console.db import bootstrap as bootstrap_module
     from console.db import fsguard
@@ -165,18 +167,25 @@ def test_migrate_script_skips_fsguard_guard_on_pg_dsn(monkeypatch, capsys) -> No
 
     assert code == 0, capsys.readouterr().err
     assert calls["upgrade"] == "head"
-    assert "SKIP" in capsys.readouterr().err
+    # 入口级的方言闸只认 SQLite 历史库；PG 路径既不守卫也不打 fsguard 的 SKIP 日志
+    assert "fsguard" not in capsys.readouterr().err.lower()
 
 
-def test_migrate_script_still_guards_sqlite_dsn(monkeypatch, tmp_path, capsys) -> None:
-    """SQLite 路径行为不变：迁移前仍被 fsguard 拦（未开迁移就 exit 2）。"""
+def test_migrate_script_rejects_sqlite_dsn_before_guard_or_migration(monkeypatch, tmp_path, capsys) -> None:
+    """SQLite 已退役：迁移脚本在**方言闸**就 exit 2（不再走 fsguard，也不跑 Alembic）。"""
     from console.db import fsguard
     from scripts import migrate_and_bootstrap
 
-    def _boom(_url: str, **_kwargs) -> None:
-        raise fsguard.StorageFilesystemError("simulated network disk")
-
-    monkeypatch.setattr(fsguard, "assert_database_storage_local", _boom)
+    monkeypatch.setattr(
+        fsguard,
+        "assert_database_storage_local",
+        lambda *a, **k: pytest.fail("SQLite 退役后迁移脚本不应再调用 fsguard"),
+    )
     code = migrate_and_bootstrap.main(["--database-url", f"sqlite:///{tmp_path / 'console.db'}"])
+    err = capsys.readouterr().err
+
     assert code == 2
-    assert "[fsguard] ERROR" in capsys.readouterr().err
+    assert "[db-url] ERROR" in err
+    assert "不受支持" in err
+    assert "SQLite 已退役" in err
+    assert "migrate_sqlite_to_pg.py" in err

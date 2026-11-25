@@ -3,8 +3,9 @@
 - `pg_dump --format=custom`（自定义格式，可用 `pg_restore` 选择性恢复）
   → `pg_restore --list` 校验归档可解析 → `pg_restore` 恢复到**全新空库**
   并核对表数/alembic head。设计依据 `01_postgresql_migration.md` §5.6。
-- SQLite 的 sqlite3 Online Backup API 实现已在 **W3-7 移出本模块**，收敛到
-  ``console/db/dialect/sqlite_backup.py``（过渡期回归方言专用，W4-6 随 SQLite 退役删除）。
+- SQLite 的 sqlite3 Online Backup API 实现已彻底退役（W3-7 移出本模块 → W4-6 随
+  SQLite 方言一并删除）；存量 SQLite 库的**只读**校验走导入工具自带的
+  ``verify_sqlite_source()``（``scripts/migrate_sqlite_to_pg.py``）。
   本模块不再 import ``sqlite3``，运行时导出/恢复只走 ``pg_dump``/``pg_restore``。
 
 纪律

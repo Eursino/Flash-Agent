@@ -6,8 +6,9 @@
 真实执行入口，覆盖
 
 - PostgreSQL DSN → 直接迁移 + 启动（入口不再调用 fsguard）；
-- SQLite URL → 同样直接交给迁移工具（本地盘守卫在 ``migrate_and_bootstrap`` 里、
-  alembic 写库之前执行 —— 入口不重复守卫，见 ``fsguard`` 引用白名单测试）；
+- SQLite URL → **入口拒绝**（exit 2 + 指向 `scripts/migrate_sqlite_to_pg.py`）：
+  SQLite 运行时在 W3-7/W4-6 退役后 `migrate_and_bootstrap.py` 只接受 postgresql，
+  入口若继续放行 `sqlite*` 就是把死分支留给运维；
 - 迁移失败 → 入口 fail-closed 退出，绝不起 uvicorn；
 - 空串 / 未设置 / 只有空白 / 非法 scheme → exit 2 + 中文文案，无 traceback、不回显口令。
 
@@ -122,13 +123,20 @@ def test_entrypoint_pg_dsn_skips_fsguard_and_reaches_migrate(tmp_path: Path) -> 
     assert PG_PASSWORD not in _combined(proc)
 
 
-def test_entrypoint_sqlite_url_goes_straight_to_historical_import_tool(tmp_path: Path) -> None:
-    """SQLite URL：入口不再自跑 fsguard（守卫在迁移工具内、alembic 之前）。"""
-    proc, steps = _run_entrypoint(tmp_path, database_url=f"sqlite:///{tmp_path / 'console.db'}")
+def test_entrypoint_rejects_sqlite_url_and_points_to_import_tool(tmp_path: Path) -> None:
+    """SQLite 运行时退役：入口对 `sqlite*` fail-closed，并指向存量导入工具。"""
+    sqlite_url = f"sqlite:///{tmp_path / 'console.db'}"
+    proc, steps = _run_entrypoint(tmp_path, database_url=sqlite_url)
+    combined = _combined(proc)
 
-    assert proc.returncode == 0, _combined(proc)
-    assert not any("console.db.fsguard" in line for line in steps), steps
-    assert steps and "scripts/migrate_and_bootstrap.py" in steps[0], steps
+    assert proc.returncode == 2, combined
+    assert "不受支持" in proc.stderr, proc.stderr
+    assert "SQLite 运行时已退役" in proc.stderr, proc.stderr
+    assert "scripts/migrate_sqlite_to_pg.py" in proc.stderr, proc.stderr
+    # 拒绝时绝不再跑到迁移/启动，也不回显 URL（可能带路径/口令）
+    assert steps == [], steps
+    assert sqlite_url not in combined
+    assert "Traceback" not in combined
 
 
 def test_entrypoint_fails_closed_when_migration_fails(tmp_path: Path) -> None:

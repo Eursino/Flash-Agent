@@ -10,15 +10,16 @@ APP_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$APP_DIR"
 
 # ---------------------------------------------------------------------------
-# v1.1 W3-7：入口只做「URL 方言合法性」这一道闸，不再跑 fsguard。
+# v1.1 W4-6：入口只做「URL 方言合法性」这一道闸，且**只接受 PostgreSQL**。
 #
-# - D1=A：PostgreSQL 是唯一发布目标；SQLite 仅是过渡期历史库的导入源。
-# - fsguard（本地盘守卫）只对 SQLite 热库有意义，**只由历史导入/迁移工具**
-#   （`scripts/migrate_and_bootstrap.py`，在 alembic 写库之前就拦）调用；入口再调
-#   一次属于重复劳动，而且会把「非 SQLite 一律跳过」的旧判定留在 shell 里
-#   （R3 m-6/m-7：空串/非法 scheme 曾因此落到 SQLAlchemy traceback，shell 分支
-#   又没有 CI 守护）。
-# - 空串 / 未设置 / 非法 scheme：这里 fail-closed，明确中文文案 + exit 2，
+# - D1=A：PostgreSQL 是唯一发布目标。SQLite 运行时已在 W3-7/W4-6 退役：
+#   `scripts/migrate_and_bootstrap.py` 的 `SUPPORTED_BACKENDS` 只剩 postgresql，
+#   `console/config.py` 也没有 SQLite 默认值 —— 所以 `sqlite*` URL 在这里就是
+#   死分支，留着只会让运维以为「sqlite:/// 仍可启动」。
+# - 存量 SQLite 库的导入是**独立工具** `scripts/migrate_sqlite_to_pg.py`
+#   （只读源库 → PG），不经本入口、不跑 Alembic；入口错误文案指向它。
+# - fsguard（本地盘守卫）只对 SQLite 热库有意义，只由历史导入工具调用（R3 m-6/m-7）。
+# - 空串 / 未设置 / 非法 scheme / sqlite：这里 fail-closed，明确中文文案 + exit 2，
 #   且绝不回显 URL 内容（可能含口令）。覆盖：`tests/test_entrypoint_shell.py`。
 # ---------------------------------------------------------------------------
 DB_URL=${FA_DATABASE_URL:-}
@@ -29,10 +30,10 @@ DB_URL_LC=$(printf '%s' "$DB_URL" | tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijk
 case "$DB_URL_LC" in
   "")
     echo "[entrypoint] ERROR FA_DATABASE_URL 为空（未设置、空串或只有空白）：拒绝启动（fail-closed）" >&2
-    echo "[entrypoint] 合法取值：postgresql+psycopg://…（唯一发布目标）或 sqlite:///…（过渡期历史库导入）" >&2
+    echo "[entrypoint] 合法取值：postgresql+psycopg://…（唯一发布目标；SQLite 运行时已退役）" >&2
     exit 2
     ;;
-  sqlite*|postgresql*)
+  postgresql*)
     ;;
   *)
     # 只回显净化后的 scheme（允许 a-z0-9+.-，截断 20 字符）；没有 ":" 的输入
@@ -46,12 +47,12 @@ case "$DB_URL_LC" in
         ;;
     esac
     echo "[entrypoint] ERROR FA_DATABASE_URL 的方言不受支持（scheme=${DB_SCHEME:-<none>}）：拒绝启动（fail-closed）" >&2
-    echo "[entrypoint] 仅支持 postgresql（v1.1 唯一发布目标）或 sqlite（过渡期历史库导入）；URL 内容不回显" >&2
+    echo "[entrypoint] 仅支持 postgresql（v1.1 唯一发布目标）；SQLite 运行时已退役，存量库请用 scripts/migrate_sqlite_to_pg.py 导入；URL 内容不回显" >&2
     exit 2
     ;;
 esac
 
-echo "[entrypoint] 执行数据库迁移（方言预检：SQLite=本地盘守卫，PG=连通性/版本/扩展/TLS，由迁移脚本与启动期 profile 承担）..."
+echo "[entrypoint] 执行数据库迁移（PostgreSQL 连通性/版本/扩展/TLS 由迁移脚本与启动期 profile 承担）..."
 python scripts/migrate_and_bootstrap.py \
   --database-url "$DB_URL" \
   --admin-username "${FA_BOOTSTRAP_ADMIN_USERNAME:-}" \

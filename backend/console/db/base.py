@@ -93,8 +93,8 @@ def text_order(target: object, column: object):
 def session_scope(factory: sessionmaker[Session], *, write: bool = False) -> Iterator[Session]:
     """会话上下文（兼容门面）：``write=True`` 时按**会话方言**开写事务。
 
-    SQLite → 写闸 + ``BEGIN IMMEDIATE``（与 ``dialect.sqlite.session_scope`` 逐字等价）；
-    PG → 普通事务（``begin_immediate`` 为 no-op），绝不再发 ``BEGIN IMMEDIATE``。
+    v1.1 只有 PostgreSQL：``begin_immediate`` 为 no-op（多写者由 MVCC/行锁保证），
+    绝不再发 SQLite 的 ``BEGIN IMMEDIATE``（写闸随 W4-6 方言退役一起删除）。
     """
     session = factory()
     try:

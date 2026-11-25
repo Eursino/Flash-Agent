@@ -33,13 +33,10 @@ SUPPORTED_SCHEMES: tuple[str, ...] = (POSTGRESQL_SCHEME,)
 
 #: 会话内「本次请求已发生过写」标记键（``Session.info[WRITE_SEEN_KEY]``）。
 #:
-#: - SQLite profile（过渡期回归方言）在 ``GatedSession`` 执行写语句时置位，供
-#:   ``console/api/deps.py`` 的「只读请求不得写库」诊断告警使用（C-02）；
 #: - PG profile 从不置位：多写者由 MVCC/行锁保证，不存在「只读事务中途升级写锁」
-#:   这一类问题，告警自然不触发。
-#:
-#: v1.1 W3-7：常量落在契约层，业务层（``console/api``）不再为了一个字符串
-#: import 任何 ``dialect.sqlite`` 符号。
+#:   这一类问题，告警自然不触发；
+#: - 原 SQLite ``GatedSession`` 的置位逻辑随 W4-6 方言退役删除；常量与键名保留在
+#:   契约层，``console/api/deps.py`` 的只读诊断仍按同一键读取（不 import 任何方言符号）。
 WRITE_SEEN_KEY = "fa_write_seen"
 
 
@@ -74,10 +71,9 @@ class DialectCapabilities:
 
 @runtime_checkable
 class StorageProfile(Protocol):
-    """存储方言契约：两方言必须提供语义等价实现。
+    """存储方言契约：v1.1 只有 PostgreSQL 一个实现（SQLite 实现随 W4-6 删除）。
 
-    过渡期 SQLite 实现在 ``dialect/sqlite.py``（行为与 v1.0 完全一致），
-    PG 实现由 W3-2 填充；未知方言不注册（registry fail-closed）。
+    PG 实现见 ``console/db/dialect/postgres.py``；未知方言不注册（registry fail-closed）。
     """
 
     name: str

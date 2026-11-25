@@ -68,7 +68,7 @@
 | `tests/test_def017_effective_first_hit_race.py` | `test_lazy_init_inside_a_write_request_still_works` | 断言 `holds_write_gate` |
 | `tests/test_console_api.py` | `test_ready_reports_wal_and_schema` | 断言 `/ready` 的 WAL/`user_version` |
 | `tests/test_cm003_r1_fixes.py` | `test_status_and_tag_filters_use_indexes` | `EXPLAIN QUERY PLAN` 是 SQLite 索引语义 |
-| `tests/test_entrypoint_shell.py` | `test_entrypoint_sqlite_url_goes_straight_to_historical_import_tool` | 入口不再有 SQLite 分支 |
+| `tests/test_entrypoint_shell.py` | `test_entrypoint_sqlite_url_goes_straight_to_historical_import_tool` | 入口不再有 SQLite 分支（**W4-6b 收尾**：入口对 `sqlite*` 改为 fail-closed，用例改名为 `test_entrypoint_rejects_sqlite_url_and_points_to_import_tool`，断言 exit 2 + 指向导入工具） |
 | `tests/test_script_entrypoints.py` | `test_migrate_and_bootstrap_runs_without_pythonpath`、`test_cli_database_url_wins_over_env`、`test_backup_restore_drill_runs_without_pythonpath` | 三者都以 SQLite 文件库为被测对象（迁移/SQLite 演练） |
 
 配套测试面改造：
@@ -112,7 +112,7 @@
 | 产品代码 adapter | 57 | 23 | 全是 §2.3/§2.4 的保留项与历史探针 |
 | 产品代码 review | 13 | 13 | fsguard（§2.3） |
 | 业务层 adapter（`console/api`/`services`/`control`/`runtime`） | 0 | **0** | 门禁 `--max-business-adapter 0` 通过 |
-| 测试代码命中 | 216 | 118 | `sqlite_only` 套件删除后剩余的是 fsguard 测试与迁移工具/契约测试 |
+| 测试代码命中 | 216 | 117 | `sqlite_only` 套件删除后剩余的是 fsguard 测试与迁移工具/契约测试；117 = 主体 118 减去 W4-6b 清掉的 INFO-05 孤儿 `import sqlite3` |
 | 有产品命中的文件 | 44 | 16 | — |
 
 复跑命令：
@@ -134,3 +134,18 @@ cd backend/flash-agent-backend
 - 迁移静态门禁：`tests/test_migration_dialects.py`（14 个迁移单 head + 无 SQLite 构造 + 无方言分支）。
 - 唯一化静态门禁：`tests/test_pg_only_runtime.py`（base.py 无 SQLite 符号、business 层 0 直依赖、fsguard 引用白名单、PG `/ready` 版本源）。
 - 导入工具：`tests/test_migrate_sqlite_to_pg.py`（PG 矩阵内，7 项校验/故意篡改/resume/rollback）。
+
+## 6. W4-6b 收尾（卡片 `t_6419c6d1`）
+
+退役主体（commit `b882046`）之后只做护栏与证据，**不改产品逻辑**：
+
+| 项 | 变更 | 验证 |
+|---|---|---|
+| 入口死分支收敛 | `deploy/entrypoint-console.sh`：`sqlite*` 从「放行」改为**拒绝**（exit 2，文案指向 `scripts/migrate_sqlite_to_pg.py`）；删除「sqlite:/// 是合法取值」的广告；迁移前提示不再写「SQLite=本地盘守卫」 | `tests/test_entrypoint_shell.py` 15 passed（含 `test_entrypoint_rejects_sqlite_url_and_points_to_import_tool`：exit 2 + 不跑迁移/uvicorn + 不回显 URL） |
+| 残留 docstring | `console/db/base.py`、`console/db/backup.py`、`console/db/dialect/contracts.py`（`StorageProfile` / `WRITE_SEEN_KEY`）、`scripts/migrate_sqlite_to_pg.py`：把「过渡期实现在 `dialect/sqlite.py`/`sqlite_backup.py`」改成「已随 W4-6 删除，只读校验在导入工具内」 | 文案级改动，PG 全量矩阵照跑 |
+| 孤儿测试夹具 | `tests/test_info05_read_after_write.py`：删除只被已删 `sqlite_only` 用例使用的 `slow_commit` fixture（import 已删的 `console.db.dialect.sqlite.GatedSession`）及无用 `sqlite3`/`pytest`/`Path` import、`COMMIT_DELAY_SECONDS` | 同文件 1 passed；耦合审计 test_hits 118 → 117 |
+| 审计对账复核 | `--max-product-blocking 10` 仍通过：`product_blocking=10`、`product_adapter=23`、`product_review=13`、`business_adapter=0`、`files_with_product_hits=16` | `audit_after_w4_6b.json`（本次运行） |
+| PG 全量矩阵 | 见 feat log §4（本次重跑，修复了主体后未跑完的矩阵） | `pg_matrix_w4_6.log` / `.xml` |
+
+**已知残留（不属本卡，转 W4-3 部署口径）**：`deploy/docker-compose.yml` 与 `deploy/Dockerfile.console` 仍写 `FA_DATABASE_URL=sqlite:////data/…` 作为开发默认。该默认在 `b882046` 之后**已经跑不起来**（`migrate_and_bootstrap.py` 只接受 postgresql），但修正它需要同时决定开发环境的 PG 服务拓扑（compose 里没有 postgres 服务），属部署卡范围；本卡只保证**入口**不再宣称 sqlite 可启动。
+
