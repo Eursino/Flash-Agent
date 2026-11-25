@@ -49,6 +49,7 @@ function skillError(status: number, code: string, message: string, details?: Rec
 function pathError(fullPath: string): string | null {
   if (!fullPath) return '技能文件路径不能为空'
   if (fullPath.length > 200) return '技能文件路径过长'
+  // eslint-disable-next-line no-control-regex -- 镜像后端 skill_artifacts 控制字符拒绝口径
   if (/[\\\x00-\x1f]/.test(fullPath) || /^[A-Za-z]:/.test(fullPath)) return '技能文件路径不允许反斜杠、盘符或控制字符'
   if (fullPath.startsWith('/')) return '技能文件路径必须是相对路径'
   if (!/^[A-Za-z0-9._/-]+$/.test(fullPath)) return '技能文件路径含不允许的字符'
@@ -65,6 +66,7 @@ function bodyError(body: unknown): string | null {
     return `技能文件超过 ${MAX_SKILL_FILE_BYTES} 字节上限（实测 ${utf8Bytes(body)}）`
   }
   // 只收文本：除 \t\n\r 外的 C0 控制字符视为二进制
+  // eslint-disable-next-line no-control-regex -- 镜像后端文本脚本校验（C0 控制字符拒收）
   if (/[\x01-\x08\x0b\x0c\x0e-\x1f]/.test(body)) return '技能脚本必须是文本脚本，不收二进制内容'
   return null
 }

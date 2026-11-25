@@ -983,6 +983,8 @@ export type SkillStatus = 'active' | 'deprecated' | 'archived'
 export type SkillVersionStatus = 'draft' | 'published' | 'revoked'
 export type SkillRiskLevel = 'read_only' | 'business_write' | 'privileged'
 export type SkillVersionMode = 'latest' | 'pinned'
+export type SkillVersionPolicy = 'pinned' | 'follow_published'
+export type SkillContentKind = 'doc' | 'script' | 'asset'
 
 export type Skill = S['SkillOut']
 export type SkillCreate = S['SkillCreate']
@@ -992,6 +994,14 @@ export type SkillVersion = S['SkillVersionOut']
 export type SkillVersionCreate = S['SkillVersionCreate']
 export type SkillFile = S['SkillFileOut']
 export type SkillFileWrite = S['SkillFileWrite']
+/**
+ * [FE] include_body=true 时后端 file_payload 追加 body（SKILL.md/脚本正文）。
+ * 契约 SkillFileOut 不含 body（条件字段），此处以前端扩展类型承载，供编辑/Diff 读取。
+ */
+export type SkillFileWithBody = SkillFile & { body?: string | null }
+export type SkillVersionWithBody = Omit<SkillVersion, 'files'> & {
+  files?: SkillFileWithBody[]
+}
 export type SkillUsage = S['SkillUsageOut']
 export type SkillUsageProfile = S['SkillUsageProfileOut']
 export type SkillUsageConfigVersion = S['SkillUsageConfigVersionOut']

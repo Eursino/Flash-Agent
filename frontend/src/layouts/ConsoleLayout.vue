@@ -43,6 +43,7 @@ const groups: MenuGroup[] = [
     items: [
       { path: '/providers', title: '模型 Provider', permission: 'configs:read', icon: 'Connection' },
       { path: '/profiles', title: 'Profile / SOUL / Skill', permission: 'configs:read', icon: 'Document' },
+      { path: '/skills', title: '技能库', permission: 'profiles:read', icon: 'Collection' },
       { path: '/mcp', title: 'MCP 管理', permission: 'configs:read', icon: 'Tools' },
       { path: '/channels', title: '企微 Channel', permission: 'configs:read', icon: 'ChatDotRound' },
       { path: '/memory-session', title: 'Session / Memory', permission: 'configs:read', icon: 'Notebook' },

@@ -78,6 +78,19 @@ const routes: RouteRecordRaw[] = [
         meta: { permission: 'configs:read', title: 'Profile / SOUL / Skill' },
       },
       {
+        // [v1.1][W2-5] 技能库独立管理（SKILL-005）；权限口径 profiles:read/write
+        path: 'skills',
+        name: 'skills',
+        component: () => import('@/views/SkillsView.vue'),
+        meta: { permission: 'profiles:read', title: '技能库' },
+      },
+      {
+        path: 'skills/:id',
+        name: 'skill-detail',
+        component: () => import('@/views/SkillDetailView.vue'),
+        meta: { permission: 'profiles:read', title: '技能详情' },
+      },
+      {
         path: 'mcp',
         name: 'mcp',
         component: () => import('@/views/McpView.vue'),

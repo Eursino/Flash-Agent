@@ -22,6 +22,7 @@ import type {
   SkillUsage,
   SkillVersion,
   SkillVersionCreate,
+  SkillVersionWithBody,
 } from '../types'
 
 export interface SkillQuery extends PageQuery {
@@ -45,7 +46,7 @@ export const skillsApi = {
   remove: (id: string) => apiDelete<Skill>(`/skills/${id}`),
 
   listVersions: (id: string, q: SkillVersionQuery = {}) =>
-    apiList<SkillVersion>(`/skills/${id}/versions`, { ...q }),
+    apiList<SkillVersionWithBody>(`/skills/${id}/versions`, { ...q }),
   createVersion: (id: string, body: SkillVersionCreate) =>
     apiPost<SkillVersion>(`/skills/${id}/versions`, body),
   /** draft→published；privileged 风险确认由视图层承担，后端复核文件集/依赖 */
