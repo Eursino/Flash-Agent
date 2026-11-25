@@ -1,0 +1,32 @@
+{
+  "column_type_mismatch": {},
+  "columns_missing_in_draft": [],
+  "columns_missing_in_migration": [],
+  "constraints_missing_in_draft": [],
+  "constraints_missing_in_migration": [],
+  "counts": {
+    "draft_columns_core": 340,
+    "draft_constraints_core": 188,
+    "draft_index_objects_core": 98,
+    "draft_tables_core": 36,
+    "draft_tables_including_optional": 37,
+    "migration_columns": 340,
+    "migration_constraints": 188,
+    "migration_index_objects": 98,
+    "migration_tables": 36
+  },
+  "draft_db": "flashagent_schema_check",
+  "draft_schema_file": "/opt/data/projects/flash-agent/docs/schema_postgres_v1.1.sql",
+  "drift_free": true,
+  "excluded_optional_objects": [
+    "fa_shared_memory",
+    "idx_shared_memory_expiry",
+    "idx_shared_memory_scope"
+  ],
+  "indexes_missing_in_draft": [],
+  "indexes_missing_in_migration": [],
+  "migration_db": "flashagent_mig_check",
+  "migration_only_constraints_detail": [],
+  "tables_missing_in_draft": [],
+  "tables_missing_in_migration": []
+}

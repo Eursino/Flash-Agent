@@ -1,0 +1,33 @@
+#!/bin/sh
+# v1.1 W3-4 证据工具（**仅开发/测试环境**）：把 pg_dump 调用转发到测试服务器的
+# postgres 容器里执行。本机（Hermes 开发容器）没有 PostgreSQL 客户端二进制，
+# 而容器内的 pg_dump/pg_restore 版本与服务器完全一致（16.16）。
+#
+# 设计要点：
+# - 丢掉 --host/--port：容器内走 unix socket，官方镜像 pg_hba 对 local 是 trust，
+#   因此**口令不出本机**（本脚本不读 PGPASSWORD，也不转发任何凭据）；
+# - stdin/stdout 原样透传：pg_dump 写 stdout，pg_restore 从 stdin 读归档；
+# - 退出码透传（ssh 会带回远端退出码），上层据此判定失败。
+#
+# 用法：FA_PG_DUMP_BIN=/path/to/pg_dump_docker_shim .venv/bin/python -m pytest tests/test_pg_backup.py
+set -eu
+CTR="${FA_PG_CONTAINER:-flash-agent-postgres-postgres-1}"
+ROOT="${FA_TEST_SECRET_DIR:-/opt/data/projects/flash-agent/secret}"
+. "$ROOT/ssh.env"
+
+args=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --host|--port|-h|-p)
+            shift 2
+            ;;
+        *)
+            args="$args $1"
+            shift
+            ;;
+    esac
+done
+
+exec ssh -i "$FA_TEST_SSH_KEY" -p "$FA_TEST_SSH_PORT" \
+    -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no \
+    "$FA_TEST_SSH_USER@$FA_TEST_SSH_HOST" "docker exec -i $CTR pg_dump$args"
