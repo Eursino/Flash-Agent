@@ -36,7 +36,7 @@ def driver_exception(exc: BaseException) -> BaseException:
     return original if isinstance(original, BaseException) else exc
 
 
-def _psycopg_error_type() -> type[BaseException] | None:
+def _psycopg_error_type() -> type[Exception] | None:
     """psycopg 的异常基类；驱动未安装时返回 ``None``（SQLite 过渡期回归不需要它）。"""
     try:  # 延迟导入：没装驱动也要能做 SQLITE 侧分类
         import psycopg
@@ -62,6 +62,24 @@ def classify(exc: BaseException) -> DbErrorKind:
         # 驱动类型不可判（例如只装了 SQLAlchemy 包装层/测试注入）：有 SQLSTATE 即按 PG 口径。
         return POSTGRES_PROFILE.map_db_error(exc)
     return DbErrorKind.UNKNOWN
+
+
+def driver_error_types() -> tuple[type[Exception], ...]:
+    """可直接注册到 API 异常处理器的**裸驱动异常基类**（按驱动族）。
+
+    SQLAlchemy 通常会把驱动异常包成 ``DBAPIError``（已由 SQLAlchemy 的
+    ``OperationalError``/``DBAPIError`` handler 覆盖），但仍存在裸驱动异常逃逸到
+    ASGI 层的路径（测试注入、驱动在连接建立阶段直接抛出）。
+
+    v1.1 W3-7：这个集合由 ``console/db`` 提供，``console/api`` 不再 ``import sqlite3``
+    —— 业务层对 SQLite 零直接依赖（静态门禁 ``tests/test_pg_only_runtime.py``）。
+    注册在 ``Exception`` 之前；Starlette 按异常 MRO 查找 handler，所以基类即可覆盖子类。
+    """
+    types: list[type[Exception]] = [sqlite3.Error]
+    psycopg_error = _psycopg_error_type()
+    if psycopg_error is not None:
+        types.append(psycopg_error)
+    return tuple(types)
 
 
 def is_retryable(exc: BaseException) -> bool:

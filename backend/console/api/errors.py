@@ -17,7 +17,7 @@ from sqlalchemy.exc import OperationalError as SqlalchemyOperationalError
 from starlette.concurrency import run_in_threadpool
 
 from console.db.base import begin_immediate
-from console.db.errors import DbErrorKind, classify
+from console.db.errors import DbErrorKind, classify, driver_error_types
 from console.db.storage import StorageFullError
 from console.security.rbac import AuthorizationError
 
@@ -183,6 +183,16 @@ def install_error_handlers(app: FastAPI, *, debug: bool = False) -> None:
                 {**exc.details, "retryable": False},
             ),
         )
+
+    async def _driver_error(request: Request, exc: Exception) -> JSONResponse:
+        # 裸驱动异常（未经 SQLAlchemy 包装）：按驱动族分类后映射 503/507/500。
+        return _database_error_response(request, exc)
+
+    # v1.1 W3-7：handler 的「驱动类型清单」由 console/db/errors 提供，console/api
+    # 不再 import sqlite3（业务层对 SQLite 零直接依赖）；psycopg 基类同样覆盖。
+    # 注册顺序在通用 Exception 之前 —— Starlette 按 MRO 精确匹配，不会互相抢。
+    for _driver_error_type in driver_error_types():
+        app.exception_handler(_driver_error_type)(_driver_error)
 
     @app.exception_handler(SqlalchemyOperationalError)
     async def _sqlalchemy_operational_error(request: Request, exc: Exception) -> JSONResponse:
