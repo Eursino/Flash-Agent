@@ -5,8 +5,9 @@
 
 本模块是**只读解析**：给定一个 profile 的启用绑定，产出与 v1.0 线协议**完全一致**的
 ``documents[] + skill_files[] + manifest[]``（ADR-002：技能独立化不下发新字段），外加
-per-skill manifest（``skill_id / slug / version / sha256``）。它**不写库**，也**不改变**
-``profile_inline_service`` 的发布行为（把解析接入发布路径是 W2-2）。
+per-skill manifest（``skill_id / slug / version / sha256``）。它**不写库**；发布路径
+（``profile_inline_service.resolve_inline_for_publish`` → ``config_service.publish_version``，
+v1.1 W2-2）只消费这里的解析结果，快照 / ack 由 ``config_service`` 落库。
 
 解析口径（逐条对齐 02 §5.3）：
 
@@ -223,6 +224,17 @@ class ResolvedSkill:
     manifest_sha256: str
     document: dict[str, Any]
     files: tuple[dict[str, Any], ...]
+    #: ``fa_skills.risk_level``（read_only / business_write / privileged）
+    risk_level: str = "read_only"
+    #: 该版本下发了脚本文件（``.py/.sh/.js/.mjs``）——按设计 §4.2 不变量 6，
+    #: 含脚本的技能发布时必须是 ``privileged``；这里仍按实际文件再判一次，
+    #: 让「发布确认」不依赖单一列的取值（历史/回填数据也安全）。
+    has_scripts: bool = False
+
+    @property
+    def privileged(self) -> bool:
+        """是否需要发布确认（privileged ack）。"""
+        return self.risk_level == "privileged" or self.has_scripts
 
     def summary(self) -> dict[str, Any]:
         """per-skill manifest（``skill_id / slug / version / sha256``）。"""
@@ -237,6 +249,8 @@ class ResolvedSkill:
             "path": self.document["path"],
             "sha256": self.document["sha256"],
             "file_count": len(self.files),
+            "risk_level": self.risk_level,
+            "privileged": self.privileged,
         }
 
 
@@ -371,6 +385,8 @@ def resolve_binding(
         manifest_sha256=computed,
         document=document,
         files=files,
+        risk_level=str(skill.risk_level or "read_only"),
+        has_scripts=any(is_allowed_skill_script(item["path"]) for item in files),
     )
 
 

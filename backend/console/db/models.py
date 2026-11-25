@@ -159,6 +159,12 @@ class ConfigVersion(Base):
     applied_at: Mapped[str | None] = mapped_column(Text, nullable=True)
     rolled_back_at: Mapped[str | None] = mapped_column(Text, nullable=True)
     applied_config_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 0013（v1.1 W2-2）：privileged 技能发布确认（ack）记录 —— 只在 Console 侧，
+    # **不进线协议**（ADR-002）。``sha256`` 是本次解析到的 privileged 技能集摘要
+    # （skill_id + version_id + manifest_sha256），用来把「确认过的是哪一份技能集」钉死。
+    privileged_ack_by: Mapped[str | None] = mapped_column(Text, nullable=True)
+    privileged_ack_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    privileged_ack_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("template_id", "version_no", name="uq_fa_config_versions_template_version"),

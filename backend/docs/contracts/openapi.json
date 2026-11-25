@@ -2096,6 +2096,19 @@
         "title": "ConfigVersionPatch",
         "type": "object"
       },
+      "ConfigVersionPublish": {
+        "additionalProperties": false,
+        "description": "发布确认项（v1.1 W2-2，02 §5.3 第 4 点）。\n\n挂载技能含 ``privileged``（风险级别 privileged 或版本含脚本）时，发布必须显式\n``acknowledge_privileged_skills=true``，否则 ``409 SKILL_PRIVILEGED_ACK_REQUIRED``。\n确认结果只记 Console 列（发布人 / 时间 / 技能集摘要），不进线协议（ADR-002）。\n其余字段一律拒绝（``extra=forbid``），避免「多传一个 true 就绕过确认」的隐式歧义。",
+        "properties": {
+          "acknowledge_privileged_skills": {
+            "default": false,
+            "title": "Acknowledge Privileged Skills",
+            "type": "boolean"
+          }
+        },
+        "title": "ConfigVersionPublish",
+        "type": "object"
+      },
       "ConfirmationConfirm": {
         "properties": {
           "token": {
@@ -11138,6 +11151,7 @@
     },
     "/api/v1/config-versions/{version_id}/publish": {
       "post": {
+        "description": "发布已验证版本；body 可选，仅承载 privileged 技能确认（W2-2）。\n\n请求体缺省 = 未确认（向后兼容既有调用方）：挂载了 privileged 技能时返回\n``409 SKILL_PRIVILEGED_ACK_REQUIRED``，需显式\n``{\"acknowledge_privileged_skills\": true}`` 重新发布。",
         "operationId": "publish_version_api_v1_config_versions__version_id__publish_post",
         "parameters": [
           {
@@ -11150,6 +11164,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ConfigVersionPublish"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

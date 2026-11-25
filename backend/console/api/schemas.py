@@ -300,6 +300,20 @@ class ConfigVersionPatch(BaseModel):
     change_summary: str | None = Field(default=None, max_length=500)
 
 
+class ConfigVersionPublish(BaseModel):
+    """发布确认项（v1.1 W2-2，02 §5.3 第 4 点）。
+
+    挂载技能含 ``privileged``（风险级别 privileged 或版本含脚本）时，发布必须显式
+    ``acknowledge_privileged_skills=true``，否则 ``409 SKILL_PRIVILEGED_ACK_REQUIRED``。
+    确认结果只记 Console 列（发布人 / 时间 / 技能集摘要），不进线协议（ADR-002）。
+    其余字段一律拒绝（``extra=forbid``），避免「多传一个 true 就绕过确认」的隐式歧义。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    acknowledge_privileged_skills: bool = False
+
+
 class ValidationOut(BaseModel):
     valid: bool
     errors: list[str]

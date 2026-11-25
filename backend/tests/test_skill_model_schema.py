@@ -145,10 +145,15 @@ def test_0012_creates_skill_tables_and_indexes(db_path: Path, db_url: str) -> No
 
 
 def test_0012_is_single_head() -> None:
+    """单 head 纪律：0012 之后新增的迁移（如 0013 privileged ack）必须串成一条链。"""
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(ROOT / "console" / "migrations"))
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == ["0012_skill_model"]
+    heads = script.get_heads()
+    assert len(heads) == 1, heads
+    revisions = {rev.revision for rev in script.walk_revisions()}
+    # 0012 仍在这条链上（后续迁移只能接在它后面，不得另开分支）
+    assert "0012_skill_model" in revisions
 
 
 def test_0012_downgrade_restores_0011_schema(db_path: Path, db_url: str) -> None:

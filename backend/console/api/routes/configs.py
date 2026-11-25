@@ -16,6 +16,7 @@ from console.api.schemas import (
     ConfigVersionCreate,
     ConfigVersionOut,
     ConfigVersionPatch,
+    ConfigVersionPublish,
     DataEnvelope,
     DiffOut,
     PageEnvelope,
@@ -345,7 +346,19 @@ def validate_version(version_id: str, request: Request, db: DbSession, principal
 
 @router.post("/config-versions/{version_id}/publish", response_model=DataEnvelope[PublishOut],
              summary="发布配置版本（runtime_admin）")
-def publish_version(version_id: str, request: Request, db: DbSession, principal: PrincipalDep):
+def publish_version(
+    version_id: str,
+    request: Request,
+    db: DbSession,
+    principal: PrincipalDep,
+    payload: ConfigVersionPublish | None = None,
+):
+    """发布已验证版本；body 可选，仅承载 privileged 技能确认（W2-2）。
+
+    请求体缺省 = 未确认（向后兼容既有调用方）：挂载了 privileged 技能时返回
+    ``409 SKILL_PRIVILEGED_ACK_REQUIRED``，需显式
+    ``{"acknowledge_privileged_skills": true}`` 重新发布。
+    """
     principal.require(Permission.CONFIGS_PUBLISH)
     version = db.get(ConfigVersion, version_id)
     if version is None:
@@ -360,15 +373,21 @@ def publish_version(version_id: str, request: Request, db: DbSession, principal:
         principal.require_scoped(
             Permission.CONFIGS_PUBLISH, [(template.scope_type, template.scope_id)]
         )
+    acknowledge = bool(payload and payload.acknowledge_privileged_skills)
     published, affected = config_service.publish_version(
-        db, version_id=version_id, publisher_id=principal.user_id
+        db,
+        version_id=version_id,
+        publisher_id=principal.user_id,
+        acknowledge_privileged_skills=acknowledge,
     )
     record_audit(
         db, action="config.version.publish", target_type="config_version", target_id=version_id,
         outcome="success", actor_id=principal.user_id,
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
         before={"status": "validated"},
-        after={"status": published.status, "affected_runtime_ids": affected},
+        after={"status": published.status, "affected_runtime_ids": affected,
+               # SEC-005：确认行为是发布的一部分，成功审计如实记录（未确认时为 False）。
+               "acknowledge_privileged_skills": acknowledge},
     )
     return ok(request, PublishOut(
         version=ConfigVersionOut(**config_service.version_payload(published)),

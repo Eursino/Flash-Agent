@@ -25,13 +25,14 @@ profile 下**已发布**的 ``SOUL.md`` / ``AGENTS.md`` / ``skills/*/SKILL.md`` 
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
 from console.db.models import Profile, ProfileArtifact
-from console.services import resource_service
+from console.services import resource_service, skill_binding_service
 from shared.protocols.config_schema import (
     MAX_PROFILE_DOCUMENTS,
     MAX_PROFILE_SKILL_FILES,
@@ -184,14 +185,55 @@ def inline_profile_for_publish(
 
     返回 ``(新 body, profile 内联结果)``；没有 profile 键时原样返回 ``(body, None)``
     （返回的是浅拷贝，调用方可以安全落库）。
+
+    W2-2：返回值与历史调用方保持兼容；需要 per-skill manifest（快照 / privileged ack）
+    的发布路径请用 :func:`resolve_inline_for_publish`。
+    """
+    result = resolve_inline_for_publish(db, body)
+    return result.body, result.inlined
+
+
+@dataclass(frozen=True)
+class PublishInline:
+    """发布期内联结果（线协议 body + Console 侧技能解析元数据）。
+
+    ``skills`` / ``resolved_at`` **不进线协议**（ADR-002：``body.profile`` 顶层与
+    profile 段零变更），只供 ``fa_config_skill_snapshots`` 与 privileged ack 使用。
+    """
+
+    body: dict[str, Any]
+    inlined: dict[str, Any] | None
+    skills: tuple[dict[str, Any], ...] = ()
+    resolved_at: str | None = None
+
+    @property
+    def privileged_skills(self) -> tuple[dict[str, Any], ...]:
+        return tuple(item for item in self.skills if item.get("privileged"))
+
+
+def resolve_inline_for_publish(db: Session, body: dict[str, Any]) -> PublishInline:
+    """发布期内联：SOUL/AGENTS（已发布制品）+ 挂载 Skills（绑定解析）汇聚。
+
+    技能段（``documents[]`` 里 ``kind='SKILL'`` / ``skill_files[]`` / 技能 manifest）
+    **一律以 ``skill_binding_service`` 的解析结果为准**（02 §5.3「唯一解析点」）：
+
+    - ``follow_published`` 取该技能最新 ``published`` 版本；``pinned`` 取指定版本；
+    - 无 published 版本 / 归档 / 禁用 / 版本下架 / 完整性校验失败 → fail-closed
+      抛明确错误码（``SKILL_NO_PUBLISHED_VERSION`` 等），绝不静默降级；
+    - 线协议与 v1.0 完全一致：只在既有 ``documents[] / skill_files[] / manifest[]``
+      里追加 ``skills/<slug>/...`` 条目（ADR-002，Runtime 1.0 可直接消费）。
+
+    过渡说明（W2-3 删除）：legacy ``kind='SKILL'`` 制品在**没有绑定解析结果**时仍按原
+    逻辑内联（保证回填前的存量 Profile 可发布）；一旦绑定解析出技能，技能段一律以解析
+    结果为准，legacy SKILL 文档不叠加（``merge_inlined_profile`` 的既有契约）。
     """
     candidate = body.get("profile")
     if candidate is None:
-        return body, None
+        return PublishInline(body=body, inlined=None)
     if not isinstance(candidate, dict):
         raise ApiError(400, "PROFILE_REFERENCE_INVALID", "body.profile 必须是对象")
     if not candidate:
-        return body, None
+        return PublishInline(body=body, inlined=None)
 
     has_reference = bool(
         str(candidate.get("profile_id") or "").strip()
@@ -209,12 +251,15 @@ def inline_profile_for_publish(
 
     profile = _resolve_profile(db, candidate)
     artifacts = effective_published_artifacts(db, profile.id)
-    if not artifacts:
+    # 绑定解析（唯一解析点）：只读、fail-closed；校验期也会走到这里，把「技能没发布
+    # 版本 / pinned 版本已下架」在发布前暴露成可读错误。
+    resolved = skill_binding_service.resolve_profile_skills(db, profile)
+    if not artifacts and not resolved.documents:
         raise ApiError(
             400,
             "PROFILE_NO_PUBLISHED_ARTIFACT",
             f"Profile「{profile.name}」没有任何已发布的 SOUL/AGENTS/Skills，"
-            "发布后不会生效于对话；请先在 Profile 编辑器发布制品",
+            "发布后不会生效于对话；请先在 Profile 编辑器发布制品或挂载已发布技能",
             details={"profile_id": profile.id, "slug": profile.slug},
         )
     if len(artifacts) > MAX_PROFILE_DOCUMENTS:
@@ -277,6 +322,13 @@ def inline_profile_for_publish(
         "prompt_chars": len(assemble_documents({"documents": documents})),
         "prompt_limit": PROFILE_PROMPT_MAX_CHARS,
     }
+    skills: tuple[dict[str, Any], ...] = ()
+    resolved_at: str | None = None
+    if resolved.documents:
+        # 技能段以绑定解析结果为准（legacy SKILL 文档/文件被替换，不叠加）。
+        inlined = skill_binding_service.merge_inlined_profile(inlined, resolved)
+        skills = resolved.skills
+        resolved_at = resolved.resolved_at
     # 发布校验期拒绝超长（第 5 点）：用该版本自己的 provider 段算自述行，逐字拼一次。
     provider = body.get("provider") if isinstance(body.get("provider"), dict) else {}
     try:
@@ -286,7 +338,9 @@ def inline_profile_for_publish(
 
     updated = dict(body)
     updated["profile"] = inlined
-    return updated, inlined
+    return PublishInline(
+        body=updated, inlined=inlined, skills=tuple(skills), resolved_at=resolved_at
+    )
 
 
 def profile_prompt_preview(

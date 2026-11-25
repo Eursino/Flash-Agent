@@ -19,6 +19,7 @@ from console.api.errors import ApiError
 from console.db.base import begin_immediate, create_session_factory, holds_write_gate
 from console.db.models import (
     ConfigAssignment,
+    ConfigSkillSnapshot,
     ConfigTemplate,
     ConfigVersion,
     Runtime,
@@ -458,8 +459,58 @@ def highest_published_scope_rank(db: Session, runtime_id: str) -> int:
     return rank
 
 
+#: 挂载技能含 privileged（或含脚本）但发布请求未确认时的错误码（02 §5.3 第 4 点）。
+SKILL_PRIVILEGED_ACK_REQUIRED = "SKILL_PRIVILEGED_ACK_REQUIRED"
+
+
+def privileged_ack_digest(skills: Any) -> str:
+    """把「本次发布实际解析到的 privileged 技能集」固化成一枚可复核的摘要。
+
+    ack 只记 Console 列（``fa_config_versions.privileged_ack_sha256``），不进线协议
+    （ADR-002）。摘要覆盖 ``skill_id / version_id / manifest_sha256``：任一技能换版本、
+    换实现或增删 privileged 技能都会改变摘要，因此「确认过的是这一份技能集」可审计。
+    """
+    lines = sorted(
+        f"{item.get('skill_id')}\0{item.get('version_id')}\0{item.get('manifest_sha256')}"
+        for item in skills
+    )
+    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
+
+
+def record_skill_snapshots(
+    db: Session,
+    *,
+    version: ConfigVersion,
+    skills: tuple[dict[str, Any], ...] | list[dict[str, Any]],
+    resolved_at: str | None = None,
+) -> int:
+    """写 ``fa_config_skill_snapshots``：每个被解析技能一行（02 §5.3 第 5 点）。
+
+    快照就是「这版配置用了哪版技能」的权威来源（usages / 审计 / 回滚判断）；配置版本
+    不可变，因此同一 ``(config_version_id, skill_id)`` 只写一次（``merge`` 幂等防御）。
+    """
+    stamp = str(resolved_at or utc_now())
+    for item in skills:
+        db.merge(
+            ConfigSkillSnapshot(
+                config_version_id=version.id,
+                skill_id=str(item["skill_id"]),
+                skill_version_id=str(item["version_id"]),
+                manifest_sha256=str(item["manifest_sha256"]),
+                resolved_at=str(item.get("resolved_at") or stamp),
+            )
+        )
+    db.flush()
+    return len(skills)
+
+
 def publish_version(
-    db: Session, *, version_id: str, publisher_id: str, enforce_canary_guard: bool = True
+    db: Session,
+    *,
+    version_id: str,
+    publisher_id: str,
+    enforce_canary_guard: bool = True,
+    acknowledge_privileged_skills: bool = False,
 ) -> tuple[ConfigVersion, list[str]]:
     """发布已校验版本，并把 desired 指向该版本的 Runtime 收敛标记为 pending。
 
@@ -478,6 +529,15 @@ def publish_version(
 
     ``enforce_canary_guard=False`` 仅用于系统引导（公司默认模板懒初始化）：那不是运维
     发布动作，且下发面仍由控制面批次门控收敛。
+
+    v1.1 W2-2（02 §5.3）：发布是技能解析的**唯一写点** ——
+
+    - ``body.profile`` 的挂载技能由 ``skill_binding_service`` 解析并内联（线协议零变更）；
+    - 解析到的每个技能写一行 ``fa_config_skill_snapshots``；
+    - 本次解析含 ``privileged`` 技能（风险级别为 privileged 或版本含脚本）时，必须由
+      调用方显式 ``acknowledge_privileged_skills=True``，否则 409
+      ``SKILL_PRIVILEGED_ACK_REQUIRED``（在任何写操作之前拒绝）；确认后 ack 记在
+      Console 列（发布人 / 时间 / 技能集摘要），不进线协议。
     """
     version = db.get(ConfigVersion, version_id)
     if version is None:
@@ -492,7 +552,31 @@ def publish_version(
             db, [runtime.id for runtime in targets], target_version_id=version.id
         )
     body = json.loads(version.body_json)
-    inlined, _profile = profile_inline_service.inline_profile_for_publish(db, body)
+    resolution = profile_inline_service.resolve_inline_for_publish(db, body)
+    # privileged ack 门禁：在任何写操作（status / desired / 快照）之前拒绝，
+    # 被拒的发布不会留下半成品状态（与灰度门禁同一口径）。
+    privileged = resolution.privileged_skills
+    if privileged and not acknowledge_privileged_skills:
+        raise ApiError(
+            409,
+            SKILL_PRIVILEGED_ACK_REQUIRED,
+            "本配置挂载了 privileged 技能（风险级别 privileged 或含脚本），"
+            "发布前必须显式确认；请带 acknowledge_privileged_skills=true 重新发布",
+            details={
+                "version_id": version.id,
+                "skills": [
+                    {
+                        "skill_id": item["skill_id"],
+                        "slug": item["slug"],
+                        "version": item["version"],
+                        "version_id": item["version_id"],
+                        "risk_level": item["risk_level"],
+                    }
+                    for item in privileged
+                ],
+            },
+        )
+    inlined = resolution.body
     if inlined != body:
         # 落库的是「真正会下发的 body」：sha256/etag 同步刷新，Runtime 回传的校验值才对得上。
         outcome = validate_config_body(inlined)
@@ -558,6 +642,21 @@ def publish_version(
             + "; ".join(first_errors[:5]),
             details={"runtimes": introduced},
         )
+    # v1.1 W2-2：解析结果固化（每技能一行快照）+ privileged ack 记录。两者都只在
+    # Console 侧（线协议零变更，ADR-002）；此后技能升级/下架不回溯本配置版本。
+    if resolution.skills:
+        record_skill_snapshots(
+            db,
+            version=version,
+            skills=resolution.skills,
+            resolved_at=resolution.resolved_at,
+        )
+    if privileged:
+        version.privileged_ack_by = publisher_id
+        version.privileged_ack_at = utc_now()
+        version.privileged_ack_sha256 = privileged_ack_digest(privileged)
+        db.add(version)
+        db.flush()
     return version, affected
 
 
