@@ -566,6 +566,32 @@ async function submitPublish(): Promise<void> {
     ElMessage.success(`发布成功，影响 ${publishResult.value.affected_runtime_ids.length} 个 Runtime`)
     await list.reload()
   } catch (e) {
+    // W2-6：privileged 技能二次确认（409 SKILL_PRIVILEGED_ACK_REQUIRED）——
+    // 后端在任何写操作之前拒绝，确认后带 acknowledge_privileged_skills=true 安全重发
+    if (e instanceof ApiError && e.code === 'SKILL_PRIVILEGED_ACK_REQUIRED') {
+      const d = (e.details ?? {}) as { skills?: Array<{ slug: string; version: number; risk_level: string }> }
+      const lines = (d.skills ?? []).map((s) => `${s.slug} v${s.version}（${s.risk_level}）`).join('、')
+      try {
+        await ElMessageBox.confirm(
+          `本配置挂载了 privileged 技能（风险级别 privileged 或含脚本），发布后将在 Runtime 落盘并可能执行：${lines || '（清单见后端详情）'}。确认知悉风险并继续发布？`,
+          'privileged 技能发布确认',
+          { type: 'warning', confirmButtonText: '确认发布', cancelButtonText: '取消' },
+        )
+      } catch { return }
+      try {
+        publishResult.value = await configApi.versions.publish(publishVersion.value.id, { acknowledge_privileged_skills: true })
+        ElMessage.success(`发布成功，影响 ${publishResult.value.affected_runtime_ids.length} 个 Runtime`)
+        await list.reload()
+      } catch (e2) {
+        ElMessage.error(errorMessage(e2))
+      }
+      return
+    }
+    // W2-6（D3）：legacy SKILL 残留 → 引导回填（migrate + delete），不做双读过渡
+    if (e instanceof ApiError && e.code === 'SKILL_LEGACY_BACKFILL_REQUIRED') {
+      void ElMessageBox.alert(errorMessage(e), '需要先完成技能模型回填（409）', { type: 'warning', confirmButtonText: '知道了' })
+      return
+    }
     ElMessage.error(errorMessage(e))
   } finally {
     publishing.value = false

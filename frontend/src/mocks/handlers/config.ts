@@ -624,14 +624,19 @@ export const configHandlers = [
     // t_e8b3677c：schema 无错时做 profile 内联同源预检（镜像 validate_version →
     // profile_prompt_preview），把「profile 不存在 / 无已发布制品 / 超 65536」
     // 在发布前暴露成 `profile: …` 校验错误
+    const issues: NonNullable<ValidateResult['issues']> = []
     if (errors.length === 0) {
-      const preview = await profilePromptPreview(v.body, { profiles, artifacts, sha256: sha256Hex })
-      if (preview.error) errors.push(`profile: ${preview.error}`)
+      const preview = await profilePromptPreview(v.body, { profiles, artifacts, sha256: sha256Hex, skillBindings, skills: mockSkills, skillVersions })
+      if (preview.error) {
+        errors.push(`profile: ${preview.error}`)
+        // MINOR-2：保留与发布期同一 code，errors + issues 双写
+        if (preview.issue) issues.push(preview.issue)
+      }
     }
     const valid = errors.length === 0
     if (valid) v.status = 'validated'
     auditSuccess(ctx, 'config.version.validate', 'config_version', v.id, { valid })
-    const result: ValidateResult = { valid, errors }
+    const result: ValidateResult = { valid, errors, issues }
     return ok(result, ctx.requestId)
   })),
   http.post(`${API}/config-versions/:id/publish`, guarded('configs:publish', async (ctx, { request, params }) => {
@@ -647,13 +652,35 @@ export const configHandlers = [
     if (!scopeOk)
       return fail(403, 'FORBIDDEN', `缺少权限 configs:publish 或超出资源范围 [('${tpl.scope_type}', '${tpl.scope_id}')]`)
     if (v.status !== 'validated') return fail(409, 'VERSION_NOT_VALIDATED', '只有已验证版本可以发布')
+    // W2-6：发布请求体 ConfigVersionPublish | null（acknowledge_privileged_skills 默认 false）
+    let acknowledge = false
+    const rawPublishBody = await request.text()
+    if (rawPublishBody.trim()) {
+      try {
+        const parsed = JSON.parse(rawPublishBody) as { acknowledge_privileged_skills?: unknown } | null
+        acknowledge = parsed?.acknowledge_privileged_skills === true
+      } catch {
+        return fail(422, 'VALIDATION_ERROR', '请求体不是合法 JSON')
+      }
+    }
     // t_e8b3677c：发布期把 body.profile 引用内联成已发布 SOUL/AGENTS/Skills（manifest 记
     // kind/path/version/sha256）写回版本 body；内联落在版本快照里 → 回滚配置即回滚 Profile。
     // 镜像 publish_version：错误码/文案逐字（404 PROFILE_NOT_FOUND / 400 手写/无制品/超长 /
     // 409 sha 不符）；内联后 body 重新过 schema，sha256/etag 同步刷新
-    const inlineRes = await inlineProfileForPublish(v.body, { profiles, artifacts, sha256: sha256Hex })
+    // W2-6（D3）：技能段只从绑定解析；legacy SKILL 残留 → 409 SKILL_LEGACY_BACKFILL_REQUIRED
+    const inlineRes = await inlineProfileForPublish(v.body, { profiles, artifacts, sha256: sha256Hex, skillBindings, skills: mockSkills, skillVersions })
     if (inlineRes.error)
       return fail(inlineRes.error.status, inlineRes.error.code, inlineRes.error.message, inlineRes.error.details)
+    // privileged ack 门禁：任何写操作之前拒绝（与灰度门禁同策略）；ack=true 安全重发
+    const privilegedSkills = (inlineRes.skills ?? []).filter((s) => s.privileged)
+    if (privilegedSkills.length > 0 && !acknowledge) {
+      return fail(409, 'SKILL_PRIVILEGED_ACK_REQUIRED',
+        '本配置挂载了 privileged 技能（风险级别 privileged 或含脚本），发布前必须显式确认；请带 acknowledge_privileged_skills=true 重新发布',
+        {
+          version_id: v.id,
+          skills: privilegedSkills.map((s) => ({ skill_id: s.skill_id, slug: s.slug, version: s.version, version_id: s.version_id, risk_level: s.risk_level })),
+        })
+    }
     if (inlineRes.inlined) {
       const recheck = validateConfigBody(inlineRes.body, true)
       if (!recheck.valid)
@@ -668,6 +695,19 @@ export const configHandlers = [
     if (!cachedId) {
       v.status = 'published'
       v.published_at = nowIso()
+      // W2-6：技能版本快照冻结（(config_version_id, skill_id) 幂等）+ privileged ack 三列（Console 内部，不上 wire）
+      for (const s of inlineRes.skills ?? []) {
+        if (!configSkillSnapshots.some((x) => x.config_version_id === v.id && x.skill_id === s.skill_id)) {
+          configSkillSnapshots.push({ config_version_id: v.id, skill_id: s.skill_id, skill_version_id: s.version_id })
+        }
+      }
+      if (privilegedSkills.length > 0) {
+        configPrivilegedAcks.set(v.id, {
+          by: ctx.user.id,
+          at: nowIso(),
+          sha256: await privilegedAckDigest(privilegedSkills, sha256Hex),
+        })
+      }
       const op = createConfigOperation(targets, v, 'config_apply', ctx.user.id, { publish: true })
       configIdempotencyStore.set(idem, op.id)
       auditSuccess(ctx, 'config.version.publish', 'config_version', v.id, {
