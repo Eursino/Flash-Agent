@@ -11,7 +11,8 @@ import { formatDateTime, shortSha } from '@/utils/format'
 import PageState from '@/components/PageState.vue'
 import MarkdownView from '@/components/MarkdownView.vue'
 import DiffViewer from '@/components/DiffViewer.vue'
-import type { ArtifactKind, Page, Profile, ProfileArtifact } from '@/api/types'
+import type { ArtifactKind, Page, Profile, ProfileArtifact, ProfileSkillMount, ProfileSkillMountIn, Skill, SkillVersion } from '@/api/types'
+import { profileSkillsApi, skillsApi } from '@/api/modules/skills'
 
 const auth = useAuthStore()
 // B-11：镜像后端权限档 —— profile/artifact 读写均为 PROFILES_READ/PROFILES_WRITE
@@ -22,7 +23,8 @@ const canPublish = auth.hasPermission('profiles:write')
 const KIND_TABS: Array<{ kind: ArtifactKind; label: string; defaultPath: string }> = [
   { kind: 'SOUL', label: 'SOUL（人格）', defaultPath: 'SOUL.md' },
   { kind: 'AGENTS', label: 'AGENTS（行为约定）', defaultPath: 'AGENTS.md' },
-  { kind: 'SKILL', label: 'Skill（技能文档）', defaultPath: 'skills/new-skill/SKILL.md' },
+  // W2-6（SKILL-006 / 设计 §11）：SKILL 页签改为「绑定技能」挂载面板；legacy 制品行只读提示回填
+  { kind: 'SKILL', label: 'Skill（绑定技能）', defaultPath: 'skills/new-skill/SKILL.md' },
 ]
 
 // --- Profile 列表 -------------------------------------------------------------
@@ -214,9 +216,167 @@ function openDiff(): void {
   diffVisible.value = true
 }
 
+// --- W2-6（SKILL-006）：技能挂载面板（SKILL 页签） ------------------------------
+// 数据层：GET/PUT /profiles/{id}/skills（PUT 全量替换：挂载/卸载/排序/版本模式一次提交）。
+// 版本策略：默认 latest 跟随最新已发布版；可 pinned 锁定某已发布版；草稿绝不进入线上配置。
+const mounts = ref<ProfileSkillMount[]>([])
+const mountsLoading = ref(false)
+const mountsError = ref<string | null>(null)
+const mountSaving = ref(false)
+const mountDialogVisible = ref(false)
+const mountCandidates = ref<Skill[]>([])
+const mountCandidatesLoading = ref(false)
+const mountSelectedIds = ref<string[]>([])
+const pinnedOptions = ref<SkillVersion[]>([])
+const pinnedOptionsFor = ref<string | null>(null)
+
+/** D3：legacy kind='SKILL' 制品行已废弃 —— 只读提示回填，不再提供编辑/发布入口 */
+const legacySkillRows = computed(() => allArtifacts.value.filter((a) => a.kind === 'SKILL'))
+const sortedMounts = computed(() =>
+  [...mounts.value].sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name)),
+)
+
+async function loadMounts(): Promise<void> {
+  if (!selectedProfileId.value) {
+    mounts.value = []
+    return
+  }
+  mountsLoading.value = true
+  mountsError.value = null
+  try {
+    const res = await profileSkillsApi.list(selectedProfileId.value)
+    mounts.value = res.skills ?? []
+  } catch (e) {
+    mountsError.value = errorMessage(e)
+  } finally {
+    mountsLoading.value = false
+  }
+}
+
+/** 全量替换提交（镜像后端 replace_profile_skills；409 SKILL_DUPLICATE_MOUNT 等如实展示） */
+async function replaceMounts(next: ProfileSkillMountIn[], successMsg: string): Promise<boolean> {
+  if (!selectedProfileId.value) return false
+  mountSaving.value = true
+  try {
+    await profileSkillsApi.replace(selectedProfileId.value, { skills: next })
+    ElMessage.success(successMsg)
+    await loadMounts()
+    return true
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+    return false
+  } finally {
+    mountSaving.value = false
+  }
+}
+
+function mountsToIn(list: ProfileSkillMount[]): ProfileSkillMountIn[] {
+  return list.map((m, idx) => ({
+    skill_id: m.skill_id,
+    version_mode: m.version_mode,
+    pinned_version: m.version_mode === 'pinned' ? (m.pinned_version ?? null) : null,
+    sort_order: (idx + 1) * 10,
+    enabled: m.enabled,
+  }))
+}
+
+async function openMountDialog(): Promise<void> {
+  mountSelectedIds.value = []
+  mountDialogVisible.value = true
+  mountCandidatesLoading.value = true
+  try {
+    mountCandidates.value = (await skillsApi.list({ page_size: 100, status: 'active' })).items
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+    mountCandidates.value = []
+  } finally {
+    mountCandidatesLoading.value = false
+  }
+}
+
+const mountCandidateOptions = computed(() => {
+  const mounted = new Set(mounts.value.map((m) => m.skill_id))
+  return mountCandidates.value.filter((s) => !mounted.has(s.id))
+})
+
+async function addMounts(): Promise<void> {
+  if (mountSelectedIds.value.length === 0) {
+    ElMessage.warning('请至少选择一个技能')
+    return
+  }
+  const base = mountsToIn(sortedMounts.value)
+  const added: ProfileSkillMountIn[] = mountSelectedIds.value.map((id, i) => ({
+    skill_id: id,
+    version_mode: 'latest',
+    pinned_version: null,
+    sort_order: (base.length + i + 1) * 10,
+    enabled: true,
+  }))
+  if (await replaceMounts([...base, ...added], `已挂载 ${added.length} 个技能（默认跟随最新已发布版）`)) {
+    mountDialogVisible.value = false
+  }
+}
+
+async function unmount(m: ProfileSkillMount): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      `确认卸载技能「${m.display_name || m.name}」？卸载后不再随该 Profile 的配置下发（下次配置发布生效）。`,
+      '卸载技能',
+      { type: 'warning', confirmButtonText: '卸载', cancelButtonText: '取消' },
+    )
+  } catch { return }
+  await replaceMounts(
+    mountsToIn(sortedMounts.value.filter((x) => x.binding_id !== m.binding_id)),
+    '已卸载',
+  )
+}
+
+async function moveMount(m: ProfileSkillMount, dir: -1 | 1): Promise<void> {
+  const list = [...sortedMounts.value]
+  const i = list.findIndex((x) => x.binding_id === m.binding_id)
+  const j = i + dir
+  if (i < 0 || j < 0 || j >= list.length) return
+  ;[list[i], list[j]] = [list[j], list[i]]
+  await replaceMounts(mountsToIn(list), '挂载顺序已更新')
+}
+
+async function onToggleEnabled(m: ProfileSkillMount, enabled: boolean): Promise<void> {
+  const next = mountsToIn(sortedMounts.value).map((x) =>
+    x.skill_id === m.skill_id ? { ...x, enabled } : x,
+  )
+  await replaceMounts(next, enabled ? '已启用' : '已停用（不参与下发）')
+}
+
+/** 版本模式下拉聚焦时懒加载该技能的已发布版本（草稿不可锁定） */
+async function loadPinnedOptions(skillId: string): Promise<void> {
+  pinnedOptionsFor.value = skillId
+  pinnedOptions.value = []
+  try {
+    pinnedOptions.value = (await skillsApi.listVersions(skillId, { page_size: 100 })).items
+      .filter((v) => v.status === 'published')
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  }
+}
+
+async function onVersionChange(m: ProfileSkillMount, value: string): Promise<void> {
+  const next = mountsToIn(sortedMounts.value).map((x) => {
+    if (x.skill_id !== m.skill_id) return x
+    if (value === 'latest') return { ...x, version_mode: 'latest' as const, pinned_version: null }
+    return { ...x, version_mode: 'pinned' as const, pinned_version: Number(value.slice('pinned:'.length)) }
+  })
+  await replaceMounts(
+    next,
+    value === 'latest' ? '已切换为跟随最新已发布版' : `已锁定已发布版 v${value.slice('pinned:'.length)}`,
+  )
+}
+
+watch(selectedProfileId, () => void loadMounts())
+
 onMounted(async () => {
   await loadProfiles()
   await loadArtifacts()
+  await loadMounts()
 })
 </script>
 
@@ -266,7 +426,89 @@ onMounted(async () => {
 
           <PageState :loading="artifactsLoading" :error="artifactsError" @retry="loadArtifacts">
             <el-empty v-if="!selectedProfileId" description="请先选择或创建 Profile" />
-            <template v-else>
+            <template v-else-if="activeKind === 'SKILL'">
+        <!-- W2-6（SKILL-006 / 设计 §11）：绑定技能面板 —— 有序多挂载 / 版本模式 / 卸载，PUT 全量替换 -->
+        <el-alert
+          v-if="legacySkillRows.length > 0"
+          type="warning"
+          :closable="false"
+          style="margin-bottom: 8px"
+          :title="`检测到 ${legacySkillRows.length} 条 legacy Skill 制品行（v1.1 已废弃）：技能改由全局技能库挂载、发布时统一下发；请管理员运行 scripts/backfill_skill_model.py 完成回填（migrate + delete）。`"
+        />
+        <div class="fa-toolbar">
+          <el-button v-if="canEdit" type="primary" :disabled="!selectedProfileId" @click="openMountDialog">挂载技能</el-button>
+          <span class="fa-muted">顺序即下发顺序（sort_order 小者在前）；默认跟随最新已发布版，可锁定已发布版；草稿版绝不进入线上配置</span>
+        </div>
+        <PageState :loading="mountsLoading" :error="mountsError" :empty="sortedMounts.length === 0" empty-text="尚未挂载技能" @retry="loadMounts">
+          <el-table :data="sortedMounts" size="small" max-height="420">
+            <el-table-column label="序" width="50">
+              <template #default="{ $index }">{{ $index + 1 }}</template>
+            </el-table-column>
+            <el-table-column label="技能" min-width="180">
+              <template #default="{ row }">
+                <strong>{{ row.display_name || row.name }}</strong>
+                <div class="fa-muted">{{ row.slug }}</div>
+              </template>
+            </el-table-column>
+            <el-table-column label="风险" width="110">
+              <template #default="{ row }">
+                <el-tag :type="row.risk_level === 'privileged' ? 'danger' : row.risk_level === 'business_write' ? 'warning' : 'info'" size="small">{{ row.risk_level }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="版本模式" width="220">
+              <template #default="{ row }">
+                <el-select
+                  :model-value="row.version_mode === 'pinned' && row.pinned_version != null ? `pinned:${row.pinned_version}` : 'latest'"
+                  :disabled="!canEdit || mountSaving"
+                  size="small"
+                  style="width: 200px"
+                  @focus="loadPinnedOptions(row.skill_id)"
+                  @change="(v: string) => onVersionChange(row, v)"
+                >
+                  <el-option label="跟随最新已发布版" value="latest" />
+                  <el-option
+                    v-if="row.version_mode === 'pinned' && row.pinned_version != null && !pinnedOptions.some((v) => v.version === row.pinned_version)"
+                    :label="`锁定 v${row.pinned_version}（已发布）`"
+                    :value="`pinned:${row.pinned_version}`"
+                  />
+                  <el-option
+                    v-for="v in pinnedOptionsFor === row.skill_id ? pinnedOptions : []"
+                    :key="v.id"
+                    :label="`锁定 v${v.version}（已发布）`"
+                    :value="`pinned:${v.version}`"
+                  />
+                </el-select>
+              </template>
+            </el-table-column>
+            <el-table-column label="解析版本" width="100">
+              <template #default="{ row }">
+                <el-tag v-if="row.resolvable && row.resolved_version != null" type="success" size="small">v{{ row.resolved_version }}</el-tag>
+                <el-tooltip v-else-if="row.resolution_error" :content="(row.resolution_error as { message?: string }).message ?? '解析失败'" placement="top">
+                  <el-tag type="danger" size="small">不可解析</el-tag>
+                </el-tooltip>
+                <el-tag v-else type="info" size="small">—</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="启用" width="80">
+              <template #default="{ row }">
+                <el-switch
+                  :model-value="row.enabled"
+                  :disabled="!canEdit || mountSaving"
+                  @change="(v: string | number | boolean) => onToggleEnabled(row, v === true)"
+                />
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="170">
+              <template #default="{ row, $index }">
+                <el-button link type="primary" :disabled="!canEdit || mountSaving || $index === 0" @click="moveMount(row, -1)">上移</el-button>
+                <el-button link type="primary" :disabled="!canEdit || mountSaving || $index === sortedMounts.length - 1" @click="moveMount(row, 1)">下移</el-button>
+                <el-button v-if="canEdit" link type="danger" :disabled="mountSaving" @click="unmount(row)">卸载</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </PageState>
+      </template>
+      <template v-else>
               <div class="fa-toolbar">
                 <el-select v-model="selectedArtifactId" placeholder="选择版本" style="width: 300px" @change="(id: string) => { const a = kindArtifacts.find((x) => x.id === id); if (a) selectArtifact(a) }">
                   <el-option
@@ -346,6 +588,24 @@ onMounted(async () => {
         </el-card>
       </el-col>
     </el-row>
+
+    <!-- W2-6：挂载技能（多选；PUT 全量替换提交，默认 latest 跟随最新已发布版） -->
+    <el-dialog v-model="mountDialogVisible" title="挂载技能（可多选）" width="640px" destroy-on-close>
+      <PageState :loading="mountCandidatesLoading" :error="null" :empty="mountCandidateOptions.length === 0" empty-text="没有可挂载的 active 技能（已挂载的不再显示）">
+        <el-checkbox-group v-model="mountSelectedIds">
+          <div v-for="s in mountCandidateOptions" :key="s.id" style="padding: 6px 0">
+            <el-checkbox :value="s.id">
+              <strong>{{ s.display_name || s.name }}</strong>
+              <span class="fa-muted">（{{ s.name }} · {{ s.risk_level }}）</span>
+            </el-checkbox>
+          </div>
+        </el-checkbox-group>
+      </PageState>
+      <template #footer>
+        <el-button @click="mountDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="mountSaving" :disabled="mountSelectedIds.length === 0" @click="addMounts">挂载（{{ mountSelectedIds.length }}）</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 新建 Profile -->
     <el-dialog v-model="createVisible" title="新建 Profile" width="520px" destroy-on-close>
