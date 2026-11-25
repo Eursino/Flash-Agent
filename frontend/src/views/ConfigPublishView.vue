@@ -576,6 +576,7 @@ async function submitPublish(): Promise<void> {
 const canaryVisible = ref(false)
 const canaryVersion = ref<ConfigVersion | null>(null)
 const canaryPilotId = ref('')
+const canaryBatchSize = ref(1)
 const canary = ref<Canary | null>(null)
 const canaryBusy = ref(false)
 const canaryGroupId = computed(() => {
@@ -593,6 +594,7 @@ const canaryTerminal = computed(() => !!canary.value && CANARY_TERMINAL.has(cana
 function openCanary(v: ConfigVersion): void {
   canaryVersion.value = v
   canaryPilotId.value = ''
+  canaryBatchSize.value = 1
   canary.value = null
   canaryVisible.value = true
 }
@@ -604,6 +606,7 @@ async function startCanary(): Promise<void> {
     canary.value = await runtimesApi.groups.canary(canaryGroupId.value, {
       config_version_id: canaryVersion.value.id,
       pilot_runtime_id: canaryPilotId.value || undefined,
+      batch_size: canaryBatchSize.value,
     })
     ElMessage.success('灰度已创建（pilot 阶段）')
   } catch (e) {
@@ -1033,6 +1036,10 @@ onMounted(async () => {
             <el-select v-model="canaryPilotId" clearable placeholder="缺省自动选择组内首个可用 Runtime" style="width: 100%">
               <el-option v-for="r in canaryMembers" :key="r.id" :label="r.name" :value="r.id" />
             </el-select>
+          </el-form-item>
+          <el-form-item label="每批台数">
+            <el-input-number v-model="canaryBatchSize" :min="1" :max="100" :step="1" />
+            <span style="margin-left: 8px; color: var(--el-text-color-secondary); font-size: 12px">pilot 确认后每批下发的 Runtime 数（1~100）</span>
           </el-form-item>
         </el-form>
       </template>

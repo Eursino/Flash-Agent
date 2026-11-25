@@ -596,6 +596,13 @@ export const resourceHandlers = [
     const group = runtimeGroups.find((g) => g.id === params.id)
     if (!group) return fail(404, 'NOT_FOUND', '分组不存在')
     const body = (await request.json()) as GroupCanaryRequest
+    // 契约同步（0011 canary batches）：batch_size 必填 1~100 整数，布尔拒绝（镜像 CanaryCreate 校验器）
+    const batchSize = (body as { batch_size?: unknown }).batch_size
+    if (batchSize !== undefined && (typeof batchSize !== 'number' || !Number.isInteger(batchSize) || batchSize < 1 || batchSize > 100)) {
+      return fail(400, 'VALIDATION_ERROR', '请求参数校验失败', {
+        fields: [{ loc: ['body', 'batch_size'], type: 'value_error', msg: 'batch_size 必须是 1~100 的整数' }],
+      })
+    }
     const version = configVersions.find((v) => v.id === body.config_version_id)
     if (!version) return fail(404, 'NOT_FOUND', '配置版本不存在')
     if (version.status !== 'published') return fail(409, 'VERSION_NOT_PUBLISHED', '灰度要求配置版本已发布')
@@ -615,6 +622,7 @@ export const resourceHandlers = [
       group_id: group.id,
       config_version_id: version.id,
       pilot_runtime_id: pilot.id,
+      batch_size: body.batch_size ?? 1,
       phase: 'pilot',
       status: 'in_progress',
       members: members.map((r) => r.id),
