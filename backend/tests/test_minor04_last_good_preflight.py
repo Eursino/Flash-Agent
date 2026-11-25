@@ -11,7 +11,9 @@ from __future__ import annotations
 import pytest
 
 from console.control.hub import ControlHub, DeviceConnection
-from console.db import base as db_base
+# v1.1 W3-7：``_WRITE_GATE`` 是 SQLite 方言专属符号，已从 ``console.db.base``
+# （方言中立门面）移出，测试直接引方言模块。
+from console.db.dialect import sqlite as db_base
 from console.db.models import Runtime
 from console.services import config_service, provider_health
 from shared.protocols.config_schema import default_runtime_config

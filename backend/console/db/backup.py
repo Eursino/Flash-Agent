@@ -1,11 +1,11 @@
-"""备份 / 校验 / 恢复（B-01；v1.1 起双方言）。
+"""备份 / 校验 / 恢复（B-01；v1.1 D1=A：**PostgreSQL 唯一实现**）。
 
-- **SQLite（过渡期，W3-7 移除）**：Python sqlite3 的 Online Backup API
-  （`Connection.backup`），可在 WAL 模式下对活跃库做一致性快照，无需停机
-  （需求 §8.1 生产说明 4）。
-- **PostgreSQL**：`pg_dump --format=custom`（自定义格式，可用 `pg_restore`
-  选择性恢复）→ `pg_restore --list` 校验归档可解析 → `pg_restore` 恢复到**全新空库**
+- `pg_dump --format=custom`（自定义格式，可用 `pg_restore` 选择性恢复）
+  → `pg_restore --list` 校验归档可解析 → `pg_restore` 恢复到**全新空库**
   并核对表数/alembic head。设计依据 `01_postgresql_migration.md` §5.6。
+- SQLite 的 sqlite3 Online Backup API 实现已在 **W3-7 移出本模块**，收敛到
+  ``console/db/dialect/sqlite_backup.py``（过渡期回归方言专用，W4-6 随 SQLite 退役删除）。
+  本模块不再 import ``sqlite3``，运行时导出/恢复只走 ``pg_dump``/``pg_restore``。
 
 纪律
 ----
@@ -20,8 +20,6 @@ import hashlib
 import os
 import re
 import shlex
-import shutil
-import sqlite3
 import subprocess
 import uuid
 from dataclasses import dataclass
@@ -31,7 +29,6 @@ from pathlib import Path
 from sqlalchemy import Engine
 from sqlalchemy.engine import URL, make_url
 
-from console.db.base import BUSY_TIMEOUT_MS
 from shared.protocols.urls import redact_urls
 
 
@@ -47,12 +44,11 @@ class BackupResult:
     checksum: str
     started_at: str
     completed_at: str
-    #: 产物所属方言（`sqlite` / `postgresql`）——落 `fa_backups.db_dialect`
-    dialect: str = "sqlite"
-    #: 产物格式（SQLite 文件库 `sqlite`；PG 归档 `custom`）——落 `fa_backups.backup_format`
-    backup_format: str = "sqlite"
-    #: 源库服务端版本（PG `16.16`；SQLite 为库文件 `user_version` 之外的引擎版本，留空）——
-    #: 落 `fa_backups.server_version`
+    #: 产物所属方言——v1.1 W3-7 起产物只可能是 PostgreSQL 归档（``postgresql``）
+    dialect: str = "postgresql"
+    #: 产物格式（PG custom 归档 ``custom``）——落 `fa_backups.backup_format`
+    backup_format: str = "custom"
+    #: 源库服务端版本（PG `16.16`）——落 `fa_backups.server_version`
     server_version: str | None = None
 
 
@@ -66,112 +62,6 @@ def _sha256_file(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
-
-
-def database_path(engine: Engine) -> Path:
-    raw = engine.url.database
-    if not raw or raw == ":memory:":
-        raise BackupError("内存数据库不支持在线备份")
-    return Path(raw)
-
-
-def create_backup(engine: Engine, backup_dir: str | Path, *, label: str = "") -> BackupResult:
-    """创建一致性在线备份并返回元数据（调用方负责写入 fa_backups）。"""
-    source_path = database_path(engine)
-    if not source_path.exists():
-        raise BackupError(f"数据库文件不存在: {source_path}")
-
-    target_dir = Path(backup_dir)
-    target_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    suffix = f"-{label}" if label else ""
-    backup_id = str(uuid.uuid4())
-    target_path = target_dir / f"flash_agent_console-{stamp}-{backup_id[:8]}{suffix}.db"
-
-    started_at = _utc_now()
-    try:
-        with sqlite3.connect(str(source_path), timeout=BUSY_TIMEOUT_MS / 1000) as src:
-            src.execute("PRAGMA busy_timeout=5000")
-            with sqlite3.connect(str(target_path)) as dst:
-                src.backup(dst)
-                dst.execute("PRAGMA journal_mode=DELETE")
-    except sqlite3.Error as exc:  # pragma: no cover - 依赖文件系统故障
-        raise BackupError(f"在线备份失败: {exc}") from exc
-
-    verify_backup(target_path)
-    return BackupResult(
-        id=backup_id,
-        file_path=str(target_path),
-        size_bytes=target_path.stat().st_size,
-        checksum=_sha256_file(target_path),
-        started_at=started_at,
-        completed_at=_utc_now(),
-    )
-
-
-def verify_backup(path: str | Path, *, expected_tables: int | None = None) -> dict[str, object]:
-    """校验备份可用性：integrity_check / foreign_key_check / 表数量。"""
-    backup_path = Path(path)
-    if not backup_path.exists():
-        raise BackupError(f"备份文件不存在: {backup_path}")
-    try:
-        with sqlite3.connect(f"file:{backup_path}?mode=ro", uri=True) as conn:
-            integrity = conn.execute("PRAGMA integrity_check").fetchone()
-            if not integrity or integrity[0] != "ok":
-                raise BackupError(f"integrity_check 失败: {integrity}")
-            fk_violations = conn.execute("PRAGMA foreign_key_check").fetchall()
-            if fk_violations:
-                raise BackupError(f"foreign_key_check 发现 {len(fk_violations)} 条违规")
-            tables = [
-                row[0]
-                for row in conn.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table' "
-                    "AND name NOT LIKE 'sqlite_%' AND name != 'alembic_version' ORDER BY name"
-                )
-            ]
-    except sqlite3.Error as exc:
-        raise BackupError(f"备份校验失败: {exc}") from exc
-
-    if expected_tables is not None and len(tables) != expected_tables:
-        raise BackupError(f"表数量不符：期望 {expected_tables}，实际 {len(tables)}")
-    return {"integrity": "ok", "foreign_key_violations": 0, "tables": tables}
-
-
-def restore_backup(
-    backup_path: str | Path, target_path: str | Path, *, safety_copy: bool = True
-) -> dict[str, object]:
-    """从备份恢复到目标库（就地恢复，不删除目标文件）。
-
-    恢复前先把现有目标库另存为 `.pre-restore` 副本，避免恢复失败造成数据丢失。
-    恢复后重新校验 integrity / foreign_key。
-    """
-    backup = Path(backup_path)
-    target = Path(target_path)
-    verify_backup(backup)
-
-    safety_path: Path | None = None
-    if safety_copy and target.exists():
-        safety_path = target.with_suffix(target.suffix + ".pre-restore")
-        shutil.copy2(target, safety_path)
-
-    try:
-        # 清掉目标库残留的 WAL/SHM，否则就地覆盖会出现 database is locked 或脏页
-        if target.exists():
-            with sqlite3.connect(str(target)) as checkpoint:
-                checkpoint.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        for suffix in ("-wal", "-shm"):
-            Path(f"{target}{suffix}").unlink(missing_ok=True)
-        with sqlite3.connect(str(backup)) as src, sqlite3.connect(str(target)) as dst:
-            src.backup(dst)
-        with sqlite3.connect(str(target)) as dst:
-            dst.execute("PRAGMA journal_mode=WAL")
-    except sqlite3.Error as exc:
-        raise BackupError(f"恢复失败: {exc}") from exc
-
-    report = verify_backup(target)
-    report["safety_copy"] = str(safety_path) if safety_path else None
-    report["checksum"] = _sha256_file(target)
-    return report
 
 
 # ======================================================================

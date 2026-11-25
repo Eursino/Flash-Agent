@@ -11,13 +11,15 @@ import pytest
 # PG 全量矩阵用 -m "not sqlite_only" 排除；随 SQLite 路径退役（W4）整块删除。
 pytestmark = pytest.mark.sqlite_only
 
-from console.db.backup import (
-    BackupError,
+# v1.1 W3-7：``console.db.backup`` 只剩 pg_dump/pg_restore；SQLite 文件备份
+# （sqlite3 Online Backup API）实现搬到过渡期方言模块，随 W4-6 一起删除。
+from console.db.backup import BackupError
+from console.db.dialect.sqlite import create_db_engine
+from console.db.dialect.sqlite_backup import (
     create_backup,
     restore_backup,
     verify_backup,
 )
-from console.db.base import create_db_engine
 from console.services import backup_service
 from tests.conftest import upgrade
 

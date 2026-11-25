@@ -339,13 +339,15 @@ def main(argv: list[str] | None = None) -> int:
         checks.append({"check": name, "passed": bool(passed), "detail": detail})
         print(f"[{'PASS' if passed else 'FAIL'}] {name}", flush=True)
 
-    from console.db.backup import (
+    # v1.1 W3-7：SQLite 文件备份实现已移出 ``console.db.backup``
+    # （那里只剩 pg_dump/pg_restore），drill 走过渡期方言模块。
+    from console.db.dialect.sqlite_backup import (
         create_backup,
         database_path,
         restore_backup,
         verify_backup,
     )
-    from console.db.base import create_db_engine, read_pragmas
+    from console.db.dialect.sqlite import create_db_engine, read_pragmas
 
     database_url = f"sqlite:///{db_path}"
     report: dict[str, Any] = {

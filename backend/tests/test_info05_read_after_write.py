@@ -70,7 +70,8 @@ class _LiveServer:
 @pytest.fixture()
 def slow_commit(monkeypatch: pytest.MonkeyPatch):
     """把 commit 人为放慢（模拟压测时排在写闸后面的真实提交延迟）。"""
-    from console.db.base import GatedSession
+    # v1.1 W3-7：``GatedSession`` 是 SQLite 方言实现，已从 ``console.db.base`` 移出。
+    from console.db.dialect.sqlite import GatedSession
 
     original = GatedSession.commit
 

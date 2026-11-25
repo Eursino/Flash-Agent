@@ -15,7 +15,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from console.db import base as db_base
+# v1.1 W3-7：``_WRITE_GATE``/``try_begin_immediate`` 走 SQLite 方言模块。
+from console.db.dialect import sqlite as db_base
 from console.db.models import ConfigVersion, Runtime, RuntimeGroup, RuntimeGroupMember
 from console.services import config_service
 from runtime.config_store import RuntimeStateStore

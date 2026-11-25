@@ -13,7 +13,9 @@ import pytest
 pytestmark = pytest.mark.sqlite_only
 from sqlalchemy import inspect
 
-from console.db.base import (
+# v1.1 W3-7：写闸/PRAGMA/忙等预算都是 SQLite 方言符号，已从 ``console.db.base``
+# （方言中立门面）移出；本文件本来就是 sqlite_only 回归套件。
+from console.db.dialect.sqlite import (
     DRIVER_BUSY_TIMEOUT_MAX_MS,
     DRIVER_BUSY_TIMEOUT_MS,
     LOCK_RETRY_TOTAL_SECONDS,

@@ -24,7 +24,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from console.db import base as db_base
+# v1.1 W3-7：``WRITE_SEEN_KEY``/``holds_write_gate``/``session_scope`` 走 SQLite 方言模块。
+from console.db.dialect import sqlite as db_base
 from console.services import config_service
 from shared.protocols.config_schema import default_runtime_config
 

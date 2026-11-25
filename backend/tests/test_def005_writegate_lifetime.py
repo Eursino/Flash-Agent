@@ -22,7 +22,9 @@ import pytest
 # PG 全量矩阵用 -m "not sqlite_only" 排除；随 SQLite 路径退役（W4）整块删除。
 pytestmark = pytest.mark.sqlite_only
 
-from console.db import base as db_base
+# v1.1 W3-7：``_WRITE_GATE`` 是 SQLite 方言专属符号，已从 ``console.db.base``
+# （方言中立门面）移出，测试直接引方言模块。
+from console.db.dialect import sqlite as db_base
 from console.db.models import Node
 
 

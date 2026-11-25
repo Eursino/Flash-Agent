@@ -17,7 +17,9 @@ import pytest
 pytestmark = pytest.mark.sqlite_only
 from sqlalchemy.exc import OperationalError
 
-from console.db import base
+# v1.1 W3-7：写闸/PRAGMA/busy_timeout 都是 SQLite 方言专属符号，已从
+# ``console.db.base``（方言中立门面）移出，测试直接引方言模块。
+from console.db.dialect import sqlite as base
 
 
 @pytest.fixture(autouse=True)

@@ -9,7 +9,7 @@ from pathlib import Path
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from console.db.fsguard import parse_guard_switch
+from console.db.guard_switch import parse_guard_switch
 
 logger = logging.getLogger("flashagent.console.config")
 
@@ -150,8 +150,10 @@ class Settings(BaseSettings):
 
         起因：compose 里写 ``FA_DB_FS_GUARD_ENABLED=``（占位未填）会让 pydantic 在
         模块导入期抛 ``ValidationError``，进程直接起不来，且报错是 pydantic 内部文案。
-        这里复用 ``fsguard.parse_guard_switch``，与运行期 ``guard_enabled()`` 的语义
+        这里复用 ``guard_switch.parse_guard_switch``，与运行期 ``guard_enabled()`` 的语义
         （无法识别 → 开启，fail-closed）保持一致；显式关闭仍是 ``0/false/no/off``。
+        v1.1 W3-7：解析逻辑在 ``console.db.guard_switch``（方言中立的小模块），运行时
+        配置不再 import SQLite 专属的 ``console.db.fsguard``。
         """
         if isinstance(value, bool):
             return value

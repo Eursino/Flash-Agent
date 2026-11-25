@@ -21,7 +21,9 @@ import pytest
 from sqlalchemy import JSON, text
 from sqlalchemy.orm import Session
 
-from console.db import base
+# v1.1 W3-7：本模块断言 SQLite profile 等价性（PRAGMA/写闸/池参数），
+# 这些符号只在 ``console.db.dialect.sqlite``；``console.db.base`` 已无 SQLite 符号。
+from console.db.dialect import sqlite as base
 from console.db.dialect import (
     create_db_engine,
     dialect_name,

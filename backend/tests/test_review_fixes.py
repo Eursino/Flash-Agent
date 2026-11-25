@@ -100,7 +100,8 @@ def test_storage_helpers_unwrap_sqlalchemy_error() -> None:
 # ---------------------------------------------------------------- C-02 ---
 def test_read_transactions_do_not_take_write_lock(app) -> None:
     """读路径必须是 DEFERRED：连接默认 isolation_level 不再对 SELECT 取写锁。"""
-    from console.db.base import read_pragmas
+    # v1.1 W3-7：``read_pragmas`` 是 SQLite 方言实现，已从 ``console.db.base`` 移出。
+    from console.db.dialect.sqlite import read_pragmas
 
     pragmas = read_pragmas(app.state.engine)
     assert pragmas["journal_mode"].lower() == "wal"

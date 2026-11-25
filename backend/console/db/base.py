@@ -1,18 +1,24 @@
-"""声明式 ``Base`` + v1.0 兼容门面。
+"""声明式 ``Base`` + v1.0 兼容门面（**方言中立**）。
 
-v1.1 D1=A（PostgreSQL 唯一目标）：引擎、PRAGMA 基线、进程内写闸、``BEGIN IMMEDIATE``、
-busy_timeout、fsguard 调用等 **全部 SQLite 专有逻辑已等价搬入**
-``console/db/dialect/sqlite.py``（W3-7 随 SQLite 退役整块删除）。本模块只保留：
+v1.1 D1=A（PostgreSQL 唯一发布目标）——W3-7 起本模块**不含任何 SQLite 专属符号**：
+
+- 引擎、PRAGMA 基线、进程内写闸、``BEGIN IMMEDIATE``、busy_timeout、fsguard 调用、
+  sqlite3 在线备份等 SQLite 专有逻辑，全部只存在于
+  ``console/db/dialect/sqlite.py``（与其专属辅助模块）里，v1.1 收尾由 W4-6 整块删除；
+- 本模块只保留：
 
 1. :class:`Base`：所有 ``fa_`` 表的声明式基类（方言无关）；
 2. :func:`create_db_engine`：委托 ``console.db.dialect`` registry（按 URL scheme 选择
    方言，未知方言 fail-closed）；
-3. 其余历史符号的 **同名 re-export**：v1.0 的 30+ 调用点与测试（``begin_immediate``、
-   ``GatedSession``、``_WRITE_GATE``、``write_gate_timeout_ms`` 等）保持不变，
-   行为零变化；新代码请直接用 ``console.db.dialect.get_profile(...)``。
+3. 方言中立的兼容门面：:func:`create_session_factory`、:func:`begin_immediate`、
+   :func:`try_begin_immediate`、:func:`can_write_in_place`、
+   :func:`lock_critical_section`、:func:`text_order`、:func:`session_scope`
+   —— 每个都**只**委托 ``get_profile(...)``，业务调用点保持 0 方言判断。
 
 业务代码（``console/api``、``console/services``、``console/control``、``runtime``）
-不得再新增对本模块下划线符号的依赖。
+禁止 import ``console.db.dialect.sqlite``；需要存储能力时只走本模块门面或
+``console.db.dialect.get_profile(...)``（v1.1 W3-7 静态门禁：
+``tests/test_pg_only_runtime.py``）。
 """
 
 from __future__ import annotations
@@ -23,58 +29,16 @@ from contextlib import contextmanager
 from sqlalchemy import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from console.db.dialect import create_db_engine  # noqa: F401
+from console.db.dialect import create_db_engine  # noqa: F401  (v1.0 兼容名)
 from console.db.dialect import get_profile
-from console.db.dialect.sqlite import (  # noqa: F401  (v1.0 兼容门面)
-    BUSY_TIMEOUT_MS,
-    DEFAULT_WRITE_GATE_TIMEOUT_MS,
-    DRIVER_BUSY_TIMEOUT_MAX_MS,
-    DRIVER_BUSY_TIMEOUT_MS,
-    GATE_SLOW_HOLD_WARN_SECONDS,
-    LOCK_RETRY_TOTAL_SECONDS,
-    MAX_OVERFLOW,
-    MAX_WRITE_GATE_TIMEOUT_MS,
-    MIN_WRITE_GATE_TIMEOUT_MS,
-    POOL_SIZE,
-    POOL_TIMEOUT_SECONDS,
-    WRITE_SEEN_KEY,
-    GatedSession,
-    _GATE_HOLDER,
-    _GATE_RELEASE_SUPPRESS_KEY,
-    _WRITE_GATE,
-    _WRITE_GATE_AT_KEY,
-    _WRITE_GATE_KEY,
-    _WRITE_GATE_WARNED,
-    _acquire_write_gate,
-    _ensure_wal,
-    _install_pragmas,
-    _is_busy_error,
-    _is_write_statement,
-    _release_write_gate,
-    begin_immediate as _sqlite_begin_immediate,
-    create_session_factory as _sqlite_create_session_factory,
-    holds_write_gate,
-    local_database_path,
-    logger,
-    read_pragmas,
-    session_scope as _sqlite_session_scope,
-    sqlite_busy_timeout_ms,
-    sqlite_url,
-    try_begin_immediate as _sqlite_try_begin_immediate,
-    write_gate_timeout_ms,
-    write_gate_timeout_seconds,
-)
-
-#: SQLite 会话工厂的原始实现（W3-7 随 SQLite 退役删除；测试仍可直接引用）。
-_sqlite_create_session_factory.__doc__ = "SQLite 会话工厂（GatedSession 写闸）。"
 
 
 def create_session_factory(engine: Engine) -> sessionmaker[Session]:
     """v1.0 兼容门面：按**引擎方言**返回会话工厂（业务调用点无需判断方言）。
 
-    - SQLite（过渡期回归）：``GatedSession``，进程内写闸 + ``BEGIN IMMEDIATE``，
+    - SQLite（仅过渡期回归方言）：``GatedSession``，进程内写闸 + ``BEGIN IMMEDIATE``，
       与 v1.0 ``console.db.dialect.sqlite.create_session_factory`` 逐字等价；
-    - PostgreSQL（发布基线）：普通 ``Session``，多写者由 MVCC/行锁保证，无写闸。
+    - PostgreSQL（唯一发布目标）：普通 ``Session``，多写者由 MVCC/行锁保证，无写闸。
 
     W3-5 PG 全量矩阵暴露的真实缺口：应用装配与 ``console/api`` 全部经本模块拿会话
     工厂/写事务入口，若在这里硬绑 SQLite，PG 上第一次写就 ``BEGIN IMMEDIATE`` 语法
@@ -93,7 +57,7 @@ def create_session_factory(engine: Engine) -> sessionmaker[Session]:
 def begin_immediate(session: Session) -> bool:
     """写事务入口（兼容门面）：委托会话所属方言 profile。
 
-    SQLite → 取写闸 + ``BEGIN IMMEDIATE``（v1.0 行为不变）；
+    SQLite → 取写闸 + ``BEGIN IMMEDIATE``（过渡期回归行为不变）；
     PG → no-op 返回 ``True``（「现在可以直接写」）。
     """
     return get_profile(session).begin_immediate(session)

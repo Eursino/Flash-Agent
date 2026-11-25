@@ -69,6 +69,11 @@ from sqlalchemy.exc import ArgumentError
 
 from shared.protocols.urls import redact_url
 
+# v1.1 W3-7：守卫开关解析搬到 ``console.db.guard_switch``（运行时配置模块
+# ``console/config.py`` 不再 import 本 SQLite 守卫模块）；这里 re-export 保持
+# CLI/测试/文档口径不变。
+from console.db.guard_switch import GUARD_SWITCH_ENV, guard_enabled, parse_guard_switch  # noqa: F401
+
 logger = logging.getLogger("flashagent.console.db.fsguard")
 
 #: 已确认不可用于 Console 热库的**拒绝清单**（``statfs.f_type``）。
@@ -107,9 +112,6 @@ LOCAL_FILESYSTEM_TYPES: dict[int, str] = {
     0x858458F6: "ramfs",
 }
 
-_TRUE_VALUES = {"1", "true", "yes", "on"}
-_FALSE_VALUES = {"0", "false", "no", "off"}
-
 #: 内存库（无磁盘文件）的判定原因，CLI 输出与文档共用。
 MEMORY_SKIP_REASON = "in-memory-sqlite"
 
@@ -119,29 +121,6 @@ DOC_HINT = "docs/deployment/02_console.md §4（SQLite 持久卷）/ docs/deploy
 
 class StorageFilesystemError(RuntimeError):
     """热库落在不可接受的存储上：拒绝启动（fail-closed）。"""
-
-
-def parse_guard_switch(raw: str) -> bool | None:
-    """解析守卫开关字符串；无法识别返回 ``None``（由调用方决定默认值）。"""
-    value = (raw or "").strip().lower()
-    if value in _TRUE_VALUES:
-        return True
-    if value in _FALSE_VALUES:
-        return False
-    return None
-
-
-def guard_enabled(explicit: bool | None = None) -> bool:
-    """守卫开关；``explicit`` 优先，否则读 ``FA_DB_FS_GUARD_ENABLED``（默认开）。"""
-    if explicit is not None:
-        return bool(explicit)
-    raw = os.environ.get("FA_DB_FS_GUARD_ENABLED")
-    if raw is None:
-        return True
-    parsed = parse_guard_switch(raw)
-    if parsed is None:
-        return True  # 无法识别的值按「开启」处理（fail-closed）
-    return parsed
 
 
 _SQLITE_PREFIX = "sqlite"

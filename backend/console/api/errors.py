@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import logging
-import sqlite3
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
@@ -185,13 +184,9 @@ def install_error_handlers(app: FastAPI, *, debug: bool = False) -> None:
             ),
         )
 
-    @app.exception_handler(sqlite3.OperationalError)
-    async def _sqlite_error(request: Request, exc: sqlite3.OperationalError) -> JSONResponse:
-        return _database_error_response(request, exc)
-
     @app.exception_handler(SqlalchemyOperationalError)
     async def _sqlalchemy_operational_error(request: Request, exc: Exception) -> JSONResponse:
-        # C-01：SQLAlchemy 包装后的驱动异常（``exc.orig`` 才是 sqlite3 异常）
+        # C-01：SQLAlchemy 包装后的驱动异常（``exc.orig`` 才是 sqlite3/psycopg 异常）
         return _database_error_response(request, exc)
 
     @app.exception_handler(SqlalchemyDBAPIError)

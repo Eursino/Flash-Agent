@@ -64,6 +64,7 @@ from console.db.dialect.contracts import (
     DbErrorKind,
     DialectCapabilities,
     StorageProfile,
+    WRITE_SEEN_KEY,
 )
 
 BUSY_TIMEOUT_MS = 5000
@@ -112,7 +113,8 @@ _GATE_RELEASE_SUPPRESS_KEY = "fa_write_gate_suppress_release"
 #: 写闸当前持有者（诊断用：超时报错里带上「谁持有、持有多久」）。
 _GATE_HOLDER: dict[str, object] = {}
 #: 会话是否执行过写操作（C-02 诊断：只读请求不得写库，见 get_db 的告警）。
-WRITE_SEEN_KEY = "fa_write_seen"
+#: 键名本身定义在契约层（``console.db.dialect.contracts.WRITE_SEEN_KEY``，W3-7），
+#: 业务层不 import 本模块。
 #: 写闸持有超过该秒数时打 WARN（定位长事务；0 表示关闭）。
 GATE_SLOW_HOLD_WARN_SECONDS = float(os.environ.get("FA_GATE_SLOW_WARN", "2.0") or 0)
 #: 需要写闸的语句前缀（读语句一律不取写闸）。
@@ -923,21 +925,23 @@ class SQLiteProfile(StorageProfile):
         return storage.assert_engine_storage(engine, extra_bytes=extra_bytes, min_free=min_free)
 
     def export_backup(self, engine: Engine, backup_dir: str | Path, *, label: str = ""):
-        from console.db.backup import create_backup
+        # W3-7：sqlite3 Online Backup API 实现已移出运行时模块 ``console.db.backup``
+        # （那里只剩 pg_dump/pg_restore），收敛到过渡期方言专属模块。
+        from console.db.dialect import sqlite_backup
 
-        return create_backup(engine, backup_dir, label=label)
+        return sqlite_backup.create_backup(engine, backup_dir, label=label)
 
     def verify_backup(self, path: str | Path, *, expected_tables: int | None = None):
-        from console.db.backup import verify_backup as _verify_backup
+        from console.db.dialect import sqlite_backup
 
-        return _verify_backup(path, expected_tables=expected_tables)
+        return sqlite_backup.verify_backup(path, expected_tables=expected_tables)
 
     def restore_backup(
         self, source: str | Path, target: str | Path, *, safety_copy: bool = True
     ):
-        from console.db.backup import restore_backup as _restore_backup
+        from console.db.dialect import sqlite_backup
 
-        return _restore_backup(source, target, safety_copy=safety_copy)
+        return sqlite_backup.restore_backup(source, target, safety_copy=safety_copy)
 
     def is_retryable(self, exc: BaseException) -> bool:
         return _is_busy_error(exc)

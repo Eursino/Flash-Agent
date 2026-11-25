@@ -322,7 +322,8 @@ def test_ready_reports_wal_and_schema(client: TestClient) -> None:
     assert database["foreign_keys"] == 1
     # C-02 / DEF-005：驱动层忙等只是**后备**（跨进程竞争 + 防丢唤醒），单次忙等有上限
     # （pysqlite 忙等不释放 GIL）；进程内排队由写闸串行化，预算见 write_gate_timeout_ms。
-    from console.db.base import sqlite_busy_timeout_ms, write_gate_timeout_ms
+    # v1.1 W3-7：写闸/忙等预算属于 SQLite 方言（``console.db.base`` 已方言中立）。
+    from console.db.dialect.sqlite import sqlite_busy_timeout_ms, write_gate_timeout_ms
 
     assert database["busy_timeout"] == sqlite_busy_timeout_ms()
     assert database["busy_timeout"] <= write_gate_timeout_ms()
