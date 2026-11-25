@@ -28,6 +28,7 @@ from console.api.routes import (
     runner_policy,
     runtime_self,
     secrets,
+    skills,
     test_cases,
     users,
 )
@@ -117,6 +118,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(test_cases.router, prefix=api_prefix)
     app.include_router(ops.router, prefix=api_prefix)
     app.include_router(resources.router, prefix=api_prefix)
+    app.include_router(skills.router, prefix=api_prefix)
     app.include_router(secrets.router, prefix=api_prefix)
     app.include_router(runtime_self.router, prefix=api_prefix)
     app.include_router(confirmations.router, prefix=api_prefix)

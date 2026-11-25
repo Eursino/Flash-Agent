@@ -1239,3 +1239,111 @@ class ConfirmationOut(BaseModel):
 class ConfirmationCreatedOut(ConfirmationOut):
     #: 一次性明文凭据，仅在本响应出现一次，服务端只存 sha256。
     confirm_token: str
+
+
+# --- v1.1 Skill 独立资源（SKILL-002 / design 02 §6） ---
+class SkillReferenceOut(BaseModel):
+    """挂载该技能的 Profile 引用摘要（详情页 / 删除守卫 409 共用）。"""
+
+    binding_id: str
+    profile_id: str
+    profile_name: str
+    profile_slug: str
+    version_policy: Literal["pinned", "follow_published"]
+    pinned_version_id: str | None = None
+    priority: int
+    enabled: bool
+
+
+class SkillDependencyReferenceOut(BaseModel):
+    """依赖该技能的其他技能（删除守卫第二类引用方；依赖管理在 W2-1b）。"""
+
+    skill_id: str
+    skill_name: str
+    skill_version_id: str
+    version: int
+    version_constraint: str
+    optional: bool
+
+
+class SkillFileOut(BaseModel):
+    """版本文件（``rel_path`` 相对技能根，不含 ``skills/<name>/`` 前缀）。"""
+
+    rel_path: str
+    sha256: str
+    size_bytes: int
+    content_kind: Literal["doc", "script", "asset"]
+
+
+class SkillOut(BaseModel):
+    id: str
+    name: str
+    display_name: str = ""
+    description: str = ""
+    risk_level: Literal["read_only", "business_write", "privileged"] = "read_only"
+    status: Literal["active", "deprecated", "archived"] = "active"
+    labels: list[str] = Field(default_factory=list)
+    owner_id: str | None = None
+    created_at: str
+    updated_at: str
+    #: 最新版本号 / 最新已发布版本号（无版本时为 null）
+    latest_version: int | None = None
+    latest_published_version: int | None = None
+    #: 被 Profile 挂载的引用计数（详情页同时给出 references 明细）
+    binding_count: int = 0
+    references: list[SkillReferenceOut] | None = None
+
+
+class SkillCreate(BaseModel):
+    #: 全局唯一技能名（目录名），创建后发布过版本即不可再改；正则校验在服务层
+    #: （``skill_service.validate_skill_name``，与需求 SKILL-001 逐字一致）
+    name: str = Field(max_length=200)
+    display_name: str = Field(default="", max_length=128)
+    description: str = Field(default="", max_length=1000)
+    labels: list[str] = Field(default_factory=list, max_length=20)
+    risk_level: Literal["read_only", "business_write", "privileged"] = "read_only"
+
+
+class SkillPatch(BaseModel):
+    name: str | None = Field(default=None, max_length=200)
+    display_name: str | None = Field(default=None, max_length=128)
+    description: str | None = Field(default=None, max_length=1000)
+    labels: list[str] | None = Field(default=None, max_length=20)
+    risk_level: Literal["read_only", "business_write", "privileged"] | None = None
+    status: Literal["active", "deprecated", "archived"] | None = None
+
+
+class SkillFileWrite(BaseModel):
+    """附属脚本文件（白名单 .py/.sh/.js/.mjs；``sha256`` 可选，提交则必须与内容一致）。"""
+
+    rel_path: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=262144)
+    sha256: str | None = Field(default=None, max_length=64)
+
+
+class SkillVersionCreate(BaseModel):
+    #: 入口文档正文（必填、非空、≤256KB）
+    skill_md: str = Field(min_length=1, max_length=262144)
+    files: list[SkillFileWrite] = Field(default_factory=list, max_length=63)
+    changelog: str = Field(default="", max_length=2000)
+    based_on_version: int | None = Field(default=None, ge=1)
+
+
+class SkillVersionOut(BaseModel):
+    id: str
+    skill_id: str
+    version: int
+    status: Literal["draft", "published", "revoked"]
+    entry_rel_path: str = "SKILL.md"
+    manifest_sha256: str = ""
+    file_count: int = 0
+    total_bytes: int = 0
+    changelog: str = ""
+    based_on_version: int | None = None
+    created_by: str | None = None
+    created_at: str
+    published_at: str | None = None
+    #: 发布者（0012 schema 无该列；由审计 skill.version.publish 的 actor 承载，此处为请求主体回显）
+    published_by: str | None = None
+    revoked_at: str | None = None
+    files: list[SkillFileOut] = Field(default_factory=list)
