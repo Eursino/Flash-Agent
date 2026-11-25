@@ -1,0 +1,4 @@
+# after junit @ 1dbdf51 (v1.1/w3)
+tests=1393 passed=1392 failures=0 errors=0 skipped=1 time=568.3s
+SKIPPED: tests.test_fs_guard :: test_f_type_read_is_unsigned
+============ 1392 passed, 1 skipped, 1 warning in 568.80s (0:09:28) ============
