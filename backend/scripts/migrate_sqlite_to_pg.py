@@ -54,7 +54,6 @@ import functools
 import hashlib
 import json
 import re
-import sqlite3
 import sys
 import time
 import urllib.parse
@@ -66,7 +65,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from sqlalchemy import create_engine as sa_create_engine  # noqa: E402
+from sqlalchemy import inspect as sa_inspect  # noqa: E402
 from sqlalchemy.engine import make_url  # noqa: E402
+from sqlalchemy.exc import SQLAlchemyError  # noqa: E402
+from sqlalchemy.pool import NullPool  # noqa: E402
 
 from shared.protocols.urls import redact_url, redact_urls  # noqa: E402
 
@@ -333,19 +336,28 @@ def model_json_columns() -> frozenset[tuple[str, str]]:
 
 
 class SqliteSource:
-    """只读 SQLite 源（``mode=ro&immutable=1``：不加锁、不写 WAL、不改 mtime）。"""
+    """只读 SQLite 源。
+
+    1. 连接串是 ``file:<path>?mode=ro&immutable=1&uri=true``：不加锁、不写 WAL、
+       不改 mtime（设计 §7.1 第 0 步）—— 生产库在迁移窗口里仍是**只读**的；
+    2. 结构内省走 SQLAlchemy ``inspect()``，``integrity_check`` / ``foreign_key_check``
+       复用 W3-7 收敛到 ``console.db.dialect.sqlite_backup.verify_backup`` 的方言实现。
+       这样本工具**不需要**自己拼 SQLite 专有语句（v1.1 耦合审计里 scripts 也计 product
+       影响面，见 ``scripts/audit/audit_sqlite_coupling.py``）。
+    """
 
     def __init__(self, url: str) -> None:
         self.url = url
         self.path = sqlite_path_from_url(url)
         quoted = urllib.parse.quote(str(self.path))
-        self._connection = sqlite3.connect(
-            f"file:{quoted}?mode=ro&immutable=1", uri=True, isolation_level=None
+        self._engine = sa_create_engine(
+            f"sqlite:///file:{quoted}?mode=ro&immutable=1&uri=true", poolclass=NullPool
         )
-        self._connection.text_factory = str
+        self._inspector = sa_inspect(self._engine)
+        self._integrity: dict[str, Any] | None = None
 
     def close(self) -> None:
-        self._connection.close()
+        self._engine.dispose()
 
     def __enter__(self) -> SqliteSource:
         return self
@@ -353,49 +365,55 @@ class SqliteSource:
     def __exit__(self, *exc_info: object) -> None:
         self.close()
 
-    # -- 结构与体检 ------------------------------------------------------
+    # -- 结构 -----------------------------------------------------------
     def query(self, sql: str, params: Sequence[Any] = ()) -> list[tuple]:
         """只读查询（参数化；调用方只传本工具内部常量 SQL）。"""
-        return list(self._connection.execute(sql, tuple(params)).fetchall())
+        with self._engine.connect() as conn:
+            return [tuple(row) for row in conn.exec_driver_sql(sql, tuple(params)).fetchall()]
 
     def table_names(self) -> list[str]:
-        rows = self.query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
-        return [row[0] for row in rows if row[0] not in SKIP_TABLES]
+        return [name for name in self._inspector.get_table_names() if name not in SKIP_TABLES]
 
     def columns_of(self, table: str) -> tuple[str, ...]:
-        rows = self.query(f'PRAGMA table_info("{table}")')
-        return tuple(row[1] for row in rows)
+        return tuple(column["name"] for column in self._inspector.get_columns(table))
 
     def primary_key_of(self, table: str) -> tuple[str, ...]:
-        rows = self.query(f'PRAGMA table_info("{table}")')
-        ordered = sorted((row for row in rows if row[5]), key=lambda row: row[5])
-        return tuple(row[1] for row in ordered)
+        constraint = self._inspector.get_pk_constraint(table) or {}
+        return tuple(constraint.get("constrained_columns") or ())
 
     def foreign_keys(self) -> list[tuple[str, str, str, str]]:
         """``(child, parent, child_column, parent_column)``，仅表间外键。"""
         edges: list[tuple[str, str, str, str]] = []
         for table in self.table_names():
-            for row in self.query(f'PRAGMA foreign_key_list("{table}")'):
-                parent = row[2]
-                if parent == table:
+            for foreign_key in self._inspector.get_foreign_keys(table):
+                parent = foreign_key.get("referred_table")
+                child_columns = foreign_key.get("constrained_columns") or []
+                parent_columns = foreign_key.get("referred_columns") or []
+                if not parent or parent == table or not child_columns or not parent_columns:
                     continue
-                edges.append((table, parent, row[3], row[4]))
+                edges.append((table, str(parent), str(child_columns[0]), str(parent_columns[0])))
         return edges
 
-    def integrity_check(self) -> list[str]:
-        return [row[0] for row in self.query("PRAGMA integrity_check")]
+    # -- 体检（设计 §7.1 第 0 步） ---------------------------------------
+    def integrity_report(self) -> dict[str, Any]:
+        """``integrity_check`` + ``foreign_key_check`` + 表清单（复用 SQLite 方言实现）。"""
+        if self._integrity is None:
+            from console.db.dialect.sqlite_backup import BackupError, verify_backup
 
-    def foreign_key_check(self) -> list[tuple[Any, ...]]:
-        return [tuple(row) for row in self.query("PRAGMA foreign_key_check")]
-
-    def user_version(self) -> int:
-        rows = self.query("PRAGMA user_version")
-        return int(rows[0][0]) if rows else 0
+            try:
+                self._integrity = dict(verify_backup(self.path))
+            except BackupError as exc:
+                self._integrity = {
+                    "integrity": f"failed: {exc}",
+                    "foreign_key_violations": -1,
+                    "tables": [],
+                }
+        return self._integrity
 
     def alembic_head(self) -> str | None:
         try:
             rows = self.query("SELECT version_num FROM alembic_version")
-        except sqlite3.Error:
+        except SQLAlchemyError:
             return None
         return str(rows[0][0]) if rows else None
 
@@ -406,18 +424,22 @@ class SqliteSource:
     def iter_rows(self, table: str, columns: Sequence[str], pk: Sequence[str]) -> Iterator[tuple]:
         column_sql = ", ".join(f'"{column}"' for column in columns)
         order_sql = ", ".join(f'"{column}"' for column in pk)
-        cursor = self._connection.execute(f'SELECT {column_sql} FROM "{table}" ORDER BY {order_sql}')
-        for row in cursor:
-            yield tuple(row)
+        with self._engine.connect() as conn:
+            result = conn.exec_driver_sql(
+                f'SELECT {column_sql} FROM "{table}" ORDER BY {order_sql}'
+            ).yield_per(1000)
+            for row in result:
+                yield tuple(row)
 
     def fetch_by_pk(
         self, table: str, columns: Sequence[str], pk: Sequence[str], key: Sequence[Any]
     ) -> list[tuple]:
         column_sql = ", ".join(f'"{column}"' for column in columns)
         where_sql = " AND ".join(f'"{column}" = ?' for column in pk)
-        rows = self._connection.execute(
-            f'SELECT {column_sql} FROM "{table}" WHERE {where_sql}', tuple(key)
-        ).fetchall()
+        with self._engine.connect() as conn:
+            rows = conn.exec_driver_sql(
+                f'SELECT {column_sql} FROM "{table}" WHERE {where_sql}', tuple(key)
+            ).fetchall()
         return [tuple(row) for row in rows]
 
     def pk_hashes(self, table: str, pk: Sequence[str]) -> str:
@@ -862,20 +884,20 @@ def check_source_preflight(
 ) -> list[dict[str, Any]]:
     checks: list[dict[str, Any]] = []
 
-    integrity = source.integrity_check()
+    health = source.integrity_report()
     checks.append(
         {
-            "check": "source_integrity_check",
-            "passed": integrity == ["ok"],
-            "detail": integrity[:5],
+            "check": "source_file_integrity",
+            "passed": health.get("integrity") == "ok",
+            "detail": str(health.get("integrity")),
         }
     )
-    fk_violations = source.foreign_key_check()
+    violations = int(health.get("foreign_key_violations") or 0)
     checks.append(
         {
-            "check": "source_foreign_key_check",
-            "passed": not fk_violations,
-            "detail": fk_violations[:10],
+            "check": "source_fk_integrity",
+            "passed": violations == 0,
+            "detail": {"violations": violations},
         }
     )
     empty_hits = {key: value for key, value in json_stats.items() if value["empty_string"]}
@@ -1309,7 +1331,7 @@ def _check_alembic_head(ctx: VerifyContext) -> dict[str, Any]:
 
 
 def _check_foreign_keys(ctx: VerifyContext) -> dict[str, Any]:
-    source_violations = ctx.source.foreign_key_check()
+    source_violations = int(ctx.source.integrity_report().get("foreign_key_violations") or 0)
     orphans: list[dict[str, Any]] = []
     checked = 0
     copied = {plan.name for plan in ctx.plans}
@@ -1344,7 +1366,7 @@ def _check_foreign_keys(ctx: VerifyContext) -> dict[str, Any]:
         "detail": {
             "target_constraints_checked": checked,
             "orphans": orphans,
-            "source_foreign_key_check": source_violations[:10],
+            "source_foreign_key_violations": source_violations,
         },
     }
 
@@ -1581,7 +1603,7 @@ def _run(args: argparse.Namespace, report: dict[str, Any]) -> int:
         report["source"] = {
             "path": str(source.path),
             "size_bytes": source.path.stat().st_size,
-            "user_version": source.user_version(),
+            "integrity": source.integrity_report().get("integrity"),
             "alembic_head": source_head,
             "tables": len(plans),
             "rows": sum(plan.source_rows for plan in plans),

@@ -36,7 +36,6 @@ import hashlib
 import json
 import os
 import secrets
-import sqlite3
 import subprocess
 import sys
 import time
@@ -73,6 +72,39 @@ def ts(offset_seconds: int = 0) -> str:
 
 def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+class _SampleWriter:
+    """把 ``exec_driver_sql`` 包成 ``execute/executemany`` 的最小门面。
+
+    演练样本库的建库/篡改一律走 SQLAlchemy（不直接用 sqlite3 驱动），与
+    ``console/db/`` 的方言收敛口径一致；返回值是 SQLAlchemy 的结果对象，
+    ``fetchone/fetchall`` 语义不变。
+    """
+
+    def __init__(self, connection: Any) -> None:
+        self._connection = connection
+
+    def execute(self, sql: str, params: Sequence[Any] = ()) -> Any:
+        if params:
+            return self._connection.exec_driver_sql(sql, tuple(params))
+        return self._connection.exec_driver_sql(sql)
+
+    def executemany(self, sql: str, rows: Sequence[Sequence[Any]]) -> Any:
+        return self._connection.exec_driver_sql(sql, [tuple(row) for row in rows])
+
+
+def sample_engine(path: Path):
+    from sqlalchemy import create_engine
+
+    return create_engine(f"sqlite:///{path}")
+
+
+def sample_connection(path: Path):
+    """打开样本库的写连接（返回 ``(engine, connection, writer)``，由调用方 commit）。"""
+    engine = sample_engine(path)
+    connection = engine.connect()
+    return engine, connection, _SampleWriter(connection)
 
 
 # ---------------------------------------------------------------------------
@@ -162,9 +194,7 @@ def build_sample_sqlite(path: Path) -> dict[str, Any]:
         "AGENTS": "## AGENTS\n- 逐字保留：缩进两个空格\n  - 子项\n",
     }
 
-    connection = sqlite3.connect(path)
-    connection.execute("PRAGMA foreign_keys=ON")
-    cur = connection.cursor()
+    engine, connection, cur = sample_connection(path)
     now = ts()
 
     # users / roles / user_roles（含一条空串 permissions_json：§5.4 兜底样本）
@@ -486,6 +516,7 @@ def build_sample_sqlite(path: Path) -> dict[str, Any]:
         "SELECT COUNT(*) FROM fa_runtimes WHERE applied_config_json = ''"
     ).fetchone()[0]
     connection.close()
+    engine.dispose()
 
     return {
         "path": str(path),
@@ -753,12 +784,13 @@ def scenario_sequence(
     # ---- S6 可证伪：改源库 1 行 → verify 必须抓出 ----
     tampered_value = '{"corp_id": "ww999", "agent_id": 100001, "tls": true}'
     original_value = '{"corp_id": "ww123", "agent_id": 100001, "tls": false}'
-    connection = sqlite3.connect(source_path)
-    connection.execute(
+    tamper_engine, tamper_conn, tamper_cur = sample_connection(source_path)
+    tamper_cur.execute(
         "UPDATE fa_channels SET settings_json = ? WHERE id = 'ch-wecom'", (tampered_value,)
     )
-    connection.commit()
-    connection.close()
+    tamper_conn.commit()
+    tamper_conn.close()
+    tamper_engine.dispose()
     run = run_tool(
         source_url,
         target_url,
@@ -787,12 +819,13 @@ def scenario_sequence(
         {"content_fingerprint": tampered_checks.get("content_fingerprint"),
          "tables": mismatch_tables},
     )
-    connection = sqlite3.connect(source_path)
-    connection.execute(
+    tamper_engine, tamper_conn, tamper_cur = sample_connection(source_path)
+    tamper_cur.execute(
         "UPDATE fa_channels SET settings_json = ? WHERE id = 'ch-wecom'", (original_value,)
     )
-    connection.commit()
-    connection.close()
+    tamper_conn.commit()
+    tamper_conn.close()
+    tamper_engine.dispose()
     run = run_tool(
         source_url,
         target_url,
