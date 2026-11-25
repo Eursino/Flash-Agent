@@ -1,0 +1,90 @@
+{
+  "required_env_vars": [
+    "FA_MASTER_KEY",
+    "FA_NODE_ACTION_TOKEN",
+    "FA_PG_PASSWORD",
+    "FA_RUNTIME_INTERNAL_TOKEN"
+  ],
+  "interpolate_without_env_fails_on": [
+    "FA_MASTER_KEY: 必填（$FA_MASTER_KEY:?）",
+    "FA_NODE_ACTION_TOKEN: 必填（$FA_NODE_ACTION_TOKEN:?）",
+    "FA_PG_PASSWORD: 必填（$FA_PG_PASSWORD:?）",
+    "FA_RUNTIME_INTERNAL_TOKEN: 必填（$FA_RUNTIME_INTERNAL_TOKEN:?）"
+  ],
+  "services": [
+    "console",
+    "mock-llm",
+    "mock-mcp",
+    "node",
+    "postgres",
+    "runtime"
+  ],
+  "compose_checks": {
+    "postgres service present": true,
+    "postgres image is pgvector/pg16": true,
+    "postgres data volume is named local volume": true,
+    "postgres initdb mount present": true,
+    "postgres not host-published": true,
+    "postgres healthcheck pg_isready": true,
+    "console DSN is postgresql+psycopg": true,
+    "console DSN built from FA_PG_*": true,
+    "console has no sqlite default": true,
+    "console depends_on postgres healthy": true,
+    "postgres-data declared in volumes": true,
+    "synchronous_commit=on pinned": true
+  },
+  "pg_dsn_after_interpolation": "postgresql+psycopg://flashagent:***@postgres:5432/flashagent",
+  "doc_script_refs": [
+    "deploy/entrypoint-console.sh",
+    "deploy/postgres/initdb/01_extensions.sql",
+    "scripts/backup_restore_drill.py",
+    "scripts/export_openapi.py",
+    "scripts/migrate_and_bootstrap.py",
+    "scripts/migrate_sqlite_to_pg.py",
+    "scripts/xxx.py"
+  ],
+  "doc_script_refs_missing": [],
+  "migrate_tool_flags_in_help": [
+    "--allow-empty-json",
+    "--batch-size",
+    "--dry-run",
+    "--fail-after",
+    "--force-rollback",
+    "--fresh",
+    "--help",
+    "--json",
+    "--no-schema",
+    "--report",
+    "--resume",
+    "--rollback",
+    "--sample-rows",
+    "--source",
+    "--target",
+    "--upgrade-destination",
+    "--upgrade-source",
+    "--verify-only",
+    "--yes"
+  ],
+  "flags_checked": [
+    "--allow-empty-json",
+    "--dialect",
+    "--dry-run",
+    "--fail-after",
+    "--force-rollback",
+    "--fresh",
+    "--keep",
+    "--pg-url",
+    "--report",
+    "--resume",
+    "--rollback",
+    "--source",
+    "--target",
+    "--upgrade-destination",
+    "--upgrade-source",
+    "--verify-only",
+    "--workdir",
+    "--yes"
+  ],
+  "sqlite_default_claims": [],
+  "issues": []
+}

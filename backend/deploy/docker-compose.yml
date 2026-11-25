@@ -1,4 +1,8 @@
 # FlashAgent 开发环境（全 Mock，禁止接入真实外部模型/企微）
+#
+# v1.1 拓扑：PostgreSQL 16 + pgvector 是**唯一**数据库形态（SQLite 已退役）。
+# 存量 SQLite 库的导入走离线工具 scripts/migrate_sqlite_to_pg.py（见
+# docs/deployment/11_sqlite_to_pg_migration.md），compose 不再有 SQLite 默认值。
 
 name: flash-agent
 
@@ -9,6 +13,50 @@ x-common-security: &common-security
     - ALL
 
 services:
+  # PostgreSQL 16 + pgvector（唯一数据库服务）
+  # - 镜像与部署文档一致：pgvector/pgvector:pg16（PG 16 + vector 扩展预编译）
+  # - 初始化脚本 deploy/postgres/initdb/01_extensions.sql 建 vector 扩展（Console 启动
+  #   预检 REQUIRED_EXTENSIONS=('vector',) 会 fail-closed，缺扩展容器直接起不来）
+  # - 数据在命名卷 postgres-data（本地盘）。**不要**把它落到 NFS/SMB：PG 依赖本地
+  #   fsync/文件锁语义，网络盘会带来数据损坏风险（与 v1.0 SQLite 硬约束同源）
+  # - 口令经 ${FA_PG_PASSWORD:?} 强制注入，绝不会以空口令启动
+  postgres:
+    image: ${FA_PG_IMAGE:-pgvector/pgvector:pg16}
+    security_opt:
+      - no-new-privileges:true
+    # 官方 postgres 镜像的 entrypoint 需要以 root 起步再降权到 postgres（chown/initdb），
+    # 因此只砍不必要的能力，保留最小集合；仍禁止提权（no-new-privileges）。
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    environment:
+      POSTGRES_USER: ${FA_PG_USER:-flashagent}
+      POSTGRES_PASSWORD: ${FA_PG_PASSWORD:?必须设置 FA_PG_PASSWORD（见 deploy/.env.example）}
+      POSTGRES_DB: ${FA_PG_DB:-flashagent}
+      # 与 Console 的 synchronous_commit=on 硬预检一致（PG 默认即 on，显式写死不依赖默认值）
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+    command: ["postgres", "-c", "synchronous_commit=on", "-c", "max_connections=100"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/initdb:/docker-entrypoint-initdb.d:ro
+    # 开发拓扑不发布端口：只允许 compose 内网（console）访问；需要本机 psql 时用
+    #   docker exec -it flash-agent-postgres-1 psql -U "$FA_PG_USER" -d "$FA_PG_DB"
+    expose:
+      - "5432"
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\" -h 127.0.0.1"]
+      interval: 10s
+      timeout: 4s
+      start_period: 20s
+      retries: 10
+
   console:
     build:
       context: ..
@@ -17,7 +65,11 @@ services:
     environment:
       FA_ENV: development
       FA_LOG_LEVEL: INFO
-      FA_DATABASE_URL: sqlite:////data/flash_agent_console.db
+      # PG 唯一引擎：URL 由 FA_PG_* 拼出（compose 不支持嵌套插值）。
+      # 生产必须 sslmode=require（或 verify-ca/verify-full）；本开发拓扑走 compose 内网
+      # 明文 + FA_ALLOW_INSECURE_PG=1（启动期会打印 WARNING），生产务必置 0。
+      FA_DATABASE_URL: postgresql+psycopg://${FA_PG_USER:-flashagent}:${FA_PG_PASSWORD:?必须设置 FA_PG_PASSWORD（见 deploy/.env.example）}@postgres:5432/${FA_PG_DB:-flashagent}
+      FA_ALLOW_INSECURE_PG: ${FA_ALLOW_INSECURE_PG:-1}
       FA_BACKUP_DIR: /data/backups
       FA_SESSION_SECRET: ${FA_SESSION_SECRET:-dev-only-compose-secret-32-chars-min}
       # N-07：主密钥必须由部署方注入（Secret 接口依赖它；缺失即 503 而非静默降级）。
@@ -33,10 +85,13 @@ services:
     ports:
       - "${FA_CONSOLE_PORT:-18000}:8000"
     volumes:
+      # 只放备份产物与运行期临时文件（PG 数据在 postgres-data 卷里）。
       - console-data:/data
     tmpfs:
       - /tmp
     depends_on:
+      postgres:
+        condition: service_healthy
       mock-llm:
         condition: service_healthy
     healthcheck:
@@ -174,6 +229,8 @@ services:
     # 无 docker.sock 挂载、无 privileged
 
 volumes:
+  # PG 数据（本地命名卷）。备份产物在 console-data，与库分离便于异地同步。
+  postgres-data:
   console-data:
   runtime-data:
   runtime-workspace:

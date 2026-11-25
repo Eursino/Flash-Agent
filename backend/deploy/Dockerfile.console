@@ -1,4 +1,8 @@
 # Console / Mock 服务镜像（同一镜像，不同 command）
+#
+# v1.1：数据库唯一引擎是 PostgreSQL。镜像**不再内置 SQLite 默认 URL** ——
+# FA_DATABASE_URL 必须由部署方注入（缺失/非 postgresql 时 entrypoint fail-closed
+# exit 2，见 deploy/entrypoint-console.sh），避免「默认值悄悄跑起一个 SQLite 库」。
 FROM python:3.13-slim AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -7,6 +11,24 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 RUN groupadd --system --gid 10001 flashagent \
  && useradd --system --uid 10001 --gid flashagent --create-home flashagent
+
+# pg_dump / pg_restore 与 PG 16 服务端同版本：Console 的在线备份/恢复（PG 分支）在进程内
+# 直接执行 pg_dump/pg_restore（console/db/backup.py），而 Debian 基座自带的发行版客户端
+# 可能是 15 —— pg_dump 对「服务端 major > 客户端 major」会直接拒绝（server version
+# mismatch）。因此从 PGDG 装 postgresql-client-${PG_MAJOR}；构建机需能访问
+# apt.postgresql.org（离线构建见 docs/deployment/01_prerequisites.md §4 增量镜像法，
+# 把客户端装进基座）。换服务端大版本：docker build --build-arg PG_MAJOR=17 ...
+ARG PG_MAJOR=16
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
+ && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+      | gpg --dearmor -o /usr/share/keyrings/postgresql.gpg \
+ && echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] http://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main" \
+      > /etc/apt/sources.list.d/pgdg.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends "postgresql-client-${PG_MAJOR}" \
+ && apt-get purge -y --auto-remove curl gnupg \
+ && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
@@ -29,7 +51,6 @@ RUN mkdir -p /data /workspace/backups \
 USER flashagent:flashagent
 
 ENV FA_ENV=development \
-    FA_DATABASE_URL=sqlite:////data/flash_agent_console.db \
     FA_BACKUP_DIR=/data/backups
 
 EXPOSE 8000

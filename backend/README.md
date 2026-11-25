@@ -1,13 +1,13 @@
 # flash-agent-backend
 
-FlashAgent 后端仓库：**Console API**（FastAPI + SQLite/WAL）、**Runtime**（flash 执行内核）、**Node Supervisor**。
+FlashAgent 后端仓库：**Console API**（FastAPI + PostgreSQL 16/pgvector）、**Runtime**（flash 执行内核）、**Node Supervisor**。
 需求基线：`FA-PRD-SRS-001 v1.0`（`/opt/data/projects/flash-agent/docs/requirements.md`）。
 
 ## 项目上下文
 
 - 需求基线：`/opt/data/projects/flash-agent/docs/requirements.md`（FA-PRD-SRS-001 v1.0）
 - 开发计划：`/opt/data/projects/flash-agent/docs/FlashAgent_DevelopmentPlan_v1.0.md`
-- SQLite DDL：`/opt/data/projects/flash-agent/docs/FlashAgent_Console_SQLite_schema_v1.sql`
+- v1.0 历史 DDL（SQLite，已退役，仅供存量迁移对照）：`/opt/data/projects/flash-agent/docs/FlashAgent_Console_SQLite_schema_v1.sql`
 - 上游基线：`/opt/data/projects/flash-agent/upstream/UPSTREAM.md`（nanobot Commit 607de63f，只读）
 - 工程日志：`/opt/data/projects/flash-agent/docs/project_engineering_log.md`
 
@@ -16,8 +16,8 @@ FlashAgent 后端仓库：**Console API**（FastAPI + SQLite/WAL）、**Runtime*
 ```
 console/            Console API（FastAPI）
   api/              路由 / 依赖 / 中间件 / 错误与契约模型
-  db/               SQLAlchemy 2 模型、PRAGMA 基线、在线备份、引导数据
-  migrations/       Alembic（0001 = DDL 基线 25 表；0002 = 服务端会话表）
+  db/               SQLAlchemy 2 模型、方言 profile（PG 启动预检/错误码/容量）、在线备份、引导数据
+  migrations/       Alembic（0001 = 25 表基线；0014 = 备份元数据，head）
   security/         Argon2id、会话 Cookie/CSRF、RBAC+scope、登录限流
   services/         认证 / 运行时 / 配置中心 / 备份 / 审计
 runtime/            FlashAgent Runtime（flash 执行内核）
@@ -44,12 +44,16 @@ docs/               兼容矩阵、DDL 基线副本、OpenAPI 契约副本、验
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-cp .env.example .env            # 修改 FA_SESSION_SECRET / 管理员口令
+cp .env.example .env            # 修改 FA_SESSION_SECRET / 管理员口令；PG 变量以 deploy/.env.example 为准
 
-# 迁移 + 引导（幂等）
+# 需要 PostgreSQL 16 + vector 扩展（compose 里有 postgres 服务；外部实例先建库并执行
+#   CREATE EXTENSION IF NOT EXISTS vector;）
+export FA_DATABASE_URL='postgresql+psycopg://<user>:<password>@<host>:5432/<db>?sslmode=require'
+
+# 迁移 + 引导（幂等；只接受 postgresql 方言，sqlite:// 会被拒绝）
 .venv/bin/python scripts/migrate_and_bootstrap.py \
-  --database-url sqlite:///./var/console.db \
-  --admin-username admin --admin-password 'AdminPassw0rd!2026'
+  --database-url "$FA_DATABASE_URL" \
+  --admin-username admin --admin-password '<AdminPassword>'
 
 # 启动 Console
 .venv/bin/uvicorn console.main:app --reload --port 8000
@@ -58,22 +62,47 @@ cp .env.example .env            # 修改 FA_SESSION_SECRET / 管理员口令
 .venv/bin/python -m pytest
 ```
 
+存量 v1.0 SQLite 库**不在这里启动**：用 `scripts/migrate_sqlite_to_pg.py` 离线导入 PG，
+流程见 `docs/deployment/11_sqlite_to_pg_migration.md`。
+
 开发期一律使用 Mock：`mocks/mock_llm.py`（8090）、`mocks/mock_mcp.py`（8091）。
 **禁止**在开发/测试中调用真实外部 LLM 或企微服务。
 
 ## Docker Compose（Dev，全 Mock）
 
+v1.1 拓扑：**PostgreSQL 16 + pgvector（compose 服务 `postgres`）** + Console + Mock；
+SQLite 已退役，compose 里没有任何 SQLite 默认值。
+
 ```bash
 cd deploy
-docker compose up -d --build                     # console + mock-llm + mock-mcp
+# 必填（compose 用 ${VAR:?} 强制注入，缺失直接报错）：
+#   FA_MASTER_KEY / FA_PG_PASSWORD（--profile full 还要求 FA_RUNTIME_INTERNAL_TOKEN / FA_NODE_ACTION_TOKEN）
+export FA_MASTER_KEY='<openssl rand -base64 48>'
+export FA_PG_PASSWORD='<openssl rand -hex 24>'
+
+docker compose up -d --build                     # postgres + console + mock-llm + mock-mcp
 docker compose --profile full up -d --build      # 追加 runtime + node
 
 # 端口：console 18000 / mock-llm 18090 / mock-mcp 18091 / runtime 18080 / node 18092
+# postgres 5432 只在 compose 内网（expose，不发布到宿主机）；本机排查用
+#   docker exec -it flash-agent-postgres-1 psql -U "$FA_PG_USER" -d "$FA_PG_DB"
 curl http://127.0.0.1:18000/ready
 ```
 
-安全基线：三个镜像均以 uid/gid 10001 非 root 运行、`cap_drop: ALL`、
-`no-new-privileges`；Runtime 只挂载 `/data`、`/workspace`，**不挂载 docker.sock**；
+- `postgres` 服务用 `pgvector/pgvector:pg16`，数据落在命名卷 `postgres-data`（**必须本地盘**，
+  不要放 NFS/SMB）；首次初始化执行 `deploy/postgres/initdb/01_extensions.sql`
+  （`CREATE EXTENSION IF NOT EXISTS vector`）。缺扩展 / 版本 < 15 / 未迁移到 head 时，
+  Console 启动预检一律 fail-closed。
+- Console 的 `FA_DATABASE_URL` 由 `FA_PG_USER` / `FA_PG_PASSWORD` / `FA_PG_DB` 拼出
+  （compose 不支持嵌套插值）。开发内网走明文，靠 `FA_ALLOW_INSECURE_PG=1`（启动打印 WARNING）；
+  生产/外部 PG 必须 `sslmode=require` 且 `FA_ALLOW_INSECURE_PG=0`。
+- `console-data` 卷**只放备份产物**与运行期临时文件（PG 数据在 `postgres-data`）；
+  备份产物可异地同步，库与备份分卷是有意为之。
+
+安全基线：三个业务镜像均以 uid/gid 10001 非 root 运行、`cap_drop: ALL`、
+`no-new-privileges`；`postgres` 服务同样 `no-new-privileges` + `cap_drop: ALL`
+（只加回 entrypoint 降权所需的 5 个能力），且 5432 不发布到宿主机；
+Runtime 只挂载 `/data`、`/workspace`，**不挂载 docker.sock**；
 Node 通过 `FA_NODE_DOCKER_API`（Docker API over TCP）操作容器，未配置时拒绝容器动作。
 
 Docker API 需要 mTLS 时，compose 的 `node` 服务已透传 `FA_NODE_DOCKER_TLS_CA/CERT/KEY`
@@ -108,15 +137,30 @@ Docker API 需要 mTLS 时，compose 的 `node` 服务已透传 `FA_NODE_DOCKER_
 
 ### 数据库（B-01）
 
-- `0001_initial` 与 `docs/schema_baseline_v1.sql` 逐句一致（测试比对 `sqlite_master`）。
-- `0002_user_sessions` 仅新增会话表（基线 25 表未改动），支持会话撤销与"强制退出"。
-- 每个连接的 PRAGMA：`journal_mode=WAL` / `synchronous=FULL` / `foreign_keys=ON`。
-  等待策略是**两层**（C-01/C-02 修复）：驱动层 `busy_timeout=50ms` 只做快速失败
-  （pysqlite 忙等不释放 GIL，长等待会把同进程其它线程一起卡住）；真正的排队在
-  `GatedSession` 写闸 + `begin_immediate()` 的重试循环里完成，总预算 5s，超时映射
-  为 503 `DATABASE_BUSY` 而不是 500。
-- 备份走 SQLite Online Backup API，恢复前留 `.pre-restore` 安全副本，恢复后重新做
-  `integrity_check` + `foreign_key_check`。
+- **PostgreSQL 16 + pgvector 是唯一引擎**，SQLite 运行时已退役：`console/config.py` 只接受
+  `postgresql` 方言（fail-closed），`scripts/migrate_and_bootstrap.py` 的
+  `SUPPORTED_BACKENDS` 只剩 `postgresql`，`FA_DATABASE_URL` **没有默认值**（缺失/非 PG 时
+  容器入口 `deploy/entrypoint-console.sh` 以 exit 2 拒绝启动）。
+- DSN 形态：`postgresql+psycopg://<user>:<password>@<host>:5432/<db>?sslmode=require`
+  （驱动 `psycopg[binary]>=3.2`）；生产/测试服务器口令只经 secret/env 注入。
+- 启动预检 `console/db/dialect/postgres.py`：连通性、`server_version_num >=`
+  `FA_PG_MIN_SERVER_VERSION`（默认 15）、必需扩展 `vector`（`FA_PG_REQUIRED_EXTENSIONS`）、
+  alembic head（`FA_PG_ALLOW_MIGRATIONS_PENDING`）、`pg_is_in_recovery()=false`、
+  `synchronous_commit=on`、非 localhost 强制 `sslmode=require|verify-ca|verify-full`
+  （逃生阀 `FA_ALLOW_INSECURE_PG=1` 仅测试用，并打 WARNING）——任一不满足即 fail-closed。
+- 错误码映射：`53100`/`53200` → 507 `STORAGE_FULL`；`53300`/`55P03`/`57014`、
+  `57P03`/`08xxx`、`40001`/`40P01`（有界重试耗尽）→ 503。PG 模式**不做写前空间阻断**
+  （`FA_MIN_FREE_DISK_BYTES` 只作告警/就绪阈值）。
+- 版本事实源是 `alembic_version`（不再有 SQLite 的 `user_version`）；迁移链 0001→0014，
+  head = `0014_backup_metadata`。`/ready` 的 `table_count` 是**下限**判断（`EXPECTED_TABLES=29`）。
+- 备份：在线 API 走 `pg_dump --format=custom` → `pg_restore --list` 校验 → 需要时
+  `pg_restore` 到**全新空库**；产物在 `FA_BACKUP_DIR`（compose 里是 console-data 卷）。
+  镜像内置 PGDG `postgresql-client-16`（构建参数 `PG_MAJOR`），客户端大版本须 ≥ 服务端。
+- 存量 v1.0 SQLite 库：`scripts/migrate_sqlite_to_pg.py`
+  （`--upgrade-source` / `--dry-run` / `--resume` / `--fresh` / `--verify-only` /
+  `--rollback --yes` / `--force-rollback` / `--allow-empty-json`），源库只读；
+  `-wal` 未 checkpoint 时所有模式 fail-closed（先停 Console 或
+  `PRAGMA wal_checkpoint(TRUNCATE)`）。完整流程见 `docs/deployment/11_sqlite_to_pg_migration.md`。
 
 ### nanobot 兼容（A-01/A-02）
 

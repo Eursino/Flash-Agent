@@ -49,79 +49,173 @@ docker-compose -p fadoc -f deploy/docker-compose.yml up -d
 
 ---
 
-## 2. 数据库相关
+## 2. 数据库相关（PostgreSQL）
 
-### 2.1 `database is locked`
+### 2.1 PG SQLSTATE → HTTP 状态码（先看这张表）
 
-**原因**（按概率排序）：
+v1.1 起数据库只有 PostgreSQL（SQLite 已退役），错误分类统一走
+`console/db/errors.py::classify` → `console/db/dialect/postgres.py::map_db_error`，
+再由 `console/api/errors.py::_database_error_response` 落成 HTTP。常量在
+`console/db/dialect/postgres.py`：`DISK_FULL_SQLSTATES` / `BUSY_SQLSTATES` /
+`UNAVAILABLE_SQLSTATES` / `RETRYABLE_SQLSTATES`。
 
-1. `/data` 放在网络共享盘（NFS/SMB）—— SQLite 文件锁在网络上不可靠；
-2. 有第二个写入者（你手工开了 `sqlite3` 连上去写、或跑了两个 Console）；
-3. 长写事务（大批量导入/备份）与写请求争锁。
+| SQLSTATE | 含义 | HTTP / 错误码 | 运维含义与处置 |
+|---|---|---|---|
+| `53100` | disk_full | **507** `STORAGE_FULL`（`retryable=false`） | PG 数据盘满。**本次写入未生效**（事务已回滚）；扩盘/清备份产物后可直接重试 |
+| `53200` | out_of_memory | **507** `STORAGE_FULL` | PG 内存耗尽（OOM）。查 `shared_buffers`/`work_mem` 与大查询，别只看磁盘 |
+| `53300` | too_many_connections | **503** `DB_BUSY`（`Retry-After: 1`） | 连接数打满，见 §2.6 |
+| `55P03` | lock_not_available | **503** `DB_BUSY` | 等锁超过 `lock_timeout`（默认 10s，`FA_PG_LOCK_TIMEOUT_MS`），见 §2.7 |
+| `57014` | query_canceled | **503** `DB_BUSY` | 语句超过 `statement_timeout`（默认 30s，`FA_PG_STATEMENT_TIMEOUT_MS`）或被人工取消；优化慢查询 |
+| `57P03` | cannot_connect_now | **503** `DB_UNAVAILABLE`（`Retry-After: 5`） | PG 正在启动/关闭中（恢复、重启窗口）；等实例就绪 |
+| `08000` / `08001` / `08003` / `08004` / `08006` | 连接类异常 | **503** `DB_UNAVAILABLE` | 网络断/实例不可达；驱动层连不上（没有 SQLSTATE 的 Operational/Interface 错误）同样按此口径落 503 |
+| `40001` | serialization_failure | 先**有界重试**（含首次最多 3 次），耗尽后 **503** `DB_BUSY` | 瞬时并发冲突；只对幂等语句自动重试（`console/db/retry.py`）。非幂等操作请客户端带幂等键重试 |
+| `40P01` | deadlock_detected | 同上 | PG 已杀掉其中一个事务；查两边的加锁顺序是否相反 |
+| 其它（如 `23505` 唯一约束、`42501` 权限） | — | **500** `INTERNAL_ERROR` | 不是「稍后重试」类错误，按业务/权限问题处理（`28P01`/`42501` 更多出现在启动预检与备份子进程，见 §2.5） |
+
+判断口径：`507` = 这次写入确定没生效，可安全重试；`503 DB_BUSY/DB_UNAVAILABLE` = 按
+`Retry-After` 退避重试；`500` = 别重试，去查具体错误。
+
+### 2.2 启动预检失败（Console 起不来 / 起来就退出）
+
+**现象**：容器 `Exited`，日志里出现
+`PostgreSQL 启动预检失败（fail-closed）：…；…`（`console/db/dialect/postgres.py::verify_startup`）。
+
+```bash
+docker logs --tail 80 flash-agent-console-1 | grep -E "postgres startup|启动预检|alembic"
+```
+
+**逐条对照**（失败信息 → 原因 → 处置）：
+
+| 失败信息片段 | 原因 | 处置 |
+|---|---|---|
+| `缺少必需扩展：vector` | 目标实例没装 pgvector | `CREATE EXTENSION IF NOT EXISTS vector;`（外部 PG 必须手工；compose 首次建卷由 `deploy/postgres/initdb/01_extensions.sql` 完成，**已初始化的卷不会再执行**） |
+| `非 localhost 的 PG 连接必须使用 sslmode=require/verify-ca/verify-full` | 远程 PG 但 DSN 没有 TLS | DSN 加 `?sslmode=require`（或 `verify-ca`/`verify-full`）；只有测试环境才允许 `FA_ALLOW_INSECURE_PG=1` 放行明文 |
+| `数据库迁移未就绪：alembic_version=… expected=…` | 库没迁到当前镜像的 head | `python scripts/migrate_and_bootstrap.py --database-url "$FA_DATABASE_URL"`（或 `docker exec flash-agent-console-1 alembic upgrade head`） |
+| `数据库处于只读从库状态（pg_is_in_recovery()=true）` | DSN 指向了流复制从库 | 改连主库；从库只能读，Console 需要写 |
+| `synchronous_commit 必须为 on（当前 'off'）` | 有人为吞吐关掉了同步提交 | PG 侧改回 `on`（`ALTER SYSTEM SET synchronous_commit = on;` + reload，或 compose 的 `-c synchronous_commit=on`）；不要绕过 |
+| `PostgreSQL 版本过低：server_version_num=…` | 服务端 < 15 | 升级实例（`FA_PG_MIN_SERVER_VERSION` 只用于临时放宽，不建议） |
+
+现场自查（都免口令，走容器内 unix socket）：
+
+```bash
+docker exec -it flash-agent-postgres-1 psql -U flashagent -d flashagent -c "
+SELECT pg_is_in_recovery() AS ro, current_setting('synchronous_commit') AS sync_commit,
+       current_setting('server_version') AS ver;"
+docker exec -it flash-agent-postgres-1 psql -U flashagent -d flashagent \
+  -c "SELECT extname, extversion FROM pg_extension ORDER BY 1;" \
+  -c "SELECT version_num FROM alembic_version;"
+```
+
+> 迁移工具本身可以临时用 `FA_PG_ALLOW_MIGRATIONS_PENDING=1` 放行「head 不一致」，**只给迁移/
+> 演练脚本用**；生产 Console 不要设，否则会把"没迁移"当成健康。
+
+### 2.3 `/ready` 一直 503 `status=migrating`
+
+**原因**：PG 下 `migrating` 的判据是 `table_count < EXPECTED_TABLES`（常量 29，见
+`console/api/routes/health.py`），即迁移没跑完或跑失败；`status=unavailable` 则是连不上库。
+
+**解决**：
+
+```bash
+docker logs flash-agent-console-1 | grep -iE "alembic|migrat|迁移|postgres"
+docker exec -it flash-agent-postgres-1 psql -U flashagent -d flashagent \
+  -c "SELECT version_num FROM alembic_version;" \
+  -c "SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tablename LIKE 'fa\_%';"
+docker exec -it flash-agent-console-1 alembic upgrade head
+curl -s http://127.0.0.1:18000/ready | python3 -m json.tool
+```
+
+期望：`table_count=36`（当前迁移链）；`database.alembic_head` 与启动日志里的
+`alembic_expected_head` 一致（`/ready` 只回 `alembic_head`，expected 要看启动日志）。
+不要用反复 `docker restart` 顶——预检失败会直接退出，重启只是重放同一条错误。
+
+### 2.4 `pg_dump`/`pg_restore` 报 `server version mismatch`
+
+**现象**：
+
+```
+pg_dump: error: server version: 16.16; pg_dump version: 15.8
+pg_dump: error: aborting because of server version mismatch
+```
+
+**原因**：客户端 major **必须 ≥** 服务端 major（低版本客户端不认新版本目录）。镜像里装的是
+`postgresql-client-${PG_MAJOR}`（`deploy/Dockerfile.console`，默认 `PG_MAJOR=16`），宿主机/跳板机
+上的发行版自带客户端常是 15。
+
+**解决**：
+
+```bash
+pg_dump --version                     # 期望 16.x 及以上
+# 1) 装同版本客户端（Debian/Ubuntu 用 PGDG 源；RHEL 系装 postgresql16）
+# 2) 或用 FA_PG_DUMP_BIN / FA_PG_RESTORE_BIN 前缀把命令转发到 PG 容器执行：
+#    FA_PG_DUMP_BIN="docker exec -i flash-agent-postgres-1 pg_dump"
+#    FA_PG_RESTORE_BIN="docker exec -i flash-agent-postgres-1 pg_restore"
+# 3) 换服务端大版本时同步 build：docker build --build-arg PG_MAJOR=17 ...
+```
+
+**症状二**：`pg_restore: error: could not execute query: ERROR: extension "vector" is not available`
+→ 目标实例没装 pgvector，先 `CREATE EXTENSION IF NOT EXISTS vector;` 再恢复。
+
+### 2.5 认证 / 权限 / `pg_hba`
+
+| 现象 | 原因 | 处置 |
+|---|---|---|
+| `28P01` / `password authentication failed for user "flashagent"` | 口令错、没注入，或 `FA_PG_PASSWORD` 与库里的不一致 | 核对 `deploy/.env` 的 `FA_PG_PASSWORD`；手工跑 `pg_dump`/`pg_restore` 时**必须**用 `PGPASSWORD` 环境变量（代码也只经环境变量传，不进 argv）。这类失败多发生在建连阶段（启动预检直接退出、备份 500）；若真在请求期返回，落 **500** `INTERNAL_ERROR`（不在 503 集合里） |
+| `42501` / `permission denied for table fa_xxx` | 账号缺表/序列/schema 权限；或恢复出来的对象属主是别人 | 用统一业务角色执行恢复（`--no-owner --no-privileges` 已默认），必要时 `GRANT`/`ALTER ... OWNER TO flashagent`；`CREATE EXTENSION` 需要更高权限 |
+| `FATAL: no pg_hba.conf entry for host "10.x.x.x"` | 服务端 `pg_hba.conf` 不放行该网段 | 在 **PG 侧**加 `host all all <cidr> scram-sha-256` 并 reload；客户端怎么改 DSN 都没用 |
+| `3D000` / `database "flashagent" does not exist` | 库名写错，或空机器上还没建库 | 核对 `FA_PG_DB`；按 08 章 §1.6 建库并恢复 |
+
+### 2.6 连接数耗尽（`53300 too_many_connections`）
+
+**现象**：接口成片 `503 DB_BUSY`，PG 日志 `FATAL: sorry, too many clients already`；
+极端情况下 Console 启动预检都连不上（表现为启动失败）。
 
 **排查**：
 
 ```bash
-docker exec flash-agent-console-1 python -c "
-import sqlite3
-c=sqlite3.connect('/data/flash_agent_console.db',timeout=2)
-print(c.execute('PRAGMA journal_mode').fetchone())
-print(c.execute('PRAGMA busy_timeout').fetchone())"
-# 期望 ('wal',) 和 (250,) 之类非 0 值
+docker exec -it flash-agent-postgres-1 psql -U flashagent -d flashagent -c "
+SELECT current_setting('max_connections')::int AS max_conn,
+       (SELECT count(*) FROM pg_stat_activity) AS total,
+       (SELECT count(*) FROM pg_stat_activity WHERE state = 'idle in transaction') AS idle_tx;"
+docker exec -it flash-agent-postgres-1 psql -U flashagent -d flashagent -c "
+SELECT application_name, state, count(*) FROM pg_stat_activity
+GROUP BY 1,2 ORDER BY 3 DESC;"
 ```
 
-**解决**：
+**处置**（顺序别倒）：
 
-- 把 `/data` 换回本地盘（这是唯一正确的长期解）；
-- 确认只有一个 Console 容器在跑：`docker ps | grep console`；
-- `database is locked` 在 API 层会映射成 `503 DB_BUSY` + `Retry-After: 1`，客户端重试即可（事务已回滚）。
+1. 先看 `idle in transaction` 是不是残留会话（升级时被 SIGKILL 的旧容器最常见）：
+   `SELECT pg_terminate_backend(<pid>);`
+2. 再看池参数：`FA_DB_POOL_SIZE`（默认 16）/ `FA_DB_MAX_OVERFLOW`（默认 24）；
+   池上限 = 两者之和，必须小于 `max_connections` 留给备份/演练/监控的余量。
+   **注意没有 `FA_PG_POOL_*` 这套变量**，别去设不存在的名字。
+3. 最后才考虑调大 `max_connections`（compose 里是 `-c max_connections=100`）：PG 每连接约占
+   若干 MB 内存，调大要同步看 `shared_buffers`/机器内存。
 
-### 2.2 `/ready` 一直 503 `status=migrating`
+### 2.7 锁等待 / 死锁（`55P03` / `40P01`）
 
-**原因**：迁移没跑完/失败。
-
-**解决**：
+**`55P03 lock_not_available`**：Console 的 `lock_timeout`（默认 10s）到点 → `503 DB_BUSY`。
+说明有会话长期持锁。
 
 ```bash
-docker logs flash-agent-console-1 | grep -E "alembic|迁移"
-docker exec -it flash-agent-console-1 python scripts/migrate_and_bootstrap.py \
-  --database-url "$FA_DATABASE_URL"
+docker exec -it flash-agent-postgres-1 psql -U flashagent -d flashagent -c "
+SELECT pid, application_name, state, now() - xact_start AS xact_age,
+       pg_blocking_pids(pid) AS blocked_by, left(query, 80) AS query
+FROM pg_stat_activity
+WHERE wait_event_type = 'Lock' OR (xact_start IS NOT NULL
+      AND now() - xact_start > interval '5 minutes')
+ORDER BY xact_start;"
 ```
 
-### 2.3 表数量不对（`table_count` 不是 28）
+处置：先结束业务侧长事务；确认是残留连接再 `pg_terminate_backend`。不要为了"让它过去"
+把 `FA_PG_LOCK_TIMEOUT_MS` 调大——那只是把 503 变成更久的挂起。
 
-**实测**：旧镜像跑起来 `table_count=26`，而当前代码迁移链产出 28。
+**`40P01 deadlock_detected`**：PG 会自动杀掉其中一个事务并返回该错误。Console 对**幂等语句**
+有有界重试（3 次、指数退避，`console/db/retry.py`），耗尽后 `503 DB_BUSY`
+（「数据库并发冲突（重试已耗尽）」）。持续出现说明两条业务路径加锁顺序相反，要改代码而不是
+加重试次数。
 
-**原因**：镜像比代码旧（构建后又有迁移提交）。
-
-**解决**：按 `01_prerequisites.md` §4 重建镜像（Docker Hub 不可达时用增量构建）。
-
-### 2.4 演练脚本 `no such table: fa_roles`
-
-**实测**：
-
-```
-[FAIL] 演练未抛异常
-OperationalError: (sqlite3.OperationalError) no such table: fa_roles
-```
-
-**原因**：`console/migrations/env.py` 优先读 `FA_DATABASE_URL`；容器里它指向主库，
-导致演练库没有被迁移。
-
-**解决**：
-
-```bash
-docker exec flash-agent-console-1 env -u FA_DATABASE_URL \
-  python scripts/backup_restore_drill.py --workdir /tmp/fa-drill --report /tmp/drill.json
-```
-
-### 2.5 恢复后报 `disk I/O error`
-
-**原因**：进程还持有被替换掉的库文件句柄。
-
-**解决**：恢复后**必须重启 Console 进程**（`docker restart`/重建容器）。
-
-### 2.6 直接执行 `scripts/*.py` 报 `ModuleNotFoundError: No module named 'console'`
+### 2.8 `ModuleNotFoundError: No module named 'console'`
 
 **实测**（80ec0fbb 及更早镜像，容器内无 `PYTHONPATH`）：
 
@@ -138,6 +232,25 @@ ModuleNotFoundError: No module named 'console'
 **不要**用 `PYTHONPATH=/app` 长期绕过：它会掩盖同类缺陷，且掩盖了 `--database-url` 被
 `FA_DATABASE_URL` 覆盖的第二个问题（现在脚本用 `-x db_url` 显式压过环境变量）。
 详见 08 章 §2.5.6。
+
+### 2.9 只在 v1.0 遗留库里才会见到的 SQLite 错误（**SQLite 已退役**）
+
+v1.1 的 Console **不接受 `sqlite` URL**：`deploy/entrypoint-console.sh` 对非 `postgresql` 的
+scheme 直接 `exit 2`，`scripts/migrate_and_bootstrap.py` 的 `SUPPORTED_BACKENDS` 只剩
+`postgresql`。因此下面这些报错只可能来自 **v1.0 遗留库 / 未迁移的旧部署 / SDK 里残留的
+SQLite 代码路径**：
+
+| v1.0 报错 | v1.1 等价问题 | 处置 |
+|---|---|---|
+| `database is locked`（WAL 写锁争用） | `55P03`（锁等待）或 `53300`（连接数）→ 503 `DB_BUSY` | 见 §2.6 / §2.7 |
+| `disk I/O error`（换了库文件句柄 / 网络盘） | `53100`（磁盘满）→ 507，或 `08006`（连接断）→ 503 | 见 §2.1；PG 数据卷必须本地盘 |
+| 演练报 `no such table: fa_roles` | v1.1 演练只支持 `--dialect postgres`，且自建临时库 | 按 08 章 §1.5 的命令跑（不需要 `env -u FA_DATABASE_URL`） |
+
+存量 SQLite 库的**唯一**出路是导入 PG：`scripts/migrate_sqlite_to_pg.py`
+（`--source/--target/--dry-run/--verify-only/--resume/--fresh/--rollback/--upgrade-source/...`，
+详见 11 章 `11_sqlite_to_pg_migration.md`）。注意：源库 `-wal` 里若有未 checkpoint 的帧，
+工具在**所有模式**下 fail-closed —— 先停 Console，或在源库上跑
+`sqlite3 /data/flash_agent_console.db 'PRAGMA wal_checkpoint(TRUNCATE);'` 再执行导入。
 
 ---
 
@@ -361,7 +474,7 @@ docker exec fa-node-a python -c "import json,urllib.request;d=json.load(urllib.r
 # 1) 容器状态
 docker-compose -f deploy/docker-compose.yml ps
 
-# 2) Console 就绪
+# 2) Console 就绪（database.storage_profile 必须是 postgresql）
 curl -s http://127.0.0.1:18000/ready | python3 -m json.tool
 
 # 3) 设备在线
@@ -377,15 +490,28 @@ docker logs --tail=100 flash-agent-console-1
 docker logs --tail=100 flash-agent-runtime-1
 docker logs --tail=100 flash-agent-node-a
 
-# 6) 磁盘
-df -h /var/lib/docker
+# 6) 数据库与磁盘（PG）
+docker exec -it flash-agent-postgres-1 pg_isready -U flashagent -d flashagent
+docker exec -it flash-agent-postgres-1 psql -U flashagent -d flashagent -c "
+SELECT current_setting('server_version') AS ver, pg_is_in_recovery() AS ro,
+       (SELECT count(*) FROM pg_stat_activity) AS conn,
+       pg_size_pretty(pg_database_size(current_database())) AS db_size;"
+docker exec -it flash-agent-postgres-1 psql -U flashagent -d flashagent \
+  -c "SELECT version_num FROM alembic_version;"
+docker exec flash-agent-postgres-1 df -hT /var/lib/postgresql/data
+docker exec flash-agent-console-1 df -hT /data
 ```
 
 ---
 
 ## 代码依据
 
-- 数据库/锁/存储：`console/db/base.py`、`console/db/storage.py`
+- 数据库服务端/预检/容量：`console/db/dialect/postgres.py`（`verify_startup` / `health` / `capacity` / `map_db_error`）
+- 错误码分类与 HTTP 映射：`console/db/errors.py`、`console/api/errors.py`
+- 有界重试（`40001`/`40P01`）：`console/db/retry.py`
+- 备份/恢复/校验（PG）：`console/db/backup.py`、`console/services/backup_service.py`
+- 存量 SQLite → PG 导入：`scripts/migrate_sqlite_to_pg.py`（说明见 11 章）
+- 容量阈值（PG 下仅告警）：`console/db/storage.py`、`console/config.py`
 - 迁移 env 覆盖：`console/migrations/env.py`
 - 注册与令牌：`console/services/runtime_service.py`、`console/api/routes/enroll.py`
 - 控制通道：`console/control/hub.py`、`console/control/plane.py`、`runtime/control_client.py`

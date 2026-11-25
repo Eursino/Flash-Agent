@@ -6,26 +6,55 @@
 
 ### 1.1 在线备份 API（推荐）
 
-SQLite 用 **Online Backup API**，WAL 活跃时也能拿到一致快照，不需要停机。
+v1.1 起 PostgreSQL 是唯一数据库形态，备份 = `pg_dump --format=custom`（自定义归档，`.dump`），
+实现见 `console/db/backup.py::create_postgres_backup()`。SQLite 的 Online Backup API 已随
+SQLite 退役（v1.0 文档里的 `.db` 快照口径不再适用）；存量 SQLite 库的导入见 11 章
+`11_sqlite_to_pg_migration.md`。
 
 ```bash
 curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/backups \
   -H 'Origin: http://localhost:5173' -H "X-CSRF-Token: $CSRF"
 ```
 
-实测 201 响应：
+201 响应（v1.1 起带 `db_dialect` / `backup_format` / `server_version` 三个元数据字段）：
 
 ```json
 {"id":"77595f77-0398-4c75-8a78-8d92bfaabdab",
- "file_path":"/data/backups/flash_agent_console-20261120T013252Z-71c7fe53.db",
+ "file_path":"/data/backups/flash_agent_console-20261125T013252Z-71c7fe53.dump",
  "status":"succeeded",
- "size_bytes":634880,
- "checksum":"b3cc2a387565d5b29f15ccf578237a1441478c49db499ae4792c3a4f11b7c9b2",
- "started_at":"2026-11-20T01:32:52.390958Z",
- "completed_at":"2026-11-20T01:32:52.405588Z"}
+ "size_bytes":105288,
+ "checksum":"4bbe5cec…",
+ "started_at":"2026-11-25T01:32:52.390958Z",
+ "completed_at":"2026-11-25T01:32:53.105022Z",
+ "error_message":null,
+ "db_dialect":"postgresql",
+ "backup_format":"custom",
+ "server_version":"16.16"}
 ```
 
-文件名格式：`flash_agent_console-<UTC时间戳>-<随机短码>.db`。
+服务端实际执行的命令（`console/db/backup.py`）：
+
+```
+pg_dump --format=custom --no-owner --no-privileges --no-password \
+        --dbname <db> --host <host> --port <port> --username <user>
+```
+
+- 口令只经 `PGPASSWORD` 传给子进程，**绝不进 argv / 日志 / 异常文本**；
+- 先写同目录隐藏临时文件 `.<正式文件名>.partial-<随机码>`，`pg_restore --list` 校验通过才
+  `os.replace` 成正式文件名 —— **失败不留半截备份**（`pg_dump` 非 0 退出、超时、校验失败都会
+  删掉临时文件）；
+- 子进程超时 `FA_PG_BACKUP_TIMEOUT_SECONDS`（默认 `900` 秒），防止 `pg_dump` 卡住把请求线程拖死；
+- 产物落 `FA_BACKUP_DIR`（compose 里是 `/data/backups`），文件名
+  `flash_agent_console-<UTC 时间戳>-<backup_id 前 8 位>[-<label>].dump`；
+- 需要把 `pg_dump` 转给别的机器/容器执行时，用 `FA_PG_DUMP_BIN` / `FA_PG_RESTORE_BIN` 配
+  **命令前缀**（按 shell 词法切分，如 `ssh db-host docker exec -i flash-agent-postgres-1 pg_dump`）；
+  生产正常部署不需要——镜像里已装 `postgresql-client-16`。
+
+备份列表（分页，`page` 从 1 起、`page_size` 上限 100）：
+
+```bash
+curl -s -b /tmp/fa.cookies "http://127.0.0.1:18000/api/v1/backups?page=1&page_size=20"
+```
 
 ### 1.2 校验
 
@@ -34,31 +63,53 @@ curl -s -b /tmp/fa.cookies \
   http://127.0.0.1:18000/api/v1/backups/77595f77-0398-4c75-8a78-8d92bfaabdab/verify
 ```
 
-实测：
+响应形如（`pg_restore --list` 的解析结果）：
 
 ```json
 {"integrity":"ok",
- "foreign_key_violations":0,
- "tables":["fa_audit_events","fa_backups","fa_canary_releases","fa_channels",
-           "fa_config_assignments","fa_config_templates","fa_config_versions",
-           "fa_control_messages","fa_device_credentials","fa_enrollment_tokens",
-           "fa_mcp_servers","fa_metric_samples","fa_nodes","fa_operation_events",
-           "fa_operations","fa_profile_artifacts","fa_profiles","fa_provider_presets",
-           "fa_roles","fa_runtime_group_members","fa_runtime_groups","fa_runtimes",
-           "fa_secret_bindings","fa_secrets","fa_test_runs","fa_user_roles",
-           "fa_user_sessions","fa_users"]}
+ "dialect":"postgresql",
+ "backup_format":"custom",
+ "archive_format":"CUSTOM",
+ "server_version":"16.16",
+ "database":"flashagent",
+ "toc_entries":231,
+ "tables":["fa_audit_events","fa_backups","fa_canary_releases","fa_channels","…","fa_users"],
+ "checksum":null}
 ```
 
-判据：`integrity=ok`、`foreign_key_violations=0`、表数量 28。
+校验只跑 `pg_restore --list`：**只读归档本身，不连数据库、不需要任何凭据**，所以可以在没有
+生产库访问权的机器上做（把 `.dump` 拷出来就能验）。归档被截断/损坏/不是 custom 格式时
+`pg_restore` 退出码非 0 → API 返回 `409 BACKUP_INVALID`；备份记录查不到 → `404`。
+
+判据：`integrity=ok`、`archive_format=CUSTOM`、`tables` 非空且表数与源库一致（当前迁移链
+36 张 `fa_` 表；`alembic_version` 不计入 `tables`）。
+
+命令行等价：
+
+```bash
+# 归档可解析 + 表清单（不连库、不需口令）
+pg_restore --list /var/backups/flash_agent_console-20261125T013252Z-71c7fe53.dump
+# 只数表：TABLE DATA 条目数 = 表数
+pg_restore --list /var/backups/flash_agent_console-20261125T013252Z-71c7fe53.dump \
+  | grep -c 'TABLE DATA'
+```
 
 ### 1.3 备份策略建议
 
 | 项 | 建议 |
 |---|---|
-| 频率 | 变更前（升级会自动备份）+ 每日定时 |
+| 频率 | 变更前（升级前手动/自动各一次）+ 每日定时 |
 | 保留 | 本地 7 天；异地 30 天 |
-| 异地 | `rsync /data/backups/ backup-host:/fa-backups/`（**同卷不算备份**） |
-| 恢复演练 | 每季度按 §1.5 跑一次 |
+| 异地 | `rsync /data/backups/ backup-host:/fa-backups/`（**只同步备份产物**；PG 数据卷不参与） |
+| 恢复演练 | 每季度按 §1.5 跑一次（PG 演练自建临时库，不碰生产库） |
+
+**卷的边界（v1.1）**：
+
+- PG 数据卷 `postgres-data`（容器内 `/var/lib/postgresql/data`）**必须本地盘**：PG 依赖本地
+  fsync 与文件锁语义，落在 NFS/SMB 上会带来损坏风险（与 v1.0「SQLite 热库必须本地盘」
+  同源，但对象从库文件换成了数据目录）；
+- Console 的 `/data`（`console-data` 卷）只放备份产物与运行期临时文件，`FA_BACKUP_DIR`
+  指向 `/data/backups`；备份产物可以再同步到 NFS/对象存储（**同卷不算备份**）。
 
 定时任务示例（宿主机 crontab）：
 
@@ -66,84 +117,147 @@ curl -s -b /tmp/fa.cookies \
 0 3 * * * /opt/flash-agent/bin/backup.sh >> /opt/flash-agent/logs/backup.log 2>&1
 ```
 
-`backup.sh` 里用服务账号的会话 Cookie 调 API（或用带权限的专用账号），失败要告警。
+`backup.sh` 里用服务账号的会话 Cookie 调 API（或用带 `backups:write` 权限的专用账号），失败要告警。
 
-### 1.4 恢复（就地）
+### 1.4 恢复（恢复到全新空库 → 切库）
 
-1. **停止 Console**（避免连接池持有即将被替换的文件句柄）
-2. 用备份恢复（自动保留 `.pre-restore` 安全副本）
-3. 启动 Console，检查 `/ready`
-4. 抽查数据
+PG 没有「库文件」，也没有 SQLite 那种文件级 `.pre-restore` 安全副本。`restore_postgres_backup()`
+（`console/db/backup.py`）的等价兜底是**恢复前拒绝**：
+
+1. 目标库必须**已存在**（函数不建库，避免误建）；
+2. 目标库 `public` schema 内不得有**任何**对象（表 / 序列 / 枚举类型都算）；
+3. 目标库不得是源库本身；
+4. `pg_restore --single-transaction --exit-on-error`：要么整体成功，要么整体回滚，**不留半截 schema**。
+
+所以「就地恢复」的实际形态是：**恢复到新空库 → 核对 → 把 Console 切到新库**（旧库改名前保留取证）。
 
 ```bash
-docker stop flash-agent-console-1
+# 1) 建空库（源库仍在服务，互不影响）
+docker exec -it flash-agent-postgres-1 createdb -U flashagent flashagent_restore
 
-docker run --rm -v flash-agent_console-data:/data --entrypoint python \
-  flash-agent-console:0.1.0 -c "
-from console.db.backup import restore_backup
-print(restore_backup('/data/backups/<file>.db', '/data/flash_agent_console.db'))"
+# 2) 恢复归档（在 console 容器里跑：那里有 pg_restore，归档也在 /data/backups）
+#    口令经 PGPASSWORD 注入（取自 deploy/.env 的 FA_PG_PASSWORD；不要写死、不要进 history）
+docker exec -e PGPASSWORD="***" flash-agent-console-1 pg_restore \
+  --no-owner --no-privileges --single-transaction --exit-on-error \
+  --host postgres --port 5432 --username flashagent --dbname flashagent_restore \
+  /data/backups/<file>.dump
 
-docker start flash-agent-console-1
-curl -s http://127.0.0.1:18000/ready
+# 3) 核对：表数 + alembic head（期望 36 张 fa_ 表、head 与备份时点一致）
+docker exec -it flash-agent-postgres-1 psql -U flashagent -d flashagent_restore \
+  -c "SELECT version_num FROM alembic_version;" \
+  -c "SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tablename LIKE 'fa\_%';"
 ```
 
-> **必须重启进程**：旧连接持有失效文件句柄，不重启会报 `disk I/O error`。
-> 这一步在演练脚本里被显式验证过（见 §1.5）。
-
-### 1.5 备份/恢复演练（17 项断言，实测通过）
+切换（`ALTER DATABASE ... RENAME` 要求该库上没有活动连接，所以先停 Console）：
 
 ```bash
-# 注意：容器内已设置 FA_DATABASE_URL 时必须先清掉，否则 alembic 会去迁移主库而不是演练库
-docker exec flash-agent-console-1 env -u FA_DATABASE_URL \
-  python scripts/backup_restore_drill.py \
+docker stop -t 90 flash-agent-console-1
+docker exec -it flash-agent-postgres-1 psql -U flashagent -d postgres \
+  -c "ALTER DATABASE flashagent RENAME TO flashagent_broken_$(date -u +%Y%m%d);" \
+  -c "ALTER DATABASE flashagent_restore RENAME TO flashagent;"
+docker-compose -f deploy/docker-compose.yml up -d --no-deps console
+curl -s http://127.0.0.1:18000/ready | python3 -m json.tool
+```
+
+> `.pre-restore` 语义的替代：**旧库改名为 `flashagent_broken_<日期>` 留在原地**，确认新库
+> 正常（`/ready` 200、抽查数据）后再手工 `DROP DATABASE` 回收；不要在没验证前删。
+>
+> **停机窗口**只有「停 Console → 两条 `ALTER DATABASE ... RENAME` → 起容器」这几秒；建库与
+> `pg_restore` 都在服务期完成（源库只被 `pg_dump` 读过一次）。但 `pg_restore` 会吃 IO 与
+> CPU，放在低峰做；恢复期间别同时跑备份或演练。
+>
+> 不要对**正在使用的库**直接 `pg_restore`（非空库会被拒绝，`--clean` 覆盖也会把并发连接/权限
+> 搅乱）；也不要把归档恢复回源库本身（函数显式拒绝）。
+
+程序化路径（演练脚本走的就是这条路，返回 JSON 报告）：
+
+```bash
+docker exec flash-agent-console-1 python -c "
+from console.db.backup import restore_postgres_backup
+print(restore_postgres_backup('/data/backups/<file>.dump',
+      'postgresql+psycopg://flashagent:***@postgres:5432/flashagent_restore'))"
+```
+
+> 这条路径的 DSN 会出现在容器内 `ps` 与 shell history 里；生产恢复优先用上面的
+> `pg_restore + PGPASSWORD`，把这句留给演练/一次性核对。
+
+### 1.5 备份/恢复演练（13 项断言）
+
+```bash
+# PG 演练：自建 fa_drill_src_* / fa_drill_dst_* 两个临时库，跑完 DROP（WITH (FORCE)）
+python scripts/backup_restore_drill.py \
+  --dialect postgres \
+  --pg-url "postgresql+psycopg://flashagent:<password>@postgres:5432/flashagent" \
   --workdir /tmp/fa-drill --report /tmp/drill.json
 ```
 
-实测输出（17/17 PASS）：
+参数（`--help` 实读，只有这五个）：`--workdir`（默认系统临时目录）、`--report`（JSON 报告路径）、
+`--keep`（保留工作目录；默认本就保留）、`--dialect`（可选值只有 `postgres`，也是默认值）、
+`--pg-url`（默认取 `FA_TEST_PG_URL` → `FA_DATABASE_URL`）。
+
+前提与注意：
+
+- `--pg-url` 的账号要能 **CREATEDB / DROP DATABASE**（演练建两个临时库，结束删除）；
+- 容器/宿主要有 `pg_dump`/`pg_restore`（镜像里是 `postgresql-client-16`）；
+- 演练**不触碰** `FA_DATABASE_URL` 指向的生产库（临时库都是新建的），所以 v1.0 那条
+  `env -u FA_DATABASE_URL` 的坑在 PG 演练下不存在；但它会对临时库跑 `alembic upgrade head`
+  建全套表，**别在业务高峰跑**。
+
+实测输出（13/13 PASS，`docs/evidence/v11_w3_4/pg_drill.json`）：
 
 ```
-[PASS] 迁移到 head 后表齐全（>= 26 张 fa_ 表）
-[PASS] 引导后存在管理员账号
-[PASS] 在线备份文件已生成
-[PASS] 备份 integrity_check = ok
-[PASS] 备份表数量与源库一致
+[PASS] 临时库创建成功（源库 + 空目标库）
+[PASS] 源库迁移到 head（alembic_head 非空）
+[PASS] 源库表数量 >= 36
+[PASS] 容量快照含库大小与表膨胀估算
+[PASS] pg_dump -Fc 产物已生成
+[PASS] 备份元数据完整（dialect/format/server_version）
+[PASS] pg_restore --list 校验通过且表数与源库一致
 [PASS] 备份后变更已写入（用户数 +1）
-[PASS] 恢复后 integrity_check = ok
-[PASS] 恢复后外键无违规
-[PASS] 恢复后 .pre-restore 安全副本存在
-[PASS] 恢复后回到备份时点（用户数回退）
-[PASS] 恢复后新增用户消失
-[PASS] 恢复后恢复 WAL 模式
-[PASS] 恢复后管理员仍可查询
-[PASS] 空机器：备份可独立校验通过
-[PASS] 空机器：表数量与源库一致
-[PASS] 空机器：可直接启动（表齐全 + 可读）
-[PASS] 恢复后每张表行数与备份完全一致
-{"passed": true, "workdir": "/tmp/fa-drill2"}
+[PASS] pg_restore 恢复到全新空库成功
+[PASS] 恢复后表数量与源库一致
+[PASS] 恢复后 alembic head 与备份时点一致
+[PASS] 恢复后逐表行数与备份时点完全一致
+[PASS] 备份后新增的用户不在恢复库里
+{"passed": true, "dialect": "postgresql", "rows_total": 5}
 ```
 
-> **已知脚本坑（实测量到）**：直接 `docker exec ... python scripts/backup_restore_drill.py` 会失败：
-> ```
-> [FAIL] 演练未抛异常 → OperationalError: no such table: fa_roles
-> ```
-> 原因是 `console/migrations/env.py` 优先读环境变量 `FA_DATABASE_URL`，容器里它指向**主库**，
-> 于是迁移跑在主库上（已是 head，无操作），演练用的新库没有任何表。
-> 用 `env -u FA_DATABASE_URL` 解除该变量即可（上面命令已包含）。
+关键数字（同上证据）：归档 105,288 B、`format=custom`、`server_version=16.16`、TOC 231 条、
+`TABLE DATA` 36 张、`alembic_head=0014_backup_metadata`；恢复后逐表行数与备份时点完全一致。
+
+> **演练库残留**：脚本在 `finally` 里 `DROP DATABASE ... WITH (FORCE)`；若中途 Ctrl-C，
+> 手工清：`docker exec -it flash-agent-postgres-1 psql -U flashagent -d postgres -c "DROP DATABASE IF EXISTS fa_drill_src_<tag> WITH (FORCE);"`。
 
 ### 1.6 空机器恢复（灾难恢复）
 
 ```bash
-# 新机器：先起 console（空卷）→ 停 → 覆盖库 → 再起
+# 1) 新机器：起 PG（空卷初始化时会执行 deploy/postgres/initdb/01_extensions.sql 建 vector 扩展）
+docker-compose -f deploy/docker-compose.yml up -d postgres
+
+# 2) 建空库（恢复目标；rename 到正式库名放到第 4 步）
+docker exec -it flash-agent-postgres-1 createdb -U flashagent flashagent_restore
+
+# 3) 归档拷进 PG 容器再恢复（容器内 unix socket 免口令；--single-transaction 不留半截）
+docker cp /opt/fa-backups/<file>.dump flash-agent-postgres-1:/tmp/restore.dump
+docker exec -it flash-agent-postgres-1 pg_restore \
+  --no-owner --no-privileges --single-transaction --exit-on-error \
+  -U flashagent -d flashagent_restore /tmp/restore.dump
+
+# 4) 空库改名让位，恢复库接正式库名，再起 Console
+docker exec -it flash-agent-postgres-1 psql -U flashagent -d postgres \
+  -c "ALTER DATABASE flashagent RENAME TO flashagent_empty;" \
+  -c "ALTER DATABASE flashagent_restore RENAME TO flashagent;"
 docker-compose -f deploy/docker-compose.yml up -d console
-docker-compose -f deploy/docker-compose.yml stop console
-docker run --rm -v flash-agent_console-data:/data -v /opt/fa-backups:/backup \
-  --entrypoint cp flash-agent-console:0.1.0 \
-  /backup/<file>.db /data/flash_agent_console.db
-docker-compose -f deploy/docker-compose.yml start console
-curl -s http://127.0.0.1:18000/ready     # 应为 status=ok, table_count=28
+curl -s http://127.0.0.1:18000/ready | python3 -m json.tool
+# 期望 status=ok、database.storage_profile=postgresql、database.alembic_head 与归档一致、table_count=36
 ```
 
-备份文件本身是完整库（含 schema 与 `alembic_version`），**不需要先跑迁移**。
+归档本身是完整库（含 schema 与 `alembic_version`），**不需要先跑迁移**；Console 首次启动仍会
+执行 `alembic upgrade head`（已在 head 上则无操作，归档 head 比镜像旧时会自动前进——所以
+**先恢复、再确认 head**，或干脆先把镜像换到与归档一致的版本）。
+
+> 新集群必须有 `vector` 扩展（initdb 脚本只对**首次**创建的数据卷生效）。外部 PG（RDS/自建）
+> 要手工 `CREATE EXTENSION IF NOT EXISTS vector;`，否则 Console 启动预检 fail-closed。
 
 ---
 
@@ -226,61 +340,70 @@ docker run -d --name fa-runtime-1 --network flash-agent_default \
 
 ### 2.5 Console 升级（标准规程）
 
-Console 是唯一写入者，还带**进程内写闸**和**启动期存储守卫**。升级 = 换镜像重建，但
-**必须先优雅停止旧容器，再启动新容器**。
+Console 是唯一写入者；v1.1 起数据库换成 PostgreSQL，**没有**进程内写闸（多写者由 MVCC 与行锁
+保证），但启动期有**fail-closed 的 PG 预检**（连通性/版本/`vector` 扩展/`alembic head`/只读从库/
+`sslmode`）。升级 = 换镜像重建，但**必须先优雅停止旧容器，再启动新容器**。
 
 > 禁止在**正在运行**的 Console 上直接 `docker-compose up -d`（配置/镜像变更会触发
-> recreate，等于 SIGKILL 掉旧容器）或 `docker restart` 换镜像：旧容器可能在迁移/提交
-> 数据库时被杀，留下**卡死的写闸**与半截 WAL，新容器随后报 `database is locked` /
-> `write gate timeout`，表现为"升级后 Console 一直不健康、L1~L4 全超时"。
-> 2026-11-21 测试服务器事故（NFS 热库 + 写闸预算击穿）的复盘见 02 章 §4.1。
+> recreate，等于 SIGKILL 掉旧容器）或 `docker restart` 换镜像：旧容器可能在提交事务的瞬间被杀，
+> 连接被强拆后残留 `idle in transaction` 会话，`ALTER DATABASE`/`DROP DATABASE` 之类维护动作会
+> 被这些会话挡住（PG 报 `55006`/锁等待），表现为"升级后维护操作一直卡住"。
+> 2026-11-21 测试服务器事故（v1.0：NFS 上的 SQLite 热库 + 写闸预算击穿）的复盘见 02 章 §4.1——
+> 结论对 PG 仍然成立：**先停再起，别热换镜像**。
 
 #### 2.5.1 升级前检查（每次都要做）
 
 ```bash
-# 1) 备份（在线备份 API；产物可以落 NFS/对象存储，热库不行）
+# 1) 备份（在线备份 API；产物是 pg_dump custom 归档，落 FA_BACKUP_DIR）
 curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/backups \
   -H "X-CSRF-Token: $CSRF" -H 'Origin: http://localhost:5173'
+# 记下返回的 id 并立刻校验一次：
+curl -s -b /tmp/fa.cookies \
+  http://127.0.0.1:18000/api/v1/backups/<backup_id>/verify
 
-# 2) 热库必须在本地盘（输出 OK 才继续；ERROR 说明 /data 挂在 NFS，先按 02 章 §4 挪本地盘）
-#    注意：变量必须在**容器内**展开。写成 docker exec … "$FA_DATABASE_URL" 会由宿主机
-#    先展开（宿主机没有这个变量）→ 传空串 → 旧版只打 SKIP 且 exit 0，等于什么都没查。
-#    v1.1 方言口径：本步只对 SQLite 部署有意义（fsguard 仅 SQLite）；PG 发布基线下
-#    跳过 fsguard，等价自查是第 3) 步的 /ready 与启动日志 storage_profile=postgresql
-#    （见 02 章 §4「方言口径」）。
-docker exec flash-agent-console-1 sh -c \
-  'python -m console.db.fsguard --database-url "$FA_DATABASE_URL"'
-# 期望两行：
-#   [fsguard] 校验 URL=sqlite:////data/flash_agent_console.db
-#   [fsguard] OK 热库路径=/data/flash_agent_console.db 文件系统=XFS (f_type=0x58465342)
-# 判读（SKIP ≠ 通过）：
-#   OK    → 通过（URL 取到了，且目录在本地盘），继续；
-#   SKIP  → 未通过：URL 指向内存库（:memory:/mode=memory）。生产必须是文件库，修正后重跑；
-#   ERROR → 未通过（exit 1）：URL 为空/非法，或确实是网络盘 → 先按 02 章 §4 处理。
-# 三条硬指标证明"自查真的执行了"：① 有 `校验 URL=` 且不是 `<空>`；② 有 OK/SKIP/ERROR；
-# ③ `热库路径=` 与 compose 的 /data 一致、`文件系统=` 是本地盘（详见 02 章 §4.2）。
+# 2) PG 预检一：/ready 的 database 块（storage_profile 必须是 postgresql）
+curl -s http://127.0.0.1:18000/ready | python3 -m json.tool
+# 逐项看：
+#   status == "ok"
+#   database.storage_profile == "postgresql"
+#   database.alembic_head        == 迁移链 head（与第 3) 步启动日志的 alembic_expected_head 比）
+#   database.table_count         >= 29（当前迁移链产出 36 张）
+#   database.in_recovery         == false     ← true 说明连到了只读从库
+#   database.synchronous_commit  == "on"
+#   database.server_version      == "16.x"（预检要求 server_version_num >= 150000）
 
-# 3) 记录回滚基线：当前镜像 tag/digest 与 /ready 输出
+# 3) PG 预检二：必需扩展 vector 与 head（缺 vector 会 fail-closed 拒绝启动）
+docker exec -it flash-agent-postgres-1 psql -U flashagent -d flashagent \
+  -c "SELECT extname, extversion FROM pg_extension ORDER BY 1;"
+docker exec -it flash-agent-postgres-1 psql -U flashagent -d flashagent \
+  -c "SELECT version_num FROM alembic_version;"
+# 启动日志同时给出 alembic_head 与 alembic_expected_head，两者必须一致：
+docker logs --tail 50 flash-agent-console-1 | grep "storage_profile="
+# 期望：storage_profile=postgresql schema_version={'alembic_head': '…', 'alembic_expected_head': '…', …} write_gate=False
+
+# 4) 记录回滚基线：当前镜像 tag/digest 与 /ready 输出
 docker inspect --format '{{.Config.Image}} {{.Image}}' flash-agent-console-1
 curl -s http://127.0.0.1:18000/ready
 
-# 4) 确认窗口内没有正在执行的 Operation / 备份任务
+# 5) 确认窗口内没有正在执行的 Operation / 备份任务
 curl -s -b /tmp/fa.cookies http://127.0.0.1:18000/api/v1/operations
 
-# 5) 确认 /data 挂载**真的生效**（守卫只如实报告它看到的文件系统，不会替你判断"本该是 NFS"）
+# 6) 确认两个卷的真实落点：PG 数据卷必须本地盘，备份目录可以在共享盘
 docker inspect --format '{{range .Mounts}}{{.Type}} {{.Source}} -> {{.Destination}}{{"\n"}}{{end}}' \
-  flash-agent-console-1
+  flash-agent-postgres-1
+docker exec flash-agent-postgres-1 df -hT /var/lib/postgresql/data
+# 期望：postgres-data 的源路径在本地盘（**不是** nfs4/cifs/fuse.sshfs）——PG 依赖本地 fsync。
 docker exec flash-agent-console-1 df -hT /data
-# 期望：/data 的类型与上一步 df 输出一致，且**不是** nfs4/cifs/fuse.sshfs。
+# 这里只放备份产物与临时文件；在 NFS 上也不会损坏数据库（只影响备份 IO 速度）。
 # 注意：在"工作区本身挂在 NFS 上"的机器上把 NFS 子目录 bind 进容器，docker daemon 可能
-# 静默换成它自己磁盘上的空目录（容器内 df 显示 xfs/ext4）——所以这一步要看容器内 df，
-# 不要只看 compose 的 volumes 写法。
+# 静默换成它自己磁盘上的空目录（容器内 df 显示 xfs/ext4）——所以看容器内 df，不要只看
+# compose 的 volumes 写法。
 ```
 
 #### 2.5.2 标准升级步骤（优雅停止 → 起新容器）
 
 ```bash
-# 1) 先优雅停止（-t 90：给写事务提交/WAL checkpoint/生命周期钩子留足时间）
+# 1) 先优雅停止（-t 90：给在途事务提交/连接池释放/生命周期钩子留足时间）
 docker stop -t 90 flash-agent-console-1
 docker ps -a --filter name=console     # 确认状态是 Exited，而不是 Restarting
 
@@ -288,13 +411,15 @@ docker ps -a --filter name=console     # 确认状态是 Exited，而不是 Rest
 #    up -d 是"启动新容器"，不是"强杀正在跑的容器"
 docker-compose -f deploy/docker-compose.yml up -d --no-deps console
 
-# 3) 验证（entrypoint 会先做存储检测，再 alembic 迁移）
-docker logs --tail 50 flash-agent-console-1 | grep -E "fsguard|迁移完成|startup complete"
-curl -s http://127.0.0.1:18000/ready
+# 3) 验证：entrypoint 先跑 alembic upgrade head（PG 连通性/版本/扩展/TLS 由预检承担），
+#    再起 uvicorn；启动期 PG 预检失败会直接退出，不会带病接流量
+docker logs --tail 50 flash-agent-console-1 | grep -E "entrypoint|storage_profile=|postgres startup"
+curl -s http://127.0.0.1:18000/ready | python3 -m json.tool
 ```
 
-等待 `/ready` 返回 `200` 且 `user_version` / `table_count` 符合预期（02 章 §6）才算完成。
-`/ready` 一直 503 `migrating` 说明迁移没跑完，按 09 章 §2.2 处理，不要反复 `restart`。
+等待 `/ready` 返回 `200`、`database.storage_profile=postgresql`、`database.alembic_head` 与预期
+head 一致、`table_count` 符合预期（02 章 §6）才算完成。`/ready` 返回 503
+`status=migrating` 说明迁移没跑完，按 09 章 §2.2 处理，不要反复 `restart`。
 
 4) **全栈一致性**：`--no-deps console` 不会重建 mock-llm / mock-mcp（它们与 console 共用
 `Dockerfile.console` 但算独立服务/独立构建，不在依赖链上），**必须**按 §2.5.5 单独
@@ -305,37 +430,50 @@ mock 是旧版"的隐性不一致。
 
 | 禁止做法 | 真实后果 |
 |---|---|
-| 在运行中的 Console 上 `docker-compose up -d`（触发 recreate） | 旧容器被 SIGKILL；可能丢写、留半截 WAL，新容器 `database is locked` |
+| 在运行中的 Console 上 `docker-compose up -d`（触发 recreate） | 旧容器被 SIGKILL；在途事务被强拆，PG 侧可能残留失效会话与锁等待，维护动作（`ALTER/DROP DATABASE`）被挡住 |
 | `docker restart` 换镜像 / `--force-recreate` | 没有优雅停止窗口，同上 |
-| 升级同时把 `FA_DATABASE_URL` 改到新路径 | 新库是空的，旧数据"消失"；先按 2.5.3 迁移数据 |
-| 升级前不备份就赌"迁移只加不删" | 回滚代码不回滚 schema，恢复只能靠备份 |
+| 升级同时把 `FA_DATABASE_URL` 改到另一个库 | 新库是空的，旧数据"消失"；要换库先按 2.5.3 用 pg_dump/pg_restore 搬 |
+| 升级前不备份就赌"迁移只加不删" | 回滚代码不会回滚 schema，只能 `alembic downgrade`（显式、逐版本）或从归档恢复 |
 
-#### 2.5.3 数据库迁移 / 拷贝（含把热库从 NFS 挪到本地盘）
+#### 2.5.3 数据库迁移 / 换实例（含把数据卷从 NFS 挪到本地盘）
 
-**先停服，再拷库**，二选一：
+PG 没有「整目录拷三件套」这回事：数据目录只能在**停库**后整体搬运，而且 `cp -a $PGDATA`
+只对「同版本、同 OS、停机」成立，跨大版本迁移必须走 `pg_dump` → `pg_restore`。
+标准路径（换机器、换实例、把数据从网络盘挪到本地盘都用它）：
 
 ```bash
-# 方案 A：停服后整目录拷贝"三件套"（.db + -wal + -shm 必须一起拷）
+# 1) 先停写入口（备份本身可以在线做，切换必须静默）
 docker stop -t 90 flash-agent-console-1
-cp -a /旧卷/flash_agent_console.db      /本地盘/flash_agent_console.db
-cp -a /旧卷/flash_agent_console.db-wal  /本地盘/flash_agent_console.db-wal
-cp -a /旧卷/flash_agent_console.db-shm  /本地盘/flash_agent_console.db-shm
 
-# 方案 B：停服后先把 WAL 归零，再只拷 .db
-sqlite3 /旧卷/flash_agent_console.db 'PRAGMA wal_checkpoint(TRUNCATE);'
-cp -a /旧卷/flash_agent_console.db /本地盘/flash_agent_console.db
+# 2) 从旧实例导出 custom 归档（-Fc 等价于 --format=custom）
+docker exec -e PGPASSWORD="***" flash-agent-console-1 pg_dump \
+  --format=custom --no-owner --no-privileges --no-password \
+  --host <old-host> --port 5432 --username flashagent --dbname flashagent \
+  -f /data/backups/migrate-$(date -u +%Y%m%dT%H%M%SZ).dump
+
+# 3) 新实例建空库 + 恢复（细节同 §1.4）
+docker exec -it flash-agent-postgres-1 createdb -U flashagent flashagent
+docker cp /data/backups/migrate-<stamp>.dump flash-agent-postgres-1:/tmp/migrate.dump
+docker exec -it flash-agent-postgres-1 pg_restore --no-owner --no-privileges \
+  --single-transaction --exit-on-error -U flashagent -d flashagent /tmp/migrate.dump
+
+# 4) 换 DSN 指向新实例（compose 的 FA_PG_USER / FA_PG_PASSWORD / FA_PG_DB，
+#    或整条 FA_DATABASE_URL），再起 Console
+docker-compose -f deploy/docker-compose.yml up -d --no-deps console
+curl -s http://127.0.0.1:18000/ready | python3 -m json.tool
 ```
 
 规则：
 
-1. **禁止热拷 NFS 上的活 WAL**：服务在跑时拷 `.db`，或只拷 `.db` 不带 `-wal`/`-shm`，
-   拿到的都不是一致快照 —— 恢复后表现为数据回退甚至库损坏。
-2. 迁移/恢复后先校验再起服务：
-   `PRAGMA integrity_check`（期望 `ok`）、`user_version`、`table_count`（02 章 §6）。
-3. **热库（含 `-wal`/`-shm`）永远放本地盘**；备份目标可以是 NFS/对象存储
-   （在线备份 API 的产物是普通文件快照，见本章 §1）。
-4. 新版本启动时会用 `console.db.fsguard` 再拦一次：热库在 NFS/SMB/FUSE 上直接拒绝启动
-   （02 章 §4.1），属预期行为，不要用 `FA_DB_FS_GUARD_ENABLED=0` 绕过。
+1. **别 `cp -a` 活着的 `$PGDATA`**：运行中拷贝拿到的是撕裂页，恢复后是坏库；停库拷贝也只在
+   同版本同 OS 下成立，跨大版本必须 dump/restore。
+2. PG 数据卷 `postgres-data` **永远放本地盘**（fsync / 文件锁语义）；备份产物目录
+   `/data/backups` 可以放 NFS/对象存储（见本章 §1）。
+3. 恢复后先核对再起服务：`table_count=36`、`alembic_head` 与归档一致
+   （`SELECT version_num FROM alembic_version;`）。
+4. 换主机后启动预检会重新校验：目标实例必须有 `vector` 扩展
+   （`CREATE EXTENSION IF NOT EXISTS vector;`）；非 localhost 必须 `sslmode=require`
+   （只有测试环境才允许 `FA_ALLOW_INSECURE_PG=1` 放行明文），否则 fail-closed 拒绝启动。
 
 #### 2.5.4 回滚
 
@@ -344,12 +482,24 @@ cp -a /旧卷/flash_agent_console.db /本地盘/flash_agent_console.db
 docker stop -t 90 flash-agent-console-1
 # compose 里改回旧 image tag（或 docker tag 回旧镜像）
 docker-compose -f deploy/docker-compose.yml up -d --no-deps console
-curl -s http://127.0.0.1:18000/ready
+curl -s http://127.0.0.1:18000/ready | python3 -m json.tool
 ```
 
-**回滚 Console 代码不会自动回滚 schema**：迁移大多只加不删，但不要赌。回滚后核对
-`/ready` 的 `user_version` / `table_count` 是否与 2.5.1 记录的基线一致；不一致就用备份恢复
-（本章 §1.4 / §1.6），不要手工改 schema。
+**回滚 Console 代码不会自动回滚 schema**：新版本已经跑过的 `alembic upgrade head` 留在库里。
+旧代码遇到新增列/表通常还能跑（迁移大多只加不删），但不要赌。PG 上降级是**显式动作**，
+两种处置：
+
+```bash
+# A) 只回退 schema（逐版本；先看当前版本与目标版本，确认该版本 downgrade 无损）
+docker exec -it flash-agent-console-1 alembic current
+docker exec -it flash-agent-console-1 alembic downgrade -1
+#   也可以给目标版本：alembic downgrade <revision_id>
+
+# B) 从归档恢复到回退时点的库（§1.4：恢复到新空库 → 改名前切库），旧库留作取证
+```
+
+判据：回滚后 `/ready` 的 `alembic_head` 与 2.5.1 记录的基线一致、`table_count` 不减少；
+需要更深回退就用归档恢复（§1.4 / §1.6），**不要手工改 schema**。
 
 #### 2.5.5 全栈升级 checklist（console / mock-llm / mock-mcp）
 
@@ -390,8 +540,9 @@ python3 -c 'import json;print(len(json.load(open("docs/contracts/openapi.json"))
 #### 2.5.6 已废弃：DEF-012 的 `PYTHONPATH=/app` 临时绕过（升级后必须删除）
 
 80ec0fbb 及更早的 console 镜像里，`python scripts/migrate_and_bootstrap.py` 直接执行时
-`sys.path[0]=/app/scripts`（不含 `/app`），首次 `from console.*`（迁移前的 fsguard 检测）
-会 `ModuleNotFoundError: No module named 'console'`。当时的临时绕过是给 console 容器加：
+`sys.path[0]=/app/scripts`（不含 `/app`），首次 `from console.*`（v1.0 时期是迁移前的
+fsguard 检测；v1.1 是 URL 方言校验）会 `ModuleNotFoundError: No module named 'console'`。
+当时的临时绕过是给 console 容器加：
 
 ```yaml
 # ❌ 仅在旧镜像上临时可用，2026-11-21 修复后必须删除
@@ -406,18 +557,24 @@ entrypoint 调用）。因此：
 1. 升级到修复后的镜像时，**删掉 compose override 里的 `PYTHONPATH`**，否则会长期掩盖
    脚本自身的路径缺陷（`PYTHONPATH` 一兜，任何 `python scripts/*.py` 都"碰巧"能跑，
    同类缺陷无法在部署时暴露）；
-2. 删除后用反馈里的原始命令自证一次（不带 `PYTHONPATH`，期望 `container_exit=0`）：
+2. 删除后用反馈里的原始命令自证一次（不带 `PYTHONPATH`，期望 `container_exit=0`）。
+   SQLite 退役后自证要指向一个**一次性的 PG 库**（脚本只迁 PostgreSQL）：
    ```bash
-   docker run --rm --entrypoint sh flash-agent-console:<新tag> -c \
-     'cd /app && python scripts/migrate_and_bootstrap.py --database-url sqlite:////tmp/t.db \
-      --admin-username admin --admin-password "$FA_BOOTSTRAP_ADMIN_PASSWORD"'
+   docker exec -it flash-agent-postgres-1 createdb -U flashagent fa_smoke
+   docker run --rm --network container:flash-agent-console-1 --entrypoint sh \
+     flash-agent-console:<新tag> -c \
+     'cd /app && python scripts/migrate_and_bootstrap.py \
+        --database-url "postgresql+psycopg://flashagent:$FA_PG_PASSWORD@postgres:5432/fa_smoke" \
+        --admin-username admin --admin-password "$FA_BOOTSTRAP_ADMIN_PASSWORD"'
+   docker exec -it flash-agent-postgres-1 dropdb -U flashagent fa_smoke
    ```
    （口令走环境变量/密管注入；文档与测试里都不再保留曾用于 live 验收的口令字面量 ——
    快审 MINOR-02。）
 
-补充（快审 INFO-01）：`deploy/entrypoint-console.sh` 现在开头会 `cd` 到仓库根，
-因此 `python -m console.db.fsguard` 不再依赖 `docker run -w` 指定的工作目录；
-`docker run -w /` 或从别处 `sh /app/deploy/entrypoint-console.sh` 都能正常启动。
+补充（快审 INFO-01）：`deploy/entrypoint-console.sh` 开头会 `cd` 到仓库根，
+因此 `sh /app/deploy/entrypoint-console.sh`（或 `docker run -w /` 后调用）都能正常启动。
+v1.1 起 entrypoint 不再调用 `console.db.fsguard`（那是 v1.0 SQLite 热库守卫），改为先做
+URL 方言校验、再 `alembic upgrade head`、最后起 uvicorn。
 
 ### 2.6 灰度（多 Runtime）
 
@@ -465,7 +622,7 @@ curl -s -X POST http://127.0.0.1:18000/api/v1/canary/<canary_id>/abort ...
 | Runtime | 容器 stdout/stderr | 控制通道、配置应用、执行错误 |
 | Node | 容器 stdout/stderr | 动作执行、拒绝原因 |
 | 审计事件 | **数据库** `fa_audit_events` | 登录、配置发布、密钥 reveal、Operation、备份等，追加式（不可改） |
-| 备份记录 | 数据库 `fa_backups` | 每次备份的文件路径、校验和、状态 |
+| 备份记录 | 数据库 `fa_backups` | 每次备份的文件路径、校验和、状态，以及方言元数据（`db_dialect` / `backup_format` / `server_version`） |
 
 生产建议接集中日志：
 
@@ -526,8 +683,9 @@ curl -s -b /tmp/fa.cookies "http://127.0.0.1:18000/api/v1/audit-events/export.cs
 | Console 不就绪 | `/ready` 连续 3 次非 200 |
 | 设备离线 | 某 Runtime/Node `status != online` 持续 > 5 分钟 |
 | 配置漂移 | `/config-drift` 条目 > 0 持续 > 10 分钟 |
-| 磁盘水位 | 剩余 < 2 × `FA_MIN_FREE_DISK_BYTES` |
-| 备份失败 | 最近一次备份 `status != succeeded` |
+| 磁盘水位 | `postgres-data` 所在盘剩余 < 2 × `FA_MIN_FREE_DISK_BYTES`，或 `/ready` 的 `storage.low_space=true` |
+| 备份失败 | 最近一次备份 `status != succeeded`（`fa_backups`） |
+| 表膨胀 | `/ready` 的 `storage.bloat_warning=true`（死元组占比 > `FA_PG_BLOAT_WARN_RATIO`） |
 | 登录爆破 | `auth.login` outcome=failure 突增，或出现 `RATE_LIMITED` |
 
 清理指标（保留期内的数据不会自动删，需显式触发）：
@@ -539,38 +697,49 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/maintenance/met
 
 ---
 
-## 5. 磁盘满 fail-closed 行为
+## 5. 磁盘满 fail-closed 行为（PostgreSQL）
 
-原则：**宁可拒绝写入，也不写坏库 / 不谎报成功**。
+原则没变：**宁可拒绝写入，也不谎报成功**。但 v1.1 的兜底位置从 Console 的写前预检挪到了
+**PG 服务器**：Console 不再有「写闸」，FA_MIN_FREE_DISK_* 在 PG 下只是**告警/就绪阈值**，
+真正拒绝写入的是 PostgreSQL 返回 SQLSTATE `53100`。
 
 | 场景 | 行为 |
 |---|---|
-| 写请求前空间不足 | `507 STORAGE_FULL`，`details.retryable=false`，不落任何数据 |
-| 运行期 SQLite 报 `disk is full` | 映射为 `507 STORAGE_FULL`，明确"本次写入未生效" |
-| `database is locked` | `503 DB_BUSY` + `Retry-After: 1`（可重试，事务已回滚） |
-| 在线备份空间不足 | 备份不创建，`507 STORAGE_FULL`（不留半截文件） |
+| PG 返回 `53100 disk_full` / `53200 out_of_memory` | `507 STORAGE_FULL`，`details.retryable=false`，消息「磁盘已满，本次写入未生效（fail-closed）」——该事务整体回滚，**没有半条记录** |
+| `53300 too_many_connections` / `55P03 lock_not_available` / `57014 query_canceled` | `503 DB_BUSY` + `Retry-After: 1`（可重试，事务已回滚） |
+| `57P03` / `08xxx`（连接被拒/启动中/网络断） | `503 DB_UNAVAILABLE` + `Retry-After: 5` |
+| `40001` / `40P01` | 服务端有界重试（`console/db/retry.py`，含首次最多 3 次）；耗尽后 `503 DB_BUSY`「并发冲突（重试已耗尽）」 |
+| 在线备份时磁盘满 | `pg_dump` 非 0 退出 → `500 BACKUP_FAILED`，`.partial-*` 已删除（**不留半截归档**）；PG 下没有"备份前空间闸门"，因为容量预检只告警 |
 | 磁盘满时的读请求 / `/health` | 正常工作（便于导出与排障） |
-| 磁盘满时的 `/ready` | `503`，`status=storage_full`（编排器摘流量） |
+| 磁盘满时的 `/ready` | **仍可能返回 200**：PG profile 的 `capacity()` 里 `writable` 恒为 `true`，只把余量不足体现在 `storage.low_space=true`、`storage.guard="warning-only"` —— 磁盘满不是靠探针摘流量，而是靠 507 兜底；请对 `storage.low_space` 单独告警 |
 
-两个阈值别混：
+阈值与历史语义（别混）：
 
-| 变量 | 默认 | 用在哪 |
-|---|---|---|
-| `FA_MIN_FREE_DISK_BYTES` | 50 MiB | `/ready` 就绪判断、备份前空间闸门 |
-| `FA_MIN_FREE_DISK_MB` | 64 MiB | 写请求前的空间预检 |
+| 变量 | 默认 | v1.1（PG）语义 | v1.0（SQLite）语义 |
+|---|---|---|---|
+| `FA_MIN_FREE_DISK_BYTES` | 50 MiB | `/ready` 里 `storage.min_free_bytes`（与 `free_bytes` 比较得 `low_space`）；**只告警**，不阻断写入 | `/ready` 就绪判断 + 备份前空间闸门 |
+| `FA_MIN_FREE_DISK_MB` | 64 MiB | 仅作为容量快照的默认告警线（`min_free_probe_default()`）；不阻断写入 | 写请求前的空间预检（不足即 507） |
+| `FA_STORAGE_GUARD_ENABLED` | `true` | 只影响 `/ready` 里 `storage.guard_enabled` 字段；PG 的 `writable` 恒为 true，**关掉它也不会"放开写闸"**（本来就没有写闸） | 控制写前空间预检开关 |
 
 处置步骤：
 
 ```bash
-df -h /var/lib/docker
-# 1) 清理旧备份（保留最近 7 天）
-find /var/lib/docker/volumes/flash-agent_console-data/_data/backups -name '*.db' -mtime +7 -delete
-# 2) 确认空间
-df -h /var/lib/docker
-# 3) 重新发起被拒绝的写操作（预检通过后自动恢复，无需重启）
+# 1) 看 PG 数据盘（数据卷必须在本地盘）与备份盘
+docker exec flash-agent-postgres-1 df -hT /var/lib/postgresql/data
+docker exec flash-agent-console-1 df -hT /data
+
+# 2) 清旧备份产物（保留 7 天；只是 .dump，不动 PG 数据）
+find /var/lib/docker/volumes/flash-agent_console-data/_data/backups -name '*.dump' -mtime +7 -delete
+
+# 3) 看库大小与膨胀，必要时 VACUUM（不要随手 VACUUM FULL，它会长时间持排他锁）
+docker exec -it flash-agent-postgres-1 psql -U flashagent -d flashagent \
+  -c "SELECT pg_size_pretty(pg_database_size(current_database())) AS db_size;"
+
+# 4) 重新发起被拒绝的写操作：PG 侧事务已回滚，空间恢复后下一次请求即成功，无需重启 Console
 ```
 
-仅排障时可临时 `FA_STORAGE_GUARD_ENABLED=false` 关闭预检（**不推荐**，会写坏库）。
+> `507` 是「这次写入没生效」的确定信号，可以安全重试；`503 DB_BUSY/DB_UNAVAILABLE` 按
+> `Retry-After` 退避重试即可，不要把它们当成数据不一致。
 
 ---
 
@@ -604,7 +773,91 @@ df -h /var/lib/docker
 |---|---|---|
 | `config:apply` 的 Operation 状态 | 返回 `202 accepted`；Runtime 侧配置**已成功应用**（`applied=v2`、`reconcile_status=in_sync`），但该 Operation 记录结束时显示 `failed / phase=failed`（"控制面处理失败"） | **判断配置是否生效请用 `GET /runtimes/{id}/state` 与 `config:diff`**，不要只看 Operation 状态。该不一致本次仅观测到一次，未定位根因，已记入遗留项 |
 | `upgrade` 在 Node 未配 Docker API 时 | Operation `failed / phase=rejected`，消息"Node 拒绝执行：容器后端不支持归属 Label 校验"；备份已提前完成 | 属预期 fail-closed；按 04 章配 TLS Docker API |
-| 演练脚本在容器内直接运行 | 失败 `no such table: fa_roles` | 用 `env -u FA_DATABASE_URL`（§1.5） |
+| 演练脚本在容器内直接运行 | v1.0（SQLite）会失败 `no such table: fa_roles` | **已不适用**：v1.1 演练只支持 `--dialect postgres`，且自建临时库，见 §1.5 |
+
+---
+
+## 8. 连接数与容量（PostgreSQL）
+
+### 8.1 连接池 ↔ `max_connections`
+
+Console 每个进程持有 SQLAlchemy 连接池；上限 = `pool_size + max_overflow`，参数是
+**`FA_DB_POOL_SIZE` / `FA_DB_MAX_OVERFLOW` / `FA_DB_POOL_TIMEOUT`**（默认 16 / 24 / 30 秒，
+见 `console/db/dialect/postgres.py`；注意**不是** `FA_PG_POOL_*`）。连接带
+`application_name=flashagent-console`，便于在 `pg_stat_activity` 里区分。
+
+关系：`max_connections` 必须 ≥ `Console 进程数 × (pool_size + max_overflow)` + 备份/演练/监控的
+余量。compose 里 PG 以 `-c max_connections=100` 启动（`deploy/docker-compose.yml`），
+池上限 16+24=40，单 Console 拓扑下余量充足；**一旦外部 PG 的 `max_connections` 调小，或
+Console 起多副本，先算这笔账**。
+
+```bash
+# 当前连接数 / 上限 / 按应用名与状态分布
+docker exec -it flash-agent-postgres-1 psql -U flashagent -d flashagent -c "
+SELECT current_setting('max_connections')::int AS max_conn,
+       (SELECT count(*) FROM pg_stat_activity
+         WHERE datname = current_database()) AS db_conn;"
+docker exec -it flash-agent-postgres-1 psql -U flashagent -d flashagent -c "
+SELECT application_name, state, count(*)
+FROM pg_stat_activity WHERE datname = current_database()
+GROUP BY 1,2 ORDER BY 3 DESC;"
+```
+
+连接数打满时 PG 返回 `53300 too_many_connections` → API `503 DB_BUSY`；若 Console 侧池
+等待超时（`pool_timeout`），请求同样以 503 结束。排查顺序：先看是不是连接泄漏
+（`state='idle in transaction'` 长时间不结束），再看是不是 `max_connections` 定得太小。
+
+### 8.2 长事务与锁
+
+连接级超时由 Console 在**建立连接时**设置（毫秒，可覆盖）：
+
+| 变量 | 默认 | 作用 |
+|---|---|---|
+| `FA_PG_STATEMENT_TIMEOUT_MS` | 30000 | 单条语句超时 → `57014` → `503 DB_BUSY` |
+| `FA_PG_IDLE_TX_TIMEOUT_MS` | 60000 | 空闲事务超时，自动杀掉「开了事务不干活」的会话 |
+| `FA_PG_LOCK_TIMEOUT_MS` | 10000 | 等锁超时 → `55P03` → `503 DB_BUSY` |
+| `FA_PG_CONNECT_TIMEOUT` | 10（秒） | 建连超时 |
+
+```bash
+# 超过 5 分钟的活跃/空闲事务（长事务会挡住 autovacuum、撑大膨胀）
+docker exec -it flash-agent-postgres-1 psql -U flashagent -d flashagent -c "
+SELECT pid, application_name, state,
+       now() - xact_start AS xact_age, left(query, 60) AS query
+FROM pg_stat_activity
+WHERE xact_start IS NOT NULL AND now() - xact_start > interval '5 minutes'
+ORDER BY xact_age DESC;"
+
+# 等锁的会话与被谁挡住
+docker exec -it flash-agent-postgres-1 psql -U flashagent -d flashagent -c "
+SELECT pid, wait_event_type, wait_event, pg_blocking_pids(pid) AS blocked_by,
+       left(query, 60) AS query
+FROM pg_stat_activity WHERE wait_event_type = 'Lock';"
+```
+
+处置：优先让业务侧结束事务（不要随手 `pg_terminate_backend`，会强拆应用连接）；确认是残留
+会话（例如升级时被 SIGKILL 的旧容器）再终止：
+`SELECT pg_terminate_backend(<pid>);`。
+
+### 8.3 autovacuum 与膨胀
+
+`/ready` 的 `storage` 块里有膨胀估算（`pg_stat_user_tables` 死元组占比，**估算而非精确测量**）：
+`dead_tuple_ratio`、`bloat_warning`（阈值 `FA_PG_BLOAT_WARN_RATIO`，默认 0.2）、
+`top_bloat_tables`。它**只告警，不阻断写入**。
+
+```bash
+# 手工看死元组最多的表
+docker exec -it flash-agent-postgres-1 psql -U flashagent -d flashagent -c "
+SELECT relname, n_live_tup, n_dead_tup, last_autovacuum
+FROM pg_stat_user_tables ORDER BY n_dead_tup DESC LIMIT 10;"
+
+# 针对单表回收（普通 VACUUM 不阻塞读写；VACUUM FULL 会持排他锁，维护窗再做）
+docker exec -it flash-agent-postgres-1 psql -U flashagent -d flashagent \
+  -c "VACUUM (ANALYZE, VERBOSE) fa_audit_events;"
+```
+
+判读：`bloat_warning=true` 且 `top_bloat_tables` 长期集中在 `fa_audit_events` /
+`fa_metric_samples` 这类追加写入表，通常是 autovacuum 跟不上写入速度或长事务阻塞清理——
+先查 §8.2 的长事务，再考虑调 `autovacuum_vacuum_scale_factor` 或维护窗内 `VACUUM FULL`。
 
 ---
 
@@ -615,6 +868,8 @@ df -h /var/lib/docker
 - Operation 状态机/参数白名单/镜像校验：`console/services/operation_service.py`、`shared/protocols/images.py`
 - 升级失败与回滚：`node/supervisor.py`（phase 常量）、`node/backends.py`
 - 控制面调度与超时对账：`console/control/plane.py`
-- 磁盘保护：`console/db/storage.py`、`console/config.py`
-- 热库存储类型守卫 / 写闸预算：`console/db/fsguard.py`、`console/db/base.py`（`FA_WRITE_GATE_TIMEOUT_MS`）
+- PG 方言/预检/容量与膨胀：`console/db/dialect/postgres.py`（`verify_startup` / `capacity` / `map_db_error`）
+- 错误码 → HTTP 映射与有界重试：`console/db/errors.py`、`console/api/errors.py`、`console/db/retry.py`
+- 容量阈值（PG 下仅告警）：`console/db/storage.py`、`console/config.py`（`min_free_disk_bytes`）
+- 热库存储类型守卫 / 写闸预算（**v1.0 / SQLite 专属**，v1.1 已不参与启动）：`console/db/fsguard.py`、`console/db/base.py`（`FA_WRITE_GATE_TIMEOUT_MS`）
 - 审计导出：`console/services/audit_service.py`、`console/api/routes/governance.py`

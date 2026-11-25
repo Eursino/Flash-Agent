@@ -1,9 +1,10 @@
 # 02 · Console 部署
 
-Console 是整个系统的单点：管理面 API、SQLite、WSS 控制面、审计与备份都在这里。
+Console 是整个系统的单点：管理面 API / PostgreSQL 客户端 / WSS 控制面 / 审计与备份都在这里。
 
-- 单实例部署（SQLite 只允许一个写入者），**不要水平扩容**
-- 数据库必须落在本地持久盘
+- 数据库唯一引擎是 **PostgreSQL**（v1.1 起 SQLite 已退役）：`FA_DATABASE_URL` 只接受 `postgresql` 方言，缺失或非法即 fail-closed 拒绝启动
+- 仍然建议**单实例部署**（不要水平扩容）：PG 本身允许多写者，但迁移入口、WSS 控制面与定时任务都是按单进程设计的
+- PostgreSQL 服务与数据卷必须落在本地持久盘（禁止 NFS/SMB，见 §4）
 - 主密钥必须由部署方从容器外注入（SEC-004）
 
 ---
@@ -13,7 +14,7 @@ Console 是整个系统的单点：管理面 API、SQLite、WSS 控制面、审�
 ### 1.1 标准构建（需要能访问 Docker Hub 拉 `python:3.13-slim`）
 
 ```bash
-cd backend/flash-agent-backend
+cd <仓库根目录>        # 含 deploy/ 与 console/ 的那一层
 docker build -f deploy/Dockerfile.console -t flash-agent-console:0.1.0 .
 ```
 
@@ -24,8 +25,9 @@ docker build -f deploy/Dockerfile.console -t flash-agent-console:0.1.0 .
 | 基础镜像 | `python:3.13-slim` |
 | 用户 | `flashagent`（uid/gid **10001**，非 root） |
 | 工作目录 | `/app` |
-| 预建目录 | `/data`（数据库/备份）、`/workspace/backups` |
-| 默认环境 | `FA_ENV=development`、`FA_DATABASE_URL=sqlite:////data/flash_agent_console.db`、`FA_BACKUP_DIR=/data/backups` |
+| 预建目录 | `/data`（只放备份产物，`FA_BACKUP_DIR=/data/backups`）、`/workspace/backups` |
+| 数据库客户端 | `pg_dump` / `pg_restore` **16**（PGDG `postgresql-client-16`，构建参数 `--build-arg PG_MAJOR` 可换大版本）；在线备份/恢复在 Console 进程内直接调用（`console/db/backup.py`），客户端必须与服务端同大版本 |
+| 默认环境 | `FA_ENV=development`、`FA_BACKUP_DIR=/data/backups`；**`FA_DATABASE_URL` 无默认值**，必须由部署方注入 PG DSN（镜像内不再有 SQLite URL） |
 | 监听 | `uvicorn console.main:app --host 0.0.0.0 --port 8000 --proxy-headers` |
 | 健康检查 | `GET /health` |
 
@@ -35,37 +37,40 @@ Docker Hub 不可达时的替代构建方式见 `01_prerequisites.md` §4。
 ### 1.2 启动方式（compose）
 
 ```bash
-cd backend/flash-agent-backend
+cd <仓库根目录>
 cp deploy/.env.example deploy/.env          # 见 §3 填写
 docker-compose -f deploy/docker-compose.yml up -d
 docker-compose -f deploy/docker-compose.yml ps
 ```
 
-Console 容器的入口脚本是 `deploy/entrypoint-console.sh`，它做四件事：
+Console 容器的入口脚本是 `deploy/entrypoint-console.sh`。compose 里 `console` 依赖 `postgres` 的 `condition: service_healthy`（`pg_isready` 通过才会起 Console），起来之后：
 
-0. **检查热库存储类型**（`python -m console.db.fsguard`）——热库在 NFS/SMB/FUSE 等网络盘上
-   直接退出，连迁移都不写网络盘（见 §4.1）
-1. 执行 Alembic 迁移到 head（幂等：`alembic upgrade head`）
-2. 幂等引导角色 + 初始管理员
-3. `exec uvicorn ...` 启动 API（启动事件里再校验一次存储类型）
+0. **校验 DSN 方言**：`FA_DATABASE_URL` 为空 / 空串 / `sqlite*` / 非法 scheme 一律 `exit 2`，中文文案且不回显 URL 内容；非 `postgresql` 时提示存量库用 `scripts/migrate_sqlite_to_pg.py` 导入（v1.1 唯一受支持后端是 PostgreSQL）
+1. `python scripts/migrate_and_bootstrap.py --database-url "$FA_DATABASE_URL" --admin-username … --admin-password …`：`alembic upgrade head` + 幂等引导角色/管理员
+2. `exec uvicorn console.main:app ...` 启动 API
+
+**PG 启动预检在 uvicorn lifespan**（`console/db/dialect/postgres.py::PostgresProfile.verify_startup`，实例 `POSTGRES_PROFILE`，由 `console/main.py` 调用）——校验连通性、`server_version_num >= FA_PG_MIN_SERVER_VERSION`（默认 15）、必需扩展 `vector`（`FA_PG_REQUIRED_EXTENSIONS`）、alembic head 已就绪（`FA_PG_ALLOW_MIGRATIONS_PENDING` 可放宽）、`pg_is_in_recovery()=false`（非只读副本）、`synchronous_commit=on`、非 localhost 必须 `sslmode=require|verify-ca|verify-full`（`FA_ALLOW_INSECURE_PG=1` 仅测试逃生阀，会打 WARNING）。任一不过抛 `PostgresStartupError` → 容器退出（fail-closed，不会半死不活）。
 
 **迁移失败则容器直接退出**，不会带着半迁移的库对外服务。
 
-实测启动日志（本次验证，`table_count` 见 §6）：
+> 迁移串行口径：迁移工具本身**没有**用 advisory lock 包住 `alembic upgrade head`（advisory lock 只在运行期的临界区里用，如 `pg_advisory_xact_lock`）。同一个库同一时刻只能有一个迁移者 —— 由「entrypoint 先迁移、通过后才起 uvicorn」+ Console 单实例部署保证；不要并发起多个 `migrate_and_bootstrap.py`。
+
+示意启动日志（字段与文案取自 `entrypoint-console.sh`、`scripts/migrate_and_bootstrap.py`、`postgres.py` 的日志格式；revision 名取自 `console/migrations/versions/`。版本号/表数随环境不同，这不是一次真实运行的抓取）：
 
 ```
-[entrypoint] 检查热库存储类型（本地盘硬约束）...
-[fsguard] OK 热库路径=/data/flash_agent_console.db 文件系统=ext2/ext3/ext4 (f_type=0x0000ef53)
-[entrypoint] 执行数据库迁移...
-INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
-INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions
-INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面
-INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1
-INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态
+[entrypoint] 执行数据库迁移（PostgreSQL 连通性/版本/扩展/TLS 由迁移脚本与启动期 profile 承担）...
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane
+...
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata
 迁移完成：roles_created=6 admin_created=True admin=admin
 [entrypoint] 启动 Console API...
+INFO  postgres startup check ok database=flashagent server=16.x extensions=['vector'] alembic_head=0014_backup_metadata in_recovery=False ssl=on tls_policy=local tables=...；写闸关闭，多写者由数据库保证
 INFO:     Application startup complete.
 ```
+
+库已经在 head 时 Alembic 不打印任何 `Running upgrade`，直接进入 `迁移完成…` 与 `postgres startup check ok`。
 
 ---
 
@@ -81,16 +86,26 @@ INFO:     Application startup complete.
 | `FA_LOG_LEVEL` | 否 | `INFO` | 日志级别 |
 | `FA_MAX_REQUEST_BODY_BYTES` | 否 | `1048576` | 单请求体上限（1 MiB） |
 
-### 2.2 存储
+### 2.2 存储（PostgreSQL）
+
+v1.1 唯一受支持后端是 **PostgreSQL + psycopg**（`requirements.txt`：`psycopg[binary]>=3.2`）。下表变量名与默认值均取自 `console/config.py`、`console/db/dialect/postgres.py`、`console/db/storage.py`、`console/db/backup.py`。
 
 | 变量 | 必填 | 默认 | 说明 |
 |---|---|---|---|
-| `FA_DATABASE_URL` | **是** | `sqlite:///./var/flash_agent_console.db` | 容器内应为 `sqlite:////data/flash_agent_console.db`（4 个斜杠 = 绝对路径） |
-| `FA_BACKUP_DIR` | **是** | `./var/backups` | 容器内应为 `/data/backups`，**与库同卷** |
-| `FA_MIN_FREE_DISK_BYTES` | 否 | `52428800`（50 MiB） | `/ready` 就绪阈值 + 备份前空间闸门 |
-| `FA_MIN_FREE_DISK_MB` | 否 | `64` | **写请求**空间预检阈值（MB，独立于上一项） |
-| `FA_STORAGE_GUARD_ENABLED` | 否 | `true` | 写前空间预检开关；仅排障时临时关停 |
-| `FA_DB_FS_GUARD_ENABLED` | 否 | `true` | **启动期存储类型守卫**：热库所在文件系统为 NFS/SMB/FUSE/Ceph/Lustre… 时**拒绝启动**（fail-closed，见 §4.1）。仅供确认安全的特殊环境（如本地 fuse-overlayfs）排障关闭，置 `0` 会打印 WARNING。空值或无法识别的值按**开启**处理（打印 WARNING，不再在配置加载期崩进程） |
+| `FA_DATABASE_URL` | **是** | **无默认值**（缺失/空串即启动失败） | 形如 `postgresql+psycopg://<user>:<password>@<host>:5432/<db>?sslmode=require`。驱动必须显式写 `+psycopg`；非 localhost 必须带 `sslmode=require/verify-ca/verify-full`。空串、`sqlite*`、其它 scheme 由 entrypoint `exit 2`（`console/config.py` 对非 postgresql 方言抛 `ConfigValidationError`） |
+| `FA_BACKUP_DIR` | 建议 | `./var/backups`（镜像内 `FA_BACKUP_DIR=/data/backups`） | **备份产物**目录（`pg_dump --format=custom` 落盘处），与 PG 数据卷分离；可放网络盘/对象存储同步（见 08 章） |
+| `FA_ALLOW_INSECURE_PG` | 否 | 未设置（= 不允许） | 非 localhost 且 DSN 无安全 `sslmode` 时的**测试逃生阀**：置 `1` 才放行并打 WARNING。生产必须不设或 `0`（compose 开发拓扑默认 `1`，见 §4） |
+| `FA_PG_MIN_SERVER_VERSION` | 否 | `15` | 启动预检要求的最低 PG 主版本（`server_version_num` 低于即拒绝启动） |
+| `FA_PG_REQUIRED_EXTENSIONS` | 否 | `vector` | 逗号分隔的必需扩展；缺失即 fail-closed。compose 的 `deploy/postgres/initdb/01_extensions.sql` 建 `vector` |
+| `FA_PG_ALLOW_MIGRATIONS_PENDING` | 否 | 未设置（= 不放行） | 迁移未到 alembic head 时是否仍放行启动；只给迁移工具/演练用，正常部署不要开 |
+| `FA_DB_POOL_SIZE` / `FA_DB_MAX_OVERFLOW` / `FA_DB_POOL_TIMEOUT` | 否 | `16` / `24` / `30` | 连接池大小 / 溢出 / 取连接超时（秒）。**前缀是 `FA_DB_`，不是 `FA_PG_`** |
+| `FA_PG_CONNECT_TIMEOUT` / `FA_PG_STATEMENT_TIMEOUT_MS` / `FA_PG_IDLE_TX_TIMEOUT_MS` / `FA_PG_LOCK_TIMEOUT_MS` | 否 | `10` / `30000` / `60000` / `10000` | 连接超时（秒）与语句/空闲事务/锁超时（毫秒）；超时按 503 结束请求，不把线程挂死 |
+| `FA_PG_BLOAT_WARN_RATIO` | 否 | `0.2` | 表膨胀（死元组占比）告警阈值，只进 `/ready` 的 `storage` 块，不阻断写入 |
+| `FA_PG_DUMP_BIN` / `FA_PG_RESTORE_BIN` / `FA_PG_BACKUP_TIMEOUT_SECONDS` | 否 | `pg_dump` / `pg_restore` / `900` | 备份/恢复可执行文件（可带 `ssh … docker exec …` 前缀）与子进程超时 |
+| `FA_MIN_FREE_DISK_BYTES` | 否 | `52428800`（50 MiB） | PG 下**仅为告警/就绪阈值**：`/ready` 的 `storage.min_free_bytes` / `storage.low_space` 用它；**不再写前阻断**（PG 的 `capacity()` 恒 `writable=true`，真实磁盘满由服务端 `53100`/`53200` → HTTP **507** 兜底） |
+| `FA_MIN_FREE_DISK_MB` | 否 | `50` | `console/db/storage.py` 的 MB 口径阈值来源（同样只用于告警线） |
+| `FA_STORAGE_GUARD_ENABLED` | 否 | `true` | 写前空间预检开关。PG 的 `local_file_path()` 返回 `None`，该预检对 PG **不生效**（保留给 `/ready` 的 `storage.guard_enabled` 字段） |
+| `FA_DB_FS_GUARD_ENABLED` | 否 | `true` | **仅 SQLite 时代有意义**（网络盘拒绝启动）。v1.1 的 PG profile 显式忽略该参数（`verify_startup(fs_guard_enabled=…)` 标注为 noqa），PG 部署的等价保护见 §1.2 的启动预检 |
 
 ### 2.3 会话 / Cookie / CSRF
 
@@ -112,7 +127,7 @@ INFO:     Application startup complete.
 
 | 变量 | 必填 | 默认 | 说明 |
 |---|---|---|---|
-| `FA_BOOTSTRAP_ADMIN_USERNAME` | 建议 | 空 | 首次引导的管理员名（实测 `admin`） |
+| `FA_BOOTSTRAP_ADMIN_USERNAME` | 建议 | 空 | 首次引导的管理员名（compose 默认 `admin`） |
 | `FA_BOOTSTRAP_ADMIN_PASSWORD` | 首次**是** | 空 | 首次引导口令；**引导成功后请从环境移除** |
 | `FA_MASTER_KEY` | **是** | 空 | 密钥加密主密钥，**≥ 32 字符**（或 32 字节 base64）。由部署方注入，禁止写入数据库/备份/仓库；缺失时 `/secrets` 相关接口返回 `503 SECRET_BACKEND_UNAVAILABLE` |
 | `FA_MASTER_KEY_VERSION` | 否 | `1` | 当前主密钥版本号 |
@@ -141,17 +156,18 @@ INFO:     Application startup complete.
 | `FA_PROVIDER_MODEL` | 否 | `mock-small` | 同上 |
 | `FA_PROVIDER_API_KEY` | 否 | 空 | **不要**用它配真实密钥；真实密钥用 SecretRef（07 章） |
 | `FA_PROVIDER_DISCOVERY_TIMEOUT_MS` | 否 | `5000` | CR-003 模型发现代理的默认上游超时（毫秒，1000~600000），请求体 `timeout_ms` 可覆盖 |
-| `FA_RUNNER_MODE` | 否 | `flash` | `flash` / `native` |
+| `FA_RUNNER_ENGINE` | 否 | `flash` | 引擎维度：`flash` / `native`。**不是**执行 mode（`runner.mode` ∈ `direct`/`fast_tool`/`complex`）；旧名 `FA_RUNNER_MODE` 已废弃 |
 
 ### 2.7 诊断（一般不需要改）
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `FA_WRITE_GATE_TIMEOUT_MS` | `6000` | 进程内写闸等待预算（毫秒，100~600000）。**仅用于慢速本地盘调优，不构成对 NFS 的支持**（机理见 §4.1）；超出范围按边界裁剪并告警，非法值（含 `inf`/`nan` 等非有限值）回落 6000 |
-| `FA_GATE_SLOW_WARN` | `2.0` | 写闸持有超过该秒数时打印慢事务告警 |
-| `FA_TOUCH_GATE_TIMEOUT` | `0.2` | 会话活跃时间写的非阻塞等待上限 |
-| `FA_DB_GATE_DEBUG` | `0` | 设为 `1` 打印写闸调试日志 |
-| `FLASH_AGENT_DB_TRACE` | `0` | 设为 `1` 打印 SQL 追踪（**含敏感数据，生产禁用**） |
+| `FA_TOUCH_GATE_TIMEOUT` | `0.2` | 会话活跃时间写的非阻塞等待上限（秒，`console/api/middleware.py`） |
+| `FA_BUILD_REVISION` | 空 | 构建时注入的 commit 号；`/ready` 的 `build_revision` 原样回显，便于对账「跑的是哪个 commit」 |
+
+> v1.0 SQLite 时代的进程内写闸参数（`FA_WRITE_GATE_TIMEOUT_MS`、`FA_GATE_SLOW_WARN`、
+> `FA_DB_GATE_DEBUG`）与 `FLASH_AGENT_DB_TRACE` 已随写闸一起删除，PG 下设置它们不会有任何效果 ——
+> PG 的并发由 MVCC + 行锁 + advisory lock 承担（§4）。
 
 ---
 
@@ -203,183 +219,110 @@ curl -X POST http://console/api/v1/secrets:rekey -H "X-CSRF-Token: $CSRF" -H "Or
 
 ---
 
-## 4. SQLite 持久卷
+## 4. PostgreSQL 服务与持久卷
+
+compose 片段（取自 `deploy/docker-compose.yml`，省略无关字段）：
 
 ```yaml
 services:
-  console:
+  postgres:
+    image: ${FA_PG_IMAGE:-pgvector/pgvector:pg16}
+    environment:
+      POSTGRES_USER: ${FA_PG_USER:-flashagent}
+      POSTGRES_PASSWORD: ${FA_PG_PASSWORD:?必须设置 FA_PG_PASSWORD（见 deploy/.env.example）}
+      POSTGRES_DB: ${FA_PG_DB:-flashagent}
+    command: ["postgres", "-c", "synchronous_commit=on", "-c", "max_connections=100"]
     volumes:
-      - console-data:/data     # 库 + 备份都在这里
-    tmpfs:
-      - /tmp                   # 临时目录走内存，避免落盘残留
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/initdb:/docker-entrypoint-initdb.d:ro
+    expose:
+      - "5432"            # 不发布到宿主：只有 compose 内网（console）能连
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\" -h 127.0.0.1"]
+
+  console:
+    environment:
+      # 由 FA_PG_* 拼出（compose 不支持嵌套插值）；生产必须带 sslmode=require
+      FA_DATABASE_URL: postgresql+psycopg://${FA_PG_USER:-flashagent}:${FA_PG_PASSWORD:?必须设置 FA_PG_PASSWORD（见 deploy/.env.example）}@postgres:5432/${FA_PG_DB:-flashagent}
+      FA_ALLOW_INSECURE_PG: ${FA_ALLOW_INSECURE_PG:-1}   # 开发内网明文；生产必须 0 并上 TLS
+    volumes:
+      - console-data:/data     # 只放备份产物，PG 数据在 postgres-data
+
 volumes:
-  console-data:
+  postgres-data:              # PG 数据（必须本地盘）
+  console-data:               # 备份产物
 ```
 
 要点：
 
-1. **禁止把 `/data` 放在 NFS/SMB/云盘多挂载**：SQLite WAL 依赖本地文件锁，网络盘会导致
-   `database is locked` 甚至库损坏。这是硬约束，不是建议。
-2. 备份目录 `FA_BACKUP_DIR` 与库**同卷**，并额外做异地同步（见 08 章）。
-3. 卷内关键文件：`flash_agent_console.db`、`flash_agent_console.db-wal`、`flash_agent_console.db-shm`。
-   备份/恢复时三个文件要一起考虑（在线备份 API 会处理，手工拷文件不行）。
+1. **服务**：`postgres` 用 `pgvector/pgvector:pg16`（PG 16 + `vector` 扩展；`FA_PG_IMAGE` 可换镜像）。升大版本时 Console 镜像里的 `pg_dump`/`pg_restore` 也要一起升（`docker build --build-arg PG_MAJOR=…`），否则在线备份会因 client/server version mismatch 失败。
+2. **initdb 只建扩展**：`deploy/postgres/initdb/01_extensions.sql` 只有一句 `CREATE EXTENSION IF NOT EXISTS vector;`，且**只在数据卷首次初始化时**执行（`/docker-entrypoint-initdb.d` 语义）。改它不影响已有卷；部署到外部 PG（RDS/自建）必须手工建 `vector`，否则启动预检直接 fail-closed。
+3. **持久卷**：`postgres-data` 必须是**本地盘**上的命名卷（或宿主本地目录）。**禁止放在 NFS/SMB/云盘多挂载**：PG 依赖本地的 `fsync`、文件锁与 WAL 语义，网络盘会导致数据损坏，不是「慢一点」的问题。
+4. **口令注入**：`${FA_PG_PASSWORD:?…}` —— 值为空时 compose 直接报错退出，不会起来一个空口令的 PG。口令只出现在 `.env`/密钥管理里，示例一律用 `<password>`。
+5. **网络**：`postgres` 只 `expose: 5432`，不发布宿主端口。需要本机 `psql` 时走容器：
+   ```bash
+   docker exec -it flash-agent-postgres-1 psql -U flashagent -d flashagent
+   ```
+6. **备份产物**在 `console-data:/data`（`FA_BACKUP_DIR=/data/backups`），与 PG 数据卷分离，便于异地同步（`pg_dump --format=custom`，见 08 章）。备份产物可以放网络盘/对象存储；**只有数据卷不行**。
 
-检查卷：
-
-```bash
-docker volume inspect flash-agent_console-data
-docker exec flash-agent-console-1 ls -la /data
-```
-
-### 4.1 硬约束的由来：2026-11-21 测试服务器事故（Console 热库放 NFS 上）
-
-人类在测试服务器部署 `6edca1ce` 版本时发生事故，现象与结论：
-
-1. Console 的 `/data` 实际落在 **NFS** 上，真实并发写流量（心跳 + 配置下发 + L1~L4 派发）；
-2. 同一次写入在 NFS 上实测约 **2.8s**，本地盘约 **0.3s**（约 10 倍）；
-3. 写事务在进程内写闸（`console/db/base.py`）排队，累计等待击穿 **6s 写闸预算**，日志出现
-   `write gate timeout`，holder 栈为
-   `db/base.py:331 <- db/base.py:431 <- control/plane.py:408`（ACK 写事务）与
-   `db/base.py:331 <- db/base.py:431 <- control/hub.py:285`（入站消息/心跳写事务）；
-4. 写闸超时逐次抛错 → **control plane tick 失败** → Console `/ready` 不再健康，L1~L4 全部超时；
-5. 回滚旧版 `0.1.0` 后，同一个 NFS 上跑了 17h 零错误 —— 旧版没有写闸、写路径也更轻。
-
-**所以：旧版能跑 ≠ 新版能跑。** 网络盘的延迟与锁语义不满足 SQLite WAL 的假设，
-这不是"慢一点"的量级问题：调大 `FA_WRITE_GATE_TIMEOUT_MS` 只会把故障从
-"写闸超时"变成"请求长时间挂起"，正确的解只有一个 —— 热库放本地盘。
-
-新版本对此是 **fail-closed**（不允许"带病启动"）：
-
-| 环节 | 行为 |
-|---|---|
-| 容器 entrypoint（迁移之前） | **仅 SQLite 方言**：`python -m console.db.fsguard --database-url "$FA_DATABASE_URL"`（由**容器内** shell 展开），网络盘直接退出，**不会先把库/迁移写到网络盘**；PG 方言跳过（见下「方言口径」） |
-| uvicorn 启动（lifespan） | 再校验一次（SQLite = 存储守卫、PG = 连通性/版本/扩展/TLS/head 预检），失败即 `Application startup failed`（容器退出，不会半死不活） |
-| `scripts/migrate_and_bootstrap.py` | 迁移脚本自身也先做同一次 SQLite 存储检测（`docker run <image>`、k8s、人工执行等绕过 entrypoint 的路径同样拦住）；PG 方言下跳过该检测（PG 预检在 lifespan） |
-| 判定依据 | `statfs(2)` 的 `f_type`：NFS `0x6969`、SMB/CIFS（`0xFF534D42`/`0xFE534D42`/`0x517B`）、FUSE `0x65735546`、Ceph `0x00C36400`、Lustre `0x0BD00BD0`、AFS、9P、CODA、GPFS、NCP；集群文件系统 OCFS2 同样拒绝 |
-| URL 解析 | 按 SQLAlchemy/pysqlite 真实语义解析（绝对/相对/`file:` URI/`sqlite+pysqlite`），解析不了即 **fail-closed**（见 §4.3） |
-| 未知类型 | 按本地盘放行（Linux 本地文件系统无法穷举，只能显式列出已知网络盘） |
-| 逃生阀 | `FA_DB_FS_GUARD_ENABLED=0`（默认 `true`），启动打印 WARNING；只在确认安全的特殊环境（如本地 `fuse-overlayfs`）用。WARNING / `SKIP` 行里的 URL 已脱敏（抹掉 userinfo 与查询串），不会把 DSN 口令写进日志 |
-
-#### 方言口径（v1.1：fsguard 仅 SQLite 生效）
-
-PG 是 v1.1 的唯一发布目标，而存储守卫只对 SQLite 热库（WAL + 本地文件锁）有意义。
-因此 **`FA_DATABASE_URL` 的 scheme 决定是否跑 fsguard**（`deploy/entrypoint-console.sh`
-与 `scripts/migrate_and_bootstrap.py` 同口径：scheme 以 `sqlite` 开头才跑）：
-
-| `FA_DATABASE_URL` | entrypoint / 迁移脚本 | 谁做 fail-closed 预检 |
-|---|---|---|
-| `sqlite://…` / `sqlite+pysqlite://…` | 跑 `python -m console.db.fsguard`（行为与 v1.0 完全一致） | fsguard（存储类型 + 版本/写闸） |
-| `postgresql+psycopg://…` | 打印 `[entrypoint] 方言非 SQLite：跳过 fsguard…` 后直接进入迁移 | `console.db.dialect.postgres` 的 `profile.verify_startup`（连通性 / 服务端版本 / `vector` 扩展 / TLS / alembic head / 只读副本），在 uvicorn lifespan 启动期 fail-closed |
-
-> 旧行为（v1.1 早期提交）：entrypoint 无条件跑 fsguard → PG DSN 被判成「非 SQLite 方言」
-> 直接 `exit 1`，Console 容器**永远起不来**（迁移脚本同样会 `exit 2`）。排查 PG 部署启动失败时，
-> 若日志出现 `[fsguard] ERROR … 仅支持 SQLite`，说明跑的是旧镜像。
-
-错误信息会直接指出文档位置与处理办法，形如：
-
-```
-[fsguard] ERROR Console 热库位于网络文件系统 NFS（path=/data，f_type=0x00006969），拒绝启动。
-硬约束：Console 的 SQLite 热库（含 -wal/-shm）必须位于本地持久盘。
-...
-处理：把 FA_DATABASE_URL 指向本地卷（docker 本地卷 / 宿主机本地目录）后重启。
-```
-
-随时可自查（**升级前必做**，见 §4.2/§4.3 的写法与判读口径）：
+检查：
 
 ```bash
-docker exec flash-agent-console-1 sh -c \
-  'python -m console.db.fsguard --database-url "$FA_DATABASE_URL"'
-# 期望：[fsguard] 校验 URL=sqlite:////data/flash_agent_console.db
-#       [fsguard] OK 热库路径=/data/flash_agent_console.db 文件系统=ext2/ext3/ext4 (f_type=0x0000ef53)
+docker-compose -f deploy/docker-compose.yml ps       # postgres 应为 healthy，console 依赖它
+docker exec flash-agent-postgres-1 pg_isready -U flashagent -d flashagent
+docker volume inspect flash-agent_postgres-data
 ```
 
-> **PG 部署的等价自查**：v1.1 发布基线是 PostgreSQL，fsguard 只认 SQLite（手动对 PG DSN
-> 跑上面这条会 `exit 1`，这是工具的方言契约，不是故障）。PG 侧的自查看 `GET /ready` 的
-> `database` 块与启动日志的 `storage_profile=postgresql / schema_version=…`；预检不过时
-> 容器会启动失败并在日志给出 `verify_startup` 的失败项（连通性/版本/`vector` 扩展/TLS/head）。
+### 4.1 历史包袱：2026-11-21 网络盘事故与 fsguard（v1.0 SQLite 时代，v1.1 已退役 SQLite）
 
-> 允许放网络盘的东西：**备份产物**。在线备份 API 导出的 `.db` 是普通文件快照，放 NFS/对象存储没问题
-> （见 08 章 §1）。不允许的是 **热库本身**以及它的 `-wal`/`-shm`。
+2026-11-21 在测试服务器部署 `6edca1ce` 时，Console 的 `/data` 实际落在 **NFS** 上：同一次写入在 NFS 上约 2.8s、本地盘约 0.3s，写事务在进程内写闸排队并击穿 6s 预算，日志出现 `write gate timeout`；随后 control plane tick 失败，`/ready` 不健康，L1~L4 全部超时。回滚到旧版 `0.1.0` 后同一 NFS 上跑 17h 零错误 —— 旧版没有写闸、写路径也更轻。
 
-### 4.2 升级前存储自查：怎么执行、怎么判读（MAJOR-01 修正）
+当时的结论与防护（**均为 SQLite 时代产物，v1.1 已全部退役**）：
 
-**变量必须在容器内展开。** `FA_DATABASE_URL` 只存在于容器环境里；写成
-`docker exec … --database-url "$FA_DATABASE_URL"` 时，**宿主机 shell** 先展开它 —— 宿主机没有这个
-变量，于是传入空串，守卫探测不到任何路径。旧版对空串只打印 `SKIP` 且 `exit 0`，所以"自查"看起来
-是过了，实际上什么都没检查（复审 MAJOR-01）。三种写法对照：
+- SQLite WAL 依赖本地文件锁，网络盘的延迟与锁语义不满足假设；
+- 落地手段是 `fsguard`（`statfs(2)` 的 `f_type` 拒绝 NFS/SMB/FUSE/Ceph/Lustre…）加进程内写闸；
+- v1.1 起 SQLite 退役：fsguard 仅对 SQLite 有意义，**不是 PG 部署步骤**（对 PG DSN 跑它只会 `exit 1`，那是工具的方言契约）；写闸代码与相关环境变量已删除。
 
-```bash
-# ✅ 正确：交给容器内的 sh 展开（在宿主机执行这条）
-docker exec flash-agent-console-1 sh -c \
-  'python -m console.db.fsguard --database-url "$FA_DATABASE_URL"'
-
-# ✅ 正确：把路径写死成与 compose 一致的值（与 §4 的 /data 一致）
-docker exec flash-agent-console-1 \
-  python -m console.db.fsguard --database-url sqlite:////data/flash_agent_console.db
-
-# ❌ 错误：宿主机先展开 → 传空串（旧文档的写法，不要再用）
-docker exec flash-agent-console-1 python -m console.db.fsguard --database-url "$FA_DATABASE_URL"
-```
-
-**输出判读（SKIP ≠ 通过）：**
-
-| 输出 | 退出码 | 含义 | 处置 |
-|---|---|---|---|
-| `[fsguard] 校验 URL=sqlite:////data/…` + `[fsguard] OK 热库路径=… 文件系统=<本地盘> (f_type=…)` | 0 | **通过**：URL 取到了，探测目录是本地盘 | 继续升级 |
-| `[fsguard] SKIP … (in-memory-sqlite)（内存库豁免…）` | 0 | **未通过**：URL 指向内存库（`sqlite://` / `:memory:` / `mode=memory`），生产环境必须是文件库 | 修正 `FA_DATABASE_URL` 后重跑 |
-| `[fsguard] ERROR …`（"URL 为空" / "网络文件系统 NFS" / "不是合法的数据库 URL" …） | 1 | **未通过**：URL 为空/非法，或热库确实落在网络盘 | 按 §4 把热库挪到本地盘 / 修正 URL 后重跑 |
-
-**判断"自查真的执行了"的三条硬指标**（缺一即视为没执行，不要看退出码就放心）：
-
-1. 输出里有 `校验 URL=`，且**不是** `校验 URL=<空>` —— 证明变量在容器内被取到了；
-2. 输出里有 `OK` / `SKIP` / `ERROR` 三者之一 —— 证明守卫真的跑完了；
-3. `热库路径=` 与预期一致（compose 的 `/data` + 库文件名），`文件系统=` 是本地盘。
-
-> 空 URL 现在是 `ERROR` + `exit 1`（旧版的"空串静默 SKIP + exit 0"已修掉），照抄旧命令会当场失败；
-> 但仍请用上面的正确写法，免得把"因为失败才发现"当成日常。
-
-### 4.3 `FA_DATABASE_URL` 的写法：守卫按真实语义解析（MAJOR-02 修正）
-
-守卫不是按字符串前缀猜路径，而是按 SQLAlchemy/pysqlite 的**真实语义**解析出库文件后，
-再探测它所在目录：
-
-| 写法 | 实际探测的目录 |
-|---|---|
-| `sqlite:////data/flash_agent_console.db` | `/data`（**推荐**：绝对路径） |
-| `sqlite:///./var/flash_agent_console.db` | 当前工作目录下的 `var/`（容器内即 `/app/var`） |
-| `sqlite:///file:/data/flash_agent_console.db?uri=true` | `/data`（SQLite `file:` URI 形式） |
-| `sqlite:///file:///data/x.db?uri=true` | `/data`（空 authority） |
-| `sqlite:///file://localhost/data/x.db?uri=true` | `/data`（localhost authority） |
-| `sqlite:///file:rel/x.db?uri=true` | `$CWD/rel`（相对 URI） |
-| `sqlite+pysqlite:////data/x.db` | `/data`（显式驱动） |
-
-内存库属于**显式豁免**（没有磁盘文件可探测）：`sqlite://`、`sqlite:///:memory:`、
-`sqlite:///file::memory:?cache=shared&uri=true`。生产环境**不要**用内存库。
-
-其余情况一律 **fail-closed 拒绝启动**：空 URL、URL 语法非法、非 SQLite 方言、
-`file:` URI 的 authority 不是空/localhost、`file:` URI 解析不出路径。
-旧实现只认 `sqlite:///` 前缀，`sqlite:///file:/…?uri=true` 会被判成"内存/非 sqlite"而放行，
-探测的却是容器当前工作目录（本地 overlay）——真实库在网络盘上也照放（复审 MAJOR-02）。
+对 PG 保留的只有那条硬约束本身，理由换成了 PG 的本地 `fsync`/文件锁/WAL 语义：**`postgres-data` 必须本地盘**（见上文要点 3）。存量 SQLite 库的导入见 §5.4 与 `11_sqlite_to_pg_migration.md`。
 
 ---
 
 ## 5. Alembic 迁移
 
-迁移链（HEAD 共 6 个版本，跑完 **29 张表**）：
+迁移链（HEAD = `0014_backup_metadata`，共 14 个 revision；跑完 29 张业务表，`alembic_version` 另计）：
 
 | revision | 内容 |
 |---|---|
-| `0001_initial` | DDL 基线（25 张 `fa_` 表） |
-| `0002_user_sessions` | 会话表 `fa_user_sessions` |
+| `0001_initial` | 基线（25 张 `fa_` 表；v1.1 起只产出 PostgreSQL DDL） |
+| `0002_user_sessions` | 会话表 `fa_user_sessions`（SEC-001） |
 | `0003_control_plane` | 控制面：配置应用状态 + 控制消息去重表 |
-| `0004_m3_resources` | 灰度发布表 + 审计追加保护 + 指标索引 |
+| `0004_m3_resources` | 灰度发布记录表 + 审计追加保护 + 指标索引 |
 | `0005_artifact_status` | Artifact 草稿/发布状态 |
 | `0006_channel_runtime_scope` | Channel 的 Runtime 归属 |
-| `0007_confirmations` | SEC-007 高风险操作二次确认凭据 |
+| `0007_confirmations` | 高风险操作二次确认凭据（SEC-007） |
+| `0008_runtime_tags` | Runtime 标签（CM-006） |
+| `0009_runtime_tag_lower_index` | Runtime 标签大小写不敏感筛选的表达式索引 |
+| `0010_config_apply_retry` | 配置应用重试计数 + 组件健康持久化 |
+| `0011_canary_batches` | 灰度批次流水、批量粒度与幂等键（CFG-008） |
+| `0012_skill_model` | Skill 资源独立化：六表数据面 |
+| `0013_config_skill_ack` | 配置发布 privileged 技能确认（ack）列 |
+| `0014_backup_metadata` | 备份元数据列 |
+
+> 版本事实源是 PG 里的 `alembic_version` 表（PG 没有 `user_version`），`/ready` 的
+> `database.alembic_head` 直接反映它。
 
 ### 5.1 正常路径
 
-容器入口已自动执行，无需手工操作。
+容器入口已自动执行（`alembic upgrade head` + 引导角色/管理员），无需手工操作。迁移是幂等的：
+已在 head 时重跑不会做任何事。
+
+迁移工具只有两个官方入口，二者等价：
+
+- 容器入口：`deploy/entrypoint-console.sh` → `python scripts/migrate_and_bootstrap.py`
+- 手工：`python scripts/migrate_and_bootstrap.py --database-url "$FA_DATABASE_URL"`
+
+**单迁移者**：同一个库同一时刻只允许一个迁移进程（脚本没有 advisory lock 包住 `upgrade head`）。
+靠入口「先迁移、成功后 `exec uvicorn`」与 Console 单实例部署保证；滚动升级时不要同时拉起多个副本。
 
 ### 5.2 手工执行（排障 / 单独跑迁移容器）
 
@@ -400,14 +343,40 @@ docker exec -it flash-agent-console-1 sh -c \
 # 警告：未提供管理员口令，仅执行迁移与角色初始化（stderr）
 ```
 
-> 迁移脚本**自身**先做一次存储检测（不依赖 entrypoint 是否被执行）：热库在网络盘/URL 为空时
-> 打印 `[fsguard] ERROR …` 并以 **exit 2** 退出，**不会先迁移写盘**。变量同样要在容器内展开
-> （`sh -c`），原因见 §4.2 —— 宿主机先展开会得到空串。
+**变量必须在容器内展开**（v1.0 SQLite 时代就踩过的坑，PG 下完全一样）：`FA_DATABASE_URL` 只存在于
+容器环境里。写成 `docker exec … --database-url "$FA_DATABASE_URL"` 而**没有** `sh -c` 时，是**宿主机**
+shell 先展开 —— 宿主机通常没有这个变量，于是传入空串：
+
+```bash
+# ✅ 正确：交给容器内的 sh 展开
+docker exec -it flash-agent-console-1 sh -c \
+  'python scripts/migrate_and_bootstrap.py --database-url "$FA_DATABASE_URL"'
+
+# ❌ 错误：宿主机先展开 → 空串 → migrate_and_bootstrap 以 exit 2 拒绝
+docker exec -it flash-agent-console-1 \
+  python scripts/migrate_and_bootstrap.py --database-url "$FA_DATABASE_URL"
+```
+
+空串/非法 scheme 现在由 `validate_database_url()` 直接 `exit 2` + 中文文案（`[db-url] ERROR …`），
+不会落到 SQLAlchemy 的解析 traceback；文案同样不回显 URL 内容。
 
 ### 5.3 迁移与就绪的关系
 
-`/ready` 会检查表数量，不足时返回 **503 `status=migrating`**，编排器据此不接流量。
-因此「容器起来了但 `/ready` 一直 503」通常就是迁移没跑完/失败。
+`/ready` 检查表数量（下限判断：`table_count < EXPECTED_TABLES` 即 503），不足时返回
+**503 `status=migrating`**，编排器据此不接流量。因此「容器起来了但 `/ready` 一直 503」通常就是
+迁移没跑完/失败。启动期还有更强的一道闸：`verify_startup` 会比对 `alembic_version` 与脚本链 head，
+不一致即 `PostgresStartupError`（容器直接退出），除非显式设了 `FA_PG_ALLOW_MIGRATIONS_PENDING`。
+
+### 5.4 存量 SQLite 库迁移
+
+v1.0 的 SQLite 库不能直接给 v1.1 用，需离线导入 PostgreSQL：
+
+1. **先冻结源库**：停掉旧 Console，或对源库执行 `PRAGMA wal_checkpoint(TRUNCATE)`。`-wal` 里若有未 checkpoint 的帧，所有模式都 fail-closed 拒绝继续。
+2. 存量 v1.0/v1.0.0-GA 源库先沿冻结链升级到副本（只写副本，原库只读）：`python scripts/migrate_sqlite_to_pg.py --source sqlite:////data/flash_agent_console.db --upgrade-source`（这里的 `sqlite://` 只是**旧库路径**，不是可用的部署配置）。
+3. 再用 `--source <副本> --target "<PG DSN>"` 正式导入（支持 `--dry-run` / `--resume` / `--verify-only`）。
+4. 校验通过后把 `FA_DATABASE_URL` 切到 PG，起 v1.1 Console。
+
+完整步骤、字段映射与回退口径见 [`11_sqlite_to_pg_migration.md`](./11_sqlite_to_pg_migration.md)。
 
 ---
 
@@ -415,44 +384,76 @@ docker exec -it flash-agent-console-1 sh -c \
 
 | 端点 | 用途 | 正常返回 |
 |---|---|---|
-| `GET /health` | 存活探针 | `200 {"status":"ok","version":"0.1.0"}` |
-| `GET /ready` | 就绪探针（PRAGMA、表数量、磁盘） | `200`，见下 |
+| `GET /health` | 存活探针（compose/Dockerfile healthcheck 用它） | `200 {"status":"ok","version":"0.1.0"}` |
+| `GET /ready` | 就绪探针（DB 连通、alembic head/表数、容量告警） | `200`，见下 |
 
-实测 `/ready`（本次验证）：
+`/ready` 的 `database` 块由 `console/db/dialect/postgres.py::health()` 产出，`storage` 块由 `capacity()` 产出。
+下面是**字段形状示意**（字段名与语义取自 `console/api/routes/health.py` 与 `postgres.py`；数值是占位，不是真实抓取）：
 
 ```json
 {
   "status": "ok",
   "version": "0.1.0",
+  "build_revision": "6edca1ce",
   "database": {
-    "journal_mode": "wal",
-    "synchronous": 2,
-    "foreign_keys": 1,
-    "busy_timeout": 250,
-    "user_version": 5,
-    "table_count": 28
+    "journal_mode": null,
+    "synchronous": null,
+    "foreign_keys": null,
+    "busy_timeout": null,
+    "busy_timeout_role": null,
+    "busy_timeout_expected": null,
+    "write_gate_timeout_ms": null,
+    "user_version": null,
+    "table_count": 29,
+    "storage_profile": "postgresql",
+    "server_version": "16.x",
+    "version_text": "PostgreSQL 16.x ...",
+    "synchronous_commit": "on",
+    "statement_timeout": "30s",
+    "in_recovery": false,
+    "database": "flashagent",
+    "database_size": 123456789,
+    "alembic_head": "0014_backup_metadata",
+    "version_source": "alembic_version"
   },
   "storage": {
-    "path": "/data/flash_agent_console.db",
-    "free_bytes": 12916625408,
+    "path": "postgresql:flashagent",
+    "free_bytes": 53687091200,
     "min_free_bytes": 52428800,
     "writable": true,
+    "database_bytes": 123456789,
+    "low_space": false,
+    "guard": "warning-only",
+    "bloat": {
+      "live_tuples": 84213,
+      "dead_tuples": 1042,
+      "reclaimable_bytes_estimate": 81920,
+      "warn_ratio": 0.2
+    },
+    "bloat_warning": false,
+    "dead_tuple_ratio": 0.0122,
+    "top_bloat_tables": [],
     "guard_enabled": true
   }
 }
 ```
 
-`/ready` 返回 503 的三种情况：
+`database` 块里为 `null` 的字段（`journal_mode` / `synchronous` / `foreign_keys` / `busy_timeout*` /
+`write_gate_timeout_ms` / `user_version`）是 v1.0 SQLite 时代留下的**字段形状**，PG 下没有对应语义，
+恒为 `null` —— 判断迁移是否到头看 `alembic_head`，不看 `user_version`。
 
-| `status` | 含义 | 处理 |
-|---|---|---|
-| `migrating` | 表数量少于期望（迁移未完成） | 执行 §5.2 |
-| `storage_full` | 可用空间低于 `FA_MIN_FREE_DISK_BYTES` | 清理空间（见 08 章） |
-| `unavailable` | 数据库不可用（只给出异常类名，不泄露堆栈） | 看容器日志 |
+`/ready` 的 `status` 取值：
 
-> `table_count` 的判断是**下限**判断（`len(tables) < EXPECTED_TABLES` 才 503），
-> 代码常量当前是 27，而完整迁移链产出 28 张表 —— 多的那张不会让就绪失败。
-> 运维上请以「`user_version=5` 且 `table_count=28`」为"迁移到头"的判据。
+| `status` | HTTP | 含义 | 处理 |
+|---|---|---|---|
+| `ok` | 200 | 数据库可达、表数量 ≥ 29 下限 | 正常 |
+| `migrating` | 503 | `table_count < EXPECTED_TABLES`（迁移未完成） | 执行 §5.2 |
+| `storage_full` | 503 | 文件级方言的「磁盘满」判定（`storage.writable=false` 且守卫生效） | **PG 下不可达**：PG 的 `capacity()` 恒 `writable=true`，真实磁盘满由服务端 `53100` → 507 兜底 |
+| `unavailable` | 503 | 数据库不可用（只回异常类名，不泄露堆栈） | 看容器日志 |
+
+> 表数量是**下限**判断（`table_count < EXPECTED_TABLES` 才 503），常量 `EXPECTED_TABLES = 29`
+> （不含 `alembic_version`）。存量库在升级过渡期只迁到旧 revision 也不会被误判成 503，但
+> 启动预检仍会因 head 不匹配拒绝启动（除非 `FA_PG_ALLOW_MIGRATIONS_PENDING=1`）。
 
 ---
 
@@ -503,6 +504,7 @@ server {
    跨域部署会同时踩 CSRF 双提交 Cookie 的 `SameSite` 与 Origin 校验，不建议。
 2. `FA_ALLOWED_ORIGINS` 必须写成浏览器的真实 Origin（`https://fa.example.com`），不要带尾斜杠。
 3. 若反向代理改了路径前缀（如 `/console/api`），前端 `VITE_API_BASE_URL` 与后端路由都会对不上，禁止。
+4. **数据库链路是另一条 TLS**：`FA_DATABASE_URL` 指向非 localhost 的 PG 时必须带 `sslmode=require|verify-ca|verify-full`，否则启动预检 fail-closed（`FA_ALLOW_INSECURE_PG=1` 只是测试逃生阀）。反向代理的证书与它无关。
 
 ---
 
@@ -516,7 +518,7 @@ server {
 # 1) 生成一次性强口令（不要写进仓库/工单）
 ADMIN_PW="$(openssl rand -base64 24)"
 
-# 2) 首次启动时通过环境注入（compose 已支持）
+# 2) 首次启动时通过环境注入（compose 已支持；同时需要 FA_PG_PASSWORD 与 FA_MASTER_KEY，否则 compose 直接报错退出）
 FA_BOOTSTRAP_ADMIN_USERNAME=admin FA_BOOTSTRAP_ADMIN_PASSWORD="$ADMIN_PW" \
   docker-compose -f deploy/docker-compose.yml up -d console
 
@@ -540,12 +542,13 @@ docker-compose -f deploy/docker-compose.yml up -d --force-recreate console
 ## 9. 部署验收（Console 单机）
 
 ```bash
-# 1) 容器健康
+# 1) 容器健康（postgres 必须先是 healthy，console 依赖它的 service_healthy 才启动）
 docker-compose -f deploy/docker-compose.yml ps
+docker exec flash-agent-postgres-1 pg_isready -U flashagent -d flashagent
 
 # 2) 存活 + 就绪（宿主机执行；若你在别的容器里执行请见 00 章 §3 说明）
 curl -s http://127.0.0.1:18000/health
-curl -s http://127.0.0.1:18000/ready
+curl -s http://127.0.0.1:18000/ready   # database.alembic_head 应为 0014_backup_metadata
 
 # 3) 登录拿 CSRF
 curl -s -c /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/auth/login \
@@ -562,13 +565,14 @@ curl -s -b /tmp/fa.cookies http://127.0.0.1:18000/api/v1/auth/me
 
 ## 代码依据
 
-- 全部环境变量默认值与校验：`console/config.py`
-- 入口脚本：`deploy/entrypoint-console.sh`
-- 迁移：`console/migrations/versions/0001..0005`、`scripts/migrate_and_bootstrap.py`
+- 全部环境变量默认值与方言校验：`console/config.py`
+- 入口脚本（方言校验 → 迁移 → uvicorn）：`deploy/entrypoint-console.sh`
+- 启动预检（连通性/版本/扩展/TLS/head/只读副本/synchronous_commit）与 `/ready` 的 `database` 块：`console/db/dialect/postgres.py`、`console/main.py`（lifespan）
+- 迁移：`console/migrations/versions/0001_initial … 0014_backup_metadata`、`scripts/migrate_and_bootstrap.py`
+- 存量库导入：`scripts/migrate_sqlite_to_pg.py`（指南：`11_sqlite_to_pg_migration.md`）
 - 角色初始化：`console/db/bootstrap.py`、`shared/protocols/roles.py`
 - 主密钥加载与轮换约束：`console/security/secretbox.py`
 - 会话/CSRF/Origin 校验：`console/api/middleware.py`、`console/api/routes/auth.py`
 - 健康/就绪探针：`console/api/routes/health.py`
-- 磁盘阈值：`console/config.py`（`min_free_disk_bytes`）、`console/db/storage.py`（`FA_MIN_FREE_DISK_MB`）
-- 存储类型守卫（NFS/SMB/FUSE 拒绝启动）：`console/db/fsguard.py`、`console/main.py`（lifespan）、`deploy/entrypoint-console.sh`
-- 写闸预算：`console/db/base.py`（`FA_WRITE_GATE_TIMEOUT_MS`，默认 6000ms）
+- 备份/恢复（`pg_dump --format=custom`）：`console/db/backup.py`；镜像内的 `pg_dump`/`pg_restore` 见 `deploy/Dockerfile.console`
+- 磁盘阈值：`console/config.py`（`min_free_disk_bytes`）、`console/db/storage.py`（`FA_MIN_FREE_DISK_MB`）；PG 下仅作告警线（`console/db/dialect/postgres.py::capacity`）

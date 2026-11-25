@@ -492,10 +492,22 @@ docker run -d ... -e FA_PROVIDER_API_KEY="$FA_PROVIDER_API_KEY" flash-agent-runt
 
 两份文件分工明确：**compose 变量**（`deploy/.env`）控制容器编排；**应用变量**（`.env`）控制进程行为。
 生产建议把所有真实取值放在外部 `--env-file` 里，仓库只留空模板。
+PG 口令同样只经外部 env/secret 注入：文档、工单、证据里只允许 `<password>` / `***` 占位符，
+`secret/pg.env` 之类的真实凭据**不得**抄进任何文档。
 
 ### 7.1 `deploy/.env`（compose 层）
 
 ```bash
+# ---- PostgreSQL（v1.1 唯一数据库；compose 用 ${FA_PG_PASSWORD:?} 强制注入）----
+# 口令要求：≥16 位随机串，生成方式 openssl rand -hex 24
+FA_PG_USER=flashagent
+FA_PG_DB=flashagent
+FA_PG_PASSWORD=                       # 只放外部 env/secret；不要提交真实口令
+# 数据库镜像（默认 pgvector/pgvector:pg16；版本须与 Console 预检/客户端大版本一致）
+# FA_PG_IMAGE=pgvector/pgvector:pg16
+# 开发拓扑走 compose 内网明文时置 1（启动期打印 WARNING）；生产禁止，且 DSN 必带 sslmode=require
+# FA_ALLOW_INSECURE_PG=1
+
 # ---- 必填（缺失时 compose 直接报错）----
 FA_RUNTIME_INTERNAL_TOKEN=            # openssl rand -hex 32
 FA_NODE_ACTION_TOKEN=                 # openssl rand -hex 32
@@ -532,7 +544,10 @@ SSL_CERT_FILE=
 # ===== Console =====
 FA_ENV=development                     # production 会触发安全强校验
 FA_LOG_LEVEL=INFO
-FA_DATABASE_URL=sqlite:////data/flash_agent_console.db
+FA_DATABASE_URL=postgresql+psycopg://<user>:<password>@<host>:5432/<db>?sslmode=require
+# 无默认值：缺失 / 非 postgresql 方言 → deploy/entrypoint-console.sh exit 2（fail-closed）
+# compose 里由 FA_PG_* 拼出；外部 PG 用 override 覆盖 console.environment.FA_DATABASE_URL
+# 非 localhost 缺 sslmode=require（或 verify-ca/verify-full）会被启动预检拒绝
 FA_BACKUP_DIR=/data/backups
 FA_SESSION_SECRET=                     # ≥32 字符，生产随机
 FA_SESSION_TTL_SECONDS=28800
@@ -568,9 +583,10 @@ FA_CONTROL_MAX_ATTEMPTS=2
 FA_METRICS_BUCKET_SECONDS=60
 FA_METRICS_RETENTION_DAYS=30
 
-# 磁盘保护
-FA_MIN_FREE_DISK_BYTES=52428800        # 50 MiB：/ready + 备份闸门
-FA_MIN_FREE_DISK_MB=64                 # 64 MiB：写请求预检
+# 磁盘保护（PG 模式不做写前空间阻断：这两项只是告警/就绪阈值；
+# 真正写不下由 DB 返回 53100/53200 → 507 STORAGE_FULL）
+FA_MIN_FREE_DISK_BYTES=52428800        # 50 MiB：/ready 的 storage.low_space + 备份闸门
+FA_MIN_FREE_DISK_MB=50                 # 50 MiB：PG 下仅告警线（v1.0 为写前预检）
 FA_STORAGE_GUARD_ENABLED=true
 
 # 开发期模型默认（真实配置走控制面）
@@ -633,5 +649,7 @@ SSL_CERT_FILE=                         # 可选：/etc/docker/tls/ca.pem（容�
 - MCP 限制与发现：`console/api/schemas.py`、`console/api/routes/resources.py`
 - Channel 白名单：`console/services/resource_service.py`（`_CHANNEL_SETTINGS`）
 - 密钥服务：`console/services/secret_service.py`、`console/security/secretbox.py`
+- PG 连接与预检（DSN 方言、TLS、错误码）：`console/db/dialect/postgres.py`、`console/config.py`
+- DSN 脱敏（日志/审计）：`shared/protocols/urls.py`（`redact_url`）
 - Runtime 取密钥路径：`runtime/service.py`（`provider_conf.get("api_key")`）、`runtime/test_executor.py`
 - 就绪检查中的企微能力项：`console/services/readiness_service.py`

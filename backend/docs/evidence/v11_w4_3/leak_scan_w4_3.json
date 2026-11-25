@@ -1,0 +1,10 @@
+{
+  "secret_keys_checked": [
+    "PG_OWNER_PASSWORD",
+    "PG_APP_PASSWORD",
+    "PG_BACKUP_PASSWORD"
+  ],
+  "files_scanned": 35,
+  "hits": [],
+  "ok": true
+}
