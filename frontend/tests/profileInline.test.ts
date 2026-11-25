@@ -30,6 +30,9 @@ import { deviceHandlers } from '@/mocks/handlers/device'
 import {
   artifacts, configTemplates, configVersions, DEMO_PASSWORD, initDb, profiles, runtimes,
 } from '@/mocks/db'
+import {
+  initSkillDb, skillBindings, skillVersions, configSkillSnapshots, configPrivilegedAcks,
+} from '@/mocks/skillDb'
 import { defaultRuntimeConfig } from '@/utils/configSchema'
 import {
   assembleDocuments, buildSystemPrompt, documentHeader, effectiveProfileFromLayers,
@@ -164,8 +167,17 @@ describe('配置发布 Profile 内联（真实 MSW handlers）', () => {
     runtimes: Array<{ id: string; desired_version_id: string | null; applied_version_id: string | null; last_good_version_id: string | null; effective_config_sha256: string | null }>
   }
 
+  // W2-6（D3）：模拟回填完成后的状态 —— legacy kind='SKILL' 制品行从 db 移除，
+  // 技能改由 skillDb 绑定解析（initSkillDb 已种子 skb-fin-invoice → prof-finance）。
+  let legacyFinanceSkill: (typeof artifacts)[number] | null = null
+  let bindingsSnapshot: typeof skillBindings = []
+
   beforeAll(async () => {
     await initDb()
+    await initSkillDb()
+    const legacyIdx = artifacts.findIndex((a) => a.profile_id === 'prof-finance' && a.kind === 'SKILL')
+    if (legacyIdx >= 0) legacyFinanceSkill = artifacts.splice(legacyIdx, 1)[0]
+    bindingsSnapshot = JSON.parse(JSON.stringify(skillBindings))
     server.listen({ onUnhandledRequest: 'error' })
     setActivePinia(createPinia())
     await login('admin')
@@ -188,6 +200,9 @@ describe('配置发布 Profile 内联（真实 MSW handlers）', () => {
     configTemplates.splice(0, configTemplates.length, ...JSON.parse(JSON.stringify(snapshot.templates)))
     artifacts.splice(0, artifacts.length, ...JSON.parse(JSON.stringify(snapshot.artifacts)))
     profiles.splice(0, profiles.length, ...JSON.parse(JSON.stringify(snapshot.profiles)))
+    skillBindings.splice(0, skillBindings.length, ...JSON.parse(JSON.stringify(bindingsSnapshot)))
+    configSkillSnapshots.splice(0, configSkillSnapshots.length)
+    configPrivilegedAcks.clear()
     for (const s of snapshot.runtimes) {
       const r = runtimes.find((x) => x.id === s.id)
       if (r) Object.assign(r, s)
@@ -222,13 +237,14 @@ describe('配置发布 Profile 内联（真实 MSW handlers）', () => {
     expect(profile!.profile_id).toBe('prof-finance')
     expect(profile!.profile_slug).toBe('finance-assistant')
     expect(profile!.profile_name).toBe('财务助手')
-    // 已发布制品：SOUL v1（draft v2 不入选）/ AGENTS v1 / SKILL v1
+    // 已发布制品：SOUL v1（draft v2 不入选）/ AGENTS v1；SKILL 来自绑定解析（W2-6 D3：invoice-lookup v1 已发布版）
+    const invBody = skillVersions.find((x) => x.id === 'skv-invoice-1')!.files.find((f) => f.rel_path === 'SKILL.md')!.body
     expect(profile!.manifest).toEqual([
       { kind: 'SOUL', path: 'SOUL.md', version: 1, sha256: realSha(artifacts.find((a) => a.id === 'art-fin-soul-1')!.body ?? '') },
       { kind: 'AGENTS', path: 'AGENTS.md', version: 1, sha256: realSha(artifacts.find((a) => a.id === 'art-fin-agents-1')!.body ?? '') },
-      { kind: 'SKILL', path: 'skills/invoice-lookup/SKILL.md', version: 1, sha256: realSha(artifacts.find((a) => a.id === 'art-fin-skill-1')!.body ?? '') },
+      { kind: 'SKILL', path: 'skills/invoice-lookup/SKILL.md', version: 1, sha256: realSha(invBody) },
     ])
-    // documents 正文逐字 = 制品原文；prompt_chars = 文档段字符数（不含自述行）
+    // documents 正文逐字 = 制品原文 / 技能版本文件正文；prompt_chars = 文档段字符数（不含自述行）
     const documentsText = assembleDocuments({ documents: profile!.documents })
     expect(profile!.prompt_chars).toBe(documentsText.length)
     expect(profile!.prompt_limit).toBe(PROFILE_PROMPT_MAX_CHARS)
@@ -236,7 +252,7 @@ describe('配置发布 Profile 内联（真实 MSW handlers）', () => {
     expect(profile!.documents!.map((d) => d.body)).toEqual([
       artifacts.find((a) => a.id === 'art-fin-soul-1')!.body,
       artifacts.find((a) => a.id === 'art-fin-agents-1')!.body,
-      artifacts.find((a) => a.id === 'art-fin-skill-1')!.body,
+      invBody,
     ])
     // 内联写回版本快照：sha256/etag 同步刷新
     expect(res.version.body_sha256).not.toBe(beforeSha)
@@ -273,7 +289,7 @@ describe('配置发布 Profile 内联（真实 MSW handlers）', () => {
     const v = await mkVersion({ profile_id: 'prof-draft-only' }, 'profile-内联-仅草稿')
     const validation = await configApi.versions.validate(v.id)
     expect(validation.valid).toBe(false)
-    expect(validation.errors[0]).toBe('profile: Profile「仅草稿」没有任何已发布的 SOUL/AGENTS/Skills，发布后不会生效于对话；请先在 Profile 编辑器发布制品')
+    expect(validation.errors[0]).toBe('profile: Profile「仅草稿」没有任何已发布的 SOUL/AGENTS/Skills，发布后不会生效于对话；请先在 Profile 编辑器发布制品或挂载已发布技能')
   })
 
   it('手写 documents/manifest：拒绝（PROFILE_INLINE_MANUAL 文案），内联只能由发布期生成', async () => {
@@ -299,6 +315,36 @@ describe('配置发布 Profile 内联（真实 MSW handlers）', () => {
       expect(err.code).toBe('PROFILE_ARTIFACT_SHA_MISMATCH')
       expect(err.message).toContain('sha256 与内容不符，拒绝内联')
     }
+  })
+
+  // --- W2-6（SKILL-006）：D3 legacy 拒绝 / privileged ack 门禁 / 快照冻结 ---------
+
+  it('D3：legacy kind=SKILL 残留 → validate 报 SKILL_LEGACY_BACKFILL_REQUIRED，publish 409（不做双读）', async () => {
+    expect(legacyFinanceSkill).toBeTruthy()
+    artifacts.push(JSON.parse(JSON.stringify(legacyFinanceSkill)))
+    const v = await mkVersion({ profile_id: 'prof-finance' }, 'profile-内联-legacy残留')
+    const validation = await configApi.versions.validate(v.id)
+    expect(validation.valid).toBe(false)
+    expect(validation.errors[0]).toContain('legacy')
+    expect(validation.issues?.[0]?.code).toBe('SKILL_LEGACY_BACKFILL_REQUIRED')
+    // validate 失败 → 版本非 validated，publish 被状态机门禁拦截（D3 在 validate 期 fail-closed）
+    await expect(configApi.versions.publish(v.id)).rejects.toMatchObject({ status: 409, code: 'VERSION_NOT_VALIDATED' })
+  })
+
+  it('W2-6：privileged 技能（含脚本 ticket-triage）→ 首发 409 SKILL_PRIVILEGED_ACK_REQUIRED，ack 重发成功并冻结快照', async () => {
+    skillBindings.push({ id: 'skb-test-triage', profile_id: 'prof-finance', skill_id: 'skill-triage', version_policy: 'pinned', pinned_version_id: 'skv-triage-1', priority: 20, enabled: true })
+    const v = await mkVersion({ profile_id: 'prof-finance' }, 'profile-内联-privileged')
+    expect((await configApi.versions.validate(v.id)).valid).toBe(true)
+    // 未带 ack 首发：在任何写之前拒绝（版本仍为 validated，可安全重发）
+    await expect(configApi.versions.publish(v.id)).rejects.toMatchObject({ status: 409, code: 'SKILL_PRIVILEGED_ACK_REQUIRED' })
+    const res = await configApi.versions.publish(v.id, { acknowledge_privileged_skills: true })
+    const profile = res.version.body.profile!
+    // 脚本文件进 skill_files（只参与落盘，不进 system_prompt）
+    expect(profile.skill_files?.map((f) => f.path)).toContain('skills/ticket-triage/scripts/triage.py')
+    // 快照冻结 + ack 三列（Console 内部记录，不进 wire —— ADR-002）
+    expect(configSkillSnapshots.some((s) => s.config_version_id === v.id && s.skill_id === 'skill-triage')).toBe(true)
+    expect(configPrivilegedAcks.has(v.id)).toBe(true)
+    expect(JSON.stringify(res.version)).not.toContain('privileged_ack')
   })
 
   it('生效配置：runtime 覆盖层发布后 body.profile 整段下发（manifest 与版本快照一致）', async () => {

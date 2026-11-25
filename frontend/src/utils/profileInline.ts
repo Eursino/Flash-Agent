@@ -356,6 +356,7 @@ export function isSkillScriptPath(path: string): boolean {
 export function validateSkillFilePathMirror(path: string): string {
   if (!path) throw new Error('技能文件路径不能为空')
   if (path.length > 200) throw new Error('技能文件路径过长')
+  // eslint-disable-next-line no-control-regex -- 逐字镜像后端控制字符校验
   if (path.includes('\\') || /[\x00-\x1f]/.test(path) || /^[A-Za-z]:/.test(path)) {
     throw new Error('技能文件路径不允许反斜杠/盘符/控制字符')
   }
@@ -377,6 +378,7 @@ export function validateSkillFileBodyMirror(path: string, body: string): string 
   if (size > MAX_SKILL_FILE_BYTES) {
     throw new Error(`技能文件超过 ${MAX_SKILL_FILE_BYTES} 字节上限（实测 ${size}）`)
   }
+  // eslint-disable-next-line no-control-regex -- 逐字镜像后端二进制内容校验
   if (isSkillScriptPath(path) && /[\x01-\x08\x0b\x0c\x0e-\x1f]/.test(body)) {
     throw new Error('技能脚本必须是文本脚本，不收二进制内容')
   }

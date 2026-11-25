@@ -463,7 +463,7 @@ onMounted(async () => {
                   size="small"
                   style="width: 200px"
                   @focus="loadPinnedOptions(row.skill_id)"
-                  @change="(v: string) => onVersionChange(row, v)"
+                  @change="(v: string) => onVersionChange(row as ProfileSkillMount, v)"
                 >
                   <el-option label="跟随最新已发布版" value="latest" />
                   <el-option
@@ -494,15 +494,15 @@ onMounted(async () => {
                 <el-switch
                   :model-value="row.enabled"
                   :disabled="!canEdit || mountSaving"
-                  @change="(v: string | number | boolean) => onToggleEnabled(row, v === true)"
+                  @change="(v: string | number | boolean) => onToggleEnabled(row as ProfileSkillMount, v === true)"
                 />
               </template>
             </el-table-column>
             <el-table-column label="操作" width="170">
               <template #default="{ row, $index }">
-                <el-button link type="primary" :disabled="!canEdit || mountSaving || $index === 0" @click="moveMount(row, -1)">上移</el-button>
-                <el-button link type="primary" :disabled="!canEdit || mountSaving || $index === sortedMounts.length - 1" @click="moveMount(row, 1)">下移</el-button>
-                <el-button v-if="canEdit" link type="danger" :disabled="mountSaving" @click="unmount(row)">卸载</el-button>
+                <el-button link type="primary" :disabled="!canEdit || mountSaving || $index === 0" @click="moveMount(row as ProfileSkillMount, -1)">上移</el-button>
+                <el-button link type="primary" :disabled="!canEdit || mountSaving || $index === sortedMounts.length - 1" @click="moveMount(row as ProfileSkillMount, 1)">下移</el-button>
+                <el-button v-if="canEdit" link type="danger" :disabled="mountSaving" @click="unmount(row as ProfileSkillMount)">卸载</el-button>
               </template>
             </el-table-column>
           </el-table>
