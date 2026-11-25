@@ -1,0 +1,395 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+rootdir: /opt/data/projects/flash-agent/.worktrees/review-w3-r3
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 24 items
+
+tests/test_pg_matrix.py FFEE.                                            [ 20%]
+tests/test_pg_error_mapping.py ...........E....F.E                       [100%]
+
+==================================== ERRORS ====================================
+_____________ ERROR at setup of test_upsert_concurrency_single_row _____________
+
+fixturedef = <FixtureDef argname='_pg_admin_engine' scope='session' baseid='tests'>
+request = <SubRequest '_pg_admin_engine' for <Function test_upsert_concurrency_single_row>>
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_fixture_setup(fixturedef: FixtureDef, request) -> object | None:
+        if (
+            fixturedef.argname == "event_loop_policy"
+            and fixturedef.func.__module__ != __name__
+        ):
+            warnings.warn(
+                PytestDeprecationWarning(_EVENT_LOOP_POLICY_FIXTURE_DEPRECATION_WARNING),
+            )
+        asyncio_mode = _get_asyncio_mode(request.config)
+        if not _is_asyncio_fixture_function(fixturedef.func):
+            if asyncio_mode == Mode.STRICT:
+                # Ignore async fixtures without explicit asyncio mark in strict mode
+                # This applies to pytest_trio fixtures, for example
+                return (yield)
+            if not _is_coroutine_or_asyncgen(fixturedef.func):
+>               return (yield)
+                        ^^^^^
+
+../../backend/flash-agent-backend/.venv/lib/python3.13/site-packages/pytest_asyncio/plugin.py:936: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    @pytest.fixture(scope="session")
+    def _pg_admin_engine():
+        """建/删 schema 用的管理连接（NullPool，session 结束释放）。"""
+        from sqlalchemy import create_engine
+        from sqlalchemy.pool import NullPool
+    
+        if not PG_ADMIN_URL:
+>           pytest.fail("FA_TEST_DB_DIALECT=postgres 需要 FA_TEST_PG_URL（见 secret/pg.env）")
+E           Failed: FA_TEST_DB_DIALECT=postgres 需要 FA_TEST_PG_URL（见 secret/pg.env）
+
+tests/conftest.py:144: Failed
+________ ERROR at setup of test_migration_roundtrip_in_isolated_schema _________
+
+    @pytest.fixture(scope="session")
+    def _pg_admin_engine():
+        """建/删 schema 用的管理连接（NullPool，session 结束释放）。"""
+        from sqlalchemy import create_engine
+        from sqlalchemy.pool import NullPool
+    
+        if not PG_ADMIN_URL:
+>           pytest.fail("FA_TEST_DB_DIALECT=postgres 需要 FA_TEST_PG_URL（见 secret/pg.env）")
+E           Failed: FA_TEST_DB_DIALECT=postgres 需要 FA_TEST_PG_URL（见 secret/pg.env）
+
+tests/conftest.py:144: Failed
+_______ ERROR at setup of test_real_pg_statement_timeout_is_503_not_500 ________
+
+    @pytest.fixture(scope="session")
+    def _pg_admin_engine():
+        """建/删 schema 用的管理连接（NullPool，session 结束释放）。"""
+        from sqlalchemy import create_engine
+        from sqlalchemy.pool import NullPool
+    
+        if not PG_ADMIN_URL:
+>           pytest.fail("FA_TEST_DB_DIALECT=postgres 需要 FA_TEST_PG_URL（见 secret/pg.env）")
+E           Failed: FA_TEST_DB_DIALECT=postgres 需要 FA_TEST_PG_URL（见 secret/pg.env）
+
+tests/conftest.py:144: Failed
+_ ERROR at setup of test_occupied_objects_sees_non_fa_table_sequence_and_enum __
+
+    @pytest.fixture(scope="session")
+    def _pg_admin_engine():
+        """建/删 schema 用的管理连接（NullPool，session 结束释放）。"""
+        from sqlalchemy import create_engine
+        from sqlalchemy.pool import NullPool
+    
+        if not PG_ADMIN_URL:
+>           pytest.fail("FA_TEST_DB_DIALECT=postgres 需要 FA_TEST_PG_URL（见 secret/pg.env）")
+E           Failed: FA_TEST_DB_DIALECT=postgres 需要 FA_TEST_PG_URL（见 secret/pg.env）
+
+tests/conftest.py:144: Failed
+=================================== FAILURES ===================================
+______________________ test_ready_reports_postgres_fields ______________________
+
+client = <starlette.testclient.TestClient object at 0x7f29cb242f90>
+
+    def test_ready_reports_postgres_fields(client) -> None:
+        """``/ready`` 在 PG 下以 ``alembic_version`` 为版本事实源（设计 §5.3）。"""
+        ready = client.get("/ready")
+        assert ready.status_code == 200, ready.text
+        database = ready.json()["database"]
+        flat = json.dumps(database, ensure_ascii=False)
+>       assert "alembic_version" in flat
+E       assert 'alembic_version' in '{"journal_mode": "wal", "synchronous": 2, "foreign_keys": 1, "busy_timeout": 500, "busy_timeout_role": "backstop", "busy_timeout_expected": 500, "write_gate_timeout_ms": 6000, "user_version": 14, "table_count": 36}'
+
+tests/test_pg_matrix.py:45: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+_________________ test_jsonb_columns_roundtrip_and_shape_check _________________
+
+self = <sqlalchemy.engine.base.Connection object at 0x7f29cae2aa90>
+dialect = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x7f29cb2ed5b0>
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x7f29cb172690>
+statement = 'SELECT jsonb_typeof(permissions_json) FROM fa_roles WHERE id = %s'
+parameters = [('a3e09680-85a3-467c-814d-ba608d6eca1d',)]
+
+    def _exec_single_context(
+        self,
+        dialect: Dialect,
+        context: ExecutionContext,
+        statement: Union[str, Compiled],
+        parameters: Optional[_AnyMultiExecuteParams],
+    ) -> CursorResult[Unpack[TupleAny]]:
+        """continue the _execute_context() method for a single DBAPI
+        cursor.execute() or cursor.executemany() call.
+    
+        """
+        if dialect.bind_typing is BindTyping.SETINPUTSIZES:
+            generic_setinputsizes = context._prepare_set_input_sizes()
+    
+            if generic_setinputsizes:
+                try:
+                    dialect.do_set_input_sizes(
+                        context.cursor, generic_setinputsizes, context
+                    )
+                except BaseException as e:
+                    self._handle_dbapi_exception(
+                        e, str(statement), parameters, None, context
+                    )
+    
+        cursor, str_statement, parameters = (
+            context.cursor,
+            context.statement,
+            context.parameters,
+        )
+    
+        effective_parameters: Optional[_AnyExecuteParams]
+    
+        if not context.executemany:
+            effective_parameters = parameters[0]
+        else:
+            effective_parameters = parameters
+    
+        evt_handled: bool = False
+        try:
+            if self._has_events or self.engine._has_events:
+                for fn in self.dispatch.before_cursor_execute:
+                    str_statement, effective_parameters = fn(
+                        self,
+                        cursor,
+                        str_statement,
+                        effective_parameters,
+                        context,
+                        context.executemany,
+                    )
+    
+            if self._echo:
+                self._log_info(str_statement)
+    
+                stats = context._get_cache_stats()
+    
+                self._log_parameters(
+                    effective_parameters, stats, ismulti=context.executemany
+                )
+    
+            if context.execute_style is ExecuteStyle.EXECUTEMANY:
+                effective_parameters = cast(
+                    "_CoreMultiExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_executemany:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_executemany(
+                        cursor,
+                        str_statement,
+                        effective_parameters,
+                        context,
+                    )
+            elif not effective_parameters and context.no_parameters:
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute_no_params:
+                        if fn(cursor, str_statement, context):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_execute_no_params(
+                        cursor, str_statement, context
+                    )
+            else:
+                effective_parameters = cast(
+                    "_CoreSingleExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+>                   self.dialect.do_execute(
+                        cursor, str_statement, effective_parameters, context
+                    )
+
+../../backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py:1977: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x7f29cb2ed5b0>
+cursor = <sqlite3.Cursor object at 0x7f29caff5f40>
+statement = 'SELECT jsonb_typeof(permissions_json) FROM fa_roles WHERE id = %s'
+parameters = ('a3e09680-85a3-467c-814d-ba608d6eca1d',)
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x7f29cb172690>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlite3.OperationalError: near "%": syntax error
+
+../../backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/default.py:1192: OperationalError
+
+The above exception was the direct cause of the following exception:
+
+migrated_db = 'sqlite:////opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-831/test_jsonb_columns_roundtrip_a0/console.db'
+
+    def test_jsonb_columns_roundtrip_and_shape_check(migrated_db: str) -> None:
+        """JSON 文本 → jsonb 写入/读出等价，且 ``jsonb_typeof`` CHECK 拒绝非法形状。"""
+        engine = create_db_engine(migrated_db)
+        factory = create_session_factory(engine)
+        try:
+            with factory() as db:
+                bootstrap(db, admin_username="admin", admin_password=ADMIN_PASSWORD)
+                db.commit()
+    
+            with factory() as db:
+                role = Role(
+                    id=str(uuid.uuid4()),
+                    code="pg_json_probe",
+                    name="JSON 探针",
+                    permissions_json='["users:read", "audit:read"]',
+                    created_at="2026-01-01T00:00:00Z",
+                )
+                db.add(role)
+                db.commit()
+                role_id = role.id
+    
+            # 渲染成真正的 jsonb（不是 text），且能按 JSON 路径查询
+            with engine.connect() as conn:
+>               kind = conn.exec_driver_sql(
+                    "SELECT jsonb_typeof(permissions_json) FROM fa_roles WHERE id = %s", (role_id,)
+                ).scalar()
+
+tests/test_pg_matrix.py:74: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../../backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py:1801: in exec_driver_sql
+    ret = self._execute_context(
+../../backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py:1868: in _execute_context
+    return self._exec_single_context(
+../../backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py:1996: in _exec_single_context
+    self._handle_dbapi_exception(
+../../backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py:2351: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+../../backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py:1977: in _exec_single_context
+    self.dialect.do_execute(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x7f29cb2ed5b0>
+cursor = <sqlite3.Cursor object at 0x7f29caff5f40>
+statement = 'SELECT jsonb_typeof(permissions_json) FROM fa_roles WHERE id = %s'
+parameters = ('a3e09680-85a3-467c-814d-ba608d6eca1d',)
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x7f29cb172690>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) near "%": syntax error
+E       [SQL: SELECT jsonb_typeof(permissions_json) FROM fa_roles WHERE id = %s]
+E       [parameters: ('a3e09680-85a3-467c-814d-ba608d6eca1d',)]
+E       (Background on this error at: https://sqlalche.me/e/21/e3q8)
+
+../../backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/default.py:1192: OperationalError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+________________ test_startup_refuses_when_alembic_head_unknown ________________
+
+migrated_db = 'sqlite:////opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-831/test_startup_refuses_when_alem0/console.db'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f29caf21250>
+
+    @pytest.mark.pg_only
+    def test_startup_refuses_when_alembic_head_unknown(migrated_db: str, monkeypatch) -> None:  # noqa: ANN001
+        """m-3：预检拿不到 head 判据 → 拒绝启动（不是跳过 head 比对）。"""
+        from console.db.dialect import postgres as pg_profile
+    
+>       engine = pg_profile.POSTGRES_PROFILE.create_engine(migrated_db)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_pg_error_mapping.py:350: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <console.db.dialect.postgres.PostgresProfile object at 0x7f29ccf4a900>
+database_url = 'sqlite:////opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-831/test_startup_refuses_when_alem0/console.db'
+kwargs = {}
+
+    def create_engine(self, database_url: str, **kwargs: object) -> Engine:
+        """建 PG 引擎：强制 psycopg 驱动 + 连接池 + 连接级 SET（设计 §5.1）。"""
+        try:
+            url = make_url(database_url)
+        except Exception as exc:  # noqa: BLE001 - 统一成可读的 fail-closed
+            raise ValueError("无法解析 PostgreSQL 数据库 URL") from exc
+        if url.drivername != "postgresql+psycopg":
+>           raise ValueError(
+                "PostgreSQL URL 必须显式使用 postgresql+psycopg:// 驱动（当前 "
+                f"drivername={url.drivername!r}）"
+            )
+E           ValueError: PostgreSQL URL 必须显式使用 postgresql+psycopg:// 驱动（当前 drivername='sqlite'）
+
+console/db/dialect/postgres.py:247: ValueError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+=============================== warnings summary ===============================
+../../backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_pg_matrix.py::test_ready_reports_postgres_fields - assert '...
+FAILED tests/test_pg_matrix.py::test_jsonb_columns_roundtrip_and_shape_check
+FAILED tests/test_pg_error_mapping.py::test_startup_refuses_when_alembic_head_unknown
+ERROR tests/test_pg_matrix.py::test_upsert_concurrency_single_row - Failed: F...
+ERROR tests/test_pg_matrix.py::test_migration_roundtrip_in_isolated_schema - ...
+ERROR tests/test_pg_error_mapping.py::test_real_pg_statement_timeout_is_503_not_500
+ERROR tests/test_pg_error_mapping.py::test_occupied_objects_sees_non_fa_table_sequence_and_enum
+============== 3 failed, 17 passed, 1 warning, 4 errors in 10.61s ==============

@@ -1,0 +1,101 @@
+{
+  "repo": "/opt/data/profiles/backend_dev/cache/scratch/w3-7",
+  "password_placeholder": "<PASSWORD>",
+  "entrypoint_cases": [
+    {
+      "case": "entrypoint_pg",
+      "exit_code": 0,
+      "steps": [
+        "python scripts/migrate_and_bootstrap.py --database-url postgresql+psycopg://fa_probe:<PASSWORD>@db.internal.invalid:5432/flash_agent --admin-username admin --admin-password ",
+        "uvicorn console.main:app --host 0.0.0.0 --port 8000 --proxy-headers"
+      ],
+      "fsguard_invoked": false,
+      "migrate_invoked": true,
+      "uvicorn_invoked": true,
+      "traceback": false,
+      "credential_echo": false,
+      "stderr_first_line": ""
+    },
+    {
+      "case": "entrypoint_sqlite",
+      "exit_code": 0,
+      "steps": [
+        "python scripts/migrate_and_bootstrap.py --database-url sqlite:////opt/data/profiles/backend_dev/cache/scratch/w37_probe_6rzuh7fd/console.db --admin-username admin --admin-password ",
+        "uvicorn console.main:app --host 0.0.0.0 --port 8000 --proxy-headers"
+      ],
+      "fsguard_invoked": false,
+      "migrate_invoked": true,
+      "uvicorn_invoked": true,
+      "traceback": false,
+      "credential_echo": false,
+      "stderr_first_line": ""
+    },
+    {
+      "case": "entrypoint_empty",
+      "exit_code": 2,
+      "steps": [],
+      "fsguard_invoked": false,
+      "migrate_invoked": false,
+      "uvicorn_invoked": false,
+      "traceback": false,
+      "credential_echo": false,
+      "stderr_first_line": "[entrypoint] ERROR FA_DATABASE_URL 为空（未设置、空串或只有空白）：拒绝启动（fail-closed）"
+    },
+    {
+      "case": "entrypoint_unset",
+      "exit_code": 2,
+      "steps": [],
+      "fsguard_invoked": false,
+      "migrate_invoked": false,
+      "uvicorn_invoked": false,
+      "traceback": false,
+      "credential_echo": false,
+      "stderr_first_line": "[entrypoint] ERROR FA_DATABASE_URL 为空（未设置、空串或只有空白）：拒绝启动（fail-closed）"
+    },
+    {
+      "case": "entrypoint_unsupported",
+      "exit_code": 2,
+      "steps": [],
+      "fsguard_invoked": false,
+      "migrate_invoked": false,
+      "uvicorn_invoked": false,
+      "traceback": false,
+      "credential_echo": false,
+      "stderr_first_line": "[entrypoint] ERROR FA_DATABASE_URL 的方言不受支持（scheme=mysql）：拒绝启动（fail-closed）"
+    }
+  ],
+  "migrate_cases": [
+    {
+      "case": "migrate_empty",
+      "exit_code": 2,
+      "traceback": false,
+      "credential_echo": false,
+      "stderr_first_line": "[db-url] ERROR FA_DATABASE_URL 为空（未设置、空串或只有空白）：拒绝启动（fail-closed）。合法取值：postgresql+psycopg://…（唯一发布目标）或 sqlite:///…（过渡期历史库导入）",
+      "stderr_tail": "[db-url] ERROR FA_DATABASE_URL 为空（未设置、空串或只有空白）：拒绝启动（fail-closed）。合法取值：postgresql+psycopg://…（唯一发布目标）或 sqlite:///…（过渡期历史库导入）"
+    },
+    {
+      "case": "migrate_blank",
+      "exit_code": 2,
+      "traceback": false,
+      "credential_echo": false,
+      "stderr_first_line": "[db-url] ERROR FA_DATABASE_URL 为空（未设置、空串或只有空白）：拒绝启动（fail-closed）。合法取值：postgresql+psycopg://…（唯一发布目标）或 sqlite:///…（过渡期历史库导入）",
+      "stderr_tail": "[db-url] ERROR FA_DATABASE_URL 为空（未设置、空串或只有空白）：拒绝启动（fail-closed）。合法取值：postgresql+psycopg://…（唯一发布目标）或 sqlite:///…（过渡期历史库导入）"
+    },
+    {
+      "case": "migrate_unsupported",
+      "exit_code": 2,
+      "traceback": false,
+      "credential_echo": false,
+      "stderr_first_line": "[db-url] ERROR FA_DATABASE_URL 的方言 'mysql' 不受支持：仅 postgresql（v1.1 唯一发布目标）或 sqlite（过渡期历史库导入）",
+      "stderr_tail": "[db-url] ERROR FA_DATABASE_URL 的方言 'mysql' 不受支持：仅 postgresql（v1.1 唯一发布目标）或 sqlite（过渡期历史库导入）"
+    },
+    {
+      "case": "migrate_unparsable",
+      "exit_code": 2,
+      "traceback": false,
+      "credential_echo": false,
+      "stderr_first_line": "[db-url] ERROR FA_DATABASE_URL 无法解析为合法的数据库 URL：拒绝启动（fail-closed）。请检查 scheme://user:pass@host/db 形式（URL 内容不回显）",
+      "stderr_tail": "[db-url] ERROR FA_DATABASE_URL 无法解析为合法的数据库 URL：拒绝启动（fail-closed）。请检查 scheme://user:pass@host/db 形式（URL 内容不回显）"
+    }
+  ]
+}
