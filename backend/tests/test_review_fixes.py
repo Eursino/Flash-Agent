@@ -18,6 +18,10 @@ import time
 from pathlib import Path
 
 import pytest
+
+# v1.1 设计 §9.2：本文件是 SQLite 写闸/busy 映射/PRAGMA 的回归（sqlite3 直连取证），
+# PG 侧并发语义由 tests/test_pg_matrix.py::test_upsert_concurrency_single_row 覆盖。
+pytestmark = pytest.mark.sqlite_only
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import text

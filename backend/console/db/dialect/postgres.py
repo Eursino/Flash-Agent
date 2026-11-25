@@ -41,8 +41,10 @@ import os
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Engine, event, func, text
+from sqlalchemy import Engine, event, func, literal, text
+from sqlalchemy import String
 from sqlalchemy import create_engine as sa_create_engine
+from sqlalchemy import true as sa_true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.engine import make_url
@@ -303,7 +305,15 @@ class PostgresProfile(StorageProfile):
             "fs_guard": {"enabled": False, "reason": "postgres profile 不适用"},
         }
 
-        with engine.connect() as conn:
+        # 预检连接用 **autocommit**：SELECT version()/pg_extension/pg_tables 都只需要
+        # 快照读数，不需要事务。W3-5b 类 1：默认隔离级别下 ``engine.connect()`` 会
+        # autobegin 一个事务，预检的 AccessShareLock 与（复用时）前一个使用者的
+        # RowExclusiveLock 会一起留在连接上（``idle in transaction``），预检结束前
+        # 任何 DDL/并发写都会被它挡住。autocommit 下 ``pg_stat_activity.xact_start``
+        # 恒为 NULL，预检毕不留事务。
+        with engine.connect().execution_options(
+            isolation_level="AUTOCOMMIT"
+        ) as conn:
             row = conn.execute(
                 text(
                     "SELECT version(), current_setting('server_version'), "
@@ -401,7 +411,9 @@ class PostgresProfile(StorageProfile):
 
         database_size = None
         try:
-            with engine.connect() as conn:
+            with engine.connect().execution_options(
+                isolation_level="AUTOCOMMIT"
+            ) as conn:
                 database_size = int(
                     conn.execute(text("SELECT pg_database_size(current_database())")).scalar_one()
                 )
@@ -481,20 +493,55 @@ class PostgresProfile(StorageProfile):
     def holds_write_gate(self, session: Session) -> bool:  # noqa: ARG002
         return False
 
+    def can_write_in_place(self, session: Session) -> bool:  # noqa: ARG002
+        """PG 恒就地写：同一事务里写是 MVCC 下唯一正确形态。
+
+        W3-5b 类 1 实测：调用方（写请求/控制通道 handler）已持 ``fa_runtimes`` /
+        ``fa_config_assignments`` 行锁时，若再开第二个写连接去补写同一 Runtime 的
+        配置链，会自锁到 ``lock_timeout``（``LockNotAvailable``）→ 500 / NACK。
+        """
+        return True
+
+    def lock_critical_section(self, session: Session, *, key: str) -> bool:
+        """事务级 advisory lock：跨进程守住 count-then-insert 的临界区。
+
+        ``pg_advisory_xact_lock`` 在事务结束（提交/回滚）时自动释放，不依赖调用方
+        显式解锁；键取 ``hashtext(key)``（32 位，进程/实例间一致）。
+        """
+        session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": key})
+        return True
+
+    def text_order(self, column: ColumnElement[Any]) -> ColumnElement[Any]:
+        """字节序排序：``COLLATE "C"``（与 SQLite ``BINARY`` 同序，locale 无关）。"""
+        return column.collate("C")
+
     # --------------------------------------------------------------- 类型/语句
     @property
     def json_type(self) -> TypeEngine[Any]:
         return JSONB()
 
     def json_text(self, column: ColumnElement[Any], *path: str) -> ColumnElement[str]:
-        """JSON 路径取值：``col -> 'a' ->> 'b'``（双方言等价，见 ``console.db.json``）。"""
+        """JSON 路径取值：``col -> 'a' ->> 'b'``（双方言等价，见 ``console.db.json``）。
+
+        路径段用 ``String`` 类型的**字面绑定**（``-> %(p)s::VARCHAR``）。直接
+        ``col.op("->")(segment)`` 会让 SQLAlchemy 按左操作数（``jsonb`` / JSONText
+        列类型）推断绑定参数类型，PG 侧把路径段当 jsonb 送进 JSONText 的
+        ``json.loads`` → ``JSONDecodeError``（W3-5b 类 2 实测）。
+        """
         if not path:
             raise ValueError("json_text 需要至少一个路径段")
         expression: ColumnElement[Any] = column
         for index, segment in enumerate(path):
             operator = "->>" if index == len(path) - 1 else "->"
-            expression = expression.op(operator)(segment)
+            expression = expression.op(operator)(literal(segment, type_=String()))
         return expression  # type: ignore[return-value]
+
+    def json_valid(self, column: ColumnElement[Any]) -> ColumnElement[bool]:  # noqa: ARG002
+        """PG 的 ``jsonb`` 列天然合法：恒真（与 SQLite ``json_valid(col)=1`` 同义）。
+
+        保持 ``case((...), ...)`` 形状，让业务层语句在两个方言逐字同构。
+        """
+        return sa_true()
 
     def json_type_check(self, column: str, *, allow_array: bool = False) -> str:
         """JSON 列 CHECK 的 PG 渲染（迁移/DDL 用；SQLite 侧仍是 ``json_valid``）。"""

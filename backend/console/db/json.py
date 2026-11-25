@@ -28,7 +28,7 @@ from console.db.dialect import get_profile
 #: 双方言 JSON 列类型（SQLite → TEXT；PG → jsonb）。
 JSONDoc = JSON().with_variant(JSONB(), "postgresql")
 
-__all__ = ["JSONDoc", "JSONText", "json_text", "json_type_check"]
+__all__ = ["JSONDoc", "JSONText", "json_text", "json_type_check", "json_valid"]
 
 
 def json_text(target: Any, column: Any, *path: str):
@@ -38,6 +38,14 @@ def json_text(target: Any, column: Any, *path: str):
     SQLite ``json_extract(col, '$.model.name')``、PG ``col -> 'model' ->> 'name'``。
     """
     return get_profile(target).json_text(column, *path)
+
+
+def json_valid(target: Any, column: Any):
+    """「列内容是可做路径取值的 JSON」布尔表达式（SQLite ``json_valid``；PG 恒真）。
+
+    与 :func:`json_text` 配对使用：``case((json_valid(s, col), json_text(s, col, ...)))``。
+    """
+    return get_profile(target).json_valid(column)
 
 
 class JSONText(TypeDecorator[str]):
@@ -98,7 +106,9 @@ class JSONText(TypeDecorator[str]):
 
         def process(value: object) -> object:
             if isinstance(value, (dict, list)):
-                return _json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+                # 与 json.dumps 默认分隔符一致（SQLite 侧存的就是业务 json.dumps 文本），
+                # 避免 PG 读回时把 `"k": 1` 变成 `"k":1` 而破坏既有断言/审计摘要。
+                return _json.dumps(value, ensure_ascii=False)
             return value
 
         return process

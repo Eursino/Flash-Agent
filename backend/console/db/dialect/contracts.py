@@ -107,6 +107,34 @@ class StorageProfile(Protocol):
         """本会话是否已处于受写闸保护的写事务里。"""
         ...
 
+    def can_write_in_place(self, session: Session) -> bool:
+        """**就地写**判定：同一会话直接写，而不是另开第二个写连接/短事务。
+
+        - SQLite：等价于 :meth:`holds_write_gate`（只有持写闸的会话才能就地写；
+          只读会话就地补写会中途升级写锁 → ``database is locked``）；
+        - PG：恒 ``True``（单事务就地写是唯一正确形态 —— 调用方已持有行锁时再开
+          第二个连接的写会**自锁**到 ``lock_timeout``，见 W3-5b 类 1 证据）。
+        """
+        ...
+
+    def lock_critical_section(self, session: Session, *, key: str) -> bool:
+        """把「读 → 判定 → 写」变成**跨进程临界区**（返回是否取得互斥）。
+
+        - SQLite：写闸 + ``BEGIN IMMEDIATE``（单写者，跨进程互斥由文件锁保证）；
+        - PG：事务级 advisory lock（``pg_advisory_xact_lock``，提交/回滚自动释放），
+          用于守住「COUNT 上限」「唯一性」这类 count-then-insert 竞态。
+        """
+        ...
+
+    def text_order(self, column: Any) -> Any:
+        """文本列的**跨方言一致**排序键（字节序，而不是数据库 locale 排序）。
+
+        SQLite 的 ``BINARY`` 与 PG 的 ``C`` collation 都是字节序；PG 默认 collation
+        会按 locale 把 ``scripts/`` 排在 ``SKILL.md`` 前面，导致同一份数据在两个
+        方言下返回不同的清单顺序。
+        """
+        ...
+
     # ---- 类型与语句 -------------------------------------------------------
     @property
     def json_type(self) -> TypeEngine[Any]:
@@ -115,6 +143,16 @@ class StorageProfile(Protocol):
 
     def json_text(self, column: Any, *path: str) -> Any:
         """JSON 路径取值表达式（SQLite: ``json_extract``；PG: ``->`` / ``->>``）。"""
+        ...
+
+    def json_valid(self, column: Any) -> Any:
+        """「列内容是可安全做路径取值的 JSON」判定（布尔表达式）。
+
+        SQLite 列是 TEXT，脏文本会让 ``json_extract`` 抛错 → ``json_valid(col) = 1``；
+        PG 列是 ``jsonb``，类型系统已保证合法 → 恒真。业务层用
+        ``case((json_valid(col), json_text(col, ...)), else_=None)`` 表达
+        「非 JSON 文本视为未知」，两个方言同一条语句。
+        """
         ...
 
     def json_type_check(self, column: str, *, allow_array: bool = False) -> str:

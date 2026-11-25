@@ -806,6 +806,10 @@ class SQLiteProfile(StorageProfile):
             raise ValueError("json_text 需要至少一个路径段")
         return func.json_extract(column, "$." + ".".join(path))
 
+    def json_valid(self, column):  # noqa: ANN001, ANN201
+        """SQLite 的 JSON 文本有效性：``json_valid(col) = 1``（与 v1.0 SQL 同形）。"""
+        return func.json_valid(column) == 1
+
     def json_type_check(self, column: str, *, allow_array: bool = False) -> str:  # noqa: ARG002
         """JSON 列 CHECK 的 SQLite 渲染：``json_valid(col)``（数组/对象不区分）。"""
         return f"json_valid({column})"
@@ -813,6 +817,18 @@ class SQLiteProfile(StorageProfile):
     def greatest(self, *expressions):  # noqa: ANN001, ANN201
         """逐行最大值：SQLite 的标量 ``max(a, b)``（PG 侧是 ``greatest``）。"""
         return func.max(*expressions)
+
+    def can_write_in_place(self, session: Session) -> bool:
+        """SQLite 只有**已持写闸**的会话才能就地写（只读会话补写会升级写锁）。"""
+        return holds_write_gate(session)
+
+    def lock_critical_section(self, session: Session, *, key: str) -> bool:  # noqa: ARG002
+        """SQLite 临界区 = 进程内写闸 + ``BEGIN IMMEDIATE``（语义与 v1.0 一致）。"""
+        return begin_immediate(session)
+
+    def text_order(self, column):  # noqa: ANN001, ANN201
+        """SQLite 默认 ``BINARY`` 即字节序：保持原表达式（逐字不变）。"""
+        return column
 
 
     def insert_statement(self, model: type[object]) -> Insert:

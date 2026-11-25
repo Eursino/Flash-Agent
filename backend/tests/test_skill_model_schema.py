@@ -20,6 +20,10 @@ import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import inspect
+
+# v1.1 设计 §9.2：本文件断言 0012/0013 的 **SQLite DDL 基线**（sqlite3 逐字节对比）；
+# PG 侧表/索引/迁移断言由 tests/test_pg_matrix.py + tests/test_pg_profile.py 覆盖。
+pytestmark = pytest.mark.sqlite_only
 from sqlalchemy.exc import IntegrityError
 
 from console.db.base import create_db_engine

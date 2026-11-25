@@ -17,9 +17,14 @@ busy_timeout、fsguard 调用等 **全部 SQLite 专有逻辑已等价搬入**
 
 from __future__ import annotations
 
-from sqlalchemy.orm import DeclarativeBase
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+from sqlalchemy import Engine
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from console.db.dialect import create_db_engine  # noqa: F401
+from console.db.dialect import get_profile
 from console.db.dialect.sqlite import (  # noqa: F401  (v1.0 兼容门面)
     BUSY_TIMEOUT_MS,
     DEFAULT_WRITE_GATE_TIMEOUT_MS,
@@ -52,18 +57,13 @@ from console.db.dialect.sqlite import (  # noqa: F401  (v1.0 兼容门面)
     local_database_path,
     logger,
     read_pragmas,
-    session_scope,
+    session_scope as _sqlite_session_scope,
     sqlite_busy_timeout_ms,
     sqlite_url,
     try_begin_immediate as _sqlite_try_begin_immediate,
     write_gate_timeout_ms,
     write_gate_timeout_seconds,
 )
-
-from sqlalchemy import Engine
-from sqlalchemy.orm import Session, sessionmaker
-
-from console.db.dialect import get_profile
 
 #: SQLite 会话工厂的原始实现（W3-7 随 SQLite 退役删除；测试仍可直接引用）。
 _sqlite_create_session_factory.__doc__ = "SQLite 会话工厂（GatedSession 写闸）。"
@@ -102,6 +102,48 @@ def begin_immediate(session: Session) -> bool:
 def try_begin_immediate(session: Session, *, timeout: float = 0.25) -> bool:
     """尽力而为的写事务入口（兼容门面）：SQLite 抢闸，PG 恒 ``True``。"""
     return get_profile(session).try_begin_immediate(session, timeout=timeout)
+
+
+def can_write_in_place(session: Session) -> bool:
+    """**就地写**判定（兼容门面）：SQLite = 已持写闸；PG = 恒 ``True``。
+
+    业务层用在「已在一个写事务里，是否还要另开第二个写连接」这种分叉上
+    （W3-5b 类 1：PG 上另开连接会与调用方自己的行锁自锁）。
+    """
+    return get_profile(session).can_write_in_place(session)
+
+
+def lock_critical_section(session: Session, *, key: str) -> bool:
+    """跨进程临界区（兼容门面）：SQLite 写闸/``BEGIN IMMEDIATE``；PG advisory lock。"""
+    return get_profile(session).lock_critical_section(session, key=key)
+
+
+def text_order(target: object, column: object):
+    """文本列跨方言一致排序键（兼容门面）：SQLite 原样；PG ``COLLATE "C"``。
+
+    ``target`` 可以是 URL / Engine / Connection / Session（与 ``json_text`` 同口径）。
+    """
+    return get_profile(target).text_order(column)
+
+
+@contextmanager
+def session_scope(factory: sessionmaker[Session], *, write: bool = False) -> Iterator[Session]:
+    """会话上下文（兼容门面）：``write=True`` 时按**会话方言**开写事务。
+
+    SQLite → 写闸 + ``BEGIN IMMEDIATE``（与 ``dialect.sqlite.session_scope`` 逐字等价）；
+    PG → 普通事务（``begin_immediate`` 为 no-op），绝不再发 ``BEGIN IMMEDIATE``。
+    """
+    session = factory()
+    try:
+        if write:
+            begin_immediate(session)
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
 
 
 class Base(DeclarativeBase):

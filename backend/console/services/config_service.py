@@ -16,7 +16,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
-from console.db.base import begin_immediate, create_session_factory, holds_write_gate
+from console.db.base import (
+    begin_immediate,
+    can_write_in_place,
+    create_session_factory,
+)
 from console.db.models import (
     ConfigAssignment,
     ConfigSkillSnapshot,
@@ -1099,7 +1103,7 @@ def ensure_company_default(db: Session) -> ConfigVersion | None:
     """
     if _global_template(db) is not None:
         return None
-    if holds_write_gate(db):
+    if can_write_in_place(db):
         return _create_company_default(db)
     if not isinstance(db.get_bind(), Engine):
         # 会话绑定在显式 Connection 上（脚本 / 测试的手工会话）：没有独立连接可开短写

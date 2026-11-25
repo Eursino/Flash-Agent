@@ -29,6 +29,7 @@ from console.api.schemas import (
     RuntimeTagsUpdate,
     RuntimeTagSummaryOut,
 )
+from console.db.json import json_text, json_valid
 from console.db.models import (
     AuditEvent,
     ConfigVersion,
@@ -86,7 +87,7 @@ def _json_model(raw: str | None) -> str | None:
     return None
 
 
-def _model_expression():
+def _model_expression(target):
     """``model`` 维度的**筛选侧**解析表达式（与展示侧同一条优先级）。
 
     CM-003 R1 审查 MAJOR-1：``model`` 是**单值**维度（「这台机器跑什么模型」）。
@@ -108,12 +109,12 @@ def _model_expression():
     """
     applied = case(
         (
-            func.json_valid(Runtime.applied_config_json) == 1,
-            func.json_extract(Runtime.applied_config_json, "$.provider.model"),
+            json_valid(target, Runtime.applied_config_json),
+            json_text(target, Runtime.applied_config_json, "provider", "model"),
         ),
         else_=None,
     )
-    desired = func.json_extract(ConfigVersion.body_json, "$.provider.model")
+    desired = json_text(target, ConfigVersion.body_json, "provider", "model")
     return func.coalesce(
         func.nullif(func.trim(applied), ""), func.nullif(func.trim(desired), "")
     )
@@ -618,7 +619,7 @@ def list_runtimes(
             ConfigVersion, ConfigVersion.id == Runtime.desired_version_id
         )
         query = query.filter(
-            func.lower(_model_expression()).in_([value.lower() for value in models])
+            func.lower(_model_expression(db)).in_([value.lower() for value in models])
         )
     if keyword_value:
         pattern = _contains(keyword_value)
