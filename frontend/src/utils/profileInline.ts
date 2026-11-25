@@ -39,6 +39,14 @@ export const SKILL_PATH_PREFIX = 'skills/'
 export const SKILL_FILE_NAME = 'SKILL.md'
 export const TRUNCATION_MARKER = '\n\n…[profile 超出 65536 字符上限，已截断]'
 export const UNKNOWN_VENDOR_LABEL = '未知供应商'
+/** MAX_PROFILE_SKILL_FILES（config_schema.py:24）：单 Profile 解析出的技能文件上限 */
+export const MAX_PROFILE_SKILL_FILES = 64
+/** SKILL_SCRIPT_EXTENSIONS（skill_artifacts.py）：脚本白名单，含脚本 ⇒ privileged */
+export const SKILL_SCRIPT_EXTENSIONS = ['.py', '.sh', '.js', '.mjs'] as const
+/** MAX_SKILL_FILE_BYTES（skill_artifacts.py）：单文件 256KB */
+export const MAX_SKILL_FILE_BYTES = 262144
+/** MAX_SKILL_PATH_SEGMENTS（skill_artifacts.py）：路径层级上限 */
+export const MAX_SKILL_PATH_SEGMENTS = 6
 
 /** 内联/预检失败（镜像 ApiError / ProfilePromptError → HTTP 状态码映射）。
  * N-4（t_00ba0de4）：Error 子类（与 ChannelSettingError 风格一致）——
@@ -260,6 +268,364 @@ export function buildSystemPrompt(
 }
 
 // ---------------------------------------------------------------------------
+// 技能绑定解析（v1.1 W2-6 / D3：镜像 skill_binding_service.resolve_profile_skills）
+// 技能内容一律来自 fa_config_skill_bindings → 已发布 SkillVersion；
+// 草稿 / revoked 绝不进入线上配置（fail-closed）。
+// ---------------------------------------------------------------------------
+
+/** fa_config_skill_bindings 行（结构类型，与 mocks/skillDb.ts 兼容） */
+export interface SkillBindingLike {
+  id: string
+  profile_id: string
+  skill_id: string
+  version_policy: string
+  pinned_version_id: string | null
+  priority: number
+  enabled: boolean
+}
+
+/** fa_skills 行 */
+export interface SkillLike {
+  id: string
+  name: string
+  status: string
+  risk_level: string
+}
+
+/** fa_skill_files 行 */
+export interface SkillFileLike {
+  rel_path: string
+  sha256: string
+  body: string
+}
+
+/** fa_skill_versions 行 */
+export interface SkillVersionLike {
+  id: string
+  skill_id: string
+  version: number
+  status: string
+  manifest_sha256: string
+  published_at?: string | null
+  files: SkillFileLike[]
+}
+
+/** 线协议 skill_files[] 条目（config_schema：path/version/sha256/body，只收白名单脚本） */
+export interface ProfileSkillFileEntry {
+  path: string
+  version: number
+  sha256: string
+  body: string
+}
+
+/** ResolvedSkill.summary() 逐字镜像（privileged ack 门禁与快照的数据源） */
+export interface ResolvedSkillSummary {
+  skill_id: string
+  slug: string
+  version: number
+  version_id: string
+  manifest_sha256: string
+  version_policy: string
+  priority: number
+  path: string
+  sha256: string
+  file_count: number
+  risk_level: string
+  privileged: boolean
+}
+
+/** ProfileSkillInline（解析产物） */
+export interface ProfileSkillInline {
+  profile_id: string
+  profile_slug: string
+  documents: ProfileDocument[]
+  skill_files: ProfileSkillFileEntry[]
+  manifest: ProfileManifestEntry[]
+  skills: ResolvedSkillSummary[]
+  resolved_at: string
+}
+
+/** 脚本白名单判定（镜像 is_allowed_skill_script 的扩展名部分） */
+export function isSkillScriptPath(path: string): boolean {
+  const dot = path.lastIndexOf('.')
+  if (dot < 0) return false
+  return (SKILL_SCRIPT_EXTENSIONS as readonly string[]).includes(path.slice(dot).toLowerCase())
+}
+
+/** validate_skill_file_path 可观测子集（错误文案逐字镜像 skill_artifacts.py） */
+export function validateSkillFilePathMirror(path: string): string {
+  if (!path) throw new Error('技能文件路径不能为空')
+  if (path.length > 200) throw new Error('技能文件路径过长')
+  if (path.includes('\\') || /[\x00-\x1f]/.test(path) || /^[A-Za-z]:/.test(path)) {
+    throw new Error('技能文件路径不允许反斜杠/盘符/控制字符')
+  }
+  if (path.startsWith('/')) throw new Error('技能文件路径必须是相对路径')
+  if (!/^[A-Za-z0-9._/-]+$/.test(path)) throw new Error('技能文件路径含不允许的字符')
+  const parts = path.split('/')
+  if (parts.some((p) => p === '' || p === '.' || p === '..')) {
+    throw new Error('技能文件路径不允许空片段、. 或 ..')
+  }
+  if (parts.length > MAX_SKILL_PATH_SEGMENTS) throw new Error('技能文件路径层级过深')
+  return path
+}
+
+/** validate_skill_file_body 可观测子集（只收文本脚本） */
+export function validateSkillFileBodyMirror(path: string, body: string): string {
+  if (!body.trim()) throw new Error('技能文件内容不能为空')
+  if (body.includes('\u0000')) throw new Error('技能文件内容不允许 NUL 字符（只收文本脚本）')
+  const size = new TextEncoder().encode(body).length
+  if (size > MAX_SKILL_FILE_BYTES) {
+    throw new Error(`技能文件超过 ${MAX_SKILL_FILE_BYTES} 字节上限（实测 ${size}）`)
+  }
+  if (isSkillScriptPath(path) && /[\x01-\x08\x0b\x0c\x0e-\x1f]/.test(body)) {
+    throw new Error('技能脚本必须是文本脚本，不收二进制内容')
+  }
+  return body
+}
+
+/** manifest_sha256 = sha256(join(sorted(f"{rel}\0{digest}\n")))（镜像 _manifest_sha256） */
+export async function skillManifestSha256(
+  files: { rel_path: string; sha256: string }[],
+  hash: Sha256Fn,
+): Promise<string> {
+  const payload = [...files]
+    .sort((a, b) => (a.rel_path < b.rel_path ? -1 : a.rel_path > b.rel_path ? 1 : 0))
+    .map((f) => `${f.rel_path}\u0000${f.sha256}\n`)
+    .join('')
+  return hash(payload)
+}
+
+/** 绑定策略 → 具体已发布版本（镜像 resolve_binding_version，fail-closed） */
+export function resolveBindingVersionMirror(
+  binding: SkillBindingLike,
+  versions: SkillVersionLike[],
+): SkillVersionLike {
+  const policy = String(binding.version_policy ?? '').trim()
+  const ofSkill = versions.filter((v) => v.skill_id === binding.skill_id)
+  if (policy === 'pinned') {
+    const version = ofSkill.find((v) => v.id === binding.pinned_version_id)
+    if (!version) {
+      throw new ProfileInlineError(409, 'SKILL_VERSION_NOT_FOUND',
+        `绑定 ${binding.id} 固定的技能版本不存在或不属于该技能`,
+        { binding_id: binding.id, skill_id: binding.skill_id, pinned_version_id: binding.pinned_version_id })
+    }
+    if (version.status === 'revoked') {
+      throw new ProfileInlineError(409, 'SKILL_VERSION_REVOKED',
+        `绑定固定的技能版本 v${version.version} 已下架（revoked），拒绝发布`,
+        { binding_id: binding.id, skill_id: binding.skill_id, version: version.version, version_id: version.id })
+    }
+    if (version.status !== 'published') {
+      throw new ProfileInlineError(409, 'SKILL_VERSION_NOT_PUBLISHED',
+        `绑定固定的技能版本 v${version.version} 不是已发布版本（status=${version.status}）`,
+        { binding_id: binding.id, skill_id: binding.skill_id, version: version.version, version_id: version.id, status: version.status })
+    }
+    return version
+  }
+  if (policy !== 'follow_published') {
+    throw new ProfileInlineError(409, 'SKILL_BINDING_POLICY_INVALID',
+      `未知的绑定策略 '${policy}'（只支持 pinned / follow_published）`,
+      { binding_id: binding.id, skill_id: binding.skill_id, version_policy: policy })
+  }
+  const published = ofSkill.filter((v) => v.status === 'published')
+  if (!published.length) {
+    throw new ProfileInlineError(409, 'SKILL_NO_PUBLISHED_VERSION',
+      '绑定策略 follow_published 但该技能没有任何已发布版本，拒绝发布（不会下发草稿内容）',
+      { binding_id: binding.id, skill_id: binding.skill_id })
+  }
+  return published.reduce((best, v) => (v.version > best.version ? v : best))
+}
+
+/** 单绑定解析（镜像 resolve_binding + _resolved_files）；失败抛 ProfileInlineError */
+async function resolveBindingMirror(
+  binding: SkillBindingLike,
+  skill: SkillLike,
+  versions: SkillVersionLike[],
+  hash: Sha256Fn,
+): Promise<{ document: ProfileDocument; files: ProfileSkillFileEntry[]; version: SkillVersionLike }> {
+  if (skill.status !== 'active') {
+    throw new ProfileInlineError(409, 'SKILL_ARCHIVED',
+      `技能「${skill.name}」已归档，不可被 Profile 绑定解析`,
+      { profile_id: binding.profile_id, binding_id: binding.id, skill_id: skill.id, status: skill.status })
+  }
+  const version = resolveBindingVersionMirror(binding, versions)
+  const rows = version.files ?? []
+  if (!rows.length) {
+    throw new ProfileInlineError(409, 'SKILL_VERSION_NO_FILES',
+      `技能「${skill.name}」v${version.version} 没有文件集，拒绝发布`,
+      { skill_id: skill.id, slug: skill.name, version: version.version, version_id: version.id })
+  }
+  let document: ProfileDocument | null = null
+  const files: ProfileSkillFileEntry[] = []
+  for (const row of rows) {
+    const wirePath = `${SKILL_PATH_PREFIX}${skill.name}/${row.rel_path}`
+    let normalized: string
+    let bodyText: string
+    try {
+      normalized = validateSkillFilePathMirror(wirePath)
+      bodyText = validateSkillFileBodyMirror(normalized, row.body ?? '')
+    } catch (exc) {
+      throw new ProfileInlineError(409, 'SKILL_FILE_INVALID',
+        `技能「${skill.name}」v${version.version} 的文件 ${row.rel_path} 不合法：${(exc as Error).message}`,
+        { skill_id: skill.id, slug: skill.name, version: version.version, rel_path: row.rel_path })
+    }
+    const digest = await hash(bodyText)
+    if (row.sha256 && row.sha256 !== digest) {
+      throw new ProfileInlineError(409, 'SKILL_FILE_SHA_MISMATCH',
+        `技能「${skill.name}」v${version.version} 的文件 ${row.rel_path} sha256 与内容不符，拒绝内联（请重新发布该版本）`,
+        { skill_id: skill.id, slug: skill.name, version: version.version, rel_path: row.rel_path, stored_sha256: row.sha256, computed_sha256: digest })
+    }
+    if (row.rel_path === SKILL_FILE_NAME) {
+      document = { kind: 'SKILL', path: normalized, version: version.version, sha256: digest, body: bodyText }
+    } else if (isSkillScriptPath(normalized)) {
+      files.push({ path: normalized, version: version.version, sha256: digest, body: bodyText })
+    }
+    // 非脚本附件不下发（与 legacy 口径一致）
+  }
+  if (!document) {
+    throw new ProfileInlineError(409, 'SKILL_ENTRY_MISSING',
+      `技能「${skill.name}」v${version.version} 缺少入口文档 ${SKILL_FILE_NAME}，拒绝发布`,
+      { skill_id: skill.id, slug: skill.name, version: version.version })
+  }
+  files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+  const computedManifest = await skillManifestSha256(
+    rows.map((r) => ({ rel_path: r.rel_path, sha256: r.sha256 })), hash,
+  )
+  if (version.manifest_sha256 && version.manifest_sha256 !== computedManifest) {
+    throw new ProfileInlineError(409, 'SKILL_MANIFEST_SHA_MISMATCH',
+      `技能「${skill.name}」v${version.version} 的 manifest_sha256 与文件集不符，拒绝发布（版本不可变性被破坏）`,
+      { skill_id: skill.id, slug: skill.name, version: version.version, version_id: version.id, stored: version.manifest_sha256, computed: computedManifest })
+  }
+  return { document, files, version }
+}
+
+/**
+ * Profile 启用绑定 → 技能文档/文件/摘要（镜像 resolve_profile_skills）。
+ * 排序 (priority ASC, skill.name ASC)；工作区路径（文档+文件）冲突 409；数量超限 400。
+ */
+export async function resolveProfileSkillsMirror(
+  profile: { id: string; slug: string },
+  bindings: SkillBindingLike[],
+  skills: SkillLike[],
+  versions: SkillVersionLike[],
+  hash: Sha256Fn,
+  now: () => string = () => new Date().toISOString(),
+): Promise<ProfileSkillInline> {
+  const active = bindings
+    .filter((b) => b.profile_id === profile.id && b.enabled)
+    .map((b) => ({ binding: b, skill: skills.find((s) => s.id === b.skill_id) }))
+    .filter((x): x is { binding: SkillBindingLike; skill: SkillLike } => x.skill !== undefined)
+    .sort((a, b) => a.binding.priority - b.binding.priority
+      || (a.skill.name < b.skill.name ? -1 : a.skill.name > b.skill.name ? 1 : 0))
+  const documents: ProfileDocument[] = []
+  const skillFiles: ProfileSkillFileEntry[] = []
+  const manifest: ProfileManifestEntry[] = []
+  const summaries: ResolvedSkillSummary[] = []
+  const seenPaths = new Map<string, string>()
+  for (const { binding, skill } of active) {
+    const resolved = await resolveBindingMirror(binding, skill, versions, hash)
+    const paths = [resolved.document.path, ...resolved.files.map((f) => f.path)]
+    for (const path of paths) {
+      const owner = seenPaths.get(path)
+      if (owner !== undefined) {
+        throw new ProfileInlineError(409, 'SKILL_PATH_CONFLICT',
+          `Profile「${profile.slug}」解析后的工作区路径重复：${path}（已由技能 ${owner} 占用，冲突技能 ${skill.name}）`,
+          { profile_id: profile.id, path, existing_skill: owner, skill: skill.name })
+      }
+      seenPaths.set(path, skill.name)
+    }
+    documents.push(resolved.document)
+    skillFiles.push(...resolved.files)
+    manifest.push({ kind: 'SKILL', path: resolved.document.path, version: resolved.version.version, sha256: resolved.document.sha256 })
+    summaries.push({
+      skill_id: skill.id,
+      slug: skill.name,
+      version: resolved.version.version,
+      version_id: resolved.version.id,
+      manifest_sha256: resolved.version.manifest_sha256,
+      version_policy: binding.version_policy,
+      priority: binding.priority,
+      path: resolved.document.path,
+      sha256: resolved.document.sha256,
+      file_count: resolved.files.length + 1,
+      risk_level: skill.risk_level,
+      privileged: skill.risk_level === 'privileged' || resolved.files.length > 0,
+    })
+  }
+  if (documents.length > MAX_PROFILE_DOCUMENTS) {
+    throw new ProfileInlineError(400, 'PROFILE_TOO_MANY_DOCUMENTS',
+      `Profile「${profile.slug}」绑定解析出 ${documents.length} 篇技能文档，超过上限 ${MAX_PROFILE_DOCUMENTS}`,
+      { profile_id: profile.id, count: documents.length })
+  }
+  if (skillFiles.length > MAX_PROFILE_SKILL_FILES) {
+    throw new ProfileInlineError(400, 'PROFILE_TOO_MANY_SKILL_FILES',
+      `Profile「${profile.slug}」绑定解析出 ${skillFiles.length} 个技能文件，超过上限 ${MAX_PROFILE_SKILL_FILES}`,
+      { profile_id: profile.id, count: skillFiles.length })
+  }
+  documents.sort(compareOrder)
+  manifest.sort(compareOrder)
+  skillFiles.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+  return {
+    profile_id: profile.id, profile_slug: profile.slug,
+    documents, skill_files: skillFiles, manifest, skills: summaries,
+    resolved_at: now(),
+  }
+}
+
+/**
+ * 绑定解析结果合并进内联 profile（镜像 merge_inlined_profile，纯函数）。
+ * 非 SKILL 文档逐字保留；技能部分以 resolved 为准；重算 assembled_sha256/prompt_chars。
+ */
+export async function mergeInlinedProfileMirror(
+  inlined: ConfigProfileBlock,
+  resolved: ProfileSkillInline,
+  hash: Sha256Fn,
+): Promise<ConfigProfileBlock> {
+  const baseDocuments = (inlined.documents ?? []).filter((d) => d.kind !== 'SKILL')
+  const baseManifest = (inlined.manifest ?? []).filter((m) => m.kind !== 'SKILL')
+  const documents = [...baseDocuments, ...resolved.documents]
+  const manifest = [...baseManifest, ...resolved.manifest]
+  if (documents.length > MAX_PROFILE_DOCUMENTS) {
+    throw new ProfileInlineError(400, 'PROFILE_TOO_MANY_DOCUMENTS',
+      `Profile「${resolved.profile_slug}」合并后 ${documents.length} 篇文档，超过上限 ${MAX_PROFILE_DOCUMENTS}`,
+      { profile_id: resolved.profile_id, count: documents.length })
+  }
+  documents.sort(compareOrder)
+  manifest.sort(compareOrder)
+  const assembled = assembleDocuments({ documents })
+  const promptChars = codePointLength(assembled)
+  const merged: ConfigProfileBlock = {
+    ...inlined,
+    documents,
+    manifest,
+    skill_files: [...resolved.skill_files],
+    assembled_sha256: await hash(assembled),
+    prompt_chars: promptChars,
+    prompt_limit: PROFILE_PROMPT_MAX_CHARS,
+  }
+  if (promptChars > PROFILE_PROMPT_MAX_CHARS) {
+    throw new ProfileInlineError(400, 'PROFILE_PROMPT_TOO_LONG',
+      `Profile「${resolved.profile_slug}」合并后 ${promptChars} 字符，超过 system_prompt 上限 ${PROFILE_PROMPT_MAX_CHARS}`,
+      { profile_id: resolved.profile_id, chars: promptChars, limit: PROFILE_PROMPT_MAX_CHARS })
+  }
+  return merged
+}
+
+/**
+ * privileged ack 技能集摘要（镜像 config_service.privileged_ack_digest）：
+ * sorted(f"{skill_id}\0{version_id}\0{manifest_sha256}") join '\n' → sha256。
+ * 只记 Console 列（privileged_ack_sha256），不进线协议（ADR-002）。
+ */
+export async function privilegedAckDigest(
+  skills: { skill_id: string; version_id: string; manifest_sha256: string }[],
+  hash: Sha256Fn,
+): Promise<string> {
+  const lines = skills
+    .map((s) => `${s.skill_id}\u0000${s.version_id}\u0000${s.manifest_sha256}`)
+    .sort()
+  return hash(lines.join('\n'))
+}
+
+// ---------------------------------------------------------------------------
 // 发布期内联（profile_inline_service.inline_profile_for_publish 镜像）
 // ---------------------------------------------------------------------------
 
@@ -268,6 +634,12 @@ export interface ProfileInlineContext {
   artifacts: ProfileArtifact[]
   /** 默认 crypto.subtle 真实哈希；Mock 可注入 db.sha256Hex（含旧浏览器降级） */
   sha256?: Sha256Fn
+  /** D3（v1.1 W2-6）：技能绑定解析数据源（缺省视为空集 —— 无挂载即无技能文档） */
+  skillBindings?: SkillBindingLike[]
+  skills?: SkillLike[]
+  skillVersions?: SkillVersionLike[]
+  /** resolved_at 时间源（默认 new Date().toISOString()） */
+  now?: () => string
 }
 
 export interface ProfileInlineResult {
@@ -275,6 +647,10 @@ export interface ProfileInlineResult {
   body: ConfigBody
   inlined: ConfigProfileBlock | null
   error: ProfileInlineError | null
+  /** 本次解析到的技能摘要（privileged ack 门禁与快照的数据源；无技能时空数组） */
+  skills?: ResolvedSkillSummary[]
+  /** 技能解析时间（快照 resolved_at；无技能时 null） */
+  resolved_at?: string | null
 }
 
 /** _prompt_kind：SOUL/AGENTS 任意 path；SKILL 仅 skills/*\/SKILL.md（大小写敏感，与后端一致） */
@@ -313,7 +689,7 @@ function effectivePublishedArtifacts(artifacts: ProfileArtifact[], profileId: st
 async function resolveInline(
   body: ConfigBody,
   ctx: ProfileInlineContext,
-): Promise<{ body: ConfigBody; inlined: ConfigProfileBlock | null; error: ProfileInlineError | null }> {
+): Promise<{ body: ConfigBody; inlined: ConfigProfileBlock | null; error: ProfileInlineError | null; skills?: ResolvedSkillSummary[]; resolved_at?: string | null }> {
   const candidate = (body as Record<string, unknown>).profile
   if (candidate === null || candidate === undefined) return { body, inlined: null, error: null }
   if (!isDict(candidate)) {
@@ -350,15 +726,39 @@ async function resolveInline(
     }
   }
 
-  const artifacts = effectivePublishedArtifacts(ctx.artifacts, profile.id)
-  if (artifacts.length === 0) {
+  // D3（v1.1 W2-6）：legacy SKILL 无读兼容 —— 任何残留行（含草稿）fail-closed，引导回填
+  const legacyRows = ctx.artifacts.filter((a) => a.profile_id === profile.id && a.kind === 'SKILL')
+  if (legacyRows.length > 0) {
+    const legacyPublished = legacyRows.filter((a) => a.status === 'published').length
+    return {
+      body,
+      inlined: null,
+      error: new ProfileInlineError(
+        409,
+        'SKILL_LEGACY_BACKFILL_REQUIRED',
+        `Profile「${profile.name}」仍有 ${legacyRows.length} 条 legacy kind='SKILL' 制品` +
+        `（已发布 ${legacyPublished} 条）：v1.1 起技能只从绑定解析下发，legacy 行不再参与内联；` +
+        '请先运行 scripts/backfill_skill_model.py 完成回填（migrate + delete）后重新发布',
+        { profile_id: profile.id, slug: profile.slug, legacy_rows: legacyRows.length, legacy_published_rows: legacyPublished, backfill: 'scripts/backfill_skill_model.py' },
+      ),
+    }
+  }
+  const hash = ctx.sha256 ?? sha256Hex
+  // D3：documents 只来自 SOUL/AGENTS 已发布制品；技能段一律以绑定解析为准（唯一解析点）
+  const artifacts = effectivePublishedArtifacts(ctx.artifacts.filter((a) => a.kind !== 'SKILL'), profile.id)
+  const resolved = await resolveProfileSkillsMirror(
+    { id: profile.id, slug: profile.slug },
+    ctx.skillBindings ?? [], ctx.skills ?? [], ctx.skillVersions ?? [], hash,
+    ctx.now ?? (() => new Date().toISOString()),
+  )
+  if (artifacts.length === 0 && resolved.documents.length === 0) {
     return {
       body,
       inlined: null,
       error: new ProfileInlineError(
         400,
         'PROFILE_NO_PUBLISHED_ARTIFACT',
-        `Profile「${profile.name}」没有任何已发布的 SOUL/AGENTS/Skills，发布后不会生效于对话；请先在 Profile 编辑器发布制品`,
+        `Profile「${profile.name}」没有任何已发布的 SOUL/AGENTS/Skills，发布后不会生效于对话；请先在 Profile 编辑器发布制品或挂载已发布技能`,
         { profile_id: profile.id, slug: profile.slug },
       ),
     }
@@ -376,7 +776,6 @@ async function resolveInline(
     }
   }
 
-  const hash = ctx.sha256 ?? sha256Hex
   const documents: ProfileDocument[] = []
   const manifest: ProfileManifestEntry[] = []
   for (const artifact of artifacts) {
@@ -405,15 +804,24 @@ async function resolveInline(
   manifest.sort(compareOrder)
 
   const documentsText = assembleDocuments({ documents })
-  const inlined: ConfigProfileBlock = {
+  let inlined: ConfigProfileBlock = {
     profile_id: profile.id,
     profile_slug: profile.slug,
     profile_name: profile.name,
     manifest,
     documents,
+    skill_files: [],
     assembled_sha256: await hash(documentsText),
     prompt_chars: codePointLength(documentsText),
     prompt_limit: PROFILE_PROMPT_MAX_CHARS,
+  }
+  let resolvedSkills: ResolvedSkillSummary[] = []
+  let resolvedAt: string | null = null
+  if (resolved.documents.length > 0) {
+    // 技能段只以绑定解析结果为准（D3：没有 legacy 叠加/回退分支）
+    inlined = await mergeInlinedProfileMirror(inlined, resolved, hash)
+    resolvedSkills = resolved.skills
+    resolvedAt = resolved.resolved_at
   }
   // 发布校验期拒绝超长：用该版本自己的 provider 段算自述行，逐字拼一次（含自述行）
   const provider = isDict((body as Record<string, unknown>).provider)
@@ -424,7 +832,7 @@ async function resolveInline(
   } catch (e) {
     return { body, inlined: null, error: e as ProfileInlineError }
   }
-  return { body: { ...body, profile: inlined }, inlined, error: null }
+  return { body: { ...body, profile: inlined }, inlined, error: null, skills: resolvedSkills, resolved_at: resolvedAt }
 }
 
 /**
@@ -442,17 +850,21 @@ export async function inlineProfileForPublish(body: ConfigBody, ctx: ProfileInli
 export async function profilePromptPreview(
   body: ConfigBody,
   ctx: ProfileInlineContext,
-): Promise<{ prompt: string | null; error: string | null }> {
+): Promise<{ prompt: string | null; error: string | null; issue?: { code: string; message: string; details: Record<string, unknown> } | null }> {
   const res = await resolveInline(body, ctx)
-  if (res.error) return { prompt: null, error: res.error.message }
-  if (!res.inlined) return { prompt: null, error: null }
+  if (res.error) {
+    // MINOR-2：保留与发布期同一 code，errors + issues 双写
+    return { prompt: null, error: res.error.message, issue: { code: res.error.code, message: res.error.message, details: res.error.details ?? {} } }
+  }
+  if (!res.inlined) return { prompt: null, error: null, issue: null }
   const provider = isDict((body as Record<string, unknown>).provider)
     ? ((body as Record<string, unknown>).provider as Record<string, unknown>)
     : {}
   try {
-    return { prompt: buildSystemPrompt(res.inlined, provider), error: null }
+    return { prompt: buildSystemPrompt(res.inlined, provider), error: null, issue: null }
   } catch (e) {
-    return { prompt: null, error: (e as ProfileInlineError).message }
+    const err = e as ProfileInlineError
+    return { prompt: null, error: err.message, issue: { code: err.code ?? 'PROFILE_PROMPT_TOO_LONG', message: err.message, details: err.details ?? {} } }
   }
 }
 

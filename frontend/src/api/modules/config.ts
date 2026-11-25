@@ -54,10 +54,12 @@ export const configApi = {
     create: (body: CreateConfigVersionRequest) => apiPost<ConfigVersion>('/config-versions', body),
     /** 校验：POST /config-versions/{id}/validate（斜杠，B-05） */
     validate: (id: string) => apiPost<ValidateResult>(`/config-versions/${id}/validate`),
-    /** 发布：POST /config-versions/{id}/publish（斜杠，无请求体，B-05）；
-     * 前置条件：版本必须先 validate（status=validated），否则 409 */
-    publish: (id: string, opts?: RequestOptions) =>
-      apiPost<PublishResult>(`/config-versions/${id}/publish`, undefined, opts),
+    /** 发布：POST /config-versions/{id}/publish（斜杠，B-05）；请求体 ConfigVersionPublish | null。
+     * 前置条件：版本必须先 validate（status=validated），否则 409。
+     * W2-6：挂载 privileged 技能（风险级别 privileged 或含脚本）且未确认 →
+     * 409 SKILL_PRIVILEGED_ACK_REQUIRED（details.skills）；带 acknowledge_privileged_skills=true 重发。 */
+    publish: (id: string, body?: { acknowledge_privileged_skills?: boolean } | null, opts?: RequestOptions) =>
+      apiPost<PublishResult>(`/config-versions/${id}/publish`, body ?? undefined, opts),
     /** 版本差异：GET /config-versions/diff?left=&right=（DiffOut） */
     diff: (left: string, right: string) =>
       apiGet<RuntimeConfigDiff>('/config-versions/diff', { left, right }),

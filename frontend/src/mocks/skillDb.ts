@@ -83,6 +83,9 @@ export const skillBindings: MockSkillBinding[] = []
 export const skillDependencies: MockSkillDependency[] = []
 export const configSkillSnapshots: MockConfigSkillSnapshot[] = []
 
+/** W2-6：privileged ack 三列（Console 内部记录，不进 wire —— ADR-002）；versionId → {by, at, sha256} */
+export const configPrivilegedAcks = new Map<string, { by: string; at: string; sha256: string }>()
+
 export function utf8Bytes(text: string): number {
   return new TextEncoder().encode(text).length
 }

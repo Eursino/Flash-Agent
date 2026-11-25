@@ -513,6 +513,8 @@ export interface ConfigProfileBlock {
   prompt_limit?: number
   manifest?: ProfileManifestEntry[]
   documents?: ProfileDocument[]
+  /** [WIRE] 技能组成文件（脚本等）——只参与落盘，不进 system_prompt（v1.1 W2-6 / D3） */
+  skill_files?: Array<{ path: string; version: number; sha256: string; body: string }>
 }
 
 /** [WIRE] 配置模板（ConfigTemplateOut）：schema_version 为字符串（后端 str） */

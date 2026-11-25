@@ -36,6 +36,8 @@ import type {
 import { classifyConfigChange } from '@/utils/configChange'
 import { channelsSectionForRuntime } from '@/utils/channelContract'
 import { canonicalJsonString, validateConfigBody } from '@/utils/configSchema'
+import { skillBindings, skills as mockSkills, skillVersions, configSkillSnapshots, configPrivilegedAcks } from '../skillDb'
+import { privilegedAckDigest } from '@/utils/profileInline'
 import { changedOnly, diffJson, flatDiffChanges } from '@/utils/diff'
 import { hasRuntimeScope } from '@/utils/permissions'
 import { effectiveProfileFromLayers, inlineProfileForPublish, profilePromptPreview } from '@/utils/profileInline'
