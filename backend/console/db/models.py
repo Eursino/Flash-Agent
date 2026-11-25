@@ -885,10 +885,234 @@ class Confirmation(Base):
     )
 
 
+# ---------------------------------------------------------------------------
+# v1.1 Skill 资源独立化（迁移 0012；设计见 docs/design/v1.1/02_skill_model.md §4）
+#
+# 六表把 Skill 从「profile 下 kind='SKILL' 的按路径版本行」升级为全局一级资源：
+# 技能库（fa_skills）→ 不可变版本（fa_skill_versions）→ 版本文件集/依赖
+# → Profile 挂载（fa_skill_bindings）→ 配置版本使用面快照。
+#
+# 列口径与 0012 迁移逐列一致。JSON 列此处沿用既有基线写法（TEXT + json_valid），
+# 生产 DDL 由 0012 的双方言分支生成（PG 侧 JSONB + jsonb_typeof）；W3「PG 唯一化」
+# 会把全部 JSON 列统一改为 console.db.json.JSONDoc。
+# ---------------------------------------------------------------------------
+class Skill(Base):
+    """技能库条目：全局唯一 ``name``（同现状技能目录名正则），首次发布后不可改名。"""
+
+    __tablename__ = "fa_skills"
+
+    id: Mapped[str] = _text(pk=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    display_name: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    description: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    #: read_only | business_write | privileged（版本含脚本时必须 privileged）
+    risk_level: Mapped[str] = mapped_column(Text, nullable=False, server_default="read_only")
+    #: active | deprecated | archived（archived 不可再绑定；不物理删除）
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="active")
+    labels_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="[]")
+    owner_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "risk_level IN ('read_only','business_write','privileged')",
+            name="ck_fa_skills_risk_level",
+        ),
+        CheckConstraint(
+            "status IN ('active','deprecated','archived')", name="ck_fa_skills_status"
+        ),
+        CheckConstraint("json_valid(labels_json)", name="ck_fa_skills_labels_json"),
+        Index("idx_skills_status", "status", "updated_at"),
+    )
+
+
+class SkillVersion(Base):
+    """技能版本（不可变）：``draft → published → revoked``。
+
+    - 发布后文件/元数据只能通过新版本（``version+1``）修改；
+    - ``published`` ⇔ ``published_at IS NOT NULL``（DDL CHECK 兜底）；
+    - 体积不变量：≤64 文件、单文件 ≤256KB、版本总量 ≤2MiB；
+    - ``manifest_sha256`` = sha256(按 ``rel_path`` 排序的 ``rel_path\\0sha256\\n``)。
+    """
+
+    __tablename__ = "fa_skill_versions"
+
+    id: Mapped[str] = _text(pk=True)
+    skill_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_skills.id", ondelete="RESTRICT"), nullable=False
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="draft")
+    entry_rel_path: Mapped[str] = mapped_column(Text, nullable=False, server_default="SKILL.md")
+    manifest_sha256: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    file_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    total_bytes: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    changelog: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    based_on_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_by: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    published_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    revoked_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("skill_id", "version", name="uq_fa_skill_versions_number"),
+        CheckConstraint("version >= 1", name="ck_fa_skill_versions_version"),
+        CheckConstraint(
+            "status IN ('draft','published','revoked')", name="ck_fa_skill_versions_status"
+        ),
+        CheckConstraint(
+            "file_count >= 0 AND file_count <= 64", name="ck_fa_skill_versions_file_count"
+        ),
+        CheckConstraint(
+            "total_bytes >= 0 AND total_bytes <= 2097152",
+            name="ck_fa_skill_versions_total_bytes",
+        ),
+        # 已发布版本必须有 published_at，反之亦然（防止「半发布」状态入库）
+        CheckConstraint(
+            "(status = 'published') = (published_at IS NOT NULL)",
+            name="ck_fa_skill_versions_published_at",
+        ),
+        Index("idx_skill_versions_status", "skill_id", "status", "version"),
+    )
+
+
+class SkillFile(Base):
+    """版本文件集：``rel_path`` 相对**技能根**（``SKILL.md`` / ``scripts/x.py``）。
+
+    下载/落盘路径由 ``skills/<skill.name>/<rel_path>`` 派生，避免技能改名导致路径漂移；
+    ``size_bytes`` 上限 256KB 与 SEC-008 上传约束一致。
+    """
+
+    __tablename__ = "fa_skill_files"
+
+    id: Mapped[str] = _text(pk=True)
+    skill_version_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_skill_versions.id", ondelete="RESTRICT"), nullable=False
+    )
+    rel_path: Mapped[str] = mapped_column(Text, nullable=False)
+    sha256: Mapped[str] = mapped_column(Text, nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_kind: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("skill_version_id", "rel_path", name="uq_fa_skill_files_path"),
+        CheckConstraint(
+            "size_bytes >= 0 AND size_bytes <= 262144", name="ck_fa_skill_files_size_bytes"
+        ),
+        CheckConstraint(
+            "content_kind IN ('doc','script','asset')", name="ck_fa_skill_files_content_kind"
+        ),
+        Index("idx_skill_files_version", "skill_version_id"),
+    )
+
+
+class SkillDependency(Base):
+    """技能依赖：``version_constraint`` 形如 ``exact:<n>`` / ``>=:<n>``。
+
+    ``optional=1`` 的依赖缺失不阻塞发布；非可选依赖必须指向已发布版本且无环。
+    """
+
+    __tablename__ = "fa_skill_dependencies"
+
+    id: Mapped[str] = _text(pk=True)
+    skill_version_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_skill_versions.id", ondelete="RESTRICT"), nullable=False
+    )
+    depends_on_skill_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_skills.id", ondelete="RESTRICT"), nullable=False
+    )
+    version_constraint: Mapped[str] = mapped_column(Text, nullable=False)
+    optional: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+
+    __table_args__ = (
+        UniqueConstraint(
+            "skill_version_id", "depends_on_skill_id", name="uq_fa_skill_dependencies_target"
+        ),
+        CheckConstraint("optional IN (0,1)", name="ck_fa_skill_dependencies_optional"),
+    )
+
+
+class SkillBinding(Base):
+    """Profile × Skill 挂载（有序）。
+
+    - ``version_policy='follow_published'`` + ``pinned_version_id IS NULL``：
+      默认策略，发布期解析为该技能**最新 published 版本**；
+    - ``version_policy='pinned'``：``pinned_version_id`` 必填（DDL CHECK 兜底），
+      锁定到指定已发布版本，版本被下架时发布 fail-closed；
+    - ``priority`` 决定同一 profile 内的注入顺序（与 ``name`` 共同排序）；
+    - ``(profile_id, skill_id)`` 唯一：同一 profile 不重复挂载同一技能。
+    """
+
+    __tablename__ = "fa_skill_bindings"
+
+    id: Mapped[str] = _text(pk=True)
+    profile_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_profiles.id", ondelete="CASCADE"), nullable=False
+    )
+    skill_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_skills.id", ondelete="RESTRICT"), nullable=False
+    )
+    version_policy: Mapped[str] = mapped_column(Text, nullable=False, server_default="pinned")
+    pinned_version_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_skill_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    priority: Mapped[int] = mapped_column(Integer, nullable=False, server_default="100")
+    enabled: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    created_by: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("profile_id", "skill_id", name="uq_fa_skill_bindings_profile_skill"),
+        CheckConstraint(
+            "version_policy IN ('pinned','follow_published')",
+            name="ck_fa_skill_bindings_policy",
+        ),
+        CheckConstraint("enabled IN (0,1)", name="ck_fa_skill_bindings_enabled"),
+        CheckConstraint(
+            "version_policy <> 'pinned' OR pinned_version_id IS NOT NULL",
+            name="ck_fa_skill_bindings_pinned",
+        ),
+        Index("idx_skill_bindings_profile", "profile_id", "priority"),
+    )
+
+
+class ConfigSkillSnapshot(Base):
+    """配置版本 → 技能版本固化的使用面快照（发布期写入，一技能一行）。
+
+    配置版本不可变：技能后续升级/下架不回溯已发布配置，快照就是「这版配置用了哪版技能」
+    的权威来源（审计 / usages 查询 / 回滚判断）。
+    """
+
+    __tablename__ = "fa_config_skill_snapshots"
+
+    config_version_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("fa_config_versions.id", ondelete="CASCADE"), primary_key=True
+    )
+    skill_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    skill_version_id: Mapped[str] = mapped_column(Text, nullable=False)
+    manifest_sha256: Mapped[str] = mapped_column(Text, nullable=False)
+    resolved_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        Index("idx_config_skill_snapshots_skill", "skill_id", "skill_version_id"),
+    )
+
+
 __all__ = [
     "User", "Role", "UserRole", "Node", "ConfigTemplate", "ConfigVersion", "Runtime",
     "RuntimeGroup", "RuntimeGroupMember", "EnrollmentToken", "DeviceCredential", "Secret",
     "SecretBinding", "ProviderPreset", "Profile", "ProfileArtifact", "McpServer", "Channel",
     "ConfigAssignment", "Operation", "OperationEvent", "TestRun", "MetricSample", "AuditEvent",
     "Backup", "ControlMessage", "CanaryRelease", "UserSession", "Confirmation",
+    "Skill", "SkillVersion", "SkillFile", "SkillDependency", "SkillBinding",
+    "ConfigSkillSnapshot",
 ]

@@ -306,10 +306,11 @@ def test_ready_reports_wal_and_schema(client: TestClient) -> None:
     assert database["busy_timeout"] == sqlite_busy_timeout_ms()
     assert database["busy_timeout"] <= write_gate_timeout_ms()
     assert database["busy_timeout_role"] == "backstop"
-    assert database["table_count"] == 30
+    assert database["table_count"] == 36
     # user_version 跟随 Alembic head：0001(1) → … → 0008 Runtime 标签(8) →
-    # 0009 标签表达式索引(9) → 0010 配置重试账本(10) → 0011 灰度批次(11)
-    assert database["user_version"] == 11
+    # 0009 标签表达式索引(9) → 0010 配置重试账本(10) → 0011 灰度批次(11) →
+    # 0012 Skill 六表(12)
+    assert database["user_version"] == 12
 
 
 def test_viewer_cannot_create_operation_even_with_key(client: TestClient, admin_headers) -> None:

@@ -71,7 +71,7 @@ def test_migration_0001_creates_25_baseline_tables(db_path: Path, db_url: str) -
 def test_head_adds_user_sessions_table(db_path: Path, db_url: str) -> None:
     upgrade(db_url, "head")
     tables = _tables(db_path)
-    assert len(tables) == 30
+    assert len(tables) == 36
     assert "fa_user_sessions" in tables
     assert "fa_control_messages" in tables
     assert "fa_canary_releases" in tables
@@ -79,10 +79,16 @@ def test_head_adds_user_sessions_table(db_path: Path, db_url: str) -> None:
     assert "fa_confirmations" in tables
     # CM-006：Runtime 标签表
     assert "fa_runtime_tags" in tables
+    # v1.1 W1-1：Skill 独立化六表（0012）
+    assert {
+        "fa_skills", "fa_skill_versions", "fa_skill_files",
+        "fa_skill_dependencies", "fa_skill_bindings", "fa_config_skill_snapshots",
+    } <= tables
     with sqlite3.connect(db_path) as conn:
         # 0006 通道归属、0007 二次确认、0008 Runtime 标签、0009 标签表达式索引、
-        # 0010 配置重试账本 + 组件健康、0011 灰度批次；head 的 user_version 随之 +1
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 11
+        # 0010 配置重试账本 + 组件健康、0011 灰度批次、0012 Skill 六表；
+        # head 的 user_version 随之 +1
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 12
         assignment_columns = {
             row[1] for row in conn.execute("PRAGMA table_info(fa_config_assignments)")
         }
@@ -119,7 +125,8 @@ def test_migration_0011_adds_canary_batches(db_path: Path, db_url: str) -> None:
         ).fetchone() == (1, "[]", "")
         indexes = {row[1] for row in conn.execute("PRAGMA index_list(fa_canary_releases)")}
         assert "uq_canary_idempotency" in indexes
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 11
+        # head 已推进到 0012（Skill 六表），user_version 跟随 head
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 12
         # 空键不参与唯一约束：存量行不会互相冲突
         conn.execute(
             "INSERT INTO fa_canary_releases (id, group_id, config_version_id, status, phase,"
@@ -217,6 +224,9 @@ def test_downgrade_returns_to_empty_and_upgrade_again(db_path: Path, db_url: str
         "fa_user_sessions", "fa_control_messages", "fa_canary_releases",
         "fa_confirmations",
         "fa_runtime_tags",
+        # v1.1 W1-1 / 0012
+        "fa_skills", "fa_skill_versions", "fa_skill_files",
+        "fa_skill_dependencies", "fa_skill_bindings", "fa_config_skill_snapshots",
     }
 
 
@@ -428,8 +438,8 @@ def test_migration_0009_expression_index_roundtrip(db_url: str) -> None:
         assert index_sql is not None
         assert "lower(tag)" in index_sql.replace(" ", "").lower()
     engine.dispose()
-    # head 现为 0011（CFG-008 灰度批次挂在 0010 之后）：user_version 跟随 head
-    assert user_version() == 11
+    # head 现为 0012（Skill 六表挂在 0011 之后）：user_version 跟随 head
+    assert user_version() == 12
 
     downgrade(db_url, "0008_runtime_tags")
     names = index_names()
