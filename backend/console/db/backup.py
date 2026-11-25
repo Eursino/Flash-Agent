@@ -499,6 +499,65 @@ def _postgres_schema_facts(target: str | URL) -> dict[str, object]:
         engine.dispose()
 
 
+def _occupied_objects(conn, *, schema: str = "public") -> dict[str, list[str]]:  # noqa: ANN001
+    """目标 schema 内已存在的对象（表 / 序列 / 枚举类型）—— 恢复前的非空判定。
+
+    m-2（W3-6 R1）：旧实现只数 ``fa_`` 前缀的表。归档里不只有 ``fa_`` 表：``CREATE TABLE`` /
+    ``CREATE SEQUENCE`` / ``CREATE TYPE`` 任一已存在都会让 ``pg_restore`` 在**中途**失败
+    （虽有 ``--single-transaction`` 兜底不留半截，但应在动手前就拒绝）。这里一次问清三类对象，
+    恢复前给出「哪些对象占了位」的可读清单。
+    """
+    from sqlalchemy import text
+
+    tables = [
+        row[0]
+        for row in conn.execute(
+            text(
+                "SELECT table_name FROM information_schema.tables "
+                "WHERE table_schema = :schema ORDER BY 1"
+            ),
+            {"schema": schema},
+        )
+    ]
+    sequences = [
+        row[0]
+        for row in conn.execute(
+            text(
+                "SELECT sequence_name FROM information_schema.sequences "
+                "WHERE sequence_schema = :schema ORDER BY 1"
+            ),
+            {"schema": schema},
+        )
+    ]
+    enum_types = [
+        row[0]
+        for row in conn.execute(
+            text(
+                "SELECT t.typname FROM pg_type t "
+                "JOIN pg_namespace n ON n.oid = t.typnamespace "
+                "WHERE n.nspname = :schema AND t.typtype = 'e' ORDER BY 1"
+            ),
+            {"schema": schema},
+        )
+    ]
+    return {"表": tables, "序列": sequences, "枚举类型": enum_types}
+
+
+def _reject_occupied_target(database: str, occupied: dict[str, list[str]]) -> None:
+    """目标库已有对象 → 拒绝恢复（fail-closed，恢复前而不是中途失败）。"""
+    total = sum(len(items) for items in occupied.values())
+    if not total:
+        return
+    summary = "、".join(
+        f"{len(items)} 个{label}（{', '.join(items[:5])}{'…' if len(items) > 5 else ''}）"
+        for label, items in occupied.items()
+        if items
+    )
+    raise BackupError(
+        f"目标库 {database!r} 非空（已有 {total} 个对象：{summary}）：拒绝覆盖（需先创建空库）"
+    )
+
+
 def restore_postgres_backup(
     source: str | Path,
     target: str | URL,
@@ -509,7 +568,8 @@ def restore_postgres_backup(
 
     安全约束（与 SQLite `.pre-restore` 副本等价的兜底）：
     1. 目标库必须已存在（本函数不建库，避免误建）；
-    2. 目标库内不得有任何 ``fa_`` 表（非空库一律拒绝覆盖）；
+    2. 目标库的 ``public`` schema 内不得有**任何**对象（表 / 序列 / 枚举类型；
+       m-2：旧实现只数 ``fa_`` 表，非 ``fa_`` 同名对象要到 ``pg_restore`` 中途才暴露）；
     3. 目标库不得是源库本身（``source_database`` 比对）。
     """
     from sqlalchemy import text
@@ -527,15 +587,9 @@ def restore_postgres_backup(
     try:
         try:
             with probe_engine.connect() as conn:
-                existing = [
-                    row[0]
-                    for row in conn.execute(
-                        text(
-                            "SELECT table_name FROM information_schema.tables "
-                            "WHERE table_schema = 'public' AND table_name LIKE 'fa\\_%'"
-                        )
-                    )
-                ]
+                occupied = _occupied_objects(conn)
+        except BackupError:
+            raise
         except Exception as exc:  # noqa: BLE001 - 库不存在/无权限都按「不可恢复」处理
             raise BackupError(
                 f"目标库 {database!r} 不可用（需先创建空库）：{type(exc).__name__}"
@@ -543,10 +597,7 @@ def restore_postgres_backup(
     finally:
         probe_engine.dispose()
 
-    if existing:
-        raise BackupError(
-            f"目标库 {database!r} 非空（已有 {len(existing)} 张 fa_ 表）：拒绝覆盖"
-        )
+    _reject_occupied_target(database, occupied)
 
     restore_cmd = _command_parts(PG_RESTORE_ENV, DEFAULT_PG_RESTORE)
     conn_args, env_extra = _pg_connection_args(target_url)

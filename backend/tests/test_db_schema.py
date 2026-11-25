@@ -90,9 +90,9 @@ def test_head_adds_user_sessions_table(db_path: Path, db_url: str) -> None:
     } <= tables
     with sqlite3.connect(db_path) as conn:
         # 0006 通道归属、0007 二次确认、0008 Runtime 标签、0009 标签表达式索引、
-        # 0010 配置重试账本 + 组件健康、0011 灰度批次、0012 Skill 六表；
-        # head 的 user_version 随之 +1
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 12
+        # 0010 配置重试账本 + 组件健康、0011 灰度批次、0012 Skill 六表、
+        # 0013 privileged ack 列、0014 备份元数据列；user_version 跟随 head（m-4：14）。
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 14
         assignment_columns = {
             row[1] for row in conn.execute("PRAGMA table_info(fa_config_assignments)")
         }
@@ -129,8 +129,9 @@ def test_migration_0011_adds_canary_batches(db_path: Path, db_url: str) -> None:
         ).fetchone() == (1, "[]", "")
         indexes = {row[1] for row in conn.execute("PRAGMA index_list(fa_canary_releases)")}
         assert "uq_canary_idempotency" in indexes
-        # head 已推进到 0012（Skill 六表），user_version 跟随 head
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 12
+        # head 已推进到 0014（0012 Skill 六表 → 0013 ack → 0014 备份元数据），
+        # user_version 跟随 head（m-4 口径：head 号 == user_version）
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 14
         # 空键不参与唯一约束：存量行不会互相冲突
         conn.execute(
             "INSERT INTO fa_canary_releases (id, group_id, config_version_id, status, phase,"
@@ -442,8 +443,8 @@ def test_migration_0009_expression_index_roundtrip(db_url: str) -> None:
         assert index_sql is not None
         assert "lower(tag)" in index_sql.replace(" ", "").lower()
     engine.dispose()
-    # head 现为 0012（Skill 六表挂在 0011 之后）：user_version 跟随 head
-    assert user_version() == 12
+    # head 现为 0014（0013 ack 列 / 0014 备份元数据挂在 0012 之后）：user_version 跟随 head
+    assert user_version() == 14
 
     downgrade(db_url, "0008_runtime_tags")
     names = index_names()

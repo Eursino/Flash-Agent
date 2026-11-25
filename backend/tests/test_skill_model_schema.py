@@ -131,7 +131,8 @@ def test_0012_creates_skill_tables_and_indexes(db_path: Path, db_url: str) -> No
     tables = _tables(db_path)
     assert SKILL_TABLES <= tables
     assert len(tables) == 36  # 30 @0011 + 6
-    assert _user_version(db_path) == 12
+    # head 已到 0014（0013 ack / 0014 备份元数据），user_version 跟随 head（m-4）
+    assert _user_version(db_path) == 14
 
     con = sqlite3.connect(db_path)
     try:
@@ -177,7 +178,8 @@ def test_0012_downgrade_restores_0011_schema(db_path: Path, db_url: str) -> None
     # 再升一次：迁移可重放（升级路径幂等的前提）
     upgrade(db_url, "head")
     assert SKILL_TABLES <= _tables(db_path)
-    assert _user_version(db_path) == 12
+    # head=0014（0013 ack / 0014 备份元数据），user_version 跟随 head（m-4）
+    assert _user_version(db_path) == 14
 
 
 def test_orm_metadata_declares_skill_tables(db_url: str) -> None:

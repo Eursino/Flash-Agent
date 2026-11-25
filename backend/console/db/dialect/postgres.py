@@ -118,6 +118,15 @@ class PostgresStartupError(RuntimeError):
         self.failures = failures or []
 
 
+class AlembicHeadUnavailableError(RuntimeError):
+    """迁移脚本链 head 不可解析（m-3：fail-closed，拒绝启动而不是跳过 head 比对）。
+
+    「解析不了」与「head 不匹配」是两种事故：后者说明库没迁移，前者说明**预检本身**
+    失去了判据（脚本目录缺失 / 迁移文件语法坏 / 打包漏文件）。旧实现返回 ``None`` 后
+    预检直接跳过比对 → 一个已经坏掉的 alembic 脚本目录可以带着任意库启动。
+    """
+
+
 def _env_int(name: str, default: int, *, minimum: int = 0) -> int:
     raw = os.environ.get(name)
     if raw is None or raw == "":
@@ -393,13 +402,20 @@ class PostgresProfile(StorageProfile):
                 )
 
         schema_version = self.schema_version(engine)
-        expected_head = _alembic_expected_head()
+        # m-3：head 解析失败 = 预检失去判据 → 直接计入 failures（fail-closed，拒绝启动）。
+        head_error = schema_version.get("alembic_expected_head_error")
+        if head_error:
+            failures.append(str(head_error))
+        expected_head = schema_version.get("alembic_expected_head")
         migrations_ready = bool(
             schema_version.get("alembic_version_table") and schema_version.get("alembic_head")
         )
         if migrations_ready and expected_head and schema_version.get("alembic_head") != expected_head:
             migrations_ready = False
-        if not migrations_ready:
+        if head_error:
+            # 判据缺失 ≠ 已就绪：/ready 与启动报告都不能说 migrations_ready=true。
+            migrations_ready = False
+        if not migrations_ready and not head_error:
             message = (
                 "数据库迁移未就绪：alembic_version="
                 f"{schema_version.get('alembic_head')!r} expected={expected_head!r}"
@@ -651,19 +667,32 @@ class PostgresProfile(StorageProfile):
         return DbErrorKind.UNKNOWN
 
     def schema_version(self, engine: Engine) -> dict[str, object]:
-        """版本事实源 = ``alembic_version``（PG 不写 ``user_version``）。"""
+        """版本事实源 = ``alembic_version``（PG 不写 ``user_version``）。
+
+        m-3：脚本链 head 解析失败时 ``alembic_expected_head=None`` **且**带
+        ``alembic_expected_head_error`` —— 启动预检据此 fail-closed（拒绝启动），
+        ``/ready`` 仍能返回（版本未知不等于服务不可用，但会明示错误原因）。
+        """
         head: str | None = None
         table_present = False
+        expected_head: str | None = None
+        expected_error: str | None = None
         with engine.connect() as conn:
             try:
                 head = conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar()
                 table_present = True
             except DBAPIError:
                 conn.rollback()
+        try:
+            expected_head = _alembic_expected_head()
+        except AlembicHeadUnavailableError as exc:
+            expected_error = str(exc)
+            logger.error("alembic head 不可解析（fail-closed）：%s", expected_error)
         return {
             "alembic_head": head,
             "alembic_version_table": table_present,
-            "alembic_expected_head": _alembic_expected_head(),
+            "alembic_expected_head": expected_head,
+            "alembic_expected_head_error": expected_error,
             "user_version": None,
             "version_source": "alembic_version",
         }
@@ -792,8 +821,12 @@ def _bloat_snapshot(conn: Any) -> dict[str, object]:
     }
 
 
-def _alembic_expected_head() -> str | None:
-    """迁移脚本链的唯一 head（用于预检「alembic head 就绪」；不可解析时返回 None）。"""
+def _alembic_expected_head() -> str:
+    """迁移脚本链的唯一 head（用于预检「alembic head 就绪」）。
+
+    m-3（W3-6 R1）：解析失败 **fail-closed** —— 抛 :class:`AlembicHeadUnavailableError`，
+    由 ``verify_startup`` 记入 failures 拒绝启动；不再返回 ``None`` 静默跳过比对。
+    """
     try:
         from alembic.config import Config
         from alembic.script import ScriptDirectory
@@ -803,10 +836,17 @@ def _alembic_expected_head() -> str | None:
             "script_location",
             str(Path(__file__).resolve().parents[2] / "migrations"),
         )
-        return ScriptDirectory.from_config(config).get_current_head()
-    except Exception as exc:  # noqa: BLE001 - 预检不能因为脚本解析失败就崩
-        logger.warning("无法解析 alembic head（跳过 head 比对）：%s", exc)
-        return None
+        head = ScriptDirectory.from_config(config).get_current_head()
+    except Exception as exc:  # noqa: BLE001 - 统一成 fail-closed 的预检失败
+        raise AlembicHeadUnavailableError(
+            "无法解析 alembic 迁移脚本 head（fail-closed）："
+            f"{type(exc).__name__}: {str(exc)[:200]}"
+        ) from exc
+    if not head:
+        raise AlembicHeadUnavailableError(
+            "alembic 迁移链没有 head（fail-closed）：检查 console/migrations/versions"
+        )
+    return head
 
 
 #: registry 使用的单例（profile 无实例状态）。

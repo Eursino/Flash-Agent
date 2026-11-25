@@ -18,7 +18,8 @@ from sqlalchemy.exc import OperationalError as SqlalchemyOperationalError
 from starlette.concurrency import run_in_threadpool
 
 from console.db.base import begin_immediate
-from console.db.storage import StorageFullError, is_busy_error, is_disk_full_error
+from console.db.errors import DbErrorKind, classify
+from console.db.storage import StorageFullError
 from console.security.rbac import AuthorizationError
 
 logger = logging.getLogger("flashagent.console")
@@ -59,13 +60,21 @@ def _busy_detail(exc: BaseException) -> str:
 
 
 def _database_error_response(request: Request, exc: BaseException) -> JSONResponse:
-    """把「磁盘满 / busy / 其它数据库错误」映射为稳定的 HTTP 语义（C-01）。
+    """把「磁盘满 / busy / 暂不可用 / 并发冲突 / 其它数据库错误」映射为稳定的 HTTP 语义。
 
-    同时接受裸 ``sqlite3`` 异常与 SQLAlchemy 包装异常（判定走 ``storage.unwrap_sqlite_error``）。
+    M-1（W3-6 R1 MAJOR）：分类统一走 :func:`console.db.errors.classify` —— SQLite 与
+    PostgreSQL 共用一份 ``DbErrorKind`` 口径（``53100/53200 → 507``、
+    ``53300/57P03/57014 → 503``、``40001/40P01``（重试耗尽）→ 503）。
+    旧实现只认 ``sqlite3.Error``，PG 异常一律落到末尾 500，``map_db_error`` 成死代码。
+    同时接受裸驱动异常与 SQLAlchemy 包装异常（``exc.orig`` 解包在 ``classify`` 里）。
     """
     request_id = getattr(request.state, "request_id", "")
-    if is_disk_full_error(exc):
-        logger.error("sqlite disk full request_id=%s path=%s", request_id, request.url.path)
+    kind = classify(exc)
+    if kind is DbErrorKind.DISK_FULL:
+        logger.error(
+            "db disk full kind=%s request_id=%s path=%s",
+            kind.value, request_id, request.url.path,
+        )
         return JSONResponse(
             status_code=507,
             content=error_payload(
@@ -73,10 +82,10 @@ def _database_error_response(request: Request, exc: BaseException) -> JSONRespon
                 {"retryable": False},
             ),
         )
-    if is_busy_error(exc):
+    if kind is DbErrorKind.BUSY:
         logger.warning(
-            "sqlite busy request_id=%s path=%s detail=%s",
-            request_id, request.url.path, _busy_detail(exc),
+            "db busy kind=%s request_id=%s path=%s detail=%s",
+            kind.value, request_id, request.url.path, _busy_detail(exc),
         )
         return JSONResponse(
             status_code=503,
@@ -85,9 +94,36 @@ def _database_error_response(request: Request, exc: BaseException) -> JSONRespon
             ),
             headers={"Retry-After": "1"},
         )
+    if kind is DbErrorKind.UNAVAILABLE:
+        # 连接被拒 / 启动中 / 网络中断：客户端应退避重试，而不是当成「服务器内部错误」。
+        logger.error(
+            "db unavailable kind=%s request_id=%s path=%s detail=%s",
+            kind.value, request_id, request.url.path, _busy_detail(exc),
+        )
+        return JSONResponse(
+            status_code=503,
+            content=error_payload(
+                request, "DB_UNAVAILABLE", "数据库暂不可用，请稍后重试", {"retryable": True},
+            ),
+            headers={"Retry-After": "5"},
+        )
+    if kind is DbErrorKind.CONFLICT_RETRY:
+        # 走到这里说明 run_with_retry 的有界重试已经耗尽（40001/40P01 未被消化）。
+        logger.warning(
+            "db conflict retry exhausted kind=%s request_id=%s path=%s detail=%s",
+            kind.value, request_id, request.url.path, _busy_detail(exc),
+        )
+        return JSONResponse(
+            status_code=503,
+            content=error_payload(
+                request, "DB_BUSY", "数据库并发冲突（重试已耗尽），请稍后重试",
+                {"retryable": True},
+            ),
+            headers={"Retry-After": "1"},
+        )
     logger.error(
-        "database error request_id=%s path=%s error=%s",
-        request_id, request.url.path, type(exc).__name__,
+        "database error kind=%s request_id=%s path=%s error=%s",
+        kind.value, request_id, request.url.path, type(exc).__name__,
     )
     return JSONResponse(
         status_code=500, content=error_payload(request, "INTERNAL_ERROR", "数据库错误")

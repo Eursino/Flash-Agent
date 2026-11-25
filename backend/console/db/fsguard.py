@@ -67,6 +67,8 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
+from shared.protocols.urls import redact_url
+
 logger = logging.getLogger("flashagent.console.db.fsguard")
 
 #: 已确认不可用于 Console 热库的**拒绝清单**（``statfs.f_type``）。
@@ -383,9 +385,14 @@ def assert_database_storage_local(
 
 
 def _describe_url(database_url: str) -> str:
-    """给 CLI 输出用的 URL 摘要：空值显式标出（MAJOR-01 的判读要点）。"""
+    """给 CLI 输出用的 URL 摘要：空值显式标出（MAJOR-01 的判读要点）。
+
+    B-1 同源（W3-6 R1）：``deploy/entrypoint-console.sh`` 会把 ``FA_DATABASE_URL``
+    原样传进来，PG 部署下 DSN 带明文口令 → CLI 输出必须走 ``redact_url``
+    （抹掉 userinfo 与查询串，保留 scheme/host/port/path 便于排障）。
+    """
     raw = (database_url or "").strip()
-    return raw if raw else "<空>"
+    return redact_url(raw) if raw else "<空>"
 
 
 def main(argv: list[str] | None = None) -> int:

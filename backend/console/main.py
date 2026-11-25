@@ -38,6 +38,7 @@ from console.control import ControlHub, ControlPlane
 from console.db.base import create_db_engine, create_session_factory
 from console.db.dialect import get_profile
 from console.security.ratelimit import LoginRateLimiter
+from shared.protocols.urls import redact_url
 
 logger = logging.getLogger("flashagent.console")
 
@@ -64,7 +65,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             database_url=settings.database_url,
             fs_guard_enabled=settings.db_fs_guard_enabled,
         )
-        logger.info("FlashAgent Console 启动 env=%s db=%s", settings.env, settings.database_url)
+        # B-1（W3-6 R1 BLOCKER）：启动日志**只**打印脱敏后的 DSN。PG 是唯一发布目标，
+        # DSN 必带口令 → 原来的原始 URL 会把口令写进容器日志/日志采集（设计 §8）。
+        # 脱敏口径与 PG profile / 审计出口一致：`shared.protocols.urls.redact_url`
+        # （保留 scheme/host/port/path 便于排障，抹掉 userinfo 与查询串）。
+        logger.info(
+            "FlashAgent Console 启动 env=%s db=%s",
+            settings.env,
+            redact_url(settings.database_url),
+        )
         logger.info(
             "storage_profile=%s schema_version=%s write_gate=%s",
             startup["storage_profile"],
