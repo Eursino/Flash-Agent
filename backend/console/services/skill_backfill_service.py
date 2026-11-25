@@ -324,8 +324,13 @@ class BackfillPlan:
 
     @property
     def blocking(self) -> bool:
-        """严格模式下存在校验错误 → 拒绝执行（`--dry-run` 仍可查看完整计划）。"""
-        return self.strict and bool(self.errors)
+        """存在校验错误 → 拒绝执行（``--dry-run`` 仍可查看完整计划）。
+
+        ``errors`` 只收「真失败」（sha 与正文不符 / 内容非法 / 文件超限等），**任何模式
+        都阻断**；``--lenient`` 只放宽「缺 SKILL.md」与「非 ``skills/`` 路径」两类历史脏
+        数据（在计划里降级为 warning，不进 errors）。
+        """
+        return bool(self.errors)
 
     def snapshot_payload(self, *, database: dict[str, Any], created_at: str) -> dict[str, Any]:
         legacy_rows = [row for profile in self.profiles for row in profile.legacy_rows]
@@ -876,6 +881,7 @@ def _plan_group(
         )
 
     target_name, entry, mapped = _pick_name(name, manifest, profile, index, plan)
+    _validate_skill_name(target_name)   # 后缀映射后仍必须是合法技能名（skills/<name>/…）
     if mapped:
         plan.conflicts.append(
             {
@@ -1091,9 +1097,12 @@ def _apply_profile(db: Session, plan: BackfillPlan, profile_plan: ProfilePlan) -
     # 1) 并发变更守卫：legacy 行必须与计划完全一致（id/version/status/sha）
     current = _legacy_skill_rows(db, profile_plan.profile_id)
     expected = {
-        (row["id"], row["version"], row["status"], row["sha256"]) for row in profile_plan.legacy_rows
+        (row["id"], row["path"], row["version"], row["status"], row["sha256"])
+        for row in profile_plan.legacy_rows
     }
-    actual = {(row.id, int(row.version), row.status, row.sha256) for row in current}
+    actual = {
+        (row.id, row.path, int(row.version), row.status, row.sha256) for row in current
+    }
     if actual != expected:
         raise BackfillError(
             "LEGACY_CHANGED",
@@ -1479,6 +1488,21 @@ def read_snapshot(path: Path) -> dict[str, Any]:
                 "SNAPSHOT_INCOMPLETE",
                 f"快照缺少必需字段 {key!r}",
                 details={"path": str(path), "missing": key},
+            )
+    required = {
+        "id", "profile_id", "kind", "path", "version", "sha256",
+        "body", "status", "published_at", "created_by", "created_at",
+    }
+    for index, row in enumerate(payload["legacy_rows"]):
+        if not isinstance(row, dict) or not required.issubset(row):
+            raise BackfillError(
+                "SNAPSHOT_INCOMPLETE",
+                f"快照 legacy_rows[{index}] 缺列，无法逐列还原",
+                details={
+                    "path": str(path),
+                    "row": index,
+                    "missing": sorted(required - set(row)) if isinstance(row, dict) else "not-a-dict",
+                },
             )
     return payload
 

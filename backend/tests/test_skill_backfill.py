@@ -707,9 +707,26 @@ def test_sha_mismatch_is_rejected(runtime, tmp_path):
     plan = _plan(runtime["factory"])
     assert plan.blocking is True
     assert [item["code"] for item in plan.errors] == ["LEGACY_SKILL_SHA_MISMATCH"]
+    # --lenient 不放宽数据完整性错误（否则会写进 sha 与正文不符的文件）
+    lenient = _plan(runtime["factory"], strict=False)
+    assert lenient.blocking is True
+    assert [item["code"] for item in lenient.errors] == ["LEGACY_SKILL_SHA_MISMATCH"]
     with pytest.raises(service.BackfillError) as excinfo:
         service.apply_plan(runtime["factory"], plan, begin_write=True)
     assert excinfo.value.code == "PLAN_NOT_EXECUTABLE"
+
+
+def test_rollback_rejects_incomplete_snapshot(runtime, tmp_path):
+    seed_sample(runtime["factory"])
+    plan = _plan(runtime["factory"])
+    created_at = service.utc_now()
+    path = _snapshot_dir(tmp_path) / "broken.snapshot.json"
+    payload = plan.snapshot_payload(database={"dialect": "sqlite"}, created_at=created_at)
+    payload["legacy_rows"][0].pop("published_at")   # 少一列 → 无法逐列还原
+    service.write_snapshot(path, payload)
+    with pytest.raises(service.BackfillError) as excinfo:
+        service.rollback(runtime["factory"], service.read_snapshot(path), begin_write=True)
+    assert excinfo.value.code == "SNAPSHOT_INCOMPLETE"
 
 
 def test_unsupported_path_strict_rejects_lenient_warns(runtime, tmp_path, capsys):
