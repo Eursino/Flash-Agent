@@ -1,0 +1,3 @@
+RESULT raw_exception type=UndefinedColumn msg=column "source_head" does not exist
+RESULT record_meta raw_exception type=InFailedSqlTransaction msg=current transaction is aborted, commands ignored until end of transaction block
+RESULT columns: ['done_at', 'rows', 'sha256', 'table_name']

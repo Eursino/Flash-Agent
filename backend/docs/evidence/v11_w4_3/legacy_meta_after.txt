@@ -1,0 +1,4 @@
+[info] 迁移元数据表 _migrate_run 为旧版结构（无 source_head 列）→ 已幂等补列（仅建表结构，不改数据）
+RESULT metadata_tables ok: {'fa_users': {'rows': 7, 'sha256': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'source_head': None, 'done_at': '2026-11-25 22:57:25.895756+00:00'}}
+RESULT record_meta ok
+RESULT columns: ['done_at', 'rows', 'sha256', 'source_head', 'table_name']

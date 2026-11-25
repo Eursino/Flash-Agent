@@ -167,7 +167,8 @@ v1.1 唯一受支持后端是 **PostgreSQL + psycopg**（`requirements.txt`：`p
 
 > v1.0 SQLite 时代的进程内写闸参数（`FA_WRITE_GATE_TIMEOUT_MS`、`FA_GATE_SLOW_WARN`、
 > `FA_DB_GATE_DEBUG`）与 `FLASH_AGENT_DB_TRACE` 已随写闸一起删除，PG 下设置它们不会有任何效果 ——
-> PG 的并发由 MVCC + 行锁 + advisory lock 承担（§4）。
+> PG 的并发由 MVCC + 行锁 + **事务级** advisory lock 承担（`pg_advisory_xact_lock`，仅运行期
+> 临界区使用；迁移串行口径见 §5）。
 
 ---
 
