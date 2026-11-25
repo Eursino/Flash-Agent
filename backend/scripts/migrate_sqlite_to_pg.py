@@ -17,7 +17,8 @@ schema：PG 侧的表结构由 Alembic（``console/migrations``）建立。
    同时判定目标库状态（空库 → 跑 Alembic 建表；已有表 → 判定 schema 是否匹配）。
 1) ``schema``   ：目标库为 0 张 ``fa_`` 表时执行 ``alembic upgrade head``（``--no-schema`` 关闭）。
 2) ``copy``     ：按**外键拓扑顺序**逐表搬运；**单表一个事务**（表内批量 INSERT，失败整表回滚），
-   行数与指纹（``_migrate_run`` 元数据表）与数据在**同一事务**提交 → ``--resume`` 精确跳过已完成表。
+   行数与内容指纹（``_migrate_run`` 元数据表）与数据在**同一事务**提交 →
+   ``--resume`` 按「行数 + 源侧内容指纹 sha256」精确跳过已完成表（源库改过则该表重迁）。
 3) ``sequences``：``setval(pg_get_serial_sequence(...))`` 对齐 IDENTITY（``fa_metric_samples.id``）。
 4) ``verify``   ：7 项校验（见 :data:`VERIFY_CHECKS`），任一不过 → 退出码 1。
 
@@ -43,7 +44,9 @@ schema：PG 侧的表结构由 Alembic（``console/migrations``）建立。
 
     # 迁移后独立复核 / 回退（清空目标库数据，保留 schema）
     python scripts/migrate_sqlite_to_pg.py --source ... --target ... --verify-only
-    python scripts/migrate_sqlite_to_pg.py --source ... --target ... --rollback
+    # --rollback 是破坏性操作：必须 --yes 二次确认；且目标库必须能证明是「本工具迁移过的库」
+    # （_migrate_run 存在 + head == 代码 head）。只清数据不动 DDL，与「drop schema 重建」不同名不同义。
+    python scripts/migrate_sqlite_to_pg.py --source ... --target ... --rollback --yes
 
     # 存量 v1.0/v1.0.0-GA 源库先升级到 head（只写副本，原库只读；v1.1 runtime 仍 PG-only）
     python scripts/migrate_sqlite_to_pg.py --source sqlite:////data/flash_agent_console.db \
@@ -66,6 +69,7 @@ import json
 import re
 import shutil
 import sqlite3
+import stat as stat_module
 import sys
 import time
 import urllib.parse
@@ -96,6 +100,19 @@ FROZEN_STMT_DELIMITER = "-- @@stmt"
 
 #: 不搬运的表：SQLite 内部表 + Alembic 版本表（由目标库自己的 Alembic 维护）+ 本工具元数据。
 SKIP_TABLES = frozenset({"alembic_version", "sqlite_sequence", MIGRATION_META_TABLE})
+
+#: v1.1 里由**行级触发器**强制追加式（append-only）的表：``0004_m3_resources.py`` 的
+#: ``trg_audit_no_delete`` / ``trg_audit_no_update`` 让 ``DELETE``（以及关键列 ``UPDATE``）
+#: 直接 ``RAISE EXCEPTION``。这类表不能走「整表替换」（W4-1 R1 MINOR-4）：
+#: 运维会看到裸的 ``audit events are append-only`` 而不知道下一步该做什么。
+#: 运行期还会从目标库 ``pg_trigger`` 动态补全（见 :meth:`PgTarget.append_only_tables`）。
+APPEND_ONLY_TABLES = frozenset({"fa_audit_events"})
+
+#: PG 侧可排序（collatable）的文本类型：``ORDER BY`` 上钉死 ``COLLATE "C"``（逐字节），
+#: 与 SQLite 的 ``COLLATE BINARY`` 等价。其余类型（int/uuid/bool/时间）两库原生序一致
+#: —— ``uuid`` 在 PG 里按字节比较，v1.0 存的是小写十六进制文本，BINARY 序与之一致。
+#: W4-1 R1 MINOR-1 / W4-6 R3 MINOR-3：两侧排序口径不一致会让 verify 的 zip 对齐假红。
+PG_TEXT_UDTS = frozenset({"text", "varchar", "bpchar", "citext", "name"})
 
 #: 把 WAL 合并回主库的语句（只对 ``--upgrade-source`` 自建的副本执行；源库永不走这里）。
 #: 供 :func:`checkpoint_owned_copy` 执行、并出现在 fail-closed 文案里，保持单一来源。
@@ -288,13 +305,18 @@ def verify_sqlite_source(path: Path) -> dict[str, Any]:
     """只读校验源 SQLite 库：``integrity_check`` / ``foreign_key_check`` / 表清单。
 
     v1.1 W4-6：SQLite 运行时方言退役后，本工具是**唯一**保留 SQLite 能力的入口
-    （存量数据迁移必需）。连接串是 ``file:...?mode=ro``：不加锁、不建 WAL、不改
-    mtime —— 生产库在迁移窗口里仍然只读。失败抛 :class:`MigrationError`。
+    （存量数据迁移必需）。连接串是 ``file:...?mode=ro&immutable=1``：不加锁、不建
+    ``-wal``/``-shm``、不改 mtime —— 生产库在迁移窗口里仍然只读（W4-1 R1 MINOR-2：
+    旧实现只带 ``mode=ro``，打开 WAL 库会创建 ``-shm``，只读挂载/0500 目录下直接失败）。
+    前提是 ``-wal`` 已 checkpoint：调用方（:class:`SqliteSource` / ``_run`` /
+    ``_run_upgrade_source``）先过 :func:`assert_wal_checkpointed` 才允许走到这里。
+    失败抛 :class:`MigrationError`。
     """
     if not path.exists():
         raise MigrationError(f"源库文件不存在：{path}")
+    quoted = urllib.parse.quote(str(path))
     try:
-        with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as conn:
+        with sqlite3.connect(f"file:{quoted}?mode=ro&immutable=1", uri=True) as conn:
             integrity = conn.execute("PRAGMA integrity_check").fetchone()
             if not integrity or integrity[0] != "ok":
                 # 文案不重复规则 token（审计里 ``integrity_check`` 是 API 命中项）
@@ -313,12 +335,40 @@ def verify_sqlite_source(path: Path) -> dict[str, Any]:
         "integrity": "ok",
         "foreign_key_violations": len(violations),
         "tables": tables,
+        "read_mode": "mode=ro&immutable=1",
     }
 
 
 # ---------------------------------------------------------------------------
 # WAL 完整性闸门（W4-6 R2 M-1：静默丢已提交行）
 # ---------------------------------------------------------------------------
+
+
+def _sidecar_bytes(path: Path, *, label: str) -> int:
+    """``-wal``/``-shm`` 的字节数；**无法确认**时 fail-closed（W4-6 R3 MINOR-2）。
+
+    ``Path.is_file()`` 在 ``EACCES`` / 悬空符号链接 / 同名目录时都返回 ``False``
+    且**不抛错**，旧实现于是把「读不到」当成「0 字节 = 安全」—— 与闸门声明方向相反。
+    闸门的语义是「确认没有未合并的已提交帧」，确认不了就必须停下。
+    """
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        if path.is_symlink():  # 悬空符号链接：存在但 stat 不到 → 无法确认
+            raise MigrationError(
+                f"无法确认源库 {label} 状态（{path} 是悬空符号链接）：拒绝在未知状态下继续"
+            ) from None
+        return 0
+    except OSError as exc:
+        raise MigrationError(
+            f"无法确认源库 {label} 状态（{path}：{exc}）："
+            "拒绝在未知状态下继续（把「读不到」当成 0 字节会漏掉未 checkpoint 的已提交帧）"
+        ) from exc
+    if not stat_module.S_ISREG(info.st_mode):
+        raise MigrationError(
+            f"源库 {label} 不是普通文件（{path}）：拒绝在未知状态下继续"
+        )
+    return int(info.st_size)
 
 
 def wal_files(path: Path) -> dict[str, Any]:
@@ -329,14 +379,16 @@ def wal_files(path: Path) -> dict[str, Any]:
     ``shutil.copy2`` 也只复制主库文件。两者叠加 → 源库 WAL 未 checkpoint 时，迁移读到
     一份**陈旧快照**，``verify`` 却全绿（R2 M-1：已提交行被静默丢掉）。所以任何复制/
     读取之前，先把 WAL 状态摆到台面上。
+
+    侧文件状态**读不到就是异常**（不是 0 字节）：见 :func:`_sidecar_bytes`。
     """
     wal = path.with_name(path.name + "-wal")
     shm = path.with_name(path.name + "-shm")
     return {
         "wal_path": str(wal),
-        "wal_bytes": wal.stat().st_size if wal.is_file() else 0,
+        "wal_bytes": _sidecar_bytes(wal, label="-wal"),
         "shm_path": str(shm),
-        "shm_bytes": shm.stat().st_size if shm.is_file() else 0,
+        "shm_bytes": _sidecar_bytes(shm, label="-shm"),
     }
 
 
@@ -553,12 +605,21 @@ class SqliteSource:
         return int(self.query(f'SELECT COUNT(*) FROM "{table}"')[0][0])
 
     # -- 数据 -----------------------------------------------------------
+    @staticmethod
+    def order_by_sql(pk: Sequence[str]) -> str:
+        """PK 排序表达式：**显式逐字节序**（``COLLATE BINARY``）。
+
+        SQLite 默认就是 BINARY，但列可能声明 ``COLLATE NOCASE``（v1.0 手工建表/早期
+        迁移可能如此），默认序会变成大小写无关 —— 与 PG 侧 ``COLLATE "C"`` 错位，
+        verify 的逐行 zip 对齐就会假红（W4-1 R1 MINOR-1 / W4-6 R3 MINOR-3）。
+        """
+        return ", ".join(f'"{column}" COLLATE BINARY' for column in pk)
+
     def iter_rows(self, table: str, columns: Sequence[str], pk: Sequence[str]) -> Iterator[tuple]:
         column_sql = ", ".join(f'"{column}"' for column in columns)
-        order_sql = ", ".join(f'"{column}"' for column in pk)
         with self._engine.connect() as conn:
             result = conn.exec_driver_sql(
-                f'SELECT {column_sql} FROM "{table}" ORDER BY {order_sql}'
+                f'SELECT {column_sql} FROM "{table}" ORDER BY {self.order_by_sql(pk)}'
             ).yield_per(1000)
             for row in result:
                 yield tuple(row)
@@ -575,7 +636,11 @@ class SqliteSource:
         return [tuple(row) for row in rows]
 
     def pk_hashes(self, table: str, pk: Sequence[str]) -> str:
-        """主键集合哈希（按主键升序遍历，逐行规范化后串联再 sha256）。"""
+        """主键集合哈希（按主键**逐字节**升序遍历，逐行规范化后串联再 sha256）。
+
+        两侧排序口径由 :meth:`iter_rows` 统一（SQLite ``COLLATE BINARY`` ↔ PG
+        ``COLLATE "C"``），因此同一个多重集在两库得到同一哈希。
+        """
         hasher = hashlib.sha256()
         for row in self.iter_rows(table, pk, pk):
             hasher.update(hash_row([(value, False) for value in row]))
@@ -613,6 +678,7 @@ class PgTarget:
             self.schema = schema
             self.server_version = str(version).strip()
         self.connection.commit()
+        self._columns_cache: dict[str, list[TargetColumn]] = {}
 
     def close(self) -> None:
         try:
@@ -637,6 +703,9 @@ class PgTarget:
             return [row[0] for row in cur.fetchall()]
 
     def columns_of(self, table: str) -> list[TargetColumn]:
+        cached = self._columns_cache.get(table)
+        if cached is not None:
+            return cached
         with self.connection.cursor() as cur:
             cur.execute(
                 "SELECT column_name, data_type, udt_name, is_nullable, is_identity,"
@@ -644,7 +713,7 @@ class PgTarget:
                 " WHERE table_schema = %s AND table_name = %s ORDER BY ordinal_position",
                 (self.schema, table),
             )
-            return [
+            columns = [
                 TargetColumn(
                     name=row[0],
                     data_type=row[1],
@@ -656,6 +725,8 @@ class PgTarget:
                 )
                 for row in cur.fetchall()
             ]
+        self._columns_cache[table] = columns
+        return columns
 
     def primary_key(self, table: str) -> tuple[str, ...]:
         with self.connection.cursor() as cur:
@@ -719,13 +790,41 @@ class PgTarget:
             if cur.fetchone()[0] is None:
                 return {}
             cur.execute(
-                f'SELECT table_name, rows, sha256, done_at FROM "{MIGRATION_META_TABLE}"'
+                f'SELECT table_name, rows, sha256, source_head, done_at FROM "{MIGRATION_META_TABLE}"'
                 " ORDER BY table_name"
             )
             return {
-                row[0]: {"rows": int(row[1]), "sha256": row[2], "done_at": str(row[3])}
+                row[0]: {
+                    "rows": int(row[1]),
+                    "sha256": row[2],
+                    "source_head": row[3],
+                    "done_at": str(row[4]),
+                }
                 for row in cur.fetchall()
             }
+
+    def append_only_tables(self) -> set[str]:
+        """目标库里带「append-only」行级 ``DELETE`` 触发器的表（动态口径）。
+
+        静态集合 :data:`APPEND_ONLY_TABLES` 兜底；这里再从 ``pg_trigger`` 读一遍，
+        避免以后新增追加式表时工具又退化成裸驱动异常（W4-1 R1 MINOR-4）。
+        """
+        try:
+            rows = self.rows(
+                "SELECT DISTINCT c.relname"
+                " FROM pg_trigger t"
+                " JOIN pg_class c ON c.oid = t.tgrelid"
+                " JOIN pg_proc p ON p.oid = t.tgfoid"
+                " JOIN pg_namespace n ON n.oid = c.relnamespace"
+                " WHERE NOT t.tgisinternal AND n.nspname = %s"
+                " AND (t.tgtype & 8) = 8"
+                " AND strpos(p.proname, %s) > 0"
+                " ORDER BY 1",
+                (self.schema, "append_only"),
+            )
+        except Exception:  # noqa: BLE001 - 驱动/权限异常时退回静态集合（只收紧、不放宽）
+            return set()
+        return {str(row[0]) for row in rows}
 
     def scalar(self, sql: str, params: Sequence[Any] = ()) -> Any:
         with self.connection.cursor() as cur:
@@ -758,6 +857,8 @@ class PgTarget:
         config.set_main_option("script_location", str(ROOT / "console" / "migrations"))
         config.set_main_option("sqlalchemy.url", self.url.replace("%", "%%"))
         command.upgrade(config, head)
+        # schema 变了：列缓存（iter_rows 的排序口径）必须失效重建。
+        self._columns_cache.clear()
 
     def ensure_metadata_table(self) -> None:
         with self.connection.cursor() as cur:
@@ -838,9 +939,22 @@ class PgTarget:
             yield
 
     def iter_rows(self, table: str, columns: Sequence[str], pk: Sequence[str]) -> Iterator[tuple]:
+        """逐行迭代（PK 排序）。``pg_verify_*`` 是服务端游标：大表不整表进内存。
+
+        排序口径：文本列显式 ``COLLATE "C"``（逐字节），与 SQLite 侧 ``COLLATE BINARY``
+        一致；非文本列（int/uuid/bool/时间）两库原生序一致，不加 collation
+        （PG 对不可排序类型加 ``COLLATE`` 会直接报错）。见 W4-1 R1 MINOR-1。
+        """
         column_sql = ", ".join(f'"{column}"' for column in columns)
-        order_sql = ", ".join(f'"{column}"' for column in pk)
-        # 服务端游标：大表（metric_samples/audit_events）不整表进内存。
+        types = {column.name: column for column in self.columns_of(table)}
+        order_sql = ", ".join(
+            f'"{column}" COLLATE "C"'
+            if types.get(column) is not None and types[column].udt_name in PG_TEXT_UDTS
+            else f'"{column}"'
+            for column in pk
+        )
+        # W4-1 R1 MINOR-3：SQL 只能引用本 schema 的表/列（schema 名来自当前连接，
+        # 标识符经 information_schema 内省，不接受外部输入）。
         with self.connection.cursor(name=f"fa_verify_{table}") as cur:
             cur.itersize = 2000
             cur.execute(f'SELECT {column_sql} FROM "{table}" ORDER BY {order_sql}')
@@ -1243,6 +1357,28 @@ def _coerce_value(
     return value
 
 
+def source_fingerprint(
+    source: SqliteSource,
+    plan: TablePlan,
+    columns: Sequence[str],
+    *,
+    allow_empty_json: bool,
+) -> str:
+    """源库单表内容指纹（与 copy 阶段写入 ``_migrate_run.sha256`` 的同口径）。
+
+    用于 ``--resume`` 的「元数据是否真的对应当前源内容」判定（W4-1 R1 MINOR-5）：
+    旧实现只比行数，源库改 1 行（行数不变）后 ``--resume`` 仍把该表当已完成，
+    错误以「verify 内容指纹红」的形式出现，运维看不出是哪张表需要重迁。
+    """
+    hasher = hashlib.sha256()
+    row_hasher = RowHasher(
+        plan.name, columns, plan.json_columns, allow_empty_json=allow_empty_json
+    )
+    for row in source.iter_rows(plan.name, columns, plan.pk):
+        hasher.update(row_hasher.digest(row))
+    return hasher.hexdigest()
+
+
 def copy_tables(
     source: SqliteSource,
     target: PgTarget,
@@ -1263,6 +1399,9 @@ def copy_tables(
     result: dict[str, Any] = progress if progress is not None else {}
     result.setdefault("tables", [])
     result.setdefault("skipped_resumed", [])
+    result.setdefault("resume_rejected", [])
+    append_only = set(APPEND_ONLY_TABLES) | target.append_only_tables()
+    result["append_only_tables"] = sorted(append_only)
     target_tables = set(target.tables())
     existing_meta = target.metadata_tables()
     non_empty = {
@@ -1283,6 +1422,7 @@ def copy_tables(
 
     copied: list[dict[str, Any]] = result["tables"]
     skipped: list[dict[str, Any]] = result["skipped_resumed"]
+    rejected: list[dict[str, Any]] = result["resume_rejected"]
     for plan in plans:
         target_columns = {column.name: column for column in target.columns_of(plan.name)}
         columns = [column for column in plan.columns if column in target_columns]
@@ -1291,16 +1431,38 @@ def copy_tables(
 
         if resume and plan.name in existing_meta:
             marker = existing_meta[plan.name]
-            if marker["rows"] == expected_rows:
-                skipped.append(
-                    {
-                        "table": plan.name,
-                        "rows": marker["rows"],
-                        "sha256": marker["sha256"],
-                        "reason": "resume: 元数据表记录已完成",
-                    }
+            reason: str | None = None
+            if marker["rows"] != expected_rows:
+                reason = f"行数不一致（元数据 {marker['rows']} != 源库 {expected_rows}）"
+            elif marker.get("source_head") not in (None, source_head):
+                reason = (
+                    "源库 alembic head 变化"
+                    f"（元数据 {marker.get('source_head')} != 当前 {source_head}）"
                 )
-                continue
+            else:
+                current_sha = source_fingerprint(
+                    source, plan, columns, allow_empty_json=allow_empty_json
+                )
+                if current_sha == marker["sha256"]:
+                    skipped.append(
+                        {
+                            "table": plan.name,
+                            "rows": marker["rows"],
+                            "sha256": marker["sha256"],
+                            "reason": "resume: 元数据行数与源内容指纹均一致",
+                        }
+                    )
+                    continue
+                reason = "源内容指纹与元数据不一致（该表完成迁移后源库被改写）"
+            rejected.append(
+                {
+                    "table": plan.name,
+                    "reason": reason,
+                    "recorded_rows": marker["rows"],
+                    "source_rows": expected_rows,
+                    "recorded_sha256": marker["sha256"],
+                }
+            )
 
         started = time.monotonic()
         hasher = hashlib.sha256()
@@ -1318,6 +1480,16 @@ def copy_tables(
         with target.unit_of_work():
             if target.count_rows(plan.name) > 0:
                 # 元数据缺失/不一致但表里有数据：整表替换（保证「不留半截、不重复」）。
+                # 追加式表（append-only 行级触发器）**不能**替换：旧实现直接 DELETE →
+                # 裸 ``RaiseException: audit events are append-only``，运维无从下手
+                # （W4-1 R1 MINOR-4）。这里 fail-closed 并给出可执行路径。
+                if plan.name in append_only:
+                    raise MigrationError(
+                        f"{plan.name} 是追加式表（append-only：目标库触发器禁止 DELETE），"
+                        "该表已有数据但不能整表替换。请用 "
+                        f"`--rollback --yes`（清空目标库后重新迁移）或 `--rollback --yes` + `--fresh`；"
+                        "追加式表不允许被静默删除。"
+                    )
                 target.delete_all(plan.name)
             batch: list[tuple[Any, ...]] = []
             with target.connection.cursor() as cur:
@@ -1752,24 +1924,88 @@ def run_verify(ctx: VerifyContext) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def run_rollback(
-    target: PgTarget, plans: Sequence[TablePlan], *, report: dict[str, Any]
+def rollback_guards(
+    target: PgTarget, *, code_head: str, force: bool
 ) -> dict[str, Any]:
-    """回退：清空目标库所有迁移表（保留 schema）+ 删除迁移元数据表。"""
+    """``--rollback`` 的破坏面护栏（W4-1 R1 MINOR-3）。
+
+    清空目标库只需一条命令，误把 ``--target`` 指向切流后的生产库代价极高。先证明
+    「这个库确实是本工具迁过的目标」再允许清空：
+
+    1. ``_migrate_run`` 必须存在且非空（本工具迁移/续传过才会写这张表）；
+    2. 目标库 ``alembic_version`` 必须等于代码 head。
+
+    ``--force-rollback`` 显式跳过这两条（运维已确认要清一个非本工具迁过的库），并在
+    报告的 ``rollback_guards`` 里登记 ``forced=true``，不属于静默放过。
+    """
+    metadata = target.metadata_tables()
+    head = target.alembic_head()
+    guards: dict[str, Any] = {
+        "metadata_present": bool(metadata),
+        "metadata_tables": len(metadata),
+        "head_matches_code": head == code_head,
+        "target_head": head,
+        "code_head": code_head,
+        "forced": bool(force),
+    }
+    if force:
+        return guards
+    if not metadata:
+        raise MigrationError(
+            f"目标库没有迁移元数据（{MIGRATION_META_TABLE} 不存在或为空）："
+            "无法证明该库是本工具迁移过的目标，拒绝 --rollback 清空"
+            "（确认要清空请显式加 --force-rollback）"
+        )
+    if head != code_head:
+        raise MigrationError(
+            f"目标库 alembic head（{head}）与代码 head（{code_head}）不一致："
+            "拒绝 --rollback（先对目标库 alembic upgrade head；确认要清空请加 --force-rollback）"
+        )
+    return guards
+
+
+def run_rollback(
+    target: PgTarget, *, planned_tables: Sequence[str], report: dict[str, Any]
+) -> dict[str, Any]:
+    """回退：清空目标库**全部** ``fa_`` 表（含计划外残留）+ 删除迁移元数据表。
+
+    保留 schema 与 ``alembic_version``。与「drop schema 重建」的边界：本条命令**只清
+    数据、不动 DDL**（清完可在同一 schema 上重跑 ``--fresh`` 迁移）；要连 schema 一起
+    重来，用 ``alembic downgrade base`` + ``upgrade head``（或重建 schema）。
+
+    「计划内」= 代码计划 schema（:class:`PlannedSchema`）里的表。目标库里多出来的
+    ``fa_`` 表（早期演练/其它来源的残留）**一并清空并登记**，其它非 ``fa_`` 表若仍有
+    数据则把 ``ok`` 置 false —— 旧实现只看计划内表，残留仍报 ok（W4-1 R1 MINOR-6）。
+    """
     present = set(target.tables())
-    tables = [plan.name for plan in plans if plan.name in present]
-    with target.unit_of_work():
-        target.truncate_all(list(reversed(tables)))
-        target.drop_metadata_table()
-    remaining = {name: target.count_rows(name) for name in tables}
+    planned = set(planned_tables)
+    clear = sorted(name for name in present if name.startswith("fa_"))
+    unplanned = sorted(set(clear) - planned)
+    others = sorted(present - set(clear) - {MIGRATION_META_TABLE, "alembic_version"})
+    try:
+        with target.unit_of_work():
+            target.truncate_all(clear)
+            target.drop_metadata_table()
+    except Exception as exc:  # noqa: BLE001 - 驱动异常收敛成可操作文案
+        raise MigrationError(
+            f"回退失败（清空 {len(clear)} 张 fa_ 表）：{exc}。"
+            "若有非 fa_ 表用外键引用这些表，TRUNCATE 会被拒绝 —— 请先处理这些引用，"
+            "或改用 alembic downgrade base + upgrade head 重建 schema。"
+        ) from exc
+    remaining = {name: target.count_rows(name) for name in clear}
     leftovers = {name: rows for name, rows in remaining.items() if rows}
+    other_rows = {name: target.count_rows(name) for name in others}
+    other_leftovers = {name: rows for name, rows in other_rows.items() if rows}
     meta_present = target.metadata_tables()
     result = {
-        "tables_truncated": len(tables),
+        "tables_truncated": len(clear),
+        "planned_tables": sorted(set(clear) & planned),
+        "unplanned_fa_tables": unplanned,
         "remaining_rows": leftovers,
+        "other_tables_with_rows": other_leftovers,
         "metadata_table_present": bool(meta_present),
         "alembic_head": target.alembic_head(),
-        "ok": not leftovers and not meta_present,
+        "ok": not leftovers and not meta_present and not other_leftovers,
     }
     report["rollback"] = result
     return result
@@ -2059,6 +2295,48 @@ def _run_upgrade_source(args: argparse.Namespace, report: dict[str, Any]) -> int
 # ---------------------------------------------------------------------------
 
 
+def _run_rollback(args: argparse.Namespace, report: dict[str, Any], *, code_head: str) -> int:
+    """``--rollback``：只清目标库，**不读源库数据**（W4-6 R3 MINOR-1）。
+
+    回滚不搬任何源数据，``-wal`` 是否已合并与「清空是否正确」无关：W4-6 的 WAL 闸门
+    在这里同步豁免（与 JSON 严格/形状闸门对 ``--rollback`` 的豁免口径一致）。生产上
+    console 仍在跑（``-wal`` 非空）时回滚必须可用 —— 它是逃生通道。
+    源库只作为 ``--source`` 参数存在性检查与报告登记，不参与计划/数据。
+    """
+    source_path = sqlite_path_from_url(args.source)
+    report["source_wal"] = wal_files(source_path)  # 只登记，不拦截
+    _print(
+        f"[info] rollback：只清空目标库；源库 {source_path} 不参与数据搬运"
+        f"（不校验 -wal：{report['source_wal']['wal_bytes']} 字节）"
+    )
+    target = PgTarget(args.target)
+    try:
+        target_tables = set(target.tables()) - {MIGRATION_META_TABLE}
+        report["target"] = {
+            "database": target.parsed.database,
+            "schema": target.schema,
+            "server_version": target.server_version,
+            "alembic_head": target.alembic_head(),
+            "table_count": len(target_tables),
+            "empty": not target_tables,
+        }
+        report["rollback_guards"] = rollback_guards(
+            target, code_head=code_head, force=args.force_rollback
+        )
+        result = run_rollback(
+            target, planned_tables=PlannedSchema().tables(), report=report
+        )
+        _print(
+            f"[{'PASS' if result['ok'] else 'FAIL'}] rollback: 清空 "
+            f"{result['tables_truncated']} 张表（其中计划外 fa_ 表 "
+            f"{len(result['unplanned_fa_tables'])} 张），剩余非空 {result['remaining_rows']}，"
+            f"其它表非空 {result['other_tables_with_rows']}"
+        )
+        return 0 if result["ok"] else 1
+    finally:
+        target.close()
+
+
 def _print(message: str) -> None:
     print(message, flush=True)
 
@@ -2088,10 +2366,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--dry-run", action="store_true", help="只做 preflight 与计划，不写目标库")
     parser.add_argument("--resume", action="store_true",
-                        help="断点续传：跳过已完成（元数据行数一致）的表")
+                        help="断点续传：跳过已完成（元数据行数与源内容指纹均一致）的表")
     parser.add_argument("--fresh", action="store_true", help="要求目标库为空（拒绝非空库，防误覆盖）")
     parser.add_argument("--rollback", action="store_true",
-                        help="回退：清空目标库数据并删除迁移元数据表（保留 schema）")
+                        help="回退：清空目标库全部 fa_ 表数据并删除迁移元数据表（保留 schema）")
+    parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="--rollback 的二次确认（破坏性操作：不加 --yes 直接 exit 2）",
+    )
+    parser.add_argument(
+        "--force-rollback",
+        action="store_true",
+        help="--rollback 跳过「迁移元数据存在 / head 匹配」护栏（确认要清一个非本工具"
+        "迁移过的库时使用；隐含 --yes）",
+    )
     parser.add_argument("--verify-only", action="store_true", help="只跑 7 项校验（迁移后复核）")
     parser.add_argument("--no-schema", action="store_true", help="不自动执行 alembic upgrade head")
     parser.add_argument(
@@ -2128,8 +2417,11 @@ def _run(args: argparse.Namespace, report: dict[str, Any]) -> int:
     json_columns = model_json_columns()
     report["code_head"] = code_head
 
+    # 回滚只清目标库、不搬源数据：走独立路径（WAL 闸门按 W4-6 R3 MINOR-1 豁免）。
+    if args.rollback:
+        return _run_rollback(args, report, code_head=code_head)
+
     # R2 M-1：任何只读快照 / 文件复制之前先确认源库 WAL 已 checkpoint。
-    # 所有模式（含 --rollback）都读源库，因此统一 fail-closed；运维动作见报错文案。
     report["source_wal"] = assert_wal_checkpointed(
         sqlite_path_from_url(args.source), purpose=f"{report.get('mode')} 源库体检"
     )
@@ -2208,17 +2500,12 @@ def _run(args: argparse.Namespace, report: dict[str, Any]) -> int:
                 f"[info] target schema={target.schema} tables={len(target_tables)} "
                 f"empty={is_empty} head={target_head}"
             )
-
-            if args.rollback:
-                rollback_plans, _ = plan_tables(
-                    source, None if is_empty else target, json_columns=json_columns
-                )
-                result = run_rollback(target, rollback_plans, report=report)
-                _print(
-                    f"[{'PASS' if result['ok'] else 'FAIL'}] rollback: "
-                    f"清空 {result['tables_truncated']} 张表，剩余非空 {result['remaining_rows']}"
-                )
-                return 0 if result["ok"] else 1
+            # 追加式表清单进 preflight 报告（W4-1 R1 MINOR-4）：运维在迁移前就能看到
+            # 哪些表一旦需要「整表替换」就必须走 --rollback 路径。
+            append_only = sorted(set(APPEND_ONLY_TABLES) | target.append_only_tables())
+            report["preflight"]["append_only_tables"] = append_only
+            if append_only:
+                _print(f"[info] append-only 表（禁止整表替换）：{append_only}")
 
             # ---- 1) schema ----
             if is_empty and not args.dry_run:
@@ -2290,7 +2577,14 @@ def _run(args: argparse.Namespace, report: dict[str, Any]) -> int:
                         f"sha256={entry['sha256'][:12]}… {entry['seconds']}s"
                     )
                 for entry in report["copy"]["skipped_resumed"]:
-                    _print(f"[SKIP] copy:{entry['table']} rows={entry['rows']}（resume 已完成）")
+                    _print(
+                        f"[SKIP] copy:{entry['table']} rows={entry['rows']}"
+                        "（resume: 行数与内容指纹均一致）"
+                    )
+                for entry in report["copy"]["resume_rejected"]:
+                    _print(
+                        f"[RECOPY] copy:{entry['table']}（resume 元数据不再匹配：{entry['reason']}）"
+                    )
                 report["copy"]["rows"] = sum(
                     entry["rows"] for entry in report["copy"]["tables"]
                 )
@@ -2341,6 +2635,26 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise UsageError("--dry-run 不能与 --rollback/--fresh/--verify-only 组合")
         if args.rollback and (args.fresh or args.verify_only or args.resume):
             raise UsageError("--rollback 不能与 --fresh/--verify-only/--resume 组合")
+        # W4-1 R1 MINOR-3：--rollback 是「一条命令清空 36 张表」的破坏性操作。
+        # 强制二次确认（--yes），并要求目标库能证明是「本工具迁移过的库」（见 rollback_guards）。
+        if args.yes and not args.rollback:
+            raise UsageError("--yes 只能与 --rollback 一起使用（它是 --rollback 的二次确认）")
+        if args.force_rollback and not args.rollback:
+            raise UsageError("--force-rollback 只能与 --rollback 一起使用")
+        if args.rollback and not (args.yes or args.force_rollback):
+            raise UsageError(
+                "--rollback 会清空目标库全部 fa_ 表数据（保留 schema），必须显式确认："
+                "请加 --yes（清空本工具迁移的目标库）或 --force-rollback"
+                "（确认要清一个非本工具迁移过的库）"
+            )
+        if args.rollback:
+            for flag, value in (
+                ("--no-schema", args.no_schema),
+                ("--allow-empty-json", args.allow_empty_json),
+                ("--fail-after", args.fail_after is not None),
+            ):
+                if value:
+                    raise UsageError(f"--rollback 只清目标库数据，不接受 {flag}")
         if args.upgrade_source:
             # 升级源库副本是离线动作：不连目标库、不做迁移/回退/复核组合。
             if args.rollback or args.verify_only or args.resume or args.fresh or args.dry_run:
@@ -2375,6 +2689,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "allow_empty_json": args.allow_empty_json,
                     "no_schema": args.no_schema,
                     "upgrade_source": args.upgrade_source,
+                    "rollback": args.rollback,
+                    "yes": args.yes,
+                    "force_rollback": args.force_rollback,
                 },
                 "preflight": {"checks": [], "ok": False},
                 "copy": {},

@@ -839,8 +839,13 @@ def scenario_sequence(
                    verify_checks(run.get("tool_report") or {}))
 
     # ---- S7 rollback 还原 ----
+    # W4-1 R1 MINOR-3：--rollback 必须显式 --yes（清空 36 张表的破坏性操作）。
     run = run_tool(
-        source_url, target_url, "--rollback", report_path=artifacts / "s7_rollback.json"
+        source_url,
+        target_url,
+        "--rollback",
+        "--yes",
+        report_path=artifacts / "s7_rollback.json",
     )
     scenario.report["scenarios"]["s7_rollback"] = run
     rollback = (run.get("tool_report") or {}).get("rollback") or {}

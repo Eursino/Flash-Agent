@@ -21,6 +21,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shutil
 import sqlite3
 import sys
 from pathlib import Path
@@ -418,7 +419,8 @@ def test_rollback_and_resume_are_idempotent(
     expected = first["report"]["source"]["per_table_rows"]
 
     # rollback：清空数据 + 删除迁移元数据表，schema/alembic head 保留
-    rollback = _run_tool(tmp_path, source_url, target_url, "--rollback")
+    # （W4-1 R1 MINOR-3：破坏性操作必须显式 --yes）
+    rollback = _run_tool(tmp_path, source_url, target_url, "--rollback", "--yes")
     assert rollback["exit_code"] == 0
     assert rollback["report"]["rollback"]["ok"] is True
     assert rollback["report"]["rollback"]["metadata_table_present"] is False
@@ -958,4 +960,331 @@ def test_preflight_rejects_json_shape_violating_v1_0_rows(
     assert fixed["report"]["source"]["json_columns"]["fa_nodes.capabilities_json"][
         "shape_violations"
     ] == 0
+
+
+# ---------------------------------------------------------------------------
+# W4-1 R1 fix（六 MINOR）+ W4-6 R3 fix（三 MINOR）：运维护栏加固
+#   MINOR-1 / W4-6 MINOR-3：verify 排序口径（SQLite BINARY ↔ PG COLLATE "C"）
+#   MINOR-2：preflight 体检走 immutable=1（不建 -wal/-shm，只读目录可用）
+#   MINOR-3 / W4-6 MINOR-1：--rollback 二次确认 + 元数据/head 护栏 + WAL 闸门豁免
+#   MINOR-4：追加式表整表替换 → 可操作文案（不再是裸驱动异常）
+#   MINOR-5：--resume 比对源侧内容指纹（不只比行数）
+#   MINOR-6：--rollback 清空全部 fa_ 表并把计划外/非 fa_ 残留如实报告
+#   W4-6 MINOR-2：-wal stat 失败 → fail-closed（不再当 0 字节放行）
+# ---------------------------------------------------------------------------
+
+
+def _source_path(source_url: str) -> Path:
+    return Path(source_url.removeprefix("sqlite:///"))
+
+
+def _pg_execute(target_url: str, sql: str, params: tuple[Any, ...] = ()) -> None:
+    import psycopg
+
+    with psycopg.connect(**_pg_kwargs(target_url)) as connection:
+        with connection.cursor() as cur:
+            cur.execute(sql, params or None)
+        connection.commit()
+
+
+def _pg_scalar(target_url: str, sql: str, params: tuple[Any, ...] = ()) -> Any:
+    import psycopg
+
+    with psycopg.connect(**_pg_kwargs(target_url)) as connection:
+        with connection.cursor() as cur:
+            cur.execute(sql, params or None)
+            row = cur.fetchone()
+            return row[0] if row else None
+
+
+def _seed_mixed_case_pks(path: Path) -> None:
+    """追加「大小写/标点」主键行：SQLite BINARY 序与 PG en_US.utf8 默认序不同。"""
+    connection = sqlite3.connect(path)
+    try:
+        connection.executemany(
+            "INSERT INTO fa_users (id, username, display_name, password_hash, status,"
+            " created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+            [
+                (pk, f"user-{pk}", "混合对象", ADMIN_PASSWORD_HASH, "active", NOW, NOW)
+                for pk in ("U-3", "a-3", "Z-3", "_3")
+            ],
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def test_verify_is_green_with_collation_sensitive_pks(
+    tmp_path: Path, source_url: str, target_url: str
+) -> None:
+    """MINOR-1（= W4-6 R3 MINOR-3）：混合大小写/标点主键不再假红。
+
+    复刻报告 §2 MINOR-1：``fa_users.id`` 追加 ``U-3 / a-3 / Z-3 / _3`` 后迁移。
+    修复前 SQLite（BINARY）与 PG（en_US.utf8）的 ``ORDER BY pk`` 不同 → verify 的
+    逐行 zip 错位，``content_fingerprint`` + ``pk_set_hash`` 假红而数据完全一致。
+    """
+    _seed_mixed_case_pks(_source_path(source_url))
+    result = _run_tool(tmp_path, source_url, target_url, "--allow-empty-json", "--fresh")
+    assert result["exit_code"] == 0, result
+    assert _verify_map(result["report"]) == {name: True for name in TOOL.VERIFY_CHECKS}
+
+    # 口径断言：两侧都按**逐字节**序（SQLite BINARY = PG COLLATE "C" = Python UTF-8 字节序）
+    with TOOL.SqliteSource(source_url) as source, TOOL.PgTarget(target_url) as target:
+        source_ids = [row[0] for row in source.iter_rows("fa_users", ("id",), ("id",))]
+        target_ids = [row[0] for row in target.iter_rows("fa_users", ("id",), ("id",))]
+    assert source_ids == target_ids
+    assert set(source_ids) == {"u-1", "u-2", "U-3", "a-3", "Z-3", "_3"}
+    assert source_ids == sorted(source_ids, key=lambda value: value.encode("utf-8"))
+
+
+def _make_wal_mode_db(path: Path) -> None:
+    """造一个「journal_mode=WAL 已持久化、当前无 -wal/-shm」的干净库。"""
+    _seed_sqlite(path)
+    connection = sqlite3.connect(path)
+    try:
+        assert connection.execute("PRAGMA journal_mode=WAL").fetchone()[0].lower() == "wal"
+        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        connection.commit()
+    finally:
+        connection.close()
+    for suffix in ("-wal", "-shm"):
+        sidecar = Path(f"{path}{suffix}")
+        if sidecar.exists():
+            sidecar.unlink()
+
+
+def test_preflight_integrity_is_immutable(tmp_path: Path, source_url: str, target_url: str) -> None:
+    """MINOR-2：preflight 的 integrity 走 ``mode=ro&immutable=1``，不产生 ``-wal/-shm``。
+
+    修复前 ``verify_sqlite_source`` 只带 ``mode=ro``：打开 WAL 模式库必须建 ``-shm``
+    （可写 ``-wal``），目录只读（0500）时直接 ``attempt to write a readonly database``
+    → 迁移做不下去（报告 §2 MINOR-2）。
+    """
+    path = tmp_path / "wal_mode.db"
+    _make_wal_mode_db(path)
+    assert not Path(f"{path}-wal").exists() and not Path(f"{path}-shm").exists()
+
+    report = TOOL.verify_sqlite_source(path)
+    assert report["read_mode"] == "mode=ro&immutable=1"
+    assert report["integrity"] == "ok"
+    # 旧实现（mode=ro）会在这里留下 -shm —— 断言「不产生边车」即可证伪
+    assert not Path(f"{path}-wal").exists()
+    assert not Path(f"{path}-shm").exists()
+
+    # 只读目录（0500）下同样可体检（immutable=1 不需要写 -shm）
+    read_only = tmp_path / "ro_dir"
+    read_only.mkdir()
+    copy = read_only / "console.db"
+    shutil.copy2(path, copy)
+    if os.geteuid() == 0:  # root 无视 0500，无法证明只读场景
+        pytest.skip("root 用户可以写 0500 目录，只读挂载场景无法在此环境复现")
+    read_only.chmod(0o500)
+    try:
+        with pytest.raises(sqlite3.Error):
+            # 证伪：同一份库用旧的 mode=ro 打开必然失败（需要建 -shm）
+            probe = sqlite3.connect(f"file:{copy}?mode=ro", uri=True)
+            try:
+                probe.execute("PRAGMA integrity_check").fetchone()
+            finally:
+                probe.close()
+        assert TOOL.verify_sqlite_source(copy)["integrity"] == "ok"
+        assert not Path(f"{copy}-shm").exists()
+    finally:
+        read_only.chmod(0o700)
+
+
+def test_rollback_requires_yes_and_migration_metadata(
+    tmp_path: Path, source_url: str, target_url: str
+) -> None:
+    """MINOR-3：``--rollback`` 有二次确认 + 「这个库是本工具迁过的」护栏。"""
+    assert _run_tool(
+        tmp_path, source_url, target_url, "--allow-empty-json", "--fresh"
+    )["exit_code"] == 0
+    table_names = ["fa_users", "fa_audit_events"]
+    before = _target_counts(target_url, table_names)
+    assert before["fa_users"] > 0
+
+    # ① 没有 --yes：exit 2，且目标库一行未动
+    refused = _run_tool(tmp_path, source_url, target_url, "--rollback")
+    assert refused["exit_code"] == 2, refused
+    assert "--yes" in refused["report"]["error"]
+    assert _target_counts(target_url, table_names) == before
+
+    # ② 没有迁移元数据（非本工具迁移过的库）→ exit 1，数据仍在
+    _pg_execute(target_url, f'DROP TABLE "{TOOL.MIGRATION_META_TABLE}"')
+    blocked = _run_tool(tmp_path, source_url, target_url, "--rollback", "--yes")
+    assert blocked["exit_code"] == 1, blocked
+    assert "迁移元数据" in blocked["report"]["error"]
+    assert _target_counts(target_url, table_names) == before
+
+    # ③ --force-rollback（运维显式确认）→ 清空，且报告登记 forced
+    forced = _run_tool(tmp_path, source_url, target_url, "--rollback", "--force-rollback")
+    assert forced["exit_code"] == 0, forced
+    assert forced["report"]["rollback_guards"]["forced"] is True
+    assert forced["report"]["rollback"]["metadata_table_present"] is False
+    assert set(_target_counts(target_url, table_names).values()) == {0}
+
+
+def test_rollback_clears_unplanned_fa_leftovers(
+    tmp_path: Path, source_url: str, target_url: str
+) -> None:
+    """MINOR-6：计划外 ``fa_`` 表一并清空并登记；非 fa_ 残留不再「报 ok」。"""
+    assert _run_tool(
+        tmp_path, source_url, target_url, "--allow-empty-json", "--fresh"
+    )["exit_code"] == 0
+
+    # 目标库里手工造计划外的 fa_ 表 + 1 行（早期演练/其它来源的残留）
+    _pg_execute(target_url, 'CREATE TABLE "fa_review_extra" (id text PRIMARY KEY)')
+    _pg_execute(target_url, 'INSERT INTO "fa_review_extra" (id) VALUES (%s)', ("x-1",))
+
+    result = _run_tool(tmp_path, source_url, target_url, "--rollback", "--yes")
+    assert result["exit_code"] == 0, result
+    rollback = result["report"]["rollback"]
+    assert "fa_review_extra" in rollback["unplanned_fa_tables"]
+    assert rollback["remaining_rows"] == {}
+    assert rollback["ok"] is True
+    assert _pg_scalar(target_url, 'SELECT COUNT(*) FROM "fa_review_extra"') == 0
+
+    # 再来一轮：计划外**非 fa_** 表仍有数据 → 不再静默 ok
+    assert _run_tool(
+        tmp_path, source_url, target_url, "--allow-empty-json", "--fresh"
+    )["exit_code"] == 0
+    _pg_execute(target_url, 'CREATE TABLE "review_other" (id integer PRIMARY KEY)')
+    _pg_execute(target_url, 'INSERT INTO "review_other" (id) VALUES (1)')
+    leftover = _run_tool(tmp_path, source_url, target_url, "--rollback", "--yes")
+    assert leftover["exit_code"] == 1, leftover
+    rollback = leftover["report"]["rollback"]
+    assert rollback["ok"] is False
+    assert rollback["other_tables_with_rows"] == {"review_other": 1}
+    # fa_ 表本身仍然全部清空（残留只影响 ok，不阻塞清空）
+    assert rollback["remaining_rows"] == {}
+
+
+def test_resume_recopies_table_whose_source_content_changed(
+    tmp_path: Path, source_url: str, target_url: str
+) -> None:
+    """MINOR-5：源库改 1 行（行数不变）→ ``--resume`` 重迁该表，而非报「校验失败」。"""
+    assert _run_tool(
+        tmp_path, source_url, target_url, "--allow-empty-json", "--fresh"
+    )["exit_code"] == 0
+
+    path = _source_path(source_url)
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute("UPDATE fa_channels SET name = ? WHERE id = 'ch-1'", ("企业微信-改",))
+        connection.commit()
+    finally:
+        connection.close()
+
+    resumed = _run_tool(tmp_path, source_url, target_url, "--allow-empty-json", "--resume")
+    assert resumed["exit_code"] == 0, resumed
+    report = resumed["report"]
+    assert [entry["table"] for entry in report["copy"]["resume_rejected"]] == ["fa_channels"]
+    assert [entry["table"] for entry in report["copy"]["tables"]] == ["fa_channels"]
+    assert len(report["copy"]["skipped_resumed"]) == 35
+    assert report["verify"]["passed"] == 7
+    # 目标库确实拿到了改写后的值（不是「跳过 + verify 红」）
+    assert _pg_scalar(target_url, 'SELECT name FROM "fa_channels" WHERE id = %s', ("ch-1",)) == (
+        "企业微信-改"
+    )
+
+
+def test_resume_on_append_only_table_points_to_rollback(
+    tmp_path: Path, source_url: str, target_url: str
+) -> None:
+    """MINOR-4：追加式表需要整表替换时给可操作文案（不是裸 ``RaiseException``）。"""
+    assert _run_tool(
+        tmp_path, source_url, target_url, "--allow-empty-json", "--fresh"
+    )["exit_code"] == 0
+    audit_rows = _target_counts(target_url, ["fa_audit_events"])["fa_audit_events"]
+    assert audit_rows > 0
+
+    # 模拟「元数据缺失」：只删 fa_audit_events 的元数据行（审计数据本身不动）
+    _pg_execute(
+        target_url,
+        f'DELETE FROM "{TOOL.MIGRATION_META_TABLE}" WHERE table_name = %s',
+        ("fa_audit_events",),
+    )
+
+    result = _run_tool(tmp_path, source_url, target_url, "--allow-empty-json", "--resume")
+    assert result["exit_code"] == 1, result
+    error = result["report"]["error"]
+    assert "fa_audit_events" in error
+    assert "append-only" in error
+    assert "--rollback --yes" in error
+    # 不再是驱动原文（psycopg 的 RaiseException 包装）
+    assert "RaiseException" not in error and "禁止 DELETE" in error
+    # 零数据丢失：追加式表原样保留
+    assert _target_counts(target_url, ["fa_audit_events"])["fa_audit_events"] == audit_rows
+
+    # 可执行路径：--rollback --yes → --fresh 重迁 → 7/7
+    assert _run_tool(tmp_path, source_url, target_url, "--rollback", "--yes")["exit_code"] == 0
+    again = _run_tool(tmp_path, source_url, target_url, "--allow-empty-json", "--fresh")
+    assert again["exit_code"] == 0, again
+    assert again["report"]["verify"]["passed"] == 7
+    assert "fa_audit_events" in again["report"]["preflight"]["append_only_tables"]
+
+
+def test_rollback_works_while_source_wal_is_live(
+    tmp_path: Path, source_url: str, target_url: str
+) -> None:
+    """W4-6 R3 MINOR-1：``-wal`` 非空时回滚必须可用（逃生通道），迁移仍 fail-closed。"""
+    assert _run_tool(
+        tmp_path, source_url, target_url, "--allow-empty-json", "--fresh"
+    )["exit_code"] == 0
+    table_names = ["fa_users", "fa_audit_events"]
+
+    path = _source_path(source_url)
+    writer = sqlite3.connect(path)
+    try:
+        writer.execute("PRAGMA journal_mode=WAL")
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        writer.execute(
+            "INSERT INTO fa_users (id, username, display_name, password_hash, status,"
+            " created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+            ("u-wal2", "u-wal2", "WAL 行 2", ADMIN_PASSWORD_HASH, "active", NOW, NOW),
+        )
+        writer.commit()
+        assert Path(f"{path}-wal").stat().st_size > 0
+
+        # 回滚：不受 WAL 闸门阻挡（旧实现 exit 1 —— 逃生通道不可用）
+        rollback = _run_tool(tmp_path, source_url, target_url, "--rollback", "--yes")
+        assert rollback["exit_code"] == 0, rollback
+        assert rollback["report"]["source_wal"]["wal_bytes"] > 0
+        assert rollback["report"]["rollback"]["ok"] is True
+        assert set(_target_counts(target_url, table_names).values()) == {0}
+
+        # 数据搬运仍然 fail-closed（豁免只针对 rollback，不放宽迁移）
+        blocked = _run_tool(tmp_path, source_url, target_url, "--allow-empty-json", "--fresh")
+        assert blocked["exit_code"] == 1, blocked
+        assert "-wal" in blocked["report"]["error"]
+        assert blocked["report"]["verify"] == {}
+    finally:
+        writer.close()
+
+
+def test_wal_gate_fails_closed_when_sidecar_state_is_unknown(tmp_path: Path) -> None:
+    """W4-6 R3 MINOR-2：侧文件 stat 不到 → 危险，不是「0 字节安全」。"""
+    path = tmp_path / "console.db"
+    path.write_bytes(b"not-a-real-db")  # 只关心 -wal/-shm 的 stat 语义
+    wal = Path(f"{path}-wal")
+
+    # 同名目录：``is_file()`` False（旧实现于是当 0 字节放行）
+    wal.mkdir()
+    with pytest.raises(TOOL.MigrationError) as excinfo:
+        TOOL.wal_files(path)
+    assert "-wal" in str(excinfo.value)
+    with pytest.raises(TOOL.MigrationError):
+        TOOL.assert_wal_checkpointed(path, purpose="unit")
+    wal.rmdir()
+
+    # 悬空符号链接：存在但 stat 不到 → 同样 fail-closed
+    os.symlink(tmp_path / "missing-target", wal)
+    with pytest.raises(TOOL.MigrationError):
+        TOOL.wal_files(path)
+    wal.unlink()
+
+    # 侧文件确实不存在 → 0 字节（不误报）
+    assert TOOL.wal_files(path)["wal_bytes"] == 0
+    assert TOOL.wal_files(path)["shm_bytes"] == 0
 
