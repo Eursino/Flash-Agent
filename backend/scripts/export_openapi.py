@@ -28,7 +28,8 @@ def build_app():
 
     settings = Settings(
         env="development",
-        database_url="sqlite:///./var/openapi_export.db",
+        # v1.1 W4-6：SQLite 退役，导出契约用 PG URL（只建 Engine，不连接数据库）。
+        database_url="postgresql+psycopg://openapi-export@localhost:5432/openapi_export",
         session_secret="openapi-export-secret-at-least-32-chars",
         allowed_origins="http://localhost:5173",
     )

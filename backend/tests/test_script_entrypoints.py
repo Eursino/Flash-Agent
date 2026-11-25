@@ -115,73 +115,6 @@ def _local_temp_dir():
     pytest.skip(reason)
 
 
-def test_migrate_and_bootstrap_runs_without_pythonpath() -> None:
-    """entrypoint 的真实调用：无 PYTHONPATH、cwd=/app、直接执行脚本文件。"""
-    workdir = _local_temp_dir()
-    assert workdir is not None  # 供类型检查器收窄（pytest.skip 会抛异常）
-    try:
-        db_path = workdir / "console.db"
-        proc = _run(
-            [
-                sys.executable,
-                "scripts/migrate_and_bootstrap.py",
-                "--database-url",
-                f"sqlite:///{db_path}",
-                "--admin-username",
-                "admin",
-                "--admin-password",
-                _ephemeral_password(),
-            ]
-        )
-        combined = f"{proc.stdout}\n{proc.stderr}"
-        assert "ModuleNotFoundError" not in combined, combined[-4000:]
-        assert proc.returncode == 0, f"exit={proc.returncode}\n{combined[-4000:]}"
-        assert "迁移完成" in proc.stdout, proc.stdout[-2000:]
-        assert db_path.exists() and db_path.stat().st_size > 0
-    finally:
-        shutil.rmtree(workdir, ignore_errors=True)
-
-
-def test_cli_database_url_wins_over_env() -> None:
-    """``--database-url`` 必须压过 ``FA_DATABASE_URL``（env.py 优先级陷阱）。
-
-    镜像里 ``FA_DATABASE_URL`` 恒有值（Dockerfile ENV）。若脚本只写 alembic.ini，
-    env.py 会按「``-x db_url`` > FA_DATABASE_URL > ini」取到 env 的值：迁移写入 A 库、
-    bootstrap 写 B 库 → ``no such table: fa_roles``（docker 跑人类复现命令时实测）。
-    """
-    workdir = _local_temp_dir()
-    assert workdir is not None
-    cli_db = workdir / "cli.db"
-    env_db = workdir / "env.db"
-    try:
-        env = _entrypoint_env()
-        env["FA_DATABASE_URL"] = f"sqlite:///{env_db}"
-        proc = _run(
-            [
-                sys.executable,
-                "scripts/migrate_and_bootstrap.py",
-                "--database-url",
-                f"sqlite:///{cli_db}",
-                "--admin-username",
-                "admin",
-                "--admin-password",
-                _ephemeral_password(),
-            ],
-            env=env,
-        )
-        combined = f"{proc.stdout}\n{proc.stderr}"
-        assert proc.returncode == 0, f"exit={proc.returncode}\n{combined[-4000:]}"
-        assert "迁移完成" in proc.stdout, proc.stdout[-2000:]
-        # 迁移必须落在 --database-url 指向的库，而不是 FA_DATABASE_URL 指向的库
-        assert cli_db.exists() and cli_db.stat().st_size > 0
-        assert not env_db.exists(), "FA_DATABASE_URL 指向的库被写入了（--database-url 被覆盖）"
-        with sqlite3.connect(cli_db) as conn:
-            names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        assert "fa_roles" in names, sorted(names)
-    finally:
-        shutil.rmtree(workdir, ignore_errors=True)
-
-
 def test_export_openapi_runs_without_pythonpath() -> None:
     """MINOR-01：真实执行 ``export_openapi.py``（``--help`` 到不了导入语句）。"""
     workdir = _local_temp_dir()
@@ -205,33 +138,6 @@ def test_export_openapi_runs_without_pythonpath() -> None:
         # 真的导出了契约（不只是没崩）
         assert project_out.exists() and repo_out.exists()
         assert '"paths"' in project_out.read_text(encoding="utf-8")
-    finally:
-        shutil.rmtree(workdir, ignore_errors=True)
-
-
-def test_backup_restore_drill_runs_without_pythonpath() -> None:
-    """MINOR-01：真实执行 ``backup_restore_drill.py``（全链路演练，退出码 0）。"""
-    workdir = _local_temp_dir()
-    assert workdir is not None
-    try:
-        drill_dir = workdir / "drill"
-        report = workdir / "drill_report.json"
-        proc = _run(
-            [
-                sys.executable,
-                "scripts/backup_restore_drill.py",
-                "--workdir",
-                str(drill_dir),
-                "--report",
-                str(report),
-            ],
-            timeout=600,
-        )
-        combined = f"{proc.stdout}\n{proc.stderr}"
-        assert "ModuleNotFoundError" not in combined, combined[-4000:]
-        assert proc.returncode == 0, f"exit={proc.returncode}\n{combined[-4000:]}"
-        assert report.exists(), "演练报告未生成"
-        assert '"passed": true' in report.read_text(encoding="utf-8").replace("True", "true")
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 

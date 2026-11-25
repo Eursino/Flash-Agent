@@ -26,12 +26,11 @@ down_revision: str | None = "0004_m3_resources"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_SQLITE = "sqlite"
-_POSTGRES = "postgresql"
 
 _STATUS_CHECK = "status IN ('draft','published')"
 
 #: PostgreSQL 分支（v1.1 W3-3）。ADD COLUMN 语法双方言一致，回填 UPDATE 同样可移植；
+
 #: 差异只在 user_version（PG 不写）。
 _PG_UPGRADE: tuple[str, ...] = (
     "ALTER TABLE fa_profile_artifacts ADD COLUMN status TEXT NOT NULL "
@@ -51,36 +50,10 @@ _PG_DOWNGRADE: tuple[str, ...] = (
 
 
 def upgrade() -> None:
-    if op.get_bind().dialect.name == _POSTGRES:
-        for statement in _PG_UPGRADE:
-            op.execute(statement)
-        return
-    op.execute(
-        "ALTER TABLE fa_profile_artifacts ADD COLUMN status TEXT NOT NULL "
-        f"DEFAULT 'draft' CHECK ({_STATUS_CHECK})"
-    )
-    op.execute("ALTER TABLE fa_profile_artifacts ADD COLUMN published_at TEXT")
-    # 历史行（0001~0004 期间创建）在语义上是"最新即生效"，因此回填为 published，
-    # 避免升级后存量 Profile 的有效文件突然"消失"（回填只发生在迁移内，不影响基线）。
-    op.execute(
-        "UPDATE fa_profile_artifacts SET status = 'published', "
-        "published_at = created_at WHERE published_at IS NULL"
-    )
-    op.execute(
-        "CREATE INDEX IF NOT EXISTS idx_profile_artifact_status "
-        "ON fa_profile_artifacts(profile_id, status)"
-    )
-    op.execute("PRAGMA user_version = 5")
+    for statement in _PG_UPGRADE:
+        op.execute(statement)
 
 
 def downgrade() -> None:
-    if op.get_bind().dialect.name == _POSTGRES:
-        for statement in _PG_DOWNGRADE:
-            op.execute(statement)
-        return
-    op.execute("DROP INDEX IF EXISTS idx_profile_artifact_status")
-    # SQLite >= 3.35 支持 DROP COLUMN；需要先去掉 CHECK 依赖的列本身即可
-    # （列级 CHECK 随列一起删除）。
-    op.execute("ALTER TABLE fa_profile_artifacts DROP COLUMN published_at")
-    op.execute("ALTER TABLE fa_profile_artifacts DROP COLUMN status")
-    op.execute("PRAGMA user_version = 4")
+    for statement in _PG_DOWNGRADE:
+        op.execute(statement)

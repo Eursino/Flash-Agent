@@ -1,16 +1,16 @@
-"""存储方言契约（v1.1 D1=A：PostgreSQL 唯一目标，SQLite 过渡期回归方言）。
+"""存储方言契约（v1.1 D1=A：PostgreSQL 唯一目标后端；v1.1 W4-6 SQLite 方言退役）。
 
 规则
 ----
 - 业务代码（``console/api``、``console/services``、``console/control``、``runtime``）
-  **禁止**判断方言（``sqlite`` / ``postgresql`` 字面量、``PRAGMA``、``json_valid``、
+  **禁止**判断方言（``sqlite`` / ``postgresql`` 字面量、``PRAGMA``、
   ``user_version``、``sqlite3`` 驱动类型）。需要存储能力时只能调用
   ``console.db.dialect.get_profile(...)`` 返回的 :class:`StorageProfile`。
-- 方言实现只在 ``console/db/dialect/sqlite.py``（过渡期）与
-  ``console/db/dialect/postgres.py``（W3-2 起）落地；registry 按 URL scheme 选择，
-  未知方言 **fail-closed**。
-- 契约方法是两方言行为等价的唯一边界：引擎创建 / 连接初始化 / 事务开启 /
+- 方言实现只在 ``console/db/dialect/postgres.py`` 落地；registry 按 URL scheme 选择，
+  未知方言 **fail-closed**（``sqlite://`` 已不再注册）。
+- 契约方法是方言能力的唯一边界：引擎创建 / 连接初始化 / 事务开启 /
   JSON 列类型 / upsert 表达式 / 备份 / 错误映射 / 版本追踪 / 容量预检 / 健康快照。
+  方法文档里保留的 SQLite 语义说明是历史映射口径（PG 侧行为为准）。
 """
 
 from __future__ import annotations
@@ -26,9 +26,10 @@ from sqlalchemy.sql import Insert
 from sqlalchemy.sql.type_api import TypeEngine
 
 #: 受支持的 SQLAlchemy URL scheme（PG 只接受带 psycopg 驱动的 ``postgresql+psycopg://``）。
-SQLITE_SCHEME = "sqlite"
+#: v1.1 W4-6：SQLite 方言退役，``sqlite`` 不再注册（历史库导入走
+#: ``scripts/migrate_sqlite_to_pg.py``，不经此处）。
 POSTGRESQL_SCHEME = "postgresql"
-SUPPORTED_SCHEMES: tuple[str, ...] = (SQLITE_SCHEME, POSTGRESQL_SCHEME)
+SUPPORTED_SCHEMES: tuple[str, ...] = (POSTGRESQL_SCHEME,)
 
 #: 会话内「本次请求已发生过写」标记键（``Session.info[WRITE_SEEN_KEY]``）。
 #:
@@ -154,16 +155,6 @@ class StorageProfile(Protocol):
 
     def json_text(self, column: Any, *path: str) -> Any:
         """JSON 路径取值表达式（SQLite: ``json_extract``；PG: ``->`` / ``->>``）。"""
-        ...
-
-    def json_valid(self, column: Any) -> Any:
-        """「列内容是可安全做路径取值的 JSON」判定（布尔表达式）。
-
-        SQLite 列是 TEXT，脏文本会让 ``json_extract`` 抛错 → ``json_valid(col) = 1``；
-        PG 列是 ``jsonb``，类型系统已保证合法 → 恒真。业务层用
-        ``case((json_valid(col), json_text(col, ...)), else_=None)`` 表达
-        「非 JSON 文本视为未知」，两个方言同一条语句。
-        """
         ...
 
     def json_type_check(self, column: str, *, allow_array: bool = False) -> str:

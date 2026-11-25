@@ -51,7 +51,6 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from console.db.base import text_order
-from console.db.dialect import local_database_path
 from console.db.models import (
     ConfigSkillSnapshot,
     Profile,
@@ -1498,10 +1497,10 @@ def _resolve_binding_version(db: Session, binding: PlannedBinding, profile_plan:
 # 快照 / 报告落盘
 # ---------------------------------------------------------------------------
 def default_snapshot_dir(database_url: str) -> Path:
-    """快照默认目录：文件级方言（SQLite）放库文件同级 ``skill_backfill/``，其余放 ``var/``。"""
-    db_path = local_database_path(database_url)
-    if db_path is not None:
-        return db_path.expanduser().resolve().parent / "skill_backfill"
+    """快照默认目录：v1.1 W4-6 起 PostgreSQL 无本地库文件，统一落 ``var/skill_backfill``。
+
+    ``database_url`` 保留在签名里（调用方传参不变），内容不再参与推导。
+    """
     return Path("var/skill_backfill").resolve()
 
 

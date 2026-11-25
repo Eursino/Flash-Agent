@@ -8,7 +8,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Query, Request
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from console.api.deps import DbSession, PrincipalDep, client_ip, request_id
@@ -29,7 +29,7 @@ from console.api.schemas import (
     RuntimeTagsUpdate,
     RuntimeTagSummaryOut,
 )
-from console.db.json import json_text, json_valid
+from console.db.json import json_text
 from console.db.models import (
     AuditEvent,
     ConfigVersion,
@@ -107,13 +107,7 @@ def _model_expression(target):
     「按目标模型（desired）预筛」若将来确有产品需求，必须另开独立参数名（如
     ``desired_model=``）并在契约中明示 —— 不能与单值 ``model`` 混用同一口径。
     """
-    applied = case(
-        (
-            json_valid(target, Runtime.applied_config_json),
-            json_text(target, Runtime.applied_config_json, "provider", "model"),
-        ),
-        else_=None,
-    )
+    applied = json_text(target, Runtime.applied_config_json, "provider", "model")
     desired = json_text(target, ConfigVersion.body_json, "provider", "model")
     return func.coalesce(
         func.nullif(func.trim(applied), ""), func.nullif(func.trim(desired), "")

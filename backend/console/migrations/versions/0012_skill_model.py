@@ -18,13 +18,9 @@ Create Date: 2026-11-25 (UTC)
 ``fa_skill_bindings``            Profile × Skill 挂载（有序、可 pinned/follow_published）
 ``fa_config_skill_snapshots``    配置版本 → 技能版本的使用面快照（发布期固化）
 
-双方言规则（D1=A：PG 唯一目标后端，SQLite 过渡期仅供参考回归）：
-本迁移按 ``01_postgresql_migration.md`` §5.3 书写 —— 全部语句由 ``_ddl_statements()``
-按 ``bind.dialect.name`` 分支产出：
-  * SQLite 分支保持 v1.0 基线风格（``TEXT`` + ``json_valid(...)`` CHECK + ``PRAGMA
-    user_version``），只服务过渡期回归套件；
-  * PostgreSQL 分支使用 ``JSONB`` + ``jsonb_typeof(...)`` CHECK，不写 ``user_version``
-    （``alembic_version`` 是唯一事实源）。
+方言口径（D1=A：PG 唯一目标后端）：v1.1 W4-6 SQLite 方言退役后，本迁移只产出
+PostgreSQL DDL（``JSONB`` + ``jsonb_typeof(...)`` CHECK）；版本事实源是
+``alembic_version``（不写 ``user_version``）。
 六张表没有自增列，因此不涉及 ``IDENTITY`` 差异；全部 ID 由应用生成（UUID/ULID）、
 时间字段为 UTC RFC3339 文本 —— 与既有 25 张表口径一致。
 
@@ -50,9 +46,6 @@ down_revision: str | None = "0011_canary_batches"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_SQLITE = "sqlite"
-_POSTGRES = "postgresql"
-
 #: 本迁移创建的表（依赖顺序：被引用者在前，PG 外键要求如此）
 _TABLES: tuple[str, ...] = (
     "fa_skills",
@@ -73,23 +66,17 @@ _INDEXES: tuple[str, ...] = (
 )
 
 
-def _labels_json_column(dialect: str) -> str:
-    """``fa_skills.labels_json``：JSON 数组（双方言）。
-
-    SQLite 保持既有基线风格（``TEXT`` + ``json_valid``）；PostgreSQL 用 ``JSONB``
-    + ``jsonb_typeof``（``01`` §5.4 列级语义：数组语义的 JSON 列）。
-    """
-    if dialect == _POSTGRES:
-        return (
-            "labels_json JSONB NOT NULL DEFAULT '[]'::jsonb"
-            " CHECK (jsonb_typeof(labels_json) = 'array')"
-        )
-    return "labels_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(labels_json))"
+def _labels_json_column() -> str:
+    """``fa_skills.labels_json``：JSON 数组（PostgreSQL ``JSONB`` + ``jsonb_typeof``）。"""
+    return (
+        "labels_json JSONB NOT NULL DEFAULT '[]'::jsonb"
+        " CHECK (jsonb_typeof(labels_json) = 'array')"
+    )
 
 
-def _ddl_statements(dialect: str) -> list[str]:
-    """按方言产出建表/建索引语句（供 upgrade 与静态对照探针共用）。"""
-    labels = _labels_json_column(dialect)
+def _ddl_statements() -> list[str]:
+    """产出建表/建索引语句（供 upgrade 与静态对照探针共用）。"""
+    labels = _labels_json_column()
     return [
         # ---- 1. 技能库 ----------------------------------------------------
         (
@@ -218,18 +205,10 @@ def _drop_statements() -> list[str]:
 
 
 def upgrade() -> None:
-    dialect = op.get_bind().dialect.name
-    for statement in _ddl_statements(dialect):
+    for statement in _ddl_statements():
         op.execute(statement)
-    if dialect == _SQLITE:
-        # 过渡期 SQLite 回归：user_version 跟随 head（0011 → 0012）。
-        # PostgreSQL 不写 user_version —— alembic_version 是唯一事实源。
-        op.execute("PRAGMA user_version = 12")
 
 
 def downgrade() -> None:
-    dialect = op.get_bind().dialect.name
     for statement in _drop_statements():
         op.execute(statement)
-    if dialect == _SQLITE:
-        op.execute("PRAGMA user_version = 11")

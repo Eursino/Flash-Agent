@@ -23,16 +23,17 @@ down_revision: str | None = "0003_control_plane"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_SQLITE = "sqlite"
-_POSTGRES = "postgresql"
 
 _CANARY_STATUS = (
     "status IN ('pending','pilot_applied','expanding','succeeded','stopped','failed')"
 )
 
 #: PostgreSQL 分支（v1.1 W3-3）。
+
 #: - 灰度表 JSON 列 JSONB + jsonb_typeof（数组列 members/batches、对象列 results）；
+
 #: - 追加式审计用 PL/pgSQL 触发器保持 SEC-009 语义（SQLite 的 RAISE(ABORT) 在 PG 不存在）；
+
 #: - 不写 user_version（alembic_version 是唯一事实源）。
 _PG_UPGRADE: tuple[str, ...] = (
     f"""
@@ -93,72 +94,10 @@ _PG_DOWNGRADE: tuple[str, ...] = (
 
 
 def upgrade() -> None:
-    if op.get_bind().dialect.name == _POSTGRES:
-        for statement in _PG_UPGRADE:
-            op.execute(statement)
-        return
-    op.execute(
-        f"""
-        CREATE TABLE IF NOT EXISTS fa_canary_releases (
-          id TEXT PRIMARY KEY,
-          group_id TEXT NOT NULL REFERENCES fa_runtime_groups(id) ON DELETE RESTRICT,
-          config_version_id TEXT NOT NULL REFERENCES fa_config_versions(id) ON DELETE RESTRICT,
-          status TEXT NOT NULL DEFAULT 'pending' CHECK ({_CANARY_STATUS}),
-          phase TEXT NOT NULL DEFAULT 'pilot',
-          pilot_runtime_id TEXT REFERENCES fa_runtimes(id) ON DELETE SET NULL,
-          members_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(members_json)),
-          results_json TEXT NOT NULL DEFAULT '{{}}' CHECK (json_valid(results_json)),
-          stop_reason TEXT,
-          created_by TEXT REFERENCES fa_users(id) ON DELETE SET NULL,
-          created_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL
-        )
-        """
-    )
-    op.execute(
-        "CREATE INDEX IF NOT EXISTS idx_canary_group ON fa_canary_releases(group_id, created_at)"
-    )
-    op.execute(
-        "CREATE INDEX IF NOT EXISTS idx_canary_status ON fa_canary_releases(status, updated_at)"
-    )
-
-    # 追加式审计：存储层拒绝删除与篡改关键字段
-    op.execute(
-        """
-        CREATE TRIGGER IF NOT EXISTS trg_audit_no_delete
-        BEFORE DELETE ON fa_audit_events
-        BEGIN
-          SELECT RAISE(ABORT, 'audit events are append-only');
-        END
-        """
-    )
-    op.execute(
-        """
-        CREATE TRIGGER IF NOT EXISTS trg_audit_no_update
-        BEFORE UPDATE OF action, target_type, target_id, request_id, ip_address,
-                         before_sha256, after_sha256, detail_json, outcome, created_at
-        ON fa_audit_events
-        BEGIN
-          SELECT RAISE(ABORT, 'audit events are append-only');
-        END
-        """
-    )
-
-    op.execute(
-        "CREATE INDEX IF NOT EXISTS idx_metric_retention ON fa_metric_samples(bucket_start)"
-    )
-    op.execute("PRAGMA user_version = 4")
+    for statement in _PG_UPGRADE:
+        op.execute(statement)
 
 
 def downgrade() -> None:
-    if op.get_bind().dialect.name == _POSTGRES:
-        for statement in _PG_DOWNGRADE:
-            op.execute(statement)
-        return
-    op.execute("DROP INDEX IF EXISTS idx_metric_retention")
-    op.execute("DROP TRIGGER IF EXISTS trg_audit_no_update")
-    op.execute("DROP TRIGGER IF EXISTS trg_audit_no_delete")
-    op.execute("DROP INDEX IF EXISTS idx_canary_status")
-    op.execute("DROP INDEX IF EXISTS idx_canary_group")
-    op.execute("DROP TABLE IF EXISTS fa_canary_releases")
-    op.execute("PRAGMA user_version = 3")
+    for statement in _PG_DOWNGRADE:
+        op.execute(statement)

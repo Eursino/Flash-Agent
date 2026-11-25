@@ -136,6 +136,7 @@ class ConsoleHarness:
     def __init__(self, root: Path) -> None:
         self.root = root
         self.db_path = root / "console.db"
+        self.schema = "t_e2e_" + os.urandom(6).hex()
         self.port = free_port()
         self.base_url = f"http://127.0.0.1:{self.port}"
         self.app = None
@@ -146,7 +147,26 @@ class ConsoleHarness:
 
     @property
     def database_url(self) -> str:
-        return f"sqlite:///{self.db_path}"
+        """v1.1 W4-6：SQLite 退役，E2E Console 用 PostgreSQL 隔离 schema。"""
+        from tests.conftest import PG_ADMIN_URL, pg_url_for_schema
+
+        if not PG_ADMIN_URL:
+            raise RuntimeError("E2E harness 需要 FA_TEST_PG_URL（v1.1 SQLite 已退役）")
+        return pg_url_for_schema(self.schema)
+
+    def _drop_schema(self) -> None:
+        from sqlalchemy import create_engine
+
+        from tests.conftest import PG_ADMIN_URL
+
+        if not PG_ADMIN_URL or not self.schema:
+            return
+        engine = create_engine(PG_ADMIN_URL)
+        try:
+            with engine.begin() as conn:
+                conn.exec_driver_sql(f'DROP SCHEMA IF EXISTS "{self.schema}" CASCADE')
+        finally:
+            engine.dispose()
 
     def migrate(self) -> None:
         self.root.mkdir(parents=True, exist_ok=True)

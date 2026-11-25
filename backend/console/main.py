@@ -150,4 +150,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return app
 
 
-app = create_app()
+# ASGI 入口（容器 CMD：``uvicorn console.main:app``）。
+# v1.1 W4-6：``database_url`` 不再有 SQLite 默认值 —— 未配置 FA_DATABASE_URL 时
+# 不在导入期构造 app（单测/离线工具会自己调 ``create_app(settings)``）；
+# 生产/容器始终注入 FA_DATABASE_URL，因此入口行为不变。
+app = create_app() if get_settings().database_url else None

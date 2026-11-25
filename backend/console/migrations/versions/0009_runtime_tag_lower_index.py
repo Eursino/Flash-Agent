@@ -29,9 +29,6 @@ down_revision: str | None = "0008_runtime_tags"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_SQLITE = "sqlite"
-_POSTGRES = "postgresql"
-
 #: PostgreSQL 分支（v1.1 W3-3）：表达式索引语法双方言一致（§5.5）。
 _PG_UPGRADE: tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS idx_runtime_tags_tag_lower "
@@ -44,21 +41,10 @@ _PG_DOWNGRADE: tuple[str, ...] = (
 
 
 def upgrade() -> None:
-    if op.get_bind().dialect.name == _POSTGRES:
-        for statement in _PG_UPGRADE:
-            op.execute(statement)
-        return
-    op.execute(
-        "CREATE INDEX IF NOT EXISTS idx_runtime_tags_tag_lower "
-        "ON fa_runtime_tags(lower(tag), runtime_id)"
-    )
-    op.execute("PRAGMA user_version = 9")
+    for statement in _PG_UPGRADE:
+        op.execute(statement)
 
 
 def downgrade() -> None:
-    if op.get_bind().dialect.name == _POSTGRES:
-        for statement in _PG_DOWNGRADE:
-            op.execute(statement)
-        return
-    op.execute("DROP INDEX IF EXISTS idx_runtime_tags_tag_lower")
-    op.execute("PRAGMA user_version = 8")
+    for statement in _PG_DOWNGRADE:
+        op.execute(statement)

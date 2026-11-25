@@ -20,8 +20,10 @@ class Settings(BaseSettings):
     env: str = "development"
     log_level: str = "INFO"
 
-    # 存储
-    database_url: str = "sqlite:///./var/flash_agent_console.db"
+    # 存储（v1.1 W4-6：SQLite 退役，唯一受支持后端是 PostgreSQL + psycopg）
+    # 无默认值：未显式配置 FA_DATABASE_URL 时 fail-closed（启动期报错），
+    # 绝不回落到本地 SQLite 文件（v1.0 的默认部署形态已下线）。
+    database_url: str = ""
     backup_dir: str = "./var/backups"
 
     # 会话与 Cookie
@@ -135,6 +137,33 @@ class Settings(BaseSettings):
         if value < 1:
             raise ValueError("配置应用重试上限至少为 1")
         return value
+
+    @field_validator("database_url")
+    @classmethod
+    def _require_postgresql_url(cls, value: str) -> str:
+        """v1.1 W4-6：只接受 PostgreSQL URL（SQLite 已退役，fail-closed）。
+
+        报错不回显完整 URL（可能含口令）。存量 SQLite 库的导入是离线工具
+        ``scripts/migrate_sqlite_to_pg.py``，与运行期配置无关。
+        """
+        from sqlalchemy.engine import make_url
+
+        raw = (value or "").strip()
+        if not raw:
+            # 允许「未配置」在这里存在（单测/离线工具会先构造 Settings 再显式传 URL）；
+            # 真正的 fail-closed 发生在建引擎处（create_db_engine → 方言 registry 抛错），
+            # 生产入口必然先建引擎，因此不会带着空 URL 跑起来。
+            return ""
+        try:
+            scheme = make_url(raw).get_backend_name()
+        except Exception as exc:  # noqa: BLE001 - 解析失败一律 fail-closed
+            raise ValueError("FA_DATABASE_URL 无法解析为合法 URL（内容不回显）") from exc
+        if scheme != "postgresql":
+            raise ValueError(
+                f"不支持的数据库方言 {scheme!r}：v1.1 起唯一受支持后端是 PostgreSQL"
+                "（SQLite 已退役；历史库导入见 scripts/migrate_sqlite_to_pg.py）"
+            )
+        return raw
 
     @field_validator("session_secret")
     @classmethod

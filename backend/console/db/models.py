@@ -67,7 +67,6 @@ class Role(Base):
     created_at: Mapped[str] = mapped_column(Text, nullable=False)
 
     __table_args__ = (
-        CheckConstraint("json_valid(permissions_json)", name="ck_fa_roles_permissions_json"),
     )
 
 
@@ -110,7 +109,6 @@ class Node(Base):
             "status IN ('pending','online','degraded','offline','revoked')",
             name="ck_fa_nodes_status",
         ),
-        CheckConstraint("json_valid(capabilities_json)", name="ck_fa_nodes_capabilities_json"),
         Index("idx_node_status", "status", "last_seen_at"),
     )
 
@@ -136,7 +134,6 @@ class ConfigTemplate(Base):
             "scope_type IN ('global','runtime_group','runtime')",
             name="ck_fa_config_templates_scope_type",
         ),
-        CheckConstraint("json_valid(body_json)", name="ck_fa_config_templates_body_json"),
     )
 
 
@@ -183,7 +180,6 @@ class ConfigVersion(Base):
             "apply_status IN ('', 'applying', 'applied', 'failed', 'rolled_back')",
             name="ck_fa_config_versions_apply_status",
         ),
-        CheckConstraint("json_valid(body_json)", name="ck_fa_config_versions_body_json"),
         Index("idx_config_status", "template_id", "status", "version_no"),
     )
 
@@ -227,7 +223,6 @@ class Runtime(Base):
             "status IN ('pending','online','degraded','offline','revoked')",
             name="ck_fa_runtimes_status",
         ),
-        CheckConstraint("json_valid(capabilities_json)", name="ck_fa_runtimes_capabilities_json"),
         Index("idx_runtime_status", "status", "last_seen_at"),
         Index("idx_runtime_node", "node_id", "status"),
     )
@@ -391,7 +386,6 @@ class ProviderPreset(Base):
             "provider_kind IN ('openai_compatible','custom_adapter')",
             name="ck_fa_provider_presets_kind",
         ),
-        CheckConstraint("json_valid(options_json)", name="ck_fa_provider_presets_options_json"),
     )
 
 
@@ -466,7 +460,6 @@ class McpServer(Base):
             "risk_level IN ('read_only','business_write','privileged')",
             name="ck_fa_mcp_servers_risk_level",
         ),
-        CheckConstraint("json_valid(settings_json)", name="ck_fa_mcp_servers_settings_json"),
     )
 
 
@@ -497,7 +490,6 @@ class Channel(Base):
         CheckConstraint(
             "channel_type IN ('wecom','web','cli','other')", name="ck_fa_channels_type"
         ),
-        CheckConstraint("json_valid(settings_json)", name="ck_fa_channels_settings_json"),
     )
 
 
@@ -575,10 +567,6 @@ class Operation(Base):
             "'cancelled','unknown','reconcile_required')",
             name="ck_fa_operations_status",
         ),
-        CheckConstraint("json_valid(request_json)", name="ck_fa_operations_request_json"),
-        CheckConstraint(
-            "result_json IS NULL OR json_valid(result_json)", name="ck_fa_operations_result_json"
-        ),
         Index("idx_operation_status", "status", "created_at"),
         Index("idx_operation_runtime", "runtime_id", "created_at"),
     )
@@ -638,9 +626,6 @@ class TestRun(Base):
             "status IN ('queued','running','succeeded','failed','timed_out','cancelled')",
             name="ck_fa_test_runs_status",
         ),
-        CheckConstraint("json_valid(request_json)", name="ck_fa_test_runs_request_json"),
-        CheckConstraint("json_valid(metrics_json)", name="ck_fa_test_runs_metrics_json"),
-        CheckConstraint("json_valid(result_json)", name="ck_fa_test_runs_result_json"),
         Index("idx_test_runtime", "runtime_id", "created_at"),
     )
 
@@ -695,7 +680,6 @@ class AuditEvent(Base):
         CheckConstraint(
             "outcome IN ('allowed','denied','success','failure')", name="ck_fa_audit_events_outcome"
         ),
-        CheckConstraint("json_valid(detail_json)", name="ck_fa_audit_events_detail_json"),
         Index("idx_audit_time", "created_at"),
         Index("idx_audit_actor", "actor_id", "created_at"),
     )
@@ -808,8 +792,6 @@ class CanaryRelease(Base):
             "status IN ('pending','pilot_applied','expanding','succeeded','stopped','failed')",
             name="ck_fa_canary_releases_status",
         ),
-        CheckConstraint("json_valid(members_json)", name="ck_fa_canary_members_json"),
-        CheckConstraint("json_valid(results_json)", name="ck_fa_canary_results_json"),
         Index("idx_canary_group", "group_id", "created_at"),
         Index("idx_canary_status", "status", "updated_at"),
         # 0009：幂等键唯一。空键（存量行 / 未走 API 的内部调用）不参与唯一约束，
@@ -909,9 +891,8 @@ class Confirmation(Base):
 # 技能库（fa_skills）→ 不可变版本（fa_skill_versions）→ 版本文件集/依赖
 # → Profile 挂载（fa_skill_bindings）→ 配置版本使用面快照。
 #
-# 列口径与 0012 迁移逐列一致。JSON 列此处沿用既有基线写法（TEXT + json_valid），
-# 生产 DDL 由 0012 的双方言分支生成（PG 侧 JSONB + jsonb_typeof）；W3「PG 唯一化」
-# 会把全部 JSON 列统一改为 console.db.json.JSONDoc。
+# 列口径与 0012 迁移逐列一致。JSON 列用 console.db.json.JSONText（PG 渲染为 jsonb），
+# 生产 DDL 由 0012 迁移生成（PG：JSONB + jsonb_typeof CHECK）。
 # ---------------------------------------------------------------------------
 class Skill(Base):
     """技能库条目：全局唯一 ``name``（同现状技能目录名正则），首次发布后不可改名。"""
@@ -941,7 +922,6 @@ class Skill(Base):
         CheckConstraint(
             "status IN ('active','deprecated','archived')", name="ck_fa_skills_status"
         ),
-        CheckConstraint("json_valid(labels_json)", name="ck_fa_skills_labels_json"),
         Index("idx_skills_status", "status", "updated_at"),
     )
 

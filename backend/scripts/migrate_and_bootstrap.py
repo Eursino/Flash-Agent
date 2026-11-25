@@ -1,7 +1,8 @@
 """迁移 + 引导脚本（生产用一次性命令，不在应用启动时自动执行）。
 
 用法：
-    python scripts/migrate_and_bootstrap.py --database-url sqlite:////data/flash_agent_console.db \
+    python scripts/migrate_and_bootstrap.py \
+        --database-url "postgresql+psycopg://user:pass@host:5432/flashagent?sslmode=require" \
         --admin-username admin --admin-password '从环境变量/密管注入'
 """
 
@@ -18,8 +19,9 @@ from sqlalchemy.engine import make_url
 
 ROOT = Path(__file__).resolve().parents[1]
 
-#: v1.1 D1=A：唯一发布目标是 PostgreSQL；SQLite 只是过渡期历史库的导入源。
-SUPPORTED_BACKENDS = ("postgresql", "sqlite")
+#: v1.1 D1=A / W4-6：唯一发布目标是 PostgreSQL（SQLite 已退役；历史库导入走
+#: ``scripts/migrate_sqlite_to_pg.py``，本脚本不再对 SQLite 执行 Alembic）。
+SUPPORTED_BACKENDS = ("postgresql",)
 
 # DEF-012：本脚本以「直接执行」方式运行（entrypoint：`python scripts/migrate_and_bootstrap.py`），
 # 此时 sys.path[0] 是 <repo>/scripts（镜像内 /app/scripts），**不含仓库根 / /app**，
@@ -44,7 +46,7 @@ def validate_database_url(raw: str) -> str | None:
     if not url:
         return (
             "FA_DATABASE_URL 为空（未设置、空串或只有空白）：拒绝启动（fail-closed）。"
-            "合法取值：postgresql+psycopg://…（唯一发布目标）或 sqlite:///…（过渡期历史库导入）"
+            "合法取值：postgresql+psycopg://…（唯一发布目标；SQLite 已退役）"
         )
     try:
         backend = make_url(url).get_backend_name().lower()
@@ -56,7 +58,7 @@ def validate_database_url(raw: str) -> str | None:
     if backend not in SUPPORTED_BACKENDS:
         return (
             f"FA_DATABASE_URL 的方言 {backend!r} 不受支持：仅 postgresql"
-            "（v1.1 唯一发布目标）或 sqlite（过渡期历史库导入）"
+            "（v1.1 唯一发布目标；SQLite 已退役，历史库请用 scripts/migrate_sqlite_to_pg.py）"
         )
     return None
 
@@ -81,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="执行 Alembic 迁移并初始化角色/管理员")
     parser.add_argument(
         "--database-url",
-        default=os.environ.get("FA_DATABASE_URL", "sqlite:///./var/flash_agent_console.db"),
+        default=os.environ.get("FA_DATABASE_URL", ""),
     )
     parser.add_argument("--admin-username", default=os.environ.get("FA_BOOTSTRAP_ADMIN_USERNAME"))
     parser.add_argument("--admin-password", default=os.environ.get("FA_BOOTSTRAP_ADMIN_PASSWORD"))
@@ -95,28 +97,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[db-url] ERROR {url_error}", file=sys.stderr)
         return 2
 
-    # 迁移前存储检测（复审 MINOR-05）：镜像默认 CMD 是 uvicorn，只有 compose 的
-    # command 才走 entrypoint；`docker run <image>`、k8s manifest 或人工执行本脚本时
-    # 此前没有任何"迁移前"保护 —— 迁移会先把库/WAL 写到网络盘，lifespan 才拦。
-    # 这里复用同一守卫（FA_DB_FS_GUARD_ENABLED=0 仍是逃生阀）。
-    # v1.1 W3-7：fsguard 只对 SQLite 热库有意义 —— 本脚本就是**历史导入/迁移工具**，
-    # 也是运行时之外唯一保留该守卫的入口（容器 entrypoint 不再调用 fsguard）。
-    # PG 的连通性/版本/扩展/TLS/head 预检由 profile.verify_startup（uvicorn lifespan）
-    # fail-closed 承担，迁移脚本不重复该判定。
-    from console.db.fsguard import StorageFilesystemError, assert_database_storage_local, is_sqlite_url
-
-    if is_sqlite_url(args.database_url):
-        try:
-            assert_database_storage_local(args.database_url)
-        except StorageFilesystemError as exc:
-            print(f"[fsguard] ERROR {exc}", file=sys.stderr)
-            return 2
-    else:
-        print(
-            "[fsguard] SKIP 方言非 SQLite（热库存储守卫仅对 SQLite 生效）；"
-            "PG 预检由启动期 profile.verify_startup fail-closed 承担",
-            file=sys.stderr,
-        )
+    # v1.1 W4-6：SQLite 退役后本脚本只迁移 PostgreSQL；本地盘守卫（fsguard）随
+    # SQLite 热库语义收敛为历史导入工具的独立 CLI（``python -m console.db.fsguard``），
+    # 不再被本脚本引用。PG 的连通性/版本/扩展/TLS/head 预检由
+    # profile.verify_startup（uvicorn lifespan）fail-closed 承担。
 
     if not args.admin_password:
         print("警告：未提供管理员口令，仅执行迁移与角色初始化", file=sys.stderr)

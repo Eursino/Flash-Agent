@@ -39,8 +39,6 @@ addopts = "-q"
 markers = [
     # v1.1 W3-2：真实 PostgreSQL 用例（需 FA_TEST_PG_URL；默认跳过）
     "pg: 需要真实 PostgreSQL 的用例（FA_TEST_PG_URL 未设置时跳过）",
-    # 设计 §9.1 预留的方言矩阵标记
-    "sqlite_only: 仅 SQLite 语义有效的用例（过渡期回归，随 SQLite 退役删除）",
     "pg_only: 仅 PostgreSQL 语义有效的用例",
 ]
 

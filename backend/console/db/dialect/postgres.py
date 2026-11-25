@@ -44,7 +44,6 @@ from typing import Any
 from sqlalchemy import Engine, event, func, literal, text
 from sqlalchemy import String
 from sqlalchemy import create_engine as sa_create_engine
-from sqlalchemy import true as sa_true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.engine import make_url
@@ -552,15 +551,8 @@ class PostgresProfile(StorageProfile):
             expression = expression.op(operator)(literal(segment, type_=String()))
         return expression  # type: ignore[return-value]
 
-    def json_valid(self, column: ColumnElement[Any]) -> ColumnElement[bool]:  # noqa: ARG002
-        """PG 的 ``jsonb`` 列天然合法：恒真（与 SQLite ``json_valid(col)=1`` 同义）。
-
-        保持 ``case((...), ...)`` 形状，让业务层语句在两个方言逐字同构。
-        """
-        return sa_true()
-
     def json_type_check(self, column: str, *, allow_array: bool = False) -> str:
-        """JSON 列 CHECK 的 PG 渲染（迁移/DDL 用；SQLite 侧仍是 ``json_valid``）。"""
+        """JSON 列 CHECK 的 PG 渲染（迁移/DDL 用：``jsonb_typeof``）。"""
         if allow_array:
             return f"jsonb_typeof({column}) IN ('object','array')"
         return f"jsonb_typeof({column}) = 'object'"

@@ -1,17 +1,15 @@
-"""共享测试夹具：临时库（SQLite 过渡期 / 真实 PostgreSQL）+ 迁移 + FastAPI 客户端 + 登录辅助。
+"""共享测试夹具：真实 PostgreSQL（v1.1 唯一后端）+ 迁移 + FastAPI 客户端 + 登录辅助。
 
-方言矩阵（v1.1 设计 §9.1，发布基线以 PG 全量为准）
---------------------------------------------------
-- 默认 ``FA_TEST_DB_DIALECT=sqlite``：每个用例一个临时 SQLite 文件（v1.0 回归行为不变）；
-- ``FA_TEST_DB_DIALECT=postgres`` + ``FA_TEST_PG_URL``：每个用例一个**独立 schema**
+v1.1 W4-6（SQLite 退役，D1=A）
+------------------------------
+- 唯一矩阵是 **PostgreSQL 全量**：``FA_TEST_PG_URL`` 必填，每个用例一个**独立 schema**
   （``t_<hex>``，结束 ``DROP SCHEMA CASCADE``），库内 ``public`` 一律不碰；
   - 用 URL 查询参数 ``options=-csearch_path=<schema>`` 让 alembic 与应用引擎都落在
     隔离 schema 里（``options`` 是 libpq 连接参数，psycopg 原样传给服务端）；
   - ``alembic`` 的 ``Config`` 走 configparser 插值，URL 里的 ``%`` 必须写成 ``%%``；
   - 测试库需已具备 ``vector`` 扩展（启动预检要求），由测试服务器/CI service 预装。
-- 两条矩阵命令见 ``docs/evidence/v11_w3_5/`` 与 ``scripts/test_matrix.sh``：
-  - SQLite 回归：``pytest -m "not pg_only"``；
-  - PG 全量：``FA_TEST_DB_DIALECT=postgres FA_TEST_PG_URL=... pytest -m "not sqlite_only"``。
+- 命令：``FA_TEST_DB_DIALECT=postgres FA_TEST_PG_URL=... pytest``（见
+  ``scripts/test_matrix.sh``）。SQLite 回归矩阵已随方言退役下线。
 """
 
 from __future__ import annotations
@@ -36,8 +34,13 @@ ORIGIN = "http://localhost:5173"
 ADMIN_PASSWORD = "AdminPassw0rd!2026"
 VIEWER_PASSWORD = "ViewerPassw0rd!2026"
 
-#: 方言矩阵开关（设计 §9.1）。默认 sqlite = 过渡期回归；postgres = 发布基线全量。
-DB_DIALECT = (os.environ.get("FA_TEST_DB_DIALECT") or "sqlite").strip().lower()
+#: 方言开关（v1.1 W4-6：SQLite 退役，只接受 postgres）。
+DB_DIALECT = (os.environ.get("FA_TEST_DB_DIALECT") or "postgres").strip().lower()
+if DB_DIALECT != "postgres":
+    raise RuntimeError(
+        f"FA_TEST_DB_DIALECT={DB_DIALECT!r} 不受支持：v1.1 W4-6 起 SQLite 方言已退役，"
+        "唯一测试矩阵是 PostgreSQL（FA_TEST_DB_DIALECT=postgres）"
+    )
 #: 真实 PG 连接串（CI service / 测试服务器 flashagent 库，需 createdb 之外的 CREATE 权限）。
 PG_ADMIN_URL = (os.environ.get("FA_TEST_PG_URL") or "").strip()
 #: 隔离 schema 前缀：便于人工识别与失败残留清理（``DROP SCHEMA ... CASCADE``）。
@@ -152,8 +155,6 @@ def _pg_admin_engine():
 @pytest.fixture()
 def pg_schema(_pg_admin_engine) -> Iterator[str]:
     """每个用例一个隔离 schema；结束时 ``DROP SCHEMA ... CASCADE``（不碰 public）。"""
-    if DB_DIALECT != "postgres":
-        pytest.skip("当前矩阵为 SQLite（FA_TEST_DB_DIALECT != postgres）")
     name = PG_TEST_SCHEMA_PREFIX + uuid.uuid4().hex[:12]
     with _pg_admin_engine.begin() as conn:
         conn.exec_driver_sql(f'CREATE SCHEMA "{name}"')
@@ -170,12 +171,10 @@ def db_path(tmp_path: Path) -> Path:
 
 
 @pytest.fixture()
-def db_url(request: pytest.FixtureRequest, db_path: Path) -> str:
-    """数据库 URL：SQLite 文件（过渡期回归）或 PG 隔离 schema（发布基线）。"""
-    if DB_DIALECT == "postgres":
-        schema = request.getfixturevalue("pg_schema")
-        return pg_url_for_schema(schema)
-    return f"sqlite:///{db_path}"
+def db_url(request: pytest.FixtureRequest) -> str:
+    """数据库 URL：PostgreSQL 隔离 schema（v1.1 唯一后端，SQLite 已退役）。"""
+    schema = request.getfixturevalue("pg_schema")
+    return pg_url_for_schema(schema)
 
 
 @pytest.fixture()

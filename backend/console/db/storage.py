@@ -1,22 +1,27 @@
-"""存储守卫：SQLite 磁盘满 fail-closed（需求 §8.1、C-05）。
+"""存储守卫：磁盘空间 fail-closed（需求 §8.1、C-05）。
 
 设计原则
 --------
-- **写入前预检**：所有写请求（POST/PUT/PATCH/DELETE）在进入业务逻辑前检查数据库所在卷的可用空间，
-  低于阈值直接 507 拒绝，不产生半截事务、不写坏 WAL；
-- **运行期兜底**：SQLite 在写入瞬间返回 ``disk is full`` 时，统一映射为 507 ``STORAGE_FULL``，
-  并明确「本次操作未生效」——绝不重试、绝不吞掉错误；
+- **写入前预检**：所有写请求（POST/PUT/PATCH/DELETE）在进入业务逻辑前，由方言 profile
+  的 ``assert_capacity`` 检查可用空间（PG 模式看数据库卷/服务端容量），低于阈值直接
+  507 拒绝，不产生半截事务；
+- **运行期兜底**：PG 在写入瞬间返回 ``53100 disk_full`` 时，由
+  ``console/db/errors.classify`` 映射为 507 ``STORAGE_FULL``，并明确「本次操作未生效」
+  ——绝不重试、绝不吞掉错误；
 - **只读可用**：磁盘满时读接口与健康检查仍可工作，便于人工导出与排障。
 
-阈值：``FA_MIN_FREE_DISK_MB``（默认 64 MiB）。备份需要约等于库大小的额外空间，
+阈值：``FA_MIN_FREE_DISK_MB``（默认 50 MiB）。备份需要约等于库大小的额外空间，
 ``backup_service`` 会按库大小抬高本次阈值。
+
+v1.1 W4-6：SQLite 退役，本模块不再包含 sqlite3 异常解包/文件级库探测
+（``unwrap_sqlite_error`` / ``database_file`` / ``assert_engine_storage`` 已删除）；
+PG 侧容量语义由 ``console/db/dialect/postgres.py`` 承担。
 """
 
 from __future__ import annotations
 
 import os
 import shutil
-import sqlite3
 from pathlib import Path
 
 DEFAULT_MIN_FREE_MB = 50
@@ -66,51 +71,3 @@ def assert_storage_writable(path: str | Path, *, min_free: int | None = None) ->
         )
     return status
 
-
-def database_file(engine) -> Path | None:  # noqa: ANN001 - 避免与 sqlalchemy 循环导入
-    raw = getattr(getattr(engine, "url", None), "database", None)
-    if not raw or raw == ":memory:":
-        return None
-    return Path(raw)
-
-
-def assert_engine_storage(
-    engine, *, extra_bytes: int = 0, min_free: int | None = None
-) -> dict[str, object]:  # noqa: ANN001
-    """按数据库文件所在卷校验空间；``extra_bytes`` 用于备份等临时放大需求。"""
-    path = database_file(engine)
-    if path is None:
-        return {"skipped": True, "reason": "in-memory database"}
-    threshold = (min_free if min_free is not None else min_free_bytes()) + max(0, extra_bytes)
-    return assert_storage_writable(path, min_free=threshold)
-
-
-def unwrap_sqlite_error(exc: BaseException) -> sqlite3.Error | None:
-    """取出被 SQLAlchemy 包装的 sqlite3 异常（C-01）。
-
-    SQLAlchemy 把驱动异常包装成 ``sqlalchemy.exc.OperationalError``，它**不是**
-    ``sqlite3.OperationalError`` 的子类；只判 ``isinstance(exc, sqlite3.OperationalError)``
-    会让 busy/磁盘满 的专用映射全部变成死代码（最终落到 500）。这里统一解包 ``exc.orig``。
-    """
-    if isinstance(exc, sqlite3.Error):
-        return exc
-    original = getattr(exc, "orig", None)
-    if isinstance(original, sqlite3.Error):
-        return original
-    return None
-
-
-def is_disk_full_error(exc: BaseException) -> bool:
-    error = unwrap_sqlite_error(exc)
-    if error is None:
-        return False
-    message = str(error).lower()
-    return "disk is full" in message or "database or disk is full" in message or "enospc" in message
-
-
-def is_busy_error(exc: BaseException) -> bool:
-    error = unwrap_sqlite_error(exc)
-    if error is None:
-        return False
-    message = str(error).lower()
-    return "database is locked" in message or "database is busy" in message

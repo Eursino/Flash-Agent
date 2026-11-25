@@ -26,7 +26,7 @@ def _app_spec() -> dict:
 
     settings = Settings(
         env="development",
-        database_url="sqlite:///./var/openapi_contract_sync.db",
+        database_url="postgresql+psycopg://openapi-export@localhost:5432/openapi_export",
         session_secret="openapi-export-secret-at-least-32-chars",
         allowed_origins="http://localhost:5173",
     )

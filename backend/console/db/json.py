@@ -28,24 +28,16 @@ from console.db.dialect import get_profile
 #: 双方言 JSON 列类型（SQLite → TEXT；PG → jsonb）。
 JSONDoc = JSON().with_variant(JSONB(), "postgresql")
 
-__all__ = ["JSONDoc", "JSONText", "json_text", "json_type_check", "json_valid"]
+__all__ = ["JSONDoc", "JSONText", "json_text", "json_type_check"]
 
 
 def json_text(target: Any, column: Any, *path: str):
     """JSON 路径 → 文本表达式（``target`` 可以是 URL / Engine / Connection / Session）。
 
-    ``json_text(session, FaRuntime.applied_config_json, "model", "name")`` 在两侧等价：
-    SQLite ``json_extract(col, '$.model.name')``、PG ``col -> 'model' ->> 'name'``。
+    ``json_text(session, FaRuntime.applied_config_json, "model", "name")`` 在 PG 上渲染为
+    ``col -> 'model' ->> 'name'``。
     """
     return get_profile(target).json_text(column, *path)
-
-
-def json_valid(target: Any, column: Any):
-    """「列内容是可做路径取值的 JSON」布尔表达式（SQLite ``json_valid``；PG 恒真）。
-
-    与 :func:`json_text` 配对使用：``case((json_valid(s, col), json_text(s, col, ...)))``。
-    """
-    return get_profile(target).json_valid(column)
 
 
 class JSONText(TypeDecorator[str]):

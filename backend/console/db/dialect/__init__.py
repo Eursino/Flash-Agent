@@ -1,4 +1,4 @@
-"""存储方言 registry（v1.1 D1=A）。
+"""存储方言 registry（v1.1 D1=A：PostgreSQL 唯一目标后端）。
 
 唯一入口
 --------
@@ -7,17 +7,17 @@
 - :func:`dialect_name`：URL/连接 → scheme 名（未知 scheme **fail-closed**）。
 
 业务代码（``console/api``、``console/services``、``console/control``、``runtime``）
-只能通过这些函数拿能力，禁止自己判断 ``sqlite`` / ``postgresql``：静态门禁见
+只能通过这些函数拿能力，禁止自己判断方言：静态门禁见
 ``scripts/audit/audit_sqlite_coupling.py``（``--max-business-adapter 0``）。
 
-注册表只含受支持方言；``mysql://``、无驱动后缀的 ``postgresql://``、空串等一律
-``ValueError``（错误信息只带 scheme，**不带**含密码的完整 URL）。
+v1.1 W4-6（SQLite 退役）：注册表**只含 PostgreSQL**。``sqlite://`` 等历史 URL 一律
+``ValueError``（fail-closed），错误信息只带 scheme，**不带**含密码的完整 URL；
+存量 SQLite 库的导入走 ``scripts/migrate_sqlite_to_pg.py``（只读源库，不经本 registry）。
 """
 
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 
 from sqlalchemy import Engine
 from sqlalchemy.engine import Connection, make_url
@@ -25,21 +25,17 @@ from sqlalchemy.orm import Session
 
 from console.db.dialect.contracts import (
     POSTGRESQL_SCHEME,
-    SQLITE_SCHEME,
     SUPPORTED_SCHEMES,
     DbErrorKind,
     DialectCapabilities,
     StorageProfile,
 )
 from console.db.dialect.postgres import POSTGRES_PROFILE
-from console.db.dialect.sqlite import SQLITE_PROFILE
-from console.db.dialect.sqlite import local_database_path as _sqlite_local_path
 
 logger = logging.getLogger("flashagent.console.db.dialect")
 
 #: scheme → profile（顺序固定，便于启动日志与测试断言）。
 PROFILES: dict[str, StorageProfile] = {
-    SQLITE_SCHEME: SQLITE_PROFILE,
     POSTGRESQL_SCHEME: POSTGRES_PROFILE,
 }
 
@@ -51,7 +47,6 @@ __all__ = [
     "create_db_engine",
     "dialect_name",
     "get_profile",
-    "local_database_path",
     "supported_schemes",
 ]
 
@@ -89,22 +84,7 @@ def get_profile(target: str | Engine | Connection | Session) -> StorageProfile:
 
 
 def create_db_engine(database_url: str, **kwargs: object) -> Engine:
-    """按 URL scheme 建引擎（SQLite 过渡期保留；PG 由 W3-2 启用）。"""
+    """按 URL scheme 建引擎（v1.1 起只接受 PostgreSQL）。"""
     profile = get_profile(database_url)
     logger.debug("storage_profile=%s", profile.name)
     return profile.create_engine(database_url, **kwargs)
-
-
-def local_database_path(database_url: str) -> Path | None:
-    """文件级方言的数据库文件路径（业务层推导同盘目录）；非文件方言返回 ``None``。
-
-    业务代码（例如 Skill 回填快照目录）不许自己解析 ``sqlite://`` URL，
-    统一走这里；PG 部署或无法解析的 URL 返回 ``None``，由调用方回落默认目录
-    （与 v1.0 ``startswith`` 判定的兜底行为一致）。
-    """
-    try:
-        if dialect_name(database_url) != SQLITE_SCHEME:
-            return None
-    except ValueError:
-        return None
-    return _sqlite_local_path(database_url)

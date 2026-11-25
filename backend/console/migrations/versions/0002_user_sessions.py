@@ -19,10 +19,7 @@ down_revision: str | None = "0001_initial"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_SQLITE = "sqlite"
-_POSTGRES = "postgresql"
-
-#: PostgreSQL 分支（v1.1 W3-3）。SQLite 分支逐字节不变（test_db_schema 门禁）。
+#: PostgreSQL 分支（v1.1 W4-6：SQLite 方言退役，迁移不再生成 SQLite DDL）。
 _PG_UPGRADE: tuple[str, ...] = (
     """
     CREATE TABLE IF NOT EXISTS fa_user_sessions (
@@ -49,38 +46,10 @@ _PG_DOWNGRADE: tuple[str, ...] = (
 
 
 def upgrade() -> None:
-    if op.get_bind().dialect.name == _POSTGRES:
-        for statement in _PG_UPGRADE:
-            op.execute(statement)
-        return
-    op.execute(
-        """
-        CREATE TABLE IF NOT EXISTS fa_user_sessions (
-          id TEXT PRIMARY KEY,
-          user_id TEXT NOT NULL REFERENCES fa_users(id) ON DELETE CASCADE,
-          token_hash TEXT NOT NULL UNIQUE,
-          csrf_hash TEXT NOT NULL,
-          user_agent TEXT NOT NULL DEFAULT '',
-          ip_address TEXT NOT NULL DEFAULT '',
-          created_at TEXT NOT NULL,
-          expires_at TEXT NOT NULL,
-          revoked_at TEXT,
-          last_seen_at TEXT
-        )
-        """
-    )
-    op.execute(
-        "CREATE INDEX IF NOT EXISTS idx_user_sessions_user "
-        "ON fa_user_sessions(user_id, expires_at)"
-    )
-    op.execute("PRAGMA user_version = 2")
+    for statement in _PG_UPGRADE:
+        op.execute(statement)
 
 
 def downgrade() -> None:
-    if op.get_bind().dialect.name == _POSTGRES:
-        for statement in _PG_DOWNGRADE:
-            op.execute(statement)
-        return
-    op.execute("DROP INDEX IF EXISTS idx_user_sessions_user")
-    op.execute("DROP TABLE IF EXISTS fa_user_sessions")
-    op.execute("PRAGMA user_version = 1")
+    for statement in _PG_DOWNGRADE:
+        op.execute(statement)

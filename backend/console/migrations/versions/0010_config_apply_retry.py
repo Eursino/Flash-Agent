@@ -41,10 +41,8 @@ down_revision: str | None = "0009_runtime_tag_lower_index"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_SQLITE = "sqlite"
-_POSTGRES = "postgresql"
-
 #: PostgreSQL 分支（v1.1 W3-3）：`fa_runtimes.health_components_json` 是对象语义 JSON，
+
 #: PG 用 JSONB + jsonb_typeof（§5.4 列级语义；SQLite 侧 0010 未加 CHECK，保持原样）。
 _PG_UPGRADE: tuple[str, ...] = (
     "ALTER TABLE fa_config_assignments "
@@ -63,31 +61,10 @@ _PG_DOWNGRADE: tuple[str, ...] = (
 
 
 def upgrade() -> None:
-    if op.get_bind().dialect.name == _POSTGRES:
-        for statement in _PG_UPGRADE:
-            op.execute(statement)
-        return
-    op.execute(
-        "ALTER TABLE fa_config_assignments "
-        "ADD COLUMN apply_attempts INTEGER NOT NULL DEFAULT 0"
-    )
-    op.execute(
-        "ALTER TABLE fa_config_assignments "
-        "ADD COLUMN apply_attempts_version_id TEXT"
-    )
-    op.execute(
-        "ALTER TABLE fa_runtimes "
-        "ADD COLUMN health_components_json TEXT NOT NULL DEFAULT '{}'"
-    )
-    op.execute("PRAGMA user_version = 10")
+    for statement in _PG_UPGRADE:
+        op.execute(statement)
 
 
 def downgrade() -> None:
-    if op.get_bind().dialect.name == _POSTGRES:
-        for statement in _PG_DOWNGRADE:
-            op.execute(statement)
-        return
-    op.execute("ALTER TABLE fa_runtimes DROP COLUMN health_components_json")
-    op.execute("ALTER TABLE fa_config_assignments DROP COLUMN apply_attempts_version_id")
-    op.execute("ALTER TABLE fa_config_assignments DROP COLUMN apply_attempts")
-    op.execute("PRAGMA user_version = 9")
+    for statement in _PG_DOWNGRADE:
+        op.execute(statement)

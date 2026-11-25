@@ -1,9 +1,8 @@
-"""迁移双方言门禁（v1.1 W3-3）。
+"""迁移门禁（v1.1 W3-3 双方言 → W4-6 收敛为 PostgreSQL 单方言）。
 
-三组断言：
-1. **静态**（SQLite 回归里也跑）：0001–0013 每个迁移都有 PG 分支，且 PG 分支文本里
-   不出现 SQLite 专属构造（`PRAGMA` / `json_valid` / `AUTOINCREMENT` / `BLOB`）；
-   迁移链单 head；
+两组断言：
+1. **静态**：0001–0012 每个迁移只有 PG 语句，且源码里不出现 SQLite 专属构造
+   （`PRAGMA` / `json_valid` / `AUTOINCREMENT` / `BLOB`）；迁移链单 head；
 2. **真实 PG**（需要 `FA_TEST_PG_URL`，否则整组跳过）：空库 `alembic upgrade head`
    → 36 表 + 关键类型/索引 → `downgrade base` 干净 → 再 upgrade head。
    每个用例建一个临时库（owner 角色需 `createdb`），结束 `DROP DATABASE ... WITH (FORCE)`。
@@ -57,41 +56,56 @@ def _pg_statements(module) -> list[str]:
     if hasattr(module, "_PG_UPGRADE"):
         return list(module._PG_UPGRADE)
     if hasattr(module, "_ddl_statements"):
-        return list(module._ddl_statements("postgresql"))
-    raise AssertionError("迁移没有 PostgreSQL 分支")
+        return list(module._ddl_statements())
+    raise AssertionError("迁移没有 PostgreSQL DDL")
 
 
 # ------------------------------------------------------------------ 静态门禁
 
 
 def test_single_head() -> None:
-    script = ScriptDirectory.from_config(alembic_config("sqlite:///unused.db"))
+    script = ScriptDirectory.from_config(
+        alembic_config("postgresql+psycopg://unused@localhost/unused")
+    )
     heads = script.get_heads()
     assert len(heads) == 1, f"迁移链必须单 head，实际 {heads}"
     assert heads == ["0014_backup_metadata"]
 
 
 @pytest.mark.parametrize("revision", DIALECT_MODULES)
-def test_postgres_branch_exists_and_has_no_sqlite_constructs(revision: str) -> None:
+def test_postgres_statements_have_no_sqlite_constructs(revision: str) -> None:
     module = _load(revision)
     statements = _pg_statements(module)
-    assert statements, f"{revision} 的 PG 分支为空"
+    assert statements, f"{revision} 的 PG DDL 为空"
     joined = "\n".join(statements)
     for token in SQLITE_ONLY_TOKENS:
-        assert token not in joined, f"{revision} 的 PG 分支出现 SQLite 专属构造 {token!r}"
+        assert token not in joined, f"{revision} 的 PG DDL 出现 SQLite 专属构造 {token!r}"
 
 
 @pytest.mark.parametrize("revision", DIALECT_MODULES)
-def test_sqlite_branch_still_exists(revision: str) -> None:
-    """过渡期 SQLite 分支必须保留（回归套件依赖），且不被 PG 分支替换。"""
+def test_migration_source_has_no_sqlite_branch(revision: str) -> None:
+    """v1.1 W4-6：SQLite 方言退役，迁移不得再有方言分支/user_version（只看可执行代码）。"""
+    import ast
+
     module = _load(revision)
     assert callable(module.upgrade) and callable(module.downgrade)
-    source = inspect.getsource(module)
-    if revision.startswith(("0001", "0012")):
-        assert list(module._ddl_statements("sqlite"))
-    else:
-        # 0002–0011 的 SQLite 分支是内联 op.execute（保持原样），user_version 仍在写。
-        assert "PRAGMA user_version" in source
+    tree = ast.parse(inspect.getsource(module))
+    docstrings = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            body = getattr(node, "body", None)
+            if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+                docstrings.add(id(body[0].value))
+    literals = [
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and id(node) not in docstrings
+    ]
+    joined = "\n".join(literals)
+    assert "PRAGMA" not in joined, revision
+    assert "json_valid" not in joined, revision
 
 
 def test_pg_branch_uses_jsonb_not_text_for_json_columns() -> None:

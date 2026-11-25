@@ -54,6 +54,7 @@ import functools
 import hashlib
 import json
 import re
+import sqlite3
 import sys
 import time
 import urllib.parse
@@ -262,6 +263,37 @@ def sqlite_path_from_url(url: str) -> Path:
     return path
 
 
+def verify_sqlite_source(path: Path) -> dict[str, Any]:
+    """只读校验源 SQLite 库：``integrity_check`` / ``foreign_key_check`` / 表清单。
+
+    v1.1 W4-6：SQLite 运行时方言退役后，本工具是**唯一**保留 SQLite 能力的入口
+    （存量数据迁移必需）。连接串是 ``file:...?mode=ro``：不加锁、不建 WAL、不改
+    mtime —— 生产库在迁移窗口里仍然只读。失败抛 :class:`MigrationError`。
+    """
+    if not path.exists():
+        raise MigrationError(f"源库文件不存在：{path}")
+    try:
+        with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as conn:
+            integrity = conn.execute("PRAGMA integrity_check").fetchone()
+            if not integrity or integrity[0] != "ok":
+                raise MigrationError(f"integrity_check 失败: {integrity}")
+            violations = conn.execute("PRAGMA foreign_key_check").fetchall()
+            tables = [
+                row[0]
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' "
+                    "AND name NOT LIKE 'sqlite_%' AND name != 'alembic_version' ORDER BY name"
+                )
+            ]
+    except sqlite3.Error as exc:
+        raise MigrationError(f"源库只读校验失败: {exc}") from exc
+    return {
+        "integrity": "ok",
+        "foreign_key_violations": len(violations),
+        "tables": tables,
+    }
+
+
 def validate_target_url(url: str) -> Any:
     raw = (url or "").strip()
     if not raw:
@@ -396,13 +428,11 @@ class SqliteSource:
 
     # -- 体检（设计 §7.1 第 0 步） ---------------------------------------
     def integrity_report(self) -> dict[str, Any]:
-        """``integrity_check`` + ``foreign_key_check`` + 表清单（复用 SQLite 方言实现）。"""
+        """``integrity_check`` + ``foreign_key_check`` + 表清单（本工具自带只读实现）。"""
         if self._integrity is None:
-            from console.db.dialect.sqlite_backup import BackupError, verify_backup
-
             try:
-                self._integrity = dict(verify_backup(self.path))
-            except BackupError as exc:
+                self._integrity = dict(verify_sqlite_source(self.path))
+            except MigrationError as exc:
                 self._integrity = {
                     "integrity": f"failed: {exc}",
                     "foreign_key_violations": -1,

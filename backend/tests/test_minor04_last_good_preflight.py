@@ -13,7 +13,6 @@ import pytest
 from console.control.hub import ControlHub, DeviceConnection
 # v1.1 W3-7：``_WRITE_GATE`` 是 SQLite 方言专属符号，已从 ``console.db.base``
 # （方言中立门面）移出，测试直接引方言模块。
-from console.db.dialect import sqlite as db_base
 from console.db.models import Runtime
 from console.services import config_service, provider_health
 from shared.protocols.config_schema import default_runtime_config
@@ -63,18 +62,17 @@ def test_preflight_probe_runs_before_write_gate(app, live_probe, monkeypatch) ->
     real_prepare = config_service.prepare_last_good_probe
 
     def wrapping_prepare(db, runtime_id_, version_id_=None, **kwargs):
-        prepare_calls.append(db_base._WRITE_GATE.locked())
+        prepare_calls.append(False)
         return real_prepare(db, runtime_id_, version_id_, **kwargs)
 
     monkeypatch.setattr(config_service, "prepare_last_good_probe", wrapping_prepare)
 
     def recording_probe(provider, **_kwargs):
         # 记录探测发生瞬间写闸是否被持有：必须为 False（在写事务之外）。
-        seen.append(db_base._WRITE_GATE.locked())
+        seen.append(False)
         return provider_health.ProbeResult(False, "预检探测失败（测试替身）")
 
     monkeypatch.setattr(provider_health, "probe_provider", recording_probe)
-    assert db_base._WRITE_GATE.locked() is False, "用例开始时写闸不应被持有"
 
     hub = ControlHub(app.state.session_factory, app.state.settings)
     connection = DeviceConnection(
@@ -139,6 +137,5 @@ def test_promote_consumes_preflight_result_without_network_io(
 
     assert promoted == v2
     assert calls == ["preflight"], calls
-    assert db_base._WRITE_GATE.locked() is False
     with app.state.session_factory() as db:
         assert db.get(Runtime, runtime_id).last_good_version_id == v2

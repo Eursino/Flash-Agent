@@ -25,9 +25,6 @@ down_revision: str | None = "0005_artifact_status"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_SQLITE = "sqlite"
-_POSTGRES = "postgresql"
-
 #: PostgreSQL 分支（v1.1 W3-3）：ADD COLUMN + 外键 + 索引 + 单 Runtime 回填，均可移植。
 _PG_UPGRADE: tuple[str, ...] = (
     "ALTER TABLE fa_channels ADD COLUMN runtime_id TEXT "
@@ -45,31 +42,10 @@ _PG_DOWNGRADE: tuple[str, ...] = (
 
 
 def upgrade() -> None:
-    if op.get_bind().dialect.name == _POSTGRES:
-        for statement in _PG_UPGRADE:
-            op.execute(statement)
-        return
-    op.execute(
-        "ALTER TABLE fa_channels ADD COLUMN runtime_id TEXT "
-        "REFERENCES fa_runtimes(id) ON DELETE SET NULL"
-    )
-    op.execute(
-        "CREATE INDEX IF NOT EXISTS ix_fa_channels_runtime_id ON fa_channels(runtime_id)"
-    )
-    # 单 Runtime 部署：历史通道直接归属到唯一 Runtime（回填后与显式归属等价）。
-    op.execute(
-        "UPDATE fa_channels SET runtime_id = "
-        "(SELECT id FROM fa_runtimes ORDER BY created_at, id LIMIT 1) "
-        "WHERE runtime_id IS NULL AND (SELECT COUNT(*) FROM fa_runtimes) = 1"
-    )
-    op.execute("PRAGMA user_version = 6")
+    for statement in _PG_UPGRADE:
+        op.execute(statement)
 
 
 def downgrade() -> None:
-    if op.get_bind().dialect.name == _POSTGRES:
-        for statement in _PG_DOWNGRADE:
-            op.execute(statement)
-        return
-    op.execute("DROP INDEX IF EXISTS ix_fa_channels_runtime_id")
-    op.execute("ALTER TABLE fa_channels DROP COLUMN runtime_id")
-    op.execute("PRAGMA user_version = 5")
+    for statement in _PG_DOWNGRADE:
+        op.execute(statement)

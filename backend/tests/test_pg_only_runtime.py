@@ -26,13 +26,9 @@ BUSINESS_DIRS = ("console/api", "console/services", "console/control", "runtime"
 
 #: 允许引用 ``console.db.fsguard`` 的模块（相对仓库根）。
 #:
-#: - ``scripts/migrate_and_bootstrap.py``：历史 SQLite 库导入/迁移工具（alembic 写库
-#:   之前执行本地盘守卫，本卡保留）；
-#: - ``console/db/dialect/sqlite.py``：过渡期回归方言（W4-6 整块删除）；
-#: - ``console/db/fsguard.py`` 自身（re-export 开关解析 + CLI）。
+#: v1.1 W4-6：SQLite 热库退役后 fsguard 收敛为**历史导入工具专用的独立 CLI**
+#: （``python -m console.db.fsguard``），运行期与迁移脚本都不再引用；只剩自身。
 FSGUARD_IMPORTERS = {
-    "scripts/migrate_and_bootstrap.py",
-    "console/db/dialect/sqlite.py",
     "console/db/fsguard.py",
 }
 
@@ -156,16 +152,6 @@ def test_backup_module_is_postgres_only() -> None:
     for literal in _code_string_constants(path):
         assert "PRAGMA" not in literal.upper(), literal
         assert "sqlite_master" not in literal, literal
-
-
-def test_sqlite_backup_implementation_lives_in_dialect_package() -> None:
-    """sqlite3 在线备份实现只剩过渡期方言模块（W4-6 整块删除）。"""
-    path = ROOT / "console/db/dialect/sqlite_backup.py"
-    assert path.exists(), "SQLite 备份实现应位于 console/db/dialect/sqlite_backup.py"
-    modules = _imported_modules(path)
-    assert "sqlite3" in modules
-    defined = _defined_function_names(path)
-    assert {"create_backup", "verify_backup", "restore_backup"} <= defined
 
 
 # ---------------------------------------------------------- 3. business layers

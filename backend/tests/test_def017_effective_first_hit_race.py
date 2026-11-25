@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 import pytest
 
 # v1.1 W3-7：``WRITE_SEEN_KEY``/``holds_write_gate``/``session_scope`` 走 SQLite 方言模块。
-from console.db.dialect import sqlite as db_base
+from console.db.dialect.contracts import WRITE_SEEN_KEY
 from console.services import config_service
 from shared.protocols.config_schema import default_runtime_config
 
@@ -197,24 +197,10 @@ def test_lazy_init_does_not_write_in_the_read_session(app) -> None:
     runtime_id = make_runtime(app)
     with app.state.session_factory() as db:
         config_service.effective_config_detail(db, runtime_id)
-        assert not db.info.get(db_base.WRITE_SEEN_KEY), (
+        assert not db.info.get(WRITE_SEEN_KEY), (
             "懒初始化仍在只读会话里写库（中途升级 DEFERRED 快照的写锁）"
         )
-        assert not db_base.holds_write_gate(db)
         db.commit()
-
-
-@pytest.mark.sqlite_only  # 断言的是 SQLite 进程内写闸（holds_write_gate）语义；
-# PG 侧「已持事务就地创建、不再开第二个写连接」由 console.db.dialect.postgres
-# .can_write_in_place + test_console_api/test_control_protocol 的 enroll/HELLO 覆盖。
-def test_lazy_init_inside_a_write_request_still_works(app) -> None:
-    """写请求（已持写闸）路径：就地创建，不得因为新加的短写事务死锁。"""
-    runtime_id = make_runtime(app)
-    with db_base.session_scope(app.state.session_factory, write=True) as db:
-        assert db_base.holds_write_gate(db)
-        layers = config_service.runtime_layers(db, runtime_id)
-        assert len(layers) == 1
-    assert count_company_default(app) == (1, 1)
 
 
 def test_company_default_body_matches_default_runtime_config(app) -> None:

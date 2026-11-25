@@ -311,31 +311,6 @@ def test_audit_endpoint_requires_auditor(client: TestClient, admin_headers) -> N
     assert denied.status_code == 403
 
 
-@pytest.mark.sqlite_only
-def test_ready_reports_wal_and_schema(client: TestClient) -> None:
-    """SQLite 专属 `/ready` 字段（WAL/PRAGMA/user_version）；PG 侧断言见
-    ``tests/test_pg_matrix.py::test_ready_reports_postgres_fields``。"""
-    ready = client.get("/ready")
-    assert ready.status_code == 200
-    database = ready.json()["database"]
-    assert database["journal_mode"].lower() == "wal"
-    assert database["foreign_keys"] == 1
-    # C-02 / DEF-005：驱动层忙等只是**后备**（跨进程竞争 + 防丢唤醒），单次忙等有上限
-    # （pysqlite 忙等不释放 GIL）；进程内排队由写闸串行化，预算见 write_gate_timeout_ms。
-    # v1.1 W3-7：写闸/忙等预算属于 SQLite 方言（``console.db.base`` 已方言中立）。
-    from console.db.dialect.sqlite import sqlite_busy_timeout_ms, write_gate_timeout_ms
-
-    assert database["busy_timeout"] == sqlite_busy_timeout_ms()
-    assert database["busy_timeout"] <= write_gate_timeout_ms()
-    assert database["busy_timeout_role"] == "backstop"
-    assert database["table_count"] == 36
-    # user_version 跟随 Alembic head：0001(1) → … → 0008 Runtime 标签(8) →
-    # 0009 标签表达式索引(9) → 0010 配置重试账本(10) → 0011 灰度批次(11) →
-    # 0012 Skill 六表(12) → 0013 privileged ack(13) → 0014 备份元数据(14)
-    # （m-4：0013/0014 原先漏 bump，head=0014 而 user_version 停在 12）
-    assert database["user_version"] == 14
-
-
 def test_viewer_cannot_create_operation_even_with_key(client: TestClient, admin_headers) -> None:
     runtime_id = _create_runtime(client, admin_headers, "rt-viewer-op")
     client.cookies.clear()

@@ -116,41 +116,6 @@ def _create_runtime(app) -> str:
     return runtime_id
 
 
-@pytest.mark.sqlite_only  # 用 sqlite3 直连库文件佐证落库 + uvicorn 真服务，SQLite 过渡期语义
-def test_created_test_run_is_visible_immediately_after_202(seeded, slow_commit) -> None:
-    app = seeded
-    runtime_id = _create_runtime(app)
-    db_path = Path(app.state.settings.database_url.replace("sqlite:///", ""))
-    with _LiveServer(app) as base_url:
-        client, csrf = _login(base_url)
-        try:
-            created = client.post(
-                f"/api/v1/runtimes/{runtime_id}/tests",
-                json={"level": "health"},
-                headers={
-                    "Origin": ORIGIN,
-                    "X-CSRF-Token": csrf,
-                    "Idempotency-Key": f"info05-{uuid.uuid4()}",
-                },
-            )
-            assert created.status_code == 202, created.text
-            run_id = created.json()["data"]["id"]
-
-            # ① 立刻读详情：必须命中（修复前这里是 404）
-            detail = client.get(f"/api/v1/tests/{run_id}", headers={"Origin": ORIGIN})
-            assert detail.status_code == 200, (
-                f"POST 已返回 202 但详情 404（读写一致性窗口复现）：{detail.text}"
-            )
-            assert detail.json()["data"]["id"] == run_id
-        finally:
-            client.close()
-
-    # ② 独立连接佐证：响应返回时行已真正落库（不依赖 Console 自己的读路径）
-    with sqlite3.connect(db_path) as conn:
-        row = conn.execute("SELECT id FROM fa_test_runs WHERE id = ?", (run_id,)).fetchone()
-    assert row is not None and row[0] == run_id
-
-
 def test_get_db_commits_before_response_is_sent() -> None:
     """结构性不变式：会话依赖必须是 ``scope="function"``（提交先于响应）。
 

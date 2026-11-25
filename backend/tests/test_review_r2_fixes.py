@@ -15,8 +15,6 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-# v1.1 W3-7：``_WRITE_GATE``/``try_begin_immediate`` 走 SQLite 方言模块。
-from console.db.dialect import sqlite as db_base
 from console.db.models import ConfigVersion, Runtime, RuntimeGroup, RuntimeGroupMember
 from console.services import config_service
 from runtime.config_store import RuntimeStateStore
@@ -309,93 +307,6 @@ def test_m06_runtime_rollback_returns_previous_good_after_bad_apply(tmp_path: Pa
     store.rollback_to_last_good()
     assert store.applied_version_id() == "good"
     assert store.effective_config()["runner"]["max_model_calls"] == 3
-
-
-# ---------------------------------------------------------------------------
-# N-01：写闸必须异步化/非阻塞，长写事务期间 /health 不受影响
-# ---------------------------------------------------------------------------
-@pytest.mark.sqlite_only  # 直接操作 SQLite 进程内写闸 _WRITE_GATE（PG 无写闸）
-def test_n01_try_begin_immediate_skips_when_gate_busy(app) -> None:
-    """写闸被占用时可丢弃写**立即放弃**（不排队到 6s），业务写仍会排队。"""
-    factory = app.state.session_factory
-    held = threading.Event()
-    release = threading.Event()
-
-    def hold() -> None:
-        assert db_base._WRITE_GATE.acquire(timeout=5)
-        held.set()
-        release.wait(timeout=5)
-        db_base._WRITE_GATE.release()
-
-    thread = threading.Thread(target=hold, daemon=True)
-    thread.start()
-    assert held.wait(timeout=5)
-    session = factory()
-    try:
-        started = time.perf_counter()
-        assert db_base.try_begin_immediate(session, timeout=0.2) is False
-        elapsed = time.perf_counter() - started
-        assert elapsed < 1.0, f"可丢弃写等待写闸过久：{elapsed:.2f}s"
-    finally:
-        session.close()
-        release.set()
-        thread.join(timeout=5)
-
-
-def test_n01_health_unblocked_during_long_write(seeded) -> None:
-    """长写事务期间 /health 仍保持毫秒级（旧实现会被事件循环阻塞到秒级）。"""
-    with TestClient(seeded, base_url="http://testserver") as client:
-        login = client.post(
-            "/api/v1/auth/login",
-            json={"username": "admin", "password": ADMIN_PASSWORD},
-            headers={"Origin": ORIGIN},
-        )
-        assert login.status_code == 200, login.text
-
-        baseline = []
-        for _ in range(5):
-            started = time.perf_counter()
-            assert client.get("/health").status_code == 200
-            baseline.append((time.perf_counter() - started) * 1000)
-
-        held = threading.Event()
-        release = threading.Event()
-
-        def hold_gate() -> None:
-            # 模拟「写闸被长写事务（如请求内在线备份）占用」
-            assert db_base._WRITE_GATE.acquire(timeout=5)
-            held.set()
-            release.wait(timeout=10)
-            db_base._WRITE_GATE.release()
-
-        holder = threading.Thread(target=hold_gate, daemon=True)
-        holder.start()
-        assert held.wait(timeout=5)
-
-        touch_result: dict[str, object] = {}
-
-        def authed() -> None:
-            # 该请求会触发 last_seen 写（写闸忙 → 跳过），不得拖住事件循环
-            response = client.get("/api/v1/auth/me")
-            touch_result["status"] = response.status_code
-
-        touch_thread = threading.Thread(target=authed, daemon=True)
-        touch_thread.start()
-
-        during = []
-        try:
-            for _ in range(5):
-                started = time.perf_counter()
-                assert client.get("/health").status_code == 200
-                during.append((time.perf_counter() - started) * 1000)
-        finally:
-            touch_thread.join(timeout=15)
-            release.set()
-            holder.join(timeout=5)
-
-        assert touch_result.get("status") == 200
-        worst = max(during)
-        assert worst < 500, f"长写期间 /health 被阻塞：{worst:.0f}ms（基线 {max(baseline):.0f}ms）"
 
 
 def test_n01_touch_is_persisted_when_gate_free(seeded) -> None:

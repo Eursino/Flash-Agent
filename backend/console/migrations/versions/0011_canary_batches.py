@@ -36,10 +36,8 @@ down_revision: str | None = "0010_config_apply_retry"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_SQLITE = "sqlite"
-_POSTGRES = "postgresql"
-
 #: PostgreSQL 分支（v1.1 W3-3）：`batches_json` 为批次流水数组 → JSONB + 'array'；
+
 #: 部分唯一索引语义双方言一致（空幂等键不约束）。
 _PG_UPGRADE: tuple[str, ...] = (
     "ALTER TABLE fa_canary_releases ADD COLUMN batch_size INTEGER NOT NULL DEFAULT 1",
@@ -60,35 +58,10 @@ _PG_DOWNGRADE: tuple[str, ...] = (
 
 
 def upgrade() -> None:
-    if op.get_bind().dialect.name == _POSTGRES:
-        for statement in _PG_UPGRADE:
-            op.execute(statement)
-        return
-    op.execute(
-        "ALTER TABLE fa_canary_releases ADD COLUMN batch_size INTEGER NOT NULL DEFAULT 1"
-    )
-    op.execute(
-        "ALTER TABLE fa_canary_releases ADD COLUMN batches_json TEXT NOT NULL DEFAULT '[]'"
-    )
-    op.execute(
-        "ALTER TABLE fa_canary_releases ADD COLUMN idempotency_key TEXT NOT NULL DEFAULT ''"
-    )
-    op.execute(
-        "CREATE UNIQUE INDEX IF NOT EXISTS uq_canary_idempotency"
-        " ON fa_canary_releases (created_by, idempotency_key)"
-        " WHERE idempotency_key <> ''"
-    )
-    # 0009(标签表达式索引) → 0010(配置重试账本) → 本迁移是 head：user_version 跟随 head。
-    op.execute("PRAGMA user_version = 11")
+    for statement in _PG_UPGRADE:
+        op.execute(statement)
 
 
 def downgrade() -> None:
-    if op.get_bind().dialect.name == _POSTGRES:
-        for statement in _PG_DOWNGRADE:
-            op.execute(statement)
-        return
-    op.execute("DROP INDEX IF EXISTS uq_canary_idempotency")
-    op.execute("ALTER TABLE fa_canary_releases DROP COLUMN idempotency_key")
-    op.execute("ALTER TABLE fa_canary_releases DROP COLUMN batches_json")
-    op.execute("ALTER TABLE fa_canary_releases DROP COLUMN batch_size")
-    op.execute("PRAGMA user_version = 10")
+    for statement in _PG_DOWNGRADE:
+        op.execute(statement)
