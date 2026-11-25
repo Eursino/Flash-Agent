@@ -91,6 +91,7 @@ def _artifact(db, profile, *, kind, path, body, status="published"):
         body=body,
         created_by=None,
         status=status,
+        allow_legacy_skill=kind == "SKILL",
     )
 
 

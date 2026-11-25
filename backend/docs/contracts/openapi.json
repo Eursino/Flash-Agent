@@ -12864,7 +12864,7 @@
             "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
           }
         },
-        "summary": "创建新版本文件（SOUL/AGENTS/SKILL）",
+        "summary": "创建新版本文件（SOUL/AGENTS/USER/MEMORY/OTHER；SKILL 已下线，返回 400 SKILL_ARTIFACT_DEPRECATED）",
         "tags": [
           "resources"
         ]

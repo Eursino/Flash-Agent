@@ -35,7 +35,7 @@ from console.db.models import (
     ProviderPreset,
     Secret,
 )
-from console.services import config_service, resource_service
+from console.services import config_service, resource_service, skill_backfill_service
 
 EXPORT_SCHEMA_VERSION = "1.0"
 REDACTED = "***REDACTED***"
@@ -147,7 +147,7 @@ def _no_plaintext_secret(entry: dict[str, Any]) -> None:
 
 
 def import_bundle(
-    db: Session, bundle: dict[str, Any], *, created_by: str | None
+    db: Session, bundle: dict[str, Any], *, created_by: str | None, dry_run: bool = False
 ) -> dict[str, Any]:
     if not isinstance(bundle, dict):
         raise ApiError(400, "INVALID_BUNDLE", "导入包必须是 JSON 对象")
@@ -157,8 +157,8 @@ def import_bundle(
             f"仅支持 export_schema_version={EXPORT_SCHEMA_VERSION}",
         )
     created: dict[str, list[str]] = {
-        "profiles": [], "artifacts": [], "provider_presets": [],
-        "mcp_servers": [], "channels": [], "config_templates": [],
+        "profiles": [], "artifacts": [], "skills": [], "skill_bindings": [],
+        "provider_presets": [], "mcp_servers": [], "channels": [], "config_templates": [],
     }
     skipped: list[dict[str, str]] = []
     warnings: list[str] = []
@@ -174,15 +174,56 @@ def import_bundle(
             description=str(entry.get("description") or ""), created_by=created_by,
         )
         created["profiles"].append(profile.slug)
+        legacy_skill_rows = 0
         for artifact in entry.get("artifacts") or []:
+            artifact_kind = str(artifact.get("kind") or "OTHER")
             # 导入即生效：备份恢复的语义是"回到备份时刻的线上状态"，因此直接写入
             # published，否则恢复后会得到一堆草稿、Profile 实际不生效（M-09）。
+            #
+            # v1.1 W2-3 / D3：1.0 包里的 legacy ``kind='SKILL'`` 允许落库（唯一豁免点），
+            # 但导入循环结束后立即回填（migrate + delete），库内不留 legacy SKILL 行。
             resource_service.create_artifact(
-                db, profile=profile, kind=str(artifact.get("kind") or "OTHER"),
+                db, profile=profile, kind=artifact_kind,
                 path=artifact.get("path"), body=str(artifact.get("body") or ""),
                 created_by=created_by, status="published",
+                allow_legacy_skill=artifact_kind == "SKILL",
             )
-            created["artifacts"].append(f"{slug}:{artifact.get('kind')}:{artifact.get('path')}")
+            if artifact_kind == "SKILL":
+                legacy_skill_rows += 1
+            created["artifacts"].append(f"{slug}:{artifact_kind}:{artifact.get('path')}")
+        if legacy_skill_rows:
+            # 导入 → 回填必须成对执行（02 §5.4）：同事务提交，失败则整个导入回滚。
+            try:
+                outcome = skill_backfill_service.backfill_profile_in_session(
+                    db, profile.id, write_snapshot_file=not dry_run
+                )
+            except skill_backfill_service.BackfillError as exc:
+                raise ApiError(
+                    400,
+                    "IMPORT_SKILL_BACKFILL_FAILED",
+                    f"Profile「{slug}」的 legacy SKILL 制品无法回填为技能库（{exc.message}）；"
+                    "整包导入已拒绝（未写入任何数据），请修正导入包或先人工处理脏数据",
+                    details={
+                        "profile_slug": slug,
+                        "reason": exc.code,
+                        "backfill": "scripts/backfill_skill_model.py",
+                        **exc.details,
+                    },
+                ) from exc
+            if outcome.get("status") == "committed":
+                created["skills"].append(
+                    f"{slug}:+{outcome.get('skills_created', 0)}"
+                    f"/v{outcome.get('versions_created', 0)}"
+                    f"/f{outcome.get('files_created', 0)}"
+                )
+                created["skill_bindings"].append(
+                    f"{slug}:+{outcome.get('bindings_created', 0)}"
+                )
+                warnings.append(
+                    f"Profile「{slug}」导入的 {legacy_skill_rows} 条 legacy SKILL 制品已"
+                    f"回填为技能库并删除 legacy 行（策略 follow_published，新建绑定 "
+                    f"{outcome.get('bindings_created', 0)} 条）"
+                )
 
     for entry in bundle.get("provider_presets") or []:
         _no_plaintext_secret(entry)

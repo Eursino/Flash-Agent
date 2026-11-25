@@ -31,8 +31,9 @@ v1.1 W2-2）只消费这里的解析结果，快照 / ack 由 ``config_service``
 =============================  =====================================================
 
 技能文件只发 ``skills/<name>/<rel_path>`` 中**v1.0 线协议允许的脚本**（扩展名白名单），
-与 legacy ``profile_inline_service.effective_published_skill_files`` 同口径 —— 这是
-「回填前后 ``documents[] / skill_files[]`` 逐 sha256 相等」的前提（黄金对照用例）。
+与 v1.0 legacy 内联的 ``skill_files[]`` 口径一致 —— 这是「回填前后
+``documents[] / skill_files[]`` 逐 sha256 相等」的前提（黄金对照用例；v1.1 W2-3 起
+legacy SKILL 内联分支已删除，黄金期望值只由测试侧构造）。
 
 ``merge_inlined_profile`` 是配套的纯函数：把解析结果合并进已有内联 profile（SOUL/AGENTS
 保持逐字不动），供 W2-2 接入发布路径与黄金对照测试使用。

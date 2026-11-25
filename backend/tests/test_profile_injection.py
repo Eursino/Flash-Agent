@@ -44,6 +44,7 @@ from shared.protocols.profile_prompt import (
     build_system_prompt,
     model_identity_line,
 )
+from tests.skill_model_testkit import make_skill, mount_skills
 
 SOUL_V1 = "# SOUL\n\n你是财务助手「小财」，只回答财务相关问题。\n"
 AGENTS_V1 = "# AGENTS\n\n给用户报价前必须先查价目表。\n"
@@ -180,9 +181,8 @@ def test_publish_inlines_published_artifacts_with_manifest_sha256(app) -> None:
     profile_id = make_profile(app)
     add_artifact(app, profile_id, kind="SOUL", path="SOUL.md", body=SOUL_V1)
     add_artifact(app, profile_id, kind="AGENTS", path="AGENTS.md", body=AGENTS_V1)
-    add_artifact(
-        app, profile_id, kind="SKILL", path="skills/invoice-lookup/SKILL.md", body=SKILL_V1
-    )
+    # v1.1 W2-3（D3）：SKILL 制品写入已下线，技能改由独立技能库挂载后解析内联
+    # （覆盖在 test_skill_publish_integration.py）。
     # USER/MEMORY 不进 system_prompt
     add_artifact(app, profile_id, kind="USER", path="USER.md", body="用户档案")
     add_artifact(app, profile_id, kind="MEMORY", path="MEMORY.md", body="长期记忆")
@@ -196,20 +196,17 @@ def test_publish_inlines_published_artifacts_with_manifest_sha256(app) -> None:
         body = json.loads(stored.body_json)
         profile = body["profile"]
 
-        # 引用被打成完整内联，且只含 SOUL/AGENTS/skills/*/SKILL.md
+        # 引用被打成完整内联，且只含 SOUL/AGENTS（技能段来自绑定解析）
         assert profile["profile_id"] == profile_id
         assert [doc["path"] for doc in profile["documents"]] == [
-            "SOUL.md", "AGENTS.md", "skills/invoice-lookup/SKILL.md",
+            "SOUL.md", "AGENTS.md",
         ]
-        assert [doc["kind"] for doc in profile["documents"]] == ["SOUL", "AGENTS", "SKILL"]
+        assert [doc["kind"] for doc in profile["documents"]] == ["SOUL", "AGENTS"]
 
         # manifest 记 path+sha256+version，且 sha256 与该制品 body 逐字一致
         manifest = profile["manifest"]
-        assert [entry["path"] for entry in manifest] == [
-            "SOUL.md", "AGENTS.md", "skills/invoice-lookup/SKILL.md",
-        ]
-        bodies = {"SOUL.md": SOUL_V1, "AGENTS.md": AGENTS_V1,
-                  "skills/invoice-lookup/SKILL.md": SKILL_V1}
+        assert [entry["path"] for entry in manifest] == ["SOUL.md", "AGENTS.md"]
+        bodies = {"SOUL.md": SOUL_V1, "AGENTS.md": AGENTS_V1}
         for entry, document in zip(manifest, profile["documents"]):
             expected = sha(bodies[entry["path"]])
             assert entry["sha256"] == expected == document["sha256"]
@@ -363,10 +360,14 @@ def test_artifact_sha_mismatch_is_refused(app) -> None:
 # ---------------------------------------------------------------------------
 def test_prompt_order_and_separator_lines(app) -> None:
     profile_id = make_profile(app)
-    add_artifact(app, profile_id, kind="SKILL", path="skills/zeta/SKILL.md", body="SKILL Z")
-    add_artifact(app, profile_id, kind="SKILL", path="skills/alpha/SKILL.md", body="SKILL A")
     add_artifact(app, profile_id, kind="AGENTS", path="AGENTS.md", body=AGENTS_V1)
     add_artifact(app, profile_id, kind="SOUL", path="SOUL.md", body=SOUL_V1)
+    # v1.1 W2-3：技能走独立技能库 + 挂载（顺序 = skills/<slug>/SKILL.md 路径升序）
+    with app.state.session_factory() as db:
+        zeta, _ = make_skill(db, "zeta", skill_md="# zeta\n\nSKILL Z\n")
+        alpha, _ = make_skill(db, "alpha", skill_md="# alpha\n\nSKILL A\n")
+        mount_skills(db, profile_id, [zeta, alpha])
+        db.commit()
     version_id = publish_config(app, body=body_with_profile(profile_id))
     with app.state.session_factory() as db:
         from console.db.models import ConfigVersion

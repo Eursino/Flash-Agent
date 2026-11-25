@@ -47,6 +47,7 @@ from shared.protocols.config_schema import (
 )
 from shared.protocols.skill_artifacts import SKILL_FILE_NAME, sha256_text  # noqa: F401
 from tests.conftest import alembic_config, downgrade, upgrade
+from tests.skill_model_testkit import legacy_inline_expectation
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = "2026-01-01T00:00:00Z"
@@ -120,6 +121,7 @@ def _add_artifact(app, profile_id: str, *, kind: str, path: str, body: str) -> s
         artifact = resource_service.create_artifact(
             db, profile=profile, kind=kind, path=path, body=body,
             created_by=None, status="published",
+            allow_legacy_skill=kind == "SKILL",
         )
         db.commit()
         return artifact.id
@@ -621,9 +623,8 @@ def test_golden_publish_output_matches_legacy_inline_sha256(app) -> None:
     _add_artifact(app, profile_id, kind="SKILL", path="skills/greet/SKILL.md", body=GREET_MD)
 
     with app.state.session_factory() as db:
-        _, legacy = profile_inline_service.inline_profile_for_publish(
-            db, _body(profile_id=profile_id)
-        )
+        # v1.1 W2-3：生产代码无 legacy 读分支，期望值由测试侧按 v1.0 语义构造。
+        legacy = legacy_inline_expectation(db, profile_id)
         plan = backfill.build_plan(db)
     assert legacy is not None
     assert plan.blocking is False, plan.errors

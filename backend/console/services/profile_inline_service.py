@@ -1,26 +1,29 @@
 """Profile 内联下发（人类指令 t_e8b3677c 第 2 点）。
 
 **方案（人类选定）**：Profile 不另开下发通道，而是**在 Console 发布配置版本时**把该
-profile 下**已发布**的 ``SOUL.md`` / ``AGENTS.md`` / ``skills/*/SKILL.md`` 内联进
-``body.profile``，manifest 记 ``path + sha256 + version``。于是：
+profile 下**已发布**的 ``SOUL.md`` / ``AGENTS.md`` 与**已挂载技能**（独立技能库 + 绑定）
+内联进 ``body.profile``，manifest 记 ``path + sha256 + version``。于是：
 
-- 制品来源永远是 profile_service 的**已发布版本**（草稿绝不入线上配置）；
+- 制品来源永远是 service 层的**已发布版本**（草稿绝不入线上配置）；
+- 技能来源永远是 ``skill_binding_service`` 的**绑定解析结果**（v1.1 D3：legacy
+  ``kind='SKILL'`` 无读兼容，未回填的库 fail-closed 引导回填，绝不静默忽略）；
 - 配置版本 body 自带 profile 内容 → Runtime 启动/收敛时随配置一起缓存；
 - 配置回滚（desired 指回旧版本）→ profile 随之回滚，内联在旧版本 body 里天然成立。
 
 写入侧约束（本模块负责，全部返回明确 4xx）：
 
-===================  ==========================================  ==========================
-情况                 行为                                        错误码
-===================  ==========================================  ==========================
-无 ``profile`` 键    body 原样返回（该版本不注入 profile）        -
-引用 ``profile_id``  解析 profile → 内联已发布制品               ``PROFILE_NOT_FOUND``
-引用 ``slug``        同上（按 slug 解析）                        ``PROFILE_NOT_FOUND``
-手写 ``documents``   拒绝：内联内容只能由发布期按已发布制品生成    ``PROFILE_INLINE_MANUAL``
-该 profile 无已发布制品  拒绝：否则「发布成功但人设没生效」是静默故障  ``PROFILE_NO_PUBLISHED_ARTIFACT``
-拼装超 65536 字符    拒绝：明确错误与实测字符数                   ``PROFILE_PROMPT_TOO_LONG``
-制品 sha256 与 body 不符  拒绝：数据完整性守卫                       ``PROFILE_ARTIFACT_SHA_MISMATCH``
-===================  ==========================================  ==========================
+======================  ==========================================  ==============================
+情况                    行为                                        错误码
+======================  ==========================================  ==============================
+无 ``profile`` 键       body 原样返回（该版本不注入 profile）        -
+引用 ``profile_id``     解析 profile → 内联已发布制品 + 绑定技能      ``PROFILE_NOT_FOUND``
+引用 ``slug``           同上（按 slug 解析）                        ``PROFILE_NOT_FOUND``
+手写 ``documents``      拒绝：内联内容只能由发布期按已发布制品生成    ``PROFILE_INLINE_MANUAL``
+该 profile 无已发布内容  拒绝：否则「发布成功但人设没生效」是静默故障  ``PROFILE_NO_PUBLISHED_ARTIFACT``
+残留 legacy SKILL 行    拒绝：D3 立刻删除，必须先回填（migrate+delete）``SKILL_LEGACY_BACKFILL_REQUIRED``
+拼装超 65536 字符       拒绝：明确错误与实测字符数                   ``PROFILE_PROMPT_TOO_LONG``
+制品 sha256 与 body 不符 拒绝：数据完整性守卫                       ``PROFILE_ARTIFACT_SHA_MISMATCH``
+======================  ==========================================  ==============================
 """
 
 from __future__ import annotations
@@ -28,16 +31,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
 from console.db.models import Profile, ProfileArtifact
 from console.services import resource_service, skill_binding_service
-from shared.protocols.config_schema import (
-    MAX_PROFILE_DOCUMENTS,
-    MAX_PROFILE_SKILL_FILES,
-    PROFILE_INLINE_KINDS,
-)
+from shared.protocols.config_schema import MAX_PROFILE_DOCUMENTS, PROFILE_INLINE_KINDS
 from shared.protocols.profile_prompt import (
     PROFILE_PROMPT_MAX_CHARS,
     ProfilePromptError,
@@ -45,24 +45,17 @@ from shared.protocols.profile_prompt import (
     assembled_sha256,
     build_system_prompt,
     document_sha256,
-    is_skill_prompt_path,
     prompt_order_key,
 )
-from shared.protocols.skill_artifacts import (
-    is_allowed_skill_script,
-    is_skill_asset_path,
-    validate_skill_file_body,
-    validate_skill_file_path,
-)
+
+#: 未跑回填的库碰到 legacy ``kind='SKILL'`` 行时的错误码（D3：无读兼容、不静默忽略）。
+SKILL_LEGACY_BACKFILL_REQUIRED = "SKILL_LEGACY_BACKFILL_REQUIRED"
 
 
-def _prompt_kind(kind: str, path: str | None) -> bool:
-    """参与 system_prompt 的制品：SOUL / AGENTS / skills/*/SKILL.md（USER/MEMORY 不注入）。"""
-    if kind in {"SOUL", "AGENTS"}:
-        return True
-    if kind == "SKILL":
-        return is_skill_prompt_path(path)
-    return False
+def _prompt_kind(kind: str) -> bool:
+    """参与 system_prompt 的制品：SOUL / AGENTS（技能文档由绑定解析产出）。"""
+    return kind in {"SOUL", "AGENTS"}
+
 
 
 def _published_order(artifact: ProfileArtifact) -> tuple[str, int]:
@@ -80,7 +73,7 @@ def effective_published_artifacts(
     )
     best: dict[tuple[str, str], ProfileArtifact] = {}
     for row in rows:
-        if not _prompt_kind(row.kind, row.path):
+        if not _prompt_kind(row.kind):
             continue
         key = (row.kind, row.path)
         current = best.get(key)
@@ -89,73 +82,42 @@ def effective_published_artifacts(
     return [best[key] for key in sorted(best)]
 
 
-def effective_published_skill_files(
-    db: Session, profile_id: str
-) -> list[ProfileArtifact]:
-    """``path`` 维度上当前生效的**技能组成文件**（脚本等，t_a7e0a397）。
+def legacy_skill_residue(db: Session, profile_id: str) -> tuple[int, int]:
+    """返回该 Profile 残留的 legacy ``kind='SKILL'`` 行 ``(总数, 已发布数)``。"""
+    rows = db.scalars(
+        select(ProfileArtifact).where(
+            ProfileArtifact.profile_id == profile_id,
+            ProfileArtifact.kind == "SKILL",
+        )
+    ).all()
+    published = sum(1 for row in rows if row.status == "published")
+    return len(rows), published
 
-    只收 ``SKILL`` 制品里 ``skills/<name>/…``（非 SKILL.md）且扩展名在白名单内的文件；
-    这些文件**不进 system_prompt**，而是随配置版本内联后由 Runtime 物化到工作区。
+
+def _reject_legacy_skill_residue(db: Session, profile: Profile) -> None:
+    """D3：legacy SKILL 无读兼容——未回填的库必须 fail-closed 并引导回填。
+
+    如果这里静默忽略，发布仍会成功但技能内容整段消失（比报错危险得多），因此任何
+    残留行（含草稿：草稿同样意味着该 Profile 没跑过回填）都拒绝发布，错误码
+    ``SKILL_LEGACY_BACKFILL_REQUIRED`` + 回填工具路径。
     """
-    rows = resource_service.list_artifacts(
-        db, profile_id=profile_id, latest_only=False, published_only=True
+    total, published = legacy_skill_residue(db, profile.id)
+    if not total:
+        return
+    raise ApiError(
+        409,
+        SKILL_LEGACY_BACKFILL_REQUIRED,
+        f"Profile「{profile.name}」仍有 {total} 条 legacy kind='SKILL' 制品"
+        f"（已发布 {published} 条）：v1.1 起技能只从绑定解析下发，legacy 行不再参与内联；"
+        "请先运行 scripts/backfill_skill_model.py 完成回填（migrate + delete）后重新发布",
+        details={
+            "profile_id": profile.id,
+            "slug": profile.slug,
+            "legacy_rows": total,
+            "legacy_published_rows": published,
+            "backfill": "scripts/backfill_skill_model.py",
+        },
     )
-    best: dict[str, ProfileArtifact] = {}
-    for row in rows:
-        if row.kind != "SKILL" or not is_skill_asset_path(row.path):
-            continue
-        if not is_allowed_skill_script(row.path):
-            continue
-        current = best.get(row.path)
-        if current is None or _published_order(row) > _published_order(current):
-            best[row.path] = row
-    return [best[path] for path in sorted(best)]
-
-
-def _inline_skill_files(db: Session, profile: Profile) -> list[dict[str, Any]]:
-    """把已发布技能组成文件内联进 ``body.profile.skill_files``（逐条校验 + sha 核验）。"""
-    rows = effective_published_skill_files(db, profile.id)
-    if len(rows) > MAX_PROFILE_SKILL_FILES:
-        raise ApiError(
-            400,
-            "PROFILE_TOO_MANY_SKILL_FILES",
-            f"Profile 已发布技能文件 {len(rows)} 条超过上限 {MAX_PROFILE_SKILL_FILES}",
-            details={"profile_id": profile.id, "count": len(rows)},
-        )
-    items: list[dict[str, Any]] = []
-    for row in rows:
-        try:
-            path = validate_skill_file_path(row.path)
-            body_text = validate_skill_file_body(path, row.body or "")
-        except ValueError as exc:
-            raise ApiError(
-                400,
-                "PROFILE_SKILL_FILE_INVALID",
-                f"技能文件 {row.path} v{row.version} 不合法：{exc}",
-                details={"artifact_id": row.id, "path": row.path},
-            ) from exc
-        digest = document_sha256(body_text)
-        if row.sha256 and row.sha256 != digest:
-            raise ApiError(
-                409,
-                "PROFILE_SKILL_FILE_SHA_MISMATCH",
-                f"技能文件 {row.path} v{row.version} 的 sha256 与内容不符，拒绝内联"
-                "（请重新发布该制品）",
-                details={
-                    "artifact_id": row.id,
-                    "stored_sha256": row.sha256,
-                    "computed_sha256": digest,
-                },
-            )
-        items.append(
-            {
-                "path": path,
-                "version": int(row.version or 0),
-                "sha256": digest,
-                "body": body_text,
-            }
-        )
-    return items
 
 
 def _resolve_profile(db: Session, reference: dict[str, Any]) -> Profile:
@@ -165,8 +127,6 @@ def _resolve_profile(db: Session, reference: dict[str, Any]) -> Profile:
     if profile_id:
         profile = db.get(Profile, profile_id)
     elif slug:
-        from sqlalchemy import select
-
         profile = db.scalar(select(Profile).where(Profile.slug == slug))
     if profile is None:
         raise ApiError(
@@ -223,9 +183,10 @@ def resolve_inline_for_publish(db: Session, body: dict[str, Any]) -> PublishInli
     - 线协议与 v1.0 完全一致：只在既有 ``documents[] / skill_files[] / manifest[]``
       里追加 ``skills/<slug>/...`` 条目（ADR-002，Runtime 1.0 可直接消费）。
 
-    过渡说明（W2-3 删除）：legacy ``kind='SKILL'`` 制品在**没有绑定解析结果**时仍按原
-    逻辑内联（保证回填前的存量 Profile 可发布）；一旦绑定解析出技能，技能段一律以解析
-    结果为准，legacy SKILL 文档不叠加（``merge_inlined_profile`` 的既有契约）。
+    **v1.1 D3（立刻删除 legacy SKILL，无读兼容）**：``documents[]`` 只来自 SOUL/AGENTS
+    已发布制品；技能文档/脚本/清单**只**来自绑定解析。Profile 仍有任何 legacy
+    ``kind='SKILL'`` 行时直接 ``409 SKILL_LEGACY_BACKFILL_REQUIRED``（引导先跑回填），
+    绝不静默忽略——否则发布成功但技能内容整段消失。
     """
     candidate = body.get("profile")
     if candidate is None:
@@ -250,6 +211,8 @@ def resolve_inline_for_publish(db: Session, body: dict[str, Any]) -> PublishInli
         )
 
     profile = _resolve_profile(db, candidate)
+    # D3：未回填的库 fail-closed（在任何解析/写入之前拒绝，避免「发布成功但技能没了」）。
+    _reject_legacy_skill_residue(db, profile)
     artifacts = effective_published_artifacts(db, profile.id)
     # 绑定解析（唯一解析点）：只读、fail-closed；校验期也会走到这里，把「技能没发布
     # 版本 / pinned 版本已下架」在发布前暴露成可读错误。
@@ -309,8 +272,8 @@ def resolve_inline_for_publish(db: Session, body: dict[str, Any]) -> PublishInli
 
     documents.sort(key=prompt_order_key)
     manifest.sort(key=prompt_order_key)
-    # t_a7e0a397：技能组成文件（脚本等）——只参与落盘，不进 system_prompt。
-    skill_files = _inline_skill_files(db, profile)
+    # D3：技能组成文件（scripts 等）只来自绑定解析结果，legacy SKILL 制品不再内联。
+    skill_files: list[dict[str, Any]] = []
     inlined: dict[str, Any] = {
         "profile_id": profile.id,
         "profile_slug": profile.slug,
@@ -325,7 +288,7 @@ def resolve_inline_for_publish(db: Session, body: dict[str, Any]) -> PublishInli
     skills: tuple[dict[str, Any], ...] = ()
     resolved_at: str | None = None
     if resolved.documents:
-        # 技能段以绑定解析结果为准（legacy SKILL 文档/文件被替换，不叠加）。
+        # 技能段只以绑定解析结果为准（D3：没有 legacy 叠加/回退分支）。
         inlined = skill_binding_service.merge_inlined_profile(inlined, resolved)
         skills = resolved.skills
         resolved_at = resolved.resolved_at

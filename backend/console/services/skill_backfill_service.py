@@ -71,6 +71,7 @@ from shared.protocols.skill_artifacts import (
     suffix_of,
     validate_skill_file_body,
 )
+from shared.protocols.urls import redact_url
 
 #: 快照文件结构版本（回退只接受本版本；结构变更必须显式升级并兼容旧文件）。
 SNAPSHOT_SCHEMA = 1
@@ -738,8 +739,13 @@ def build_plan(
     *,
     binding_policy: str = "follow_published",
     strict: bool = True,
+    profile_ids: list[str] | None = None,
 ) -> BackfillPlan:
-    """扫描 + 聚合 + 去重 + 校验，产出完整迁移计划（**只读**，零写入）。"""
+    """扫描 + 聚合 + 去重 + 校验，产出完整迁移计划（**只读**，零写入）。
+
+    ``profile_ids``：只规划这些 Profile（1.0 备份导入后「导入即回填」用；``None`` =
+    全库扫描，与 CLI 口径一致）。
+    """
     if binding_policy not in BINDING_POLICIES:
         raise BackfillError(
             "INVALID_BINDING_POLICY",
@@ -749,6 +755,9 @@ def build_plan(
     plan = BackfillPlan(profiles=[], skills={}, binding_policy=binding_policy, strict=strict)
     index = _load_index(db)
     profiles = list(db.scalars(select(Profile).order_by(Profile.slug)).all())
+    if profile_ids is not None:
+        wanted = set(profile_ids)
+        profiles = [profile for profile in profiles if profile.id in wanted]
     total_legacy = 0
     for profile in profiles:
         rows = _legacy_skill_rows(db, profile.id)
@@ -1098,6 +1107,57 @@ def apply_plan(
         "stats": dict(plan.stats),
         "snapshot_schema": SNAPSHOT_SCHEMA,
     }
+
+
+def backfill_profile_in_session(
+    db: Session,
+    profile_id: str,
+    *,
+    binding_policy: str = "follow_published",
+    strict: bool = True,
+    snapshot_dir: Path | None = None,
+    write_snapshot_file: bool = True,
+) -> dict[str, Any]:
+    """**当前事务内**对单个 Profile 执行 migrate + delete（1.0 备份导入路径用）。
+
+    与 :func:`apply_plan` 的区别：不新开 session/事务——导入包恢复要求「写 legacy 行 →
+    回填 → 删除 legacy 行」与导入本身同事务提交（要么全成、要么全回滚，绝不留下
+    「已导入但未回填」的半截状态）。任何校验错误抛 :class:`BackfillError`，由调用方
+    转成 4xx 并让事务回滚。
+
+    ``snapshot_dir`` / ``write_snapshot_file=False``：dry-run 或内存测试可跳过快照落盘；
+    默认写 ``skill_backfill_<stamp>_<profile前缀>.json``（0600，rollback 依此还原）。
+    """
+    plan = build_plan(
+        db, binding_policy=binding_policy, strict=strict, profile_ids=[profile_id]
+    )
+    if plan.blocking:
+        raise BackfillError(
+            "IMPORT_SKILL_BACKFILL_FAILED",
+            f"导入的技能数据无法回填（{len(plan.errors)} 个校验错误），整包导入已拒绝",
+            details={"errors": plan.errors},
+        )
+    if not plan.profiles:
+        return {"status": "skipped", "profile_id": profile_id, "snapshot_path": None,
+                "legacy_rows": 0}
+    profile_plan = plan.profiles[0]
+    snapshot_path: Path | None = None
+    created_at = utc_now()
+    if write_snapshot_file:
+        target_dir = snapshot_dir or Path("var/skill_backfill")
+        try:
+            url = db.get_bind().url.render_as_string(hide_password=True)
+        except Exception:  # noqa: BLE001 - 仅在会话无 bind 时兜底（不写明文口令）
+            url = ""
+        payload = plan.snapshot_payload(
+            database={"url": redact_url(url) if url else ""}, created_at=created_at
+        )
+        snapshot_path = write_snapshot(
+            target_dir / f"{snapshot_file_stem(created_at)}_{profile_id[:8]}.json", payload
+        )
+    outcome = _apply_profile(db, plan, profile_plan)
+    outcome["snapshot_path"] = str(snapshot_path) if snapshot_path is not None else None
+    return outcome
 
 
 def _apply_profile(db: Session, plan: BackfillPlan, profile_plan: ProfilePlan) -> dict[str, Any]:

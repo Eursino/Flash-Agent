@@ -187,12 +187,34 @@ def create_artifact(
     body: str,
     created_by: str | None,
     status: str = "draft",
+    allow_legacy_skill: bool = False,
 ) -> ProfileArtifact:
     """新建版本。默认 ``draft``：**草稿不影响线上**（M-09 / UI-08）。
 
     只有经过 ``publish_artifact`` 的版本才是"生效版本"；导入（restore）路径可以显式
     传 ``status="published"`` 保留"导入即生效"的语义。
+
+    **v1.1 W2-3 / 裁决 D3（立刻删除 legacy SKILL）**：``kind='SKILL'`` 的写入路径已下线，
+    默认直接 ``400 SKILL_ARTIFACT_DEPRECATED``（技能改由独立技能库
+    ``/api/v1/skills`` + Profile 绑定管理）。唯一例外是 1.0 备份导入/回填工具这类
+    **legacy 数据搬运用途**，必须显式传 ``allow_legacy_skill=True``；导入完成后由
+    ``skill_backfill_service`` 立即 migrate + delete，不在库内留下 legacy 行。
     """
+    if kind == "SKILL" and not allow_legacy_skill:
+        raise ApiError(
+            400,
+            "SKILL_ARTIFACT_DEPRECATED",
+            "Profile 制品 kind='SKILL' 已下线（v1.1 裁决 D3）：技能请改用独立技能库 "
+            "API（POST /api/v1/skills 建技能 → 版本/文件接口写内容 → "
+            "/api/v1/profiles/{id}/skills 挂载绑定）；存量 legacy SKILL 请先运行 "
+            "scripts/backfill_skill_model.py 回填（migrate+delete）",
+            details={
+                "kind": "SKILL",
+                "replacement": "/api/v1/skills",
+                "bind": "/api/v1/profiles/{profile_id}/skills",
+                "backfill": "scripts/backfill_skill_model.py",
+            },
+        )
     normalized = normalize_artifact_path(kind, path)
     if not isinstance(body, str) or not body.strip():
         raise ApiError(400, "ARTIFACT_EMPTY", "artifact 内容不能为空")
@@ -247,7 +269,25 @@ def publish_artifact(db: Session, *, artifact: ProfileArtifact) -> ProfileArtifa
     "生效版本"定义 = 同 ``(profile_id, kind, path)`` 下 ``published_at`` 最新的一条，
     因此这里不改动其它版本的状态（历史发布记录保留可审计），只推进本条的
     ``published_at``。重复发布会刷新时间戳，语义上是"重新确认为当前生效版本"。
+
+    v1.1 W2-3（D3）：legacy ``kind='SKILL'`` 已下线，历史草稿也不允许再发布为生效
+    版本（否则会造出「legacy 已删除但仍在生效」的混合态），一律
+    ``400 SKILL_ARTIFACT_DEPRECATED`` 并引导走技能库 + 回填工具。
     """
+    if artifact.kind == "SKILL":
+        raise ApiError(
+            400,
+            "SKILL_ARTIFACT_DEPRECATED",
+            "Profile 制品 kind='SKILL' 的发布路径已下线（v1.1 裁决 D3）：技能版本请用 "
+            "POST /api/v1/skills/{skill_id}/versions/{version}:publish，并在 Profile 上"
+            "挂载绑定；存量 legacy SKILL 请运行 scripts/backfill_skill_model.py 回填",
+            details={
+                "kind": "SKILL",
+                "artifact_id": artifact.id,
+                "replacement": "/api/v1/skills/{skill_id}/versions/{version}:publish",
+                "backfill": "scripts/backfill_skill_model.py",
+            },
+        )
     artifact.status = "published"
     artifact.published_at = utc_now()
     db.add(artifact)

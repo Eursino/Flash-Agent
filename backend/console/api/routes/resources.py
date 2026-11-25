@@ -222,7 +222,9 @@ def list_artifacts(
 
 
 @router.post("/profiles/{profile_id}/artifacts", response_model=DataEnvelope[ArtifactOut],
-             status_code=201, summary="创建新版本文件（SOUL/AGENTS/SKILL）")
+             status_code=201,
+             summary="创建新版本文件（SOUL/AGENTS/USER/MEMORY/OTHER；SKILL 已下线，"
+                     "返回 400 SKILL_ARTIFACT_DEPRECATED）")
 def create_artifact(profile_id: str, payload: ArtifactCreate, request: Request, db: DbSession,
                     principal: PrincipalDep):
     principal.require_global(Permission.PROFILES_WRITE)

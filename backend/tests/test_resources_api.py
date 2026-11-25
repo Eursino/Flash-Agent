@@ -35,7 +35,7 @@ def test_profile_artifact_versioning(client, admin_headers):
 
     skill = client.post(
         base,
-        json={"kind": "SKILL", "path": "skills/search.md", "body": "search skill"},
+        json={"kind": "OTHER", "path": "notes/search.md", "body": "search skill"},
         headers=admin_headers,
     )
     assert skill.status_code == 201
@@ -43,7 +43,7 @@ def test_profile_artifact_versioning(client, admin_headers):
     latest = client.get(base, headers=admin_headers)
     assert latest.status_code == 200
     items = latest.json()["items"]
-    assert {(item["kind"], item["version"]) for item in items} == {("SOUL", 2), ("SKILL", 1)}
+    assert {(item["kind"], item["version"]) for item in items} == {("SOUL", 2), ("OTHER", 1)}
     assert "body" not in items[0] or items[0].get("body") is None
 
     all_versions = client.get(f"{base}?latest_only=false&include_body=true", headers=admin_headers)
@@ -61,7 +61,7 @@ def test_artifact_path_traversal_rejected(client, admin_headers, path):
     profile = _create_profile(client, admin_headers, slug="traversal-bot")
     response = client.post(
         f"/api/v1/profiles/{profile['id']}/artifacts",
-        json={"kind": "SKILL", "path": path, "body": "x"},
+        json={"kind": "SOUL", "path": path, "body": "x"},
         headers=admin_headers,
     )
     assert response.status_code in {400, 422}, response.text

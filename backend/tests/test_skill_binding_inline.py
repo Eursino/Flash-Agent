@@ -38,6 +38,7 @@ from console.services import resource_service
 from console.services import skill_backfill_service as backfill
 from console.services import skill_binding_service as service
 from shared.protocols.profile_prompt import assemble_documents, prompt_order_key
+from tests.skill_model_testkit import legacy_inline_expectation
 from shared.protocols.skill_artifacts import (
     SKILL_FILE_NAME,
     SKILL_SCRIPT_EXTENSIONS,
@@ -74,7 +75,7 @@ def runtime(migrated_db):
 def _artifact(db, profile, *, kind, path, body, status="published"):
     return resource_service.create_artifact(
         db, profile=profile, kind=kind, path=path, body=body,
-        created_by=None, status=status,
+        created_by=None, status=status, allow_legacy_skill=kind == "SKILL",
     )
 
 
@@ -250,7 +251,8 @@ def test_golden_binding_inline_matches_legacy_sha256(runtime):
     factory = runtime["factory"]
 
     with session_scope(factory) as db:
-        before = {slug: _inline_profile(db, slug) for slug in ids}
+        # v1.1 W2-3：生产代码已无 legacy 读分支，期望值由测试侧按 v1.0 语义构造。
+        before = {slug: legacy_inline_expectation(db, ids[slug]) for slug in ids}
         plan = backfill.build_plan(db)
     assert plan.blocking is False, plan.errors
     outcome = backfill.apply_plan(factory, plan)
@@ -299,7 +301,7 @@ def test_golden_version_numbers_are_skill_versions_not_artifact_versions(runtime
     ids = seed_golden(runtime["factory"])
     factory = runtime["factory"]
     with session_scope(factory) as db:
-        before = _inline_profile(db, "alice")
+        before = legacy_inline_expectation(db, ids["alice"])
         plan = backfill.build_plan(db)
     backfill.apply_plan(factory, plan)
     with session_scope(factory) as db:
@@ -332,7 +334,7 @@ def test_same_name_different_content_renames_path(runtime):
         _artifact(db, beta, kind="SKILL", path="skills/summarize/SKILL.md", body=SUMMARIZE_BETA)
         db.flush()
         ids = {"alpha": alpha.id, "beta": beta.id}
-        before_beta = _inline_profile(db, "beta")
+        before_beta = legacy_inline_expectation(db, ids["beta"])
         plan = backfill.build_plan(db)
     assert plan.blocking is False
     backfill.apply_plan(factory, plan)
@@ -643,7 +645,7 @@ def test_merge_preserves_soul_agents_and_replaces_skill_documents(runtime):
     ids = seed_golden(runtime["factory"])
     factory = runtime["factory"]
     with session_scope(factory) as db:
-        before = _inline_profile(db, "carol")
+        before = legacy_inline_expectation(db, ids["carol"])
         plan = backfill.build_plan(db)
     backfill.apply_plan(factory, plan)
     with session_scope(factory) as db:

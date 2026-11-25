@@ -290,7 +290,7 @@ def import_config(payload: ConfigImportRequest, request: Request, db: DbSession,
                   principal: PrincipalDep):
     principal.require_global(Permission.CONFIGS_WRITE)
     result = export_service.import_bundle(
-        db, payload.bundle, created_by=principal.user_id
+        db, payload.bundle, created_by=principal.user_id, dry_run=payload.dry_run
     )
     if payload.dry_run:
         # dry-run 只校验：回滚本次事务写入（由 get_db 的 rollback 不可用，显式 rollback）

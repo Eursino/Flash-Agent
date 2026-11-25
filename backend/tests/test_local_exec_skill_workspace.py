@@ -37,6 +37,7 @@ from runtime.local_tools import LocalTool, LocalToolExecutor
 from runtime.service import create_app as create_runtime_app
 from runtime.types import ToolCall
 from shared.protocols.skill_artifacts import sha256_text
+from tests.skill_model_testkit import make_skill, mount_skills
 from tests.test_audit_tool_chain_approval import (
     APPROVAL_ID_RE,
     TOOL_ANSWER,
@@ -240,67 +241,29 @@ def _create_profile(client, headers) -> str:
     return response.json()["data"]["id"]
 
 
-def test_skill_script_upload_accepts_whitelisted_script(client, admin_headers) -> None:
-    profile_id = _create_profile(client, admin_headers)
-    response = client.post(
-        f"/api/v1/profiles/{profile_id}/artifacts",
-        json={"kind": "SKILL", "path": "skills/report/scripts/run.py", "body": SCRIPT_V1},
-        headers=admin_headers,
-    )
-    assert response.status_code == 201, response.text
-    data = response.json()["data"]
-    assert data["path"] == "skills/report/scripts/run.py"
-    assert data["sha256"] == sha256_text(SCRIPT_V1)
+def test_skill_artifact_upload_is_rejected_pointing_to_skill_library(client, admin_headers) -> None:
+    """v1.1 W2-3：legacy SKILL 写路径下线（脚本/文档同一口径），错误信息引导技能库。
 
-
-@pytest.mark.parametrize(
-    "path, expected_code",
-    [
-        ("skills/report/scripts/run.txt", "ARTIFACT_EXTENSION"),   # 非白名单扩展名
-        ("skills/report/scripts/run.exe", "ARTIFACT_EXTENSION"),   # 只收文本脚本
-        ("skills/report/../../etc/run.py", "ARTIFACT_PATH_TRAVERSAL"),
-        ("/tmp/run.py", "ARTIFACT_PATH_ABSOLUTE"),
-        ("skills//run.py", "ARTIFACT_PATH_TRAVERSAL"),
-    ],
-)
-def test_skill_script_upload_rejects_bad_paths(client, admin_headers, path, expected_code) -> None:
-    profile_id = _create_profile(client, admin_headers)
-    response = client.post(
-        f"/api/v1/profiles/{profile_id}/artifacts",
-        json={"kind": "SKILL", "path": path, "body": "print(1)"},
-        headers=admin_headers,
-    )
-    assert response.status_code in {400, 422}, response.text
-    code = response.json()["error"]["code"]
-    assert code.startswith(expected_code) or code.startswith("ARTIFACT_PATH"), (
-        path, code,
-    )
-
-
-def test_skill_script_upload_rejects_nul_and_oversize(client, admin_headers) -> None:
+    脚本内容/路径校验（NUL/大小/扩展名/穿越）随之下移到技能库 API
+    （``PUT /api/v1/skills/{id}/versions/{v}/files``，覆盖见 ``test_skill_api.py``）。
+    """
     profile_id = _create_profile(client, admin_headers)
     base = f"/api/v1/profiles/{profile_id}/artifacts"
-    nul = client.post(
-        base,
-        json={"kind": "SKILL", "path": "skills/report/scripts/nul.py", "body": "print('a')\x00"},
-        headers=admin_headers,
-    )
-    assert nul.status_code == 400, nul.text
-    assert nul.json()["error"]["code"] == "ARTIFACT_CONTENT_INVALID"
-
-    huge = "print('x')\n" * 40000
-    too_big = client.post(
-        base,
-        json={"kind": "SKILL", "path": "skills/report/scripts/huge.py", "body": huge},
-        headers=admin_headers,
-    )
-    assert too_big.status_code in {413, 400}, too_big.text
+    for payload in (
+        {"kind": "SKILL", "path": "skills/report/scripts/run.py", "body": SCRIPT_V1},
+        {"kind": "SKILL", "path": "skills/report/SKILL.md", "body": SKILL_MD},
+        {"kind": "SKILL", "path": "../escape/SKILL.md", "body": "x"},
+    ):
+        response = client.post(base, json=payload, headers=admin_headers)
+        assert response.status_code == 400, response.text
+        assert response.json()["error"]["code"] == "SKILL_ARTIFACT_DEPRECATED"
+        assert "/api/v1/skills" in response.json()["error"]["message"]
 
 
 # ---------------------------------------------------------------------------
 # 2. 发布期内联技能文件（Console 发布 → body.profile.skill_files）
 # ---------------------------------------------------------------------------
-def _publish_config(app, *, body: dict[str, Any]) -> str:
+def _publish_config(app, *, body: dict[str, Any], acknowledge_privileged: bool = False) -> str:
     from console.services import config_service
 
     with app.state.session_factory() as db:
@@ -314,7 +277,10 @@ def _publish_config(app, *, body: dict[str, Any]) -> str:
         )
         outcome = config_service.validate_version(db, version.id)
         assert outcome.valid, outcome.errors
-        config_service.publish_version(db, version_id=version.id, publisher_id="tester")
+        config_service.publish_version(
+            db, version_id=version.id, publisher_id="tester",
+            acknowledge_privileged_skills=acknowledge_privileged,
+        )
         db.commit()
         return version.id
 
@@ -339,18 +305,19 @@ def test_publish_inlines_skill_scripts(app) -> None:
             db, name="技能助手", slug=f"skill-{uuid.uuid4().hex[:8]}", description="",
             created_by=None,
         )
-        for kind, path, text in (
-            ("SKILL", "skills/report/SKILL.md", SKILL_MD),
-            ("SKILL", "skills/report/scripts/run.py", SCRIPT_V1),
-        ):
-            resource_service.create_artifact(
-                db, profile=profile, kind=kind, path=path, body=text, created_by=None,
-                status="published",
-            )
+        db.flush()
+        # v1.1 W2-3：技能来自技能库 + 挂载（含脚本 → 必须 privileged → 发布需 ack）
+        skill, _ = make_skill(
+            db, "report", skill_md=SKILL_MD,
+            files={"scripts/run.py": SCRIPT_V1}, risk_level="privileged",
+        )
+        mount_skills(db, profile.id, [skill])
         db.commit()
         profile_id = profile.id
 
-    version_id = _publish_config(app, body=_config_body(profile_id))
+    version_id = _publish_config(
+        app, body=_config_body(profile_id), acknowledge_privileged=True
+    )
     with app.state.session_factory() as db:
         stored = db.get(ConfigVersion, version_id)
         body = json.loads(stored.body_json)
