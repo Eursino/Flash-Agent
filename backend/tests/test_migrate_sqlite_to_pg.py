@@ -266,10 +266,9 @@ def _verify_map(report: dict[str, Any]) -> dict[str, bool]:
     return {check["name"]: bool(check["passed"]) for check in report["verify"]["checks"]}
 
 
-def _target_counts(target_url: str, tables: list[str]) -> dict[str, int]:
+def _pg_kwargs(target_url: str) -> dict[str, Any]:
+    """PG 连接关键字（测试侧直连只用于核对目标库结果）。"""
     from sqlalchemy.engine import make_url
-
-    import psycopg
 
     url = make_url(target_url)
     kwargs: dict[str, Any] = {
@@ -279,17 +278,32 @@ def _target_counts(target_url: str, tables: list[str]) -> dict[str, int]:
         "password": url.password,
         "dbname": url.database,
     }
-    if url.query.get("sslmode"):
-        kwargs["sslmode"] = str(url.query["sslmode"])
-    if url.query.get("options"):
-        kwargs["options"] = str(url.query["options"])
+    for key in ("sslmode", "options"):
+        if url.query.get(key):
+            kwargs[key] = str(url.query[key])
+    return kwargs
+
+
+def _target_counts(target_url: str, tables: list[str]) -> dict[str, int]:
+    import psycopg
+
     counts: dict[str, int] = {}
-    with psycopg.connect(**kwargs) as connection:
+    with psycopg.connect(**_pg_kwargs(target_url)) as connection:
         with connection.cursor() as cur:
             for table in tables:
                 cur.execute(f'SELECT COUNT(*) FROM "{table}"')
                 counts[table] = int(cur.fetchone()[0])
     return counts
+
+
+def _target_usernames(target_url: str) -> list[str]:
+    """目标库 ``fa_users.username``（证明 WAL 里已提交的行确实落了地）。"""
+    import psycopg
+
+    with psycopg.connect(**_pg_kwargs(target_url)) as connection:
+        with connection.cursor() as cur:
+            cur.execute("SELECT username FROM fa_users ORDER BY username")
+            return [str(row[0]) for row in cur.fetchall()]
 
 
 @pytest.fixture()
@@ -768,4 +782,180 @@ def test_dry_run_schema_gap_matches_formal_migrate(tmp_path: Path, target_url: s
     assert dry["report"]["preflight"]["schema_gaps"] == formal["report"]["preflight"][
         "schema_gaps"
     ]
+
+
+# ---------------------------------------------------------------------------
+# W4-6 R2 fix
+#   M-1（数据完整性）：源库 WAL 未 checkpoint → 静默迁移陈旧快照、verify 假绿
+#   m-1：--upgrade-source 对「stamp 到 head 但 schema 仍 v1.0」的源库给 PASS
+#   m-2：v1.0 JSON 形状违反 v1.1 CHECK 的存量行在 copy 阶段裸 psycopg 异常中断
+# ---------------------------------------------------------------------------
+
+
+def _checkpoint_sqlite(path: Path) -> None:
+    """把测试自造写入的 WAL 合并回主库（迁移工具要求 ``-wal`` 为空才动源库）。"""
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def test_live_wal_source_fails_closed_then_migrates_every_committed_row(
+    tmp_path: Path, target_url: str
+) -> None:
+    """M-1：``-wal`` 未 checkpoint 时三条入口都必须 fail-closed，checkpoint 后必须全量。
+
+    复刻 R2 §6 M-1 探针：v1.0 源库在 WAL 模式下提交 1 行后**保持连接不关闭**
+    （``-wal`` 非空）。旧实现的 ``--upgrade-source`` exit 0（副本缺该行），直接
+    ``migrate`` 还 ``exit 0`` + verify 7/7 绿、PG 里没有 ``u-wal`` —— 静默丢行。
+    """
+    source_path = tmp_path / "flash_agent_console.db"
+    _seed_v1_0_baseline(source_path)
+    wal = Path(f"{source_path}-wal")
+    assert not wal.exists() or wal.stat().st_size == 0
+
+    writer = sqlite3.connect(source_path)
+    try:
+        writer.execute("PRAGMA journal_mode=WAL")
+        # 关掉自动 checkpoint：模拟「console 还在跑」时 WAL 里攒着已提交帧
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        writer.execute(
+            "INSERT INTO fa_users (id, username, display_name, password_hash, status,"
+            " created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+            ("u-wal", "u-wal", "WAL 行", ADMIN_PASSWORD_HASH, "active", NOW, NOW),
+        )
+        writer.commit()
+        assert wal.stat().st_size > 0, "本用例需要非空 -wal（未 checkpoint 的已提交帧）"
+
+        # ① 正式迁移：不允许以陈旧快照「成功」
+        migrate = _run_tool(tmp_path, f"sqlite:///{source_path}", target_url, "--fresh")
+        assert migrate["exit_code"] == 1, migrate
+        error = migrate["report"]["error"]
+        assert "-wal" in error and "wal_checkpoint(TRUNCATE)" in error, error
+        assert migrate["report"]["verify"] == {}  # 根本没走到 verify（禁止假绿）
+
+        # ② dry-run 同样不许假绿
+        dry = _run_tool(tmp_path, f"sqlite:///{source_path}", target_url, "--dry-run")
+        assert dry["exit_code"] == 1, dry
+        assert "wal_checkpoint(TRUNCATE)" in dry["report"]["error"]
+
+        # ③ --upgrade-source 在复制之前就 fail-closed，且不留下半成品副本
+        destination = tmp_path / "wal_source.upgraded.db"
+        upgrade = _run_upgrade_source(tmp_path, f"sqlite:///{source_path}", destination)
+        assert upgrade["exit_code"] == 1, upgrade
+        assert "wal_checkpoint(TRUNCATE)" in upgrade["report"]["error"]
+        assert not destination.exists()
+    finally:
+        writer.close()  # 关闭写连接（源库不再有活跃 writer）
+
+    # 运维动作（工具文案要求的那一步）：独立连接上执行 TRUNCATE checkpoint
+    _checkpoint_sqlite(source_path)
+
+    assert not wal.exists() or wal.stat().st_size == 0
+    # 原库未被工具改写（只读约束仍成立）
+    assert _alembic_version(source_path) is None
+
+    # ④ checkpoint 之后：同一份源库必须**全量**迁入（含 u-wal），verify 真绿
+    destination = tmp_path / "wal_source.upgraded.db"
+    upgrade = _run_upgrade_source(tmp_path, f"sqlite:///{source_path}", destination)
+    assert upgrade["exit_code"] == 0, upgrade
+    assert upgrade["report"]["source_wal"]["wal_bytes"] == 0
+    assert upgrade["report"]["upgrade_source"]["schema_gaps"] == []
+
+    migrated = _run_tool(tmp_path, f"sqlite:///{destination}", target_url, "--fresh")
+    assert migrated["exit_code"] == 0, migrated
+    assert migrated["report"]["verify"]["passed"] == 7
+    assert _target_usernames(target_url) == ["admin", "u-wal"]
+
+
+def test_upgrade_source_rejects_head_stamp_with_stale_v1_0_schema(tmp_path: Path) -> None:
+    """m-1：stamp 到 head 但 schema 仍 v1.0 的源库 → ``--upgrade-source`` 必须红。
+
+    旧实现只看 ``destination_head == frozen_head``：0 revision 跳过 → ``[PASS]``、
+    exit 0（表=25 只是打印出来），到下一条 migrate 才失败。
+    """
+    stale = tmp_path / "stamped_head_v1_0.db"
+    _seed_v1_0_baseline(stale, stamp_head=TOOL.code_alembic_head())
+    destination = tmp_path / "stamped.upgraded.db"
+
+    result = _run_upgrade_source(tmp_path, f"sqlite:///{stale}", destination)
+    assert result["exit_code"] == 1, result
+    error = result["report"]["error"]
+    assert "PlannedSchema" in error and "alembic_version" in error, error
+
+    upgrade = result["report"]["upgrade_source"]
+    assert upgrade["destination_head"] == TOOL.code_alembic_head()  # head 确实在 head
+    assert upgrade["revisions_applied"] == []  # 0 revision（旧实现的 PASS 路径）
+    assert upgrade["schema_verified_against"] == "PlannedSchema"
+    assert upgrade["source_unchanged"] is True
+
+    gaps = upgrade["schema_gaps"]
+    assert gaps, upgrade
+    missing_tables = {gap["table"] for gap in gaps if gap.get("missing_table")}
+    missing_columns = {gap["table"] for gap in gaps if gap.get("missing_columns")}
+    assert missing_tables, gaps  # v1.1 新增表在 v1.0 schema 里不存在
+    assert {"fa_config_versions", "fa_runtimes", "fa_profile_artifacts"} <= missing_columns
+
+
+def test_preflight_rejects_json_shape_violating_v1_0_rows(
+    tmp_path: Path, target_url: str
+) -> None:
+    """m-2：JSON 形状违反 v1.1 CHECK 的存量行 → preflight 拦截 + 列级修复指引。
+
+    旧实现 fail-closed 但抛的是驱动原文：``CheckViolation: new row for relation
+    "fa_nodes" violates check constraint ...``，运维不知道「该列在 v1.1 必须是数组」。
+    """
+    source_path = tmp_path / "flash_agent_console.db"
+    _seed_v1_0_baseline(source_path)
+    upgraded = tmp_path / "shape.upgraded.db"
+    assert _run_upgrade_source(tmp_path, f"sqlite:///{source_path}", upgraded)[
+        "exit_code"
+    ] == 0
+
+    # v1.0 允许 capabilities_json 是任意 JSON：自造对象形状（v1.1 要求 array）
+    connection = sqlite3.connect(upgraded)
+    try:
+        connection.execute(
+            "UPDATE fa_nodes SET capabilities_json = ? WHERE id = 'n-1'", ('{"cpu": 4}',)
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    _checkpoint_sqlite(upgraded)  # 形状闸门要看的是 JSON 形状，不是 WAL 状态
+
+    blocked = _run_tool(tmp_path, f"sqlite:///{upgraded}", target_url, "--fresh")
+    assert blocked["exit_code"] == 1, blocked
+    report = blocked["report"]
+    check = next(
+        item for item in report["preflight"]["checks"] if item["check"] == "source_json_shape"
+    )
+    assert check["passed"] is False
+    assert check["detail"]["enforced"] is True
+    hit = check["detail"]["violating_columns"]["fa_nodes.capabilities_json"]
+    assert hit["rows"] == 1
+    assert hit["expected_shape"] == "array"
+    assert "capabilities_json" in hit["hint"] and "array" in hit["hint"]
+
+    # 拦在 preflight：没有裸驱动异常，目标库连 schema 都没建
+    assert "CheckViolation" not in report["error"]
+    assert "preflight 未通过" in report["error"]
+    assert "target" not in report
+
+    # 按指引清洗后重跑 → 7 项校验全绿（指引是可执行的）
+    connection = sqlite3.connect(upgraded)
+    try:
+        connection.execute("UPDATE fa_nodes SET capabilities_json = '[]' WHERE id = 'n-1'")
+        connection.commit()
+    finally:
+        connection.close()
+    _checkpoint_sqlite(upgraded)
+
+    fixed = _run_tool(tmp_path, f"sqlite:///{upgraded}", target_url, "--fresh")
+    assert fixed["exit_code"] == 0, fixed
+    assert fixed["report"]["verify"]["passed"] == 7
+    assert fixed["report"]["source"]["json_columns"]["fa_nodes.capabilities_json"][
+        "shape_violations"
+    ] == 0
 

@@ -38,7 +38,7 @@ W4-6 把 0001–0014 改成只产出 PostgreSQL DDL，SQLite 分支在 `ab559ab`
 | 冻结来源 | `v1.1/w4-6` 退役前 `ab559ab:console/migrations/versions/0001–0014` |
 | 生成方式 | 临时目录对冻结链跑 `alembic upgrade`，用 `before_cursor_execute` 逐 revision 抓真实执行语句，过滤 `alembic_version` 记账语句 |
 | 数据面 | `scripts/sqlite_upgrade/ddl/<revision>.sql`（`-- @@stmt` 分隔，触发器体里的 `;` 不受影响）+ `manifest.json`（revision/down_revision/sha256/语句数） |
-| 语句总数 | 113（0001=41、0012=12、0004=7 … 0014=4） |
+| 语句总数 | 107（0001=41、0012=12、0004=7 … 0014=4；逐 revision 求和 = manifest 求和 = 107） |
 | 基线归档 | `docs/sqlite_legacy/v1_0_baseline.sql`（v1.0.0 dev baseline，25 表，逐字节归档自项目 `docs/FlashAgent_Console_SQLite_schema_v1.sql`） |
 
 `--upgrade-source` 行为：
@@ -186,7 +186,7 @@ PYTHON=…/.venv/bin/python JUNIT_DIR=<scratch> bash scripts/test_matrix.sh post
 | 时间 | 动作 | 结果 |
 |---|---|---|
 | 20:06 | 读卡 + R1 报告 §3/§10，定位 `w4-6` worktree @80dbc00 | 修复面确认 |
-| 20:08 | 从 `ab559ab` 抽取冻结迁移链 → `scripts/sqlite_upgrade/ddl/*.sql`（113 语句）+ manifest | 逐 revision 抓语句 |
+| 20:08 | 从 `ab559ab` 抽取冻结迁移链 → `scripts/sqlite_upgrade/ddl/*.sql`（107 语句）+ manifest | 逐 revision 抓语句 |
 | 20:10 | 实现 `--upgrade-source` + `PlannedSchema`（m-1）+ `ConfigValidationError`（m-2）+ 删 `json_type_check`（m-3） | 代码落地 |
 | 20:11 | 追加 10 个用例（upgrade-source 3 + 选项/组合 2 + dry-run 对称 1 + 脱敏 5 参数化 → 实收 10） | — |
 | 20:12 | 目标用例首跑：`test_migrate_sqlite_to_pg` 暴露冻结链首条语句被分隔符逻辑吞掉（0002 索引找不到表）→ 修 splitter + manifest 语句数校验 | 13 passed |

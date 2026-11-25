@@ -8,8 +8,12 @@ schema：PG 侧的表结构由 Alembic（``console/migrations``）建立。
 
 阶段（与设计 §7.1 一一对应）
 ----------------------------
-0) ``preflight``：以 ``mode=ro&immutable=1`` **只读**打开源库 → ``integrity_check`` /
-   ``foreign_key_check`` / 逐表行数 / JSON 空串与非法值计数 / BLOB 字节数 / alembic head；
+0) ``preflight``：先确认源库 ``-wal`` 已 checkpoint（``immutable=1`` 只读视图不会读
+   ``-wal``，未合并的帧里有**已提交**行 → 静默丢行；非空即 fail-closed），再以
+   ``mode=ro&immutable=1`` **只读**打开源库 → ``integrity_check`` /
+   ``foreign_key_check`` / 逐表行数 / JSON 空串与非法值计数 / **JSON 形状 vs v1.1
+   ``jsonb_typeof`` CHECK**（数组/对象，形状不符即 fail-closed 并给出清洗指引）/
+   BLOB 字节数 / alembic head；
    同时判定目标库状态（空库 → 跑 Alembic 建表；已有表 → 判定 schema 是否匹配）。
 1) ``schema``   ：目标库为 0 张 ``fa_`` 表时执行 ``alembic upgrade head``（``--no-schema`` 关闭）。
 2) ``copy``     ：按**外键拓扑顺序**逐表搬运；**单表一个事务**（表内批量 INSERT，失败整表回滚），
@@ -307,6 +311,81 @@ def verify_sqlite_source(path: Path) -> dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------------------
+# WAL 完整性闸门（W4-6 R2 M-1：静默丢已提交行）
+# ---------------------------------------------------------------------------
+
+
+def wal_files(path: Path) -> dict[str, Any]:
+    """SQLite 库的 WAL 侧文件状态（``-wal`` 帧文件 / ``-shm`` 共享索引）。
+
+    背景：本工具的只读通道是 ``mode=ro&immutable=1``（不加锁、不建 WAL、不改 mtime），
+    而 ``immutable=1`` 的语义是「文件不会变化」—— SQLite 因此**不读** ``-wal``；
+    ``shutil.copy2`` 也只复制主库文件。两者叠加 → 源库 WAL 未 checkpoint 时，迁移读到
+    一份**陈旧快照**，``verify`` 却全绿（R2 M-1：已提交行被静默丢掉）。所以任何复制/
+    读取之前，先把 WAL 状态摆到台面上。
+    """
+    wal = path.with_name(path.name + "-wal")
+    shm = path.with_name(path.name + "-shm")
+    return {
+        "wal_path": str(wal),
+        "wal_bytes": wal.stat().st_size if wal.is_file() else 0,
+        "shm_path": str(shm),
+        "shm_bytes": shm.stat().st_size if shm.is_file() else 0,
+    }
+
+
+def assert_wal_checkpointed(path: Path, *, purpose: str) -> dict[str, Any]:
+    """fail-closed：``-wal`` 非空（还有未 checkpoint 的帧）时拒绝复制/读取。
+
+    判定口径：只把 ``-wal`` **有字节**视为危险（里面有已提交但没回主库的事务）。
+    ``-shm`` 单独存在是良性的（WAL 模式库只要还有连接打开就有约 32 KiB 索引，
+    帧全部 checkpoint 后 ``-wal`` 为 0 字节），但它会写进报告供运维判断。
+
+    为什么不是「复制时连同 -wal 一起拷」：``-wal`` 与主库的一致性由 SQLite 在打开时
+    恢复，裸文件复制（哪怕带 ``-wal``/``-shm``）在并发写入下没有一致性保证；用
+    ``sqlite3.Connection.backup()`` 生成快照虽然可选，但会把「只读源库」这条硬约束
+    放宽成「源库目录必须可写 shm」。这里选 fail-closed，运维动作明确、结果可复现。
+    """
+    state = wal_files(path)
+    state["purpose"] = purpose
+    if state["wal_bytes"]:
+        raise MigrationError(
+            f"源库存在未 checkpoint 的 WAL（{state['wal_path']} = {state['wal_bytes']} 字节）："
+            "以 immutable 只读 / 文件复制方式得到的快照读不到这些**已提交**行，"
+            "迁移会在此前提下静默丢行（verify 仍全绿）。"
+            "请先停掉 console（或断开所有 SQLite 连接），再执行 "
+            f"sqlite3 {path} \"PRAGMA wal_checkpoint(TRUNCATE);\"，"
+            f"确认 {state['wal_path']} 为空（或不存在）后重跑（{purpose}）。"
+        )
+    return state
+
+
+def checkpoint_owned_copy(path: Path) -> dict[str, Any]:
+    """把**副本**（``--upgrade-source`` 自建、允许写）的 WAL 合并回主文件。
+
+    源库永远不经过这里：副本沿冻结链写入后可能留下 ``-wal``（源库若是 WAL 模式，
+    副本会继承同一 ``journal_mode``），而后续读取走 immutable 视图 —— 不 checkpoint
+    就会读到陈旧 head/缺行。写完即合并，并确认没有残留帧。
+    """
+    try:
+        connection = sqlite3.connect(str(path), timeout=30)
+        try:
+            connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+            connection.commit()
+        finally:
+            connection.close()
+    except sqlite3.Error as exc:
+        raise MigrationError(f"副本 WAL checkpoint 失败：{exc}") from exc
+    state = wal_files(path)
+    if state["wal_bytes"]:
+        raise MigrationError(
+            f"副本仍有未 checkpoint 的 WAL（{state['wal_path']} = {state['wal_bytes']} 字节）："
+            "拒绝以只读快照继续读副本"
+        )
+    return state
+
+
 def validate_target_url(url: str) -> Any:
     raw = (url or "").strip()
     if not raw:
@@ -385,6 +464,9 @@ class SqliteSource:
 
     1. 连接串是 ``file:<path>?mode=ro&immutable=1&uri=true``：不加锁、不写 WAL、
        不改 mtime（设计 §7.1 第 0 步）—— 生产库在迁移窗口里仍是**只读**的；
+       ``immutable=1`` 的前提是「文件不会变化」，因此构造时先过
+       :func:`assert_wal_checkpointed`：``-wal`` 里若有未 checkpoint 的帧，只读视图会
+       读到陈旧快照（R2 M-1 静默丢行），此时 fail-closed 而不是静默继续；
     2. 结构内省走 SQLAlchemy ``inspect()``，``integrity_check`` / ``foreign_key_check``
        由本工具自带的 :meth:`verify_sqlite_source`（``mode=ro`` 只读连接）执行
        —— W4-6 退役了 ``console.db.dialect.sqlite_backup``，本工具**不再**依赖任何
@@ -396,6 +478,7 @@ class SqliteSource:
     def __init__(self, url: str) -> None:
         self.url = url
         self.path = sqlite_path_from_url(url)
+        self.wal_state = assert_wal_checkpointed(self.path, purpose="只读打开源库")
         quoted = urllib.parse.quote(str(self.path))
         self._engine = sa_create_engine(
             f"sqlite:///file:{quoted}?mode=ro&immutable=1&uri=true", poolclass=NullPool
@@ -934,12 +1017,21 @@ def plan_tables(
 
 def preflight_json_stats(
     source: SqliteSource, plans: Sequence[TablePlan]
-) -> dict[str, dict[str, int]]:
-    """JSON 列的「空串 / NULL / 非法 JSON」计数（设计 §5.4：非法值默认 fail-closed）。"""
-    stats: dict[str, dict[str, int]] = {}
+) -> dict[str, dict[str, Any]]:
+    """JSON 列的「空串 / NULL / 非法 JSON / 形状不符」计数（设计 §5.4）。
+
+    形状按 v1.1 目标库的 ``jsonb_typeof`` CHECK 判定：数组列（:func:`array_json_columns`）
+    必须是 ``[...]``、其余 JSON 列必须是 ``{...}``；``NULL`` 合法（可空列的 DDL 带
+    ``IS NULL OR``）。v1.0 的 SQLite 列只是 ``TEXT + json_valid``，任意 JSON 形状都写得
+    进去 —— 这类存量行在 copy 阶段会被目标库 CHECK 拒绝并抛裸 ``CheckViolation``
+    （R2 m-2），所以 preflight 先把列级结论与修复指引给出。
+    """
+    array_columns = array_json_columns()
+    stats: dict[str, dict[str, Any]] = {}
     for plan in plans:
         for column in sorted(plan.json_columns):
-            empty = nulls = invalid = 0
+            expected_shape = "array" if (plan.name, column) in array_columns else "object"
+            empty = nulls = invalid = shape_violations = 0
             for (value,) in source.query(f'SELECT "{column}" FROM "{plan.name}"'):
                 if value is None:
                     nulls += 1
@@ -951,13 +1043,27 @@ def preflight_json_stats(
                         empty += 1
                         continue
                     try:
-                        json.loads(value)
+                        parsed = json.loads(value)
                     except json.JSONDecodeError:
                         invalid += 1
+                        continue
+                else:  # pragma: no cover - SQLite TEXT 列按 str 返回
+                    parsed = value
+                actual_shape = (
+                    "array"
+                    if isinstance(parsed, list)
+                    else "object"
+                    if isinstance(parsed, dict)
+                    else "scalar"
+                )
+                if actual_shape != expected_shape:
+                    shape_violations += 1
             stats[f"{plan.name}.{column}"] = {
                 "empty_string": empty,
                 "null": nulls,
                 "invalid_json": invalid,
+                "shape_violations": shape_violations,
+                "expected_shape": expected_shape,
             }
     return stats
 
@@ -980,12 +1086,44 @@ def blob_stats(source: SqliteSource, plans: Sequence[TablePlan]) -> dict[str, di
     return stats
 
 
+def _json_shape_fix_hint(table: str, column: str, expected: str) -> str:
+    """形状不符的列级修复指引（附 SQLite 侧可执行语句模板，需人工确认后使用）。"""
+    placeholder = "[]" if expected == "array" else "{}"
+    shape_sql = "json_type(col) = 'array'" if expected == "array" else "json_type(col) = 'object'"
+    return (
+        f"{table}.{column} 在 v1.1 是 jsonb 且目标库 DDL 带 CHECK "
+        f"(jsonb_typeof({column}) = '{expected}')：v1.0 存量行若形状不符，copy 阶段会被"
+        f"目标库 CHECK 拒绝（裸 CheckViolation）。请先在源库清洗成 {expected} 形状"
+        f"（NULL 合法），示例（先备份、人工确认行范围后执行）："
+        f"sqlite3 <源库> \"UPDATE {table} SET {column} = '{placeholder}' "
+        f"WHERE {column} IS NOT NULL AND {column} <> '' AND json_valid({column}) "
+        f"AND {shape_sql.replace('col', column)} = 0\"; 清洗后重跑迁移。"
+    )
+
+
+def json_shape_checks(json_stats: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """把：func:`preflight_json_stats` 的形状计数转成「列 → 修复指引」（无违例返回空）。"""
+    hits: dict[str, dict[str, Any]] = {}
+    for key, value in json_stats.items():
+        violations = int(value.get("shape_violations") or 0)
+        if not violations:
+            continue
+        table, column = key.split(".", 1)
+        hits[key] = {
+            "rows": violations,
+            "expected_shape": value.get("expected_shape"),
+            "hint": _json_shape_fix_hint(table, column, str(value.get("expected_shape"))),
+        }
+    return hits
+
+
 def check_source_preflight(
     source: SqliteSource,
     plans: Sequence[TablePlan],
-    json_stats: dict[str, dict[str, int]],
+    json_stats: dict[str, dict[str, Any]],
     *,
     allow_empty_json: bool,
+    enforce_json_shape: bool = True,
 ) -> list[dict[str, Any]]:
     checks: list[dict[str, Any]] = []
 
@@ -1021,6 +1159,23 @@ def check_source_preflight(
     missing_pk = [plan.name for plan in plans if not plan.pk]
     checks.append(
         {"check": "source_primary_keys", "passed": not missing_pk, "detail": missing_pk}
+    )
+    # R2 m-2：目标库 JSON 形状 CHECK 前置到 preflight —— 形状不符的存量行会在 copy 阶段
+    # 以裸 ``CheckViolation`` 中断，运维拿不到「该列必须是数组/对象」的结论。
+    # ``--rollback`` 只清空目标库、不搬任何 JSON，因此不参与该闸门（逃生通道必须可用）。
+    shape_hits = json_shape_checks(json_stats) if enforce_json_shape else {}
+    checks.append(
+        {
+            "check": "source_json_shape",
+            "passed": not shape_hits,
+            "detail": {
+                "enforced": enforce_json_shape,
+                "violating_columns": shape_hits,
+                "policy": "v1.1 目标库 DDL 的 jsonb_typeof CHECK 在 preflight 预检（fail-closed）",
+                "note": "形状不符的行需先清洗（见每列 hint）；NULL 与已按 --allow-empty-json 兜底的"
+                "空串不在此判定内",
+            },
+        }
     )
     return checks
 
@@ -1720,9 +1875,17 @@ def upgrade_source_copy(
     manifest: dict[str, Any],
     progress: dict[str, Any],
 ) -> dict[str, Any]:
-    """把源库复制成副本，并把副本沿冻结链升到 head（只写副本）。"""
+    """把源库复制成副本，并把副本沿冻结链升到 head（只写副本）。
+
+    WAL 纪律（R2 M-1）：复制前源库 ``-wal`` 必须为空（否则 ``shutil.copy2`` 只拿到主库
+    文件、immutable 读不到已提交帧 → 静默丢行）；副本写完立刻 checkpoint（副本继承源库
+    的 ``journal_mode``，WAL 模式下不合并会让后续 immutable 读到陈旧 head）。
+    """
     source_hash = sha256_file(source_path)
     stat_before = source_path.stat()
+    progress["source_wal"] = assert_wal_checkpointed(
+        source_path, purpose="--upgrade-source 复制副本"
+    )
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source_path, destination)
     copied_hash = sha256_file(destination)
@@ -1731,30 +1894,34 @@ def upgrade_source_copy(
 
     with SqliteSource(f"sqlite:///{destination}") as copy_source:
         source_head = copy_source.alembic_head()
-        revisions = frozen_revisions_after(source_head, manifest)
-        progress["source_head"] = source_head
-        progress["revisions_planned"] = [entry["revision"] for entry in revisions]
-        if not revisions:
-            _print(f"[SKIP] upgrade-source：副本已在 head（{source_head}），不重复升级")
-        with readwrite_sqlite_engine(destination) as engine:
-            for entry in revisions:
-                statements = _frozen_statements(entry)
-                expected = int(entry.get("statements") or 0)
-                if not statements or len(statements) != expected:
-                    raise MigrationError(
-                        f"冻结链 revision {entry['revision']} 语句数不符"
-                        f"（manifest={expected} 实际={len(statements)}）：冻结文件被改动，拒绝升级"
-                    )
-                with engine.begin() as connection:
-                    for statement in statements:
-                        connection.exec_driver_sql(statement)
-                    _stamp_alembic_head(connection, str(entry["revision"]))
-                progress["revisions_applied"].append(
-                    {"revision": entry["revision"], "statements": len(statements)}
+    revisions = frozen_revisions_after(source_head, manifest)
+    progress["source_head"] = source_head
+    progress["revisions_planned"] = [entry["revision"] for entry in revisions]
+    if not revisions:
+        _print(f"[SKIP] upgrade-source：副本已在 head（{source_head}），不重复升级")
+    with readwrite_sqlite_engine(destination) as engine:
+        for entry in revisions:
+            statements = _frozen_statements(entry)
+            expected = int(entry.get("statements") or 0)
+            if not statements or len(statements) != expected:
+                raise MigrationError(
+                    f"冻结链 revision {entry['revision']} 语句数不符"
+                    f"（manifest={expected} 实际={len(statements)}）：冻结文件被改动，拒绝升级"
                 )
-                _print(f"[PASS] upgrade-source:{entry['revision']} statements={len(statements)}")
-        upgraded_head = copy_source.alembic_head()
-        integrity = dict(copy_source.integrity_report())
+            with engine.begin() as connection:
+                for statement in statements:
+                    connection.exec_driver_sql(statement)
+                _stamp_alembic_head(connection, str(entry["revision"]))
+            progress["revisions_applied"].append(
+                {"revision": entry["revision"], "statements": len(statements)}
+            )
+            _print(f"[PASS] upgrade-source:{entry['revision']} statements={len(statements)}")
+    # 副本由本工具创建（允许写）：把 WAL 合并回主文件后再以 immutable 只读读取，
+    # 否则 WAL 模式下的副本会读到「还没 stamp 的 head / 缺行」。
+    progress["destination_wal"] = checkpoint_owned_copy(destination)
+    with SqliteSource(f"sqlite:///{destination}") as upgraded_source:
+        upgraded_head = upgraded_source.alembic_head()
+        integrity = dict(upgraded_source.integrity_report())
 
     stat_after = source_path.stat()
     source_hash_after = sha256_file(source_path)
@@ -1773,6 +1940,37 @@ def upgrade_source_copy(
     }
 
 
+def destination_schema_gaps(destination: Path, planned: PlannedSchema) -> list[dict[str, Any]]:
+    """副本的真实表/列 vs 计划 schema（``PlannedSchema`` = Alembic head 期望形状）。
+
+    只看 ``alembic_version``（R2 m-1 前的实现）会漏掉「stamp 到 head 但 schema 仍 v1.0」
+    的源库：副本 head=0014、表=25，``--upgrade-source`` 却报 PASS，到下一条 migrate 才红。
+    这里比对表集合与列名集合，任何差异都算失败（列顺序不参与判定，与 gap 判定同口径）。
+    """
+    expected_tables = set(planned.tables())
+    gaps: list[dict[str, Any]] = []
+    with SqliteSource(f"sqlite:///{destination}") as copy_source:
+        actual_tables = set(copy_source.table_names())
+        for table in sorted(expected_tables - actual_tables):
+            gaps.append(
+                {"table": table, "missing_table": True, "missing_columns": [], "extra_columns": []}
+            )
+        for table in sorted(actual_tables - expected_tables):
+            gaps.append(
+                {"table": table, "extra_table": True, "missing_columns": [], "extra_columns": []}
+            )
+        for table in sorted(expected_tables & actual_tables):
+            actual_columns = set(copy_source.columns_of(table))
+            expected_columns = {column.name for column in planned.columns_of(table)}
+            missing = sorted(expected_columns - actual_columns)
+            extra = sorted(actual_columns - expected_columns)
+            if missing or extra:
+                gaps.append(
+                    {"table": table, "missing_columns": missing, "extra_columns": extra}
+                )
+    return gaps
+
+
 def _run_upgrade_source(args: argparse.Namespace, report: dict[str, Any]) -> int:
     """``--upgrade-source``：源库 → 副本（冻结链 0001→0014）→ 供正式迁移使用。"""
     source_path = sqlite_path_from_url(args.source)
@@ -1787,6 +1985,7 @@ def _run_upgrade_source(args: argparse.Namespace, report: dict[str, Any]) -> int
             "请重新生成 scripts/sqlite_upgrade/（见其 README）"
         )
     source_report = verify_sqlite_source(source_path)
+    report["source_wal"] = assert_wal_checkpointed(source_path, purpose="--upgrade-source")
     _print(
         f"[info] upgrade-source：源库 {source_path} 表={len(source_report['tables'])} "
         f"integrity={source_report['integrity']}（只读；以下只写副本）"
@@ -1830,9 +2029,23 @@ def _run_upgrade_source(args: argparse.Namespace, report: dict[str, Any]) -> int
         raise MigrationError(
             f"副本升级后 head={result['destination_head']!r} 与冻结链 head={frozen_head!r} 不一致"
         )
+    # R2 m-1：head 对了不代表 schema 对了（形如「只把 alembic_version stamp 到 head」
+    # 的源库会 0 revision 跳过并把 v1.0 schema 当 PASS）。这里比对真实表/列。
+    schema_gaps = destination_schema_gaps(destination, PlannedSchema())
+    report["upgrade_source"]["schema_gaps"] = schema_gaps
+    report["upgrade_source"]["schema_verified_against"] = "PlannedSchema"
+    if schema_gaps:
+        raise MigrationError(
+            f"--upgrade-source 副本 head={result['destination_head']}，但表/列与代码 "
+            f"PlannedSchema 不一致（{len(schema_gaps)} 处，例如 {schema_gaps[:3]}）："
+            "源库的 alembic_version 与实际 schema 不符（典型：stamp 到 head 但 schema 仍是 "
+            "v1.0）。请换用真正的 v1.0 / v1.0.0-GA 源库重做 --upgrade-source，或先修复源库 "
+            "schema（缺的表/列按对应 revision 的 DDL 补齐）后再升级"
+        )
     _print(
         f"[PASS] upgrade-source：{len(progress['revisions_applied'])} 个 revision 应用到副本 "
-        f"{destination}（head={result['destination_head']}，表={result['tables']}）；原库 sha256 未变={result['source_unchanged']}"
+        f"{destination}（head={result['destination_head']}，表={result['tables']}，"
+        f"schema 与 PlannedSchema 一致）；原库 sha256 未变={result['source_unchanged']}"
     )
     _print(f"[info] 下一步：{report['upgrade_source']['next']}")
     return 0
@@ -1912,6 +2125,13 @@ def _run(args: argparse.Namespace, report: dict[str, Any]) -> int:
     json_columns = model_json_columns()
     report["code_head"] = code_head
 
+    if not args.rollback:
+        # R2 M-1：任何只读快照 / 文件复制之前先确认源库 WAL 已 checkpoint。
+        # `--rollback` 只清空目标库、不读源库数据行，保留为逃生通道（不在此挡）。
+        report["source_wal"] = assert_wal_checkpointed(
+            sqlite_path_from_url(args.source), purpose=f"{report.get('mode')} 源库体检"
+        )
+
     with SqliteSource(args.source) as source:
         # ---- 0) preflight（源库侧永远先做：只读） ----
         plans, _ = plan_tables(source, None, json_columns=json_columns)
@@ -1919,11 +2139,13 @@ def _run(args: argparse.Namespace, report: dict[str, Any]) -> int:
         blob_stat = blob_stats(source, plans)
         # `--rollback` 只清空目标库，不搬任何 JSON：不做「空串 JSON strict」闸门
         # （否则一个与回退无关的历史脏值会挡住回退 —— 回退必须是可用的逃生通道）。
+        # JSON **形状**闸门同理：回滚不拷数据，形状脏不影响清空。
         checks = check_source_preflight(
             source,
             plans,
             json_stats,
             allow_empty_json=args.allow_empty_json or args.rollback,
+            enforce_json_shape=not args.rollback,
         )
         source_head = source.alembic_head()
         if source_head == code_head or args.rollback:
@@ -1949,6 +2171,7 @@ def _run(args: argparse.Namespace, report: dict[str, Any]) -> int:
             "size_bytes": source.path.stat().st_size,
             "integrity": source.integrity_report().get("integrity"),
             "alembic_head": source_head,
+            "wal": getattr(source, "wal_state", None),
             "tables": len(plans),
             "rows": sum(plan.source_rows for plan in plans),
             "per_table_rows": {plan.name: plan.source_rows for plan in plans},

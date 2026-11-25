@@ -13,7 +13,7 @@
 `scripts/migrate_sqlite_to_pg.py` 新增离线模式 `--upgrade-source` / `--upgrade-destination`：
 
 - 用**冻结的 v1.0→0014 SQLite 迁移链**（`scripts/sqlite_upgrade/ddl/*.sql` + `manifest.json`，
-  逐条抓自退役前提交 `ab559ab` 的 14 个 revision，共 113 条语句）升级**源库副本**：
+  逐条抓自退役前提交 `ab559ab` 的 14 个 revision，共 107 条语句）升级**源库副本**：
   默认输出 `<源库>.upgraded.db`，目标已存在 / 与源同文件一律 exit 2（绝不覆盖）；
 - 原库全程只读：复制后校验副本 sha256 与原库一致；升级结束再校验原库 sha256 + mtime 未变，
   任一变化即 exit 1（"只允许写副本"是硬约束，不是约定）；
