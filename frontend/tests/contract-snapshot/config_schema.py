@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from jsonschema import Draft202012Validator
+
 CONFIG_SCHEMA_VERSION = "1.0"
 
 EXECUTION_MODES = ("direct", "fast_tool", "complex")
@@ -17,6 +19,9 @@ PROFILE_INLINE_KINDS = ("SOUL", "AGENTS", "SKILL")
 
 #: 单个 profile 内联文档条数上限（SOUL/AGENTS/各 Skill 全算上，防御异常数据）。
 MAX_PROFILE_DOCUMENTS = 128
+
+#: 单个 profile 内联的**技能组成文件**（脚本等）条数上限（t_a7e0a397）。
+MAX_PROFILE_SKILL_FILES = 64
 
 #: ``body.profile``：Profile 绑定 runtime 并真实生效于对话的**内联载体**（人类指令
 #: t_e8b3677c 第 1 点）。
@@ -74,6 +79,24 @@ _PROFILE_SCHEMA: dict[str, Any] = {
                 },
             },
         },
+        # t_a7e0a397：技能组成文件（脚本等）——只参与**落盘**，不进 system_prompt。
+        # 发布期从已发布 SKILL 制品（skills/<name>/... 非 SKILL.md）内联；Runtime 配置
+        # 收敛时按 path+sha256 物化到 <workspace>/skills/<name>/ 并清理旧版本文件。
+        "skill_files": {
+            "type": "array",
+            "maxItems": MAX_PROFILE_SKILL_FILES,
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["path", "version", "sha256", "body"],
+                "properties": {
+                    "path": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "version": {"type": "integer", "minimum": 1},
+                    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                    "body": {"type": "string", "maxLength": 262144},
+                },
+            },
+        },
     },
 }
 
@@ -88,7 +111,12 @@ RUNTIME_CONFIG_SCHEMA: dict[str, Any] = {
     "title": "FlashAgent Runtime Config",
     "type": "object",
     "additionalProperties": False,
-    "required": ["schema_version", "runner"],
+    # RT-001 / MAJOR-1：``provider`` 是**必填**的关键段。缺 provider 的配置在启动期会被
+    # 拒绝（``runtime.startup_validation``），若这里不声明必填，同一条「缺关键字段」的
+    # 配置就能经 CONFIG_FETCH 热更新通道下发并静默回落 env/内置默认 —— 保护会被正常业务
+    # 通道绕过。``partial=True``（模板/版本草稿）会递归去掉 required，因此三级继承的
+    # 分层覆盖语义不受影响。
+    "required": ["schema_version", "runner", "provider"],
     "properties": {
         "schema_version": {"type": "string", "const": CONFIG_SCHEMA_VERSION},
         "runner": {
@@ -192,6 +220,10 @@ RUNTIME_CONFIG_SCHEMA: dict[str, Any] = {
                     "items": {"type": "string", "minLength": 1, "maxLength": 128},
                 },
                 "max_tools_per_request": {"type": "integer", "minimum": 0, "maximum": 32},
+                # t_a7e0a397：内置本地执行工具开关（默认启用；管理员可禁）。
+                # 启用时 local_exec 进入工具目录，且**每次调用都必须人工审批**
+                # （risk_level=privileged，不因通道关闭审批而直通）。
+                "local_exec": {"type": "boolean"},
             },
         },
         # DEF-008：已登记 Channel 必须进入生效配置，否则 Runtime 无从实例化长连接。
@@ -220,6 +252,89 @@ RUNTIME_CONFIG_SCHEMA: dict[str, Any] = {
         },
     },
 }
+
+
+def _is_int(value: Any) -> bool:
+    # bool 是 int 的子类，``True`` 不能当成合法预算。
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def critical_config_errors(body: Any) -> list[str]:
+    """关键字段清单（RT-001 的单一实现，Console 与 Runtime 共用同一口径）。
+
+    Runtime 启动期（``runtime.startup_validation``）与 Console 的下发/校验路径都必须用
+    这一份清单，否则「启动期拒绝、热更新却放行」的绕过会再次出现（MAJOR-1）。
+
+    | 字段 | 规则 |
+    |---|---|
+    | ``schema_version`` | 存在且是字符串（契约版本由 Schema 的 const 校验） |
+    | ``runner`` | 对象，``mode`` ∈ EXECUTION_MODES，``max_model_calls`` 1..64、``max_tool_rounds`` 0..16 整数 |
+    | ``provider`` | 对象，``base_url`` / ``model`` 非空字符串（缺失不得静默回落 env） |
+    """
+    errors: list[str] = []
+    if not isinstance(body, dict):
+        return ["<root>: 配置体不是对象"]
+
+    if "schema_version" not in body:
+        errors.append("schema_version: 缺失（配置必须声明契约版本）")
+    elif not isinstance(body.get("schema_version"), str):
+        errors.append("schema_version: 必须是字符串")
+
+    runner = body.get("runner")
+    if not isinstance(runner, dict):
+        errors.append("runner: 缺失或不是对象（执行预算无从而知）")
+        runner = {}
+    mode = runner.get("mode")
+    if mode is None:
+        errors.append("runner.mode: 缺失")
+    elif mode not in EXECUTION_MODES:
+        errors.append(f"runner.mode: {mode!r} 不在 {list(EXECUTION_MODES)}")
+    for key, low, high in (
+        ("max_model_calls", 1, 64),
+        ("max_tool_rounds", 0, 16),
+    ):
+        value = runner.get(key)
+        if value is None:
+            errors.append(f"runner.{key}: 缺失")
+        elif not _is_int(value):
+            errors.append(f"runner.{key}: {value!r} 不是整数（拒绝执行而不是 500）")
+        elif not low <= value <= high:
+            errors.append(f"runner.{key}: {value} 超出 {low}..{high}")
+
+    provider = body.get("provider")
+    if not isinstance(provider, dict):
+        errors.append("provider: 缺失或不是对象（不再静默回落环境变量）")
+        provider = {}
+    base_url = provider.get("base_url")
+    if not isinstance(base_url, str) or not base_url.strip():
+        errors.append("provider.base_url: 缺失或为空")
+    model = provider.get("model")
+    if not isinstance(model, str) or not model.strip():
+        errors.append("provider.model: 缺失或为空")
+    return errors
+
+
+def schema_errors(body: Any) -> list[str]:
+    """契约 Schema 的其余错误（关键字段之外的类型/枚举/上限）。"""
+    if not isinstance(body, dict):
+        return ["<root>: 配置体不是对象"]
+    return [
+        f"{'/'.join(str(part) for part in error.absolute_path) or '<root>'}: {error.message}"
+        for error in Draft202012Validator(RUNTIME_CONFIG_SCHEMA).iter_errors(body)
+    ]
+
+
+def config_errors(body: Any) -> list[str]:
+    """关键字段 + 契约 Schema 的合并错误清单（去重、保序）。
+
+    这是「一份配置能不能被真实应用」的**唯一判定入口**：启动期拒绝、Console 下发前
+    复核、Runtime 热应用复核都调用它。
+    """
+    merged: list[str] = []
+    for item in [*critical_config_errors(body), *schema_errors(body)]:
+        if item not in merged:
+            merged.append(item)
+    return merged
 
 
 def default_runtime_config() -> dict[str, Any]:

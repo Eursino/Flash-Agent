@@ -973,3 +973,36 @@ export interface WsEvent {
   payload: Record<string, unknown>
   sent_at: string
 }
+
+// ===========================================================================
+// Skill 资源（v1.1 W2-5，设计 02_skill_model.md；契约 108 paths/144 ops @247b6eff）
+// 权限口径：读 profiles:read / 写 profiles:write（v1.1 不新增权限码）。
+// ===========================================================================
+
+export type SkillStatus = 'active' | 'deprecated' | 'archived'
+export type SkillVersionStatus = 'draft' | 'published' | 'revoked'
+export type SkillRiskLevel = 'read_only' | 'business_write' | 'privileged'
+export type SkillVersionMode = 'latest' | 'pinned'
+
+export type Skill = S['SkillOut']
+export type SkillCreate = S['SkillCreate']
+export type SkillPatch = S['SkillPatch']
+export type SkillReference = S['SkillReferenceOut']
+export type SkillVersion = S['SkillVersionOut']
+export type SkillVersionCreate = S['SkillVersionCreate']
+export type SkillFile = S['SkillFileOut']
+export type SkillFileWrite = S['SkillFileWrite']
+export type SkillUsage = S['SkillUsageOut']
+export type SkillUsageProfile = S['SkillUsageProfileOut']
+export type SkillUsageConfigVersion = S['SkillUsageConfigVersionOut']
+export type SkillUsageRuntime = S['SkillUsageRuntimeOut']
+export type SkillDependencies = S['SkillDependenciesOut']
+export type SkillDependency = S['SkillDependencyOut']
+export type SkillDependencyIn = S['SkillDependencyIn']
+export type SkillDependenciesPut = S['SkillDependenciesPut']
+export type SkillResolutionError = S['SkillResolutionErrorOut']
+export type ProfileSkillMountIn = S['ProfileSkillMountIn']
+export type ProfileSkillMount = S['ProfileSkillMountOut']
+export type ProfileSkills = S['ProfileSkillsOut']
+export type ProfileSkillsPut = S['ProfileSkillsPut']
+export type ProfileSkillsWriteResult = S['ProfileSkillsWriteOut']

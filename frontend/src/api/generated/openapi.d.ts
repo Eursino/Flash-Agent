@@ -141,6 +141,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/canary/{canary_id}/abort": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 取消进行中的灰度（收口为 stopped，不再永驻 expanding）
+         * @description 人工取消：``stopped`` + ``stop_reason=ABORTED``，写 ``config.canary.abort`` 审计。
+         *
+         *     已下发的命令撤回不了，但未下发的成员保持原配置，且状态机有明确终态；
+         *     非活跃状态 → 409（不让运维误以为取消成功）。
+         */
+        post: operations["abort_canary_api_v1_canary__canary_id__abort_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/canary/{canary_id}/advance": {
         parameters: {
             query?: never;
@@ -150,7 +173,17 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 推进灰度（试点验证后扩大到分组；失败停止） */
+        /**
+         * 推进灰度（试点验证后逐批扩大；失败停止）
+         * @description 一次调用 = 一次人工确认。
+         *
+         *     - 试点阶段：校验试点已应用且健康观察通过，不通过即停止（后续一台都不下发）；
+         *     - 扩大阶段：先复核已下发成员健康（异常即停）→ 结算上一批（未应用完不放下一批，
+         *       超观察窗口判 ``MEMBER_APPLY_TIMEOUT``）→ 再向下一批（``batch_size`` 台）下发；
+         *     - 全量应用后转 ``succeeded``。每批都会写入 ``config.canary.batch`` 审计行。
+         *
+         *     同一个 ``Idempotency-Key`` 重放不会重复扩批（客户端重试不会整批跳过观察窗口）。
+         */
         post: operations["advance_canary_api_v1_canary__canary_id__advance_post"];
         delete?: never;
         options?: never;
@@ -524,7 +557,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 发布配置版本（runtime_admin） */
+        /**
+         * 发布配置版本（runtime_admin）
+         * @description 发布已验证版本；body 可选，仅承载 privileged 技能确认（W2-2）。
+         *
+         *     请求体缺省 = 未确认（向后兼容既有调用方）：挂载了 privileged 技能时返回
+         *     ``409 SKILL_PRIVILEGED_ACK_REQUIRED``，需显式
+         *     ``{"acknowledge_privileged_skills": true}`` 重新发布。
+         */
         post: operations["publish_version_api_v1_config_versions__version_id__publish_post"];
         delete?: never;
         options?: never;
@@ -913,7 +953,7 @@ export interface paths {
         /** Profile 文件列表（默认只返回各 path 最新版本） */
         get: operations["list_artifacts_api_v1_profiles__profile_id__artifacts_get"];
         put?: never;
-        /** 创建新版本文件（SOUL/AGENTS/SKILL） */
+        /** 创建新版本文件（SOUL/AGENTS/USER/MEMORY/OTHER；SKILL 已下线，返回 400 SKILL_ARTIFACT_DEPRECATED） */
         post: operations["create_artifact_api_v1_profiles__profile_id__artifacts_post"];
         delete?: never;
         options?: never;
@@ -938,6 +978,24 @@ export interface paths {
          *     ``profile_id``，否则 404（不泄漏存在性）。重复发布幂等：刷新 ``published_at``。
          */
         post: operations["publish_artifact_api_v1_profiles__profile_id__artifacts__artifact_id__publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/profiles/{profile_id}/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Profile 已挂载技能（按 sort_order，含生效版本号） */
+        get: operations["list_profile_skills_api_v1_profiles__profile_id__skills_get"];
+        /** 批量挂载 / 卸载 / 排序 / 版本模式切换（整体替换） */
+        put: operations["replace_profile_skills_api_v1_profiles__profile_id__skills_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1103,6 +1161,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runtime-filter-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Runtime 列表筛选选项（状态/模型/版本/标签/分组/节点）
+         * @description 筛选下拉的数据源：只统计当前主体可见的 Runtime，避免下拉里出现越权对象。
+         */
+        get: operations["runtime_filter_options_api_v1_runtime_filter_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runtime-groups": {
         parameters: {
             query?: never;
@@ -1148,7 +1226,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 创建灰度发布（1 台试点） */
+        /**
+         * 创建灰度发布（1 台试点）
+         * @description 创建灰度：**只把目标版本下发给试点一台**，其余成员退回当前已应用版本。
+         *
+         *     幂等：同一 ``Idempotency-Key`` 重放返回原灰度（200 + 同一条记录），不会建出第二条；
+         *     同组已有进行中的灰度 → 409 ``CANARY_ALREADY_ACTIVE``（互斥，避免两条灰度互踩 desired）。
+         */
         post: operations["create_canary_api_v1_runtime_groups__group_id__canary_post"];
         delete?: never;
         options?: never;
@@ -1191,6 +1275,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runtime-tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 标签词表（含使用计数）
+         * @description 按标签聚合：供 UI 下拉与「同标签机器数」展示；只统计可见 Runtime。
+         */
+        get: operations["list_runtime_tags_api_v1_runtime_tags_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runtimes": {
         parameters: {
             query?: never;
@@ -1198,11 +1302,41 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Runtime 列表 */
+        /**
+         * Runtime 列表（筛选/排序/检索）
+         * @description CM-003：服务端筛选/排序/关键词检索 + 分页。
+         *
+         *     设计要点：
+         *
+         *     - 各维度之间 **AND**，同维度多值之间 **OR**；标签是唯一例外（多个 tag 必须全部具备，
+         *       语义 = 「同时带 prod 和 canary 的机器」）。
+         *     - ``total`` 是**筛选后**的总数（不是当前页条数）：前端据此翻页；跨页检索因此可用
+         *       （关键词命中第 3 页的机器时，第 1 页就能搜到）。
+         *     - 排序字段走白名单映射，非法值 400 而不是拼进 SQL；翻页有 ``id`` 兜底排序，重复
+         *       ``created_at`` 时顺序稳定、不会漏条/重复。
+         *     - 所有筛选在 SQL 层完成（不是取全表在 Python 里过滤），50 台与 5 万台是同一条查询路径。
+         */
         get: operations["list_runtimes_api_v1_runtimes_get"];
         put?: never;
         /** 预登记 Runtime */
         post: operations["create_runtime_api_v1_runtimes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runtimes/self/provider-secrets:resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Runtime 自取 Provider SecretRef 明文（设备凭据；仅限生效配置引用过的引用名） */
+        post: operations["resolve_provider_secrets_api_v1_runtimes_self_provider_secrets_resolve_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1421,6 +1555,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runtimes/{runtime_id}/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Runtime 标签 */
+        get: operations["get_runtime_tags_api_v1_runtimes__runtime_id__tags_get"];
+        /**
+         * 覆盖 Runtime 标签（幂等）
+         * @description 把标签整体替换为请求集合：已存在的保留、缺的删除、新的添加。
+         *
+         *     PUT 而非 PATCH：标签是集合语义，整体替换让重试幂等（同一请求重放结果一致），
+         *     也避免「增量添加」在并发下出现重复/竞态。
+         */
+        put: operations["replace_runtime_tags_api_v1_runtimes__runtime_id__tags_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runtimes/{runtime_id}/tags/{tag}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除单个标签 */
+        delete: operations["delete_runtime_tag_api_v1_runtimes__runtime_id__tags__tag__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runtimes/{runtime_id}/tests": {
         parameters: {
             query?: never;
@@ -1622,6 +1797,129 @@ export interface paths {
         put?: never;
         /** 主密钥轮换后重新加密全部密文（SEC-007：需二次确认凭据） */
         post: operations["rekey_secrets_api_v1_secrets_rekey_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 技能列表 */
+        get: operations["list_skills_api_v1_skills_get"];
+        put?: never;
+        /** 创建技能 */
+        post: operations["create_skill_api_v1_skills_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{skill_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 技能详情 */
+        get: operations["get_skill_api_v1_skills__skill_id__get"];
+        put?: never;
+        post?: never;
+        /** 删除技能（引用守卫） */
+        delete: operations["delete_skill_api_v1_skills__skill_id__delete"];
+        options?: never;
+        head?: never;
+        /** 更新技能元数据 */
+        patch: operations["patch_skill_api_v1_skills__skill_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/skills/{skill_id}/dependencies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 技能依赖声明（默认当前版本） */
+        get: operations["get_skill_dependencies_api_v1_skills__skill_id__dependencies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{skill_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 技能使用面（挂载 Profile / 引用配置版本 / 下发 Runtime） */
+        get: operations["get_skill_usage_api_v1_skills__skill_id__usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{skill_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 技能版本历史 */
+        get: operations["list_versions_api_v1_skills__skill_id__versions_get"];
+        put?: never;
+        /** 新建草稿版本 */
+        post: operations["create_version_api_v1_skills__skill_id__versions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{skill_id}/versions/{version}/dependencies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 替换草稿版本的依赖声明 */
+        put: operations["put_skill_dependencies_api_v1_skills__skill_id__versions__version__dependencies_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{skill_id}/versions/{version}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 发布版本（draft → published） */
+        post: operations["publish_version_api_v1_skills__skill_id__versions__version__publish_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1878,6 +2176,11 @@ export interface components {
         };
         /** CanaryCreate */
         CanaryCreate: {
+            /**
+             * Batch Size
+             * @default 1
+             */
+            batch_size: number;
             /** Config Version Id */
             config_version_id: string;
             /** Pilot Runtime Id */
@@ -1890,12 +2193,25 @@ export interface components {
              * @default 0
              */
             applied_count: number;
+            /**
+             * Batch Size
+             * @default 1
+             */
+            batch_size: number;
+            /** Batches */
+            batches?: {
+                [key: string]: unknown;
+            }[];
             /** Config Version Id */
             config_version_id: string;
             /** Created At */
             created_at: string;
             /** Created By */
             created_by?: string | null;
+            /** Failure */
+            failure?: {
+                [key: string]: unknown;
+            } | null;
             /** Group Id */
             group_id: string;
             /** Id */
@@ -1909,8 +2225,16 @@ export interface components {
             members?: string[];
             /** Phase */
             phase: string;
+            /** Pilot Health */
+            pilot_health?: {
+                [key: string]: unknown;
+            } | null;
             /** Pilot Runtime Id */
             pilot_runtime_id?: string | null;
+            /** Progress */
+            progress?: {
+                [key: string]: unknown;
+            };
             /** Results */
             results?: {
                 [key: string]: unknown;
@@ -2517,6 +2841,22 @@ export interface components {
             /** Change Summary */
             change_summary?: string | null;
         };
+        /**
+         * ConfigVersionPublish
+         * @description 发布确认项（v1.1 W2-2，02 §5.3 第 4 点）。
+         *
+         *     挂载技能含 ``privileged``（风险级别 privileged 或版本含脚本）时，发布必须显式
+         *     ``acknowledge_privileged_skills=true``，否则 ``409 SKILL_PRIVILEGED_ACK_REQUIRED``。
+         *     确认结果只记 Console 列（发布人 / 时间 / 技能集摘要），不进线协议（ADR-002）。
+         *     其余字段一律拒绝（``extra=forbid``），避免「多传一个 true 就绕过确认」的隐式歧义。
+         */
+        ConfigVersionPublish: {
+            /**
+             * Acknowledge Privileged Skills
+             * @default false
+             */
+            acknowledge_privileged_skills: boolean;
+        };
         /** ConfirmationConfirm */
         ConfirmationConfirm: {
             /** Token */
@@ -2787,6 +3127,18 @@ export interface components {
             /** Request Id */
             request_id: string;
         };
+        /** DataEnvelope[ProfileSkillsOut] */
+        DataEnvelope_ProfileSkillsOut_: {
+            data: components["schemas"]["ProfileSkillsOut"];
+            /** Request Id */
+            request_id: string;
+        };
+        /** DataEnvelope[ProfileSkillsWriteOut] */
+        DataEnvelope_ProfileSkillsWriteOut_: {
+            data: components["schemas"]["ProfileSkillsWriteOut"];
+            /** Request Id */
+            request_id: string;
+        };
         /** DataEnvelope[ProviderModelsOut] */
         DataEnvelope_ProviderModelsOut_: {
             data: components["schemas"]["ProviderModelsOut"];
@@ -2829,6 +3181,12 @@ export interface components {
             /** Request Id */
             request_id: string;
         };
+        /** DataEnvelope[RuntimeFilterOptionsOut] */
+        DataEnvelope_RuntimeFilterOptionsOut_: {
+            data: components["schemas"]["RuntimeFilterOptionsOut"];
+            /** Request Id */
+            request_id: string;
+        };
         /** DataEnvelope[RuntimeGroupOut] */
         DataEnvelope_RuntimeGroupOut_: {
             data: components["schemas"]["RuntimeGroupOut"];
@@ -2853,6 +3211,12 @@ export interface components {
             /** Request Id */
             request_id: string;
         };
+        /** DataEnvelope[RuntimeTagsOut] */
+        DataEnvelope_RuntimeTagsOut_: {
+            data: components["schemas"]["RuntimeTagsOut"];
+            /** Request Id */
+            request_id: string;
+        };
         /** DataEnvelope[SecretBindingOut] */
         DataEnvelope_SecretBindingOut_: {
             data: components["schemas"]["SecretBindingOut"];
@@ -2868,6 +3232,30 @@ export interface components {
         /** DataEnvelope[SecretReferrersOut] */
         DataEnvelope_SecretReferrersOut_: {
             data: components["schemas"]["SecretReferrersOut"];
+            /** Request Id */
+            request_id: string;
+        };
+        /** DataEnvelope[SkillDependenciesOut] */
+        DataEnvelope_SkillDependenciesOut_: {
+            data: components["schemas"]["SkillDependenciesOut"];
+            /** Request Id */
+            request_id: string;
+        };
+        /** DataEnvelope[SkillOut] */
+        DataEnvelope_SkillOut_: {
+            data: components["schemas"]["SkillOut"];
+            /** Request Id */
+            request_id: string;
+        };
+        /** DataEnvelope[SkillUsageOut] */
+        DataEnvelope_SkillUsageOut_: {
+            data: components["schemas"]["SkillUsageOut"];
+            /** Request Id */
+            request_id: string;
+        };
+        /** DataEnvelope[SkillVersionOut] */
+        DataEnvelope_SkillVersionOut_: {
+            data: components["schemas"]["SkillVersionOut"];
             /** Request Id */
             request_id: string;
         };
@@ -3552,6 +3940,19 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** PageEnvelope[RuntimeTagSummaryOut] */
+        PageEnvelope_RuntimeTagSummaryOut_: {
+            /** Items */
+            items: components["schemas"]["RuntimeTagSummaryOut"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Request Id */
+            request_id: string;
+            /** Total */
+            total: number;
+        };
         /** PageEnvelope[SecretBindingOut] */
         PageEnvelope_SecretBindingOut_: {
             /** Items */
@@ -3569,6 +3970,32 @@ export interface components {
         PageEnvelope_SecretOut_: {
             /** Items */
             items: components["schemas"]["SecretOut"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Request Id */
+            request_id: string;
+            /** Total */
+            total: number;
+        };
+        /** PageEnvelope[SkillOut] */
+        PageEnvelope_SkillOut_: {
+            /** Items */
+            items: components["schemas"]["SkillOut"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Request Id */
+            request_id: string;
+            /** Total */
+            total: number;
+        };
+        /** PageEnvelope[SkillVersionOut] */
+        PageEnvelope_SkillVersionOut_: {
+            /** Items */
+            items: components["schemas"]["SkillVersionOut"][];
             /** Page */
             page: number;
             /** Page Size */
@@ -3639,6 +4066,134 @@ export interface components {
             description?: string | null;
             /** Name */
             name?: string | null;
+        };
+        /** ProfileSkillMountIn */
+        ProfileSkillMountIn: {
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Pinned Version */
+            pinned_version?: number | null;
+            /** Skill Id */
+            skill_id: string;
+            /** Sort Order */
+            sort_order?: number | null;
+            /**
+             * Version Mode
+             * @default latest
+             * @enum {string}
+             */
+            version_mode: "latest" | "pinned";
+        };
+        /**
+         * ProfileSkillMountOut
+         * @description 一个 Profile × Skill 挂载（``version_mode`` 是 SKILL-003 口径，映射绑定策略）。
+         */
+        ProfileSkillMountOut: {
+            /** Binding Id */
+            binding_id: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Display Name
+             * @default
+             */
+            display_name: string;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Name */
+            name: string;
+            /** Pinned Version */
+            pinned_version?: number | null;
+            /** Pinned Version Id */
+            pinned_version_id?: string | null;
+            resolution_error?: components["schemas"]["SkillResolutionErrorOut"] | null;
+            /**
+             * Resolvable
+             * @default true
+             */
+            resolvable: boolean;
+            /** Resolved Version */
+            resolved_version?: number | null;
+            /** Resolved Version Id */
+            resolved_version_id?: string | null;
+            /**
+             * Risk Level
+             * @default read_only
+             * @enum {string}
+             */
+            risk_level: "read_only" | "business_write" | "privileged";
+            /** Skill Id */
+            skill_id: string;
+            /**
+             * Skill Status
+             * @default active
+             * @enum {string}
+             */
+            skill_status: "active" | "deprecated" | "archived";
+            /** Slug */
+            slug: string;
+            /**
+             * Sort Order
+             * @default 100
+             */
+            sort_order: number;
+            /**
+             * Version Mode
+             * @default latest
+             * @enum {string}
+             */
+            version_mode: "latest" | "pinned";
+        };
+        /** ProfileSkillsOut */
+        ProfileSkillsOut: {
+            /** Profile Id */
+            profile_id: string;
+            /** Profile Slug */
+            profile_slug: string;
+            /**
+             * Resolvable
+             * @default true
+             */
+            resolvable: boolean;
+            /** Skills */
+            skills?: components["schemas"]["ProfileSkillMountOut"][];
+        };
+        /**
+         * ProfileSkillsPut
+         * @description 批量挂载：整体替换该 Profile 的挂载集（挂载 / 卸载 / 排序 / 版本模式一次提交）。
+         */
+        ProfileSkillsPut: {
+            /** Skills */
+            skills?: components["schemas"]["ProfileSkillMountIn"][];
+        };
+        /** ProfileSkillsWriteOut */
+        ProfileSkillsWriteOut: {
+            /** Added */
+            added?: string[];
+            /** Profile Id */
+            profile_id: string;
+            /** Profile Slug */
+            profile_slug: string;
+            /** Removed */
+            removed?: string[];
+            /**
+             * Resolvable
+             * @default true
+             */
+            resolvable: boolean;
+            /** Skills */
+            skills?: components["schemas"]["ProfileSkillMountOut"][];
+            /** Updated */
+            updated?: string[];
         };
         /**
          * ProviderDiscoverModelsRequest
@@ -3826,6 +4381,11 @@ export interface components {
             provider_kind?: ("openai_compatible" | "custom_adapter") | null;
             /** Secret Ref Id */
             secret_ref_id?: string | null;
+        };
+        /** ProviderSecretResolveIn */
+        ProviderSecretResolveIn: {
+            /** Refs */
+            refs?: string[];
         };
         /** PublishOut */
         PublishOut: {
@@ -4023,6 +4583,38 @@ export interface components {
             /** Node Id */
             node_id?: string | null;
         };
+        /** RuntimeFilterGroupOption */
+        RuntimeFilterGroupOption: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** RuntimeFilterNodeOption */
+        RuntimeFilterNodeOption: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * RuntimeFilterOptionsOut
+         * @description 列表筛选下拉数据源（CM-003）：只统计当前主体可见的 Runtime。
+         */
+        RuntimeFilterOptionsOut: {
+            /** Groups */
+            groups?: components["schemas"]["RuntimeFilterGroupOption"][];
+            /** Models */
+            models?: string[];
+            /** Nodes */
+            nodes?: components["schemas"]["RuntimeFilterNodeOption"][];
+            /** Statuses */
+            statuses?: string[];
+            /** Tags */
+            tags?: components["schemas"]["RuntimeTagSummaryOut"][];
+            /** Versions */
+            versions?: string[];
+        };
         /** RuntimeGroupCreate */
         RuntimeGroupCreate: {
             /**
@@ -4110,6 +4702,8 @@ export interface components {
             last_good_version_id?: string | null;
             /** Last Seen At */
             last_seen_at?: string | null;
+            /** Model */
+            model?: string | null;
             /** Name */
             name: string;
             /** Node Id */
@@ -4120,6 +4714,8 @@ export interface components {
             runtime_version: string;
             /** Status */
             status: string;
+            /** Tags */
+            tags?: string[];
             /** Updated At */
             updated_at: string;
         };
@@ -4151,6 +4747,28 @@ export interface components {
             runtime_version: string;
             /** Status */
             status: string;
+        };
+        /** RuntimeTagSummaryOut */
+        RuntimeTagSummaryOut: {
+            /** Runtime Count */
+            runtime_count: number;
+            /** Tag */
+            tag: string;
+        };
+        /** RuntimeTagsOut */
+        RuntimeTagsOut: {
+            /** Runtime Id */
+            runtime_id: string;
+            /** Tags */
+            tags: string[];
+        };
+        /**
+         * RuntimeTagsUpdate
+         * @description 整体覆盖的标签集合（CM-006）。空数组 = 清空。
+         */
+        RuntimeTagsUpdate: {
+            /** Tags */
+            tags?: string[];
         };
         /** SecretBindingCreate */
         SecretBindingCreate: {
@@ -4243,6 +4861,391 @@ export interface components {
         SecretRotate: {
             /** Value */
             value: string;
+        };
+        /** SkillCreate */
+        SkillCreate: {
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Display Name
+             * @default
+             */
+            display_name: string;
+            /** Labels */
+            labels?: string[];
+            /** Name */
+            name: string;
+            /**
+             * Risk Level
+             * @default read_only
+             * @enum {string}
+             */
+            risk_level: "read_only" | "business_write" | "privileged";
+        };
+        /** SkillDependenciesOut */
+        SkillDependenciesOut: {
+            /** Dependencies */
+            dependencies?: components["schemas"]["SkillDependencyOut"][];
+            /**
+             * Effective Risk Level
+             * @default read_only
+             * @enum {string}
+             */
+            effective_risk_level: "read_only" | "business_write" | "privileged";
+            /** Skill Id */
+            skill_id: string;
+            /** Slug */
+            slug: string;
+            /** Version */
+            version: number;
+            /** Version Id */
+            version_id: string;
+            /**
+             * Version Status
+             * @enum {string}
+             */
+            version_status: "draft" | "published" | "revoked";
+        };
+        /** SkillDependenciesPut */
+        SkillDependenciesPut: {
+            /** Dependencies */
+            dependencies?: components["schemas"]["SkillDependencyIn"][];
+        };
+        /** SkillDependencyIn */
+        SkillDependencyIn: {
+            /** Depends On Skill Id */
+            depends_on_skill_id: string;
+            /**
+             * Optional
+             * @default false
+             */
+            optional: boolean;
+            /** Version Constraint */
+            version_constraint: string;
+        };
+        /** SkillDependencyOut */
+        SkillDependencyOut: {
+            /** Depends On Skill Id */
+            depends_on_skill_id: string;
+            /** Depends On Skill Name */
+            depends_on_skill_name: string;
+            /**
+             * Effective Risk Level
+             * @default read_only
+             * @enum {string}
+             */
+            effective_risk_level: "read_only" | "business_write" | "privileged";
+            /**
+             * Optional
+             * @default false
+             */
+            optional: boolean;
+            /** Resolved Version */
+            resolved_version?: number | null;
+            /** Resolved Version Id */
+            resolved_version_id?: string | null;
+            /**
+             * Risk Level
+             * @default read_only
+             * @enum {string}
+             */
+            risk_level: "read_only" | "business_write" | "privileged";
+            /**
+             * Satisfied
+             * @default false
+             */
+            satisfied: boolean;
+            /** Version Constraint */
+            version_constraint: string;
+        };
+        /**
+         * SkillFileOut
+         * @description 版本文件（``rel_path`` 相对技能根，不含 ``skills/<name>/`` 前缀）。
+         */
+        SkillFileOut: {
+            /**
+             * Content Kind
+             * @enum {string}
+             */
+            content_kind: "doc" | "script" | "asset";
+            /** Rel Path */
+            rel_path: string;
+            /** Sha256 */
+            sha256: string;
+            /** Size Bytes */
+            size_bytes: number;
+        };
+        /**
+         * SkillFileWrite
+         * @description 附属脚本文件（白名单 .py/.sh/.js/.mjs；``sha256`` 可选，提交则必须与内容一致）。
+         */
+        SkillFileWrite: {
+            /** Body */
+            body: string;
+            /** Rel Path */
+            rel_path: string;
+            /** Sha256 */
+            sha256?: string | null;
+        };
+        /** SkillOut */
+        SkillOut: {
+            /**
+             * Binding Count
+             * @default 0
+             */
+            binding_count: number;
+            /** Created At */
+            created_at: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Display Name
+             * @default
+             */
+            display_name: string;
+            /** Id */
+            id: string;
+            /** Labels */
+            labels?: string[];
+            /** Latest Published Version */
+            latest_published_version?: number | null;
+            /** Latest Version */
+            latest_version?: number | null;
+            /** Name */
+            name: string;
+            /** Owner Id */
+            owner_id?: string | null;
+            /** References */
+            references?: components["schemas"]["SkillReferenceOut"][] | null;
+            /**
+             * Risk Level
+             * @default read_only
+             * @enum {string}
+             */
+            risk_level: "read_only" | "business_write" | "privileged";
+            /**
+             * Status
+             * @default active
+             * @enum {string}
+             */
+            status: "active" | "deprecated" | "archived";
+            /** Updated At */
+            updated_at: string;
+        };
+        /** SkillPatch */
+        SkillPatch: {
+            /** Description */
+            description?: string | null;
+            /** Display Name */
+            display_name?: string | null;
+            /** Labels */
+            labels?: string[] | null;
+            /** Name */
+            name?: string | null;
+            /** Risk Level */
+            risk_level?: ("read_only" | "business_write" | "privileged") | null;
+            /** Status */
+            status?: ("active" | "deprecated" | "archived") | null;
+        };
+        /**
+         * SkillReferenceOut
+         * @description 挂载该技能的 Profile 引用摘要（详情页 / 删除守卫 409 共用）。
+         */
+        SkillReferenceOut: {
+            /** Binding Id */
+            binding_id: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Pinned Version Id */
+            pinned_version_id?: string | null;
+            /** Priority */
+            priority: number;
+            /** Profile Id */
+            profile_id: string;
+            /** Profile Name */
+            profile_name: string;
+            /** Profile Slug */
+            profile_slug: string;
+            /**
+             * Version Policy
+             * @enum {string}
+             */
+            version_policy: "pinned" | "follow_published";
+        };
+        /**
+         * SkillResolutionErrorOut
+         * @description 挂载解析失败的错误口径（与 ``skill_binding_service`` 的 fail-closed 错误码一致）。
+         */
+        SkillResolutionErrorOut: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /** SkillUsageConfigVersionOut */
+        SkillUsageConfigVersionOut: {
+            /** Config Version Id */
+            config_version_id: string;
+            /** Resolved At */
+            resolved_at: string;
+            /** Skill Version Id */
+            skill_version_id: string;
+            /** Status */
+            status: string;
+            /** Template Id */
+            template_id: string;
+            /** Version No */
+            version_no: number;
+        };
+        /**
+         * SkillUsageOut
+         * @description 使用面（design 02 §6）：挂载 Profile / 引用配置版本 / 下发 Runtime。
+         */
+        SkillUsageOut: {
+            /**
+             * Config Version Count
+             * @default 0
+             */
+            config_version_count: number;
+            /** Config Versions */
+            config_versions?: components["schemas"]["SkillUsageConfigVersionOut"][];
+            /** Name */
+            name: string;
+            /**
+             * Profile Count
+             * @default 0
+             */
+            profile_count: number;
+            /** Profiles */
+            profiles?: components["schemas"]["SkillUsageProfileOut"][];
+            /**
+             * Runtime Count
+             * @default 0
+             */
+            runtime_count: number;
+            /** Runtimes */
+            runtimes?: components["schemas"]["SkillUsageRuntimeOut"][];
+            /** Skill Id */
+            skill_id: string;
+            /** Slug */
+            slug: string;
+        };
+        /** SkillUsageProfileOut */
+        SkillUsageProfileOut: {
+            /** Binding Id */
+            binding_id: string;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Pinned Version */
+            pinned_version?: number | null;
+            /** Profile Id */
+            profile_id: string;
+            /** Profile Name */
+            profile_name: string;
+            /** Profile Slug */
+            profile_slug: string;
+            /** Resolved Version */
+            resolved_version?: number | null;
+            /**
+             * Sort Order
+             * @default 100
+             */
+            sort_order: number;
+            /**
+             * Version Mode
+             * @default latest
+             * @enum {string}
+             */
+            version_mode: "latest" | "pinned";
+        };
+        /** SkillUsageRuntimeOut */
+        SkillUsageRuntimeOut: {
+            /** Applied Version Id */
+            applied_version_id?: string | null;
+            /** Desired Version Id */
+            desired_version_id?: string | null;
+            /** Name */
+            name: string;
+            /** Runtime Id */
+            runtime_id: string;
+            /** Status */
+            status: string;
+        };
+        /** SkillVersionCreate */
+        SkillVersionCreate: {
+            /** Based On Version */
+            based_on_version?: number | null;
+            /**
+             * Changelog
+             * @default
+             */
+            changelog: string;
+            /** Files */
+            files?: components["schemas"]["SkillFileWrite"][];
+            /** Skill Md */
+            skill_md: string;
+        };
+        /** SkillVersionOut */
+        SkillVersionOut: {
+            /** Based On Version */
+            based_on_version?: number | null;
+            /**
+             * Changelog
+             * @default
+             */
+            changelog: string;
+            /** Created At */
+            created_at: string;
+            /** Created By */
+            created_by?: string | null;
+            /**
+             * Entry Rel Path
+             * @default SKILL.md
+             */
+            entry_rel_path: string;
+            /**
+             * File Count
+             * @default 0
+             */
+            file_count: number;
+            /** Files */
+            files?: components["schemas"]["SkillFileOut"][];
+            /** Id */
+            id: string;
+            /**
+             * Manifest Sha256
+             * @default
+             */
+            manifest_sha256: string;
+            /** Published At */
+            published_at?: string | null;
+            /** Published By */
+            published_by?: string | null;
+            /** Revoked At */
+            revoked_at?: string | null;
+            /** Skill Id */
+            skill_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "published" | "revoked";
+            /**
+             * Total Bytes
+             * @default 0
+             */
+            total_bytes: number;
+            /** Version */
+            version: number;
         };
         /** TestCreate */
         TestCreate: {
@@ -4380,10 +5383,26 @@ export interface components {
             /** Status */
             status?: ("active" | "disabled" | "locked") | null;
         };
+        /**
+         * ValidationIssueOut
+         * @description 校验结论的结构化错误项（W2-minor MINOR-2）：code 与发布期 ApiError 同源。
+         */
+        ValidationIssueOut: {
+            /** Code */
+            code: string;
+            /** Details */
+            details?: {
+                [key: string]: unknown;
+            };
+            /** Message */
+            message: string;
+        };
         /** ValidationOut */
         ValidationOut: {
             /** Errors */
             errors: string[];
+            /** Issues */
+            issues?: components["schemas"]["ValidationIssueOut"][];
             /** Valid */
             valid: boolean;
         };
@@ -4651,10 +5670,43 @@ export interface operations {
             };
         };
     };
-    advance_canary_api_v1_canary__canary_id__advance_post: {
+    abort_canary_api_v1_canary__canary_id__abort_post: {
         parameters: {
             query?: never;
             header?: never;
+            path: {
+                canary_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_CanaryOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    advance_canary_api_v1_canary__canary_id__advance_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
             path: {
                 canary_id: string;
             };
@@ -5499,7 +6551,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ConfigVersionPublish"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -6567,6 +7623,72 @@ export interface operations {
             };
         };
     };
+    list_profile_skills_api_v1_profiles__profile_id__skills_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_ProfileSkillsOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    replace_profile_skills_api_v1_profiles__profile_id__skills_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileSkillsPut"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_ProfileSkillsWriteOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     list_provider_presets_api_v1_provider_presets_get: {
         parameters: {
             query?: {
@@ -6892,6 +8014,26 @@ export interface operations {
             };
         };
     };
+    runtime_filter_options_api_v1_runtime_filter_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_RuntimeFilterOptionsOut_"];
+                };
+            };
+        };
+    };
     list_groups_api_v1_runtime_groups_get: {
         parameters: {
             query?: {
@@ -7161,11 +8303,67 @@ export interface operations {
             };
         };
     };
+    list_runtime_tags_api_v1_runtime_tags_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageEnvelope_RuntimeTagSummaryOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     list_runtimes_api_v1_runtimes_get: {
         parameters: {
             query?: {
                 page?: number;
                 page_size?: number;
+                /** @description 状态，可重复或逗号分隔（OR） */
+                status?: string[] | null;
+                /** @description 分组 ID（OR） */
+                group_id?: string[] | null;
+                /** @description Node ID（OR） */
+                node_id?: string[] | null;
+                /** @description 模型名（精确，大小写不敏感；OR） */
+                model?: string[] | null;
+                /** @description Runtime 版本（子串）或版本 ID 前缀 */
+                version?: string[] | null;
+                /** @description 名称/ID 关键词（子串，大小写不敏感） */
+                keyword?: string | null;
+                /** @description keyword 的别名 */
+                q?: string | null;
+                /** @description keyword 的别名（兼容旧调用） */
+                name?: string | null;
+                /** @description 标签（AND：必须同时具备） */
+                tag?: string[] | null;
+                /** @description 排序字段：created_at/updated_at/name/status/last_seen_at/runtime_version/id/node_id */
+                sort_by?: string | null;
+                /** @description asc|desc（默认 asc） */
+                sort_order?: string | null;
+                /** @description sort_by 的别名，前缀 '-' 表示降序（如 sort=-created_at） */
+                sort?: string | null;
             };
             header?: never;
             path?: never;
@@ -7213,6 +8411,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataEnvelope_RuntimeOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    resolve_provider_secrets_api_v1_runtimes_self_provider_secrets_resolve_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Device-Credential"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderSecretResolveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
@@ -7653,6 +8886,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataEnvelope_RuntimeStateOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_runtime_tags_api_v1_runtimes__runtime_id__tags_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runtime_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_RuntimeTagsOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    replace_runtime_tags_api_v1_runtimes__runtime_id__tags_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runtime_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuntimeTagsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_RuntimeTagsOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_runtime_tag_api_v1_runtimes__runtime_id__tags__tag__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runtime_id: string;
+                tag: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_RuntimeTagsOut_"];
                 };
             };
             /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
@@ -8155,6 +9486,378 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataEnvelope_dict_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_skills_api_v1_skills_get: {
+        parameters: {
+            query?: {
+                /** @description 按 name/display_name/description 模糊搜索 */
+                q?: string | null;
+                /** @description active | deprecated | archived */
+                status?: string | null;
+                /** @description read_only | business_write | privileged */
+                risk_level?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageEnvelope_SkillOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_skill_api_v1_skills_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_SkillOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_skill_api_v1_skills__skill_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skill_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_SkillOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_skill_api_v1_skills__skill_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skill_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_SkillOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    patch_skill_api_v1_skills__skill_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skill_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_SkillOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_skill_dependencies_api_v1_skills__skill_id__dependencies_get: {
+        parameters: {
+            query?: {
+                /** @description 不传则取当前版本 */
+                version?: number | null;
+            };
+            header?: never;
+            path: {
+                skill_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_SkillDependenciesOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_skill_usage_api_v1_skills__skill_id__usage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skill_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_SkillUsageOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_versions_api_v1_skills__skill_id__versions_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+                /** @description 是否返回文件正文（SKILL.md/脚本） */
+                include_body?: boolean;
+            };
+            header?: never;
+            path: {
+                skill_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageEnvelope_SkillVersionOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_version_api_v1_skills__skill_id__versions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skill_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillVersionCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_SkillVersionOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    put_skill_dependencies_api_v1_skills__skill_id__versions__version__dependencies_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skill_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillDependenciesPut"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_SkillDependenciesOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    publish_version_api_v1_skills__skill_id__versions__version__publish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skill_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_SkillVersionOut_"];
                 };
             };
             /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */

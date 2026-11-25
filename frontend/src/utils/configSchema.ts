@@ -23,6 +23,8 @@
 
 export const CONFIG_SCHEMA_VERSION = '1.0'
 export const MAX_CHANNELS = 16
+/** t_a7e0a397：Profile 技能组成文件（scripts 等）上限，镜像后端 MAX_PROFILE_SKILL_FILES */
+export const MAX_PROFILE_SKILL_FILES = 64
 
 export interface ConfigSchemaNode {
   type?: 'object' | 'array' | 'string' | 'integer' | 'number' | 'boolean'
@@ -86,6 +88,23 @@ export const PROFILE_SCHEMA: ConfigSchemaNode = {
         properties: { ...PROFILE_DOC_FIELDS, body: { type: 'string', maxLength: 262144 } },
       },
     },
+    // t_a7e0a397：技能组成文件（脚本等）——只参与落盘，不进 system_prompt。
+    // 发布期从已发布 SKILL 制品（skills/<name>/... 非 SKILL.md）内联。
+    skill_files: {
+      type: 'array',
+      maxItems: MAX_PROFILE_SKILL_FILES,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['path', 'version', 'sha256', 'body'],
+        properties: {
+          path: { type: 'string', minLength: 1, maxLength: 200 },
+          version: { type: 'integer', minimum: 1 },
+          sha256: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+          body: { type: 'string', maxLength: 262144 },
+        },
+      },
+    },
   },
 }
 
@@ -93,7 +112,9 @@ export const PROFILE_SCHEMA: ConfigSchemaNode = {
 export const RUNTIME_CONFIG_SCHEMA: ConfigSchemaNode = {
   type: 'object',
   additionalProperties: false,
-  required: ['schema_version', 'runner'],
+  // RT-001 / MAJOR-1：provider 为必填关键段（缺 provider 的配置启动期被拒绝；
+  // partial=true 递归去掉 required，分层覆盖语义不受影响）。镜像后端 config_schema.py。
+  required: ['schema_version', 'runner', 'provider'],
   properties: {
     schema_version: { type: 'string', const: CONFIG_SCHEMA_VERSION },
     runner: {
@@ -175,6 +196,9 @@ export const RUNTIME_CONFIG_SCHEMA: ConfigSchemaNode = {
         allowed: { type: 'array', maxItems: 64, items: STRING_TOOL_ITEM },
         denied: { type: 'array', maxItems: 64, items: STRING_TOOL_ITEM },
         max_tools_per_request: { type: 'integer', minimum: 0, maximum: 32 },
+        // t_a7e0a397：内置本地执行工具开关（默认启用；管理员可禁）。
+        // 启用时 local_exec 进入工具目录，且每次调用都必须人工审批（risk_level=privileged）。
+        local_exec: { type: 'boolean' },
       },
     },
     channels: {
