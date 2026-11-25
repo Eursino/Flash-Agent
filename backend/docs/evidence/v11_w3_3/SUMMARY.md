@@ -24,7 +24,7 @@
 PG fresh install（空库 → head → base → head → 单步往返）: 10/10 步 OK
     upgrade 1.70s / downgrade base 1.59s / upgrade again 1.71s
     36 表 · alembic_version=0013_config_skill_ack · heads=1
-草案实跑 docs/schema_postgres_v1.1.sql: 91 条语句 0 失败（37 表 / 34+2 索引 / 14 ALTER / 1 函数 / 2 触发器）
+草案实跑 docs/schema_postgres_v1.1.sql: 93 条语句 0 失败（37 表 / 34+2 索引 / 14 ALTER / 1 函数 / 2 触发器），同库幂等重跑 93/93
 结构对账（迁移产物 vs 草案 core）: 表 36=36 · 列 337=337 · 索引 98=98 · 约束 188=188 · drift_free=true
 语义探针: 11/11（lower 唯一 / JSONB CHECK / IDENTITY / BYTEA / 部分唯一 / 审计触发器 / ack 列）
 新增测试: tests/test_migration_dialects.py 27 passed（含真实 PG 往返）

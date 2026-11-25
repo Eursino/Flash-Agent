@@ -100,12 +100,15 @@ def split_statements(sql: str) -> list[tuple[int, str]]:
 env = load_env()
 sql_text = SCHEMA_SQL.read_text(encoding="utf-8")
 statements = split_statements(sql_text)
+keep_db = "--keep" in sys.argv[1:]
+out_name = "draft_apply_rerun.json" if keep_db else "draft_apply.json"
 
-with psycopg.connect(**conn_kwargs(env, "postgres")) as admin:
-    admin.autocommit = True
-    with admin.cursor() as cur:
-        cur.execute(f'DROP DATABASE IF EXISTS "{DRAFT_DB}" WITH (FORCE)')
-        cur.execute(f'CREATE DATABASE "{DRAFT_DB}"')
+if not keep_db:
+    with psycopg.connect(**conn_kwargs(env, "postgres")) as admin:
+        admin.autocommit = True
+        with admin.cursor() as cur:
+            cur.execute(f'DROP DATABASE IF EXISTS "{DRAFT_DB}" WITH (FORCE)')
+            cur.execute(f'CREATE DATABASE "{DRAFT_DB}"')
 
 results: list[dict] = []
 failures: list[dict] = []
@@ -148,7 +151,7 @@ payload = {
     "results": results,
     "password_hits_in_sql": password_hits(sql_text, env),
 }
-write_json("draft_apply.json", payload)
+write_json(out_name, payload)
 print(
     f"statements={payload['statements']} ok={payload['ok']} failed={payload['failed']} "
     f"kinds={by_kind}"

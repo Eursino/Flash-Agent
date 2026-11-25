@@ -64,11 +64,13 @@ _PG_UPGRADE: tuple[str, ...] = (
     END;
     $$
     """,
+    "DROP TRIGGER IF EXISTS trg_audit_no_delete ON fa_audit_events",
     """
     CREATE TRIGGER trg_audit_no_delete
     BEFORE DELETE ON fa_audit_events
     FOR EACH ROW EXECUTE FUNCTION fa_audit_events_append_only()
     """,
+    "DROP TRIGGER IF EXISTS trg_audit_no_update ON fa_audit_events",
     """
     CREATE TRIGGER trg_audit_no_update
     BEFORE UPDATE OF action, target_type, target_id, request_id, ip_address,

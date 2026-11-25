@@ -45,15 +45,18 @@ PostgreSQL 分支不写 `user_version`（`alembic_version` 是唯一事实源）
 
 ### 2.2 权威草案修正（`docs/schema_postgres_v1.1.sql`）
 
-草案在**根 docs（不在 git 仓库内）**，本轮两处修正（行数 619 → 633，md5
-`29852a23ff1910807863e9abffcd9839` → `3265e97aedba65a003908ca3f2d06745`）：
+草案在**根 docs（不在 git 仓库内）**，本轮三处修正（行数 619 → 635，md5
+`29852a23ff1910807863e9abffcd9839` → `64425e442a42911bfb740823df2ea35e`，
+逐字改动记录见本目录 `draft_changes.md`）：
 
 1. **删除 F3「设计预留」4 列**（`fa_backups.db_dialect/backup_format/server_version`、
    `fa_config_versions.publish_ack_json`）：全仓（0001–0013 迁移 / `console/db/models.py` /
    设计文档）均无实现，保留即永久漂移。裁决：**从草案删除**，PG 备份落地（v1.1 W4 备份适配）
    时再由新迁移一并补列 + ORM 字段；草案内留注释说明。
-2. **补 0004 的 PG 审计追加式触发器**（函数 + 2 触发器）：草案原先只有 SQLite 触发器语义，
-   PG 侧会静默丢失 SEC-009「审计不可删/不可篡改」不变量；现与迁移 PG 分支逐字一致。
+2. **补 0004 的 PG 审计追加式触发器**（函数 + 2 触发器，均带 `DROP ... IF EXISTS` 前置以保证
+   草案可幂等重跑）：草案原先只有 SQLite 触发器语义，PG 侧会静默丢失 SEC-009
+   「审计不可删/不可篡改」不变量；现与迁移 PG 分支逐字一致。
+3. 头部覆盖范围说明补「+ 审计追加式触发器」。
 
 ## 3. PG fresh install / 往返（`fresh_install.json`，10/10 步通过）
 
@@ -80,8 +83,9 @@ PostgreSQL 分支不写 `user_version`（`alembic_version` 是唯一事实源）
 | 显式索引对象 | 98 | 98 | 空 / 空 |
 | 约束（PK/UNIQUE/CHECK/FK） | 188 | 188 | 空 / 空 |
 
-`drift_free = true`。草案全量语句实跑：**91 条 0 失败**（`CREATE EXTENSION` 1、`CREATE TABLE` 37、
-`CREATE INDEX` 34、`CREATE UNIQUE INDEX` 2、`ALTER TABLE` 14、函数 1、触发器 2）。
+`drift_free = true`。草案全量语句实跑：**93 条 0 失败**（`CREATE EXTENSION` 1、`CREATE TABLE` 37、
+`CREATE INDEX` 34、`CREATE UNIQUE INDEX` 2、`ALTER TABLE` 14、函数 1、`DROP TRIGGER` 2、`CREATE TRIGGER` 2），
+同库**幂等重跑同样 93/93 0 失败**（`draft_apply_rerun.json`）。
 
 > 计数说明：草案 37 表 = 迁移链 36 表 + 可选 `fa_shared_memory`；101 个 `pg_index` 对象（G5-prep 口径）
 > = 本卡对账的 98 个 core 索引 + `fa_shared_memory` 的 3 个（PK + 2 索引）。
@@ -120,6 +124,12 @@ PostgreSQL 分支不写 `user_version`（`alembic_version` 是唯一事实源）
 > 原因是该用例在同一进程里连续扫仓库两次，而本卡当时**正在写入** `tests/test_migration_dialects.py`
 > （.py 文件在两轮扫描之间变化 → test-scope 命中 187→189）。文件定稿后单跑该用例 9 passed，
 > 再跑全量为 0 failed；非代码缺陷。
+>
+> 全量跑完后为使草案可幂等重跑，在 PG 分支的审计触发器前补了 2 条 `DROP TRIGGER IF EXISTS`
+> （**只动 PG 分支，SQLite 语句零变化**）。随后聚焦复跑
+> `test_migration_dialects + test_db_schema + test_c04_upgrade + test_audit_sqlite_coupling`
+> = **64 passed**（`focused_recheck.log`），并与重新实跑的 `fresh_install`（10/10）、
+> `structural_diff`（drift_free）、`semantic_probe`（11/11）、`leak_check`（NONE）一致。
 
 ## 7. 下游须知
 
@@ -138,7 +148,7 @@ PostgreSQL 分支不写 `user_version`（`alembic_version` 是唯一事实源）
 | 文件 | 内容 |
 |---|---|
 | `fresh_install.json` | 10 步逐步骤结果（含 alembic stdout 摘要、表名清单、7 项结构抽查） |
-| `draft_apply.json` | 草案 91 条语句逐条结果（行号/耗时/成功/失败 SQLSTATE） |
+| `draft_apply.json` / `draft_apply_rerun.json` | 草案 93 条语句逐条结果（首跑 + 同库幂等重跑） |
 | `structural_diff.json` | 双向结构差集 + 计数（`drift_free=true`） |
 | `semantic_probe.json` | 11 项语义探针结论 |
 | `leak_check.json` | 凭据扫描（`password_hits=NONE`） |

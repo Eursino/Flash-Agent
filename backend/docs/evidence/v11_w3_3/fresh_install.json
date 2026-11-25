@@ -40,60 +40,60 @@
       "detail": "database=flashagent_mig_check",
       "ok": true,
       "step": "create_empty_db",
-      "ts": 1795603240.14
+      "ts": 1795603290.281
     },
     {
       "detail": "fa_tables=0",
       "ok": true,
       "step": "fresh_db_is_empty",
-      "ts": 1795603240.162
+      "ts": 1795603290.324
     },
     {
       "detail": "heads=['0013_config_skill_ack (head)']",
       "ok": true,
       "step": "alembic_heads_single",
-      "ts": 1795603241.278
+      "ts": 1795603291.341
     },
     {
-      "detail": "1.77s",
+      "detail": "1.71s",
       "ok": true,
       "step": "upgrade_head_fresh",
-      "ts": 1795603243.045
+      "ts": 1795603293.047
     },
     {
       "detail": "tables=36 version=['0013_config_skill_ack']",
       "ok": true,
       "step": "schema_present",
-      "ts": 1795603243.073
+      "ts": 1795603293.067
     },
     {
       "detail": "canary_members_json_is_jsonb=True, canary_batches_json_is_jsonb=True, secrets_encrypted_value_is_bytea=True, metric_id_is_identity=True, username_lower_unique_index=True, canary_partial_unique_index=True, audit_append_only_triggers=True",
       "ok": true,
       "step": "structural_checks",
-      "ts": 1795603243.106
+      "ts": 1795603293.109
     },
     {
-      "detail": "1.58s tables=0 version_rows=0",
+      "detail": "1.63s tables=0 version_rows=0",
       "ok": true,
       "step": "downgrade_base_clean",
-      "ts": 1795603244.709
+      "ts": 1795603294.759
     },
     {
-      "detail": "1.69s tables=36",
+      "detail": "1.68s tables=36",
       "ok": true,
       "step": "upgrade_head_again",
-      "ts": 1795603246.412
+      "ts": 1795603296.458
     },
     {
       "detail": "0013 → 0012 → 0013",
       "ok": true,
       "step": "single_step_roundtrip",
-      "ts": 1795603249.463
+      "ts": 1795603299.466
     },
     {
       "ok": true,
       "step": "credentials_not_leaked",
-      "ts": 1795603249.463
+      "ts": 1795603299.466
     }
   ],
   "structural_checks": {

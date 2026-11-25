@@ -1,11 +1,11 @@
 [OK] create_empty_db database=flashagent_mig_check
 [OK] fresh_db_is_empty fa_tables=0
 [OK] alembic_heads_single heads=['0013_config_skill_ack (head)']
-[OK] upgrade_head_fresh 1.77s
+[OK] upgrade_head_fresh 1.71s
 [OK] schema_present tables=36 version=['0013_config_skill_ack']
 [OK] structural_checks canary_members_json_is_jsonb=True, canary_batches_json_is_jsonb=True, secrets_encrypted_value_is_bytea=True, metric_id_is_identity=True, username_lower_unique_index=True, canary_partial_unique_index=True, audit_append_only_triggers=True
-[OK] downgrade_base_clean 1.58s tables=0 version_rows=0
-[OK] upgrade_head_again 1.69s tables=36
+[OK] downgrade_base_clean 1.63s tables=0 version_rows=0
+[OK] upgrade_head_again 1.68s tables=36
 [OK] single_step_roundtrip 0013 → 0012 → 0013
 [OK] credentials_not_leaked
 SUMMARY steps=10 failed=0
