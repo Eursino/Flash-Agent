@@ -350,7 +350,10 @@ def test_startup_refuses_when_alembic_head_unknown(migrated_db: str, monkeypatch
     engine = pg_profile.POSTGRES_PROFILE.create_engine(migrated_db)
     try:
         def broken() -> str:
-            raise pg_profile.AlembicHeadUnavailableError("无法解析 alembic 迁移脚本 head（探针注入）")
+            # 与生产消息同口径（test_alembic_expected_head_raises_... 断言真实文案）
+            raise pg_profile.AlembicHeadUnavailableError(
+                "无法解析 alembic 迁移脚本 head（fail-closed）：探针注入"
+            )
 
         monkeypatch.setattr(pg_profile, "_alembic_expected_head", broken)
         with pytest.raises(pg_profile.PostgresStartupError) as captured:
