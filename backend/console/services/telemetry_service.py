@@ -6,9 +6,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import func, select
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
+from console.db.dialect import get_profile
 from console.db.models import MetricSample
 
 MAX_BATCH_SAMPLES = 500
@@ -49,6 +49,7 @@ def ingest_batch(
     """
     accepted = 0
     rejected = 0
+    profile = get_profile(db.get_bind())
     for sample in samples[:MAX_BATCH_SAMPLES]:
         try:
             bucket = _bucket(sample.get("bucket_start"), bucket_seconds)
@@ -56,7 +57,7 @@ def ingest_batch(
             success = max(0, int(sample.get("success_count", 0)))
             errors = max(0, int(sample.get("error_count", 0)))
             avg = sample.get("model_calls_avg")
-            stmt = sqlite_insert(MetricSample).values(
+            stmt = profile.insert_statement(MetricSample).values(
                 runtime_id=runtime_id,
                 bucket_start=bucket,
                 sample_count=count,

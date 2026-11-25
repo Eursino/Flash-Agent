@@ -44,6 +44,11 @@ SKIP_SUFFIXES = {".pyc", ".pyo", ".so"}
 #: 审计脚本自身包含规则文本，若纳入扫描会自命中（噪声），显式排除。
 SKIP_FILES = {"scripts/audit/audit_sqlite_coupling.py"}
 
+#: 业务层路径前缀（v1.1 纪律：这些目录 **0 处** adapter 命中；只允许 ``console/db/``、
+#: ``console/migrations/`` 与 ``scripts/``（运维/探针脚本）持有方言细节）。
+BUSINESS_PREFIXES = ("console/api/", "console/services/", "console/control/", "runtime/")
+
+
 
 #: 规则表。``severity`` 语义见模块 docstring；``scope`` = product / test。
 RULES: tuple[dict[str, object], ...] = (
@@ -260,6 +265,11 @@ def scan(root: Path = REPO_ROOT) -> dict[str, Any]:
     severity_counts = Counter(str(hit["severity"]) for hit in hits)
     product_hits = [hit for hit in hits if hit["scope"] == "product"]
     product_blocking = [hit for hit in product_hits if hit["severity"] == "blocking"]
+    business_adapter = [
+        hit
+        for hit in product_hits
+        if hit["severity"] == "adapter" and str(hit["file"]).startswith(BUSINESS_PREFIXES)
+    ]
     per_file = Counter(str(hit["file"]) for hit in product_hits)
     return {
         "repo_root": str(root),
@@ -273,11 +283,25 @@ def scan(root: Path = REPO_ROOT) -> dict[str, Any]:
             "product_adapter": sum(
                 1 for hit in product_hits if hit["severity"] == "adapter"
             ),
+            "product_adapter_business": len(business_adapter),
             "product_review": sum(
                 1 for hit in product_hits if hit["severity"] == "review"
             ),
             "by_severity": dict(sorted(severity_counts.items())),
             "files_with_product_hits": len(per_file),
+        },
+        "confinement": {
+            "business_prefixes": list(BUSINESS_PREFIXES),
+            "business_adapter_hits": len(business_adapter),
+            "business_adapter": [
+                {
+                    "file": hit["file"],
+                    "line": hit["line"],
+                    "rule": hit["rule"],
+                    "snippet": hit["snippet"],
+                }
+                for hit in business_adapter
+            ],
         },
         "rules": by_rule,
         "files": [
@@ -297,6 +321,8 @@ def to_markdown(report: dict[str, Any]) -> str:
         f"- 命中总数：**{totals['hits']}**（产品代码 {totals['product_hits']} / 测试代码 {totals['test_hits']}）",
         f"- 产品代码 **blocking**：**{totals['product_blocking']}** / adapter：{totals['product_adapter']}"
         f" / review：{totals['product_review']}",
+        f"- 业务层 adapter（`{'`/`'.join(BUSINESS_PREFIXES)}`）：**{totals.get('product_adapter_business', 0)}** 处"
+        "（门禁：`--max-business-adapter 0`）",
         f"- 有产品代码命中的文件：**{totals['files_with_product_hits']}** 个",
         "",
         "| 规则 | 语义 | 严重度 | 命中 | 文件数 |",
@@ -330,6 +356,15 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="产品代码 blocking 命中超过该值时以退出码 1 结束（实施期收敛闸门）",
     )
+    parser.add_argument(
+        "--max-business-adapter",
+        type=int,
+        default=None,
+        help=(
+            "业务层（console/api|services|control、runtime）adapter 命中超过该值时以退出码 1 结束"
+            "（v1.1 W3-1 起收敛到 0：方言判断只允许在 console/db/）"
+        ),
+    )
     args = parser.parse_args(argv)
 
     report = scan(args.root)
@@ -354,6 +389,21 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 1
         print(f"[audit] OK product_blocking={blocking} <= {threshold}", file=sys.stderr)
+
+    business_threshold = args.max_business_adapter
+    if business_threshold is not None:
+        business = int(report["totals"]["product_adapter_business"])  # type: ignore[index]
+        if business > business_threshold:
+            offenders = report["confinement"]["business_adapter"]  # type: ignore[index]
+            detail = ", ".join(
+                f"{item['file']}:{item['line']}({item['rule']})" for item in offenders[:10]
+            )
+            print(
+                f"[audit] FAIL business_adapter={business} > {business_threshold}: {detail}",
+                file=sys.stderr,
+            )
+            return 1
+        print(f"[audit] OK business_adapter={business} <= {business_threshold}", file=sys.stderr)
     return 0
 
 

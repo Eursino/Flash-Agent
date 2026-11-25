@@ -8,8 +8,7 @@ import os
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from console.db.base import read_pragmas, sqlite_busy_timeout_ms, write_gate_timeout_ms
-from console.db.storage import database_file, storage_status
+from console.db.dialect import get_profile
 
 router = APIRouter(tags=["health"])
 logger = logging.getLogger("flashagent.console")
@@ -33,16 +32,9 @@ def health() -> dict:
 @router.get("/ready", summary="就绪探针（数据库与 Schema 版本）")
 def ready(request: Request):
     engine = request.app.state.engine
+    profile = get_profile(engine)
     try:
-        pragmas = read_pragmas(engine)
-        with engine.connect() as conn:
-            tables = [
-                row[0]
-                for row in conn.exec_driver_sql(
-                    "SELECT name FROM sqlite_master WHERE type='table' "
-                    "AND name NOT LIKE 'sqlite_%' AND name != 'alembic_version'"
-                )
-            ]
+        database = profile.health(engine)
         details = {
             "status": "ok",
             "version": APP_VERSION,
@@ -50,35 +42,22 @@ def ready(request: Request):
             # 构建的」只能靠推断（77 vs 79 paths 那次就是这么卡的）。部署时注入
             # FA_BUILD_REVISION（构建参数/`--build-arg`），/ready 直接回显便于对账。
             "build_revision": os.environ.get("FA_BUILD_REVISION") or None,
-            "database": {
-                "journal_mode": pragmas["journal_mode"],
-                "synchronous": pragmas["synchronous"],
-                "foreign_keys": pragmas["foreign_keys"],
-                "busy_timeout": pragmas["busy_timeout"],
-                # DEF-005：驱动层 busy_timeout 只是**后备**（跨进程竞争 + 防丢唤醒），
-                # 进程内排队由写闸串行化，预算见 write_gate_timeout_ms。
-                "busy_timeout_role": "backstop",
-                "busy_timeout_expected": sqlite_busy_timeout_ms(),
-                "write_gate_timeout_ms": write_gate_timeout_ms(),
-                "user_version": pragmas["user_version"],
-                "table_count": len(tables),
-            },
+            "database": database,
         }
-        db_file = database_file(engine)
-        if db_file is not None:
-            settings = getattr(request.app.state, "settings", None)
-            storage = storage_status(
-                db_file,
-                min_free=int(getattr(settings, "min_free_disk_bytes", 50 * 1024 * 1024))
-                if settings is not None else None,
-            )
+        settings = getattr(request.app.state, "settings", None)
+        storage = profile.capacity(
+            engine,
+            min_free=int(getattr(settings, "min_free_disk_bytes", 50 * 1024 * 1024))
+            if settings is not None else None,
+        )
+        if storage is not None:
             storage["guard_enabled"] = bool(getattr(settings, "storage_guard_enabled", True))
             details["storage"] = storage
             if not storage["writable"] and storage["guard_enabled"]:
                 # C-05：磁盘满时不再接受写入，就绪探针返回 503 让编排器摘流量
                 details["status"] = "storage_full"
                 return JSONResponse(status_code=503, content=details)
-        if len(tables) < EXPECTED_TABLES:
+        if int(database["table_count"]) < EXPECTED_TABLES:
             details["status"] = "migrating"
             return JSONResponse(status_code=503, content=details)
         return details

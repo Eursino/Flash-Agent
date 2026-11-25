@@ -12,8 +12,9 @@ from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
 from console.db.backup import BackupError, create_backup, restore_backup, verify_backup
+from console.db.dialect import get_profile
 from console.db.models import Backup
-from console.db.storage import StorageFullError, assert_engine_storage, database_file
+from console.db.storage import StorageFullError
 
 
 def utc_now() -> str:
@@ -33,10 +34,11 @@ def run_backup(
     db: Session, *, engine, backup_dir: str, label: str = "", min_free: int | None = None
 ) -> Backup:
     # C-05：备份需要与库文件大小相当的额外空间；空间不足时 fail-closed，避免写出半截备份文件
-    db_file = database_file(engine)
+    profile = get_profile(engine)
+    db_file = profile.local_file_path(engine)
     if db_file is not None and db_file.exists():
         try:
-            assert_engine_storage(
+            profile.assert_capacity(
                 engine, extra_bytes=db_file.stat().st_size, min_free=min_free
             )
         except StorageFullError as exc:

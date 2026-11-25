@@ -35,8 +35,8 @@ from console.api.routes import (
 )
 from console.config import Settings, get_settings
 from console.control import ControlHub, ControlPlane
-from console.db import fsguard
 from console.db.base import create_db_engine, create_session_factory
+from console.db.dialect import get_profile
 from console.security.ratelimit import LoginRateLimiter
 
 logger = logging.getLogger("flashagent.console")
@@ -47,6 +47,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings.assert_production_safety()
 
     engine = create_db_engine(settings.database_url)
+    profile = get_profile(engine)
     session_factory = create_session_factory(engine)
     hub = ControlHub(session_factory, settings)
     plane = ControlPlane(session_factory, settings, hub)
@@ -57,10 +58,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # 放在启动事件而不是模块导入期：导入 ``console.main`` 不应触发 IO/环境判定，
         # 真正的启动（uvicorn / 容器 entrypoint / TestClient 上下文）才做检测。
         # 容器 entrypoint 还会在 alembic 迁移之前先跑一次 CLI 检测（连迁移都不写网络盘）。
-        fsguard.assert_database_storage_local(
-            settings.database_url, enabled=settings.db_fs_guard_enabled
+        # v1.1：方言专属预检（SQLite=fsguard，PG=连通性/版本/扩展）由 profile 承担。
+        startup = profile.verify_startup(
+            engine,
+            database_url=settings.database_url,
+            fs_guard_enabled=settings.db_fs_guard_enabled,
         )
         logger.info("FlashAgent Console 启动 env=%s db=%s", settings.env, settings.database_url)
+        logger.info(
+            "storage_profile=%s schema_version=%s write_gate=%s",
+            startup["storage_profile"],
+            startup["schema_version"],
+            startup["write_gate"],
+        )
         if settings.control_enabled:
             await plane.start()
         try:

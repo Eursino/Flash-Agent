@@ -50,6 +50,7 @@ from typing import Any, Callable, Iterable
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from console.db.dialect import local_database_path
 from console.db.models import (
     ConfigSkillSnapshot,
     Profile,
@@ -1496,10 +1497,9 @@ def _resolve_binding_version(db: Session, binding: PlannedBinding, profile_plan:
 # 快照 / 报告落盘
 # ---------------------------------------------------------------------------
 def default_snapshot_dir(database_url: str) -> Path:
-    """快照默认目录：SQLite 放在库文件同级的 ``skill_backfill/``，其余放 ``var/``。"""
-    if database_url.startswith("sqlite:"):
-        raw = database_url.split("://", 1)[1].lstrip("/")
-        db_path = Path("/" + raw) if database_url.startswith("sqlite:////") else Path(raw)
+    """快照默认目录：文件级方言（SQLite）放库文件同级 ``skill_backfill/``，其余放 ``var/``。"""
+    db_path = local_database_path(database_url)
+    if db_path is not None:
         return db_path.expanduser().resolve().parent / "skill_backfill"
     return Path("var/skill_backfill").resolve()
 

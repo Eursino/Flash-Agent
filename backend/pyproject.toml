@@ -20,6 +20,9 @@ dependencies = [
   "jsonschema>=4.21",
   "cryptography>=42.0",
   "PyYAML>=6.0",
+  # v1.1 D1=A：PostgreSQL 唯一目标后端的同步驱动（SQLAlchemy 2.x + psycopg3）。
+  # 过渡期 SQLite 回归不需要它；PG 部署/CI 必装（G0-2 批准）。
+  "psycopg[binary]>=3.2",
 ]
 
 [project.optional-dependencies]

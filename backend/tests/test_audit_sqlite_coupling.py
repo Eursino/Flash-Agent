@@ -145,3 +145,47 @@ def test_repo_scan_is_deterministic_and_matches_markdown() -> None:
     assert markdown.returncode == 0, markdown.stderr
     assert f"**{a['totals']['hits']}**" in markdown.stdout
     assert f"**{a['totals']['product_blocking']}**" in markdown.stdout
+
+
+# --------------------------------------------------- 业务层 adapter 收敛门禁
+#
+# v1.1 W3-1 起：方言判断只允许出现在 ``console/db/``（含迁移/脚本），业务层
+# （console/api、console/services、console/control、runtime）必须 0 处 adapter 命中。
+
+BUSINESS_SAMPLE = 'DB_URL = "sqlite:///./var/x.db"\n'
+
+
+def _layered_root(tmp_path: Path, business_file: str, allowed_file: str | None) -> Path:
+    for relative in (business_file, allowed_file):
+        if not relative:
+            continue
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(BUSINESS_SAMPLE, encoding="utf-8")
+    return tmp_path
+
+
+def test_business_adapter_count_and_confinement_field(tmp_path: Path) -> None:
+    root = _layered_root(tmp_path, "console/services/sample.py", "console/db/sample.py")
+    report = _report(root)
+    # 两处 adapter 命中（services + db），但只有 services 那处算「业务层」
+    assert report["totals"]["product_adapter"] == 2
+    assert report["totals"]["product_adapter_business"] == 1
+    confinement = report["confinement"]
+    assert [item["file"] for item in confinement["business_adapter"]] == [
+        "console/services/sample.py"
+    ]
+
+
+def test_business_adapter_gate_exit_codes(tmp_path: Path) -> None:
+    polluted = _layered_root(tmp_path / "a", "console/services/sample.py", None)
+    strict = _run("--root", str(polluted), "--max-business-adapter", "0", "--out", str(tmp_path / "a.json"))
+    assert strict.returncode == 1
+    assert "FAIL business_adapter=1" in strict.stderr
+    assert "console/services/sample.py" in strict.stderr
+
+    clean = _layered_root(tmp_path / "b", "console/db/sample.py", None)
+    ok = _run("--root", str(clean), "--max-business-adapter", "0", "--out", str(tmp_path / "b.json"))
+    assert ok.returncode == 0, ok.stderr
+    assert "OK business_adapter=0" in ok.stderr
+
