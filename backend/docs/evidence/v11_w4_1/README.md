@@ -74,6 +74,19 @@ FA_TEST_DB_DIALECT=postgres FA_TEST_PG_URL=<secret/pg.env 派生> \
 
 用例：dry-run 不写库、严格模式 fail-closed、7 项全绿 + 密文无损 + 序列对齐、改 1 行被 verify 抓出（且只有内容指纹红）、rollback 后可再次迁移、中断 + resume 幂等（含第二次全跳过）、`--fresh` 拒覆盖、工具源码不出现任何加解密/主密钥符号、URL/方言校验不回显口令。
 
+## 双矩阵（设计 §9.1 / G7：发布基线以 PG 全量为准）
+
+| 矩阵 | 命令 | 结果 | 证据 |
+|---|---|---|---|
+| **PostgreSQL 16.16 全量（发布基线）** | `scripts/test_matrix.sh postgres`（`FA_TEST_DB_DIALECT=postgres`、每用例独立 schema、`FA_PG_DUMP_BIN/FA_PG_RESTORE_BIN` 指向 `docs/evidence/v11_w3_4/scripts/shim/` 的容器内 pg_dump/pg_restore 转发，口令不出本机） | **1334 passed / 1 skipped / 185 deselected / 0 failed**（819.05s） | `postgres_matrix.log` / `postgres_matrix.xml` |
+| SQLite 过渡期回归 | `scripts/test_matrix.sh sqlite`（`-m "not pg_only"`） | **1465 passed / 3 skipped / 52 deselected / 0 failed**（533.30s） | `sqlite_matrix.log` / `sqlite_matrix.xml` |
+
+- PG 矩阵内 `tests/test_migrate_sqlite_to_pg.py` **8 个 `pg_only` 用例全部实跑通过**（走真实 PG16 + 隔离 schema）。
+- PG 唯一 skip 是 `test_openapi_contract_sync` 的**仓外副本参数**（`/opt/data/profiles/backend_dev/cache/docs/contracts/openapi.json` 不存在；仓内 `docs/contracts/openapi.json` 副本用例实跑通过）。
+- SQLite 3 条 skip 的实测原因（取自 JUnit `skipped message`）：① 64 位平台 `c_long`/`c_ulong` 读数一致，`test_f_type_read_is_unsigned` 无法复现符号位问题；② `FA_TEST_PG_URL` 未设置，`test_pg_fresh_install_roundtrip` 跳真实 PG 往返（该用例在 PG 矩阵内实跑）；③ 同上的仓外副本参数路径不存在。
+- 对照（非基线）：不注入 pg 客户端 shim 时同口径跑 **1328 passed / 7 skipped / 185 deselected / 0 failed**（789.35s，`postgres_matrix_no_shim.log/.xml`）；多出的 6 条 skip 全部是 `pg_dump/pg_restore` 客户端缺失类（c04 升级链路、console 备份端点、operation 幂等升级、`test_pg_backup` 两条、sec005 审计哈希），仅用于说明 skip 来源，不改变基线结论。
+- **零泄漏核验**：4 个矩阵日志/JUnit 内 `PG_OWNER_PASSWORD` 命中数 **0**（`grep -c -F`），URL 一律 `redact_url` 输出。
+
 ## 迁移耦合审计（`audit_after.json`）
 
 | 指标 | 基线 `main@f0fccb8` | 本卡 |

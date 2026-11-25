@@ -40,7 +40,11 @@
   - S8/S8' 中断 → `--resume` 跳过 5 表、31 表续传、逐表行数与一次跑完全等；S9 再 resume 全跳过（第二次幂等）。
 - **测试**：`tests/test_migrate_sqlite_to_pg.py` → **8 passed**（PG 矩阵，隔离 schema；日志 `pytest_migrate.log`、`migrate_tests.xml`）。
 - **耦合审计**：`product_blocking` 166 → **166**（持平），`product_adapter_business` 保持 0。
-- **SQLite 过渡期矩阵**（本卡只新增 scripts/tests，未改产品代码）：结果见 `docs/evidence/v11_w4_1/sqlite_matrix.log`（本轮全量回归，0 failed；若有 1 条既有顺序干扰类 skip 已单列）。
+- **PostgreSQL 16.16 全量矩阵（G7 发布基线）**：`scripts/test_matrix.sh postgres`（`FA_TEST_DB_DIALECT=postgres`，每用例独立 schema，`FA_PG_DUMP_BIN/FA_PG_RESTORE_BIN` 走 `docs/evidence/v11_w3_4/scripts/shim/` 的容器内 pg_dump/pg_restore 转发、口令不出本机）→ **1334 passed / 1 skipped / 185 deselected / 0 failed**（819.05s，`postgres_matrix.log` + `postgres_matrix.xml`）。本卡 8 个 `pg_only` 用例在矩阵内实跑通过；唯一 skip 是 openapi 仓外副本参数。对照（不注入 pg 客户端 shim）：1328 passed / 7 skipped / 0 failed（789.35s，`postgres_matrix_no_shim.*`，多出的 6 条 skip 全为 pg 客户端缺失类）。
+- **SQLite 过渡期矩阵**（本卡只新增 scripts/tests，未改产品代码）：`-m "not pg_only"` 全量 **1465 passed / 3 skipped / 52 deselected / 0 failed**（533.30s，`sqlite_matrix.log` + `sqlite_matrix.xml`）。3 条 skip 的**实测原因**（逐一取自 JUnit `skipped message`，非「缺 pg_dump/pg_restore 客户端」）：
+  1. `tests/test_fs_guard.py::test_f_type_read_is_unsigned` —— 64 位平台上 `c_long`/`c_ulong` 读数一致，无法复现符号位问题（环境性跳过）；
+  2. `tests/test_migration_dialects.py::test_pg_fresh_install_roundtrip` —— `FA_TEST_PG_URL` 未设置，跳过真实 PG 迁移往返（该用例在 PG 矩阵里实跑）；
+  3. `tests/test_openapi_contract_sync.py::test_contract_matches_live_app_spec[/opt/data/profiles/backend_dev/cache/docs/contracts/openapi.json]` —— 参数化传入的**仓外副本路径**不存在（仓内 `docs/contracts/openapi.json` 副本用例已实跑通过）。
 
 ## 5. 安全纪律
 
