@@ -207,14 +207,14 @@ describe('版本列表/创建 —— include_body 条件字段与创建守卫', 
     const plain = await apiList<SkillVersionWithBody>('/skills/skill-invoice/versions')
     expect(plain.items.map((v) => v.version)).toEqual([2, 1])
     for (const v of plain.items) {
-      for (const f of v.files) expect('body' in f).toBe(false)
+      for (const f of v.files ?? []) expect('body' in f).toBe(false)
     }
     const withBody = await apiList<SkillVersionWithBody>('/skills/skill-invoice/versions', { include_body: true })
     const v2 = withBody.items.find((v) => v.version === 2)!
-    const entry = v2.files.find((f) => f.rel_path === 'SKILL.md')!
+    const entry = (v2.files ?? []).find((f) => f.rel_path === 'SKILL.md')!
     expect(entry.body).toContain('批量查询（v2 新增）')
     const triage = await apiList<SkillVersionWithBody>('/skills/skill-triage/versions', { include_body: true })
-    const script = triage.items[0].files.find((f) => f.rel_path === 'scripts/triage.py')!
+    const script = (triage.items[0]?.files ?? []).find((f) => f.rel_path === 'scripts/triage.py')!
     expect(script.content_kind).toBe('script')
     expect(script.body).toContain('def triage(')
   })
@@ -335,7 +335,7 @@ describe('usage 引用面 + 挂载数据层错误码（W2-6 仅数据层，不�
     const usage = await apiGet<SkillUsage>('/skills/skill-invoice/usage')
     expect(usage.skill_id).toBe('skill-invoice')
     expect(usage.profile_count).toBe(1)
-    expect(usage.profiles[0]).toMatchObject({
+    expect((usage.profiles ?? [])[0]).toMatchObject({
       binding_id: 'skb-fin-invoice', profile_id: 'prof-finance',
       profile_name: '财务助手', profile_slug: 'finance-assistant',
       version_mode: 'latest', resolved_version: 1, sort_order: 10, enabled: true,
@@ -343,7 +343,7 @@ describe('usage 引用面 + 挂载数据层错误码（W2-6 仅数据层，不�
     expect(usage.config_version_count).toBe(0)
     expect(usage.runtime_count).toBe(0)
     const triage = await apiGet<SkillUsage>('/skills/skill-triage/usage')
-    expect(triage.profiles[0]).toMatchObject({ version_mode: 'pinned', pinned_version: 1, resolved_version: 1 })
+    expect((triage.profiles ?? [])[0]).toMatchObject({ version_mode: 'pinned', pinned_version: 1, resolved_version: 1 })
   })
 
   it('重复挂载 409 SKILL_DUPLICATE_MOUNT；latest 无已发布版本 409 SKILL_NO_PUBLISHED_VERSION', async () => {
