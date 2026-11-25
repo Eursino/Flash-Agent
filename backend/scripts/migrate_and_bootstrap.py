@@ -4,6 +4,20 @@
     python scripts/migrate_and_bootstrap.py \
         --database-url "postgresql+psycopg://user:pass@host:5432/flashagent?sslmode=require" \
         --admin-username admin --admin-password '从环境变量/密管注入'
+
+执行顺序（v1.1 W4-3b，设计 §8 / 裁决 t_950891c8 选项 1）：
+
+1. ``--database-url`` 方言/格式校验（exit 2，中文文案，不回显 URL）；
+2. **迁移前预检**（取锁之前）：``SELECT 1`` 连通性 + ``server_version_num`` 版本 +
+   ``required_extensions()`` 必需扩展 —— 复用 :mod:`console.db.dialect.postgres` 的判据
+   （含 ``FA_PG_MIN_SERVER_VERSION`` / ``FA_PG_REQUIRED_EXTENSIONS`` 覆盖语义），失败 exit 2；
+3. **会话级 ``pg_advisory_lock``**（固定 key，独立 autocommit 连接，不走业务连接池、
+   不与 alembic/bootstrap 共用）包住 ``alembic upgrade`` + 引导全程，``finally`` 释放；
+4. 取锁后**重读** ``alembic_version``：已在目标 revision 则跳过 upgrade（并发启动时
+   即「等待者」语义——前一迁移者已完成），随后照常执行幂等引导。
+
+并发启动安全：同一库的两个迁移进程只有一个执行 DDL，另一个等锁后在 head 上幂等收尾，
+两个进程都 exit 0（不再需要「不要并发起多个迁移」的人工护栏）。
 """
 
 from __future__ import annotations
@@ -11,17 +25,35 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy.engine import make_url
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import Connection, make_url
+from sqlalchemy.pool import NullPool
 
 ROOT = Path(__file__).resolve().parents[1]
 
 #: v1.1 D1=A / W4-6：唯一发布目标是 PostgreSQL（SQLite 已退役；历史库导入走
 #: ``scripts/migrate_sqlite_to_pg.py``，本脚本不再对 SQLite 执行 Alembic）。
 SUPPORTED_BACKENDS = ("postgresql",)
+
+#: 迁移互斥锁的**固定** key（会话级 ``pg_advisory_lock``，设计 §8 / 裁决选项 1）。
+#:
+#: ``0x46414D4947524154`` = ASCII ``"FAMIGRAT"`` = 十进制 5062412433265672532。
+#: **碰撞分析**：运行期临界区走 ``pg_advisory_xact_lock(hashtext(text))``，``hashtext``
+#: 返回 int4；进入单参（bigint）锁空间时符号扩展至 ``[-2^31, 2^31-1]``。本常量
+#: 5062412433265672532 > 2^31-1，因此与运行期任何 key **不可能碰撞**——迁移锁不会被
+#: 业务流量挡住，业务临界区也不会被迁移挡住。
+MIGRATION_LOCK_KEY = 0x46414D4947524154
+
+#: 迁移工具专用连接的握手超时（秒），与 ``PostgresProfile`` 默认值同口径。
+CONNECT_TIMEOUT_SECONDS = 10
+#: ``pg_stat_activity`` / ``pg_locks`` 里的连接标识，便于排障时认出迁移连接。
+MIGRATION_APPLICATION_NAME = "flashagent-migrate"
 
 # DEF-012：本脚本以「直接执行」方式运行（entrypoint：`python scripts/migrate_and_bootstrap.py`），
 # 此时 sys.path[0] 是 <repo>/scripts（镜像内 /app/scripts），**不含仓库根 / /app**，
@@ -31,6 +63,9 @@ SUPPORTED_BACKENDS = ("postgresql",)
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+
+class MigrationLockError(RuntimeError):
+    """迁移 advisory lock 获取失败（fail-closed；消息不含凭据）。"""
 
 
 def validate_database_url(raw: str) -> str | None:
@@ -75,8 +110,142 @@ def alembic_config(database_url: str) -> Config:
         cmd_opts=argparse.Namespace(x=[f"db_url={database_url}"]),
     )
     cfg.set_main_option("script_location", str(ROOT / "console" / "migrations"))
-    cfg.set_main_option("sqlalchemy.url", database_url)
+    # ``Config.set_main_option`` 走 configparser（BasicInterpolation）：URL 里的 ``%``
+    # （口令百分号编码、``options=-csearch_path%3D<schema>`` 之类）必须先转义成 ``%%``，
+    # 否则 ``command.upgrade`` 读 section 时抛
+    # ``ValueError: invalid interpolation syntax``（W4-3b 新增并发用例时实测复现）。
+    # 真正的连接 URL 由 ``-x db_url`` 原样传给 env.py（不经 configparser），所以转义
+    # 只影响这处占位值。
+    cfg.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
     return cfg
+
+
+def _migration_engine(database_url: str):
+    """迁移工具专用的**独立**引擎（``NullPool``：不缓存、不共享业务连接池）。"""
+    return create_engine(
+        database_url,
+        poolclass=NullPool,
+        future=True,
+        connect_args={
+            "connect_timeout": CONNECT_TIMEOUT_SECONDS,
+            "application_name": MIGRATION_APPLICATION_NAME,
+        },
+    )
+
+
+def preflight_postgres(database_url: str) -> str | None:
+    """迁移前预检（取锁**之前**）：返回中文错误文案，全部就绪返回 ``None``。
+
+    设计 §8 / 裁决选项 1 第 3 条：过去 PG 的连通性/版本/扩展预检只在 uvicorn
+    lifespan（``PostgresProfile.verify_startup``）里做——那是**迁移之后**，
+    版本过低/缺 ``vector`` 的库会先在 DDL 中途炸掉（甚至留下半迁移 schema）。
+    这里提前到 upgrade 之前 fail-closed：
+
+    1. ``SELECT 1`` 连通性；
+    2. ``server_version_num >= min_server_version()``；
+    3. ``required_extensions()`` 全部已安装。
+
+    判据**复用** :mod:`console.db.dialect.postgres` 的两个函数（不硬编码 16），
+    ``FA_PG_MIN_SERVER_VERSION`` / ``FA_PG_REQUIRED_EXTENSIONS`` 的 env 覆盖语义与
+    启动预检完全一致。任何失败都**不回显 URL**（可能含口令）。
+    """
+    from console.db.dialect.postgres import min_server_version, required_extensions
+
+    engine = _migration_engine(database_url)
+    try:
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            conn.execute(text("SELECT 1")).scalar_one()
+            version_num, version_text = conn.execute(
+                text("SELECT current_setting('server_version_num')::int, version()")
+            ).one()
+            extensions = {
+                str(row[0]) for row in conn.execute(text("SELECT extname FROM pg_extension"))
+            }
+    except Exception as exc:  # noqa: BLE001 - 任何连接层失败都 fail-closed，且不回显 URL
+        return (
+            "PostgreSQL 迁移预检失败：无法连通数据库"
+            f"（{type(exc).__name__}）。请检查主机/端口/库名/账号/口令/sslmode 与网络可达性"
+            "（URL 内容不回显）"
+        )
+    finally:
+        engine.dispose()
+
+    minimum = min_server_version()
+    if int(version_num) < minimum * 10000:
+        return (
+            f"PostgreSQL 版本过低：server_version_num={version_num}，要求 >= {minimum}"
+            f"（{str(version_text).split(' ')[0]}）。请升级服务端后重跑"
+            "（判据可用 FA_PG_MIN_SERVER_VERSION 覆盖，不得低于设计基线）"
+        )
+
+    missing = [name for name in required_extensions() if name not in extensions]
+    if missing:
+        return (
+            "缺少必需扩展：" + ", ".join(missing)
+            + "。请在目标库执行 CREATE EXTENSION（compose 由 deploy/postgres/initdb 负责）"
+        )
+    return None
+
+
+@contextmanager
+def migration_lock(database_url: str) -> Iterator[Connection]:
+    """会话级 ``pg_advisory_lock`` 上下文（覆盖 upgrade + bootstrap 全程）。
+
+    持锁连接是**独立连接**：``AUTOCOMMIT`` + ``NullPool``，不与 alembic 的
+    ``engine_from_config`` 连接、也不与 bootstrap 的业务引擎共用（裁决选项 1 第 1 条）。
+    会话级锁挂在连接上，因此 ① 不能复用业务连接池（checkout/checkin 会换连接）；
+    ② ``finally`` 中显式 ``pg_advisory_unlock`` + 关闭连接（连接断开也会自动释放，双保险）；
+    ③ 走 autocommit，避免锁被包在未提交事务里被回滚掉。
+    """
+    engine = _migration_engine(database_url)
+    connection: Connection | None = None
+    try:
+        try:
+            connection = engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+            connection.execute(
+                text("SELECT pg_advisory_lock(CAST(:key AS bigint))"),
+                {"key": MIGRATION_LOCK_KEY},
+            )
+        except Exception as exc:  # noqa: BLE001 - 取锁失败 fail-closed，不回显 URL
+            raise MigrationLockError(
+                f"无法取得迁移 advisory lock（{type(exc).__name__}）："
+                "请确认数据库可达、账号有连接权限（URL 内容不回显）"
+            ) from exc
+        print(f"[migrate] 已取得迁移锁 pg_advisory_lock({MIGRATION_LOCK_KEY})（会话级，独立连接）")
+        yield connection
+    finally:
+        if connection is not None:
+            try:
+                connection.execute(
+                    text("SELECT pg_advisory_unlock(CAST(:key AS bigint))"),
+                    {"key": MIGRATION_LOCK_KEY},
+                )
+                print(f"[migrate] 已释放迁移锁 pg_advisory_unlock({MIGRATION_LOCK_KEY})")
+            except Exception as exc:  # noqa: BLE001 - 解锁失败不掩盖主异常；关连接即释放
+                print(
+                    f"[migrate] WARNING 释放迁移锁失败（{type(exc).__name__}）："
+                    "关闭连接会由服务端自动释放会话级锁",
+                    file=sys.stderr,
+                )
+            finally:
+                connection.close()
+        engine.dispose()
+
+
+def revision_state(
+    cfg: Config, connection: Connection, revision: str
+) -> tuple[str | None, str | None]:
+    """读 ``(当前库 revision, 目标 revision)``（用持锁连接做 autocommit 快照读数）。"""
+    from alembic.runtime.migration import MigrationContext
+    from alembic.script import ScriptDirectory
+
+    script = ScriptDirectory.from_config(cfg)
+    target: str | None = script.get_current_head() if revision in {"head", "heads"} else None
+    if target is None:
+        resolved = script.get_revision(revision)
+        target = resolved.revision if resolved is not None else None
+    current = MigrationContext.configure(connection).get_current_revision()
+    return current, target
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -98,28 +267,51 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     # v1.1 W4-6：SQLite 退役后本脚本只迁移 PostgreSQL；本地盘守卫（fsguard）随
-    # SQLite 热库语义收敛为历史导入工具的独立 CLI（``python -m console.db.fsguard``），
-    # 不再被本脚本引用。PG 的连通性/版本/扩展/TLS/head 预检由
-    # profile.verify_startup（uvicorn lifespan）fail-closed 承担。
+    # SQLite 热库语义收敛为历史导入工具的独立 CLI（``python -m console.db.fsguard``）。
+    # v1.1 W4-3b：PG 连通性/版本/必需扩展的预检**提前到迁移之前**（取锁之前）
+    # fail-closed；alembic head / 从库 / synchronous_commit / TLS 仍由启动期
+    # ``profile.verify_startup`` 复核（迁移后应用启动的硬门禁不变）。
+    preflight_error = preflight_postgres(args.database_url)
+    if preflight_error is not None:
+        print(f"[db-preflight] ERROR {preflight_error}", file=sys.stderr)
+        return 2
 
     if not args.admin_password:
         print("警告：未提供管理员口令，仅执行迁移与角色初始化", file=sys.stderr)
 
     cfg = alembic_config(args.database_url)
-    command.upgrade(cfg, args.revision)
 
-    from console.db.base import create_db_engine, create_session_factory
-    from console.db.bootstrap import bootstrap
+    # 取锁 → upgrade → bootstrap 全程互斥（会话级 advisory lock）。等待者取到锁后若发现
+    # 已在目标 revision 就跳过 upgrade（并发启动时前一迁移者已完成），引导本身幂等，
+    # 因此两个并发进程都 exit 0。
+    try:
+        with migration_lock(args.database_url) as lock_connection:
+            current, target = revision_state(cfg, lock_connection, args.revision)
+            if target is not None and current == target:
+                print(
+                    f"[migrate] alembic current={current} 已在目标 {target}："
+                    "跳过 upgrade（幂等；并发启动时即等待者语义）"
+                )
+            else:
+                print(f"[migrate] 执行 alembic upgrade {args.revision}（current={current}）")
+                command.upgrade(cfg, args.revision)
 
-    engine = create_db_engine(args.database_url)
-    factory = create_session_factory(engine)
-    with factory() as session:
-        report = bootstrap(
-            session,
-            admin_username=args.admin_username,
-            admin_password=args.admin_password,
-        )
-        session.commit()
+            from console.db.base import create_db_engine, create_session_factory
+            from console.db.bootstrap import bootstrap
+
+            engine = create_db_engine(args.database_url)
+            factory = create_session_factory(engine)
+            with factory() as session:
+                report = bootstrap(
+                    session,
+                    admin_username=args.admin_username,
+                    admin_password=args.admin_password,
+                )
+                session.commit()
+    except MigrationLockError as exc:
+        print(f"[migrate-lock] ERROR {exc}", file=sys.stderr)
+        return 2
+
     print(
         f"迁移完成：roles_created={report.roles_created} "
         f"admin_created={report.admin_created} admin={report.admin_username}"

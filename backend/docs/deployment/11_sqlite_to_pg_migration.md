@@ -38,6 +38,7 @@ SQLite 运行时已退役（`FA_DATABASE_URL` 只接受 `postgresql`，`sqlite*`
 | 5 | `vector` 扩展 | `psql "<DSN>" -c 'CREATE EXTENSION IF NOT EXISTS vector;'` | Console 启动预检失败（`REQUIRED_EXTENSIONS=('vector',)`） |
 | 6 | 目标库为空或可覆盖 | `psql "<DSN>" -c '\dt'`；非空则先 `--rollback --yes` | `--fresh` 会拒绝非空库（防误覆盖）；不带 `--resume/--fresh` 时非空即拒绝 |
 | 7 | 账号权限 | 目标 schema owner（建表/建列/写数据）+ 可读 `pg_namespace`/`pg_attribute` | 建 schema、补元数据列都会失败（fail-closed 且给可操作文案） |
+| 8 | **源库 JSON 列形状**（preflight 闸门 `source_json_shape`） | 逐列解析 JSON；空串 JSON 默认拒绝 | 搬迁前直接拒绝（exit 1）；确认语义后加 `--allow-empty-json`（报告里计数）。**不属于** `--verify-only` 的 7 项校验 |
 
 > 源库还在被 Console 写（v1.0 尚未下线）时，**先停 Console 再 checkpoint**：
 > 边车在写入期间删不掉，工具也无法区分「已 checkpoint」与「还有未落盘帧」。
@@ -55,7 +56,7 @@ head，原库只读、字节不变：
 ```bash
 python scripts/migrate_sqlite_to_pg.py --source sqlite:////backup/flash_agent_console.db \
     --upgrade-source --report var/migrate/upgrade-source.json
-# 产物默认 <源库>.upgraded.db；也可 --upgrade-destination /backup/console-upgraded.db
+# 产物默认 <源库去扩展名>.upgraded.db（本例 /backup/flash_agent_console.db → /backup/flash_agent_console.upgraded.db）；也可 --upgrade-destination /backup/console-upgraded.db
 # 已存在的目标副本会被拒绝（防止覆盖上次演练结果）
 ```
 
@@ -67,7 +68,7 @@ python scripts/migrate_sqlite_to_pg.py --source sqlite:////backup/flash_agent_co
 
 ```bash
 python scripts/migrate_sqlite_to_pg.py \
-    --source sqlite:////backup/flash_agent_console.db.upgraded.db \
+    --source sqlite:////backup/flash_agent_console.upgraded.db \
     --target "postgresql+psycopg://<user>:<password>@<host>:5432/<db>?sslmode=require" \
     --dry-run --allow-empty-json --report var/migrate/dry-run.json
 ```
@@ -80,7 +81,7 @@ python scripts/migrate_sqlite_to_pg.py \
 
 ```bash
 python scripts/migrate_sqlite_to_pg.py \
-    --source sqlite:////backup/flash_agent_console.db.upgraded.db \
+    --source sqlite:////backup/flash_agent_console.upgraded.db \
     --target "postgresql+psycopg://<user>:<password>@<host>:5432/<db>?sslmode=require" \
     --allow-empty-json --report var/migrate/migrate.json
 # 中断/失败后继续（幂等：已完成表按「行数 + 内容指纹 + 源 head」跳过）
@@ -96,14 +97,19 @@ python scripts/migrate_sqlite_to_pg.py \
 
 ```bash
 python scripts/migrate_sqlite_to_pg.py \
-    --source sqlite:////backup/flash_agent_console.db.upgraded.db \
+    --source sqlite:////backup/flash_agent_console.upgraded.db \
     --target "postgresql+psycopg://<user>:<password>@<host>:5432/<db>?sslmode=require" \
     --verify-only --allow-empty-json --report var/migrate/verify.json
 ```
 
-7 项校验全绿才允许切流：行数、内容指纹（逐字节序，SQLite `COLLATE BINARY` ↔ PG
-`COLLATE "C"`）、主键集合、Secret 密文逐字节相等、JSON 列形状、sequences 不倒退、
-`alembic head` 源/目标/代码三者一致。
+7 项校验全绿才允许切流（工具 `VERIFY_CHECKS`，下列顺序即输出顺序）：1) `row_counts` 逐表行数
+相等、2) `content_fingerprint` 内容指纹（逐字节序，SQLite `COLLATE BINARY` ↔ PG `COLLATE "C"`）、
+3) `pk_set_hash` 主键集合哈希一致、4) `secret_ciphertext` Secret 密文/随机数逐行 sha256 相等、
+5) `alembic_head` 源/目标/代码三者一致、6) `foreign_keys` 两端外键无孤儿、
+7) `business_invariants` 业务不变量 + `fa_metric_samples` 序列不倒退。
+
+> 源库 **JSON 列形状**不在这 7 项里：它由 preflight 闸门 `source_json_shape` 在搬迁前拦
+> （见 §1 第 8 行），`--verify-only` 不会替它兜底。
 
 ### 2.5 回退（`--rollback`）
 
@@ -152,8 +158,8 @@ done_at`。`--resume` 逐表判定，三者全一致才跳过：
 | 退出码 | 含义 | 处置 |
 |---|---|---|
 | 0 | 本步成功（`[summary] ok=True`） | 下一步 |
-| 1 | preflight/迁移/校验失败（含驱动异常，已脱敏） | 看 `[migrate] ERROR` 与 `*.json` 的 `error`/`checks` |
-| 2 | 用法错误（缺 `--yes`、`--fresh` 遇到非空库、`--source` 不是落盘 SQLite 等） | 按提示改参数；**不是**数据问题 |
+| 1 | preflight/迁移/校验失败（含驱动异常，已脱敏；**`--fresh` 遇到非空库**也在此列——属数据/环境问题而非参数问题） | 看 `[migrate] ERROR` 与 `*.json` 的 `error`/`checks` |
+| 2 | 用法错误（缺 `--yes`、`--source` 不是落盘 SQLite、`--rollback` 与 `--allow-empty-json/--fresh/--resume` 组合、`--upgrade-destination` 与源同文件或已存在等） | 按提示改参数；**不是**数据问题 |
 | 3 | `--fail-after` 故障注入主动中断（演练用） | 演练后 `--resume` 接着跑 |
 
 高频失败对照：

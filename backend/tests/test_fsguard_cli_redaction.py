@@ -119,12 +119,19 @@ def test_is_sqlite_url_matches_historical_sqlite_prefix() -> None:
     assert not is_sqlite_url(None)  # type: ignore[arg-type]
 
 
-def test_migrate_script_does_not_call_fsguard_on_pg_dsn(monkeypatch, capsys) -> None:
-    """M-2：PG DSN 下迁移脚本不得调用只认 SQLite 的存储守卫（fsguard 已随 W4-6 收敛为导入工具 CLI）。"""
+def test_migrate_script_does_not_call_fsguard_on_pg_dsn(monkeypatch, capsys, pg_schema: str) -> None:
+    """M-2：PG DSN 下迁移脚本不得调用只认 SQLite 的存储守卫（fsguard 已随 W4-6 收敛为导入工具 CLI）。
+
+    v1.1 W4-3b：迁移入口新增「迁移前预检 + 会话级 advisory lock」，两者都需要**真实可达**的
+    PG（不可达库现在按设计 fail-closed `exit 2`，见裁决选项 1 第 3 条）。因此本用例改用
+    隔离 schema 的真实 DSN：预检与取锁都真跑，`command.upgrade` / bootstrap 仍被 mock
+    （本用例只关心「PG 路径不碰 fsguard」）。
+    """
     from console.db import base as db_base
     from console.db import bootstrap as bootstrap_module
     from console.db import fsguard
     from scripts import migrate_and_bootstrap
+    from tests.conftest import pg_url_for_schema
 
     calls: dict[str, object] = {}
 
@@ -160,15 +167,16 @@ def test_migrate_script_does_not_call_fsguard_on_pg_dsn(monkeypatch, capsys) -> 
         ),
     )
 
-    dsn = "postgresql+psycopg://fa_probe:s3cret-pw@db.internal.invalid:5432/flash_agent"
+    dsn = pg_url_for_schema(pg_schema)
     code = migrate_and_bootstrap.main(
         ["--database-url", dsn, "--admin-username", "admin", "--admin-password", "pw"]
     )
 
-    assert code == 0, capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert code == 0, err
     assert calls["upgrade"] == "head"
     # 入口级的方言闸只认 SQLite 历史库；PG 路径既不守卫也不打 fsguard 的 SKIP 日志
-    assert "fsguard" not in capsys.readouterr().err.lower()
+    assert "fsguard" not in err.lower()
 
 
 def test_migrate_script_rejects_sqlite_dsn_before_guard_or_migration(monkeypatch, tmp_path, capsys) -> None:

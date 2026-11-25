@@ -53,24 +53,27 @@ Console 容器的入口脚本是 `deploy/entrypoint-console.sh`。compose 里 `c
 
 **迁移失败则容器直接退出**，不会带着半迁移的库对外服务。
 
-> 迁移串行口径：迁移工具本身**没有**用 advisory lock 包住 `alembic upgrade head`（advisory lock 只在运行期的临界区里用，如 `pg_advisory_xact_lock`）。同一个库同一时刻只能有一个迁移者 —— 由「entrypoint 先迁移、通过后才起 uvicorn」+ Console 单实例部署保证；不要并发起多个 `migrate_and_bootstrap.py`。
+> 迁移串行口径：迁移工具用**会话级** `pg_advisory_lock`（固定 key，独立 autocommit 连接，覆盖 `alembic upgrade head` + 引导全程，`finally` 释放）保证**单迁移者**，因此并发启动安全——后到者等待锁，取到锁后若已在 head 则跳过 `upgrade`、直接做幂等引导，两个进程都 `exit 0`。取锁**之前**先做 `SELECT 1` + 版本 + 必需扩展预检（失败 `exit 2`，不回显 URL）。运行期的 `pg_advisory_xact_lock(hashtext(...))` 是另一套事务级临界区锁，与迁移锁 key 空间不重叠（见 `scripts/migrate_and_bootstrap.py` 的 `MIGRATION_LOCK_KEY` 碰撞分析）。
 
 示意启动日志（字段与文案取自 `entrypoint-console.sh`、`scripts/migrate_and_bootstrap.py`、`postgres.py` 的日志格式；revision 名取自 `console/migrations/versions/`。版本号/表数随环境不同，这不是一次真实运行的抓取）：
 
 ```
 [entrypoint] 执行数据库迁移（PostgreSQL 连通性/版本/扩展/TLS 由迁移脚本与启动期 profile 承担）...
+[migrate] 已取得迁移锁 pg_advisory_lock(5062412433265672532)（会话级，独立连接）
+[migrate] 执行 alembic upgrade head（current=None）
 INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial
 INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions
 INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane
 ...
 INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata
+[migrate] 已释放迁移锁 pg_advisory_unlock(5062412433265672532)
 迁移完成：roles_created=6 admin_created=True admin=admin
 [entrypoint] 启动 Console API...
 INFO  postgres startup check ok database=flashagent server=16.x extensions=['vector'] alembic_head=0014_backup_metadata in_recovery=False ssl=on tls_policy=local tables=...；写闸关闭，多写者由数据库保证
 INFO:     Application startup complete.
 ```
 
-库已经在 head 时 Alembic 不打印任何 `Running upgrade`，直接进入 `迁移完成…` 与 `postgres startup check ok`。
+库已经在 head 时 Alembic 不打印任何 `Running upgrade`，日志是 `[migrate] alembic current=<head> 已在目标 <head>：跳过 upgrade（幂等…）` → `迁移完成…` → `postgres startup check ok`；并发启动时后到者就是这条路径（等锁 → 确认 head → 幂等引导）。
 
 ---
 
@@ -322,8 +325,9 @@ docker volume inspect flash-agent_postgres-data
 - 容器入口：`deploy/entrypoint-console.sh` → `python scripts/migrate_and_bootstrap.py`
 - 手工：`python scripts/migrate_and_bootstrap.py --database-url "$FA_DATABASE_URL"`
 
-**单迁移者**：同一个库同一时刻只允许一个迁移进程（脚本没有 advisory lock 包住 `upgrade head`）。
-靠入口「先迁移、成功后 `exec uvicorn`」与 Console 单实例部署保证；滚动升级时不要同时拉起多个副本。
+**单迁移者**：同一个库同一时刻只会有一个迁移进程——脚本用会话级 `pg_advisory_lock`（固定 key）包住 `upgrade head` + 引导全程，并发启动安全（等待者确认已在 head 后跳过 upgrade、直接幂等 bootstrap，两个进程都 `exit 0`）。
+滚动升级/手工迁移撞车时不再需要人工串行：后到者等锁即可。仍建议把迁移耗时压在发布窗口内（等锁会让启动变慢）。
+迁移前预检（`SELECT 1` + 版本 + 必需扩展）在取锁之前 fail-closed：库不可用时立刻 `exit 2`，不会留下半迁移 schema。
 
 ### 5.2 手工执行（排障 / 单独跑迁移容器）
 
