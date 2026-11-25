@@ -1,0 +1,20 @@
+{
+  "tool": "/opt/data/projects/flash-agent/backend/flash-agent-backend/scripts/migrate_sqlite_to_pg.py",
+  "sidecars_before": {
+    "-wal": false,
+    "-shm": false
+  },
+  "integrity": "ok",
+  "read_mode": "mode=ro&immutable=1",
+  "error": null,
+  "sidecars_after": {
+    "-wal": {
+      "exists": false,
+      "bytes": null
+    },
+    "-shm": {
+      "exists": false,
+      "bytes": null
+    }
+  }
+}
