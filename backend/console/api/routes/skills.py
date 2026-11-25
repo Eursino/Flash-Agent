@@ -33,12 +33,15 @@ from console.api.schemas import (
     DataEnvelope,
     PageEnvelope,
     SkillCreate,
+    SkillDependenciesOut,
+    SkillDependenciesPut,
     SkillOut,
     SkillPatch,
+    SkillUsageOut,
     SkillVersionCreate,
     SkillVersionOut,
 )
-from console.services import skill_service
+from console.services import skill_dependency_service, skill_mount_service, skill_service
 from console.services.audit_service import (
     NO_PRIOR_VALUE,
     record_audit,
@@ -356,5 +359,94 @@ def publish_version(
                "published_at": published.published_at,
                "published_by": principal.user_id},
         detail={"published_by": principal.user_id},
+    )
+    return ok(request, after)
+
+
+# ---------------------------------------------------------------------------
+# 使用面 / 依赖（v1.1 W2-1b）
+# ---------------------------------------------------------------------------
+@router.get(
+    "/{skill_id}/usage",
+    response_model=DataEnvelope[SkillUsageOut],
+    summary="技能使用面（挂载 Profile / 引用配置版本 / 下发 Runtime）",
+)
+def get_skill_usage(
+    skill_id: str, request: Request, db: DbSession, principal: PrincipalDep
+):
+    principal.require(Permission.PROFILES_READ)
+    skill = skill_service.require_skill(db, skill_id)
+    return ok(request, skill_mount_service.skill_usage(db, skill))
+
+
+@router.get(
+    "/{skill_id}/dependencies",
+    response_model=DataEnvelope[SkillDependenciesOut],
+    summary="技能依赖声明（默认当前版本）",
+)
+def get_skill_dependencies(
+    skill_id: str,
+    request: Request,
+    db: DbSession,
+    principal: PrincipalDep,
+    version: int | None = Query(None, ge=1, description="不传则取当前版本"),
+):
+    principal.require(Permission.PROFILES_READ)
+    skill = skill_service.require_skill(db, skill_id)
+    return ok(request, skill_dependency_service.list_dependencies(db, skill, version=version))
+
+
+@router.put(
+    "/{skill_id}/versions/{version}/dependencies",
+    response_model=DataEnvelope[SkillDependenciesOut],
+    summary="替换草稿版本的依赖声明",
+)
+def put_skill_dependencies(
+    skill_id: str,
+    version: int,
+    payload: SkillDependenciesPut,
+    request: Request,
+    db: DbSession,
+    principal: PrincipalDep,
+):
+    principal.require_global(Permission.PROFILES_WRITE)
+    before: Any = {"error": "SKILL_NOT_FOUND", "skill_id": skill_id, "version": version}
+    try:
+        skill = skill_service.require_skill(db, skill_id)
+        try:
+            before = skill_dependency_service.list_dependencies(db, skill, version=version)
+        except ApiError:
+            before = {"skill_id": skill_id, "version": version}
+        after = skill_dependency_service.replace_dependencies(
+            db, skill, version, [item.model_dump() for item in payload.dependencies]
+        )
+    except ApiError as exc:
+        _audit_failure(
+            request, db, principal, "skill.dependency.set", "skill_version",
+            f"{skill_id}:{version}",
+            before=before,
+            after={"error": exc.code, "skill_id": skill_id, "version": version},
+            detail={"status_code": exc.status_code, **(exc.details or {})},
+        )
+        raise
+    _audit(
+        request, db, principal, "skill.dependency.set", "skill_version", after["version_id"],
+        before=before,
+        after={
+            "skill_id": skill_id,
+            "version": after["version"],
+            "version_status": after["version_status"],
+            "effective_risk_level": after["effective_risk_level"],
+            "dependencies": [
+                {
+                    "depends_on_skill_id": item["depends_on_skill_id"],
+                    "version_constraint": item["version_constraint"],
+                    "optional": item["optional"],
+                    "resolved_version": item["resolved_version"],
+                }
+                for item in after["dependencies"]
+            ],
+        },
+        detail={"dependency_count": len(after["dependencies"])},
     )
     return ok(request, after)

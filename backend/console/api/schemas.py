@@ -1347,3 +1347,147 @@ class SkillVersionOut(BaseModel):
     published_by: str | None = None
     revoked_at: str | None = None
     files: list[SkillFileOut] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# v1.1 W2-1b：Profile 多条挂载（SKILL-003）/ 使用面 / 技能依赖
+# ---------------------------------------------------------------------------
+class SkillResolutionErrorOut(BaseModel):
+    """挂载解析失败的错误口径（与 ``skill_binding_service`` 的 fail-closed 错误码一致）。"""
+
+    code: str
+    message: str
+
+
+class ProfileSkillMountOut(BaseModel):
+    """一个 Profile × Skill 挂载（``version_mode`` 是 SKILL-003 口径，映射绑定策略）。"""
+
+    binding_id: str
+    skill_id: str
+    #: 技能名（目录名，``fa_skills.name``；下发路径 ``skills/<slug>/...`` 用它）
+    slug: str
+    name: str
+    display_name: str = ""
+    description: str = ""
+    risk_level: Literal["read_only", "business_write", "privileged"] = "read_only"
+    skill_status: Literal["active", "deprecated", "archived"] = "active"
+    #: latest = 跟随最新已发布版（DB ``follow_published``）/ pinned = 锁定版本
+    version_mode: Literal["latest", "pinned"] = "latest"
+    pinned_version: int | None = None
+    pinned_version_id: str | None = None
+    #: 注入顺序（DB ``fa_skill_bindings.priority``，越小越靠前）
+    sort_order: int = 100
+    enabled: bool = True
+    #: 当前生效的已发布版本号（解析失败时为 null，原因见 ``resolution_error``）
+    resolved_version: int | None = None
+    resolved_version_id: str | None = None
+    resolvable: bool = True
+    resolution_error: SkillResolutionErrorOut | None = None
+
+
+class ProfileSkillsOut(BaseModel):
+    profile_id: str
+    profile_slug: str
+    skills: list[ProfileSkillMountOut] = Field(default_factory=list)
+    #: 全部挂载都能被解析成可发布技能集（任一失败即 false）
+    resolvable: bool = True
+
+
+class ProfileSkillMountIn(BaseModel):
+    skill_id: str = Field(min_length=1, max_length=64)
+    version_mode: Literal["latest", "pinned"] = "latest"
+    #: 锁定版本号（``version_mode='pinned'`` 必填；必须是已发布版本）
+    pinned_version: int | None = Field(default=None, ge=1, le=1_000_000)
+    enabled: bool = True
+    #: 注入顺序；数组顺序即默认顺序（全部省略时按 10/20/30… 落库）
+    sort_order: int | None = Field(default=None, ge=0, le=1_000_000)
+
+
+class ProfileSkillsPut(BaseModel):
+    """批量挂载：整体替换该 Profile 的挂载集（挂载 / 卸载 / 排序 / 版本模式一次提交）。"""
+
+    skills: list[ProfileSkillMountIn] = Field(default_factory=list, max_length=64)
+
+
+class ProfileSkillsWriteOut(ProfileSkillsOut):
+    added: list[str] = Field(default_factory=list)
+    removed: list[str] = Field(default_factory=list)
+    updated: list[str] = Field(default_factory=list)
+
+
+class SkillUsageProfileOut(BaseModel):
+    binding_id: str
+    profile_id: str
+    profile_name: str
+    profile_slug: str
+    version_mode: Literal["latest", "pinned"] = "latest"
+    pinned_version: int | None = None
+    resolved_version: int | None = None
+    enabled: bool = True
+    sort_order: int = 100
+
+
+class SkillUsageConfigVersionOut(BaseModel):
+    config_version_id: str
+    template_id: str
+    version_no: int
+    status: str
+    skill_version_id: str
+    resolved_at: str
+
+
+class SkillUsageRuntimeOut(BaseModel):
+    runtime_id: str
+    name: str
+    status: str
+    desired_version_id: str | None = None
+    applied_version_id: str | None = None
+
+
+class SkillUsageOut(BaseModel):
+    """使用面（design 02 §6）：挂载 Profile / 引用配置版本 / 下发 Runtime。"""
+
+    skill_id: str
+    slug: str
+    name: str
+    profile_count: int = 0
+    config_version_count: int = 0
+    runtime_count: int = 0
+    profiles: list[SkillUsageProfileOut] = Field(default_factory=list)
+    config_versions: list[SkillUsageConfigVersionOut] = Field(default_factory=list)
+    runtimes: list[SkillUsageRuntimeOut] = Field(default_factory=list)
+
+
+class SkillDependencyIn(BaseModel):
+    depends_on_skill_id: str = Field(min_length=1, max_length=64)
+    #: ``exact:<n>`` / ``>=:<n>``（格式校验在服务层，错误码稳定为 400）
+    version_constraint: str = Field(min_length=1, max_length=64)
+    optional: bool = False
+
+
+class SkillDependenciesPut(BaseModel):
+    dependencies: list[SkillDependencyIn] = Field(default_factory=list, max_length=64)
+
+
+class SkillDependencyOut(BaseModel):
+    depends_on_skill_id: str
+    depends_on_skill_name: str
+    version_constraint: str
+    optional: bool = False
+    #: 满足约束的最新已发布版本（不满足时为 null）
+    resolved_version: int | None = None
+    resolved_version_id: str | None = None
+    satisfied: bool = False
+    #: 被依赖技能自身/传递后的风险级别（design 02 §4.2 不变量 7）
+    risk_level: Literal["read_only", "business_write", "privileged"] = "read_only"
+    effective_risk_level: Literal["read_only", "business_write", "privileged"] = "read_only"
+
+
+class SkillDependenciesOut(BaseModel):
+    skill_id: str
+    slug: str
+    version: int
+    version_id: str
+    version_status: Literal["draft", "published", "revoked"]
+    effective_risk_level: Literal["read_only", "business_write", "privileged"] = "read_only"
+    dependencies: list[SkillDependencyOut] = Field(default_factory=list)

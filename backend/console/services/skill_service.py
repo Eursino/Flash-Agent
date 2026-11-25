@@ -39,6 +39,7 @@ from console.db.models import (
     SkillFile,
     SkillVersion,
 )
+from console.services import skill_dependency_service
 from shared.protocols.skill_artifacts import (
     MAX_SKILL_FILES,
     MAX_SKILL_FILE_BYTES,
@@ -823,6 +824,9 @@ def publish_version(
             "版本包含脚本，技能风险级别必须先提升为 privileged",
             details={"version": row.version, "risk_level": skill.risk_level},
         )
+    # v1.1 W2-1b：依赖复核（设计 §4.2 不变量 7）——非可选依赖必须可满足、无环、
+    # 风险传递不得低估；失败在翻转状态**之前**抛出，保证「发布失败 = 零变更」。
+    skill_dependency_service.assert_version_dependencies_publishable(db, skill, row)
     now = utc_now()
     row.status = "published"
     row.published_at = now

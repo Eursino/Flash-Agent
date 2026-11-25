@@ -2835,6 +2835,40 @@
         "title": "DataEnvelope[ProfileOut]",
         "type": "object"
       },
+      "DataEnvelope_ProfileSkillsOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ProfileSkillsOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[ProfileSkillsOut]",
+        "type": "object"
+      },
+      "DataEnvelope_ProfileSkillsWriteOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ProfileSkillsWriteOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[ProfileSkillsWriteOut]",
+        "type": "object"
+      },
       "DataEnvelope_ProviderModelsOut_": {
         "properties": {
           "data": {
@@ -3107,6 +3141,23 @@
         "title": "DataEnvelope[SecretReferrersOut]",
         "type": "object"
       },
+      "DataEnvelope_SkillDependenciesOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SkillDependenciesOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[SkillDependenciesOut]",
+        "type": "object"
+      },
       "DataEnvelope_SkillOut_": {
         "properties": {
           "data": {
@@ -3122,6 +3173,23 @@
           "request_id"
         ],
         "title": "DataEnvelope[SkillOut]",
+        "type": "object"
+      },
+      "DataEnvelope_SkillUsageOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SkillUsageOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[SkillUsageOut]",
         "type": "object"
       },
       "DataEnvelope_SkillVersionOut_": {
@@ -5454,6 +5522,294 @@
         "title": "ProfilePatch",
         "type": "object"
       },
+      "ProfileSkillMountIn": {
+        "properties": {
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "pinned_version": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned Version"
+          },
+          "skill_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Skill Id",
+            "type": "string"
+          },
+          "sort_order": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sort Order"
+          },
+          "version_mode": {
+            "default": "latest",
+            "enum": [
+              "latest",
+              "pinned"
+            ],
+            "title": "Version Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "skill_id"
+        ],
+        "title": "ProfileSkillMountIn",
+        "type": "object"
+      },
+      "ProfileSkillMountOut": {
+        "description": "一个 Profile × Skill 挂载（``version_mode`` 是 SKILL-003 口径，映射绑定策略）。",
+        "properties": {
+          "binding_id": {
+            "title": "Binding Id",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "display_name": {
+            "default": "",
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pinned_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned Version"
+          },
+          "pinned_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned Version Id"
+          },
+          "resolution_error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillResolutionErrorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resolvable": {
+            "default": true,
+            "title": "Resolvable",
+            "type": "boolean"
+          },
+          "resolved_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Version"
+          },
+          "resolved_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Version Id"
+          },
+          "risk_level": {
+            "default": "read_only",
+            "enum": [
+              "read_only",
+              "business_write",
+              "privileged"
+            ],
+            "title": "Risk Level",
+            "type": "string"
+          },
+          "skill_id": {
+            "title": "Skill Id",
+            "type": "string"
+          },
+          "skill_status": {
+            "default": "active",
+            "enum": [
+              "active",
+              "deprecated",
+              "archived"
+            ],
+            "title": "Skill Status",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "sort_order": {
+            "default": 100,
+            "title": "Sort Order",
+            "type": "integer"
+          },
+          "version_mode": {
+            "default": "latest",
+            "enum": [
+              "latest",
+              "pinned"
+            ],
+            "title": "Version Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "binding_id",
+          "skill_id",
+          "slug",
+          "name"
+        ],
+        "title": "ProfileSkillMountOut",
+        "type": "object"
+      },
+      "ProfileSkillsOut": {
+        "properties": {
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "profile_slug": {
+            "title": "Profile Slug",
+            "type": "string"
+          },
+          "resolvable": {
+            "default": true,
+            "title": "Resolvable",
+            "type": "boolean"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileSkillMountOut"
+            },
+            "title": "Skills",
+            "type": "array"
+          }
+        },
+        "required": [
+          "profile_id",
+          "profile_slug"
+        ],
+        "title": "ProfileSkillsOut",
+        "type": "object"
+      },
+      "ProfileSkillsPut": {
+        "description": "批量挂载：整体替换该 Profile 的挂载集（挂载 / 卸载 / 排序 / 版本模式一次提交）。",
+        "properties": {
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileSkillMountIn"
+            },
+            "maxItems": 64,
+            "title": "Skills",
+            "type": "array"
+          }
+        },
+        "title": "ProfileSkillsPut",
+        "type": "object"
+      },
+      "ProfileSkillsWriteOut": {
+        "properties": {
+          "added": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "profile_slug": {
+            "title": "Profile Slug",
+            "type": "string"
+          },
+          "removed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed",
+            "type": "array"
+          },
+          "resolvable": {
+            "default": true,
+            "title": "Resolvable",
+            "type": "boolean"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileSkillMountOut"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "updated": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Updated",
+            "type": "array"
+          }
+        },
+        "required": [
+          "profile_id",
+          "profile_slug"
+        ],
+        "title": "ProfileSkillsWriteOut",
+        "type": "object"
+      },
       "ProviderDiscoverModelsRequest": {
         "description": "发现请求：未保存的 ``base_url`` + 密钥，或已存 ``preset_id``（复用其 Base URL/密钥）。",
         "properties": {
@@ -7292,6 +7648,177 @@
         "title": "SkillCreate",
         "type": "object"
       },
+      "SkillDependenciesOut": {
+        "properties": {
+          "dependencies": {
+            "items": {
+              "$ref": "#/components/schemas/SkillDependencyOut"
+            },
+            "title": "Dependencies",
+            "type": "array"
+          },
+          "effective_risk_level": {
+            "default": "read_only",
+            "enum": [
+              "read_only",
+              "business_write",
+              "privileged"
+            ],
+            "title": "Effective Risk Level",
+            "type": "string"
+          },
+          "skill_id": {
+            "title": "Skill Id",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "version_id": {
+            "title": "Version Id",
+            "type": "string"
+          },
+          "version_status": {
+            "enum": [
+              "draft",
+              "published",
+              "revoked"
+            ],
+            "title": "Version Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "skill_id",
+          "slug",
+          "version",
+          "version_id",
+          "version_status"
+        ],
+        "title": "SkillDependenciesOut",
+        "type": "object"
+      },
+      "SkillDependenciesPut": {
+        "properties": {
+          "dependencies": {
+            "items": {
+              "$ref": "#/components/schemas/SkillDependencyIn"
+            },
+            "maxItems": 64,
+            "title": "Dependencies",
+            "type": "array"
+          }
+        },
+        "title": "SkillDependenciesPut",
+        "type": "object"
+      },
+      "SkillDependencyIn": {
+        "properties": {
+          "depends_on_skill_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Depends On Skill Id",
+            "type": "string"
+          },
+          "optional": {
+            "default": false,
+            "title": "Optional",
+            "type": "boolean"
+          },
+          "version_constraint": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Version Constraint",
+            "type": "string"
+          }
+        },
+        "required": [
+          "depends_on_skill_id",
+          "version_constraint"
+        ],
+        "title": "SkillDependencyIn",
+        "type": "object"
+      },
+      "SkillDependencyOut": {
+        "properties": {
+          "depends_on_skill_id": {
+            "title": "Depends On Skill Id",
+            "type": "string"
+          },
+          "depends_on_skill_name": {
+            "title": "Depends On Skill Name",
+            "type": "string"
+          },
+          "effective_risk_level": {
+            "default": "read_only",
+            "enum": [
+              "read_only",
+              "business_write",
+              "privileged"
+            ],
+            "title": "Effective Risk Level",
+            "type": "string"
+          },
+          "optional": {
+            "default": false,
+            "title": "Optional",
+            "type": "boolean"
+          },
+          "resolved_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Version"
+          },
+          "resolved_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Version Id"
+          },
+          "risk_level": {
+            "default": "read_only",
+            "enum": [
+              "read_only",
+              "business_write",
+              "privileged"
+            ],
+            "title": "Risk Level",
+            "type": "string"
+          },
+          "satisfied": {
+            "default": false,
+            "title": "Satisfied",
+            "type": "boolean"
+          },
+          "version_constraint": {
+            "title": "Version Constraint",
+            "type": "string"
+          }
+        },
+        "required": [
+          "depends_on_skill_id",
+          "depends_on_skill_name",
+          "version_constraint"
+        ],
+        "title": "SkillDependencyOut",
+        "type": "object"
+      },
       "SkillFileOut": {
         "description": "版本文件（``rel_path`` 相对技能根，不含 ``skills/<name>/`` 前缀）。",
         "properties": {
@@ -7624,6 +8151,237 @@
           "enabled"
         ],
         "title": "SkillReferenceOut",
+        "type": "object"
+      },
+      "SkillResolutionErrorOut": {
+        "description": "挂载解析失败的错误口径（与 ``skill_binding_service`` 的 fail-closed 错误码一致）。",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "SkillResolutionErrorOut",
+        "type": "object"
+      },
+      "SkillUsageConfigVersionOut": {
+        "properties": {
+          "config_version_id": {
+            "title": "Config Version Id",
+            "type": "string"
+          },
+          "resolved_at": {
+            "title": "Resolved At",
+            "type": "string"
+          },
+          "skill_version_id": {
+            "title": "Skill Version Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          },
+          "version_no": {
+            "title": "Version No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "config_version_id",
+          "template_id",
+          "version_no",
+          "status",
+          "skill_version_id",
+          "resolved_at"
+        ],
+        "title": "SkillUsageConfigVersionOut",
+        "type": "object"
+      },
+      "SkillUsageOut": {
+        "description": "使用面（design 02 §6）：挂载 Profile / 引用配置版本 / 下发 Runtime。",
+        "properties": {
+          "config_version_count": {
+            "default": 0,
+            "title": "Config Version Count",
+            "type": "integer"
+          },
+          "config_versions": {
+            "items": {
+              "$ref": "#/components/schemas/SkillUsageConfigVersionOut"
+            },
+            "title": "Config Versions",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "profile_count": {
+            "default": 0,
+            "title": "Profile Count",
+            "type": "integer"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/SkillUsageProfileOut"
+            },
+            "title": "Profiles",
+            "type": "array"
+          },
+          "runtime_count": {
+            "default": 0,
+            "title": "Runtime Count",
+            "type": "integer"
+          },
+          "runtimes": {
+            "items": {
+              "$ref": "#/components/schemas/SkillUsageRuntimeOut"
+            },
+            "title": "Runtimes",
+            "type": "array"
+          },
+          "skill_id": {
+            "title": "Skill Id",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "skill_id",
+          "slug",
+          "name"
+        ],
+        "title": "SkillUsageOut",
+        "type": "object"
+      },
+      "SkillUsageProfileOut": {
+        "properties": {
+          "binding_id": {
+            "title": "Binding Id",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "pinned_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned Version"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "profile_name": {
+            "title": "Profile Name",
+            "type": "string"
+          },
+          "profile_slug": {
+            "title": "Profile Slug",
+            "type": "string"
+          },
+          "resolved_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Version"
+          },
+          "sort_order": {
+            "default": 100,
+            "title": "Sort Order",
+            "type": "integer"
+          },
+          "version_mode": {
+            "default": "latest",
+            "enum": [
+              "latest",
+              "pinned"
+            ],
+            "title": "Version Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "binding_id",
+          "profile_id",
+          "profile_name",
+          "profile_slug"
+        ],
+        "title": "SkillUsageProfileOut",
+        "type": "object"
+      },
+      "SkillUsageRuntimeOut": {
+        "properties": {
+          "applied_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied Version Id"
+          },
+          "desired_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desired Version Id"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "runtime_id": {
+            "title": "Runtime Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime_id",
+          "name",
+          "status"
+        ],
+        "title": "SkillUsageRuntimeOut",
         "type": "object"
       },
       "SkillVersionCreate": {
@@ -12133,6 +12891,98 @@
         ]
       }
     },
+    "/api/v1/profiles/{profile_id}/skills": {
+      "get": {
+        "operationId": "list_profile_skills_api_v1_profiles__profile_id__skills_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_ProfileSkillsOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "Profile 已挂载技能（按 sort_order，含生效版本号）",
+        "tags": [
+          "skill-mounts"
+        ]
+      },
+      "put": {
+        "operationId": "replace_profile_skills_api_v1_profiles__profile_id__skills_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileSkillsPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_ProfileSkillsWriteOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "批量挂载 / 卸载 / 排序 / 版本模式切换（整体替换）",
+        "tags": [
+          "skill-mounts"
+        ]
+      }
+    },
     "/api/v1/provider-presets": {
       "get": {
         "operationId": "list_provider_presets_api_v1_provider_presets_get",
@@ -15592,6 +16442,109 @@
         ]
       }
     },
+    "/api/v1/skills/{skill_id}/dependencies": {
+      "get": {
+        "operationId": "get_skill_dependencies_api_v1_skills__skill_id__dependencies_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "title": "Skill Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "不传则取当前版本",
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "不传则取当前版本",
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_SkillDependenciesOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "技能依赖声明（默认当前版本）",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/api/v1/skills/{skill_id}/usage": {
+      "get": {
+        "operationId": "get_skill_usage_api_v1_skills__skill_id__usage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "title": "Skill Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_SkillUsageOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "技能使用面（挂载 Profile / 引用配置版本 / 下发 Runtime）",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
     "/api/v1/skills/{skill_id}/versions": {
       "get": {
         "operationId": "list_versions_api_v1_skills__skill_id__versions_get",
@@ -15714,6 +16667,67 @@
           }
         },
         "summary": "新建草稿版本",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/api/v1/skills/{skill_id}/versions/{version}/dependencies": {
+      "put": {
+        "operationId": "put_skill_dependencies_api_v1_skills__skill_id__versions__version__dependencies_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "title": "Skill Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillDependenciesPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_SkillDependenciesOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "替换草稿版本的依赖声明",
         "tags": [
           "skills"
         ]
