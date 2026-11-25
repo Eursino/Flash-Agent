@@ -442,6 +442,35 @@ async function runValidate(v: ConfigVersion): Promise<void> {
   }
 }
 
+/** W2-fe-fix M6：校验结果行 —— errors[] 与 issues[] 按同源 message 匹配（含 profile: 前缀形态）；
+ * 无结构化 issue 的行不虚构错误码（占位 —）。issues[].code 与发布期 ApiError.code 同源（契约 ValidationIssueOut）。 */
+interface ValidateRow { idx: number; message: string; code: string | null; backfill: boolean }
+const validateRows = computed<ValidateRow[]>(() => {
+  const result = validateResult.value
+  if (!result) return []
+  const issues = result.issues ?? []
+  return result.errors.map((message, i) => {
+    const issue = issues.find((x) => x.message === message || message === `profile: ${x.message}`)
+    return {
+      idx: i + 1,
+      message,
+      code: issue?.code ?? null,
+      backfill: issue?.code === 'SKILL_LEGACY_BACKFILL_REQUIRED',
+    }
+  })
+})
+
+/** W2-fe-fix M6：legacy 回填命令（与 profileInline D3 引导文案同源；脚本 backend scripts/backfill_skill_model.py） */
+const BACKFILL_COMMAND = 'python scripts/backfill_skill_model.py'
+async function copyBackfillCommand(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(BACKFILL_COMMAND)
+    ElMessage.success('已复制到剪贴板')
+  } catch {
+    ElMessage.warning('浏览器不允许自动复制，请手动选择复制')
+  }
+}
+
 // --- Compare（单条 GET 为后端缺口：从列表数据取 body；diff 走真实端点） ----------
 const compareVisible = ref(false)
 const compareLeftId = ref('')
@@ -928,9 +957,30 @@ onMounted(async () => {
           :title="validateResult.valid ? '校验通过，版本已标记为 validated，可以发布' : `校验失败：${validateResult.errors.length} 个错误`"
           :closable="false"
         />
-        <el-table v-if="validateResult.errors.length" :data="validateResult.errors.map((e, i) => ({ idx: i + 1, message: e }))" size="small" style="margin-top: 8px">
-          <el-table-column prop="idx" label="#" width="60" />
-          <el-table-column prop="message" label="错误" />
+        <el-table v-if="validateRows.length" :data="validateRows" size="small" style="margin-top: 8px">
+          <el-table-column prop="idx" label="#" width="50" />
+          <el-table-column label="错误码" width="250">
+            <template #default="{ row }">
+              <!-- W2-fe-fix M6：issues[].code 前缀展示；无 issue 不虚构 -->
+              <el-tag v-if="row.code" type="danger" size="small" data-test="validate-issue-code">{{ row.code }}</el-tag>
+              <span v-else class="fa-muted">—</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="message" label="错误" min-width="220" />
+          <el-table-column label="操作" width="140">
+            <template #default="{ row }">
+              <el-button
+                v-if="row.backfill"
+                link
+                type="primary"
+                size="small"
+                data-test="copy-backfill-cmd"
+                @click="copyBackfillCommand"
+              >
+复制回填命令
+</el-button>
+            </template>
+          </el-table-column>
         </el-table>
         <el-alert
           type="info"

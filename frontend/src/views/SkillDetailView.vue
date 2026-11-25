@@ -940,7 +940,7 @@ void loadAll()
           <div class="draft-files">
             <div class="field-hint">
               白名单 {{ SKILL_SCRIPT_SUFFIXES.join(' / ') }}；SKILL.md 为保留入口；路径禁止 .. 与绝对路径；
-              单文件 ≤256KB、合计 ≤1MB、≤50 个文件（服务端复核）。
+              单文件 ≤256KB、版本合计 ≤2MB、≤64 个文件（SKILL.md 计入）（服务端复核）。
             </div>
             <el-table v-if="cvFiles.length" :data="cvFiles" size="small" data-test="cv-files-table">
               <el-table-column prop="rel_path" label="路径" min-width="200">

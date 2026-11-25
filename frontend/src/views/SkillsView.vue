@@ -81,7 +81,7 @@ const createForm = reactive({
 const createNameError = computed(() => {
   const name = createForm.name.trim()
   if (!name) return ''
-  if (!SKILL_NAME_PATTERN.test(name)) return 'slug 需小写字母/数字/连字符，2-64 位，首尾为字母或数字'
+  if (!SKILL_NAME_PATTERN.test(name)) return 'slug 需小写字母/数字/下划线/连字符，2-63 位，首字符为字母或数字'
   return ''
 })
 

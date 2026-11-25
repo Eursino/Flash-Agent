@@ -179,6 +179,8 @@ describe('SkillsView —— 新建技能', () => {
     await flush()
     expect((q('[data-test="skill-create-submit"]') as HTMLButtonElement).disabled).toBe(true)
     expect(text('.field-error')).toContain('slug')
+    // W2-fe-fix M4：提示文案与 SKILL_NAME_PATTERN 一致（下划线合法、2-63 位、仅首字符约束）
+    expect(text('.field-error')).toBe('slug 需小写字母/数字/下划线/连字符，2-63 位，首字符为字母或数字')
 
     setInputValue(nameInput, 'my-new-skill')
     setInputValue(q('[data-test="skill-create-display-name"]') as HTMLInputElement, '我的新技能')

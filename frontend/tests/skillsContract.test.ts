@@ -377,3 +377,106 @@ describe('权限 —— 读 profiles:read / 写 profiles:write', () => {
     }
   })
 })
+
+// ---------------------------------------------------------------------------
+// W2-fe-fix-R1（t_1481f7bb）M1/M2/M5：pydantic schema 校验镜像
+// （超限 400 VALIDATION_ERROR + details.fields[{loc,type,msg}] 同形，禁放宽）
+// ---------------------------------------------------------------------------
+type FieldIssue = { loc: string[]; type: string; msg: string }
+function fieldsOf(err: ApiError): FieldIssue[] {
+  return (err.details?.fields ?? []) as FieldIssue[]
+}
+
+describe('W2-fe-fix M1 —— 挂载数上限 64（契约 ProfileSkillsPut.skills maxItems）', () => {
+  it('64 个挂载受理；65 个 400 VALIDATION_ERROR（too_long，loc=body.skills，msg 含 64）', async () => {
+    // enabled:false 挂载只校验技能存在（不要求已发布版本）——批量造 65 个技能
+    const ids: string[] = []
+    for (let i = 0; i < 65; i++) {
+      const s = await apiPost<Skill>('/skills', { name: `bulk-m1-${String(i).padStart(2, '0')}` })
+      ids.push(s.id)
+    }
+    const mounts = ids.map((id) => ({ skill_id: id, version_mode: 'latest', enabled: false }))
+    const okRes = await apiPut<{ skills: unknown[] }>('/profiles/prof-support/skills', { skills: mounts.slice(0, 64) })
+    expect(okRes.skills).toHaveLength(64)
+    const err = await expectApiError(
+      apiPut('/profiles/prof-support/skills', { skills: mounts }),
+      400, 'VALIDATION_ERROR',
+    )
+    expect(err.message).toBe('请求参数校验失败')
+    expect(fieldsOf(err)[0]).toMatchObject({ loc: ['body', 'skills'], type: 'too_long' })
+    expect(fieldsOf(err)[0].msg).toContain('64')
+    expect(fieldsOf(err)[0].msg).toContain('65')
+  })
+})
+
+describe('W2-fe-fix M2 —— POST/PATCH 元数据长度校验（display_name≤128 / description≤1000 / labels≤20）', () => {
+  it('POST 超限逐项 400 VALIDATION_ERROR fields[] 同形；多项超限一次收集；边界值受理', async () => {
+    const e1 = await expectApiError(
+      apiPost('/skills', { name: 'm2-dn-long', display_name: 'x'.repeat(129) }),
+      400, 'VALIDATION_ERROR',
+    )
+    expect(fieldsOf(e1)).toEqual([
+      { loc: ['body', 'display_name'], type: 'string_too_long', msg: 'String should have at most 128 characters' },
+    ])
+    const e2 = await expectApiError(
+      apiPost('/skills', { name: 'm2-desc-long', description: 'x'.repeat(1001) }),
+      400, 'VALIDATION_ERROR',
+    )
+    expect(fieldsOf(e2)).toEqual([
+      { loc: ['body', 'description'], type: 'string_too_long', msg: 'String should have at most 1000 characters' },
+    ])
+    const e3 = await expectApiError(
+      apiPost('/skills', { name: 'm2-labels-long', labels: Array.from({ length: 21 }, (_, i) => `l${i}`) }),
+      400, 'VALIDATION_ERROR',
+    )
+    expect(fieldsOf(e3)).toEqual([
+      { loc: ['body', 'labels'], type: 'too_long', msg: 'List should have at most 20 items after validation, not 21' },
+    ])
+    // pydantic 一次收集全部字段错误（非首错即停）
+    const e4 = await expectApiError(
+      apiPost('/skills', { name: 'm2-multi-long', display_name: 'x'.repeat(129), labels: Array.from({ length: 21 }, (_, i) => `l${i}`) }),
+      400, 'VALIDATION_ERROR',
+    )
+    expect(fieldsOf(e4).map((f) => f.loc.join('.'))).toEqual(['body.display_name', 'body.labels'])
+    // 边界值（128/1000/20）受理
+    const ok = await apiPost<Skill>('/skills', {
+      name: 'm2-boundary-ok',
+      display_name: 'x'.repeat(128),
+      description: 'x'.repeat(1000),
+      labels: Array.from({ length: 20 }, (_, i) => `l${i}`),
+    })
+    expect(ok.display_name).toHaveLength(128)
+    expect(ok.description).toHaveLength(1000)
+    expect(ok.labels).toHaveLength(20)
+  })
+
+  it('PATCH 同形：display_name 129 → 400；128 → 200；null 视为未提供（后端同形 SKILL_UPDATE_EMPTY）', async () => {
+    const e1 = await expectApiError(
+      apiPatch('/skills/skill-invoice', { display_name: 'x'.repeat(129) }),
+      400, 'VALIDATION_ERROR',
+    )
+    expect(fieldsOf(e1)[0]).toMatchObject({ loc: ['body', 'display_name'], type: 'string_too_long' })
+    const ok = await apiPatch<Skill>('/skills/skill-invoice', { display_name: 'x'.repeat(128) })
+    expect(ok.display_name).toHaveLength(128)
+    // 后端 update_skill：None=未提供（不清空）；全 None → SKILL_UPDATE_EMPTY（skill_service.py:437-441）
+    await expectApiError(apiPatch('/skills/skill-invoice', { display_name: null }), 400, 'SKILL_UPDATE_EMPTY')
+  })
+})
+
+describe('W2-fe-fix M5 —— 二进制判定共用口径（脚本后缀 + 前 8 字符 %PDF- 魔数）', () => {
+  it('含 \\x1f 的文本脚本受理（旧 C0 正则会误拒）；%PDF- 魔数脚本 400 SKILL_FILE_INVALID', async () => {
+    const ok = await apiPost<SkillVersionWithBody>('/skills/skill-invoice/versions', {
+      skill_md: '# m5 回归\n正文',
+      files: [{ rel_path: 'scripts/ctrl.py', body: 'print(1)\u001f', content_kind: 'script' }],
+    })
+    expect(ok.version).toBe(3)
+    const err = await expectApiError(
+      apiPost('/skills/skill-invoice/versions', {
+        skill_md: '# m5 回归\n正文',
+        files: [{ rel_path: 'scripts/fake.py', body: '%PDF-1.4 fake', content_kind: 'script' }],
+      }),
+      400, 'SKILL_FILE_INVALID',
+    )
+    expect(err.message).toContain('技能脚本必须是文本脚本，不收二进制内容')
+  })
+})

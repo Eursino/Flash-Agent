@@ -38,6 +38,7 @@ import {
   assembleDocuments, buildSystemPrompt, documentHeader, effectiveProfileFromLayers,
   isSkillPromptPath, modelIdentityLine, normalizeVendor, detectVendor,
   PROFILE_PROMPT_MAX_CHARS, SECTION_SEPARATOR, TRUNCATION_MARKER,
+  validateSkillFileBodyMirror,
 } from '@/utils/profileInline'
 import type { ConfigBody, ConfigVersion, Profile, ProfileArtifact } from '@/api/types'
 
@@ -364,5 +365,27 @@ describe('配置发布 Profile 内联（真实 MSW handlers）', () => {
     expect(JSON.stringify(res.version.body)).toBe(before)
     expect(res.version.body.profile).toBeUndefined()
     expect(res.version.body_sha256).toBe(v.body_sha256)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// W2-fe-fix-R1（t_1481f7bb）M5：二进制判定与 mocks/handlers/skills.ts 共用口径
+// （脚本后缀 + 前 8 字符含 %PDF- 魔数；删除自创 C0 控制字符正则）
+// ---------------------------------------------------------------------------
+describe('W2-fe-fix M5 —— validateSkillFileBodyMirror 二进制判定（%PDF- 魔数口径）', () => {
+  it('含 \\x1f 的文本脚本受理（旧 C0 正则误拒；后端 validate_skill_file_body 只查 NUL + %PDF-）', () => {
+    expect(validateSkillFileBodyMirror('skills/demo/scripts/run.py', 'print(1)\u001f')).toBe('print(1)\u001f')
+    expect(validateSkillFileBodyMirror('skills/demo/scripts/run.py', 'a\u0001b\u0008c')).toBe('a\u0001b\u0008c')
+  })
+
+  it('.py 前 8 字符含 %PDF- 魔数 → 拒收（旧实现放行）', () => {
+    expect(() => validateSkillFileBodyMirror('skills/demo/scripts/run.py', '%PDF-1.4 fake'))
+      .toThrow('技能脚本必须是文本脚本，不收二进制内容')
+  })
+
+  it('非脚本后缀不做二进制判定（SKILL.md 可含 %PDF- 字样）；NUL 仍拒收', () => {
+    expect(validateSkillFileBodyMirror('skills/demo/SKILL.md', '%PDF- 只是字面量')).toBe('%PDF- 只是字面量')
+    expect(() => validateSkillFileBodyMirror('skills/demo/SKILL.md', 'a\u0000b'))
+      .toThrow('技能文件内容不允许 NUL 字符（只收文本脚本）')
   })
 })

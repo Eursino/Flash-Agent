@@ -3,6 +3,7 @@
  *  Markdown 编辑 + 预览 + 版本 Diff + 草稿不影响线上（CFG-003/007）。
  *  契约：每个 artifact 行即一个版本（kind + path + version），发布仅 draft → published。 */
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { profilesApi } from '@/api/modules/profiles'
 import { errorMessage } from '@/composables/useAsyncData'
@@ -15,6 +16,8 @@ import type { ArtifactKind, Page, Profile, ProfileArtifact, ProfileSkillMount, P
 import { profileSkillsApi, skillsApi } from '@/api/modules/skills'
 
 const auth = useAuthStore()
+// W2-fe-fix MAJOR-1（SKILL-006）：挂载行技能名一键跳转 Skill 详情页
+const router = useRouter()
 // B-11：镜像后端权限档 —— profile/artifact 读写均为 PROFILES_READ/PROFILES_WRITE
 //（后端 resources.py；仅 system_admin 拥有 profiles:write），不再误用 configs:*。
 const canEdit = auth.hasPermission('profiles:write')
@@ -236,6 +239,11 @@ const sortedMounts = computed(() =>
   [...mounts.value].sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name)),
 )
 
+/** W2-fe-fix INFO-1：行级测试钩子（效果级测试按 mount-row-<skill_id> 定位挂载行） */
+function mountRowClass({ row }: { row: ProfileSkillMount }): string {
+  return `mount-row-${row.skill_id}`
+}
+
 async function loadMounts(): Promise<void> {
   if (!selectedProfileId.value) {
     mounts.value = []
@@ -440,13 +448,23 @@ onMounted(async () => {
           <span class="fa-muted">顺序即下发顺序（sort_order 小者在前）；默认跟随最新已发布版，可锁定已发布版；草稿版绝不进入线上配置</span>
         </div>
         <PageState :loading="mountsLoading" :error="mountsError" :empty="sortedMounts.length === 0" empty-text="尚未挂载技能" @retry="loadMounts">
-          <el-table :data="sortedMounts" size="small" max-height="420">
+          <el-table :data="sortedMounts" size="small" max-height="420" :row-class-name="mountRowClass">
             <el-table-column label="序" width="50">
               <template #default="{ $index }">{{ $index + 1 }}</template>
             </el-table-column>
             <el-table-column label="技能" min-width="180">
               <template #default="{ row }">
-                <strong>{{ row.display_name || row.name }}</strong>
+                <!-- W2-fe-fix MAJOR-1（SKILL-006）：技能名可点 → /skills/<skill_id>；
+                     href 保留真实链接语义（可中键新开），@click.prevent 走 SPA 路由不整页刷新 -->
+                <el-link
+                  type="primary"
+                  :underline="false"
+                  :href="`/skills/${row.skill_id}`"
+                  :data-test="`mount-detail-${row.skill_id}`"
+                  @click.prevent="router.push(`/skills/${row.skill_id}`)"
+                >
+{{ row.display_name || row.name }}
+</el-link>
                 <div class="fa-muted">{{ row.slug }}</div>
               </template>
             </el-table-column>
@@ -460,6 +478,7 @@ onMounted(async () => {
                 <el-select
                   :model-value="row.version_mode === 'pinned' && row.pinned_version != null ? `pinned:${row.pinned_version}` : 'latest'"
                   :disabled="!canEdit || mountSaving"
+                  :data-test="`mount-version-mode-${row.skill_id}`"
                   size="small"
                   style="width: 200px"
                   @focus="loadPinnedOptions(row.skill_id)"
@@ -590,7 +609,7 @@ onMounted(async () => {
     </el-row>
 
     <!-- W2-6：挂载技能（多选；PUT 全量替换提交，默认 latest 跟随最新已发布版） -->
-    <el-dialog v-model="mountDialogVisible" title="挂载技能（可多选）" width="640px" destroy-on-close>
+    <el-dialog v-model="mountDialogVisible" title="挂载技能（可多选）" width="640px" destroy-on-close data-test="mount-dialog">
       <PageState :loading="mountCandidatesLoading" :error="null" :empty="mountCandidateOptions.length === 0" empty-text="没有可挂载的 active 技能（已挂载的不再显示）">
         <el-checkbox-group v-model="mountSelectedIds">
           <div v-for="s in mountCandidateOptions" :key="s.id" style="padding: 6px 0">

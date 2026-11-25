@@ -352,6 +352,13 @@ export function isSkillScriptPath(path: string): boolean {
   return (SKILL_SCRIPT_EXTENSIONS as readonly string[]).includes(path.slice(dot).toLowerCase())
 }
 
+/** W2-fe-fix M5：二进制判定唯一口径（镜像 shared/protocols/skill_artifacts.py）：
+ * 脚本后缀 + 前 8 字符含 %PDF- 魔数。mocks/handlers/skills.ts 与本文件共用此函数，
+ * 禁止两侧各自维护判定逻辑（R1 MINOR-5：C0 控制字符正则与后端漂移，已删除）。 */
+export function isBinarySkillScript(relPath: string, body: string): boolean {
+  return isSkillScriptPath(relPath) && body.slice(0, 8).includes('%PDF-')
+}
+
 /** validate_skill_file_path 可观测子集（错误文案逐字镜像 skill_artifacts.py） */
 export function validateSkillFilePathMirror(path: string): string {
   if (!path) throw new Error('技能文件路径不能为空')
@@ -378,8 +385,8 @@ export function validateSkillFileBodyMirror(path: string, body: string): string 
   if (size > MAX_SKILL_FILE_BYTES) {
     throw new Error(`技能文件超过 ${MAX_SKILL_FILE_BYTES} 字节上限（实测 ${size}）`)
   }
-  // eslint-disable-next-line no-control-regex -- 逐字镜像后端二进制内容校验
-  if (isSkillScriptPath(path) && /[\x01-\x08\x0b\x0c\x0e-\x1f]/.test(body)) {
+  // W2-fe-fix M5：与 mocks/handlers/skills.ts 共用 isBinarySkillScript（脚本后缀 + %PDF- 魔数）
+  if (isBinarySkillScript(path, body)) {
     throw new Error('技能脚本必须是文本脚本，不收二进制内容')
   }
   return body

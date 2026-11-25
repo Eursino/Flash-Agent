@@ -18,6 +18,7 @@ import {
   type MockSkill, type MockSkillBinding, type MockSkillFile, type MockSkillVersion,
 } from '../skillDb'
 import { nowIso, sha256Hex, uuid } from '../db'
+import { isBinarySkillScript } from '@/utils/profileInline'
 import type { SkillDependencyIn, SkillFileWrite } from '@/api/types'
 
 // ---------------------------------------------------------------------------
@@ -31,7 +32,13 @@ const MAX_SKILL_FILES = 64
 const MAX_SKILL_FILE_BYTES = 256 * 1024
 const MAX_SKILL_VERSION_BYTES = 2 * 1024 * 1024
 const MAX_SKILL_PATH_SEGMENTS = 6
-const MAX_PROFILE_MOUNTS = 128
+// W2-fe-fix M1：镜像契约 ProfileSkillsPut.skills maxItems=64（pydantic Field(max_length=64)，
+// schemas.py:1430）——超限属 schema 校验失败，400 VALIDATION_ERROR 同形（非自造业务码）
+const MAX_PROFILE_MOUNTS = 64
+// W2-fe-fix M2：镜像 SkillCreate/SkillPatch 元数据上限（schemas.py:1321/1331 maxLength/maxItems）
+const MAX_SKILL_DISPLAY_NAME_CHARS = 128
+const MAX_SKILL_DESCRIPTION_CHARS = 1000
+const MAX_SKILL_LABELS = 20
 const SCRIPT_EXTENSIONS = ['.py', '.sh', '.js', '.mjs']
 const CONSTRAINT_RE = /^(exact|>=):([0-9]+)$/
 const ENTRY_REL_PATH = 'SKILL.md'
@@ -66,8 +73,9 @@ function bodyError(body: unknown, relPath = ''): string | null {
   if (utf8Bytes(body) > MAX_SKILL_FILE_BYTES) {
     return `技能文件超过 ${MAX_SKILL_FILE_BYTES} 字节上限（实测 ${utf8Bytes(body)}）`
   }
-  // 镜像后端二进制判定：脚本后缀 + 前 8 字符含 %PDF- 魔数（shared/protocols/skill_artifacts.py）
-  if (isAllowedScript(relPath) && body.slice(0, 8).includes('%PDF-')) return '技能脚本必须是文本脚本，不收二进制内容'
+  // W2-fe-fix M5：二进制判定与 utils/profileInline.ts 共用同一函数（脚本后缀 + %PDF- 魔数，
+  // 镜像 shared/protocols/skill_artifacts.py），两侧口径不再漂移
+  if (isBinarySkillScript(relPath, body)) return '技能脚本必须是文本脚本，不收二进制内容'
   return null
 }
 
@@ -173,6 +181,35 @@ function validateSkillName(name: unknown): string {
     })
   }
   return normalized
+}
+
+/** W2-fe-fix M2：镜像 SkillCreate/SkillPatch 元数据长度 schema 校验（pydantic maxLength/maxItems，
+ * schemas.py:1321/1331）。一次收集全部字段错误，400 VALIDATION_ERROR 与后端
+ * RequestValidationError 处理器同形（errors.py:118-126，details.fields[{loc,type,msg}]）。 */
+function assertMetadataSchema(body: Record<string, unknown>): void {
+  const fields: { loc: string[]; type: string; msg: string }[] = []
+  const displayName = body.display_name
+  if (typeof displayName === 'string' && displayName.length > MAX_SKILL_DISPLAY_NAME_CHARS) {
+    fields.push({
+      loc: ['body', 'display_name'], type: 'string_too_long',
+      msg: `String should have at most ${MAX_SKILL_DISPLAY_NAME_CHARS} characters`,
+    })
+  }
+  const description = body.description
+  if (typeof description === 'string' && description.length > MAX_SKILL_DESCRIPTION_CHARS) {
+    fields.push({
+      loc: ['body', 'description'], type: 'string_too_long',
+      msg: `String should have at most ${MAX_SKILL_DESCRIPTION_CHARS} characters`,
+    })
+  }
+  const labels = body.labels
+  if (Array.isArray(labels) && labels.length > MAX_SKILL_LABELS) {
+    fields.push({
+      loc: ['body', 'labels'], type: 'too_long',
+      msg: `List should have at most ${MAX_SKILL_LABELS} items after validation, not ${labels.length}`,
+    })
+  }
+  if (fields.length) throw skillError(400, 'VALIDATION_ERROR', '请求参数校验失败', { fields })
 }
 
 function validateRiskLevel(value: unknown): RiskLevel {
@@ -461,6 +498,17 @@ interface NormalizedMount {
 }
 
 function normalizeMounts(items: Record<string, unknown>[]): NormalizedMount[] {
+  // W2-fe-fix M1：pydantic schema 校验先于服务层守卫 —— 列表长度超限直接 400 VALIDATION_ERROR
+  //（details.fields[{loc,type,msg}] 与后端 RequestValidationError 处理器同形，errors.py:118-126）
+  if (items.length > MAX_PROFILE_MOUNTS) {
+    throw skillError(400, 'VALIDATION_ERROR', '请求参数校验失败', {
+      fields: [{
+        loc: ['body', 'skills'],
+        type: 'too_long',
+        msg: `List should have at most ${MAX_PROFILE_MOUNTS} items after validation, not ${items.length}`,
+      }],
+    })
+  }
   const normalized: NormalizedMount[] = []
   const seen = new Set<string>()
   const orders: number[] = []
@@ -497,11 +545,6 @@ function normalizeMounts(items: Record<string, unknown>[]): NormalizedMount[] {
       sort_order: order === null ? (index + 1) * 10 : Number(order), enabled: raw.enabled !== false,
     })
   })
-  if (normalized.length > MAX_PROFILE_MOUNTS) {
-    throw skillError(400, 'PROFILE_TOO_MANY_MOUNTS', `挂载技能数 ${normalized.length} 超过上限 ${MAX_PROFILE_MOUNTS}`, {
-      count: normalized.length, limit: MAX_PROFILE_MOUNTS,
-    })
-  }
   if (!allOrdered && !noneOrdered) {
     throw skillError(400, 'SKILL_MOUNT_ORDER_INVALID', 'sort_order 必须全给或全不给', { sort_orders: orders })
   }
@@ -632,6 +675,8 @@ export const skillHandlers = [
   // ---- POST /skills（201；name 全局唯一；dependencies 字段路由层忽略） ----
   http.post(`${API}/skills`, guarded('profiles:write', async (ctx, { request }) => {
     const body = (await request.json()) as Record<string, unknown>
+    // W2-fe-fix M2：schema 长度校验先于服务层守卫（pydantic 口径）
+    assertMetadataSchema(body)
     const name = validateSkillName(body.name)
     const risk = validateRiskLevel(body.risk_level ?? 'read_only')
     if (skills.some((s) => s.name === name)) {
@@ -662,6 +707,8 @@ export const skillHandlers = [
   http.patch(`${API}/skills/:skillId`, guarded('profiles:write', async (ctx, { request, params }) => {
     const skill = requireSkill(String(params.skillId))
     const body = (await request.json()) as Record<string, unknown>
+    // W2-fe-fix M2：schema 长度校验先于空 PATCH/改名守卫（pydantic 口径；null=未提供，后端同形）
+    assertMetadataSchema(body)
     const fields = ['name', 'display_name', 'description', 'labels', 'risk_level', 'status'] as const
     if (fields.every((f) => body[f] === undefined || body[f] === null)) {
       throw skillError(400, 'SKILL_UPDATE_EMPTY', 'PATCH 未提供任何可更新字段')

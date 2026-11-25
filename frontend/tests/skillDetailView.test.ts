@@ -227,6 +227,8 @@ describe('SkillDetailView —— 新建草稿版本（编辑+预览/脚本白名
     await mountDetail('skill-invoice')
     await click('[data-test="create-version-btn"]')
     expect(q('[data-test="create-version-dialog"]')).toBeTruthy()
+    // W2-fe-fix M3：上限文案与后端一致（版本合计 2MB、64 个文件含 SKILL.md）
+    expect(text('[data-test="create-version-dialog"]')).toContain('单文件 ≤256KB、版本合计 ≤2MB、≤64 个文件（SKILL.md 计入）')
     // 预填当前选中版本（v2）的 SKILL.md
     // el-input inheritAttrs=false：data-test 落在内部 <textarea> 本身
     const md = q('[data-test="cv-skill-md"]') as HTMLTextAreaElement
