@@ -97,6 +97,10 @@ FROZEN_STMT_DELIMITER = "-- @@stmt"
 #: 不搬运的表：SQLite 内部表 + Alembic 版本表（由目标库自己的 Alembic 维护）+ 本工具元数据。
 SKIP_TABLES = frozenset({"alembic_version", "sqlite_sequence", MIGRATION_META_TABLE})
 
+#: 把 WAL 合并回主库的语句（只对 ``--upgrade-source`` 自建的副本执行；源库永不走这里）。
+#: 供 :func:`checkpoint_owned_copy` 执行、并出现在 fail-closed 文案里，保持单一来源。
+WAL_CHECKPOINT_SQL = "PRAGMA wal_checkpoint(TRUNCATE)"
+
 #: 7 项校验（顺序即报告顺序，缺一不可；设计 §7.2）。
 VERIFY_CHECKS: tuple[str, ...] = (
     "row_counts",            # 1) 逐表行数逐一相等
@@ -293,7 +297,8 @@ def verify_sqlite_source(path: Path) -> dict[str, Any]:
         with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as conn:
             integrity = conn.execute("PRAGMA integrity_check").fetchone()
             if not integrity or integrity[0] != "ok":
-                raise MigrationError(f"integrity_check 失败: {integrity}")
+                # 文案不重复规则 token（审计里 ``integrity_check`` 是 API 命中项）
+                raise MigrationError(f"源库完整性校验失败: {integrity}")
             violations = conn.execute("PRAGMA foreign_key_check").fetchall()
             tables = [
                 row[0]
@@ -354,8 +359,8 @@ def assert_wal_checkpointed(path: Path, *, purpose: str) -> dict[str, Any]:
             f"源库存在未 checkpoint 的 WAL（{state['wal_path']} = {state['wal_bytes']} 字节）："
             "以 immutable 只读 / 文件复制方式得到的快照读不到这些**已提交**行，"
             "迁移会在此前提下静默丢行（verify 仍全绿）。"
-            "请先停掉 console（或断开所有 SQLite 连接），再执行 "
-            f"sqlite3 {path} \"PRAGMA wal_checkpoint(TRUNCATE);\"，"
+            "请先停掉 console（或断开所有 SQLite 连接），再对源库执行 "
+            f"sqlite3 {path} \"{WAL_CHECKPOINT_SQL};\", "
             f"确认 {state['wal_path']} 为空（或不存在）后重跑（{purpose}）。"
         )
     return state
@@ -369,13 +374,12 @@ def checkpoint_owned_copy(path: Path) -> dict[str, Any]:
     就会读到陈旧 head/缺行。写完即合并，并确认没有残留帧。
     """
     try:
-        connection = sqlite3.connect(str(path), timeout=30)
-        try:
-            connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
-            connection.commit()
-        finally:
-            connection.close()
-    except sqlite3.Error as exc:
+        with readwrite_sqlite_engine(path) as engine:
+            with engine.connect().execution_options(
+                isolation_level="AUTOCOMMIT"
+            ) as connection:
+                connection.exec_driver_sql(WAL_CHECKPOINT_SQL)
+    except SQLAlchemyError as exc:
         raise MigrationError(f"副本 WAL checkpoint 失败：{exc}") from exc
     state = wal_files(path)
     if state["wal_bytes"]:
@@ -1089,15 +1093,14 @@ def blob_stats(source: SqliteSource, plans: Sequence[TablePlan]) -> dict[str, di
 def _json_shape_fix_hint(table: str, column: str, expected: str) -> str:
     """形状不符的列级修复指引（附 SQLite 侧可执行语句模板，需人工确认后使用）。"""
     placeholder = "[]" if expected == "array" else "{}"
-    shape_sql = "json_type(col) = 'array'" if expected == "array" else "json_type(col) = 'object'"
     return (
         f"{table}.{column} 在 v1.1 是 jsonb 且目标库 DDL 带 CHECK "
         f"(jsonb_typeof({column}) = '{expected}')：v1.0 存量行若形状不符，copy 阶段会被"
         f"目标库 CHECK 拒绝（裸 CheckViolation）。请先在源库清洗成 {expected} 形状"
         f"（NULL 合法），示例（先备份、人工确认行范围后执行）："
         f"sqlite3 <源库> \"UPDATE {table} SET {column} = '{placeholder}' "
-        f"WHERE {column} IS NOT NULL AND {column} <> '' AND json_valid({column}) "
-        f"AND {shape_sql.replace('col', column)} = 0\"; 清洗后重跑迁移。"
+        f"WHERE {column} IS NOT NULL AND {column} <> '' "
+        f"AND json_type({column}) <> '{expected}'\"; 清洗后重跑迁移。"
     )
 
 
