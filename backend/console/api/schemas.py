@@ -652,6 +652,10 @@ class BackupOut(BaseModel):
     started_at: str
     completed_at: str | None
     error_message: str | None
+    # v1.1：备份元数据（SQLite 文件库 / PG custom 归档；历史记录为 None）
+    db_dialect: str | None = None
+    backup_format: str | None = None
+    server_version: str | None = None
 
 
 class HealthOut(BaseModel):

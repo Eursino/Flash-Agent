@@ -1,4 +1,8 @@
-"""备份服务：在线备份 + 校验 + 恢复，并写 fa_backups 记录。"""
+"""备份服务：在线备份 + 校验 + 恢复，并写 fa_backups 记录。
+
+v1.1 起**全部经 ``StorageProfile`` 契约**（不再直连 SQLite 函数）：
+SQLite → 在线备份 API；PostgreSQL → ``pg_dump -Fc``。业务层不判断方言。
+"""
 
 from __future__ import annotations
 
@@ -11,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
-from console.db.backup import BackupError, create_backup, restore_backup, verify_backup
+from console.db.backup import BackupError
 from console.db.dialect import get_profile
 from console.db.models import Backup
 from console.db.storage import StorageFullError
@@ -33,7 +37,8 @@ class BackupRecord:
 def run_backup(
     db: Session, *, engine, backup_dir: str, label: str = "", min_free: int | None = None
 ) -> Backup:
-    # C-05：备份需要与库文件大小相当的额外空间；空间不足时 fail-closed，避免写出半截备份文件
+    # C-05：备份需要与库文件大小相当的额外空间；空间不足时 fail-closed，避免写出半截备份文件。
+    # PG 侧 assert_capacity 只告警不阻断（真实磁盘满由服务器 53100 → 507 兜底）。
     profile = get_profile(engine)
     db_file = profile.local_file_path(engine)
     if db_file is not None and db_file.exists():
@@ -52,11 +57,12 @@ def run_backup(
         file_path="",
         status="running",
         started_at=utc_now(),
+        db_dialect=profile.name,
     )
     db.add(record)
     db.flush()
     try:
-        result = create_backup(engine, backup_dir, label=label)
+        result = profile.export_backup(engine, backup_dir, label=label)
     except BackupError as exc:
         record.status = "failed"
         record.error_message = str(exc)[:500]
@@ -69,6 +75,10 @@ def run_backup(
     record.size_bytes = result.size_bytes
     record.checksum = result.checksum
     record.completed_at = result.completed_at
+    # v1.1：备份元数据落库（跨方言可对账：SQLite 文件库 vs PG custom 归档）
+    record.db_dialect = result.dialect
+    record.backup_format = result.backup_format
+    record.server_version = result.server_version
     db.add(record)
     db.flush()
     return record
@@ -80,6 +90,11 @@ def list_backups(db: Session, *, limit: int = 20) -> list[Backup]:
     )
 
 
+def _profile_for(db: Session):
+    """按当前会话连接返回方言 profile（备份产物属于本部署的库，方言一致）。"""
+    return get_profile(db.get_bind())
+
+
 def verify(backup_id: str, db: Session) -> dict[str, object]:
     record = db.get(Backup, backup_id)
     if record is None:
@@ -87,17 +102,23 @@ def verify(backup_id: str, db: Session) -> dict[str, object]:
     if not Path(record.file_path).exists():
         raise ApiError(409, "BACKUP_FILE_MISSING", "备份文件不存在")
     try:
-        return verify_backup(record.file_path)
+        return _profile_for(db).verify_backup(record.file_path)
     except BackupError as exc:
         raise ApiError(409, "BACKUP_INVALID", "备份校验失败", details={"reason": str(exc)[:200]})
 
 
 def restore(backup_id: str, db: Session, *, target_path: str) -> dict[str, object]:
+    """恢复备份到目标。
+
+    - 文件级方言（SQLite）：``target_path`` 是目标库文件路径；
+    - 服务端方言（PG）：``target_path`` 是目标库 DSN，必须指向**已存在的空库**
+      （恢复侧同样拒绝源库/非空库，见 ``console.db.backup.restore_postgres_backup``）。
+    """
     record = db.get(Backup, backup_id)
     if record is None:
         raise ApiError(404, "BACKUP_NOT_FOUND", "备份记录不存在")
     try:
-        report = restore_backup(record.file_path, target_path)
+        report = _profile_for(db).restore_backup(record.file_path, target_path)
     except BackupError as exc:
         raise ApiError(500, "RESTORE_FAILED", "恢复失败", details={"reason": str(exc)[:200]})
     record.status = "restored"
@@ -116,4 +137,8 @@ def backup_payload(record: Backup) -> dict:
         "started_at": record.started_at,
         "completed_at": record.completed_at,
         "error_message": record.error_message,
+        # v1.1 备份元数据（设计 §5.6）；历史记录为 None
+        "db_dialect": record.db_dialect,
+        "backup_format": record.backup_format,
+        "server_version": record.server_version,
     }

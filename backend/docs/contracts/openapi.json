@@ -267,6 +267,17 @@
       },
       "BackupOut": {
         "properties": {
+          "backup_format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backup Format"
+          },
           "checksum": {
             "anyOf": [
               {
@@ -289,6 +300,17 @@
             ],
             "title": "Completed At"
           },
+          "db_dialect": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Db Dialect"
+          },
           "error_message": {
             "anyOf": [
               {
@@ -307,6 +329,17 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "server_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Version"
           },
           "size_bytes": {
             "anyOf": [

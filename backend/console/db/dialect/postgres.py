@@ -28,8 +28,10 @@
   localhost 强制 ``sslmode``（``FA_ALLOW_INSECURE_PG=1`` 仅测试逃生阀）。任一硬性
   检查失败 → :class:`PostgresStartupError`（fail-closed，错误信息不含凭据）。
 
-备份/恢复（``pg_dump``/``pg_restore``）仍由 W3-4 落地：本模块显式抛
-``NotImplementedError``，绝不出现「看起来能用、实际静默降级」的假实现。
+- **备份/容量**（W3-4）：``pg_dump --format=custom`` + ``pg_restore --list`` 校验 +
+  ``pg_restore`` 到全新空库的恢复演练（实现在 ``console/db/backup.py``，本模块只做
+  契约转发）；容量快照 = ``pg_database_size`` + 表空间余量（告警线）+ 表膨胀估算
+  （``pg_stat_user_tables`` 死元组占比，``FA_PG_BLOAT_WARN_RATIO`` 默认 0.2）。
 """
 
 from __future__ import annotations
@@ -509,25 +511,39 @@ class PostgresProfile(StorageProfile):
 
     # ----------------------------------------------------------- 备份/容量
     def export_backup(self, engine: Engine, backup_dir: str | Path, *, label: str = "") -> Any:
-        raise NotImplementedError("W3-4：pg_dump --format=custom 备份")
+        """``pg_dump --format=custom`` 备份（设计 §5.6）。"""
+        from console.db.backup import create_postgres_backup
+
+        return create_postgres_backup(engine, backup_dir, label=label)
 
     def verify_backup(
         self, path: str | Path, *, expected_tables: int | None = None
     ) -> dict[str, object]:
-        raise NotImplementedError("W3-4：pg_restore --list 校验")
+        """``pg_restore --list`` 校验归档（不连库、不需要凭据）。"""
+        from console.db.backup import verify_postgres_backup
+
+        return verify_postgres_backup(path, expected_tables=expected_tables)
 
     def restore_backup(
         self, source: str | Path, target: str | Path, *, safety_copy: bool = True
     ) -> Any:
-        raise NotImplementedError("W3-4：pg_restore 到临时库 + 校验清单")
+        """``pg_restore`` 到**全新空库**并核对表数/head。
+
+        ``safety_copy`` 在 PG 侧无文件语义（没有可复制的库文件）：安全约束改为
+        「目标库必须为空且不是源库」，见 :func:`console.db.backup.restore_postgres_backup`。
+        """
+        from console.db.backup import restore_postgres_backup
+
+        return restore_postgres_backup(source, target, source_database=None)
 
     def capacity(
         self, engine: Engine, *, min_free: int | None = None
     ) -> dict[str, object] | None:
-        """PG 容量快照：库大小 + （有权限时）表空间可用字节。
+        """PG 容量快照：库大小 + 表空间可用字节 + 表膨胀估算。
 
         **PG 不做写前空间阻断**（设计 §8/§5.6）：空间不足由服务器 ``53100`` 映射 507。
-        因此 ``writable`` 恒为 True，余量不足只体现为 ``low_space`` 告警。
+        因此 ``writable`` 恒为 True，余量不足只体现为 ``low_space`` 告警；表膨胀
+        （``n_dead_tup`` 占比）超阈值只体现为 ``bloat_warning`` 告警，不阻断写入。
         """
         with engine.connect() as conn:
             database_bytes = int(
@@ -542,6 +558,7 @@ class PostgresProfile(StorageProfile):
                 conn.rollback()
                 free_bytes = None
             database = conn.execute(text("SELECT current_database()")).scalar_one()
+            bloat = _bloat_snapshot(conn)
         threshold = min_free if min_free is not None else min_free_probe_default()
         return {
             "path": f"postgresql:{database}",
@@ -551,6 +568,7 @@ class PostgresProfile(StorageProfile):
             "database_bytes": database_bytes,
             "low_space": free_bytes is not None and free_bytes < threshold,
             "guard": "warning-only",
+            **bloat,
         }
 
     def local_file_path(self, engine: Engine) -> Path | None:  # noqa: ARG002
@@ -656,6 +674,75 @@ def min_free_probe_default() -> int:
     from console.db.storage import min_free_bytes
 
     return min_free_bytes()
+
+
+#: 表膨胀告警阈值（死元组占「活+死」元组的比例）；仅告警，不阻断写入。
+BLOAT_WARN_RATIO_ENV = "FA_PG_BLOAT_WARN_RATIO"
+DEFAULT_BLOAT_WARN_RATIO = 0.2
+
+
+def bloat_warn_ratio() -> float:
+    try:
+        ratio = float(os.environ.get(BLOAT_WARN_RATIO_ENV, DEFAULT_BLOAT_WARN_RATIO))
+    except ValueError:
+        ratio = DEFAULT_BLOAT_WARN_RATIO
+    return min(max(ratio, 0.0), 1.0)
+
+
+def _bloat_snapshot(conn: Any) -> dict[str, object]:
+    """表膨胀估算（``pg_stat_user_tables``）：死元组占比 + 可回收字节估算。
+
+    这是**估算**，不是精确膨胀测量（精确值需要 ``pgstattuple`` 扩展且会全表扫描，
+    不适合放在 ``/ready`` 热路径）：用 ``n_dead_tup`` 占「活+死」元组比例判断
+    autovacuum 是否落后，用 ``relpages`` 按同一比例折算可回收字节量级。
+    """
+    try:
+        block_size = int(conn.execute(text("SELECT current_setting('block_size')")).scalar_one())
+        # 注意：pg_stat_user_tables **没有** relpages（在 pg_class 上）；早期版本写法会在
+        # PG16 上直接 UndefinedColumn，把膨胀估算静默降级成 None（本卡实测踩到）。
+        rows = conn.execute(
+            text(
+                "SELECT s.relname, coalesce(s.n_live_tup, 0), coalesce(s.n_dead_tup, 0), "
+                "coalesce(c.relpages, 0) FROM pg_stat_user_tables AS s "
+                "JOIN pg_class AS c ON c.oid = s.relid "
+                "WHERE s.schemaname = ANY (current_schemas(false)) "
+                "ORDER BY s.n_dead_tup DESC, s.relname"
+            )
+        ).fetchall()
+    except DBAPIError as exc:  # pragma: no cover - 权限/统计视图缺失时降级为「无数据」
+        conn.rollback()
+        logger.warning("表膨胀估算不可用（降级为 null）：%s", str(exc)[:200])
+        return {"bloat": None, "bloat_warning": False, "dead_tuple_ratio": None,
+                "top_bloat_tables": []}
+
+    live_total = sum(int(row[1]) for row in rows)
+    dead_total = sum(int(row[2]) for row in rows)
+    tuple_total = live_total + dead_total
+    ratio = (dead_total / tuple_total) if tuple_total else 0.0
+    reclaimable = 0
+    top: list[dict[str, object]] = []
+    for name, live, dead, pages in rows:
+        live, dead, pages = int(live), int(dead), int(pages)
+        table_total = live + dead
+        if dead <= 0 or table_total <= 0:
+            continue
+        table_ratio = dead / table_total
+        reclaimable += int(pages * block_size * table_ratio)
+        if len(top) < 5:
+            top.append({"table": name, "dead_tuples": dead, "live_tuples": live,
+                        "dead_ratio": round(table_ratio, 4)})
+    threshold = bloat_warn_ratio()
+    return {
+        "bloat": {
+            "live_tuples": live_total,
+            "dead_tuples": dead_total,
+            "reclaimable_bytes_estimate": reclaimable,
+            "warn_ratio": threshold,
+        },
+        "dead_tuple_ratio": round(ratio, 4),
+        "bloat_warning": ratio >= threshold and tuple_total > 0,
+        "top_bloat_tables": top,
+    }
 
 
 def _alembic_expected_head() -> str | None:

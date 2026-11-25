@@ -706,6 +706,11 @@ class Backup(Base):
     started_at: Mapped[str] = mapped_column(Text, nullable=False)
     completed_at: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # v1.1 备份元数据（0014；设计 `01_postgresql_migration.md` §5.6）：
+    # 同一张表同时容纳 SQLite 文件库与 PG custom 归档，恢复/审计时按方言分流。
+    db_dialect: Mapped[str | None] = mapped_column(Text, nullable=True)
+    backup_format: Mapped[str | None] = mapped_column(Text, nullable=True)
+    server_version: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
         CheckConstraint(

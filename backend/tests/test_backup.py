@@ -99,7 +99,12 @@ def test_backup_service_records_status(app, db_url: str) -> None:
         db.commit()
         assert record.status == "succeeded"
         assert record.checksum and len(record.checksum) == 64
+        # v1.1 备份元数据（0014）：SQLite 过渡期路径同样落 dialect/format
+        assert record.db_dialect == "sqlite"
+        assert record.backup_format == "sqlite"
         listed = backup_service.list_backups(db)
         assert [r.id for r in listed] == [record.id]
+        payload = backup_service.backup_payload(record)
+        assert payload["db_dialect"] == "sqlite"
         report = backup_service.verify(record.id, db)
         assert report["integrity"] == "ok"

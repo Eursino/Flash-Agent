@@ -68,7 +68,7 @@ def test_single_head() -> None:
     script = ScriptDirectory.from_config(alembic_config("sqlite:///unused.db"))
     heads = script.get_heads()
     assert len(heads) == 1, f"迁移链必须单 head，实际 {heads}"
-    assert heads == ["0013_config_skill_ack"]
+    assert heads == ["0014_backup_metadata"]
 
 
 @pytest.mark.parametrize("revision", DIALECT_MODULES)
@@ -171,7 +171,7 @@ def test_pg_fresh_install_roundtrip(migration_db: str) -> None:
 
         with engine.connect() as conn:
             version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-            assert version == "0013_config_skill_ack"
+            assert version == "0014_backup_metadata"
 
             column_types = dict(
                 conn.execute(
