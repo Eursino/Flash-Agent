@@ -158,6 +158,14 @@ def test_legacy_skill_artifact_publish_returns_400(app, client, admin_headers) -
     )
     assert rejected.status_code == 400, rejected.text
     assert rejected.json()["error"]["code"] == "SKILL_ARTIFACT_DEPRECATED"
+    # MINOR-1：错误文案 + details.replacement 必须指向**真实注册路由**（旧文案是
+    # ``.../{version}:publish``，按冒号形态调用会 404）。这里直接对 OpenAPI paths 校验，
+    # 以后改路由时该用例会跟着红。
+    error = rejected.json()["error"]
+    replacement = error["details"]["replacement"]
+    assert replacement == "/api/v1/skills/{skill_id}/versions/{version}/publish"
+    assert ":publish" not in replacement and ":publish" not in error["message"]
+    assert replacement in set(client.app.openapi()["paths"]), replacement
     with app.state.session_factory() as db:
         assert db.get(ProfileArtifact, artifact_id).status == "draft"
 
@@ -232,6 +240,16 @@ def test_publish_fails_closed_on_legacy_skill_residue(app, legacy_status) -> Non
         version.status = "validated"
         db.add(version)
         db.flush()
+        # MINOR-2：同一问题在校验面必须保留稳定 code（不再只剩中文文案）；
+        # 发布失败会 rollback，所以校验断言必须在本事务内先跑。
+        outcome = config_service.validate_version(db, version.id)
+        assert outcome.valid is False
+        assert [item.code for item in outcome.issues] == [
+            profile_inline_service.SKILL_LEGACY_BACKFILL_REQUIRED
+        ], outcome.issues
+        assert outcome.issues[0].details["backfill"] == "scripts/backfill_skill_model.py"
+        # 旧字符串面逐字保留（前端/日志既有口径不破）
+        assert any("backfill_skill_model.py" in text for text in outcome.errors)
         with pytest.raises(ApiError) as excinfo:
             config_service.publish_version(
                 db, version_id=version.id, publisher_id="publisher-1"

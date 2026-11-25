@@ -21,6 +21,7 @@ from console.api.schemas import (
     DiffOut,
     PageEnvelope,
     PublishOut,
+    ValidationIssueOut,
     ValidationOut,
 )
 from console.db.models import ConfigTemplate, ConfigVersion
@@ -341,7 +342,17 @@ def validate_version(version_id: str, request: Request, db: DbSession, principal
                "error_count": len(outcome.errors), "status": version.status},
         detail={"errors": outcome.errors[:20]},
     )
-    return ok(request, ValidationOut(valid=outcome.valid, errors=outcome.errors).model_dump())
+    return ok(
+        request,
+        ValidationOut(
+            valid=outcome.valid,
+            errors=outcome.errors,
+            issues=[
+                ValidationIssueOut(code=item.code, message=item.message, details=item.details)
+                for item in outcome.issues
+            ],
+        ).model_dump(),
+    )
 
 
 @router.post("/config-versions/{version_id}/publish", response_model=DataEnvelope[PublishOut],

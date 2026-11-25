@@ -314,9 +314,19 @@ class ConfigVersionPublish(BaseModel):
     acknowledge_privileged_skills: bool = False
 
 
+class ValidationIssueOut(BaseModel):
+    """校验结论的结构化错误项（W2-minor MINOR-2）：code 与发布期 ApiError 同源。"""
+
+    code: str
+    message: str
+    details: dict[str, Any] = Field(default_factory=dict)
+
+
 class ValidationOut(BaseModel):
     valid: bool
     errors: list[str]
+    #: 与 ``errors`` 一一对应的结构化项（新增字段，旧消费方按 ``errors`` 仍可用）。
+    issues: list[ValidationIssueOut] = Field(default_factory=list)
 
 
 class PublishOut(BaseModel):

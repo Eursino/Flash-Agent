@@ -279,12 +279,12 @@ def publish_artifact(db: Session, *, artifact: ProfileArtifact) -> ProfileArtifa
             400,
             "SKILL_ARTIFACT_DEPRECATED",
             "Profile 制品 kind='SKILL' 的发布路径已下线（v1.1 裁决 D3）：技能版本请用 "
-            "POST /api/v1/skills/{skill_id}/versions/{version}:publish，并在 Profile 上"
+            "POST /api/v1/skills/{skill_id}/versions/{version}/publish，并在 Profile 上"
             "挂载绑定；存量 legacy SKILL 请运行 scripts/backfill_skill_model.py 回填",
             details={
                 "kind": "SKILL",
                 "artifact_id": artifact.id,
-                "replacement": "/api/v1/skills/{skill_id}/versions/{version}:publish",
+                "replacement": "/api/v1/skills/{skill_id}/versions/{version}/publish",
                 "backfill": "scripts/backfill_skill_model.py",
             },
         )

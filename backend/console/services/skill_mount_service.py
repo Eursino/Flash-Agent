@@ -26,6 +26,7 @@ import uuid
 from typing import Any, Iterable, NoReturn
 
 from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
@@ -488,7 +489,20 @@ def replace_profile_skills(
             binding.updated_at = now
             db.add(binding)
             updated.append(item["skill_id"])
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as exc:  # 并发 PUT：预检查读到的现状已过期（MINOR-4）
+        db.rollback()
+        raise ApiError(
+            409,
+            "SKILL_DUPLICATE_MOUNT",
+            "同一 Profile 内重复挂载同一技能（并发写入冲突，请重新读取挂载集后重试）",
+            details={
+                "profile_id": profile.id,
+                "reason": "concurrent_write",
+                "constraint": "uq_fa_skill_bindings_profile_skill",
+            },
+        ) from exc
     try:
         # 防御性复核：整 Profile 解析（交叉冲突 / 上限 / 文件完整性）——唯一解析点口径
         resolve_profile_skills(db, profile)

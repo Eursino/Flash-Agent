@@ -44,7 +44,8 @@ def test_config_publish_flow(client: TestClient, admin_headers, app) -> None:
 
     validated = client.post(f"/api/v1/config-versions/{version_id}/validate", headers=admin_headers)
     assert validated.status_code == 200
-    assert validated.json()["data"] == {"valid": True, "errors": []}
+    # MINOR-2：校验面新增结构化 ``issues[]``（错误码），valid 时为空数组
+    assert validated.json()["data"] == {"valid": True, "errors": [], "issues": []}
 
     published = client.post(f"/api/v1/config-versions/{version_id}/publish", headers=admin_headers)
     assert published.status_code == 200, published.text

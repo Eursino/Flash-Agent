@@ -34,6 +34,7 @@ from console.db.models import (
     SkillDependency,
     SkillVersion,
 )
+from console.services import skill_mount_service
 from console.services.audit_service import NO_POST_VALUE, NO_PRIOR_VALUE, content_hash
 from tests.conftest import ORIGIN, VIEWER_PASSWORD, auth_headers, login
 
@@ -268,6 +269,36 @@ def test_mount_duplicate_skill_returns_409(client, admin_headers) -> None:
     )
     assert response.status_code == 409, response.text
     assert response.json()["error"]["code"] == "SKILL_DUPLICATE_MOUNT"
+
+
+def test_concurrent_duplicate_mount_maps_to_409(
+    client, admin_headers, app, monkeypatch
+) -> None:
+    """MINOR-4：并发 PUT 撞 ``UQ(profile_id, skill_id)`` → 409（不能是 500）。
+
+    模拟口径：第二个请求「读现状」发生在第一个请求提交之前（``_mount_rows`` 被短路为
+    空集），于是它试图再次插入同一 (profile, skill) 行，命中数据库唯一约束。
+    """
+    profile_id = _create_profile(client, admin_headers, slug="concurrent")
+    skill = _published_skill(client, admin_headers, "concurrent-skill")
+    assert _put_mounts(
+        client, admin_headers, profile_id, [_mount_item(skill["id"])]
+    ).status_code == 200
+
+    monkeypatch.setattr(skill_mount_service, "_mount_rows", lambda db, pid: [])
+    response = _put_mounts(client, admin_headers, profile_id, [_mount_item(skill["id"])])
+    assert response.status_code == 409, response.text
+    error = response.json()["error"]
+    assert error["code"] == "SKILL_DUPLICATE_MOUNT"
+    assert error["details"]["reason"] == "concurrent_write"
+    assert error["details"]["profile_id"] == profile_id
+    monkeypatch.undo()
+
+    # 回滚不破坏既有挂载，且失败留下审计（按挂载意图）
+    mounts = _get_mounts(client, admin_headers, profile_id)
+    assert [item["skill_id"] for item in mounts.json()["data"]["skills"]] == [skill["id"]]
+    failures = _audits(app, "profile.skills.mount", "failure")
+    assert failures and failures[-1].after_sha256 not in {None, content_hash(NO_POST_VALUE)}
 
 
 def test_mount_latest_without_published_version_returns_409(client, admin_headers) -> None:

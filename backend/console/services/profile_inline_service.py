@@ -28,7 +28,7 @@ profile 下**已发布**的 ``SOUL.md`` / ``AGENTS.md`` 与**已挂载技能**�
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import select
@@ -171,6 +171,20 @@ class PublishInline:
         return tuple(item for item in self.skills if item.get("privileged"))
 
 
+@dataclass(frozen=True)
+class PreviewIssue:
+    """校验面（``/config-versions/{id}/validate``）的结构化错误项（MINOR-2）。
+
+    ``code`` 与发布期 ``ApiError.code`` 同源（``SKILL_NO_PUBLISHED_VERSION`` /
+    ``SKILL_LEGACY_BACKFILL_REQUIRED`` / ``PROFILE_PROMPT_TOO_LONG`` …），前端按 code
+    分支，不必匹配中文文案；``message`` 与旧字符串面逐字一致（向后兼容）。
+    """
+
+    code: str
+    message: str
+    details: dict[str, Any] = field(default_factory=dict)
+
+
 def resolve_inline_for_publish(db: Session, body: dict[str, Any]) -> PublishInline:
     """发布期内联：SOUL/AGENTS（已发布制品）+ 挂载 Skills（绑定解析）汇聚。
 
@@ -308,16 +322,25 @@ def resolve_inline_for_publish(db: Session, body: dict[str, Any]) -> PublishInli
 
 def profile_prompt_preview(
     db: Session, body: dict[str, Any]
-) -> tuple[str | None, str | None]:
-    """给校验/诊断用：返回 ``(拼装结果, 错误文案)``，不抛异常（供 ``/validate`` 聚合）。"""
+) -> tuple[str | None, PreviewIssue | None]:
+    """给校验/诊断用：返回 ``(拼装结果, 结构化错误)``，不抛异常（供 ``/validate`` 聚合）。
+
+    W2-minor MINOR-2：错误不再被压成自由文本 —— ``PreviewIssue`` 保留原 ``ApiError`` /
+    ``ProfilePromptError`` 的 **code + details**，让 ``POST /config-versions/{id}/validate``
+    能按 code 分支（与 publish 阶段 409 的口径一致）。文案与旧行为逐字相同。
+    """
     try:
         _, inlined = inline_profile_for_publish(db, body)
     except ApiError as exc:
-        return None, exc.message
+        return None, PreviewIssue(
+            code=exc.code, message=exc.message, details=dict(exc.details or {})
+        )
     if inlined is None:
         return None, None
     provider = body.get("provider") if isinstance(body.get("provider"), dict) else {}
     try:
         return build_system_prompt(inlined, provider=provider), None
     except ProfilePromptError as exc:
-        return None, exc.message
+        return None, PreviewIssue(
+            code=exc.code, message=exc.message, details=dict(exc.details or {})
+        )

@@ -32,6 +32,8 @@ from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
 from console.db.models import (
+    ConfigSkillSnapshot,
+    ConfigVersion,
     Profile,
     Skill,
     SkillBinding,
@@ -477,11 +479,58 @@ def update_skill(
     return skill
 
 
+def published_references(db: Session, skill_id: str) -> dict[str, list[dict[str, Any]]]:
+    """已发布版本 / 配置快照引用清单（删除守卫第三类：历史不可物理删除）。
+
+    设计 ``02_skill_model.md`` §4.3 末：**审计/历史版本不物理删除**（技能下架用
+    ``status=archived``，版本下架用 ``revoked``）。``fa_config_skill_snapshots.skill_id``
+    没有外键，硬删技能会让旧配置的「这版用了哪版技能」留下悬空引用且正文不可恢复，
+    因此把这两类引用一并作为删除守卫。
+    """
+    versions = list(
+        db.scalars(
+            select(SkillVersion)
+            .where(SkillVersion.skill_id == skill_id, SkillVersion.status == "published")
+            .order_by(SkillVersion.version)
+        )
+    )
+    snapshots = db.execute(
+        select(ConfigSkillSnapshot, ConfigVersion)
+        .join(ConfigVersion, ConfigVersion.id == ConfigSkillSnapshot.config_version_id)
+        .where(ConfigSkillSnapshot.skill_id == skill_id)
+        .order_by(ConfigVersion.created_at.desc())
+    ).all()
+    return {
+        "published_versions": [
+            {
+                "version_id": row.id,
+                "version": int(row.version),
+                "published_at": row.published_at,
+            }
+            for row in versions
+        ],
+        "config_versions": [
+            {
+                "config_version_id": version.id,
+                "template_id": version.template_id,
+                "version_no": int(version.version_no),
+                "status": version.status,
+                "skill_version_id": snapshot.skill_version_id,
+            }
+            for snapshot, version in snapshots
+        ],
+    }
+
+
 def delete_skill(db: Session, skill: Skill) -> dict[str, Any]:
     """删除技能；仍被 Profile 挂载或被其他技能依赖时 **409 SKILL_IN_USE**。
 
     删除顺序是硬约束（0012 外键）：文件 → 依赖 → 版本 → 技能。``fa_skill_versions``
     对 ``fa_skills`` 是 ``ON DELETE RESTRICT``，先删技能会直接撞 FK。
+
+    **已发布历史不可物理删除**（设计 02 §4.3）：存在 ``published`` 版本或被
+    ``fa_config_skill_snapshots`` 引用时 **409 SKILL_PUBLISHED_IMMUTABLE**，下架请改
+    ``status=archived``（草稿版本仍可删，避免存量的「刚建错」无法收拾）。
     """
     references = skill_references(db, skill.id)
     dependencies = dependency_references(db, skill.id)
@@ -491,6 +540,20 @@ def delete_skill(db: Session, skill: Skill) -> dict[str, Any]:
             "SKILL_IN_USE",
             "技能仍被 Profile 挂载或被其他技能依赖，禁止删除",
             details={"references": references, "dependencies": dependencies},
+        )
+    history = published_references(db, skill.id)
+    if history["published_versions"] or history["config_versions"]:
+        raise ApiError(
+            409,
+            "SKILL_PUBLISHED_IMMUTABLE",
+            "技能存在已发布版本或被配置版本快照引用，历史不可物理删除"
+            "（设计 02 §4.3）：下架请改用 PATCH status=archived / revoked",
+            details={
+                "skill_id": skill.id,
+                "skill_name": skill.name,
+                **history,
+                "replacement": {"method": "PATCH", "path": f"/api/v1/skills/{skill.id}"},
+            },
         )
     payload = skill_payload(skill)
     version_ids = [

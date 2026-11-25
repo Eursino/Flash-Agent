@@ -670,6 +670,89 @@ def test_golden_publish_output_matches_legacy_inline_sha256(app) -> None:
 
 
 # ---------------------------------------------------------------------------
+# 6b. W2-minor 清账：校验面错误码（MINOR-2）/ 已发布历史删除守卫（MINOR-3）
+# ---------------------------------------------------------------------------
+def _draft_config(app, body: dict[str, Any], summary: str = "w2-minor") -> str:
+    with app.state.session_factory() as db:
+        template = config_service.create_template(
+            db, name=f"tpl-{uuid.uuid4().hex[:8]}", scope_type="global", scope_id="",
+            body=body, created_by=None,
+        )
+        version = config_service.create_version(
+            db, template_id=template.id, body=body, change_summary=summary, created_by=None
+        )
+        db.commit()
+        return version.id
+
+
+def test_validate_api_keeps_skill_error_code(client, admin_headers, app) -> None:
+    """MINOR-2：``/validate`` 的技能解析失败必须带 ``issues[].code``（与发布期同源）。"""
+    profile_id = _make_profile(app, "validate-code")
+    with app.state.session_factory() as db:
+        skill, published = _make_skill(db, "validate-code-skill")
+        _mount(db, profile_id, [{"skill_id": skill.id, "version_mode": "latest"}])
+        db.commit()
+        skill_id, version_id = skill.id, published.id
+        # 挂载要求 latest 能解析；随后下架该版本 → 校验期必须暴露 code
+        row = db.get(SkillVersion, version_id)
+        row.status = "revoked"
+        row.published_at = None
+        row.revoked_at = NOW
+        db.commit()
+
+    config_version_id = _draft_config(app, _body(profile_id=profile_id))
+    response = client.post(
+        f"/api/v1/config-versions/{config_version_id}/validate", json={}, headers=admin_headers
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["valid"] is False
+    assert [item["code"] for item in data["issues"]] == ["SKILL_NO_PUBLISHED_VERSION"], data
+    assert data["issues"][0]["details"]["skill_id"] == skill_id
+    # 旧字符串面逐字保留（errors 与 issues.message 一一对应）
+    assert data["errors"] == [f"profile: {data['issues'][0]['message']}"]
+
+
+def test_delete_guard_covers_config_snapshot_reference(client, admin_headers, app) -> None:
+    """MINOR-3：即使版本已下架、挂载已解除，配置快照引用也阻止物理删除。"""
+    profile_id = _make_profile(app, "snapshot-guard")
+    with app.state.session_factory() as db:
+        skill, version = _make_skill(db, "snapshot-guard-skill")
+        _mount(db, profile_id, [{"skill_id": skill.id, "version_mode": "latest"}])
+        db.commit()
+        skill_id, version_id = skill.id, version.id
+
+    config_version_id = _publish_config(app, _body(profile_id=profile_id))
+    with app.state.session_factory() as db:
+        assert len(
+            list(db.scalars(select(ConfigSkillSnapshot).where(
+                ConfigSkillSnapshot.skill_id == skill_id)))
+        ) == 1
+        # 下架版本 + 解绑 → 只剩 fa_config_skill_snapshots 引用
+        row = db.get(SkillVersion, version_id)
+        row.status = "revoked"
+        row.published_at = None
+        row.revoked_at = NOW
+        db.commit()
+        _mount(db, profile_id, [])
+        db.commit()
+
+    response = client.delete(f"/api/v1/skills/{skill_id}", headers=admin_headers)
+    assert response.status_code == 409, response.text
+    error = response.json()["error"]
+    assert error["code"] == "SKILL_PUBLISHED_IMMUTABLE"
+    assert error["details"]["published_versions"] == []
+    assert [item["config_version_id"] for item in error["details"]["config_versions"]] == [
+        config_version_id
+    ]
+    # 快照仍在（拒绝而不清库）
+    with app.state.session_factory() as db:
+        assert db.scalar(
+            select(ConfigSkillSnapshot).where(ConfigSkillSnapshot.skill_id == skill_id)
+        ) is not None
+
+
+# ---------------------------------------------------------------------------
 # 7. 迁移 0013：单 head / 往返 / 三列可空
 # ---------------------------------------------------------------------------
 def test_migration_0013_single_head_and_roundtrip(db_url: str) -> None:

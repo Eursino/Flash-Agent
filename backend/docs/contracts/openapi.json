@@ -8891,6 +8891,30 @@
         "title": "UserPatch",
         "type": "object"
       },
+      "ValidationIssueOut": {
+        "description": "校验结论的结构化错误项（W2-minor MINOR-2）：code 与发布期 ApiError 同源。",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": "object"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ValidationIssueOut",
+        "type": "object"
+      },
       "ValidationOut": {
         "properties": {
           "errors": {
@@ -8898,6 +8922,13 @@
               "type": "string"
             },
             "title": "Errors",
+            "type": "array"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssueOut"
+            },
+            "title": "Issues",
             "type": "array"
           },
           "valid": {

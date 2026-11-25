@@ -532,6 +532,45 @@ def test_delete_blocked_by_skill_dependency(client, admin_headers, app) -> None:
     assert error["details"]["dependencies"][0]["skill_name"] == "dependent-skill"
 
 
+def test_delete_blocked_when_published_version_exists(client, admin_headers, app) -> None:
+    """MINOR-3：已发布历史不可物理删除（设计 02 §4.3），拒绝且零变更。"""
+    skill = _create_skill(client, admin_headers, "published-keep")
+    assert _create_version(client, admin_headers, skill["id"]).status_code == 201
+    assert _publish(client, admin_headers, skill["id"], 1).status_code == 200
+
+    blocked = client.delete(f"/api/v1/skills/{skill['id']}", headers=admin_headers)
+    assert blocked.status_code == 409, blocked.text
+    error = blocked.json()["error"]
+    assert error["code"] == "SKILL_PUBLISHED_IMMUTABLE"
+    assert [item["version"] for item in error["details"]["published_versions"]] == [1]
+    assert error["details"]["config_versions"] == []
+    # 下架引导：明确给出 PATCH status=archived，而不是让人硬删
+    assert error["details"]["replacement"] == {
+        "method": "PATCH", "path": f"/api/v1/skills/{skill['id']}",
+    }
+
+    # 零变更：技能、版本、文件都原样保留
+    assert client.get(f"/api/v1/skills/{skill['id']}", headers=admin_headers).status_code == 200
+    with app.state.session_factory() as db:
+        assert db.scalar(
+            select(SkillVersion).where(SkillVersion.skill_id == skill["id"])
+        ) is not None
+        assert db.scalar(
+            select(SkillFile)
+            .join(SkillVersion, SkillVersion.id == SkillFile.skill_version_id)
+            .where(SkillVersion.skill_id == skill["id"])
+        ) is not None
+
+    # 归档是「下架」，不等于删除：历史仍不允许物理删除
+    archived = client.patch(
+        f"/api/v1/skills/{skill['id']}", json={"status": "archived"}, headers=admin_headers
+    )
+    assert archived.status_code == 200, archived.text
+    again = client.delete(f"/api/v1/skills/{skill['id']}", headers=admin_headers)
+    assert again.status_code == 409
+    assert again.json()["error"]["code"] == "SKILL_PUBLISHED_IMMUTABLE"
+
+
 # ---------------------------------------------------------------------------
 # 4) 越权
 # ---------------------------------------------------------------------------
@@ -594,7 +633,14 @@ def test_audit_success_paths_carry_before_after(client, admin_headers, app) -> N
                  headers=admin_headers)
     _create_version(client, admin_headers, skill["id"])
     _publish(client, admin_headers, skill["id"], 1)
-    client.delete(f"/api/v1/skills/{skill['id']}", headers=admin_headers)
+    # MINOR-3：已发布技能不可物理删除（409），删除成功审计改用「只有草稿」的技能取证
+    blocked = client.delete(f"/api/v1/skills/{skill['id']}", headers=admin_headers)
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "SKILL_PUBLISHED_IMMUTABLE"
+    draft_only = _create_skill(client, admin_headers, "audit-deletable")
+    assert client.delete(
+        f"/api/v1/skills/{draft_only['id']}", headers=admin_headers
+    ).status_code == 200
 
     create_audit = _audits(app, "skill.create", "success")[-1]
     assert create_audit.before_sha256 == content_hash(NO_PRIOR_VALUE)
@@ -637,6 +683,17 @@ def test_audit_failure_paths_committed_independently(client, admin_headers, app)
     delete_failures = _audits(app, "skill.delete", "failure")
     assert delete_failures
     assert delete_failures[-1].before_sha256 not in {None, content_hash(NO_PRIOR_VALUE)}
+
+    # MINOR-3 守卫同样留 failure 审计（已发布历史不可物理删除）
+    published = _create_skill(client, admin_headers, "published-guard")
+    _create_version(client, admin_headers, published["id"])
+    assert _publish(client, admin_headers, published["id"], 1).status_code == 200
+    immutable = client.delete(f"/api/v1/skills/{published['id']}", headers=admin_headers)
+    assert immutable.status_code == 409
+    assert immutable.json()["error"]["code"] == "SKILL_PUBLISHED_IMMUTABLE"
+    guard_failures = _audits(app, "skill.delete", "failure")
+    assert guard_failures[-1].target_id == published["id"]
+    assert guard_failures[-1].before_sha256 not in {None, content_hash(NO_PRIOR_VALUE)}
 
     # 版本创建失败（白名单违规）与发布失败都各有 failure 审计
     bad_version = _create_version(

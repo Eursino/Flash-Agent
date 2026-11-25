@@ -6,7 +6,7 @@ import hashlib
 import json
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -52,9 +52,30 @@ def body_sha256(body: dict[str, Any]) -> str:
 
 
 @dataclass(frozen=True, slots=True)
+class ValidationIssue:
+    """校验结论的结构化错误项（W2-minor MINOR-2）。
+
+    ``errors`` 保留旧的自由文本列表（前端/日志既有口径不破）；``issues`` 与之一一对应
+    并携带 **稳定错误码 + details**，让 ``POST /config-versions/{id}/validate`` 与发布期
+    的 ``ApiError.code`` 同一口径（前端按 code 分支，不匹配中文文案）。
+    """
+
+    code: str
+    message: str
+    details: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
 class ValidationOutcome:
     valid: bool
     errors: list[str]
+    issues: list[ValidationIssue] = field(default_factory=list)
+
+
+#: ``validate_config_body`` 的 Schema 错误码（与 JSON-Schema 校验失败同源）。
+CONFIG_SCHEMA_INVALID = "CONFIG_SCHEMA_INVALID"
+#: ``secret_ref_errors`` 的错误码（SecretRef 无法解析，见 MAJOR-M2）。
+SECRET_REF_UNRESOLVED = "SECRET_REF_UNRESOLVED"
 
 
 @dataclass(slots=True)
@@ -86,14 +107,20 @@ def validate_config_body(body: dict[str, Any], *, partial: bool = True) -> Valid
     """
     if not partial:
         errors = config_errors(body)
-        return ValidationOutcome(valid=not errors, errors=errors)
+        return ValidationOutcome(
+            valid=not errors, errors=errors,
+            issues=[ValidationIssue(code=CONFIG_SCHEMA_INVALID, message=text) for text in errors],
+        )
     schema = _partial_schema(RUNTIME_CONFIG_SCHEMA)
     validator = Draft202012Validator(schema)
     errors = [
         f"{'/'.join(str(part) for part in error.absolute_path) or '<root>'}: {error.message}"
         for error in sorted(validator.iter_errors(body), key=lambda e: list(e.absolute_path))
     ]
-    return ValidationOutcome(valid=not errors, errors=errors)
+    return ValidationOutcome(
+        valid=not errors, errors=errors,
+        issues=[ValidationIssue(code=CONFIG_SCHEMA_INVALID, message=text) for text in errors],
+    )
 
 
 def _partial_schema(schema: dict[str, Any]) -> dict[str, Any]:
@@ -113,18 +140,30 @@ def validate_effective_config(db: Session, runtime_id: str) -> ValidationOutcome
     body = effective_config(db, runtime_id)
     outcome = validate_config_body(body, partial=False)
     errors = list(outcome.errors)
+    issues = list(outcome.issues)
     # MAJOR-M2：SecretRef 必须真的能解析（否则 Runtime 侧只能 fail-closed，
     # 与其让「配了不生效」上线，不如在下发前 409 暴露）。
-    errors.extend(secret_ref_errors(db, body))
-    return ValidationOutcome(valid=not errors, errors=errors)
+    secret_issues = secret_ref_issues(db, body)
+    errors.extend(issue.message for issue in secret_issues)
+    issues.extend(secret_issues)
+    return ValidationOutcome(valid=not errors, errors=errors, issues=issues)
+
+
+def secret_ref_issues(db: Session, body: dict[str, Any] | None) -> list[ValidationIssue]:
+    """配置体里无法解析的 SecretRef → 结构化错误（引用名，不含明文）。"""
+    return [
+        ValidationIssue(
+            code=SECRET_REF_UNRESOLVED,
+            message=f"api_key_ref: 密钥引用 {name} 不存在或无法解密（请在 Console 先创建该密钥）",
+            details={"ref": name},
+        )
+        for name in secret_injection.unresolved_refs(db, body)
+    ]
 
 
 def secret_ref_errors(db: Session, body: dict[str, Any] | None) -> list[str]:
     """配置体里无法解析的 SecretRef → 可读错误（引用名，不含明文）。"""
-    return [
-        f"api_key_ref: 密钥引用 {name} 不存在或无法解密（请在 Console 先创建该密钥）"
-        for name in secret_injection.unresolved_refs(db, body)
-    ]
+    return [issue.message for issue in secret_ref_issues(db, body)]
 
 
 def create_template(
@@ -429,21 +468,33 @@ def validate_version(db: Session, version_id: str) -> ValidationOutcome:
     body = json.loads(version.body_json)
     outcome = validate_config_body(body)
     errors = list(outcome.errors)
+    issues = list(outcome.issues)
     # 人类指令 t_e8b3677c：``body.profile`` 是引用（profile_id/slug），发布期内联成已发布
     # 制品内容。校验阶段先做一次**同源**的解析 + 拼装预检，把「profile 不存在 / 没有已发布
     # 制品 / 拼装超 65536」这类问题在发布前暴露成可读的校验错误（而不是发布时才 400）。
     if not errors:
-        _, profile_error = profile_inline_service.profile_prompt_preview(db, body)
-        if profile_error:
-            errors.append(f"profile: {profile_error}")
+        _, profile_issue = profile_inline_service.profile_prompt_preview(db, body)
+        if profile_issue is not None:
+            # MINOR-2：保留发布期同一 code（SKILL_NO_PUBLISHED_VERSION /
+            # SKILL_LEGACY_BACKFILL_REQUIRED / PROFILE_PROMPT_TOO_LONG …），文案不变。
+            errors.append(f"profile: {profile_issue.message}")
+            issues.append(
+                ValidationIssue(
+                    code=profile_issue.code,
+                    message=profile_issue.message,
+                    details=dict(profile_issue.details or {}),
+                )
+            )
     if not errors:
         # MAJOR-M2：api_key_ref 必须能解析（否则发布/下发后 Runtime 只能 fail-closed）
-        errors.extend(secret_ref_errors(db, body))
+        secret_issues = secret_ref_issues(db, body)
+        errors.extend(issue.message for issue in secret_issues)
+        issues.extend(secret_issues)
     if not errors:
         version.status = "validated"
         db.add(version)
         db.flush()
-    return ValidationOutcome(valid=not errors, errors=errors)
+    return ValidationOutcome(valid=not errors, errors=errors, issues=issues)
 
 
 _SCOPE_RANK = {"global": 0, "runtime_group": 1, "runtime": 2}
