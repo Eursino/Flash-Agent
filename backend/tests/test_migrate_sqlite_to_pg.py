@@ -29,7 +29,7 @@ from typing import Any
 
 import pytest
 
-from tests.conftest import ROOT, pg_url_for_schema, upgrade
+from tests.conftest import ROOT, pg_url_for_schema
 
 pytestmark = [pytest.mark.pg, pytest.mark.pg_only]
 
@@ -59,12 +59,30 @@ TOOL = _load_tool()
 
 
 def _seed_sqlite(path: Path, *, empty_json: bool = True) -> dict[str, int]:
-    """Alembic 建表 + 造数：8 张核心表 + metric_samples/audit_events。"""
+    """SQLite v1.0 形状源库 + 造数：8 张核心表 + metric_samples/audit_events。
+
+    v1.1 W4-6 之后 Alembic 只产出 PostgreSQL DDL（SQLite 迁移分支已删除），因此源库
+    改用**当前 ORM 元数据在 SQLite 上建表** —— 表/列形状与 v1.0 库一致（36 张 ``fa_*``
+    表、JSON 列是 TEXT、密文列是 BLOB），这正是导入工具要面对的存量库形状。
+    """
+    import console.db.models  # noqa: F401  # 注册全部 fa_* 表
+    from console.db.base import Base
+    from sqlalchemy import create_engine
+
     url = f"sqlite:///{path}"
-    upgrade(url)
+    engine = create_engine(url)
+    Base.metadata.create_all(engine)
+    engine.dispose()
+    # 源库必须「停在代码 head」（preflight: source_head_matches_code）；v1.0 库由
+    # Alembic 在 SQLite 上 stamp 过，W4-6 后只能手工写入同一张元数据表。
+    head = TOOL.code_alembic_head()
     connection = sqlite3.connect(path)
     connection.execute("PRAGMA foreign_keys=ON")
     cur = connection.cursor()
+    cur.execute(
+        "CREATE TABLE IF NOT EXISTS alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)"
+    )
+    cur.execute("INSERT OR REPLACE INTO alembic_version (version_num) VALUES (?)", (head,))
     cur.executemany(
         "INSERT INTO fa_users (id, username, display_name, password_hash, status,"
         " created_at, updated_at) VALUES (?,?,?,?,?,?,?)",

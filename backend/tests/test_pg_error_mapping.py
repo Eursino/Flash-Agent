@@ -10,8 +10,8 @@
 - **m-3（MINOR）**：alembic 脚本链 head 解析失败必须 **fail-closed**（拒绝启动），
   不能静默跳过 head 比对。
 
-方言矩阵：除标 ``pg`` 的用例（需要 ``FA_TEST_PG_URL``，SQLite 矩阵下 skip）外，
-全部在两条矩阵都跑 —— 错误分类按**异常自身**判驱动族，不依赖当前连接的方言。
+方言矩阵：v1.1 W4-6 起只有 **PostgreSQL 全量矩阵**（SQLite 方言退休，``sqlite3.Error``
+分类随 ``errors.classify`` 的 SQLite 分支一起删除）；标 ``pg`` 的用例需要 ``FA_TEST_PG_URL``。
 """
 
 from __future__ import annotations
@@ -103,23 +103,6 @@ def test_pg_unknown_error_still_500() -> None:
     response = _get(_wrapped(driver))
     assert response.status_code == 500
     assert response.json()["error"]["code"] == "INTERNAL_ERROR"
-
-
-@pytest.mark.parametrize(
-    ("message", "status", "code"),
-    [
-        ("database is locked", 503, "DB_BUSY"),
-        ("database or disk is full", 507, "STORAGE_FULL"),
-    ],
-)
-def test_sqlite_behaviour_is_unchanged(message: str, status: int, code: str) -> None:
-    """过渡期 SQLite 语义不回退：裸异常与 SQLAlchemy 包装异常映射一致。"""
-    bare = sqlite3.OperationalError(message)
-    assert classify(bare) is (DbErrorKind.BUSY if status == 503 else DbErrorKind.DISK_FULL)
-    for exc in (bare, _wrapped(bare)):
-        response = _get(exc)
-        assert response.status_code == status, response.text
-        assert response.json()["error"]["code"] == code
 
 
 def test_unknown_exception_is_not_mapped_to_db_semantics() -> None:

@@ -352,18 +352,26 @@ def test_real_probe_allows_local_scratch_dir() -> None:
 # ---------------------------------------------------------------- 装配与 CLI
 
 
-def test_startup_refuses_network_storage(monkeypatch, settings) -> None:
-    """真实启动路径（lifespan）：网络盘上拒绝启动。"""
+def test_startup_does_not_consult_sqlite_fsguard(monkeypatch, settings) -> None:
+    """v1.1 W4-6：启动期不再做 SQLite 热库的本地盘守卫（fsguard 收敛为导入工具 CLI）。
+
+    网络盘 monkeypatch 仍装着：若 lifespan 又偷偷调用守卫，这里会抛
+    :class:`StorageFilesystemError` 而失败。
+    """
     from fastapi.testclient import TestClient
 
     from console.main import create_app
 
     settings.db_fs_guard_enabled = True
     monkeypatch.setattr(fsguard, "statfs_f_type", fake_statfs(NFS))
+    monkeypatch.setattr(
+        fsguard,
+        "assert_database_storage_local",
+        lambda *a, **k: pytest.fail("启动期不应再调用 SQLite 本地盘守卫（W4-6 已退役）"),
+    )
     app = create_app(settings)
-    with pytest.raises(StorageFilesystemError):
-        with TestClient(app):
-            pass
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
 
 
 def test_startup_allows_local_storage(monkeypatch, settings) -> None:
@@ -469,13 +477,20 @@ def test_settings_accepts_empty_or_invalid_guard_switch(monkeypatch, caplog, raw
         assert any("FA_DB_FS_GUARD_ENABLED" in record.message for record in caplog.records)
 
 
-def test_migrate_script_refuses_network_db_before_alembic(monkeypatch, tmp_path, capsys) -> None:
-    """MINOR-05：迁移脚本自身也要有守卫（`docker run <image>` / 人工执行路径）。"""
+def test_migrate_script_rejects_sqlite_url_without_touching_fsguard(monkeypatch, tmp_path, capsys) -> None:
+    """v1.1 W4-6：迁移脚本对 SQLite URL 在方言闸 fail-closed（守卫已不是迁移路径的一环）。"""
     from scripts import migrate_and_bootstrap
 
     monkeypatch.setattr(fsguard, "statfs_f_type", fake_statfs(NFS))
+    monkeypatch.setattr(
+        fsguard,
+        "assert_database_storage_local",
+        lambda *a, **k: pytest.fail("SQLite 退役后迁移脚本不应再调用 fsguard"),
+    )
     nfs_dir = tmp_path / "nfs"
     nfs_dir.mkdir()
     code = migrate_and_bootstrap.main(["--database-url", f"sqlite:///{nfs_dir / 'console.db'}"])
+    err = capsys.readouterr().err
     assert code == 2
-    assert "[fsguard] ERROR" in capsys.readouterr().err
+    assert "[db-url] ERROR" in err
+    assert "不受支持" in err
