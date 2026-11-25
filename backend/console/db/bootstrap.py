@@ -10,7 +10,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from console.db.models import Role, User
@@ -56,7 +56,7 @@ def ensure_admin(session: Session, username: str, password: str, *, display_name
     """创建首个 system_admin；已存在同名用户时返回 False。"""
     if not username or not password:
         raise ValueError("bootstrap 管理员用户名与口令不能为空")
-    existing = session.scalar(select(User).where(User.username == username))
+    existing = session.scalar(select(User).where(func.lower(User.username) == username.lower()))
     if existing is not None:
         return False
     admin_role = session.scalar(select(Role).where(Role.code == RoleCode.SYSTEM_ADMIN.value))

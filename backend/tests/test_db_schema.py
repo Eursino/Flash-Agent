@@ -7,6 +7,10 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+
+# v1.1 设计 §9.2：本文件断言 SQLite 专有语义（文件库/WAL/写闸/PRAGMA/DDL 基线），
+# PG 全量矩阵用 -m "not sqlite_only" 排除；随 SQLite 路径退役（W4）整块删除。
+pytestmark = pytest.mark.sqlite_only
 from sqlalchemy import inspect
 
 from console.db.base import (

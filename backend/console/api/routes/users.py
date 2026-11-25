@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Query, Request
+from sqlalchemy import func
 
 from console.api.deps import DbSession, PrincipalDep, client_ip, request_id
 from console.api.errors import ApiError
@@ -53,7 +54,12 @@ def create_user(
         validate_password_strength(payload.password)
     except ValueError as exc:
         raise ApiError(400, "WEAK_PASSWORD", str(exc))
-    if db.query(User).filter(User.username == payload.username).first() is not None:
+    if (
+        db.query(User)
+        .filter(func.lower(User.username) == payload.username.lower())
+        .first()
+        is not None
+    ):
         raise ApiError(409, "USERNAME_TAKEN", "用户名已存在")
 
     role_codes = payload.roles or [RoleCode.VIEWER.value]

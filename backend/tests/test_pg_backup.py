@@ -41,6 +41,10 @@ from tests.conftest import upgrade
 
 PG_URL = os.environ.get("FA_TEST_PG_URL", "").strip()
 
+# v1.1 设计 §9.1：本文件全部用例只对 PostgreSQL 有意义（pg_dump/pg_restore 演练），
+# SQLite 回归矩阵 -m "not pg_only" 直接排除。
+pytestmark = pytest.mark.pg_only
+
 #: 桩归档里的目录文本（真实 ``pg_restore --list`` 的形状）
 TOC_FIXTURE = """\
 ;

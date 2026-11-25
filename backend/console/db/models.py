@@ -23,6 +23,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from console.db.base import Base
+from console.db.json import JSONText
 
 
 def _text(pk: bool = False, nullable: bool = False, default: str | None = None) -> Mapped[str]:
@@ -38,7 +39,12 @@ class User(Base):
     __tablename__ = "fa_users"
 
     id: Mapped[str] = _text(pk=True)
-    username: Mapped[str] = mapped_column(Text(collation="NOCASE"), nullable=False, unique=True)
+    username: Mapped[str] = mapped_column(
+        # v1.0 语义：用户名大小写不敏感（SQLite ``COLLATE NOCASE``）。PG 没有同名排序
+        # 规则，唯一性由迁移 0001 的 ``lower(username)`` 唯一索引保证；比较侧统一用
+        # ``func.lower()``（见 auth_service / bootstrap / users 路由）。
+        Text().with_variant(Text(collation="NOCASE"), "sqlite"), nullable=False, unique=True
+    )
     display_name: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="active")
@@ -57,7 +63,7 @@ class Role(Base):
     id: Mapped[str] = _text(pk=True)
     code: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     name: Mapped[str] = mapped_column(Text, nullable=False)
-    permissions_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="[]")
+    permissions_json: Mapped[str] = mapped_column(JSONText, nullable=False, server_default="[]")
     created_at: Mapped[str] = mapped_column(Text, nullable=False)
 
     __table_args__ = (
@@ -94,7 +100,7 @@ class Node(Base):
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
     version: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     protocol_version: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
-    capabilities_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="[]")
+    capabilities_json: Mapped[str] = mapped_column(JSONText, nullable=False, server_default="[]")
     last_seen_at: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[str] = mapped_column(Text, nullable=False)
@@ -117,7 +123,7 @@ class ConfigTemplate(Base):
     scope_type: Mapped[str] = mapped_column(Text, nullable=False)
     scope_id: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     schema_version: Mapped[str] = mapped_column(Text, nullable=False, server_default="1.0")
-    body_json: Mapped[str] = mapped_column(Text, nullable=False)
+    body_json: Mapped[str] = mapped_column(JSONText, nullable=False)
     created_by: Mapped[str | None] = mapped_column(
         Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
     )
@@ -144,7 +150,7 @@ class ConfigVersion(Base):
     version_no: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="draft")
     schema_version: Mapped[str] = mapped_column(Text, nullable=False, server_default="1.0")
-    body_json: Mapped[str] = mapped_column(Text, nullable=False)
+    body_json: Mapped[str] = mapped_column(JSONText, nullable=False)
     body_sha256: Mapped[str] = mapped_column(Text, nullable=False)
     change_summary: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     created_by: Mapped[str | None] = mapped_column(
@@ -158,7 +164,7 @@ class ConfigVersion(Base):
     )
     applied_at: Mapped[str | None] = mapped_column(Text, nullable=True)
     rolled_back_at: Mapped[str | None] = mapped_column(Text, nullable=True)
-    applied_config_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    applied_config_json: Mapped[str | None] = mapped_column(JSONText, nullable=True)
     # 0013（v1.1 W2-2）：privileged 技能发布确认（ack）记录 —— 只在 Console 侧，
     # **不进线协议**（ADR-002）。``sha256`` 是本次解析到的 privileged 技能集摘要
     # （skill_id + version_id + manifest_sha256），用来把「确认过的是哪一份技能集」钉死。
@@ -193,7 +199,7 @@ class Runtime(Base):
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
     runtime_version: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     protocol_version: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
-    capabilities_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="[]")
+    capabilities_json: Mapped[str] = mapped_column(JSONText, nullable=False, server_default="[]")
     desired_version_id: Mapped[str | None] = mapped_column(
         Text, ForeignKey("fa_config_versions.id", ondelete="SET NULL"), nullable=True
     )
@@ -204,12 +210,12 @@ class Runtime(Base):
         Text, ForeignKey("fa_config_versions.id", ondelete="SET NULL"), nullable=True
     )
     effective_config_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
-    applied_config_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    applied_config_json: Mapped[str | None] = mapped_column(JSONText, nullable=True)
     #: MINOR-2（AUD-005 审查 R1）：最近一次心跳上报的**组件健康**（JSON 对象）。
     #: ``mark_applied`` 用它复算 degraded 的成因：组件仍异常就不把状态抹成 online，
     #: 状态收敛只由心跳负责（否则会出现最长一个心跳周期的假 online）。
     health_components_json: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default="{}"
+        JSONText, nullable=False, server_default="{}"
     )
     last_seen_at: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[str] = mapped_column(Text, nullable=False)
@@ -373,7 +379,7 @@ class ProviderPreset(Base):
     base_url: Mapped[str] = mapped_column(Text, nullable=False)
     model_id: Mapped[str] = mapped_column(Text, nullable=False)
     provider_kind: Mapped[str] = mapped_column(Text, nullable=False, server_default="openai_compatible")
-    options_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
+    options_json: Mapped[str] = mapped_column(JSONText, nullable=False, server_default="{}")
     secret_ref_id: Mapped[str | None] = mapped_column(
         Text, ForeignKey("fa_secrets.id", ondelete="SET NULL"), nullable=True
     )
@@ -446,7 +452,7 @@ class McpServer(Base):
     name: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     transport: Mapped[str] = mapped_column(Text, nullable=False)
     endpoint: Mapped[str | None] = mapped_column(Text, nullable=True)
-    settings_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
+    settings_json: Mapped[str] = mapped_column(JSONText, nullable=False, server_default="{}")
     risk_level: Mapped[str] = mapped_column(Text, nullable=False, server_default="read_only")
     secret_ref_id: Mapped[str | None] = mapped_column(
         Text, ForeignKey("fa_secrets.id", ondelete="SET NULL"), nullable=True
@@ -480,7 +486,7 @@ class Channel(Base):
         nullable=True,
         index=True,
     )
-    settings_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
+    settings_json: Mapped[str] = mapped_column(JSONText, nullable=False, server_default="{}")
     secret_ref_id: Mapped[str | None] = mapped_column(
         Text, ForeignKey("fa_secrets.id", ondelete="SET NULL"), nullable=True
     )
@@ -549,8 +555,8 @@ class Operation(Base):
     requested_by: Mapped[str | None] = mapped_column(
         Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
     )
-    request_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
-    result_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    request_json: Mapped[str] = mapped_column(JSONText, nullable=False, server_default="{}")
+    result_json: Mapped[str | None] = mapped_column(JSONText, nullable=True)
     error_code: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[str] = mapped_column(Text, nullable=False)
@@ -613,9 +619,9 @@ class TestRun(Base):
     mode: Mapped[str] = mapped_column(Text, nullable=False, server_default="fast_tool")
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="queued")
     idempotency_key: Mapped[str] = mapped_column(Text, nullable=False)
-    request_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
-    metrics_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
-    result_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
+    request_json: Mapped[str] = mapped_column(JSONText, nullable=False, server_default="{}")
+    metrics_json: Mapped[str] = mapped_column(JSONText, nullable=False, server_default="{}")
+    result_json: Mapped[str] = mapped_column(JSONText, nullable=False, server_default="{}")
     created_by: Mapped[str | None] = mapped_column(
         Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
     )
@@ -678,7 +684,7 @@ class AuditEvent(Base):
     ip_address: Mapped[str | None] = mapped_column(Text, nullable=True)
     before_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
     after_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
-    detail_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
+    detail_json: Mapped[str] = mapped_column(JSONText, nullable=False, server_default="{}")
     outcome: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[str] = mapped_column(Text, nullable=False)
 
@@ -736,7 +742,7 @@ class ControlMessage(Base):
     message_type: Mapped[str] = mapped_column(Text, nullable=False)
     correlation_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     received_at: Mapped[str] = mapped_column(Text, nullable=False)
-    response_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    response_json: Mapped[str | None] = mapped_column(JSONText, nullable=True)
 
     __table_args__ = (
         UniqueConstraint(
@@ -785,10 +791,10 @@ class CanaryRelease(Base):
     pilot_runtime_id: Mapped[str | None] = mapped_column(
         Text, ForeignKey("fa_runtimes.id", ondelete="SET NULL"), nullable=True
     )
-    members_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="[]")
-    results_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
+    members_json: Mapped[str] = mapped_column(JSONText, nullable=False, server_default="[]")
+    results_json: Mapped[str] = mapped_column(JSONText, nullable=False, server_default="{}")
     batch_size: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
-    batches_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="[]")
+    batches_json: Mapped[str] = mapped_column(JSONText, nullable=False, server_default="[]")
     idempotency_key: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     stop_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[str | None] = mapped_column(
@@ -920,7 +926,7 @@ class Skill(Base):
     risk_level: Mapped[str] = mapped_column(Text, nullable=False, server_default="read_only")
     #: active | deprecated | archived（archived 不可再绑定；不物理删除）
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="active")
-    labels_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="[]")
+    labels_json: Mapped[str] = mapped_column(JSONText, nullable=False, server_default="[]")
     owner_id: Mapped[str | None] = mapped_column(
         Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
     )

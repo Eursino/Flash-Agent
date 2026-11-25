@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -267,6 +268,22 @@ def test_device_credential_rotation(client: TestClient, admin_headers) -> None:
 
 
 def test_backup_endpoints(client: TestClient, admin_headers) -> None:
+    from tests.conftest import DB_DIALECT
+
+    if DB_DIALECT == "postgres":
+        import shutil
+
+        from console.db.backup import PG_DUMP_ENV, PG_RESTORE_ENV
+
+        import os
+
+        dump_bin = os.environ.get(PG_DUMP_ENV) or "pg_dump"
+        restore_bin = os.environ.get(PG_RESTORE_ENV) or "pg_restore"
+        if shutil.which(dump_bin.split()[0]) is None or shutil.which(restore_bin.split()[0]) is None:
+            pytest.skip(
+                "PG 矩阵无 pg_dump/pg_restore 客户端（可用 FA_PG_DUMP_BIN/FA_PG_RESTORE_BIN "
+                "配命令前缀，见 docs/evidence/v11_w3_5/README.md）"
+            )
     created = client.post("/api/v1/backups", headers=admin_headers)
     assert created.status_code == 201, created.text
     backup_id = created.json()["data"]["id"]
@@ -294,7 +311,10 @@ def test_audit_endpoint_requires_auditor(client: TestClient, admin_headers) -> N
     assert denied.status_code == 403
 
 
+@pytest.mark.sqlite_only
 def test_ready_reports_wal_and_schema(client: TestClient) -> None:
+    """SQLite 专属 `/ready` 字段（WAL/PRAGMA/user_version）；PG 侧断言见
+    ``tests/test_pg_matrix.py::test_ready_reports_postgres_fields``。"""
     ready = client.get("/ready")
     assert ready.status_code == 200
     database = ready.json()["database"]

@@ -1,8 +1,26 @@
-"""共享测试夹具：临时 SQLite 库 + 迁移 + FastAPI 客户端 + 登录辅助。"""
+"""共享测试夹具：临时库（SQLite 过渡期 / 真实 PostgreSQL）+ 迁移 + FastAPI 客户端 + 登录辅助。
+
+方言矩阵（v1.1 设计 §9.1，发布基线以 PG 全量为准）
+--------------------------------------------------
+- 默认 ``FA_TEST_DB_DIALECT=sqlite``：每个用例一个临时 SQLite 文件（v1.0 回归行为不变）；
+- ``FA_TEST_DB_DIALECT=postgres`` + ``FA_TEST_PG_URL``：每个用例一个**独立 schema**
+  （``t_<hex>``，结束 ``DROP SCHEMA CASCADE``），库内 ``public`` 一律不碰；
+  - 用 URL 查询参数 ``options=-csearch_path=<schema>`` 让 alembic 与应用引擎都落在
+    隔离 schema 里（``options`` 是 libpq 连接参数，psycopg 原样传给服务端）；
+  - ``alembic`` 的 ``Config`` 走 configparser 插值，URL 里的 ``%`` 必须写成 ``%%``；
+  - 测试库需已具备 ``vector`` 扩展（启动预检要求），由测试服务器/CI service 预装。
+- 两条矩阵命令见 ``docs/evidence/v11_w3_5/`` 与 ``scripts/test_matrix.sh``：
+  - SQLite 回归：``pytest -m "not pg_only"``；
+  - PG 全量：``FA_TEST_DB_DIALECT=postgres FA_TEST_PG_URL=... pytest -m "not sqlite_only"``。
+"""
 
 from __future__ import annotations
 
+import logging
+import os
 import sys
+import uuid
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -18,6 +36,13 @@ ORIGIN = "http://localhost:5173"
 ADMIN_PASSWORD = "AdminPassw0rd!2026"
 VIEWER_PASSWORD = "ViewerPassw0rd!2026"
 
+#: 方言矩阵开关（设计 §9.1）。默认 sqlite = 过渡期回归；postgres = 发布基线全量。
+DB_DIALECT = (os.environ.get("FA_TEST_DB_DIALECT") or "sqlite").strip().lower()
+#: 真实 PG 连接串（CI service / 测试服务器 flashagent 库，需 createdb 之外的 CREATE 权限）。
+PG_ADMIN_URL = (os.environ.get("FA_TEST_PG_URL") or "").strip()
+#: 隔离 schema 前缀：便于人工识别与失败残留清理（``DROP SCHEMA ... CASCADE``）。
+PG_TEST_SCHEMA_PREFIX = "t_"
+
 
 @pytest.fixture(autouse=True)
 def _default_probe_off(monkeypatch: pytest.MonkeyPatch):
@@ -31,10 +56,35 @@ def _default_probe_off(monkeypatch: pytest.MonkeyPatch):
     yield
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _pg_matrix_env():
+    """PG 矩阵的进程级环境：明文连接逃生阀 + 静音迁移日志。
+
+    ``FA_ALLOW_INSECURE_PG=1`` 仅对测试服务器（192.168.112.55 非 localhost 且
+    ``sslmode=disable``）生效，生产仍然 fail-closed（见 postgres profile 预检）。
+    """
+    if DB_DIALECT != "postgres":
+        yield
+        return
+    previous = os.environ.get("FA_ALLOW_INSECURE_PG")
+    os.environ["FA_ALLOW_INSECURE_PG"] = "1"
+    previous_level = logging.getLogger("alembic").level
+    logging.getLogger("alembic").setLevel(logging.WARNING)
+    try:
+        yield
+    finally:
+        logging.getLogger("alembic").setLevel(previous_level)
+        if previous is None:
+            os.environ.pop("FA_ALLOW_INSECURE_PG", None)
+        else:
+            os.environ["FA_ALLOW_INSECURE_PG"] = previous
+
+
 def alembic_config(database_url: str) -> Config:
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(ROOT / "console" / "migrations"))
-    cfg.set_main_option("sqlalchemy.url", database_url)
+    # configparser 插值：URL 里的 %（例如 options=-csearch_path%3D...）必须转义。
+    cfg.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
     return cfg
 
 
@@ -46,13 +96,57 @@ def downgrade(database_url: str, revision: str = "base") -> None:
     command.downgrade(alembic_config(database_url), revision)
 
 
+def pg_url_for_schema(schema: str, base_url: str | None = None) -> str:
+    """把 ``FA_TEST_PG_URL`` 改写成「连接即 search_path=<schema>」的 URL。"""
+    from sqlalchemy.engine import make_url
+
+    url = make_url(base_url or PG_ADMIN_URL)
+    return url.update_query_dict({"options": f"-csearch_path={schema}"}).render_as_string(
+        hide_password=False
+    )
+
+
+@pytest.fixture(scope="session")
+def _pg_admin_engine():
+    """建/删 schema 用的管理连接（NullPool，session 结束释放）。"""
+    from sqlalchemy import create_engine
+    from sqlalchemy.pool import NullPool
+
+    if not PG_ADMIN_URL:
+        pytest.fail("FA_TEST_DB_DIALECT=postgres 需要 FA_TEST_PG_URL（见 secret/pg.env）")
+    engine = create_engine(PG_ADMIN_URL, poolclass=NullPool, future=True)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture()
+def pg_schema(_pg_admin_engine) -> Iterator[str]:
+    """每个用例一个隔离 schema；结束时 ``DROP SCHEMA ... CASCADE``（不碰 public）。"""
+    if DB_DIALECT != "postgres":
+        pytest.skip("当前矩阵为 SQLite（FA_TEST_DB_DIALECT != postgres）")
+    name = PG_TEST_SCHEMA_PREFIX + uuid.uuid4().hex[:12]
+    with _pg_admin_engine.begin() as conn:
+        conn.exec_driver_sql(f'CREATE SCHEMA "{name}"')
+    try:
+        yield name
+    finally:
+        with _pg_admin_engine.begin() as conn:
+            conn.exec_driver_sql(f'DROP SCHEMA IF EXISTS "{name}" CASCADE')
+
+
 @pytest.fixture()
 def db_path(tmp_path: Path) -> Path:
     return tmp_path / "console.db"
 
 
 @pytest.fixture()
-def db_url(db_path: Path) -> str:
+def db_url(request: pytest.FixtureRequest, db_path: Path) -> str:
+    """数据库 URL：SQLite 文件（过渡期回归）或 PG 隔离 schema（发布基线）。"""
+    if DB_DIALECT == "postgres":
+        schema = request.getfixturevalue("pg_schema")
+        return pg_url_for_schema(schema)
     return f"sqlite:///{db_path}"
 
 

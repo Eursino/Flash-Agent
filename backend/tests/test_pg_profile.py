@@ -60,6 +60,7 @@ SCHEMA = "w3_2_test"
 
 pytestmark = [
     pytest.mark.pg,
+    pytest.mark.pg_only,
     pytest.mark.skipif(not PG_URL, reason="FA_TEST_PG_URL 未设置：跳过真实 PostgreSQL 用例"),
 ]
 

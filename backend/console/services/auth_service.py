@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
@@ -26,7 +26,7 @@ def authenticate(db: Session, username: str, password: str) -> User:
 
     失败原因对外统一为「用户名或密码错误」，避免账号枚举。
     """
-    user = db.scalar(select(User).where(User.username == username))
+    user = db.scalar(select(User).where(func.lower(User.username) == username.lower()))
     if user is None:
         # B-01：仍执行一次**真实**的 Argon2 校验，保持时序一致，降低用户名枚举风险。
         # dummy 哈希由 hash_password() 生成（合法参数），任何异常都在
