@@ -1,0 +1,2 @@
+tables mig=36 draft_core=36 | columns mig=337 draft_core=337 | indexes mig=98 draft_core=98
+drift_free = True

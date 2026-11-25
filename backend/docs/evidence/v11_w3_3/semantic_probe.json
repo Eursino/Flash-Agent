@@ -1,0 +1,51 @@
+{
+  "checks": {
+    "ack_columns_present": {
+      "detail": "[('privileged_ack_at', 'YES'), ('privileged_ack_by', 'YES'), ('privileged_ack_sha256', 'YES')]",
+      "passed": true
+    },
+    "audit_actor_null_still_allowed": {
+      "detail": "actor_id 置空未被触发器阻止",
+      "passed": true
+    },
+    "audit_delete_blocked": {
+      "detail": "RaiseException sqlstate=P0001",
+      "passed": true
+    },
+    "audit_update_blocked": {
+      "detail": "RaiseException sqlstate=P0001",
+      "passed": true
+    },
+    "health_components_json_is_jsonb": {
+      "detail": "('jsonb', 'jsonb')",
+      "passed": true
+    },
+    "jsonb_array_column_rejects_object": {
+      "detail": "CheckViolation sqlstate=23514",
+      "passed": true
+    },
+    "metric_identity_increments": {
+      "detail": "id1=3 id2=4",
+      "passed": true
+    },
+    "partial_unique_empty_key_allowed": {
+      "detail": "两条空幂等键记录均可写入",
+      "passed": true
+    },
+    "partial_unique_nonempty_key_enforced": {
+      "detail": "UniqueViolation sqlstate=23505",
+      "passed": true
+    },
+    "secret_bytea_roundtrip": {
+      "detail": "octet_length=(3, 2)",
+      "passed": true
+    },
+    "username_lower_unique_enforced": {
+      "detail": "UniqueViolation sqlstate=23505",
+      "passed": true
+    }
+  },
+  "database": "flashagent_mig_check",
+  "failed": [],
+  "total": 11
+}

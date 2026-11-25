@@ -24,10 +24,57 @@ down_revision: str | None = "0002_user_sessions"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+_SQLITE = "sqlite"
+_POSTGRES = "postgresql"
+
 _APPLY_STATUS_CHECK = "apply_status IN ('', 'applying', 'applied', 'failed', 'rolled_back')"
+
+#: PostgreSQL 分支（v1.1 W3-3）：JSON 列 JSONB + jsonb_typeof，不写 user_version。
+_PG_UPGRADE: tuple[str, ...] = (
+    "ALTER TABLE fa_config_versions ADD COLUMN apply_status TEXT NOT NULL DEFAULT '' "
+    f"CHECK ({_APPLY_STATUS_CHECK})",
+    "ALTER TABLE fa_config_versions ADD COLUMN applied_at TEXT",
+    "ALTER TABLE fa_config_versions ADD COLUMN rolled_back_at TEXT",
+    "ALTER TABLE fa_config_versions ADD COLUMN applied_config_json JSONB "
+    "CHECK (applied_config_json IS NULL OR jsonb_typeof(applied_config_json) = 'object')",
+    "ALTER TABLE fa_runtimes ADD COLUMN applied_config_json JSONB "
+    "CHECK (applied_config_json IS NULL OR jsonb_typeof(applied_config_json) = 'object')",
+    "CREATE INDEX IF NOT EXISTS idx_config_apply_status "
+    "ON fa_config_versions(apply_status, status)",
+    """
+    CREATE TABLE IF NOT EXISTS fa_control_messages (
+      id TEXT PRIMARY KEY,
+      device_type TEXT NOT NULL CHECK (device_type IN ('node','runtime')),
+      device_id TEXT NOT NULL,
+      direction TEXT NOT NULL CHECK (direction IN ('inbound','outbound')),
+      message_id TEXT NOT NULL,
+      message_type TEXT NOT NULL,
+      correlation_id TEXT,
+      received_at TEXT NOT NULL,
+      response_json JSONB CHECK (response_json IS NULL OR jsonb_typeof(response_json) = 'object'),
+      UNIQUE (device_type, device_id, direction, message_id)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_control_messages_time ON fa_control_messages(received_at)",
+)
+
+_PG_DOWNGRADE: tuple[str, ...] = (
+    "DROP INDEX IF EXISTS idx_control_messages_time",
+    "DROP TABLE IF EXISTS fa_control_messages",
+    "DROP INDEX IF EXISTS idx_config_apply_status",
+    "ALTER TABLE fa_runtimes DROP COLUMN applied_config_json",
+    "ALTER TABLE fa_config_versions DROP COLUMN applied_config_json",
+    "ALTER TABLE fa_config_versions DROP COLUMN rolled_back_at",
+    "ALTER TABLE fa_config_versions DROP COLUMN applied_at",
+    "ALTER TABLE fa_config_versions DROP COLUMN apply_status",
+)
 
 
 def upgrade() -> None:
+    if op.get_bind().dialect.name == _POSTGRES:
+        for statement in _PG_UPGRADE:
+            op.execute(statement)
+        return
     op.execute(
         "ALTER TABLE fa_config_versions ADD COLUMN apply_status TEXT NOT NULL DEFAULT '' "
         f"CHECK ({_APPLY_STATUS_CHECK})"
@@ -64,6 +111,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    if op.get_bind().dialect.name == _POSTGRES:
+        for statement in _PG_DOWNGRADE:
+            op.execute(statement)
+        return
     op.execute("DROP INDEX IF EXISTS idx_control_messages_time")
     op.execute("DROP TABLE IF EXISTS fa_control_messages")
     op.execute("DROP INDEX IF EXISTS idx_config_apply_status")

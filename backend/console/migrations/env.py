@@ -45,25 +45,34 @@ def run_migrations_online() -> None:
     url = _database_url()
     section = config.get_section(config.config_ini_section) or {}
     section["sqlalchemy.url"] = url
+    is_sqlite = url.startswith("sqlite")
+    # 双方言（v1.1 W3-3）：SQLite 需要 check_same_thread / timeout 驱动参数，PG 不接受
+    # 这些参数（会变成非法连接选项），PG 侧只给 connect_timeout。行为对 SQLite 零变化。
+    connect_args: dict[str, object] = (
+        {"check_same_thread": False, "timeout": 5}
+        if is_sqlite
+        else {"connect_timeout": 10}
+    )
     connectable = engine_from_config(
         section,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
-        connect_args={"check_same_thread": False, "timeout": 5},
+        connect_args=connect_args,
     )
 
-    # 在连接事件里设置 PRAGMA：SQLAlchemy 2.0 的 exec_driver_sql 会 autobegin，
-    # 若在 env.py 里直接执行 PRAGMA 会把迁移事务留在未提交状态（版本表被回滚）。
-    @event.listens_for(connectable, "connect")
-    def _pragma_on_connect(dbapi_connection, _record) -> None:  # noqa: ANN001
-        cursor = dbapi_connection.cursor()
-        try:
-            cursor.execute("PRAGMA journal_mode=WAL")
-            cursor.execute("PRAGMA synchronous=FULL")
-            cursor.execute("PRAGMA foreign_keys=ON")
-            cursor.execute("PRAGMA busy_timeout=5000")
-        finally:
-            cursor.close()
+    if is_sqlite:
+        # 在连接事件里设置 PRAGMA：SQLAlchemy 2.0 的 exec_driver_sql 会 autobegin，
+        # 若在 env.py 里直接执行 PRAGMA 会把迁移事务留在未提交状态（版本表被回滚）。
+        @event.listens_for(connectable, "connect")
+        def _pragma_on_connect(dbapi_connection, _record) -> None:  # noqa: ANN001
+            cursor = dbapi_connection.cursor()
+            try:
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA synchronous=FULL")
+                cursor.execute("PRAGMA foreign_keys=ON")
+                cursor.execute("PRAGMA busy_timeout=5000")
+            finally:
+                cursor.close()
 
     with connectable.connect() as connection:
         context.configure(

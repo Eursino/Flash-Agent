@@ -26,10 +26,35 @@ down_revision: str | None = "0004_m3_resources"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+_SQLITE = "sqlite"
+_POSTGRES = "postgresql"
+
 _STATUS_CHECK = "status IN ('draft','published')"
+
+#: PostgreSQL 分支（v1.1 W3-3）。ADD COLUMN 语法双方言一致，回填 UPDATE 同样可移植；
+#: 差异只在 user_version（PG 不写）。
+_PG_UPGRADE: tuple[str, ...] = (
+    "ALTER TABLE fa_profile_artifacts ADD COLUMN status TEXT NOT NULL "
+    f"DEFAULT 'draft' CHECK ({_STATUS_CHECK})",
+    "ALTER TABLE fa_profile_artifacts ADD COLUMN published_at TEXT",
+    "UPDATE fa_profile_artifacts SET status = 'published', "
+    "published_at = created_at WHERE published_at IS NULL",
+    "CREATE INDEX IF NOT EXISTS idx_profile_artifact_status "
+    "ON fa_profile_artifacts(profile_id, status)",
+)
+
+_PG_DOWNGRADE: tuple[str, ...] = (
+    "DROP INDEX IF EXISTS idx_profile_artifact_status",
+    "ALTER TABLE fa_profile_artifacts DROP COLUMN published_at",
+    "ALTER TABLE fa_profile_artifacts DROP COLUMN status",
+)
 
 
 def upgrade() -> None:
+    if op.get_bind().dialect.name == _POSTGRES:
+        for statement in _PG_UPGRADE:
+            op.execute(statement)
+        return
     op.execute(
         "ALTER TABLE fa_profile_artifacts ADD COLUMN status TEXT NOT NULL "
         f"DEFAULT 'draft' CHECK ({_STATUS_CHECK})"
@@ -49,6 +74,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    if op.get_bind().dialect.name == _POSTGRES:
+        for statement in _PG_DOWNGRADE:
+            op.execute(statement)
+        return
     op.execute("DROP INDEX IF EXISTS idx_profile_artifact_status")
     # SQLite >= 3.35 支持 DROP COLUMN；需要先去掉 CHECK 依赖的列本身即可
     # （列级 CHECK 随列一起删除）。
