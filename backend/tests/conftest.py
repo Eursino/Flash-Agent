@@ -44,6 +44,34 @@ PG_ADMIN_URL = (os.environ.get("FA_TEST_PG_URL") or "").strip()
 PG_TEST_SCHEMA_PREFIX = "t_"
 
 
+def _command_available(env_var: str, default: str) -> bool:
+    """``pg_dump``/``pg_restore`` 是否可执行（支持 ``FA_PG_*_BIN`` 的命令前缀）。"""
+    import shutil
+
+    raw = (os.environ.get(env_var) or "").strip()
+    head = raw.split()[0] if raw else default
+    return shutil.which(head) is not None
+
+
+def pg_client_tools_available() -> bool:
+    """PG 备份链路所需的客户端工具是否可用（``pg_dump`` + ``pg_restore``）。
+
+    本机没有客户端工具时（开发容器），依赖「升级前自动备份」的用例应当
+    **skip 而不是 failed**：跳过理由写明缺哪个工具，生产/CI 装好
+    ``postgresql-client`` 后这些用例自动参与矩阵。
+    """
+    return _command_available("FA_PG_DUMP_BIN", "pg_dump") and _command_available(
+        "FA_PG_RESTORE_BIN", "pg_restore"
+    )
+
+
+#: PG 矩阵下、缺客户端工具时用的跳过标记（SQLite 矩阵不生效）。
+requires_pg_client_tools = pytest.mark.skipif(
+    DB_DIALECT == "postgres" and not pg_client_tools_available(),
+    reason="PG 升级/回滚链路需要 pg_dump/pg_restore（FA_PG_DUMP_BIN/FA_PG_RESTORE_BIN）",
+)
+
+
 @pytest.fixture(autouse=True)
 def _default_probe_off(monkeypatch: pytest.MonkeyPatch):
     """单测默认关闭 last_good 主动探测（DEF-003）。

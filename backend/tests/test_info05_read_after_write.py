@@ -115,6 +115,7 @@ def _create_runtime(app) -> str:
     return runtime_id
 
 
+@pytest.mark.sqlite_only  # 用 sqlite3 直连库文件佐证落库 + uvicorn 真服务，SQLite 过渡期语义
 def test_created_test_run_is_visible_immediately_after_202(seeded, slow_commit) -> None:
     app = seeded
     runtime_id = _create_runtime(app)

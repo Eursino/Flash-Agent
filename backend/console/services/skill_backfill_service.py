@@ -50,6 +50,7 @@ from typing import Any, Callable, Iterable
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from console.db.base import text_order
 from console.db.dialect import local_database_path
 from console.db.models import (
     ConfigSkillSnapshot,
@@ -1420,7 +1421,7 @@ def _verify_profile(
             db.scalars(
                 select(SkillFile)
                 .where(SkillFile.skill_version_id == db_version.id)
-                .order_by(SkillFile.rel_path)
+                .order_by(text_order(db, SkillFile.rel_path))
             ).all()
         )
         actual = {

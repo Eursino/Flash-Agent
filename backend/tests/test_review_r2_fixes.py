@@ -313,6 +313,7 @@ def test_m06_runtime_rollback_returns_previous_good_after_bad_apply(tmp_path: Pa
 # ---------------------------------------------------------------------------
 # N-01：写闸必须异步化/非阻塞，长写事务期间 /health 不受影响
 # ---------------------------------------------------------------------------
+@pytest.mark.sqlite_only  # 直接操作 SQLite 进程内写闸 _WRITE_GATE（PG 无写闸）
 def test_n01_try_begin_immediate_skips_when_gate_busy(app) -> None:
     """写闸被占用时可丢弃写**立即放弃**（不排队到 6s），业务写仍会排队。"""
     factory = app.state.session_factory

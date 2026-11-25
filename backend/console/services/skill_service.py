@@ -31,6 +31,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
+from console.db.base import text_order
 from console.db.models import (
     ConfigSkillSnapshot,
     ConfigVersion,
@@ -165,7 +166,7 @@ def version_payload(
         db.scalars(
             select(SkillFile)
             .where(SkillFile.skill_version_id == version.id)
-            .order_by(SkillFile.rel_path)
+            .order_by(text_order(db, SkillFile.rel_path))
         ).all()
     )
     return {
@@ -807,7 +808,7 @@ def publish_version(
         db.scalars(
             select(SkillFile)
             .where(SkillFile.skill_version_id == row.id)
-            .order_by(SkillFile.rel_path)
+            .order_by(text_order(db, SkillFile.rel_path))
         ).all()
     )
     entry = next((item for item in files if item.rel_path == ENTRY_REL_PATH), None)

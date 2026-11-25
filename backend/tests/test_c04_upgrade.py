@@ -21,6 +21,7 @@ import pytest
 
 from node.backends import DockerApiBackend, NoopBackend, RecreateFailed
 from node.supervisor import CommandRejected, Supervisor, SupervisorConfig
+from tests.conftest import requires_pg_client_tools
 
 VOLUMES = ["fa_runtime_data:/data"]
 
@@ -268,6 +269,7 @@ def _make_runtime(app, name: str = "rt-c04") -> str:
     return runtime_id
 
 
+@requires_pg_client_tools  # 升级链路先做 PG 备份（需 pg_dump/pg_restore）
 def test_upgrade_api_creates_backup_and_injects_backup_id(app, client, admin_headers) -> None:
     runtime_id = _make_runtime(app)
     response = client.post(

@@ -30,6 +30,7 @@ from sqlalchemy import select
 from console.db.models import AuditEvent
 from console.services.audit_service import NO_POST_VALUE, NO_PRIOR_VALUE, content_hash
 from tests.confirm_helpers import confirmed
+from tests.conftest import requires_pg_client_tools
 
 ROOT = Path(__file__).resolve().parents[1]
 NO_PRIOR_HASH = content_hash(NO_PRIOR_VALUE)
@@ -138,6 +139,7 @@ def _assert_delete(app, action: str) -> AuditEvent:
     return row
 
 
+@requires_pg_client_tools  # 升级链路先做 PG 备份（需 pg_dump/pg_restore）
 def test_write_endpoints_record_before_after_hashes(
     client, admin_headers, app, master_key
 ) -> None:

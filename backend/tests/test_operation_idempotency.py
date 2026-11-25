@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from console.api.errors import ApiError
 from console.db.models import Backup, Node, Operation, Runtime
 from console.services import operation_service
+from tests.conftest import requires_pg_client_tools
 
 
 def now() -> str:
@@ -126,6 +127,7 @@ def test_same_key_other_operation_type_conflicts(app, client: TestClient, admin_
     assert error["details"]["requested"]["operation_type"] == "stop"
 
 
+@requires_pg_client_tools  # 升级链路先做 PG 备份（需 pg_dump/pg_restore）
 def test_upgrade_replay_does_not_run_backup_twice(app, client: TestClient, admin_headers) -> None:
     """重放同 Key 不得重复产生升级前备份（证明幂等判定先于路由级副作用）。"""
     runtime_id = _create_runtime_via_api(client, admin_headers, "rt-idem-upgrade")

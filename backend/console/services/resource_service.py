@@ -25,7 +25,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
-from console.db.base import begin_immediate
+from console.db.base import lock_critical_section
 from console.db.models import (
     Channel,
     McpServer,
@@ -69,6 +69,9 @@ from shared.protocols.providers import (
 )
 
 UTC = timezone.utc
+
+#: channel 上限 / bot_id 唯一性的跨进程临界区键（PG advisory lock 用）。
+CHANNEL_LOCK_KEY = "resources:channels:limit-and-bot-id"
 
 ARTIFACT_KINDS = frozenset({"SOUL", "AGENTS", "SKILL", "USER", "MEMORY", "OTHER"})
 _MARKDOWN_KINDS = frozenset({"SOUL", "AGENTS", "SKILL", "USER", "MEMORY"})
@@ -841,9 +844,10 @@ def create_channel(
 ) -> Channel:
     # MINOR-09：上限（COUNT）与 bot_id 唯一性校验都是 count-then-insert，
     # 与插入不在同一个写事务里时并发创建可以越过 16 或登记重复 bot_id。
-    # 这里在**任何读之前**取 `BEGIN IMMEDIATE`（跨进程也只有单写者），
-    # 让「校验 + 插入」落在同一写事务内；已在写事务中时它是幂等的 no-op。
-    begin_immediate(db)
+    # 这里在**任何读之前**进临界区：SQLite = 写闸 + `BEGIN IMMEDIATE`（跨进程也只有
+    # 单写者）；PG = 事务级 advisory lock（`pg_advisory_xact_lock`，提交即释放）。
+    # 让「校验 + 插入」落在同一临界区内；SQLite 已在写事务中时是幂等 no-op。
+    lock_critical_section(db, key=CHANNEL_LOCK_KEY)
     if db.scalar(select(Channel).where(Channel.name == name)) is not None:
         raise ApiError(409, "CHANNEL_NAME_TAKEN", "Channel 名称已存在")
     # MAJOR-03：写入侧与生效配置 Schema（``channels.maxItems``）同源限量。
@@ -871,8 +875,8 @@ def create_channel(
 
 
 def update_channel(db: Session, channel: Channel, **changes: Any) -> Channel:
-    # MINOR-09：与 create_channel 同源 —— bot_id 唯一性校验 + 写入必须在同一个写事务里。
-    begin_immediate(db)
+    # MINOR-09：与 create_channel 同源 —— bot_id 唯一性校验 + 写入必须在同一个临界区内。
+    lock_critical_section(db, key=CHANNEL_LOCK_KEY)
     channel_type = changes.get("channel_type", channel.channel_type)
     settings = changes.get("settings", json_load(channel.settings_json, {}))
     cleaned = validate_channel_settings(channel_type, settings)

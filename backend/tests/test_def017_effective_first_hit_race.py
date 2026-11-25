@@ -203,6 +203,9 @@ def test_lazy_init_does_not_write_in_the_read_session(app) -> None:
         db.commit()
 
 
+@pytest.mark.sqlite_only  # 断言的是 SQLite 进程内写闸（holds_write_gate）语义；
+# PG 侧「已持事务就地创建、不再开第二个写连接」由 console.db.dialect.postgres
+# .can_write_in_place + test_console_api/test_control_protocol 的 enroll/HELLO 覆盖。
 def test_lazy_init_inside_a_write_request_still_works(app) -> None:
     """写请求（已持写闸）路径：就地创建，不得因为新加的短写事务死锁。"""
     runtime_id = make_runtime(app)

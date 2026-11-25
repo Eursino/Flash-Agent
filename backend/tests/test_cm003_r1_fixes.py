@@ -410,6 +410,8 @@ def _query_plan(app, statement: str, parameters) -> str:
     return "\n".join(str(row) for row in rows)
 
 
+@pytest.mark.sqlite_only  # 直接 sqlite3 连接库文件做 EXPLAIN QUERY PLAN（索引计划是 SQLite 语义；
+# PG 侧索引存在性由 test_pg_matrix 的迁移断言覆盖）
 def test_status_and_tag_filters_use_indexes(client, admin_headers, app) -> None:
     runtime_ids = [create_runtime(client, admin_headers, f"r1-idx-{i}") for i in range(5)]
     runtime_id = runtime_ids[0]

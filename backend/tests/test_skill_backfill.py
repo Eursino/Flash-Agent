@@ -29,7 +29,7 @@ from types import ModuleType
 import pytest
 from sqlalchemy import func, select
 
-from console.db.base import create_db_engine, create_session_factory, session_scope
+from console.db.base import create_db_engine, create_session_factory, session_scope, text_order
 from console.db.models import (
     ConfigSkillSnapshot,
     Profile,
@@ -336,7 +336,9 @@ def test_apply_migrates_then_deletes_legacy_skill_rows(runtime, tmp_path, capsys
         files = db.scalars(
             select(SkillFile)
             .where(SkillFile.skill_version_id == version.id)
-            .order_by(SkillFile.rel_path)
+            # 字节序（PG COLLATE "C" / SQLite BINARY）：与 console.services.skill_service
+            # 的文件清单口径一致，避免 PG 默认 locale 把 scripts/ 排到 SKILL.md 前。
+            .order_by(text_order(db, SkillFile.rel_path))
         ).all()
         assert [(row.rel_path, row.sha256) for row in files] == [
             ("SKILL.md", sha256_text(NOTE_MD)),
