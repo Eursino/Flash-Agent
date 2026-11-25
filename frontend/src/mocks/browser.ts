@@ -12,6 +12,8 @@ import { opsHandlers } from './handlers/ops'
 import { confirmationHandlers } from './handlers/confirmations'
 import { adminHandlers } from './handlers/admin'
 import { deviceHandlers } from './handlers/device'
+import { skillHandlers } from './handlers/skills'
+import { initSkillDb } from './skillDb'
 
 export const worker = setupWorker(
   ...authHandlers,
@@ -22,10 +24,12 @@ export const worker = setupWorker(
   ...confirmationHandlers,
   ...adminHandlers,
   ...deviceHandlers,
+  ...skillHandlers,
 )
 
 /** 初始化内存数据库（口令哈希等异步种子）后启动 Service Worker */
 export async function startMock(): Promise<void> {
   await initDb()
+  await initSkillDb()
   await worker.start({ onUnhandledRequest: 'bypass', quiet: true })
 }
