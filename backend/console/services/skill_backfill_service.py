@@ -705,22 +705,27 @@ def _pick_name(
     profile: Profile,
     index: dict[str, _IndexEntry],
     plan: BackfillPlan,
-) -> tuple[str, _IndexEntry | None, bool]:
-    """选出目标技能名 → ``(name, 复用的存量条目|None, 是否走了后缀映射)``。"""
+) -> tuple[str, _IndexEntry | None, bool, _IndexEntry | None]:
+    """选出目标技能名。
+
+    返回 ``(name, 复用的存量条目|None, 是否走了后缀映射, 被撞的存量条目|None)``。
+    第 4 项专供复核清单（W1-4 R1 MINOR-2）：后缀映射时要能看到「与哪个存量技能/
+    manifest 撞了」，只回传入参 ``name`` 的条目不够 —— 后缀候选本身也可能撞。
+    """
     entry = index.get(name)
     if entry is None:
-        return name, None, False
+        return name, None, False, None
     if manifest is not None and entry.published_manifest == manifest:
-        return name, entry, False
+        return name, entry, False, None
     if manifest is None:
         # 只有草稿：同名技能已存在 → 挂一个草稿版本上去（不参与内容去重判定）
-        return name, entry, False
+        return name, entry, False, None
     for candidate in _suffix_candidates(name, profile.slug):
         existing = index.get(candidate)
         if existing is None:
-            return candidate, None, True
+            return candidate, None, True, entry
         if existing.published_manifest == manifest:
-            return candidate, existing, True
+            return candidate, existing, True, entry
     raise BackfillError(
         "SKILL_SUFFIX_EXHAUSTED",
         f"同名异内容技能 {name!r} 的后缀映射已用尽（-p{profile.slug[:SLUG_SUFFIX_LEN]} 到 -99）",
@@ -880,15 +885,18 @@ def _plan_group(
             draft_rows, profile=profile, skill_name=name, stage="draft"
         )
 
-    target_name, entry, mapped = _pick_name(name, manifest, profile, index, plan)
+    target_name, entry, mapped, collided = _pick_name(name, manifest, profile, index, plan)
     _validate_skill_name(target_name)   # 后缀映射后仍必须是合法技能名（skills/<name>/…）
     if mapped:
+        # MINOR-2（W1-4 R1）：existing_* 记「被撞的存量技能」，不是复用条目 ——
+        # 同名异内容时复用条目为空，旧口径会让复核清单看不到与谁撞了。
         plan.conflicts.append(
             {
                 "profile_slug": profile.slug,
                 "source_name": name,
                 "mapped_name": target_name,
-                "existing_manifest_sha256": entry.published_manifest if entry else None,
+                "existing_skill_id": collided.skill_id if collided else None,
+                "existing_manifest_sha256": collided.published_manifest if collided else None,
                 "incoming_manifest_sha256": manifest,
                 "reason": "同名异内容（slug 后缀映射，待人工复核）",
             }
@@ -1535,10 +1543,19 @@ def write_report(path: Path, payload: dict[str, Any]) -> Path:
 def rollback(factory: sessionmaker[Session], snapshot: dict[str, Any], *, begin_write: bool = False) -> dict[str, Any]:
     """按快照完整还原 legacy 行并删除本次新建的技能/绑定（单事务，幂等）。
 
-    fail-closed 三种情况（宁可不回退也不级联删别人的数据）：
+    fail-closed 五种情况（宁可不回退也不级联删别人的数据）：
     1. 本次新建的技能已有**不在快照里的**版本（后续发布）；
     2. 本次新建的技能/版本被**不在快照里的**绑定、依赖或配置快照引用；
-    3. 还原时撞到同 ``(profile_id, kind, path, version)`` 但 ID 不同的行。
+    3. 快照之外的绑定仍 pinned 到本次新建的版本（MINOR-4，同 MAJOR-1 一族）；
+    4. 还原时撞到同 ``(profile_id, kind, path, version)`` 但 ID 不同的行；
+    5. 本次要还原 legacy SKILL 行的 Profile 上仍有**快照之外**的新模型绑定
+       （MINOR-3：部分失败后重跑再回退旧快照会造出新旧模型混合态）。
+
+    **删除顺序是硬约束**（W1-4 R1 MAJOR-1）：文件 → **绑定** → 版本 → 技能。
+    0012 里 ``pinned_version_id … ON DELETE SET NULL`` 与
+    ``CHECK (version_policy <> 'pinned' OR pinned_version_id IS NOT NULL)`` 组合起来
+    意味着「先删版本」会把 pinned 绑定的 ``pinned_version_id`` 置 NULL 而撞 CHECK，
+    抛未收敛的 ``IntegrityError``（``--binding-policy pinned`` 下回退不可用）。
     """
     from console.db.base import session_scope
 
@@ -1551,16 +1568,13 @@ def rollback(factory: sessionmaker[Session], snapshot: dict[str, Any], *, begin_
 
     with session_scope(factory, write=begin_write) as db:
         _guard_rollback_safe(db, snapshot)
+        _guard_rollback_no_mixed_state(db, snapshot)
         deleted_files = 0
         if file_ids:
             deleted_files = int(
                 db.execute(delete(SkillFile).where(SkillFile.id.in_(file_ids))).rowcount or 0
             )
-        deleted_versions = 0
-        if version_ids:
-            deleted_versions = int(
-                db.execute(delete(SkillVersion).where(SkillVersion.id.in_(version_ids))).rowcount or 0
-            )
+        # 绑定必须早于版本删除（见 docstring：先删版本会触发 SET NULL 撞 0012 CHECK）。
         deleted_bindings = 0
         if binding_ids:
             deleted_bindings = int(
@@ -1568,6 +1582,11 @@ def rollback(factory: sessionmaker[Session], snapshot: dict[str, Any], *, begin_
                     delete(SkillBinding).where(SkillBinding.id.in_(binding_ids))
                 ).rowcount
                 or 0
+            )
+        deleted_versions = 0
+        if version_ids:
+            deleted_versions = int(
+                db.execute(delete(SkillVersion).where(SkillVersion.id.in_(version_ids))).rowcount or 0
             )
         deleted_skills = 0
         if skill_ids:
@@ -1650,8 +1669,55 @@ def _guard_rollback_safe(db: Session, snapshot: dict[str, Any]) -> None:
     skill_ids = [item["id"] for item in created.get("skills", [])]
     version_ids = [item["id"] for item in created.get("versions", [])]
     binding_ids = [item["id"] for item in created.get("bindings", [])]
+
+    # ---- 版本级引用检查（MINOR-4 / W1-4 R1）--------------------------------
+    # 必须**先于** ``if not skill_ids`` 的提前返回：本次只新建版本（存量技能补草稿、
+    # 或同名同内容复用技能后补版本）时同样会删版本，若不检查就直撞
+    # ``fa_skill_dependencies`` / ``fa_skill_bindings`` 的 FK RESTRICT（裸 IntegrityError）。
+    if version_ids:
+        pinned_query = select(SkillBinding.id).where(
+            SkillBinding.pinned_version_id.in_(version_ids)
+        )
+        if binding_ids:
+            pinned_query = pinned_query.where(SkillBinding.id.notin_(binding_ids))
+        extra_pinned = db.scalars(pinned_query).all()
+        if extra_pinned:
+            # 快照之外的绑定仍 pinned 到这些版本：先删版本会把 pinned_version_id 置
+            # NULL 并撞 0012 CHECK（MAJOR-1 同族），因此 fail-closed。
+            raise BackfillError(
+                "ROLLBACK_VERSION_BOUND",
+                "本次回填新建的版本仍被快照之外的绑定 pinned 引用，拒绝回退"
+                "（先解绑或改策略）",
+                details={
+                    "bindings": sorted(extra_pinned),
+                    "version_ids": sorted(version_ids),
+                },
+            )
+        dependencies = db.scalars(
+            select(SkillDependency).where(SkillDependency.skill_version_id.in_(version_ids))
+        ).all()
+        if dependencies:
+            raise BackfillError(
+                "ROLLBACK_EXTRA_DEPENDENCIES",
+                "本次回填新建的版本已有依赖数据，拒绝回退",
+                details={"dependencies": [item.id for item in dependencies]},
+            )
+        snapshots = db.scalars(
+            select(ConfigSkillSnapshot).where(
+                ConfigSkillSnapshot.skill_version_id.in_(version_ids)
+            )
+        ).all()
+        if snapshots:
+            raise BackfillError(
+                "ROLLBACK_VERSION_IN_USE",
+                "本次回填新建的版本已被配置版本快照引用，拒绝回退（先回退相关配置版本）",
+                details={
+                    "config_versions": sorted({item.config_version_id for item in snapshots})
+                },
+            )
+
     if not skill_ids:
-        # 没有新建技能 → 不会删技能/版本，只剩绑定清理，无需门禁
+        # 没有新建技能 → 不会删技能，只剩版本/绑定清理，上面已做过版本级门禁
         return
 
     version_query = select(SkillVersion).where(SkillVersion.skill_id.in_(skill_ids))
@@ -1679,30 +1745,6 @@ def _guard_rollback_safe(db: Session, snapshot: dict[str, Any]) -> None:
             details={"bindings": [item.id for item in extra_bindings]},
         )
 
-    if version_ids:
-        dependencies = db.scalars(
-            select(SkillDependency).where(SkillDependency.skill_version_id.in_(version_ids))
-        ).all()
-        if dependencies:
-            raise BackfillError(
-                "ROLLBACK_EXTRA_DEPENDENCIES",
-                "本次回填新建的版本已有依赖数据，拒绝回退",
-                details={"dependencies": [item.id for item in dependencies]},
-            )
-        snapshots = db.scalars(
-            select(ConfigSkillSnapshot).where(
-                ConfigSkillSnapshot.skill_version_id.in_(version_ids)
-            )
-        ).all()
-        if snapshots:
-            raise BackfillError(
-                "ROLLBACK_VERSION_IN_USE",
-                "本次回填新建的版本已被配置版本快照引用，拒绝回退（先回退相关配置版本）",
-                details={
-                    "config_versions": sorted({item.config_version_id for item in snapshots})
-                },
-            )
-
     referenced = db.scalars(
         select(SkillDependency).where(SkillDependency.depends_on_skill_id.in_(skill_ids))
     ).all()
@@ -1711,6 +1753,60 @@ def _guard_rollback_safe(db: Session, snapshot: dict[str, Any]) -> None:
             "ROLLBACK_SKILL_REFERENCED",
             "本次回填新建的技能被依赖引用，拒绝回退",
             details={"dependencies": [item.id for item in referenced]},
+        )
+
+
+def _guard_rollback_no_mixed_state(db: Session, snapshot: dict[str, Any]) -> None:
+    """MINOR-3（W1-4 R1）：回退到「新旧模型混合态」一律 fail-closed。
+
+    触发场景（复审 p5_atomic 实测）：首次 apply 部分失败 → 重跑成功 → 再回退**旧
+    快照**。旧快照只录得它自己那次运行创建的行，重跑新建的技能/版本/绑定会留下来，
+    而 legacy 行被还原 —— 同一 Profile 同时存在 legacy ``kind='SKILL'`` 制品与新模型
+    绑定（W2-2 解析器接入后即双份内容）。
+
+    检测口径（按 Profile，不按技能名）：本次要还原 legacy SKILL 行的 Profile 上，
+    是否还有**快照之外**的绑定。重跑可能复用同名技能，也可能走了 ``-p<slug>`` 后缀
+    改名（复审实测两种都出现），所以按名字比对会漏 —— 只看「快照外绑定」才完整。
+    快照内的绑定随后会被本函数之后的删除步骤清掉，因此它们不算混合态。
+    """
+    created = snapshot.get("created") or {}
+    binding_ids = [item["id"] for item in created.get("bindings", [])]
+    profiles_with_legacy: dict[str, list[str]] = {}
+    for row in snapshot.get("legacy_rows") or []:
+        if row.get("kind") != "SKILL":
+            continue
+        profiles_with_legacy.setdefault(row["profile_id"], []).append(
+            f"{row['path']} v{row['version']}"
+        )
+    for profile_id, paths in sorted(profiles_with_legacy.items()):
+        query = (
+            select(SkillBinding.id, SkillBinding.skill_id)
+            .where(SkillBinding.profile_id == profile_id)
+        )
+        if binding_ids:
+            query = query.where(SkillBinding.id.notin_(binding_ids))
+        leftovers = db.execute(query).all()
+        if not leftovers:
+            continue
+        skill_names = sorted(
+            db.scalars(
+                select(Skill.name).where(
+                    Skill.id.in_([item.skill_id for item in leftovers])
+                )
+            ).all()
+        )
+        raise BackfillError(
+            "ROLLBACK_MIXED_STATE",
+            f"Profile {profile_id} 上仍有快照之外的新模型绑定"
+            f"（{', '.join(sorted(item.id for item in leftovers))}），"
+            f"而本次要还原它 {len(paths)} 条 legacy SKILL 行 —— 回退会造出"
+            "新旧模型混合态；请先回退最后一次 apply 的快照",
+            details={
+                "profile_id": profile_id,
+                "bindings": sorted(item.id for item in leftovers),
+                "skills": skill_names,
+                "legacy_paths": sorted(paths),
+            },
         )
 
 

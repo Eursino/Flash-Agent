@@ -342,6 +342,9 @@ def resolve_binding(
             slug=skill.name,
             version=version.version,
         )
+    # MINOR-1（W1-4 R1）：``_resolved_files`` 每次调用都要对全部文件重算 sha256 并做
+    # 路径白名单校验，因此只解析一次（旧实现连调两次、第二次覆盖第一次，2× 开销）。
+    # 保持「先逐文件 sha 校验、再 manifest 校验」的顺序：逐文件错误码更精确。
     document, files = _resolved_files(skill, version, rows)
     computed = compute_manifest_sha256(
         (row.rel_path, row.sha256 or sha256_text(row.body or "")) for row in rows
@@ -358,7 +361,6 @@ def resolve_binding(
             stored_manifest_sha256=version.manifest_sha256,
             computed_manifest_sha256=computed,
         )
-    document, files = _resolved_files(skill, version, rows)
     return ResolvedSkill(
         skill_id=skill.id,
         slug=skill.name,
@@ -396,20 +398,35 @@ class ProfileSkillInline:
         }
 
 
-def _load_profile(db: Session, profile: str | Profile) -> Profile:
-    if isinstance(profile, Profile):
-        return profile
-    row = db.get(Profile, profile)
+def _load_profile(db: Session, profile_id: str | Profile) -> Profile:
+    """按 **profile_id** 载入 Profile（``Profile`` 对象直接透传）。
+
+    MINOR-5（W1-4 R1）：形参口径显式是 ``profile_id`` —— slug 不做回退推断，
+    传 slug 一律 ``404 PROFILE_NOT_FOUND``（避免「ID 不存在」与「slug 写错」在
+    同一条静默成功路径上混淆）。
+    """
+    if isinstance(profile_id, Profile):
+        return profile_id
+    row = db.get(Profile, profile_id)
     if row is None:
-        _fail(404, "PROFILE_NOT_FOUND", "Profile 不存在", profile_id=profile)
+        _fail(
+            404,
+            "PROFILE_NOT_FOUND",
+            "Profile 不存在（形参是 profile_id，不接受 slug）",
+            profile_id=profile_id,
+        )
     return row
 
 
 def resolve_profile_skills(
-    db: Session, profile: str | Profile
+    db: Session, profile_id: str | Profile
 ) -> ProfileSkillInline:
-    """解析一个 Profile 的**启用**绑定，产出内联片段（只读，不写库）。"""
-    profile_row = _load_profile(db, profile)
+    """解析一个 Profile 的**启用**绑定，产出内联片段（只读，不写库）。
+
+    形参 ``profile_id`` 是 **profile_id**（也可传 ``Profile`` 对象），不是 slug
+    （MINOR-5 / W1-4 R1，文档见 ``docs/design/v1.1/02_skill_model.md`` §5.3）。
+    """
+    profile_row = _load_profile(db, profile_id)
     bindings = db.execute(
         select(SkillBinding, Skill)
         .join(Skill, Skill.id == SkillBinding.skill_id)

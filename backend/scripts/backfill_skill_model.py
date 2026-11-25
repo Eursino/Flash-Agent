@@ -19,7 +19,9 @@
 0 成功（含「没有 legacy SKILL 行 → 无事可做」）
 1 实跑存在失败 Profile（其余 Profile 已提交；详情见报告）
 2 计划被拒绝执行（严格校验错误 / 快照不可读 / 参数非法）
-3 ``--rollback`` 被安全门禁拒绝（新建行已被后续数据引用）
+3 ``--rollback`` 被拒绝：安全门禁（新建行已被后续数据 / 快照之外的绑定引用、
+  新旧模型混合态）或回退在数据库层失败（``ROLLBACK_DB_ERROR``，事务整体回滚，
+  库内无部分写入）
 
 D1=A 说明：本工具对 SQLite 走 ``create_db_engine``（WAL/写闸基线），对非 SQLite
 URL 走通用 ``create_engine``——PostgreSQL 分支在 W3 真实实例上实跑，二者共用同一套
@@ -42,6 +44,7 @@ if str(ROOT) not in sys.path:
 
 from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.engine import Engine  # noqa: E402
+from sqlalchemy.exc import SQLAlchemyError  # noqa: E402
 from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
 
 from console.db.base import create_db_engine, create_session_factory  # noqa: E402
@@ -93,6 +96,12 @@ def _resolve_snapshot_paths(args: argparse.Namespace, database_url: str, created
             snapshot_path.name.replace(".snapshot.json", ".report.json")
         )
     return snapshot_path, report_path
+
+
+def _short_db_message(exc: SQLAlchemyError, *, limit: int = 400) -> str:
+    """DB 异常的**单行**摘要（去 traceback 噪音；不回显绑定参数里的正文）。"""
+    text = " ".join(str(getattr(exc, "orig", exc) or exc).split())
+    return text[:limit]
 
 
 def _emit(payload: dict[str, Any], *, as_json: bool, human_lines: list[str]) -> None:
@@ -232,7 +241,22 @@ def _run_rollback(
         )
         snapshot_path = service.latest_snapshot(directory)
     snapshot = service.read_snapshot(snapshot_path)
-    result = service.rollback(factory, snapshot, begin_write=begin_write)
+    try:
+        result = service.rollback(factory, snapshot, begin_write=begin_write)
+    except SQLAlchemyError as exc:
+        # MAJOR-1（W1-4 R1）：回退期间的 DB 级异常（IntegrityError / FK RESTRICT /
+        # 触发器 CHECK / 连接错误）必须收敛成文档化退出码 3 + stdout JSON 错误码，
+        # 而不是让 traceback 冒泡成 exit=1（runbook/自动化会误判为「部分 Profile 失败」）。
+        raise service.BackfillError(
+            "ROLLBACK_DB_ERROR",
+            f"回退在数据库层失败（{type(exc).__name__}），事务已整体回滚，库内无部分写入",
+            details={
+                "exception": type(exc).__name__,
+                "sqlstate": getattr(getattr(exc, "orig", None), "sqlstate", None),
+                "message": _short_db_message(exc),
+                "snapshot_path": str(snapshot_path),
+            },
+        ) from exc
     payload = {
         "mode": "rollback",
         "status": result["status"],
