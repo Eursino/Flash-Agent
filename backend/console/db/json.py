@@ -10,8 +10,9 @@ SQLite 侧 DDL 必须保持逐字节等价（``test_db_schema`` 门禁），PG �
 + ``CHECK (jsonb_typeof(col) = 'object'|'array')``。``JSON().with_variant(JSONB(),
 "postgresql")`` 让同一份 ORM 声明在两侧渲染出各自的正确 DDL。
 
-迁移侧的 CHECK 文本由 ``profile.json_type_check(column)`` 生成（SQLite →
-``json_valid``，PG → ``jsonb_typeof``）；列本身仍由 W3-3 的迁移改建。
+迁移侧的 CHECK 文本由迁移自身（``console/migrations`` 的 PostgreSQL DDL）直接写出
+``jsonb_typeof``；列本身由 W3-3 的迁移改建。``json_type_check`` 契约方法在 W4-6 R1
+（m-3）删除：SQLite CHECK 随方言退役，已无调用点。
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from console.db.dialect import get_profile
 #: 双方言 JSON 列类型（SQLite → TEXT；PG → jsonb）。
 JSONDoc = JSON().with_variant(JSONB(), "postgresql")
 
-__all__ = ["JSONDoc", "JSONText", "json_text", "json_type_check"]
+__all__ = ["JSONDoc", "JSONText", "json_text"]
 
 
 def json_text(target: Any, column: Any, *path: str):
@@ -104,10 +105,3 @@ class JSONText(TypeDecorator[str]):
             return value
 
         return process
-
-
-def json_type_check(
-    target: Any, column: str, *, allow_array: bool = False
-) -> str:
-    """JSON 列 CHECK 的方言渲染（迁移/DDL 用，见设计 §5.4 列级语义表）。"""
-    return get_profile(target).json_type_check(column, allow_array=allow_array)

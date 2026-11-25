@@ -14,8 +14,8 @@
   避免 40+ 个既有调用点因为「抢不到锁」而跳过写入（会话活跃时间等尽力而为路径）；
   需要「先读后写」的临界区由调用方改用 ``SELECT ... FOR UPDATE`` / ``ON CONFLICT``
   （见设计 §5.2）；
-- **JSON 列**：``json_type`` 为 ``JSONB``；``json_text`` 用 ``->>`` 运算符链，
-  ``json_type_check`` 生成 ``jsonb_typeof(col) = 'object'`` 形式的 CHECK；
+- **JSON 列**：``json_type`` 为 ``JSONB``；``json_text`` 用 ``->>`` 运算符链（列 CHECK 的
+  ``jsonb_typeof`` 直接写在迁移 DDL 里，W4-6 R1 m-3 删除了零调用点的 ``json_type_check``）；
 - **Upsert**：``postgresql.insert``（``ON CONFLICT DO UPDATE``，与 SQLite 语义一致）；
   ``greatest`` 用 PG 原生 ``greatest()``（SQLite 侧是标量 ``max()``）；
 - **错误映射**：SQLSTATE → :class:`DbErrorKind`（53100/53200 → 507、53300 →
@@ -550,12 +550,6 @@ class PostgresProfile(StorageProfile):
             operator = "->>" if index == len(path) - 1 else "->"
             expression = expression.op(operator)(literal(segment, type_=String()))
         return expression  # type: ignore[return-value]
-
-    def json_type_check(self, column: str, *, allow_array: bool = False) -> str:
-        """JSON 列 CHECK 的 PG 渲染（迁移/DDL 用：``jsonb_typeof``）。"""
-        if allow_array:
-            return f"jsonb_typeof({column}) IN ('object','array')"
-        return f"jsonb_typeof({column}) = 'object'"
 
     def greatest(self, *expressions: ColumnElement[Any]) -> ColumnElement[Any]:
         """逐行最大值（PG 原生 ``greatest()``；SQLite 侧是标量 ``max()``）。"""

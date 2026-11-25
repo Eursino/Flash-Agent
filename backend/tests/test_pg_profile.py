@@ -51,7 +51,7 @@ from console.db.dialect.postgres import (
     pool_settings,
     session_statements,
 )
-from console.db.json import JSONDoc, json_text, json_type_check
+from console.db.json import JSONDoc, json_text
 from console.db.retry import run_with_retry
 from console.db.upsert import upsert_statement
 
@@ -312,9 +312,11 @@ def _json_table(engine) -> Table:
         Column("id", Integer, primary_key=True),
         Column("body", JSONDoc, nullable=False),
         Column("items", JSONDoc, nullable=False),
-        CheckConstraint(POSTGRES_PROFILE.json_type_check("body"), name="ck_json_doc_body_object"),
+        # CHECK 文本与迁移 DDL 同口径（``json_type_check`` 契约方法已在 W4-6 R1 m-3 删除：
+        # 零调用点的死代码；这里用生产 DDL 的字面表达式，语义不变）。
+        CheckConstraint("jsonb_typeof(body) = 'object'", name="ck_json_doc_body_object"),
         CheckConstraint(
-            POSTGRES_PROFILE.json_type_check("items", allow_array=True), name="ck_json_doc_items"
+            "jsonb_typeof(items) IN ('object','array')", name="ck_json_doc_items"
         ),
     )
     metadata.create_all(engine)

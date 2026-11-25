@@ -464,10 +464,308 @@ def test_env_guardrails() -> None:
     with pytest.raises(TOOL.UsageError):
         TOOL.validate_target_url("sqlite:///x.db")
     with pytest.raises(TOOL.UsageError):
-        TOOL.validate_target_url("postgresql://user:pass@host/db")
+        TOOL.validate_target_url("postgresql://user:xyzzy123@host/db")
     with pytest.raises(TOOL.UsageError):
         TOOL.validate_target_url("")
     with pytest.raises(TOOL.UsageError):
         TOOL.sqlite_path_from_url("/not/a/url")
-    redacted = TOOL.redact_url("postgresql+psycopg://user:s3cret@host:5432/db")
-    assert "s3cret" not in redacted
+    redacted = TOOL.redact_url("postgresql+psycopg://user:xyzzy123@host:5432/db")
+    assert "xyzzy123" not in redacted
+
+
+# ---------------------------------------------------------------------------
+# W4-6 R1 fix
+#   MAJOR-1（G7 逃生通道）：--upgrade-source 用冻结链把**真实 v1.0 源库**升到 head
+#   m-1（假绿灯）：--dry-run 与正式迁移用同一套 schema-gap 判定
+# ---------------------------------------------------------------------------
+
+BASELINE_SQL = ROOT / "docs" / "sqlite_legacy" / "v1_0_baseline.sql"
+BASELINE_TABLE_COUNT = 25
+
+
+def _seed_v1_0_baseline(path: Path, *, stamp_head: str | None = None) -> None:
+    """用归档的 v1.0 DDL（``docs/sqlite_legacy/v1_0_baseline.sql``）造存量库。
+
+    这是**真实 v1.0 形状**（25 表、无 v1.1 新增列、无 ``alembic_version``），
+    不是 ORM 按 head 建出来的"已经到 head"的夹具 —— 后者正是 R1 指出的覆盖漏洞。
+    """
+    connection = sqlite3.connect(path)
+    try:
+        connection.executescript(BASELINE_SQL.read_text(encoding="utf-8"))
+        cur = connection.cursor()
+        cur.execute(
+            "INSERT INTO fa_users (id, username, display_name, password_hash, status,"
+            " created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+            ("u-1", "admin", "管理员", ADMIN_PASSWORD_HASH, "active", NOW, NOW),
+        )
+        cur.execute(
+            "INSERT INTO fa_roles (id, code, name, permissions_json, created_at)"
+            " VALUES (?,?,?,?,?)",
+            ("r-1", "admin", "管理员", '["*"]', NOW),
+        )
+        cur.execute(
+            "INSERT INTO fa_user_roles (user_id, role_id, scope_type, scope_id)"
+            " VALUES (?,?,?,?)",
+            ("u-1", "r-1", "global", ""),
+        )
+        cur.execute(
+            "INSERT INTO fa_nodes (id, name, host_label, status, version, protocol_version,"
+            " capabilities_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            ("n-1", "node-a", "", "online", "1.0.0", "1.0", '["docker"]', NOW, NOW),
+        )
+        cur.execute(
+            "INSERT INTO fa_config_templates (id, name, scope_type, scope_id, schema_version,"
+            " body_json, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            ("tpl-1", "默认模板", "global", "", "1.0", '{"model": {"name": "gpt-4o-mini"}}',
+             "u-1", NOW, NOW),
+        )
+        body_json = '{"model": {"name": "gpt-4o-mini"}}'
+        cur.execute(
+            "INSERT INTO fa_config_versions (id, template_id, version_no, status,"
+            " schema_version, body_json, body_sha256, change_summary, created_by,"
+            " created_at, published_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                "cv-1",
+                "tpl-1",
+                1,
+                "published",
+                "1.0",
+                body_json,
+                hashlib.sha256(body_json.encode()).hexdigest(),
+                "v1",
+                "u-1",
+                NOW,
+                NOW,
+            ),
+        )
+        cur.execute(
+            "INSERT INTO fa_runtimes (id, node_id, name, status, runtime_version,"
+            " protocol_version, capabilities_json, desired_version_id,"
+            " applied_version_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            ("rt-1", "n-1", "runtime-a", "online", "1.0.0", "1.0", '["llm"]',
+             "cv-1", "cv-1", NOW, NOW),
+        )
+        cur.execute(
+            "INSERT INTO fa_config_assignments (id, runtime_id, desired_version_id,"
+            " applied_version_id, reconcile_status, updated_at) VALUES (?,?,?,?,?,?)",
+            ("ca-1", "rt-1", "cv-1", "cv-1", "in_sync", NOW),
+        )
+        cur.execute(
+            "INSERT INTO fa_profiles (id, name, slug, description, created_by,"
+            " created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+            ("p-1", "默认档案", "default", "", "u-1", NOW, NOW),
+        )
+        artifact_body = "# SOUL\n角色：v1.0 存量演练\n"
+        cur.execute(
+            "INSERT INTO fa_profile_artifacts (id, profile_id, kind, path, version, sha256,"
+            " body, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            (
+                "pa-1",
+                "p-1",
+                "SOUL",
+                "",
+                1,
+                hashlib.sha256(artifact_body.encode()).hexdigest(),
+                artifact_body,
+                "u-1",
+                NOW,
+            ),
+        )
+        cur.executemany(
+            "INSERT INTO fa_metric_samples (runtime_id, bucket_start, sample_count,"
+            " model_calls_avg, success_count, error_count, created_at)"
+            " VALUES (?,?,?,?,?,?,?)",
+            [("rt-1", f"2026-11-01T00:0{index}:00Z", index, index * 1.5, index, 0, NOW)
+             for index in (0, 1)],
+        )
+        cur.executemany(
+            "INSERT INTO fa_audit_events (id, actor_id, actor_type, action, target_type,"
+            " target_id, detail_json, outcome, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            [
+                (f"au-{index}", "u-1", "user", "test.action", "runtime", "rt-1",
+                 json.dumps({"index": index}), "success", f"2026-11-01T00:00:0{index}Z")
+                for index in (0, 1)
+            ],
+        )
+        if stamp_head is not None:
+            # 存量库被手工/半途 stamp 到 head（R1 形态 B）：schema 仍是 v1.0 形状。
+            cur.execute(
+                "CREATE TABLE IF NOT EXISTS alembic_version"
+                " (version_num VARCHAR(32) NOT NULL PRIMARY KEY)"
+            )
+            cur.execute("INSERT INTO alembic_version (version_num) VALUES (?)", (stamp_head,))
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def _fa_tables(path: Path) -> list[str]:
+    connection = sqlite3.connect(path)
+    try:
+        return sorted(
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+                " AND name LIKE 'fa\\_%' ESCAPE '\\'"
+            )
+        )
+    finally:
+        connection.close()
+
+
+def _alembic_version(path: Path) -> str | None:
+    connection = sqlite3.connect(path)
+    try:
+        row = connection.execute("SELECT version_num FROM alembic_version").fetchone()
+        return str(row[0]) if row else None
+    except sqlite3.OperationalError:
+        return None
+    finally:
+        connection.close()
+
+
+def _user_version(path: Path) -> int:
+    connection = sqlite3.connect(path)
+    try:
+        return int(connection.execute("PRAGMA user_version").fetchone()[0])
+    finally:
+        connection.close()
+
+
+def _run_upgrade_source(
+    tmp_path: Path, source_url: str, destination: Path, *extra: str
+) -> dict[str, Any]:
+    report_path = tmp_path / "upgrade_source_report.json"
+    argv = [
+        "--source",
+        source_url,
+        "--upgrade-source",
+        "--upgrade-destination",
+        str(destination),
+        "--report",
+        str(report_path),
+        *extra,
+    ]
+    exit_code = TOOL.main(argv)
+    payload: dict[str, Any] = {"exit_code": exit_code}
+    if report_path.exists():
+        payload["report"] = json.loads(report_path.read_text(encoding="utf-8"))
+        report_path.unlink()
+    return payload
+
+
+def test_upgrade_source_upgrades_real_v1_0_copy_then_migrates_green(
+    tmp_path: Path, target_url: str
+) -> None:
+    """MAJOR-1 端到端：真实 v1.0 源库 → --upgrade-source（只写副本）→ migrate → verify 7/7。"""
+    source_path = tmp_path / "flash_agent_console.db"
+    _seed_v1_0_baseline(source_path)
+    before_hash = hashlib.sha256(source_path.read_bytes()).hexdigest()
+    before_stat = source_path.stat()
+    assert len(_fa_tables(source_path)) == BASELINE_TABLE_COUNT
+    assert _alembic_version(source_path) is None
+
+    destination = tmp_path / "flash_agent_console.upgraded.db"
+    result = _run_upgrade_source(tmp_path, f"sqlite:///{source_path}", destination)
+    assert result["exit_code"] == 0, result
+    report = result["report"]
+    upgrade = report["upgrade_source"]
+
+    revisions = TOOL.frozen_upgrade_manifest()["revisions"]
+    assert report["mode"] == "upgrade-source"
+    assert upgrade["source_head"] is None
+    assert [entry["revision"] for entry in upgrade["revisions_applied"]] == [
+        entry["revision"] for entry in revisions
+    ]
+    assert upgrade["destination_head"] == TOOL.code_alembic_head() == report["frozen_head"]
+
+    # 原库**逐字节未变**（sha256 + mtime），表数/mime 都还是 v1.0 形状
+    assert upgrade["source_unchanged"] is True
+    assert hashlib.sha256(source_path.read_bytes()).hexdigest() == before_hash
+    assert source_path.stat().st_mtime_ns == before_stat.st_mtime_ns
+    assert len(_fa_tables(source_path)) == BASELINE_TABLE_COUNT
+    assert _alembic_version(source_path) is None
+
+    # 副本升到 head：表数 = 计划 schema、alembic head、user_version 跟随 head
+    assert sorted(_fa_tables(destination)) == sorted(TOOL.PlannedSchema().tables())
+    assert _alembic_version(destination) == TOOL.code_alembic_head()
+    assert _user_version(destination) == 14
+
+    # 冻结链回填/默认值按迁移语义生效（存量行不丢语义）
+    connection = sqlite3.connect(destination)
+    try:
+        assert connection.execute(
+            "SELECT status FROM fa_profile_artifacts WHERE id = 'pa-1'"
+        ).fetchone()[0] == "published"  # 0005 回填
+        assert connection.execute(
+            "SELECT health_components_json FROM fa_runtimes WHERE id = 'rt-1'"
+        ).fetchone()[0] == "{}"  # 0010 DEFAULT
+        assert connection.execute(
+            "SELECT apply_attempts FROM fa_config_assignments WHERE id = 'ca-1'"
+        ).fetchone()[0] == 0  # 0010 DEFAULT
+        assert connection.execute("SELECT COUNT(*) FROM fa_users").fetchone()[0] == 1
+    finally:
+        connection.close()
+
+    # 副本可 dry-run（同一套 gap 判定：不再假绿灯）
+    dry = _run_tool(tmp_path, f"sqlite:///{destination}", target_url, "--dry-run")
+    assert dry["exit_code"] == 0, dry
+
+    # 正式迁移 + 7 项校验
+    migrated = _run_tool(tmp_path, f"sqlite:///{destination}", target_url, "--fresh")
+    assert migrated["exit_code"] == 0, migrated
+    assert migrated["report"]["verify"]["passed"] == 7
+    assert _verify_map(migrated["report"]) == {name: True for name in TOOL.VERIFY_CHECKS}
+
+
+def test_upgrade_source_refuses_overwrite_and_same_file(tmp_path: Path) -> None:
+    """只允许写新副本：目标已存在或与源库同文件 → 退出码 2，绝不覆盖。"""
+    source_path = tmp_path / "flash_agent_console.db"
+    _seed_v1_0_baseline(source_path)
+    existing = tmp_path / "already_there.db"
+    existing.write_bytes(b"do-not-touch")
+
+    overwrite = _run_upgrade_source(tmp_path, f"sqlite:///{source_path}", existing)
+    assert overwrite["exit_code"] == 2
+    assert existing.read_bytes() == b"do-not-touch"
+
+    same_file = _run_upgrade_source(tmp_path, f"sqlite:///{source_path}", source_path)
+    assert same_file["exit_code"] == 2
+    assert _alembic_version(source_path) is None
+
+
+@pytest.mark.parametrize("extra", [("--dry-run",), ("--target", "postgresql+psycopg://u:p@h/db")])
+def test_upgrade_source_rejects_incompatible_options(tmp_path: Path, extra: tuple[str, ...]) -> None:
+    """--upgrade-source 是离线动作：不连目标库、不与其他模式组合。"""
+    source_path = tmp_path / "flash_agent_console.db"
+    _seed_v1_0_baseline(source_path)
+    result = _run_upgrade_source(
+        tmp_path, f"sqlite:///{source_path}", tmp_path / "out.db", *extra
+    )
+    assert result["exit_code"] == 2
+    assert not (tmp_path / "out.db").exists()
+
+
+def test_dry_run_schema_gap_matches_formal_migrate(tmp_path: Path, target_url: str) -> None:
+    """m-1：同一源库上 dry-run 与正式迁移的 schema-gap 判定必须一致（不再假绿灯）。
+
+    R1 形态 B：v1.0 基线 + 手工 stamp 到 head —— 旧实现 dry-run ``exit 0``、
+    正式迁移 ``exit 1``；修复后两者都 exit 1 且列出同一批缺列。
+    """
+    stale = tmp_path / "stale_stamped.db"
+    _seed_v1_0_baseline(stale, stamp_head=TOOL.code_alembic_head())
+
+    dry = _run_tool(tmp_path, f"sqlite:///{stale}", target_url, "--dry-run")
+    formal = _run_tool(tmp_path, f"sqlite:///{stale}", target_url, "--fresh")
+    assert dry["exit_code"] == 1, dry
+    assert formal["exit_code"] == 1, formal
+
+    for result in (dry, formal):
+        gaps = result["report"]["preflight"]["schema_gaps"]
+        gap_tables = {gap["table"] for gap in gaps}
+        assert {"fa_config_versions", "fa_runtimes", "fa_profile_artifacts"} <= gap_tables
+        assert "schema 不一致" in result["report"]["error"]
+    assert dry["report"]["preflight"]["schema_gaps"] == formal["report"]["preflight"][
+        "schema_gaps"
+    ]
+

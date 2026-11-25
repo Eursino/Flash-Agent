@@ -6,12 +6,23 @@ import logging
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from console.db.guard_switch import parse_guard_switch
 
 logger = logging.getLogger("flashagent.console.config")
+
+
+class ConfigValidationError(RuntimeError):
+    """配置校验失败（**自带脱敏文案**，不经过 pydantic ``ValidationError``）。
+
+    pydantic 的 ``ValidationError`` 会把 ``input_value`` 原样打进异常文本；``FA_DATABASE_URL``
+    一旦误配（非法 scheme / 无法解析）就会把带口令的 URL 写进启动日志与容器 events。
+    ``model_validator(mode="before")`` 里抛这个**非 ValueError** 的异常，pydantic 不再包装，
+    异常文本只有我们写的 scheme 级说明。
+    """
+
 
 
 class Settings(BaseSettings):
@@ -138,32 +149,41 @@ class Settings(BaseSettings):
             raise ValueError("配置应用重试上限至少为 1")
         return value
 
-    @field_validator("database_url")
-    @classmethod
-    def _require_postgresql_url(cls, value: str) -> str:
+    @model_validator(mode="after")
+    def _require_postgresql_url(self) -> Settings:
         """v1.1 W4-6：只接受 PostgreSQL URL（SQLite 已退役，fail-closed）。
 
-        报错不回显完整 URL（可能含口令）。存量 SQLite 库的导入是离线工具
-        ``scripts/migrate_sqlite_to_pg.py``，与运行期配置无关。
+        报错**不回显完整 URL**（可能含口令）。这里走 ``model_validator(mode="after")``
+        而不是 ``field_validator``：pydantic 的 ``ValidationError`` 会把 ``input_value``
+        （原文 URL）打进异常文本，与 docstring 的「内容不回显」相矛盾（W4-6 R1 m-2）。
+        ``ConfigValidationError`` 是 ``RuntimeError`` 而非 ``ValueError``，pydantic 不包装，
+        异常文本只有下面写的方言级说明；``mode="after"`` 也保证环境变量来源的值同样被校验。
+
+        存量 SQLite 库的导入是离线工具 ``scripts/migrate_sqlite_to_pg.py --upgrade-source``，
+        与运行期配置无关。
         """
         from sqlalchemy.engine import make_url
 
-        raw = (value or "").strip()
+        raw = (self.database_url or "").strip()
         if not raw:
             # 允许「未配置」在这里存在（单测/离线工具会先构造 Settings 再显式传 URL）；
             # 真正的 fail-closed 发生在建引擎处（create_db_engine → 方言 registry 抛错），
             # 生产入口必然先建引擎，因此不会带着空 URL 跑起来。
-            return ""
+            return self
         try:
             scheme = make_url(raw).get_backend_name()
         except Exception as exc:  # noqa: BLE001 - 解析失败一律 fail-closed
-            raise ValueError("FA_DATABASE_URL 无法解析为合法 URL（内容不回显）") from exc
+            raise ConfigValidationError(
+                "FA_DATABASE_URL 无法解析为合法 URL（内容不回显）"
+            ) from exc
         if scheme != "postgresql":
-            raise ValueError(
+            raise ConfigValidationError(
                 f"不支持的数据库方言 {scheme!r}：v1.1 起唯一受支持后端是 PostgreSQL"
-                "（SQLite 已退役；历史库导入见 scripts/migrate_sqlite_to_pg.py）"
+                "（SQLite 已退役；历史库导入见 scripts/migrate_sqlite_to_pg.py --upgrade-source）"
             )
-        return raw
+        if raw != self.database_url:
+            self.database_url = raw
+        return self
 
     @field_validator("session_secret")
     @classmethod

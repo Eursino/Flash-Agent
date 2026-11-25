@@ -41,6 +41,12 @@ schema：PG 侧的表结构由 Alembic（``console/migrations``）建立。
     python scripts/migrate_sqlite_to_pg.py --source ... --target ... --verify-only
     python scripts/migrate_sqlite_to_pg.py --source ... --target ... --rollback
 
+    # 存量 v1.0/v1.0.0-GA 源库先升级到 head（只写副本，原库只读；v1.1 runtime 仍 PG-only）
+    python scripts/migrate_sqlite_to_pg.py --source sqlite:////data/flash_agent_console.db \
+        --upgrade-source
+    # → 生成 /data/flash_agent_console.upgraded.db（= 冻结链 0001→0014 升级后的副本），
+    #   再用 --source 指向副本迁移到 PG。
+
 退出码：``0`` 全部通过；``1`` 校验失败或迁移出错；``2`` 参数/环境错误；
 ``3`` 故障注入（``--fail-after``）模拟的中断，用于 ``--resume`` 幂等演练。
 """
@@ -54,6 +60,7 @@ import functools
 import hashlib
 import json
 import re
+import shutil
 import sqlite3
 import sys
 import time
@@ -76,6 +83,12 @@ from shared.protocols.urls import redact_url, redact_urls  # noqa: E402
 
 #: 迁移元数据表（只属于本工具，不进产品 schema；设计 §7.3）。
 MIGRATION_META_TABLE = "_migrate_run"
+
+#: 冻结的 v1.0→0014 SQLite 迁移链（W4-6 退役前 @ ab559ab 逐 revision 抓取，见 README）。
+#: 只被 ``--upgrade-source`` 使用；运行期（``deploy/entrypoint-console.sh``）仍是 PG-only。
+FROZEN_UPGRADE_DIR = ROOT / "scripts" / "sqlite_upgrade"
+FROZEN_UPGRADE_MANIFEST = FROZEN_UPGRADE_DIR / "manifest.json"
+FROZEN_STMT_DELIMITER = "-- @@stmt"
 
 #: 不搬运的表：SQLite 内部表 + Alembic 版本表（由目标库自己的 Alembic 维护）+ 本工具元数据。
 SKIP_TABLES = frozenset({"alembic_version", "sqlite_sequence", MIGRATION_META_TABLE})
@@ -797,9 +810,60 @@ def topological_order(
     return ordered
 
 
+class PlannedSchema:
+    """计划 schema（ORM ``Base.metadata`` = Alembic head 期望的表/列）。
+
+    ``--dry-run`` 面对的是**空目标库**（还没建表，无法内省真实列），但 gap 判定必须与
+    正式迁移同一口径：正式迁移先 ``alembic upgrade head`` 再内省目标库，得到的正是这份
+    计划 schema（``tests/test_migration_dialects.py::test_pg_fresh_install_roundtrip``
+    保证迁移产物与 ORM 一致）。W4-6 R1 m-1：dry-run 曾用 ``None`` 跳过 gap 判定，
+    对缺列的存量源库给出假绿灯。
+    """
+
+    def __init__(self) -> None:
+        import console.db.models  # noqa: F401 - 注册全部 fa_* 表
+        from console.db.base import Base
+
+        self._tables = Base.metadata.tables
+
+    def tables(self) -> list[str]:
+        return sorted(self._tables)
+
+    def columns_of(self, table: str) -> list[TargetColumn]:
+        model = self._tables.get(table)
+        if model is None:
+            raise MigrationError(
+                f"源库表 {table} 不在 v1.1 代码 schema 中：无法判定目标列，拒绝迁移"
+            )
+        columns: list[TargetColumn] = []
+        for column in model.columns:
+            identity = column.identity
+            default = column.server_default
+            columns.append(
+                TargetColumn(
+                    name=column.name,
+                    data_type=str(column.type),
+                    udt_name="",
+                    nullable=bool(column.nullable),
+                    is_identity=bool(identity),
+                    identity_generation=(
+                        str(getattr(identity, "generation", "") or "") or None
+                        if identity is not None
+                        else None
+                    ),
+                    column_default=(
+                        None
+                        if default is None
+                        else str(getattr(default, "arg", default))
+                    ),
+                )
+            )
+        return columns
+
+
 def plan_tables(
     source: SqliteSource,
-    target: PgTarget | None,
+    target: PgTarget | PlannedSchema | None,
     *,
     json_columns: frozenset[tuple[str, str]],
 ) -> tuple[list[TablePlan], list[dict[str, Any]]]:
@@ -814,6 +878,15 @@ def plan_tables(
             raise MigrationError(f"源库表 {name} 没有主键：无法保证 --resume 与指纹可比，拒绝迁移")
         columns = source_columns
         overriding = False
+        if target is not None and name not in target_tables:
+            gaps.append(
+                {
+                    "table": name,
+                    "missing_in_target": ["<table>"],
+                    "required_in_target_but_absent_in_source": [],
+                }
+            )
+            continue
         if target is not None and name in target_tables:
             target_columns = {column.name: column for column in target.columns_of(name)}
             missing = [column for column in source_columns if column not in target_columns]
@@ -1545,6 +1618,227 @@ def run_rollback(
 
 
 # ---------------------------------------------------------------------------
+# 源库升级（--upgrade-source：冻结链，只写副本）
+# ---------------------------------------------------------------------------
+
+
+def sha256_file(path: Path) -> str:
+    """文件内容 sha256（只读；用于证明原库未被改写）。"""
+    hasher = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def frozen_upgrade_manifest() -> dict[str, Any]:
+    """读取冻结迁移链清单（``scripts/sqlite_upgrade/manifest.json``）。
+
+    fail-closed：清单缺失/损坏/条目与 SQL 文件 sha256 不符都拒绝升级 —— 冻结链是
+    数据保真的唯一依据，不能被静默替换。
+    """
+    if not FROZEN_UPGRADE_MANIFEST.is_file():
+        raise MigrationError(
+            f"冻结迁移链清单缺失：{FROZEN_UPGRADE_MANIFEST}"
+            "（--upgrade-source 依赖仓内 scripts/sqlite_upgrade/）"
+        )
+    try:
+        manifest = json.loads(FROZEN_UPGRADE_MANIFEST.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise MigrationError("冻结迁移链清单不可解析：拒绝升级源库") from exc
+    revisions = manifest.get("revisions")
+    if not isinstance(revisions, list) or not revisions:
+        raise MigrationError("冻结迁移链清单没有 revision 条目：拒绝升级源库")
+    for entry in revisions:
+        path = FROZEN_UPGRADE_DIR / str(entry.get("file"))
+        if not path.is_file():
+            raise MigrationError(f"冻结迁移链缺少 SQL 文件：{path}")
+        actual = sha256_file(path)
+        if actual != entry.get("sha256"):
+            raise MigrationError(
+                f"冻结迁移链 SQL 文件被改动（{entry.get('revision')}）：期望 "
+                f"{str(entry.get('sha256'))[:12]}… 实际 {actual[:12]}…，拒绝升级"
+            )
+    return manifest
+
+
+def _frozen_statements(entry: dict[str, Any]) -> list[str]:
+    """按 ``-- @@stmt`` 分隔符拆出一条 revision 的语句（触发器体里的 ``;`` 不受影响）。"""
+    path = FROZEN_UPGRADE_DIR / str(entry["file"])
+    raw = path.read_text(encoding="utf-8")
+    # 文件头注释与第一条语句同在第一个 chunk：逐行剥掉注释行即可，不丢第一条语句。
+    chunks = raw.split("\n" + FROZEN_STMT_DELIMITER)
+    statements: list[str] = []
+    for chunk in chunks:
+        statement = "\n".join(
+            line for line in chunk.splitlines() if not line.lstrip().startswith("-- ")
+        ).strip()
+        if statement:
+            statements.append(statement)
+    return statements
+
+
+def frozen_revisions_after(current: str | None, manifest: dict[str, Any]) -> list[dict[str, Any]]:
+    """源库当前 head 之后的 revision（按升级顺序）；未知 head → fail-closed。"""
+    revisions = list(manifest["revisions"])
+    identifiers = [str(entry["revision"]) for entry in revisions]
+    if current is None:
+        return revisions
+    if current not in identifiers:
+        raise MigrationError(
+            f"源库 alembic_version={current!r} 不在冻结迁移链中："
+            f"该库不是 v1.0/v1.0.0-GA 形态（head 应为 {identifiers[-1]!r} 之前的版本）"
+        )
+    return revisions[identifiers.index(current) + 1 :]
+
+
+@contextlib.contextmanager
+def readwrite_sqlite_engine(path: Path) -> Iterator[Any]:
+    """副本专用可写 SQLite 引擎（原库永不经过这里；打开的是 ``--upgrade-source`` 的副本）。"""
+    engine = sa_create_engine(f"sqlite:///{path}", poolclass=NullPool)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+
+
+def _stamp_alembic_head(connection: Any, revision: str) -> None:
+    connection.exec_driver_sql(
+        "CREATE TABLE IF NOT EXISTS alembic_version"
+        " (version_num VARCHAR(32) NOT NULL PRIMARY KEY)"
+    )
+    connection.exec_driver_sql("DELETE FROM alembic_version")
+    connection.exec_driver_sql(
+        "INSERT INTO alembic_version (version_num) VALUES (?)", (revision,)
+    )
+
+
+def upgrade_source_copy(
+    source_path: Path,
+    destination: Path,
+    *,
+    manifest: dict[str, Any],
+    progress: dict[str, Any],
+) -> dict[str, Any]:
+    """把源库复制成副本，并把副本沿冻结链升到 head（只写副本）。"""
+    source_hash = sha256_file(source_path)
+    stat_before = source_path.stat()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source_path, destination)
+    copied_hash = sha256_file(destination)
+    if copied_hash != source_hash:
+        raise MigrationError("源库副本与原库 sha256 不一致：拒绝继续（源文件可能在复制中被改写）")
+
+    with SqliteSource(f"sqlite:///{destination}") as copy_source:
+        source_head = copy_source.alembic_head()
+        revisions = frozen_revisions_after(source_head, manifest)
+        progress["source_head"] = source_head
+        progress["revisions_planned"] = [entry["revision"] for entry in revisions]
+        if not revisions:
+            _print(f"[SKIP] upgrade-source：副本已在 head（{source_head}），不重复升级")
+        with readwrite_sqlite_engine(destination) as engine:
+            for entry in revisions:
+                statements = _frozen_statements(entry)
+                expected = int(entry.get("statements") or 0)
+                if not statements or len(statements) != expected:
+                    raise MigrationError(
+                        f"冻结链 revision {entry['revision']} 语句数不符"
+                        f"（manifest={expected} 实际={len(statements)}）：冻结文件被改动，拒绝升级"
+                    )
+                with engine.begin() as connection:
+                    for statement in statements:
+                        connection.exec_driver_sql(statement)
+                    _stamp_alembic_head(connection, str(entry["revision"]))
+                progress["revisions_applied"].append(
+                    {"revision": entry["revision"], "statements": len(statements)}
+                )
+                _print(f"[PASS] upgrade-source:{entry['revision']} statements={len(statements)}")
+        upgraded_head = copy_source.alembic_head()
+        integrity = dict(copy_source.integrity_report())
+
+    stat_after = source_path.stat()
+    source_hash_after = sha256_file(source_path)
+    unchanged = source_hash_after == source_hash and stat_after.st_mtime_ns == stat_before.st_mtime_ns
+    if not unchanged:
+        raise MigrationError("原库在 --upgrade-source 期间被改动：拒绝继续（只允许写副本）")
+    return {
+        "source_sha256": source_hash,
+        "source_sha256_after": source_hash_after,
+        "source_unchanged": unchanged,
+        "destination_sha256": sha256_file(destination),
+        "destination_head": upgraded_head,
+        "integrity": integrity.get("integrity"),
+        "foreign_key_violations": integrity.get("foreign_key_violations"),
+        "tables": len(integrity.get("tables") or []),
+    }
+
+
+def _run_upgrade_source(args: argparse.Namespace, report: dict[str, Any]) -> int:
+    """``--upgrade-source``：源库 → 副本（冻结链 0001→0014）→ 供正式迁移使用。"""
+    source_path = sqlite_path_from_url(args.source)
+    manifest = frozen_upgrade_manifest()
+    frozen_head = str(manifest["head_revision"])
+    code_head = code_alembic_head()
+    report["code_head"] = code_head
+    report["frozen_head"] = frozen_head
+    if frozen_head != code_head:
+        raise MigrationError(
+            f"冻结迁移链 head={frozen_head} 与代码 head={code_head} 不一致："
+            "请重新生成 scripts/sqlite_upgrade/（见其 README）"
+        )
+    source_report = verify_sqlite_source(source_path)
+    _print(
+        f"[info] upgrade-source：源库 {source_path} 表={len(source_report['tables'])} "
+        f"integrity={source_report['integrity']}（只读；以下只写副本）"
+    )
+    destination = (
+        Path(args.upgrade_destination).expanduser()
+        if args.upgrade_destination
+        else source_path.with_name(f"{source_path.stem}.upgraded.db")
+    )
+    if destination.resolve() == source_path.resolve():
+        raise UsageError("--upgrade-destination 不能与 --source 是同一个文件（只允许写副本）")
+    if destination.exists():
+        raise UsageError(
+            f"--upgrade-destination 已存在：{destination}"
+            "（拒绝覆盖；请换一个路径或先自行移走旧副本）"
+        )
+    progress: dict[str, Any] = {"revisions_applied": []}
+    result = upgrade_source_copy(
+        source_path, destination, manifest=manifest, progress=progress
+    )
+    report["upgrade_source"] = {
+        "source": str(source_path),
+        "destination": str(destination),
+        "source_head": progress.get("source_head"),
+        "revisions_planned": progress.get("revisions_planned"),
+        "revisions_applied": progress["revisions_applied"],
+        **result,
+        "next": (
+            f"python scripts/migrate_sqlite_to_pg.py --source sqlite:///{destination} "
+            "--target postgresql+psycopg://... --dry-run"
+        ),
+    }
+    report["source"] = {
+        "path": str(source_path),
+        "size_bytes": source_path.stat().st_size,
+        "integrity": source_report["integrity"],
+        "alembic_head": progress.get("source_head"),
+        "tables": len(source_report["tables"]),
+    }
+    if result["destination_head"] != frozen_head:
+        raise MigrationError(
+            f"副本升级后 head={result['destination_head']!r} 与冻结链 head={frozen_head!r} 不一致"
+        )
+    _print(
+        f"[PASS] upgrade-source：{len(progress['revisions_applied'])} 个 revision 应用到副本 "
+        f"{destination}（head={result['destination_head']}，表={result['tables']}）；原库 sha256 未变={result['source_unchanged']}"
+    )
+    _print(f"[info] 下一步：{report['upgrade_source']['next']}")
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # 主流程
 # ---------------------------------------------------------------------------
 
@@ -1560,7 +1854,22 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--source", required=True, help="源库：sqlite:////data/flash_agent_console.db")
-    parser.add_argument("--target", required=True, help="目标库：postgresql+psycopg://...")
+    parser.add_argument(
+        "--target",
+        default="",
+        help="目标库：postgresql+psycopg://...（--upgrade-source 模式可省略）",
+    )
+    parser.add_argument(
+        "--upgrade-source",
+        action="store_true",
+        help="把存量 v1.0/v1.0.0-GA 源库沿冻结链（0001→0014）升级到副本"
+        "（只写副本，原库只读；不连目标库）",
+    )
+    parser.add_argument(
+        "--upgrade-destination",
+        default="",
+        help="--upgrade-source 的副本输出路径（默认 <源库>.upgraded.db；已存在则拒绝）",
+    )
     parser.add_argument("--dry-run", action="store_true", help="只做 preflight 与计划，不写目标库")
     parser.add_argument("--resume", action="store_true",
                         help="断点续传：跳过已完成（元数据行数一致）的表")
@@ -1597,6 +1906,8 @@ def _sequence_columns(target: PgTarget, table: str) -> list[TargetColumn]:
 
 
 def _run(args: argparse.Namespace, report: dict[str, Any]) -> int:
+    if args.upgrade_source:
+        return _run_upgrade_source(args, report)
     code_head = code_alembic_head()
     json_columns = model_json_columns()
     report["code_head"] = code_head
@@ -1627,8 +1938,9 @@ def _run(args: argparse.Namespace, report: dict[str, Any]) -> int:
                     "detail": {
                         "source": source_head,
                         "code": code_head,
-                        "hint": "先在源库执行 scripts/migrate_and_bootstrap.py --database-url <source>"
-                        " 升级到 head 再迁移",
+                        "hint": "源库需先升到 head：python scripts/migrate_sqlite_to_pg.py"
+                        " --source <源库 SQLite 文件> --upgrade-source（只写源库副本、原库只读），"
+                        "再用 --source 指向副本迁移；v1.1 运行期入口仍是 PG-only，不再接受 SQLite URL",
                     },
                 }
             )
@@ -1693,15 +2005,20 @@ def _run(args: argparse.Namespace, report: dict[str, Any]) -> int:
                 target.ensure_schema(code_head)
                 report["schema_applied"] = True
                 target_head = target.alembic_head()
-            elif not is_empty and target_head != code_head and not args.dry_run:
+            elif not is_empty and target_head != code_head:
+                # dry-run 与正式迁移同一判定（W4-6 R1 m-1）：目标库 head 不匹配时
+                # dry-run 也必须红，否则演练会给假绿灯。
                 raise MigrationError(
                     f"目标库 schema 与代码 head 不匹配（target={target_head} code={code_head}）："
                     "拒绝迁移（先对目标库执行 alembic upgrade head，或 --rollback 后重建）"
                 )
 
+            # dry-run 在空目标库上按**计划 schema**（ORM=Alembic head）做同一套 gap 判定：
+            # 正式迁移此时会先 alembic upgrade head 再内省，二者得到的列集合一致。
+            gap_schema = PlannedSchema() if (is_empty and args.dry_run) else target
             plans, gaps = plan_tables(
                 source,
-                None if args.dry_run and is_empty else target,
+                gap_schema,
                 json_columns=json_columns,
             )
             report["preflight"]["schema_gaps"] = gaps
@@ -1799,6 +2116,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise UsageError("--dry-run 不能与 --rollback/--fresh/--verify-only 组合")
         if args.rollback and (args.fresh or args.verify_only or args.resume):
             raise UsageError("--rollback 不能与 --fresh/--verify-only/--resume 组合")
+        if args.upgrade_source:
+            # 升级源库副本是离线动作：不连目标库、不做迁移/回退/复核组合。
+            if args.rollback or args.verify_only or args.resume or args.fresh or args.dry_run:
+                raise UsageError(
+                    "--upgrade-source 不能与 --dry-run/--rollback/--verify-only/--resume/--fresh 组合"
+                )
+            if args.target:
+                raise UsageError("--upgrade-source 只写源库副本、不连目标库：不要同时给 --target")
+            if args.no_schema or args.fail_after is not None or args.allow_empty_json:
+                raise UsageError("--upgrade-source 不接受 --no-schema/--fail-after/--allow-empty-json")
+        elif not args.target:
+            raise UsageError("--target 必填（postgresql+psycopg://...）；只有 --upgrade-source 例外")
+        elif args.upgrade_destination:
+            raise UsageError("--upgrade-destination 只能与 --upgrade-source 一起使用")
 
         report.update(
             {
@@ -1806,7 +2137,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "source_url": redact_url(args.source),
                 "target_url": redact_url(args.target),
                 "mode": (
-                    "rollback" if args.rollback
+                    "upgrade-source" if args.upgrade_source
+                    else "rollback" if args.rollback
                     else "verify-only" if args.verify_only
                     else "dry-run" if args.dry_run
                     else "migrate"
@@ -1817,11 +2149,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "batch_size": args.batch_size,
                     "allow_empty_json": args.allow_empty_json,
                     "no_schema": args.no_schema,
+                    "upgrade_source": args.upgrade_source,
                 },
                 "preflight": {"checks": [], "ok": False},
                 "copy": {},
                 "sequences": [],
                 "verify": {},
+                "upgrade_source": {},
                 "ok": False,
             }
         )
