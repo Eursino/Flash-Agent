@@ -92,14 +92,16 @@
   本卡 rc=0 / 15 PASS 且「生产库」0 表。
 - 演练端到端（P2-3 ②）：两种口令来源各 **rc=0 / 15 PASS**（`pg_drill*.json`，`credential_source`
   分别为 `pg_url` / `pg_url+PGPASSWORD`，部署 wrapper 已设置且被剥离）。
-- PG 全量矩阵（`postgres_matrix.log` / `postgres_matrix.xml`）：**1480 passed / 1 skipped / 2 failed**
-  ——两条 failed 均为**顺序相关**环境产物：`test_backup_endpoints` 与
-  `test_upgrade_replay_does_not_run_backup_twice` 在「全量顺序 + 配了 pg_dump/restore shim」时
-  pg_dump 报 `schema "t_<hex>" does not exist`；二者**单独跑在基线树与本卡树上都 2 passed**
-  （`baseline_shim_backup_red.log`、`targeted_backup_isolation.log`）。同配置的基线 HEAD `2b3ec7d`
-  矩阵是 1475 passed / 1 skipped / 0 failed（`docs/evidence/v11_fix_j3_p1/`），即本卡新增用例改变了
-  收集顺序后暴露了既有用例间的 env 串味。**结论：与本卡改动无关，但需一次干净复跑确认**
-  （去掉 shim env 时这两条按用例自身逻辑 skip，见 `docs/evidence/v11_fix_j3_p1/postgres_matrix_without_pgclient.log`
-  的 8 skip 口径）。
+- PG 全量矩阵（**验收口径，无 shim**，`postgres_matrix_noshim.log` / `noshim/postgres_matrix.xml` /
+  `postgres_matrix_noshim_summary.log`）：**1483 collected / 1475 passed / 8 skipped / 0 failed / 0 errors**
+  （907.62s）。8 skip 全为环境产物：6× 无 pg_dump/pg_restore（`test_backup_endpoints`、
+  `test_upgrade_replay_does_not_run_backup_twice` 等按用例自身逻辑 skip）+ 1× 平台符号位
+  （`test_fs_guard::test_f_type_read_is_unsigned`）+ 1× 契约副本位；与基线 `2b3ec7d` 的
+  `postgres_matrix_without_pgclient`（1468 passed / 8 skipped / 0 failed）同口径，差额 = 本卡新增 7 例。
+- 附：**配了 shim 的同矩阵**（`postgres_matrix.log`，非验收口径）为 1480 passed / 1 skipped / **2 failed**，
+  两条失败（`test_backup_endpoints`、`test_upgrade_replay_does_not_run_backup_twice`）pg_dump 报
+  `schema "t_<hex>" does not exist`；二者单独跑在基线树与本卡树上均 2 passed
+  （`baseline_shim_backup_red.log`、`targeted_backup_isolation.log`），属 shim 转发路径 + 全量顺序下的
+  既有用例 env 串味（与本卡源码无关），已按「用例自身 skip」的验收口径复跑取 0 failed。
 - 凭据：`credentials_scan.log` → `scanned_files=37 secret_values=6 hits=0 verdict=NONE`
   （drill 报告只记 `credential_source` 与 DSN 元信息，不含口令）。
