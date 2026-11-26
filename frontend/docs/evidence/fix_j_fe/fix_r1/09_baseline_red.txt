@@ -1,0 +1,413 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/fixJourneyFe.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/fix-j-fe-fix-red
+
+(node:316) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/fixJourneyFe.test.ts (22 tests | 22 failed) 247ms
+     × A1 正文面板：有文件但 body 全缺失 → 显式告警，不静默渲染空正文 82ms
+     × A2 新建草稿：预填失败显式告警 + 手动粘贴兜底可创建草稿 10ms
+     × A3 附属脚本大小列：body 缺失显示「未返回」（不再对 undefined 取 length） 8ms
+     × A4 正常链路：打开对话框预填选中 v2，切换 v1 立即重预填（原缺陷：切换不生效） 7ms
+     × A5 剥离态：切换 v1 仍 fail-closed（两个版本都无 body） 7ms
+     × A6 部分恢复：仅 v2 被剥离时，切换 v1 恢复预填且告警自动消失（后端修复后检测自动失效） 7ms
+     × A7 [MINOR-2] 含脚本技能剥离态：空 body 脚本行提交前拦截，补全后创建草稿不丢脚本 7ms
+     × B1 GET 延迟时 PUT 响应即时回填 2 行 + toast 区分新增/总数 + 服务端回读一致 7ms
+     × B2 在途旧 GET 延迟返回旧快照 → 序列守卫丢弃，列表不被打回 1 行 7ms
+     × C1 取消确认：不发请求、发布状态不泄漏（按钮按文本定位，基线亦存在） 21ms
+     × C3 [MINOR-5] 确认前双击：守卫先于确认置位，不得堆叠两个确认框 6ms
+     × C2 在途连点两处入口 + 函数重入仅 1 个请求；响应即时回填（早于整表 GET） 6ms
+     × D1 面板渲染：可应用版本下拉含 global/所属分组/本 Runtime 作用域的 published 版本 5ms
+     × D2 DryRun：200 accepted=false 无副作用；preview sha256 为 64 位 hex（非 Promise 序列化 {}） 6ms
+     × D3 Apply：二次确认 → 202 受理 toast + desired 回填 + config_apply 操作创建 5ms
+     × D4 viewer 无 configs:publish：面板门禁提示，无 DryRun/Apply 入口 5ms
+     × D6 [MAJOR-1] runtime_group 模板可应用：财务组 v1 经面板 DryRun+Apply 全链路（策略透传/切换清预览） 6ms
+     × D7 [MAJOR-1] 分组隔离：非成员组版本不得出现（rt-sup-01 仅 global+客服组） 5ms
+     × 版本不存在 → 404 VERSION_NOT_FOUND「配置版本不存在」 5ms
+     × 作用域不符 → 409 VERSION_NOT_APPLICABLE「该版本不属于此 Runtime 的配置范围」 5ms
+     × validated 未发布 → 409 VERSION_NOT_PUBLISHED「只能应用已发布版本」（dry_run 同口径） 5ms
+     × if_applied_version 不匹配 → 409 CONFIG_CONFLICT（文案含当前/请求 version_no） 5ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 22 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > A. P2-1 body 剥离 fail-closed（镜像真实后端 SkillFileOut 无 body） > A1 正文面板：有文件但 body 全缺失 → 显式告警，不静默渲染空正文
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ mountSkillDetail tests/fixJourneyFe.test.ts:205:3
+ ❯ tests/fixJourneyFe.test.ts:349:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > A. P2-1 body 剥离 fail-closed（镜像真实后端 SkillFileOut 无 body） > A2 新建草稿：预填失败显式告警 + 手动粘贴兜底可创建草稿
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ mountSkillDetail tests/fixJourneyFe.test.ts:205:3
+ ❯ tests/fixJourneyFe.test.ts:360:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > A. P2-1 body 剥离 fail-closed（镜像真实后端 SkillFileOut 无 body） > A3 附属脚本大小列：body 缺失显示「未返回」（不再对 undefined 取 length）
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ mountSkillDetail tests/fixJourneyFe.test.ts:205:3
+ ❯ tests/fixJourneyFe.test.ts:384:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > A4-A6. P2-1 「基于版本」下拉切换触发重预填 > A4 正常链路：打开对话框预填选中 v2，切换 v1 立即重预填（原缺陷：切换不生效）
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ mountSkillDetail tests/fixJourneyFe.test.ts:205:3
+ ❯ tests/fixJourneyFe.test.ts:396:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > A4-A6. P2-1 「基于版本」下拉切换触发重预填 > A5 剥离态：切换 v1 仍 fail-closed（两个版本都无 body）
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ mountSkillDetail tests/fixJourneyFe.test.ts:205:3
+ ❯ tests/fixJourneyFe.test.ts:408:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > A4-A6. P2-1 「基于版本」下拉切换触发重预填 > A6 部分恢复：仅 v2 被剥离时，切换 v1 恢复预填且告警自动消失（后端修复后检测自动失效）
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ mountSkillDetail tests/fixJourneyFe.test.ts:205:3
+ ❯ tests/fixJourneyFe.test.ts:419:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > A4-A6. P2-1 「基于版本」下拉切换触发重预填 > A7 [MINOR-2] 含脚本技能剥离态：空 body 脚本行提交前拦截，补全后创建草稿不丢脚本
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ mountSkillDetail tests/fixJourneyFe.test.ts:205:3
+ ❯ tests/fixJourneyFe.test.ts:431:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > B. P3-1 挂载 PUT 响应回填 + 序列守卫 > B1 GET 延迟时 PUT 响应即时回填 2 行 + toast 区分新增/总数 + 服务端回读一致
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ mountProfileEditor tests/fixJourneyFe.test.ts:229:3
+ ❯ tests/fixJourneyFe.test.ts:511:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > B. P3-1 挂载 PUT 响应回填 + 序列守卫 > B2 在途旧 GET 延迟返回旧快照 → 序列守卫丢弃，列表不被打回 1 行
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ mountProfileEditor tests/fixJourneyFe.test.ts:229:3
+ ❯ tests/fixJourneyFe.test.ts:527:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > C. P3-2 制品发布 publishingArtifactId 防重入 > C1 取消确认：不发请求、发布状态不泄漏（按钮按文本定位，基线亦存在）
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ mountProfileEditor tests/fixJourneyFe.test.ts:229:3
+ ❯ tests/fixJourneyFe.test.ts:568:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > C. P3-2 制品发布 publishingArtifactId 防重入 > C3 [MINOR-5] 确认前双击：守卫先于确认置位，不得堆叠两个确认框
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ mountProfileEditor tests/fixJourneyFe.test.ts:229:3
+ ❯ tests/fixJourneyFe.test.ts:582:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > C. P3-2 制品发布 publishingArtifactId 防重入 > C2 在途连点两处入口 + 函数重入仅 1 个请求；响应即时回填（早于整表 GET）
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ mountProfileEditor tests/fixJourneyFe.test.ts:229:3
+ ❯ tests/fixJourneyFe.test.ts:613:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D. P3-3 配置应用面板 > D1 面板渲染：可应用版本下拉含 global/所属分组/本 Runtime 作用域的 published 版本
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ mountRuntimeDetail tests/fixJourneyFe.test.ts:255:3
+ ❯ tests/fixJourneyFe.test.ts:651:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D. P3-3 配置应用面板 > D2 DryRun：200 accepted=false 无副作用；preview sha256 为 64 位 hex（非 Promise 序列化 {}）
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ mountRuntimeDetail tests/fixJourneyFe.test.ts:255:3
+ ❯ tests/fixJourneyFe.test.ts:675:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D. P3-3 配置应用面板 > D3 Apply：二次确认 → 202 受理 toast + desired 回填 + config_apply 操作创建
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ mountRuntimeDetail tests/fixJourneyFe.test.ts:255:3
+ ❯ tests/fixJourneyFe.test.ts:708:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D. P3-3 配置应用面板 > D4 viewer 无 configs:publish：面板门禁提示，无 DryRun/Apply 入口
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ mountRuntimeDetail tests/fixJourneyFe.test.ts:255:3
+ ❯ tests/fixJourneyFe.test.ts:727:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[16/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D. P3-3 配置应用面板 > D6 [MAJOR-1] runtime_group 模板可应用：财务组 v1 经面板 DryRun+Apply 全链路（策略透传/切换清预览）
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ mountRuntimeDetail tests/fixJourneyFe.test.ts:255:3
+ ❯ tests/fixJourneyFe.test.ts:744:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[17/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D. P3-3 配置应用面板 > D7 [MAJOR-1] 分组隔离：非成员组版本不得出现（rt-sup-01 仅 global+客服组）
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ mountRuntimeDetail tests/fixJourneyFe.test.ts:255:3
+ ❯ tests/fixJourneyFe.test.ts:780:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[18/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D5. P3-3 MSW apply 错误码逐字镜像后端（config_m2.py apply_config） > 版本不存在 → 404 VERSION_NOT_FOUND「配置版本不存在」
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ loginAdmin tests/fixJourneyFe.test.ts:796:5
+ ❯ tests/fixJourneyFe.test.ts:812:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[19/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D5. P3-3 MSW apply 错误码逐字镜像后端（config_m2.py apply_config） > 作用域不符 → 409 VERSION_NOT_APPLICABLE「该版本不属于此 Runtime 的配置范围」
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ loginAdmin tests/fixJourneyFe.test.ts:796:5
+ ❯ tests/fixJourneyFe.test.ts:820:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[20/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D5. P3-3 MSW apply 错误码逐字镜像后端（config_m2.py apply_config） > validated 未发布 → 409 VERSION_NOT_PUBLISHED「只能应用已发布版本」（dry_run 同口径）
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ loginAdmin tests/fixJourneyFe.test.ts:796:5
+ ❯ tests/fixJourneyFe.test.ts:828:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[21/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D5. P3-3 MSW apply 错误码逐字镜像后端（config_m2.py apply_config） > if_applied_version 不匹配 → 409 CONFIG_CONFLICT（文案含当前/请求 version_no）
+ApiError: 密码不能为空
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../node_modules/axios/lib/core/Axios.js:74:14
+ ❯ apiPost src/api/client.ts:290:15
+ ❯ Proxy.login src/stores/auth.ts:64:19
+ ❯ loginAdmin tests/fixJourneyFe.test.ts:796:5
+ ❯ tests/fixJourneyFe.test.ts:840:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[22/22]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  22 failed (22)
+   Start at  09:08:57
+   Duration  4.79s (transform 2.08s, setup 0ms, import 3.75s, tests 247ms, environment 579ms)
+

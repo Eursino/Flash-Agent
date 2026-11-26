@@ -1,0 +1,512 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/fixJourneyFe.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/fix-j-fe-fix-red
+
+(node:5970) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | tests/fixJourneyFe.test.ts > B. P3-1 挂载 PUT 响应回填 + 序列守卫 > B1 GET 延迟时 PUT 响应即时回填 2 行 + toast 区分新增/总数 + 服务端回读一致
+ElementPlusError: [el-link] [API] The underline option (boolean) is about to be deprecated in version 3.0.0, please use 'always' | 'hover' | 'never' instead.
+For more detail, please visit: https://element-plus.org/en-US/component/link.html#underline
+
+    at debugWarn (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/utils/error.mjs:14:35)
+    at watch.immediate (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:6:12)
+    at callWithErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:200:19)
+    at callWithAsyncErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:207:17)
+    at baseWatchOptions.call (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:956:47)
+    at job (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1961:18)
+    at Object.watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1997:7)
+    at doWatch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:985:34)
+    at watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:917:10)
+    at useDeprecated (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:5:2)
+
+stderr | tests/fixJourneyFe.test.ts > B. P3-1 挂载 PUT 响应回填 + 序列守卫 > B1 GET 延迟时 PUT 响应即时回填 2 行 + toast 区分新增/总数 + 服务端回读一致
+ElementPlusError: [el-link] [API] The underline option (boolean) is about to be deprecated in version 3.0.0, please use 'always' | 'hover' | 'never' instead.
+For more detail, please visit: https://element-plus.org/en-US/component/link.html#underline
+
+    at debugWarn (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/utils/error.mjs:14:35)
+    at watch.immediate (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:6:12)
+    at callWithErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:200:19)
+    at callWithAsyncErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:207:17)
+    at baseWatchOptions.call (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:956:47)
+    at job (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1961:18)
+    at Object.watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1997:7)
+    at doWatch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:985:34)
+    at watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:917:10)
+    at useDeprecated (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:5:2)
+
+stderr | tests/fixJourneyFe.test.ts > B. P3-1 挂载 PUT 响应回填 + 序列守卫 > B2 在途旧 GET 延迟返回旧快照 → 序列守卫丢弃，列表不被打回 1 行
+ElementPlusError: [el-link] [API] The underline option (boolean) is about to be deprecated in version 3.0.0, please use 'always' | 'hover' | 'never' instead.
+For more detail, please visit: https://element-plus.org/en-US/component/link.html#underline
+
+    at debugWarn (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/utils/error.mjs:14:35)
+    at watch.immediate (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:6:12)
+    at callWithErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:200:19)
+    at callWithAsyncErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:207:17)
+    at baseWatchOptions.call (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:956:47)
+    at job (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1961:18)
+    at Object.watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1997:7)
+    at doWatch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:985:34)
+    at watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:917:10)
+    at useDeprecated (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:5:2)
+
+stderr | tests/fixJourneyFe.test.ts > B. P3-1 挂载 PUT 响应回填 + 序列守卫 > B2 在途旧 GET 延迟返回旧快照 → 序列守卫丢弃，列表不被打回 1 行
+ElementPlusError: [el-link] [API] The underline option (boolean) is about to be deprecated in version 3.0.0, please use 'always' | 'hover' | 'never' instead.
+For more detail, please visit: https://element-plus.org/en-US/component/link.html#underline
+
+    at debugWarn (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/utils/error.mjs:14:35)
+    at watch.immediate (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:6:12)
+    at callWithErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:200:19)
+    at callWithAsyncErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:207:17)
+    at baseWatchOptions.call (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:956:47)
+    at job (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1961:18)
+    at Object.watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1997:7)
+    at doWatch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:985:34)
+    at watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:917:10)
+    at useDeprecated (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:5:2)
+
+ ❯ tests/fixJourneyFe.test.ts (22 tests | 22 failed) 19646ms
+     × A1 正文面板：有文件但 body 全缺失 → 显式告警，不静默渲染空正文 1419ms
+     × A2 新建草稿：预填失败显式告警 + 手动粘贴兜底可创建草稿 1253ms
+     × A3 附属脚本大小列：body 缺失显示「未返回」（不再对 undefined 取 length） 1174ms
+     × A4 正常链路：打开对话框预填选中 v2，切换 v1 立即重预填（原缺陷：切换不生效） 1098ms
+     × A5 剥离态：切换 v1 仍 fail-closed（两个版本都无 body） 1176ms
+     × A6 部分恢复：仅 v2 被剥离时，切换 v1 恢复预填且告警自动消失（后端修复后检测自动失效） 1163ms
+     × A7 [MINOR-2] 含脚本技能剥离态：空 body 脚本行提交前拦截，补全后创建草稿不丢脚本 1141ms
+     × B1 GET 延迟时 PUT 响应即时回填 2 行 + toast 区分新增/总数 + 服务端回读一致 1167ms
+     × B2 在途旧 GET 延迟返回旧快照 → 序列守卫丢弃，列表不被打回 1 行 497ms
+     × C1 取消确认：不发请求、发布状态不泄漏（按钮按文本定位，基线亦存在） 293ms
+     × C3 [MINOR-5] 确认前双击：守卫先于确认置位，不得堆叠两个确认框 289ms
+     × C2 在途连点两处入口 + 函数重入仅 1 个请求；响应即时回填（早于整表 GET） 1162ms
+     × D1 面板渲染：可应用版本下拉含 global/所属分组/本 Runtime 作用域的 published 版本 1414ms
+     × D2 DryRun：200 accepted=false 无副作用；preview sha256 为 64 位 hex（非 Promise 序列化 {}） 1347ms
+     × D3 Apply：二次确认 → 202 受理 toast + desired 回填 + config_apply 操作创建 1345ms
+     × D4 viewer 无 configs:publish：面板门禁提示，无 DryRun/Apply 入口 1030ms
+     × D6 [MAJOR-1] runtime_group 模板可应用：财务组 v1 经面板 DryRun+Apply 全链路（策略透传/切换清预览） 1360ms
+     × D7 [MAJOR-1] 分组隔离：非成员组版本不得出现（rt-sup-01 仅 global+客服组） 1197ms
+     × 版本不存在 → 404 VERSION_NOT_FOUND「配置版本不存在」 26ms
+     × 作用域不符 → 409 VERSION_NOT_APPLICABLE「该版本不属于此 Runtime 的配置范围」 24ms
+     × validated 未发布 → 409 VERSION_NOT_PUBLISHED「只能应用已发布版本」（dry_run 同口径） 24ms
+     × if_applied_version 不匹配 → 409 CONFIG_CONFLICT（文案含当前/请求 version_no） 26ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 22 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > A. P2-1 body 剥离 fail-closed（镜像真实后端 SkillFileOut 无 body） > A1 正文面板：有文件但 body 全缺失 → 显式告警，不静默渲染空正文
+AssertionError: 等待超时：正文 fail-closed 告警出现: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ waitFor tests/fixJourneyFe.test.ts:109:36
+    107|     await flush()
+    108|   }
+    109|   expect(check(), `等待超时：${label}`).toBe(true)
+       |                                    ^
+    110| }
+    111|
+ ❯ tests/fixJourneyFe.test.ts:351:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > A. P2-1 body 剥离 fail-closed（镜像真实后端 SkillFileOut 无 body） > A2 新建草稿：预填失败显式告警 + 手动粘贴兜底可创建草稿
+AssertionError: 等待超时：预填失败告警出现: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ waitFor tests/fixJourneyFe.test.ts:109:36
+    107|     await flush()
+    108|   }
+    109|   expect(check(), `等待超时：${label}`).toBe(true)
+       |                                    ^
+    110| }
+    111|
+ ❯ tests/fixJourneyFe.test.ts:363:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > A. P2-1 body 剥离 fail-closed（镜像真实后端 SkillFileOut 无 body） > A3 附属脚本大小列：body 缺失显示「未返回」（不再对 undefined 取 length）
+AssertionError: 等待超时：预填失败告警出现: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ waitFor tests/fixJourneyFe.test.ts:109:36
+    107|     await flush()
+    108|   }
+    109|   expect(check(), `等待超时：${label}`).toBe(true)
+       |                                    ^
+    110| }
+    111|
+ ❯ tests/fixJourneyFe.test.ts:387:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > A4-A6. P2-1 「基于版本」下拉切换触发重预填 > A4 正常链路：打开对话框预填选中 v2，切换 v1 立即重预填（原缺陷：切换不生效）
+AssertionError: 等待超时：切换 v1 后重预填 v1 正文: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ waitFor tests/fixJourneyFe.test.ts:109:36
+    107|     await flush()
+    108|   }
+    109|   expect(check(), `等待超时：${label}`).toBe(true)
+       |                                    ^
+    110| }
+    111|
+ ❯ tests/fixJourneyFe.test.ts:402:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > A4-A6. P2-1 「基于版本」下拉切换触发重预填 > A5 剥离态：切换 v1 仍 fail-closed（两个版本都无 body）
+AssertionError: 等待超时：v2 预填失败告警: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ waitFor tests/fixJourneyFe.test.ts:109:36
+    107|     await flush()
+    108|   }
+    109|   expect(check(), `等待超时：${label}`).toBe(true)
+       |                                    ^
+    110| }
+    111|
+ ❯ tests/fixJourneyFe.test.ts:411:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > A4-A6. P2-1 「基于版本」下拉切换触发重预填 > A6 部分恢复：仅 v2 被剥离时，切换 v1 恢复预填且告警自动消失（后端修复后检测自动失效）
+AssertionError: 等待超时：v2 预填失败告警: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ waitFor tests/fixJourneyFe.test.ts:109:36
+    107|     await flush()
+    108|   }
+    109|   expect(check(), `等待超时：${label}`).toBe(true)
+       |                                    ^
+    110| }
+    111|
+ ❯ tests/fixJourneyFe.test.ts:422:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > A4-A6. P2-1 「基于版本」下拉切换触发重预填 > A7 [MINOR-2] 含脚本技能剥离态：空 body 脚本行提交前拦截，补全后创建草稿不丢脚本
+AssertionError: 等待超时：预填失败告警出现: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ waitFor tests/fixJourneyFe.test.ts:109:36
+    107|     await flush()
+    108|   }
+    109|   expect(check(), `等待超时：${label}`).toBe(true)
+       |                                    ^
+    110| }
+    111|
+ ❯ tests/fixJourneyFe.test.ts:434:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > B. P3-1 挂载 PUT 响应回填 + 序列守卫 > B1 GET 延迟时 PUT 响应即时回填 2 行 + toast 区分新增/总数 + 服务端回读一致
+AssertionError: expected '已挂载 1 个技能（默认跟随最新已发布版）' to contain '已挂载 1 个技能（当前共 2 个'
+
+Expected: "已挂载 1 个技能（当前共 2 个"
+Received: "已挂载 1 个技能（默认跟随最新已发布版）"
+
+ ❯ tests/fixJourneyFe.test.ts:517:27
+    515|     await waitFor(() => q('[data-test="mount-detail-skill-triage"]') !…
+    516|     expect(q('[data-test="mount-detail-skill-invoice"]'), '原 invoice 行…
+    517|     expect(lastMessage()).toContain('已挂载 1 个技能（当前共 2 个')
+       |                           ^
+    518|     // 延迟 GET 落地后仍为 2 行（服务端已提交，回读一致）
+    519|     await sleep(500)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > B. P3-1 挂载 PUT 响应回填 + 序列守卫 > B2 在途旧 GET 延迟返回旧快照 → 序列守卫丢弃，列表不被打回 1 行
+AssertionError: expected '已挂载 1 个技能（默认跟随最新已发布版）' to contain '已挂载 1 个技能（当前共 2 个'
+
+Expected: "已挂载 1 个技能（当前共 2 个"
+Received: "已挂载 1 个技能（默认跟随最新已发布版）"
+
+ ❯ tests/fixJourneyFe.test.ts:544:27
+    542|     await mountTriageViaDialog()
+    543|     await waitFor(() => q('[data-test="mount-detail-skill-triage"]') !…
+    544|     expect(lastMessage()).toContain('已挂载 1 个技能（当前共 2 个')
+       |                           ^
+    545|     // 旧快照 GET 在 PUT 之后才落地 —— 无守卫时会被打回 1 行；修复后必须丢弃
+    546|     await sleep(750)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > C. P3-2 制品发布 publishingArtifactId 防重入 > C1 取消确认：不发请求、发布状态不泄漏（按钮按文本定位，基线亦存在）
+AssertionError: 取消后 publishingArtifactId 复位（基线无此守卫状态 → undefined）: expected undefined to be null
+
+- Expected:
+null
+
++ Received:
+undefined
+
+ ❯ tests/fixJourneyFe.test.ts:574:95
+    572|     await clickMessageBoxButton('取消')
+    573|     expect(publishN, '取消后不得发出发布请求').toBe(0)
+    574|     expect(setup().publishingArtifactId, '取消后 publishingArtifactId 复位（…
+       |                                                                                               ^
+    575|     const btn = qa('button').find((b) => b.textContent?.includes('发布此版…
+    576|     expect(btn.disabled, '取消后按钮恢复可用').toBe(false)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > C. P3-2 制品发布 publishingArtifactId 防重入 > C3 [MINOR-5] 确认前双击：守卫先于确认置位，不得堆叠两个确认框
+AssertionError: 确认前重入不得堆叠第二个确认框: expected 2 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ tests/fixJourneyFe.test.ts:591:89
+    589|     void setup().publishArtifact(draft)
+    590|     await flush()
+    591|     expect(document.body.querySelectorAll('.el-message-box').length, '…
+       |                                                                                         ^
+    592|     // 取消收尾（不消耗唯一草稿，C2 仍需发布它）：守卫复位、零请求
+    593|     await clickMessageBoxButton('取消')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > C. P3-2 制品发布 publishingArtifactId 防重入 > C2 在途连点两处入口 + 函数重入仅 1 个请求；响应即时回填（早于整表 GET）
+AssertionError: 等待超时：草稿行发布按钮可见: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ waitFor tests/fixJourneyFe.test.ts:109:36
+    107|     await flush()
+    108|   }
+    109|   expect(check(), `等待超时：${label}`).toBe(true)
+       |                                    ^
+    110| }
+    111|
+ ❯ tests/fixJourneyFe.test.ts:614:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D. P3-3 配置应用面板 > D1 面板渲染：可应用版本下拉含 global/所属分组/本 Runtime 作用域的 published 版本
+AssertionError: 等待超时：配置应用面板版本下拉渲染: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ waitFor tests/fixJourneyFe.test.ts:109:36
+    107|     await flush()
+    108|   }
+    109|   expect(check(), `等待超时：${label}`).toBe(true)
+       |                                    ^
+    110| }
+    111|
+ ❯ tests/fixJourneyFe.test.ts:653:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D. P3-3 配置应用面板 > D2 DryRun：200 accepted=false 无副作用；preview sha256 为 64 位 hex（非 Promise 序列化 {}）
+AssertionError: 等待超时：DryRun 按钮就绪: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ waitFor tests/fixJourneyFe.test.ts:109:36
+    107|     await flush()
+    108|   }
+    109|   expect(check(), `等待超时：${label}`).toBe(true)
+       |                                    ^
+    110| }
+    111|
+ ❯ tests/fixJourneyFe.test.ts:677:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D. P3-3 配置应用面板 > D3 Apply：二次确认 → 202 受理 toast + desired 回填 + config_apply 操作创建
+AssertionError: 等待超时：应用按钮就绪: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ waitFor tests/fixJourneyFe.test.ts:109:36
+    107|     await flush()
+    108|   }
+    109|   expect(check(), `等待超时：${label}`).toBe(true)
+       |                                    ^
+    110| }
+    111|
+ ❯ tests/fixJourneyFe.test.ts:710:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D. P3-3 配置应用面板 > D4 viewer 无 configs:publish：面板门禁提示，无 DryRun/Apply 入口
+AssertionError: 等待超时：门禁提示渲染: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ waitFor tests/fixJourneyFe.test.ts:109:36
+    107|     await flush()
+    108|   }
+    109|   expect(check(), `等待超时：${label}`).toBe(true)
+       |                                    ^
+    110| }
+    111|
+ ❯ tests/fixJourneyFe.test.ts:729:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[16/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D. P3-3 配置应用面板 > D6 [MAJOR-1] runtime_group 模板可应用：财务组 v1 经面板 DryRun+Apply 全链路（策略透传/切换清预览）
+AssertionError: 等待超时：版本下拉渲染: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ waitFor tests/fixJourneyFe.test.ts:109:36
+    107|     await flush()
+    108|   }
+    109|   expect(check(), `等待超时：${label}`).toBe(true)
+       |                                    ^
+    110| }
+    111|
+ ❯ tests/fixJourneyFe.test.ts:746:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[17/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D. P3-3 配置应用面板 > D7 [MAJOR-1] 分组隔离：非成员组版本不得出现（rt-sup-01 仅 global+客服组）
+AssertionError: 等待超时：版本下拉渲染: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ waitFor tests/fixJourneyFe.test.ts:109:36
+    107|     await flush()
+    108|   }
+    109|   expect(check(), `等待超时：${label}`).toBe(true)
+       |                                    ^
+    110| }
+    111|
+ ❯ tests/fixJourneyFe.test.ts:782:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[18/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D5. P3-3 MSW apply 错误码逐字镜像后端（config_m2.py apply_config） > 版本不存在 → 404 VERSION_NOT_FOUND「配置版本不存在」
+AssertionError: expected 422 to be 404 // Object.is equality
+
+- Expected
++ Received
+
+- 404
++ 422
+
+ ❯ expectApiError tests/fixJourneyFe.test.ts:806:24
+    804|     expect(caught, `应抛出 ApiError（${code}）`).toBeInstanceOf(ApiError)
+    805|     const err = caught as ApiError
+    806|     expect(err.status).toBe(status)
+       |                        ^
+    807|     expect(err.code).toBe(code)
+    808|     expect(err.message).toContain(msgSubstr)
+ ❯ tests/fixJourneyFe.test.ts:813:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[19/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D5. P3-3 MSW apply 错误码逐字镜像后端（config_m2.py apply_config） > 作用域不符 → 409 VERSION_NOT_APPLICABLE「该版本不属于此 Runtime 的配置范围」
+AssertionError: 应抛出 ApiError（VERSION_NOT_APPLICABLE）: expected null to be an instance of ApiError
+ ❯ expectApiError tests/fixJourneyFe.test.ts:804:45
+    802|     let caught: unknown = null
+    803|     try { await p } catch (e) { caught = e }
+    804|     expect(caught, `应抛出 ApiError（${code}）`).toBeInstanceOf(ApiError)
+       |                                             ^
+    805|     const err = caught as ApiError
+    806|     expect(err.status).toBe(status)
+ ❯ tests/fixJourneyFe.test.ts:821:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[20/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D5. P3-3 MSW apply 错误码逐字镜像后端（config_m2.py apply_config） > validated 未发布 → 409 VERSION_NOT_PUBLISHED「只能应用已发布版本」（dry_run 同口径）
+AssertionError: 应抛出 ApiError（VERSION_NOT_PUBLISHED）: expected null to be an instance of ApiError
+ ❯ expectApiError tests/fixJourneyFe.test.ts:804:45
+    802|     let caught: unknown = null
+    803|     try { await p } catch (e) { caught = e }
+    804|     expect(caught, `应抛出 ApiError（${code}）`).toBeInstanceOf(ApiError)
+       |                                             ^
+    805|     const err = caught as ApiError
+    806|     expect(err.status).toBe(status)
+ ❯ tests/fixJourneyFe.test.ts:829:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[21/22]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D5. P3-3 MSW apply 错误码逐字镜像后端（config_m2.py apply_config） > if_applied_version 不匹配 → 409 CONFIG_CONFLICT（文案含当前/请求 version_no）
+AssertionError: expected 'APPLIED_VERSION_MISMATCH' to be 'CONFIG_CONFLICT' // Object.is equality
+
+Expected: "CONFIG_CONFLICT"
+Received: "APPLIED_VERSION_MISMATCH"
+
+ ❯ expectApiError tests/fixJourneyFe.test.ts:807:22
+    805|     const err = caught as ApiError
+    806|     expect(err.status).toBe(status)
+    807|     expect(err.code).toBe(code)
+       |                      ^
+    808|     expect(err.message).toContain(msgSubstr)
+    809|   }
+ ❯ tests/fixJourneyFe.test.ts:844:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[22/22]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  22 failed (22)
+   Start at  09:09:43
+   Duration  24.13s (transform 2.09s, setup 0ms, import 3.72s, tests 19.65s, environment 551ms)
+

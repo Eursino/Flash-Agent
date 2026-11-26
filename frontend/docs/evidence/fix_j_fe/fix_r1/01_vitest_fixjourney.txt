@@ -1,0 +1,95 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/fixJourneyFe.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend
+
+(node:10956) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | tests/fixJourneyFe.test.ts > D. P3-3 配置应用面板 > D6 [MAJOR-1] runtime_group 模板可应用：财务组 v1 经面板 DryRun+Apply 全链路（策略透传/切换清预览）
+TypeError: Body is unusable: Body has already been read
+    at consumeBody (node:internal/deps/undici/undici:7163:31)
+    at FetchRequest.json (node:internal/deps/undici/undici:7091:18)
+    at /opt/data/projects/flash-agent/frontend/flash-agent-frontend/src/mocks/handlers/config.ts:746:33
+    at /opt/data/projects/flash-agent/frontend/flash-agent-frontend/src/mocks/helpers.ts:97:12
+    at file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/msw/lib/core/handlers/RequestHandler.mjs:191:26
+    at HttpHandler.run (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/msw/lib/core/handlers/RequestHandler.mjs:157:35)
+    at executeHandlers (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/msw/lib/core/utils/executeHandlers.mjs:11:14)
+    at until (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/until-async/lib/index.js:14:17)
+    at InterceptorHttpNetworkFrame.resolve (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/msw/lib/core/experimental/frames/http-frame.mjs:81:41)
+    at Emitter.<anonymous> (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/msw/lib/core/experimental/define-network.mjs:80:11)
+[MSW] Encountered an unhandled exception during the handler lookup for "POST http://localhost:3000/api/v1/runtimes/rt-fin-01/config:apply". Please see the original error above.
+
+ ❯ tests/fixJourneyFe.test.ts (22 tests | 3 failed) 11429ms
+     × A7 [MINOR-2] 含脚本技能剥离态：空 body 脚本行提交前拦截，补全后创建草稿不丢脚本 348ms
+     × C2 在途连点两处入口 + 函数重入仅 1 个请求；响应即时回填（早于整表 GET） 857ms
+     × D6 [MAJOR-1] runtime_group 模板可应用：财务组 v1 经面板 DryRun+Apply 全链路（策略透传/切换清预览） 1714ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > A4-A6. P2-1 「基于版本」下拉切换触发重预填 > A7 [MINOR-2] 含脚本技能剥离态：空 body 脚本行提交前拦截，补全后创建草稿不丢脚本
+AssertionError: expected [ 'scripts/triage.py', 'SKILL.md' ] to deeply equal [ 'SKILL.md', 'scripts/triage.py' ]
+
+- Expected
++ Received
+
+  [
+-   "SKILL.md",
+    "scripts/triage.py",
++   "SKILL.md",
+  ]
+
+ ❯ tests/fixJourneyFe.test.ts:458:54
+    456|     const v2 = page.items.find((v) => v.version === 2)
+    457|     expect(v2, '应真实创建 v2').toBeTruthy()
+    458|     expect((v2!.files ?? []).map((f) => f.rel_path)).toEqual(['SKILL.m…
+       |                                                      ^
+    459|     expect((v2!.files ?? []).find((f) => f.rel_path === 'scripts/triag…
+    460|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > C. P3-2 制品发布 publishingArtifactId 防重入 > C2 在途连点两处入口 + 函数重入仅 1 个请求；响应即时回填（早于整表 GET）
+AssertionError: 在途重入不得新增确认框: expected 1 to be +0 // Object.is equality
+
+- Expected
++ Received
+
+- 0
++ 1
+
+ ❯ tests/fixJourneyFe.test.ts:609:85
+    607|     expect(publishN, '连点 + 函数重入不得产生第二个请求').toBe(1)
+    608|     // [MINOR-6] 显式断言：在途重入不得新增确认框（原仅靠 20s 超时隐式兜底，红信号弱）
+    609|     expect(document.body.querySelectorAll('.el-message-box').length, '…
+       |                                                                                     ^
+    610|     // 响应落地：toast + 草稿发布按钮立即消失（此时整表 GET 仍延迟在途 → 证明是响应回填）
+    611|     await waitForMessage('v2 已发布')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D. P3-3 配置应用面板 > D6 [MAJOR-1] runtime_group 模板可应用：财务组 v1 经面板 DryRun+Apply 全链路（策略透传/切换清预览）
+AssertionError: 等待超时：DryRun 预览渲染: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ waitFor tests/fixJourneyFe.test.ts:109:36
+    107|     await flush()
+    108|   }
+    109|   expect(check(), `等待超时：${label}`).toBe(true)
+       |                                    ^
+    110| }
+    111|
+ ❯ tests/fixJourneyFe.test.ts:753:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 19 passed (22)
+   Start at  09:02:02
+   Duration  18.40s (transform 2.24s, setup 0ms, import 5.78s, tests 11.43s, environment 970ms)
+

@@ -11,7 +11,7 @@
  * - 重启负载 → OperationCreate{operation_type,params}（B-04）。
  * - status/config_status 为自由 string：经 stateMachine 安全查表展示。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { runtimesApi } from '@/api/modules/runtimes'
@@ -182,12 +182,24 @@ const applyVersionId = ref('')
 const applyPreview = ref<ConfigApplyResult | null>(null)
 const applyPreviewing = ref(false)
 const applying = ref(false)
+/** [MINOR-3] 部署策略选择：后端 ConfigApplyRequest 支持 rolling|immediate（schemas.py），
+ * 此前面板硬编码 rolling，immediate 无 UI 入口。 */
+const applyStrategy = ref<'rolling' | 'immediate'>('rolling')
 
-/** 可应用版本 = global 模板 + 本 Runtime 作用域模板下的 published 版本（后端仅允许 published） */
+/** 可应用版本 = global + 所属分组（runtime_group）+ 本 Runtime 作用域模板下的 published 版本。
+ * [MAJOR-1] 镜像后端 config_service._template_applies 的 runtime_group 分支（同 commit 的 MSW
+ * apply handler 已实现该分支）：此前仅取 global/runtime，分组作用域的已发布版本在面板不可见，
+ * 而本面板是 config:apply 的唯一 UI 入口 → 组模板发布后无法经 UI 应用。 */
 const applicableVersions = computed(() => {
+  const groupIds = runtime.value?.group_ids ?? []
   const tplIds = new Set(
     applyTemplates.value
-      .filter((t) => t.scope_type === 'global' || (t.scope_type === 'runtime' && t.scope_id === runtimeId.value))
+      .filter(
+        (t) =>
+          t.scope_type === 'global' ||
+          (t.scope_type === 'runtime' && t.scope_id === runtimeId.value) ||
+          (t.scope_type === 'runtime_group' && groupIds.includes(t.scope_id)),
+      )
       .map((t) => t.id),
   )
   return applyVersions.value.filter((v) => tplIds.has(v.template_id) && isPublishedVersion(v.status))
@@ -214,6 +226,17 @@ async function loadApplyVersions(): Promise<void> {
   }
 }
 
+// [MAJOR-1] runtime 详情（group_ids）可能晚于版本列表到达：分组作用域筛选生效后补一次默认选中
+watch(applicableVersions, (list) => {
+  if (applyLoaded.value && (!applyVersionId.value || !list.some((v) => v.id === applyVersionId.value))) {
+    applyVersionId.value = list[0]?.id ?? ''
+  }
+})
+// [MINOR-4] 切换版本即清空上一版本的 DryRun 预览（不得残留旧版本结论误导下发决策）
+watch(applyVersionId, () => {
+  applyPreview.value = null
+})
+
 /** DryRun：dry_run=true 预览（200，accepted=false，不改 Runtime） */
 async function previewApply(): Promise<void> {
   if (!applyVersionId.value || applyPreviewing.value || applying.value) return
@@ -222,7 +245,7 @@ async function previewApply(): Promise<void> {
   try {
     applyPreview.value = await configApi.apply(runtimeId.value, {
       config_version_id: applyVersionId.value,
-      deployment_strategy: 'rolling',
+      deployment_strategy: applyStrategy.value,
       dry_run: true,
     })
   } catch (e) {
@@ -249,7 +272,7 @@ async function confirmApply(): Promise<void> {
   try {
     const res = await configApi.apply(runtimeId.value, {
       config_version_id: applyVersionId.value,
-      deployment_strategy: 'rolling',
+      deployment_strategy: applyStrategy.value,
       dry_run: false,
     })
     ElMessage.success(res.replayed ? '应用请求已幂等重放' : `配置应用已受理（操作 ${res.operation_id ?? '—'}）`)
@@ -635,28 +658,34 @@ onMounted(async () => {
                     :value="v.id"
                   />
                 </el-select>
+                <!-- [MINOR-3] 部署策略选择（镜像后端 rolling|immediate），随 DryRun/Apply 请求透传 -->
+                <el-radio-group
+                  v-model="applyStrategy"
+                  :disabled="applying || applyPreviewing"
+                  data-test="apply-strategy"
+                  size="small"
+                >
+                  <el-radio-button value="rolling">滚动（rolling）</el-radio-button>
+                  <el-radio-button value="immediate">立即（immediate）</el-radio-button>
+                </el-radio-group>
                 <el-button
                   :loading="applyPreviewing"
                   :disabled="!applyVersionId || applying"
                   data-test="apply-dry-run"
                   @click="previewApply"
-                >
-DryRun 预览
-</el-button>
+                >DryRun 预览</el-button>
                 <el-button
                   type="primary"
                   :loading="applying"
                   :disabled="!applyVersionId || applyPreviewing"
                   data-test="apply-confirm"
                   @click="confirmApply"
-                >
-应用配置
-</el-button>
-                <span class="fa-muted">仅已发布版本可应用；DryRun 不改动 Runtime</span>
+                >应用配置</el-button>
+                <span class="fa-muted">仅已发布版本可应用（global / 所属分组 / 本 Runtime 作用域）；DryRun 不改动 Runtime</span>
               </div>
               <el-empty
                 v-if="applyLoaded && applicableVersions.length === 0"
-                description="暂无可应用的已发布配置版本（global 或本 Runtime 作用域）；请先在配置发布中心发布"
+                description="暂无可应用的已发布配置版本（global / 所属分组 / 本 Runtime 作用域）；请先在配置发布中心发布"
                 :image-size="60"
               />
               <template v-if="applyPreview">

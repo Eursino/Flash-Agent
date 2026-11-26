@@ -1,0 +1,38 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/fixJourneyFe.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend
+
+(node:31576) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/fixJourneyFe.test.ts (22 tests | 1 failed) 12057ms
+     × C3 [MINOR-5] 确认前双击：守卫先于确认置位，不得堆叠两个确认框 1022ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > C. P3-2 制品发布 publishingArtifactId 防重入 > C3 [MINOR-5] 确认前双击：守卫先于确认置位，不得堆叠两个确认框
+AssertionError: 等待超时：toolbar 发布按钮可见: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ waitFor tests/fixJourneyFe.test.ts:109:36
+    107|     await flush()
+    108|   }
+    109|   expect(check(), `等待超时：${label}`).toBe(true)
+       |                                    ^
+    110| }
+    111|
+ ❯ tests/fixJourneyFe.test.ts:628:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 21 passed (22)
+   Start at  09:04:58
+   Duration  18.78s (transform 2.00s, setup 0ms, import 5.04s, tests 12.06s, environment 1.46s)
+

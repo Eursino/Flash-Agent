@@ -1,0 +1,168 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/fixJourneyFe.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/fix-j-fe-fix-red
+
+(node:11259) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | tests/fixJourneyFe.test.ts > B. P3-1 挂载 PUT 响应回填 + 序列守卫 > B2 在途旧 GET 延迟返回旧快照 → 序列守卫丢弃，列表不被打回 1 行
+ElementPlusError: [el-link] [API] The underline option (boolean) is about to be deprecated in version 3.0.0, please use 'always' | 'hover' | 'never' instead.
+For more detail, please visit: https://element-plus.org/en-US/component/link.html#underline
+
+    at debugWarn (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/utils/error.mjs:14:35)
+    at watch.immediate (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:6:12)
+    at callWithErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:200:19)
+    at callWithAsyncErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:207:17)
+    at baseWatchOptions.call (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:956:47)
+    at job (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1961:18)
+    at Object.watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1997:7)
+    at doWatch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:985:34)
+    at watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:917:10)
+    at useDeprecated (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:5:2)
+
+stderr | tests/fixJourneyFe.test.ts > B. P3-1 挂载 PUT 响应回填 + 序列守卫 > B2 在途旧 GET 延迟返回旧快照 → 序列守卫丢弃，列表不被打回 1 行
+ElementPlusError: [el-link] [API] The underline option (boolean) is about to be deprecated in version 3.0.0, please use 'always' | 'hover' | 'never' instead.
+For more detail, please visit: https://element-plus.org/en-US/component/link.html#underline
+
+    at debugWarn (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/utils/error.mjs:14:35)
+    at watch.immediate (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:6:12)
+    at callWithErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:200:19)
+    at callWithAsyncErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:207:17)
+    at baseWatchOptions.call (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:956:47)
+    at job (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1961:18)
+    at Object.watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1997:7)
+    at doWatch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:985:34)
+    at watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:917:10)
+    at useDeprecated (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:5:2)
+
+ ❯ tests/fixJourneyFe.test.ts (22 tests | 6 failed) 11003ms
+     × A7 [MINOR-2] 含脚本技能剥离态：空 body 脚本行提交前拦截，补全后创建草稿不丢脚本 234ms
+     × B2 在途旧 GET 延迟返回旧快照 → 序列守卫丢弃，列表不被打回 1 行 1254ms
+     × C3 [MINOR-5] 确认前双击：守卫先于确认置位，不得堆叠两个确认框 257ms
+     × D1 面板渲染：可应用版本下拉含 global/所属分组/本 Runtime 作用域的 published 版本 451ms
+     × D6 [MAJOR-1] runtime_group 模板可应用：财务组 v1 经面板 DryRun+Apply 全链路（策略透传/切换清预览） 394ms
+     × D7 [MAJOR-1] 分组隔离：非成员组版本不得出现（rt-sup-01 仅 global+客服组） 367ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 6 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > A4-A6. P2-1 「基于版本」下拉切换触发重预填 > A7 [MINOR-2] 含脚本技能剥离态：空 body 脚本行提交前拦截，补全后创建草稿不丢脚本
+AssertionError: 空 body 脚本行禁止提交: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/fixJourneyFe.test.ts:440:92
+    438|     setInputValue(q('[data-test="cv-skill-md"]') as HTMLTextAreaElemen…
+    439|     await flush()
+    440|     expect((q('[data-test="cv-submit"]') as HTMLButtonElement).disable…
+       |                                                                                            ^
+    441|     expect(text('[data-test="cv-files-body-error"]')).toContain('scrip…
+    442|     expect(text('[data-test="cv-files-body-error"]')).toContain('补全')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/6]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > B. P3-1 挂载 PUT 响应回填 + 序列守卫 > B2 在途旧 GET 延迟返回旧快照 → 序列守卫丢弃，列表不被打回 1 行
+AssertionError: 前台 GET 被丢弃后加载态必须收敛（不得永久 loading）: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/fixJourneyFe.test.ts:553:71
+    551|     // [MINOR-1] 被丢弃的前台 GET 落地后加载态必须收敛：后台刷新接管 seq 时，原 finally 的
+    552|     // `seq === mountsSeq` 条件使被丢弃请求永不清零 loading → 数据已回填仍被 PageState 永久…
+    553|     expect(setup().mountsLoading, '前台 GET 被丢弃后加载态必须收敛（不得永久 loading）').…
+       |                                                                       ^
+    554|     expect(setup().mountsError).toBeNull()
+    555|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/6]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > C. P3-2 制品发布 publishingArtifactId 防重入 > C3 [MINOR-5] 确认前双击：守卫先于确认置位，不得堆叠两个确认框
+AssertionError: 确认前重入不得堆叠第二个确认框: expected 2 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ tests/fixJourneyFe.test.ts:591:89
+    589|     void setup().publishArtifact(draft)
+    590|     await flush()
+    591|     expect(document.body.querySelectorAll('.el-message-box').length, '…
+       |                                                                                         ^
+    592|     // 取消收尾（不消耗唯一草稿，C2 仍需发布它）：守卫复位、零请求
+    593|     await clickMessageBoxButton('取消')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/6]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D. P3-3 配置应用面板 > D1 面板渲染：可应用版本下拉含 global/所属分组/本 Runtime 作用域的 published 版本
+AssertionError: global×2 + 财务组 published×2 + rt-fin01×1 = 5 个可应用版本: expected 3 to be 5 // Object.is equality
+
+- Expected
++ Received
+
+- 5
++ 3
+
+ ❯ tests/fixJourneyFe.test.ts:658:82
+    656|     // [MAJOR-1] 镜像后端 _template_applies：global×2 + 财务组 published×2 + r…
+    657|     // （原期望 3 是把「漏 runtime_group」的收窄写成了期望值）
+    658|     expect(options.length, 'global×2 + 财务组 published×2 + rt-fin01×1 = …
+       |                                                                                  ^
+    659|     expect(options.join('|')).toContain('v1 · 初始公司默认配置')
+    660|     expect(options.join('|')).toContain('v2 · 超时 60s→180s（热加载）')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/6]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D. P3-3 配置应用面板 > D6 [MAJOR-1] runtime_group 模板可应用：财务组 v1 经面板 DryRun+Apply 全链路（策略透传/切换清预览）
+AssertionError: 应有包含「财务组初始模板」的选项: expected undefined to be truthy
+
+- Expected:
+true
+
++ Received:
+undefined
+
+ ❯ selectOption tests/fixJourneyFe.test.ts:187:42
+    185|   expect(list, 'select 应有 aria-controls 选项列表').toBeTruthy()
+    186|   const opt = [...list!.querySelectorAll('li')].find((li) => li.textCo…
+    187|   expect(opt, `应有包含「${labelSubstr}」的选项`).toBeTruthy()
+       |                                          ^
+    188|   ;(opt as HTMLElement).click()
+    189|   await flush()
+ ❯ tests/fixJourneyFe.test.ts:748:11
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/6]⎯
+
+ FAIL  tests/fixJourneyFe.test.ts > D. P3-3 配置应用面板 > D7 [MAJOR-1] 分组隔离：非成员组版本不得出现（rt-sup-01 仅 global+客服组）
+AssertionError: global×2 + 客服组×1 = 3 个可应用版本: expected 2 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 2
+
+ ❯ tests/fixJourneyFe.test.ts:784:59
+    782|     await waitFor(() => q('[data-test="apply-version-select"]') !== nu…
+    783|     const options = selectOptionTexts('apply-version-select')
+    784|     expect(options.length, 'global×2 + 客服组×1 = 3 个可应用版本').toBe(3)
+       |                                                           ^
+    785|     expect(options.join('|')).toContain('v1 · 客服组初始模板')
+    786|     expect(options.join('|')).not.toContain('财务组')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/6]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  6 failed | 16 passed (22)
+   Start at  09:10:58
+   Duration  15.45s (transform 2.04s, setup 0ms, import 3.69s, tests 11.00s, environment 553ms)
+

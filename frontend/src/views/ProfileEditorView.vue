@@ -188,6 +188,9 @@ const publishingArtifactId = ref<string | null>(null)
 async function publishArtifact(a: ProfileArtifact): Promise<void> {
   if (!selectedProfileId.value) return
   if (publishingArtifactId.value) return // [P3-2] 防重入：发布请求在途时忽略后续点击
+  // [MINOR-5] 守卫先于确认置位：确认框悬停窗口内的重入同样被忽略
+  // （此前置位在 confirm 之后，确认前双击会堆叠两个确认框 → 两次发布请求）。
+  publishingArtifactId.value = a.id
   try {
     await ElMessageBox.confirm(
       `确认发布 ${a.kind} v${a.version}（${a.path}）？发布后引用该 Profile 的 Runtime 将应用新文档。`,
@@ -195,9 +198,9 @@ async function publishArtifact(a: ProfileArtifact): Promise<void> {
       { type: 'warning', confirmButtonText: '发布', cancelButtonText: '取消' },
     )
   } catch {
+    publishingArtifactId.value = null // 取消即复位，不泄漏发布态
     return
   }
-  publishingArtifactId.value = a.id
   try {
     const published = await profilesApi.publishArtifact(selectedProfileId.value, a.id)
     ElMessage.success(`v${a.version} 已发布`)
@@ -259,6 +262,10 @@ function mountRowClass({ row }: { row: ProfileSkillMount }): string {
 /** [P3-1] 单调序列号：丢弃过期 GET 响应（切换 Profile / 写回填之前的在途请求），
  * 防止旧列表覆盖新状态。 */
 let mountsSeq = 0
+/** [MINOR-1] 在途前台 GET 计数：loading 仅在全部前台请求落地后清零（含被序列守卫丢弃的
+ * 过期响应）。此前 finally 以 `seq === mountsSeq` 为清零条件：写后后台刷新接管 seq 时，
+ * 被丢弃的前台 GET 永不清零 loading → 挂载表被 PageState 永久遮罩（数据已回填仍转圈）。 */
+let mountsForegroundPending = 0
 
 /** background=true：写成功后的后台一致性刷新 —— 不触发 loading 闪烁、失败不覆盖已有权威数据 */
 async function loadMounts(background = false): Promise<void> {
@@ -267,7 +274,10 @@ async function loadMounts(background = false): Promise<void> {
     mounts.value = []
     return
   }
-  if (!background) mountsLoading.value = true
+  if (!background) {
+    mountsForegroundPending += 1
+    mountsLoading.value = true
+  }
   mountsError.value = null
   try {
     const res = await profileSkillsApi.list(selectedProfileId.value)
@@ -277,7 +287,10 @@ async function loadMounts(background = false): Promise<void> {
     if (seq !== mountsSeq) return
     if (!background) mountsError.value = errorMessage(e)
   } finally {
-    if (seq === mountsSeq && !background) mountsLoading.value = false
+    if (!background) {
+      mountsForegroundPending -= 1
+      if (mountsForegroundPending === 0) mountsLoading.value = false
+    }
   }
 }
 
@@ -575,9 +588,7 @@ onMounted(async () => {
                   :disabled="publishingArtifactId !== null"
                   data-test="publish-current-artifact"
                   @click="publishArtifact(currentArtifact)"
-                >
-发布此版本
-</el-button>
+                >发布此版本</el-button>
               </div>
 
               <el-form v-if="!previewMode" label-width="90px" style="margin-bottom: 8px">
@@ -633,9 +644,7 @@ onMounted(async () => {
                       :disabled="publishingArtifactId !== null"
                       :data-test="`publish-artifact-${row.id}`"
                       @click="publishArtifact((row as ProfileArtifact))"
-                    >
-发布
-</el-button>
+                    >发布</el-button>
                   </template>
                 </el-table-column>
               </el-table>

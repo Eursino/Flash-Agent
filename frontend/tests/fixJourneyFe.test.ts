@@ -22,12 +22,22 @@
  *       发布按钮随响应立即消失（早于整表 GET 刷新）。
  *
  *  P3-3（RuntimeDetailView 配置应用面板）：发布对话框文案指向的真实 DryRun/Apply 入口。
- *       D1 面板渲染 + 可应用版本下拉（global/本 Runtime 作用域 published，排除 draft/validated）；
+ *       D1 面板渲染 + 可应用版本下拉（global/所属分组/本 Runtime 作用域 published，排除 draft/validated）；
  *       D2 DryRun 200 accepted=false 无副作用 + preview 形状（sha256 必须为 64 位 hex 字符串）；
  *       D3 Apply 二次确认 → 202 受理 toast + desired 回填 + config_apply 操作创建；
  *       D4 viewer 无 configs:publish → 面板门禁提示、无操作入口；
  *       D5 MSW apply 错误码逐字镜像后端：404 VERSION_NOT_FOUND / 409 VERSION_NOT_APPLICABLE /
  *          409 VERSION_NOT_PUBLISHED / 409 CONFIG_CONFLICT（含 dry_run 同口径）。
+ *
+ * R1 复审修复轮（t_7eaf73d5）新增/强化：
+ *   A7 [MINOR-2] 含脚本技能剥离态：空 body 脚本行提交前拦截，补全后创建草稿不丢脚本；
+ *   B2 强化 [MINOR-1] 被丢弃的前台 GET 落地后加载态必须收敛（不得永久 loading）；
+ *   C1 强化 [MINOR-6] 按基线也存在的按钮文本定位（红信号=行为而非元素缺失）；
+ *   C2 强化 [MINOR-6] 在途重入显式断言不新增确认框（原仅靠 20s 超时隐式兜底）；
+ *   C3 [MINOR-5] 确认前双击：守卫先于确认置位，不得堆叠两个确认框；
+ *   D6 [MAJOR-1] runtime_group 模板可应用：财务组 v1 经面板 DryRun+Apply 全链路
+ *      （含 MINOR-3 策略选择透传 / MINOR-4 切换版本清空旧预览）；
+ *   D7 [MAJOR-1] 分组隔离：非成员组版本不得出现在可应用下拉。
  */
 import { createApp, nextTick, type App } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
@@ -415,6 +425,39 @@ describe('A4-A6. P2-1 「基于版本」下拉切换触发重预填', () => {
     await waitFor(() => md.value.includes('发票查询技能'), '切换 v1 后恢复预填')
     expect(q('[data-test="cv-prefill-error"]'), 'body 恢复后告警自动消失').toBeNull()
   })
+
+  it('A7 [MINOR-2] 含脚本技能剥离态：空 body 脚本行提交前拦截，补全后创建草稿不丢脚本', async () => {
+    useStrippedBodyVersions()
+    await mountSkillDetail('skill-triage')
+    await waitFor(() => q('[data-test="create-version-btn"]') !== null, '详情页就绪')
+    await openCreateVersionDialog()
+    await waitFor(() => q('[data-test="cv-prefill-error"]') !== null, '预填失败告警出现')
+    expect(setup().cvFiles.map((f: { rel_path: string }) => f.rel_path)).toEqual(['scripts/triage.py'])
+    // 手动粘贴 SKILL.md 兜底后，脚本行 body 仍为空 → 必须拦截提交并显式提示
+    // （原缺陷：只校验 SKILL.md 非空即放行，空 body 脚本提交被服务端 400 / 静默丢弃）
+    setInputValue(q('[data-test="cv-skill-md"]') as HTMLTextAreaElement, '# ticket-triage\n\n手动补全的正文。')
+    await flush()
+    expect((q('[data-test="cv-submit"]') as HTMLButtonElement).disabled, '空 body 脚本行禁止提交').toBe(true)
+    expect(text('[data-test="cv-files-body-error"]')).toContain('scripts/triage.py')
+    expect(text('[data-test="cv-files-body-error"]')).toContain('补全')
+    // 经文件编辑器补全脚本 → 提交放行，创建 v2 且脚本真实落库（不静默丢弃）
+    await click('[data-test="cv-file-edit-0"]')
+    await waitFor(() => q('[data-test="file-editor-dialog"]') !== null, '文件编辑器打开')
+    setInputValue(q('[data-test="fe-body"]') as HTMLTextAreaElement, '#!/usr/bin/env python3\nprint("manual-triage")\n')
+    await click('[data-test="fe-submit"]')
+    await waitFor(() => (setup().cvFiles[0].body as string).includes('manual-triage'), '脚本正文补全')
+    expect(q('[data-test="cv-files-body-error"]'), '补全后提示消失').toBeNull()
+    expect((q('[data-test="cv-submit"]') as HTMLButtonElement).disabled).toBe(false)
+    await click('[data-test="cv-submit"]')
+    await waitForMessage('草稿 v2 已创建')
+    // 回读前移除剥离 override：验证脚本内容真实落库
+    server.resetHandlers()
+    const page = await skillsApi.listVersions('skill-triage', { include_body: true, page_size: 100 })
+    const v2 = page.items.find((v) => v.version === 2)
+    expect(v2, '应真实创建 v2').toBeTruthy()
+    expect((v2!.files ?? []).map((f) => f.rel_path).sort()).toEqual(['SKILL.md', 'scripts/triage.py'])
+    expect((v2!.files ?? []).find((f) => f.rel_path === 'scripts/triage.py')?.body).toContain('manual-triage')
+  })
 })
 
 // ============================================================================
@@ -505,6 +548,10 @@ describe('B. P3-1 挂载 PUT 响应回填 + 序列守卫', () => {
     expect(q('[data-test="mount-detail-skill-triage"]'), '旧快照被丢弃，triage 行仍在').toBeTruthy()
     expect(q('[data-test="mount-detail-skill-invoice"]'), 'invoice 行仍在').toBeTruthy()
     expect(qa('[data-test^="mount-detail-"]').length, '列表保持 2 行').toBe(2)
+    // [MINOR-1] 被丢弃的前台 GET 落地后加载态必须收敛：后台刷新接管 seq 时，原 finally 的
+    // `seq === mountsSeq` 条件使被丢弃请求永不清零 loading → 数据已回填仍被 PageState 永久遮罩。
+    expect(setup().mountsLoading, '前台 GET 被丢弃后加载态必须收敛（不得永久 loading）').toBe(false)
+    expect(setup().mountsError).toBeNull()
   })
 })
 
@@ -515,16 +562,38 @@ describe('B. P3-1 挂载 PUT 响应回填 + 序列守卫', () => {
 const PUBLISH_PATH = `${API}/profiles/:id/artifacts/:artifactId\\:publish`
 
 describe('C. P3-2 制品发布 publishingArtifactId 防重入', () => {
-  it('C1 取消确认：不发请求、发布状态不泄漏', async () => {
+  it('C1 取消确认：不发请求、发布状态不泄漏（按钮按文本定位，基线亦存在）', async () => {
     let publishN = 0
     server.use(http.post(PUBLISH_PATH, () => { publishN += 1 }))
     await mountProfileEditor()
-    await waitFor(() => q('[data-test="publish-current-artifact"]') !== null, '草稿 v2 的 toolbar 发布按钮可见')
-    await click('[data-test="publish-current-artifact"]')
+    // [MINOR-6] 用基线也存在的按钮文本定位（原 data-test 属性基线不存在 → 红信号是「元素缺失」而非行为）
+    await waitFor(() => qa('button').some((b) => b.textContent?.includes('发布此版本')), '草稿 v2 的 toolbar 发布按钮可见')
+    await clickButtonByText('发布此版本')
     await clickMessageBoxButton('取消')
     expect(publishN, '取消后不得发出发布请求').toBe(0)
-    expect(setup().publishingArtifactId, '取消后 publishingArtifactId 复位').toBeNull()
-    expect((q('[data-test="publish-current-artifact"]') as HTMLButtonElement).disabled).toBe(false)
+    expect(setup().publishingArtifactId, '取消后 publishingArtifactId 复位（基线无此守卫状态 → undefined）').toBeNull()
+    const btn = qa('button').find((b) => b.textContent?.includes('发布此版本')) as HTMLButtonElement
+    expect(btn.disabled, '取消后按钮恢复可用').toBe(false)
+  })
+
+  it('C3 [MINOR-5] 确认前双击：守卫先于确认置位，不得堆叠两个确认框', async () => {
+    let publishN = 0
+    server.use(http.post(PUBLISH_PATH, () => { publishN += 1 }))
+    await mountProfileEditor()
+    await waitFor(() => qa('button').some((b) => b.textContent?.includes('发布此版本')), 'toolbar 发布按钮可见')
+    const draft = (setup().allArtifacts as ProfileArtifact[]).find((a) => a.id === 'art-fin-soul-2')!
+    await clickButtonByText('发布此版本') // 第一击：确认框弹出（此时请求尚未发出）
+    await waitFor(() => document.body.querySelectorAll('.el-message-box').length === 1, '首个确认框弹出')
+    // 第二击（确认前竞态重入）：守卫必须已置位 → 忽略，不得新增确认框
+    // （原缺陷：守卫置位在 confirm 之后，确认悬停窗口内重入会堆叠第二个确认框 → 两次发布）
+    void setup().publishArtifact(draft)
+    await flush()
+    expect(document.body.querySelectorAll('.el-message-box').length, '确认前重入不得堆叠第二个确认框').toBe(1)
+    // 取消收尾（不消耗唯一草稿，C2 仍需发布它）：守卫复位、零请求
+    await clickMessageBoxButton('取消')
+    await flush()
+    expect(publishN, '取消后不得发出发布请求').toBe(0)
+    expect(setup().publishingArtifactId, '取消后守卫复位').toBeNull()
   })
 
   it('C2 在途连点两处入口 + 函数重入仅 1 个请求；响应即时回填（早于整表 GET）', async () => {
@@ -550,12 +619,16 @@ describe('C. P3-2 制品发布 publishingArtifactId 防重入', () => {
     expect(setup().publishingArtifactId).toBe('art-fin-soul-2')
     expect((q('[data-test="publish-current-artifact"]') as HTMLButtonElement).disabled, 'toolbar 入口在途禁用').toBe(true)
     expect((q('[data-test="publish-artifact-art-fin-soul-2"]') as HTMLButtonElement).disabled, '表格行入口在途禁用').toBe(true)
+    // 首个确认框关闭动画落地后再做重入断言（jsdom 下移除需若干 rAF，避免把残留框误判为新增）
+    await waitFor(() => document.body.querySelectorAll('.el-message-box').length === 0, '首个确认框已关闭')
     ;(q('[data-test="publish-artifact-art-fin-soul-2"]') as HTMLButtonElement).click()
     await flush()
     const draft = (setup().allArtifacts as ProfileArtifact[]).find((a) => a.id === 'art-fin-soul-2')!
     await setup().publishArtifact(draft) // 直接函数重入（防御第二层）
     await flush()
     expect(publishN, '连点 + 函数重入不得产生第二个请求').toBe(1)
+    // [MINOR-6] 显式断言：在途重入不得新增确认框（原仅靠 20s 超时隐式兜底，红信号弱）
+    expect(document.body.querySelectorAll('.el-message-box').length, '在途重入不得新增确认框').toBe(0)
     // 响应落地：toast + 草稿发布按钮立即消失（此时整表 GET 仍延迟在途 → 证明是响应回填）
     await waitForMessage('v2 已发布')
     expect(q('[data-test="publish-artifact-art-fin-soul-2"]'), '发布响应即时回填：草稿行按钮立即消失').toBeNull()
@@ -574,19 +647,23 @@ describe('C. P3-2 制品发布 publishingArtifactId 防重入', () => {
 // ============================================================================
 
 describe('D. P3-3 配置应用面板', () => {
-  it('D1 面板渲染：可应用版本下拉仅含 global/本 Runtime 作用域的 published 版本', async () => {
+  it('D1 面板渲染：可应用版本下拉含 global/所属分组/本 Runtime 作用域的 published 版本', async () => {
     await mountRuntimeDetail('rt-fin-01')
     await clickConfigTab()
     await waitFor(() => q('[data-test="apply-version-select"]') !== null, '配置应用面板版本下拉渲染')
     expect(document.body.textContent ?? '').toContain('配置应用')
     const options = selectOptionTexts('apply-version-select')
-    expect(options.length, 'global×2 + rt-fin01×1 = 3 个可应用版本').toBe(3)
+    // [MAJOR-1] 镜像后端 _template_applies：global×2 + 财务组 published×2 + rt-fin01×1 = 5
+    // （原期望 3 是把「漏 runtime_group」的收窄写成了期望值）
+    expect(options.length, 'global×2 + 财务组 published×2 + rt-fin01×1 = 5 个可应用版本').toBe(5)
     expect(options.join('|')).toContain('v1 · 初始公司默认配置')
     expect(options.join('|')).toContain('v2 · 超时 60s→180s（热加载）')
     expect(options.join('|')).toContain('v1 · rt-fin-01 低温度覆盖')
-    // draft/validated 与非本作用域（runtime_group/其他组）版本不得出现在下拉
-    expect(options.join('|')).not.toContain('财务组')
+    expect(options.join('|')).toContain('v1 · 财务组初始模板')
+    expect(options.join('|')).toContain('v2 · 超时 120s→90s（热加载）')
+    // 分组隔离：非成员组（客服组/研发组）与 draft/validated 版本不得出现在下拉
     expect(options.join('|')).not.toContain('客服组')
+    expect(options.join('|')).not.toContain('研发组')
     expect(options.join('|')).not.toContain('切换 Provider') // cv-fin-v3 validated
     expect(options.join('|')).not.toContain('输出上限') // cv-fin-v4 draft
     expect(setup().applyVersionId, '默认选中首个可应用版本').toBeTruthy()
@@ -653,6 +730,62 @@ describe('D. P3-3 配置应用面板', () => {
     expect(q('[data-test="apply-dry-run"]'), 'viewer 无 DryRun 入口').toBeNull()
     expect(q('[data-test="apply-confirm"]'), 'viewer 无 Apply 入口').toBeNull()
     expect(q('[data-test="apply-version-select"]'), 'viewer 无版本选择').toBeNull()
+  })
+
+  it('D6 [MAJOR-1] runtime_group 模板可应用：财务组 v1 经面板 DryRun+Apply 全链路（策略透传/切换清预览）', async () => {
+    const applyBodies: Array<Record<string, unknown>> = []
+    server.use(
+      http.post(`${API}/runtimes/:id/config\\:apply`, async ({ request }) => {
+        // clone 后读取：passthrough 的真实 handler 仍需读原始 body（直接读会 Body already read）
+        applyBodies.push(await request.clone().json() as Record<string, unknown>)
+        // 返回 undefined → 落回真实 handler（真实 apply 语义）
+      }),
+    )
+    await mountRuntimeDetail('rt-fin-01')
+    await clickConfigTab()
+    await waitFor(() => q('[data-test="apply-version-select"]') !== null, '版本下拉渲染')
+    // 组作用域版本必须可选（原缺陷：下拉只有 global/runtime，财务组版本根本不可见）
+    await selectOption('apply-version-select', '财务组初始模板')
+    expect(setup().applyVersionId).toBe('cv-fin-v1')
+    // [MINOR-3] 策略选择：切到 immediate 并断言随 DryRun 请求透传（原硬编码 rolling）
+    const immediate = qa('.el-radio-button').find((el) => el.textContent?.includes('立即'))
+    expect(immediate, '应有「立即（immediate）」策略选项').toBeTruthy()
+    ;(immediate as HTMLElement).click()
+    await flush()
+    expect(setup().applyStrategy).toBe('immediate')
+    await click('[data-test="apply-dry-run"]')
+    await waitFor(() => q('[data-test="apply-preview-result"]') !== null, 'DryRun 预览渲染')
+    expect(text('[data-test="apply-preview-result"]')).toContain('目标 v1')
+    expect(applyBodies[0]).toMatchObject({ config_version_id: 'cv-fin-v1', deployment_strategy: 'immediate', dry_run: true })
+    // [MINOR-4] 切换版本必须清空旧预览（不得残留上一版本的 DryRun 结论）
+    await selectOption('apply-version-select', '初始公司默认配置')
+    expect(q('[data-test="apply-preview-result"]'), '切换版本后旧预览必须清空').toBeNull()
+    await selectOption('apply-version-select', '财务组初始模板')
+    // Apply 全链路：202 受理 + desired 回填为组版本 + 操作参数带策略
+    await click('[data-test="apply-confirm"]')
+    await clickMessageBoxButton('应用')
+    await waitForMessage('配置应用已受理（操作')
+    await waitFor(() => setup().runtime?.desired_version_id === 'cv-fin-v1', 'desired 回填为财务组 v1')
+    const applyBody = applyBodies.find((b) => b.dry_run === false)!
+    expect(applyBody).toMatchObject({ config_version_id: 'cv-fin-v1', deployment_strategy: 'immediate' })
+    const op = operations.find(
+      (o) => o.operation_type === 'config_apply'
+        && (o.params as Record<string, unknown>)?.config_version_id === 'cv-fin-v1',
+    )
+    expect(op, '应创建组版本 config_apply 操作').toBeTruthy()
+    expect((op!.params as Record<string, unknown>).deployment_strategy).toBe('immediate')
+  })
+
+  it('D7 [MAJOR-1] 分组隔离：非成员组版本不得出现（rt-sup-01 仅 global+客服组）', async () => {
+    await mountRuntimeDetail('rt-sup-01')
+    await clickConfigTab()
+    await waitFor(() => q('[data-test="apply-version-select"]') !== null, '版本下拉渲染')
+    const options = selectOptionTexts('apply-version-select')
+    expect(options.length, 'global×2 + 客服组×1 = 3 个可应用版本').toBe(3)
+    expect(options.join('|')).toContain('v1 · 客服组初始模板')
+    expect(options.join('|')).not.toContain('财务组')
+    expect(options.join('|')).not.toContain('研发组')
+    expect(options.join('|')).not.toContain('rt-fin-01')
   })
 })
 

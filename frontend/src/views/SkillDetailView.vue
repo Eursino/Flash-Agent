@@ -100,7 +100,7 @@ const bodyCache = new Map<string, SkillVersionWithBody>()
  * 后端契约修复（SkillFileOut 增加 body）后本检测自动失效，预填恢复正常。
  */
 const BODY_MISSING_HINT =
-  '服务端未返回文件内容（include_body 未生效，需升级 Console 契约）。可手动粘贴内容后继续，或联系管理员修复后重试。'
+  '服务端未返回文件内容（include_body 未生效，需升级 Console 契约）。可手动粘贴 SKILL.md 后继续；附属脚本需逐行「编辑」补全或「移除」，空内容提交会被服务端拒绝。也可联系管理员修复后重试。'
 
 function bodiesMissing(v: SkillVersionWithBody): boolean {
   const files = v.files ?? []
@@ -186,7 +186,12 @@ const cvFileError = computed(() => {
   return ''
 })
 
-const cvValid = computed(() => cvForm.skill_md.trim().length > 0 && !cvFileError.value)
+/** [MINOR-2] 空 body 附属文件清单（服务端未返回 / 未手动补全）：空内容提交必被服务端 400 拒绝，
+ * 提交前拦截并显式提示补全或移除 —— 避免剥离态下只粘贴 SKILL.md 就放行、脚本被静默丢弃。 */
+const cvEmptyBodyFiles = computed(() => cvFiles.value.filter((f) => !f.body.trim()).map((f) => f.rel_path))
+const cvValid = computed(
+  () => cvForm.skill_md.trim().length > 0 && !cvFileError.value && cvEmptyBodyFiles.value.length === 0,
+)
 
 function resetCvForm(): void {
   cvForm.based_on_version = null
@@ -1013,7 +1018,7 @@ void loadAll()
               </el-table-column>
               <el-table-column label="大小" width="90">
                 <template #default="{ row }">
-                  {{ cvPrefillError && !row.body ? '未返回' : formatBytes(row.body.length) }}
+                  {{ !row.body ? (cvPrefillError ? '未返回' : '待补') : formatBytes(row.body.length) }}
                 </template>
               </el-table-column>
               <el-table-column label="操作" width="130">
@@ -1029,6 +1034,10 @@ void loadAll()
             </el-table>
             <el-button size="small" data-test="cv-add-file" @click="openFileEditor(-1)">添加脚本文件</el-button>
             <div v-if="cvFileError" class="field-error">{{ cvFileError }}</div>
+            <!-- [MINOR-2] 空 body 附属文件显式拦截提示（补全或移除后方可提交） -->
+            <div v-if="cvEmptyBodyFiles.length" class="field-error" data-test="cv-files-body-error">
+              附属文件内容为空：{{ cvEmptyBodyFiles.join('、') }} —— 请「编辑」补全内容或「移除」该行后再提交（服务端拒绝空内容文件，不会静默丢弃）
+            </div>
           </div>
         </el-form-item>
       </el-form>
