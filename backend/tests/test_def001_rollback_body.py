@@ -84,14 +84,14 @@ def test_rollback_serves_target_body_not_latest_published(app) -> None:
     body_v1 = _body(max_model_calls=2)
     template_id, v1 = publish_version(app, runtime_id, body_v1, "rollback-tpl")
 
-    good_v2_body = _body(max_model_calls=3)
+    good_v2_body = _body(max_model_calls=1)
     v2 = publish_next(app, template_id, good_v2_body, "v2")
     with app.state.session_factory() as db:
         config_service.mark_applied(db, runtime_id, v2)
         db.commit()
 
     # 坏 v4：provider 指向不可达地址 + 不存在的模型（tester 场景）
-    bad_body = _body(max_model_calls=9)
+    bad_body = _body(max_model_calls=2)
     bad_body["provider"] = {**bad_body["provider"], "base_url": "http://127.0.0.1:9/v1",
                             "model": "no-such-model"}
     v4 = publish_next(app, template_id, bad_body, "v4-bad")
@@ -160,7 +160,7 @@ def test_effective_uses_applied_pointer_for_applied_view(app) -> None:
     with app.state.session_factory() as db:
         config_service.mark_applied(db, runtime_id, v1)
         db.commit()
-    v2_body = _body(max_model_calls=7)
+    v2_body = _body(max_model_calls=1)
     v2 = publish_next(app, template_id, v2_body, "v2")
 
     with app.state.session_factory() as db:
@@ -169,6 +169,6 @@ def test_effective_uses_applied_pointer_for_applied_view(app) -> None:
         # 发布 v2 会把 desired 指针推到 v2；applied 仍是 v1 —— 两个来源必须各自正确，
         # 不能都退化成「最新已发布」（那是 DEF-002 的成因）。
         assert desired_layers[-1].version_id == v2
-        assert desired_layers[-1].body["runner"]["max_model_calls"] == 7
+        assert desired_layers[-1].body["runner"]["max_model_calls"] == 1
         assert applied_layers[-1].version_id == v1
         assert applied_layers[-1].body["runner"]["max_model_calls"] == 2

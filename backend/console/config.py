@@ -64,6 +64,16 @@ class Settings(BaseSettings):
     provider_api_key: str = ""
     # CR-003：模型发现代理的默认上游超时（毫秒，可被请求级 timeout_ms 覆盖）
     provider_discovery_timeout_ms: int = 5000
+    # 注册向导的**部署命令**（R6-P3-2）：命令由 Console 构造（shared/protocols/enrollment.py），
+    # 前端只负责展示与复制，不再自己拼（否则前后端命令口径必然漂移）。
+    # ``deployment_console_url`` 是**目标主机**要连的 Console 地址：容器化部署默认走 compose
+    # 内网名；跨主机部署必须改成目标主机可达的 URL（如 http://192.168.112.55:18000）。
+    deployment_console_url: str = "http://console:8000"
+    deployment_runtime_image: str = "flash-agent-runtime:latest"
+    deployment_node_image: str = "flash-agent-node:latest"
+    deployment_network: str = "flash-agent_default"
+    #: Node 侧 FA_NODE_RUNTIME_CONTAINER 的默认值（必须等于 Runtime 容器 --name）。
+    deployment_runtime_container: str = "flash-agent-runtime"
     # engine 维度（flash / native），**不是**执行 mode（``runner.mode`` ∈
     # direct/fast_tool/complex，见 shared/protocols/config_schema.py 与 RT-001 启动校验）。
     # 旧名 ``runner_mode`` 把「引擎」误读成「执行模式」，且当前无任何代码消费者。

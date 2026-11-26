@@ -196,14 +196,15 @@ async def test_hello_heartbeat_replay_and_isolation(app) -> None:
 async def test_config_two_phase_apply_via_dispatcher(app) -> None:
     runtime_id, _ = await make_runtime(app)
     body = default_runtime_config()
-    body["runner"]["max_model_calls"] = 3
+    # R6-P3-3 起发布校验拒绝越过运行期硬上限；fast_tool 用 1（合法且与默认 2 不同）
+    body["runner"]["max_model_calls"] = 1
     with app.state.session_factory() as db:
         template = config_service.create_template(
             db, name="rt-config", scope_type="runtime", scope_id=runtime_id,
             body=body, created_by=None,
         )
         version = config_service.create_version(
-            db, template_id=template.id, body=body, change_summary="max_model_calls 3",
+            db, template_id=template.id, body=body, change_summary="max_model_calls 1",
             created_by=None,
         )
         config_service.validate_version(db, version.id)
@@ -227,7 +228,7 @@ async def test_config_two_phase_apply_via_dispatcher(app) -> None:
         and (e.payload.get("result") or {}).get("body") is not None
     )
     fetched = fetch_ack.payload["result"]
-    assert fetched["body"]["runner"]["max_model_calls"] == 3
+    assert fetched["body"]["runner"]["max_model_calls"] == 1
     effective_sha = body_sha256(fetched["body"])
     assert fetched["sha256"] == effective_sha
 

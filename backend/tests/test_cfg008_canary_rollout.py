@@ -184,7 +184,7 @@ def build_fleet(app, count: int) -> list[str]:
 
 
 def prepare_fleet(client, headers, app, *, count: int, name: str,
-                  old_calls: int = 2, new_calls: int = 9):
+                  old_calls: int = 1, new_calls: int = 2):
     """真实上线前状态：先发布 v1 并让全机队应用，再发布 v2（灰度目标版本）。
 
     返回 ``(ids, group_id, v1, v2)``。**不使用**任何测试专用的 desired 复位：
@@ -271,7 +271,7 @@ def test_publish_new_version_during_canary_is_rejected(client, admin_headers):
     ids = build_fleet(app, 4)
     group_id = make_group(client, admin_headers, "cfg008-n1-group", ids)
     template_id, body = make_template(client, admin_headers, "cfg008-n1-tpl",
-                                      max_model_calls=2)
+                                      max_model_calls=1)
     v1, _ = publish(client, admin_headers, template_id, body, summary="n1-v1")
     for runtime_id in ids:
         report_applied(app, runtime_id, v1)
@@ -279,9 +279,9 @@ def test_publish_new_version_during_canary_is_rejected(client, admin_headers):
     def body_with(calls: int) -> dict:
         return {**body, "runner": {**body["runner"], "max_model_calls": calls}}
 
-    v2, _ = publish(client, admin_headers, template_id, body_with(9), summary="n1-v2")
+    v2, _ = publish(client, admin_headers, template_id, body_with(2), summary="n1-v2")
     # 另一个**已发布**版本：用于验证「desired 被改指向别的版本也绕不过门控」的兜底。
-    other, _ = publish(client, admin_headers, template_id, body_with(5), summary="n1-other")
+    other, _ = publish(client, admin_headers, template_id, body_with(1), summary="n1-other")
 
     canary = create_canary(client, admin_headers, group_id, v2, ids[0],
                            key="n1-create").json()["data"]
@@ -292,7 +292,7 @@ def test_publish_new_version_during_canary_is_rejected(client, admin_headers):
 
     # 1) 灰度活跃期发布**新版本** → 409，且无任何写副作用
     created = client.post("/api/v1/config-versions", json={
-        "template_id": template_id, "body": body_with(7), "change_summary": "n1-v4",
+        "template_id": template_id, "body": body_with(2), "change_summary": "n1-v4",
     }, headers=admin_headers)
     assert created.status_code == 201, created.text
     v4 = created.json()["data"]["id"]
@@ -595,7 +595,7 @@ def test_canary_create_idempotency_and_active_uniqueness(client, admin_headers):
     # 拦下（MAJOR-N1，见 test_publish_new_version_during_canary_is_rejected），
     # 本用例只验证「同 key 换版本 → IDEMPOTENCY_KEY_CONFLICT」。
     template_id, body = make_template(client, admin_headers, "cfg008-idem-other",
-                                      max_model_calls=7)
+                                      max_model_calls=1)
     v3, _ = publish(client, admin_headers, template_id, body, summary="idem-v3")
 
     first = create_canary(client, admin_headers, group_id, v2, ids[0], key="idem-1")

@@ -283,7 +283,7 @@ def test_n11_heartbeat_component_error_blocks_last_good_promotion(app) -> None:
         db.commit()
     assert runtime_state(app, runtime_id) == (v1, v1, "online")
 
-    v2 = publish_version(app, group_id, 6)
+    v2 = publish_version(app, group_id, 1)
     heartbeat = {
         "status": "online",
         "applied_version_id": v2,

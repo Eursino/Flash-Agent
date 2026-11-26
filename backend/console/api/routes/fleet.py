@@ -45,6 +45,7 @@ from console.db.models import (
 from console.security.rbac import resolve_node_scope_chain, resolve_runtime_scope_chain
 from console.services import runtime_service
 from console.services.audit_service import NO_PRIOR_VALUE, record_audit
+from shared.protocols import enrollment as enrollment_protocol
 from shared.protocols.roles import SCOPE_RUNTIME, Permission
 
 router = APIRouter(tags=["fleet"])
@@ -1038,6 +1039,7 @@ def issue_node_enrollment(
     ttl_seconds: int = Query(3600, ge=60, le=86400),
 ):
     principal.require_global(Permission.NODES_WRITE)
+    settings = request.app.state.settings
     node = db.get(Node, node_id)
     if node is None:
         raise ApiError(404, "NODE_NOT_FOUND", "Node 不存在")
@@ -1071,6 +1073,18 @@ def issue_node_enrollment(
             "expires_at": issued.expires_at,
             "device_type": "node",
             "target_id": node_id,
+            # R6-P3-2：可直接复制执行的部署命令（服务端构造，见 shared/protocols/enrollment.py）。
+            # 令牌随命令内联，只在本响应出现一次；审计/日志只记 token_id（下方 detail 不变）。
+            "deployment": enrollment_protocol.node_deployment_command(
+                node_id=node_id,
+                node_name=node.name,
+                enrollment_token=issued.raw_token,
+                console_url=settings.deployment_console_url,
+                image=settings.deployment_node_image,
+                network=settings.deployment_network,
+                runtime_container=settings.deployment_runtime_container,
+                expires_at=issued.expires_at,
+            ).as_dict(),
         },
     )
 
@@ -1089,6 +1103,7 @@ def issue_enrollment(
     ttl_seconds: int = Query(3600, ge=60, le=86400),
 ):
     principal.require(Permission.RUNTIMES_WRITE)
+    settings = request.app.state.settings
     runtime = db.get(Runtime, runtime_id)
     if runtime is None:
         raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
@@ -1125,5 +1140,19 @@ def issue_enrollment(
             "expires_at": issued.expires_at,
             "device_type": "runtime",
             "target_id": runtime_id,
+            # R6-P3-2：可直接复制执行的部署命令（服务端构造，见 shared/protocols/enrollment.py）。
+            # 令牌随命令内联，只在本响应出现一次；审计/日志只记 token_id（下方 detail 不变）。
+            "deployment": enrollment_protocol.runtime_deployment_command(
+                runtime_id=runtime_id,
+                runtime_name=runtime.name,
+                enrollment_token=issued.raw_token,
+                console_url=settings.deployment_console_url,
+                image=settings.deployment_runtime_image,
+                network=settings.deployment_network,
+                node_id=runtime.node_id,
+                provider_base_url=settings.provider_base_url,
+                provider_model=settings.provider_model,
+                expires_at=issued.expires_at,
+            ).as_dict(),
         },
     )

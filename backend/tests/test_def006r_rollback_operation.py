@@ -133,7 +133,7 @@ def test_rollback_operation_reaches_terminal_state_and_clears_in_flight(
     runtime_id = _make_runtime(app)
     template_id, v1 = _publish(app, runtime_id, _body(max_model_calls=2), "def006r-tpl")
     _mark_applied(app, runtime_id, v1)
-    _, v2 = _publish(app, runtime_id, _body(max_model_calls=5), "v2", template_id=template_id)
+    _, v2 = _publish(app, runtime_id, _body(max_model_calls=1), "v2", template_id=template_id)
     _mark_applied(app, runtime_id, v2)
 
     response = _rollback(client, admin_headers, runtime_id, target=v1)
@@ -161,7 +161,7 @@ def test_rollback_to_last_good_persists_resolved_target(
     runtime_id = _make_runtime(app, name="rt-def006r-lastgood")
     template_id, v1 = _publish(app, runtime_id, _body(max_model_calls=2), "def006r-lg-tpl")
     _mark_applied(app, runtime_id, v1)
-    _, v2 = _publish(app, runtime_id, _body(max_model_calls=6), "bad", template_id=template_id)
+    _, v2 = _publish(app, runtime_id, _body(max_model_calls=1), "bad", template_id=template_id)
     _mark_applied(app, runtime_id, v2)
     with app.state.session_factory() as db:
         assert db.get(Runtime, runtime_id).last_good_version_id == v1

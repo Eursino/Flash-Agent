@@ -39,7 +39,7 @@ from shared.protocols.config_schema import (
     default_runtime_config,
 )
 from shared.protocols.roles import SCOPE_RUNTIME, SCOPE_RUNTIME_GROUP, VALID_SCOPE_TYPES
-from shared.protocols.runner_policy import POLICY_TEMPLATE_NAME
+from shared.protocols.runner_policy import POLICY_TEMPLATE_NAME, mode_ceiling
 
 logger = logging.getLogger("flashagent.console.config")
 
@@ -99,6 +99,53 @@ class ValidationOutcome:
 CONFIG_SCHEMA_INVALID = "CONFIG_SCHEMA_INVALID"
 #: ``secret_ref_errors`` 的错误码（SecretRef 无法解析，见 MAJOR-M2）。
 SECRET_REF_UNRESOLVED = "SECRET_REF_UNRESOLVED"
+#: 版本 body 声明的执行模式预算超过运行期硬上限（R6-P3-3；与 UI-12 策略接口同码）。
+MODE_CEILING_EXCEEDED = "MODE_CEILING_EXCEEDED"
+
+
+def mode_ceiling_issues(body: dict[str, Any]) -> list["ValidationIssue"]:
+    """版本 body **自身声明**的执行模式预算是否越过运行期硬上限（R6-P3-3）。
+
+    ``runtime/modes.py`` 的 ``ModePolicy.clamp()`` 会把预算夹到 ``HARD_LIMITS``
+    （fast_tool 最多 ``max_model_calls=2`` / ``max_tool_rounds=1``，direct 恰好一次）。
+    发布侧若放行更大的值，UI 上显示的策略与实际执行值不一致（「假装生效」）——R6 现场
+    发布的 ``fast_tool 4/3`` 就是这样：运行期偷偷夹成 2/1。
+
+    因此发布校验与运行期**同源**（``shared.protocols.runner_policy.MODE_LIMITS``）：
+    越界即拒绝（与 UI-12 的 ``PUT /runner-policy`` 同一错误码），而不是静默夹取
+    ——夹取会让「发布出去的版本 body」与「用户提交的内容」不一致，但又不报错。
+
+    口径：只看**本版本 body 里同时给出的 ``runner.mode`` 与预算字段**。模式来自继承层
+    时无法在单层判断（该层可能只写 ``max_model_calls``），此时仍由运行期 ``clamp()``
+    兜底；UI 发布整份 body，恒会命中本校验。
+    """
+    runner = body.get("runner")
+    if not isinstance(runner, dict):
+        return []
+    mode = runner.get("mode")
+    ceiling = mode_ceiling(mode) if isinstance(mode, str) else {}
+    if not ceiling:  # 模式缺失/非法：交给 Schema 校验（错误码 CONFIG_SCHEMA_INVALID）
+        return []
+    issues: list[ValidationIssue] = []
+    for field_name in ("max_model_calls", "max_tool_rounds"):
+        value = runner.get(field_name)
+        if isinstance(value, bool) or not isinstance(value, int):
+            continue  # 类型错误同样归 Schema
+        limit = ceiling.get(field_name)
+        if limit is None or value <= limit:
+            continue
+        issues.append(
+            ValidationIssue(
+                code=MODE_CEILING_EXCEEDED,
+                message=(
+                    f"runner.{field_name}: {mode} 模式的运行期硬上限是 {limit}，当前 {value}；"
+                    "超出部分运行期会被夹到上限，下发会与实际执行不一致"
+                    f"（请改为不超过 {limit} 后重新校验/发布）"
+                ),
+                details={"mode": mode, "field": field_name, "value": value, "limit": limit},
+            )
+        )
+    return issues
 
 
 @dataclass(slots=True)
@@ -492,6 +539,11 @@ def validate_version(db: Session, version_id: str) -> ValidationOutcome:
     outcome = validate_config_body(body)
     errors = list(outcome.errors)
     issues = list(outcome.issues)
+    # R6-P3-3：发布校验对齐运行期硬上限（fast_tool 2/1、direct 1/0 …）。越界即拒绝，
+    # 否则 UI 显示 4/3、运行期夹到 2/1，下载的配置与真正执行的不一致（「假装生效」）。
+    for issue in mode_ceiling_issues(body):
+        errors.append(issue.message)
+        issues.append(issue)
     # 人类指令 t_e8b3677c：``body.profile`` 是引用（profile_id/slug），发布期内联成已发布
     # 制品内容。校验阶段先做一次**同源**的解析 + 拼装预检，把「profile 不存在 / 没有已发布
     # 制品 / 拼装超 65536」这类问题在发布前暴露成可读的校验错误（而不是发布时才 400）。
@@ -618,6 +670,22 @@ def publish_version(
         raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
     if version.status != "validated":
         raise ApiError(409, "VERSION_NOT_VALIDATED", "只有已验证版本可以发布")
+    # R6-P3-3（第二道门）：早期已 validated 的存量版本可能带着越界预算通过旧校验，
+    # 发布前再判一次，且**在任何写操作之前**拒绝（与灰度/privileged ack 门禁同一口径）。
+    ceiling_issues = mode_ceiling_issues(json.loads(version.body_json))
+    if ceiling_issues:
+        raise ApiError(
+            409,
+            MODE_CEILING_EXCEEDED,
+            ceiling_issues[0].message,
+            details={
+                "version_id": version.id,
+                "issues": [
+                    {"code": issue.code, "message": issue.message, "details": issue.details}
+                    for issue in ceiling_issues
+                ],
+            },
+        )
     # MAJOR-N1：先算「本次发布会影响谁」（模板范围 + 三级继承优先级），再判灰度冲突。
     targets = _publish_targets(db, version)
     if enforce_canary_guard:
@@ -1376,23 +1444,47 @@ def _highest_layer_profile(layers: list[config_merge.ConfigLayer]) -> dict[str, 
     return profile
 
 
-def effective_config_detail(db: Session, runtime_id: str) -> dict[str, Any]:
-    layers = runtime_layers(db, runtime_id)
-    body = config_merge.resolve_effective_config(layers)
-    # 人类指令 t_e8b3677c：profile 整段生效（不做深合并），没有则显式剔除。
+def apply_runtime_sections(
+    db: Session,
+    runtime_id: str,
+    layers: list[config_merge.ConfigLayer],
+    body: dict[str, Any],
+) -> dict[str, Any]:
+    """把**不是模板字段**的两段组织级内容并进一份「配置层解析结果」（R6-P1-1/P2-2）。
+
+    「某个 Runtime 的生效配置」有两个来源：三级继承（模板 body）与按 Runtime 归属
+    注入的组织级段。任何「设备上报的哈希 / desired_manifest.sha256 / 灰度期望值」
+    都必须是**两者合并后**的哈希，否则同一份配置会出现两套 sha256（R6 现场：
+    设备报 ``33c825d6…``（manifest 口径），灰度期望 ``e5d3cf67…``（纯配置层）→ 已挂
+    通道的 Runtime 灰度必然 ``sha_mismatch`` → ``PILOT_UNHEALTHY``）。
+
+    - ``profile``：人类指令 t_e8b3677c —— **整段生效**（不做深合并），没有则显式剔除；
+    - ``channels``：DEF-008 / MAJOR-02 —— Channel 是「资源表里的运行态配置」，按
+      Runtime 归属下发（只下发命中项），有登记就先覆盖，没有登记则显式剔除（避免模板里
+      残留的旧通道继续下发）。
+
+    本函数是「生效配置」的唯一拼装点：``effective_config_detail``（当前期望）与
+    ``effective_config_for_version``（目标版本）都必须走这里，两侧口径才不会分叉。
+    """
     profile = _highest_layer_profile(layers)
     if profile is not None:
         body["profile"] = profile
     else:
         body.pop("profile", None)
-    # DEF-008 / MAJOR-02：Channel 是「资源表里的运行态配置」，不是模板字段；按 Runtime
-    # 归属下发（只下发命中项），有登记就先覆盖，没有登记则显式剔除（避免模板里残留的
-    # 旧通道继续下发）。
     channels = channels_section(db, runtime_id)
     if channels:
         body["channels"] = channels
     else:
         body.pop("channels", None)
+    return body
+
+
+def effective_config_detail(db: Session, runtime_id: str) -> dict[str, Any]:
+    layers = runtime_layers(db, runtime_id)
+    body = config_merge.resolve_effective_config(layers)
+    # 人类指令 t_e8b3677c（profile 整段生效）+ DEF-008 / MAJOR-02（按归属注入 channels）：
+    # 与 ``effective_config_for_version`` 共用同一个拼装点（R6-P1-1）。
+    apply_runtime_sections(db, runtime_id, layers, body)
     runtime = db.get(Runtime, runtime_id)
     desired_sha = body_sha256(body)
     # 实际 applied 内容（Runtime 回报的 applied_config_json 优先，其次 applied 版本 body），
@@ -1628,10 +1720,15 @@ def mark_applied(
 def config_for_version(
     db: Session, runtime_id: str, version_id: str, *, ensure_defaults: bool = True
 ) -> dict[str, Any] | None:
-    """某个版本的「若应用它」有效配置（其余层按当前 desired 解析）。
+    """某个版本的「若应用它」**配置层**解析结果（其余层按当前 desired 解析）。
+
+    ⚠️ 只含三级继承（模板 body），**不含** ``profile`` / ``channels`` 这类按 Runtime
+    注入的组织级段。需要「与设备上报口径一致」的完整生效配置时用
+    :func:`effective_config_for_version`（R6-P1-1：拿这份裸 body 取 sha256 会把
+    已挂通道的 Runtime 误判成 ``sha_mismatch``）。
 
     用于 last_good 提升前的主动健康探测（DEF-003）：探的必须是**目标版本**真实的
-    Provider 配置，而不是「最新已发布」。
+    Provider 配置，而不是「最新已发布」；探测只看 ``provider`` 段，不需要组织级段。
     """
     version = db.get(ConfigVersion, version_id)
     if version is None:
@@ -1680,6 +1777,55 @@ def config_for_version(
             )
         )
     return config_merge.resolve_effective_config(target_layers)
+
+
+def effective_config_for_version(
+    db: Session, runtime_id: str, version_id: str, *, ensure_defaults: bool = True
+) -> dict[str, Any] | None:
+    """某个版本的「若应用它」**完整生效配置**（R6-P1-1 / R6-P2-2 的统一口径）。
+
+    与 :func:`config_for_version` 的唯一区别：最后走 :func:`apply_runtime_sections`
+    并入 ``profile`` / ``channels``。因此它的 ``body_sha256`` 与
+
+    - 设备回报的 ``runtime.effective_config_sha256``、
+    - ``desired_manifest().sha256``、
+    - ``config:reconcile`` / ``drift_service`` 的判据
+
+    完全同源。灰度健康观察、灰度失败差异、DryRun 变更分类都必须用这一份，否则
+    「同一份配置两套 sha256」会让已挂通道的机器灰度必然停车、DryRun 恒报 channels
+    伪差异（R6-P1-1/P2-2）。
+    """
+    body = config_for_version(db, runtime_id, version_id, ensure_defaults=ensure_defaults)
+    if body is None:
+        return None
+    layers = runtime_layers(db, runtime_id, ensure_defaults=ensure_defaults)
+    return apply_runtime_sections(db, runtime_id, layers, body)
+
+
+def applied_effective_body(db: Session, runtime_id: str) -> dict[str, Any] | None:
+    """「已应用配置」的**生效口径** body（变更分类的基线，R6-P2-2）。
+
+    - 设备回报了 ``applied_config_json``：直接用它 —— 那是设备**真正生效**的内容
+      （含下发时的 ``profile`` / ``channels``），真实差异（例如应用后新挂的通道）仍然
+      会被比出来；
+    - 没有回报：用「已应用版本 + 当前组织级段」重建（:func:`effective_config_for_version`），
+      绝不拿裸版本 body 去和完整生效配置比较 —— 那会凭空产生 ``channels`` 差异，
+      让「再应用已应用版本」在带通道机器上恒报「需要重启组件」。
+    """
+    runtime = db.get(Runtime, runtime_id)
+    if runtime is None:
+        return None
+    if runtime.applied_config_json:
+        try:
+            value = json.loads(runtime.applied_config_json)
+        except ValueError:
+            value = None
+        if isinstance(value, dict):
+            return value
+    version_id = runtime.applied_version_id or runtime.last_good_version_id
+    if not version_id:
+        return None
+    return effective_config_for_version(db, runtime_id, version_id)
 
 
 def prepare_last_good_probe(
@@ -1970,52 +2116,28 @@ def version_applies_to_runtime(db: Session, runtime_id: str, version_id: str) ->
 
 
 def classify_preview(db: Session, runtime_id: str, version_id: str) -> dict[str, Any]:
-    """dry-run：只计算变更分类与目标有效配置，不写任何状态。"""
+    """dry-run：只计算变更分类与目标有效配置，不写任何状态。
+
+    R6-P2-2：两侧必须是**同一口径的生效配置** ——
+
+    - ``current`` / ``target``：``effective_config`` / ``effective_config_for_version``
+      （均含 ``profile`` 与按归属注入的 ``channels``），因此 ``current_sha256`` /
+      ``target_sha256`` 与 ``desired_manifest.sha256``、设备回报值同源；
+    - ``previous``（分类基线）：``applied_effective_body`` —— 设备回报优先，没有回报
+      就用「已应用版本 + 当前组织级段」重建。
+
+    旧实现拿 ``applied_body``（没有回报时是**裸版本 body**）去比纯配置层解析结果，
+    于是带通道的机器「再应用已应用版本」恒报 ``component_restart`` +
+    ``changed_paths=["channels"]`` 伪差异（R6 现场 rt-1 / r6-rt-a）。
+    """
     version = db.get(ConfigVersion, version_id)
     if version is None:
         raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
-    template = db.get(ConfigTemplate, version.template_id)
     current = effective_config(db, runtime_id)
-    previous = applied_body(db, runtime_id)
-    layers = runtime_layers(db, runtime_id)
-    target_layers: list[config_merge.ConfigLayer] = []
-    replaced = False
-    for layer in layers:
-        layer_version = db.get(ConfigVersion, layer.version_id) if layer.version_id else None
-        if layer_version is not None and layer_version.template_id == version.template_id:
-            target_layers.append(
-                config_merge.ConfigLayer(
-                    scope_type=layer.scope_type,
-                    scope_id=layer.scope_id,
-                    body=(
-                        _layer_body(template, version)
-                        if template is not None else json.loads(version.body_json)
-                    ),
-                    version_id=version.id,
-                    version_no=version.version_no,
-                    name=layer.name,
-                    precedence=(
-                        template_layer_precedence(template)
-                        if template is not None else layer.precedence
-                    ),
-                )
-            )
-            replaced = True
-        else:
-            target_layers.append(layer)
-    if not replaced and template is not None:
-        target_layers.append(
-            config_merge.ConfigLayer(
-                scope_type=template.scope_type,
-                scope_id=template.scope_id,
-                body=_layer_body(template, version),
-                version_id=version.id,
-                version_no=version.version_no,
-                name=template.name,
-                precedence=template_layer_precedence(template),
-            )
-        )
-    target = config_merge.resolve_effective_config(target_layers)
+    previous = applied_effective_body(db, runtime_id)
+    target = effective_config_for_version(db, runtime_id, version_id)
+    if target is None:  # 模板缺失且没有任何层承接该版本 → 无法计算「若应用它」
+        raise ApiError(409, "VERSION_NOT_APPLICABLE", "该版本不属于此 Runtime 的配置范围")
     classification = config_merge.classify_config_change(previous, target)
     return {
         **classification.as_dict(),

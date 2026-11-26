@@ -393,7 +393,7 @@ async def test_component_degraded_is_not_masked_by_mark_applied(app, monkeypatch
 
     # 2) 发布新配置并成功应用：状态不得被抹成 online（假 online 窗口）
     body_next = copy.deepcopy(body)
-    body_next["runner"]["max_model_calls"] = 4
+    body_next["runner"]["max_model_calls"] = 1
     next_id = publish(app, template_id, body_next, "component next")
     await _tick(app, connection, ws, ack_sequences=sequences, runtime_id=runtime_id, expect_push=True)
     await _apply_version(app, connection, ws, runtime_id, next_id, seq_base=10)

@@ -210,7 +210,7 @@ async def test_offline_runtime_still_gets_no_config_push(app) -> None:
 
     # 不建立控制连接 = 设备离线；desired 指向新版本但设备收不到
     body_next = copy.deepcopy(body)
-    body_next["runner"]["max_model_calls"] = 4
+    body_next["runner"]["max_model_calls"] = 1
     next_id = publish(app, template_id, body_next, "aud005 offline next")
     with app.state.session_factory() as db:
         runtime = db.get(Runtime, runtime_id)

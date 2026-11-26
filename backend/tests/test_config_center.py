@@ -151,7 +151,7 @@ def test_mark_failed_and_rollback_to_last_good(app) -> None:
         config_service.mark_applied(db, runtime_id, v1)
         db.commit()
     v2_body = default_runtime_config()
-    v2_body["runner"]["max_model_calls"] = 5
+    v2_body["runner"]["max_model_calls"] = 1
     with app.state.session_factory() as db:
         # 同一模板创建第二个版本
         template_id = db.get(ConfigVersion, v1).template_id
@@ -208,7 +208,7 @@ def test_desired_manifest_change_classification(app) -> None:
         config_service.mark_applied(db, runtime_id, v1)
         db.commit()
     changed = default_runtime_config()
-    changed["runner"]["max_model_calls"] = 4
+    changed["runner"]["max_model_calls"] = 1
     with app.state.session_factory() as db:
         template_id = db.get(ConfigVersion, v1).template_id
         v2 = config_service.create_version(

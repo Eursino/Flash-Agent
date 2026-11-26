@@ -193,12 +193,27 @@ class RuntimeCreate(BaseModel):
     node_id: str | None = Field(default=None, max_length=64)
 
 
+class DeploymentCommandOut(BaseModel):
+    """一次签发的部署命令（``shared/protocols/enrollment.py::DeploymentCommand``）。"""
+
+    device_type: str
+    shell: str
+    command: str
+    image: str
+    console_url: str
+    token_env: str
+    expires_at: str = ""
+    notes: list[str] = Field(default_factory=list)
+
+
 class EnrollmentOut(BaseModel):
     token_id: str
     enrollment_token: str
     expires_at: str
     device_type: str
     target_id: str
+    #: 在目标主机直接执行的部署命令（R6-P3-2）；旧消费方不读该字段也不受影响。
+    deployment: DeploymentCommandOut | None = None
 
 
 class EnrollmentRequest(BaseModel):

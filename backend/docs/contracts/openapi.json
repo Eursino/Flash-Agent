@@ -3325,6 +3325,57 @@
         "title": "DataEnvelope[dict]",
         "type": "object"
       },
+      "DeploymentCommandOut": {
+        "description": "一次签发的部署命令（``shared/protocols/enrollment.py::DeploymentCommand``）。",
+        "properties": {
+          "command": {
+            "title": "Command",
+            "type": "string"
+          },
+          "console_url": {
+            "title": "Console Url",
+            "type": "string"
+          },
+          "device_type": {
+            "title": "Device Type",
+            "type": "string"
+          },
+          "expires_at": {
+            "default": "",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "image": {
+            "title": "Image",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "shell": {
+            "title": "Shell",
+            "type": "string"
+          },
+          "token_env": {
+            "title": "Token Env",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_type",
+          "shell",
+          "command",
+          "image",
+          "console_url",
+          "token_env"
+        ],
+        "title": "DeploymentCommandOut",
+        "type": "object"
+      },
       "DeviceCredentialOut": {
         "properties": {
           "credential_id": {
@@ -3538,6 +3589,16 @@
       },
       "EnrollmentOut": {
         "properties": {
+          "deployment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeploymentCommandOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "device_type": {
             "title": "Device Type",
             "type": "string"

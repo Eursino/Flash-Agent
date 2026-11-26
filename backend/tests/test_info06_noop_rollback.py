@@ -60,7 +60,7 @@ def test_noop_rollback_reaches_terminal_state_immediately(
 ) -> None:
     """回滚到当前已应用版本 → 202 且操作立即 succeeded（不等 120s 补偿扫描）。"""
     runtime_id = _make_runtime(app)
-    version_id = _publish(app, runtime_id, max_model_calls=3)
+    version_id = _publish(app, runtime_id, max_model_calls=1)
     with app.state.session_factory() as db:
         config_service.set_desired(db, runtime_id, version_id)
         config_service.mark_applied(db, runtime_id, version_id)
@@ -93,7 +93,7 @@ def test_real_rollback_still_waits_for_device_report(
     with app.state.session_factory() as db:
         template_id = db.get(config_service.ConfigVersion, v1).template_id
         body = default_runtime_config()
-        body["runner"]["max_model_calls"] = 9
+        body["runner"]["max_model_calls"] = 1
         v2 = config_service.create_version(
             db, template_id=template_id, body=body, change_summary="v2", created_by=None,
         )

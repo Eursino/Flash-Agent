@@ -200,7 +200,7 @@ def test_m06_last_good_stays_on_previous_good_version(app) -> None:
     assert (applied, last_good) == (v1, v1)
 
     # 应用 v2（技术成功但运行异常）—— last_good 绝不能跟着 applied 走
-    v2 = _publish_new_group_version(app, group_id, max_model_calls=5)
+    v2 = _publish_new_group_version(app, group_id, max_model_calls=1)
     with app.state.session_factory() as db:
         config_service.mark_applied(db, runtime_id, v2)
         db.commit()
@@ -231,7 +231,7 @@ def test_m06_promote_last_good_requires_health_confirmation(app) -> None:
     with app.state.session_factory() as db:
         config_service.mark_applied(db, runtime_id, v1)
         db.commit()
-    v2 = _publish_new_group_version(app, group_id, max_model_calls=4)
+    v2 = _publish_new_group_version(app, group_id, max_model_calls=1)
     with app.state.session_factory() as db:
         config_service.mark_applied(db, runtime_id, v2)
         db.commit()

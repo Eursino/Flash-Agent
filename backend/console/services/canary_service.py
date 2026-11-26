@@ -503,7 +503,10 @@ def _diff_record(
     """
     applied_body = config_service.applied_body(db, runtime.id)
     try:
-        desired_body = config_service.config_for_version(db, runtime.id, version.id)
+        # R6-P1-1：与健康观察同口径（完整生效配置），失败差异里不再出现
+        # ``channels: applied=[...], desired=null`` 这种伪差异 —— 除非设备确实应用在
+        # 一个与当前组织级段不同的配置上（那正是要展示的真实差异）。
+        desired_body = config_service.effective_config_for_version(db, runtime.id, version.id)
     except Exception:  # 配置层级损坏不应掩盖失败本身
         desired_body = None
     changes: dict[str, Any] = {}
@@ -570,7 +573,11 @@ def _health_observation(db: Session, runtime: Runtime, version: ConfigVersion) -
     checks.append({"check": "version_apply_status", "ok": apply_ok,
                    "value": version.apply_status or "", "expected": "!= failed"})
     try:
-        desired_body = config_service.config_for_version(db, runtime.id, version.id) or {}
+        # R6-P1-1：期望值必须是**完整生效配置**（含 profile / 按归属注入的 channels）的
+        # 哈希 —— 与设备上报、``desired_manifest.sha256``、``config:reconcile`` 同源。
+        # 旧实现用 ``config_for_version``（纯配置层，不含 channels）取 sha256，导致任何
+        # 已挂通道的 Runtime 灰度必然 ``sha_mismatch`` → ``PILOT_UNHEALTHY`` 停车。
+        desired_body = config_service.effective_config_for_version(db, runtime.id, version.id) or {}
         desired_sha = config_service.body_sha256(desired_body)
     except Exception:  # 配置层级损坏 → 无法确认生效，按不健康处理
         desired_sha = None

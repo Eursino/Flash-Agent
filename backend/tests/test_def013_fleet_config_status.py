@@ -138,7 +138,7 @@ def test_config_status_pending_when_desired_not_applied(client, admin_headers, a
 
     with app.state.session_factory() as db:
         body = default_runtime_config()
-        body["runner"]["max_model_calls"] = 7
+        body["runner"]["max_model_calls"] = 1
         template = db.query(ConfigTemplate).filter(
             ConfigTemplate.scope_id == runtime_id
         ).one()
