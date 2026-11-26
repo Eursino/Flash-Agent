@@ -93,6 +93,20 @@ function selectVersion(row: SkillVersionWithBody): void {
 // --- 版本正文（include_body=true 按需拉取 + 缓存） ------------------------------
 const bodyCache = new Map<string, SkillVersionWithBody>()
 
+/**
+ * [P2-1] 后端 SkillFileOut 未声明 body 字段时，response_model 会把 include_body=true
+ * 产出的 files[].body 剥离（probe 实证：HTTP 200 但 body 键缺失）。前端检测到
+ * 「有文件但全部 body 缺失」时显式报错并保留手动编辑兜底，避免静默空正文提交 400。
+ * 后端契约修复（SkillFileOut 增加 body）后本检测自动失效，预填恢复正常。
+ */
+const BODY_MISSING_HINT =
+  '服务端未返回文件内容（include_body 未生效，需升级 Console 契约）。可手动粘贴内容后继续，或联系管理员修复后重试。'
+
+function bodiesMissing(v: SkillVersionWithBody): boolean {
+  const files = v.files ?? []
+  return files.length > 0 && files.every((f) => f.body == null)
+}
+
 async function ensureBody(versionId: string): Promise<SkillVersionWithBody> {
   const hit = bodyCache.get(versionId)
   if (hit) return hit
@@ -124,7 +138,12 @@ watch(selectedVersionId, async (id) => {
   try {
     const v = await ensureBody(id)
     if (seq !== contentSeq) return
-    contentVersion.value = v
+    if (bodiesMissing(v)) {
+      // [P2-1] body 被后端 response_model 剥离：显式错误态，不渲染误导性的空正文
+      contentError.value = `无法读取 v${v.version} 的正文：${BODY_MISSING_HINT}`
+    } else {
+      contentVersion.value = v
+    }
   } catch (e) {
     if (seq !== contentSeq) return
     contentError.value = errorMessage(e)
@@ -142,6 +161,8 @@ interface DraftFile {
 
 const cvVisible = ref(false)
 const cvSubmitting = ref(false)
+/** [P2-1] 预填失败（后端未返回 body）时的显式提示；非空时表单保留手动编辑兜底 */
+const cvPrefillError = ref('')
 const cvForm = reactive({
   based_on_version: null as number | null,
   changelog: '',
@@ -172,6 +193,25 @@ function resetCvForm(): void {
   cvForm.changelog = ''
   cvForm.skill_md = ''
   cvFiles.value = []
+  cvPrefillError.value = ''
+}
+
+/**
+ * [P2-1] 预填所选版本正文 + 附属脚本（路径/内容）。
+ * 后端未返回 body（SkillFileOut 剥离）时置 cvPrefillError 显式提示，
+ * 表单保持可编辑：用户可手动粘贴内容后创建草稿，不再静默空预填。
+ */
+async function prefillCvFrom(base: SkillVersionWithBody): Promise<void> {
+  const withBody = await ensureBody(base.id)
+  cvForm.based_on_version = base.version
+  const md = withBody.files?.find((f) => f.rel_path === 'SKILL.md')
+  cvForm.skill_md = md?.body ?? ''
+  cvFiles.value = (withBody.files ?? [])
+    .filter((f) => f.rel_path !== 'SKILL.md')
+    .map((f) => ({ rel_path: f.rel_path, body: f.body ?? '' }))
+  cvPrefillError.value = bodiesMissing(withBody)
+    ? `无法预填 v${base.version} 的正文：${BODY_MISSING_HINT}`
+    : ''
 }
 
 /** 打开新建草稿：basedOn 指定时预填该版本正文（版本不可变 → 另存新草稿） */
@@ -179,20 +219,31 @@ async function openCreateVersion(basedOn?: SkillVersionWithBody): Promise<void> 
   resetCvForm()
   const base = basedOn ?? selectedVersion.value
   if (base) {
-    cvForm.based_on_version = base.version
     try {
-      const withBody = await ensureBody(base.id)
-      const md = withBody.files?.find((f) => f.rel_path === 'SKILL.md')
-      cvForm.skill_md = md?.body ?? ''
-      cvFiles.value = (withBody.files ?? [])
-        .filter((f) => f.rel_path !== 'SKILL.md')
-        .map((f) => ({ rel_path: f.rel_path, body: f.body ?? '' }))
+      await prefillCvFrom(base)
     } catch (e) {
       ElMessage.error(errorMessage(e))
       return
     }
   }
   cvVisible.value = true
+}
+
+/**
+ * [P2-1] 弹窗内切换「基于版本」立即重新预填（与提示文案「选择后预填该版本正文」一致；
+ * 此前仅行内「另存草稿」入口预填，下拉切换不生效）。清空选择只去掉 based_on_version
+ * 标记，不销毁已编辑内容。
+ */
+async function onCvBasedOnChange(version: number | null): Promise<void> {
+  cvPrefillError.value = ''
+  if (version == null) return
+  const base = versions.value.find((v) => v.version === version)
+  if (!base) return
+  try {
+    await prefillCvFrom(base)
+  } catch (e) {
+    cvPrefillError.value = errorMessage(e)
+  }
 }
 
 // 脚本文件编辑子对话框
@@ -652,7 +703,7 @@ void loadAll()
                 基于 v{{ selectedVersion.based_on_version }}
               </span>
             </div>
-            <el-alert v-if="contentError" type="error" :closable="false" show-icon>
+            <el-alert v-if="contentError" type="error" :closable="false" show-icon data-test="content-body-error">
               {{ contentError }}
             </el-alert>
             <div v-loading="contentLoading">
@@ -902,6 +953,7 @@ void loadAll()
             placeholder="空白草稿"
             style="width: 260px"
             data-test="cv-based-on"
+            @change="onCvBasedOnChange"
           >
             <el-option
               v-for="v in versions"
@@ -912,6 +964,17 @@ void loadAll()
           </el-select>
           <span class="field-hint" style="margin-left: 10px">选择后预填该版本正文</span>
         </el-form-item>
+        <!-- [P2-1] 后端未返回文件内容时显式提示（保留手动编辑兜底，不静默空预填） -->
+        <el-alert
+          v-if="cvPrefillError"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="cv-prefill-alert"
+          data-test="cv-prefill-error"
+        >
+          {{ cvPrefillError }}
+        </el-alert>
         <el-form-item label="变更说明">
           <el-input
             v-model="cvForm.changelog"
@@ -949,7 +1012,9 @@ void loadAll()
                 </template>
               </el-table-column>
               <el-table-column label="大小" width="90">
-                <template #default="{ row }">{{ formatBytes(row.body.length) }}</template>
+                <template #default="{ row }">
+                  {{ cvPrefillError && !row.body ? '未返回' : formatBytes(row.body.length) }}
+                </template>
               </el-table-column>
               <el-table-column label="操作" width="130">
                 <template #default="{ $index }">
@@ -1114,6 +1179,9 @@ void loadAll()
   color: var(--el-color-danger);
   font-size: 12px;
   line-height: 1.5;
+}
+.cv-prefill-alert {
+  margin-bottom: 14px;
 }
 .mono {
   font-family: var(--fa-font-mono, monospace);

@@ -181,8 +181,13 @@ async function saveDraft(): Promise<void> {
   }
 }
 
+/** [P3-2] 正在发布中的制品 id；非空期间禁用全部发布入口并在函数入口忽略重入。
+ * 此前连点「发布」会并发第二个请求（后端对已发布制品返回 404「文件版本不存在」）。 */
+const publishingArtifactId = ref<string | null>(null)
+
 async function publishArtifact(a: ProfileArtifact): Promise<void> {
   if (!selectedProfileId.value) return
+  if (publishingArtifactId.value) return // [P3-2] 防重入：发布请求在途时忽略后续点击
   try {
     await ElMessageBox.confirm(
       `确认发布 ${a.kind} v${a.version}（${a.path}）？发布后引用该 Profile 的 Runtime 将应用新文档。`,
@@ -192,12 +197,19 @@ async function publishArtifact(a: ProfileArtifact): Promise<void> {
   } catch {
     return
   }
+  publishingArtifactId.value = a.id
   try {
-    await profilesApi.publishArtifact(selectedProfileId.value, a.id)
+    const published = await profilesApi.publishArtifact(selectedProfileId.value, a.id)
     ElMessage.success(`v${a.version} 已发布`)
-    await loadArtifacts()
+    // [P3-2] 发布响应即时回填（status→published）：草稿发布按钮立刻消失，
+    // 不依赖整表 GET 刷新；后台再刷新保持与服务端一致。
+    const idx = allArtifacts.value.findIndex((x) => x.id === a.id)
+    if (idx >= 0) allArtifacts.value.splice(idx, 1, { ...allArtifacts.value[idx], ...published })
+    void loadArtifacts()
   } catch (e) {
     ElMessage.error(errorMessage(e))
+  } finally {
+    publishingArtifactId.value = null
   }
 }
 
@@ -244,20 +256,28 @@ function mountRowClass({ row }: { row: ProfileSkillMount }): string {
   return `mount-row-${row.skill_id}`
 }
 
-async function loadMounts(): Promise<void> {
+/** [P3-1] 单调序列号：丢弃过期 GET 响应（切换 Profile / 写回填之前的在途请求），
+ * 防止旧列表覆盖新状态。 */
+let mountsSeq = 0
+
+/** background=true：写成功后的后台一致性刷新 —— 不触发 loading 闪烁、失败不覆盖已有权威数据 */
+async function loadMounts(background = false): Promise<void> {
+  const seq = ++mountsSeq
   if (!selectedProfileId.value) {
     mounts.value = []
     return
   }
-  mountsLoading.value = true
+  if (!background) mountsLoading.value = true
   mountsError.value = null
   try {
     const res = await profileSkillsApi.list(selectedProfileId.value)
+    if (seq !== mountsSeq) return
     mounts.value = res.skills ?? []
   } catch (e) {
-    mountsError.value = errorMessage(e)
+    if (seq !== mountsSeq) return
+    if (!background) mountsError.value = errorMessage(e)
   } finally {
-    mountsLoading.value = false
+    if (seq === mountsSeq && !background) mountsLoading.value = false
   }
 }
 
@@ -266,9 +286,13 @@ async function replaceMounts(next: ProfileSkillMountIn[], successMsg: string): P
   if (!selectedProfileId.value) return false
   mountSaving.value = true
   try {
-    await profileSkillsApi.replace(selectedProfileId.value, { skills: next })
+    const res = await profileSkillsApi.replace(selectedProfileId.value, { skills: next })
+    // [P3-1] PUT 响应（ProfileSkillsWriteOut）含提交后的全量挂载列表 —— 以它为权威
+    // 立即回填，UI 不再依赖随后的 GET（线上曾出现挂载第 2 条后 GET 读到旧快照/缓存，
+    // 列表停留在 1 行、切换 Profile 再回才恢复）。loadMounts 的序列号同时作废在途旧 GET。
+    mounts.value = res.skills ?? []
     ElMessage.success(successMsg)
-    await loadMounts()
+    void loadMounts(true)
     return true
   } catch (e) {
     ElMessage.error(errorMessage(e))
@@ -320,7 +344,7 @@ async function addMounts(): Promise<void> {
     sort_order: (base.length + i + 1) * 10,
     enabled: true,
   }))
-  if (await replaceMounts([...base, ...added], `已挂载 ${added.length} 个技能（默认跟随最新已发布版）`)) {
+  if (await replaceMounts([...base, ...added], `已挂载 ${added.length} 个技能（当前共 ${base.length + added.length} 个，默认跟随最新已发布版）`)) {
     mountDialogVisible.value = false
   }
 }
@@ -547,6 +571,9 @@ onMounted(async () => {
                 <el-button
                   v-if="canPublish && currentArtifact && currentArtifact.status === 'draft'"
                   type="success"
+                  :loading="publishingArtifactId === currentArtifact.id"
+                  :disabled="publishingArtifactId !== null"
+                  data-test="publish-current-artifact"
                   @click="publishArtifact(currentArtifact)"
                 >
 发布此版本
@@ -598,7 +625,15 @@ onMounted(async () => {
                 <el-table-column label="操作" width="130">
                   <template #default="{ row }">
                     <el-button link type="primary" @click="selectArtifact((row as ProfileArtifact))">查看</el-button>
-                    <el-button v-if="canPublish && row.status === 'draft'" link type="success" @click="publishArtifact((row as ProfileArtifact))">发布</el-button>
+                    <el-button
+                      v-if="canPublish && row.status === 'draft'"
+                      link
+                      type="success"
+                      :loading="publishingArtifactId === row.id"
+                      :disabled="publishingArtifactId !== null"
+                      :data-test="`publish-artifact-${row.id}`"
+                      @click="publishArtifact((row as ProfileArtifact))"
+                    >发布</el-button>
                   </template>
                 </el-table-column>
               </el-table>

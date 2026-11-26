@@ -15,6 +15,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { runtimesApi } from '@/api/modules/runtimes'
+import { configApi } from '@/api/modules/config'
 import {
   MAX_TAGS_PER_RUNTIME,
   normalizeTags,
@@ -31,6 +32,7 @@ import { entriesFromFlatChanges, formatDiffValue, type JsonDiffEntry } from '@/u
 import {
   OPERATION_TYPE_LABELS,
   deviceStatusDisplay,
+  isPublishedVersion,
   operationDisplay,
   reconcileDisplay,
 } from '@/utils/stateMachine'
@@ -46,7 +48,7 @@ import {
   visionRouteFromBody,
   visionRouteSummary,
 } from '@/utils/visionContract'
-import type { ConfigSource, EffectiveConfig, Operation, ProfileManifestEntry, RuntimeConfigDiff, RuntimeInfo } from '@/api/types'
+import type { ConfigApplyResult, ConfigSource, ConfigTemplate, ConfigVersion, EffectiveConfig, Operation, ProfileManifestEntry, RuntimeConfigDiff, RuntimeInfo } from '@/api/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -153,9 +155,112 @@ async function loadEffective(): Promise<void> {
 }
 
 function onTabChange(tab: string | number): void {
-  if (tab === 'config' && !diff.value && !diffLoading.value) {
+  if (tab === 'config') {
+    if (!diff.value && !diffLoading.value) {
+      void loadDiff()
+      void loadEffective()
+    }
+    if (canApplyConfig && !applyLoaded.value && !applyLoading.value) {
+      void loadApplyVersions()
+    }
+  }
+}
+
+// --- [P3-3] 配置应用（DryRun 预览 + 下发） -------------------------------------
+// 发布对话框文案指向「Runtime 详情 → 配置 → 配置应用」，本面板即该入口（此前缺失）。
+// 镜像后端 config_apply.py：仅 published 版本可应用（draft/validated → 404 VERSION_NOT_FOUND）；
+// 作用域不符 403 / 并发冲突 409 CONFIG_CONFLICT 经 ApiError.userMessage 如实展示；
+// dry_run=true → 200 预览（accepted=false、无副作用）；正式下发 202 受理，
+// Idempotency-Key 由 client 自动附带（幂等重放 replayed=true）。
+const canApplyConfig = auth.hasPermission('configs:publish')
+const applyTemplates = ref<ConfigTemplate[]>([])
+const applyVersions = ref<ConfigVersion[]>([])
+const applyLoading = ref(false)
+const applyLoaded = ref(false)
+const applyLoadError = ref('')
+const applyVersionId = ref('')
+const applyPreview = ref<ConfigApplyResult | null>(null)
+const applyPreviewing = ref(false)
+const applying = ref(false)
+
+/** 可应用版本 = global 模板 + 本 Runtime 作用域模板下的 published 版本（后端仅允许 published） */
+const applicableVersions = computed(() => {
+  const tplIds = new Set(
+    applyTemplates.value
+      .filter((t) => t.scope_type === 'global' || (t.scope_type === 'runtime' && t.scope_id === runtimeId.value))
+      .map((t) => t.id),
+  )
+  return applyVersions.value.filter((v) => tplIds.has(v.template_id) && isPublishedVersion(v.status))
+})
+
+async function loadApplyVersions(): Promise<void> {
+  applyLoading.value = true
+  applyLoadError.value = ''
+  try {
+    const [tplPage, versions] = await Promise.all([
+      configApi.templates.list({ page_size: 100 }),
+      configApi.versions.listAll(),
+    ])
+    applyTemplates.value = tplPage.items
+    applyVersions.value = versions
+    applyLoaded.value = true
+    if (!applyVersionId.value || !applicableVersions.value.some((v) => v.id === applyVersionId.value)) {
+      applyVersionId.value = applicableVersions.value[0]?.id ?? ''
+    }
+  } catch (e) {
+    applyLoadError.value = errorMessage(e)
+  } finally {
+    applyLoading.value = false
+  }
+}
+
+/** DryRun：dry_run=true 预览（200，accepted=false，不改 Runtime） */
+async function previewApply(): Promise<void> {
+  if (!applyVersionId.value || applyPreviewing.value || applying.value) return
+  applyPreviewing.value = true
+  applyPreview.value = null
+  try {
+    applyPreview.value = await configApi.apply(runtimeId.value, {
+      config_version_id: applyVersionId.value,
+      deployment_strategy: 'rolling',
+      dry_run: true,
+    })
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    applyPreviewing.value = false
+  }
+}
+
+/** 正式下发：二次确认后 dry_run=false（202 受理）；防重入 applying */
+async function confirmApply(): Promise<void> {
+  if (!applyVersionId.value || applying.value || applyPreviewing.value) return
+  const v = applicableVersions.value.find((x) => x.id === applyVersionId.value)
+  try {
+    await ElMessageBox.confirm(
+      `确认将配置版本 v${v?.version_no ?? '?'} 应用到 ${runtime.value?.name ?? runtimeId.value}？应用后 Runtime 将按新配置对账生效。`,
+      '应用配置',
+      { type: 'warning', confirmButtonText: '应用', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  applying.value = true
+  try {
+    const res = await configApi.apply(runtimeId.value, {
+      config_version_id: applyVersionId.value,
+      deployment_strategy: 'rolling',
+      dry_run: false,
+    })
+    ElMessage.success(res.replayed ? '应用请求已幂等重放' : `配置应用已受理（操作 ${res.operation_id ?? '—'}）`)
+    applyPreview.value = null
     void loadDiff()
     void loadEffective()
+    void load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    applying.value = false
   }
 }
 
@@ -504,6 +609,80 @@ onMounted(async () => {
             <el-button type="primary" @click="router.push({ name: 'config-publish', query: { scope_type: 'runtime', scope_id: runtimeId } })">去配置</el-button>
             <span class="fa-muted">前往配置发布中心：为 {{ runtime?.name ?? runtimeId }} 建模板 → 建版本 → 校验 → 发布（已按本 Runtime 作用域预筛）</span>
           </div>
+
+          <!-- [P3-3] 配置应用：发布对话框文案指向的 DryRun / 下发入口（configs:publish 门禁） -->
+          <h3 class="rt-section-title">配置应用</h3>
+          <div v-loading="applyLoading" style="margin-bottom: 12px">
+            <el-alert v-if="applyLoadError" type="error" :closable="false" style="margin-bottom: 8px" data-test="apply-load-error">
+              <template #title>
+                可应用版本加载失败：{{ applyLoadError }}
+                <el-button link type="primary" @click="loadApplyVersions">重试</el-button>
+              </template>
+            </el-alert>
+            <template v-if="canApplyConfig">
+              <div class="fa-toolbar" style="margin-bottom: 8px">
+                <el-select
+                  v-model="applyVersionId"
+                  placeholder="选择已发布配置版本"
+                  style="width: 340px"
+                  :disabled="applying || applyPreviewing"
+                  data-test="apply-version-select"
+                >
+                  <el-option
+                    v-for="v in applicableVersions"
+                    :key="v.id"
+                    :label="`v${v.version_no} · ${v.change_summary || v.id.slice(0, 8)}`"
+                    :value="v.id"
+                  />
+                </el-select>
+                <el-button
+                  :loading="applyPreviewing"
+                  :disabled="!applyVersionId || applying"
+                  data-test="apply-dry-run"
+                  @click="previewApply"
+                >DryRun 预览</el-button>
+                <el-button
+                  type="primary"
+                  :loading="applying"
+                  :disabled="!applyVersionId || applyPreviewing"
+                  data-test="apply-confirm"
+                  @click="confirmApply"
+                >应用配置</el-button>
+                <span class="fa-muted">仅已发布版本可应用；DryRun 不改动 Runtime</span>
+              </div>
+              <el-empty
+                v-if="applyLoaded && applicableVersions.length === 0"
+                description="暂无可应用的已发布配置版本（global 或本 Runtime 作用域）；请先在配置发布中心发布"
+                :image-size="60"
+              />
+              <template v-if="applyPreview">
+                <el-alert
+                  :type="applyPreview.accepted ? 'success' : 'info'"
+                  :closable="false"
+                  style="margin-bottom: 8px"
+                  data-test="apply-preview-result"
+                >
+                  <template #title>
+                    DryRun 结果：变更分类 {{ applyPreview.change_class }} · 目标 v{{ applyPreview.desired_version_no }}
+                    <template v-if="applyPreview.previous_applied_version_id"> · 当前已应用 {{ shortSha(applyPreview.previous_applied_version_id) }}</template>
+                  </template>
+                  <div v-if="applyPreview.warnings && applyPreview.warnings.length">
+                    警告：{{ applyPreview.warnings.map((w) => JSON.stringify(w)).join('；') }}
+                  </div>
+                </el-alert>
+                <pre
+                  v-if="applyPreview.dry_run"
+                  class="fa-mono"
+                  style="max-height: 260px; overflow: auto; background: var(--el-fill-color-light); padding: 8px; border-radius: 4px; font-size: 12px"
+                  data-test="apply-preview-payload"
+                >{{ JSON.stringify(applyPreview.dry_run, null, 2) }}</pre>
+              </template>
+            </template>
+            <el-alert v-else type="info" :closable="false">
+              当前角色无 configs:publish 权限，不可应用配置（可查看上方差异与生效配置）。
+            </el-alert>
+          </div>
+
           <h3 class="rt-section-title">desired / applied 差异</h3>
           <div v-loading="diffLoading">
             <template v-if="diff">

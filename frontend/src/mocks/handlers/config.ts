@@ -744,25 +744,46 @@ export const configHandlers = [
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     if (!hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', '超出角色资源范围')
     const body = (await request.json()) as ConfigApplyRequest
+    // [WIRE] FIX-J-FE P3-3：错误码/文案逐字镜像 apply_config（config_m2.py）——
+    // 404 VERSION_NOT_FOUND / 409 VERSION_NOT_APPLICABLE（作用域不符）/
+    // 409 VERSION_NOT_PUBLISHED（仅 published 可应用，validated 不行）/ 409 CONFIG_CONFLICT。
     const v = configVersions.find((x) => x.id === body.config_version_id)
-    if (!v) return fail(422, 'VALIDATION_ERROR', '配置版本不存在')
-    if (v.status !== 'published' && v.status !== 'validated')
-      return fail(409, 'STATE', '仅已校验/已发布版本可应用')
+    if (!v) return fail(404, 'VERSION_NOT_FOUND', '配置版本不存在')
+    const tpl = configTemplates.find((t) => t.id === v.template_id)
+    const applies = !!tpl && (
+      tpl.scope_type === 'global'
+      || (tpl.scope_type === 'runtime' && tpl.scope_id === rt.id)
+      || (tpl.scope_type === 'runtime_group' && (rt.group_ids ?? []).includes(tpl.scope_id))
+    )
+    if (!applies) return fail(409, 'VERSION_NOT_APPLICABLE', '该版本不属于此 Runtime 的配置范围')
+    if (v.status !== 'published') return fail(409, 'VERSION_NOT_PUBLISHED', '只能应用已发布版本')
     // R6-BE-fix MINOR-3 镜像：存量越界版本仍可下发，运行期被 clamp() 夹取 ——
     // 不回溯改 body，随响应 warnings + 审计 detail 当场告警（一键纠正走 clamp 脚本）
     const warnings = modeCeilingWarnings(v.body)
     const appliedVersion = configVersions.find((x) => x.id === rt.applied_version_id)
-    if (body.if_applied_version != null && appliedVersion?.version_no !== body.if_applied_version)
-      return fail(409, 'APPLIED_VERSION_MISMATCH', `当前已应用版本为 v${appliedVersion?.version_no ?? '无'}，与 If-Applied-Version 不符`)
+    if (body.if_applied_version != null && (appliedVersion?.version_no ?? null) !== body.if_applied_version)
+      return fail(409, 'CONFIG_CONFLICT', `条件不满足：当前 applied version_no=${appliedVersion?.version_no ?? null}，请求 if_applied_version=${body.if_applied_version}`)
     const base = latestPublished(v.template_id)
     const change = base ? classifyConfigChange(base.body, v.body) : { change_type: 'hot_reload' as const, changed_paths: [] }
     const idem = request.headers.get('Idempotency-Key') ?? uuid()
     const cachedId = configIdempotencyStore.get(idem)
     const previous = rt.applied_version_id ?? null
     if (body.dry_run) {
+      // [WIRE] dry_run → 200 且 accepted=false（无副作用）；preview 形状镜像 classify_preview：
+      // {change_class, changed_paths, reasons, current_sha256, target_sha256, dry_run:true}。
+      // 首次下发（无 applied）后端恒判 container_recreate + reasons=['首次下发配置']。
+      const firstApply = !appliedVersion
+      const changeClass = firstApply ? 'container_recreate' : change.change_type
       const result: ConfigApplyResult = {
-        accepted: true, change_class: change.change_type, desired_version_id: v.id, desired_version_no: v.version_no,
-        dry_run: { field_diffs: changedOnly(diffJson(appliedVersion?.body ?? {}, v.body)) },
+        accepted: false, change_class: changeClass, desired_version_id: v.id, desired_version_no: v.version_no,
+        dry_run: {
+          change_class: changeClass,
+          changed_paths: change.changed_paths,
+          reasons: firstApply ? ['首次下发配置'] : (change.changed_paths.length ? [`变更 ${change.changed_paths.length} 个字段`] : ['配置无变化']),
+          current_sha256: sha256Hex(canonicalJsonString(buildEffective(rt.id).body)),
+          target_sha256: sha256Hex(canonicalJsonString(v.body)),
+          dry_run: true,
+        },
         operation_id: null, previous_applied_version_id: previous, replayed: false, runtime_id: rt.id,
         warnings,
       }
