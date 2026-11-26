@@ -122,6 +122,13 @@ curl -s -b /tmp/fa.cookies -X POST \
 
 拿到 `enrollment_token`（只显示一次，有效期默认 1h，可传 `ttl_seconds`）。
 
+响应自 v1.1 R6 起还带 `deployment` 段（`command` / `image` / `console_url` / `token_env` /
+`notes`）：命令由 Console 按本文件的 `docker run` 模板生成（容器名/卷名取 Runtime id 前 8 位），
+令牌已内联，可直接复制到目标主机执行，无需再手工拼。跨主机部署时用
+`FA_DEPLOYMENT_CONSOLE_URL` 指定目标主机可达的 Console 地址（默认 `http://console:8000`
+走 compose 内网）；镜像/网络名分别由 `FA_DEPLOYMENT_RUNTIME_IMAGE` / `FA_DEPLOYMENT_NETWORK`
+覆盖。`notes` 里会写明容器名约束与令牌一次性语义。
+
 ### 3.3 启动 Runtime 容器
 
 ```bash

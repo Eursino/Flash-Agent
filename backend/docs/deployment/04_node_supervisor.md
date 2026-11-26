@@ -124,7 +124,11 @@ curl -s -b /tmp/fa.cookies -X POST \
 
 - `ttl_seconds` 范围 60–86400，默认 3600；
 - 令牌**只存 SHA-256**，明文只在本次响应里出现一次；
-- **用后即吊销**，重放返回 `409 ENROLLMENT_CONSUMED`。
+- **用后即吊销**，重放返回 `409 ENROLLMENT_CONSUMED`；
+- 响应自 v1.1 R6 起还带 `deployment` 段（`command` / `image` / `console_url` / `token_env` /
+  `notes`）：命令由 Console 按 §3.3 的 `docker run` 模板生成（容器名/卷名取 Node id 前 8 位），
+  令牌已内联，可直接复制执行。`FA_DEPLOYMENT_NODE_IMAGE` / `FA_DEPLOYMENT_NETWORK` /
+  `FA_DEPLOYMENT_RUNTIME_CONTAINER` / `FA_DEPLOYMENT_CONSOLE_URL` 可覆盖默认值。
 
 ### 3.3 Node 启动并注册
 
