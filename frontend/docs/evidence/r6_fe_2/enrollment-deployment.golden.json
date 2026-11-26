@@ -1,0 +1,178 @@
+{
+  "cases": [
+    {
+      "kind": "runtime",
+      "input": {
+        "runtime_id": "rt-fin-01",
+        "runtime_name": "finance-assistant-01",
+        "enrollment_token": "fa-enroll-test-token-0001",
+        "node_id": "node-a",
+        "expires_at": "2026-11-26T05:00:00+00:00",
+        "provider_base_url": "http://mock-llm:8090/v1",
+        "provider_model": "mock-small",
+        "console_url": "http://console:8000",
+        "network": "flash-agent_default",
+        "image": "flash-agent-runtime:latest"
+      },
+      "expected": {
+        "device_type": "runtime",
+        "shell": "bash",
+        "command": "docker volume create fa-rt-rtfin01-data\ndocker volume create fa-rt-rtfin01-workspace\ndocker run --rm -u root -v fa-rt-rtfin01-data:/data --entrypoint sh flash-agent-runtime:latest \\\n  -c 'chown -R 10001:10001 /data'\ndocker run -d --name fa-runtime-rtfin01 --network flash-agent_default \\\n  --label com.flashagent.managed=true \\\n  --label com.flashagent.node_id=node-a \\\n  --label com.flashagent.runtime_id=rt-fin-01 \\\n  -e FA_RUNTIME_ID=rt-fin-01 \\\n  -e FA_RUNTIME_NAME=finance-assistant-01 \\\n  -e FA_CONSOLE_URL=http://console:8000 \\\n  -e FA_ENROLLMENT_TOKEN=fa-enroll-test-token-0001 \\\n  -e FA_RUNTIME_STATE_DIR=/data \\\n  -e FA_RUNTIME_WORKSPACE=/workspace \\\n  -e FA_RUNTIME_INTERNAL_TOKEN=$(openssl rand -hex 32) \\\n  -e FA_PROVIDER_BASE_URL=http://mock-llm:8090/v1 \\\n  -e FA_PROVIDER_MODEL=mock-small \\\n  -v fa-rt-rtfin01-data:/data \\\n  -v fa-rt-rtfin01-workspace:/workspace \\\n  flash-agent-runtime:latest",
+        "image": "flash-agent-runtime:latest",
+        "console_url": "http://console:8000",
+        "token_env": "FA_ENROLLMENT_TOKEN",
+        "expires_at": "2026-11-26T05:00:00+00:00",
+        "notes": [
+          "容器名固定为 fa-runtime-rtfin01；若由 Node 托管，Node 的 FA_NODE_RUNTIME_CONTAINER 必须等于该名字。",
+          "令牌只在本响应出现一次（2026-11-26T05:00:00+00:00 过期）；成功后凭证落盘，后续重启不再需要 FA_ENROLLMENT_TOKEN。"
+        ]
+      }
+    },
+    {
+      "kind": "runtime",
+      "input": {
+        "runtime_id": "rt-x_9.z",
+        "runtime_name": "fin \"quoted\" $name",
+        "enrollment_token": "tok'with\"both",
+        "node_id": null,
+        "expires_at": "",
+        "provider_base_url": "",
+        "provider_model": "",
+        "console_url": "http://console:8000",
+        "network": "flash-agent_default",
+        "image": "flash-agent-runtime:latest"
+      },
+      "expected": {
+        "device_type": "runtime",
+        "shell": "bash",
+        "command": "docker volume create fa-rt-rtx9z-data\ndocker volume create fa-rt-rtx9z-workspace\ndocker run --rm -u root -v fa-rt-rtx9z-data:/data --entrypoint sh flash-agent-runtime:latest \\\n  -c 'chown -R 10001:10001 /data'\ndocker run -d --name fa-runtime-rtx9z --network flash-agent_default \\\n  --label com.flashagent.managed=true \\\n  --label com.flashagent.runtime_id=rt-x_9.z \\\n  -e FA_RUNTIME_ID=rt-x_9.z \\\n  -e FA_RUNTIME_NAME='fin \"quoted\" $name' \\\n  -e FA_CONSOLE_URL=http://console:8000 \\\n  -e FA_ENROLLMENT_TOKEN='tok'\"'\"'with\"both' \\\n  -e FA_RUNTIME_STATE_DIR=/data \\\n  -e FA_RUNTIME_WORKSPACE=/workspace \\\n  -e FA_RUNTIME_INTERNAL_TOKEN=$(openssl rand -hex 32) \\\n  -v fa-rt-rtx9z-data:/data \\\n  -v fa-rt-rtx9z-workspace:/workspace \\\n  flash-agent-runtime:latest",
+        "image": "flash-agent-runtime:latest",
+        "console_url": "http://console:8000",
+        "token_env": "FA_ENROLLMENT_TOKEN",
+        "expires_at": "",
+        "notes": [
+          "容器名固定为 fa-runtime-rtx9z；若由 Node 托管，Node 的 FA_NODE_RUNTIME_CONTAINER 必须等于该名字。",
+          "令牌只在本响应出现一次（默认 1 小时 过期）；成功后凭证落盘，后续重启不再需要 FA_ENROLLMENT_TOKEN。"
+        ]
+      }
+    },
+    {
+      "kind": "node",
+      "input": {
+        "node_id": "node-a",
+        "node_name": "Node A \"主\"",
+        "enrollment_token": "fa-enroll-test-token-0002",
+        "runtime_id": "rt-fin-01",
+        "expires_at": "2026-11-26T05:00:00+00:00",
+        "runtime_container": "flash-agent-runtime",
+        "console_url": "http://console:8000",
+        "network": "flash-agent_default",
+        "image": "flash-agent-node:latest"
+      },
+      "expected": {
+        "device_type": "node",
+        "shell": "bash",
+        "command": "docker volume create fa-node-nodea-data\ndocker run --rm -u root -v fa-node-nodea-data:/data --entrypoint sh flash-agent-node:latest \\\n  -c 'chown -R 10001:10001 /data'\ndocker run -d --name fa-node-nodea --network flash-agent_default \\\n  -e FA_NODE_ID=node-a \\\n  -e FA_NODE_NAME='Node A \"主\"' \\\n  -e FA_CONSOLE_URL=http://console:8000 \\\n  -e FA_NODE_ENROLLMENT_TOKEN=fa-enroll-test-token-0002 \\\n  -e FA_NODE_STATE_DIR=/data \\\n  -e FA_NODE_ACTION_TOKEN=$(openssl rand -hex 32) \\\n  -e FA_NODE_RUNTIME_CONTAINER=fa-runtime-rtfin01 \\\n  -e FA_NODE_RUNTIME_HEALTH_URL=http://runtime:8080/health \\\n  -v fa-node-nodea-data:/data \\\n  flash-agent-node:latest uvicorn node.service:app --host 0.0.0.0 --port 8092",
+        "image": "flash-agent-node:latest",
+        "console_url": "http://console:8000",
+        "token_env": "FA_NODE_ENROLLMENT_TOKEN",
+        "expires_at": "2026-11-26T05:00:00+00:00",
+        "notes": [
+          "FA_NODE_RUNTIME_CONTAINER=fa-runtime-rtfin01 必须与 Runtime 容器的 --name 逐字一致（Node 只做精确名查找，名字不符则 restart/start/stop 全部 404）。",
+          "令牌只在本响应出现一次（2026-11-26T05:00:00+00:00 过期）；注册成功后 fa-node-nodea-data 里的 credential.json（0600）长期有效。"
+        ]
+      }
+    },
+    {
+      "kind": "node",
+      "input": {
+        "node_id": "node-c",
+        "node_name": "legacy-node",
+        "enrollment_token": "fa-enroll-test-token-0003",
+        "runtime_id": null,
+        "expires_at": "",
+        "runtime_container": "flash-agent-runtime",
+        "console_url": "http://console:8000",
+        "network": "flash-agent_default",
+        "image": "flash-agent-node:latest"
+      },
+      "expected": {
+        "device_type": "node",
+        "shell": "bash",
+        "command": "docker volume create fa-node-nodec-data\ndocker run --rm -u root -v fa-node-nodec-data:/data --entrypoint sh flash-agent-node:latest \\\n  -c 'chown -R 10001:10001 /data'\ndocker run -d --name fa-node-nodec --network flash-agent_default \\\n  -e FA_NODE_ID=node-c \\\n  -e FA_NODE_NAME=legacy-node \\\n  -e FA_CONSOLE_URL=http://console:8000 \\\n  -e FA_NODE_ENROLLMENT_TOKEN=fa-enroll-test-token-0003 \\\n  -e FA_NODE_STATE_DIR=/data \\\n  -e FA_NODE_ACTION_TOKEN=$(openssl rand -hex 32) \\\n  -e FA_NODE_RUNTIME_CONTAINER=flash-agent-runtime \\\n  -e FA_NODE_RUNTIME_HEALTH_URL=http://runtime:8080/health \\\n  -v fa-node-nodec-data:/data \\\n  flash-agent-node:latest uvicorn node.service:app --host 0.0.0.0 --port 8092",
+        "image": "flash-agent-node:latest",
+        "console_url": "http://console:8000",
+        "token_env": "FA_NODE_ENROLLMENT_TOKEN",
+        "expires_at": "",
+        "notes": [
+          "FA_NODE_RUNTIME_CONTAINER=flash-agent-runtime 必须与 Runtime 容器的 --name 逐字一致（Node 只做精确名查找，名字不符则 restart/start/stop 全部 404）。",
+          "令牌只在本响应出现一次（默认 1 小时 过期）；注册成功后 fa-node-nodec-data 里的 credential.json（0600）长期有效。"
+        ]
+      }
+    }
+  ],
+  "shlex_quote": [
+    {
+      "input": "",
+      "expected": "''"
+    },
+    {
+      "input": "plain",
+      "expected": "plain"
+    },
+    {
+      "input": "it's",
+      "expected": "'it'\"'\"'s'"
+    },
+    {
+      "input": "say \"hi\"",
+      "expected": "'say \"hi\"'"
+    },
+    {
+      "input": "a b",
+      "expected": "'a b'"
+    },
+    {
+      "input": "中文 名",
+      "expected": "'中文 名'"
+    },
+    {
+      "input": "a$b`c",
+      "expected": "'a$b`c'"
+    },
+    {
+      "input": "x;rm -rf /",
+      "expected": "'x;rm -rf /'"
+    },
+    {
+      "input": "a\tb",
+      "expected": "'a\tb'"
+    }
+  ],
+  "short_id": [
+    {
+      "input": "rt-fin-01",
+      "expected": "rtfin01"
+    },
+    {
+      "input": "rt-x_9.z",
+      "expected": "rtx9z"
+    },
+    {
+      "input": "NODE-A",
+      "expected": "nodea"
+    },
+    {
+      "input": "550e8400-e29b-41d4-a716-446655440000",
+      "expected": "550e8400"
+    },
+    {
+      "input": "---",
+      "expected": "reg"
+    },
+    {
+      "input": "",
+      "expected": "reg"
+    }
+  ]
+}

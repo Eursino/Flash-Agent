@@ -40,6 +40,7 @@ const TAG_PATTERN = /^[\p{L}\p{N}_ .:+-]+$/u
  * Python 不认 U+FEFF/BOM（JS \s 认）。用 JS \s 会造成 2 处判定分歧：
  * BOM 前缀被前端压缩后放行（后端 400）、U+001C 被前端拒绝（后端接受为空格）。
  */
+// eslint-disable-next-line no-control-regex -- 逐字镜像 Python str.isspace() 空白集（含 U+001C–U+001F 控制字符）
 const PY_WHITESPACE = /[\t\n\v\f\r \u001c-\u001f\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/
 
 export interface TagNormalizeError {

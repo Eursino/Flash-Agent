@@ -34,7 +34,7 @@ export function shlexQuote(value: string): string {
   const s = String(value)
   if (s.length === 0) return "''"
   if (!/[^\w@%+=:,./-]/.test(s)) return s
-  return `'${s.replace(/'/g, `'\"'\"'`)}'`
+  return `'${s.replace(/'/g, `'"'"'`)}'`
 }
 
 /** _short_id 镜像：lower 后保留字母数字（Python isalnum 为 Unicode 口径），取前 8，兜底 reg */

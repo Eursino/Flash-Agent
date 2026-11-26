@@ -649,8 +649,9 @@ export const resourceHandlers = [
     // R6-FE-2 MINOR-5b：后端先 _normalize_tags([tag]) —— 非法字符 400 INVALID_TAG（先于 404）
     const norm = normalizeTags([String(params.tag)])
     if (!norm.ok) return fail(400, norm.error.code, norm.error.message, norm.error.details)
-    // 匹配镜像 func.lower(tag) == normalized.lower()：SQL 侧 ASCII lower
-    const target = norm.tags[0].toLowerCase()
+    // 匹配镜像 func.lower(tag) == func.lower(normalized)：SQL 侧 ASCII lower（两侧同函数，
+    // 非 ASCII 大小写不参与折叠 —— 用 JS toLowerCase 会让 'Ä' 误匹配 'ä'）
+    const target = sqliteLower(norm.tags[0])
     const cur = runtimeTags.get(rt.id) ?? []
     const matched = cur.filter((t) => sqliteLower(t) === target)
     if (matched.length === 0) return fail(404, 'TAG_NOT_FOUND', '该 Runtime 未使用此标签')

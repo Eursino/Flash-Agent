@@ -394,10 +394,11 @@ describe('B. ConfigBodyEditor 引导（schema 说明 / 资源插入 / 内联校�
       .find((h2) => h2.textContent?.includes('body schema 说明')) as HTMLElement
     header.click()
     await flush()
-    expect(host.textContent).toContain('runner —— 运行策略')
-    expect(host.textContent).toContain('provider —— 模型服务')
+    // R6-FE-2 MINOR-1：SCHEMA_HELP 由 CONFIG_BODY_GUIDE 派生（单源），标题取 guide.label
+    expect(host.textContent).toContain('runner —— Runner 执行策略')
+    expect(host.textContent).toContain('provider —— Provider 连接')
     expect(host.textContent).toContain('profile —— Profile 绑定（发布期内联生效）')
-    expect(host.textContent).toContain('tools —— 工具白/黑名单')
+    expect(host.textContent).toContain('tools —— 工具策略')
     // t_70312917：vision 能力声明 + 双 provider 组合说明同步进 schema 面板
     expect(host.textContent).toContain('provider.vision —— 视觉能力声明')
     expect(host.textContent).toContain('providers —— 具名 Provider 列表')
@@ -409,7 +410,9 @@ describe('B. ConfigBodyEditor 引导（schema 说明 / 资源插入 / 内联校�
     const body = JSON.parse(m.json()) as Record<string, unknown>
     expect(body.schema_version).toBe('1.0')
     expect((body.runner as Record<string, unknown>).mode).toBe('fast_tool')
-    expect((body.runner as Record<string, unknown>).max_model_calls).toBe(8)
+    // R6-FE-2 MINOR-1：runner 示例对齐 MODE_LIMITS fast_tool 硬上限 2/1（原 8/2 越界误导）
+    expect((body.runner as Record<string, unknown>).max_model_calls).toBe(2)
+    expect((body.runner as Record<string, unknown>).max_tool_rounds).toBe(1)
   })
 
   it('从 Provider 预设插入：provider 段真实映射 base_url/model/vendor/api_key_ref/options', async () => {

@@ -17,3 +17,13 @@
 - 三门禁：vitest 702 passed (702)（37 文件；基线 main@9fa5613 实测 646，+56：local_exec 证伪 10 + 标签 API 31 + 组件 14 + 列表守卫 1）；vite build ✓（12.2s）；eslint ✓（修 1 处 no-useless-escape：字符集尾 - 无需转义）；vue-tsc --noEmit ✓
 - 测试坑记录：①el-input inheritAttrs:false → data-test 落内层 input，选择器须 input[data-test=…]；②el-tag 内置 Transition，jsdom 无 transitionend → 删除后 DOM 残留，面板 el-tag 加 disable-transitions；③详情页挂载需 opsHandlers（GET /operations?runtime_id=…）；④MSW guarded resolver 第二参不可显式窄化注解（逆变 TS2345），沿用无注解解构
 - 范围遵守：R6-P3-2/P3-3 属第二批（待后端契约），本卡未做；禁 push/禁改 main 遵守
+
+## 2026-11-26 R6-FE-2 注册命令消费 + fast_tool 上限拦截 + 五 MINOR 清账（主体）／R6-FE-2b 门禁收尾
+- 分支 v1.1/r6-fe-2；主体 commits 8d8c44c → 398e3f6 → 40ea230 → f9bd422（基线 main@0c266e8，未 push）；卡 t_dd3611e6（主体，迭代预算耗尽归档）→ t_970f433c（收尾，本条目）；收尾检查点哈希见 git log
+- 契约同步（8d8c44c）：FE OpenAPI 快照 37ea0d87→6b385779（108 paths，enrollment deployment 段 + apply/rollback warnings）+ wire 类型；三副本（monorepo docs/contracts、后端 flash-agent-backend/docs/contracts、FE tests/contract-snapshot）sha256 实测一致 6b385779813e1cd1cf52319ed284f1ffcff3da961df4d39948a11f936c9cde13，paths 均 108（收尾复核实测，证据 contract_check.txt）
+- P3-2（398e3f6）：TokenOnceDialog/RuntimeRegisterView 消费 /runtimes|/nodes/{id}/enrollment 返回的 deployment 命令字段，移除硬编码降级提示；命令展示/复制，无命令兜底；MSW 镜像（f9bd422）shlex.quote/容器名同源派生（fa-runtime-<shortId>，rt-dev-01→fa-runtime-rtdev01）/ttl 3600/审计只记 token_id
+- P3-3（398e3f6+f9bd422）：发布前 MODE_CEILING_EXCEEDED 拦截（镜像 MODE_LIMITS fast_tool max_model_calls=2/max_tool_rounds=1，与后端 409 一致）+ validate/publish 双门 + apply/rollback warnings 展示
+- 五 MINOR 清账（40ea230）：SCHEMA_HELP 由 CONFIG_BODY_GUIDE 派生单源 + runner 示例对齐 2/1（原 8/2 越界误导）；normalizeTags 空白压缩逐字对齐 Python str.isspace() 集（含 U+001C–U+001F/U+0085，不含 BOM，探针 codepoints 归档 python-whitespace.json）；删冗余 load()；el-tag 键盘可达；MSW 四窄差对齐（含 DELETE tag 匹配两侧同用 sqliteLower ASCII 口径——JS toLowerCase 会让 'Ä' 误匹配 'ä'，收尾修复 resources.ts 该处）
+- 收尾门禁（本卡实跑，最终树）：vitest 702 passed (702)（37 文件，rc=0）——上轮 701/702 唯一失败 configPublishDef017（SCHEMA_HELP 派生后标题/示例断言未对齐）已修并复验全绿；vue-tsc --noEmit rc=0；vite build rc=0（12.57s）；eslint rc=0（收尾修 3 处：PY_WHITESPACE no-control-regex 按仓库惯例加豁免注释×1、enrollmentCommand 模板字符串多余 \" 转义×2，语义不变）
+- 证据归档：docs/evidence/r6_fe_2/（vitest_full/vue_tsc/vite_build/eslint 日志 .txt + contract_check.txt + enrollment-deployment.golden.json/python-whitespace.json 探针 golden，原 tests/fixtures 未跟踪件移入）
+- 范围遵守：收尾卡仅门禁验证+日志+检查点，未重做主体；禁 push/禁改 main 遵守
