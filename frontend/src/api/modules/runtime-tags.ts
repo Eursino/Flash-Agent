@@ -34,6 +34,14 @@ export const MAX_TAGS_PER_RUNTIME = 20
  */
 const TAG_PATTERN = /^[\p{L}\p{N}_ .:+-]+$/u
 
+/**
+ * R6-FE-2 MINOR-2：空白压缩口径逐字对齐 Python str.split()（str.isspace() 集合），
+ * 而非 JS \s —— 两者差集：Python 认 U+001C–U+001F/U+0085 为空白（JS \s 不认），
+ * Python 不认 U+FEFF/BOM（JS \s 认）。用 JS \s 会造成 2 处判定分歧：
+ * BOM 前缀被前端压缩后放行（后端 400）、U+001C 被前端拒绝（后端接受为空格）。
+ */
+const PY_WHITESPACE = /[\t\n\v\f\r \u001c-\u001f\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/
+
 export interface TagNormalizeError {
   code: 'INVALID_TAG' | 'TOO_MANY_TAGS'
   message: string
@@ -53,7 +61,7 @@ export function normalizeTags(raw: readonly string[]): TagNormalizeResult {
   const seen = new Set<string>()
   const out: string[] = []
   for (const item of raw) {
-    const tag = String(item).split(/\s+/).filter(Boolean).join(' ')
+    const tag = String(item).split(PY_WHITESPACE).filter(Boolean).join(' ')
     if (!tag) {
       return { ok: false, error: { code: 'INVALID_TAG', message: '标签不能为空' } }
     }
@@ -103,11 +111,20 @@ export function validateTag(raw: string): TagNormalizeError | null {
   return r.ok ? null : r.error
 }
 
-/** 回读排序镜像后端 order_by(func.lower(tag), tag)（大小写不敏感主序 + 原样次序） */
+/**
+ * SQLite lower() 仅 ASCII A-Z  lowering（后端 ORDER BY / group_by / DELETE 匹配
+ * 走 SQL 层 func.lower）；Python str.lower() / JS toLowerCase 是 Unicode。
+ * R6-FE-2 MINOR-5d / INFO-4：排序与 SQL 侧比较统一用本函数，避免重音大写标签次序分歧。
+ */
+export function sqliteLower(s: string): string {
+  return s.replace(/[A-Z]/g, (c) => c.toLowerCase())
+}
+
+/** 回读排序镜像后端 order_by(func.lower(tag), tag)（ASCII lower 主序 + 原样码位次序） */
 export function sortTags(tags: readonly string[]): string[] {
   return [...tags].sort((a, b) => {
-    const la = a.toLowerCase()
-    const lb = b.toLowerCase()
+    const la = sqliteLower(a)
+    const lb = sqliteLower(b)
     if (la < lb) return -1
     if (la > lb) return 1
     return a < b ? -1 : a > b ? 1 : 0

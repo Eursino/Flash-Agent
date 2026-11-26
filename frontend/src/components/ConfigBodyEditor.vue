@@ -15,7 +15,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { providersApi } from '@/api/modules/providers'
 import { profilesApi } from '@/api/modules/profiles'
-import { validateConfigBody } from '@/utils/configSchema'
+import { validateConfigBody, CONFIG_BODY_GUIDE } from '@/utils/configSchema'
 import VisionRouteEditor from '@/components/VisionRouteEditor.vue'
 import type { Profile, ProviderPreset } from '@/api/types'
 
@@ -54,44 +54,24 @@ function mergeSection(section: Record<string, unknown>): boolean {
 }
 
 // --- schema 说明 + 示例 -------------------------------------------------------
-const SCHEMA_HELP = [
-  {
-    key: 'runner',
-    title: 'runner —— 运行策略（必填段）',
-    desc: 'mode: direct|fast_tool|complex；engine: flash|native；max_model_calls 1~64；max_tool_rounds 0~16；max_recovery_calls 0~8；timeout_seconds 1~600；finalize_on_exhaustion 布尔。',
-    example: { runner: { mode: 'fast_tool', max_model_calls: 8, max_tool_rounds: 4, timeout_seconds: 120 } },
-  },
-  {
-    key: 'provider',
-    title: 'provider —— 模型服务',
-    desc: 'base_url（必填，非空 URI）与 model（必填，1~200）成对出现；api_key_ref 引用密钥（≤128）；temperature 0~2；max_tokens 1~32768；reasoning_effort: none|low|medium|high；vendor: llama_cpp|vllm|strata|openai_compatible|generic；context_window 1024~1048576。',
-    example: { provider: { base_url: 'http://mock-llm:8090/v1', model: 'mock-small', temperature: 0.2, max_tokens: 2048 } },
-  },
-  {
-    key: 'profile',
-    title: 'profile —— Profile 绑定（发布期内联生效）',
-    desc: '可选。引用形态 { "profile_id": "prof-xxx" } 或 { "slug": "finance" }：发布时 Console 内联该 Profile 已发布的 SOUL/AGENTS/Skills 至 body.profile（manifest 记 kind/path/version/sha256），随配置下发生效于对话 system_prompt，可回滚。内联形态由发布自动生成，不接受手写；未发布制品/超 65536 字符会被拒绝。',
-    example: { profile: { profile_id: 'prof-xxx' } },
-  },
-  {
-    key: 'vision',
-    title: 'provider.vision —— 视觉能力声明（图片输入）',
-    desc: 'enabled bool（默认 false=不支持图片输入，附件仅落盘、回复如实说明未解析）；max_images 1~10（默认 4）；max_bytes 1024~20971520（默认 10MiB，单张上限）；provider 绑定下方 providers 具名视觉 provider，或 base_url+model 内联端点（二选一，运行期 fail-closed）；api_key_ref 密钥引用（非明文）。三模式：disabled/native（主模型多模态）/delegated（看图走视觉模型、对话走主模型）。可用下方结构化编辑器填写。',
-    example: { provider: { base_url: 'http://mock-llm:8090/v1', model: 'mock-small', vision: { enabled: true, max_images: 4, max_bytes: 10485760, provider: 'vl' } } },
-  },
-  {
-    key: 'providers',
-    title: 'providers —— 具名 Provider 列表（双模型组合）',
-    desc: '数组 ≤8 项，双 provider 组合的绑定目标。每项必填 name（1~128）/base_url/model（1~200）；可选 label/vendor/api_key_ref（密钥引用，明文永不进配置体）。provider.vision.provider 按 name 绑定这里的视觉 provider；绑定缺失运行期 fail-closed 按不支持图片处理。',
-    example: { providers: [{ name: 'vl', label: '视觉模型', base_url: 'http://vl:8001/v1', model: 'qwen-vl-max', api_key_ref: 'sec-xxx' }] },
-  },
-  {
-    key: 'tools',
-    title: 'tools —— 工具白/黑名单',
-    desc: 'allowed / denied 各 ≤64 项（工具名 1~128）；max_tools_per_request 0~32。',
-    example: { tools: { allowed: ['query_ticket'], denied: [], max_tools_per_request: 16 } },
-  },
-] as const
+/** R6-FE-2 MINOR-1：SCHEMA_HELP 由 CONFIG_BODY_GUIDE 派生（单一数据源，消除双份文案漂移）。
+ * 引导 example 是 JSON 片段字符串（'"runner": {…}'），包 {} 解析为可插入段；
+ * vision 片段挂到 provider 段下并附端点占位示例（insertExample 会与既有 provider 合并）。 */
+const GUIDE_EDITOR_KEYS = ['runner', 'provider', 'profile', 'provider.vision', 'providers', 'tools']
+
+function guideExampleToSection(fragment: string): Record<string, unknown> {
+  return JSON.parse(`{${fragment}}`) as Record<string, unknown>
+}
+
+const SCHEMA_HELP = GUIDE_EDITOR_KEYS.flatMap((key) => {
+  const doc = CONFIG_BODY_GUIDE.find((g) => g.key === key)
+  if (!doc) return []
+  let example = guideExampleToSection(doc.example)
+  if (key === 'provider.vision') {
+    example = { provider: { base_url: 'http://mock-llm:8090/v1', model: 'mock-small', ...example } }
+  }
+  return [{ key, title: `${key} —— ${doc.label}`, desc: doc.desc, example }]
+})
 
 function insertExample(example: Record<string, unknown>): void {
   // vision 示例：并入既有 provider 段（保留 api_key_ref/temperature 等），不整段覆盖

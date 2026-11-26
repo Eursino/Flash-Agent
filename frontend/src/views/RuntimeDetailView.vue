@@ -233,7 +233,8 @@ async function saveTags(): Promise<void> {
     tags.value = res.tags
     tagsEditing.value = false
     ElMessage.success('标签已保存')
-    await load() // 同步详情 payload 的 RuntimeOut.tags
+    // R6-FE-2 MINOR-3：面板已由 PUT 响应回填；详情页不渲染 RuntimeOut.tags，
+    // 不再整页 load()（省 GET /runtimes/{id} + /operations 两请求与 loading 闪烁）
   } catch (e) {
     ElMessage.error(errorMessage(e))
   } finally {
@@ -254,7 +255,7 @@ async function askRemoveTag(tag: string): Promise<void> {
     const res = await runtimeTagsApi.remove(runtimeId.value, tag)
     tags.value = res.tags
     ElMessage.success('已删除标签')
-    await load()
+    // R6-FE-2 MINOR-3：同 saveTags —— DELETE 响应已回填，无需整页 load()
   } catch (e) {
     ElMessage.error(errorMessage(e))
   }
@@ -436,9 +437,14 @@ onMounted(async () => {
                   :key="t"
                   :closable="canEditTags"
                   disable-transitions
+                  role="button"
+                  tabindex="0"
                   class="rt-tag rt-tag-click"
                   :data-test="`tag-item-${t}`"
+                  :aria-label="`按标签 ${t} 筛选 Runtime 列表`"
                   @click="filterByTag(t)"
+                  @keydown.enter="filterByTag(t)"
+                  @keydown.space.prevent="filterByTag(t)"
                   @close="askRemoveTag(t)"
                 >
                   {{ t }}

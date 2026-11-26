@@ -51,7 +51,7 @@ import {
   resolveChannelRuntimeScope,
 } from '@/utils/channelContract'
 import { hasGlobalPermission, hasPermission, hasRuntimeScope } from '@/utils/permissions'
-import { normalizeTags, sortTags } from '@/api/modules/runtime-tags'
+import { normalizeTags, sortTags, sqliteLower } from '@/api/modules/runtime-tags'
 import { registerEnrollmentToken } from './device'
 import { API, auditFailure, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import {
@@ -521,26 +521,31 @@ export const resourceHandlers = [
 
   // --- Runtime Tags（CM-006 / R6-P3-1；镜像 fleet.py 标签路由组） ----------------
   // 全量标签表：group_by(lower(tag)) 聚合引用机器数，order_by(lower(tag))（分页平铺信封）
-  http.get(`${API}/runtime-tags`, guarded('runtimes:read', async ({ requestId }, { request }) => {
+  // R6-FE-2 MINOR-5c：只统计可见 Runtime（镜像 visible_runtime_ids）；
+  // MINOR-5d：SQL 侧 lower 仅 ASCII；display=min(tag)（BINARY  collation 取最小码位写法）
+  http.get(`${API}/runtime-tags`, guarded('runtimes:read', async (ctx, { request }) => {
     const url = new URL(request.url)
     const counts = new Map<string, { tag: string; runtime_count: number }>()
-    for (const tags of runtimeTags.values()) {
+    for (const rt of runtimes) {
+      if (!hasRuntimeScope(ctx.user, rt)) continue
       const seen = new Set<string>()
-      for (const t of tags) {
-        const key = t.toLowerCase()
+      for (const t of runtimeTags.get(rt.id) ?? []) {
+        const key = sqliteLower(t)
         if (seen.has(key)) continue
         seen.add(key)
         const row = counts.get(key)
-        if (row) row.runtime_count += 1
-        else counts.set(key, { tag: t, runtime_count: 1 })
+        if (row) {
+          row.runtime_count += 1
+          if (t < row.tag) row.tag = t // func.min(tag)：码位最小写法
+        } else counts.set(key, { tag: t, runtime_count: 1 })
       }
     }
     const rows = [...counts.values()].sort((a, b) => {
-      const la = a.tag.toLowerCase()
-      const lb = b.tag.toLowerCase()
+      const la = sqliteLower(a.tag)
+      const lb = sqliteLower(b.tag)
       return la < lb ? -1 : la > lb ? 1 : 0
     })
-    return okPage(paginate(rows, url, {}), requestId)
+    return okPage(paginate(rows, url, {}), ctx.requestId)
   })),
 
   http.get(`${API}/runtimes/:id/tags`, guarded('runtimes:read', async ({ requestId }, { params }) => {
@@ -555,24 +560,27 @@ export const resourceHandlers = [
     if (!rt) return fail(404, 'RUNTIME_NOT_FOUND', 'Runtime 不存在')
     if (!hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', '超出角色资源范围')
     const raw = (await request.json()) as { tags?: unknown }
+    // R6-FE-2 MINOR-5a：RuntimeTagsUpdate.tags 有 default_factory=list ——
+    // 缺省键 = 清空（200）；仅显式 null/非数组才 422 list_type
+    const tagsInput: unknown = raw.tags === undefined ? [] : raw.tags
     // pydantic RuntimeTagsUpdate：tags list[str] max_length=20 → 超限 422（先于业务规范化）
-    if (!Array.isArray(raw.tags)) {
+    if (!Array.isArray(tagsInput)) {
       return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', {
         fields: [{ loc: ['body', 'tags'], type: 'list_type', msg: 'Input should be a valid list' }],
       })
     }
-    if (raw.tags.length > 20) {
+    if (tagsInput.length > 20) {
       return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', {
         fields: [{ loc: ['body', 'tags'], type: 'too_long', msg: 'List should have at most 20 items after validation' }],
       })
     }
-    if (raw.tags.some((t) => typeof t !== 'string')) {
+    if (tagsInput.some((t) => typeof t !== 'string')) {
       return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', {
         fields: [{ loc: ['body', 'tags'], type: 'string_type', msg: 'Input should be a valid string' }],
       })
     }
     const before = sortTags(runtimeTags.get(rt.id) ?? [])
-    const norm = normalizeTags(raw.tags as string[])
+    const norm = normalizeTags(tagsInput as string[])
     if (!norm.ok) return fail(400, norm.error.code, norm.error.message, norm.error.details)
     runtimeTags.set(rt.id, norm.tags)
     const after = sortTags(norm.tags)
@@ -587,13 +595,19 @@ export const resourceHandlers = [
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'RUNTIME_NOT_FOUND', 'Runtime 不存在')
     if (!hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', '超出角色资源范围')
-    const target = String(params.tag).toLowerCase()
+    // R6-FE-2 MINOR-5b：后端先 _normalize_tags([tag]) —— 非法字符 400 INVALID_TAG（先于 404）
+    const norm = normalizeTags([String(params.tag)])
+    if (!norm.ok) return fail(400, norm.error.code, norm.error.message, norm.error.details)
+    // 匹配镜像 func.lower(tag) == normalized.lower()：SQL 侧 ASCII lower
+    const target = norm.tags[0].toLowerCase()
     const cur = runtimeTags.get(rt.id) ?? []
-    const next = cur.filter((t) => t.toLowerCase() !== target)
-    if (next.length === cur.length) return fail(404, 'TAG_NOT_FOUND', '该 Runtime 未使用此标签')
+    const matched = cur.filter((t) => sqliteLower(t) === target)
+    if (matched.length === 0) return fail(404, 'TAG_NOT_FOUND', '该 Runtime 未使用此标签')
+    const next = cur.filter((t) => sqliteLower(t) !== target)
     runtimeTags.set(rt.id, next)
     const after = sortTags(next)
-    auditSuccess(ctx, 'runtime.tags.delete', 'runtime', rt.id, { removed: [String(params.tag)], tags_after: after }, rt.name)
+    const removed = [...new Set(matched)].sort()
+    auditSuccess(ctx, 'runtime.tags.delete', 'runtime', rt.id, { removed, tags_after: after }, rt.name)
     return ok({ runtime_id: rt.id, tags: after }, ctx.requestId)
   })),
 

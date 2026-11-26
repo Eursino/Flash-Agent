@@ -338,9 +338,15 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
                 v-for="t in row.tags ?? []"
                 :key="t"
                 size="small"
+                disable-transitions
+                role="button"
+                tabindex="0"
                 class="rt-tag rt-tag-click"
                 :data-test="`row-tag-${t}`"
+                :aria-label="`按标签 ${t} 追加筛选`"
                 @click="addTagFilter(t)"
+                @keydown.enter="addTagFilter(t)"
+                @keydown.space.prevent="addTagFilter(t)"
               >
                 {{ t }}
               </el-tag>

@@ -426,8 +426,8 @@ export const CONFIG_BODY_GUIDE: ConfigBodyKeyDoc[] = [
   {
     key: 'runner',
     label: 'Runner 执行策略',
-    desc: 'engine: flash|native；mode: direct|fast_tool|complex；max_model_calls 1~64；max_tool_rounds 0~16；max_recovery_calls 0~8；finalize_on_exhaustion bool；timeout_seconds 1~600。',
-    example: '"runner": { "mode": "fast_tool", "max_model_calls": 8, "max_tool_rounds": 2, "timeout_seconds": 120 }',
+    desc: 'engine: flash|native；mode: direct|fast_tool|complex；max_model_calls 1~64；max_tool_rounds 0~16；max_recovery_calls 0~8；finalize_on_exhaustion bool；timeout_seconds 1~600。预算不得超该 mode 的运行期硬上限（MODE_LIMITS：direct 1/0、fast_tool 2/1、complex 16/8，含 max_recovery_calls 0/1/4）——越界在 validate/publish 即拒绝（MODE_CEILING_EXCEEDED），不做静默夹取。',
+    example: '"runner": { "mode": "fast_tool", "max_model_calls": 2, "max_tool_rounds": 1, "timeout_seconds": 120 }',
   },
   {
     key: 'provider',
