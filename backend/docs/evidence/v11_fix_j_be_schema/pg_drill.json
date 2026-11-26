@@ -1,0 +1,353 @@
+{
+  "started_at": "2026-11-26T08:57:57Z",
+  "workdir": "/opt/data/profiles/backend_dev/cache/scratch/drill-work",
+  "dialect": "postgresql",
+  "source_database": "fa_drill_src_8072720d07",
+  "target_database": "fa_drill_dst_8072720d07",
+  "credential_source": "pg_url",
+  "checks": [
+    {
+      "check": "临时库创建成功（源库 + 空目标库）",
+      "passed": true,
+      "detail": [
+        "fa_drill_src_8072720d07",
+        "fa_drill_dst_8072720d07"
+      ]
+    },
+    {
+      "check": "备份/恢复子进程用原生二进制，DSN/口令只来自 --pg-url（无部署 wrapper 抢占）",
+      "passed": true,
+      "detail": {
+        "stripped_overrides": [
+          "FA_PG_DUMP_BIN",
+          "FA_PG_RESTORE_BIN"
+        ],
+        "pg_dump": "pg_dump",
+        "pg_restore": "pg_restore",
+        "dsn": {
+          "host": "192.168.112.55",
+          "port": 5432,
+          "user": "flashagent_owner",
+          "sslmode": "disable"
+        }
+      }
+    },
+    {
+      "check": "凭据同源：建库/迁移/备份/恢复共用 --pg-url 的真口令（不落盘、不回显）",
+      "passed": true,
+      "detail": {
+        "credential_source": "pg_url"
+      }
+    },
+    {
+      "check": "源库迁移到 head（alembic_head 非空）",
+      "passed": true,
+      "detail": "0014_backup_metadata"
+    },
+    {
+      "check": "源库表数量 >= 36",
+      "passed": true,
+      "detail": 36
+    },
+    {
+      "check": "容量快照含库大小与表膨胀估算",
+      "passed": true,
+      "detail": {
+        "path": "postgresql:fa_drill_src_8072720d07",
+        "free_bytes": null,
+        "min_free_bytes": 52428800,
+        "writable": true,
+        "database_bytes": 9911319,
+        "low_space": false,
+        "guard": "warning-only",
+        "bloat": {
+          "live_tuples": 1,
+          "dead_tuples": 13,
+          "reclaimable_bytes_estimate": 0,
+          "warn_ratio": 0.2
+        },
+        "dead_tuple_ratio": 0.9286,
+        "bloat_warning": true,
+        "top_bloat_tables": [
+          {
+            "table": "alembic_version",
+            "dead_tuples": 13,
+            "live_tuples": 1,
+            "dead_ratio": 0.9286
+          }
+        ]
+      }
+    },
+    {
+      "check": "pg_dump -Fc 产物已生成",
+      "passed": true,
+      "detail": "/opt/data/profiles/backend_dev/cache/scratch/drill-work/backups/flash_agent_console-20261126T085758Z-6036dfc4-pg-drill.dump"
+    },
+    {
+      "check": "备份元数据完整（dialect/format/server_version）",
+      "passed": true,
+      "detail": {
+        "id": "6036dfc4-5d9d-46b0-bb87-2a5cfd5e8b1a",
+        "file_path": "/opt/data/profiles/backend_dev/cache/scratch/drill-work/backups/flash_agent_console-20261126T085758Z-6036dfc4-pg-drill.dump",
+        "size_bytes": 105981,
+        "checksum": "c54c10f7f08c14912bca6a4cb5c8d185c443ab0e490cc89b8dd975bec4d21200",
+        "dialect": "postgresql",
+        "backup_format": "custom",
+        "server_version": "16.16 (Debian 16.16-1.pgdg12+1)"
+      }
+    },
+    {
+      "check": "pg_restore --list 校验通过且表数与源库一致",
+      "passed": true,
+      "detail": {
+        "tables": 36,
+        "toc_entries": 231
+      }
+    },
+    {
+      "check": "备份后变更已写入（用户数 +1）",
+      "passed": true,
+      "detail": 4
+    },
+    {
+      "check": "pg_restore 恢复到全新空库成功",
+      "passed": true,
+      "detail": "fa_drill_dst_8072720d07"
+    },
+    {
+      "check": "恢复后表数量与源库一致",
+      "passed": true,
+      "detail": 36
+    },
+    {
+      "check": "恢复后 alembic head 与备份时点一致",
+      "passed": true,
+      "detail": "0014_backup_metadata"
+    },
+    {
+      "check": "恢复后逐表行数与备份时点完全一致",
+      "passed": true,
+      "detail": "all equal"
+    },
+    {
+      "check": "备份后新增的用户不在恢复库里",
+      "passed": true,
+      "detail": 3
+    }
+  ],
+  "native_binaries": {
+    "stripped_overrides": [
+      "FA_PG_DUMP_BIN",
+      "FA_PG_RESTORE_BIN"
+    ],
+    "pg_dump": "pg_dump",
+    "pg_restore": "pg_restore",
+    "dsn": {
+      "host": "192.168.112.55",
+      "port": 5432,
+      "user": "flashagent_owner",
+      "sslmode": "disable"
+    }
+  },
+  "health": {
+    "journal_mode": null,
+    "synchronous": null,
+    "foreign_keys": null,
+    "busy_timeout": null,
+    "busy_timeout_role": null,
+    "busy_timeout_expected": null,
+    "write_gate_timeout_ms": null,
+    "user_version": null,
+    "table_count": 36,
+    "storage_profile": "postgresql",
+    "server_version": "16.16 (Debian 16.16-1.pgdg12+1)",
+    "version_text": "PostgreSQL 16.16 (Debian 16.16-1.pgdg12+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit",
+    "synchronous_commit": "on",
+    "statement_timeout": "30s",
+    "in_recovery": false,
+    "database": "fa_drill_src_8072720d07",
+    "database_size": 9911319,
+    "alembic_head": "0014_backup_metadata",
+    "version_source": "alembic_version"
+  },
+  "capacity": {
+    "path": "postgresql:fa_drill_src_8072720d07",
+    "free_bytes": null,
+    "min_free_bytes": 52428800,
+    "writable": true,
+    "database_bytes": 9911319,
+    "low_space": false,
+    "guard": "warning-only",
+    "bloat": {
+      "live_tuples": 1,
+      "dead_tuples": 13,
+      "reclaimable_bytes_estimate": 0,
+      "warn_ratio": 0.2
+    },
+    "dead_tuple_ratio": 0.9286,
+    "bloat_warning": true,
+    "top_bloat_tables": [
+      {
+        "table": "alembic_version",
+        "dead_tuples": 13,
+        "live_tuples": 1,
+        "dead_ratio": 0.9286
+      }
+    ]
+  },
+  "baseline": {
+    "tables": 36,
+    "rows_total": 5,
+    "alembic_head": "0014_backup_metadata",
+    "row_counts": {
+      "fa_audit_events": 1,
+      "fa_backups": 0,
+      "fa_canary_releases": 0,
+      "fa_channels": 0,
+      "fa_config_assignments": 0,
+      "fa_config_skill_snapshots": 0,
+      "fa_config_templates": 0,
+      "fa_config_versions": 0,
+      "fa_confirmations": 0,
+      "fa_control_messages": 0,
+      "fa_device_credentials": 0,
+      "fa_enrollment_tokens": 0,
+      "fa_mcp_servers": 0,
+      "fa_metric_samples": 0,
+      "fa_nodes": 0,
+      "fa_operation_events": 0,
+      "fa_operations": 0,
+      "fa_profile_artifacts": 0,
+      "fa_profiles": 0,
+      "fa_provider_presets": 0,
+      "fa_roles": 1,
+      "fa_runtime_group_members": 0,
+      "fa_runtime_groups": 0,
+      "fa_runtime_tags": 0,
+      "fa_runtimes": 0,
+      "fa_secret_bindings": 0,
+      "fa_secrets": 0,
+      "fa_skill_bindings": 0,
+      "fa_skill_dependencies": 0,
+      "fa_skill_files": 0,
+      "fa_skill_versions": 0,
+      "fa_skills": 0,
+      "fa_test_runs": 0,
+      "fa_user_roles": 0,
+      "fa_user_sessions": 0,
+      "fa_users": 3
+    }
+  },
+  "backup": {
+    "id": "6036dfc4-5d9d-46b0-bb87-2a5cfd5e8b1a",
+    "file_path": "/opt/data/profiles/backend_dev/cache/scratch/drill-work/backups/flash_agent_console-20261126T085758Z-6036dfc4-pg-drill.dump",
+    "size_bytes": 105981,
+    "checksum": "c54c10f7f08c14912bca6a4cb5c8d185c443ab0e490cc89b8dd975bec4d21200",
+    "dialect": "postgresql",
+    "backup_format": "custom",
+    "server_version": "16.16 (Debian 16.16-1.pgdg12+1)"
+  },
+  "verify": {
+    "integrity": "ok",
+    "dialect": "postgresql",
+    "backup_format": "custom",
+    "archive_format": "CUSTOM",
+    "server_version": "16.16 (Debian 16.16-1.pgdg12+1)",
+    "database": "fa_drill_src_8072720d07",
+    "toc_entries": 231,
+    "tables": [
+      "fa_audit_events",
+      "fa_backups",
+      "fa_canary_releases",
+      "fa_channels",
+      "fa_config_assignments",
+      "fa_config_skill_snapshots",
+      "fa_config_templates",
+      "fa_config_versions",
+      "fa_confirmations",
+      "fa_control_messages",
+      "fa_device_credentials",
+      "fa_enrollment_tokens",
+      "fa_mcp_servers",
+      "fa_metric_samples",
+      "fa_nodes",
+      "fa_operation_events",
+      "fa_operations",
+      "fa_profile_artifacts",
+      "fa_profiles",
+      "fa_provider_presets",
+      "fa_roles",
+      "fa_runtime_group_members",
+      "fa_runtime_groups",
+      "fa_runtime_tags",
+      "fa_runtimes",
+      "fa_secret_bindings",
+      "fa_secrets",
+      "fa_skill_bindings",
+      "fa_skill_dependencies",
+      "fa_skill_files",
+      "fa_skill_versions",
+      "fa_skills",
+      "fa_test_runs",
+      "fa_user_roles",
+      "fa_user_sessions",
+      "fa_users"
+    ],
+    "checksum": null
+  },
+  "restore": {
+    "integrity": "ok",
+    "dialect": "postgresql",
+    "backup_format": "custom",
+    "source": "/opt/data/profiles/backend_dev/cache/scratch/drill-work/backups/flash_agent_console-20261126T085758Z-6036dfc4-pg-drill.dump",
+    "target_database": "fa_drill_dst_8072720d07",
+    "safety_copy": null,
+    "checksum": "c54c10f7f08c14912bca6a4cb5c8d185c443ab0e490cc89b8dd975bec4d21200",
+    "table_count": 36,
+    "alembic_head": "0014_backup_metadata"
+  },
+  "restored_counts": {
+    "fa_audit_events": 1,
+    "fa_backups": 0,
+    "fa_canary_releases": 0,
+    "fa_channels": 0,
+    "fa_config_assignments": 0,
+    "fa_config_skill_snapshots": 0,
+    "fa_config_templates": 0,
+    "fa_config_versions": 0,
+    "fa_confirmations": 0,
+    "fa_control_messages": 0,
+    "fa_device_credentials": 0,
+    "fa_enrollment_tokens": 0,
+    "fa_mcp_servers": 0,
+    "fa_metric_samples": 0,
+    "fa_nodes": 0,
+    "fa_operation_events": 0,
+    "fa_operations": 0,
+    "fa_profile_artifacts": 0,
+    "fa_profiles": 0,
+    "fa_provider_presets": 0,
+    "fa_roles": 1,
+    "fa_runtime_group_members": 0,
+    "fa_runtime_groups": 0,
+    "fa_runtime_tags": 0,
+    "fa_runtimes": 0,
+    "fa_secret_bindings": 0,
+    "fa_secrets": 0,
+    "fa_skill_bindings": 0,
+    "fa_skill_dependencies": 0,
+    "fa_skill_files": 0,
+    "fa_skill_versions": 0,
+    "fa_skills": 0,
+    "fa_test_runs": 0,
+    "fa_user_roles": 0,
+    "fa_user_sessions": 0,
+    "fa_users": 3
+  },
+  "dropped_databases": [
+    "fa_drill_src_8072720d07",
+    "fa_drill_dst_8072720d07"
+  ],
+  "finished_at": "2026-11-26T08:58:01Z",
+  "passed": true
+}

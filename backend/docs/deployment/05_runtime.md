@@ -129,6 +129,20 @@ curl -s -b /tmp/fa.cookies -X POST \
 走 compose 内网）；镜像/网络名分别由 `FA_DEPLOYMENT_RUNTIME_IMAGE` / `FA_DEPLOYMENT_NETWORK`
 覆盖。`notes` 里会写明容器名约束与令牌一次性语义。
 
+镜像引用（P3-4 起）默认 = `flash-agent-runtime:<构建版本 tag>` / `flash-agent-node:<构建版本 tag>`，
+tag 由 `FA_BUILD_VERSION`（镜像构建期注入）→ 镜像根 `BUILD_VERSION` → `APP_VERSION` 派生，
+**不再有 `latest`**：按版本 tag 发布的宿主上并没有 `latest`，照抄 `:latest` 只会
+`pull access denied`。构建三件套镜像时务必注入同一个 tag：
+
+```bash
+TAG=$(git rev-parse --short HEAD)
+docker build --build-arg FA_BUILD_VERSION="$TAG" -f deploy/Dockerfile.console -t flash-agent-console:"$TAG" .
+docker build --build-arg FA_BUILD_VERSION="$TAG" -f deploy/Dockerfile.runtime -t flash-agent-runtime:"$TAG" .
+docker build --build-arg FA_BUILD_VERSION="$TAG" -f deploy/Dockerfile.node    -t flash-agent-node:"$TAG" .
+```
+
+显式配置成 `:latest` 或无 tag 会在 Console **启动期 fail-closed**（`ConfigValidationError`）。
+
 ### 3.3 启动 Runtime 容器
 
 ```bash

@@ -1,0 +1,3 @@
+properties: ['body', 'content_kind', 'rel_path', 'sha256', 'size_bytes']
+required: ['content_kind', 'rel_path', 'sha256', 'size_bytes']
+has_body: True body_required: False

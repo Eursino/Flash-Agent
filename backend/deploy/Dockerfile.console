@@ -9,6 +9,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
+# P3-4（v1.1 旅程缺陷）：构建版本 tag 注入镜像 —— Console 用它在注册向导的部署命令里
+# 拼出 `<repo>:<tag>`，必须与三件套镜像的实际 tag 同源（宿主没有 `latest`）。
+# 构建：``docker build --build-arg FA_BUILD_VERSION=$(git rev-parse --short HEAD) ...``
+ARG FA_BUILD_VERSION=""
+ENV FA_BUILD_VERSION=${FA_BUILD_VERSION}
+
 RUN groupadd --system --gid 10001 flashagent \
  && useradd --system --uid 10001 --gid flashagent --create-home flashagent
 

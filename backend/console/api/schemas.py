@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Generic, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer
 
 from shared.protocols.providers import (
     CONTEXT_WINDOW_TOKENS_DEFAULT,
@@ -1322,6 +1322,37 @@ class SkillFileOut(BaseModel):
     sha256: str
     size_bytes: int
     content_kind: Literal["doc", "script", "asset"]
+    #: 文件正文（SKILL.md / 脚本）。**只有** ``include_body=true`` 的请求才产出该键；
+    #: 未请求时服务端不返回 body（`None` 在此语义下恒等于「未请求」，``fa_skill_files.body``
+    #: 是 NOT NULL 列）。v1.1 旅程缺陷 P2-1 的根因就在这里：字段未声明 → FastAPI 用
+    #: ``response_model`` 序列化时把 service 层已经产出的 ``files[].body`` **静默剥离**，
+    #: 前端「另存草稿/基于版本预填」因此拿到空正文 + 0 B 脚本。
+    body: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_body(self, handler: Any) -> Any:
+        """未请求正文时连键都不出现（保持 include_body=false 的历史响应形状）。"""
+        data = handler(self)
+        if isinstance(data, dict) and data.get("body") is None:
+            data.pop("body", None)
+        return data
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        """契约里保留完整字段表。
+
+        ``model_serializer`` 的返回标注是 ``Any``，pydantic 在**序列化模式**下会把
+        整个模型的 JSON schema 塌成 ``{}``（FastAPI 导 OpenAPI 用的正是序列化模式）——
+        那样 ``docs/contracts/openapi.json`` 里的 ``SkillFileOut`` 就会变成空对象，
+        前端据此生成的类型会丢掉 ``rel_path`` / ``sha256`` / ``size_bytes`` /
+        ``content_kind``，比 P2-1 本身更糟。这里剥掉 core schema 上的 ``serialization``
+        键再交给 handler，schema 回到「字段全表 + 可选 body」，而运行时丢弃逻辑
+        完全由上面的 serializer 决定（用例覆盖两种形状）。
+        """
+        schema = dict(core_schema) if isinstance(core_schema, dict) else core_schema
+        if isinstance(schema, dict):
+            schema.pop("serialization", None)
+        return handler(schema)
 
 
 class SkillOut(BaseModel):

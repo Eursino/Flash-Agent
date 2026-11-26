@@ -7945,6 +7945,17 @@
       "SkillFileOut": {
         "description": "版本文件（``rel_path`` 相对技能根，不含 ``skills/<name>/`` 前缀）。",
         "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
           "content_kind": {
             "enum": [
               "doc",

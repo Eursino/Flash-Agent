@@ -62,9 +62,20 @@ def utc_now() -> str:
 
 
 def alembic_upgrade(database_url: str) -> None:
+    import argparse
+
     from console.db.alembic_url import set_alembic_url
 
-    cfg = AlembicConfig(str(ROOT / "alembic.ini"))
+    # P2-3（①，v1.1 旅程缺陷 J5-5）：容器里 ``FA_DATABASE_URL`` 恒有值（指向生产库），而
+    # ``console/migrations/env.py`` 的 URL 优先级是 `-x db_url` > ``FA_DATABASE_URL`` >
+    # alembic.ini。只设 ini 占位值会被环境变量**静默覆盖** → 演练把迁移打到生产库
+    # （head 已最新 → 空转），临时源库 0 表 → `relation "fa_users" does not exist`。
+    # 与 ``scripts/migrate_and_bootstrap.py::alembic_config`` 同一修法：用 alembic 官方
+    # ``cmd_opts`` 传 ``-x db_url``，演练目标库因此**只**由本函数参数决定。
+    cfg = AlembicConfig(
+        str(ROOT / "alembic.ini"),
+        cmd_opts=argparse.Namespace(x=[f"db_url={database_url}"]),
+    )
     cfg.set_main_option("script_location", str(ROOT / "console" / "migrations"))
     # W4-3c（W4-3b R1 A-3）：``Config.set_main_option`` 走 configparser 插值，URL 里的
     # 裸 ``%``（口令百分号编码、``options=-csearch_path%3D…``）会让 ``command.upgrade``
@@ -111,12 +122,28 @@ def run_postgres_drill(pg_url: str, *, workdir: Path, backup_dir: Path,
     from sqlalchemy.engine import make_url
 
     from console.db.backup import (
+        DEFAULT_PG_DUMP,
+        DEFAULT_PG_RESTORE,
+        PG_DUMP_ENV,
+        PG_RESTORE_ENV,
         create_postgres_backup,
         postgres_row_counts,
         restore_postgres_backup,
         verify_postgres_backup,
     )
     from console.db.dialect import create_db_engine, get_profile
+
+    # P2-3（②，v1.1 旅程缺陷 J5-5）：部署侧把 ``FA_PG_DUMP_BIN``/``FA_PG_RESTORE_BIN``
+    # 指向运维包装脚本（在 55 机 compose.servers.yml 里恒设置），包装脚本自己从
+    # ``FA_DATABASE_URL`` 提取口令覆盖 ``PGPASSWORD`` —— 演练用 ``--pg-url`` 建临时库时
+    # 它拿不到同一份口令（现场：unset FA_DATABASE_URL 后 `pg_dump: password authentication
+    # failed for user "flashagent_owner"`），即「备份子进程 DSN 与 --pg-url 不一致」。
+    # 演练要证明的是**原生** pg_dump/pg_restore 可用，因此在本进程内剥离这两个 override，
+    # 子进程的命令与 PGPASSWORD 就只来自本次 --pg-url（与 Engine.url 同源、真口令）。
+    stripped_overrides: list[str] = []
+    for env_name in (PG_DUMP_ENV, PG_RESTORE_ENV):
+        if os.environ.pop(env_name, None) is not None:
+            stripped_overrides.append(env_name)
 
     checks: list[dict[str, Any]] = []
 
@@ -125,6 +152,18 @@ def run_postgres_drill(pg_url: str, *, workdir: Path, backup_dir: Path,
         print(f"[{'PASS' if passed else 'FAIL'}] {name}", flush=True)
 
     base = make_url(pg_url)
+    # P2-3（②）：现场第二种失败是「--pg-url 不带口令、靠环境变量 PGPASSWORD 连库」——
+    # psycopg/alembic 都能用 ambient ``PGPASSWORD`` 连上（迁移因此成功），但备份子进程的
+    # env 会**剥掉所有 PG\* 变量**（``console.db.backup._pg_subprocess_env``，防止部署机
+    # 环境串味），只按 URL 里的口令注入 —— URL 没口令 ⇒ 子进程没有 PGPASSWORD ⇒
+    # `pg_dump: password authentication failed`。这里把 ambient 口令**折进** URL，
+    # 让「建库 / 迁移 / 备份 / 恢复」四步共用同一份真口令（与 --pg-url 同源）。
+    credential_source = "pg_url"
+    if not base.password:
+        ambient = os.environ.get("PGPASSWORD", "")
+        if ambient:
+            base = base.set(password=ambient)
+            credential_source = "pg_url+PGPASSWORD"
     tag = uuid.uuid4().hex[:10]
     source_db = f"fa_drill_src_{tag}"
     target_db = f"fa_drill_dst_{tag}"
@@ -136,17 +175,35 @@ def run_postgres_drill(pg_url: str, *, workdir: Path, backup_dir: Path,
         "dialect": "postgresql",
         "source_database": source_db,
         "target_database": target_db,
+        "credential_source": credential_source,
         "checks": checks,
     }
     created: list[str] = []
     admin = None
     try:
-        admin = _pg_admin_connect(pg_url)
+        admin = _pg_admin_connect(base.render_as_string(hide_password=False))
         with admin.cursor() as cur:
             for name in (source_db, target_db):
                 cur.execute(f'CREATE DATABASE "{name}"')
                 created.append(name)
         check("临时库创建成功（源库 + 空目标库）", len(created) == 2, created)
+        report["native_binaries"] = {
+            "stripped_overrides": stripped_overrides,
+            "pg_dump": DEFAULT_PG_DUMP,
+            "pg_restore": DEFAULT_PG_RESTORE,
+            "dsn": {"host": base.host, "port": base.port, "user": base.username,
+                    "sslmode": base.query.get("sslmode")},
+        }
+        check(
+            "备份/恢复子进程用原生二进制，DSN/口令只来自 --pg-url（无部署 wrapper 抢占）",
+            not os.environ.get(PG_DUMP_ENV) and not os.environ.get(PG_RESTORE_ENV),
+            report["native_binaries"],
+        )
+        check(
+            "凭据同源：建库/迁移/备份/恢复共用 --pg-url 的真口令（不落盘、不回显）",
+            bool(base.password),
+            {"credential_source": credential_source},
+        )
 
         alembic_upgrade(source_url)
         engine = create_db_engine(source_url)
@@ -263,7 +320,7 @@ def run_postgres_drill(pg_url: str, *, workdir: Path, backup_dir: Path,
         dropped: list[str] = []
         try:
             if admin is None:
-                admin = _pg_admin_connect(pg_url)
+                admin = _pg_admin_connect(base.render_as_string(hide_password=False))
             for name in created:
                 with admin.cursor() as cur:
                     _drop_database(cur, name)

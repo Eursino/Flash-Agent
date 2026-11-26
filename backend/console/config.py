@@ -69,8 +69,12 @@ class Settings(BaseSettings):
     # ``deployment_console_url`` 是**目标主机**要连的 Console 地址：容器化部署默认走 compose
     # 内网名；跨主机部署必须改成目标主机可达的 URL（如 http://192.168.112.55:18000）。
     deployment_console_url: str = "http://console:8000"
-    deployment_runtime_image: str = "flash-agent-runtime:latest"
-    deployment_node_image: str = "flash-agent-node:latest"
+    # P3-4（v1.1 旅程缺陷）：默认镜像 tag **必须**是本次构建的版本 tag —— 历史默认的
+    # ``:latest`` 在按版本 tag 发布的宿主上不存在，照抄部署命令即 ``pull access denied``。
+    # 留空 = 由 ``_resolve_deployment_images`` 按 ``console/build_info.py`` 派生
+    # （``FA_BUILD_VERSION`` → ``BUILD_VERSION`` → ``APP_VERSION``，永不 latest）。
+    deployment_runtime_image: str = ""
+    deployment_node_image: str = ""
     deployment_network: str = "flash-agent_default"
     #: Node 侧 FA_NODE_RUNTIME_CONTAINER 的默认值（必须等于 Runtime 容器 --name）。
     deployment_runtime_container: str = "flash-agent-runtime"
@@ -158,6 +162,40 @@ class Settings(BaseSettings):
         if value < 1:
             raise ValueError("配置应用重试上限至少为 1")
         return value
+
+    @model_validator(mode="after")
+    def _resolve_deployment_images(self) -> Settings:
+        """P3-4：部署命令镜像引用 = ``<repo>:<构建版本 tag>``（永不 ``latest``）。
+
+        ``FA_DEPLOYMENT_RUNTIME_IMAGE`` / ``FA_DEPLOYMENT_NODE_IMAGE`` 显式配置优先；
+        留空则按 ``console/build_info.py`` 派生（与发布镜像 tag 同源）。落成 ``latest``
+        或非法引用时**启动期 fail-closed** —— 否则注册向导会产出一条必然 pull 失败的
+        部署命令（v1.1 现场：宿主只有 ``flash-agent-runtime:36d48994``，没有 ``latest``）。
+        """
+        from console.build_info import default_deployment_image
+
+        def _reject_latest(field: str, value: str) -> None:
+            # 只拦「P3-4 这一类」：``latest`` 或无 tag（``validate_image`` 会连带端口的
+            # registry 引用 ``registry.internal:5000/...`` 一起拒，那个是它自身的已知口径，
+            # 不在本卡范围；部署镜像必须按固定版本 tag 才允许出命令）。
+            last = value.rsplit("/", 1)[-1]
+            if value.endswith(":latest") or (":" not in last and "@sha256:" not in value):
+                raise ConfigValidationError(
+                    f"{field.upper()} 必须使用固定版本 tag（禁止 latest / 无 tag）："
+                    "目标主机按版本 tag 发布镜像，latest 不存在时 pull 会直接失败（P3-4）"
+                )
+
+        for field, repository in (
+            ("deployment_runtime_image", "flash-agent-runtime"),
+            ("deployment_node_image", "flash-agent-node"),
+        ):
+            value = (getattr(self, field) or "").strip()
+            if not value:
+                value = default_deployment_image(repository)
+            _reject_latest(field, value)
+            if value != getattr(self, field):
+                setattr(self, field, value)
+        return self
 
     @model_validator(mode="after")
     def _require_postgresql_url(self) -> Settings:

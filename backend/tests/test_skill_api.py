@@ -172,6 +172,40 @@ def test_create_list_detail_and_versions_roundtrip(client, admin_headers, app) -
     assert "body" not in versions["items"][0]["files"][0]
 
 
+def test_versions_include_body_returns_file_bodies(client, admin_headers) -> None:
+    """P2-1（v1.1 旅程缺陷）：``include_body=true`` 的 HTTP 响应必须带 files[].body。
+
+    基线缺失该键（``SkillFileOut`` 未声明 body → FastAPI ``response_model`` 序列化把
+    service 层已产出的正文剥掉），前端「另存草稿 / 基于版本预填」因此拿到空正文 + 0 B 脚本。
+    """
+    skill = _create_skill(client, admin_headers)
+    created = _create_version(
+        client, admin_headers, skill["id"],
+        files=[{"rel_path": "scripts/run.py", "body": SCRIPT}],
+    )
+    assert created.status_code == 201, created.text
+
+    # 未请求正文：与历史契约一致 —— body 键不出现
+    plain = client.get(
+        f"/api/v1/skills/{skill['id']}/versions", headers=admin_headers
+    ).json()["items"][0]
+    assert all("body" not in item for item in plain["files"])
+
+    # 请求正文：SKILL.md 与脚本正文都必须在响应里，且与 sha/size 自洽
+    full = client.get(
+        f"/api/v1/skills/{skill['id']}/versions?include_body=true", headers=admin_headers
+    )
+    assert full.status_code == 200, full.text
+    version = full.json()["items"][0]
+    files = {item["rel_path"]: item for item in version["files"]}
+    assert set(files) == {"SKILL.md", "scripts/run.py"}
+    assert files["SKILL.md"]["body"] == SKILL_MD
+    assert files["scripts/run.py"]["body"] == SCRIPT
+    for item in version["files"]:
+        assert sha256_text(item["body"]) == item["sha256"]
+        assert len(item["body"].encode("utf-8")) == item["size_bytes"]
+
+
 def test_second_version_increments_and_based_on(client, admin_headers) -> None:
     skill = _create_skill(client, admin_headers)
     first = _create_version(client, admin_headers, skill["id"]).json()["data"]
