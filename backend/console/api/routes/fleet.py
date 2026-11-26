@@ -424,6 +424,21 @@ def _runtimes_payload(runtimes: list[Runtime], db: Session) -> list[dict]:
     return payload
 
 
+def _node_runtime_id(db: Session, node_id: str) -> str | None:
+    """该 Node 上登记的 Runtime（取最早创建的一台）。
+
+    R6-BE-fix MINOR-4：Node 部署命令里的 ``FA_NODE_RUNTIME_CONTAINER`` 必须与 Runtime
+    命令的 ``--name``（``fa-runtime-<id8>``）逐字一致，已知 ``runtime_id`` 时按同一规则
+    派生；否则照抄两条命令会让 Node 的精确名查找 404。
+    """
+    runtime = db.scalars(
+        select(Runtime)
+        .where(Runtime.node_id == node_id)
+        .order_by(Runtime.created_at, Runtime.id)
+    ).first()
+    return runtime.id if runtime is not None else None
+
+
 def _runtime_dict(runtime: Runtime, db: Session) -> dict:
     """单对象包装（详情/创建路径）。"""
     return _runtimes_payload([runtime], db)[0]
@@ -1083,6 +1098,7 @@ def issue_node_enrollment(
                 image=settings.deployment_node_image,
                 network=settings.deployment_network,
                 runtime_container=settings.deployment_runtime_container,
+                runtime_id=_node_runtime_id(db, node_id),
                 expires_at=issued.expires_at,
             ).as_dict(),
         },

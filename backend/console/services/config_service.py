@@ -127,7 +127,10 @@ def mode_ceiling_issues(body: dict[str, Any]) -> list["ValidationIssue"]:
     if not ceiling:  # 模式缺失/非法：交给 Schema 校验（错误码 CONFIG_SCHEMA_INVALID）
         return []
     issues: list[ValidationIssue] = []
-    for field_name in ("max_model_calls", "max_tool_rounds"):
+    # R6-BE-fix MINOR-2：三个预算字段都要校验。旧实现只遍历前两个，
+    # ``fast_tool max_recovery_calls=8`` 于是 validate/publish 全绿、运行期被 ``clamp()``
+    # 夹成 1 —— 与前两个字段同一类「假装生效」，且 ``MODE_LIMITS`` 本来就带这个上限。
+    for field_name in ("max_model_calls", "max_tool_rounds", "max_recovery_calls"):
         value = runner.get(field_name)
         if isinstance(value, bool) or not isinstance(value, int):
             continue  # 类型错误同样归 Schema
@@ -146,6 +149,43 @@ def mode_ceiling_issues(body: dict[str, Any]) -> list["ValidationIssue"]:
             )
         )
     return issues
+
+
+def mode_ceiling_warnings(body: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """存量版本的执行预算越界**告警**（R6-BE-fix MINOR-3）。
+
+    P3-3 的双门（validate / publish）只拦「新发布」；已经 ``published`` 的存量版本
+    （R6 现场的 ``fast_tool 4/3/180``）仍可被 apply/rollback 下发，运行期照样被
+    ``clamp()`` 夹到硬上限 —— 面板显示 4/3、实际跑 2/1。
+
+    修复**不回溯存量**（已发布版本的 body 是不可变快照，改写会连带改变设备侧已应用
+    版本的哈希）。因此在 apply/rollback 时把这些越界项作为 ``warnings`` 随响应返回、
+    并落审计 detail，让运维当场看到「这份配置下发后不会按声明执行」；一键纠正走
+    ``scripts/clamp_version_budgets.py``（在同模板下生成夹取后的 draft 版本）。
+    """
+    warnings: list[dict[str, Any]] = []
+    for issue in mode_ceiling_issues(body or {}):
+        warnings.append({
+            "code": issue.code,
+            "field": issue.details.get("field"),
+            "mode": issue.details.get("mode"),
+            "value": issue.details.get("value"),
+            "limit": issue.details.get("limit"),
+            "message": issue.message,
+            "fix": "scripts/clamp_version_budgets.py --apply（生成夹取后的 draft 版本）",
+        })
+    return warnings
+
+
+def version_mode_ceiling_warnings(version: "ConfigVersion | None") -> list[dict[str, Any]]:
+    """``ConfigVersion`` 存量 body 的预算越界告警（body 解析失败视为无告警）。"""
+    if version is None:
+        return []
+    try:
+        body = json.loads(version.body_json or "{}")
+    except ValueError:
+        return []
+    return mode_ceiling_warnings(body if isinstance(body, dict) else None)
 
 
 @dataclass(slots=True)
@@ -1467,6 +1507,9 @@ def apply_runtime_sections(
     ``effective_config_for_version``（目标版本）都必须走这里，两侧口径才不会分叉。
     """
     profile = _highest_layer_profile(layers)
+    # R6-BE-fix MINOR-6：不再就地修改入参（隐式副作用 —— 调用方传进来的 body 会被
+    # 悄悄改掉，复用同一份字典时会串味）。浅拷贝即可：这里只增删顶层两段。
+    body = dict(body)
     if profile is not None:
         body["profile"] = profile
     else:
@@ -1484,7 +1527,8 @@ def effective_config_detail(db: Session, runtime_id: str) -> dict[str, Any]:
     body = config_merge.resolve_effective_config(layers)
     # 人类指令 t_e8b3677c（profile 整段生效）+ DEF-008 / MAJOR-02（按归属注入 channels）：
     # 与 ``effective_config_for_version`` 共用同一个拼装点（R6-P1-1）。
-    apply_runtime_sections(db, runtime_id, layers, body)
+    # 注意：``apply_runtime_sections`` **返回新字典**（不再就地修改入参），必须接住返回值。
+    body = apply_runtime_sections(db, runtime_id, layers, body)
     runtime = db.get(Runtime, runtime_id)
     desired_sha = body_sha256(body)
     # 实际 applied 内容（Runtime 回报的 applied_config_json 优先，其次 applied 版本 body），
@@ -1544,7 +1588,12 @@ def desired_manifest(db: Session, runtime_id: str) -> dict[str, Any] | None:
     if version is None:
         return None
     effective = effective_config(db, runtime_id)
-    classification = config_merge.classify_config_change(applied_body(db, runtime_id), effective)
+    # R6-BE-fix MINOR-1：分类基线也必须是**生效口径**（设备回报优先；没有回报时用
+    # 「已应用版本 + 当前组织级段」重建）。旧实现拿裸版本 body 比较，存量未回报
+    # ``applied_config_json`` 的机器会凭空出现 ``channels`` 伪差异。
+    classification = config_merge.classify_config_change(
+        applied_effective_body(db, runtime_id), effective
+    )
     template = db.get(ConfigTemplate, version.template_id)
     return {
         "version_id": version.id,
@@ -1717,18 +1766,23 @@ def mark_applied(
     return version
 
 
-def config_for_version(
+def target_layers_for_version(
     db: Session, runtime_id: str, version_id: str, *, ensure_defaults: bool = True
-) -> dict[str, Any] | None:
-    """某个版本的「若应用它」**配置层**解析结果（其余层按当前 desired 解析）。
+) -> tuple[list[config_merge.ConfigLayer], dict[str, Any]] | None:
+    """目标版本的**层集**（layer set）与「若应用它」的配置层解析结果。
 
-    ⚠️ 只含三级继承（模板 body），**不含** ``profile`` / ``channels`` 这类按 Runtime
-    注入的组织级段。需要「与设备上报口径一致」的完整生效配置时用
-    :func:`effective_config_for_version`（R6-P1-1：拿这份裸 body 取 sha256 会把
-    已挂通道的 Runtime 误判成 ``sha_mismatch``）。
+    R6-BE-fix MAJOR-1：原先 ``effective_config_for_version`` 自己做一遍层替换后，又拿
+    :func:`runtime_layers`（**当前**指针层）去 ``apply_runtime_sections`` 组装
+    ``profile``，于是目标版本里的 profile 被当前层覆盖/剔除 —— 同模板 v1→v2 且 Runtime
+    钉 v1 时，v2 新增/修改/删除 profile 一律被 DryRun 判成「配置无变化」。
+    「若应用它」的组织级段必须由**目标层集**决定，这才是应用后设备看到的配置。
 
-    用于 last_good 提升前的主动健康探测（DEF-003）：探的必须是**目标版本**真实的
-    Provider 配置，而不是「最新已发布」；探测只看 ``provider`` 段，不需要组织级段。
+    本函数是层集的**唯一**解析点：``config_for_version``（裸配置层）与
+    ``effective_config_for_version``（完整生效配置）共用同一次解析（R6-BE-fix MINOR-6：
+    旧实现每个调用要解析两遍层集 + 模板/版本查询，canary 逐机观察会放大）。
+
+    返回 ``(target_layers, resolved_body)``；``None`` 表示版本不存在或模板缺失且没有任何
+    层能承接该版本（无法计算「若应用它」）。
     """
     version = db.get(ConfigVersion, version_id)
     if version is None:
@@ -1776,7 +1830,26 @@ def config_for_version(
                 precedence=template_layer_precedence(template),
             )
         )
-    return config_merge.resolve_effective_config(target_layers)
+    return target_layers, config_merge.resolve_effective_config(target_layers)
+
+
+def config_for_version(
+    db: Session, runtime_id: str, version_id: str, *, ensure_defaults: bool = True
+) -> dict[str, Any] | None:
+    """某个版本的「若应用它」**配置层**解析结果（其余层按当前 desired 解析）。
+
+    ⚠️ 只含三级继承（模板 body），**不含** ``profile`` / ``channels`` 这类按 Runtime
+    注入的组织级段。需要「与设备上报口径一致」的完整生效配置时用
+    :func:`effective_config_for_version`（R6-P1-1：拿这份裸 body 取 sha256 会把
+    已挂通道的 Runtime 误判成 ``sha_mismatch``）。
+
+    用于 last_good 提升前的主动健康探测（DEF-003）：探的必须是**目标版本**真实的
+    Provider 配置，而不是「最新已发布」；探测只看 ``provider`` 段，不需要组织级段。
+    """
+    resolved = target_layers_for_version(
+        db, runtime_id, version_id, ensure_defaults=ensure_defaults
+    )
+    return None if resolved is None else resolved[1]
 
 
 def effective_config_for_version(
@@ -1794,12 +1867,18 @@ def effective_config_for_version(
     完全同源。灰度健康观察、灰度失败差异、DryRun 变更分类都必须用这一份，否则
     「同一份配置两套 sha256」会让已挂通道的机器灰度必然停车、DryRun 恒报 channels
     伪差异（R6-P1-1/P2-2）。
+
+    ⚠️ 组织级段必须由**目标层集**（:func:`target_layers_for_version` 的返回）组装：
+    传当前层曾把目标版本的 ``profile`` 覆盖/剔除，造成「profile 变更恒报无变化」的
+    回归（R6-BE-fix MAJOR-1）。
     """
-    body = config_for_version(db, runtime_id, version_id, ensure_defaults=ensure_defaults)
-    if body is None:
+    resolved = target_layers_for_version(
+        db, runtime_id, version_id, ensure_defaults=ensure_defaults
+    )
+    if resolved is None:
         return None
-    layers = runtime_layers(db, runtime_id, ensure_defaults=ensure_defaults)
-    return apply_runtime_sections(db, runtime_id, layers, body)
+    target_layers, body = resolved
+    return apply_runtime_sections(db, runtime_id, target_layers, body)
 
 
 def applied_effective_body(db: Session, runtime_id: str) -> dict[str, Any] | None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 
 from fastapi import APIRouter, Header, Query, Request, Response
 
@@ -26,6 +27,8 @@ from console.services.audit_service import record_audit
 from shared.protocols.roles import SCOPE_RUNTIME, SCOPE_RUNTIME_GROUP, Permission
 
 router = APIRouter(tags=["config"])
+
+logger = logging.getLogger(__name__)
 
 
 def _load_runtime(db, runtime_id: str) -> Runtime:  # noqa: ANN001
@@ -83,7 +86,10 @@ def runtime_config_diff(
     principal.require_scoped(Permission.CONFIGS_READ, resolve_runtime_scope_chain(db, runtime_id))
     if left and right:
         return ok(request, DiffOut(**config_service.diff_versions(db, left, right)).model_dump())
-    applied = config_service.applied_body(db, runtime_id) or {}
+    # R6-BE-fix MINOR-1：左侧必须是**生效口径**的已应用配置（设备回报优先，没有回报时
+    # 用「已应用版本 + 当前组织级段」重建）。旧实现拿裸版本 body，存量未回报
+    # ``applied_config_json`` 的机器会凭空出现 ``channels`` 差异。
+    applied = config_service.applied_effective_body(db, runtime_id) or {}
     desired = config_service.effective_config(db, runtime_id)
     return ok(
         request,
@@ -120,6 +126,16 @@ def apply_config(
         raise ApiError(409, "VERSION_NOT_APPLICABLE", "该版本不属于此 Runtime 的配置范围")
     if version.status != "published":
         raise ApiError(409, "VERSION_NOT_PUBLISHED", "只能应用已发布版本")
+    # R6-BE-fix MINOR-3：存量的已发布越界版本（如 fast_tool 4/3/180）仍可被下发，
+    # 运行期会被 clamp() 夹到硬上限。修复**不回溯存量**（已发布 body 是不可变快照），
+    # 但 apply 必须当场告警：随响应返回 warnings + 落审计，提示一键纠正。
+    warnings = config_service.version_mode_ceiling_warnings(version)
+    if warnings:
+        logger.warning(
+            "config apply: version %s declares budget above runtime hard limits: %s",
+            version.id,
+            [(item["field"], item["value"], item["limit"]) for item in warnings],
+        )
     applied_no = _version_no(db, runtime.applied_version_id)
     if payload.if_applied_version is not None and applied_no != payload.if_applied_version:
         raise ApiError(
@@ -142,6 +158,7 @@ def apply_config(
                 change_class=preview["change_class"],
                 previous_applied_version_id=runtime.applied_version_id,
                 dry_run=preview,
+                warnings=warnings,
             ).model_dump(),
         )
 
@@ -194,7 +211,8 @@ def apply_config(
                 "applied_version_id": runtime.applied_version_id,
                 "operation_id": operation.id,
             },
-            detail={"runtime_id": runtime_id, "operation_id": operation.id},
+            detail={"runtime_id": runtime_id, "operation_id": operation.id,
+                    "mode_ceiling_warnings": warnings},
         )
     manifest = config_service.desired_manifest(db, runtime_id) or {}
     return ok(
@@ -208,6 +226,7 @@ def apply_config(
             change_class=manifest.get("change_class", "hot_reload"),
             previous_applied_version_id=runtime.applied_version_id,
             replayed=replayed,
+            warnings=warnings,
         ).model_dump(),
     )
 
@@ -241,6 +260,7 @@ def rollback_config(
     if replayed:
         response.status_code = 200
         manifest = config_service.desired_manifest(db, runtime_id) or {}
+        replay_target = db.get(ConfigVersion, runtime.desired_version_id) if runtime.desired_version_id else None
         return ok(
             request,
             ConfigRollbackOut(
@@ -252,6 +272,7 @@ def rollback_config(
                 target_version_no=_version_no(db, runtime.desired_version_id) or 0,
                 change_class=manifest.get("change_class", "hot_reload"),
                 replayed=True,
+                warnings=config_service.version_mode_ceiling_warnings(replay_target),
             ).model_dump(),
         )
     prior_rollback = {
@@ -259,6 +280,16 @@ def rollback_config(
         "desired_version_id": runtime.desired_version_id,
     }
     result = config_service.rollback_runtime(db, runtime_id, payload.target_version_id)
+    # R6-BE-fix MINOR-3：回滚目标同样可能是存量的越界版本 —— 与 apply 同口径告警。
+    rollback_warnings = config_service.version_mode_ceiling_warnings(
+        db.get(ConfigVersion, result["target_version_id"])
+    )
+    if rollback_warnings:
+        logger.warning(
+            "config rollback: version %s declares budget above runtime hard limits: %s",
+            result["target_version_id"],
+            [(item["field"], item["value"], item["limit"]) for item in rollback_warnings],
+        )
     # DEF-006R：回滚目标可能是「last_good」（请求里 target_version_id 为空），
     # 解析结果必须写回操作参数，否则 CONFIG_APPLIED 回报按版本号匹配不到这条操作，
     # 它会永远停在 accepted/config_pending，把 in_flight_tasks 与重启门禁一起卡住。
@@ -295,7 +326,8 @@ def rollback_config(
             "desired_version_id": result["target_version_id"],
             "operation_id": operation.id,
         },
-        detail={"target_version_id": result["target_version_id"], "operation_id": operation.id},
+        detail={"target_version_id": result["target_version_id"], "operation_id": operation.id,
+                "mode_ceiling_warnings": rollback_warnings},
     )
     manifest = result["desired_manifest"] or {}
     return ok(
@@ -308,5 +340,6 @@ def rollback_config(
             target_version_id=result["target_version_id"],
             target_version_no=result["target_version_no"],
             change_class=manifest.get("change_class", "hot_reload"),
+            warnings=rollback_warnings,
         ).model_dump(),
     )

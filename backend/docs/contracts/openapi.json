@@ -1484,6 +1484,14 @@
           "runtime_id": {
             "title": "Runtime Id",
             "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [
@@ -1765,6 +1773,14 @@
           "target_version_no": {
             "title": "Target Version No",
             "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [

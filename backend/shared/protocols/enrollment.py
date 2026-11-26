@@ -78,6 +78,17 @@ def _short_id(target_id: str) -> str:
     return cleaned[:8] or "reg"
 
 
+def runtime_container_name(runtime_id: str) -> str:
+    """Runtime 容器名（**唯一**派生规则，R6-BE-fix MINOR-4）。
+
+    Runtime 部署命令与 Node 命令里的 ``FA_NODE_RUNTIME_CONTAINER`` 必须逐字一致，
+    否则 Node 精确名查找必然 404。旧实现 Node 侧默认取 ``flash-agent-runtime``
+    （``console/config.py`` 的历史默认值），与 ``fa-runtime-<id8>`` 不一致 —— 运维照抄
+    两条命令就会踩坑。已知 ``runtime_id`` 时两边都从这里派生。
+    """
+    return f"fa-runtime-{_short_id(runtime_id)}"
+
+
 def runtime_deployment_command(
     *,
     runtime_id: str,
@@ -93,7 +104,7 @@ def runtime_deployment_command(
 ) -> DeploymentCommand:
     """生成 Runtime 的首次接入命令（``docs/deployment/05_runtime.md`` §3.3 的服务端版本）。"""
     short = _short_id(runtime_id)
-    container = f"fa-runtime-{short}"
+    container = runtime_container_name(runtime_id)
     state_volume = f"fa-rt-{short}-data"
     workspace_volume = f"fa-rt-{short}-workspace"
     labels = [
@@ -154,13 +165,23 @@ def node_deployment_command(
     console_url: str,
     image: str,
     network: str,
-    runtime_container: str,
+    runtime_container: str = "",
+    runtime_id: str | None = None,
     expires_at: str = "",
 ) -> DeploymentCommand:
-    """生成 Node Supervisor 的首次接入命令（``04_node_supervisor.md`` §3.3 的服务端版本）。"""
+    """生成 Node Supervisor 的首次接入命令（``04_node_supervisor.md`` §3.3 的服务端版本）。
+
+    ``runtime_id`` 已知时（该 Node 上登记的 Runtime），``FA_NODE_RUNTIME_CONTAINER``
+    按 :func:`runtime_container_name` 派生 —— 与 Runtime 命令的 ``--name`` 同一规则，
+    避免「照抄两条命令 → Node inspect 404」。未知时才回落到配置默认值
+    ``runtime_container``（跨主机/未登记场景）。
+    """
     short = _short_id(node_id)
     container = f"fa-node-{short}"
     state_volume = f"fa-node-{short}-data"
+    runtime_container = (
+        runtime_container_name(runtime_id) if runtime_id else runtime_container
+    )
     env = [
         f"-e FA_NODE_ID={_q(node_id)}",
         f"-e FA_NODE_NAME={_q(node_name)}",

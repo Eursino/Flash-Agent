@@ -372,6 +372,10 @@ class ConfigApplyOut(BaseModel):
     previous_applied_version_id: str | None = None
     replayed: bool = False
     dry_run: dict[str, Any] | None = None
+    #: 存量已发布版本的执行预算越界告警（R6-BE-fix MINOR-3）：下发后运行期会把超限
+    #: 字段夹到硬上限（``MODE_CEILING_EXCEEDED``）；一键纠正见
+    #: ``scripts/clamp_version_budgets.py``。
+    warnings: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class ConfigRollbackRequest(BaseModel):
@@ -388,6 +392,8 @@ class ConfigRollbackOut(BaseModel):
     target_version_no: int
     change_class: str
     replayed: bool = False
+    #: 回滚目标的存量预算越界告警（R6-BE-fix MINOR-3，与 ConfigApplyOut.warnings 同口径）。
+    warnings: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class ConfigReconcileOut(BaseModel):

@@ -54,7 +54,11 @@ IDEMPOTENCY_KEY_MAX_LENGTH = 128
 DEFAULT_CANARY_APPLY_TIMEOUT_SECONDS = 1800
 #: 可人工重试的停止原因：试点侧问题（未应用/不健康）修好后允许重新推进；
 #: 扩大阶段停止不可重试 —— 已向成员下发的批次无法「撤回」，要新开灰度。
-RETRYABLE_STOP_REASONS = frozenset({"PILOT_NOT_APPLIED", "PILOT_UNHEALTHY"})
+RETRYABLE_STOP_REASONS = frozenset({
+    "PILOT_NOT_APPLIED", "PILOT_UNHEALTHY",
+    # R6-BE-fix MINOR-5：组织级段在灰度期间变化 —— 重新应用同一版本即可继续，可重试。
+    "PILOT_ORG_SECTION_CHANGED",
+})
 #: 试点记录丢失（``pilot_runtime_id`` 为空）时 results 里的显式占位键。
 PILOT_RESULT_KEY = "__pilot__"
 #: results 中表示「该成员已被本灰度覆盖过」的状态（用于计算下一批）。
@@ -501,7 +505,10 @@ def _diff_record(
     版本指针（desired/applied 的 id、版本号、哈希）与**有效配置的逐路径差异**，
     运维看到的不只是「失败了」，而是「哪几个键没生效」。
     """
-    applied_body = config_service.applied_body(db, runtime.id)
+    # R6-BE-fix MINOR-1：左侧同用**生效口径**（设备回报优先；没有回报时用「已应用版本 +
+    # 当前组织级段」重建）。裸版本 body 会在存量未回报 ``applied_config_json`` 时造出
+    # ``channels`` 伪差异，与 DryRun/manifest 口径分叉。
+    applied_body = config_service.applied_effective_body(db, runtime.id)
     try:
         # R6-P1-1：与健康观察同口径（完整生效配置），失败差异里不再出现
         # ``channels: applied=[...], desired=null`` 这种伪差异 —— 除非设备确实应用在
@@ -542,6 +549,52 @@ def _diff_record(
     return record
 
 
+def _org_section_change(
+    db: Session,
+    runtime: Runtime,
+    desired_body: dict[str, Any],
+    reported_sha: str,
+) -> dict[str, Any] | None:
+    """哈希不符是否**只因**组织级段（``profile`` / ``channels``）变化（R6-BE-fix MINOR-5）。
+
+    灰度期间给试点新挂一个通道（或改了 profile）→ 期望哈希移动，但设备如实跑着
+    「应用那一刻的配置」→ 旧实现只报 ``sha_mismatch`` + ``PILOT_UNHEALTHY``，运维会误读成
+    「这台机器不健康」。判据必须基于事实而不是猜测：
+
+    1. 设备上报值 == 它**已应用版本**的生效哈希（设备忠实执行，没有跑偏）；
+    2. 目标配置与该已应用版本生效配置的差异**只有一个/多个组织级段**。
+
+    两条同时成立才归因为 ``org_section_changed``（并给出真实变化路径）；否则仍是
+    ``sha_mismatch``（设备跑的既不是应用版本也不是目标 → 真不健康）。
+    """
+    applied_version_id = runtime.applied_version_id or runtime.last_good_version_id
+    if not applied_version_id:
+        return None
+    # 优先用**应用时的生效配置快照**（``mark_applied`` 落库的 ``applied_config_json``）：
+    # 组织级段（channels）会随库表变化，事后再用当前通道重建「已应用配置」已经不是
+    # 设备当时跑的那份了（这正是本 MINOR 的根因）。
+    applied_snapshot = config_service.applied_body(db, runtime.id)
+    if applied_snapshot is None:
+        try:
+            applied_snapshot = config_service.effective_config_for_version(
+                db, runtime.id, applied_version_id
+            )
+        except Exception:  # 层级损坏 → 无法归因，保守按 sha_mismatch
+            return None
+    if applied_snapshot is None:
+        return None
+    if config_service.body_sha256(applied_snapshot) != reported_sha:
+        return None
+    changes = config_service.diff_bodies(applied_snapshot, desired_body)
+    if not changes:
+        return None
+    sections = {path.split(".", 1)[0] for path in changes}
+    if sections - {"profile", "channels"}:
+        return None
+    return {"applied_version_id": applied_version_id, "applied_sha256": reported_sha,
+            "changed_paths": sorted(changes)}
+
+
 def _health_observation(db: Session, runtime: Runtime, version: ConfigVersion) -> dict[str, Any]:
     """试点「应用后健康观察」：只信服务端可观测事实，不猜设备状态。
 
@@ -572,6 +625,7 @@ def _health_observation(db: Session, runtime: Runtime, version: ConfigVersion) -
     apply_ok = version.apply_status != "failed"
     checks.append({"check": "version_apply_status", "ok": apply_ok,
                    "value": version.apply_status or "", "expected": "!= failed"})
+    desired_body: dict[str, Any] | None = None
     try:
         # R6-P1-1：期望值必须是**完整生效配置**（含 profile / 按归属注入的 channels）的
         # 哈希 —— 与设备上报、``desired_manifest.sha256``、``config:reconcile`` 同源。
@@ -585,10 +639,24 @@ def _health_observation(db: Session, runtime: Runtime, version: ConfigVersion) -
     # 否则「门禁可绕过」：设备应用了别的配置（或根本没应用）也能被判健康并继续扩大。
     reported_sha = runtime.effective_config_sha256 or ""
     sha_ok = bool(desired_sha) and bool(reported_sha) and reported_sha == desired_sha
+    # R6-BE-fix MINOR-5：区分「组织级段变了」与「设备不健康」。见 :func:`_org_section_change`。
+    sha_reason: str | None = None
+    org_change: dict[str, Any] | None = None
+    if not sha_ok:
+        if not reported_sha:
+            sha_reason = "sha_unreported"
+        else:
+            org_change = (
+                _org_section_change(db, runtime, desired_body, reported_sha)
+                if desired_body is not None else None
+            )
+            sha_reason = "org_section_changed" if org_change is not None else "sha_mismatch"
     checks.append({
         "check": "effective_config_sha256", "ok": sha_ok,
         "value": runtime.effective_config_sha256, "expected": desired_sha,
-        "reason": None if sha_ok else ("sha_unreported" if not reported_sha else "sha_mismatch"),
+        "reason": sha_reason,
+        # 归因详情（仅当确实只因组织级段变化时给出）：
+        "org_section_changed": org_change,
     })
     last_good_ok = runtime.last_good_version_id == version.id
     checks.append({"check": "last_good_confirmed", "ok": last_good_ok, "required": False,
@@ -601,6 +669,8 @@ def _health_observation(db: Session, runtime: Runtime, version: ConfigVersion) -
         "connectivity": "reachable" if runtime.status in {"online", "degraded"} else "unreachable",
         "applied_version_id": runtime.applied_version_id,
         "last_good_confirmed": last_good_ok,
+        # 组织级段变化归因（R6-BE-fix MINOR-5）：仅在哈希不符且归因成立时非空。
+        "org_section_changed": org_change,
         "checks": checks,
     }
 
@@ -792,16 +862,29 @@ def _verify_pilot(
         return False, "PILOT_NOT_APPLIED"
     health = _health_observation(db, runtime, version)
     if not health["ok"]:
+        # R6-BE-fix MINOR-5：只因组织级段（profile/channels）变化导致的哈希移动，
+        # 不是「设备不健康」—— 给独立的 stop 原因，避免运维误判去重启/换机。
+        org_change = health.get("org_section_changed")
+        stop_reason = "PILOT_ORG_SECTION_CHANGED" if org_change else "PILOT_UNHEALTHY"
+        message = (
+            "试点 Runtime 运行正常，但灰度期间组织级段（profile/channels）发生变化，"
+            "需要重新应用同一版本后再推进"
+            if org_change
+            else "试点 Runtime 应用后健康观察未通过"
+        )
+        error: dict[str, Any] = {"code": stop_reason, "message": message}
+        if org_change:
+            error["changed_paths"] = org_change["changed_paths"]
+            error["applied_version_id"] = org_change["applied_version_id"]
         _set_result(
             canary, runtime.id,
             _diff_record(
                 db, runtime, version, status="pilot_unhealthy",
-                error={"code": "PILOT_UNHEALTHY",
-                       "message": "试点 Runtime 应用后健康观察未通过"},
+                error=error,
                 health=health,
             ),
         )
-        return False, "PILOT_UNHEALTHY"
+        return False, stop_reason
     _set_result(
         canary, runtime.id,
         status="applied",
