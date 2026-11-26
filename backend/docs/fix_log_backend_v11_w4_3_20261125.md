@@ -67,6 +67,10 @@ PyYAML 严格解析（重复 key 报错）+ 手写 `${VAR}/${VAR:-d}/${VAR:?}` �
 1. **设计 §8 的「迁移执行用 `pg_advisory_lock` 保证单迁移者」未实现**：`scripts/migrate_and_bootstrap.py`
    没有迁移锁，`pg_advisory_xact_lock` 只在运行期临界区使用。本卡文档按代码事实写，并在 02 章 §5
    明确「不要并发起多个迁移进程」。建议另开卡二选一：给迁移加 advisory lock，或修订设计口径。
+
+   > **2026-11-25 更新（`t_1dbcf6b4` / W4-3b，裁决 `t_950891c8` = 选项 1「补实现」）**：迁移入口
+   > 已补会话级 `pg_advisory_lock` + 迁移前预检，`02_console.md` §5 的「不要并发」临时护栏已改为
+   > 「并发启动安全」口径。本节保留为 W4-3 当时的事实记录，不再是现行口径。
 2. **Dockerfile 的 PGDG 客户端安装需要构建机访问 `apt.postgresql.org`**；离线构建沿用
    `01_prerequisites.md` §4 的增量镜像法（把客户端装进基座）。本机无法 pull 基础镜像，未做 build 验证。
 3. compose 未实跑（无 compose 子命令 + 无镜像），已用静态探针替代并在证据里显式声明限制。

@@ -111,6 +111,10 @@ JUnit `tests=1421 failures=0 errors=0 skipped=8`）。
    `scripts/migrate_and_bootstrap.py` 直接 `alembic upgrade head`，没有迁移锁（`pg_advisory_xact_lock`
    只在运行期临界区用）。本卡文档按**代码事实**写（单迁移者靠 entrypoint 串行 + 单实例），
    并在 feat log 登记为待裁决项（需另开卡：给迁移加上 advisory lock 或改设计口径）。
+
+   > **2026-11-25 更新（`t_1dbcf6b4` / W4-3b）**：裁决 = 选项 1「补实现」，迁移入口已补会话级
+   > `pg_advisory_lock` + 迁移前预检，并发启动安全（见 `02_console.md` §5）。本段保留为 W4-3
+   > 当时的事实记录。
 2. `deploy/Dockerfile.console` 新增的 PGDG 客户端安装需要构建机能访问 `apt.postgresql.org`；
    完全离线构建沿用 `01_prerequisites.md` §4 的增量镜像法（把客户端装进基座）。
 3. compose/镜像在本机未实跑（见文首环境限制）。
