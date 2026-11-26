@@ -118,7 +118,7 @@ function setInputValue(input: HTMLInputElement | HTMLTextAreaElement, value: str
 async function click(sel: string): Promise<void> {
   const el = q(sel)
   expect(el, `元素 ${sel} 应存在`).toBeTruthy()
-  el!.click()
+  ;(el as HTMLElement).click()
   await flush()
 }
 
@@ -267,7 +267,7 @@ async function mountRuntimeDetail(runtimeId: string, username = 'admin'): Promis
 async function clickConfigTab(): Promise<void> {
   const tab = qa('.el-tabs__item').find((t) => t.textContent?.trim() === '配置')
   expect(tab, '应有「配置」页签').toBeTruthy()
-  tab!.click()
+  ;(tab as HTMLElement).click()
   await flush()
 }
 
@@ -366,7 +366,7 @@ describe('A. P2-1 body 剥离 fail-closed（镜像真实后端 SkillFileOut 无 
     const page = await skillsApi.listVersions('skill-invoice', { include_body: true, page_size: 100 })
     const v3 = page.items.find((v) => v.version === 3)
     expect(v3, '手动兜底应真实创建 v3').toBeTruthy()
-    expect(v3!.files.find((f) => f.rel_path === 'SKILL.md')?.body).toContain('手动粘贴兜底内容')
+    expect((v3!.files ?? []).find((f) => f.rel_path === 'SKILL.md')?.body).toContain('手动粘贴兜底内容')
   })
 
   it('A3 附属脚本大小列：body 缺失显示「未返回」（不再对 undefined 取 length）', async () => {

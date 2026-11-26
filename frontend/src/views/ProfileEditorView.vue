@@ -633,7 +633,9 @@ onMounted(async () => {
                       :disabled="publishingArtifactId !== null"
                       :data-test="`publish-artifact-${row.id}`"
                       @click="publishArtifact((row as ProfileArtifact))"
-                    >发布</el-button>
+                    >
+发布
+</el-button>
                   </template>
                 </el-table-column>
               </el-table>

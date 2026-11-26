@@ -640,14 +640,18 @@ onMounted(async () => {
                   :disabled="!applyVersionId || applying"
                   data-test="apply-dry-run"
                   @click="previewApply"
-                >DryRun 预览</el-button>
+                >
+DryRun 预览
+</el-button>
                 <el-button
                   type="primary"
                   :loading="applying"
                   :disabled="!applyVersionId || applyPreviewing"
                   data-test="apply-confirm"
                   @click="confirmApply"
-                >应用配置</el-button>
+                >
+应用配置
+</el-button>
                 <span class="fa-muted">仅已发布版本可应用；DryRun 不改动 Runtime</span>
               </div>
               <el-empty
