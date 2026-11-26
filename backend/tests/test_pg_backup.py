@@ -29,8 +29,10 @@ from console.db.backup import (
     PG_DUMP_ENV,
     PG_RESTORE_ENV,
     BackupError,
+    _as_pg_url,
     _command_parts,
     _parse_toc,
+    _pg_connection_args,
     create_postgres_backup,
     postgres_row_counts,
     restore_postgres_backup,
@@ -410,3 +412,142 @@ def test_pg_capacity_and_ready_shape(pg_databases: dict[str, Any]) -> None:
         assert int(health["table_count"]) >= 36
     finally:
         engine.dispose()
+
+
+# --------------------------------------------------- 口令脱敏回归（HOTFIX-BACKUP）
+# v1.1 部署验收缺陷：``_as_pg_url(Engine)`` 曾走 ``make_url(str(engine.url))``，而
+# SQLAlchemy 的 ``str(URL)`` 把口令渲染成 ``***`` —— 子进程拿到 ``PGPASSWORD=***``，
+# pg_dump/pg_restore 一律 ``password authentication failed``（备份与恢复演练全不可用）。
+# 回归口径：口令含 URL 元字符（``%``/``@``/``:``/``/``/``#``/``?``/``&``/空格…）时，
+# 真实 PG 上 backup → restore drill 必须全程用真口令认证成功。
+
+#: 覆盖「URL 需要百分号编码」+「alembic configparser 需转义」+「子进程 env 传递」的字符集
+SPECIAL_PASSWORD = "Pa$$ w0rd-%:@/?#&+!=~ z"
+
+
+def test_as_pg_url_keeps_real_password_for_subprocess() -> None:
+    """``Engine`` → URL 归一化不得丢失口令（子进程只认 PGPASSWORD 里的真口令）。"""
+    dsn = make_url("postgresql+psycopg://fa_bk_special@127.0.0.1:5432/flashagent").set(
+        password=SPECIAL_PASSWORD
+    )
+    engine = create_db_engine(dsn.render_as_string(hide_password=False))
+    try:
+        url = _as_pg_url(engine)
+        assert url.password == SPECIAL_PASSWORD, "口令被脱敏成 ***（pg_dump 会认证失败）"
+        args, env = _pg_connection_args(url)
+        assert env["PGPASSWORD"] == SPECIAL_PASSWORD
+        assert SPECIAL_PASSWORD not in " ".join(args)  # 口令绝不进 argv
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture()
+def pg_special_databases() -> Iterator[dict[str, Any]]:
+    """建「口令含特殊字符」的专用角色 + 源库/空目标库（结束 DROP DATABASE/ROLE）。"""
+    if not PG_URL:
+        pytest.skip("FA_TEST_PG_URL 未设置：跳过真实 PostgreSQL 备份用例")
+    psycopg = pytest.importorskip("psycopg")
+    from psycopg import sql
+
+    url = make_url(PG_URL)
+    raw_kwargs = {
+        "host": url.host,
+        "port": url.port,
+        "user": url.username,
+        "password": url.password,
+        "connect_timeout": 10,
+    }
+    if url.query.get("sslmode"):
+        raw_kwargs["sslmode"] = url.query["sslmode"]
+
+    tag = uuid.uuid4().hex[:10]
+    role = f"fa_bk_sp_{tag}"
+    source_db, target_db = f"fa_bk_sp_src_{tag}", f"fa_bk_sp_dst_{tag}"
+    with psycopg.connect(dbname="postgres", **raw_kwargs) as admin:
+        admin.autocommit = True
+        with admin.cursor() as cur:
+            # CREATE ROLE 是 utility 语句：口令不能走占位符（会原样发出 $1），
+            # 用 psycopg.sql.Literal 让驱动做字面量转义（不手工拼串）。
+            cur.execute(
+                sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+                    sql.Identifier(role), sql.Literal(SPECIAL_PASSWORD)
+                )
+            )
+            for name in (source_db, target_db):
+                cur.execute(f'CREATE DATABASE "{name}" OWNER "{role}"')
+
+    def _url(dbname: str) -> str:
+        return (
+            url.set(username=role, password=SPECIAL_PASSWORD, database=dbname)
+            .render_as_string(hide_password=False)
+        )
+
+    try:
+        yield {
+            "role": role,
+            "source_url": _url(source_db),
+            "target_url": _url(target_db),
+            "source_db": source_db,
+            "target_db": target_db,
+        }
+    finally:
+        with psycopg.connect(dbname="postgres", **raw_kwargs) as admin:
+            admin.autocommit = True
+            with admin.cursor() as cur:
+                for name in (source_db, target_db):
+                    cur.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+                cur.execute(f'DROP ROLE IF EXISTS "{role}"')
+
+
+@pytest.mark.pg
+def test_pg_backup_restore_drill_with_special_char_password(
+    pg_client_tools: dict[str, str], pg_special_databases: dict[str, Any], tmp_path: Path
+) -> None:
+    """端到端：特殊字符口令角色上 backup → 校验 → 恢复到空库（真口令认证）。"""
+    upgrade(pg_special_databases["source_url"], "head")
+    engine = create_db_engine(pg_special_databases["source_url"])
+    try:
+        _seed_pg(engine)
+        result = create_postgres_backup(engine, tmp_path / "backups", label="special")
+        assert result.dialect == "postgresql" and result.backup_format == "custom"
+        assert result.size_bytes > 0
+        report = verify_postgres_backup(result.file_path, expected_tables=36)
+        assert report["integrity"] == "ok"
+
+        restore = restore_postgres_backup(
+            result.file_path,
+            pg_special_databases["target_url"],
+            source_database=pg_special_databases["source_db"],
+        )
+        assert restore["integrity"] == "ok"
+        assert restore["table_count"] == 36
+        source_counts = postgres_row_counts(pg_special_databases["source_url"])
+        assert postgres_row_counts(pg_special_databases["target_url"]) == source_counts
+        assert source_counts["fa_users"] == 3
+    finally:
+        engine.dispose()
+
+
+def test_pg_dump_failure_message_redacts_special_password(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """失败路径：特殊字符口令同样不得出现在异常文本里（只走 PGPASSWORD）。"""
+    failing = _write_stub(
+        tmp_path / "pg_dump",
+        'echo "pg_dump: error: connection to server failed (password=$PGPASSWORD)" >&2\nexit 2\n',
+    )
+    monkeypatch.setenv(PG_DUMP_ENV, str(failing))
+    dsn = make_url("postgresql+psycopg://fa_bk_special@192.0.2.10:5432/flashagent").set(
+        password=SPECIAL_PASSWORD
+    )
+    engine = create_db_engine(dsn.render_as_string(hide_password=False))
+    try:
+        with pytest.raises(BackupError) as excinfo:
+            create_postgres_backup(engine, tmp_path / "backups")
+    finally:
+        engine.dispose()
+    message = str(excinfo.value)
+    assert "pg_dump 失败" in message
+    assert SPECIAL_PASSWORD not in message
+    assert "***" in message
+
