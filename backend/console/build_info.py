@@ -14,7 +14,7 @@
 
 1. ``FA_BUILD_VERSION``：镜像构建期注入（``docker build --build-arg FA_BUILD_VERSION=...``，
    见 ``deploy/Dockerfile.*``），与三件套镜像的 tag 同源；
-2. ``BUILD_VERSION`` 文件（构建期写入镜像根，供 ``python -m`` 之外的入口读取）；
+2. ``BUILD_VERSION`` 文件（**可选兜底**：构建脚本/运维写入镜像根，供读 env 不便的入口使用）；
 3. 兜底 ``APP_VERSION``（= ``pyproject.toml::version``，发布版本的常规 tag，如 ``0.1.0``）。
 
 **不再有 ``latest`` 兜底** —— 落到 ``latest`` 就是 P3-4 本身。
@@ -30,7 +30,8 @@ from pathlib import Path
 APP_VERSION = "0.1.0"
 
 BUILD_VERSION_ENV = "FA_BUILD_VERSION"
-#: 构建期写入镜像根的版本文件（``deploy/Dockerfile.console`` 的 ``RUN echo``）。
+#: 镜像根 ``BUILD_VERSION`` 文件（可选兜底：构建脚本/运维可写入镜像根；本仓三件套
+#: Dockerfile 走 ``FA_BUILD_VERSION`` env 注入，env 是第一优先路径）。
 BUILD_VERSION_FILE = Path(__file__).resolve().parents[1] / "BUILD_VERSION"
 
 #: Docker tag 允许的字符（不接受 ``/``、``:``、空白，避免拼出非法镜像引用）。

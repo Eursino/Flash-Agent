@@ -82,9 +82,24 @@
   优先；`latest` / 无 tag 启动即拒；`POST /runtimes/{id}/enrollment` 的 `deployment.image` 与
   `settings.deployment_runtime_image` 一致且命令文本无 `:latest`。
 
-## 验证数字
+## 验证数字（收尾卡 t_f0c2ca53 亲跑）
 
-- 定向：`test_skill_api.py`（含新用例）+ `test_fix_j_be_p3_4_image_tag.py` + R6 注册命令用例全绿
-  （数字见提交前日志）。
-- PG 全量矩阵：`FA_TEST_DB_DIALECT=postgres`，schema 隔离，结果见 `docs/evidence/v11_fix_j_be_schema/`。
-- 凭据：修复/用例/报告内 0 处真实口令（drill 报告只记 `credential_source` 与 DSN 元信息，不含口令）。
+- 定向（PG 方言，`docs/evidence/v11_fix_j_be_schema/targeted.log`）：`test_skill_api.py` 29 例 +
+  `test_fix_j_be_p3_4_image_tag.py` 6 例 + `test_openapi_contract_sync.py` 2 例 → **37 passed**。
+- A/B（P2-1）：同一新增用例在基线树 `2b3ec7d` 上 **1 failed**（`KeyError: 'body'`，
+  `baseline_p21_red.log`）→ 本卡 **passed**。
+- A/B（P2-3 ①）：`p23_hijack_ab.json` —— 基线 rc=1 且把 36 张表迁到了「生产库」（`fa_probe_hijack_target`），
+  本卡 rc=0 / 15 PASS 且「生产库」0 表。
+- 演练端到端（P2-3 ②）：两种口令来源各 **rc=0 / 15 PASS**（`pg_drill*.json`，`credential_source`
+  分别为 `pg_url` / `pg_url+PGPASSWORD`，部署 wrapper 已设置且被剥离）。
+- PG 全量矩阵（`postgres_matrix.log` / `postgres_matrix.xml`）：**1480 passed / 1 skipped / 2 failed**
+  ——两条 failed 均为**顺序相关**环境产物：`test_backup_endpoints` 与
+  `test_upgrade_replay_does_not_run_backup_twice` 在「全量顺序 + 配了 pg_dump/restore shim」时
+  pg_dump 报 `schema "t_<hex>" does not exist`；二者**单独跑在基线树与本卡树上都 2 passed**
+  （`baseline_shim_backup_red.log`、`targeted_backup_isolation.log`）。同配置的基线 HEAD `2b3ec7d`
+  矩阵是 1475 passed / 1 skipped / 0 failed（`docs/evidence/v11_fix_j3_p1/`），即本卡新增用例改变了
+  收集顺序后暴露了既有用例间的 env 串味。**结论：与本卡改动无关，但需一次干净复跑确认**
+  （去掉 shim env 时这两条按用例自身逻辑 skip，见 `docs/evidence/v11_fix_j3_p1/postgres_matrix_without_pgclient.log`
+  的 8 skip 口径）。
+- 凭据：`credentials_scan.log` → `scanned_files=37 secret_values=6 hits=0 verdict=NONE`
+  （drill 报告只记 `credential_source` 与 DSN 元信息，不含口令）。

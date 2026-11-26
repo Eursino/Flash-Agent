@@ -1,0 +1,29 @@
+{
+  "started_at": "2026-11-26T08:59:32Z",
+  "workdir": "/opt/data/profiles/backend_dev/cache/scratch/probe-hijack/baseline",
+  "dialect": "postgresql",
+  "source_database": "fa_drill_src_eb97aac8cc",
+  "target_database": "fa_drill_dst_eb97aac8cc",
+  "checks": [
+    {
+      "check": "临时库创建成功（源库 + 空目标库）",
+      "passed": true,
+      "detail": [
+        "fa_drill_src_eb97aac8cc",
+        "fa_drill_dst_eb97aac8cc"
+      ]
+    },
+    {
+      "check": "演练未抛异常",
+      "passed": false,
+      "detail": "ProgrammingError: (psycopg.errors.UndefinedTable) relation \"fa_users\" does not exist\nLINE 1: INSERT INTO fa_users (id, username, password_hash, status, c...\n                    ^\n[SQL: INSERT INTO fa_users (id, username, password_hash, status, created_at, updated_at) VALUES (%s, %s, %s, 'active', %s, %s)]\n[parameters: ('drill-user-0', 'drill-user-0', 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', '2026-11-26T08:59:33Z', '2026-11-26T08:59:33Z')]\n(Background on this error at: https://sqlalche.me/e/21/f405)"
+    }
+  ],
+  "error": "ProgrammingError: (psycopg.errors.UndefinedTable) relation \"fa_users\" does not exist\nLINE 1: INSERT INTO fa_users (id, username, password_hash, status, c...\n                    ^\n[SQL: INSERT INTO fa_users (id, username, password_hash, status, created_at, updated_at) VALUES (%s, %s, %s, 'active', %s, %s)]\n[parameters: ('drill-user-0', 'drill-user-0', 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', '2026-11-26T08:59:33Z', '2026-11-26T08:59:33Z')]\n(Background on this error at: https://sqlalche.me/e/21/f405)",
+  "dropped_databases": [
+    "fa_drill_src_eb97aac8cc",
+    "fa_drill_dst_eb97aac8cc"
+  ],
+  "finished_at": "2026-11-26T08:59:33Z",
+  "passed": false
+}
