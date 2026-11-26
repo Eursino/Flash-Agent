@@ -2,6 +2,9 @@
 /**
  * 一次性注册凭证对话框（CM-001 / UI-05 / UI-06）：
  * Token 仅本次展示，关闭后任何接口不再回显；限时有效。
+ * R6-P3-2：消费后端 EnrollmentOut.deployment（shared/protocols/enrollment.py 同源）——
+ * 服务端签发的完整部署命令展示 + 复制（令牌内联在命令一处，不进日志/审计）；
+ * 响应未携带 deployment（旧版 Console）时兜底指向部署文档，不伪造命令。
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
@@ -25,6 +28,10 @@ const expired = computed(() => {
   if (!props.enrollment) return false
   return Date.parse(props.enrollment.expires_at) <= Date.now()
 })
+
+/** R6-P3-2：部署命令单一事实源 = 后端响应（deployment.command）；前端不拼命令模板 */
+const deployment = computed(() => props.enrollment?.deployment ?? null)
+const hasCommand = computed(() => Boolean(deployment.value?.command))
 
 function tick(): void {
   if (!props.enrollment) return
@@ -65,6 +72,18 @@ async function copy(text: string): Promise<void> {
   }
 }
 
+/** 命令内含一次性令牌：只写剪贴板，不进 console/日志（与后端审计口径一致） */
+async function copyCommand(): Promise<void> {
+  const command = deployment.value?.command
+  if (!command) return
+  try {
+    await navigator.clipboard.writeText(command)
+    ElMessage.success('部署命令已复制（内含一次性令牌，请勿泄露）')
+  } catch {
+    ElMessage.warning('浏览器不允许自动复制，请手动选择命令复制')
+  }
+}
+
 function close(): void {
   if (!savedCheck.value) {
     ElMessage.warning('请先确认已安全保存 Token（关闭后无法再次查看）')
@@ -94,15 +113,40 @@ function close(): void {
       <div class="token-block">
         <div class="token-label">注册 Token</div>
         <div class="token-row">
-          <code class="token-value" :class="{ 'token-expired': expired }">{{ enrollment.enrollment_token }}</code>
-          <el-button size="small" type="primary" plain :disabled="expired" @click="copy(enrollment.enrollment_token)">
+          <code class="token-value" data-test="enrollment-token" :class="{ 'token-expired': expired }">{{ enrollment.enrollment_token }}</code>
+          <el-button size="small" type="primary" plain :disabled="expired" data-test="copy-token" @click="copy(enrollment.enrollment_token)">
             <el-icon><CopyDocument /></el-icon>复制
           </el-button>
         </div>
       </div>
+      <!-- R6-P3-2：后端签发的部署命令（令牌已内联）；展示 + 复制，过期即禁用 -->
+      <div v-if="hasCommand" class="token-block" data-test="deployment-block">
+        <div class="token-label">
+          部署命令（{{ enrollment.device_type === 'node' ? 'Node 宿主机' : 'Runtime 目标主机' }}执行；令牌已内联，仅本次展示）
+        </div>
+        <div class="token-row">
+          <pre class="token-command" data-test="deployment-command">{{ deployment?.command }}</pre>
+          <el-button size="small" type="primary" plain :disabled="expired" data-test="copy-command" @click="copyCommand">
+            <el-icon><CopyDocument /></el-icon>复制命令
+          </el-button>
+        </div>
+        <ul v-if="deployment?.notes?.length" class="token-notes" data-test="deployment-notes">
+          <li v-for="(note, i) in deployment.notes" :key="i">{{ note }}</li>
+        </ul>
+      </div>
+      <!-- 无命令兜底（旧版 Console 未返回 deployment 段）：不伪造命令，指向部署文档 -->
+      <el-alert
+        v-else
+        type="info"
+        :closable="false"
+        show-icon
+        class="token-alert"
+        data-test="deployment-fallback"
+        title="本次响应未携带部署命令"
+        description="请使用上方 Token 按部署文档在目标主机完成接入（Runtime：docs/deployment/05_runtime.md §3.3；Node：docs/deployment/04_node_supervisor.md §3.3）。"
+      />
       <div class="token-block">
-        <!-- EnrollmentOut 无 deployment_command（lean 契约）：不伪造命令，展示注册目标并提示部署文档 -->
-        <div class="token-label">注册目标（后端未返回部署命令：请使用 Token 在目标主机完成接入，命令格式见部署文档）</div>
+        <div class="token-label">注册目标</div>
         <div class="token-row">
           <code class="token-value">{{ enrollment.device_type === 'node' ? 'Node' : 'Runtime' }} · {{ enrollment.target_id }}</code>
           <el-button size="small" plain @click="copy(enrollment.target_id)">
@@ -110,13 +154,13 @@ function close(): void {
           </el-button>
         </div>
       </div>
-      <el-checkbox v-model="savedCheck" class="token-check">
-        我已将 Token 与注册目标信息保存到安全位置
+      <el-checkbox v-model="savedCheck" class="token-check" data-test="saved-check">
+        我已将 Token 与{{ hasCommand ? '部署命令' : '注册目标信息' }}保存到安全位置
       </el-checkbox>
     </template>
 
     <template #footer>
-      <el-button type="primary" :disabled="!savedCheck" @click="close">我已保存，关闭</el-button>
+      <el-button type="primary" :disabled="!savedCheck" data-test="token-close" @click="close">我已保存，关闭</el-button>
     </template>
   </el-dialog>
 </template>
@@ -160,8 +204,20 @@ function close(): void {
   border-radius: 6px;
   padding: 10px;
   font-size: 12px;
+  line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-all;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.token-notes {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--fa-text-secondary);
+  li {
+    margin-bottom: 2px;
+  }
 }
 .token-check {
   margin-top: 4px;

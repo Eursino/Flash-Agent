@@ -5,6 +5,7 @@
  */
 import type {
   ChannelSettings,
+  ConfigCeilingWarning,
   McpServerInput,
   ProviderPresetInput,
   RunnerMode,
@@ -284,6 +285,63 @@ export const RUNNER_LIMITS: RunnerPolicyLimits = {
   max_tool_rounds: { min: LIMITS.MAX_TOOL_ROUNDS_MIN, max: LIMITS.MAX_TOOL_ROUNDS_MAX },
   max_visible_tools: { min: LIMITS.MAX_VISIBLE_TOOLS_MIN, max: LIMITS.MAX_VISIBLE_TOOLS_MAX },
   timeout_seconds: { min: LIMITS.RUNNER_TIMEOUT_MIN, max: LIMITS.RUNNER_TIMEOUT_MAX },
+}
+
+/** R6-P3-3 越界 issue（config_service.py::mode_ceiling_issues 同形，无 fix 字段） */
+export type ModeCeilingIssue = Omit<ConfigCeilingWarning, 'fix'>
+
+/** 镜像 config_service.py::_CEILING_BUDGET_FIELDS（R6-BE-fix MINOR-2：含 max_recovery_calls） */
+const CEILING_BUDGET_FIELDS = ['max_model_calls', 'max_tool_rounds', 'max_recovery_calls'] as const
+
+/**
+ * R6-P3-3 镜像 config_service.py::mode_ceiling_issues：配置体 runner 预算不得超
+ * 该 mode 的运行期硬上限（MODE_LIMITS，与策略接口同源）。越界即拒绝（validate/publish
+ * 同码 MODE_CEILING_EXCEEDED），不做静默夹取 —— 否则 UI 显示 4/3、运行期夹到 2/1，
+ * 下发配置与实际执行不一致（「假装生效」）。
+ * 口径逐字镜像：只看本层 runner（mode 继承自模板时本层无 mode → 不判）；
+ * bool/非整数跳过（归 Schema 管）；文案与后端逐字一致。
+ */
+export function modeCeilingIssues(body: unknown): ModeCeilingIssue[] {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return []
+  const runner = (body as Record<string, unknown>).runner
+  if (typeof runner !== 'object' || runner === null || Array.isArray(runner)) return []
+  const r = runner as Record<string, unknown>
+  const mode = r.mode
+  if (typeof mode !== 'string') return []
+  const limits: Record<string, number> | undefined = Object.prototype.hasOwnProperty.call(
+    RUNNER_LIMITS.mode_limits,
+    mode,
+  )
+    ? RUNNER_LIMITS.mode_limits[mode as RunnerMode]
+    : undefined
+  if (!limits) return []
+  const out: ModeCeilingIssue[] = []
+  for (const field of CEILING_BUDGET_FIELDS) {
+    const value = r[field]
+    if (typeof value !== 'number' || !Number.isInteger(value)) continue
+    const limit = limits[field]
+    if (typeof limit !== 'number' || value <= limit) continue
+    out.push({
+      code: 'MODE_CEILING_EXCEEDED',
+      field,
+      mode,
+      value,
+      limit,
+      message:
+        `runner.${field}: ${mode} 模式的运行期硬上限是 ${limit}，当前 ${value}；` +
+        `超出部分运行期会被夹到上限，下发会与实际执行不一致（请改为不超过 ${limit} 后重新校验/发布）`,
+    })
+  }
+  return out
+}
+
+/** 镜像 config_service.py::mode_ceiling_warnings：存量已发布版本越界 → apply/rollback
+ * 响应 warnings[]（不回溯改 body），附纠正命令 scripts/clamp_version_budgets.py --apply。 */
+export function modeCeilingWarnings(body: unknown): ConfigCeilingWarning[] {
+  return modeCeilingIssues(body).map((i) => ({
+    ...i,
+    fix: 'scripts/clamp_version_budgets.py --apply（生成夹取后的 draft 版本）',
+  }))
 }
 
 /** §4.2 建议起始预设（镜像 POLICY_PRESETS；应用时按字段覆盖，未列出字段保持当前值） */

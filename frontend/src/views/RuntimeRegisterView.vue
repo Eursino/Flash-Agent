@@ -175,7 +175,7 @@ function finish(): void {
 
       <div v-else-if="step === 1" class="reg-token-step">
         <el-alert type="warning" :closable="false" show-icon>
-          凭证对话框已弹出。Token 仅显示一次，关闭后无法再次查看；请复制后在目标 Node 执行部署命令。
+          凭证对话框已弹出。Token 与部署命令仅显示一次，关闭后无法再次查看；请复制部署命令在目标主机执行（令牌已内联，1 小时内有效）。
         </el-alert>
         <el-button type="primary" class="reg-next" @click="tokenVisible = true">重新打开凭证窗口</el-button>
         <p class="reg-hint">若已关闭且未保存，请回到列表为该 Runtime 重新生成凭证（旧凭证立即失效）。</p>

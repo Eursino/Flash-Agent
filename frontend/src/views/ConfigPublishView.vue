@@ -27,13 +27,14 @@ import { formatDateTime } from '@/utils/format'
 import { CONFIG_VERSION_DISPLAY, configVersionDisplay, isPublishedVersion } from '@/utils/stateMachine'
 import { CHANGE_TYPE_LABELS, CHANGE_TYPE_DESCRIPTIONS, classifyConfigChange } from '@/utils/configChange'
 import { defaultRuntimeConfig } from '@/utils/configSchema'
+import { modeCeilingIssues } from '@/utils/validation'
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import DiffViewer from '@/components/DiffViewer.vue'
 import JobProgressPanel from '@/components/JobProgressPanel.vue'
 import ConfigBodyEditor from '@/components/ConfigBodyEditor.vue'
 import type {
-  Canary, ChangeType, ConfigBody, ConfigProfileBlock, ConfigTemplate, ConfigVersion,
+  Canary, ChangeType, ConfigBody, ConfigCeilingWarning, ConfigProfileBlock, ConfigTemplate, ConfigVersion,
   CreateConfigTemplateRequest, PatchConfigTemplateRequest,
   Page, ProfileManifestEntry, PublishResult, RuntimeConfigDiff, RuntimeInfo, ValidateResult,
 } from '@/api/types'
@@ -505,6 +506,9 @@ async function loadCompare(): Promise<void> {
 // --- 发布（UI-13：目标由模板作用域推导 + 真实 diff 预览 + 前端变更分类预估） ------
 const publishVisible = ref(false)
 const publishVersion = ref<ConfigVersion | null>(null)
+/** R6-P3-3：发布前拦截 runner 预算越界（与后端 MODE_CEILING_EXCEEDED 同口径，
+ * 镜像 config_service.py::mode_ceiling_issues；后端 validate/publish 越界即拒绝，不静默夹取） */
+const publishCeilingIssues = computed(() => modeCeilingIssues(publishVersion.value?.body))
 const publishing = ref(false)
 const publishResult = ref<PublishResult | null>(null)
 const templateVersions = ref<ConfigVersion[]>([])
@@ -578,6 +582,11 @@ async function submitPublish(): Promise<void> {
   if (!publishVersion.value) return
   if (publishTargets.value.length === 0) {
     ElMessage.warning('模板作用域内没有可用 Runtime，无法发布')
+    return
+  }
+  // R6-P3-3：越界预算发布前拦截（后端同码 409 MODE_CEILING_EXCEEDED，前端先行给出字段级文案）
+  if (publishCeilingIssues.value.length > 0) {
+    ElMessage.error(publishCeilingIssues.value[0].message)
     return
   }
   if (changeEstimate.value?.change_type === 'container_recreate') {
@@ -701,6 +710,9 @@ const rollbackForm = reactive({ runtime_id: '', target_version_id: '', reason: '
 const rollbackVersions = ref<ConfigVersion[]>([])
 const rollbackSubmitting = ref(false)
 const rollbackJobId = ref<string | null>(null)
+/** R6-P3-3：存量已发布版本越界预算 → 后端不回溯改 body，rollback 响应携带 warnings[]
+ * （mode_ceiling_warnings，含纠正命令）；此处如实展示，不静默吞掉 */
+const rollbackWarnings = ref<ConfigCeilingWarning[]>([])
 
 async function openRollback(v?: ConfigVersion): Promise<void> {
   rollbackForm.runtime_id = ''
@@ -708,6 +720,7 @@ async function openRollback(v?: ConfigVersion): Promise<void> {
   rollbackForm.target_version_id = v && isPublishedVersion(v.status) ? v.id : ''
   rollbackForm.reason = ''
   rollbackJobId.value = null
+  rollbackWarnings.value = []
   try {
     // 后端列表无 status 参数 —— 内存过滤已发布版本（含 applied 等 published 派生生命周期态）
     rollbackVersions.value = (await configApi.versions.list({ page_size: 100 })).items
@@ -729,6 +742,7 @@ async function submitRollback(): Promise<void> {
     })
     ElMessage.success('回滚 Job 已创建')
     rollbackJobId.value = op.operation_id
+    rollbackWarnings.value = op.warnings ?? []
     await list.reload()
   } catch (e) {
     ElMessage.error(errorMessage(e))
@@ -1090,12 +1104,30 @@ onMounted(async () => {
         </template>
       </template>
 
+      <!-- R6-P3-3：runner 预算超运行期硬上限 → 禁止发布（与后端 MODE_CEILING_EXCEEDED 一致） -->
+      <el-alert
+        v-if="publishCeilingIssues.length > 0"
+        type="error"
+        :closable="false"
+        show-icon
+        title="runner 预算超出运行期硬上限，无法发布（MODE_CEILING_EXCEEDED）"
+        style="margin-bottom: 12px"
+        data-test="publish-ceiling-issues"
+      >
+        <ul style="margin: 4px 0 0; padding-left: 18px">
+          <li v-for="issue in publishCeilingIssues" :key="issue.field" data-test="publish-ceiling-issue">
+            {{ issue.message }}
+          </li>
+        </ul>
+      </el-alert>
+
       <template #footer>
         <el-button @click="publishVisible = false">关闭</el-button>
         <el-button
           type="primary"
           :loading="publishing"
-          :disabled="!!publishResult || publishTargets.length === 0"
+          :disabled="!!publishResult || publishTargets.length === 0 || publishCeilingIssues.length > 0"
+          data-test="publish-confirm"
           @click="submitPublish"
         >
 确认发布
@@ -1171,6 +1203,23 @@ onMounted(async () => {
           <el-input v-model="rollbackForm.reason" type="textarea" :rows="2" placeholder="审计必填" />
         </el-form-item>
       </el-form>
+      <!-- R6-P3-3：目标版本预算越运行期硬上限（存量数据）→ 展示后端 warnings 与纠正命令 -->
+      <el-alert
+        v-if="rollbackWarnings.length > 0"
+        type="warning"
+        :closable="false"
+        show-icon
+        title="目标版本存在超出运行期硬上限的 runner 预算（运行期将被夹取）"
+        style="margin-bottom: 12px"
+        data-test="rollback-ceiling-warnings"
+      >
+        <ul style="margin: 4px 0 0; padding-left: 18px">
+          <li v-for="w in rollbackWarnings" :key="w.field" data-test="rollback-ceiling-warning">
+            {{ w.message }}
+            <div class="fa-muted">纠正：{{ w.fix }}</div>
+          </li>
+        </ul>
+      </el-alert>
       <template v-if="rollbackJobId">
         <el-divider content-position="left">回滚 Job 进度</el-divider>
         <JobProgressPanel :operation-id="rollbackJobId" />
