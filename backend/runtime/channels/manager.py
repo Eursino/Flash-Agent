@@ -95,6 +95,9 @@ class ChannelRuntime:
     last_error: str | None = None
     started_at: str = field(default_factory=utc_now)
     connected_since: str | None = None
+    #: **已处理的入站消息数**（不是「本轮收发循环返回的帧数」）—— 口径见
+    #: :func:`_sync_inbound_handled`。FIX-J3-P1：旧口径在健康长连接下恒为 0，
+    #: 直接把「入站已处理并回包」显示成「入站处理数为 0」。
     inbound_handled: int = 0
     outbound_sent: int = 0
     reconnect_delays: list[float] = field(default_factory=list)
@@ -103,6 +106,26 @@ class ChannelRuntime:
     @property
     def name(self) -> str:
         return self.config.name or self.config.bot_id or "wecom"
+
+
+def _sync_inbound_handled(record: ChannelRuntime) -> None:
+    """把连接器的「已处理消息数」同步到运行态（只增不减）。
+
+    FIX-J3-P1 根因之一：``record.inbound_handled`` 过去统计的是
+    ``WeComLongConnection.run_once()`` **本轮返回的帧数**，而 ``run_once`` 在长连接
+    存活期间会一直阻塞在收发循环里（每帧处理完继续收），只有断线/被踢才返回 ——
+    于是健康连接下该字段恒为 0。企微入站逐条处理并逐条回包时，Console 通道状态却
+    显示 ``inbound_types={text:3}, inbound_handled=0``，v1.1 旅程据此误判「热加载
+    后入站不处理」（P1）。
+
+    真实计数在 ``WeComLongConnection.processed``（每条回调 = ``handle`` + 回包完成后
+    +1）。这里取「连接累计值」与「已记录值」的较大者：既能在不断线时实时增长，
+    重连后连接计数从 0 重新累计时也不会把历史值抹掉。
+    """
+    connection = record.connection
+    processed = int(getattr(connection, "processed", 0) or 0) if connection is not None else 0
+    if processed > record.inbound_handled:
+        record.inbound_handled = processed
 
 
 class ChannelManager:
@@ -300,7 +323,7 @@ class ChannelManager:
                 frames = 0
             if record.stop_requested:
                 break
-            record.inbound_handled += frames
+            _sync_inbound_handled(record)
             if connection.kicked:
                 # 同 bot 的新连接把我们踢下线：立即停止，不进入重连（否则互踢成风暴）。
                 record.status = STATUS_KICKED
@@ -376,6 +399,9 @@ class ChannelManager:
     def _describe(self, record: ChannelRuntime) -> dict[str, Any]:
         connection = record.connection
         status = self._effective_status(record)
+        # FIX-J3-P1：长连接存活期间 ``run_once`` 不返回，计数必须在快照时实时同步，
+        # 否则「已处理 3 条」在 Console 上仍然显示 0。
+        _sync_inbound_handled(record)
         return {
             "name": record.name,
             "channel_type": "wecom",

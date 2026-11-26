@@ -23,6 +23,7 @@ from node.backends import BackendUnavailable, docker_tls_report, resolve_backend
 from node.control_client import NodeClientConfig, NodeControlClient
 from node.ownership import ensure_container_owned
 from node.supervisor import ALLOWED_ACTIONS, CommandRejected, Supervisor, SupervisorConfig
+from shared.logging_setup import configure_logging
 from shared.protocols.internal_auth import check_internal_token
 
 logger = logging.getLogger(__name__)
@@ -108,6 +109,9 @@ def create_app(
     client: NodeControlClient | None = None,
     backend=None,
 ) -> FastAPI:
+    # FIX-J3-P1：Node 的 INFO 日志（命令受理/拒绝）同样默认被丢弃，排障时只剩
+    # uvicorn 访问日志。部署环境（FA_LOG_LEVEL）装配，测试/本地 no-op。
+    configure_logging("node")
     node_supervisor = supervisor or Supervisor(
         SupervisorConfig.from_env(), backend or resolve_backend()
     )

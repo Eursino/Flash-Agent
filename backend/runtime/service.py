@@ -100,6 +100,7 @@ from runtime.tool_runtime import (
 )
 from runtime.tool_selector import ToolSelector
 from runtime.types import ExecutionMode, ModelCallRequest, RunRequest, StopReason, ToolSpec
+from shared.logging_setup import configure_logging
 from shared.protocols.internal_auth import check_internal_token
 from shared.protocols.providers import VISION_MODE_DELEGATED, resolve_vision_route
 from shared.protocols.runner_policy import visible_tools_limit
@@ -594,6 +595,11 @@ def create_app(
     state_dir: str | None = None,
     enable_channels: bool = True,
 ) -> FastAPI:
+    # FIX-J3-P1：容器里 ``flashagent.*`` 的 INFO 默认会被丢弃（uvicorn 只配置自己的
+    # logger，root 无 handler）—— 入站/通道收敛的日志因此「不存在」，验收据此误判
+    # 「热加载后不处理」。部署环境（镜像 ENV FA_LOG_LEVEL）在这里装配，测试/本地未
+    # 设置该变量时是 no-op。
+    configure_logging("runtime")
     root = state_dir or os.environ.get("FA_RUNTIME_STATE_DIR", "./var/runtime")
     runtime_store = store or RuntimeStateStore(root)
     control_client = client

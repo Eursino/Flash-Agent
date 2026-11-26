@@ -162,6 +162,8 @@ services:
       FA_RUNTIME_CONFIG_DIR: /data
       FA_RUNTIME_WORKSPACE: /workspace
       FA_RUNNER_MODE: flash
+      # FIX-J3-P1：应用日志级别（info 起才看得见通道入站/收敛日志）。
+      FA_LOG_LEVEL: ${FA_LOG_LEVEL:-INFO}
       FA_PROVIDER_BASE_URL: http://mock-llm:8090/v1
       FA_PROVIDER_MODEL: mock-small
       FA_ALLOW_WRITE_TOOLS: "0"
@@ -193,6 +195,8 @@ services:
       # 可选强校验：HTTP 旁路（/actions/*）额外要求容器 Label 的 runtime_id 与之一致。
       # 与 runtime 服务 Label 同源（同一个 ${FA_RUNTIME_ID}），因此两者恒等，不会误拒。
       FA_NODE_RUNTIME_ID: ${FA_RUNTIME_ID:-runtime-dev-1}
+      # FIX-J3-P1：Node 应用日志（命令受理/拒绝的可追溯性）。
+      FA_LOG_LEVEL: ${FA_LOG_LEVEL:-INFO}
       # 通过 Docker API over TLS 操作容器；禁止 docker.sock，也禁止明文 http://
       FA_NODE_DOCKER_API: ${FA_NODE_DOCKER_API:-}
       # Docker API 客户端证书（mTLS）：三个变量都是**容器内**路径，必须同时配置才启用。

@@ -25,7 +25,8 @@ USER flashagent:flashagent
 
 ENV FA_RUNTIME_CONFIG_DIR=/data \
     FA_RUNTIME_WORKSPACE=/workspace \
-    FA_RUNNER_MODE=flash
+    FA_RUNNER_MODE=flash \
+    FA_LOG_LEVEL=INFO
 
 EXPOSE 8080
 

@@ -22,7 +22,8 @@ RUN chown -R flashagent:flashagent /app
 USER flashagent:flashagent
 
 ENV FA_NODE_RUNTIME_CONTAINER=flash-agent-runtime \
-    FA_NODE_RUNTIME_HEALTH_URL=http://runtime:8080/health
+    FA_NODE_RUNTIME_HEALTH_URL=http://runtime:8080/health \
+    FA_LOG_LEVEL=INFO
 
 # 默认只做一次健康探测（由调度方按需调用 restart/stop/start）
 CMD ["python", "-m", "node.supervisor", "health"]

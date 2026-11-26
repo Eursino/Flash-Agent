@@ -51,7 +51,8 @@ RUN mkdir -p /data /workspace/backups \
 USER flashagent:flashagent
 
 ENV FA_ENV=development \
-    FA_BACKUP_DIR=/data/backups
+    FA_BACKUP_DIR=/data/backups \
+    FA_LOG_LEVEL=INFO
 
 EXPOSE 8000
 

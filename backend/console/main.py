@@ -38,12 +38,17 @@ from console.control import ControlHub, ControlPlane
 from console.db.base import create_db_engine, create_session_factory
 from console.db.dialect import get_profile
 from console.security.ratelimit import LoginRateLimiter
+from shared.logging_setup import configure_logging
 from shared.protocols.urls import redact_url
 
 logger = logging.getLogger("flashagent.console")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
+    # FIX-J3-P1：与 Runtime 同一口径 —— uvicorn 只配置自己的 logger，root 没有
+    # handler 时应用 INFO 会被静默丢弃（运维只能看到访问日志）。部署环境
+    # （镜像 ENV FA_LOG_LEVEL）装配，测试/本地未设置时 no-op。
+    configure_logging("console")
     settings = settings or get_settings()
     settings.assert_production_safety()
 
