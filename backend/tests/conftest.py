@@ -115,7 +115,10 @@ def alembic_config(database_url: str) -> Config:
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(ROOT / "console" / "migrations"))
     # configparser 插值：URL 里的 %（例如 options=-csearch_path%3D...）必须转义。
-    cfg.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
+    # W4-3c（W4-3b R1 A-3）：转义实现收敛到 ``console.db.alembic_url``（唯一实现）。
+    from console.db.alembic_url import set_alembic_url
+
+    set_alembic_url(cfg, database_url)
     return cfg
 
 

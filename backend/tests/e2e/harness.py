@@ -170,9 +170,14 @@ class ConsoleHarness:
 
     def migrate(self) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
+        from console.db.alembic_url import set_alembic_url
+
         cfg = AlembicConfig(str(ROOT / "alembic.ini"))
         cfg.set_main_option("script_location", str(ROOT / "console" / "migrations"))
-        cfg.set_main_option("sqlalchemy.url", self.database_url)
+        # W4-3c（W4-3b R1 A-3）：与主入口/conftest 共用同一份 ``%``→``%%`` 转义。
+        # 本 harness 的 URL 恒带 ``options=-csearch_path%3D<schema>``，未转义时
+        # ``command.upgrade`` 抛 ``ValueError: invalid interpolation syntax`` 且回显口令。
+        set_alembic_url(cfg, self.database_url)
         command.upgrade(cfg, "head")
 
     def build_app(self):

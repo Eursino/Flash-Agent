@@ -59,6 +59,7 @@ Console 容器的入口脚本是 `deploy/entrypoint-console.sh`。compose 里 `c
 
 ```
 [entrypoint] 执行数据库迁移（PostgreSQL 连通性/版本/扩展/TLS 由迁移脚本与启动期 profile 承担）...
+[migrate] 开始获取迁移锁 pg_advisory_lock(5062412433265672532)（会话级、独立连接；最长等待 900s）
 [migrate] 已取得迁移锁 pg_advisory_lock(5062412433265672532)（会话级，独立连接）
 [migrate] 执行 alembic upgrade head（current=None）
 INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial
@@ -328,6 +329,18 @@ docker volume inspect flash-agent_postgres-data
 **单迁移者**：同一个库同一时刻只会有一个迁移进程——脚本用会话级 `pg_advisory_lock`（固定 key）包住 `upgrade head` + 引导全程，并发启动安全（等待者确认已在 head 后跳过 upgrade、直接幂等 bootstrap，两个进程都 `exit 0`）。
 滚动升级/手工迁移撞车时不再需要人工串行：后到者等锁即可。仍建议把迁移耗时压在发布窗口内（等锁会让启动变慢）。
 迁移前预检（`SELECT 1` + 版本 + 必需扩展）在取锁之前 fail-closed：库不可用时立刻 `exit 2`，不会留下半迁移 schema。
+
+**等锁有上限、等待期有日志**（v1.1 W4-3c）：取锁前先打印一行
+`[migrate] 开始获取迁移锁 pg_advisory_lock(5062412433265672532)（会话级、独立连接；最长等待 N s）`，
+并给持锁连接设 `lock_timeout`。持锁者卡死时不再**静默 hang**：
+
+- 等待超过 N 秒 → stderr `[migrate-lock] ERROR 等待迁移锁超时（Ns，当前持有者 pid=…）…` + `exit 2`
+  （编排层重试即可；可用 `pg_stat_activity` 按 pid 排查持有者）；
+- 上限默认 900s，用环境变量 `FA_MIGRATION_LOCK_TIMEOUT_SECONDS`（正整数，秒）调整；
+  非法值 **fail-closed**（`exit 2`，不猜等待策略）。真实全量迁移耗时远小于默认值；
+- 释放日志只在**确实持锁**且 `pg_advisory_unlock` 返回 `true` 时打印；返回 `false`
+  （会话被服务端断开 / `pg_terminate_backend` / `idle_session_timeout`）改打
+  `WARNING … 当前会话并未持有该锁`，不再谎报「已释放」。
 
 ### 5.2 手工执行（排障 / 单独跑迁移容器）
 

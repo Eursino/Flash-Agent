@@ -62,9 +62,15 @@ def utc_now() -> str:
 
 
 def alembic_upgrade(database_url: str) -> None:
+    from console.db.alembic_url import set_alembic_url
+
     cfg = AlembicConfig(str(ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(ROOT / "console" / "migrations"))
-    cfg.set_main_option("sqlalchemy.url", database_url)
+    # W4-3c（W4-3b R1 A-3）：``Config.set_main_option`` 走 configparser 插值，URL 里的
+    # 裸 ``%``（口令百分号编码、``options=-csearch_path%3D…``）会让 ``command.upgrade``
+    # 抛 ``ValueError: invalid interpolation syntax``，且异常文本**含真实口令** ——
+    # 演练脚本既跑不起来又泄漏凭据（R1 实测复现）。统一走公共转义实现。
+    set_alembic_url(cfg, database_url)
     command.upgrade(cfg, "head")
 
 

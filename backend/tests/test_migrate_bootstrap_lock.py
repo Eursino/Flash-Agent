@@ -26,6 +26,7 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
@@ -38,6 +39,10 @@ SCRIPT = ROOT / "scripts" / "migrate_and_bootstrap.py"
 DESIGN_LOCK_KEY = 0x46414D4947524154
 #: ``hashtext`` 返回 int4，符号扩展后最大就到 2^31-1 —— 迁移 key 必须在其之外。
 INT4_MAX = 2**31 - 1
+#: A-4（W4-3b R1）：head 版迁移应建出的 ``fa_*`` 表数 —— **精确值**，不用 ``>=``。
+#: 弱断言（``>= 30``）在漏建 6 张表时仍然是绿。与 ORM 元数据的同源校验见
+#: ``test_fa_table_inventory_matches_metadata``（漂移时先在那里失败）。
+EXPECTED_FA_TABLES = 36
 
 
 def _expected_head() -> str:
@@ -78,7 +83,7 @@ def _env(db_url: str, **overrides: str) -> dict[str, str]:
     return env
 
 
-def _argv(db_url: str) -> list[str]:
+def _argv(db_url: str, revision: str = "head") -> list[str]:
     return [
         sys.executable,
         str(SCRIPT),
@@ -88,12 +93,14 @@ def _argv(db_url: str) -> list[str]:
         "admin",
         "--admin-password",
         "W43b-" + secrets.token_urlsafe(18),
+        "--revision",
+        revision,
     ]
 
 
-def _spawn(db_url: str, **overrides: str) -> subprocess.Popen[str]:
+def _spawn(db_url: str, *, revision: str = "head", **overrides: str) -> subprocess.Popen[str]:
     return subprocess.Popen(
-        _argv(db_url),
+        _argv(db_url, revision),
         cwd=ROOT,
         env=_env(db_url, **overrides),
         stdout=subprocess.PIPE,
@@ -102,9 +109,11 @@ def _spawn(db_url: str, **overrides: str) -> subprocess.Popen[str]:
     )
 
 
-def _run(db_url: str, *, timeout: int = 300, **overrides: str) -> subprocess.CompletedProcess[str]:
+def _run(
+    db_url: str, *, timeout: int = 300, revision: str = "head", **overrides: str
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        _argv(db_url),
+        _argv(db_url, revision),
         cwd=ROOT,
         env=_env(db_url, **overrides),
         capture_output=True,
@@ -255,7 +264,8 @@ def test_two_processes_same_fresh_db_run_one_migration(pg_schema: str, _pg_admin
         ).scalar_one()
     assert [row[0] for row in version_rows] == [_expected_head()]
     assert int(role_count) == 6  # 引导幂等：两进程各跑一次，角色仍恰好一份
-    assert int(table_count) >= 30
+    # A-4（W4-3b R1）：精确表数不变量（不是 ``>= 30`` —— 漏建 6 张表时弱断言仍绿）
+    assert int(table_count) == EXPECTED_FA_TABLES
 
 
 def test_rerun_on_head_is_idempotent(pg_schema: str) -> None:
@@ -269,3 +279,126 @@ def test_rerun_on_head_is_idempotent(pg_schema: str) -> None:
     assert "跳过 upgrade" in second.stdout
     assert "执行 alembic upgrade" not in second.stdout
     assert "roles_created=0" in second.stdout
+
+
+# ---------------------------------------------------------------------------
+# W4-3c（W4-3b R1）：A-1 释放日志真实性 / A-2 等锁上限与等待期日志 / A-4 精确表数
+# ---------------------------------------------------------------------------
+
+
+def test_fa_table_inventory_matches_metadata() -> None:
+    """A-4：精确表数与 ORM 元数据**同源**（漂移时先在这里失败，不必等 PG 矩阵）。"""
+    from console.db import models  # noqa: F401 - 触发元数据注册
+    from console.db.base import Base
+
+    names = sorted(name for name in Base.metadata.tables if name.startswith("fa_"))
+    assert len(names) == EXPECTED_FA_TABLES, f"元数据 fa_* 表数={len(names)}，与常量不符：{names}"
+
+
+def test_lock_acquisition_failure_never_claims_release(capsys: pytest.CaptureFixture[str]) -> None:
+    """A-1：取锁失败（库不可达）→ ``MigrationLockError``，且**不打印**「已释放迁移锁」。
+
+    基线缺陷（R1 M-2/A-1）：``finally`` 只要 ``connection`` 非 None 就 unlock 并打印
+    「已释放」，取锁本身抛错时也照打 —— 日志与事实不符，排障会误以为曾持锁。
+    """
+    module = _load_script_module()
+    secret = "W43cSecret-" + secrets.token_urlsafe(12)
+    dead = make_url(PG_ADMIN_URL).set(
+        host="127.0.0.1", port=1, password=secret, database="flashagent"
+    )
+    with pytest.raises(module.MigrationLockError) as excinfo:
+        with module.migration_lock(dead.render_as_string(hide_password=False)):
+            pytest.fail("取锁失败时不应进入临界区（fail-closed）")
+
+    captured = capsys.readouterr()
+    combined = captured.out + captured.err
+    assert "已释放迁移锁" not in combined, f"取锁失败却声明「已释放」：{combined!r}"
+    assert "已取得迁移锁" not in combined
+    assert secret not in combined  # 失败文案不回显口令
+    assert "127.0.0.1:1" not in combined
+    assert "无法取得迁移" in str(excinfo.value)
+
+
+def test_lock_wait_timeout_is_bounded_and_logged(pg_schema: str, _pg_admin_engine) -> None:
+    """A-2：持锁者不释放 → 等待方先有等待日志、再按 lock_timeout 超时 exit 2。
+
+    基线缺陷：无 ``lock_timeout`` / 无等待期日志 → 容器入口静默 hang（只能靠编排层杀容器）。
+    """
+    from sqlalchemy import create_engine
+    from sqlalchemy.pool import NullPool
+
+    db_url = pg_url_for_schema(pg_schema)
+    holder_engine = create_engine(db_url, poolclass=NullPool, future=True)
+    holder = holder_engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+    holder.execute(text("SELECT pg_advisory_lock(CAST(:key AS bigint))"), {"key": DESIGN_LOCK_KEY})
+    holder_pid = holder.execute(text("SELECT pg_backend_pid()")).scalar_one()
+    try:
+        proc = _run(db_url, timeout=120, FA_MIGRATION_LOCK_TIMEOUT_SECONDS="2")
+    finally:
+        holder.execute(
+            text("SELECT pg_advisory_unlock(CAST(:key AS bigint))"), {"key": DESIGN_LOCK_KEY}
+        )
+        holder.close()
+        holder_engine.dispose()
+
+    assert proc.returncode == 2, f"{proc.stdout}\n{proc.stderr}"
+    assert "开始获取迁移锁" in proc.stdout  # 等待期有输出（不再静默 hang）
+    assert "最长等待 2s" in proc.stdout
+    assert "等待迁移锁超时（2s" in proc.stderr
+    assert f"当前持有者 pid={holder_pid}" in proc.stderr  # 排障线索：持有者 pid
+    # fail-closed：既没取到锁、也没声明释放、更没落 DDL
+    assert "已取得迁移锁" not in proc.stdout
+    assert "已释放迁移锁" not in proc.stdout
+    assert "执行 alembic upgrade" not in proc.stdout
+    with _pg_admin_engine.connect() as conn:
+        created = conn.execute(
+            text(
+                "SELECT count(*) FROM information_schema.tables WHERE table_schema = :schema"
+            ),
+            {"schema": pg_schema},
+        ).scalar_one()
+    assert int(created) == 0, f"超时后仍落了 DDL（{created} 张表）"
+
+
+def test_invalid_lock_timeout_env_fails_closed(pg_schema: str) -> None:
+    """A-2 守卫：``FA_MIGRATION_LOCK_TIMEOUT_SECONDS`` 非法 → exit 2（不猜等待策略）。"""
+    db_url = pg_url_for_schema(pg_schema)
+    proc = _run(db_url, timeout=120, FA_MIGRATION_LOCK_TIMEOUT_SECONDS="not-a-number")
+    combined = f"{proc.stdout}\n{proc.stderr}"
+    assert proc.returncode == 2, combined[-4000:]
+    assert "FA_MIGRATION_LOCK_TIMEOUT_SECONDS 必须是正整数" in proc.stderr
+    assert "已取得迁移锁" not in proc.stdout
+
+
+def test_lock_released_when_migration_fails_midway(pg_schema: str) -> None:
+    """M-3/A-1：**已持锁**后中途失败 → 先「已取得」再「已释放」，锁确实回到空闲。
+
+    R1 M-3 指出失败释放路径无自动化守护（行为正确但无回归用例）；同时覆盖 A-1
+    修复后「只有 acquired=True 才声明释放」的正向分支。
+    """
+    from sqlalchemy import create_engine
+    from sqlalchemy.pool import NullPool
+
+    db_url = pg_url_for_schema(pg_schema)
+    proc = _run(db_url, timeout=300, revision="w43c_no_such_revision")
+    assert proc.returncode != 0, f"不存在的 revision 不应 exit 0：{proc.stdout}"
+    assert "已取得迁移锁" in proc.stdout
+    assert "已释放迁移锁" in proc.stdout
+    assert proc.stdout.index("已取得迁移锁") < proc.stdout.index("已释放迁移锁")
+
+    engine = create_engine(db_url, poolclass=NullPool, future=True)
+    try:
+        conn = engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+        try:
+            acquired = conn.execute(
+                text("SELECT pg_try_advisory_lock(CAST(:key AS bigint))"),
+                {"key": DESIGN_LOCK_KEY},
+            ).scalar()
+            assert acquired is True, "失败路径没有释放迁移锁（pg_try_advisory_lock=false）"
+            conn.execute(
+                text("SELECT pg_advisory_unlock(CAST(:key AS bigint))"), {"key": DESIGN_LOCK_KEY}
+            )
+        finally:
+            conn.close()
+    finally:
+        engine.dispose()
