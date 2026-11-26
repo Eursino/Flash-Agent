@@ -1,0 +1,93 @@
+{
+  "timestamp_utc": "2026-11-26T01:00:44Z",
+  "a3": {
+    "baseline": {
+      "tree": "/opt/data/profiles/backend_dev/cache/scratch/w4-3c-base",
+      "label": "baseline@aa84b5c",
+      "cases": {
+        "drill": {
+          "tree": "/opt/data/profiles/backend_dev/cache/scratch/w4-3c-base",
+          "mode": "drill",
+          "ok": false,
+          "error_type": "ValueError",
+          "error_contains_password": true,
+          "error_contains_encoded_password": true,
+          "error_is_interpolation": true,
+          "fa_tables": 0
+        },
+        "harness": {
+          "tree": "/opt/data/profiles/backend_dev/cache/scratch/w4-3c-base",
+          "mode": "harness",
+          "ok": false,
+          "error_type": "ValueError",
+          "error_contains_password": true,
+          "error_contains_encoded_password": true,
+          "error_is_interpolation": true,
+          "fa_tables": 0
+        }
+      }
+    },
+    "fixed": {
+      "tree": "/opt/data/profiles/backend_dev/cache/scratch/w4-3c",
+      "label": "fixed",
+      "cases": {
+        "drill": {
+          "tree": "/opt/data/profiles/backend_dev/cache/scratch/w4-3c",
+          "mode": "drill",
+          "ok": true,
+          "fa_tables": 36
+        },
+        "harness": {
+          "tree": "/opt/data/profiles/backend_dev/cache/scratch/w4-3c",
+          "mode": "harness",
+          "ok": true,
+          "fa_tables": 36
+        }
+      }
+    }
+  },
+  "a2": {
+    "baseline": {
+      "tree": "/opt/data/profiles/backend_dev/cache/scratch/w4-3c-base",
+      "label": "baseline@aa84b5c",
+      "still_running_after_5s": true,
+      "output_within_5s": "",
+      "silent_hang": true,
+      "has_wait_log": false
+    },
+    "fixed": {
+      "tree": "/opt/data/profiles/backend_dev/cache/scratch/w4-3c",
+      "label": "fixed",
+      "still_running_after_5s": true,
+      "output_within_5s": "[migrate] 开始获取迁移锁 pg_advisory_lock(5062412433265672532)（会话级、独立连接；最长等待 900s）",
+      "silent_hang": false,
+      "has_wait_log": true
+    }
+  },
+  "a1": {
+    "baseline": {
+      "tree": "/opt/data/profiles/backend_dev/cache/scratch/w4-3c-base",
+      "label": "baseline@aa84b5c",
+      "returncode": 2,
+      "claims_release": true,
+      "claims_acquire": false,
+      "has_wait_log": false,
+      "has_timeout_diagnosis": false,
+      "stdout_tail": "[migrate] 已释放迁移锁 pg_advisory_unlock(5062412433265672532)",
+      "stderr_tail": "[migrate-lock] ERROR 无法取得迁移 advisory lock（OperationalError）：请确认数据库可达、账号有连接权限（URL 内容不回显）",
+      "fa_tables": 0
+    },
+    "fixed": {
+      "tree": "/opt/data/profiles/backend_dev/cache/scratch/w4-3c",
+      "label": "fixed",
+      "returncode": 2,
+      "claims_release": false,
+      "claims_acquire": false,
+      "has_wait_log": true,
+      "has_timeout_diagnosis": false,
+      "stdout_tail": "[migrate] 开始获取迁移锁 pg_advisory_lock(5062412433265672532)（会话级、独立连接；最长等待 900s）",
+      "stderr_tail": "[migrate-lock] ERROR 无法取得迁移 advisory lock（OperationalError）：请确认数据库可达、账号有连接权限（URL 内容不回显）",
+      "fa_tables": 0
+    }
+  }
+}
