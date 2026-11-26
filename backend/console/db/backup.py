@@ -109,16 +109,24 @@ def _pg_timeout_seconds() -> float:
 
 
 def _as_pg_url(target: str | URL | Engine) -> URL:
-    """归一化 PG 连接目标（``Engine`` / DSN 字符串 / ``URL``）。"""
-    if isinstance(target, Engine):
-        return make_url(str(target.url))
-    if isinstance(target, URL):
-        url = target
-    else:
+    """归一化 PG 连接目标（``Engine`` / DSN 字符串 / ``URL``）。
+
+    ⚠️ **不得**用 ``str(url)`` / ``make_url(str(engine.url))`` 重解析：SQLAlchemy 的
+    ``str(URL)`` 默认 ``hide_password=True``，把口令渲染成 ``***``。本模块的 URL 要喂给
+    ``pg_dump``/``pg_restore``（口令经 ``PGPASSWORD``），脱敏 URL 会让子进程拿着
+    ``PGPASSWORD=***`` 认证失败（v1.1 部署验收缺陷 HOTFIX-BACKUP）。``Engine.url`` 与
+    传入的 ``URL`` 对象本身就带真口令，直接复用即可；``render_as_string(hide_password=False)``
+    只用于「必须落成字符串」的场合（如日志/异常一律走 ``_redact``）。
+    """
+    if isinstance(target, str):
         try:
-            url = make_url(str(target))
+            url = make_url(target)
         except Exception as exc:  # noqa: BLE001 - 畸形 DSN 一律 fail-closed
             raise BackupError("无法解析 PostgreSQL 连接串") from exc
+    elif isinstance(target, URL):
+        url = target
+    else:  # Engine：直接复用其 URL（含真口令），绝不 str() 重解析
+        url = target.url
     if url.get_backend_name() != "postgresql":
         raise BackupError(
             f"备份/恢复需要 PostgreSQL 连接串（实际方言 {url.get_backend_name()!r}）"

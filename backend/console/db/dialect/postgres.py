@@ -304,7 +304,9 @@ class PostgresProfile(StorageProfile):
         fs_guard_enabled: bool | None = None,  # noqa: ARG002 - PG profile 不做 fsguard
     ) -> dict[str, object]:
         """启动预检（fail-closed）：连通性 / 版本 / 扩展 / 迁移 head / 从库 / TLS。"""
-        url = make_url(database_url) if database_url else make_url(str(engine.url))
+        # 注意：这里只读 host/sslmode 等元数据，但同样不得走 ``str(engine.url)``——
+        # SQLAlchemy 的 ``str(URL)`` 会把口令渲染成 ``***``（HOTFIX-BACKUP 同根缺陷）。
+        url = make_url(database_url) if database_url else engine.url
         failures: list[str] = []
         report: dict[str, object] = {
             "storage_profile": self.name,
