@@ -122,20 +122,33 @@ export type NodeInfo = S['NodeOut']
 export type CreateNodeRequest = S['NodeCreate']
 
 /**
- * [WIRE] Runtime（RuntimeOut）：含 group_ids/in_flight_tasks；无 tags/components/node_name。
- * 视图对缺失字段一律「未上报」兜底，禁止 mock 虚构（M-04）。
+ * [WIRE] Runtime（RuntimeOut）：含 group_ids/in_flight_tasks/tags/model（CM-006/CM-003，
+ * 列表与详情同口径）；无 components/node_name。视图对缺失字段一律「未上报」兜底，
+ * 禁止 mock 虚构（M-04）。标签权威回读走 GET /runtimes/{id}/tags（runtime-tags 模块）。
  */
 export type RuntimeInfo = S['RuntimeOut']
 
 /**
- * [FE] Runtime 列表过滤模型。注意：后端 GET /runtimes 仅支持 page/page_size，
- * status/node_id/keyword 为前端本地过滤（apiList 只发送分页参数）。
+ * [FE] Runtime 列表过滤模型。status/node_id/keyword 为前端本地过滤（M-04）；
+ * tag 为服务端 AND 过滤（CM-006：GET /runtimes?tag=a&tag=b 重复参数，大小写不敏感，
+ * 非法字符集 400 INVALID_TAG），由 runtimeTagsApi.listByTags 以重复键发送。
  */
 export interface RuntimeQuery extends PageQuery {
   status?: DeviceStatus
   node_id?: string
   keyword?: string
+  /** 服务端标签 AND 过滤（多值 = 交集） */
+  tag?: string[]
 }
+
+/** [WIRE] Runtime 标签集合回读（RuntimeTagsOut，CM-006）：tags 服务端排序去重 */
+export type RuntimeTags = S['RuntimeTagsOut']
+
+/** [WIRE] 整体覆盖标签（RuntimeTagsUpdate）：空数组 = 清空；≤20 项 */
+export type RuntimeTagsUpdate = S['RuntimeTagsUpdate']
+
+/** [WIRE] 全量标签表行（RuntimeTagSummaryOut）：tag + 引用机器数 */
+export type RuntimeTagSummary = S['RuntimeTagSummaryOut']
 
 /** [WIRE] 创建 Runtime（RuntimeCreate） */
 export type CreateRuntimeRequest = S['RuntimeCreate']
@@ -464,11 +477,13 @@ export interface ConfigBody {
   }
   /** t_fd917460：具名 Provider 列表（≤8 项），双 provider 组合的绑定目标；只出现 api_key_ref 引用 */
   providers?: ConfigProviderEntry[]
-  /** 工具白/黑名单（各 ≤64 项）与单请求工具上限 0~32 */
+  /** 工具白/黑名单（各 ≤64 项）与单请求工具上限 0~32；local_exec 本地执行开关（bool，
+   * t_a7e0a397 后端放开，启用后每次调用必须人工审批） */
   tools?: {
     allowed?: string[]
     denied?: string[]
     max_tools_per_request?: number
+    local_exec?: boolean
     [key: string]: unknown
   }
   /** 通道段：数组（≤16 项）。后端按 Runtime 归属自动下发，模板手填会被资源表覆盖/剔除 */

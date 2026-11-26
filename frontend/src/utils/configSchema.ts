@@ -450,8 +450,8 @@ export const CONFIG_BODY_GUIDE: ConfigBodyKeyDoc[] = [
   {
     key: 'tools',
     label: '工具策略',
-    desc: 'allowed/denied 工具名数组（各 ≤64 项，项长 1~128）；max_tools_per_request 0~32。',
-    example: '"tools": { "allowed": ["query_ticket"], "denied": [], "max_tools_per_request": 16 }',
+    desc: 'allowed/denied 工具名数组（各 ≤64 项，项长 1~128）；max_tools_per_request 0~32；local_exec 布尔开关（t_a7e0a397 后端放开：启用后 local_exec 进入工具目录，且每次调用都必须人工审批）。',
+    example: '"tools": { "allowed": ["query_ticket"], "denied": [], "max_tools_per_request": 16, "local_exec": true }',
   },
   {
     key: 'channels',

@@ -2147,16 +2147,22 @@ export interface components {
         };
         /** BackupOut */
         BackupOut: {
+            /** Backup Format */
+            backup_format?: string | null;
             /** Checksum */
             checksum: string | null;
             /** Completed At */
             completed_at: string | null;
+            /** Db Dialect */
+            db_dialect?: string | null;
             /** Error Message */
             error_message: string | null;
             /** File Path */
             file_path: string;
             /** Id */
             id: string;
+            /** Server Version */
+            server_version?: string | null;
             /** Size Bytes */
             size_bytes: number | null;
             /** Started At */

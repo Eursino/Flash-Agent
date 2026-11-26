@@ -7,7 +7,7 @@
  * 所有列表页静默为空。两轮审查漏检的根因是没有任何测试覆盖
  * 「真实 src/mocks handlers × 真实 apiList」这一组合——本文件补齐：
  *  1. 注册全部真实 handler，走真实 /auth/login 建立会话；
- *  2. 对契约全部 18 个列表端点 + logs（PageEnvelope_RuntimeLogOut_）逐一断言
+ *  2. 对契约全部 19 个列表端点 + logs（PageEnvelope_RuntimeLogOut_）逐一断言
  *     apiList 读到非空 items（种子数据保证每个列表都有数据）；
  *  3. wire 级断言响应顶层键为平铺信封（无 data 包裹）；
  *  4. apiListAll / 分页语义 / 单资源 {data} 信封不受影响。
@@ -53,6 +53,7 @@ const LIST_ENDPOINTS: Array<{ name: string; url: string }> = [
   { name: 'GET /runtimes', url: '/runtimes' },
   { name: 'GET /nodes', url: '/nodes' },
   { name: 'GET /runtime-groups', url: '/runtime-groups' },
+  { name: 'GET /runtime-tags', url: '/runtime-tags' },
   { name: 'GET /provider-presets', url: '/provider-presets' },
   { name: 'GET /profiles', url: '/profiles' },
   { name: 'GET /profiles/{pid}/artifacts', url: '/profiles/prof-finance/artifacts' },

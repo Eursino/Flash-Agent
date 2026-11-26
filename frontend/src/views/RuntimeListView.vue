@@ -1,18 +1,19 @@
 <script setup lang="ts">
 /**
  * UI-03 Runtime 列表：搜索 / 筛选 / 分组 / 排序 / 分页 / 批量操作。
- * 契约对齐（M-04/B-04）：
- * - GET /runtimes 仅支持 page/page_size：keyword/status/group 为**当前页本地过滤**，
- *   排序为当前页本地排序（后端无 sort 参数），UI 明示「当前页」。
- * - RuntimeOut lean：无 tags/node_name/版本号 → 分组列展示 group_ids，
- *   Node 列展示 node_id，期望/实际展示版本 ID 短码。
+ * 契约对齐（M-04/B-04/M-06）：
+ * - GET /runtimes 的 keyword/status/group 为**当前页本地过滤**，
+ *   排序为当前页本地排序，UI 明示「当前页」。
+ * - CM-006 / R6-P3-1：?tag= 为**服务端 AND 过滤**（重复键，跨页交集，大小写不敏感），
+ *   由详情页标签点击或标签列点击进入；RuntimeOut 含 tags/model。
  * - 重启负载 OperationCreate{operation_type,params}；写操作 Idempotency-Key（B-10）。
  * 危险操作走确认对话框 → 创建 Job → 跳转运维中心跟踪。
  */
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { runtimesApi } from '@/api/modules/runtimes'
+import { runtimeTagsApi } from '@/api/modules/runtime-tags'
 import { operationsApi } from '@/api/modules/operations'
 import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
 import { useHighRiskConfirmation } from '@/composables/useHighRiskConfirmation'
@@ -50,10 +51,47 @@ const filters = reactive({
   sort_order: 'desc' as 'asc' | 'desc',
 })
 
+/** CM-006 / R6-P3-1：路由 ?tag= → 服务端 AND 过滤（重复键；多标签 = 交集） */
+const routeTags = computed<string[]>(() => {
+  const q = route.query.tag
+  if (!q) return []
+  return (Array.isArray(q) ? q : [q]).filter(
+    (t): t is string => typeof t === 'string' && t.trim() !== '',
+  )
+})
+
 const list = useAsyncData<Page<RuntimeInfo>>(
-  () => runtimesApi.list({ page: page.value, page_size: pageSize.value }),
+  () =>
+    routeTags.value.length > 0
+      ? runtimeTagsApi.listByTags(routeTags.value, { page: page.value, page_size: pageSize.value })
+      : runtimesApi.list({ page: page.value, page_size: pageSize.value }),
   (p) => p.items.length === 0,
 )
+// 标签筛选变化（详情页跳入/增删筛选芯片）→ 回第 1 页重拉（服务端过滤）
+watch(
+  () => route.query.tag,
+  () => {
+    page.value = 1
+    void list.reload()
+  },
+)
+
+/** 追加标签筛选（大小写不敏感去重；保持其余 query 不变） */
+function addTagFilter(tag: string): void {
+  const cur = routeTags.value
+  if (cur.some((t) => t.toLowerCase() === tag.toLowerCase())) return
+  const next = [...cur, tag]
+  void router.replace({ query: { ...route.query, tag: next.length === 1 ? next[0] : next } })
+}
+
+/** 移除单个标签筛选芯片 */
+function clearTagFilter(tag: string): void {
+  const next = routeTags.value.filter((t) => t.toLowerCase() !== tag.toLowerCase())
+  const query = { ...route.query }
+  if (next.length === 0) delete query.tag
+  else query.tag = next.length === 1 ? next[0] : next
+  void router.replace({ query })
+}
 const groups = ref<RuntimeGroup[]>([])
 const selection = ref<RuntimeInfo[]>([])
 
@@ -209,7 +247,7 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
     <div class="fa-page-header">
       <div>
         <h2 class="fa-page-title">Runtime 列表</h2>
-        <p class="fa-page-desc">共 {{ list.data.value?.total ?? 0 }} 个 Runtime · 筛选/排序作用于当前页（后端仅支持分页）</p>
+        <p class="fa-page-desc">共 {{ list.data.value?.total ?? 0 }} 个 Runtime · 关键字/状态/分组筛选与排序作用于当前页；标签筛选为服务端交集（CM-006）</p>
       </div>
       <div class="rt-actions">
         <el-button
@@ -247,6 +285,18 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
           <el-option v-for="g in groups" :key="g.id" :label="g.name" :value="g.id" />
         </el-select>
         <el-button type="primary" plain @click="search">查询</el-button>
+        <!-- CM-006：激活的标签筛选芯片（服务端 AND；× 移除） -->
+        <el-tag
+          v-for="t in routeTags"
+          :key="t"
+          closable
+          type="primary"
+          class="rt-tag"
+          :data-test="`filter-tag-${t}`"
+          @close="clearTagFilter(t)"
+        >
+          标签：{{ t }}
+        </el-tag>
       </div>
 
       <PageState
@@ -279,6 +329,22 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
             <template #default="{ row }">
               <el-tag v-for="g in row.group_ids ?? []" :key="g" size="small" type="info" class="rt-tag">{{ g }}</el-tag>
               <span v-if="(row.group_ids ?? []).length === 0" class="rt-muted">—</span>
+            </template>
+          </el-table-column>
+          <!-- CM-006 / R6-P3-1：标签列（点击追加服务端 AND 筛选） -->
+          <el-table-column label="标签" min-width="140">
+            <template #default="{ row }">
+              <el-tag
+                v-for="t in row.tags ?? []"
+                :key="t"
+                size="small"
+                class="rt-tag rt-tag-click"
+                :data-test="`row-tag-${t}`"
+                @click="addTagFilter(t)"
+              >
+                {{ t }}
+              </el-tag>
+              <span v-if="(row.tags ?? []).length === 0" class="rt-muted">—</span>
             </template>
           </el-table-column>
           <el-table-column label="Node" min-width="110">
@@ -392,6 +458,9 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
 }
 .rt-tag {
   margin-right: 4px;
+}
+.rt-tag-click {
+  cursor: pointer;
 }
 .rt-muted {
   color: var(--fa-text-secondary);

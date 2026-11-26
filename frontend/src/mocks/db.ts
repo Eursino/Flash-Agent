@@ -290,6 +290,27 @@ export const runtimeComponents = new Map<string, Record<string, string>>([
   ['rt-old-01', { provider: 'unknown', channel: 'unknown', mcp: 'unknown' }],
 ])
 
+/**
+ * Runtime 标签（CM-006 / R6-P3-1 演示数据）：镜像后端 fa_runtime_tags 表，
+ * 独立于 RuntimeOut 种子存储；GET /runtimes 与详情 handler 合并进 payload.tags。
+ * 规范化/排序/上限由 handlers 调 runtime-tags 模块镜像函数完成。
+ * 测试隔离：beforeEach 调 resetRuntimeTags() 恢复种子。
+ */
+const RUNTIME_TAGS_SEED: Array<[string, string[]]> = [
+  ['rt-fin-01', ['生产', '金融']],
+  ['rt-fin-02', ['生产', '金融']],
+  ['rt-fin-03', ['生产']],
+  ['rt-sup-01', ['客服']],
+  ['rt-dev-01', ['dev', '灰度']],
+]
+export const runtimeTags = new Map<string, string[]>(
+  RUNTIME_TAGS_SEED.map(([id, tags]) => [id, [...tags]]),
+)
+export function resetRuntimeTags(): void {
+  runtimeTags.clear()
+  for (const [id, tags] of RUNTIME_TAGS_SEED) runtimeTags.set(id, [...tags])
+}
+
 // ---------------------------------------------------------------------------
 // Provider 预设（ProviderPresetOut；全部指向 Mock 端点，禁止真实外部服务）
 // ---------------------------------------------------------------------------

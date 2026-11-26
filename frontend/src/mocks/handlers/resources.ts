@@ -1,7 +1,8 @@
 /**
  * 资源 handlers：nodes / runtimes / groups / providers / profiles / mcp / channels / secrets。
  * [CONTRACT] 镜像后端真实契约（73 paths）的 lean 输出 Schema：
- *  - NodeOut/RuntimeOut 无 docker_version/containers/capacity/tags/node_name/components。
+ *  - NodeOut 无 docker_version/containers/capacity/node_name/components；
+ *    RuntimeOut 含 tags/model（CM-006/CM-003），标签存储镜像 fa_runtime_tags（runtimeTags）。
  *  - ProviderPresetOut/McpServerOut/ChannelOut 无 etag/health/connection_status/secret_name（B-09 由 secret_configured 推导）。
  *  - SecretOut（B-06）：configured/fingerprint，无 masked_value/bindings；请求字段为 value；绑定独立 /secret-bindings。
  *  - 路由：mcp discover 为 /discover（斜杠）、secret rotate 为 /rotate（斜杠）、reveal/rekey 为冒号、node enrollment 为 /enrollment。
@@ -50,6 +51,7 @@ import {
   resolveChannelRuntimeScope,
 } from '@/utils/channelContract'
 import { hasGlobalPermission, hasPermission, hasRuntimeScope } from '@/utils/permissions'
+import { normalizeTags, sortTags } from '@/api/modules/runtime-tags'
 import { registerEnrollmentToken } from './device'
 import { API, auditFailure, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import {
@@ -75,6 +77,7 @@ import {
   providers,
   runtimeGroups,
   runtimes,
+  runtimeTags,
   secretBindings,
   secrets,
   sha256Hex,
@@ -407,12 +410,32 @@ export const resourceHandlers = [
     const groupId = url.searchParams.get('group_id')
     const nodeId = url.searchParams.get('node_id')
     const keyword = url.searchParams.get('keyword')?.toLowerCase()
+    // CM-006 / R6-P3-1：tag 服务端 AND 过滤（镜像 fleet.py::_multi_values +
+    // _normalize_tags：重复参数/逗号分隔、去空白、大小写不敏感去重保序；
+    // 非法字符集 400 INVALID_TAG，R6 D5 实测口径）。
+    const tagValues: string[] = []
+    const tagSeen = new Set<string>()
+    for (const item of url.searchParams.getAll('tag')) {
+      for (const part of item.split(',')) {
+        const p = part.trim()
+        if (!p) continue
+        const key = p.toLowerCase()
+        if (tagSeen.has(key)) continue
+        tagSeen.add(key)
+        tagValues.push(p)
+      }
+    }
+    const tagNorm = normalizeTags(tagValues)
+    if (!tagNorm.ok) return fail(400, tagNorm.error.code, tagNorm.error.message, tagNorm.error.details)
+    const tagKeys = tagNorm.tags.map((t) => t.toLowerCase())
     const page = paginate(runtimes, url, {
       filter: (r) =>
         (!status || r.status === status) &&
         (!groupId || (r.group_ids ?? []).includes(groupId)) &&
         (!nodeId || r.node_id === nodeId) &&
-        (!keyword || r.name.toLowerCase().includes(keyword) || r.id.toLowerCase().includes(keyword)),
+        (!keyword || r.name.toLowerCase().includes(keyword) || r.id.toLowerCase().includes(keyword)) &&
+        // AND 交集：每个筛选标签都必须命中（大小写不敏感，镜像 HAVING count(distinct lower(tag))）
+        tagKeys.every((k) => (runtimeTags.get(r.id) ?? []).some((t) => t.toLowerCase() === k)),
       sortFields: {
         name: (r) => r.name,
         status: (r) => r.status,
@@ -421,13 +444,14 @@ export const resourceHandlers = [
       },
       defaultSort: 'name',
     })
-    return okPage(page, requestId)
+    // RuntimeOut.tags 与后端同口径（列表/详情均携带，服务端排序）
+    return okPage({ ...page, items: page.items.map((r) => ({ ...r, tags: sortTags(runtimeTags.get(r.id) ?? []) })) }, requestId)
   })),
 
   http.get(`${API}/runtimes/:id`, guarded('runtimes:read', async ({ requestId }, { params }) => {
     const rt = runtimes.find((r) => r.id === params.id)
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
-    return ok(rt, requestId)
+    return ok({ ...rt, tags: sortTags(runtimeTags.get(rt.id) ?? []) }, requestId)
   })),
 
   http.post(`${API}/runtimes`, guarded('runtimes:write', async (ctx, { request }) => {
@@ -455,6 +479,7 @@ export const resourceHandlers = [
       last_good_version_id: null,
       effective_config_sha256: null,
       in_flight_tasks: 0,
+      tags: [],
       last_seen_at: null,
       created_at: nowIso(),
       updated_at: nowIso(),
@@ -492,6 +517,84 @@ export const resourceHandlers = [
       target_id: rt.id,
       token_id: uuid(),
     }, ctx.requestId)
+  })),
+
+  // --- Runtime Tags（CM-006 / R6-P3-1；镜像 fleet.py 标签路由组） ----------------
+  // 全量标签表：group_by(lower(tag)) 聚合引用机器数，order_by(lower(tag))（分页平铺信封）
+  http.get(`${API}/runtime-tags`, guarded('runtimes:read', async ({ requestId }, { request }) => {
+    const url = new URL(request.url)
+    const counts = new Map<string, { tag: string; runtime_count: number }>()
+    for (const tags of runtimeTags.values()) {
+      const seen = new Set<string>()
+      for (const t of tags) {
+        const key = t.toLowerCase()
+        if (seen.has(key)) continue
+        seen.add(key)
+        const row = counts.get(key)
+        if (row) row.runtime_count += 1
+        else counts.set(key, { tag: t, runtime_count: 1 })
+      }
+    }
+    const rows = [...counts.values()].sort((a, b) => {
+      const la = a.tag.toLowerCase()
+      const lb = b.tag.toLowerCase()
+      return la < lb ? -1 : la > lb ? 1 : 0
+    })
+    return okPage(paginate(rows, url, {}), requestId)
+  })),
+
+  http.get(`${API}/runtimes/:id/tags`, guarded('runtimes:read', async ({ requestId }, { params }) => {
+    const rt = runtimes.find((r) => r.id === params.id)
+    if (!rt) return fail(404, 'RUNTIME_NOT_FOUND', 'Runtime 不存在')
+    return ok({ runtime_id: rt.id, tags: sortTags(runtimeTags.get(rt.id) ?? []) }, requestId)
+  })),
+
+  // 整体覆盖（幂等）：空数组 = 清空。审计 runtime.tags.update 携带 added/removed（SEC-005）
+  http.put(`${API}/runtimes/:id/tags`, guarded('runtimes:write', async (ctx, { params, request }) => {
+    const rt = runtimes.find((r) => r.id === params.id)
+    if (!rt) return fail(404, 'RUNTIME_NOT_FOUND', 'Runtime 不存在')
+    if (!hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', '超出角色资源范围')
+    const raw = (await request.json()) as { tags?: unknown }
+    // pydantic RuntimeTagsUpdate：tags list[str] max_length=20 → 超限 422（先于业务规范化）
+    if (!Array.isArray(raw.tags)) {
+      return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', {
+        fields: [{ loc: ['body', 'tags'], type: 'list_type', msg: 'Input should be a valid list' }],
+      })
+    }
+    if (raw.tags.length > 20) {
+      return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', {
+        fields: [{ loc: ['body', 'tags'], type: 'too_long', msg: 'List should have at most 20 items after validation' }],
+      })
+    }
+    if (raw.tags.some((t) => typeof t !== 'string')) {
+      return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', {
+        fields: [{ loc: ['body', 'tags'], type: 'string_type', msg: 'Input should be a valid string' }],
+      })
+    }
+    const before = sortTags(runtimeTags.get(rt.id) ?? [])
+    const norm = normalizeTags(raw.tags as string[])
+    if (!norm.ok) return fail(400, norm.error.code, norm.error.message, norm.error.details)
+    runtimeTags.set(rt.id, norm.tags)
+    const after = sortTags(norm.tags)
+    const added = after.filter((t) => !before.some((b) => b.toLowerCase() === t.toLowerCase()))
+    const removed = before.filter((t) => !after.some((a) => a.toLowerCase() === t.toLowerCase()))
+    auditSuccess(ctx, 'runtime.tags.update', 'runtime', rt.id, { added, removed, tags_after: after }, rt.name)
+    return ok({ runtime_id: rt.id, tags: after }, ctx.requestId)
+  })),
+
+  // 删除单个标签：大小写重复行整组删除（R1 MINOR m3）；未命中 404 TAG_NOT_FOUND
+  http.delete(`${API}/runtimes/:id/tags/:tag`, guarded('runtimes:write', async (ctx, { params }) => {
+    const rt = runtimes.find((r) => r.id === params.id)
+    if (!rt) return fail(404, 'RUNTIME_NOT_FOUND', 'Runtime 不存在')
+    if (!hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', '超出角色资源范围')
+    const target = String(params.tag).toLowerCase()
+    const cur = runtimeTags.get(rt.id) ?? []
+    const next = cur.filter((t) => t.toLowerCase() !== target)
+    if (next.length === cur.length) return fail(404, 'TAG_NOT_FOUND', '该 Runtime 未使用此标签')
+    runtimeTags.set(rt.id, next)
+    const after = sortTags(next)
+    auditSuccess(ctx, 'runtime.tags.delete', 'runtime', rt.id, { removed: [String(params.tag)], tags_after: after }, rt.name)
+    return ok({ runtime_id: rt.id, tags: after }, ctx.requestId)
   })),
 
   // --- Runtime Groups ----------------------------------------------------------

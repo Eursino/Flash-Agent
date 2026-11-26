@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /** UI-04 Runtime 详情：概览 / 配置（diff + 三级继承有效配置）/ 最近操作 / 重启
  * 契约对齐（M-04/B-04/M-06）：
- * - RuntimeOut lean：无 node_name/tags/components/版本号；node 展示 node_id，
+ * - RuntimeOut lean：无 node_name/components/版本号；node 展示 node_id，
  *   版本展示 ID 短码（完整 ID tooltip），组件健康后端未上报 → 显式「未上报」。
+ *   tags/model 已含（CM-006/CM-003）：标签面板见概览页（R6-P3-1）。
  * - diff → DiffOut{left,right,changes}：left/right 为 applied/desired 版本 ID（无则 'none'），
  *   changes 为后端 _flat_diff 扁平 dict {path:{before,after}}（DEF-017 旅程实证，entriesFromFlatChanges 窄化）。
  * - effective → EffectiveConfigOut{body,layers,runtime_id,sha256}：
@@ -12,8 +13,14 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { runtimesApi } from '@/api/modules/runtimes'
+import {
+  MAX_TAGS_PER_RUNTIME,
+  normalizeTags,
+  runtimeTagsApi,
+  validateTag,
+} from '@/api/modules/runtime-tags'
 import { operationsApi } from '@/api/modules/operations'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/composables/useAsyncData'
@@ -46,6 +53,8 @@ const router = useRouter()
 const auth = useAuthStore()
 const runtimeId = computed(() => String(route.params.id ?? ''))
 const canOperate = auth.hasPermission('runtimes:operate')
+/** CM-006 / R6-P3-1：标签写入口（runtimes:write；只读角色仅查看） */
+const canEditTags = auth.hasPermission('runtimes:write')
 
 const runtime = ref<RuntimeInfo | null>(null)
 const loading = ref(true)
@@ -150,6 +159,112 @@ function onTabChange(tab: string | number): void {
   }
 }
 
+// --- 标签（CM-006 / R6-P3-1）：查看 / 编辑 / 删除 ------------------------------
+// 权威来源 GET /runtimes/{id}/tags（服务端排序去重）；写走 PUT 整体覆盖（幂等，空数组=清空）。
+// 写前预检镜像后端 _normalize_tags（空白压缩/≤32 字符/字符集/大小写去重/≤20 个），
+// 服务端仍会再校验一次（400 INVALID_TAG / TOO_MANY_TAGS 经 ApiError.userMessage 原样透传）。
+const tags = ref<string[]>([])
+const tagsLoading = ref(false)
+const tagsError = ref('')
+const tagsEditing = ref(false)
+const draftTags = ref<string[]>([])
+const tagInput = ref('')
+const tagInputError = ref('')
+const tagsSaving = ref(false)
+
+async function loadTags(): Promise<void> {
+  tagsLoading.value = true
+  tagsError.value = ''
+  try {
+    tags.value = (await runtimeTagsApi.get(runtimeId.value)).tags
+  } catch (e) {
+    tagsError.value = errorMessage(e)
+  } finally {
+    tagsLoading.value = false
+  }
+}
+
+function startEditTags(): void {
+  draftTags.value = [...tags.value]
+  tagInput.value = ''
+  tagInputError.value = ''
+  tagsEditing.value = true
+}
+
+/** 添加草稿标签：单标签预检 + 大小写不敏感查重 + 上限（与后端同口径） */
+function addDraftTag(): void {
+  const err = validateTag(tagInput.value)
+  if (err) {
+    tagInputError.value = err.message
+    return
+  }
+  const norm = normalizeTags([tagInput.value])
+  if (!norm.ok) {
+    tagInputError.value = norm.error.message
+    return
+  }
+  const tag = norm.tags[0]
+  if (draftTags.value.some((t) => t.toLowerCase() === tag.toLowerCase())) {
+    tagInputError.value = '标签已存在（大小写不敏感）'
+    return
+  }
+  if (draftTags.value.length >= MAX_TAGS_PER_RUNTIME) {
+    tagInputError.value = `单台 Runtime 最多 ${MAX_TAGS_PER_RUNTIME} 个标签`
+    return
+  }
+  draftTags.value.push(tag)
+  tagInput.value = ''
+  tagInputError.value = ''
+}
+
+function removeDraftTag(tag: string): void {
+  draftTags.value = draftTags.value.filter((t) => t !== tag)
+}
+
+async function saveTags(): Promise<void> {
+  const norm = normalizeTags(draftTags.value)
+  if (!norm.ok) {
+    tagInputError.value = norm.error.message
+    return
+  }
+  tagsSaving.value = true
+  try {
+    const res = await runtimeTagsApi.replace(runtimeId.value, norm.tags)
+    tags.value = res.tags
+    tagsEditing.value = false
+    ElMessage.success('标签已保存')
+    await load() // 同步详情 payload 的 RuntimeOut.tags
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    tagsSaving.value = false
+  }
+}
+
+async function askRemoveTag(tag: string): Promise<void> {
+  try {
+    await ElMessageBox.confirm(`确认删除标签「${tag}」？`, '删除标签', {
+      type: 'warning',
+      confirmButtonText: '删除',
+    })
+  } catch {
+    return
+  }
+  try {
+    const res = await runtimeTagsApi.remove(runtimeId.value, tag)
+    tags.value = res.tags
+    ElMessage.success('已删除标签')
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  }
+}
+
+/** 点击标签 → 列表页服务端 AND 过滤（?tag= 重复键，跨页交集） */
+function filterByTag(tag: string): void {
+  void router.push({ path: '/runtimes', query: { tag } })
+}
+
 // --- 重启 / 重建（§6.3：确认框展示在途任务数，原因必填，二次确认） -------------
 const confirmVisible = ref(false)
 /** BUG-R4-004：确认对话框承载的操作类型（restart / recreate），复用同一高风险确认模式 */
@@ -210,7 +325,9 @@ const DIFF_TYPE_LABEL: Record<string, { label: string; tag: 'success' | 'danger'
   unchanged: { label: '未变', tag: 'info' },
 }
 
-onMounted(load)
+onMounted(async () => {
+  await Promise.all([load(), loadTags()])
+})
 </script>
 
 <template>
@@ -293,6 +410,79 @@ onMounted(load)
             <el-descriptions-item label="创建时间">{{ formatDateTime(runtime.created_at) }}</el-descriptions-item>
             <el-descriptions-item label="更新时间">{{ formatDateTime(runtime.updated_at) }}</el-descriptions-item>
           </el-descriptions>
+
+          <!-- CM-006 / R6-P3-1：标签查看/编辑入口（服务端规范化 + 字符集校验） -->
+          <div class="rt-tags-header">
+            <h3 class="rt-section-title">标签</h3>
+            <el-button
+              v-if="canEditTags && !tagsEditing"
+              size="small"
+              data-test="tags-edit-btn"
+              @click="startEditTags"
+            >
+              编辑
+            </el-button>
+          </div>
+          <div v-loading="tagsLoading" data-test="tags-panel">
+            <el-alert v-if="tagsError" type="error" :closable="false" show-icon style="margin-bottom: 8px">
+              {{ tagsError }}
+              <el-button link type="primary" @click="loadTags">重试</el-button>
+            </el-alert>
+            <!-- 查看态：点击标签 → 列表页 ?tag= 服务端过滤；× 删除（写权限） -->
+            <template v-else-if="!tagsEditing">
+              <template v-if="tags.length > 0">
+                <el-tag
+                  v-for="t in tags"
+                  :key="t"
+                  :closable="canEditTags"
+                  disable-transitions
+                  class="rt-tag rt-tag-click"
+                  :data-test="`tag-item-${t}`"
+                  @click="filterByTag(t)"
+                  @close="askRemoveTag(t)"
+                >
+                  {{ t }}
+                </el-tag>
+                <p class="fa-muted rt-tags-hint">
+                  点击标签可按标签筛选 Runtime 列表（服务端交集）{{ canEditTags ? '；点击 × 删除单个标签' : '' }}
+                </p>
+              </template>
+              <el-empty v-else description="暂无标签" :image-size="60" />
+            </template>
+            <!-- 编辑态：草稿增删 → PUT 整体覆盖（空数组 = 清空） -->
+            <div v-else class="rt-tags-edit" data-test="tags-edit">
+              <div class="rt-tags-draft">
+                <el-tag
+                  v-for="t in draftTags"
+                  :key="t"
+                  closable
+                  disable-transitions
+                  class="rt-tag"
+                  :data-test="`draft-tag-${t}`"
+                  @close="removeDraftTag(t)"
+                >
+                  {{ t }}
+                </el-tag>
+                <span v-if="draftTags.length === 0" class="fa-muted">暂无标签（保存将清空）</span>
+              </div>
+              <div class="rt-tags-input-row">
+                <el-input
+                  v-model="tagInput"
+                  placeholder="新标签：字母/数字/下划线/空格与 . : + -，≤32 字符"
+                  style="width: 340px"
+                  data-test="tag-input"
+                  @keyup.enter="addDraftTag"
+                />
+                <el-button data-test="tag-add-btn" @click="addDraftTag">添加</el-button>
+                <span class="fa-muted">{{ draftTags.length }} / {{ MAX_TAGS_PER_RUNTIME }}</span>
+              </div>
+              <p v-if="tagInputError" class="rt-tag-error" data-test="tag-input-error">{{ tagInputError }}</p>
+              <div class="rt-tags-actions">
+                <el-button type="primary" :loading="tagsSaving" data-test="tags-save-btn" @click="saveTags">保存</el-button>
+                <el-button :disabled="tagsSaving" data-test="tags-cancel-btn" @click="tagsEditing = false">取消</el-button>
+              </div>
+            </div>
+          </div>
 
           <h3 class="rt-section-title">组件健康（模型 / Channel / MCP）</h3>
           <!-- M-04：RuntimeOut/RuntimeStateOut 均无 components 字段，后端未上报 → 显式提示，禁止虚构 -->
@@ -502,5 +692,45 @@ onMounted(load)
 .rt-profile-title {
   margin: 16px 0 8px;
   font-size: 14px;
+}
+.rt-tags-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  .rt-section-title {
+    margin-bottom: 0;
+  }
+}
+.rt-tag-click {
+  cursor: pointer;
+}
+.rt-tags-hint {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.rt-tags-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rt-tags-draft {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.rt-tags-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.rt-tag-error {
+  margin: 0;
+  color: var(--el-color-danger);
+  font-size: 12px;
+}
+.rt-tags-actions {
+  display: flex;
+  gap: 8px;
 }
 </style>
