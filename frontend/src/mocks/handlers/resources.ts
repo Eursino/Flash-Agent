@@ -53,6 +53,7 @@ import {
 import { hasGlobalPermission, hasPermission, hasRuntimeScope } from '@/utils/permissions'
 import { normalizeTags, sortTags, sqliteLower } from '@/api/modules/runtime-tags'
 import { registerEnrollmentToken } from './device'
+import { nodeDeploymentCommand, runtimeDeploymentCommand } from '../enrollmentCommand'
 import { API, auditFailure, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import {
   confirmationAuditDetail,
@@ -86,6 +87,15 @@ import {
 
 /** CR-003 模拟上游模型目录：形状镜像 Mock LLM GET /v1/models 的 data 条目
  * （id/created/owned_by）；id 与种子 Provider 的 model_id 对应。 */
+/** enrollment ttl_seconds Query(3600, ge=60, le=86400) 镜像；非法返回 null（调用方回 422） */
+function parseEnrollmentTtl(request: Request): number | null {
+  const raw = new URL(request.url).searchParams.get('ttl_seconds')
+  if (raw === null) return 3600
+  const n = Number(raw)
+  if (!Number.isInteger(n) || n < 60 || n > 86400) return null
+  return n
+}
+
 const MOCK_DISCOVERED_MODELS: DiscoveredModel[] = [
   { id: 'mock-qwen-max', created: 1700000000, owned_by: 'mock' },
   { id: 'mock-qwen-plus', created: 1700000000, owned_by: 'mock' },
@@ -388,19 +398,41 @@ export const resourceHandlers = [
     return ok(node, ctx.requestId)
   })),
 
-  http.post(`${API}/nodes/:id/enrollment`, guarded('nodes:write', async (ctx, { params }) => {
+  http.post(`${API}/nodes/:id/enrollment`, guarded('nodes:write', async (ctx, { params, request }) => {
     const node = nodes.find((n) => n.id === params.id)
-    if (!node) return fail(404, 'NOT_FOUND', 'Node 不存在')
+    if (!node) return fail(404, 'NODE_NOT_FOUND', 'Node 不存在')
+    const ttl = parseEnrollmentTtl(request)
+    if (ttl === null) {
+      return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', {
+        fields: [{ loc: ['query', 'ttl_seconds'], type: 'int_parsing', msg: 'ttl_seconds 须为 60~86400 的整数' }],
+      })
+    }
+    const tokenId = uuid()
     const token = `fa-enroll-${uuid()}`
-    registerEnrollmentToken(token, 'node', node.id, 15 * 60)
-    auditSuccess(ctx, 'node.enrollment_token', 'node', node.id, { message: '一次性注册凭证已生成（仅显示一次）' }, node.name)
+    const expiresAt = new Date(Date.now() + ttl * 1000).toISOString()
+    registerEnrollmentToken(token, 'node', node.id, ttl)
+    // _node_runtime_id 镜像：该 Node 上最早创建的 Runtime（created_at, id 序）→ 容器名同源派生
+    const nodeRuntime = runtimes
+      .filter((r) => r.node_id === node.id)
+      .sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0]
+    // R6-P3-2：deployment 段镜像 shared/protocols/enrollment.py（令牌只内联在 command 一处）
+    const deployment = nodeDeploymentCommand({
+      nodeId: node.id,
+      nodeName: node.name,
+      enrollmentToken: token,
+      expiresAt,
+      runtimeId: nodeRuntime?.id ?? null,
+    })
+    // SEC-005：审计只记 token_id/expires_at/ttl —— 命令含令牌，不进 detail/日志
+    auditSuccess(ctx, 'node.enrollment.issue', 'node', node.id, { token_id: tokenId, expires_at: expiresAt, ttl_seconds: ttl }, node.name)
     return ok({
-      device_type: 'node',
+      token_id: tokenId,
       enrollment_token: token,
-      expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),
+      expires_at: expiresAt,
+      device_type: 'node',
       target_id: node.id,
-      token_id: uuid(),
-    }, ctx.requestId)
+      deployment,
+    }, ctx.requestId, { status: 201 })
   })),
 
   // --- Runtimes ---------------------------------------------------------------
@@ -503,20 +535,39 @@ export const resourceHandlers = [
     return ok({ ok: true }, ctx.requestId)
   })),
 
-  http.post(`${API}/runtimes/:id/enrollment`, guarded('runtimes:write', async (ctx, { params }) => {
+  http.post(`${API}/runtimes/:id/enrollment`, guarded('runtimes:write', async (ctx, { params, request }) => {
     const rt = runtimes.find((r) => r.id === params.id)
-    if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
+    if (!rt) return fail(404, 'RUNTIME_NOT_FOUND', 'Runtime 不存在')
     if (!hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', '超出角色资源范围')
+    if (rt.status === 'revoked') return fail(409, 'RUNTIME_REVOKED', 'Runtime 已注销；重新接入需重新授权注册')
+    const ttl = parseEnrollmentTtl(request)
+    if (ttl === null) {
+      return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', {
+        fields: [{ loc: ['query', 'ttl_seconds'], type: 'int_parsing', msg: 'ttl_seconds 须为 60~86400 的整数' }],
+      })
+    }
+    const tokenId = uuid()
     const token = `fa-enroll-${uuid()}`
-    registerEnrollmentToken(token, 'runtime', rt.id, 15 * 60)
-    auditSuccess(ctx, 'runtime.enrollment_token', 'runtime', rt.id, { message: '一次性注册凭证已生成（仅显示一次）' }, rt.name)
+    const expiresAt = new Date(Date.now() + ttl * 1000).toISOString()
+    registerEnrollmentToken(token, 'runtime', rt.id, ttl)
+    // R6-P3-2：deployment 段镜像 shared/protocols/enrollment.py（令牌只内联在 command 一处）
+    const deployment = runtimeDeploymentCommand({
+      runtimeId: rt.id,
+      runtimeName: rt.name,
+      enrollmentToken: token,
+      expiresAt,
+      nodeId: rt.node_id ?? null,
+    })
+    // SEC-005：审计只记 token_id/expires_at/ttl —— 命令含令牌，不进 detail/日志
+    auditSuccess(ctx, 'runtime.enrollment.issue', 'runtime', rt.id, { token_id: tokenId, expires_at: expiresAt, ttl_seconds: ttl }, rt.name)
     return ok({
-      device_type: 'runtime',
+      token_id: tokenId,
       enrollment_token: token,
-      expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),
+      expires_at: expiresAt,
+      device_type: 'runtime',
       target_id: rt.id,
-      token_id: uuid(),
-    }, ctx.requestId)
+      deployment,
+    }, ctx.requestId, { status: 201 })
   })),
 
   // --- Runtime Tags（CM-006 / R6-P3-1；镜像 fleet.py 标签路由组） ----------------

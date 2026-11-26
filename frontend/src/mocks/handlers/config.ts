@@ -40,6 +40,7 @@ import { skillBindings, skills as mockSkills, skillVersions, configSkillSnapshot
 import { privilegedAckDigest } from '@/utils/profileInline'
 import { changedOnly, diffJson, flatDiffChanges } from '@/utils/diff'
 import { hasRuntimeScope } from '@/utils/permissions'
+import { modeCeilingIssues, modeCeilingWarnings } from '@/utils/validation'
 import { effectiveProfileFromLayers, inlineProfileForPublish, profilePromptPreview } from '@/utils/profileInline'
 import { API, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import {
@@ -625,6 +626,12 @@ export const configHandlers = [
     // profile_prompt_preview），把「profile 不存在 / 无已发布制品 / 超 65536」
     // 在发布前暴露成 `profile: …` 校验错误
     const issues: NonNullable<ValidateResult['issues']> = []
+    // R6-P3-3：镜像 validate_version —— runner 预算越界 errors + issues 双写
+    // （先于 profile 预检；与发布门禁同码 MODE_CEILING_EXCEEDED，事实源 MODE_LIMITS）
+    for (const i of modeCeilingIssues(v.body)) {
+      errors.push(i.message)
+      issues.push({ code: i.code, message: i.message, details: { mode: i.mode, field: i.field, value: i.value, limit: i.limit } })
+    }
     if (errors.length === 0) {
       const preview = await profilePromptPreview(v.body, { profiles, artifacts, sha256: sha256Hex, skillBindings, skills: mockSkills, skillVersions })
       if (preview.error) {
@@ -652,6 +659,19 @@ export const configHandlers = [
     if (!scopeOk)
       return fail(403, 'FORBIDDEN', `缺少权限 configs:publish 或超出资源范围 [('${tpl.scope_type}', '${tpl.scope_id}')]`)
     if (v.status !== 'validated') return fail(409, 'VERSION_NOT_VALIDATED', '只有已验证版本可以发布')
+    // R6-P3-3 第二道门：镜像 publish_version —— 存量 validated 版本可能带越界预算通过旧校验，
+    // 发布前再判一次，且在任何写操作之前拒绝（details.issues 与后端同形）
+    const ceilingIssues = modeCeilingIssues(v.body)
+    if (ceilingIssues.length > 0) {
+      return fail(409, 'MODE_CEILING_EXCEEDED', ceilingIssues[0].message, {
+        version_id: v.id,
+        issues: ceilingIssues.map((i) => ({
+          code: i.code,
+          message: i.message,
+          details: { mode: i.mode, field: i.field, value: i.value, limit: i.limit },
+        })),
+      })
+    }
     // W2-6：发布请求体 ConfigVersionPublish | null（acknowledge_privileged_skills 默认 false）
     let acknowledge = false
     const rawPublishBody = await request.text()
@@ -728,6 +748,9 @@ export const configHandlers = [
     if (!v) return fail(422, 'VALIDATION_ERROR', '配置版本不存在')
     if (v.status !== 'published' && v.status !== 'validated')
       return fail(409, 'STATE', '仅已校验/已发布版本可应用')
+    // R6-BE-fix MINOR-3 镜像：存量越界版本仍可下发，运行期被 clamp() 夹取 ——
+    // 不回溯改 body，随响应 warnings + 审计 detail 当场告警（一键纠正走 clamp 脚本）
+    const warnings = modeCeilingWarnings(v.body)
     const appliedVersion = configVersions.find((x) => x.id === rt.applied_version_id)
     if (body.if_applied_version != null && appliedVersion?.version_no !== body.if_applied_version)
       return fail(409, 'APPLIED_VERSION_MISMATCH', `当前已应用版本为 v${appliedVersion?.version_no ?? '无'}，与 If-Applied-Version 不符`)
@@ -741,6 +764,7 @@ export const configHandlers = [
         accepted: true, change_class: change.change_type, desired_version_id: v.id, desired_version_no: v.version_no,
         dry_run: { field_diffs: changedOnly(diffJson(appliedVersion?.body ?? {}, v.body)) },
         operation_id: null, previous_applied_version_id: previous, replayed: false, runtime_id: rt.id,
+        warnings,
       }
       return ok(result, ctx.requestId)
     }
@@ -749,11 +773,12 @@ export const configHandlers = [
       const op = createConfigOperation([rt.id], v, 'config_apply', ctx.user.id, { deployment_strategy: body.deployment_strategy })
       configIdempotencyStore.set(idem, op.id)
       opId = op.id
-      auditSuccess(ctx, 'config.apply', 'runtime', rt.id, { config_version_id: v.id, operation_id: op.id }, rt.name)
+      auditSuccess(ctx, 'config.apply', 'runtime', rt.id, { config_version_id: v.id, operation_id: op.id, mode_ceiling_warnings: warnings }, rt.name)
     }
     const result: ConfigApplyResult = {
       accepted: true, change_class: change.change_type, desired_version_id: v.id, desired_version_no: v.version_no,
       operation_id: opId, previous_applied_version_id: previous, replayed: !!cachedId, runtime_id: rt.id,
+      warnings,
     }
     return ok(result, ctx.requestId, { status: 202 })
   })),
@@ -769,6 +794,8 @@ export const configHandlers = [
     const v = configVersions.find((x) => x.id === targetId)
     if (!v) return fail(404, 'VERSION_NOT_FOUND', '目标版本不存在')
     if (v.status !== 'published') return fail(409, 'VERSION_NOT_PUBLISHED', '回滚目标必须是已发布版本')
+    // R6-BE-fix MINOR-3 镜像：回滚目标同样可能是存量越界版本 —— 与 apply 同口径告警
+    const warnings = modeCeilingWarnings(v.body)
     const base = latestPublished(v.template_id)
     const change = base ? classifyConfigChange(base.body, v.body) : { change_type: 'hot_reload' as const, changed_paths: [] }
     const idem = request.headers.get('Idempotency-Key') ?? uuid()
@@ -788,11 +815,12 @@ export const configHandlers = [
       const op = createConfigOperation([rt.id], v, 'config_rollback', ctx.user.id, { reason: body.reason })
       configIdempotencyStore.set(idem, op.id)
       opId = op.id
-      auditSuccess(ctx, 'config.rollback', 'runtime', rt.id, { target_version_id: v.id, reason: body.reason, operation_id: op.id }, rt.name)
+      auditSuccess(ctx, 'config.rollback', 'runtime', rt.id, { target_version_id: v.id, reason: body.reason, operation_id: op.id, mode_ceiling_warnings: warnings }, rt.name)
     }
     const result: ConfigRollbackResult = {
       accepted: true, change_class: change.change_type, from_version_id: rt.applied_version_id ?? null,
       operation_id: opId, replayed: !!cachedId, runtime_id: rt.id, target_version_id: v.id, target_version_no: v.version_no,
+      warnings,
     }
     return ok(result, ctx.requestId, { status: 202 })
   })),
