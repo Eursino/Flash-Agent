@@ -156,6 +156,11 @@ export type CreateRuntimeRequest = S['RuntimeCreate']
 /** [WIRE] 一次性注册凭证（EnrollmentOut）：仅创建响应中出现一次（CM-001） */
 export type EnrollmentCreated = S['EnrollmentOut']
 
+/** [WIRE] 一次签发的部署命令（DeploymentCommandOut，R6-P3-2）：与
+ * shared/protocols/enrollment.py::DeploymentCommand 同源；令牌内联在 command 一处，
+ * 不进日志/审计。expires_at 与凭证 expires_at 同值；notes 为逐字部署提示。 */
+export type DeploymentCommand = S['DeploymentCommandOut']
+
 /** [WIRE] Runtime 分组（RuntimeGroupOut） */
 export type RuntimeGroup = S['RuntimeGroupOut']
 
@@ -566,13 +571,32 @@ export type PublishResult = Omit<S['PublishOut'], 'version'> & { version: Config
 export type ConfigApplyRequest = S['ConfigApplyRequest']
 
 /** [WIRE] 配置下发结果（ConfigApplyOut，202 受理 / dry_run 200 预览） */
-export type ConfigApplyResult = S['ConfigApplyOut']
+export type ConfigApplyResult = Omit<S['ConfigApplyOut'], 'warnings'> & {
+  warnings?: ConfigCeilingWarning[]
+}
 
 /** [WIRE] 配置回滚请求（ConfigRollbackRequest，target 缺省回 last_good） */
 export type ConfigRollbackRequest = S['ConfigRollbackRequest']
 
 /** [WIRE] 配置回滚结果（ConfigRollbackOut） */
-export type ConfigRollbackResult = S['ConfigRollbackOut']
+export type ConfigRollbackResult = Omit<S['ConfigRollbackOut'], 'warnings'> & {
+  warnings?: ConfigCeilingWarning[]
+}
+
+/**
+ * [WIRE] R6-P3-3 存量越界告警（config_service.py::mode_ceiling_warnings）：
+ * apply/rollback 响应 warnings[] —— 已发布版本不回溯改 body，超运行期硬上限的预算
+ * 在响应里显式告警并给出纠正命令（scripts/clamp_version_budgets.py --apply）。
+ */
+export interface ConfigCeilingWarning {
+  code: 'MODE_CEILING_EXCEEDED'
+  field: string
+  mode: string
+  value: number
+  limit: number
+  message: string
+  fix: string
+}
 
 /** [WIRE] 差异输出（DiffOut）：GET /config-versions/diff 与 /runtimes/{id}/config:diff 共用 */
 export type RuntimeConfigDiff = S['DiffOut']

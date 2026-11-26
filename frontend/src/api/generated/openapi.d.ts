@@ -2615,6 +2615,10 @@ export interface components {
             replayed: boolean;
             /** Runtime Id */
             runtime_id: string;
+            /** Warnings */
+            warnings?: {
+                [key: string]: unknown;
+            }[];
         };
         /** ConfigApplyRequest */
         ConfigApplyRequest: {
@@ -2707,6 +2711,10 @@ export interface components {
             target_version_id: string;
             /** Target Version No */
             target_version_no: number;
+            /** Warnings */
+            warnings?: {
+                [key: string]: unknown;
+            }[];
         };
         /** ConfigRollbackRequest */
         ConfigRollbackRequest: {
@@ -3292,6 +3300,31 @@ export interface components {
             /** Request Id */
             request_id: string;
         };
+        /**
+         * DeploymentCommandOut
+         * @description 一次签发的部署命令（``shared/protocols/enrollment.py::DeploymentCommand``）。
+         */
+        DeploymentCommandOut: {
+            /** Command */
+            command: string;
+            /** Console Url */
+            console_url: string;
+            /** Device Type */
+            device_type: string;
+            /**
+             * Expires At
+             * @default
+             */
+            expires_at: string;
+            /** Image */
+            image: string;
+            /** Notes */
+            notes?: string[];
+            /** Shell */
+            shell: string;
+            /** Token Env */
+            token_env: string;
+        };
         /** DeviceCredentialOut */
         DeviceCredentialOut: {
             /** Credential Id */
@@ -3372,6 +3405,7 @@ export interface components {
         };
         /** EnrollmentOut */
         EnrollmentOut: {
+            deployment?: components["schemas"]["DeploymentCommandOut"] | null;
             /** Device Type */
             device_type: string;
             /** Enrollment Token */
