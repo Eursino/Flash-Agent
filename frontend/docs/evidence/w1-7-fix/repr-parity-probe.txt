@@ -1,0 +1,10 @@
+== FE bundle (esbuild CJS) vs backend d13db76 真实函数，控制字符 repr/主机名错误文案 ==
+inputs: hostEntryError['a\x1c.com','a\x0b.com','a\x7f.com'] + http_request_config_errors(allowed_hosts=['a\x1c.com']) + pyRepr['a\x1c','a\x0b','a\x7f','a\x80','a\x9f','a\tb','a\nb','a\rb',"a'b"]
+
+PARITY DIFFS: 0（修复后 FE 与 backend 逐字节一致）
+
+-- FE hostEntryError --
+{"hostEntryError":{"a\u001c.com":"标签 'a\\x1c' 含非法字符（只允许字母/数字/-/_）","a\u000b.com":"标签 'a\\x0b' 含非法字符（只允许字母/数字/-/_）","a.com":"标签 'a\\x7f' 含非法字符（只允许字母/数字/-/_）"},"configErrors":["tools/http_request/allowed_hosts/0: 标签 'a\\x1c' 含非法字符（只允许字母/数字/-/_）（HTTP_HOST_FORMAT_INVALID）"],"pyRepr":{"a\u001c":"'a\\x1c'","a\u000b":"'a\\x0b'","a":"'a\\x7f'","a":"'a\\x80'","a":"'a\\x9f'","a\tb":"'a\\tb'","a\nb":"'a\\nb'","a\rb":"'a\\rb'","a'b":"\"a'b\""}}
+
+-- backend 同输入 --
+{"hostEntryError": {"a\u001c.com": "标签 'a\\x1c' 含非法字符（只允许字母/数字/-/_）", "a\u000b.com": "标签 'a\\x0b' 含非法字符（只允许字母/数字/-/_）", "a.com": "标签 'a\\x7f' 含非法字符（只允许字母/数字/-/_）"}, "configErrors": ["tools/http_request/allowed_hosts/0: 标签 'a\\x1c' 含非法字符（只允许字母/数字/-/_）（HTTP_HOST_FORMAT_INVALID）"], "pyRepr": {"a\u001c": "'a\\x1c'", "a\u000b": "'a\\x0b'", "a": "'a\\x7f'", "a": "'a\\x80'", "a": "'a\\x9f'", "a\tb": "'a\\tb'", "a\nb": "'a\\nb'", "a\rb": "'a\\rb'", "a'b": "\"a'b\""}}
