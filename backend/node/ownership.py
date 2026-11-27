@@ -21,6 +21,7 @@ from typing import Any
 import httpx
 
 from node.backends import BackendUnavailable
+from node.container_spec import validate_labels
 from node.supervisor import CommandRejected
 
 LABEL_MANAGED = "com.flashagent.managed"
@@ -85,6 +86,19 @@ def is_runtime_allowed(runtime_id: str, allowed_runtime_ids: set[str] | frozense
 
 def parse_allowlist(raw: str | None) -> set[str]:
     return {item.strip() for item in (raw or "").split(",") if item.strip()}
+
+
+def validate_provision_labels(
+    labels: dict[str, str] | None, *, node_id: str, runtime_id: str
+) -> dict[str, str]:
+    """创建容器**前**的归属 Label 强制校验（v1.2 F1 W2-2，设计 §4.4）。
+
+    与 ``verify_container_ownership``（创建后 inspect 校验）互补：这里要求
+    ``labels`` 与 ``expected_labels(node_id, runtime_id)`` **完全一致**，
+    多余/缺失/串号一律拒绝（``ProvisionRejected``，错误码 ``PROVISION_PARAMS_INVALID``）。
+    ``com.flashagent.provisioned_by`` 由 Node 自行附加，Console 不可下发。
+    """
+    return validate_labels(labels, required=expected_labels(node_id, runtime_id))
 
 
 async def ensure_container_owned(
