@@ -7,7 +7,7 @@
  *  - node/provisioner.py PHASE_ORDER（阶段序列，UI 逐字对齐）
  * 本模块只做纯函数推导，不发请求、不依赖 Vue —— 供向导/MSW/单测三方共用。
  */
-import type { ManualFallback, NodeInfo } from '@/api/types'
+import type { DeprovisionCreate, ManualFallback, NodeInfo, ProvisionCreate } from '@/api/types'
 
 // --- 能力与就绪常量（镜像 shared/protocols/provisioning.py） -------------------
 
@@ -241,42 +241,145 @@ export const CONTAINER_PRESENCE_LABELS: Record<string, string> = {
   provision_failed: 'provisioning 失败（容器可能残留）',
 }
 
-// --- deprovision 请求体校验（镜像 deprovision_service.parse_intent，D8） -------
+// --- deprovision 请求体校验（镜像 deprovision_service.normalize_body，D8） -----
 
-export interface DeprovisionIntentError {
-  code: string
-  message: string
+/** deprovision 请求体规范化结果（[WIRE] DeprovisionIntent 语义字段） */
+export interface NormalizedDeprovision {
+  remove_volumes: boolean
+  volume_names: string[]
 }
 
 /**
- * D8 卷默认保留：remove_volumes=false（含缺省）时不得给出 volume_names；
- * 显式删卷必须 remove_volumes=true + 非空 volume_names（且只能删本 Runtime 派生卷）。
- * 返回 null = 合法。未知键校验由调用方按 DEPROVISION_BODY_KEYS 先行处理。
+ * [WIRE] deprovision_service.normalize_body 逐字镜像（未知键 / 类型 / D8 / 卷归属）：
+ *  - 未知键 → DEPROVISION_PARAMS_INVALID「deprovision 请求含未授权字段」{unknown, allowed}
+ *  - remove_volumes 非 bool → 400；volume_names 非数组 / 非非空字符串 → 400
+ *  - 卷名 strip + 去重（与后端同序）
+ *  - remove_volumes=false 却给卷名 → 400（语义歧义明确拒绝，不猜）
+ *  - remove_volumes=true 必须显式给出 volume_names（删卷不做隐含推导）
+ *  - 只能删本 Runtime 自己的两个卷（fa-state-{id}/fa-workspace-{id}），
+ *    外部卷 → DEPROVISION_VOLUME_NOT_OWNED {not_owned, owned}
+ *  - idempotency_key 非字符串 → 400
  */
-export function validateDeprovisionIntent(
+export function normalizeDeprovisionBody(
   runtimeId: string,
-  body: { remove_volumes?: boolean; volume_names?: string[] },
-): DeprovisionIntentError | null {
-  const removeVolumes = body.remove_volumes === true
-  const names = body.volume_names ?? []
-  if (!removeVolumes && names.length > 0) {
-    return {
-      code: 'DEPROVISION_PARAMS_INVALID',
-      message: 'remove_volumes=false 时不得给出 volume_names（D8：卷默认保留；要删卷请显式 remove_volumes=true 并二次确认）',
-    }
+  body: Record<string, unknown>,
+): { ok: true; value: NormalizedDeprovision } | { ok: false; code: string; message: string; details?: Record<string, unknown> } {
+  const invalid = (message: string, details?: Record<string, unknown>) =>
+    ({ ok: false as const, code: 'DEPROVISION_PARAMS_INVALID', message, ...(details ? { details } : {}) })
+  const unknown = Object.keys(body)
+    .filter((k) => !(DEPROVISION_BODY_KEYS as readonly string[]).includes(k))
+    .sort()
+  if (unknown.length > 0) {
+    return invalid('deprovision 请求含未授权字段', {
+      unknown,
+      allowed: [...DEPROVISION_BODY_KEYS].sort(),
+    })
   }
-  if (removeVolumes) {
-    if (names.length === 0) {
-      return { code: 'DEPROVISION_PARAMS_INVALID', message: 'remove_volumes=true 必须显式给出 volume_names（删卷不做隐含推导）' }
-    }
+  let removeVolumes = body.remove_volumes ?? false
+  if (removeVolumes === null) removeVolumes = false
+  if (typeof removeVolumes !== 'boolean') return invalid('remove_volumes 必须是布尔值')
+  const rawNames = body.volume_names
+  if (rawNames !== undefined && rawNames !== null && !Array.isArray(rawNames)) {
+    return invalid('volume_names 必须是数组')
+  }
+  const names: string[] = []
+  for (const item of (rawNames as unknown[] | null | undefined) ?? []) {
+    if (typeof item !== 'string' || !item.trim()) return invalid('volume_names 只能是非空字符串')
+    const name = item.trim()
+    if (!names.includes(name)) names.push(name)
+  }
+  if (!removeVolumes && names.length > 0) {
+    return invalid(
+      'remove_volumes=false 时不得给出 volume_names（D8：卷默认保留；要删卷请显式 remove_volumes=true 并二次确认）',
+      { volume_names: names },
+    )
+  }
+  if (removeVolumes && names.length === 0) {
+    return invalid('remove_volumes=true 必须显式给出 volume_names（删卷不做隐含推导）')
+  }
+  if (names.length > 0) {
     const owned = runtimeVolumeNames(runtimeId)
-    const notOwned = names.filter((n) => !owned.includes(n))
-    if (notOwned.length > 0) {
+    const foreign = names.filter((n) => !owned.includes(n))
+    if (foreign.length > 0) {
       return {
+        ok: false,
         code: 'DEPROVISION_VOLUME_NOT_OWNED',
         message: '只能删除本 Runtime 自己的数据卷（拒绝任意卷删除原语）',
+        details: { not_owned: foreign, owned: [...owned] },
       }
     }
   }
+  if (body.idempotency_key != null && typeof body.idempotency_key !== 'string') {
+    return invalid('idempotency_key 必须是字符串')
+  }
+  return { ok: true, value: { remove_volumes: removeVolumes, volume_names: names } }
+}
+
+// --- 镜像引用校验（镜像 shared/protocols/images.py，Console/Node 共用） --------
+
+/**
+ * [WIRE] validate_image 逐字镜像：`[registry[:port]/]repo[:tag][@sha256:digest]`，
+ * 只接受固定 tag 或 digest；latest / 无 tag 裸引用 fail-closed 拒绝。
+ * 返回错误消息（null = 通过）；调用方包成 400 PROVISION_IMAGE_REJECTED
+ * 「镜像引用被拒绝: {消息}」（provision_service.validate_public_image 同文案）。
+ */
+export function validateImageRef(image: string): string | null {
+  const value = (image ?? '').trim()
+  if (!value || value.length > 300) return '镜像引用为空或过长'
+  const pattern =
+    /^(?:[a-z0-9][a-z0-9._-]*(?::\d{1,5})?\/)?[a-z0-9][a-z0-9._/-]*(?::[A-Za-z0-9._-]{1,64})?(?:@sha256:[a-f0-9]{64})?$/
+  if (!pattern.test(value)) return '镜像引用格式非法（只允许固定 tag 或 sha256 digest）'
+  // 只看最后一段：registry:5000/repo 的 :5000 是端口，不是 tag
+  const lastSegment = value.split('/').pop() ?? value
+  if (value.endsWith(':latest') || (!lastSegment.includes('@') && !lastSegment.includes(':'))) {
+    return '必须使用固定 tag 或 sha256 digest（禁止 latest）'
+  }
   return null
+}
+
+// --- 二次确认摘要输入（镜像 *.as_intent()，执行请求可原样重算） ----------------
+
+/**
+ * [WIRE] ProvisionIntent.as_intent()：只含客户端**显式给**的语义字段
+ * （None 省略——服务端默认镜像/默认 120s 不进摘要，否则「只给镜像」与
+ * 「镜像+显式默认超时」会算出不同摘要）。执行闸门包裹为 {"params": …}。
+ */
+export function provisionIntent(body: ProvisionCreate): Record<string, unknown> {
+  const intent: Record<string, unknown> = {}
+  if (body.image != null) intent.image = body.image
+  if (body.timeout_seconds != null) intent.timeout_seconds = body.timeout_seconds
+  return intent
+}
+
+/**
+ * [WIRE] DeprovisionIntent.as_intent()：remove_volumes 恒在；volume_names
+ * 仅删卷时给出（防「确认删一个卷、执行删两个」）。
+ */
+export function deprovisionIntent(body: DeprovisionCreate): Record<string, unknown> {
+  const removeVolumes = body.remove_volumes ?? false
+  const intent: Record<string, unknown> = { remove_volumes: removeVolumes }
+  if (removeVolumes) intent.volume_names = [...(body.volume_names ?? [])]
+  return intent
+}
+
+/**
+ * [WIRE] ops.py::_resolve_provision_key：Idempotency-Key 头与请求体二选一；
+ * 同时给且不一致 → 400 IDEMPOTENCY_KEY_MISMATCH；都缺 → 400 IDEMPOTENCY_KEY_REQUIRED；
+ * key 截断 128（operation_service.IDEMPOTENCY_KEY_MAX_LENGTH）。
+ */
+export function resolveIdempotencyKey(
+  headerValue: string | null | undefined,
+  bodyValue: string | null | undefined,
+): { key: string } | { code: string; message: string } {
+  const header = (headerValue ?? '').trim()
+  const body = (bodyValue ?? '').trim()
+  if (header && body && header !== body) {
+    return {
+      code: 'IDEMPOTENCY_KEY_MISMATCH',
+      message: 'Idempotency-Key 头与请求体 idempotency_key 不一致（只允许一种事实源）',
+    }
+  }
+  const key = header || body
+  if (!key) return { code: 'IDEMPOTENCY_KEY_REQUIRED', message: '写操作必须携带 Idempotency-Key' }
+  return { key: key.slice(0, 128) }
 }

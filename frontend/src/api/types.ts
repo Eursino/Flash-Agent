@@ -807,8 +807,15 @@ export type CreateOperationRequest = Omit<S['OperationCreate'], 'params'> & {
 export type ProvisionCreate = S['ProvisionCreate']
 
 /** [WIRE] 容器清理请求（DeprovisionCreate）：D8 卷默认保留（remove_volumes
- * 缺省 false）；显式 true + volume_names 才删卷，且必须二次确认凭据。 */
-export type DeprovisionCreate = S['DeprovisionCreate']
+ * 缺省 false）；显式 true + volume_names 才删卷，且必须二次确认凭据。
+ * 后端 schema 为 Any+extra=allow（openapi 导出 unknown）；FE 按服务层语义
+ * （parse_intent：bool / list[str]）收窄类型，未知键仍由服务层映射 400。 */
+export interface DeprovisionCreate {
+  idempotency_key?: string | null
+  remove_volumes?: boolean
+  volume_names?: string[]
+  [key: string]: unknown
+}
 
 /** [FE] 失败人工出口（Operation.result.manual_fallback，设计 §4.7/§7）：
  * 旧 Node/无 Node 时 NODE_PROVISION_UNSUPPORTED 的结构化回退指引。
