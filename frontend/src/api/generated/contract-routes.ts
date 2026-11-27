@@ -1,6 +1,6 @@
 /**
  * 自动生成（scripts/gen-contract.mjs）—— 请勿手改。
- * 来源：docs/contracts/openapi.json（144 条 path+method）。
+ * 来源：docs/contracts/openapi.json（145 条 path+method）。
  */
 export const CONTRACT_ROUTES = [
   { method: 'get', path: '/api/v1/audit-events/export' },
@@ -93,6 +93,7 @@ export const CONTRACT_ROUTES = [
   { method: 'get', path: '/api/v1/runtime-groups' },
   { method: 'post', path: '/api/v1/runtime-groups' },
   { method: 'get', path: '/api/v1/runtime-tags' },
+  { method: 'post', path: '/api/v1/runtimes/{runtime_id}:purge' },
   { method: 'post', path: '/api/v1/runtimes/{runtime_id}/config:apply' },
   { method: 'post', path: '/api/v1/runtimes/{runtime_id}/config:correct' },
   { method: 'get', path: '/api/v1/runtimes/{runtime_id}/config:diff' },

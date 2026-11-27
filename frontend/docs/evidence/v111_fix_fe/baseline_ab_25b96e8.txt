@@ -1,0 +1,245 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/runtimePurgeD1.test.ts tests/r4AppliedRecreate.test.ts
+
+ RUN  v4.1.12 /opt/data/profiles/frontend_dev/cache/scratch/wt-baseline-25b96e8
+
+(node:28566) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:28565) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/runtimePurgeD1.test.ts (17 tests | 15 failed) 182ms
+     × B1 DELETE 在线 Runtime = 软注销：返回 RuntimeOut(status=revoked)，行保留（旧 mock 409 RUNNING/物理删除均漂移） 26ms
+     × B2 DELETE 待注册 Runtime：行保留为 revoked + 未消费注册令牌作废（审计记 revoked_enrollment_tokens） 18ms
+     × B3 purge 待注册：200 回执 {id,name,status_before,deleted,released(11键)}，行消失，GET 404，审计保留 7ms
+     × B4 purge 已注销（带从属行）：released 计数正确 + 标签/分组/令牌/绑定/操作/测试连带清理 + 节点派生同步 6ms
+     × B5 purge 在线 Runtime → 409 RUNTIME_NOT_PURGEABLE（details.allowed=[pending,revoked]），行不受影响 7ms
+     × B6 purge 已注销但有在途操作 → 409 RUNTIME_BUSY；操作终态后可删 7ms
+     × B7 purge 不存在 → 404 RUNTIME_NOT_FOUND 6ms
+     × B8 purge 权限闸门：viewer（无 runtimes:write）→ 403 10ms
+     × C1 revoked 行不渲染（兜底过滤）；pending/online 行有「删除」；无「移除/注销」分流按钮 4ms
+     × C2 pending「删除」→ 确认文案如实（注销+不再展示）→ DELETE（非 purge）→ 即时刷新行消失 1ms
+     × C3 online「删除」→ DELETE → 旧后端仍返回 revoked 行时兜底过滤，行即时消失（不滞留「已注销」） 1ms
+     × C4 状态筛选下拉不再提供「已注销」选项（保留待注册/在线等） 1ms
+     × C5 DELETE 失败（403）：后端 message 透传 ElMessage.error，行保留（守卫） 1ms
+     × C6 确认框取消 → remove/purge 零调用（守卫） 1ms
+     × C7 无 runtimes:write 权限：删除入口不可见（守卫） 1ms
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+ ❯ tests/r4AppliedRecreate.test.ts (17 tests | 1 failed) 3687ms
+     × revoked Runtime 不在列表展示（D1 v1.1.1 兜底过滤，强于旧「无重建入口」门槛） 386ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 16 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/r4AppliedRecreate.test.ts > D. RuntimeListView：重建入口与风险确认对话框（BUG-R4-004） > revoked Runtime 不在列表展示（D1 v1.1.1 兜底过滤，强于旧「无重建入口」门槛）
+AssertionError: expected 'Runtime 列表共 1 个 Runtime · 关键字/状态/分组筛选…' not to contain 'runtime-旧'
+
+Expected: "runtime-旧"
+Received: "Runtime 列表共 1 个 Runtime · 关键字/状态/分组筛选与排序作用于当前页；标签筛选为服务端交集（CM-006） 批量重启（0）  注册 Runtime 状态资源组查询名称状态分组标签Node期望 / 实际Last Seen创建时间操作runtime-旧rt-old-01已注销——node-aver-applied / ver-applied—2026-11-20 00:00:00详情 删除 共 1 条20条/页 1 加载中…"
+
+ ❯ tests/r4AppliedRecreate.test.ts:438:34
+    436|     // D1（v1.1.1）：revoked 行由后端 GET /runtimes 默认排除（FIX-BE-D1b）+ 前端兜底过滤，
+    437|     // 整行不渲染——自然无任何操作入口（原门槛「无重建/重启按钮」被更强语义取代）
+    438|     expect(host.textContent).not.toContain('runtime-旧')
+       |                                  ^
+    439|     expect(host.querySelectorAll('.el-table__row')).toHaveLength(0)
+    440|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/16]⎯
+
+ FAIL  tests/runtimePurgeD1.test.ts > B. D1 契约镜像：DELETE=软注销 / :purge=物理删除（仅 pending/revoked） > B1 DELETE 在线 Runtime = 软注销：返回 RuntimeOut(status=revoked)，行保留（旧 mock 409 RUNNING/物理删除均漂移）
+ApiError: 在线/降级 Runtime 不可删除，请先停止
+ ❯ src/api/client.ts:198:27
+    196|       sessionExpiredHandler?.()
+    197|     }
+    198|     return Promise.reject(new ApiError(status, body, requestId))
+       |                           ^
+    199|   },
+    200| )
+ ❯ Axios.request ../../../../../projects/flash-agent/frontend/flash-agent-frontend/node_modules/axios/lib/core/Axios.js:74:14
+ ❯ Module.apiDelete src/api/client.ts:307:15
+ ❯ tests/runtimePurgeD1.test.ts:144:18
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/16]⎯
+
+ FAIL  tests/runtimePurgeD1.test.ts > B. D1 契约镜像：DELETE=软注销 / :purge=物理删除（仅 pending/revoked） > B2 DELETE 待注册 Runtime：行保留为 revoked + 未消费注册令牌作废（审计记 revoked_enrollment_tokens）
+AssertionError: expected undefined to be 'revoked' // Object.is equality
+
+- Expected:
+"revoked"
+
++ Received:
+undefined
+
+ ❯ tests/runtimePurgeD1.test.ts:156:25
+    154|     registerEnrollmentToken('fa-enroll-d1-pending', 'runtime', 'rt-dev…
+    155|     const data = await apiDelete<RuntimeInfo>('/runtimes/rt-dev-02')
+    156|     expect(data.status).toBe('revoked')
+       |                         ^
+    157|     expect(runtimes.some((r) => r.id === 'rt-dev-02')).toBe(true)
+    158|     expect(enrollmentTokens.has('fa-enroll-d1-pending')).toBe(false)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/16]⎯
+
+ FAIL  tests/runtimePurgeD1.test.ts > B. D1 契约镜像：DELETE=软注销 / :purge=物理删除（仅 pending/revoked） > B3 purge 待注册：200 回执 {id,name,status_before,deleted,released(11键)}，行消失，GET 404，审计保留
+Error: [contract-drift] POST /runtimes/rt-dev-02:purge 不在 docs/contracts/openapi.json 中
+ ❯ assertContract src/api/contract.ts:73:11
+     71| export function assertContract(method: string, url: string): void {
+     72|   if (matchContractPath(method, url) === null) {
+     73|     throw new Error(`[contract-drift] ${method.toUpperCase()} ${url} 不…
+       |           ^
+     74|   }
+     75| }
+ ❯ src/api/client.ts:162:5
+ ❯ Axios.request ../../../../../projects/flash-agent/frontend/flash-agent-frontend/node_modules/axios/lib/core/Axios.js:74:14
+ ❯ Axios.request ../../../../../projects/flash-agent/frontend/flash-agent-frontend/node_modules/axios/lib/core/Axios.js:80:43
+ ❯ Module.apiPost src/api/client.ts:290:15
+ ❯ tests/runtimePurgeD1.test.ts:165:21
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/16]⎯
+
+ FAIL  tests/runtimePurgeD1.test.ts > B. D1 契约镜像：DELETE=软注销 / :purge=物理删除（仅 pending/revoked） > B4 purge 已注销（带从属行）：released 计数正确 + 标签/分组/令牌/绑定/操作/测试连带清理 + 节点派生同步
+Error: [contract-drift] POST /runtimes/rt-old-01:purge 不在 docs/contracts/openapi.json 中
+ ❯ assertContract src/api/contract.ts:73:11
+     71| export function assertContract(method: string, url: string): void {
+     72|   if (matchContractPath(method, url) === null) {
+     73|     throw new Error(`[contract-drift] ${method.toUpperCase()} ${url} 不…
+       |           ^
+     74|   }
+     75| }
+ ❯ src/api/client.ts:162:5
+ ❯ Axios.request ../../../../../projects/flash-agent/frontend/flash-agent-frontend/node_modules/axios/lib/core/Axios.js:74:14
+ ❯ Axios.request ../../../../../projects/flash-agent/frontend/flash-agent-frontend/node_modules/axios/lib/core/Axios.js:80:43
+ ❯ Module.apiPost src/api/client.ts:290:15
+ ❯ tests/runtimePurgeD1.test.ts:193:21
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/16]⎯
+
+ FAIL  tests/runtimePurgeD1.test.ts > B. D1 契约镜像：DELETE=软注销 / :purge=物理删除（仅 pending/revoked） > B5 purge 在线 Runtime → 409 RUNTIME_NOT_PURGEABLE（details.allowed=[pending,revoked]），行不受影响
+AssertionError: expected Error: [contract-drift] POST /runtimes/rt… to be an instance of ApiError
+ ❯ expectApiError tests/runtimePurgeD1.test.ts:123:15
+    121| async function expectApiError(p: Promise<unknown>, status: number, cod…
+    122|   const err = (await p.catch((e: unknown) => e)) as ApiError
+    123|   expect(err).toBeInstanceOf(ApiError)
+       |               ^
+    124|   expect(err.status).toBe(status)
+    125|   expect(err.code).toBe(code)
+ ❯ tests/runtimePurgeD1.test.ts:217:17
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/16]⎯
+
+ FAIL  tests/runtimePurgeD1.test.ts > B. D1 契约镜像：DELETE=软注销 / :purge=物理删除（仅 pending/revoked） > B6 purge 已注销但有在途操作 → 409 RUNTIME_BUSY；操作终态后可删
+AssertionError: expected Error: [contract-drift] POST /runtimes/rt… to be an instance of ApiError
+ ❯ expectApiError tests/runtimePurgeD1.test.ts:123:15
+    121| async function expectApiError(p: Promise<unknown>, status: number, cod…
+    122|   const err = (await p.catch((e: unknown) => e)) as ApiError
+    123|   expect(err).toBeInstanceOf(ApiError)
+       |               ^
+    124|   expect(err.status).toBe(status)
+    125|   expect(err.code).toBe(code)
+ ❯ tests/runtimePurgeD1.test.ts:229:17
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/16]⎯
+
+ FAIL  tests/runtimePurgeD1.test.ts > B. D1 契约镜像：DELETE=软注销 / :purge=物理删除（仅 pending/revoked） > B7 purge 不存在 → 404 RUNTIME_NOT_FOUND
+AssertionError: expected Error: [contract-drift] POST /runtimes/rt… to be an instance of ApiError
+ ❯ expectApiError tests/runtimePurgeD1.test.ts:123:15
+    121| async function expectApiError(p: Promise<unknown>, status: number, cod…
+    122|   const err = (await p.catch((e: unknown) => e)) as ApiError
+    123|   expect(err).toBeInstanceOf(ApiError)
+       |               ^
+    124|   expect(err.status).toBe(status)
+    125|   expect(err.code).toBe(code)
+ ❯ tests/runtimePurgeD1.test.ts:239:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/16]⎯
+
+ FAIL  tests/runtimePurgeD1.test.ts > B. D1 契约镜像：DELETE=软注销 / :purge=物理删除（仅 pending/revoked） > B8 purge 权限闸门：viewer（无 runtimes:write）→ 403
+AssertionError: expected Error: [contract-drift] POST /runtimes/rt… to be an instance of ApiError
+ ❯ expectApiError tests/runtimePurgeD1.test.ts:123:15
+    121| async function expectApiError(p: Promise<unknown>, status: number, cod…
+    122|   const err = (await p.catch((e: unknown) => e)) as ApiError
+    123|   expect(err).toBeInstanceOf(ApiError)
+       |               ^
+    124|   expect(err.status).toBe(status)
+    125|   expect(err.code).toBe(code)
+ ❯ tests/runtimePurgeD1.test.ts:244:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/16]⎯
+
+ FAIL  tests/runtimePurgeD1.test.ts > C. RuntimeListView：D1 revoked 不再展示 + 删除=DELETE 软注销 + 即时刷新 > C1 revoked 行不渲染（兜底过滤）；pending/online 行有「删除」；无「移除/注销」分流按钮
+ FAIL  tests/runtimePurgeD1.test.ts > C. RuntimeListView：D1 revoked 不再展示 + 删除=DELETE 软注销 + 即时刷新 > C2 pending「删除」→ 确认文案如实（注销+不再展示）→ DELETE（非 purge）→ 即时刷新行消失
+ FAIL  tests/runtimePurgeD1.test.ts > C. RuntimeListView：D1 revoked 不再展示 + 删除=DELETE 软注销 + 即时刷新 > C3 online「删除」→ DELETE → 旧后端仍返回 revoked 行时兜底过滤，行即时消失（不滞留「已注销」）
+ FAIL  tests/runtimePurgeD1.test.ts > C. RuntimeListView：D1 revoked 不再展示 + 删除=DELETE 软注销 + 即时刷新 > C4 状态筛选下拉不再提供「已注销」选项（保留待注册/在线等）
+ FAIL  tests/runtimePurgeD1.test.ts > C. RuntimeListView：D1 revoked 不再展示 + 删除=DELETE 软注销 + 即时刷新 > C5 DELETE 失败（403）：后端 message 透传 ElMessage.error，行保留（守卫）
+ FAIL  tests/runtimePurgeD1.test.ts > C. RuntimeListView：D1 revoked 不再展示 + 删除=DELETE 软注销 + 即时刷新 > C6 确认框取消 → remove/purge 零调用（守卫）
+ FAIL  tests/runtimePurgeD1.test.ts > C. RuntimeListView：D1 revoked 不再展示 + 删除=DELETE 软注销 + 即时刷新 > C7 无 runtimes:write 权限：删除入口不可见（守卫）
+Error: The property "purge" is not defined on the object.
+ ❯ tests/runtimePurgeD1.test.ts:322:19
+    320|     vi.spyOn(runtimesApi.groups, 'list').mockResolvedValue(page([]))
+    321|     vi.spyOn(nodesApi, 'listAll').mockResolvedValue([])
+    322|     purgeSpy = vi.spyOn(runtimesApi, 'purge').mockResolvedValue({
+       |                   ^
+    323|       id: 'x', name: 'x', status_before: 'pending', deleted: true, rel…
+    324|     } as unknown as RuntimePurgeResult)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/16]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  16 failed | 18 passed (34)
+   Start at  02:53:17
+   Duration  11.44s (transform 3.31s, setup 0ms, import 13.04s, tests 3.87s, environment 1.87s)
+

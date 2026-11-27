@@ -428,13 +428,14 @@ describe('D. RuntimeListView：重建入口与风险确认对话框（BUG-R4-004
     expect(body.operation_type).toBe('restart')
   })
 
-  it('revoked Runtime 无重建入口（与重启同门槛）', async () => {
+  it('revoked Runtime 不在列表展示（D1 v1.1.1 兜底过滤，强于旧「无重建入口」门槛）', async () => {
     vi.spyOn(runtimesApi, 'list').mockResolvedValue(page([{ ...RT, id: 'rt-old-01', name: 'runtime-旧', status: 'revoked' }]))
     app?.unmount()
     host?.remove()
     await mountAt(RuntimeListView, '/runtimes', ['runtimes:read', 'runtimes:operate', 'runtimes:write', 'nodes:read'])
-    const row = [...host.querySelectorAll('.el-table__row')].find((r) => r.textContent?.includes('runtime-旧'))!
-    expect(btnByText(row, '重建')).toBeUndefined()
-    expect(btnByText(row, '重启')).toBeUndefined()
+    // D1（v1.1.1）：revoked 行由后端 GET /runtimes 默认排除（FIX-BE-D1b）+ 前端兜底过滤，
+    // 整行不渲染——自然无任何操作入口（原门槛「无重建/重启按钮」被更强语义取代）
+    expect(host.textContent).not.toContain('runtime-旧')
+    expect(host.querySelectorAll('.el-table__row')).toHaveLength(0)
   })
 })
