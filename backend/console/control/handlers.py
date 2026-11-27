@@ -16,6 +16,7 @@ from console.api.errors import ApiError
 from console.db.models import ConfigVersion, Operation, Runtime, TestRun
 from console.services import (
     config_service,
+    node_telemetry_service,
     operation_service,
     runtime_service,
     secret_injection,
@@ -156,6 +157,8 @@ def _handle_hello(
         node.protocol_version = protocol[:32]
         node.version = version
         node.capabilities_json = json.dumps(capabilities, ensure_ascii=False)
+        # v1.2 OBS N1：HELLO 同样携带 docker_tls 摘要（重连后立即刷新，不必等首个心跳）
+        tls_summary = node_telemetry_service.store_docker_tls(node, payload.get("docker_tls"))
         node.last_seen_at = now
         node.updated_at = now
         db.add(node)
@@ -166,8 +169,10 @@ def _handle_hello(
             outcome="success", actor_type="node",
             before={"status": node_prior_status, "version": node_prior_version},
             after={"status": node.status, "version": node.version,
-                   "protocol_version": node.protocol_version},
-            detail={"version": version},
+                   "protocol_version": node.protocol_version,
+                   "docker_tls_state": (tls_summary or {}).get("state")},
+            detail={"version": version, "capabilities": capabilities,
+                    "docker_tls_state": (tls_summary or {}).get("state")},
         )
 
     welcome = make_envelope(

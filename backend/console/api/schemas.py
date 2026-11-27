@@ -98,6 +98,25 @@ class UserPatch(BaseModel):
 
 
 # --- nodes / runtimes ---
+class NodeDockerTlsOut(BaseModel):
+    """Node 上报的 Docker API 客户端 TLS 摘要（v1.2 OBS N1）。
+
+    数据来自 node ``GET /ready`` 的 ``docker_tls``（Console 在注册/HELLO/心跳时采集，
+    落 ``fa_nodes.docker_tls_json``）。``state`` 枚举沿用 node 侧口径：
+
+    - ``ok``：TLS 三件套可用，容器动作可用；
+    - ``not_configured``：Node 没配 Docker API（``FA_NODE_DOCKER_API``），不涉及 TLS；
+    - ``missing``：配了 Docker API 但 TLS 三件套全空 → 容器动作会 503；
+    - ``error``：三件套配了但材料不可用（缺文件/半套/加密私钥…）→ 动作 fail-closed。
+    """
+
+    state: Literal["ok", "not_configured", "missing", "error"]
+    enabled: bool = False
+    error: str | None = None
+    degraded: bool = False
+    detail: str = ""
+
+
 class NodeOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -113,6 +132,13 @@ class NodeOut(BaseModel):
     capabilities: list[str] = Field(default_factory=list)
     runtime_count: int = 0
     runtime_ids: list[str] = Field(default_factory=list)
+    # v1.2 OBS（N1）：容器执行后端就绪度 —— Node 注册/HELLO/心跳上报的 docker_tls 摘要。
+    # 未上报（历史 Node / 首次心跳前）为 ``null``，含义是「未知」而不是「健康」；
+    # ``degraded`` = 该摘要的 degraded（Docker 后端降级，不是 Node 整体状态，整体状态看 status），
+    # ``error`` = 该摘要的 error（正常/未上报为 null）。
+    docker_tls: NodeDockerTlsOut | None = None
+    degraded: bool = False
+    error: str | None = None
     created_at: str
     updated_at: str
 
@@ -244,6 +270,10 @@ class NodeEnrollmentRequest(BaseModel):
     version: str = Field(default="", max_length=64)
     protocol_version: str = Field(default="1.0", max_length=32)
     capabilities: list[str] = Field(default_factory=list, max_length=32)
+    #: v1.2 OBS N1：node `/ready` 的 docker_tls 摘要（state/enabled/error/degraded/detail）。
+    #: 形状由 ``console.services.node_telemetry_service`` 收敛（非法值不上报/不落库），
+    #: 这里只做「对象」级类型约束，避免误报让注册整体 422。
+    docker_tls: dict[str, Any] | None = None
 
 
 class DeviceRotationRequest(BaseModel):

@@ -431,6 +431,30 @@ docker exec fa-node-a python -c "import json,urllib.request;d=json.load(urllib.r
 > TLS 配错时容器显示 `unhealthy`，而不是"healthy 但动作全 503"。
 > 失败不缓存：就地修好挂载/属主后 `/ready` 会自动转 `ok`，无需重启。
 
+**Console 侧可观测（v1.2 OBS N1，代码已实现）**：同一份 `docker_tls` 摘要随**注册
+（`POST /api/v1/enroll/node`）/ HELLO / 心跳**上报 Console（`error`/`detail` 里的 URL
+先脱敏再出容器），落 `fa_nodes.docker_tls_json`，`GET /api/v1/nodes` 出参直接可读，
+不必再 `docker exec` 进 node 容器：
+
+| 字段 | 含义 |
+|---|---|
+| `docker_tls` | `state/enabled/error/degraded/detail` 五键；`null` = 该 Node 还没上报过（**未知**，不是健康） |
+| `docker_tls.state` | `ok` / `not_configured` / `missing` / `error`（与 `/ready` 同口径） |
+| `degraded` | 该 Node 的**容器执行后端**降级（`missing`/`error` 服务端复算为 `true`；节点整体状态看 `status`） |
+| `error` | TLS 材料错误原因（正常/未上报为 `null`） |
+
+`capabilities` 也不再是硬编码：`docker_api` 只在**确实配置了 Docker API 后端**
+（`FA_NODE_DOCKER_API` 存在、后端没有退化成 `UnavailableBackend`）时上报；TLS 是否
+就绪**不参与**能力判定 —— 它由 `docker_tls.state/degraded` 表达。两者合起来才是
+「容器后端可用」的完整证据（缺陷来源：B2 复验 N1，
+`docs/evidence/v12_f1_env/b2_reverify.md` §3）。
+
+```bash
+# 运维自检：Console 出参里 node-a 的容器后端状态
+curl -s -H "Cookie: …" -H "Origin: …" http://127.0.0.1:8000/api/v1/nodes \
+  | python -c "import json,sys;[print(n['name'],n['capabilities'],n['docker_tls'],n['degraded'],n['error']) for n in json.load(sys.stdin)['items']]"
+```
+
 **compose 部署路径（MAJOR-1，已打通）**：`deploy/docker-compose.yml` 的 `node` 服务已经
 透传三个变量 + `SSL_CERT_FILE`，并把宿主证书目录只读挂到容器内 `/etc/docker/tls`：
 

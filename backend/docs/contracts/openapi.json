@@ -4295,6 +4295,52 @@
         "title": "NodeCreate",
         "type": "object"
       },
+      "NodeDockerTlsOut": {
+        "description": "Node 上报的 Docker API 客户端 TLS 摘要（v1.2 OBS N1）。\n\n数据来自 node ``GET /ready`` 的 ``docker_tls``（Console 在注册/HELLO/心跳时采集，\n落 ``fa_nodes.docker_tls_json``）。``state`` 枚举沿用 node 侧口径：\n\n- ``ok``：TLS 三件套可用，容器动作可用；\n- ``not_configured``：Node 没配 Docker API（``FA_NODE_DOCKER_API``），不涉及 TLS；\n- ``missing``：配了 Docker API 但 TLS 三件套全空 → 容器动作会 503；\n- ``error``：三件套配了但材料不可用（缺文件/半套/加密私钥…）→ 动作 fail-closed。",
+        "properties": {
+          "degraded": {
+            "default": false,
+            "title": "Degraded",
+            "type": "boolean"
+          },
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "not_configured",
+              "missing",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "NodeDockerTlsOut",
+        "type": "object"
+      },
       "NodeEnrollmentRequest": {
         "properties": {
           "capabilities": {
@@ -4304,6 +4350,18 @@
             "maxItems": 32,
             "title": "Capabilities",
             "type": "array"
+          },
+          "docker_tls": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Docker Tls"
           },
           "enrollment_token": {
             "maxLength": 256,
@@ -4355,6 +4413,32 @@
           "created_at": {
             "title": "Created At",
             "type": "string"
+          },
+          "degraded": {
+            "default": false,
+            "title": "Degraded",
+            "type": "boolean"
+          },
+          "docker_tls": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeDockerTlsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
           },
           "host_label": {
             "title": "Host Label",

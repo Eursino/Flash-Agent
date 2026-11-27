@@ -20,7 +20,13 @@ from typing import Any
 
 import httpx
 
-from node.backends import BackendUnavailable, resolve_backend
+from node.backends import (
+    DOCKER_TLS_STATES,
+    BackendUnavailable,
+    docker_tls_report,
+    node_capabilities,
+    resolve_backend,
+)
 from node.ownership import (
     ensure_container_owned,
     is_runtime_allowed,
@@ -43,6 +49,7 @@ from shared.protocols.envelope import (
     make_envelope,
     rfc3339,
 )
+from shared.protocols.urls import redact_urls
 
 logger = logging.getLogger("flashagent.node.control")
 
@@ -54,9 +61,50 @@ except ImportError:  # pragma: no cover
 CREDENTIAL_HEADER = "X-Device-Credential"
 NODE_VERSION = "0.1.0"
 
+#: 上报文本上限（``docker_tls.error`` / ``docker_tls.detail``）。
+_TLS_TEXT_MAX = 500
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _redacted_text(value: Any, limit: int = _TLS_TEXT_MAX) -> str | None:
+    """出站诊断文本：URL 先脱敏（``user:pass@`` / 查询串一律不出容器），再截断。"""
+    if value is None:
+        return None
+    text = redact_urls(str(value)).strip()
+    return text[:limit] or None
+
+
+async def docker_tls_summary(backend: Any) -> dict[str, Any] | None:
+    """注册 / HELLO / 心跳上报的 ``docker_tls`` 摘要（v1.2 OBS N1）。
+
+    数据源与 node ``/ready`` 完全一致（``docker_tls_report``）。Console 侧据此落库
+    并在 ``GET /api/v1/nodes`` 出参里透出 —— 修复前 TLS 后端状态只能在 node 容器内
+    的 ``/ready`` 看到，Console 既未采集也未下发（B2 复验 N1）。
+
+    ``error``/``detail`` 会进 Console 的库和 UI：``detail`` 在 ``missing`` 态回显
+    ``FA_NODE_DOCKER_API`` 地址，因此出站前统一走 ``redact_urls``（凭据与查询串
+    不得离开容器）。``state`` 非法/预检异常时返回 ``None``（本次不上报），
+    绝不臆造一个状态。
+    """
+    try:
+        report = await asyncio.to_thread(docker_tls_report, backend)
+    except Exception as exc:  # pragma: no cover - docker_tls_report 契约上不抛
+        logger.warning("Docker TLS 预检失败，本次不上报 docker_tls: %s", exc)
+        return None
+    state = str(report.get("state") or "")
+    if state not in DOCKER_TLS_STATES:  # pragma: no cover - 枚举内state
+        logger.warning("docker_tls_report 返回未知 state=%r，本次不上报", state)
+        return None
+    return {
+        "state": state,
+        "enabled": bool(report.get("enabled")),
+        "error": _redacted_text(report.get("error")),
+        "degraded": bool(report.get("degraded")),
+        "detail": _redacted_text(report.get("detail")) or "",
+    }
 
 
 @dataclass(slots=True)
@@ -128,6 +176,19 @@ class NodeControlClient:
         self._rx_task: asyncio.Task | None = None
         self._credential_file = None
 
+    # --- 容器后端遥测（v1.2 OBS N1）---
+    async def _telemetry_payload(self) -> dict[str, Any]:
+        """注册 / HELLO 共享的遥测载荷：真实能力集 + ``docker_tls`` 摘要。
+
+        心跳只需要 ``docker_tls``，但也走同一个 :func:`docker_tls_summary`，
+        保证「注册、HELLO、心跳、``/ready``」四处对同一状态口径一致。
+        """
+        payload: dict[str, Any] = {"capabilities": node_capabilities(self.backend)}
+        summary = await docker_tls_summary(self.backend)
+        if summary is not None:
+            payload["docker_tls"] = summary
+        return payload
+
     # --- 生命周期 ---
     async def run_forever(self) -> None:
         backoff = self.config.reconnect_base_seconds
@@ -177,17 +238,20 @@ class NodeControlClient:
             return
         if not self.config.enrollment_token:
             raise RuntimeError("缺少 Node 凭证且未提供 FA_NODE_ENROLLMENT_TOKEN")
+        enroll_payload: dict[str, Any] = {
+            "enrollment_token": self.config.enrollment_token,
+            "name": self.config.node_name,
+            "host_label": self.config.host_label,
+            "version": NODE_VERSION,
+            "protocol_version": PROTOCOL_VERSION,
+            # v1.2 OBS N1：能力集按真实后端推导（未配 Docker API 不得照报 docker_api）
+            # + docker_tls 摘要（TLS 后端状态不再只存在于 node 容器内）
+            **await self._telemetry_payload(),
+        }
         async with httpx.AsyncClient(timeout=15.0) as client:
             response = await client.post(
                 f"{self.config.console_url.rstrip('/')}/api/v1/enroll/node",
-                json={
-                    "enrollment_token": self.config.enrollment_token,
-                    "name": self.config.node_name,
-                    "host_label": self.config.host_label,
-                    "version": NODE_VERSION,
-                    "protocol_version": PROTOCOL_VERSION,
-                    "capabilities": ["docker_api", "supervisor", "labels"],
-                },
+                json=enroll_payload,
             )
         if response.status_code >= 400:
             raise RuntimeError(f"Node 注册失败 HTTP {response.status_code}: {response.text[:200]}")
@@ -224,19 +288,21 @@ class NodeControlClient:
             self._welcome_future = welcome
             self._rx_task = asyncio.create_task(self._receive_loop(ws))
             try:
+                # v1.2 OBS N1：HELLO 带上真实能力集与 docker_tls 摘要（Console 落库）
+                hello_payload: dict[str, Any] = {
+                    "device_id": self.node_id,
+                    "node_id": self.node_id,
+                    "device_type": "node",
+                    "version": NODE_VERSION,
+                    "protocol_version": PROTOCOL_VERSION,
+                    "components": {"supervisor": "ok"},
+                    **await self._telemetry_payload(),
+                }
                 await self._send(
                     ws,
                     make_envelope(
                         EnvelopeType.HELLO,
-                        payload={
-                            "device_id": self.node_id,
-                            "node_id": self.node_id,
-                            "device_type": "node",
-                            "version": NODE_VERSION,
-                            "protocol_version": PROTOCOL_VERSION,
-                            "capabilities": ["docker_api", "supervisor", "labels"],
-                            "components": {"supervisor": "ok"},
-                        },
+                        payload=hello_payload,
                         node_id=self.node_id,
                     ),
                 )
@@ -490,16 +556,21 @@ class NodeControlClient:
         while True:
             await asyncio.sleep(interval)
             try:
+                # v1.2 OBS N1：心跳持续上报 docker_tls 摘要（TLS 材料可能就地修好/坏掉）
+                payload: dict[str, Any] = {
+                    "status": "online",
+                    "version": NODE_VERSION,
+                    "components": {"supervisor": "ok"},
+                    "container": self.supervisor.config.container,
+                }
+                tls_summary = await docker_tls_summary(self.backend)
+                if tls_summary is not None:
+                    payload["docker_tls"] = tls_summary
                 await self._send(
                     ws,
                     make_envelope(
                         EnvelopeType.HEARTBEAT,
-                        payload={
-                            "status": "online",
-                            "version": NODE_VERSION,
-                            "components": {"supervisor": "ok"},
-                            "container": self.supervisor.config.container,
-                        },
+                        payload=payload,
                         node_id=self.node_id,
                     ),
                 )
