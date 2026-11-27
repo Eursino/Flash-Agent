@@ -1,0 +1,28 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+rootdir: /opt/data/projects/flash-agent/backend/flash-agent-backend
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 82 items
+
+tests/test_v111_d1_d2_fixes.py ..........                                [ 12%]
+tests/test_v111_d3_d4_compose.py .......                                 [ 20%]
+tests/test_def016_secret_referrers.py .....                              [ 26%]
+tests/test_def_pv001_provider_secret_ref.py ......................       [ 53%]
+tests/test_vision_secret_ref.py ..........                               [ 65%]
+tests/test_sec005_audit_before_after.py .s..                             [ 70%]
+tests/test_openapi_contract_sync.py ..                                   [ 73%]
+tests/test_cm003_cm006_runtime_filters.py ....                           [ 78%]
+tests/test_governance_api.py .......                                     [ 86%]
+tests/test_def017_effective_first_hit_race.py .....                      [ 92%]
+tests/test_config_center.py ......                                       [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /opt/data/projects/flash-agent/backend/flash-agent-backend/var/evidence-v111/targeted.xml -
+============= 81 passed, 1 skipped, 1 warning in 63.56s (0:01:03) ==============

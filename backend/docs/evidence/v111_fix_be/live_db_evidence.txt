@@ -1,0 +1,52 @@
+# 55 机 PG 取证（只读；无凭据）
+## fa_runtimes（id|name|status|node_id|created_at）
+c4843ff3-2421-464d-85d0-65846bcfa83f|rt-1|online|73036817-85dd-4208-be6a-652416986cf8|2026-11-20T09:25:47.105980Z
+7283e615-3a3c-41be-aac8-d62358fe921d|test|pending|73036817-85dd-4208-be6a-652416986cf8|2026-11-22T05:16:22.231271Z
+a8f74997-553e-49c3-9302-2c7be7cee43b|rt-pv001|revoked||2026-11-24T08:25:26.537920Z
+ef4099cf-1b99-4a87-8ab9-3a9b1d7f4354|r6-rt-a|online|73036817-85dd-4208-be6a-652416986cf8|2026-11-24T15:23:15.115386Z
+613ce8fd-c7e5-4934-b97f-a1633f5cde4b|v11-journey-rt|pending|73036817-85dd-4208-be6a-652416986cf8|2026-11-26T07:23:18.157388Z
+1bc29b57-dc64-432d-b5fe-abeadededbac|v11r2-deploy-rt|revoked|73036817-85dd-4208-be6a-652416986cf8|2026-11-26T10:28:23.765849Z
+
+## fa_secrets（id|name|key_version|密文长度|nonce 长度|created_at）
+a4e76b50-a6d3-472b-986c-c7471777eacb|deepseek|1|51|12|2026-11-20T11:57:12.237572Z
+c0d83fe8-9165-4c8a-90f4-cb6cfe6fbcdf|qa-test-wecom-botsecret|1|59|12|2026-11-21T11:49:39.561743Z
+6bd2d258-d8b3-465b-83a1-318df8527ced|r6-real-llm-key|1|20|12|2026-11-24T15:24:55.105276Z
+e87950c5-c53a-44bb-9def-9336a06793ed|r6-gate-test|1|34|12|2026-11-24T15:34:31.864602Z
+
+## fa_provider_presets（id|name|secret_ref_id）
+dc5b36c2-ba0d-4af3-8107-79d430639eb8|deepseek|a4e76b50-a6d3-472b-986c-c7471777eacb
+
+## fa_config_templates 中 provider.api_key_ref（模板|scope|api_key_ref|该引用在 fa_secrets 里的匹配：name / id）
+## 模板 body 的 provider.api_key_ref
+company-default|global|
+rt-1-scope-r4|runtime|a4e76b50-a6d3-472b-986c-c7471777eacb
+pv001-rt-scope|runtime|
+r6-rt-a-scope|runtime|r6-real-llm-key
+r6-canary-scope|runtime_group|
+
+## 引用 a4e76b50-a6d3-472b-986c-c7471777eacb 的匹配口径（0=按名称查不到，1=按 id 查到）
+0|1
+
+## 部署镜像的 Runtime 路由（无物理删除端点：只有 DELETE = 注销）
+GET /api/v1/runtimes | Runtime 列表（筛选/排序/检索）
+POST /api/v1/runtimes | 预登记 Runtime
+POST /api/v1/runtimes/self/provider-secrets:resolve | Runtime 自取 Provider SecretRef 明文（设备凭据；仅限生效配置引用过的引用名）
+GET /api/v1/runtimes/{runtime_id} | Runtime 详情
+DELETE /api/v1/runtimes/{runtime_id} | 注销 Runtime
+POST /api/v1/runtimes/{runtime_id}/config:apply | 对目标 Runtime 下发配置版本（需 Idempotency-Key）
+POST /api/v1/runtimes/{runtime_id}/config:correct | 人工校正 Drift（reapply / accept_applied / rollback）
+GET /api/v1/runtimes/{runtime_id}/config:diff | 对账差异（默认 applied vs desired）
+GET /api/v1/runtimes/{runtime_id}/config:effective | 三级继承合并后的有效配置
+GET /api/v1/runtimes/{runtime_id}/config:reconcile | desired/applied/last_good 对账
+POST /api/v1/runtimes/{runtime_id}/config:rollback | 回滚到 last_good 或指定已发布版本
+POST /api/v1/runtimes/{runtime_id}/enrollment | 签发一次性注册凭证
+GET /api/v1/runtimes/{runtime_id}/logs | Runtime 日志/事件摘要
+GET /api/v1/runtimes/{runtime_id}/metrics | Runtime 指标
+POST /api/v1/runtimes/{runtime_id}/operations | 创建重启/重建/升级 Job（需 Idempotency-Key）
+GET /api/v1/runtimes/{runtime_id}/state | Runtime 控制面状态（在线/版本/对账）
+GET /api/v1/runtimes/{runtime_id}/tags | Runtime 标签
+PUT /api/v1/runtimes/{runtime_id}/tags | 覆盖 Runtime 标签（幂等）
+POST /api/v1/runtimes/{runtime_id}/tests | 创建 L1~L4 测试 Job（需 Idempotency-Key）
+GET /api/v1/runtimes/{runtime_id}/tests | Runtime 测试历史
+GET /api/v1/runtimes/{runtime_id}/tests/export | 导出该 Runtime 的脱敏测试报告（JSON/Markdown，TEST-005）
+GET /api/v1/runtimes/{runtime_id}/upgrade-readiness | Upgrade Readiness（能力/版本/配置兼容性）

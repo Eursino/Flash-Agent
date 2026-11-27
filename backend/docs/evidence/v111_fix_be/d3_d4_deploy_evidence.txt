@@ -1,0 +1,23 @@
+# D3/D4 部署取证（55 机；只读除一次被拒的登录探测）
+## 基仓 deploy/docker-compose.yml 在 b81a007 上的原样（D3/D4 缺陷点）
+79:      FA_ALLOWED_ORIGINS: http://localhost:5173,http://localhost:8000
+
+## 55 机运维覆盖文件 /servers/flash-agent/deploy/compose.servers.yml（现场绕过 = 缺陷被掩盖的证据）
+7:    restart: unless-stopped
+11:      FA_ALLOWED_ORIGINS: http://192.168.112.55,http://192.168.112.55:18000
+24:    restart: unless-stopped
+27:    restart: unless-stopped
+
+## 55 机 compose.env 的 FA_ALLOWED_ORIGINS（值 = 部署主机）
+13:FA_ALLOWED_ORIGINS=http://192.168.112.55,http://192.168.112.55:18000
+
+## 现有容器 restart 策略（来自运维覆盖而非基仓 compose）
+/flash-agent-console-1 unless-stopped
+/flash-agent-postgres-postgres-1 unless-stopped
+/fa-runtime-1 unless-stopped
+
+## 容器内 FA_ALLOWED_ORIGINS（现网已是部署主机，因运维覆盖）
+http://192.168.112.55,http://192.168.112.55:18000
+
+## 非 localhost Origin 登录探测（现网 401 = Origin 已放行；基仓 compose 默认会是 403 ORIGIN_NOT_ALLOWED）
+origin=http://192.168.112.55 -> HTTP 401
