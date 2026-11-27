@@ -20,6 +20,7 @@ import { resourceHandlers } from '@/mocks/handlers/resources'
 import { DEMO_PASSWORD, initDb } from '@/mocks/db'
 import { apiGet, apiList, apiPost } from '@/api/client'
 import {
+  CONFIG_BODY_GUIDE,
   HTTP_REQUEST_HOSTS_MAX_ITEMS,
   HTTP_REQUEST_HOST_MAX_LENGTH,
   HTTP_REQUEST_PER_RUN_MAX,
@@ -37,6 +38,7 @@ import {
   hostEntryError,
   httpRequestConfigErrors,
   normalizedHostKey,
+  pyRepr,
   validateConfigBody,
 } from '@/utils/configSchema'
 
@@ -347,5 +349,44 @@ describe('v1.2 F2 MSW 全链路：GET /audit-events 过滤 + 脱敏', () => {
     const budget = page.items.find((e) => e.detail.error_code === 'HTTP_BUDGET_EXCEEDED')
     expect(budget).toBeTruthy()
     expect(budget!.detail.budget).toEqual({ sequence: 9, used: 8, limit: 8 })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// R1（t_cf539f2f）MAJOR-1 / MINOR-2 回归（t_9fbfb83a）
+// ---------------------------------------------------------------------------
+describe('v1.2 F2 R1 MAJOR-1：方法枚举文案对齐后端 http_policy（读 GET/HEAD；写含 OPTIONS）', () => {
+  it('CONFIG_BODY_GUIDE.tools.http_request：读工具 GET/HEAD；写工具 POST/PUT/PATCH/DELETE/OPTIONS', () => {
+    const desc = CONFIG_BODY_GUIDE.find((g) => g.key === 'tools.http_request')!.desc
+    expect(desc).toContain('http_request（GET/HEAD，read_only）')
+    expect(desc).toContain('http_request_write（POST/PUT/PATCH/DELETE/OPTIONS，privileged）')
+    // OPTIONS 只允许出现在写工具枚举（后端 READ_ONLY={GET,HEAD}；WRITE 含 OPTIONS，d13db76）
+    expect(desc).not.toContain('GET/HEAD/OPTIONS')
+    expect(desc.match(/OPTIONS/g)).toHaveLength(1)
+    expect(desc).toContain('DELETE/OPTIONS')
+    expect(desc).not.toContain('POST/PUT/PATCH/DELETE，')
+  })
+})
+
+describe('v1.2 F2 R1 MINOR-2：pyRepr 控制字符转义逐字对齐 Python repr', () => {
+  it('C0（\\t\\n\\r 除外）/DEL/C1 → \\xNN（backend repr 实测口径）', () => {
+    expect(pyRepr('a\x1c')).toBe("'a\\x1c'")
+    expect(pyRepr('a\x0b')).toBe("'a\\x0b'")
+    expect(pyRepr('a\x7f')).toBe("'a\\x7f'")
+    expect(pyRepr('a\x80')).toBe("'a\\x80'")
+    expect(pyRepr('a\x9f')).toBe("'a\\x9f'")
+    // 既有转义语义不变
+    expect(pyRepr('a\tb')).toBe("'a\\tb'")
+    expect(pyRepr('a\nb')).toBe("'a\\nb'")
+    expect(pyRepr('a\rb')).toBe("'a\\rb'")
+    expect(pyRepr("a'b")).toBe('"a\'b"')
+  })
+  it('主机名标签错误文案不再携带原样控制字符（_host_entry_error 逐字）', () => {
+    expect(hostEntryError('a\x1c.com')).toBe("标签 'a\\x1c' 含非法字符（只允许字母/数字/-/_）")
+    expect(hostEntryError('a\x0b.com')).toBe("标签 'a\\x0b' 含非法字符（只允许字母/数字/-/_）")
+    expect(hostEntryError('a\x7f.com')).toBe("标签 'a\\x7f' 含非法字符（只允许字母/数字/-/_）")
+    expect(httpRequestConfigErrors(bodyWith({ allowed_hosts: ['a\x1c.com'] }))).toEqual([
+      "tools/http_request/allowed_hosts/0: 标签 'a\\x1c' 含非法字符（只允许字母/数字/-/_）（HTTP_HOST_FORMAT_INVALID）",
+    ])
   })
 })

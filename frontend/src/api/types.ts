@@ -451,9 +451,9 @@ export interface ConfigProviderEntry {
 /**
  * [WIRE] v1.2 F2：tools.http_request 配置段（逐键镜像 shared/protocols/config_schema.py
  * _HTTP_REQUEST_SCHEMA，additionalProperties:false）。可选对象，缺键=关闭（旧配置兼容）：
- * - enabled 严格 true 才下发只读工具 http_request（GET/HEAD/OPTIONS，read_only）；
+ * - enabled 严格 true 才下发只读工具 http_request（GET/HEAD，read_only）；
  * - allow_write 严格 true + 环境 FA_ALLOW_WRITE_TOOLS=true 才有写工具 http_request_write
- *   （POST/PUT/PATCH/DELETE，privileged），且每次调用必须人工审批；
+ *   （POST/PUT/PATCH/DELETE/OPTIONS，privileged），且每次调用必须人工审批；
  * - denied_hosts 永远优先于 allowed_hosts；allowed_hosts 留空=公网任意（仍强制 SSRF 检查）；
  * - allowed_ports 默认 [80,443]；超时/响应体上限只能收紧不能放宽。
  * 值域常量见 utils/configSchema.ts（HTTP_REQUEST_*，与后端同源）。

@@ -41,7 +41,7 @@ const DEFAULT_MAX_REQUESTS_PER_RUN = 8
 
 const WRITE_TOOL_RISK_TITLE = '开启写工具（高风险操作）'
 const WRITE_TOOL_RISK_TEXT =
-  '写工具 http_request_write（POST/PUT/PATCH/DELETE）风险级别为 privileged：' +
+  '写工具 http_request_write（POST/PUT/PATCH/DELETE/OPTIONS）风险级别为 privileged：' +
   '每次调用都必须人工审批，且仅在服务端环境 FA_ALLOW_WRITE_TOOLS=true 时才会下发。' +
   '写操作可能修改外部系统数据（下单/改配置/删除资源），请确认目标主机可信、白名单已收紧后再开启。'
 
@@ -182,7 +182,7 @@ function apply(): void {
           <el-switch v-model="enabled" data-test="http-enabled" />
           <span class="fa-muted http-hint">
             {{ enabled
-              ? '已启用：下发只读工具 http_request（GET/HEAD/OPTIONS，read_only）'
+              ? '已启用：下发只读工具 http_request（GET/HEAD，read_only）'
               : '默认关闭（enabled=false）：不下发任何 HTTP 工具；旧配置不带 tools.http_request 键同样视为关闭' }}
           </span>
         </el-form-item>
@@ -208,7 +208,7 @@ function apply(): void {
             <div>
               ① allow_write=true（本开关）；② 服务端环境 FA_ALLOW_WRITE_TOOLS=true（否则写工具不下发）；
               ③ 每次调用人工审批（risk_level=privileged）。写工具 http_request_write 支持
-              POST/PUT/PATCH/DELETE，可能修改外部系统数据，请收紧 allowed_hosts 后再使用。
+              POST/PUT/PATCH/DELETE/OPTIONS，可能修改外部系统数据，请收紧 allowed_hosts 后再使用。
             </div>
           </el-alert>
 

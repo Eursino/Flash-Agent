@@ -322,7 +322,16 @@ function pyReprString(s: string): string {
     else if (ch === '\n') out += '\\n'
     else if (ch === '\r') out += '\\r'
     else if (ch === '\t') out += '\\t'
-    else out += ch
+    else {
+      // R1 MINOR-2：C0 控制字符（\t\n\r 除外）/DEL/C1 与 Python repr 一致走 \xNN 转义，
+      // 避免错误文案携带不可见控制字符（backend d13db76 repr 实测口径）。
+      const code = ch.codePointAt(0)!
+      if (code < 0x20 || code === 0x7f || (code >= 0x80 && code <= 0x9f)) {
+        out += `\\x${code.toString(16).padStart(2, '0')}`
+      } else {
+        out += ch
+      }
+    }
   }
   return quote + out + quote
 }
@@ -663,7 +672,7 @@ export const CONFIG_BODY_GUIDE: ConfigBodyKeyDoc[] = [
   {
     key: 'tools.http_request',
     label: 'Agent HTTP 工具（v1.2 F2）',
-    desc: '可选对象，缺键=关闭（旧配置兼容）。enabled bool 默认 false：严格 true 才下发只读工具 http_request（GET/HEAD/OPTIONS，read_only）；allow_write bool 默认 false：写工具 http_request_write（POST/PUT/PATCH/DELETE，privileged）另需环境 FA_ALLOW_WRITE_TOOLS=true，且每次调用必须人工审批——三重闸门缺一不可。allowed_hosts/denied_hosts 主机列表（各 ≤64 项、项长 1~253、不得重复）：留空=公网任意（仍强制 SSRF 网段检查，私网/环回/链路本地/元数据地址一律拒绝）；非空=白名单模式；denied_hosts 永远优先于 allowed_hosts。主机名只写主机（不带 scheme/端口/路径），只允许精确主机或 *.example.com 前缀通配（裸 * / a*b / example.* 拒绝），标签不得以 - 起止，IDN 必须能转 punycode；同列表归一后重复（大小写/末尾点）拒绝。allowed_ports 端口数组（1~16 项、1~65535、不得重复，默认 [80,443]，其他端口必须显式配置）；timeout_seconds 1~30（默认 10）；max_response_bytes 1024~262144（默认 262144=256KiB，超出截断并标 truncated）；max_redirects 0~3（默认 3，每跳重过 SSRF 检查）；max_requests_per_run 1~16（默认 8，单 run 出网预算）。超时/响应体上限只能收紧不能放宽。仅对声明 http_tool 能力的 Runtime 下发。',
+    desc: '可选对象，缺键=关闭（旧配置兼容）。enabled bool 默认 false：严格 true 才下发只读工具 http_request（GET/HEAD，read_only）；allow_write bool 默认 false：写工具 http_request_write（POST/PUT/PATCH/DELETE/OPTIONS，privileged）另需环境 FA_ALLOW_WRITE_TOOLS=true，且每次调用必须人工审批——三重闸门缺一不可。allowed_hosts/denied_hosts 主机列表（各 ≤64 项、项长 1~253、不得重复）：留空=公网任意（仍强制 SSRF 网段检查，私网/环回/链路本地/元数据地址一律拒绝）；非空=白名单模式；denied_hosts 永远优先于 allowed_hosts。主机名只写主机（不带 scheme/端口/路径），只允许精确主机或 *.example.com 前缀通配（裸 * / a*b / example.* 拒绝），标签不得以 - 起止，IDN 必须能转 punycode；同列表归一后重复（大小写/末尾点）拒绝。allowed_ports 端口数组（1~16 项、1~65535、不得重复，默认 [80,443]，其他端口必须显式配置）；timeout_seconds 1~30（默认 10）；max_response_bytes 1024~262144（默认 262144=256KiB，超出截断并标 truncated）；max_redirects 0~3（默认 3，每跳重过 SSRF 检查）；max_requests_per_run 1~16（默认 8，单 run 出网预算）。超时/响应体上限只能收紧不能放宽。仅对声明 http_tool 能力的 Runtime 下发。',
     example: '"http_request": { "enabled": true, "allow_write": false, "allowed_hosts": ["api.example.com", "*.trusted.example.org"], "denied_hosts": ["internal.example.com"], "allowed_ports": [80, 443], "timeout_seconds": 10, "max_response_bytes": 262144, "max_redirects": 3, "max_requests_per_run": 8 }',
   },
   {
