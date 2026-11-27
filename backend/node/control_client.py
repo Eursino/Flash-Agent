@@ -20,12 +20,13 @@ from typing import Any
 
 import httpx
 
-from node.backends import BackendUnavailable, resolve_backend
+from node.backends import BackendUnavailable, ProvisionPolicy, resolve_backend
 from node.ownership import (
     ensure_container_owned,
     is_runtime_allowed,
     parse_allowlist,
 )
+from node.provisioner import Provisioner, ProvisionerConfig, ProvisionRejected
 from node.supervisor import (
     ALLOWED_ACTIONS,
     CommandRejected,
@@ -53,6 +54,10 @@ except ImportError:  # pragma: no cover
 
 CREDENTIAL_HEADER = "X-Device-Credential"
 NODE_VERSION = "0.1.0"
+
+#: v1.2 F1：Node 声明可自动 provisioning（设计 §4.2「能力协商」）。
+#: 追加能力字段不升协议版本；旧 Console 忽略未知能力。
+NODE_CAPABILITIES = ("docker_api", "supervisor", "labels", "container_provision")
 
 
 def utc_now() -> str:
@@ -103,6 +108,7 @@ class NodeControlClient:
         *,
         supervisor: Supervisor | None = None,
         backend: Any | None = None,
+        provisioner: Provisioner | None = None,
     ) -> None:
         self.config = config or NodeClientConfig.from_env()
         supervisor_config = SupervisorConfig.from_env()
@@ -112,6 +118,14 @@ class NodeControlClient:
             supervisor_config, backend or resolve_backend()
         )
         self.backend = backend or self.supervisor.backend
+        # v1.2 F1 W2-3：provisioning 编排（阶段/幂等/回滚/容量），控制面唯一入口
+        self.provisioner = provisioner or Provisioner(
+            self.backend,
+            node_id=supervisor_config.node_id or self.config.node_name,
+            config=ProvisionerConfig.from_env(),
+            policy=getattr(self.backend, "policy", None) or ProvisionPolicy.from_env(),
+            health_checker=self.supervisor.health_checker,
+        )
         self.node_id: str | None = None
         self.credential: str | None = None
         self.connected = False
@@ -186,7 +200,7 @@ class NodeControlClient:
                     "host_label": self.config.host_label,
                     "version": NODE_VERSION,
                     "protocol_version": PROTOCOL_VERSION,
-                    "capabilities": ["docker_api", "supervisor", "labels"],
+                    "capabilities": list(NODE_CAPABILITIES),
                 },
             )
         if response.status_code >= 400:
@@ -234,7 +248,7 @@ class NodeControlClient:
                             "device_type": "node",
                             "version": NODE_VERSION,
                             "protocol_version": PROTOCOL_VERSION,
-                            "capabilities": ["docker_api", "supervisor", "labels"],
+                            "capabilities": list(NODE_CAPABILITIES),
                             "components": {"supervisor": "ok"},
                         },
                         node_id=self.node_id,
@@ -352,6 +366,18 @@ class NodeControlClient:
         if not is_runtime_allowed(runtime_id, self.config.allowed_runtime_ids or None):
             return {"code": ErrorCode.UNAUTHORIZED,
                     "message": f"Runtime {runtime_id} 不在本 Node 归属白名单"}
+        if action == "provision":
+            # v1.2 F1 W2-3：provision 是**创建**路径 —— 不校验「容器必须已存在」的归属
+            # Label（容器还不存在），改为创建前 payload 白名单校验 + 创建后 create 时
+            # 由 Provisioner 用 expected_labels() 强制 Label（W2-2 同源校验）。
+            try:
+                self.provisioner.validate_provision(
+                    payload.get("provision"), runtime_id=runtime_id, node_id=self.node_id or ""
+                )
+            except ProvisionRejected as exc:
+                return {"code": ErrorCode.COMMAND_REJECTED,
+                        "message": f"{exc.code}: {exc}"}
+            return None
         if self.config.verify_labels:
             inspect = getattr(self.backend, "inspect", None)
             if inspect is not None:
@@ -366,28 +392,37 @@ class NodeControlClient:
         runtime_id = str(payload.get("runtime_id") or "")
         progressed: list[dict[str, Any]] = []
         try:
-            if self.config.verify_labels:
-                # 与 HTTP 旁路共用同一套「inspect + 归属校验 + 错误面收敛」：
-                # 404（容器不存在）→ CommandRejected → 拒绝回执；
-                # 连接/TLS/其它非 2xx → BackendUnavailable → reconcile_required。
-                # 修复前这里把 httpx 异常交给下方兜底分支，被记成 OPERATION_UNCERTAIN。
-                await ensure_container_owned(
-                    self.backend,
-                    self.supervisor.config.container,
-                    node_id=self.node_id or "",
+            if action == "provision":
+                # v1.2 F1 W2-3：provision 走 Provisioner（阶段编排/幂等/回滚/容量），
+                # 不走 Supervisor；阶段事件与最终结果复用下方同一套上报格式。
+                result = await self.provisioner.provision(
+                    payload.get("provision"),
                     runtime_id=runtime_id,
+                    node_id=self.node_id or "",
                 )
-            if payload.get("reconcile"):
-                result = await self.supervisor.execute("reconcile")
             else:
-                params: dict[str, Any] = {
-                    "grace_period_seconds": payload.get("grace_period_seconds")
-                }
-                for key in ("target_image", "backup_id", "reason",
-                            "require_healthy_after", "skip_backup"):
-                    if key in payload:
-                        params[key] = payload[key]
-                result = await self.supervisor.execute(action, params=params)
+                if self.config.verify_labels:
+                    # 与 HTTP 旁路共用同一套「inspect + 归属校验 + 错误面收敛」：
+                    # 404（容器不存在）→ CommandRejected → 拒绝回执；
+                    # 连接/TLS/其它非 2xx → BackendUnavailable → reconcile_required。
+                    # 修复前这里把 httpx 异常交给下方兜底分支，被记成 OPERATION_UNCERTAIN。
+                    await ensure_container_owned(
+                        self.backend,
+                        self.supervisor.config.container,
+                        node_id=self.node_id or "",
+                        runtime_id=runtime_id,
+                    )
+                if payload.get("reconcile"):
+                    result = await self.supervisor.execute("reconcile")
+                else:
+                    params: dict[str, Any] = {
+                        "grace_period_seconds": payload.get("grace_period_seconds")
+                    }
+                    for key in ("target_image", "backup_id", "reason",
+                                "require_healthy_after", "skip_backup"):
+                        if key in payload:
+                            params[key] = payload[key]
+                    result = await self.supervisor.execute(action, params=params)
             self.executed_count += 1
             for report in result.phases:
                 progress = {

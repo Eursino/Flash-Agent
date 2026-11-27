@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import ssl
 import time
@@ -49,6 +50,10 @@ from node.container_spec import (
     validate_volume_name,
 )
 from shared.protocols.images import IMAGE_PATTERN, ImageRejected, validate_image
+
+#: 受管 Runtime 容器的归属 Label（与 ``node/ownership.py::LABEL_MANAGED`` 同值）。
+#: 这里不 import ownership，避免 ``backends ← ownership`` 的反向依赖成环。
+MANAGED_CONTAINER_LABEL = "com.flashagent.managed"
 
 
 class BackendUnavailable(RuntimeError):
@@ -191,6 +196,8 @@ __all__ = [
     "PULL_POLICY_NEVER", "PULL_POLICY_IF_NOT_PRESENT", "PULL_POLICY_ALWAYS",
     "normalize_pull_policy", "ensure_image_allowed", "normalize_container_spec",
     "build_init_owner_body", "split_image_ref",
+    # v1.2 F1 W2-3：容量统计（受管容器清单）
+    "MANAGED_CONTAINER_LABEL",
 ]
 
 
@@ -436,6 +443,27 @@ class DockerApiBackend:
         raise ProvisionFailed(
             CODE_IMAGE_PULL_FAILED,
             f"镜像查询失败: {response.status_code} {self._short_body(response)}",
+        )
+
+    async def list_managed_containers(self) -> list[dict[str, Any]]:
+        """列出本机受管 Runtime 容器（``com.flashagent.managed=true``）。
+
+        v1.2 F1 W2-3：容量闸（``FA_NODE_MAX_RUNTIMES``）的数据源。只读、只按归属
+        Label 过滤；``W2-4`` 的 Runtime 注册表可改为注入 ``capacity_source``。
+        """
+        response = await self._http().get(
+            f"{self.base_url}/containers/json",
+            params={
+                "all": "1",
+                "filters": json.dumps({"label": [f"{MANAGED_CONTAINER_LABEL}=true"]}),
+            },
+        )
+        response.raise_for_status()
+        payload = response.json()
+        return (
+            [item for item in payload if isinstance(item, dict)]
+            if isinstance(payload, list)
+            else []
         )
 
     async def pull_image(
@@ -819,6 +847,19 @@ class NoopBackend:
             "warnings": [],
         }
 
+    # --- v1.2 F1 W2-3：容量统计（受管容器清单）---
+    async def list_managed_containers(self) -> list[dict[str, Any]]:
+        self.calls.append(("list_managed_containers", "", {}))
+        return [
+            {
+                "Names": [f"/{name}"],
+                "Image": spec.image,
+                "Labels": dict(spec.labels),
+                "State": "running",
+            }
+            for name, spec in self.containers.items()
+        ]
+
     async def remove_container(
         self, container: str, *, force: bool = False, remove_volumes: bool = False
     ) -> dict[str, Any]:
@@ -908,6 +949,9 @@ class UnavailableBackend:
 
     async def init_owner(self, image: str, volumes: Any, **_: Any) -> dict[str, Any]:
         raise BackendUnavailable("未配置容器执行后端（FA_NODE_DOCKER_API），拒绝 init_owner")
+
+    async def list_managed_containers(self) -> list[dict[str, Any]]:
+        raise BackendUnavailable("未配置容器执行后端（FA_NODE_DOCKER_API），拒绝 list_managed_containers")
 
 
 def resolve_backend() -> Any:

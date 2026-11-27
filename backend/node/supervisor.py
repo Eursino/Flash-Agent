@@ -12,14 +12,20 @@ from __future__ import annotations
 import asyncio
 import os
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Protocol
 
 from node.backends import BackendUnavailable, validate_image
 
+#: v1.2 F1 W2-3：``provision`` 进白名单（设计 §4.4），但**执行**在
+#: ``node/provisioner.py`` —— Supervisor 只做动作放行与参数形状校验，避免两套编排漂移。
 ALLOWED_ACTIONS = frozenset(
-    {"restart", "start", "stop", "health", "reconcile", "recreate", "upgrade", "rollback"}
+    {
+        "restart", "start", "stop", "health", "reconcile", "recreate", "upgrade", "rollback",
+        "provision",
+    }
 )
 
 PHASE_BACKUP = "backup_verified"
@@ -153,6 +159,11 @@ class Supervisor:
     # --- 入口 ---
     async def execute(self, action: str, *, params: dict[str, Any] | None = None) -> SupervisorResult:
         self._validate(action, params or {})
+        if action == "provision":
+            raise CommandRejected(
+                "provision 由 Provisioner 编排（ControlClient / 控制面下发）；"
+                "Supervisor 白名单仅用于参数校验，不直接执行"
+            )
         self._phases = []
         try:
             if action == "restart":
@@ -189,10 +200,19 @@ class Supervisor:
         allowed_keys = {
             "target_image", "backup_id", "grace_period_seconds", "reason",
             "require_healthy_after", "skip_backup",
+            # v1.2 F1 W2-3：provision 的 provision 对象 + 顶层 runtime_id
+            "provision", "runtime_id",
         }
         unknown = set(params) - allowed_keys
         if unknown:
             raise CommandRejected(f"未授权参数: {sorted(unknown)}")
+        if action == "provision":
+            if not isinstance(params.get("provision"), Mapping):
+                raise CommandRejected(
+                    "provision 动作必须提供 provision 对象（深度白名单校验在 node/provisioner.py）"
+                )
+            if not str(params.get("runtime_id") or "").strip():
+                raise CommandRejected("provision 动作必须提供 runtime_id")
         if action == "upgrade":
             if not params.get("target_image"):
                 raise CommandRejected("upgrade 必须提供 target_image")
