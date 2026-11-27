@@ -961,7 +961,9 @@ onMounted(async () => {
               link type="danger" :loading="versionDeleting"
               data-test="version-delete"
               @click="removeVersion((row as ConfigVersion))"
-            >删除</el-button>
+            >
+              删除
+            </el-button>
             <el-tooltip v-else-if="canEdit" :content="versionDeleteProtectedHint(row.status)" placement="top">
               <span><el-button link type="danger" disabled data-test="version-delete-protected">删除</el-button></span>
             </el-tooltip>

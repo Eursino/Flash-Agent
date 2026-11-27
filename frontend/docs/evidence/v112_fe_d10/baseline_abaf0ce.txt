@@ -1,0 +1,8 @@
+# 基线门禁参考（frontend main abaf0ce，v1.1.1 集成 HEAD，t_dd9adf08）
+# 原始证据：docs/evidence/v111_integrate_fe/（git show abaf0ce 归档）
+vitest: 797/797 passed
+vue-tsc --noEmit: rc0
+vite build: rc0
+eslint: rc0, 0 errors / 8 warnings（ProfileEditorView 591/647 ×4 + RuntimeDetailView 676/683 ×4，
+        均为 vue/multiline-html-element-content-newline 既有告警；本分支因插入行位移至 685/692）
+# 本卡（v1.1.2/fe-config-publish）对照：814/814（+17）、tsc0、build0、eslint 0err/8warn（新增 4 条已收口，未触碰基线告警行）

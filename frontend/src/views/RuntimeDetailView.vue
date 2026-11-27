@@ -816,7 +816,9 @@ onMounted(async () => {
                       v-if="row.version_id && row.version_id === runtime?.applied_version_id"
                       type="success" size="small" effect="dark" style="margin-left: 6px"
                       data-test="effective-applied-badge"
-                    >生效中</el-tag>
+                    >
+                      生效中
+                    </el-tag>
                   </template>
                 </el-table-column>
                 <el-table-column label="作用域 ID" min-width="160">
