@@ -1,0 +1,2407 @@
+.F.F.FFFFFFFF..FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF [ 68%]
+FFFFFFFF.F..FFFFFFFFFFFFFFFFFF...                                        [100%]
+=================================== FAILURES ===================================
+________________________ test_full_valid_section_passes ________________________
+
+    def test_full_valid_section_passes() -> None:
+        section = {
+            "enabled": True,
+            "allow_write": False,
+            "allowed_hosts": ["api.example.com", "*.trusted.example", "93.184.216.34"],
+            "denied_hosts": ["*.internal.example", "metadata.google.internal"],
+            "allowed_ports": [80, 443, 8443],
+            "timeout_seconds": 10,
+            "max_response_bytes": 262144,
+            "max_redirects": 3,
+            "max_requests_per_run": 8,
+        }
+>       assert config_errors(body_with(section)) == []
+E       assert ['tools: Addi... unexpected)'] == []
+E         
+E         Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E         Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:149: AssertionError
+__________________ test_policy_bounds_match_schema_constants ___________________
+
+    def test_policy_bounds_match_schema_constants() -> None:
+        """Schema 值域常量与运行期硬上限**逐项同源**（两侧漂移 = 配置能存、运行时被夹紧）。"""
+>       assert config_schema.HTTP_REQUEST_PORTS_DEFAULT == http_policy.DEFAULT_ALLOWED_PORTS
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: module 'shared.protocols.config_schema' has no attribute 'HTTP_REQUEST_PORTS_DEFAULT'
+
+tests/test_v12_w13_http_config_gate.py:168: AttributeError
+______________________ test_enabled_must_be_boolean[true] ______________________
+
+value = 'true'
+
+    @pytest.mark.parametrize("value", ["true", 1, 0, "yes", None])
+    def test_enabled_must_be_boolean(value) -> None:
+        errors = errors_of({"enabled": value})
+        assert errors, f"enabled={value!r} 应被 Schema 拒绝"
+>       assert "tools/http_request/enabled" in joined(errors)
+E       assert 'tools/http_request/enabled' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:208: AssertionError
+_______________________ test_enabled_must_be_boolean[1] ________________________
+
+value = 1
+
+    @pytest.mark.parametrize("value", ["true", 1, 0, "yes", None])
+    def test_enabled_must_be_boolean(value) -> None:
+        errors = errors_of({"enabled": value})
+        assert errors, f"enabled={value!r} 应被 Schema 拒绝"
+>       assert "tools/http_request/enabled" in joined(errors)
+E       assert 'tools/http_request/enabled' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:208: AssertionError
+_______________________ test_enabled_must_be_boolean[0] ________________________
+
+value = 0
+
+    @pytest.mark.parametrize("value", ["true", 1, 0, "yes", None])
+    def test_enabled_must_be_boolean(value) -> None:
+        errors = errors_of({"enabled": value})
+        assert errors, f"enabled={value!r} 应被 Schema 拒绝"
+>       assert "tools/http_request/enabled" in joined(errors)
+E       assert 'tools/http_request/enabled' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:208: AssertionError
+______________________ test_enabled_must_be_boolean[yes] _______________________
+
+value = 'yes'
+
+    @pytest.mark.parametrize("value", ["true", 1, 0, "yes", None])
+    def test_enabled_must_be_boolean(value) -> None:
+        errors = errors_of({"enabled": value})
+        assert errors, f"enabled={value!r} 应被 Schema 拒绝"
+>       assert "tools/http_request/enabled" in joined(errors)
+E       assert 'tools/http_request/enabled' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:208: AssertionError
+______________________ test_enabled_must_be_boolean[None] ______________________
+
+value = None
+
+    @pytest.mark.parametrize("value", ["true", 1, 0, "yes", None])
+    def test_enabled_must_be_boolean(value) -> None:
+        errors = errors_of({"enabled": value})
+        assert errors, f"enabled={value!r} 应被 Schema 拒绝"
+>       assert "tools/http_request/enabled" in joined(errors)
+E       assert 'tools/http_request/enabled' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:208: AssertionError
+____________________ test_allow_write_must_be_boolean[true] ____________________
+
+value = 'true'
+
+    @pytest.mark.parametrize("value", ["true", 1, "on"])
+    def test_allow_write_must_be_boolean(value) -> None:
+        errors = errors_of({"allow_write": value})
+        assert errors
+>       assert "tools/http_request/allow_write" in joined(errors)
+E       assert 'tools/http_request/allow_write' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:215: AssertionError
+_____________________ test_allow_write_must_be_boolean[1] ______________________
+
+value = 1
+
+    @pytest.mark.parametrize("value", ["true", 1, "on"])
+    def test_allow_write_must_be_boolean(value) -> None:
+        errors = errors_of({"allow_write": value})
+        assert errors
+>       assert "tools/http_request/allow_write" in joined(errors)
+E       assert 'tools/http_request/allow_write' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:215: AssertionError
+_____________________ test_allow_write_must_be_boolean[on] _____________________
+
+value = 'on'
+
+    @pytest.mark.parametrize("value", ["true", 1, "on"])
+    def test_allow_write_must_be_boolean(value) -> None:
+        errors = errors_of({"allow_write": value})
+        assert errors
+>       assert "tools/http_request/allow_write" in joined(errors)
+E       assert 'tools/http_request/allow_write' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:215: AssertionError
+____________________ test_allow_write_alone_enables_nothing ____________________
+
+    def test_allow_write_alone_enables_nothing() -> None:
+        """只写 ``allow_write: true``（漏了 enabled）不得开任何工具 —— 不允许「配错就开网」。"""
+        body = body_with({"allow_write": True})
+>       assert config_errors(body) == []  # 合法配置
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       assert ['tools: Addi... unexpected)'] == []
+E         
+E         Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E         Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:243: AssertionError
+__________________________ test_unknown_key_rejected ___________________________
+
+    def test_unknown_key_rejected() -> None:
+        """显式不接受 proxy/verify/follow_redirects 等（§4.2 additionalProperties: false）。"""
+        for key in ("proxy", "verify", "follow_redirects", "max_redirects_extra", "auth"):
+            errors = errors_of({key: True})
+            assert errors, key
+>           assert "tools/http_request" in joined(errors)
+E           assert 'tools/http_request' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E            +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:254: AssertionError
+_________________________ test_section_must_be_object __________________________
+
+    def test_section_must_be_object() -> None:
+        body = base_body()
+        body["tools"] = {HTTP_REQUEST_CONFIG_KEY: []}
+        errors = config_errors(body)
+        assert errors
+>       assert "tools/http_request" in joined(errors)
+E       assert 'tools/http_request' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:262: AssertionError
+_______________________ test_port_range_rejected[ports0] _______________________
+
+ports = [0]
+
+    @pytest.mark.parametrize("ports", [[0], [65536], [-1], [443, 70000]])
+    def test_port_range_rejected(ports) -> None:
+        errors = errors_of({"allowed_ports": ports})
+        assert errors
+>       assert "tools/http_request/allowed_ports" in joined(errors)
+E       assert 'tools/http_request/allowed_ports' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:269: AssertionError
+_______________________ test_port_range_rejected[ports1] _______________________
+
+ports = [65536]
+
+    @pytest.mark.parametrize("ports", [[0], [65536], [-1], [443, 70000]])
+    def test_port_range_rejected(ports) -> None:
+        errors = errors_of({"allowed_ports": ports})
+        assert errors
+>       assert "tools/http_request/allowed_ports" in joined(errors)
+E       assert 'tools/http_request/allowed_ports' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:269: AssertionError
+_______________________ test_port_range_rejected[ports2] _______________________
+
+ports = [-1]
+
+    @pytest.mark.parametrize("ports", [[0], [65536], [-1], [443, 70000]])
+    def test_port_range_rejected(ports) -> None:
+        errors = errors_of({"allowed_ports": ports})
+        assert errors
+>       assert "tools/http_request/allowed_ports" in joined(errors)
+E       assert 'tools/http_request/allowed_ports' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:269: AssertionError
+_______________________ test_port_range_rejected[ports3] _______________________
+
+ports = [443, 70000]
+
+    @pytest.mark.parametrize("ports", [[0], [65536], [-1], [443, 70000]])
+    def test_port_range_rejected(ports) -> None:
+        errors = errors_of({"allowed_ports": ports})
+        assert errors
+>       assert "tools/http_request/allowed_ports" in joined(errors)
+E       assert 'tools/http_request/allowed_ports' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:269: AssertionError
+_______________________ test_port_shape_rejected[ports0] _______________________
+
+ports = []
+
+    @pytest.mark.parametrize("ports", [[], [80, 80], ["443"], [44.3], [True]])
+    def test_port_shape_rejected(ports) -> None:
+        errors = errors_of({"allowed_ports": ports})
+        assert errors, ports
+>       assert "tools/http_request/allowed_ports" in joined(errors)
+E       assert 'tools/http_request/allowed_ports' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:276: AssertionError
+_______________________ test_port_shape_rejected[ports1] _______________________
+
+ports = [80, 80]
+
+    @pytest.mark.parametrize("ports", [[], [80, 80], ["443"], [44.3], [True]])
+    def test_port_shape_rejected(ports) -> None:
+        errors = errors_of({"allowed_ports": ports})
+        assert errors, ports
+>       assert "tools/http_request/allowed_ports" in joined(errors)
+E       assert 'tools/http_request/allowed_ports' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:276: AssertionError
+_______________________ test_port_shape_rejected[ports2] _______________________
+
+ports = ['443']
+
+    @pytest.mark.parametrize("ports", [[], [80, 80], ["443"], [44.3], [True]])
+    def test_port_shape_rejected(ports) -> None:
+        errors = errors_of({"allowed_ports": ports})
+        assert errors, ports
+>       assert "tools/http_request/allowed_ports" in joined(errors)
+E       assert 'tools/http_request/allowed_ports' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:276: AssertionError
+_______________________ test_port_shape_rejected[ports3] _______________________
+
+ports = [44.3]
+
+    @pytest.mark.parametrize("ports", [[], [80, 80], ["443"], [44.3], [True]])
+    def test_port_shape_rejected(ports) -> None:
+        errors = errors_of({"allowed_ports": ports})
+        assert errors, ports
+>       assert "tools/http_request/allowed_ports" in joined(errors)
+E       assert 'tools/http_request/allowed_ports' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:276: AssertionError
+_______________________ test_port_shape_rejected[ports4] _______________________
+
+ports = [True]
+
+    @pytest.mark.parametrize("ports", [[], [80, 80], ["443"], [44.3], [True]])
+    def test_port_shape_rejected(ports) -> None:
+        errors = errors_of({"allowed_ports": ports})
+        assert errors, ports
+>       assert "tools/http_request/allowed_ports" in joined(errors)
+E       assert 'tools/http_request/allowed_ports' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:276: AssertionError
+___________________ test_port_valid_values_accepted[ports0] ____________________
+
+ports = [80]
+
+    @pytest.mark.parametrize("ports", [[80], [443], [80, 443], [1, 65535]])
+    def test_port_valid_values_accepted(ports) -> None:
+>       assert config_errors(body_with({"allowed_ports": ports})) == []
+E       assert ['tools: Addi... unexpected)'] == []
+E         
+E         Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E         Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:281: AssertionError
+___________________ test_port_valid_values_accepted[ports1] ____________________
+
+ports = [443]
+
+    @pytest.mark.parametrize("ports", [[80], [443], [80, 443], [1, 65535]])
+    def test_port_valid_values_accepted(ports) -> None:
+>       assert config_errors(body_with({"allowed_ports": ports})) == []
+E       assert ['tools: Addi... unexpected)'] == []
+E         
+E         Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E         Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:281: AssertionError
+___________________ test_port_valid_values_accepted[ports2] ____________________
+
+ports = [80, 443]
+
+    @pytest.mark.parametrize("ports", [[80], [443], [80, 443], [1, 65535]])
+    def test_port_valid_values_accepted(ports) -> None:
+>       assert config_errors(body_with({"allowed_ports": ports})) == []
+E       assert ['tools: Addi... unexpected)'] == []
+E         
+E         Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E         Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:281: AssertionError
+___________________ test_port_valid_values_accepted[ports3] ____________________
+
+ports = [1, 65535]
+
+    @pytest.mark.parametrize("ports", [[80], [443], [80, 443], [1, 65535]])
+    def test_port_valid_values_accepted(ports) -> None:
+>       assert config_errors(body_with({"allowed_ports": ports})) == []
+E       assert ['tools: Addi... unexpected)'] == []
+E         
+E         Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E         Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:281: AssertionError
+________________________ test_timeout_bounds[0.5-False] ________________________
+
+value = 0.5, ok = False
+
+    @pytest.mark.parametrize(
+        "value,ok",
+        [(0.5, False), (31, False), (0, False), (1, True), (30, True), (10.5, True)],
+    )
+    def test_timeout_bounds(value, ok) -> None:
+        errors = errors_of({"timeout_seconds": value})
+        if ok:
+            assert errors == [], errors
+        else:
+            assert errors
+>           assert "tools/http_request/timeout_seconds" in joined(errors)
+E           assert 'tools/http_request/timeout_seconds' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E            +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:294: AssertionError
+________________________ test_timeout_bounds[31-False] _________________________
+
+value = 31, ok = False
+
+    @pytest.mark.parametrize(
+        "value,ok",
+        [(0.5, False), (31, False), (0, False), (1, True), (30, True), (10.5, True)],
+    )
+    def test_timeout_bounds(value, ok) -> None:
+        errors = errors_of({"timeout_seconds": value})
+        if ok:
+            assert errors == [], errors
+        else:
+            assert errors
+>           assert "tools/http_request/timeout_seconds" in joined(errors)
+E           assert 'tools/http_request/timeout_seconds' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E            +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:294: AssertionError
+_________________________ test_timeout_bounds[0-False] _________________________
+
+value = 0, ok = False
+
+    @pytest.mark.parametrize(
+        "value,ok",
+        [(0.5, False), (31, False), (0, False), (1, True), (30, True), (10.5, True)],
+    )
+    def test_timeout_bounds(value, ok) -> None:
+        errors = errors_of({"timeout_seconds": value})
+        if ok:
+            assert errors == [], errors
+        else:
+            assert errors
+>           assert "tools/http_request/timeout_seconds" in joined(errors)
+E           assert 'tools/http_request/timeout_seconds' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E            +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:294: AssertionError
+_________________________ test_timeout_bounds[1-True] __________________________
+
+value = 1, ok = True
+
+    @pytest.mark.parametrize(
+        "value,ok",
+        [(0.5, False), (31, False), (0, False), (1, True), (30, True), (10.5, True)],
+    )
+    def test_timeout_bounds(value, ok) -> None:
+        errors = errors_of({"timeout_seconds": value})
+        if ok:
+>           assert errors == [], errors
+E           AssertionError: ["tools: Additional properties are not allowed ('http_request' was unexpected)"]
+E           assert ['tools: Addi... unexpected)'] == []
+E             
+E             Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E             Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:291: AssertionError
+_________________________ test_timeout_bounds[30-True] _________________________
+
+value = 30, ok = True
+
+    @pytest.mark.parametrize(
+        "value,ok",
+        [(0.5, False), (31, False), (0, False), (1, True), (30, True), (10.5, True)],
+    )
+    def test_timeout_bounds(value, ok) -> None:
+        errors = errors_of({"timeout_seconds": value})
+        if ok:
+>           assert errors == [], errors
+E           AssertionError: ["tools: Additional properties are not allowed ('http_request' was unexpected)"]
+E           assert ['tools: Addi... unexpected)'] == []
+E             
+E             Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E             Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:291: AssertionError
+________________________ test_timeout_bounds[10.5-True] ________________________
+
+value = 10.5, ok = True
+
+    @pytest.mark.parametrize(
+        "value,ok",
+        [(0.5, False), (31, False), (0, False), (1, True), (30, True), (10.5, True)],
+    )
+    def test_timeout_bounds(value, ok) -> None:
+        errors = errors_of({"timeout_seconds": value})
+        if ok:
+>           assert errors == [], errors
+E           AssertionError: ["tools: Additional properties are not allowed ('http_request' was unexpected)"]
+E           assert ['tools: Addi... unexpected)'] == []
+E             
+E             Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E             Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:291: AssertionError
+____________________ test_response_bytes_bounds[1023-False] ____________________
+
+value = 1023, ok = False
+
+    @pytest.mark.parametrize(
+        "value,ok", [(1023, False), (262145, False), (0, False), (1024, True), (262144, True)]
+    )
+    def test_response_bytes_bounds(value, ok) -> None:
+        """响应体上限**不可配置超过** 256 KiB（§4.3）。"""
+        errors = errors_of({"max_response_bytes": value})
+        if ok:
+            assert errors == [], errors
+        else:
+            assert errors
+>           assert "tools/http_request/max_response_bytes" in joined(errors)
+E           assert 'tools/http_request/max_response_bytes' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E            +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:307: AssertionError
+___________________ test_response_bytes_bounds[262145-False] ___________________
+
+value = 262145, ok = False
+
+    @pytest.mark.parametrize(
+        "value,ok", [(1023, False), (262145, False), (0, False), (1024, True), (262144, True)]
+    )
+    def test_response_bytes_bounds(value, ok) -> None:
+        """响应体上限**不可配置超过** 256 KiB（§4.3）。"""
+        errors = errors_of({"max_response_bytes": value})
+        if ok:
+            assert errors == [], errors
+        else:
+            assert errors
+>           assert "tools/http_request/max_response_bytes" in joined(errors)
+E           assert 'tools/http_request/max_response_bytes' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E            +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:307: AssertionError
+_____________________ test_response_bytes_bounds[0-False] ______________________
+
+value = 0, ok = False
+
+    @pytest.mark.parametrize(
+        "value,ok", [(1023, False), (262145, False), (0, False), (1024, True), (262144, True)]
+    )
+    def test_response_bytes_bounds(value, ok) -> None:
+        """响应体上限**不可配置超过** 256 KiB（§4.3）。"""
+        errors = errors_of({"max_response_bytes": value})
+        if ok:
+            assert errors == [], errors
+        else:
+            assert errors
+>           assert "tools/http_request/max_response_bytes" in joined(errors)
+E           assert 'tools/http_request/max_response_bytes' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E            +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:307: AssertionError
+____________________ test_response_bytes_bounds[1024-True] _____________________
+
+value = 1024, ok = True
+
+    @pytest.mark.parametrize(
+        "value,ok", [(1023, False), (262145, False), (0, False), (1024, True), (262144, True)]
+    )
+    def test_response_bytes_bounds(value, ok) -> None:
+        """响应体上限**不可配置超过** 256 KiB（§4.3）。"""
+        errors = errors_of({"max_response_bytes": value})
+        if ok:
+>           assert errors == [], errors
+E           AssertionError: ["tools: Additional properties are not allowed ('http_request' was unexpected)"]
+E           assert ['tools: Addi... unexpected)'] == []
+E             
+E             Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E             Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:304: AssertionError
+___________________ test_response_bytes_bounds[262144-True] ____________________
+
+value = 262144, ok = True
+
+    @pytest.mark.parametrize(
+        "value,ok", [(1023, False), (262145, False), (0, False), (1024, True), (262144, True)]
+    )
+    def test_response_bytes_bounds(value, ok) -> None:
+        """响应体上限**不可配置超过** 256 KiB（§4.3）。"""
+        errors = errors_of({"max_response_bytes": value})
+        if ok:
+>           assert errors == [], errors
+E           AssertionError: ["tools: Additional properties are not allowed ('http_request' was unexpected)"]
+E           assert ['tools: Addi... unexpected)'] == []
+E             
+E             Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E             Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:304: AssertionError
+________________________ test_redirect_bounds[-1-False] ________________________
+
+value = -1, ok = False
+
+    @pytest.mark.parametrize("value,ok", [(-1, False), (4, False), (0, True), (3, True)])
+    def test_redirect_bounds(value, ok) -> None:
+        errors = errors_of({"max_redirects": value})
+        if ok:
+            assert errors == [], errors
+        else:
+            assert errors
+>           assert "tools/http_request/max_redirects" in joined(errors)
+E           assert 'tools/http_request/max_redirects' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E            +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:317: AssertionError
+________________________ test_redirect_bounds[4-False] _________________________
+
+value = 4, ok = False
+
+    @pytest.mark.parametrize("value,ok", [(-1, False), (4, False), (0, True), (3, True)])
+    def test_redirect_bounds(value, ok) -> None:
+        errors = errors_of({"max_redirects": value})
+        if ok:
+            assert errors == [], errors
+        else:
+            assert errors
+>           assert "tools/http_request/max_redirects" in joined(errors)
+E           assert 'tools/http_request/max_redirects' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E            +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:317: AssertionError
+_________________________ test_redirect_bounds[0-True] _________________________
+
+value = 0, ok = True
+
+    @pytest.mark.parametrize("value,ok", [(-1, False), (4, False), (0, True), (3, True)])
+    def test_redirect_bounds(value, ok) -> None:
+        errors = errors_of({"max_redirects": value})
+        if ok:
+>           assert errors == [], errors
+E           AssertionError: ["tools: Additional properties are not allowed ('http_request' was unexpected)"]
+E           assert ['tools: Addi... unexpected)'] == []
+E             
+E             Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E             Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:314: AssertionError
+_________________________ test_redirect_bounds[3-True] _________________________
+
+value = 3, ok = True
+
+    @pytest.mark.parametrize("value,ok", [(-1, False), (4, False), (0, True), (3, True)])
+    def test_redirect_bounds(value, ok) -> None:
+        errors = errors_of({"max_redirects": value})
+        if ok:
+>           assert errors == [], errors
+E           AssertionError: ["tools: Additional properties are not allowed ('http_request' was unexpected)"]
+E           assert ['tools: Addi... unexpected)'] == []
+E             
+E             Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E             Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:314: AssertionError
+____________________ test_requests_per_run_bounds[0-False] _____________________
+
+value = 0, ok = False
+
+    @pytest.mark.parametrize("value,ok", [(0, False), (17, False), (1, True), (16, True)])
+    def test_requests_per_run_bounds(value, ok) -> None:
+        errors = errors_of({"max_requests_per_run": value})
+        if ok:
+            assert errors == [], errors
+        else:
+            assert errors
+>           assert "tools/http_request/max_requests_per_run" in joined(errors)
+E           assert 'tools/http_request/max_requests_per_run' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E            +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:327: AssertionError
+____________________ test_requests_per_run_bounds[17-False] ____________________
+
+value = 17, ok = False
+
+    @pytest.mark.parametrize("value,ok", [(0, False), (17, False), (1, True), (16, True)])
+    def test_requests_per_run_bounds(value, ok) -> None:
+        errors = errors_of({"max_requests_per_run": value})
+        if ok:
+            assert errors == [], errors
+        else:
+            assert errors
+>           assert "tools/http_request/max_requests_per_run" in joined(errors)
+E           assert 'tools/http_request/max_requests_per_run' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E            +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:327: AssertionError
+_____________________ test_requests_per_run_bounds[1-True] _____________________
+
+value = 1, ok = True
+
+    @pytest.mark.parametrize("value,ok", [(0, False), (17, False), (1, True), (16, True)])
+    def test_requests_per_run_bounds(value, ok) -> None:
+        errors = errors_of({"max_requests_per_run": value})
+        if ok:
+>           assert errors == [], errors
+E           AssertionError: ["tools: Additional properties are not allowed ('http_request' was unexpected)"]
+E           assert ['tools: Addi... unexpected)'] == []
+E             
+E             Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E             Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:324: AssertionError
+____________________ test_requests_per_run_bounds[16-True] _____________________
+
+value = 16, ok = True
+
+    @pytest.mark.parametrize("value,ok", [(0, False), (17, False), (1, True), (16, True)])
+    def test_requests_per_run_bounds(value, ok) -> None:
+        errors = errors_of({"max_requests_per_run": value})
+        if ok:
+>           assert errors == [], errors
+E           AssertionError: ["tools: Additional properties are not allowed ('http_request' was unexpected)"]
+E           assert ['tools: Addi... unexpected)'] == []
+E             
+E             Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E             Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:324: AssertionError
+____________________________ test_hosts_count_limit ____________________________
+
+    def test_hosts_count_limit() -> None:
+        ok = [f"host{index}.example.com" for index in range(64)]
+>       assert config_errors(body_with({"allowed_hosts": ok})) == []
+E       assert ['tools: Addi... unexpected)'] == []
+E         
+E         Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E         Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:332: AssertionError
+_________________________ test_host_too_long_rejected __________________________
+
+    def test_host_too_long_rejected() -> None:
+        long_host = ("a" * 60 + ".") * 4 + "example.com"  # > 253
+        assert len(long_host) > 253
+        errors = errors_of({"denied_hosts": [long_host]})
+        assert errors
+>       assert "tools/http_request/denied_hosts" in joined(errors)
+E       assert 'tools/http_request/denied_hosts' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:344: AssertionError
+_________________________ test_host_format_rejected[*] _________________________
+
+host = '*'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "*",  # 裸通配
+            "a*b.example.com",  # 中缀通配
+            "example.*",  # 后缀通配
+            "*.",  # 空前缀
+            "*.exa*mple.com",  # 前缀里还有 *
+            "https://api.example.com/v1",  # URL 当主机
+            "http://api.example.com",
+            "api.example.com:443",  # 带端口
+            "api.example.com/path",  # 带路径
+            "user@api.example.com",  # userinfo
+            "[::1]",  # IPv6 字面量不是主机名
+            "-bad.example.com",  # 标签以 - 开头
+            "bad-.example.com",  # 标签以 - 结尾
+            "a..b.example.com",  # 连续点
+            ".example.com",  # 前导点
+            "example.com.",  # 尾点（归一后可能与另一项重复）
+            " api.example.com",  # 首尾空白
+            "",
+        ],
+    )
+    def test_host_format_rejected(host) -> None:
+        errors = config_errors(body_with({"allowed_hosts": [host]}))
+        assert errors, host
+>       assert "tools/http_request/allowed_hosts" in joined(errors)
+E       assert 'tools/http_request/allowed_hosts' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:374: AssertionError
+__________________ test_host_format_rejected[a*b.example.com] __________________
+
+host = 'a*b.example.com'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "*",  # 裸通配
+            "a*b.example.com",  # 中缀通配
+            "example.*",  # 后缀通配
+            "*.",  # 空前缀
+            "*.exa*mple.com",  # 前缀里还有 *
+            "https://api.example.com/v1",  # URL 当主机
+            "http://api.example.com",
+            "api.example.com:443",  # 带端口
+            "api.example.com/path",  # 带路径
+            "user@api.example.com",  # userinfo
+            "[::1]",  # IPv6 字面量不是主机名
+            "-bad.example.com",  # 标签以 - 开头
+            "bad-.example.com",  # 标签以 - 结尾
+            "a..b.example.com",  # 连续点
+            ".example.com",  # 前导点
+            "example.com.",  # 尾点（归一后可能与另一项重复）
+            " api.example.com",  # 首尾空白
+            "",
+        ],
+    )
+    def test_host_format_rejected(host) -> None:
+        errors = config_errors(body_with({"allowed_hosts": [host]}))
+        assert errors, host
+>       assert "tools/http_request/allowed_hosts" in joined(errors)
+E       assert 'tools/http_request/allowed_hosts' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:374: AssertionError
+_____________________ test_host_format_rejected[example.*] _____________________
+
+host = 'example.*'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "*",  # 裸通配
+            "a*b.example.com",  # 中缀通配
+            "example.*",  # 后缀通配
+            "*.",  # 空前缀
+            "*.exa*mple.com",  # 前缀里还有 *
+            "https://api.example.com/v1",  # URL 当主机
+            "http://api.example.com",
+            "api.example.com:443",  # 带端口
+            "api.example.com/path",  # 带路径
+            "user@api.example.com",  # userinfo
+            "[::1]",  # IPv6 字面量不是主机名
+            "-bad.example.com",  # 标签以 - 开头
+            "bad-.example.com",  # 标签以 - 结尾
+            "a..b.example.com",  # 连续点
+            ".example.com",  # 前导点
+            "example.com.",  # 尾点（归一后可能与另一项重复）
+            " api.example.com",  # 首尾空白
+            "",
+        ],
+    )
+    def test_host_format_rejected(host) -> None:
+        errors = config_errors(body_with({"allowed_hosts": [host]}))
+        assert errors, host
+>       assert "tools/http_request/allowed_hosts" in joined(errors)
+E       assert 'tools/http_request/allowed_hosts' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:374: AssertionError
+________________________ test_host_format_rejected[*.] _________________________
+
+host = '*.'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "*",  # 裸通配
+            "a*b.example.com",  # 中缀通配
+            "example.*",  # 后缀通配
+            "*.",  # 空前缀
+            "*.exa*mple.com",  # 前缀里还有 *
+            "https://api.example.com/v1",  # URL 当主机
+            "http://api.example.com",
+            "api.example.com:443",  # 带端口
+            "api.example.com/path",  # 带路径
+            "user@api.example.com",  # userinfo
+            "[::1]",  # IPv6 字面量不是主机名
+            "-bad.example.com",  # 标签以 - 开头
+            "bad-.example.com",  # 标签以 - 结尾
+            "a..b.example.com",  # 连续点
+            ".example.com",  # 前导点
+            "example.com.",  # 尾点（归一后可能与另一项重复）
+            " api.example.com",  # 首尾空白
+            "",
+        ],
+    )
+    def test_host_format_rejected(host) -> None:
+        errors = config_errors(body_with({"allowed_hosts": [host]}))
+        assert errors, host
+>       assert "tools/http_request/allowed_hosts" in joined(errors)
+E       assert 'tools/http_request/allowed_hosts' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:374: AssertionError
+__________________ test_host_format_rejected[*.exa*mple.com] ___________________
+
+host = '*.exa*mple.com'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "*",  # 裸通配
+            "a*b.example.com",  # 中缀通配
+            "example.*",  # 后缀通配
+            "*.",  # 空前缀
+            "*.exa*mple.com",  # 前缀里还有 *
+            "https://api.example.com/v1",  # URL 当主机
+            "http://api.example.com",
+            "api.example.com:443",  # 带端口
+            "api.example.com/path",  # 带路径
+            "user@api.example.com",  # userinfo
+            "[::1]",  # IPv6 字面量不是主机名
+            "-bad.example.com",  # 标签以 - 开头
+            "bad-.example.com",  # 标签以 - 结尾
+            "a..b.example.com",  # 连续点
+            ".example.com",  # 前导点
+            "example.com.",  # 尾点（归一后可能与另一项重复）
+            " api.example.com",  # 首尾空白
+            "",
+        ],
+    )
+    def test_host_format_rejected(host) -> None:
+        errors = config_errors(body_with({"allowed_hosts": [host]}))
+        assert errors, host
+>       assert "tools/http_request/allowed_hosts" in joined(errors)
+E       assert 'tools/http_request/allowed_hosts' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:374: AssertionError
+____________ test_host_format_rejected[https://api.example.com/v1] _____________
+
+host = 'https://api.example.com/v1'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "*",  # 裸通配
+            "a*b.example.com",  # 中缀通配
+            "example.*",  # 后缀通配
+            "*.",  # 空前缀
+            "*.exa*mple.com",  # 前缀里还有 *
+            "https://api.example.com/v1",  # URL 当主机
+            "http://api.example.com",
+            "api.example.com:443",  # 带端口
+            "api.example.com/path",  # 带路径
+            "user@api.example.com",  # userinfo
+            "[::1]",  # IPv6 字面量不是主机名
+            "-bad.example.com",  # 标签以 - 开头
+            "bad-.example.com",  # 标签以 - 结尾
+            "a..b.example.com",  # 连续点
+            ".example.com",  # 前导点
+            "example.com.",  # 尾点（归一后可能与另一项重复）
+            " api.example.com",  # 首尾空白
+            "",
+        ],
+    )
+    def test_host_format_rejected(host) -> None:
+        errors = config_errors(body_with({"allowed_hosts": [host]}))
+        assert errors, host
+>       assert "tools/http_request/allowed_hosts" in joined(errors)
+E       assert 'tools/http_request/allowed_hosts' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:374: AssertionError
+______________ test_host_format_rejected[http://api.example.com] _______________
+
+host = 'http://api.example.com'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "*",  # 裸通配
+            "a*b.example.com",  # 中缀通配
+            "example.*",  # 后缀通配
+            "*.",  # 空前缀
+            "*.exa*mple.com",  # 前缀里还有 *
+            "https://api.example.com/v1",  # URL 当主机
+            "http://api.example.com",
+            "api.example.com:443",  # 带端口
+            "api.example.com/path",  # 带路径
+            "user@api.example.com",  # userinfo
+            "[::1]",  # IPv6 字面量不是主机名
+            "-bad.example.com",  # 标签以 - 开头
+            "bad-.example.com",  # 标签以 - 结尾
+            "a..b.example.com",  # 连续点
+            ".example.com",  # 前导点
+            "example.com.",  # 尾点（归一后可能与另一项重复）
+            " api.example.com",  # 首尾空白
+            "",
+        ],
+    )
+    def test_host_format_rejected(host) -> None:
+        errors = config_errors(body_with({"allowed_hosts": [host]}))
+        assert errors, host
+>       assert "tools/http_request/allowed_hosts" in joined(errors)
+E       assert 'tools/http_request/allowed_hosts' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:374: AssertionError
+________________ test_host_format_rejected[api.example.com:443] ________________
+
+host = 'api.example.com:443'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "*",  # 裸通配
+            "a*b.example.com",  # 中缀通配
+            "example.*",  # 后缀通配
+            "*.",  # 空前缀
+            "*.exa*mple.com",  # 前缀里还有 *
+            "https://api.example.com/v1",  # URL 当主机
+            "http://api.example.com",
+            "api.example.com:443",  # 带端口
+            "api.example.com/path",  # 带路径
+            "user@api.example.com",  # userinfo
+            "[::1]",  # IPv6 字面量不是主机名
+            "-bad.example.com",  # 标签以 - 开头
+            "bad-.example.com",  # 标签以 - 结尾
+            "a..b.example.com",  # 连续点
+            ".example.com",  # 前导点
+            "example.com.",  # 尾点（归一后可能与另一项重复）
+            " api.example.com",  # 首尾空白
+            "",
+        ],
+    )
+    def test_host_format_rejected(host) -> None:
+        errors = config_errors(body_with({"allowed_hosts": [host]}))
+        assert errors, host
+>       assert "tools/http_request/allowed_hosts" in joined(errors)
+E       assert 'tools/http_request/allowed_hosts' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:374: AssertionError
+_______________ test_host_format_rejected[api.example.com/path] ________________
+
+host = 'api.example.com/path'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "*",  # 裸通配
+            "a*b.example.com",  # 中缀通配
+            "example.*",  # 后缀通配
+            "*.",  # 空前缀
+            "*.exa*mple.com",  # 前缀里还有 *
+            "https://api.example.com/v1",  # URL 当主机
+            "http://api.example.com",
+            "api.example.com:443",  # 带端口
+            "api.example.com/path",  # 带路径
+            "user@api.example.com",  # userinfo
+            "[::1]",  # IPv6 字面量不是主机名
+            "-bad.example.com",  # 标签以 - 开头
+            "bad-.example.com",  # 标签以 - 结尾
+            "a..b.example.com",  # 连续点
+            ".example.com",  # 前导点
+            "example.com.",  # 尾点（归一后可能与另一项重复）
+            " api.example.com",  # 首尾空白
+            "",
+        ],
+    )
+    def test_host_format_rejected(host) -> None:
+        errors = config_errors(body_with({"allowed_hosts": [host]}))
+        assert errors, host
+>       assert "tools/http_request/allowed_hosts" in joined(errors)
+E       assert 'tools/http_request/allowed_hosts' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:374: AssertionError
+_______________ test_host_format_rejected[user@api.example.com] ________________
+
+host = 'user@api.example.com'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "*",  # 裸通配
+            "a*b.example.com",  # 中缀通配
+            "example.*",  # 后缀通配
+            "*.",  # 空前缀
+            "*.exa*mple.com",  # 前缀里还有 *
+            "https://api.example.com/v1",  # URL 当主机
+            "http://api.example.com",
+            "api.example.com:443",  # 带端口
+            "api.example.com/path",  # 带路径
+            "user@api.example.com",  # userinfo
+            "[::1]",  # IPv6 字面量不是主机名
+            "-bad.example.com",  # 标签以 - 开头
+            "bad-.example.com",  # 标签以 - 结尾
+            "a..b.example.com",  # 连续点
+            ".example.com",  # 前导点
+            "example.com.",  # 尾点（归一后可能与另一项重复）
+            " api.example.com",  # 首尾空白
+            "",
+        ],
+    )
+    def test_host_format_rejected(host) -> None:
+        errors = config_errors(body_with({"allowed_hosts": [host]}))
+        assert errors, host
+>       assert "tools/http_request/allowed_hosts" in joined(errors)
+E       assert 'tools/http_request/allowed_hosts' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:374: AssertionError
+_______________________ test_host_format_rejected[[::1]] _______________________
+
+host = '[::1]'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "*",  # 裸通配
+            "a*b.example.com",  # 中缀通配
+            "example.*",  # 后缀通配
+            "*.",  # 空前缀
+            "*.exa*mple.com",  # 前缀里还有 *
+            "https://api.example.com/v1",  # URL 当主机
+            "http://api.example.com",
+            "api.example.com:443",  # 带端口
+            "api.example.com/path",  # 带路径
+            "user@api.example.com",  # userinfo
+            "[::1]",  # IPv6 字面量不是主机名
+            "-bad.example.com",  # 标签以 - 开头
+            "bad-.example.com",  # 标签以 - 结尾
+            "a..b.example.com",  # 连续点
+            ".example.com",  # 前导点
+            "example.com.",  # 尾点（归一后可能与另一项重复）
+            " api.example.com",  # 首尾空白
+            "",
+        ],
+    )
+    def test_host_format_rejected(host) -> None:
+        errors = config_errors(body_with({"allowed_hosts": [host]}))
+        assert errors, host
+>       assert "tools/http_request/allowed_hosts" in joined(errors)
+E       assert 'tools/http_request/allowed_hosts' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:374: AssertionError
+_________________ test_host_format_rejected[-bad.example.com] __________________
+
+host = '-bad.example.com'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "*",  # 裸通配
+            "a*b.example.com",  # 中缀通配
+            "example.*",  # 后缀通配
+            "*.",  # 空前缀
+            "*.exa*mple.com",  # 前缀里还有 *
+            "https://api.example.com/v1",  # URL 当主机
+            "http://api.example.com",
+            "api.example.com:443",  # 带端口
+            "api.example.com/path",  # 带路径
+            "user@api.example.com",  # userinfo
+            "[::1]",  # IPv6 字面量不是主机名
+            "-bad.example.com",  # 标签以 - 开头
+            "bad-.example.com",  # 标签以 - 结尾
+            "a..b.example.com",  # 连续点
+            ".example.com",  # 前导点
+            "example.com.",  # 尾点（归一后可能与另一项重复）
+            " api.example.com",  # 首尾空白
+            "",
+        ],
+    )
+    def test_host_format_rejected(host) -> None:
+        errors = config_errors(body_with({"allowed_hosts": [host]}))
+        assert errors, host
+>       assert "tools/http_request/allowed_hosts" in joined(errors)
+E       assert 'tools/http_request/allowed_hosts' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:374: AssertionError
+_________________ test_host_format_rejected[bad-.example.com] __________________
+
+host = 'bad-.example.com'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "*",  # 裸通配
+            "a*b.example.com",  # 中缀通配
+            "example.*",  # 后缀通配
+            "*.",  # 空前缀
+            "*.exa*mple.com",  # 前缀里还有 *
+            "https://api.example.com/v1",  # URL 当主机
+            "http://api.example.com",
+            "api.example.com:443",  # 带端口
+            "api.example.com/path",  # 带路径
+            "user@api.example.com",  # userinfo
+            "[::1]",  # IPv6 字面量不是主机名
+            "-bad.example.com",  # 标签以 - 开头
+            "bad-.example.com",  # 标签以 - 结尾
+            "a..b.example.com",  # 连续点
+            ".example.com",  # 前导点
+            "example.com.",  # 尾点（归一后可能与另一项重复）
+            " api.example.com",  # 首尾空白
+            "",
+        ],
+    )
+    def test_host_format_rejected(host) -> None:
+        errors = config_errors(body_with({"allowed_hosts": [host]}))
+        assert errors, host
+>       assert "tools/http_request/allowed_hosts" in joined(errors)
+E       assert 'tools/http_request/allowed_hosts' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:374: AssertionError
+_________________ test_host_format_rejected[a..b.example.com] __________________
+
+host = 'a..b.example.com'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "*",  # 裸通配
+            "a*b.example.com",  # 中缀通配
+            "example.*",  # 后缀通配
+            "*.",  # 空前缀
+            "*.exa*mple.com",  # 前缀里还有 *
+            "https://api.example.com/v1",  # URL 当主机
+            "http://api.example.com",
+            "api.example.com:443",  # 带端口
+            "api.example.com/path",  # 带路径
+            "user@api.example.com",  # userinfo
+            "[::1]",  # IPv6 字面量不是主机名
+            "-bad.example.com",  # 标签以 - 开头
+            "bad-.example.com",  # 标签以 - 结尾
+            "a..b.example.com",  # 连续点
+            ".example.com",  # 前导点
+            "example.com.",  # 尾点（归一后可能与另一项重复）
+            " api.example.com",  # 首尾空白
+            "",
+        ],
+    )
+    def test_host_format_rejected(host) -> None:
+        errors = config_errors(body_with({"allowed_hosts": [host]}))
+        assert errors, host
+>       assert "tools/http_request/allowed_hosts" in joined(errors)
+E       assert 'tools/http_request/allowed_hosts' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:374: AssertionError
+___________________ test_host_format_rejected[.example.com] ____________________
+
+host = '.example.com'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "*",  # 裸通配
+            "a*b.example.com",  # 中缀通配
+            "example.*",  # 后缀通配
+            "*.",  # 空前缀
+            "*.exa*mple.com",  # 前缀里还有 *
+            "https://api.example.com/v1",  # URL 当主机
+            "http://api.example.com",
+            "api.example.com:443",  # 带端口
+            "api.example.com/path",  # 带路径
+            "user@api.example.com",  # userinfo
+            "[::1]",  # IPv6 字面量不是主机名
+            "-bad.example.com",  # 标签以 - 开头
+            "bad-.example.com",  # 标签以 - 结尾
+            "a..b.example.com",  # 连续点
+            ".example.com",  # 前导点
+            "example.com.",  # 尾点（归一后可能与另一项重复）
+            " api.example.com",  # 首尾空白
+            "",
+        ],
+    )
+    def test_host_format_rejected(host) -> None:
+        errors = config_errors(body_with({"allowed_hosts": [host]}))
+        assert errors, host
+>       assert "tools/http_request/allowed_hosts" in joined(errors)
+E       assert 'tools/http_request/allowed_hosts' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:374: AssertionError
+___________________ test_host_format_rejected[example.com.] ____________________
+
+host = 'example.com.'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "*",  # 裸通配
+            "a*b.example.com",  # 中缀通配
+            "example.*",  # 后缀通配
+            "*.",  # 空前缀
+            "*.exa*mple.com",  # 前缀里还有 *
+            "https://api.example.com/v1",  # URL 当主机
+            "http://api.example.com",
+            "api.example.com:443",  # 带端口
+            "api.example.com/path",  # 带路径
+            "user@api.example.com",  # userinfo
+            "[::1]",  # IPv6 字面量不是主机名
+            "-bad.example.com",  # 标签以 - 开头
+            "bad-.example.com",  # 标签以 - 结尾
+            "a..b.example.com",  # 连续点
+            ".example.com",  # 前导点
+            "example.com.",  # 尾点（归一后可能与另一项重复）
+            " api.example.com",  # 首尾空白
+            "",
+        ],
+    )
+    def test_host_format_rejected(host) -> None:
+        errors = config_errors(body_with({"allowed_hosts": [host]}))
+        assert errors, host
+>       assert "tools/http_request/allowed_hosts" in joined(errors)
+E       assert 'tools/http_request/allowed_hosts' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:374: AssertionError
+_________________ test_host_format_rejected[ api.example.com] __________________
+
+host = ' api.example.com'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "*",  # 裸通配
+            "a*b.example.com",  # 中缀通配
+            "example.*",  # 后缀通配
+            "*.",  # 空前缀
+            "*.exa*mple.com",  # 前缀里还有 *
+            "https://api.example.com/v1",  # URL 当主机
+            "http://api.example.com",
+            "api.example.com:443",  # 带端口
+            "api.example.com/path",  # 带路径
+            "user@api.example.com",  # userinfo
+            "[::1]",  # IPv6 字面量不是主机名
+            "-bad.example.com",  # 标签以 - 开头
+            "bad-.example.com",  # 标签以 - 结尾
+            "a..b.example.com",  # 连续点
+            ".example.com",  # 前导点
+            "example.com.",  # 尾点（归一后可能与另一项重复）
+            " api.example.com",  # 首尾空白
+            "",
+        ],
+    )
+    def test_host_format_rejected(host) -> None:
+        errors = config_errors(body_with({"allowed_hosts": [host]}))
+        assert errors, host
+>       assert "tools/http_request/allowed_hosts" in joined(errors)
+E       assert 'tools/http_request/allowed_hosts' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:374: AssertionError
+_________________________ test_host_format_rejected[] __________________________
+
+host = ''
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "*",  # 裸通配
+            "a*b.example.com",  # 中缀通配
+            "example.*",  # 后缀通配
+            "*.",  # 空前缀
+            "*.exa*mple.com",  # 前缀里还有 *
+            "https://api.example.com/v1",  # URL 当主机
+            "http://api.example.com",
+            "api.example.com:443",  # 带端口
+            "api.example.com/path",  # 带路径
+            "user@api.example.com",  # userinfo
+            "[::1]",  # IPv6 字面量不是主机名
+            "-bad.example.com",  # 标签以 - 开头
+            "bad-.example.com",  # 标签以 - 结尾
+            "a..b.example.com",  # 连续点
+            ".example.com",  # 前导点
+            "example.com.",  # 尾点（归一后可能与另一项重复）
+            " api.example.com",  # 首尾空白
+            "",
+        ],
+    )
+    def test_host_format_rejected(host) -> None:
+        errors = config_errors(body_with({"allowed_hosts": [host]}))
+        assert errors, host
+>       assert "tools/http_request/allowed_hosts" in joined(errors)
+E       assert 'tools/http_request/allowed_hosts' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:374: AssertionError
+__________________ test_host_format_accepted[api.example.com] __________________
+
+host = 'api.example.com'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "api.example.com",
+            "*.example.com",
+            "*.trusted.example.co.uk",
+            "example",
+            "ok_host.example.com",
+            "93.184.216.34",
+            "例子.测试",  # IDN（运行期归一 punycode）
+            "API.Example.COM",  # 大小写不敏感
+            "a",
+        ],
+    )
+    def test_host_format_accepted(host) -> None:
+>       assert config_errors(body_with({"allowed_hosts": [host], "denied_hosts": [host]})) == []
+E       assert ['tools: Addi... unexpected)'] == []
+E         
+E         Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E         Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:394: AssertionError
+___________________ test_host_format_accepted[*.example.com] ___________________
+
+host = '*.example.com'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "api.example.com",
+            "*.example.com",
+            "*.trusted.example.co.uk",
+            "example",
+            "ok_host.example.com",
+            "93.184.216.34",
+            "例子.测试",  # IDN（运行期归一 punycode）
+            "API.Example.COM",  # 大小写不敏感
+            "a",
+        ],
+    )
+    def test_host_format_accepted(host) -> None:
+>       assert config_errors(body_with({"allowed_hosts": [host], "denied_hosts": [host]})) == []
+E       assert ['tools: Addi... unexpected)'] == []
+E         
+E         Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E         Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:394: AssertionError
+______________ test_host_format_accepted[*.trusted.example.co.uk] ______________
+
+host = '*.trusted.example.co.uk'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "api.example.com",
+            "*.example.com",
+            "*.trusted.example.co.uk",
+            "example",
+            "ok_host.example.com",
+            "93.184.216.34",
+            "例子.测试",  # IDN（运行期归一 punycode）
+            "API.Example.COM",  # 大小写不敏感
+            "a",
+        ],
+    )
+    def test_host_format_accepted(host) -> None:
+>       assert config_errors(body_with({"allowed_hosts": [host], "denied_hosts": [host]})) == []
+E       assert ['tools: Addi... unexpected)'] == []
+E         
+E         Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E         Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:394: AssertionError
+______________________ test_host_format_accepted[example] ______________________
+
+host = 'example'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "api.example.com",
+            "*.example.com",
+            "*.trusted.example.co.uk",
+            "example",
+            "ok_host.example.com",
+            "93.184.216.34",
+            "例子.测试",  # IDN（运行期归一 punycode）
+            "API.Example.COM",  # 大小写不敏感
+            "a",
+        ],
+    )
+    def test_host_format_accepted(host) -> None:
+>       assert config_errors(body_with({"allowed_hosts": [host], "denied_hosts": [host]})) == []
+E       assert ['tools: Addi... unexpected)'] == []
+E         
+E         Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E         Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:394: AssertionError
+________________ test_host_format_accepted[ok_host.example.com] ________________
+
+host = 'ok_host.example.com'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "api.example.com",
+            "*.example.com",
+            "*.trusted.example.co.uk",
+            "example",
+            "ok_host.example.com",
+            "93.184.216.34",
+            "例子.测试",  # IDN（运行期归一 punycode）
+            "API.Example.COM",  # 大小写不敏感
+            "a",
+        ],
+    )
+    def test_host_format_accepted(host) -> None:
+>       assert config_errors(body_with({"allowed_hosts": [host], "denied_hosts": [host]})) == []
+E       assert ['tools: Addi... unexpected)'] == []
+E         
+E         Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E         Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:394: AssertionError
+___________________ test_host_format_accepted[93.184.216.34] ___________________
+
+host = '93.184.216.34'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "api.example.com",
+            "*.example.com",
+            "*.trusted.example.co.uk",
+            "example",
+            "ok_host.example.com",
+            "93.184.216.34",
+            "例子.测试",  # IDN（运行期归一 punycode）
+            "API.Example.COM",  # 大小写不敏感
+            "a",
+        ],
+    )
+    def test_host_format_accepted(host) -> None:
+>       assert config_errors(body_with({"allowed_hosts": [host], "denied_hosts": [host]})) == []
+E       assert ['tools: Addi... unexpected)'] == []
+E         
+E         Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E         Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:394: AssertionError
+_____________ test_host_format_accepted[\u4f8b\u5b50.\u6d4b\u8bd5] _____________
+
+host = '例子.测试'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "api.example.com",
+            "*.example.com",
+            "*.trusted.example.co.uk",
+            "example",
+            "ok_host.example.com",
+            "93.184.216.34",
+            "例子.测试",  # IDN（运行期归一 punycode）
+            "API.Example.COM",  # 大小写不敏感
+            "a",
+        ],
+    )
+    def test_host_format_accepted(host) -> None:
+>       assert config_errors(body_with({"allowed_hosts": [host], "denied_hosts": [host]})) == []
+E       assert ['tools: Addi... unexpected)'] == []
+E         
+E         Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E         Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:394: AssertionError
+__________________ test_host_format_accepted[API.Example.COM] __________________
+
+host = 'API.Example.COM'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "api.example.com",
+            "*.example.com",
+            "*.trusted.example.co.uk",
+            "example",
+            "ok_host.example.com",
+            "93.184.216.34",
+            "例子.测试",  # IDN（运行期归一 punycode）
+            "API.Example.COM",  # 大小写不敏感
+            "a",
+        ],
+    )
+    def test_host_format_accepted(host) -> None:
+>       assert config_errors(body_with({"allowed_hosts": [host], "denied_hosts": [host]})) == []
+E       assert ['tools: Addi... unexpected)'] == []
+E         
+E         Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E         Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:394: AssertionError
+_________________________ test_host_format_accepted[a] _________________________
+
+host = 'a'
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "api.example.com",
+            "*.example.com",
+            "*.trusted.example.co.uk",
+            "example",
+            "ok_host.example.com",
+            "93.184.216.34",
+            "例子.测试",  # IDN（运行期归一 punycode）
+            "API.Example.COM",  # 大小写不敏感
+            "a",
+        ],
+    )
+    def test_host_format_accepted(host) -> None:
+>       assert config_errors(body_with({"allowed_hosts": [host], "denied_hosts": [host]})) == []
+E       assert ['tools: Addi... unexpected)'] == []
+E         
+E         Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E         Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:394: AssertionError
+___________________ test_host_normalized_duplicate_rejected ____________________
+
+    def test_host_normalized_duplicate_rejected() -> None:
+        errors = errors_of({"allowed_hosts": ["Example.com", "example.com"]})
+        assert errors
+>       assert config_schema.HTTP_HOST_DUPLICATE in joined(errors)
+E       assert 'HTTP_HOST_DUPLICATE' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where 'HTTP_HOST_DUPLICATE' = config_schema.HTTP_HOST_DUPLICATE
+E        +  and   "tools: Additional properties are not allowed ('http_request' was unexpected)" = joined(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+
+tests/test_v12_w13_http_config_gate.py:400: AssertionError
+________________ test_allow_and_deny_may_overlap_and_deny_wins _________________
+
+    def test_allow_and_deny_may_overlap_and_deny_wins() -> None:
+        """配置允许同时出现（deny 语义是覆盖），运行期 deny 优先 —— 不靠配置校验兜底。"""
+        body = body_with(
+            {
+                "enabled": True,
+                "allowed_hosts": ["*.example.com"],
+                "denied_hosts": ["api.example.com"],
+            }
+        )
+>       assert config_errors(body) == []
+E       assert ['tools: Addi... unexpected)'] == []
+E         
+E         Left contains one more item: "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E         Use -v to get more diff
+
+tests/test_v12_w13_http_config_gate.py:418: AssertionError
+____________ test_partial_template_validation_also_rejects_bad_host ____________
+
+    def test_partial_template_validation_also_rejects_bad_host() -> None:
+        """单层模板（``partial=True``）也要拦：否则非法主机名能发布成功、运行期才失败。"""
+        outcome = config_service.validate_config_body(
+            {"tools": {HTTP_REQUEST_CONFIG_KEY: {"allowed_hosts": ["*"]}}}, partial=True
+        )
+        assert outcome.valid is False
+>       assert config_schema.HTTP_HOST_FORMAT_INVALID in "\n".join(outcome.errors)
+E       assert 'HTTP_HOST_FORMAT_INVALID' in "tools: Additional properties are not allowed ('http_request' was unexpected)"
+E        +  where 'HTTP_HOST_FORMAT_INVALID' = config_schema.HTTP_HOST_FORMAT_INVALID
+E        +  and   "tools: Additional properties are not allowed ('http_request' was unexpected)" = <built-in method join of str object at 0xa516b8>(["tools: Additional properties are not allowed ('http_request' was unexpected)"])
+E        +    where <built-in method join of str object at 0xa516b8> = '\n'.join
+E        +    and   ["tools: Additional properties are not allowed ('http_request' was unexpected)"] = ValidationOutcome(valid=False, errors=["tools: Additional properties are not allowed ('http_request' was unexpected)"]..._SCHEMA_INVALID', message="tools: Additional properties are not allowed ('http_request' was unexpected)", details={})]).errors
+
+tests/test_v12_w13_http_config_gate.py:443: AssertionError
+____________ test_partial_template_validation_accepts_valid_section ____________
+
+    def test_partial_template_validation_accepts_valid_section() -> None:
+        outcome = config_service.validate_config_body(
+            {"tools": {HTTP_REQUEST_CONFIG_KEY: dict(HTTP_ON)}}, partial=True
+        )
+>       assert outcome.valid is True, outcome.errors
+E       AssertionError: ["tools: Additional properties are not allowed ('http_request' was unexpected)"]
+E       assert False is True
+E        +  where False = ValidationOutcome(valid=False, errors=["tools: Additional properties are not allowed ('http_request' was unexpected)"]..._SCHEMA_INVALID', message="tools: Additional properties are not allowed ('http_request' was unexpected)", details={})]).valid
+
+tests/test_v12_w13_http_config_gate.py:450: AssertionError
+_____ test_effective_config_strips_section_for_runtime_without_capability ______
+
+app = <fastapi.applications.FastAPI object at 0x7fb7b53a4ec0>
+
+    def test_effective_config_strips_section_for_runtime_without_capability(app) -> None:
+        runtime_id = make_runtime(app, capabilities=["flash", "mcp"])
+>       publish_runtime_layer(app, runtime_id, body_with(HTTP_ON))
+
+tests/test_v12_w13_http_config_gate.py:456: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_v12_w13_http_config_gate.py:111: in publish_runtime_layer
+    config_service.publish_version(db, version_id=version.id, publisher_id="system")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+db = <sqlalchemy.orm.session.Session object at 0x7fb7b5390910>
+version_id = 'ea01bd2a-bd75-4970-9d8a-651c7d3a9cc8', publisher_id = 'system'
+enforce_canary_guard = True, acknowledge_privileged_skills = False
+
+    def publish_version(
+        db: Session,
+        *,
+        version_id: str,
+        publisher_id: str,
+        enforce_canary_guard: bool = True,
+        acknowledge_privileged_skills: bool = False,
+    ) -> tuple[ConfigVersion, list[str]]:
+        """发布已校验版本，并把 desired 指向该版本的 Runtime 收敛标记为 pending。
+    
+        返回 (版本, 受影响的 runtime_id 列表)。实际下发由 WSS/Operation 通道完成（M2）。
+    
+        人类指令 t_e8b3677c 第 2 点：**发布时**把 ``body.profile`` 的引用解析成该 profile 下
+        **已发布**的 SOUL/AGENTS/Skills 内联内容（manifest 记 path+sha256+version）并写回
+        版本 body。内联天然落在版本快照里，因此「配置回滚 → profile 一起回滚」不需要额外机制。
+    
+        MAJOR-N1 语义（R2 复审，择一落地）：**活跃灰度期间拒绝向灰度成员发布另一个版本**
+        （409 ``CANARY_ACTIVE_FOR_GROUP``，``details`` 带 canary_id / group_id / 冲突成员），
+        要求先推进完成或 ``abort`` 灰度。理由见 ``canary_service.guard_publish_targets``：
+        灰度按成员门控，放行发布只会让成员 desired 与灰度目标分叉（灰度失去保护意义，
+        ``advance`` 还会空等到 ``MEMBER_APPLY_TIMEOUT``）。判定在**任何写操作之前**完成，
+        被拒的发布不会把版本改成 published，也不会改任何 Runtime 的 desired。
+    
+        ``enforce_canary_guard=False`` 仅用于系统引导（公司默认模板懒初始化）：那不是运维
+        发布动作，且下发面仍由控制面批次门控收敛。
+    
+        v1.1 W2-2（02 §5.3）：发布是技能解析的**唯一写点** ——
+    
+        - ``body.profile`` 的挂载技能由 ``skill_binding_service`` 解析并内联（线协议零变更）；
+        - 解析到的每个技能写一行 ``fa_config_skill_snapshots``；
+        - 本次解析含 ``privileged`` 技能（风险级别为 privileged 或版本含脚本）时，必须由
+          调用方显式 ``acknowledge_privileged_skills=True``，否则 409
+          ``SKILL_PRIVILEGED_ACK_REQUIRED``（在任何写操作之前拒绝）；确认后 ack 记在
+          Console 列（发布人 / 时间 / 技能集摘要），不进线协议。
+        """
+        version = db.get(ConfigVersion, version_id)
+        if version is None:
+            raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
+        if version.status != "validated":
+>           raise ApiError(409, "VERSION_NOT_VALIDATED", "只有已验证版本可以发布")
+E           console.api.errors.ApiError: 只有已验证版本可以发布
+
+console/services/config_service.py:745: ApiError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+___________ test_effective_config_keeps_section_for_capable_runtime ____________
+
+app = <fastapi.applications.FastAPI object at 0x7fb7ba007d90>
+
+    def test_effective_config_keeps_section_for_capable_runtime(app) -> None:
+        runtime_id = make_runtime(app, capabilities=["flash", HTTP_TOOL_CAPABILITY])
+>       publish_runtime_layer(app, runtime_id, body_with(HTTP_ON))
+
+tests/test_v12_w13_http_config_gate.py:467: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_v12_w13_http_config_gate.py:111: in publish_runtime_layer
+    config_service.publish_version(db, version_id=version.id, publisher_id="system")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+db = <sqlalchemy.orm.session.Session object at 0x7fb7b5391810>
+version_id = 'd292dad8-0b0d-4aa1-a810-0b474512ea40', publisher_id = 'system'
+enforce_canary_guard = True, acknowledge_privileged_skills = False
+
+    def publish_version(
+        db: Session,
+        *,
+        version_id: str,
+        publisher_id: str,
+        enforce_canary_guard: bool = True,
+        acknowledge_privileged_skills: bool = False,
+    ) -> tuple[ConfigVersion, list[str]]:
+        """发布已校验版本，并把 desired 指向该版本的 Runtime 收敛标记为 pending。
+    
+        返回 (版本, 受影响的 runtime_id 列表)。实际下发由 WSS/Operation 通道完成（M2）。
+    
+        人类指令 t_e8b3677c 第 2 点：**发布时**把 ``body.profile`` 的引用解析成该 profile 下
+        **已发布**的 SOUL/AGENTS/Skills 内联内容（manifest 记 path+sha256+version）并写回
+        版本 body。内联天然落在版本快照里，因此「配置回滚 → profile 一起回滚」不需要额外机制。
+    
+        MAJOR-N1 语义（R2 复审，择一落地）：**活跃灰度期间拒绝向灰度成员发布另一个版本**
+        （409 ``CANARY_ACTIVE_FOR_GROUP``，``details`` 带 canary_id / group_id / 冲突成员），
+        要求先推进完成或 ``abort`` 灰度。理由见 ``canary_service.guard_publish_targets``：
+        灰度按成员门控，放行发布只会让成员 desired 与灰度目标分叉（灰度失去保护意义，
+        ``advance`` 还会空等到 ``MEMBER_APPLY_TIMEOUT``）。判定在**任何写操作之前**完成，
+        被拒的发布不会把版本改成 published，也不会改任何 Runtime 的 desired。
+    
+        ``enforce_canary_guard=False`` 仅用于系统引导（公司默认模板懒初始化）：那不是运维
+        发布动作，且下发面仍由控制面批次门控收敛。
+    
+        v1.1 W2-2（02 §5.3）：发布是技能解析的**唯一写点** ——
+    
+        - ``body.profile`` 的挂载技能由 ``skill_binding_service`` 解析并内联（线协议零变更）；
+        - 解析到的每个技能写一行 ``fa_config_skill_snapshots``；
+        - 本次解析含 ``privileged`` 技能（风险级别为 privileged 或版本含脚本）时，必须由
+          调用方显式 ``acknowledge_privileged_skills=True``，否则 409
+          ``SKILL_PRIVILEGED_ACK_REQUIRED``（在任何写操作之前拒绝）；确认后 ack 记在
+          Console 列（发布人 / 时间 / 技能集摘要），不进线协议。
+        """
+        version = db.get(ConfigVersion, version_id)
+        if version is None:
+            raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
+        if version.status != "validated":
+>           raise ApiError(409, "VERSION_NOT_VALIDATED", "只有已验证版本可以发布")
+E           console.api.errors.ApiError: 只有已验证版本可以发布
+
+console/services/config_service.py:745: ApiError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+_____________________ test_gating_removes_empty_tools_key ______________________
+
+app = <fastapi.applications.FastAPI object at 0x7fb7ba00d810>
+
+    def test_gating_removes_empty_tools_key(app) -> None:
+        """``tools`` 只含被剔除的段时整段消失（不留空对象给旧 Runtime 的白名单逻辑）。"""
+        runtime_id = make_runtime(app, capabilities=[])
+        body = base_body()
+        body["tools"] = {HTTP_REQUEST_CONFIG_KEY: dict(HTTP_ON)}
+        with app.state.session_factory() as db:
+>           gated = config_service.apply_capability_gating(
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                db, runtime_id, copy.deepcopy(body)
+            )
+E           AttributeError: module 'console.services.config_service' has no attribute 'apply_capability_gating'
+
+tests/test_v12_w13_http_config_gate.py:478: AttributeError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+____________ test_gating_is_fail_closed_on_unparsable_capabilities _____________
+
+    def test_gating_is_fail_closed_on_unparsable_capabilities() -> None:
+        fake = _FakeDb("not-json")
+>       assert config_service.runtime_capabilities(fake, "rt-x") == set()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: module 'console.services.config_service' has no attribute 'runtime_capabilities'
+
+tests/test_v12_w13_http_config_gate.py:504: AttributeError
+__________________ test_gating_handles_non_list_capabilities ___________________
+
+    def test_gating_handles_non_list_capabilities() -> None:
+        fake = _FakeDb('{"http_tool": true}')
+>       assert config_service.runtime_capabilities(fake, "rt-x") == set()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: module 'console.services.config_service' has no attribute 'runtime_capabilities'
+
+tests/test_v12_w13_http_config_gate.py:512: AttributeError
+_______________ test_gating_handles_missing_capabilities_column ________________
+
+    def test_gating_handles_missing_capabilities_column() -> None:
+>       assert config_service.runtime_capabilities(_FakeDb(None), "rt-x") == set()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: module 'console.services.config_service' has no attribute 'runtime_capabilities'
+
+tests/test_v12_w13_http_config_gate.py:518: AttributeError
+____________________ test_gating_does_not_mutate_input_body ____________________
+
+app = <fastapi.applications.FastAPI object at 0x7fb7ba00e350>
+
+    def test_gating_does_not_mutate_input_body(app) -> None:
+        runtime_id = make_runtime(app, capabilities=[])
+        body = body_with(HTTP_ON)
+        snapshot = copy.deepcopy(body)
+        with app.state.session_factory() as db:
+>           config_service.apply_capability_gating(db, runtime_id, body)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           AttributeError: module 'console.services.config_service' has no attribute 'apply_capability_gating'
+
+tests/test_v12_w13_http_config_gate.py:526: AttributeError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+_____________________ test_gating_is_noop_without_section ______________________
+
+app = <fastapi.applications.FastAPI object at 0x7fb7b4eab110>
+
+    def test_gating_is_noop_without_section(app) -> None:
+        runtime_id = make_runtime(app, capabilities=[])
+        body = body_with()
+        with app.state.session_factory() as db:
+>           assert config_service.apply_capability_gating(db, runtime_id, body) is body
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           AttributeError: module 'console.services.config_service' has no attribute 'apply_capability_gating'
+
+tests/test_v12_w13_http_config_gate.py:535: AttributeError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+____________ test_gating_noop_for_capable_runtime_returns_same_body ____________
+
+app = <fastapi.applications.FastAPI object at 0x7fb7b4ea9810>
+
+    def test_gating_noop_for_capable_runtime_returns_same_body(app) -> None:
+        runtime_id = make_runtime(app, capabilities=[HTTP_TOOL_CAPABILITY])
+        body = body_with(HTTP_ON)
+        with app.state.session_factory() as db:
+>           assert config_service.apply_capability_gating(db, runtime_id, body) is body
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           AttributeError: module 'console.services.config_service' has no attribute 'apply_capability_gating'
+
+tests/test_v12_w13_http_config_gate.py:543: AttributeError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+______________ test_old_runtime_effective_config_applies_cleanly _______________
+
+app = <fastapi.applications.FastAPI object at 0x7fb7b53925d0>
+
+    def test_old_runtime_effective_config_applies_cleanly(app) -> None:
+        """验收 4：旧 Runtime 收到的生效配置里没有该段，且整份配置通过完整 Schema。"""
+        runtime_id = make_runtime(app, capabilities=["flash", "mcp", "config_two_phase"])
+>       publish_runtime_layer(app, runtime_id, body_with({**HTTP_WRITE_ON, "allowed_ports": [443]}))
+
+tests/test_v12_w13_http_config_gate.py:550: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_v12_w13_http_config_gate.py:111: in publish_runtime_layer
+    config_service.publish_version(db, version_id=version.id, publisher_id="system")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+db = <sqlalchemy.orm.session.Session object at 0x7fb7b4ceb110>
+version_id = '0fde330b-cc9a-42f7-a997-48987d32fd74', publisher_id = 'system'
+enforce_canary_guard = True, acknowledge_privileged_skills = False
+
+    def publish_version(
+        db: Session,
+        *,
+        version_id: str,
+        publisher_id: str,
+        enforce_canary_guard: bool = True,
+        acknowledge_privileged_skills: bool = False,
+    ) -> tuple[ConfigVersion, list[str]]:
+        """发布已校验版本，并把 desired 指向该版本的 Runtime 收敛标记为 pending。
+    
+        返回 (版本, 受影响的 runtime_id 列表)。实际下发由 WSS/Operation 通道完成（M2）。
+    
+        人类指令 t_e8b3677c 第 2 点：**发布时**把 ``body.profile`` 的引用解析成该 profile 下
+        **已发布**的 SOUL/AGENTS/Skills 内联内容（manifest 记 path+sha256+version）并写回
+        版本 body。内联天然落在版本快照里，因此「配置回滚 → profile 一起回滚」不需要额外机制。
+    
+        MAJOR-N1 语义（R2 复审，择一落地）：**活跃灰度期间拒绝向灰度成员发布另一个版本**
+        （409 ``CANARY_ACTIVE_FOR_GROUP``，``details`` 带 canary_id / group_id / 冲突成员），
+        要求先推进完成或 ``abort`` 灰度。理由见 ``canary_service.guard_publish_targets``：
+        灰度按成员门控，放行发布只会让成员 desired 与灰度目标分叉（灰度失去保护意义，
+        ``advance`` 还会空等到 ``MEMBER_APPLY_TIMEOUT``）。判定在**任何写操作之前**完成，
+        被拒的发布不会把版本改成 published，也不会改任何 Runtime 的 desired。
+    
+        ``enforce_canary_guard=False`` 仅用于系统引导（公司默认模板懒初始化）：那不是运维
+        发布动作，且下发面仍由控制面批次门控收敛。
+    
+        v1.1 W2-2（02 §5.3）：发布是技能解析的**唯一写点** ——
+    
+        - ``body.profile`` 的挂载技能由 ``skill_binding_service`` 解析并内联（线协议零变更）；
+        - 解析到的每个技能写一行 ``fa_config_skill_snapshots``；
+        - 本次解析含 ``privileged`` 技能（风险级别为 privileged 或版本含脚本）时，必须由
+          调用方显式 ``acknowledge_privileged_skills=True``，否则 409
+          ``SKILL_PRIVILEGED_ACK_REQUIRED``（在任何写操作之前拒绝）；确认后 ack 记在
+          Console 列（发布人 / 时间 / 技能集摘要），不进线协议。
+        """
+        version = db.get(ConfigVersion, version_id)
+        if version is None:
+            raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
+        if version.status != "validated":
+>           raise ApiError(409, "VERSION_NOT_VALIDATED", "只有已验证版本可以发布")
+E           console.api.errors.ApiError: 只有已验证版本可以发布
+
+console/services/config_service.py:745: ApiError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+____________ test_capable_runtime_effective_config_applies_cleanly _____________
+
+app = <fastapi.applications.FastAPI object at 0x7fb7b4cebc50>
+
+    def test_capable_runtime_effective_config_applies_cleanly(app) -> None:
+        runtime_id = make_runtime(app, capabilities=[HTTP_TOOL_CAPABILITY])
+>       publish_runtime_layer(app, runtime_id, body_with(HTTP_WRITE_ON))
+
+tests/test_v12_w13_http_config_gate.py:562: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_v12_w13_http_config_gate.py:111: in publish_runtime_layer
+    config_service.publish_version(db, version_id=version.id, publisher_id="system")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+db = <sqlalchemy.orm.session.Session object at 0x7fb7b4c30a50>
+version_id = '6564cba1-60bb-4081-b32c-885c4c1f290e', publisher_id = 'system'
+enforce_canary_guard = True, acknowledge_privileged_skills = False
+
+    def publish_version(
+        db: Session,
+        *,
+        version_id: str,
+        publisher_id: str,
+        enforce_canary_guard: bool = True,
+        acknowledge_privileged_skills: bool = False,
+    ) -> tuple[ConfigVersion, list[str]]:
+        """发布已校验版本，并把 desired 指向该版本的 Runtime 收敛标记为 pending。
+    
+        返回 (版本, 受影响的 runtime_id 列表)。实际下发由 WSS/Operation 通道完成（M2）。
+    
+        人类指令 t_e8b3677c 第 2 点：**发布时**把 ``body.profile`` 的引用解析成该 profile 下
+        **已发布**的 SOUL/AGENTS/Skills 内联内容（manifest 记 path+sha256+version）并写回
+        版本 body。内联天然落在版本快照里，因此「配置回滚 → profile 一起回滚」不需要额外机制。
+    
+        MAJOR-N1 语义（R2 复审，择一落地）：**活跃灰度期间拒绝向灰度成员发布另一个版本**
+        （409 ``CANARY_ACTIVE_FOR_GROUP``，``details`` 带 canary_id / group_id / 冲突成员），
+        要求先推进完成或 ``abort`` 灰度。理由见 ``canary_service.guard_publish_targets``：
+        灰度按成员门控，放行发布只会让成员 desired 与灰度目标分叉（灰度失去保护意义，
+        ``advance`` 还会空等到 ``MEMBER_APPLY_TIMEOUT``）。判定在**任何写操作之前**完成，
+        被拒的发布不会把版本改成 published，也不会改任何 Runtime 的 desired。
+    
+        ``enforce_canary_guard=False`` 仅用于系统引导（公司默认模板懒初始化）：那不是运维
+        发布动作，且下发面仍由控制面批次门控收敛。
+    
+        v1.1 W2-2（02 §5.3）：发布是技能解析的**唯一写点** ——
+    
+        - ``body.profile`` 的挂载技能由 ``skill_binding_service`` 解析并内联（线协议零变更）；
+        - 解析到的每个技能写一行 ``fa_config_skill_snapshots``；
+        - 本次解析含 ``privileged`` 技能（风险级别为 privileged 或版本含脚本）时，必须由
+          调用方显式 ``acknowledge_privileged_skills=True``，否则 409
+          ``SKILL_PRIVILEGED_ACK_REQUIRED``（在任何写操作之前拒绝）；确认后 ack 记在
+          Console 列（发布人 / 时间 / 技能集摘要），不进线协议。
+        """
+        version = db.get(ConfigVersion, version_id)
+        if version is None:
+            raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
+        if version.status != "validated":
+>           raise ApiError(409, "VERSION_NOT_VALIDATED", "只有已验证版本可以发布")
+E           console.api.errors.ApiError: 只有已验证版本可以发布
+
+console/services/config_service.py:745: ApiError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+_________________ test_effective_sha_is_computed_after_gating __________________
+
+app = <fastapi.applications.FastAPI object at 0x7fb7b4bffb10>
+
+    def test_effective_sha_is_computed_after_gating(app) -> None:
+        """同一份配置、两台能力不同的机器 → 生效 sha 必须不同（sha 在门控**之后**算）。
+    
+        若门控发生在 ``body_sha256`` 之后，``desired_manifest.sha256`` 会与设备实际生效的
+        body 对不上 → 灰度恒 ``sha_mismatch``。
+        """
+        capable = make_runtime(app, capabilities=[HTTP_TOOL_CAPABILITY])
+        legacy = make_runtime(app, capabilities=["flash"])
+        published = body_with(HTTP_ON)
+>       publish_runtime_layer(app, capable, published)
+
+tests/test_v12_w13_http_config_gate.py:580: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_v12_w13_http_config_gate.py:111: in publish_runtime_layer
+    config_service.publish_version(db, version_id=version.id, publisher_id="system")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+db = <sqlalchemy.orm.session.Session object at 0x7fb7ba005e50>
+version_id = '37acb962-1554-4647-87dd-70b0d3380ec0', publisher_id = 'system'
+enforce_canary_guard = True, acknowledge_privileged_skills = False
+
+    def publish_version(
+        db: Session,
+        *,
+        version_id: str,
+        publisher_id: str,
+        enforce_canary_guard: bool = True,
+        acknowledge_privileged_skills: bool = False,
+    ) -> tuple[ConfigVersion, list[str]]:
+        """发布已校验版本，并把 desired 指向该版本的 Runtime 收敛标记为 pending。
+    
+        返回 (版本, 受影响的 runtime_id 列表)。实际下发由 WSS/Operation 通道完成（M2）。
+    
+        人类指令 t_e8b3677c 第 2 点：**发布时**把 ``body.profile`` 的引用解析成该 profile 下
+        **已发布**的 SOUL/AGENTS/Skills 内联内容（manifest 记 path+sha256+version）并写回
+        版本 body。内联天然落在版本快照里，因此「配置回滚 → profile 一起回滚」不需要额外机制。
+    
+        MAJOR-N1 语义（R2 复审，择一落地）：**活跃灰度期间拒绝向灰度成员发布另一个版本**
+        （409 ``CANARY_ACTIVE_FOR_GROUP``，``details`` 带 canary_id / group_id / 冲突成员），
+        要求先推进完成或 ``abort`` 灰度。理由见 ``canary_service.guard_publish_targets``：
+        灰度按成员门控，放行发布只会让成员 desired 与灰度目标分叉（灰度失去保护意义，
+        ``advance`` 还会空等到 ``MEMBER_APPLY_TIMEOUT``）。判定在**任何写操作之前**完成，
+        被拒的发布不会把版本改成 published，也不会改任何 Runtime 的 desired。
+    
+        ``enforce_canary_guard=False`` 仅用于系统引导（公司默认模板懒初始化）：那不是运维
+        发布动作，且下发面仍由控制面批次门控收敛。
+    
+        v1.1 W2-2（02 §5.3）：发布是技能解析的**唯一写点** ——
+    
+        - ``body.profile`` 的挂载技能由 ``skill_binding_service`` 解析并内联（线协议零变更）；
+        - 解析到的每个技能写一行 ``fa_config_skill_snapshots``；
+        - 本次解析含 ``privileged`` 技能（风险级别为 privileged 或版本含脚本）时，必须由
+          调用方显式 ``acknowledge_privileged_skills=True``，否则 409
+          ``SKILL_PRIVILEGED_ACK_REQUIRED``（在任何写操作之前拒绝）；确认后 ack 记在
+          Console 列（发布人 / 时间 / 技能集摘要），不进线协议。
+        """
+        version = db.get(ConfigVersion, version_id)
+        if version is None:
+            raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
+        if version.status != "validated":
+>           raise ApiError(409, "VERSION_NOT_VALIDATED", "只有已验证版本可以发布")
+E           console.api.errors.ApiError: 只有已验证版本可以发布
+
+console/services/config_service.py:745: ApiError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+___________ test_effective_config_of_unknown_runtime_does_not_crash ____________
+
+app = <fastapi.applications.FastAPI object at 0x7fb7ba005310>
+
+    def test_effective_config_of_unknown_runtime_does_not_crash(app) -> None:
+        """不存在的 Runtime：能力集为空 → 剔除（fail-closed），不抛异常。"""
+        with app.state.session_factory() as db:
+>           gated = config_service.apply_capability_gating(db, "no-such-runtime", body_with(HTTP_ON))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           AttributeError: module 'console.services.config_service' has no attribute 'apply_capability_gating'
+
+tests/test_v12_w13_http_config_gate.py:594: AttributeError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+______________ test_runtime_client_declares_capability_by_default ______________
+
+    def test_runtime_client_declares_capability_by_default() -> None:
+>       assert HTTP_TOOL_CAPABILITY in RuntimeClientConfig().capabilities
+E       AssertionError: assert 'http_tool' in ['flash', 'mcp', 'config_two_phase', 'telemetry', 'fast_runner', 'wecom_ws', ...]
+E        +  where ['flash', 'mcp', 'config_two_phase', 'telemetry', 'fast_runner', 'wecom_ws', ...] = RuntimeClientConfig(console_url='http://127.0.0.1:8000', console_ws_url='', enrollment_token='', runtime_name='runtime...on_seconds=30.0, capabilities=['flash', 'mcp', 'config_two_phase', 'telemetry', 'fast_runner', 'wecom_ws', 'channels']).capabilities
+E        +    where RuntimeClientConfig(console_url='http://127.0.0.1:8000', console_ws_url='', enrollment_token='', runtime_name='runtime...on_seconds=30.0, capabilities=['flash', 'mcp', 'config_two_phase', 'telemetry', 'fast_runner', 'wecom_ws', 'channels']) = RuntimeClientConfig()
+
+tests/test_v12_w13_http_config_gate.py:601: AssertionError
+____________________ test_runtime_ready_reports_capability _____________________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1036/test_runtime_ready_reports_cap0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fb7b9fee6d0>
+
+    def test_runtime_ready_reports_capability(tmp_path, monkeypatch) -> None:
+        """Runtime 侧：``/ready`` 的 capabilities 必须含 ``http_tool``，否则 Console 永不下发。"""
+        import asyncio
+    
+        import httpx
+    
+        from runtime.config_store import RuntimeStateStore
+        from runtime.service import create_app as create_runtime_app
+    
+        monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", "w13-token")
+        store = RuntimeStateStore(tmp_path / "rt")
+        body = base_body()
+        store.apply_config(
+            version_id="v-w13", version_no=1, sha256="w13", change_class="hot_reload", body=body
+        )
+        app = create_runtime_app(store=store, state_dir=str(tmp_path / "rt"), enable_channels=False)
+    
+        async def call() -> dict:
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://runtime") as api:
+                response = await api.get("/ready")
+            assert response.status_code == 200, response.text
+            return response.json()
+    
+        payload = asyncio.run(call())
+>       assert HTTP_TOOL_CAPABILITY in payload["capabilities"]
+E       AssertionError: assert 'http_tool' in ['flash', 'mcp', 'config_two_phase', 'telemetry', 'fast_runner']
+
+tests/test_v12_w13_http_config_gate.py:629: AssertionError
+_________ test_runtime_appends_capability_even_if_config_list_trimmed __________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1036/test_runtime_appends_capabilit0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fb7b4b95080>
+
+    def test_runtime_appends_capability_even_if_config_list_trimmed(tmp_path, monkeypatch) -> None:
+        """运维/测试整体替换 ``RuntimeClientConfig.capabilities`` 时也要补齐（能力 = 实现）。"""
+        import asyncio
+    
+        import httpx
+    
+        from runtime.config_store import RuntimeStateStore
+        from runtime.service import create_app as create_runtime_app
+    
+        monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", "w13-token")
+        store = RuntimeStateStore(tmp_path / "rt")
+        store.apply_config(
+            version_id="v-w13b", version_no=1, sha256="w13b", change_class="hot_reload", body=base_body()
+        )
+        client = RuntimeControlClient(
+            config=RuntimeClientConfig(console_url="http://127.0.0.1:9", capabilities=["flash"]),
+            store=store,
+        )
+        app = create_runtime_app(
+            store=store, client=client, state_dir=str(tmp_path / "rt"), enable_channels=False
+        )
+    
+        async def call() -> dict:
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://runtime") as api:
+                response = await api.get("/ready")
+            assert response.status_code == 200, response.text
+            return response.json()
+    
+        payload = asyncio.run(call())
+>       assert HTTP_TOOL_CAPABILITY in payload["capabilities"]
+E       AssertionError: assert 'http_tool' in ['flash']
+
+tests/test_v12_w13_http_config_gate.py:662: AssertionError
+=============================== warnings summary ===============================
+../../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_v12_w13_http_config_gate.py::test_full_valid_section_passes
+FAILED tests/test_v12_w13_http_config_gate.py::test_policy_bounds_match_schema_constants
+FAILED tests/test_v12_w13_http_config_gate.py::test_enabled_must_be_boolean[true]
+FAILED tests/test_v12_w13_http_config_gate.py::test_enabled_must_be_boolean[1]
+FAILED tests/test_v12_w13_http_config_gate.py::test_enabled_must_be_boolean[0]
+FAILED tests/test_v12_w13_http_config_gate.py::test_enabled_must_be_boolean[yes]
+FAILED tests/test_v12_w13_http_config_gate.py::test_enabled_must_be_boolean[None]
+FAILED tests/test_v12_w13_http_config_gate.py::test_allow_write_must_be_boolean[true]
+FAILED tests/test_v12_w13_http_config_gate.py::test_allow_write_must_be_boolean[1]
+FAILED tests/test_v12_w13_http_config_gate.py::test_allow_write_must_be_boolean[on]
+FAILED tests/test_v12_w13_http_config_gate.py::test_allow_write_alone_enables_nothing
+FAILED tests/test_v12_w13_http_config_gate.py::test_unknown_key_rejected - as...
+FAILED tests/test_v12_w13_http_config_gate.py::test_section_must_be_object - ...
+FAILED tests/test_v12_w13_http_config_gate.py::test_port_range_rejected[ports0]
+FAILED tests/test_v12_w13_http_config_gate.py::test_port_range_rejected[ports1]
+FAILED tests/test_v12_w13_http_config_gate.py::test_port_range_rejected[ports2]
+FAILED tests/test_v12_w13_http_config_gate.py::test_port_range_rejected[ports3]
+FAILED tests/test_v12_w13_http_config_gate.py::test_port_shape_rejected[ports0]
+FAILED tests/test_v12_w13_http_config_gate.py::test_port_shape_rejected[ports1]
+FAILED tests/test_v12_w13_http_config_gate.py::test_port_shape_rejected[ports2]
+FAILED tests/test_v12_w13_http_config_gate.py::test_port_shape_rejected[ports3]
+FAILED tests/test_v12_w13_http_config_gate.py::test_port_shape_rejected[ports4]
+FAILED tests/test_v12_w13_http_config_gate.py::test_port_valid_values_accepted[ports0]
+FAILED tests/test_v12_w13_http_config_gate.py::test_port_valid_values_accepted[ports1]
+FAILED tests/test_v12_w13_http_config_gate.py::test_port_valid_values_accepted[ports2]
+FAILED tests/test_v12_w13_http_config_gate.py::test_port_valid_values_accepted[ports3]
+FAILED tests/test_v12_w13_http_config_gate.py::test_timeout_bounds[0.5-False]
+FAILED tests/test_v12_w13_http_config_gate.py::test_timeout_bounds[31-False]
+FAILED tests/test_v12_w13_http_config_gate.py::test_timeout_bounds[0-False]
+FAILED tests/test_v12_w13_http_config_gate.py::test_timeout_bounds[1-True] - ...
+FAILED tests/test_v12_w13_http_config_gate.py::test_timeout_bounds[30-True]
+FAILED tests/test_v12_w13_http_config_gate.py::test_timeout_bounds[10.5-True]
+FAILED tests/test_v12_w13_http_config_gate.py::test_response_bytes_bounds[1023-False]
+FAILED tests/test_v12_w13_http_config_gate.py::test_response_bytes_bounds[262145-False]
+FAILED tests/test_v12_w13_http_config_gate.py::test_response_bytes_bounds[0-False]
+FAILED tests/test_v12_w13_http_config_gate.py::test_response_bytes_bounds[1024-True]
+FAILED tests/test_v12_w13_http_config_gate.py::test_response_bytes_bounds[262144-True]
+FAILED tests/test_v12_w13_http_config_gate.py::test_redirect_bounds[-1-False]
+FAILED tests/test_v12_w13_http_config_gate.py::test_redirect_bounds[4-False]
+FAILED tests/test_v12_w13_http_config_gate.py::test_redirect_bounds[0-True]
+FAILED tests/test_v12_w13_http_config_gate.py::test_redirect_bounds[3-True]
+FAILED tests/test_v12_w13_http_config_gate.py::test_requests_per_run_bounds[0-False]
+FAILED tests/test_v12_w13_http_config_gate.py::test_requests_per_run_bounds[17-False]
+FAILED tests/test_v12_w13_http_config_gate.py::test_requests_per_run_bounds[1-True]
+FAILED tests/test_v12_w13_http_config_gate.py::test_requests_per_run_bounds[16-True]
+FAILED tests/test_v12_w13_http_config_gate.py::test_hosts_count_limit - asser...
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_too_long_rejected - ...
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[*]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[a*b.example.com]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[example.*]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[*.]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[*.exa*mple.com]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[https://api.example.com/v1]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[http://api.example.com]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[api.example.com:443]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[api.example.com/path]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[user@api.example.com]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[[::1]]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[-bad.example.com]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[bad-.example.com]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[a..b.example.com]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[.example.com]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[example.com.]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[ api.example.com]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[] - ...
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_accepted[api.example.com]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_accepted[*.example.com]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_accepted[*.trusted.example.co.uk]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_accepted[example]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_accepted[ok_host.example.com]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_accepted[93.184.216.34]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_accepted[\u4f8b\u5b50.\u6d4b\u8bd5]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_accepted[API.Example.COM]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_accepted[a]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_normalized_duplicate_rejected
+FAILED tests/test_v12_w13_http_config_gate.py::test_allow_and_deny_may_overlap_and_deny_wins
+FAILED tests/test_v12_w13_http_config_gate.py::test_partial_template_validation_also_rejects_bad_host
+FAILED tests/test_v12_w13_http_config_gate.py::test_partial_template_validation_accepts_valid_section
+FAILED tests/test_v12_w13_http_config_gate.py::test_effective_config_strips_section_for_runtime_without_capability
+FAILED tests/test_v12_w13_http_config_gate.py::test_effective_config_keeps_section_for_capable_runtime
+FAILED tests/test_v12_w13_http_config_gate.py::test_gating_removes_empty_tools_key
+FAILED tests/test_v12_w13_http_config_gate.py::test_gating_is_fail_closed_on_unparsable_capabilities
+FAILED tests/test_v12_w13_http_config_gate.py::test_gating_handles_non_list_capabilities
+FAILED tests/test_v12_w13_http_config_gate.py::test_gating_handles_missing_capabilities_column
+FAILED tests/test_v12_w13_http_config_gate.py::test_gating_does_not_mutate_input_body
+FAILED tests/test_v12_w13_http_config_gate.py::test_gating_is_noop_without_section
+FAILED tests/test_v12_w13_http_config_gate.py::test_gating_noop_for_capable_runtime_returns_same_body
+FAILED tests/test_v12_w13_http_config_gate.py::test_old_runtime_effective_config_applies_cleanly
+FAILED tests/test_v12_w13_http_config_gate.py::test_capable_runtime_effective_config_applies_cleanly
+FAILED tests/test_v12_w13_http_config_gate.py::test_effective_sha_is_computed_after_gating
+FAILED tests/test_v12_w13_http_config_gate.py::test_effective_config_of_unknown_runtime_does_not_crash
+FAILED tests/test_v12_w13_http_config_gate.py::test_runtime_client_declares_capability_by_default
+FAILED tests/test_v12_w13_http_config_gate.py::test_runtime_ready_reports_capability
+FAILED tests/test_v12_w13_http_config_gate.py::test_runtime_appends_capability_even_if_config_list_trimmed
+94 failed, 11 passed, 1 warning in 7.64s
+.F.F.FFFFFFFF..FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF [ 68%]
+FFFFFFFF.F..FFFFFFFFFFFFFFFFFF...                                        [100%]
+=============================== warnings summary ===============================
+../../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+PASSED tests/test_v12_w13_http_config_gate.py::test_section_absent_is_valid_and_means_disabled
+PASSED tests/test_v12_w13_http_config_gate.py::test_policy_defaults_are_fail_closed
+PASSED tests/test_v12_w13_http_config_gate.py::test_policy_reads_section_values
+PASSED tests/test_v12_w13_http_config_gate.py::test_read_gate_requires_strict_true
+PASSED tests/test_v12_w13_http_config_gate.py::test_write_gate_requires_enabled_and_allow_write
+PASSED tests/test_v12_w13_http_config_gate.py::test_semantic_errors_do_not_duplicate_schema_errors
+PASSED tests/test_v12_w13_http_config_gate.py::test_allowlist_mode_rejects_unlisted_host
+PASSED tests/test_v12_w13_http_config_gate.py::test_semantic_validator_ignores_absent_section
+PASSED tests/test_v12_w13_http_config_gate.py::test_default_off_hides_both_tools
+PASSED tests/test_v12_w13_http_config_gate.py::test_enabled_offers_read_only_tool
+PASSED tests/test_v12_w13_http_config_gate.py::test_allow_write_offers_write_tool
+94 failed, 11 passed, 1 warning in 5.90s

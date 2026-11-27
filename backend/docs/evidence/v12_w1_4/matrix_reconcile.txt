@@ -1,0 +1,41 @@
+baseline tests=1901 failures=0 errors=0 skipped=9
+new      tests=1937 failures=0 errors=0 skipped=8
+baseline_minus_new=0
+new_minus_baseline=36
+  ADDED tests.test_v12_w14_tool_audit::test_audit_context_failure_does_not_break_tool_result
+  ADDED tests.test_v12_w14_tool_audit::test_audit_sink_failure_does_not_break_tool_result
+  ADDED tests.test_v12_w14_tool_audit::test_budget_exceeded_is_audited
+  ADDED tests.test_v12_w14_tool_audit::test_console_dedupes_runtime_retry_by_call_id
+  ADDED tests.test_v12_w14_tool_audit::test_console_hashes_plaintext_header_and_never_stores_it
+  ADDED tests.test_v12_w14_tool_audit::test_console_ingest_writes_redacted_audit_rows
+  ADDED tests.test_v12_w14_tool_audit::test_console_records_failure_outcome
+  ADDED tests.test_v12_w14_tool_audit::test_console_rejects_non_list_events
+  ADDED tests.test_v12_w14_tool_audit::test_console_rejects_non_runtime_sender
+  ADDED tests.test_v12_w14_tool_audit::test_console_rejects_oversized_batch
+  ADDED tests.test_v12_w14_tool_audit::test_console_rows_satisfy_before_after_invariant
+  ADDED tests.test_v12_w14_tool_audit::test_console_skips_invalid_events_but_keeps_valid
+  ADDED tests.test_v12_w14_tool_audit::test_handler_without_sink_does_not_emit
+  ADDED tests.test_v12_w14_tool_audit::test_local_jsonl_rotates_at_size_limit
+  ADDED tests.test_v12_w14_tool_audit::test_local_jsonl_written_with_0600
+  ADDED tests.test_v12_w14_tool_audit::test_normalize_event_drops_unknown_fields_and_hashes_plaintext_header
+  ADDED tests.test_v12_w14_tool_audit::test_normalize_event_rejects_unsupported_tool_and_missing_call_id
+  ADDED tests.test_v12_w14_tool_audit::test_query_filter_by_runtime_and_tool
+  ADDED tests.test_v12_w14_tool_audit::test_query_filter_by_time_window
+  ADDED tests.test_v12_w14_tool_audit::test_query_params_documented_in_openapi
+  ADDED tests.test_v12_w14_tool_audit::test_query_rejects_bad_time
+  ADDED tests.test_v12_w14_tool_audit::test_redirect_blocked_is_audited_with_reason
+  ADDED tests.test_v12_w14_tool_audit::test_runtime_declares_tool_audit_capability
+  ADDED tests.test_v12_w14_tool_audit::test_runtime_event_passes_console_normalization
+  ADDED tests.test_v12_w14_tool_audit::test_ssrf_metadata_target_is_audited
+  ADDED tests.test_v12_w14_tool_audit::test_ssrf_private_target_is_audited_as_blocked
+  ADDED tests.test_v12_w14_tool_audit::test_store_buffer_is_bounded
+  ADDED tests.test_v12_w14_tool_audit::test_store_buffer_peek_ack_and_bounded
+  ADDED tests.test_v12_w14_tool_audit::test_success_event_has_all_fields
+  ADDED tests.test_v12_w14_tool_audit::test_tool_audit_loop_batches_by_32_and_acks
+  ADDED tests.test_v12_w14_tool_audit::test_tool_audit_loop_keeps_events_on_transient_failure
+  ADDED tests.test_v12_w14_tool_audit::test_tool_audit_loop_skipped_without_capability
+  ADDED tests.test_v12_w14_tool_audit::test_tool_audit_loop_stops_on_unsupported_type
+  ADDED tests.test_v12_w14_tool_audit::test_truncated_and_duration_recorded
+  ADDED tests.test_v12_w14_tool_audit::test_write_tool_event_is_privileged_and_has_no_body
+  ADDED tests.test_v12_w14_tool_audit::test_writer_rejects_unknown_tool
+verdict=OK

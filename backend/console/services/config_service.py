@@ -34,9 +34,11 @@ from console.services import profile_inline_service, provider_health, secret_inj
 from shared.protocols import config_merge
 from shared.protocols.config_schema import (
     CONFIG_SCHEMA_VERSION,
+    HTTP_TOOL_CAPABILITY,
     RUNTIME_CONFIG_SCHEMA,
     config_errors,
     default_runtime_config,
+    http_request_config_errors,
 )
 from shared.protocols.roles import SCOPE_RUNTIME, SCOPE_RUNTIME_GROUP, VALID_SCOPE_TYPES
 from shared.protocols.runner_policy import POLICY_TEMPLATE_NAME, mode_ceiling
@@ -234,6 +236,10 @@ def validate_config_body(body: dict[str, Any], *, partial: bool = True) -> Valid
         f"{'/'.join(str(part) for part in error.absolute_path) or '<root>'}: {error.message}"
         for error in sorted(validator.iter_errors(body), key=lambda e: list(e.absolute_path))
     ]
+    # v1.2 F2（W1-3）：主机名语义（只允许 ``*.`` 前缀通配/标签规则/归一后重复）JSON
+    # Schema 表达不了，单层模板校验也要拦 —— 否则非法主机名能发布成功，Runtime 每次
+    # 调用才失败（错误码退化成 HTTP_INVALID_URL，运维看不见是配置写错）。
+    errors.extend(http_request_config_errors(body))
     return ValidationOutcome(
         valid=not errors, errors=errors,
         issues=[ValidationIssue(code=CONFIG_SCHEMA_INVALID, message=text) for text in errors],
@@ -1660,6 +1666,57 @@ def _highest_layer_profile(layers: list[config_merge.ConfigLayer]) -> dict[str, 
     return profile
 
 
+def runtime_capabilities(db: Session, runtime_id: str) -> set[str]:
+    """Runtime 上报的能力集合（``capabilities_json``）。
+
+    解析失败 / 字段缺失 / 类型不对一律返回**空集**：能力门控是「不声明就不下发」，
+    任何异常都只能让功能更少，不能让它意外出现（fail-closed）。
+    """
+    runtime = db.get(Runtime, runtime_id)
+    if runtime is None:
+        return set()
+    try:
+        value = json.loads(runtime.capabilities_json or "[]")
+    except (TypeError, ValueError):
+        return set()
+    if not isinstance(value, list):
+        return set()
+    return {str(item) for item in value}
+
+
+def apply_capability_gating(db: Session, runtime_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """按 Runtime 能力裁剪**新引入的配置段**（v1.2 F2，设计包 §7「旧 Runtime 兼容」）。
+
+    为什么必须在 Console 侧裁：``tools`` 段与 ``http_request`` 对象都是
+    ``additionalProperties: false``，旧 Runtime 收到不认识的 ``tools.http_request``
+    会在 ``config_errors``（``runtime/control_client.py`` 的配置应用前复核）直接
+    ``CONFIG_FAILED``。能力名 ``http_tool`` 由 Runtime 在 HELLO 上报，只有声明的机器才
+    拿得到这一段 —— 新 Console + 旧 Runtime 零破坏。
+
+    只剔除 ``tools.http_request`` 这一个子键（``allowed``/``denied``/``local_exec``
+    原样保留）；``tools`` 因此变空时才整段去掉。返回新字典，不修改入参
+    （:func:`apply_runtime_sections` 的调用方会复用同一份 body）。
+    """
+    tools = body.get("tools")
+    if not isinstance(tools, dict) or "http_request" not in tools:
+        return body
+    if HTTP_TOOL_CAPABILITY in runtime_capabilities(db, runtime_id):
+        return body
+    trimmed = dict(tools)
+    trimmed.pop("http_request", None)
+    logger.debug(
+        "config capability gating: runtime=%s 未声明 %s，生效配置剔除 tools.http_request",
+        runtime_id,
+        HTTP_TOOL_CAPABILITY,
+    )
+    gated = dict(body)
+    if trimmed:
+        gated["tools"] = trimmed
+    else:
+        gated.pop("tools", None)
+    return gated
+
+
 def apply_runtime_sections(
     db: Session,
     runtime_id: str,
@@ -1695,6 +1752,10 @@ def apply_runtime_sections(
         body["channels"] = channels
     else:
         body.pop("channels", None)
+    # v1.2 F2（W1-3，设计 §7「旧 Runtime 兼容」）：``tools.http_request`` 只有声明
+    # ``http_tool`` 能力的 Runtime 才下发 —— 旧 Runtime 的 Schema 是
+    # ``additionalProperties: false``，多一个键就会 CONFIG_FAILED。
+    body = apply_capability_gating(db, runtime_id, body)
     return body
 
 

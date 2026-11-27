@@ -1,0 +1,39 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+rootdir: /opt/data/profiles/backend_dev/cache/scratch/wt-mut
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 175 items
+
+tests/test_v12_w11_http_policy.py ...................................... [ 21%]
+........................................................................ [ 62%]
+........                                                                 [ 67%]
+tests/test_v12_w11_http_tool.py ...........F............................ [ 90%]
+.................                                                        [100%]
+
+=================================== FAILURES ===================================
+_____________ test_acceptance_5_ten_megabyte_response_is_truncated _____________
+
+    async def test_acceptance_5_ten_megabyte_response_is_truncated() -> None:
+        chunk = b"x" * 65536  # 64 KiB
+        chunks = [chunk] * 160  # 10 MiB
+        spec, holder = stream_response(chunks)
+        payload, recorder = await run_tool({"url": "https://api.example.com/big"}, specs=[spec])
+    
+        assert payload["ok"] is True
+        response = payload["response"]
+>       assert response["bytes_read"] == http_policy.MAX_RESPONSE_BYTES == 262144
+E       assert 10485760 == 262144
+E        +  where 262144 = http_policy.MAX_RESPONSE_BYTES
+
+tests/test_v12_w11_http_tool.py:240: AssertionError
+=============================== warnings summary ===============================
+../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_v12_w11_http_tool.py::test_acceptance_5_ten_megabyte_response_is_truncated
+=================== 1 failed, 174 passed, 1 warning in 2.00s ===================

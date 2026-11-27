@@ -1,0 +1,16 @@
+tree      : /opt/data/profiles/backend_dev/cache/scratch/w13/wt-code @ cf94f2e (clean worktree of v1.2/w1-1-http-tool)
+command   : /opt/.../.venv/bin/python -m pytest -o addopts="" -m "not sqlite_only" (FA_TEST_DB_DIALECT=postgres, 每用例独立 schema)
+junit     : postgres_matrix.xml
+tests     : 1901
+failures  : 0
+errors    : 0
+skipped   : 9
+duration  : 976.61s (16:16)
+baseline  : main@b1a0828 = 1582 例；v1.2 W1-1 = 1757；W1-2 = 1796；本卡 +105 例 → 1901 例，无丢例
+gates     : test_openapi_contract_sync / test_sec005_audit_before_after / test_minor11_openapi_alignment
+            = 8 passed / 2 skipped（未改路由 → 项目级副本按既有逻辑 skip；本卡无 record_audit 调用点）
+new_cases : tests/test_v12_w13_http_config_gate.py  105 例 PASS（全部在矩阵内）
+            tests/test_v12_w12_http_write_budget.py  39 例 PASS（W1-2 复跑）
+            tests/test_v12_w11_http_policy.py       118 例 PASS（W1-1 复跑）
+            tests/test_v12_w11_http_tool.py          57 例 PASS（W1-1 复跑）
+leak      : docs/evidence/v12_w1_3/leak_check.log → verdict=NONE (secret_values=6, hits=0)

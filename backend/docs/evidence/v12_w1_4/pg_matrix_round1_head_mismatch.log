@@ -1,0 +1,537 @@
+== PostgreSQL 全量（-m 'not sqlite_only'，每用例独立 schema）
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+rootdir: /opt/data/projects/flash-agent/backend/flash-agent-backend
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 1937 items
+
+tests/test_alembic_url_escape.py ......                                  [  0%]
+tests/test_approval_alias_execution_r3.py ............                   [  0%]
+tests/test_approval_credential_canonical.py ............................ [  2%]
+......                                                                   [  2%]
+tests/test_approval_security_semantics.py .....                          [  2%]
+tests/test_aud004_005_review_r1_fixes.py ....                            [  3%]
+tests/test_aud006007_review_r2.py ..........................             [  4%]
+tests/test_aud006_mcp_discovery.py .................                     [  5%]
+tests/test_aud007_approval_session_journal.py ..........                 [  5%]
+tests/test_audit_aud004_005.py ..                                        [  5%]
+tests/test_audit_sqlite_coupling.py .........                            [  6%]
+tests/test_audit_tool_chain_approval.py .............                    [  7%]
+tests/test_auth_rbac.py .................                                [  8%]
+tests/test_bug_r3_001_provider_failure.py .........                      [  8%]
+tests/test_bug_r4_002_rejection_receipt.py .......                       [  8%]
+tests/test_c04_upgrade.py .........s...                                  [  9%]
+tests/test_cfg008_canary_rollout.py .................                    [ 10%]
+tests/test_channels_scope_limits.py ..........                           [ 10%]
+tests/test_cm003_cm006_runtime_filters.py ....                           [ 11%]
+tests/test_cm003_r1_fixes.py ............                                [ 11%]
+tests/test_config_center.py ......                                       [ 12%]
+tests/test_config_url_validation.py .....                                [ 12%]
+tests/test_console_api.py .........s..                                   [ 12%]
+tests/test_context_budget.py ..........                                  [ 13%]
+tests/test_control_protocol.py .....                                     [ 13%]
+tests/test_def001_rollback_body.py ..                                    [ 13%]
+tests/test_def003_last_good_probe.py ....                                [ 13%]
+tests/test_def006_004_test_terminal.py ......                            [ 14%]
+tests/test_def006r_rollback_operation.py ....                            [ 14%]
+tests/test_def013_fleet_config_status.py ...                             [ 14%]
+tests/test_def014_wecom_reply_protocol.py ......                         [ 14%]
+tests/test_def015_approval_control_api.py ............                   [ 15%]
+tests/test_def016_secret_referrers.py .....                              [ 15%]
+tests/test_def017_effective_first_hit_race.py .....                      [ 16%]
+tests/test_def017_template_crud.py ......................                [ 17%]
+tests/test_def_pv001_provider_secret_ref.py ......................       [ 18%]
+tests/test_dryrun_b1_major_fixes.py ...........                          [ 18%]
+tests/test_dryrun_r2_minors.py .................                         [ 19%]
+tests/test_effects_and_complex.py .........                              [ 20%]
+tests/test_entrypoint_shell.py ..............                            [ 21%]
+tests/test_envelope.py .............                                     [ 21%]
+tests/test_fix_d9_open_whitelist.py .........                            [ 22%]
+tests/test_fix_j3_p1_channel_hot_reload.py ........                      [ 22%]
+tests/test_fix_j_be_p3_4_image_tag.py ......                             [ 22%]
+tests/test_fr012_no_duplicate_write.py ......                            [ 23%]
+tests/test_fr013_dry_run_compare.py .......                              [ 23%]
+tests/test_fr013_test_center.py .....                                    [ 23%]
+tests/test_fs_guard.py ................................................. [ 26%]
+..................................s...........                           [ 28%]
+tests/test_fsguard_cli_redaction.py ......                               [ 29%]
+tests/test_governance_api.py .......                                     [ 29%]
+tests/test_groups_canary.py ....                                         [ 29%]
+tests/test_info05_read_after_write.py .                                  [ 29%]
+tests/test_info06_noop_rollback.py ..                                    [ 29%]
+tests/test_info_compose_ownership_labels.py ........                     [ 30%]
+tests/test_local_exec_skill_workspace.py ...........                     [ 30%]
+tests/test_m08_m11_contract.py .........                                 [ 31%]
+tests/test_major_n2_risk_registry.py .........                           [ 31%]
+tests/test_media_budget.py ................                              [ 32%]
+tests/test_media_ssrf.py ............................                    [ 33%]
+tests/test_migrate_bootstrap_lock.py ............                        [ 34%]
+tests/test_migrate_sqlite_to_pg.py ........FF...FFF.........             [ 35%]
+tests/test_migration_dialects.py F.........................F             [ 37%]
+tests/test_minor04_last_good_preflight.py ..                             [ 37%]
+tests/test_minor09_channel_atomic.py ..                                  [ 37%]
+tests/test_minor11_openapi_alignment.py ....                             [ 37%]
+tests/test_mocks.py .............                                        [ 38%]
+tests/test_n11_health_wiring.py ..........                               [ 38%]
+tests/test_node_docker_tls.py .............                              [ 39%]
+tests/test_node_docker_tls_deploy.py ...........                         [ 40%]
+tests/test_node_security.py .........                                    [ 40%]
+tests/test_node_supervisor.py .....................                      [ 41%]
+tests/test_openapi_contract_sync.py ..                                   [ 41%]
+tests/test_operation_idempotency.py ...s.....                            [ 42%]
+tests/test_operation_jobs.py .........                                   [ 42%]
+tests/test_pg_backup.py ...........ssF.s.                                [ 43%]
+tests/test_pg_error_mapping.py .................                         [ 44%]
+tests/test_pg_matrix.py F..F.                                            [ 44%]
+tests/test_pg_only_runtime.py ........                                   [ 45%]
+tests/test_pg_profile.py ......................                          [ 46%]
+tests/test_profile_injection.py ....................                     [ 47%]
+tests/test_provider_discovery.py ........................                [ 48%]
+tests/test_r6_be_fix_profile_and_minors.py ...........                   [ 49%]
+tests/test_r6_be_p1_p2_hash_basis.py ....                                [ 49%]
+tests/test_r6_be_p3_enroll_and_ceiling.py ...........                    [ 49%]
+tests/test_resources_api.py ...............                              [ 50%]
+tests/test_review_r2_fixes.py ...........                                [ 51%]
+tests/test_review_r5_fixes.py ........................                   [ 52%]
+tests/test_rt001_sec005_r1_majors.py ........                            [ 52%]
+tests/test_rt001_startup_schema.py .............                         [ 53%]
+tests/test_runtime_runner.py ..........................                  [ 54%]
+tests/test_script_entrypoints.py .....                                   [ 55%]
+tests/test_sec005_audit_before_after.py .s..                             [ 55%]
+tests/test_sec007_confirmation_gate.py ........................          [ 56%]
+tests/test_sec007_r2_effective_risk.py .......                           [ 56%]
+tests/test_sec008_approval_call_binding.py ........                      [ 57%]
+tests/test_secrets_api.py .......                                        [ 57%]
+tests/test_skill_api.py .............................                    [ 59%]
+tests/test_skill_artifact_deprecation.py .........                       [ 59%]
+tests/test_skill_backfill.py ....................                        [ 60%]
+tests/test_skill_binding_inline.py ....................                  [ 61%]
+tests/test_skill_exec_b1_major_fixes.py ........                         [ 62%]
+tests/test_skill_mount_api.py .......................................... [ 64%]
+.                                                                        [ 64%]
+tests/test_skill_publish_integration.py ..............                   [ 65%]
+tests/test_skill_w1_fix_r1.py .........                                  [ 65%]
+tests/test_test_cases_reports.py ....................................... [ 67%]
+.........                                                                [ 67%]
+tests/test_test_feedback_round1.py .......................               [ 69%]
+tests/test_ui12_runner_policy.py .................................       [ 70%]
+tests/test_v111_d1_d2_fixes.py ..........                                [ 71%]
+tests/test_v111_d1b_list_excludes_revoked.py ......                      [ 71%]
+tests/test_v111_d3_d4_compose.py .......                                 [ 72%]
+tests/test_v111_f3_tool_fail.py ........                                 [ 72%]
+tests/test_v111_f3p0_fix_r1_failed_retry.py ....................         [ 73%]
+tests/test_v111_f3p0_wecom_text_approval.py ............................ [ 74%]
+....                                                                     [ 75%]
+tests/test_v111_integrate_d9_f3p0.py .......                             [ 75%]
+tests/test_v12_w11_http_policy.py ...................................... [ 77%]
+........................................................................ [ 81%]
+........                                                                 [ 81%]
+tests/test_v12_w11_http_tool.py ........................................ [ 83%]
+.................                                                        [ 84%]
+tests/test_v12_w12_http_write_budget.py ................................ [ 86%]
+.......                                                                  [ 86%]
+tests/test_v12_w13_http_config_gate.py ................................. [ 88%]
+........................................................................ [ 91%]
+                                                                         [ 91%]
+tests/test_v12_w14_tool_audit.py ....................................    [ 93%]
+tests/test_vendor_adapter.py ........                                    [ 94%]
+tests/test_vision_secret_ref.py ..........                               [ 94%]
+tests/test_wecom_channel.py ....................                         [ 95%]
+tests/test_wecom_creation_defaults.py ..............                     [ 96%]
+tests/test_wecom_media_inbound.py ...............                        [ 97%]
+tests/test_wecom_protocol.py .............                               [ 97%]
+tests/test_wecom_runtime_wiring.py ..................................... [ 99%]
+..                                                                       [100%]
+
+=================================== FAILURES ===================================
+_______ test_upgrade_source_upgrades_real_v1_0_copy_then_migrates_green ________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_upgrade_source_upgrades_r0')
+target_url = 'postgresql+psycopg://flashagent_owner:2xIWfiYWyMTvGQmvITy4LLvD0ULz@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_3d878e085cf4&sslmode=disable'
+
+    def test_upgrade_source_upgrades_real_v1_0_copy_then_migrates_green(
+        tmp_path: Path, target_url: str
+    ) -> None:
+        """MAJOR-1 端到端：真实 v1.0 源库 → --upgrade-source（只写副本）→ migrate → verify 7/7。"""
+        source_path = tmp_path / "flash_agent_console.db"
+        _seed_v1_0_baseline(source_path)
+        before_hash = hashlib.sha256(source_path.read_bytes()).hexdigest()
+        before_stat = source_path.stat()
+        assert len(_fa_tables(source_path)) == BASELINE_TABLE_COUNT
+        assert _alembic_version(source_path) is None
+    
+        destination = tmp_path / "flash_agent_console.upgraded.db"
+        result = _run_upgrade_source(tmp_path, f"sqlite:///{source_path}", destination)
+>       assert result["exit_code"] == 0, result
+E       AssertionError: {'exit_code': 1, 'report': {'tool': 'migrate_sqlite_to_pg', 'version': 'v1.1-w4-1', 'started_at': '2026-11-27T10:36:09...s/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_upgrade_source_upgrades_r0/flash_agent_console.db', ...}}
+E       assert 1 == 0
+
+tests/test_migrate_sqlite_to_pg.py:686: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[report] /opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_upgrade_source_upgrades_r0/upgrade_source_report.json
+[summary] ok=False exit=1 duration=0.023s mode=upgrade-source
+----------------------------- Captured stderr call -----------------------------
+[migrate] ERROR 冻结迁移链 head=0014_backup_metadata 与代码 head=0015_audit_runtime_id 不一致：请重新生成 scripts/sqlite_upgrade/（见其 README）
+_____________ test_upgrade_source_refuses_overwrite_and_same_file ______________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_upgrade_source_refuses_ov0')
+
+    def test_upgrade_source_refuses_overwrite_and_same_file(tmp_path: Path) -> None:
+        """只允许写新副本：目标已存在或与源库同文件 → 退出码 2，绝不覆盖。"""
+        source_path = tmp_path / "flash_agent_console.db"
+        _seed_v1_0_baseline(source_path)
+        existing = tmp_path / "already_there.db"
+        existing.write_bytes(b"do-not-touch")
+    
+        overwrite = _run_upgrade_source(tmp_path, f"sqlite:///{source_path}", existing)
+>       assert overwrite["exit_code"] == 2
+E       assert 1 == 2
+
+tests/test_migrate_sqlite_to_pg.py:745: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[report] /opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_upgrade_source_refuses_ov0/upgrade_source_report.json
+[summary] ok=False exit=1 duration=0.016s mode=upgrade-source
+----------------------------- Captured stderr call -----------------------------
+[migrate] ERROR 冻结迁移链 head=0014_backup_metadata 与代码 head=0015_audit_runtime_id 不一致：请重新生成 scripts/sqlite_upgrade/（见其 README）
+_____ test_live_wal_source_fails_closed_then_migrates_every_committed_row ______
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_live_wal_source_fails_clo0')
+target_url = 'postgresql+psycopg://flashagent_owner:2xIWfiYWyMTvGQmvITy4LLvD0ULz@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_de61c826a837&sslmode=disable'
+
+    def test_live_wal_source_fails_closed_then_migrates_every_committed_row(
+        tmp_path: Path, target_url: str
+    ) -> None:
+        """M-1：``-wal`` 未 checkpoint 时三条入口都必须 fail-closed，checkpoint 后必须全量。
+    
+        复刻 R2 §6 M-1 探针：v1.0 源库在 WAL 模式下提交 1 行后**保持连接不关闭**
+        （``-wal`` 非空）。旧实现的 ``--upgrade-source`` exit 0（副本缺该行），直接
+        ``migrate`` 还 ``exit 0`` + verify 7/7 绿、PG 里没有 ``u-wal`` —— 静默丢行。
+        """
+        source_path = tmp_path / "flash_agent_console.db"
+        _seed_v1_0_baseline(source_path)
+        wal = Path(f"{source_path}-wal")
+        assert not wal.exists() or wal.stat().st_size == 0
+    
+        writer = sqlite3.connect(source_path)
+        try:
+            writer.execute("PRAGMA journal_mode=WAL")
+            # 关掉自动 checkpoint：模拟「console 还在跑」时 WAL 里攒着已提交帧
+            writer.execute("PRAGMA wal_autocheckpoint=0")
+            writer.execute(
+                "INSERT INTO fa_users (id, username, display_name, password_hash, status,"
+                " created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+                ("u-wal", "u-wal", "WAL 行", ADMIN_PASSWORD_HASH, "active", NOW, NOW),
+            )
+            writer.commit()
+            assert wal.stat().st_size > 0, "本用例需要非空 -wal（未 checkpoint 的已提交帧）"
+    
+            # ① 正式迁移：不允许以陈旧快照「成功」
+            migrate = _run_tool(tmp_path, f"sqlite:///{source_path}", target_url, "--fresh")
+            assert migrate["exit_code"] == 1, migrate
+            error = migrate["report"]["error"]
+            assert "-wal" in error and "wal_checkpoint(TRUNCATE)" in error, error
+            assert migrate["report"]["verify"] == {}  # 根本没走到 verify（禁止假绿）
+    
+            # ② dry-run 同样不许假绿
+            dry = _run_tool(tmp_path, f"sqlite:///{source_path}", target_url, "--dry-run")
+            assert dry["exit_code"] == 1, dry
+            assert "wal_checkpoint(TRUNCATE)" in dry["report"]["error"]
+    
+            # ③ --upgrade-source 在复制之前就 fail-closed，且不留下半成品副本
+            destination = tmp_path / "wal_source.upgraded.db"
+            upgrade = _run_upgrade_source(tmp_path, f"sqlite:///{source_path}", destination)
+            assert upgrade["exit_code"] == 1, upgrade
+>           assert "wal_checkpoint(TRUNCATE)" in upgrade["report"]["error"]
+E           AssertionError: assert 'wal_checkpoint(TRUNCATE)' in '冻结迁移链 head=0014_backup_metadata 与代码 head=0015_audit_runtime_id 不一致：请重新生成 scripts/sqlite_upgrade/（见其 README）'
+
+tests/test_migrate_sqlite_to_pg.py:850: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[report] /opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_live_wal_source_fails_clo0/report_1b21129a.json
+[summary] ok=False exit=1 duration=0.016s mode=migrate
+[report] /opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_live_wal_source_fails_clo0/report_675ca484.json
+[summary] ok=False exit=1 duration=0.014s mode=dry-run
+[report] /opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_live_wal_source_fails_clo0/upgrade_source_report.json
+[summary] ok=False exit=1 duration=0.017s mode=upgrade-source
+----------------------------- Captured stderr call -----------------------------
+[migrate] ERROR 源库存在未 checkpoint 的 WAL（/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_live_wal_source_fails_clo0/flash_agent_console.db-wal = 12392 字节）：以 immutable 只读 / 文件复制方式得到的快照读不到这些**已提交**行，迁移会在此前提下静默丢行（verify 仍全绿）。请先停掉 console（或断开所有 SQLite 连接），再对源库执行 sqlite3 /opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_live_wal_source_fails_clo0/flash_agent_console.db "PRAGMA wal_checkpoint(TRUNCATE);", 确认 /opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_live_wal_source_fails_clo0/flash_agent_console.db-wal 为空（或不存在）后重跑（migrate 源库体检）。
+[migrate] ERROR 源库存在未 checkpoint 的 WAL（/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_live_wal_source_fails_clo0/flash_agent_console.db-wal = 12392 字节）：以 immutable 只读 / 文件复制方式得到的快照读不到这些**已提交**行，迁移会在此前提下静默丢行（verify 仍全绿）。请先停掉 console（或断开所有 SQLite 连接），再对源库执行 sqlite3 /opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_live_wal_source_fails_clo0/flash_agent_console.db "PRAGMA wal_checkpoint(TRUNCATE);", 确认 /opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_live_wal_source_fails_clo0/flash_agent_console.db-wal 为空（或不存在）后重跑（dry-run 源库体检）。
+[migrate] ERROR 冻结迁移链 head=0014_backup_metadata 与代码 head=0015_audit_runtime_id 不一致：请重新生成 scripts/sqlite_upgrade/（见其 README）
+________ test_upgrade_source_rejects_head_stamp_with_stale_v1_0_schema _________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_upgrade_source_rejects_he0')
+
+    def test_upgrade_source_rejects_head_stamp_with_stale_v1_0_schema(tmp_path: Path) -> None:
+        """m-1：stamp 到 head 但 schema 仍 v1.0 的源库 → ``--upgrade-source`` 必须红。
+    
+        旧实现只看 ``destination_head == frozen_head``：0 revision 跳过 → ``[PASS]``、
+        exit 0（表=25 只是打印出来），到下一条 migrate 才失败。
+        """
+        stale = tmp_path / "stamped_head_v1_0.db"
+        _seed_v1_0_baseline(stale, stamp_head=TOOL.code_alembic_head())
+        destination = tmp_path / "stamped.upgraded.db"
+    
+        result = _run_upgrade_source(tmp_path, f"sqlite:///{stale}", destination)
+        assert result["exit_code"] == 1, result
+        error = result["report"]["error"]
+>       assert "PlannedSchema" in error and "alembic_version" in error, error
+E       AssertionError: 冻结迁移链 head=0014_backup_metadata 与代码 head=0015_audit_runtime_id 不一致：请重新生成 scripts/sqlite_upgrade/（见其 README）
+E       assert ('PlannedSchema' in '冻结迁移链 head=0014_backup_metadata 与代码 head=0015_audit_runtime_id 不一致：请重新生成 scripts/sqlite_upgrade/（见其 README）')
+
+tests/test_migrate_sqlite_to_pg.py:888: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[report] /opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_upgrade_source_rejects_he0/upgrade_source_report.json
+[summary] ok=False exit=1 duration=0.018s mode=upgrade-source
+----------------------------- Captured stderr call -----------------------------
+[migrate] ERROR 冻结迁移链 head=0014_backup_metadata 与代码 head=0015_audit_runtime_id 不一致：请重新生成 scripts/sqlite_upgrade/（见其 README）
+____________ test_preflight_rejects_json_shape_violating_v1_0_rows _____________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_preflight_rejects_json_sh0')
+target_url = 'postgresql+psycopg://flashagent_owner:2xIWfiYWyMTvGQmvITy4LLvD0ULz@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_89c9a1045d9a&sslmode=disable'
+
+    def test_preflight_rejects_json_shape_violating_v1_0_rows(
+        tmp_path: Path, target_url: str
+    ) -> None:
+        """m-2：JSON 形状违反 v1.1 CHECK 的存量行 → preflight 拦截 + 列级修复指引。
+    
+        旧实现 fail-closed 但抛的是驱动原文：``CheckViolation: new row for relation
+        "fa_nodes" violates check constraint ...``，运维不知道「该列在 v1.1 必须是数组」。
+        """
+        source_path = tmp_path / "flash_agent_console.db"
+        _seed_v1_0_baseline(source_path)
+        upgraded = tmp_path / "shape.upgraded.db"
+>       assert _run_upgrade_source(tmp_path, f"sqlite:///{source_path}", upgraded)[
+            "exit_code"
+        ] == 0
+E       assert 1 == 0
+
+tests/test_migrate_sqlite_to_pg.py:915: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[report] /opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_preflight_rejects_json_sh0/upgrade_source_report.json
+[summary] ok=False exit=1 duration=0.017s mode=upgrade-source
+----------------------------- Captured stderr call -----------------------------
+[migrate] ERROR 冻结迁移链 head=0014_backup_metadata 与代码 head=0015_audit_runtime_id 不一致：请重新生成 scripts/sqlite_upgrade/（见其 README）
+_______________________________ test_single_head _______________________________
+
+    def test_single_head() -> None:
+        script = ScriptDirectory.from_config(
+            alembic_config("postgresql+psycopg://unused@localhost/unused")
+        )
+        heads = script.get_heads()
+        assert len(heads) == 1, f"迁移链必须单 head，实际 {heads}"
+>       assert heads == ["0014_backup_metadata"]
+E       AssertionError: assert ['0015_audit_runtime_id'] == ['0014_backup_metadata']
+E         
+E         At index 0 diff: '0015_audit_runtime_id' != '0014_backup_metadata'
+E         Use -v to get more diff
+
+tests/test_migration_dialects.py:72: AssertionError
+_______________________ test_pg_fresh_install_roundtrip ________________________
+
+migration_db = 'postgresql+psycopg://flashagent_owner:2xIWfiYWyMTvGQmvITy4LLvD0ULz@192.168.112.55:5432/fa_mig_test_2671a80efb32?sslmode=disable'
+
+    @pytest.mark.pg
+    def test_pg_fresh_install_roundtrip(migration_db: str) -> None:
+        pytest.importorskip("psycopg")
+        upgrade(migration_db, "head")
+        engine = create_engine(migration_db)
+    
+        try:
+            tables = _fa_tables(engine)
+            assert len(tables) == 36
+            assert "fa_user_sessions" in tables and "fa_skill_versions" in tables
+    
+            with engine.connect() as conn:
+                version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+>               assert version == "0014_backup_metadata"
+E               AssertionError: assert '0015_audit_runtime_id' == '0014_backup_metadata'
+E                 
+E                 - 0014_backup_metadata
+E                 + 0015_audit_runtime_id
+
+tests/test_migration_dialects.py:188: AssertionError
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+_______________________ test_pg_capacity_and_ready_shape _______________________
+
+pg_databases = {'source_url': 'postgresql+psycopg://flashagent_owner:2xIWfiYWyMTvGQmvITy4LLvD0ULz@192.168.112.55:5432/fa_bk_src_493a7...vGQmvITy4LLvD0ULz@192.168.112.55:5432/fa_bk_busy_493a761c00?sslmode=disable', 'source_db': 'fa_bk_src_493a761c00', ...}
+
+    @pytest.mark.pg
+    def test_pg_capacity_and_ready_shape(pg_databases: dict[str, Any]) -> None:
+        upgrade(pg_databases["source_url"], "head")
+        engine = create_db_engine(pg_databases["source_url"])
+        profile = get_profile(engine)
+        try:
+            # 制造死元组，验证「表膨胀估算」不是恒 None 的空壳（PG16 上 relpages 在 pg_class）
+            with engine.begin() as conn:
+                for index in range(20):
+                    conn.exec_driver_sql(
+                        "INSERT INTO fa_users (id, username, password_hash, created_at, updated_at)"
+                        " VALUES (%s, %s, %s, %s, %s)",
+                        (f"bloat-{index}", f"bloat-{index}", "x" * 60,
+                         "2026-11-25T00:00:00Z", "2026-11-25T00:00:00Z"),
+                    )
+                # psycopg 的占位符解析把字面量 % 当参数标记，这里按「清空本用例新建的表」删除
+                conn.exec_driver_sql("DELETE FROM fa_users")
+    
+            capacity = profile.capacity(engine)
+            assert capacity is not None
+            assert capacity["database_bytes"] > 0
+            assert capacity["writable"] is True and capacity["guard"] == "warning-only"
+            assert set(capacity) >= {"bloat", "dead_tuple_ratio", "bloat_warning", "top_bloat_tables"}
+            assert capacity["bloat"] is not None, "膨胀估算不应静默降级为 null（relpages 在 pg_class）"
+            assert capacity["dead_tuple_ratio"] is not None
+            if capacity["dead_tuple_ratio"] > 0:
+                assert capacity["top_bloat_tables"], "有死元组时必须给出 top 表清单"
+                assert capacity["bloat"]["dead_tuples"] > 0
+    
+            health = profile.health(engine)
+            # v1.0 字段形状必须保留（前端/运维按字段存在性取值），PG 下值为 None
+            for key in (
+                "journal_mode",
+                "synchronous",
+                "foreign_keys",
+                "busy_timeout",
+                "busy_timeout_role",
+                "busy_timeout_expected",
+                "write_gate_timeout_ms",
+                "user_version",
+            ):
+                assert key in health and health[key] is None
+            assert health["storage_profile"] == "postgresql"
+            assert health["database_size"] > 0
+>           assert health["alembic_head"] == "0014_backup_metadata"
+E           AssertionError: assert '0015_audit_runtime_id' == '0014_backup_metadata'
+E             
+E             - 0014_backup_metadata
+E             + 0015_audit_runtime_id
+
+tests/test_pg_backup.py:410: AssertionError
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+______________________ test_ready_reports_postgres_fields ______________________
+
+client = <starlette.testclient.TestClient object at 0x7fe4890246b0>
+
+    def test_ready_reports_postgres_fields(client) -> None:
+        """``/ready`` 在 PG 下以 ``alembic_version`` 为版本事实源（设计 §5.3）。"""
+        ready = client.get("/ready")
+        assert ready.status_code == 200, ready.text
+        database = ready.json()["database"]
+        flat = json.dumps(database, ensure_ascii=False)
+        assert "alembic_version" in flat
+>       assert "0014_backup_metadata" in flat
+E       assert '0014_backup_metadata' in '{"journal_mode": null, "synchronous": null, "foreign_keys": null, "busy_timeout": null, "busy_timeout_role": null, "b...flashagent", "database_size": 142326807, "alembic_head": "0015_audit_runtime_id", "version_source": "alembic_version"}'
+
+tests/test_pg_matrix.py:46: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+_________________ test_migration_roundtrip_in_isolated_schema __________________
+
+db_url = 'postgresql+psycopg://flashagent_owner:2xIWfiYWyMTvGQmvITy4LLvD0ULz@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_8e41c1b2a680&sslmode=disable'
+pg_schema = 't_8e41c1b2a680'
+
+    def test_migration_roundtrip_in_isolated_schema(db_url: str, pg_schema: str) -> None:
+        """迁移往返：空 schema → head → base → head（PG 事务性 DDL）。"""
+        engine = create_db_engine(db_url)
+        try:
+            upgrade(db_url, "head")
+            with engine.connect() as conn:
+                head = conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar()
+                tables = conn.exec_driver_sql(
+                    "SELECT count(*) FROM pg_tables WHERE schemaname = %s", (pg_schema,)
+                ).scalar()
+>           assert head == "0014_backup_metadata"
+E           AssertionError: assert '0015_audit_runtime_id' == '0014_backup_metadata'
+E             
+E             - 0014_backup_metadata
+E             + 0015_audit_runtime_id
+
+tests/test_pg_matrix.py:152: AssertionError
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /opt/data/projects/flash-agent/backend/flash-agent-backend/docs/evidence/v12_w1_4/postgres_matrix.xml -
+=========================== short test summary info ============================
+FAILED tests/test_migrate_sqlite_to_pg.py::test_upgrade_source_upgrades_real_v1_0_copy_then_migrates_green
+FAILED tests/test_migrate_sqlite_to_pg.py::test_upgrade_source_refuses_overwrite_and_same_file
+FAILED tests/test_migrate_sqlite_to_pg.py::test_live_wal_source_fails_closed_then_migrates_every_committed_row
+FAILED tests/test_migrate_sqlite_to_pg.py::test_upgrade_source_rejects_head_stamp_with_stale_v1_0_schema
+FAILED tests/test_migrate_sqlite_to_pg.py::test_preflight_rejects_json_shape_violating_v1_0_rows
+FAILED tests/test_migration_dialects.py::test_single_head - AssertionError: a...
+FAILED tests/test_migration_dialects.py::test_pg_fresh_install_roundtrip - As...
+FAILED tests/test_pg_backup.py::test_pg_capacity_and_ready_shape - AssertionE...
+FAILED tests/test_pg_matrix.py::test_ready_reports_postgres_fields - assert '...
+FAILED tests/test_pg_matrix.py::test_migration_roundtrip_in_isolated_schema
+====== 10 failed, 1919 passed, 8 skipped, 1 warning in 1047.21s (0:17:27) ======

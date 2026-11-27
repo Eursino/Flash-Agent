@@ -1,0 +1,13 @@
+tree      : /opt/data/profiles/backend_dev/cache/scratch/wt-mut @ b403321 (clean worktree)
+command   : scripts/test_matrix.sh postgres  (FA_TEST_DB_DIALECT=postgres, 每用例独立 schema)
+junit     : postgres_matrix.xml
+tests     : 1757
+failures  : 0
+errors    : 0
+skipped   : 9
+duration  : 909.24s
+baseline  : main@b1a0828 = 1582 例（1573 passed + 9 skipped）；本卡 +175（118 policy + 57 tool），无丢例
+gates     : test_sec005_audit_before_after 3 PASS / 1 skip；test_openapi_contract_sync PASS
+            （未改路由，项目级副本按既有逻辑 skip 1 例）
+new_cases : tests/test_v12_w11_http_policy.py 118 例 PASS
+            tests/test_v12_w11_http_tool.py    57 例 PASS

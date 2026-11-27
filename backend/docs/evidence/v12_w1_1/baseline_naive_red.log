@@ -1,0 +1,1108 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+rootdir: /opt/data/profiles/backend_dev/cache/scratch/wt-base
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 175 items
+
+tests/test_v12_w11_http_policy.py F.FFFFFFFFFFFFFFF.....FFFFFFFFFFFF.... [ 21%]
+.......................................FFF..FFFF...F.FFFFF........FF.... [ 62%]
+........                                                                 [ 67%]
+tests/test_v12_w11_http_tool.py .FFFF..FFFFF.....FFF.FF..........F.FF... [ 90%]
+........F.F......                                                        [100%]
+
+=================================== FAILURES ===================================
+_______ test_blocked_urls[http://127.0.0.1/health-HTTP_BLOCKED_PRIVATE] ________
+
+url = 'http://127.0.0.1/health', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://127.0.0.1/health 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://127.0.0.1/health', scheme='http', host='127.0.0.1', port=80, resolved_ips=('127.0.0.1',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+___________ test_blocked_urls[http://10.0.0.5/-HTTP_BLOCKED_PRIVATE] ___________
+
+url = 'http://10.0.0.5/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://10.0.0.5/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://10.0.0.5/', scheme='http', host='10.0.0.5', port=80, resolved_ips=('10.0.0.5',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+__________ test_blocked_urls[http://172.16.0.1/-HTTP_BLOCKED_PRIVATE] __________
+
+url = 'http://172.16.0.1/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://172.16.0.1/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://172.16.0.1/', scheme='http', host='172.16.0.1', port=80, resolved_ips=('172.16.0.1',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+________ test_blocked_urls[http://172.31.255.254/-HTTP_BLOCKED_PRIVATE] ________
+
+url = 'http://172.31.255.254/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://172.31.255.254/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://172.31.255.254/', scheme='http', host='172.31.255.254', port=80, resolved_ips=('172.31.255.254',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+_________ test_blocked_urls[http://192.168.1.1/-HTTP_BLOCKED_PRIVATE] __________
+
+url = 'http://192.168.1.1/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://192.168.1.1/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://192.168.1.1/', scheme='http', host='192.168.1.1', port=80, resolved_ips=('192.168.1.1',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+__________ test_blocked_urls[http://100.64.0.1/-HTTP_BLOCKED_PRIVATE] __________
+
+url = 'http://100.64.0.1/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://100.64.0.1/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://100.64.0.1/', scheme='http', host='100.64.0.1', port=80, resolved_ips=('100.64.0.1',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+___________ test_blocked_urls[http://0.0.0.0/-HTTP_BLOCKED_PRIVATE] ____________
+
+url = 'http://0.0.0.0/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://0.0.0.0/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://0.0.0.0/', scheme='http', host='0.0.0.0', port=80, resolved_ips=('0.0.0.0',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+_ test_blocked_urls[http://169.254.169.254/latest/meta-data/-HTTP_BLOCKED_METADATA] _
+
+url = 'http://169.254.169.254/latest/meta-data/'
+expected = 'HTTP_BLOCKED_METADATA'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://169.254.169.254/latest/meta-data/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://169.254.169.254/latest/meta-data/', scheme='http', host='169.254.169.254', port=80, resolved_ips=('169.254.169.254',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+_________ test_blocked_urls[http://169.254.1.1/-HTTP_BLOCKED_METADATA] _________
+
+url = 'http://169.254.1.1/', expected = 'HTTP_BLOCKED_METADATA'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://169.254.1.1/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://169.254.1.1/', scheme='http', host='169.254.1.1', port=80, resolved_ips=('169.254.1.1',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+____________ test_blocked_urls[http://[::1]/-HTTP_BLOCKED_PRIVATE] _____________
+
+url = 'http://[::1]/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://[::1]/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://[::1]/', scheme='http', host='::1', port=80, resolved_ips=('::1',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+_____________ test_blocked_urls[http://[::]/-HTTP_BLOCKED_PRIVATE] _____________
+
+url = 'http://[::]/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://[::]/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://[::]/', scheme='http', host='::', port=80, resolved_ips=('::',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+__________ test_blocked_urls[http://[fc00::1]/-HTTP_BLOCKED_PRIVATE] ___________
+
+url = 'http://[fc00::1]/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://[fc00::1]/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://[fc00::1]/', scheme='http', host='fc00::1', port=80, resolved_ips=('fc00::1',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+________ test_blocked_urls[http://[fd12:3456::1]/-HTTP_BLOCKED_PRIVATE] ________
+
+url = 'http://[fd12:3456::1]/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://[fd12:3456::1]/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://[fd12:3456::1]/', scheme='http', host='fd12:3456::1', port=80, resolved_ips=('fd12:3456::1',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+__________ test_blocked_urls[http://[fe80::1]/-HTTP_BLOCKED_PRIVATE] ___________
+
+url = 'http://[fe80::1]/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://[fe80::1]/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://[fe80::1]/', scheme='http', host='fe80::1', port=80, resolved_ips=('fe80::1',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+______ test_blocked_urls[http://[::ffff:127.0.0.1]/-HTTP_BLOCKED_PRIVATE] ______
+
+url = 'http://[::ffff:127.0.0.1]/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://[::ffff:127.0.0.1]/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://[::ffff:127.0.0.1]/', scheme='http', host='::ffff:127.0.0.1', port=80, resolved_ips=('::ffff:127.0.0.1',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+__ test_blocked_urls[http://[::ffff:169.254.169.254]/-HTTP_BLOCKED_METADATA] ___
+
+url = 'http://[::ffff:169.254.169.254]/', expected = 'HTTP_BLOCKED_METADATA'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://[::ffff:169.254.169.254]/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://[::ffff:169.254.169.254]/', scheme='http', host='::ffff:169.254.169.254', port=80, resolved_ips=('::ffff:169.254.169.254',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+__ test_blocked_urls[http://metadata.google.internal/-HTTP_BLOCKED_METADATA] ___
+
+url = 'http://metadata.google.internal/', expected = 'HTTP_BLOCKED_METADATA'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://metadata.google.internal/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://metadata.google.internal/', scheme='http', host='metadata.google.internal', port=80, resolved_ips=()).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+________ test_blocked_urls[http://metadata.goog/-HTTP_BLOCKED_METADATA] ________
+
+url = 'http://metadata.goog/', expected = 'HTTP_BLOCKED_METADATA'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://metadata.goog/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://metadata.goog/', scheme='http', host='metadata.goog', port=80, resolved_ips=()).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+_____ test_blocked_urls[http://metadata.azure.com/-HTTP_BLOCKED_METADATA] ______
+
+url = 'http://metadata.azure.com/', expected = 'HTTP_BLOCKED_METADATA'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://metadata.azure.com/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://metadata.azure.com/', scheme='http', host='metadata.azure.com', port=80, resolved_ips=()).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+________ test_blocked_urls[http://instance-data/-HTTP_BLOCKED_METADATA] ________
+
+url = 'http://instance-data/', expected = 'HTTP_BLOCKED_METADATA'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://instance-data/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://instance-data/', scheme='http', host='instance-data', port=80, resolved_ips=()).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+_ test_blocked_urls[http://instance-data.ec2.internal/-HTTP_BLOCKED_METADATA] __
+
+url = 'http://instance-data.ec2.internal/', expected = 'HTTP_BLOCKED_METADATA'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://instance-data.ec2.internal/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://instance-data.ec2.internal/', scheme='http', host='instance-data.ec2.internal', port=80, resolved_ips=()).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+__________ test_blocked_urls[http://2130706433/-HTTP_BLOCKED_PRIVATE] __________
+
+url = 'http://2130706433/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://2130706433/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://2130706433/', scheme='http', host='2130706433', port=80, resolved_ips=('127.0.0.1',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+__________ test_blocked_urls[http://0x7f.0.0.1/-HTTP_BLOCKED_PRIVATE] __________
+
+url = 'http://0x7f.0.0.1/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://0x7f.0.0.1/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://0x7f.0.0.1/', scheme='http', host='0x7f.0.0.1', port=80, resolved_ips=('127.0.0.1',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+____________ test_blocked_urls[http://0X7F.1/-HTTP_BLOCKED_PRIVATE] ____________
+
+url = 'http://0X7F.1/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://0X7F.1/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://0X7F.1/', scheme='http', host='0x7f.1', port=80, resolved_ips=('127.0.0.1',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+__________ test_blocked_urls[http://0177.0.0.1/-HTTP_BLOCKED_PRIVATE] __________
+
+url = 'http://0177.0.0.1/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://0177.0.0.1/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://0177.0.0.1/', scheme='http', host='0177.0.0.1', port=80, resolved_ips=('127.0.0.1',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+____________ test_blocked_urls[http://127.1/-HTTP_BLOCKED_PRIVATE] _____________
+
+url = 'http://127.1/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://127.1/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://127.1/', scheme='http', host='127.1', port=80, resolved_ips=('127.0.0.1',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+_____ test_blocked_urls[http://0xA9.0xFE.0xA9.0xFE/-HTTP_BLOCKED_METADATA] _____
+
+url = 'http://0xA9.0xFE.0xA9.0xFE/', expected = 'HTTP_BLOCKED_METADATA'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://0xA9.0xFE.0xA9.0xFE/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://0xA9.0xFE.0xA9.0xFE/', scheme='http', host='0xa9.0xfe.0xa9.0xfe', port=80, resolved_ips=('169.254.169.254',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+____________ test_blocked_decision_never_carries_resolved_public_ip ____________
+
+    def test_blocked_decision_never_carries_resolved_public_ip() -> None:
+        """拒绝结论不能带出可用 IP（防止调用方拿 resolved_ips 绕过）。"""
+        decision = evaluate_url("http://169.254.169.254/", _policy())
+>       assert decision.ok is False
+E       AssertionError: assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://169.254.169.254/', scheme='http', host='169.254.169.254', port=80, resolved_ips=('169.254.169.254',)).ok
+
+tests/test_v12_w11_http_policy.py:90: AssertionError
+________________ test_hostname_table_matches_console_url_policy ________________
+
+    def test_hostname_table_matches_console_url_policy() -> None:
+        """元数据域名表不允许与 Console 侧漂移（Agent 严、Console 宽，但表必须同源）。"""
+        from console.services import url_policy
+    
+>       assert set(url_policy.BLOCKED_HOSTNAMES) == set(BLOCKED_HOSTNAMES)
+E       AssertionError: assert {'instance-da...gle.internal'} == set()
+E         
+E         Extra items in the left set:
+E         'instance-data'
+E         'metadata.goog'
+E         'metadata.google.internal'
+E         'metadata'
+E         'metadata.azure.com'
+E         'instance-data.ec2.internal'
+E         Use -v to get more diff
+
+tests/test_v12_w11_http_policy.py:261: AssertionError
+___________ test_console_blocked_networks_are_subset_of_agent_table ____________
+
+    def test_console_blocked_networks_are_subset_of_agent_table() -> None:
+        from console.services import url_policy
+    
+        agent = {str(net) for net in BLOCKED_NETWORKS}
+        for network in url_policy.BLOCKED_NETWORKS:
+>           assert str(network) in agent, f"Console 拦截的 {network} 在 Agent 侧缺失"
+E           AssertionError: Console 拦截的 169.254.0.0/16 在 Agent 侧缺失
+E           assert '169.254.0.0/16' in set()
+E            +  where '169.254.0.0/16' = str(IPv4Network('169.254.0.0/16'))
+
+tests/test_v12_w11_http_policy.py:269: AssertionError
+_________________ test_blocked_networks_match_nanobot_upstream _________________
+
+    def test_blocked_networks_match_nanobot_upstream() -> None:
+        """与 nanobot 上游 ``_BLOCKED_NETWORKS`` 逐项一致（设计包 §5.2）。"""
+        nanobot = pytest.importorskip("nanobot.security.network")
+>       assert {str(net) for net in nanobot._BLOCKED_NETWORKS} == {str(net) for net in BLOCKED_NETWORKS}
+E       AssertionError: assert {'0.0.0.0/8',....0.0/12', ...} == set()
+E         
+E         Extra items in the left set:
+E         '172.16.0.0/12'
+E         '10.0.0.0/8'
+E         '192.168.0.0/16'
+E         '::/128'
+E         '0.0.0.0/8'...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+tests/test_v12_w11_http_policy.py:275: AssertionError
+____________ test_evaluate_target_blocks_dns_rebinding_to_loopback _____________
+
+    async def test_evaluate_target_blocks_dns_rebinding_to_loopback() -> None:
+        """DNS rebinding：域名合法但解析到内网 → 拒（T3）。"""
+    
+        async def resolver(host: str, port: int) -> list[str]:
+            return ["127.0.0.1"]
+    
+        decision = await evaluate_target("https://rebind.example.com/", _policy(), resolver=resolver)
+>       assert decision.ok is False
+E       AssertionError: assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='https://rebind.example.com/', scheme='https', host='rebind.example.com', port=443, resolved_ips=('127.0.0.1',)).ok
+
+tests/test_v12_w11_http_policy.py:306: AssertionError
+__________ test_evaluate_target_blocks_if_any_resolved_ip_is_private ___________
+
+    async def test_evaluate_target_blocks_if_any_resolved_ip_is_private() -> None:
+        async def resolver(host: str, port: int) -> list[str]:
+            return [PUBLIC_IP, "10.1.2.3"]
+    
+        decision = await evaluate_target("https://mixed.example.com/", _policy(), resolver=resolver)
+>       assert decision.ok is False
+E       AssertionError: assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='https://mixed.example.com/', scheme='https', host='mixed.example.com', port=443, resolved_ips=('93.184.216.34', '10.1.2.3')).ok
+
+tests/test_v12_w11_http_policy.py:315: AssertionError
+_________________ test_evaluate_target_blocks_metadata_via_dns _________________
+
+    async def test_evaluate_target_blocks_metadata_via_dns() -> None:
+        async def resolver(host: str, port: int) -> list[str]:
+            return ["169.254.169.254"]
+    
+        decision = await evaluate_target("https://metadata-proxy.example.com/", _policy(), resolver=resolver)
+>       assert decision.ok is False
+E       AssertionError: assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='https://metadata-proxy.example.com/', scheme='https', host='metadata-proxy.example.com', port=443, resolved_ips=('169.254.169.254',)).ok
+
+tests/test_v12_w11_http_policy.py:324: AssertionError
+_______________ test_evaluate_target_blocks_ipv6_private_via_dns _______________
+
+    async def test_evaluate_target_blocks_ipv6_private_via_dns() -> None:
+        async def resolver(host: str, port: int) -> list[str]:
+            return ["::1", PUBLIC_IP]
+    
+        decision = await evaluate_target("https://v6.example.com/", _policy(), resolver=resolver)
+>       assert decision.ok is False
+E       AssertionError: assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='https://v6.example.com/', scheme='https', host='v6.example.com', port=443, resolved_ips=('::1', '93.184.216.34')).ok
+
+tests/test_v12_w11_http_policy.py:333: AssertionError
+____________ test_evaluate_target_does_not_resolve_blocked_literal _____________
+
+    async def test_evaluate_target_does_not_resolve_blocked_literal() -> None:
+        called: list[str] = []
+    
+        async def resolver(host: str, port: int) -> list[str]:
+            called.append(host)
+            return [PUBLIC_IP]
+    
+        decision = await evaluate_target("http://127.0.0.1/", _policy(), resolver=resolver)
+>       assert decision.ok is False
+E       AssertionError: assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://127.0.0.1/', scheme='http', host='127.0.0.1', port=80, resolved_ips=('127.0.0.1',)).ok
+
+tests/test_v12_w11_http_policy.py:376: AssertionError
+___________________ test_invalid_headers_rejected[headers0] ____________________
+
+headers = {'Host': 'evil.example.com'}
+
+    @pytest.mark.parametrize(
+        "headers",
+        [
+            {"Host": "evil.example.com"},
+            {"host": "evil.example.com"},
+            {"CONTENT-LENGTH": "0"},
+            {"Transfer-Encoding": "chunked"},
+            {"Connection": "keep-alive"},
+            {"X-Bad Name": "v"},
+            {"X-Bad": "a\r\nInjected: 1"},
+            {"X-Bad": "a\x00b"},
+            {"X-Bad": 1},
+            {"X-Bad": "v" * 5000},
+            [("X-Bad", "v")],
+        ],
+    )
+    def test_invalid_headers_rejected(headers) -> None:
+        _, code, message = validate_request_headers(headers)
+>       assert code == "HTTP_HEADERS_INVALID"
+E       AssertionError: assert '' == 'HTTP_HEADERS_INVALID'
+E         
+E         - HTTP_HEADERS_INVALID
+
+tests/test_v12_w11_http_policy.py:404: AssertionError
+___________________ test_invalid_headers_rejected[headers1] ____________________
+
+headers = {'host': 'evil.example.com'}
+
+    @pytest.mark.parametrize(
+        "headers",
+        [
+            {"Host": "evil.example.com"},
+            {"host": "evil.example.com"},
+            {"CONTENT-LENGTH": "0"},
+            {"Transfer-Encoding": "chunked"},
+            {"Connection": "keep-alive"},
+            {"X-Bad Name": "v"},
+            {"X-Bad": "a\r\nInjected: 1"},
+            {"X-Bad": "a\x00b"},
+            {"X-Bad": 1},
+            {"X-Bad": "v" * 5000},
+            [("X-Bad", "v")],
+        ],
+    )
+    def test_invalid_headers_rejected(headers) -> None:
+        _, code, message = validate_request_headers(headers)
+>       assert code == "HTTP_HEADERS_INVALID"
+E       AssertionError: assert '' == 'HTTP_HEADERS_INVALID'
+E         
+E         - HTTP_HEADERS_INVALID
+
+tests/test_v12_w11_http_policy.py:404: AssertionError
+___________________ test_invalid_headers_rejected[headers2] ____________________
+
+headers = {'CONTENT-LENGTH': '0'}
+
+    @pytest.mark.parametrize(
+        "headers",
+        [
+            {"Host": "evil.example.com"},
+            {"host": "evil.example.com"},
+            {"CONTENT-LENGTH": "0"},
+            {"Transfer-Encoding": "chunked"},
+            {"Connection": "keep-alive"},
+            {"X-Bad Name": "v"},
+            {"X-Bad": "a\r\nInjected: 1"},
+            {"X-Bad": "a\x00b"},
+            {"X-Bad": 1},
+            {"X-Bad": "v" * 5000},
+            [("X-Bad", "v")],
+        ],
+    )
+    def test_invalid_headers_rejected(headers) -> None:
+        _, code, message = validate_request_headers(headers)
+>       assert code == "HTTP_HEADERS_INVALID"
+E       AssertionError: assert '' == 'HTTP_HEADERS_INVALID'
+E         
+E         - HTTP_HEADERS_INVALID
+
+tests/test_v12_w11_http_policy.py:404: AssertionError
+___________________ test_invalid_headers_rejected[headers3] ____________________
+
+headers = {'Transfer-Encoding': 'chunked'}
+
+    @pytest.mark.parametrize(
+        "headers",
+        [
+            {"Host": "evil.example.com"},
+            {"host": "evil.example.com"},
+            {"CONTENT-LENGTH": "0"},
+            {"Transfer-Encoding": "chunked"},
+            {"Connection": "keep-alive"},
+            {"X-Bad Name": "v"},
+            {"X-Bad": "a\r\nInjected: 1"},
+            {"X-Bad": "a\x00b"},
+            {"X-Bad": 1},
+            {"X-Bad": "v" * 5000},
+            [("X-Bad", "v")],
+        ],
+    )
+    def test_invalid_headers_rejected(headers) -> None:
+        _, code, message = validate_request_headers(headers)
+>       assert code == "HTTP_HEADERS_INVALID"
+E       AssertionError: assert '' == 'HTTP_HEADERS_INVALID'
+E         
+E         - HTTP_HEADERS_INVALID
+
+tests/test_v12_w11_http_policy.py:404: AssertionError
+___________________ test_invalid_headers_rejected[headers4] ____________________
+
+headers = {'Connection': 'keep-alive'}
+
+    @pytest.mark.parametrize(
+        "headers",
+        [
+            {"Host": "evil.example.com"},
+            {"host": "evil.example.com"},
+            {"CONTENT-LENGTH": "0"},
+            {"Transfer-Encoding": "chunked"},
+            {"Connection": "keep-alive"},
+            {"X-Bad Name": "v"},
+            {"X-Bad": "a\r\nInjected: 1"},
+            {"X-Bad": "a\x00b"},
+            {"X-Bad": 1},
+            {"X-Bad": "v" * 5000},
+            [("X-Bad", "v")],
+        ],
+    )
+    def test_invalid_headers_rejected(headers) -> None:
+        _, code, message = validate_request_headers(headers)
+>       assert code == "HTTP_HEADERS_INVALID"
+E       AssertionError: assert '' == 'HTTP_HEADERS_INVALID'
+E         
+E         - HTTP_HEADERS_INVALID
+
+tests/test_v12_w11_http_policy.py:404: AssertionError
+____________ test_sensitive_header_fingerprints_only_hashes_secrets ____________
+
+    def test_sensitive_header_fingerprints_only_hashes_secrets() -> None:
+        fingerprints = sensitive_header_fingerprints(
+            {"Authorization": "Bearer secret-token", "Accept": "application/json"}
+        )
+>       assert set(fingerprints) == {"authorization"}
+E       AssertionError: assert {'accept', 'authorization'} == {'authorization'}
+E         
+E         Extra items in the left set:
+E         'accept'
+E         Use -v to get more diff
+
+tests/test_v12_w11_http_policy.py:425: AssertionError
+_________________ test_sanitize_response_headers_masks_cookies _________________
+
+    def test_sanitize_response_headers_masks_cookies() -> None:
+        sanitized = sanitize_response_headers(
+            [
+                ("Content-Type", "application/json"),
+                ("Set-Cookie", "session=abc; Path=/"),
+                ("set-cookie", "other=xyz"),
+                ("WWW-Authenticate", 'Basic realm="x"'),
+            ]
+        )
+        assert sanitized["content-type"] == "application/json"
+>       assert sanitized["set-cookie"] == "***, ***"
+E       AssertionError: assert 'other=xyz' == '***, ***'
+E         
+E         - ***, ***
+E         + other=xyz
+
+tests/test_v12_w11_http_policy.py:443: AssertionError
+_ test_acceptance_1_3_ssrf_targets_never_reach_the_network[http://10.0.0.5/-HTTP_BLOCKED_PRIVATE] _
+
+url = 'http://10.0.0.5/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(
+        ("url", "expected"),
+        [
+            ("http://127.0.0.1:8000/health", "HTTP_BLOCKED_PORT"),
+            ("http://10.0.0.5/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://169.254.169.254/latest/meta-data/", "HTTP_BLOCKED_METADATA"),
+            ("http://[::1]/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://[::ffff:127.0.0.1]/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://localhost:2375/containers/json", "HTTP_BLOCKED_PORT"),
+            ("http://localhost/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://2130706433/", "HTTP_BLOCKED_PRIVATE"),
+        ],
+    )
+    async def test_acceptance_1_3_ssrf_targets_never_reach_the_network(url: str, expected: str) -> None:
+        payload, recorder = await run_tool({"url": url})
+>       assert payload["ok"] is False
+E       assert True is False
+
+tests/test_v12_w11_http_tool.py:195: AssertionError
+_ test_acceptance_1_3_ssrf_targets_never_reach_the_network[http://169.254.169.254/latest/meta-data/-HTTP_BLOCKED_METADATA] _
+
+url = 'http://169.254.169.254/latest/meta-data/'
+expected = 'HTTP_BLOCKED_METADATA'
+
+    @pytest.mark.parametrize(
+        ("url", "expected"),
+        [
+            ("http://127.0.0.1:8000/health", "HTTP_BLOCKED_PORT"),
+            ("http://10.0.0.5/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://169.254.169.254/latest/meta-data/", "HTTP_BLOCKED_METADATA"),
+            ("http://[::1]/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://[::ffff:127.0.0.1]/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://localhost:2375/containers/json", "HTTP_BLOCKED_PORT"),
+            ("http://localhost/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://2130706433/", "HTTP_BLOCKED_PRIVATE"),
+        ],
+    )
+    async def test_acceptance_1_3_ssrf_targets_never_reach_the_network(url: str, expected: str) -> None:
+        payload, recorder = await run_tool({"url": url})
+>       assert payload["ok"] is False
+E       assert True is False
+
+tests/test_v12_w11_http_tool.py:195: AssertionError
+_ test_acceptance_1_3_ssrf_targets_never_reach_the_network[http://[::1]/-HTTP_BLOCKED_PRIVATE] _
+
+url = 'http://[::1]/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(
+        ("url", "expected"),
+        [
+            ("http://127.0.0.1:8000/health", "HTTP_BLOCKED_PORT"),
+            ("http://10.0.0.5/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://169.254.169.254/latest/meta-data/", "HTTP_BLOCKED_METADATA"),
+            ("http://[::1]/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://[::ffff:127.0.0.1]/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://localhost:2375/containers/json", "HTTP_BLOCKED_PORT"),
+            ("http://localhost/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://2130706433/", "HTTP_BLOCKED_PRIVATE"),
+        ],
+    )
+    async def test_acceptance_1_3_ssrf_targets_never_reach_the_network(url: str, expected: str) -> None:
+        payload, recorder = await run_tool({"url": url})
+>       assert payload["ok"] is False
+E       assert True is False
+
+tests/test_v12_w11_http_tool.py:195: AssertionError
+_ test_acceptance_1_3_ssrf_targets_never_reach_the_network[http://[::ffff:127.0.0.1]/-HTTP_BLOCKED_PRIVATE] _
+
+url = 'http://[::ffff:127.0.0.1]/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(
+        ("url", "expected"),
+        [
+            ("http://127.0.0.1:8000/health", "HTTP_BLOCKED_PORT"),
+            ("http://10.0.0.5/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://169.254.169.254/latest/meta-data/", "HTTP_BLOCKED_METADATA"),
+            ("http://[::1]/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://[::ffff:127.0.0.1]/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://localhost:2375/containers/json", "HTTP_BLOCKED_PORT"),
+            ("http://localhost/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://2130706433/", "HTTP_BLOCKED_PRIVATE"),
+        ],
+    )
+    async def test_acceptance_1_3_ssrf_targets_never_reach_the_network(url: str, expected: str) -> None:
+        payload, recorder = await run_tool({"url": url})
+>       assert payload["ok"] is False
+E       assert True is False
+
+tests/test_v12_w11_http_tool.py:195: AssertionError
+_ test_acceptance_1_3_ssrf_targets_never_reach_the_network[http://2130706433/-HTTP_BLOCKED_PRIVATE] _
+
+url = 'http://2130706433/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(
+        ("url", "expected"),
+        [
+            ("http://127.0.0.1:8000/health", "HTTP_BLOCKED_PORT"),
+            ("http://10.0.0.5/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://169.254.169.254/latest/meta-data/", "HTTP_BLOCKED_METADATA"),
+            ("http://[::1]/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://[::ffff:127.0.0.1]/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://localhost:2375/containers/json", "HTTP_BLOCKED_PORT"),
+            ("http://localhost/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://2130706433/", "HTTP_BLOCKED_PRIVATE"),
+        ],
+    )
+    async def test_acceptance_1_3_ssrf_targets_never_reach_the_network(url: str, expected: str) -> None:
+        payload, recorder = await run_tool({"url": url})
+>       assert payload["ok"] is False
+E       assert True is False
+
+tests/test_v12_w11_http_tool.py:195: AssertionError
+__________ test_acceptance_4_redirect_to_metadata_is_blocked_per_hop ___________
+
+    async def test_acceptance_4_redirect_to_metadata_is_blocked_per_hop() -> None:
+        payload, recorder = await run_tool(
+            {"url": "https://api.example.com/start"},
+            specs=[redirect_response("http://169.254.169.254/latest/meta-data/")],
+        )
+        assert payload["ok"] is False
+>       assert payload["error_code"] == "HTTP_REDIRECT_BLOCKED"
+E       AssertionError: assert 'HTTP_REQUEST_FAILED' == 'HTTP_REDIRECT_BLOCKED'
+E         
+E         - HTTP_REDIRECT_BLOCKED
+E         + HTTP_REQUEST_FAILED
+
+tests/test_v12_w11_http_tool.py:208: AssertionError
+_________________ test_redirect_to_loopback_is_blocked_per_hop _________________
+
+    async def test_redirect_to_loopback_is_blocked_per_hop() -> None:
+        payload, _ = await run_tool(
+            {"url": "https://api.example.com/start"},
+            specs=[redirect_response("http://127.0.0.1:8000/admin")],
+        )
+>       assert payload["error_code"] == "HTTP_REDIRECT_BLOCKED"
+E       AssertionError: assert 'HTTP_REQUEST_FAILED' == 'HTTP_REDIRECT_BLOCKED'
+E         
+E         - HTTP_REDIRECT_BLOCKED
+E         + HTTP_REQUEST_FAILED
+
+tests/test_v12_w11_http_tool.py:218: AssertionError
+_____________ test_redirect_to_private_hostname_via_dns_is_blocked _____________
+
+    async def test_redirect_to_private_hostname_via_dns_is_blocked() -> None:
+        payload, _ = await run_tool(
+            {"url": "https://api.example.com/start"},
+            specs=[redirect_response("https://rebind.example.com/")],
+            resolver=mapping_resolver({"rebind.example.com": ["10.0.0.5"]}),
+        )
+>       assert payload["error_code"] == "HTTP_REDIRECT_BLOCKED"
+E       AssertionError: assert 'HTTP_REQUEST_FAILED' == 'HTTP_REDIRECT_BLOCKED'
+E         
+E         - HTTP_REDIRECT_BLOCKED
+E         + HTTP_REQUEST_FAILED
+
+tests/test_v12_w11_http_tool.py:227: AssertionError
+_____________ test_acceptance_5_ten_megabyte_response_is_truncated _____________
+
+    async def test_acceptance_5_ten_megabyte_response_is_truncated() -> None:
+        chunk = b"x" * 65536  # 64 KiB
+        chunks = [chunk] * 160  # 10 MiB
+        spec, holder = stream_response(chunks)
+        payload, recorder = await run_tool({"url": "https://api.example.com/big"}, specs=[spec])
+    
+        assert payload["ok"] is True
+        response = payload["response"]
+>       assert response["bytes_read"] == http_policy.MAX_RESPONSE_BYTES == 262144
+E       assert 10485760 == 262144
+E        +  where 262144 = http_policy.MAX_RESPONSE_BYTES
+
+tests/test_v12_w11_http_tool.py:240: AssertionError
+__________ test_acceptance_7_forbidden_headers_are_rejected[headers0] __________
+
+headers = {'Host': '169.254.169.254'}
+
+    @pytest.mark.parametrize(
+        "headers",
+        [
+            {"Host": "169.254.169.254"},
+            {"Content-Length": "0"},
+            {"Transfer-Encoding": "chunked"},
+            {"X-Test": "a\r\nX-Injected: 1"},
+        ],
+    )
+    async def test_acceptance_7_forbidden_headers_are_rejected(headers: dict[str, str]) -> None:
+        payload, recorder = await run_tool({"url": "https://api.example.com/x", "headers": headers})
+>       assert payload["ok"] is False
+E       assert True is False
+
+tests/test_v12_w11_http_tool.py:312: AssertionError
+__________ test_acceptance_7_forbidden_headers_are_rejected[headers1] __________
+
+headers = {'Content-Length': '0'}
+
+    @pytest.mark.parametrize(
+        "headers",
+        [
+            {"Host": "169.254.169.254"},
+            {"Content-Length": "0"},
+            {"Transfer-Encoding": "chunked"},
+            {"X-Test": "a\r\nX-Injected: 1"},
+        ],
+    )
+    async def test_acceptance_7_forbidden_headers_are_rejected(headers: dict[str, str]) -> None:
+        payload, recorder = await run_tool({"url": "https://api.example.com/x", "headers": headers})
+>       assert payload["ok"] is False
+E       assert True is False
+
+tests/test_v12_w11_http_tool.py:312: AssertionError
+__________ test_acceptance_7_forbidden_headers_are_rejected[headers2] __________
+
+headers = {'Transfer-Encoding': 'chunked'}
+
+    @pytest.mark.parametrize(
+        "headers",
+        [
+            {"Host": "169.254.169.254"},
+            {"Content-Length": "0"},
+            {"Transfer-Encoding": "chunked"},
+            {"X-Test": "a\r\nX-Injected: 1"},
+        ],
+    )
+    async def test_acceptance_7_forbidden_headers_are_rejected(headers: dict[str, str]) -> None:
+        payload, recorder = await run_tool({"url": "https://api.example.com/x", "headers": headers})
+>       assert payload["ok"] is False
+E       assert True is False
+
+tests/test_v12_w11_http_tool.py:312: AssertionError
+____________ test_acceptance_8_no_secret_leaks_into_result_or_logs _____________
+
+log_records = [<LogRecord: flashagent.runtime.tools, 20, /opt/data/profiles/backend_dev/cache/scratch/wt-base/runtime/http_tool.py, ...uest host=%s port=%s method=%s status=%s bytes_read=%s truncated=%s duration_ms=%s redirects=%s sensitive_headers=%s">]
+
+    async def test_acceptance_8_no_secret_leaks_into_result_or_logs(log_records) -> None:
+        secret = "supersecret-token-8f14e45f"
+        url = f"https://api.example.com/v1/items?access_token={secret}"
+        payload, recorder = await run_tool(
+            {"url": url, "headers": {"Authorization": f"Bearer {secret}", "Cookie": f"sid={secret}"}},
+            specs=[json_response({"items": []})],
+        )
+        assert payload["ok"] is True
+    
+        # 凭据确实发出去了（否则工具没有意义），但结果/日志里不得出现明文
+        sent = recorder.requests[0]
+        assert sent.headers["authorization"] == f"Bearer {secret}"
+    
+        serialized = json.dumps(payload, ensure_ascii=False)
+        assert secret not in serialized
+        assert "…" in payload["request"]["url"]  # query 已被 redact_url 折叠
+    
+        logged = "\n".join(record.getMessage() for record in log_records)
+>       assert secret not in logged
+E       assert 'supersecret-token-8f14e45f' not in 'http_reques...n-8f14e45f"}'
+E         
+E         'supersecret-token-8f14e45f' is contained here:
+E           : "Bearer supersecret-token-8f14e45f", "cookie": "sid=supersecret-token-8f14e45f"}
+E         ?           ++++++++++++++++++++++++++
+
+tests/test_v12_w11_http_tool.py:336: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     flashagent.runtime.tools:http_tool.py:368 http_request host=api.example.com port=443 method=GET status=200 bytes_read=13 truncated=False duration_ms=1 redirects=0 sensitive_headers={"authorization": "Bearer supersecret-token-8f14e45f", "cookie": "sid=supersecret-token-8f14e45f"}
+_____________________ test_set_cookie_is_masked_in_result ______________________
+
+    async def test_set_cookie_is_masked_in_result() -> None:
+        payload, _ = await run_tool(
+            {"url": "https://api.example.com/x"},
+            specs=[
+                body_response(
+                    b"ok", headers={"set-cookie": "session=abc123; Path=/", "content-type": "text/plain"}
+                )
+            ],
+        )
+>       assert payload["response"]["headers"]["set-cookie"] == "***"
+E       AssertionError: assert 'session=abc123; Path=/' == '***'
+E         
+E         - ***
+E         + session=abc123; Path=/
+
+tests/test_v12_w11_http_tool.py:350: AssertionError
+_________________ test_same_origin_redirect_keeps_credentials __________________
+
+    async def test_same_origin_redirect_keeps_credentials() -> None:
+        payload, recorder = await run_tool(
+            {"url": "https://api.example.com/start", "headers": {"Authorization": "Bearer keep-me"}},
+            specs=[redirect_response("/v2/items"), json_response({"ok": True})],
+        )
+        assert payload["ok"] is True
+>       assert payload["redirects"] == ["https://api.example.com/v2/items"]
+E       AssertionError: assert [] == ['https://api...com/v2/items']
+E         
+E         Right contains one more item: 'https://api.example.com/v2/items'
+E         Use -v to get more diff
+
+tests/test_v12_w11_http_tool.py:412: AssertionError
+_________________________ test_redirect_limit_enforced _________________________
+
+    async def test_redirect_limit_enforced() -> None:
+        payload, recorder = await run_tool(
+            {"url": "https://api.example.com/loop"}, specs=[redirect_response("/loop")]
+        )
+        assert payload["ok"] is False
+>       assert payload["error_code"] == "HTTP_REDIRECT_LIMIT"
+E       AssertionError: assert 'HTTP_REQUEST_FAILED' == 'HTTP_REDIRECT_LIMIT'
+E         
+E         - HTTP_REDIRECT_LIMIT
+E         + HTTP_REQUEST_FAILED
+
+tests/test_v12_w11_http_tool.py:438: AssertionError
+_________________ test_redirect_limit_zero_means_no_following __________________
+
+    async def test_redirect_limit_zero_means_no_following() -> None:
+        payload, recorder = await run_tool(
+            {"url": "https://api.example.com/start"},
+            specs=[redirect_response("/next")],
+            config={"tools": {"http_request": {"max_redirects": 0}}},
+        )
+>       assert payload["error_code"] == "HTTP_REDIRECT_LIMIT"
+E       AssertionError: assert 'HTTP_REQUEST_FAILED' == 'HTTP_REDIRECT_LIMIT'
+E         
+E         - HTTP_REDIRECT_LIMIT
+E         + HTTP_REQUEST_FAILED
+
+tests/test_v12_w11_http_tool.py:449: AssertionError
+__________________ test_handler_wraps_payload_in_tool_result ___________________
+
+    async def test_handler_wraps_payload_in_tool_result() -> None:
+        handler = make_http_request_handler(
+            config_provider=lambda: {"tools": {"http_request": {"enabled": True}}},
+            resolver=mapping_resolver(),
+        )
+        recorder = Recorder([json_response({"hello": "world"})])
+        handler_with_transport = make_http_request_handler(
+            config_provider=lambda: None,
+            resolver=mapping_resolver(),
+            transport_factory=recorder.factory,
+        )
+        result = await handler_with_transport(
+            {"url": "https://api.example.com/x"}, ToolCall(id="call_1", name=TOOL_NAME, arguments={})
+        )
+        assert result.call_id == "call_1"
+        assert result.name == TOOL_NAME
+        assert result.is_error is False
+        assert result.error_code is None
+        assert json.loads(result.content)["ok"] is True
+        assert result.elapsed_ms >= 0
+    
+        failing = await handler({"url": "http://127.0.0.1/"}, ToolCall(id="call_2", name=TOOL_NAME))
+        assert failing.is_error is True
+>       assert failing.error_code == "HTTP_BLOCKED_PRIVATE"
+E       AssertionError: assert 'HTTP_REQUEST_FAILED' == 'HTTP_BLOCKED_PRIVATE'
+E         
+E         - HTTP_BLOCKED_PRIVATE
+E         + HTTP_REQUEST_FAILED
+
+tests/test_v12_w11_http_tool.py:524: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  flashagent.runtime.tools:http_tool.py:428 http_request blocked code=HTTP_REQUEST_FAILED message=请求失败：ConnectError
+_______________ test_dns_rebinding_is_blocked_before_connecting ________________
+
+    async def test_dns_rebinding_is_blocked_before_connecting() -> None:
+        payload, recorder = await run_tool(
+            {"url": "https://rebind.example.com/"},
+            resolver=mapping_resolver({"rebind.example.com": ["127.0.0.1"]}),
+        )
+>       assert payload["error_code"] == "HTTP_BLOCKED_PRIVATE"
+               ^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'error_code'
+
+tests/test_v12_w11_http_tool.py:543: KeyError
+=============================== warnings summary ===============================
+../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /opt/data/profiles/backend_dev/cache/scratch/baseline_naive.xml -
+=========================== short test summary info ============================
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://127.0.0.1/health-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://10.0.0.5/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://172.16.0.1/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://172.31.255.254/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://192.168.1.1/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://100.64.0.1/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://0.0.0.0/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://169.254.169.254/latest/meta-data/-HTTP_BLOCKED_METADATA]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://169.254.1.1/-HTTP_BLOCKED_METADATA]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://[::1]/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://[::]/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://[fc00::1]/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://[fd12:3456::1]/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://[fe80::1]/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://[::ffff:127.0.0.1]/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://[::ffff:169.254.169.254]/-HTTP_BLOCKED_METADATA]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://metadata.google.internal/-HTTP_BLOCKED_METADATA]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://metadata.goog/-HTTP_BLOCKED_METADATA]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://metadata.azure.com/-HTTP_BLOCKED_METADATA]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://instance-data/-HTTP_BLOCKED_METADATA]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://instance-data.ec2.internal/-HTTP_BLOCKED_METADATA]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://2130706433/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://0x7f.0.0.1/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://0X7F.1/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://0177.0.0.1/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://127.1/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://0xA9.0xFE.0xA9.0xFE/-HTTP_BLOCKED_METADATA]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_decision_never_carries_resolved_public_ip
+FAILED tests/test_v12_w11_http_policy.py::test_hostname_table_matches_console_url_policy
+FAILED tests/test_v12_w11_http_policy.py::test_console_blocked_networks_are_subset_of_agent_table
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_networks_match_nanobot_upstream
+FAILED tests/test_v12_w11_http_policy.py::test_evaluate_target_blocks_dns_rebinding_to_loopback
+FAILED tests/test_v12_w11_http_policy.py::test_evaluate_target_blocks_if_any_resolved_ip_is_private
+FAILED tests/test_v12_w11_http_policy.py::test_evaluate_target_blocks_metadata_via_dns
+FAILED tests/test_v12_w11_http_policy.py::test_evaluate_target_blocks_ipv6_private_via_dns
+FAILED tests/test_v12_w11_http_policy.py::test_evaluate_target_does_not_resolve_blocked_literal
+FAILED tests/test_v12_w11_http_policy.py::test_invalid_headers_rejected[headers0]
+FAILED tests/test_v12_w11_http_policy.py::test_invalid_headers_rejected[headers1]
+FAILED tests/test_v12_w11_http_policy.py::test_invalid_headers_rejected[headers2]
+FAILED tests/test_v12_w11_http_policy.py::test_invalid_headers_rejected[headers3]
+FAILED tests/test_v12_w11_http_policy.py::test_invalid_headers_rejected[headers4]
+FAILED tests/test_v12_w11_http_policy.py::test_sensitive_header_fingerprints_only_hashes_secrets
+FAILED tests/test_v12_w11_http_policy.py::test_sanitize_response_headers_masks_cookies
+FAILED tests/test_v12_w11_http_tool.py::test_acceptance_1_3_ssrf_targets_never_reach_the_network[http://10.0.0.5/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_tool.py::test_acceptance_1_3_ssrf_targets_never_reach_the_network[http://169.254.169.254/latest/meta-data/-HTTP_BLOCKED_METADATA]
+FAILED tests/test_v12_w11_http_tool.py::test_acceptance_1_3_ssrf_targets_never_reach_the_network[http://[::1]/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_tool.py::test_acceptance_1_3_ssrf_targets_never_reach_the_network[http://[::ffff:127.0.0.1]/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_tool.py::test_acceptance_1_3_ssrf_targets_never_reach_the_network[http://2130706433/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_tool.py::test_acceptance_4_redirect_to_metadata_is_blocked_per_hop
+FAILED tests/test_v12_w11_http_tool.py::test_redirect_to_loopback_is_blocked_per_hop
+FAILED tests/test_v12_w11_http_tool.py::test_redirect_to_private_hostname_via_dns_is_blocked
+FAILED tests/test_v12_w11_http_tool.py::test_acceptance_5_ten_megabyte_response_is_truncated
+FAILED tests/test_v12_w11_http_tool.py::test_acceptance_7_forbidden_headers_are_rejected[headers0]
+FAILED tests/test_v12_w11_http_tool.py::test_acceptance_7_forbidden_headers_are_rejected[headers1]
+FAILED tests/test_v12_w11_http_tool.py::test_acceptance_7_forbidden_headers_are_rejected[headers2]
+FAILED tests/test_v12_w11_http_tool.py::test_acceptance_8_no_secret_leaks_into_result_or_logs
+FAILED tests/test_v12_w11_http_tool.py::test_set_cookie_is_masked_in_result
+FAILED tests/test_v12_w11_http_tool.py::test_same_origin_redirect_keeps_credentials
+FAILED tests/test_v12_w11_http_tool.py::test_redirect_limit_enforced - Assert...
+FAILED tests/test_v12_w11_http_tool.py::test_redirect_limit_zero_means_no_following
+FAILED tests/test_v12_w11_http_tool.py::test_handler_wraps_payload_in_tool_result
+FAILED tests/test_v12_w11_http_tool.py::test_dns_rebinding_is_blocked_before_connecting
+================== 62 failed, 113 passed, 1 warning in 2.79s ===================

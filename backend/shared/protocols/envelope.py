@@ -73,6 +73,9 @@ class EnvelopeType(str, Enum):
     #: 与其它命令不同，Runtime 会**同步执行**后 ACK 携带真实结果（DEF-008）。
     CHANNEL_COMMAND = "CHANNEL_COMMAND"
     METRICS_BATCH = "METRICS_BATCH"
+    #: Runtime → Console：工具调用审计（v1.2 F2 / D6）。能力协商 ``tool_audit``；
+    #: 旧 Console 以 ``UNSUPPORTED_TYPE`` NACK，Runtime 降级为本地 JSONL。
+    TOOL_AUDIT = "TOOL_AUDIT"
     ACK = "ACK"
     NACK = "NACK"
 

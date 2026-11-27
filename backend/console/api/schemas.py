@@ -633,6 +633,8 @@ class AuditEventOut(BaseModel):
     actor_id: str | None
     actor_name: str | None = None
     actor_type: str
+    #: Runtime 来源审计的归属设备（v1.2 F2 W1-4；用户审计为 null）。
+    runtime_id: str | None = None
     action: str
     target_type: str
     target_id: str
