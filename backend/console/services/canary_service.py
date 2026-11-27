@@ -69,6 +69,9 @@ FAILURE_STATUSES = frozenset({
     # 修复轮新增：成员注销/丢失、应用后不健康、应用超时都必须如实失败，不得静默吸收
     "unavailable", "unhealthy", "apply_timeout",
 })
+#: 灰度**终态**：到达后状态机不再推进，读模型里的计数/进度必须冻结在完成时刻
+#: （BUG-002：成员事后回滚是正常运维动作，不该把已完成灰度的 applied_count 打回 0）。
+TERMINAL_CANARY_STATUSES = frozenset({"succeeded", "stopped", "failed"})
 
 
 
@@ -1142,7 +1145,11 @@ def _settle_open_batch(
 
 
 def _member_counts(db: Session, canary: CanaryRelease, version: ConfigVersion) -> dict[str, int]:
-    """逐台统计（以真实落库的 applied 为准，不看状态字符串）。"""
+    """逐台统计（以真实落库的 applied 为准，不看状态字符串）。
+
+    **只用于非终态**（以及 ``_finalize`` 的完成判定）：终态读模型必须走
+    :func:`_snapshot_counts`，否则成员回滚会把已完成的灰度算成 0 台应用（BUG-002）。
+    """
     results = _load(canary.results_json, {})
     members_list = _load(canary.members_json, [])
     counts = {"member_count": len(members_list), "applied_count": 0,
@@ -1160,6 +1167,69 @@ def _member_counts(db: Session, canary: CanaryRelease, version: ConfigVersion) -
         elif status in FAILURE_STATUSES:
             counts["failed_count"] += 1
     return counts
+
+
+def _snapshot_counts(canary: CanaryRelease) -> dict[str, int]:
+    """终态计数的**完成时刻快照**（BUG-002）：只读 append-only 的 ``results_json``。
+
+    灰度到达 ``succeeded`` / ``stopped`` / ``failed`` 后，状态机不再推进
+    （``advance`` 对 succeeded/failed 直接返回，``abort`` 对终态 409），
+    ``results_json`` 就是完成时刻的每台结论。**不得**再用 Runtime 当前的
+    ``applied_version_id`` 回算：成员事后回滚/换版是正常运维动作，实时回算会让
+    ``status=succeeded`` 的灰度返回 ``applied_count=0 / complete=false``，
+    与终态自相矛盾，也会让轮询 ``progress.complete`` 的集成方误判。
+
+    计数口径与非终态一致：``applied`` 只数 ``results`` 里状态为 ``applied`` 的成员，
+    ``skipped`` / 失败态分别单独计数，其余（未下发/等待中）计入 ``not_applied``。
+    """
+    results = _load(canary.results_json, {})
+    members_list = _load(canary.members_json, [])
+    counts = {"member_count": len(members_list), "applied_count": 0,
+              "not_applied_count": 0, "skipped_count": 0, "failed_count": 0}
+    for runtime_id in members_list:
+        entry = results.get(runtime_id)
+        status = entry.get("status") if isinstance(entry, dict) else None
+        if status == "applied":
+            counts["applied_count"] += 1
+            continue
+        counts["not_applied_count"] += 1
+        if status == "skipped":
+            counts["skipped_count"] += 1
+        elif status in FAILURE_STATUSES:
+            counts["failed_count"] += 1
+    return counts
+
+
+def _settle_applied_results(
+    db: Session,
+    canary: CanaryRelease,
+    version: ConfigVersion,
+    members_list: list[str],
+) -> None:
+    """成功收口时把「实际已应用、results 仍停在 desired_set」的成员补记为 ``applied``。
+
+    BUG-002 的终态计数只读 ``results_json``（完成时刻快照）。真实链路里设备可能在
+    批次结算之前就回报了 CONFIG_APPLIED（回执先于下一次 advance 的 settle），因此
+    succeeded 的判定（按 Runtime 实际 applied）成立时 results 可能还没追上 ——
+    若不在此刻补记，终态快照会给出 ``applied_count < member_count``，与
+    ``status=succeeded`` 再次自相矛盾。这里只对**确实已应用目标版本**的成员补记，
+    不伪造任何未应用成员的结论。
+    """
+    results = _load(canary.results_json, {})
+    for runtime_id in members_list:
+        entry = results.get(runtime_id) or {}
+        if isinstance(entry, dict) and entry.get("status") == "applied":
+            continue
+        runtime = db.get(Runtime, runtime_id)
+        if runtime is None or runtime.applied_version_id != version.id:
+            continue
+        _set_result(
+            canary, runtime_id,
+            status="applied",
+            desired_version_id=version.id,
+            applied_version_id=version.id,
+            error=None,
+        )
 
 
 def _finalize(
@@ -1198,6 +1268,10 @@ def _finalize(
         return
     complete = counts["applied_count"] == counts["member_count"] > 0
     if complete and not awaiting_dispatch:
+        # BUG-002：终态计数以 results_json 快照为准 —— 成功收口时把实际已应用
+        # 但 results 还没结算的成员补记（回执先于批次结算 / 快速应用），
+        # 保证 succeeded 的快照 applied_count == member_count。
+        _settle_applied_results(db, canary, version, members_list)
         prior = _canary_snapshot(canary)
         canary.status = "succeeded"
         canary.phase = "done"
@@ -1384,12 +1458,19 @@ def canary_payload(db: Session, canary: CanaryRelease) -> dict[str, Any]:
     results = _load(canary.results_json, {})
     members_list = _load(canary.members_json, [])
     version = db.get(ConfigVersion, canary.config_version_id)
-    counts = (
-        _member_counts(db, canary, version) if version is not None
-        else {"member_count": len(members_list), "applied_count": 0,
-              "not_applied_count": len(members_list), "skipped_count": 0,
-              "failed_count": 0}
-    )
+    terminal = canary.status in TERMINAL_CANARY_STATUSES
+    if terminal:
+        # BUG-002：终态计数使用完成时刻快照（results_json），不再拿成员当前
+        # applied_version_id 实时回算 —— 否则 succeeded 灰度成员回滚后
+        # applied_count 会归零，与 status 自相矛盾。
+        counts = _snapshot_counts(canary)
+    elif version is not None:
+        # 非终态：保持实时口径（成员应用进度就是当前事实）。
+        counts = _member_counts(db, canary, version)
+    else:
+        counts = {"member_count": len(members_list), "applied_count": 0,
+                  "not_applied_count": len(members_list), "skipped_count": 0,
+                  "failed_count": 0}
     applied = counts["applied_count"]
     batches = _batch_list(canary)
     batch_size = max(1, int(canary.batch_size or 1))
@@ -1434,7 +1515,11 @@ def canary_payload(db: Session, canary: CanaryRelease) -> dict[str, Any]:
             "not_applied_count": counts["not_applied_count"],
             "skipped_count": counts["skipped_count"],
             "failed_count": counts["failed_count"],
-            "complete": applied == counts["member_count"] > 0,
+            # BUG-002：终态 complete 与 status 一致 —— succeeded（100% 应用）为 true；
+            # stopped/failed 已收口但未成功完成，为 false（不因成员回滚而漂移）。
+            # 非终态保持原有实时口径不变。
+            "complete": (canary.status == "succeeded") if terminal
+            else applied == counts["member_count"] > 0,
             "percent": round(applied * 100 / len(members_list), 1) if members_list else 0.0,
         },
         "pilot_health": pilot_entry.get("health"),
