@@ -45,6 +45,7 @@ from node.container_spec import (
     normalize_pull_policy,
     split_image_ref,
     validate_container_name,
+    validate_labels,
     validate_volume_name,
 )
 from shared.protocols.images import IMAGE_PATTERN, ImageRejected, validate_image
@@ -503,6 +504,8 @@ class DockerApiBackend:
         )
         # ContainerSpec 直连时仍复核（防御调用方绕过 normalize_container_spec）
         ensure_image_allowed(normalized.image, effective)
+        if required_labels is not None:
+            validate_labels(normalized.labels, required=required_labels)
         if verify_image and not await self.image_present(normalized.image):
             raise ProvisionFailed(
                 CODE_IMAGE_NOT_PRESENT,
@@ -618,7 +621,10 @@ class DockerApiBackend:
         """
         effective = policy or self.policy
         body, targets = build_init_owner_body(image, volumes, policy=effective, owner=owner)
-        name = validate_container_name(container_name or f"fa-init-{uuid.uuid4().hex[:12]}")
+        # init 容器名必须独立前缀：调用方不能借它覆盖 Runtime 容器名
+        name = validate_container_name(
+            container_name or f"fa-init-{uuid.uuid4().hex[:12]}", prefix="fa-init-"
+        )
         if not await self.image_present(str(body["Image"])):
             raise ProvisionFailed(
                 CODE_IMAGE_NOT_PRESENT,
@@ -852,7 +858,9 @@ class NoopBackend:
     ) -> dict[str, Any]:
         effective = policy or self.policy
         body, targets = build_init_owner_body(image, volumes, policy=effective, owner=owner)
-        name = validate_container_name(container_name or f"fa-init-{uuid.uuid4().hex[:12]}")
+        name = validate_container_name(
+            container_name or f"fa-init-{uuid.uuid4().hex[:12]}", prefix="fa-init-"
+        )
         self.calls.append(("init_owner", name,
                            {"image": body["Image"], "cmd": list(body["Cmd"]),
                             "targets": list(targets)}))

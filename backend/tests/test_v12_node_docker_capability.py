@@ -351,14 +351,17 @@ async def test_prefix_boundary_rejects_lookalike_repository() -> None:
 
 async def test_latest_tag_rejected() -> None:
     with pytest.raises(ProvisionRejected) as excinfo:
-        normalize_container_spec(provision_spec(image="flash-agent-runtime:latest"), policy())
+        normalize_container_spec(
+            provision_spec(image="flash-agent-runtime:latest"), policy(), required_labels=LABELS
+        )
     assert_rejected(excinfo, CODE_IMAGE_REJECTED)
 
 
 async def test_non_whitelisted_registry_rejected() -> None:
     with pytest.raises(ProvisionRejected) as excinfo:
         normalize_container_spec(
-            provision_spec(image=REGISTRY_IMAGE), policy(allowed_image_prefixes=("localhost:5000/",))
+            provision_spec(image=REGISTRY_IMAGE), policy(allowed_image_prefixes=("localhost:5000/",)),
+            required_labels=LABELS,
         )
     error = assert_rejected(excinfo, CODE_IMAGE_REJECTED)
     assert REGISTRY_IMAGE in str(error)
@@ -427,12 +430,13 @@ async def test_allowed_network_reaches_create_body() -> None:
         [{"name": "fa-rt-x-data", "target": "/var/run/docker.sock"}],  # docker.sock
         [{"name": "other-data", "target": "/data"}],  # 前缀不符
         [{"name": "evil-data", "target": "/data", "source": "/host"}],  # 未知键
-        [{"name": "fa-rt-x-data", "target": "/data/../../etc"}],  # 路径穿越
+        [{"name": "fa-rt-../escape", "target": "/data"}],  # 卷名内路径穿越
+        [{"name": "fa-rt-x-data", "target": "/data/../../etc"}],  # 挂载点穿越
     ],
 )
 def test_dangerous_volumes_rejected(volumes: list[dict[str, Any]]) -> None:
     with pytest.raises(ProvisionRejected) as excinfo:
-        normalize_container_spec(provision_spec(volumes=volumes), policy())
+        normalize_container_spec(provision_spec(volumes=volumes), policy(), required_labels=LABELS)
     assert_rejected(excinfo, CODE_PARAMS_INVALID)
 
 
@@ -478,14 +482,16 @@ def test_privileged_and_escape_keys_rejected(dangerous_key: str) -> None:
     spec = provision_spec()
     spec[dangerous_key] = True
     with pytest.raises(ProvisionRejected) as excinfo:
-        normalize_container_spec(spec, policy())
+        normalize_container_spec(spec, policy(), required_labels=LABELS)
     error = assert_rejected(excinfo, CODE_PARAMS_INVALID)
     assert dangerous_key in str(error)
 
 
 def test_unknown_top_level_key_rejected() -> None:
     with pytest.raises(ProvisionRejected) as excinfo:
-        normalize_container_spec(provision_spec(image_pull_policy="Always"), policy())
+        normalize_container_spec(
+            provision_spec(image_pull_policy="Always"), policy(), required_labels=LABELS
+        )
     assert_rejected(excinfo, CODE_PARAMS_INVALID)
 
 
@@ -500,7 +506,7 @@ def test_unknown_top_level_key_rejected() -> None:
 )
 def test_env_whitelist_rejected(env: dict[str, str]) -> None:
     with pytest.raises(ProvisionRejected) as excinfo:
-        normalize_container_spec(provision_spec(env=env), policy())
+        normalize_container_spec(provision_spec(env=env), policy(), required_labels=LABELS)
     assert_rejected(excinfo, CODE_PARAMS_INVALID)
 
 
@@ -527,7 +533,7 @@ def test_provisioned_by_label_is_node_reserved() -> None:
 
 def test_restart_policy_whitelist() -> None:
     with pytest.raises(ProvisionRejected) as excinfo:
-        normalize_container_spec(provision_spec(restart_policy="always"), policy())
+        normalize_container_spec(provision_spec(restart_policy="always"), policy(), required_labels=LABELS)
     assert_rejected(excinfo, CODE_PARAMS_INVALID)
 
 
@@ -543,7 +549,7 @@ def test_restart_policy_whitelist() -> None:
 )
 def test_limits_validation(limits: dict[str, Any]) -> None:
     with pytest.raises(ProvisionRejected) as excinfo:
-        normalize_container_spec(provision_spec(limits=limits), policy())
+        normalize_container_spec(provision_spec(limits=limits), policy(), required_labels=LABELS)
     assert_rejected(excinfo, CODE_PARAMS_INVALID)
 
 
@@ -626,6 +632,17 @@ async def test_create_container_spec_object_still_checked_against_policy() -> No
     with pytest.raises(ProvisionRejected) as excinfo:
         await backend.create_container(forged)
     assert_rejected(excinfo, CODE_IMAGE_REJECTED)
+
+    # 即使调用方直接构造 ContainerSpec，也要复核 Label 与期望一致
+    allowed_forged = ContainerSpec(
+        container_name=CONTAINER,
+        image=IMAGE,
+        network="flash-agent_default",
+        labels={"com.flashagent.managed": "false"},
+    )
+    with pytest.raises(ProvisionRejected) as excinfo2:
+        await backend.create_container(allowed_forged, required_labels=LABELS)
+    assert_rejected(excinfo2, CODE_PARAMS_INVALID)
 
 
 # =============================================================================
@@ -758,6 +775,15 @@ async def test_init_owner_requires_volumes_and_local_image() -> None:
     with pytest.raises(ProvisionFailed) as excinfo2:
         await backend2.init_owner(IMAGE, VOLUMES)
     assert_failed(excinfo2, CODE_IMAGE_NOT_PRESENT)
+
+
+async def test_init_owner_custom_name_must_be_init_prefixed() -> None:
+    fake = FakeDocker(images={IMAGE})
+    backend = make_backend(fake)
+    with pytest.raises(ProvisionRejected) as excinfo:
+        await backend.init_owner(IMAGE, VOLUMES, container_name=CONTAINER)
+    assert_rejected(excinfo, CODE_PARAMS_INVALID)
+    assert fake.requests == []
 
 
 # =============================================================================
