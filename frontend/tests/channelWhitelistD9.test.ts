@@ -196,6 +196,14 @@ async function saveDialog(successText: string): Promise<void> {
 
 const NEW_SEMANTICS = '留空=允许所有人；添加用户=仅白名单内用户可访问'
 const OLD_MISLEADING = ['拒绝全部入站', '通道未配置允许用户', '生产必须显式配置', '未配置（fail-closed）']
+/**
+ * 集成对齐（t_dd9adf08）：契约 description 以后端 main 227ea8a 权威 openapi.json 逐字为准
+ * （「留空 = 不限制用户（允许所有人入站）」/「仅白名单内用户」可触发），与 ChannelView UI
+ * 文案（NEW_SEMANTICS）措辞不同但语义一致。权威描述以否定语境引用旧回执文案
+ * （「不再回执『通道未配置允许用户』」），故契约层零残留检查剔除该项；UI 层仍全量检查。
+ */
+const CONTRACT_NEW_MARKERS = ['留空 = 不限制用户（允许所有人入站）', '仅白名单内用户']
+const OLD_MISLEADING_CONTRACT = OLD_MISLEADING.filter((s) => s !== '通道未配置允许用户')
 
 // ---------------------------------------------------------------------------
 // A. 契约 / MSW 镜像（证伪①：description 语义）
@@ -207,9 +215,10 @@ describe('A. D9 契约语义：settings-schema allowed_users 留空=允许所有
     const payload = await apiGet<Record<string, any>>('/channels/settings-schema')
     for (const t of ['wecom', 'web', 'other']) {
       const spec = payload.channel_types[t].keys.allowed_users
-      expect(spec.description, `${t} allowed_users description`).toContain('留空 = 允许所有人')
-      expect(spec.description).toContain('仅白名单内用户可访问')
-      for (const old of OLD_MISLEADING) {
+      for (const marker of CONTRACT_NEW_MARKERS) {
+        expect(spec.description, `${t} allowed_users description`).toContain(marker)
+      }
+      for (const old of OLD_MISLEADING_CONTRACT) {
         expect(spec.description, `${t} 不应再含旧误导文案「${old}」`).not.toContain(old)
       }
       // 形状约束不变（D9 只改语义，不改 schema）
@@ -224,9 +233,8 @@ describe('A. D9 契约语义：settings-schema allowed_users 留空=允许所有
   it('① 镜像单元：CHANNEL_SETTINGS_CONTRACT description 与 MSW 同源新语义', () => {
     for (const t of ['wecom', 'web', 'other'] as const) {
       const desc = CHANNEL_SETTINGS_CONTRACT[t].allowed_users.description
-      expect(desc).toContain('留空 = 允许所有人')
-      expect(desc).toContain('仅白名单内用户可访问')
-      for (const old of OLD_MISLEADING) expect(desc).not.toContain(old)
+      for (const marker of CONTRACT_NEW_MARKERS) expect(desc).toContain(marker)
+      for (const old of OLD_MISLEADING_CONTRACT) expect(desc).not.toContain(old)
     }
   })
 })

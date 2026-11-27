@@ -15,6 +15,9 @@
  *   AUD-004/需求 §6.4 fail-closed 默认）：运行期放行全部入站；非空 = 仅白名单内用户；
  *   allowed_groups 空 = 不限制群；写入端 normalize 接受显式空列表提交（只校验条目形状，
  *   不注入默认值）；白名单条目为任意非空 ≤128 字符字符串（不 trim、无身份格式限制）；
+ * - approvers（v1.1.1 F3 P0）空 = 回落 allowed_users；两者皆空 = 企微内无审批人
+ *   （开放入站 ≠ 开放审批权，审批需在 Console 完成）；条目格式/交叉校验镜像
+ *   _validate_approvers（R1 MINOR-3/4）；approval_ttl_seconds 60~86400 防重放；
  * - 两层默认值（勿混用，镜像后端 channel_schema.py 模块文档）：default/defaults =
  *   运行期合并语义（"" 有含义：long_connection_url 留空=不做长连接、outbound_url
  *   留空=走长连接回帧出站）；creation_default/creation_defaults = 创建期默认层，
@@ -103,7 +106,7 @@ const WECOM_KEYS: Record<string, ChannelSettingSpec> = {
   },
   allowed_users: {
     type: 'string_list', default: [],
-    description: '允许触发的企微 userid 白名单；**留空 = 允许所有人**；添加用户 = 仅白名单内用户可访问（v1.1.1 D9 人类裁决 2026-11-27，覆盖 AUD-004/需求 §6.4 fail-closed 默认）',
+    description: '允许触发的用户白名单；**留空 = 不限制用户（允许所有人入站）**，一旦登记用户则**仅白名单内用户**可触发（v1.1.1 FIX-D9 人类裁决 2026-11-27，覆盖 AUD-004 的 fail-closed 默认：不再回执「通道未配置允许用户」）',
     max_items: 500, item_max_length: 128,
   },
   allowed_groups: {
@@ -121,6 +124,17 @@ const WECOM_KEYS: Record<string, ChannelSettingSpec> = {
     type_error: 'max_segment_chars 必须是整数', range_error: 'max_segment_chars 必须在 100~4096',
   },
   write_approval_required: { type: 'boolean', default: true, description: '写类任务需人工审批后才执行（WC-006）' },
+  approvers: {
+    type: 'string_list', default: [],
+    description: '企微审批人映射，条目形如「企微 userid=Console 用户名」（v1.1.1 F3 P0：企微内「批准/拒绝 <approval_id>」文本指令的授权名单）。**留空 = 回落 allowed_users**：通道既有的入站用户白名单即审批人，保证升级后开箱可用；若 allowed_users 也留空（v1.1.1 FIX-D9 的开放入站态），则**企微内没有审批人**——开放入站不等于开放审批权，审批需在 Console 审批页完成。配置后只有名单内的企微用户能审批，其余用户回执「不在审批人名单内」且不落库。保存时校验条目格式，并要求 userid 同时出现在 allowed_users 内（R1 MINOR-3/4；allowed_users 留空时不做该交叉校验）',
+    max_items: 100, item_max_length: 160,
+  },
+  approval_ttl_seconds: {
+    type: 'integer', default: 900,
+    description: '企微文本审批指令有效期（秒）：超过该时限的「批准/拒绝」指令一律拒绝，需重新发起任务（F3 P0 防重放）',
+    minimum: 60, maximum: 86400,
+    type_error: 'approval_ttl_seconds 必须是整数', range_error: 'approval_ttl_seconds 必须在 60~86400',
+  },
   dedupe_ttl_seconds: {
     type: 'integer', default: 300, description: 'msg_id 去重窗口（秒），断线补发不重复响应（WC-002）',
     minimum: 30, maximum: 86400,
@@ -200,6 +214,57 @@ function invalidSetting(message: string): never {
 /** Python repr(list) 风格（单引号），与后端错误文案逐字一致 */
 function pyList(items: string[]): string {
   return `[${items.map((s) => `'${s}'`).join(', ')}]`
+}
+
+/** Python repr(str) 风格：默认单引号；含单引号且不含双引号时用双引号（后端 {value!r} 文案） */
+function pyRepr(text: string): string {
+  const quote = text.includes("'") && !text.includes('"') ? '"' : "'"
+  const escaped = text
+    .replace(/\\/g, '\\\\')
+    .replace(/\n/g, '\\n')
+    .replace(/\r/g, '\\r')
+    .replace(/\t/g, '\\t')
+    .split(quote).join(`\\${quote}`)
+  return quote + escaped + quote
+}
+
+/**
+ * 镜像后端 _validate_approvers（R1 MINOR-3/4，保存侧校验）：
+ * - 格式：条目必须是「企微 userid」或「企微 userid=Console 用户名」；userid 含空白、
+ *   '=' 右侧为空 → 400；去首尾空白后写回，空白条目直接丢弃（不产生「万能审批人」）；
+ * - 交叉：approvers 的 userid 必须同时在 allowed_users 内（仅显式提交层参与）；
+ *   allowed_users 留空/未提交 = 不做交叉校验（D9 开放入站 ≠ 开放审批权）。
+ */
+function validateApprovers(key: string, entries: string[], allowedUsers: unknown): string[] {
+  const validated: string[] = []
+  for (const entry of entries) {
+    const value = String(entry).trim()
+    if (!value) continue
+    const eq = value.indexOf('=')
+    const sep = eq >= 0
+    const userid = (sep ? value.slice(0, eq) : value).trim()
+    const username = sep ? value.slice(eq + 1).trim() : ''
+    if (!userid || /\s/.test(userid) || (sep && !username)) {
+      invalidSetting(`${key} 条目必须是「企微 userid」或「企微 userid=Console 用户名」（userid 不含空白），收到: ${pyRepr(value)}`)
+    }
+    if (sep && username.includes('=')) {
+      invalidSetting(`${key} 条目只允许一个 '='，收到: ${pyRepr(value)}`)
+    }
+    validated.push(sep ? `${userid}=${username}` : userid)
+  }
+  const allowed = (Array.isArray(allowedUsers) ? allowedUsers : [])
+    .filter((u): u is string => typeof u === 'string' && u.trim() !== '')
+    .map((u) => u.trim())
+  if (validated.length > 0 && allowed.length > 0) {
+    const allowedSet = new Set(allowed)
+    const missing = validated
+      .map((e) => e.split('=')[0])
+      .filter((uid) => !allowedSet.has(uid))
+    if (missing.length > 0) {
+      invalidSetting(`${key} 的企微 userid 必须同时出现在 allowed_users 内，否则审批指令会被入站白名单静默丢弃（缺失: ${pyList([...new Set(missing)].sort())}）`)
+    }
+  }
+  return validated
 }
 
 /** 镜像 _check_range */
@@ -322,6 +387,10 @@ export function normalizeChannelSettings(
       case 'endpoint': cleaned[key] = coerceEndpoint(key, spec, value); break
       default: cleaned[key] = coerceString(key, spec, value)
     }
+  }
+  // MINOR-3/4：approvers 条目格式与「∩ allowed_users」交叉校验在保存侧完成（镜像后端）
+  if ('approvers' in cleaned) {
+    cleaned.approvers = validateApprovers('approvers', cleaned.approvers as string[], cleaned.allowed_users)
   }
   return cleaned
 }

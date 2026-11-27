@@ -323,6 +323,10 @@ export interface ChannelSettings {
   ack_message?: string
   max_segment_chars?: number
   write_approval_required?: boolean
+  /** 企微审批人映射（v1.1.1 F3 P0）；留空 = 回落 allowed_users */
+  approvers?: string[]
+  /** 企微文本审批指令有效期（秒，60~86400；F3 P0 防重放） */
+  approval_ttl_seconds?: number
   dedupe_ttl_seconds?: number
   reconnect_max_seconds?: number
   heartbeat_seconds?: number
