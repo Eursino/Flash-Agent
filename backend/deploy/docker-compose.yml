@@ -22,6 +22,8 @@ services:
   # - 口令经 ${FA_PG_PASSWORD:?} 强制注入，绝不会以空口令启动
   postgres:
     image: ${FA_PG_IMAGE:-pgvector/pgvector:pg16}
+    # D4（v1.1.1）：宿主重启 / 容器异常退出后自动拉起（人工 `docker stop` 后不再拉起）
+    restart: unless-stopped
     security_opt:
       - no-new-privileges:true
     # 官方 postgres 镜像的 entrypoint 需要以 root 起步再降权到 postgres（chown/initdb），
@@ -62,6 +64,8 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.console
     <<: *common-security
+    # D4（v1.1.1）：宿主重启 / 容器异常退出后自动拉起
+    restart: unless-stopped
     environment:
       FA_ENV: development
       FA_LOG_LEVEL: INFO
@@ -76,7 +80,12 @@ services:
       FA_MASTER_KEY: ${FA_MASTER_KEY:?必须设置 FA_MASTER_KEY（见 .env.example）}
       FA_MASTER_KEY_VERSION: ${FA_MASTER_KEY_VERSION:-1}
       FA_COOKIE_SECURE: "false"
-      FA_ALLOWED_ORIGINS: http://localhost:5173,http://localhost:8000
+      # D3（v1.1.1）：**必须由 deploy/.env 驱动**，不得写死 localhost —— 用
+      # http://<部署主机>[:端口] 打开 Console 时，浏览器发出的每个请求都带该 Origin，
+      # 白名单不含它就是 403 ORIGIN_NOT_ALLOWED（同源 POST 也会带 Origin）。
+      # 逗号分隔、含协议与端口、不带尾斜杠；下面默认值只覆盖本地开发拓扑。
+      # 例：FA_ALLOWED_ORIGINS=http://192.168.112.55,http://192.168.112.55:18000
+      FA_ALLOWED_ORIGINS: ${FA_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:8000}
       FA_BOOTSTRAP_ADMIN_USERNAME: ${FA_BOOTSTRAP_ADMIN_USERNAME:-admin}
       FA_BOOTSTRAP_ADMIN_PASSWORD: ${FA_BOOTSTRAP_ADMIN_PASSWORD:-}
       FA_PROVIDER_BASE_URL: http://mock-llm:8090/v1
@@ -106,6 +115,8 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.console
     <<: *common-security
+    # D4（v1.1.1）：依赖服务同样自动拉起（mock 仅开发/验收拓扑）
+    restart: unless-stopped
     command: ["uvicorn", "mocks.mock_llm:app", "--host", "0.0.0.0", "--port", "8090"]
     environment:
       MOCK_LLM_DEFAULT_SCENARIO: text
@@ -126,6 +137,8 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.console
     <<: *common-security
+    # D4（v1.1.1）：依赖服务同样自动拉起（mock 仅开发/验收拓扑）
+    restart: unless-stopped
     command: ["uvicorn", "mocks.mock_mcp:app", "--host", "0.0.0.0", "--port", "8091"]
     ports:
       - "${FA_MOCK_MCP_PORT:-18091}:8091"
@@ -144,6 +157,8 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.runtime
     <<: *common-security
+    # D4（v1.1.1）：宿主重启 / 容器异常退出后自动拉起
+    restart: unless-stopped
     # 容器名必须与 node 服务的 FA_NODE_RUNTIME_CONTAINER 逐字相同：Node 走 Docker Engine
     # API 按精确名 inspect（GET /containers/{name}/json，Docker 名称查找无前缀回退），
     # 名字对不上就是 404 → 容器动作全部失败。compose v2 默认名是 <project>-<service>-1
@@ -188,6 +203,8 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.node
     <<: *common-security
+    # D4（v1.1.1）：宿主重启 / 容器异常退出后自动拉起
+    restart: unless-stopped
     environment:
       FA_NODE_ID: ${FA_NODE_ID:-node-dev-1}
       FA_NODE_RUNTIME_CONTAINER: flash-agent-runtime

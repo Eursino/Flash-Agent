@@ -123,7 +123,7 @@ v1.1 唯一受支持后端是 **PostgreSQL + psycopg**（`requirements.txt`：`p
 | `FA_CSRF_COOKIE_NAME` | 否 | `fa_csrf` | CSRF 双提交 Cookie 名（**非** HttpOnly，前端要读） |
 | `FA_CSRF_HEADER_NAME` | 否 | `X-CSRF-Token` | 写请求必须携带的 CSRF 头 |
 | `FA_SESSION_TOUCH_INTERVAL_SECONDS` | 否 | `60` | 会话活跃时间节流写（0 = 每请求都写，不推荐） |
-| `FA_ALLOWED_ORIGINS` | **是** | `http://localhost:5173,http://localhost:8000` | 允许的前端 Origin（逗号分隔）。**写请求的 Origin 校验**与 CORS 都用它 |
+| `FA_ALLOWED_ORIGINS` | **是** | `http://localhost:5173,http://localhost:8000` | 允许的前端 Origin（逗号分隔）。**写请求的 Origin 校验**与 CORS 都用它。compose 部署下由 `deploy/.env` 的 `FA_ALLOWED_ORIGINS` 驱动（`${FA_ALLOWED_ORIGINS:-…}`，见 deploy/.env.example）；默认值只覆盖本地开发，用 IP/域名访问时必须写实际访问源，否则写操作 403 `ORIGIN_NOT_ALLOWED` |
 | `FA_LOGIN_RATE_LIMIT_WINDOW` | 否 | `300` | 登录失败计数窗口（秒） |
 | `FA_LOGIN_RATE_LIMIT_MAX` | 否 | `5` | 窗口内最大失败次数，超出返回 `429 RATE_LIMITED` |
 

@@ -301,7 +301,7 @@ nginx `client_max_body_size 2m` 是**实际生效**的上限。后端 `FA_MAX_RE
 |---|---|---|
 | 登录成功后立刻 401 | Cookie 没被浏览器保存/发送：`Secure` 与访问协议不匹配，或反代丢 Cookie | http 环境 `FA_COOKIE_SECURE=false`；https 必须 `true`；检查反代未改写 `Set-Cookie` |
 | 写操作 403 `CSRF_INVALID` | 没带 `X-CSRF-Token`，或带了旧值 | 前端已实现双提交（见下）；curl 脚本要从登录响应/`fa_csrf` Cookie 取令牌 |
-| 写操作 403 `ORIGIN_NOT_ALLOWED` | 请求 `Origin` 不在 `FA_ALLOWED_ORIGINS` | 把真实 Origin（含协议/端口，无尾斜杠）加进后端环境变量。**注意：浏览器对同源 POST 也会带 Origin**，所以即使同源部署，`FA_ALLOWED_ORIGINS` 也必须包含实际访问源（默认只有 `http://localhost:5173,http://localhost:8000`） |
+| 写操作 403 `ORIGIN_NOT_ALLOWED` | 请求 `Origin` 不在 `FA_ALLOWED_ORIGINS` | 把真实 Origin（含协议/端口，无尾斜杠）加进后端环境变量。**注意：浏览器对同源 POST 也会带 Origin**，所以即使同源部署，`FA_ALLOWED_ORIGINS` 也必须包含实际访问源（compose 下写在 `deploy/.env` 的 `FA_ALLOWED_ORIGINS`，compose 默认回退只有 `http://localhost:5173,http://localhost:8000`） |
 | 登录后刷新又掉线 | 同上 Secure 问题，或会话过期（8h） | 核对协议与 `FA_COOKIE_SECURE` |
 | 上传/大请求 413 | nginx `client_max_body_size` 太小 | nginx 设 2m（后端声明上限 1 MiB 但未实现强制，见 §4.2） |
 
