@@ -14159,7 +14159,7 @@
     },
     "/api/v1/runtimes": {
       "get": {
-        "description": "CM-003：服务端筛选/排序/关键词检索 + 分页。\n\n设计要点：\n\n- 各维度之间 **AND**，同维度多值之间 **OR**；标签是唯一例外（多个 tag 必须全部具备，\n  语义 = 「同时带 prod 和 canary 的机器」）。\n- ``total`` 是**筛选后**的总数（不是当前页条数）：前端据此翻页；跨页检索因此可用\n  （关键词命中第 3 页的机器时，第 1 页就能搜到）。\n- 排序字段走白名单映射，非法值 400 而不是拼进 SQL；翻页有 ``id`` 兜底排序，重复\n  ``created_at`` 时顺序稳定、不会漏条/重复。\n- 所有筛选在 SQL 层完成（不是取全表在 Python 里过滤），50 台与 5 万台是同一条查询路径。",
+        "description": "CM-003：服务端筛选/排序/关键词检索 + 分页。\n\n设计要点：\n\n- 各维度之间 **AND**，同维度多值之间 **OR**；标签是唯一例外（多个 tag 必须全部具备，\n  语义 = 「同时带 prod 和 canary 的机器」）。\n- ``total`` 是**筛选后**的总数（不是当前页条数）：前端据此翻页；跨页检索因此可用\n  （关键词命中第 3 页的机器时，第 1 页就能搜到）。\n- 排序字段走白名单映射，非法值 400 而不是拼进 SQL；翻页有 ``id`` 兜底排序，重复\n  ``created_at`` 时顺序稳定、不会漏条/重复。\n- 所有筛选在 SQL 层完成（不是取全表在 Python 里过滤），50 台与 5 万台是同一条查询路径。\n- **软删除默认不可见**（v1.1.1 D1）：``DELETE /runtimes/{id}`` 是软注销\n  （``status='revoked'``，行保留可审计），已注销机器默认不进出列表，否则客户端只能\n  看到一堆「已注销」的死机器。管理审计要回看时用 ``include_revoked=true``；显式\n  ``?status=revoked`` 同样视为查看意图（筛选即授权可见），二者互不依赖。",
         "operationId": "list_runtimes_api_v1_runtimes_get",
         "parameters": [
           {
@@ -14417,6 +14417,18 @@
               ],
               "description": "sort_by 的别名，前缀 '-' 表示降序（如 sort=-created_at）",
               "title": "Sort"
+            }
+          },
+          {
+            "description": "是否包含已注销（status=revoked）的 Runtime；默认 false（软删除终态不进列表）",
+            "in": "query",
+            "name": "include_revoked",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "是否包含已注销（status=revoked）的 Runtime；默认 false（软删除终态不进列表）",
+              "title": "Include Revoked",
+              "type": "boolean"
             }
           }
         ],

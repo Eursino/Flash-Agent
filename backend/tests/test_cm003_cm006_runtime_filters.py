@@ -82,6 +82,18 @@ def get(client: TestClient, path: str, headers: dict[str, str]) -> dict:
     return response.json()
 
 
+def get_including_revoked(client: TestClient, path: str, headers: dict[str, str]) -> dict:
+    """同上，但显式 ``include_revoked=true``。
+
+    v1.1.1 D1b 起 ``GET /runtimes`` 默认不展示已注销（软删除终态）的 Runtime。本文件
+    的 50 台数据集有意造了 10 台 ``status=revoked``（用于验证 status 筛选维度），所以
+    「全量 50 台」这类效果断言必须显式要回 revoked，否则测的前提就变了。
+    默认口径由 ``tests/test_v111_d1b_list_excludes_revoked.py`` 单独覆盖。
+    """
+    separator = "&" if "?" in path else "?"
+    return get(client, f"{path}{separator}include_revoked=true", headers)
+
+
 def create_node(client: TestClient, headers: dict[str, str], name: str) -> str:
     response = client.post("/api/v1/nodes", json={"name": name, "host_label": name}, headers=headers)
     assert response.status_code == 201, response.text
@@ -247,13 +259,13 @@ def test_cm003_list_filters_50_runtimes(client, admin_headers, dataset) -> None:
     by_index = dataset["by_index"]
     base = "/api/v1/runtimes"
 
-    # 0) 全量：50 台都在，total 是筛选基数。
-    all_rows = get(client, f"{base}?page_size=100", admin_headers)
+    # 0) 全量：50 台都在，total 是筛选基数（显式要回数据集里的 10 台 revoked，见 helper 说明）。
+    all_rows = get_including_revoked(client, f"{base}?page_size=100", admin_headers)
     assert all_rows["total"] == dataset["baseline_total"] + N
     assert len(all_rows["items"]) == N
 
     def expect_total(query: str, expected: int) -> dict:
-        payload = get(client, f"{base}?{query}&page_size=100", admin_headers)
+        payload = get_including_revoked(client, f"{base}?{query}&page_size=100", admin_headers)
         assert payload["total"] == expected, f"{query} total={payload['total']} != {expected}"
         assert len(payload["items"]) == expected
         return payload
@@ -300,17 +312,19 @@ def test_cm003_list_filters_50_runtimes(client, admin_headers, dataset) -> None:
     expect_total(f"version={short}", 2)
 
     # 6) 关键词/名称：跨页检索（审计的原始失败场景：第 1 页搜第 3 页的机器）
-    keyword_page = get(client, f"{base}?keyword={PREFIX}45", admin_headers)
+    keyword_page = get_including_revoked(client, f"{base}?keyword={PREFIX}45", admin_headers)
     assert keyword_page["total"] == 1
     assert keyword_page["page"] == 1
     assert [row["name"] for row in keyword_page["items"]] == [f"{PREFIX}45"]
     # 第 45 台按 20/页本该在第 3 页，关键词检索在第 1 页即可命中
-    assert get(client, f"{base}?page=3&page_size=20&keyword=qa-cm003", admin_headers)["total"] == N
+    assert get_including_revoked(
+        client, f"{base}?page=3&page_size=20&keyword=qa-cm003", admin_headers
+    )["total"] == N
     # 别名 q / name 与服务端大小写不敏感
-    assert get(client, f"{base}?q={PREFIX}07", admin_headers)["total"] == 1
-    assert get(client, f"{base}?name=QA-CM003-07", admin_headers)["total"] == 1
-    # 按 ID 也能搜
-    assert get(client, f"{base}?keyword={by_index[9]}", admin_headers)["total"] == 1
+    assert get_including_revoked(client, f"{base}?q={PREFIX}07", admin_headers)["total"] == 1
+    assert get_including_revoked(client, f"{base}?name=QA-CM003-07", admin_headers)["total"] == 1
+    # 按 ID 也能搜（第 9 台在数据集里是 revoked，故同样显式 include_revoked）
+    assert get_including_revoked(client, f"{base}?keyword={by_index[9]}", admin_headers)["total"] == 1
     # LIKE 通配符必须被转义：否则 '%' 会命中全表（SQL 注入式筛选绕过）
     assert get(client, f"{base}?keyword=%25", admin_headers)["total"] == 0
     assert get(client, f"{base}?keyword=_", admin_headers)["total"] == 0
@@ -348,21 +362,27 @@ def test_cm003_list_filters_50_runtimes(client, admin_headers, dataset) -> None:
 def test_cm003_sort_is_global_and_pagination_is_stable(client, admin_headers, dataset) -> None:
     base = "/api/v1/runtimes"
 
-    asc = get(client, f"{base}?sort_by=name&sort_order=asc&page_size=100", admin_headers)
+    # 数据集含 10 台 revoked（软删除终态）：本用例验证排序/分页的全表效果，
+    # 故显式 include_revoked=true 恢复「50 台」前提（默认口径见 test_v111_d1b_*）。
+    asc = get_including_revoked(client, f"{base}?sort_by=name&sort_order=asc&page_size=100", admin_headers)
     asc_names = [row["name"] for row in asc["items"]]
     assert asc_names == sorted(asc_names)
     assert asc_names[0] == f"{PREFIX}00" and asc_names[-1] == f"{PREFIX}49"
 
-    desc = get(client, f"{base}?sort_by=name&sort_order=desc&page_size=100", admin_headers)
+    desc = get_including_revoked(
+        client, f"{base}?sort_by=name&sort_order=desc&page_size=100", admin_headers
+    )
     assert [row["name"] for row in desc["items"]] == list(reversed(asc_names))
     # sort=-field 简写等价
-    dashed = get(client, f"{base}?sort=-name&page_size=100", admin_headers)
+    dashed = get_including_revoked(client, f"{base}?sort=-name&page_size=100", admin_headers)
     assert [row["name"] for row in dashed["items"]] == list(reversed(asc_names))
 
     # 分页拼接：7/页翻 8 页，恰好 50 条且无重复
     seen: list[str] = []
     for page in range(1, 9):
-        payload = get(client, f"{base}?sort_by=name&page={page}&page_size=7", admin_headers)
+        payload = get_including_revoked(
+            client, f"{base}?sort_by=name&page={page}&page_size=7", admin_headers
+        )
         assert payload["total"] == N
         seen.extend(row["name"] for row in payload["items"])
     assert len(seen) == N and len(set(seen)) == N

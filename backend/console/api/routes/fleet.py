@@ -536,6 +536,10 @@ def list_runtimes(
     sort_by: str | None = Query(None, description="排序字段：created_at/updated_at/name/status/last_seen_at/runtime_version/id/node_id"),
     sort_order: str | None = Query(None, description="asc|desc（默认 asc）"),
     sort: str | None = Query(None, description="sort_by 的别名，前缀 '-' 表示降序（如 sort=-created_at）"),
+    include_revoked: bool = Query(
+        False,
+        description="是否包含已注销（status=revoked）的 Runtime；默认 false（软删除终态不进列表）",
+    ),
 ):
     """CM-003：服务端筛选/排序/关键词检索 + 分页。
 
@@ -548,6 +552,10 @@ def list_runtimes(
     - 排序字段走白名单映射，非法值 400 而不是拼进 SQL；翻页有 ``id`` 兜底排序，重复
       ``created_at`` 时顺序稳定、不会漏条/重复。
     - 所有筛选在 SQL 层完成（不是取全表在 Python 里过滤），50 台与 5 万台是同一条查询路径。
+    - **软删除默认不可见**（v1.1.1 D1）：``DELETE /runtimes/{id}`` 是软注销
+      （``status='revoked'``，行保留可审计），已注销机器默认不进出列表，否则客户端只能
+      看到一堆「已注销」的死机器。管理审计要回看时用 ``include_revoked=true``；显式
+      ``?status=revoked`` 同样视为查看意图（筛选即授权可见），二者互不依赖。
     """
     principal.require(Permission.RUNTIMES_READ)
     statuses = [value.lower() for value in _multi_values(status)]
@@ -591,6 +599,13 @@ def list_runtimes(
         # 让既有 ``idx_runtime_status(status, last_seen_at)`` 真正生效（R1 审查 MINOR m6：
         # 包一层 lower() 会让该索引失效，退化成全表扫描）。
         query = query.filter(Runtime.status.in_(statuses))
+    if not include_revoked and "revoked" not in statuses:
+        # v1.1.1 D1：``DELETE /runtimes/{id}`` 是软注销（``status='revoked'`` 终态），
+        # 行保留只为审计可追溯 —— 列表默认把它排除，否则客户端永远看得到「已注销」的死机器
+        # （人类反馈 D1：新注册 Runtime 删不掉、恒显示已注销）。
+        # 想查看已注销：``include_revoked=true``（与其它筛选并存），或显式 ``?status=revoked``
+        # （筛选即查看意图，管理审计常用这个入口）；两者都不改变 DELETE 的软注销语义。
+        query = query.filter(Runtime.status != "revoked")
     if nodes:
         query = query.filter(Runtime.node_id.in_(nodes))
     if groups:
