@@ -1,0 +1,15 @@
+....................................................FFF................. [ 68%]
+........F...F....................                                        [100%]
+=============================== warnings summary ===============================
+../../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[*]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[a*b.example.com]
+FAILED tests/test_v12_w13_http_config_gate.py::test_host_format_rejected[example.*]
+FAILED tests/test_v12_w13_http_config_gate.py::test_semantic_errors_do_not_duplicate_schema_errors
+FAILED tests/test_v12_w13_http_config_gate.py::test_partial_template_validation_also_rejects_bad_host
+5 failed, 100 passed, 1 warning in 6.44s
