@@ -11,7 +11,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 审计查询 */
+        /**
+         * 审计查询
+         * @description 审计查询（v1.2 W1-4 起支持按 runtime / 时间 / 工具过滤）。
+         *
+         *     ``created_at`` 是文本列（既有契约），时间比较用「归一化到微秒边界」的 RFC3339 字符串：
+         *     ``start`` 补 ``.000000``、``end`` 补 ``.999999``，因此用户给「秒级」时间也能覆盖整秒
+         *     （直接字符串比较会在 ``.`` / ``Z`` 处错位，见本卡工程日志）。
+         */
         get: operations["list_audit_events_api_v1_audit_events_get"];
         put?: never;
         post?: never;
@@ -535,7 +542,20 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * 删除配置版本（仅 draft/validated/retired）
+         * @description 删除可删态配置版本；受保护版本 → ``409 VERSION_DELETE_PROTECTED`` + 逐条指引。
+         *
+         *     可删：``draft`` / ``validated`` / ``retired``。**保护**：``published`` / ``applying`` /
+         *     ``applied``（含 published 派生的 ``rolled_back``）、活跃灰度目标版本、被 Runtime
+         *     的 desired/applied/last_good（或配置分配记录）引用的版本、被任何灰度流水引用的版本。
+         *
+         *     「能不能删」的权威判定在 ``config_service.version_delete_blockers``（与错误 ``details``
+         *     同源）；删除写 ``config.version.delete`` 审计（``before`` = 版本摘要，``after`` =
+         *     显式「已不存在」快照，SEC-005）。权限与 scope 口径同模板删除：``configs:write`` +
+         *     模板所在 scope。
+         */
+        delete: operations["delete_config_version_api_v1_config_versions__version_id__delete"];
         options?: never;
         head?: never;
         /**
@@ -2177,6 +2197,8 @@ export interface components {
             prev_chain_hash?: string | null;
             /** Request Id */
             request_id: string | null;
+            /** Runtime Id */
+            runtime_id?: string | null;
             /** Target Id */
             target_id: string;
             /** Target Type */
@@ -5534,6 +5556,16 @@ export interface operations {
             query?: {
                 action?: string | null;
                 outcome?: string | null;
+                actor_id?: string | null;
+                /** @description Runtime 归属（设备审计用它） */
+                runtime_id?: string | null;
+                target_type?: string | null;
+                /** @description 目标 ID（工具审计用它按工具过滤） */
+                target_id?: string | null;
+                /** @description 起始时间（RFC3339，含） */
+                start?: string | null;
+                /** @description 结束时间（RFC3339，含） */
+                end?: string | null;
                 page?: number;
                 page_size?: number;
             };
@@ -6607,6 +6639,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DataEnvelope_DiffOut_"];
                 };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_config_version_api_v1_config_versions__version_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
             400: {

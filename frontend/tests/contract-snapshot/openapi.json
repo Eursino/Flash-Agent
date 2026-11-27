@@ -241,6 +241,17 @@
             ],
             "title": "Request Id"
           },
+          "runtime_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Id"
+          },
           "target_id": {
             "title": "Target Id",
             "type": "string"
@@ -9172,6 +9183,7 @@
   "paths": {
     "/api/v1/audit-events": {
       "get": {
+        "description": "审计查询（v1.2 W1-4 起支持按 runtime / 时间 / 工具过滤）。\n\n``created_at`` 是文本列（既有契约），时间比较用「归一化到微秒边界」的 RFC3339 字符串：\n``start`` 补 ``.000000``、``end`` 补 ``.999999``，因此用户给「秒级」时间也能覆盖整秒\n（直接字符串比较会在 ``.`` / ``Z`` 处错位，见本卡工程日志）。",
         "operationId": "list_audit_events_api_v1_audit_events_get",
         "parameters": [
           {
@@ -9206,6 +9218,116 @@
                 }
               ],
               "title": "Outcome"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actor_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor Id"
+            }
+          },
+          {
+            "description": "Runtime 归属（设备审计用它）",
+            "in": "query",
+            "name": "runtime_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Runtime 归属（设备审计用它）",
+              "title": "Runtime Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "target_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target Type"
+            }
+          },
+          {
+            "description": "目标 ID（工具审计用它按工具过滤）",
+            "in": "query",
+            "name": "target_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "目标 ID（工具审计用它按工具过滤）",
+              "title": "Target Id"
+            }
+          },
+          {
+            "description": "起始时间（RFC3339，含）",
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "起始时间（RFC3339，含）",
+              "title": "Start"
+            }
+          },
+          {
+            "description": "结束时间（RFC3339，含）",
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "结束时间（RFC3339，含）",
+              "title": "End"
             }
           },
           {
@@ -11365,6 +11487,40 @@
       }
     },
     "/api/v1/config-versions/{version_id}": {
+      "delete": {
+        "description": "删除可删态配置版本；受保护版本 → ``409 VERSION_DELETE_PROTECTED`` + 逐条指引。\n\n可删：``draft`` / ``validated`` / ``retired``。**保护**：``published`` / ``applying`` /\n``applied``（含 published 派生的 ``rolled_back``）、活跃灰度目标版本、被 Runtime\n的 desired/applied/last_good（或配置分配记录）引用的版本、被任何灰度流水引用的版本。\n\n「能不能删」的权威判定在 ``config_service.version_delete_blockers``（与错误 ``details``\n同源）；删除写 ``config.version.delete`` 审计（``before`` = 版本摘要，``after`` =\n显式「已不存在」快照，SEC-005）。权限与 scope 口径同模板删除：``configs:write`` +\n模板所在 scope。",
+        "operationId": "delete_config_version_api_v1_config_versions__version_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "删除配置版本（仅 draft/validated/retired）",
+        "tags": [
+          "config"
+        ]
+      },
       "patch": {
         "description": "M-08：草稿原地编辑，配合 ``If-Match``/``etag`` 防丢失更新（需求 §7.2）。\n\n仅 ``draft`` 可编辑；``If-Match`` 必填，缺失 428、不匹配 409 ``ETAG_MISMATCH``。\n响应体与新 ``ETag`` 头都返回编辑后的 sha，供前端下一次编辑使用。",
         "operationId": "patch_version_api_v1_config_versions__version_id__patch",
