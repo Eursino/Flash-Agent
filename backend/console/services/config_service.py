@@ -98,7 +98,14 @@ class ValidationOutcome:
 #: ``validate_config_body`` 的 Schema 错误码（与 JSON-Schema 校验失败同源）。
 CONFIG_SCHEMA_INVALID = "CONFIG_SCHEMA_INVALID"
 #: ``secret_ref_errors`` 的错误码（SecretRef 无法解析，见 MAJOR-M2）。
+#: D2（v1.1.1）：把「不存在」与「存在但解密失败」拆成两个码 —— 早期合并成一条
+#: 「不存在或无法解密」，排障时会把 ``FA_MASTER_KEY``/``key_version`` 不一致误读成
+#: 「忘了建密钥」，也不会暴露「引用填了 id」这种合法写法。
 SECRET_REF_UNRESOLVED = "SECRET_REF_UNRESOLVED"
+#: 引用在库里既无同名也无同 id 的密钥（真的没建）。
+SECRET_REF_NOT_FOUND = "SECRET_REF_NOT_FOUND"
+#: 密钥存在但解不开（主密钥版本/值不一致、密文损坏）。
+SECRET_REF_DECRYPT_FAILED = "SECRET_REF_DECRYPT_FAILED"
 #: 版本 body 声明的执行模式预算超过运行期硬上限（R6-P3-3；与 UI-12 策略接口同码）。
 MODE_CEILING_EXCEEDED = "MODE_CEILING_EXCEEDED"
 
@@ -260,15 +267,41 @@ def validate_effective_config(db: Session, runtime_id: str) -> ValidationOutcome
 
 
 def secret_ref_issues(db: Session, body: dict[str, Any] | None) -> list[ValidationIssue]:
-    """配置体里无法解析的 SecretRef → 结构化错误（引用名，不含明文）。"""
-    return [
-        ValidationIssue(
-            code=SECRET_REF_UNRESOLVED,
-            message=f"api_key_ref: 密钥引用 {name} 不存在或无法解密（请在 Console 先创建该密钥）",
-            details={"ref": name},
+    """配置体里无法解析的 SecretRef → 结构化错误（引用名，不含明文）。
+
+    D2（v1.1.1）：引用可以是**密钥名称**或**密钥 id**（Console 密钥管理返回两者，
+    「从资源插入 Provider 预设」写的是 id）。解析统一走
+    :func:`console.services.secret_injection.resolve_secret_refs_detailed`，并把
+    「不存在」与「存在但解密失败」拆成不同 code / 文案：
+    后者是主密钥或密文问题，改配置或重建密钥都救不回来，必须让部署方看见。
+    """
+    resolution = secret_injection.resolve_secret_refs_detailed(
+        db, secret_injection.collect_api_key_refs(body)
+    )
+    issues: list[ValidationIssue] = []
+    for name in resolution.missing:
+        issues.append(
+            ValidationIssue(
+                code=SECRET_REF_NOT_FOUND,
+                message=(
+                    f"api_key_ref: 密钥引用 {name} 不存在（请在 Console → 密钥管理先创建该密钥；"
+                    "引用可填密钥名称或密钥 id）"
+                ),
+                details={"ref": name, "reason": "not_found"},
+            )
         )
-        for name in secret_injection.unresolved_refs(db, body)
-    ]
+    for name in resolution.undecryptable:
+        issues.append(
+            ValidationIssue(
+                code=SECRET_REF_DECRYPT_FAILED,
+                message=(
+                    f"api_key_ref: 密钥引用 {name} 存在但无法解密（密文与当前 "
+                    "FA_MASTER_KEY / FA_MASTER_KEY_VERSION 不一致：核对部署密钥后重建或轮换该密钥）"
+                ),
+                details={"ref": name, "reason": "decrypt_failed"},
+            )
+        )
+    return issues
 
 
 def secret_ref_errors(db: Session, body: dict[str, Any] | None) -> list[str]:
