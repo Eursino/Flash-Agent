@@ -1,0 +1,312 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/.worktrees/t_59fa6533
+
+(node:27623) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27589) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27565) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27584) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27581) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27619) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27620) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27566) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27575) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27567) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27568) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27569) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27621) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27622) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27625) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+(node:27739) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+(node:27751) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+(node:27759) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+(node:27780) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27767) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27774) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27788) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27796) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27807) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27819) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27827) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27848) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27860) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+(node:27878) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+(node:27910) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27916) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27924) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27932) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27953) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27964) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+
+ Test Files  46 passed (46)
+      Tests  818 passed (818)
+   Start at  12:19:23
+   Duration  31.73s (transform 32.51s, setup 0ms, import 152.33s, tests 205.42s, environment 64.34s)
+

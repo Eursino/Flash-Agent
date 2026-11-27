@@ -1,0 +1,13 @@
+# eslint 8warn 基线对账（ba336eb gate_eslint.txt vs 本卡 eslint.txt）
+## 差异仅 RuntimeDetailView 行号平移（F2 已提交改动所致，内容逐字一致）
+7,10c7,10
+<   685:18  warning  Expected 1 line break after opening tag (`<el-button>`), but no line breaks found    vue/multiline-html-element-content-newline
+<   685:27  warning  Expected 1 line break before closing tag (`</el-button>`), but no line breaks found  vue/multiline-html-element-content-newline
+<   692:18  warning  Expected 1 line break after opening tag (`<el-button>`), but no line breaks found    vue/multiline-html-element-content-newline
+<   692:22  warning  Expected 1 line break before closing tag (`</el-button>`), but no line breaks found  vue/multiline-html-element-content-newline
+---
+>   676:18  warning  Expected 1 line break after opening tag (`<el-button>`), but no line breaks found    vue/multiline-html-element-content-newline
+>   676:27  warning  Expected 1 line break before closing tag (`</el-button>`), but no line breaks found  vue/multiline-html-element-content-newline
+>   683:18  warning  Expected 1 line break after opening tag (`<el-button>`), but no line breaks found    vue/multiline-html-element-content-newline
+>   683:22  warning  Expected 1 line break before closing tag (`</el-button>`), but no line breaks found  vue/multiline-html-element-content-newline
+diff_rc=1
