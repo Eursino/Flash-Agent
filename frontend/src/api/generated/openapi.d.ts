@@ -2300,15 +2300,21 @@ export interface components {
             chat_type: string;
             /** Created At */
             created_at?: string | null;
+            /** Decided Actor */
+            decided_actor?: string | null;
             /** Decided At */
             decided_at?: string | null;
             /** Decided By */
             decided_by?: string | null;
+            /** Decided Via */
+            decided_via?: string | null;
             /**
              * Executed
              * @default false
              */
             executed: boolean;
+            /** Expires At */
+            expires_at?: string | null;
             /** Id */
             id: string;
             /**
@@ -5006,6 +5012,8 @@ export interface components {
          * @description 版本文件（``rel_path`` 相对技能根，不含 ``skills/<name>/`` 前缀）。
          */
         SkillFileOut: {
+            /** Body */
+            body?: string | null;
             /**
              * Content Kind
              * @enum {string}

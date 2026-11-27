@@ -11,15 +11,26 @@
  * 错误明示：409 ALREADY_DECIDED/APPROVAL_IN_PROGRESS、404 APPROVAL_NOT_FOUND/
  * CHANNEL_NOT_FOUND、503 CHANNEL_RUNTIME_OFFLINE/APPROVAL_RUNNER_UNAVAILABLE、
  * 403 权限不足降级为只读（按钮禁用 + 提示，服务端仍是权威）。
+ *
+ * D8（v1.1.1）：操作列不再预设立场摆「批准/拒绝」双按钮 —— 点「审批」弹
+ * ApprovalDecisionDialog（详情 + 选同意/拒绝 + 确认）；决策成功后记录原位保留
+ * 在当前视图（不再被 pending 默认过滤瞬间吞掉），「全部状态」可查历史。
  */
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
 import { channelsApi } from '@/api/modules/channels'
 import { ApiError } from '@/api/client'
 import type { ApprovalStatus, Channel, ChannelApproval } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
 import { hasGlobalPermission } from '@/utils/permissions'
+import {
+  fromChannelApproval,
+  channelStatusFromApprove,
+  type ApprovalDecisionFailure,
+  type ApprovalDecisionPayload,
+  type ApprovalInboxItem,
+} from '@/utils/approvalInbox'
+import ApprovalDecisionDialog from '@/components/ApprovalDecisionDialog.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -46,8 +57,44 @@ const listError = ref<{ code: string; message: string; status: number } | null>(
 const canDecide = computed(() =>
   hasGlobalPermission(auth.user?.grants ?? [], 'channels:write'))
 
-/** 正在决策的审批 id（防重复提交；请求期间禁用该行按钮） */
-const decidingId = ref<string | null>(null)
+/** D8 决策框：当前打开的审批项（null=关闭）；请求期间其余行按钮禁用 */
+const decisionItem = ref<ApprovalInboxItem | null>(null)
+const decidingId = computed(() => decisionItem.value?.id ?? null)
+
+function openDecision(row: ChannelApproval): void {
+  if (!channel.value) return
+  decisionItem.value = fromChannelApproval(row, channel.value)
+}
+
+/** D8 成功回执：原位更新该行并保留可见 —— 不再自动 reload（pending 过滤会吞掉已决策记录）。
+ *  明确的结果反馈（已执行/已拒绝/幂等重放）由决策框按后端 message 提示；历史切「全部状态」。 */
+function onDecided(payload: ApprovalDecisionPayload): void {
+  const res = payload.approveResult
+  if (!res) return
+  const idx = rows.value.findIndex((r) => r.id === payload.item.id)
+  if (idx < 0) return
+  const old = rows.value[idx]
+  const updated: ChannelApproval = res.approval ?? {
+    ...old,
+    status: channelStatusFromApprove(res.status),
+    executed: res.status === 'executed' || res.status === 'already_executed',
+    decided_by: auth.user?.id ?? old.decided_by,
+    decided_at: new Date().toISOString(),
+  }
+  rows.value.splice(idx, 1, updated)
+}
+
+/** 409（已被他处决定/执行中）/404（审批不存在）：重拉保证状态一致 */
+function onStale(): void {
+  void load()
+}
+
+/** 503 离线等来源错误：页面级明示（决策框已提示错误码文案） */
+function onFailed(payload: ApprovalDecisionFailure): void {
+  if (payload.status === 503) {
+    listError.value = { code: payload.code, message: payload.message, status: payload.status }
+  }
+}
 
 const STATUS_LABELS: Record<ApprovalStatus, string> = {
   pending: '待审批',
@@ -110,62 +157,6 @@ async function load(): Promise<void> {
 function onFilterChange(): void {
   query.page = 1
   void load()
-}
-
-/** 批准/拒绝：确认 → POST approve → 按后端 message 提示 → 刷新状态。
- *  409（已被他处决定/执行中）与 404（审批不存在）提示后同样刷新，保证状态一致。 */
-async function decide(row: ChannelApproval, approved: boolean): Promise<void> {
-  if (decidingId.value) return
-  const action = approved
-    ? (row.status === 'failed' ? '重试批准' : '批准')
-    : '拒绝'
-  try {
-    await ElMessageBox.confirm(
-      `确认${action}该写任务？\n用户 ${row.user_id} · 会话 ${row.chat_id || row.user_id}\n内容：${row.text}`,
-      `${action}写审批`,
-      {
-        type: approved ? 'warning' : 'info',
-        confirmButtonText: action,
-        cancelButtonText: '取消',
-      },
-    )
-  } catch {
-    return
-  }
-  decidingId.value = row.id
-  try {
-    const res = await channelsApi.approve(channelId, {
-      approval_id: row.id,
-      approved,
-    })
-    // already_executed 为幂等重放（未重复执行），用 info 区分首次执行成功
-    const message = res.message ?? '决策完成'
-    if (res.status === 'already_executed') ElMessage.info(message)
-    else ElMessage.success(message)
-    await load()
-  } catch (e) {
-    if (e instanceof ApiError) {
-      if (e.status === 409) {
-        // ALREADY_DECIDED / APPROVAL_IN_PROGRESS：状态已被他处推进，明示并刷新
-        ElMessage.warning(`[${e.code}] ${e.message}`)
-        await load()
-      } else if (e.status === 503) {
-        // CHANNEL_RUNTIME_OFFLINE / APPROVAL_RUNNER_UNAVAILABLE：离线明示
-        ElMessage.error(`[${e.code}] ${e.message}`)
-        listError.value = { code: e.code, message: e.message, status: e.status }
-      } else if (e.status === 404) {
-        ElMessage.error(`[${e.code}] ${e.message}`)
-        await load()
-      } else {
-        // 403 权限不足 / 502 runner 异常等：明示错误码与文案（降级不静默）
-        ElMessage.error(`[${e.code}] ${e.message}`)
-      }
-    } else {
-      ElMessage.error('决策请求失败，请重试')
-    }
-  } finally {
-    decidingId.value = null
-  }
 }
 
 function formatTime(iso: string | null | undefined): string {
@@ -231,7 +222,7 @@ onMounted(() => {
         show-icon
         style="margin-bottom: 12px"
         title="当前账号无全局范围 channels:write 权限，仅可查看审批列表"
-        description="批准/拒绝按钮已禁用；如需决策请联系管理员授予全局范围的 channels:write 权限。"
+        description="审批操作已禁用；如需决策请联系管理员授予全局范围的 channels:write 权限。"
       />
 
       <!-- 列表错误明示：503 离线（warning）/ 其他（error），可重试 -->
@@ -267,6 +258,9 @@ onMounted(() => {
             <el-option label="全部状态" value="all" />
           </el-select>
           <span class="fa-muted">共 {{ total }} 条</span>
+          <span class="fa-muted" data-test="retention-hint">
+            决策后记录保留在当前视图；点「刷新」按筛选重拉，「全部状态」可查历史
+          </span>
         </div>
 
         <el-table v-loading="loading" :data="rows" stripe data-test="approval-table">
@@ -321,38 +315,21 @@ onMounted(() => {
               <span v-else class="fa-muted">—</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="150" fixed="right">
+          <el-table-column label="操作" width="90" fixed="right">
             <template #default="{ row }">
+              <!-- D8：不再预设立场摆「批准/拒绝」双按钮 —— 点「审批」弹决策框选同意/拒绝 -->
               <template v-if="canApprove(row as ChannelApproval) || canReject(row as ChannelApproval)">
                 <el-tooltip :disabled="canDecide" content="需要全局范围 channels:write 权限" placement="top">
                   <span>
                     <el-button
                       link
                       type="primary"
-                      data-test="approve-btn"
+                      data-test="decide-btn"
                       :disabled="!canDecide || decidingId !== null"
                       :loading="decidingId === (row as ChannelApproval).id"
-                      @click="decide(row as ChannelApproval, true)"
+                      @click="openDecision(row as ChannelApproval)"
                     >
-                      {{ (row as ChannelApproval).status === 'failed' ? '重试批准' : '批准' }}
-                    </el-button>
-                  </span>
-                </el-tooltip>
-                <el-tooltip
-                  v-if="canReject(row as ChannelApproval)"
-                  :disabled="canDecide"
-                  content="需要全局范围 channels:write 权限"
-                  placement="top"
-                >
-                  <span>
-                    <el-button
-                      link
-                      type="danger"
-                      data-test="reject-btn"
-                      :disabled="!canDecide || decidingId !== null"
-                      @click="decide(row as ChannelApproval, false)"
-                    >
-                      拒绝
+                      审批
                     </el-button>
                   </span>
                 </el-tooltip>
@@ -381,6 +358,15 @@ onMounted(() => {
           @size-change="query.page = 1; void load()"
         />
       </div>
+
+      <!-- D8 审批决策框：详情 + 选同意/拒绝 + 确认（替代预设立场双按钮） -->
+      <ApprovalDecisionDialog
+        :item="decisionItem"
+        @close="decisionItem = null"
+        @decided="onDecided"
+        @stale="onStale"
+        @failed="onFailed"
+      />
     </template>
   </div>
 </template>

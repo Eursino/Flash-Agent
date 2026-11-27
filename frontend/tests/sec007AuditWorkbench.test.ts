@@ -10,10 +10,11 @@
  *     （usr-admin）+「本人确认」标签；无确认链事件（user.login）显示 —。
  *  2) 审批工作台四眼全链路：admin 发起 runtime.recreate 凭据 → 第二位管理员 ops
  *     （runtime_admin，具 audit:read + runtimes:operate）在工作台看到 pending 行 →
- *     点「批准」（空 body，method=approver）→ 库内 confirmed_by=usr-ops →
+ *     D8 点「审批」弹决策框 → 选「同意」→ 确认（空 body，method=approver）→
+ *     库内 confirmed_by=usr-ops → 记录原位保留可见（已确认待执行，不被 pending 过滤吞掉）→
  *     发起人 admin 带凭据执行 recreate 成功（Operation 落库 + 凭据 consumed）。
  *     全程 token 不得出现在任何渲染文本中。
- *  3) 自审拒绝：发起人本人在工作台批准自己的 pending → 403 提示，行保持 pending。
+ *  3) 自审拒绝：发起人本人在工作台决策框批准自己的 pending → 403 提示，行保持 pending。
  *  4) 无 audit:read → 工作台显式警告，不渲染表格。
  */
 import { createApp, nextTick, type App } from 'vue'
@@ -92,14 +93,28 @@ async function mountView(view: unknown, permissions: Permission[]): Promise<void
   app.mount(host)
   await flush()
 }
-/** ElMessageBox 渲染在 body 上：按标题定位并点确认按钮 */
-async function confirmMessageBox(titlePart: string, okText: string): Promise<void> {
+/** D8 审批决策框：行内点「审批」→ 弹框（渲染在组件树内）→ 选同意/拒绝 → 确认决策。
+ *  替代旧「批准」按钮 + ElMessageBox 预设立场确认。 */
+async function openDecisionDialog(row: Element): Promise<HTMLElement> {
+  btnByText(row, '审批')!.click()
   await flush()
-  const box = [...document.querySelectorAll('.el-message-box')].find(
-    (b) => b.textContent?.includes(titlePart),
-  ) as HTMLElement | undefined
-  expect(box, `审批 MessageBox「${titlePart}」应可见`).toBeTruthy()
-  btnByText(box!, okText)!.click()
+  const dlg = document.querySelector('[data-test="approval-decision-dialog"]') as HTMLElement | null
+  expect(dlg, '审批决策框应可见').toBeTruthy()
+  return dlg!
+}
+async function chooseDecision(dlg: HTMLElement, choice: 'approve' | 'reject'): Promise<void> {
+  const input = dlg.querySelector(`[data-test="decision-${choice}"] input`) as HTMLInputElement | null
+  expect(input, `决策选项「${choice}」应存在`).toBeTruthy()
+  input!.click()
+  await flush()
+}
+function submitDecisionBtn(): HTMLButtonElement {
+  const btn = btnByText(document, '确认决策')
+  expect(btn, '「确认决策」按钮应可见').toBeTruthy()
+  return btn!
+}
+async function submitDecision(): Promise<void> {
+  submitDecisionBtn().click()
   await flush()
 }
 
@@ -168,20 +183,33 @@ describe('审批工作台（交付要求 5：四眼审批全链路）', () => {
     // token 不得出现在任何渲染文本
     expect(document.body.textContent).not.toContain(created.confirm_token)
 
-    btnByText(row!, '批准')!.click()
-    await confirmMessageBox('审批高风险操作', '批准')
+    // D8：点「审批」→ 决策框（详情 + 选同意/拒绝 + 确认），不再预设立场
+    const dlg = await openDecisionDialog(row!)
+    expect(dlg.textContent).toContain('高风险确认单')
+    expect(dlg.textContent).toContain('容器重建（recreate）')
+    // 参数键名摘要可见、参数值不可见（intent 服务端只存 sha256）
+    expect(dlg.textContent).toContain('params.reason')
+    expect(dlg.textContent).toContain('params.grace_period_seconds')
+    // 未选择决策前「确认决策」禁用（不预设立场）
+    expect(submitDecisionBtn().disabled).toBe(true)
+    await chooseDecision(dlg, 'approve')
+    expect(submitDecisionBtn().disabled).toBe(false)
+    await submitDecision()
 
     // 库内：confirmed_by=第二位管理员，method=approver，仍待执行
     const rec = confirmations.find((r) => r.id === created.id)!
     expect(rec.status).toBe('confirmed')
     expect(rec.confirmed_by).toBe('usr-ops')
     expect(rec.confirm_method).toBe('approver')
-    // 视图回读：工作台只列 pending —— 批准后该行从待办消失（API 回读确认状态）
+    // D8 批准反馈/历史：批准后记录**原位保留**在当前视图（不再被 pending 过滤瞬间吞掉），
+    // 状态即时更新为「已确认（待执行）」+ 决策人可见；API 回读确认状态一致
     await flush()
     const rowAfter = [...host.querySelectorAll('.el-table__row')].find(
       (r) => r.textContent?.includes('rt-fin-01'),
     )
-    expect(rowAfter, '批准后 pending 列表不应再含该凭据').toBeUndefined()
+    expect(rowAfter, 'D8：批准后记录应原位保留可见（历史不被 pending 过滤吞掉）').toBeTruthy()
+    expect(rowAfter!.textContent).toContain('已确认（待执行）')
+    expect(rowAfter!.textContent).toContain('usr-ops')
     const readback = await confirmationsApi.get(created.id)
     expect(readback.status).toBe('confirmed')
     expect(readback.confirmed_by).toBe('usr-ops')
@@ -207,8 +235,10 @@ describe('审批工作台（交付要求 5：四眼审批全链路）', () => {
     const row = [...host.querySelectorAll('.el-table__row')].find(
       (r) => r.textContent?.includes('rt-fin-01'),
     )!
-    btnByText(row, '批准')!.click()
-    await confirmMessageBox('审批高风险操作', '批准')
+    // D8 决策框：选「同意」→ 确认决策（空 body，approver 通道）
+    const dlg = await openDecisionDialog(row)
+    await chooseDecision(dlg, 'approve')
+    await submitDecision()
     // 后端语义镜像：本人确认需持 token（CONFIRMATION_TOKEN_REQUIRED），不得静默成功
     expect(document.body.textContent).toContain('token')
     expect(confirmations.find((r) => r.id === created.id)!.status).toBe('pending')
