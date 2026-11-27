@@ -9765,11 +9765,11 @@
                 },
                 "allowed_users": {
                   "default": [],
-                  "description": "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）",
+                  "description": "允许触发的企微 userid 白名单；**留空 = 允许所有人**；添加用户 = 仅白名单内用户可访问（v1.1.1 D9 人类裁决 2026-11-27，覆盖 AUD-004/需求 §6.4 fail-closed 默认）",
                   "max_items": 500,
                   "schema": {
                     "default": [],
-                    "description": "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）",
+                    "description": "允许触发的企微 userid 白名单；**留空 = 允许所有人**；添加用户 = 仅白名单内用户可访问（v1.1.1 D9 人类裁决 2026-11-27，覆盖 AUD-004/需求 §6.4 fail-closed 默认）",
                     "items": {
                       "maxLength": 128,
                       "minLength": 1,
@@ -9834,11 +9834,11 @@
                 },
                 "allowed_users": {
                   "default": [],
-                  "description": "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）",
+                  "description": "允许触发的企微 userid 白名单；**留空 = 允许所有人**；添加用户 = 仅白名单内用户可访问（v1.1.1 D9 人类裁决 2026-11-27，覆盖 AUD-004/需求 §6.4 fail-closed 默认）",
                   "max_items": 500,
                   "schema": {
                     "default": [],
-                    "description": "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）",
+                    "description": "允许触发的企微 userid 白名单；**留空 = 允许所有人**；添加用户 = 仅白名单内用户可访问（v1.1.1 D9 人类裁决 2026-11-27，覆盖 AUD-004/需求 §6.4 fail-closed 默认）",
                     "items": {
                       "maxLength": 128,
                       "minLength": 1,
@@ -9956,11 +9956,11 @@
                 },
                 "allowed_users": {
                   "default": [],
-                  "description": "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）",
+                  "description": "允许触发的企微 userid 白名单；**留空 = 允许所有人**；添加用户 = 仅白名单内用户可访问（v1.1.1 D9 人类裁决 2026-11-27，覆盖 AUD-004/需求 §6.4 fail-closed 默认）",
                   "max_items": 500,
                   "schema": {
                     "default": [],
-                    "description": "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）",
+                    "description": "允许触发的企微 userid 白名单；**留空 = 允许所有人**；添加用户 = 仅白名单内用户可访问（v1.1.1 D9 人类裁决 2026-11-27，覆盖 AUD-004/需求 §6.4 fail-closed 默认）",
                     "items": {
                       "maxLength": 128,
                       "minLength": 1,

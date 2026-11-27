@@ -5,10 +5,13 @@
  *   paths['/api/v1/channels/settings-schema'].get['x-channel-settings-contract']
  * （≡ backend shared/protocols/channel_schema.py ≡ GET /channels/settings-schema）。
  *
- * 快照逐字节复制自 monorepo docs/contracts/openapi.json（md5 d41cbdc5…），纳入 FE 仓库
- * 版本管理，避免护栏依赖仓库外可变路径（其它卡改动 monorepo 即翻转本护栏）。
+ * 快照原逐字节复制自 monorepo docs/contracts/openapi.json，纳入 FE 仓库版本管理，
+ * 避免护栏依赖仓库外可变路径（其它卡改动 monorepo 即翻转本护栏）。
  * 后端契约变更时，由契约同步流程**一并刷新快照 + channelContract.ts 镜像**，
  * 本护栏继续强制「镜像 ≡ 契约快照」逐键一致 —— 防止 DEF-009 类漂移再犯。
+ * v1.1.1 D9（t_606b3823）：allowed_users 语义按人类裁决 2026-11-27 改为
+ * 「留空=允许所有人；非空=仅白名单」，本卡同步刷新快照 + 镜像的 description；
+ * monorepo 权威契约由后端 FIX-D9（t_54400bc3）落地，合入时以契约同步流程对齐。
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -152,7 +155,7 @@ describe('normalizeChannelSettings（镜像后端写入端语义）', () => {
     expect(() => normalizeChannelSettings('wecom', { dedupe_ttl_seconds: 29 }))
       .toThrowError('dedupe_ttl_seconds 超过范围')
   })
-  it('白名单：写端接受显式空列表（运行期空=fail-closed 拒绝全部入站）；条目不 trim、任意非空 ≤128 字符串', () => {
+  it('白名单：写端接受显式空列表（D9 运行期空=允许所有人）；条目不 trim、任意非空 ≤128 字符串', () => {
     expect(normalizeChannelSettings('wecom', { allowed_users: [] })).toEqual({ allowed_users: [] })
     expect(normalizeChannelSettings('wecom', { allowed_users: [' 张三 ', '*'] })).toEqual({ allowed_users: [' 张三 ', '*'] })
     expect(() => normalizeChannelSettings('wecom', { allowed_users: [''] })).toThrowError('allowed_users 含非法条目')
