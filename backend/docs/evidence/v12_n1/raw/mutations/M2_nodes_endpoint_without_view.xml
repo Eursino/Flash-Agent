@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="5" skipped="0" tests="8" time="12.775" timestamp="2026-11-27T13:37:24.290061+00:00" hostname="ac3c451bd77b"><testcase classname="tests.test_v12_n1_node_docker_tls" name="test_enroll_persists_docker_tls_and_nodes_endpoint_exposes_it" time="2.309"><failure message="AssertionError: assert None == {'state': 'ok', 'enabled': True, 'error': None, 'degraded': False, ...}">client = &lt;starlette.testclient.TestClient object at 0x7fc5473a8830&gt;
+admin_headers = {'X-CSRF-Token': '8-I9GmQfpZkDCXefNCAuR5kIWdFHJHlyAUw_OwSoV0k', 'Origin': 'http://localhost:5173'}
+app = &lt;fastapi.applications.FastAPI object at 0x7fc547607e00&gt;
+
+    def test_enroll_persists_docker_tls_and_nodes_endpoint_exposes_it(
+        client: TestClient, admin_headers: dict[str, str], app
+    ) -&gt; None:
+        """验收：``GET /api/v1/nodes`` 能读到 docker_tls.state=ok / degraded=false / error=null。"""
+        node_id, token = _pre_register(client, admin_headers, "node-a-n1")
+    
+        enrolled = _enroll(client, node_id, token, docker_tls=OK_SUMMARY)
+        assert enrolled["docker_tls"]["state"] == "ok"
+        assert enrolled["degraded"] is False
+        assert enrolled["error"] is None
+        assert enrolled["capabilities"] == ["docker_api", "supervisor", "labels"]
+    
+        item = _node_from_list(client, admin_headers, node_id)
+&gt;       assert item["docker_tls"] == OK_SUMMARY
+E       AssertionError: assert None == {'state': 'ok', 'enabled': True, 'error': None, 'degraded': False, ...}
+
+tests/test_v12_n1_node_docker_tls.py:111: AssertionError</failure></testcase><testcase classname="tests.test_v12_n1_node_docker_tls" name="test_node_never_reported_docker_tls_is_null_not_false" time="1.549" /><testcase classname="tests.test_v12_n1_node_docker_tls" name="test_heartbeat_updates_state_and_recomputes_degraded" time="1.841"><failure message="TypeError: 'NoneType' object is not subscriptable">client = &lt;starlette.testclient.TestClient object at 0x7fc54714b390&gt;
+admin_headers = {'X-CSRF-Token': 'MGFyRUCaoAkscnFhkEPW9k5S6xJ3Ir9L8WLrWxbx-Ug', 'Origin': 'http://localhost:5173'}
+app = &lt;fastapi.applications.FastAPI object at 0x7fc54714a850&gt;
+
+    def test_heartbeat_updates_state_and_recomputes_degraded(
+        client: TestClient, admin_headers: dict[str, str], app
+    ) -&gt; None:
+        """设备自报 degraded=false 也不能把 error 洗成健康（服务端复算）。"""
+        node_id, token = _pre_register(client, admin_headers, "node-b-n1")
+        _enroll(client, node_id, token, docker_tls=OK_SUMMARY)
+    
+        _heartbeat(
+            app,
+            node_id,
+            {
+                "docker_tls": {
+                    "state": "error",
+                    "enabled": True,
+                    "error": "Docker API 客户端 TLS 材料不可用（私钥不可读）",
+                    "degraded": False,  # 谎报：服务端必须复算成 true
+                    "detail": "fail-closed",
+                }
+            },
+        )
+        item = _node_from_list(client, admin_headers, node_id)
+&gt;       assert item["docker_tls"]["state"] == "error"
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       TypeError: 'NoneType' object is not subscriptable
+
+tests/test_v12_n1_node_docker_tls.py:156: TypeError</failure></testcase><testcase classname="tests.test_v12_n1_node_docker_tls" name="test_heartbeat_without_field_keeps_last_known_state" time="1.061"><failure message="TypeError: 'NoneType' object is not subscriptable">client = &lt;starlette.testclient.TestClient object at 0x7fc547293e10&gt;
+admin_headers = {'X-CSRF-Token': 'gSgJHuPuuS2Zhy-4l30wq6Sx6AHPlY__RGeCxWsG4Vs', 'Origin': 'http://localhost:5173'}
+app = &lt;fastapi.applications.FastAPI object at 0x7fc54704d590&gt;
+
+    def test_heartbeat_without_field_keeps_last_known_state(
+        client: TestClient, admin_headers: dict[str, str], app
+    ) -&gt; None:
+        """老版本 Node 的心跳没有该字段：不得清掉已知状态。"""
+        node_id, token = _pre_register(client, admin_headers, "node-c-n1")
+        _enroll(client, node_id, token, docker_tls=OK_SUMMARY)
+    
+        _heartbeat(app, node_id, {"components": {"supervisor": "ok"}})
+        item = _node_from_list(client, admin_headers, node_id)
+&gt;       assert item["docker_tls"]["state"] == "ok"
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       TypeError: 'NoneType' object is not subscriptable
+
+tests/test_v12_n1_node_docker_tls.py:177: TypeError</failure></testcase><testcase classname="tests.test_v12_n1_node_docker_tls" name="test_invalid_state_is_not_persisted" time="1.336" /><testcase classname="tests.test_v12_n1_node_docker_tls" name="test_missing_state_detail_is_truncated" time="1.189"><failure message="TypeError: 'NoneType' object is not subscriptable">client = &lt;starlette.testclient.TestClient object at 0x7fc5458b5d90&gt;
+admin_headers = {'X-CSRF-Token': 'I8wUpHl4V16jLPoqzGKLwSiM2EtEN2EB_d2Ym8sQ9Hg', 'Origin': 'http://localhost:5173'}
+app = &lt;fastapi.applications.FastAPI object at 0x7fc546e5f250&gt;
+
+    def test_missing_state_detail_is_truncated(
+        client: TestClient, admin_headers: dict[str, str], app
+    ) -&gt; None:
+        """超长 detail/error 截断，避免设备端异常文本把出参撑爆。"""
+        node_id, token = _pre_register(client, admin_headers, "node-e-n1")
+        _enroll(client, node_id, token, docker_tls=OK_SUMMARY)
+    
+        _heartbeat(
+            app,
+            node_id,
+            {"docker_tls": {"state": "missing", "detail": "x" * 4000, "error": "e" * 2000}},
+        )
+        item = _node_from_list(client, admin_headers, node_id)
+&gt;       assert len(item["docker_tls"]["detail"]) == 1000
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       TypeError: 'NoneType' object is not subscriptable
+
+tests/test_v12_n1_node_docker_tls.py:207: TypeError</failure></testcase><testcase classname="tests.test_v12_n1_node_docker_tls" name="test_hello_collects_docker_tls" time="1.082"><failure message="TypeError: 'NoneType' object is not subscriptable">app = &lt;fastapi.applications.FastAPI object at 0x7fc545f49950&gt;
+client = &lt;starlette.testclient.TestClient object at 0x7fc5473627a0&gt;
+admin_headers = {'X-CSRF-Token': 'QLzAkFv7Dw8jwzM5Qup-BipjZPKKfb9T5BzYJi_qPtA', 'Origin': 'http://localhost:5173'}
+
+    def test_hello_collects_docker_tls(app, client: TestClient, admin_headers: dict[str, str]) -&gt; None:
+        """HELLO 也上报 docker_tls：重连即刷新，不必等首个心跳。"""
+        node_id, token = _pre_register(client, admin_headers, "node-f-n1")
+        _enroll(client, node_id, token, docker_tls=None)
+        assert _node_from_list(client, admin_headers, node_id)["docker_tls"] is None
+    
+        envelope = make_envelope(
+            EnvelopeType.HELLO,
+            payload={
+                "device_id": node_id,
+                "node_id": node_id,
+                "device_type": "node",
+                "version": "0.1.0",
+                "protocol_version": "1.0",
+                "capabilities": ["supervisor", "labels"],
+                "docker_tls": OK_SUMMARY,
+            },
+            node_id=node_id,
+            sequence=1,
+        )
+        with app.state.session_factory() as db:
+            welcome = handle_inbound(
+                db,
+                device_type="node",
+                device_id=node_id,
+                envelope=envelope,
+                settings=app.state.settings,
+            )
+            db.commit()
+        assert welcome.type is EnvelopeType.WELCOME
+    
+        item = _node_from_list(client, admin_headers, node_id)
+&gt;       assert item["docker_tls"]["state"] == "ok"
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       TypeError: 'NoneType' object is not subscriptable
+
+tests/test_v12_n1_node_docker_tls.py:246: TypeError</failure></testcase><testcase classname="tests.test_v12_n1_node_docker_tls" name="test_openapi_exposes_node_docker_tls_fields" time="1.441" /></testsuite></testsuites>

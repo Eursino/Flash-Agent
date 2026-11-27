@@ -1,0 +1,35 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+____________ test_docker_tls_missing_detail_redacts_url_credentials ____________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fce1e328fc0>
+
+    async def test_docker_tls_missing_detail_redacts_url_credentials(
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """``missing`` 态的 detail 回显 Docker API 地址：userinfo/查询串必须被抹掉。"""
+        monkeypatch.setenv(DOCKER_API_ENV, "https://ops:s3cret@docker.internal:2376?token=abc123")
+    
+        summary = await docker_tls_summary(resolve_backend())
+        assert summary is not None
+        assert summary["state"] == "missing"
+        assert summary["degraded"] is True
+        detail = summary["detail"]
+        assert "docker.internal" in detail  # 排障仍能看到端点
+>       assert "s3cret" not in detail
+E       AssertionError: assert 's3cret' not in '已配置 FA_NODE...南 04 章 §4.3）'
+E         
+E         's3cret' is contained here:
+E           已配置 FA_NODE_DOCKER_API=https://ops:s3cret@docker.internal:2376?token=abc123 但未配置 FA_NODE_DOCKER_TLS_CA/FA_NODE_DOCKER_TLS_CERT/FA_NODE_DOCKER_TLS_KEY：Docker 26 的 --tls 要求客户端证书，容器动作会 503（见部署指南 04 章 §4.3）
+E         ?                                    ++++++
+
+tests/test_node_backend_telemetry.py:212: AssertionError
+=============================== warnings summary ===============================
+../../.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_node_backend_telemetry.py::test_docker_tls_missing_detail_redacts_url_credentials
+1 failed, 1 warning in 0.30s

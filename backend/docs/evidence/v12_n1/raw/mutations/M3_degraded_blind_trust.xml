@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="2.848" timestamp="2026-11-27T13:37:40.428532+00:00" hostname="ac3c451bd77b"><testcase classname="tests.test_v12_n1_node_docker_tls" name="test_heartbeat_updates_state_and_recomputes_degraded" time="2.023"><failure message="assert False is True">client = &lt;starlette.testclient.TestClient object at 0x7f9ec4f48830&gt;
+admin_headers = {'X-CSRF-Token': 'puI7Vx0vF66-_pK6hn3IXFBqFDIUH8t5iUkjMjUKEl8', 'Origin': 'http://localhost:5173'}
+app = &lt;fastapi.applications.FastAPI object at 0x7f9ec5217e00&gt;
+
+    def test_heartbeat_updates_state_and_recomputes_degraded(
+        client: TestClient, admin_headers: dict[str, str], app
+    ) -&gt; None:
+        """设备自报 degraded=false 也不能把 error 洗成健康（服务端复算）。"""
+        node_id, token = _pre_register(client, admin_headers, "node-b-n1")
+        _enroll(client, node_id, token, docker_tls=OK_SUMMARY)
+    
+        _heartbeat(
+            app,
+            node_id,
+            {
+                "docker_tls": {
+                    "state": "error",
+                    "enabled": True,
+                    "error": "Docker API 客户端 TLS 材料不可用（私钥不可读）",
+                    "degraded": False,  # 谎报：服务端必须复算成 true
+                    "detail": "fail-closed",
+                }
+            },
+        )
+        item = _node_from_list(client, admin_headers, node_id)
+        assert item["docker_tls"]["state"] == "error"
+&gt;       assert item["degraded"] is True
+E       assert False is True
+
+tests/test_v12_n1_node_docker_tls.py:157: AssertionError</failure></testcase></testsuite></testsuites>
