@@ -23,6 +23,11 @@ export const CONFIRMATION_ACTION_LABELS: Record<ConfirmationAction, string> = {
   'mcp.server.update': '高风险 MCP 变更',
   'mcp.server.delete': '删除高风险 MCP Server',
   'runtime.recreate': '容器重建（recreate）',
+  /** v1.2 F1（D8-1/D8/D8-2）：provision 与 recreate 同级；deprovision 显式删卷；
+   * purge force 仅超管（单独审计 runtime.purge_force） */
+  'runtime.provision': '容器供给（provision）',
+  'runtime.deprovision': '容器清理并删除数据卷（deprovision）',
+  'runtime.purge_force': '强制物理删除（容器可能未清理）',
 }
 
 export const CONFIRMATION_TARGET_LABELS: Record<ConfirmationTargetType, string> = {

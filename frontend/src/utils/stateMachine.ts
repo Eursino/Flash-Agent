@@ -163,14 +163,20 @@ export const OPERATION_TYPE_LABELS: Record<string, string> = {
   recreate: '容器重建',
   upgrade: '升级',
   rollback: '镜像回滚',
+  /** v1.2 F1：Node 驱动的容器供给/清理（专用 :provision/:deprovision 端点） */
+  provision: '容器供给',
+  deprovision: '容器清理',
 }
 
-/** 高风险操作（需要二次确认，OPS-004 / SEC-007） */
-export const HIGH_RISK_OPERATIONS: readonly string[] = ['restart', 'recreate', 'upgrade', 'stop', 'rollback']
+/** 高风险操作（需要二次确认，OPS-004 / SEC-007；v1.2 D8-1：provision 与 recreate
+ * 同级；deprovision 显式删卷同样需确认，保留卷的清理走轻确认） */
+export const HIGH_RISK_OPERATIONS: readonly string[] = ['restart', 'recreate', 'upgrade', 'stop', 'rollback', 'provision', 'deprovision']
 
-/** [WIRE] 后端 operation_service.OPERATION_TYPES（非法类型 → 400 INVALID_OPERATION_TYPE） */
+/** [WIRE] 后端 operation_service.OPERATION_TYPES（非法类型 → 400 INVALID_OPERATION_TYPE；
+ * v1.2 F1 迁移 0017 DB CHECK 追加 provision/deprovision，由专用端点创建） */
 export const OPERATION_TYPES: readonly string[] = [
   'config_apply', 'config_rollback', 'restart', 'start', 'stop', 'recreate', 'upgrade', 'rollback',
+  'provision', 'deprovision',
 ]
 
 /** [WIRE] 后端 operation_service.ALLOWED_OPERATION_PARAMS（与 node.supervisor allowed_keys 对齐；
@@ -253,6 +259,19 @@ export const OPERATION_PHASE_LABELS: Record<string, string> = {
   done: '完成',
   failed: '失败',
   cancelled: '取消',
+  /** v1.2 F1：provisioning 阶段（node/provisioner.py PHASE_ORDER 逐字同源；
+   * image_pulling 仅 image_pull_policy != Never 时出现，D14 默认不拉取） */
+  image_present: '镜像就绪',
+  image_pulling: '拉取镜像',
+  volume_preparing: '准备数据卷',
+  volume_initializing: '初始化数据卷',
+  container_creating: '创建容器',
+  container_starting: '启动容器',
+  online: '上线完成',
+  /** v1.2 F1：deprovision 阶段（node/supervisor.py PHASE_DEPROVISIONING/DEPROVISIONED） */
+  deprovisioning: '清理容器',
+  deprovisioned: '清理完成',
+  reconcile_required: '待对账',
 }
 
 export function phaseLabel(phase: string): string {

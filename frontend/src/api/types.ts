@@ -115,8 +115,14 @@ export type PatchUserRequest = S['UserPatch']
 
 export type DeviceStatus = 'pending' | 'online' | 'degraded' | 'offline' | 'revoked'
 
-/** [WIRE] Node（NodeOut）：capabilities 为自由 dict；无 capacity/containers 字段 */
+/** [WIRE] Node（NodeOut）：capabilities 为能力字符串数组（v1.2 F1 追加
+ * `container_provision`）；degraded/docker_tls 为 OBS-N1 上报的 Docker TLS 摘要；
+ * runtime_count/runtime_ids 为受管 Runtime 派生统计。无 capacity/containers 字段。 */
 export type NodeInfo = S['NodeOut']
+
+/** [WIRE] Node Docker API TLS 摘要（NodeDockerTlsOut，OBS-N1）：
+ * state=ok/not_configured/missing/error；degraded=true 时容器动作 fail-closed。 */
+export type NodeDockerTls = S['NodeDockerTlsOut']
 
 /** [WIRE] 创建 Node（NodeCreate） */
 export type CreateNodeRequest = S['NodeCreate']
@@ -740,6 +746,8 @@ export type OperationType =
   | 'recreate'
   | 'upgrade'
   | 'rollback'
+  | 'provision'
+  | 'deprovision'
 
 export type OperationStatus =
   | 'queued'
@@ -786,6 +794,31 @@ export interface OperationQuery extends PageQuery {
 /** [WIRE] 创建操作（OperationCreate，B-04）：operation_type + params */
 export type CreateOperationRequest = Omit<S['OperationCreate'], 'params'> & {
   params?: OperationParams
+}
+
+// ---------------------------------------------------------------------------
+// v1.2 F1 provisioning（D5 两步：POST /runtimes 登记 + :provision 建容器）
+// [WIRE] ProvisionCreate / DeprovisionCreate（extra=allow：未知键由服务层
+// 映射 400 PROVISION_PARAMS_INVALID / DEPROVISION_PARAMS_INVALID，非 422）
+// ---------------------------------------------------------------------------
+
+/** [WIRE] 自动 provisioning 请求（ProvisionCreate）：image 缺省用部署默认镜像
+ * （D14 预构建模型，image_pull_policy 默认 Never）；timeout_seconds 1..600。 */
+export type ProvisionCreate = S['ProvisionCreate']
+
+/** [WIRE] 容器清理请求（DeprovisionCreate）：D8 卷默认保留（remove_volumes
+ * 缺省 false）；显式 true + volume_names 才删卷，且必须二次确认凭据。 */
+export type DeprovisionCreate = S['DeprovisionCreate']
+
+/** [FE] 失败人工出口（Operation.result.manual_fallback，设计 §4.7/§7）：
+ * 旧 Node/无 Node 时 NODE_PROVISION_UNSUPPORTED 的结构化回退指引。
+ * command 仅 deprovision 有（teardown 命令）；provision 走 endpoint 签发部署命令。 */
+export interface ManualFallback {
+  code: string
+  operation_type: 'provision' | 'deprovision' | string
+  endpoint: string
+  message: string
+  command: string
 }
 
 // ---------------------------------------------------------------------------

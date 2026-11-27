@@ -2242,7 +2242,10 @@
               "mcp.server.create",
               "mcp.server.update",
               "mcp.server.delete",
-              "runtime.recreate"
+              "runtime.recreate",
+              "runtime.provision",
+              "runtime.deprovision",
+              "runtime.purge_force"
             ],
             "title": "Action",
             "type": "string"
@@ -3464,6 +3467,32 @@
         "title": "DeploymentCommandOut",
         "type": "object"
       },
+      "DeprovisionCreate": {
+        "additionalProperties": true,
+        "description": "``POST /runtimes/{id}:deprovision`` 请求体（v1.2 F1 W2-6，设计 §4.2/§6.3）。\n\n与 ``ProvisionCreate`` 同口径 ``extra=\"allow\"``：未知键由服务层映射成 **400\n``DEPROVISION_PARAMS_INVALID``**，而不是 FastAPI 的 422 —— 前端只需按错误码分支。\n\n**卷默认保留**（D8）：``remove_volumes`` 缺省 ``False``；只有显式 ``true`` +\n``volume_names`` 才会删卷，且必须带二次确认凭据。",
+        "properties": {
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key"
+          },
+          "remove_volumes": {
+            "title": "Remove Volumes"
+          },
+          "volume_names": {
+            "title": "Volume Names"
+          }
+        },
+        "title": "DeprovisionCreate",
+        "type": "object"
+      },
       "DeviceCredentialOut": {
         "properties": {
           "credential_id": {
@@ -4295,6 +4324,52 @@
         "title": "NodeCreate",
         "type": "object"
       },
+      "NodeDockerTlsOut": {
+        "description": "Node 上报的 Docker API 客户端 TLS 摘要（v1.2 OBS N1）。\n\n数据来自 node ``GET /ready`` 的 ``docker_tls``（Console 在注册/HELLO/心跳时采集，\n落 ``fa_nodes.docker_tls_json``）。``state`` 枚举沿用 node 侧口径：\n\n- ``ok``：TLS 三件套可用，容器动作可用；\n- ``not_configured``：Node 没配 Docker API（``FA_NODE_DOCKER_API``），不涉及 TLS；\n- ``missing``：配了 Docker API 但 TLS 三件套全空 → 容器动作会 503；\n- ``error``：三件套配了但材料不可用（缺文件/半套/加密私钥…）→ 动作 fail-closed。",
+        "properties": {
+          "degraded": {
+            "default": false,
+            "title": "Degraded",
+            "type": "boolean"
+          },
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "not_configured",
+              "missing",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "NodeDockerTlsOut",
+        "type": "object"
+      },
       "NodeEnrollmentRequest": {
         "properties": {
           "capabilities": {
@@ -4304,6 +4379,18 @@
             "maxItems": 32,
             "title": "Capabilities",
             "type": "array"
+          },
+          "docker_tls": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Docker Tls"
           },
           "enrollment_token": {
             "maxLength": 256,
@@ -4355,6 +4442,32 @@
           "created_at": {
             "title": "Created At",
             "type": "string"
+          },
+          "degraded": {
+            "default": false,
+            "title": "Degraded",
+            "type": "boolean"
+          },
+          "docker_tls": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeDockerTlsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
           },
           "host_label": {
             "title": "Host Label",
@@ -6480,6 +6593,49 @@
         "title": "ProviderSecretResolveIn",
         "type": "object"
       },
+      "ProvisionCreate": {
+        "additionalProperties": true,
+        "description": "``POST /runtimes/{id}:provision`` 请求体（v1.2 F1 W2-5，设计 §4.3）。\n\n``extra=\"allow\"`` 是刻意的：未知键必须由服务层映射成 **400\n``PROVISION_PARAMS_INVALID``**（设计 §5.4），而不是 FastAPI 的 422 校验错误 ——\n两种错误码混用会让前端无法按设计文档分支处理。",
+        "properties": {
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Seconds"
+          }
+        },
+        "title": "ProvisionCreate",
+        "type": "object"
+      },
       "PublishOut": {
         "properties": {
           "affected_runtime_ids": {
@@ -7390,9 +7546,19 @@
       "RuntimePurgeOut": {
         "description": "D1（v1.1.1）：``POST /runtimes/{id}:purge`` 的回执（物理删除已注销/待注册 Runtime）。",
         "properties": {
+          "container_presence": {
+            "default": "never_provisioned",
+            "title": "Container Presence",
+            "type": "string"
+          },
           "deleted": {
             "default": true,
             "title": "Deleted",
+            "type": "boolean"
+          },
+          "forced": {
+            "default": false,
+            "title": "Forced",
             "type": "boolean"
           },
           "id": {
@@ -16101,9 +16267,211 @@
         ]
       }
     },
+    "/api/v1/runtimes/{runtime_id}:deprovision": {
+      "post": {
+        "description": "F1（v1.2 W2-6）：按 runtime_id 删除 Node 上的 Runtime 容器（可选删卷）。\n\n设计口径（``01_node_provisioning.md`` §4.2 / §5.2 / §6.3，需求 D8）：\n\n- **容器默认清理、卷默认保留**：``remove_volumes`` 缺省 ``False``；\n- **删卷双闸**：``remove_volumes=true`` 必须显式 ``volume_names``（只允许本 Runtime\n  的派生卷名）+ ``X-Confirmation-Id`` / ``X-Confirm-Token``（摘要绑定卷集合）；\n- **先软注销再 deprovision**：``online``/``degraded`` → 409 ``RUNTIME_NOT_REVOKED``；\n- **人工回退**：Node 缺失/离线/旧 Node 时错误详情带 ``manual_command``，与自动路径\n  同一容器名/卷名派生规则 —— 人工部署命令不会因为引入 provisioning 而失效。\n\n顺序要点与 ``:provision`` 一致：幂等重放先于二次确认（重放不再要求确认），\n前置闸（Runtime 状态 / Node / 并发）先于确认闸（不可执行的请求不占凭据）。",
+        "operationId": "deprovision_runtime_api_v1_runtimes__runtime_id__deprovision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime_id",
+            "required": true,
+            "schema": {
+              "title": "Runtime Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirmation-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirmation-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirm-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirm-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeprovisionCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_OperationOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "下发 Runtime 自动 deprovision（默认保留卷；删卷需二次确认）",
+        "tags": [
+          "ops"
+        ]
+      }
+    },
+    "/api/v1/runtimes/{runtime_id}:provision": {
+      "post": {
+        "description": "F1（v1.2 W2-5）：两步 provisioning 的第二步 —— 注册完 Runtime 后下发 Node 建容器。\n\n为什么是独立端点（D5）：``POST /runtimes`` 保持既有语义（只登记 ``pending``），\n`:provision` 幂等、可重试、可单独审计/确认；失败回滚不会污染注册流。\n\n顺序要点：\n\n1. **幂等重放先于二次确认**：重放不是一次新的执行，不能再要一次确认\n   （原凭据已 consume，重放会 403 ``CONFIRMATION_ALREADY_USED`` → 幂等形同虚设）；\n2. **Node 前置闸先于确认闸**：不可执行的请求（旧 Node / 离线 / 超容量）不该占用\n   一次确认凭据，且拒绝会留 ``runtime.provision`` denied 审计；\n3. 令牌签发在 ``prepare_params`` 里 —— 那是 ``create_operation`` 的「只在真正新建时\n   执行」回调，重放不会重复签发（设计 §5.3）。",
+        "operationId": "provision_runtime_api_v1_runtimes__runtime_id__provision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime_id",
+            "required": true,
+            "schema": {
+              "title": "Runtime Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirmation-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirmation-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirm-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirm-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProvisionCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_OperationOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "下发 Runtime 自动 provisioning（需二次确认 + Idempotency-Key）",
+        "tags": [
+          "ops"
+        ]
+      }
+    },
     "/api/v1/runtimes/{runtime_id}:purge": {
       "post": {
-        "description": "D1（v1.1.1）：把「删不掉的机器」真正从列表里移除。\n\n根因：``DELETE /runtimes/{id}`` 的语义一直是**软注销**（``status='revoked'`` + 撤销\n凭证/注册令牌），系统里从来没有第二条路径做物理删除；而 ``revoked`` 在状态机里是\n终态 —— 于是预登记（pending）的机器一注销就永远留在列表里显示「已注销」，只能手工\n改库清理。本端点补上物理删除，且只接受 ``pending`` / ``revoked`` 两种状态。\n\n语义边界：\n\n- 有**在途** Operation / TestRun 时 409 ``RUNTIME_BUSY``（先等工作收敛，避免删掉\n  一半状态让设备与 Console 对不上）；\n- 连带清理该 Runtime 独有的从属行（操作/测试/指标/期望配置/分组/标签/凭证/注册\n  令牌/密钥绑定/控制消息去重记录），计数进响应与审计；\n- **审计行不删**（``fa_audit_events`` 用 ``target_id`` 记账、无外键），保留可追溯性。",
+        "description": "D1（v1.1.1）：把「删不掉的机器」真正从列表里移除。\n\n根因：``DELETE /runtimes/{id}`` 的语义一直是**软注销**（``status='revoked'`` + 撤销\n凭证/注册令牌），系统里从来没有第二条路径做物理删除；而 ``revoked`` 在状态机里是\n终态 —— 于是预登记（pending）的机器一注销就永远留在列表里显示「已注销」，只能手工\n改库清理。本端点补上物理删除，且只接受 ``pending`` / ``revoked`` 两种状态。\n\n语义边界：\n\n- 有**在途** Operation / TestRun 时 409 ``RUNTIME_BUSY``（先等工作收敛，避免删掉\n  一半状态让设备与 Console 对不上）；\n- 连带清理该 Runtime 独有的从属行（操作/测试/指标/期望配置/分组/标签/凭证/注册\n  令牌/密钥绑定/控制消息去重记录），计数进响应与审计；\n- **审计行不删**（``fa_audit_events`` 用 ``target_id`` 记账、无外键），保留可追溯性。\n\nv1.2 F1 W2-6（D8-2）：**孤儿容器**。如果操作账本显示这台 Runtime 的受管容器可能还在\n（最近的 provision 成功/结果不确定，且其后没有成功的 deprovision），删库就等于\n「Console 没有记录、机器还在跑」—— 409 ``RUNTIME_CONTAINER_PRESENT``，要求先\n``POST /runtimes/{id}:deprovision``（或按 ``manual_command`` 人工清理）。\n``force=true`` 是超管出口：必须 system_admin + 二次确认，并单独审计\n``runtime.purge_force``。",
         "operationId": "purge_runtime_api_v1_runtimes__runtime_id__purge_post",
         "parameters": [
           {
@@ -16113,6 +16481,50 @@
             "schema": {
               "title": "Runtime Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "强制物理删除（容器可能未清理；仅系统管理员 + 二次确认，单独审计）",
+            "in": "query",
+            "name": "force",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "强制物理删除（容器可能未清理；仅系统管理员 + 二次确认，单独审计）",
+              "title": "Force",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirmation-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirmation-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirm-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirm-Token"
             }
           }
         ],

@@ -1,5 +1,5 @@
 /** Runtime / 分组 / 注册 API（§7.3）—— 路径与负载镜像后端真实路由 */
-import { apiDelete, apiGet, apiList, apiListAll, apiPost } from '../client'
+import { apiDelete, apiGet, apiList, apiListAll, apiPost, type RequestOptions } from '../client'
 import type {
   Canary,
   ConfigReconcile,
@@ -31,10 +31,14 @@ export const runtimesApi = {
    *  （D1 v1.1.1 纠偏：旧声明 {ok:boolean} 与契约不符）。列表主删除入口即此端点：
    *  成功后刷新列表，revoked 行由后端默认排除（FIX-BE-D1b）+ 前端兜底过滤，不再展示。 */
   remove: (id: string) => apiDelete<RuntimeInfo>(`/runtimes/${id}`),
-  /** D1（v1.1.1）：物理删除端点契约镜像（仅 pending/revoked；在途 409 RUNTIME_BUSY；
-   *  状态不符 409 RUNTIME_NOT_PURGEABLE）。人类方向修正：非主删除入口，UI 不使用，
-   *  仅保留封装与 Mock 镜像以对齐 109 paths 契约。 */
-  purge: (id: string) => apiPost<RuntimePurgeResult>(`/runtimes/${id}:purge`),
+  /** D1（v1.1.1）：物理删除（仅 pending/revoked；在途 409 RUNTIME_BUSY；
+   *  状态不符 409 RUNTIME_NOT_PURGEABLE）。
+   *  v1.2 F1（D8-2）：操作账本显示容器可能仍在 → 409 RUNTIME_CONTAINER_PRESENT
+   *  （details 含 container_presence/container_name/manual_command），要求先
+   *  :deprovision 或人工清理；force=true 为超管出口（system_admin + 二次确认
+   *  runtime.purge_force，单独审计）。opts.confirmation 仅 force 时需要。 */
+  purge: (id: string, opts?: RequestOptions & { force?: boolean }) =>
+    apiPost<RuntimePurgeResult>(`/runtimes/${id}:purge${opts?.force ? '?force=true' : ''}`, undefined, opts),
   /** 一次性注册 Token（POST /runtimes/{id}/enrollment，CM-001） */
   createEnrollment: (id: string) => apiPost<EnrollmentCreated>(`/runtimes/${id}/enrollment`),
   // R3-m2：原 state（GET /runtimes/{id}/state）与 upgradeReadiness
