@@ -1,0 +1,25 @@
+Preparing worktree (detached HEAD b17c3f4)
+fatal: '/opt/data/profiles/backend_dev/cache/scratch/w14_ev/wt-mut1' already exists
+Traceback (most recent call last):
+  File "/opt/data/profiles/backend_dev/cache/scratch/w14_ev/mutate.py", line 7, in <module>
+    assert old in text, f"变异锚点不存在: {path}: {old!r}"
+           ^^^^^^^^^^^
+AssertionError: 变异锚点不存在: runtime/http_tool.py: '        if audit_sink is not None:'
+FFFFFFF............................F                                     [100%]
+=============================== warnings summary ===============================
+../../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_v12_w14_tool_audit.py::test_success_event_has_all_fields - ...
+FAILED tests/test_v12_w14_tool_audit.py::test_truncated_and_duration_recorded
+FAILED tests/test_v12_w14_tool_audit.py::test_write_tool_event_is_privileged_and_has_no_body
+FAILED tests/test_v12_w14_tool_audit.py::test_ssrf_private_target_is_audited_as_blocked
+FAILED tests/test_v12_w14_tool_audit.py::test_ssrf_metadata_target_is_audited
+FAILED tests/test_v12_w14_tool_audit.py::test_redirect_blocked_is_audited_with_reason
+FAILED tests/test_v12_w14_tool_audit.py::test_budget_exceeded_is_audited - as...
+FAILED tests/test_v12_w14_tool_audit.py::test_runtime_event_passes_console_normalization
+8 failed, 28 passed, 1 warning in 12.53s
+(预期红：运行时审计用例)
