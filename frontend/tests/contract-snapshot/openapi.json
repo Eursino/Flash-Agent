@@ -690,6 +690,17 @@
             ],
             "title": "Created At"
           },
+          "decided_actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided Actor"
+          },
           "decided_at": {
             "anyOf": [
               {
@@ -712,10 +723,43 @@
             ],
             "title": "Decided By"
           },
+          "decided_by_verified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By Verified"
+          },
+          "decided_via": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided Via"
+          },
           "executed": {
             "default": false,
             "title": "Executed",
             "type": "boolean"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
           },
           "id": {
             "title": "Id",
@@ -9829,11 +9873,11 @@
                 },
                 "allowed_users": {
                   "default": [],
-                  "description": "允许触发的企微 userid 白名单；**留空 = 允许所有人**；添加用户 = 仅白名单内用户可访问（v1.1.1 D9 人类裁决 2026-11-27，覆盖 AUD-004/需求 §6.4 fail-closed 默认）",
+                  "description": "允许触发的用户白名单；**留空 = 不限制用户（允许所有人入站）**，一旦登记用户则**仅白名单内用户**可触发（v1.1.1 FIX-D9 人类裁决 2026-11-27，覆盖 AUD-004 的 fail-closed 默认：不再回执「通道未配置允许用户」）",
                   "max_items": 500,
                   "schema": {
                     "default": [],
-                    "description": "允许触发的企微 userid 白名单；**留空 = 允许所有人**；添加用户 = 仅白名单内用户可访问（v1.1.1 D9 人类裁决 2026-11-27，覆盖 AUD-004/需求 §6.4 fail-closed 默认）",
+                    "description": "允许触发的用户白名单；**留空 = 不限制用户（允许所有人入站）**，一旦登记用户则**仅白名单内用户**可触发（v1.1.1 FIX-D9 人类裁决 2026-11-27，覆盖 AUD-004 的 fail-closed 默认：不再回执「通道未配置允许用户」）",
                     "items": {
                       "maxLength": 128,
                       "minLength": 1,
@@ -9898,11 +9942,11 @@
                 },
                 "allowed_users": {
                   "default": [],
-                  "description": "允许触发的企微 userid 白名单；**留空 = 允许所有人**；添加用户 = 仅白名单内用户可访问（v1.1.1 D9 人类裁决 2026-11-27，覆盖 AUD-004/需求 §6.4 fail-closed 默认）",
+                  "description": "允许触发的用户白名单；**留空 = 不限制用户（允许所有人入站）**，一旦登记用户则**仅白名单内用户**可触发（v1.1.1 FIX-D9 人类裁决 2026-11-27，覆盖 AUD-004 的 fail-closed 默认：不再回执「通道未配置允许用户」）",
                   "max_items": 500,
                   "schema": {
                     "default": [],
-                    "description": "允许触发的企微 userid 白名单；**留空 = 允许所有人**；添加用户 = 仅白名单内用户可访问（v1.1.1 D9 人类裁决 2026-11-27，覆盖 AUD-004/需求 §6.4 fail-closed 默认）",
+                    "description": "允许触发的用户白名单；**留空 = 不限制用户（允许所有人入站）**，一旦登记用户则**仅白名单内用户**可触发（v1.1.1 FIX-D9 人类裁决 2026-11-27，覆盖 AUD-004 的 fail-closed 默认：不再回执「通道未配置允许用户」）",
                     "items": {
                       "maxLength": 128,
                       "minLength": 1,
@@ -9946,6 +9990,8 @@
                 "allowed_groups": [],
                 "allowed_users": [],
                 "app_id": "",
+                "approval_ttl_seconds": 900,
+                "approvers": [],
                 "bot_id": "",
                 "dedupe_ttl_seconds": 300,
                 "heartbeat_seconds": 15.0,
@@ -9963,6 +10009,8 @@
                 "allowed_groups": [],
                 "allowed_users": [],
                 "app_id": "",
+                "approval_ttl_seconds": 900,
+                "approvers": [],
                 "bot_id": "",
                 "dedupe_ttl_seconds": 300,
                 "heartbeat_seconds": 15.0,
@@ -10020,11 +10068,11 @@
                 },
                 "allowed_users": {
                   "default": [],
-                  "description": "允许触发的企微 userid 白名单；**留空 = 允许所有人**；添加用户 = 仅白名单内用户可访问（v1.1.1 D9 人类裁决 2026-11-27，覆盖 AUD-004/需求 §6.4 fail-closed 默认）",
+                  "description": "允许触发的用户白名单；**留空 = 不限制用户（允许所有人入站）**，一旦登记用户则**仅白名单内用户**可触发（v1.1.1 FIX-D9 人类裁决 2026-11-27，覆盖 AUD-004 的 fail-closed 默认：不再回执「通道未配置允许用户」）",
                   "max_items": 500,
                   "schema": {
                     "default": [],
-                    "description": "允许触发的企微 userid 白名单；**留空 = 允许所有人**；添加用户 = 仅白名单内用户可访问（v1.1.1 D9 人类裁决 2026-11-27，覆盖 AUD-004/需求 §6.4 fail-closed 默认）",
+                    "description": "允许触发的用户白名单；**留空 = 不限制用户（允许所有人入站）**，一旦登记用户则**仅白名单内用户**可触发（v1.1.1 FIX-D9 人类裁决 2026-11-27，覆盖 AUD-004 的 fail-closed 默认：不再回执「通道未配置允许用户」）",
                     "items": {
                       "maxLength": 128,
                       "minLength": 1,
@@ -10048,6 +10096,37 @@
                     "type": "string"
                   },
                   "type": "string"
+                },
+                "approval_ttl_seconds": {
+                  "default": 900,
+                  "description": "企微文本审批指令有效期（秒）：超过该时限的「批准/拒绝」指令一律拒绝，需重新发起任务（F3 P0 防重放）",
+                  "maximum": 86400,
+                  "minimum": 60,
+                  "schema": {
+                    "default": 900,
+                    "description": "企微文本审批指令有效期（秒）：超过该时限的「批准/拒绝」指令一律拒绝，需重新发起任务（F3 P0 防重放）",
+                    "maximum": 86400,
+                    "minimum": 60,
+                    "type": "integer"
+                  },
+                  "type": "integer"
+                },
+                "approvers": {
+                  "default": [],
+                  "description": "企微审批人映射，条目形如「企微 userid=Console 用户名」（v1.1.1 F3 P0：企微内「批准/拒绝 <approval_id>」文本指令的授权名单）。**留空 = 回落 allowed_users**：通道既有的入站用户白名单即审批人，保证升级后开箱可用；若 allowed_users 也留空（v1.1.1 FIX-D9 的开放入站态），则**企微内没有审批人**——开放入站不等于开放审批权，审批需在 Console 审批页完成。配置后只有名单内的企微用户能审批，其余用户回执「不在审批人名单内」且不落库。保存时校验条目格式，并要求 userid 同时出现在 allowed_users 内（R1 MINOR-3/4；allowed_users 留空时不做该交叉校验）",
+                  "max_items": 100,
+                  "schema": {
+                    "default": [],
+                    "description": "企微审批人映射，条目形如「企微 userid=Console 用户名」（v1.1.1 F3 P0：企微内「批准/拒绝 <approval_id>」文本指令的授权名单）。**留空 = 回落 allowed_users**：通道既有的入站用户白名单即审批人，保证升级后开箱可用；若 allowed_users 也留空（v1.1.1 FIX-D9 的开放入站态），则**企微内没有审批人**——开放入站不等于开放审批权，审批需在 Console 审批页完成。配置后只有名单内的企微用户能审批，其余用户回执「不在审批人名单内」且不落库。保存时校验条目格式，并要求 userid 同时出现在 allowed_users 内（R1 MINOR-3/4；allowed_users 留空时不做该交叉校验）",
+                    "items": {
+                      "maxLength": 160,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 100,
+                    "type": "array"
+                  },
+                  "type": "string_list"
                 },
                 "bot_id": {
                   "default": "",
@@ -14159,7 +14238,7 @@
     },
     "/api/v1/runtimes": {
       "get": {
-        "description": "CM-003：服务端筛选/排序/关键词检索 + 分页。\n\n设计要点：\n\n- 各维度之间 **AND**，同维度多值之间 **OR**；标签是唯一例外（多个 tag 必须全部具备，\n  语义 = 「同时带 prod 和 canary 的机器」）。\n- ``total`` 是**筛选后**的总数（不是当前页条数）：前端据此翻页；跨页检索因此可用\n  （关键词命中第 3 页的机器时，第 1 页就能搜到）。\n- 排序字段走白名单映射，非法值 400 而不是拼进 SQL；翻页有 ``id`` 兜底排序，重复\n  ``created_at`` 时顺序稳定、不会漏条/重复。\n- 所有筛选在 SQL 层完成（不是取全表在 Python 里过滤），50 台与 5 万台是同一条查询路径。",
+        "description": "CM-003：服务端筛选/排序/关键词检索 + 分页。\n\n设计要点：\n\n- 各维度之间 **AND**，同维度多值之间 **OR**；标签是唯一例外（多个 tag 必须全部具备，\n  语义 = 「同时带 prod 和 canary 的机器」）。\n- ``total`` 是**筛选后**的总数（不是当前页条数）：前端据此翻页；跨页检索因此可用\n  （关键词命中第 3 页的机器时，第 1 页就能搜到）。\n- 排序字段走白名单映射，非法值 400 而不是拼进 SQL；翻页有 ``id`` 兜底排序，重复\n  ``created_at`` 时顺序稳定、不会漏条/重复。\n- 所有筛选在 SQL 层完成（不是取全表在 Python 里过滤），50 台与 5 万台是同一条查询路径。\n- **软删除默认不可见**（v1.1.1 D1）：``DELETE /runtimes/{id}`` 是软注销\n  （``status='revoked'``，行保留可审计），已注销机器默认不进出列表，否则客户端只能\n  看到一堆「已注销」的死机器。管理审计要回看时用 ``include_revoked=true``；显式\n  ``?status=revoked`` 同样视为查看意图（筛选即授权可见），二者互不依赖。",
         "operationId": "list_runtimes_api_v1_runtimes_get",
         "parameters": [
           {
@@ -14417,6 +14496,18 @@
               ],
               "description": "sort_by 的别名，前缀 '-' 表示降序（如 sort=-created_at）",
               "title": "Sort"
+            }
+          },
+          {
+            "description": "是否包含已注销（status=revoked）的 Runtime；默认 false（软删除终态不进列表）",
+            "in": "query",
+            "name": "include_revoked",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "是否包含已注销（status=revoked）的 Runtime；默认 false（软删除终态不进列表）",
+              "title": "Include Revoked",
+              "type": "boolean"
             }
           }
         ],

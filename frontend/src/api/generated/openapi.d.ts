@@ -1315,6 +1315,10 @@ export interface paths {
          *     - 排序字段走白名单映射，非法值 400 而不是拼进 SQL；翻页有 ``id`` 兜底排序，重复
          *       ``created_at`` 时顺序稳定、不会漏条/重复。
          *     - 所有筛选在 SQL 层完成（不是取全表在 Python 里过滤），50 台与 5 万台是同一条查询路径。
+         *     - **软删除默认不可见**（v1.1.1 D1）：``DELETE /runtimes/{id}`` 是软注销
+         *       （``status='revoked'``，行保留可审计），已注销机器默认不进出列表，否则客户端只能
+         *       看到一堆「已注销」的死机器。管理审计要回看时用 ``include_revoked=true``；显式
+         *       ``?status=revoked`` 同样视为查看意图（筛选即授权可见），二者互不依赖。
          */
         get: operations["list_runtimes_api_v1_runtimes_get"];
         put?: never;
@@ -2339,6 +2343,8 @@ export interface components {
             decided_at?: string | null;
             /** Decided By */
             decided_by?: string | null;
+            /** Decided By Verified */
+            decided_by_verified?: boolean | null;
             /** Decided Via */
             decided_via?: string | null;
             /**
@@ -8472,6 +8478,8 @@ export interface operations {
                 sort_order?: string | null;
                 /** @description sort_by 的别名，前缀 '-' 表示降序（如 sort=-created_at） */
                 sort?: string | null;
+                /** @description 是否包含已注销（status=revoked）的 Runtime；默认 false（软删除终态不进列表） */
+                include_revoked?: boolean;
             };
             header?: never;
             path?: never;
