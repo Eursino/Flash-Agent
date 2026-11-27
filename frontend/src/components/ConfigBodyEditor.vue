@@ -16,6 +16,7 @@ import { ElMessage } from 'element-plus'
 import { providersApi } from '@/api/modules/providers'
 import { profilesApi } from '@/api/modules/profiles'
 import { validateConfigBody, CONFIG_BODY_GUIDE } from '@/utils/configSchema'
+import { copyText } from '@/utils/clipboard'
 import VisionRouteEditor from '@/components/VisionRouteEditor.vue'
 import type { Profile, ProviderPreset } from '@/api/types'
 
@@ -134,10 +135,10 @@ function insertProfileRef(): void {
 
 async function copyProfileRef(): Promise<void> {
   if (!selectedProfile.value) return
-  try {
-    await navigator.clipboard.writeText(selectedProfile.value.id)
+  // [FIX-FE2] D6：非安全上下文回退 execCommand（HTTP IP 部署可复制）
+  if (await copyText(selectedProfile.value.id)) {
     ElMessage.success(`profile_id 已复制：${selectedProfile.value.id}（在测试运行/Profile 编辑器中引用）`)
-  } catch {
+  } else {
     ElMessage.info(`profile_id：${selectedProfile.value.id}（请手动复制）`)
   }
 }

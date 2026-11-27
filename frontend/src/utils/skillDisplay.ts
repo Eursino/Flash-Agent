@@ -52,6 +52,22 @@ export const SKILL_SCRIPT_SUFFIXES = ['.py', '.sh', '.js', '.mjs'] as const
 
 export const SKILL_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$/
 
+/**
+ * [v1.1.1][FIX-FE2] D5：技能字段上限——逐字镜像后端（console/api/schemas.py +
+ * shared/protocols/skill_artifacts.py），前端不得宽于后端（夹缝文本提交即 422），
+ * 也不得静默裁剪（受限字段一律 show-word-limit 可见计数器）。
+ */
+export const SKILL_MAX_CHANGELOG_CHARS = 2000 // pydantic SkillVersionCreate.changelog
+export const SKILL_MAX_DESCRIPTION_CHARS = 1000 // pydantic SkillCreate/SkillPatch.description
+export const SKILL_MAX_DISPLAY_NAME_CHARS = 128 // pydantic display_name
+export const SKILL_MAX_FILE_BYTES = 256 * 1024 // skill_artifacts.MAX_SKILL_FILE_BYTES（单文件，含 SKILL.md）
+export const SKILL_MAX_VERSION_BYTES = 2 * 1024 * 1024 // skill_service.MAX_SKILL_VERSION_BYTES（版本合计）
+
+/** UTF-8 字节数（后端口径：len(body.encode('utf-8'))；字符数 ≤ 字节数，字节守卫同时覆盖 pydantic 262144 字符上限） */
+export function utf8ByteLength(text: string): number {
+  return new TextEncoder().encode(text).length
+}
+
 export function skillStatusDisplay(status: string | null | undefined): StatusDisplay {
   return SKILL_STATUS_DISPLAY[status as SkillStatus] ?? { label: '未知', tag: 'info' }
 }

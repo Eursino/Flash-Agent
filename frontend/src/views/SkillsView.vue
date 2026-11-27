@@ -15,6 +15,8 @@ import { useAsyncData } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
 import {
+  SKILL_MAX_DESCRIPTION_CHARS,
+  SKILL_MAX_DISPLAY_NAME_CHARS,
   SKILL_NAME_PATTERN,
   SKILL_RISK_HINT,
   formatSkillVersion,
@@ -374,19 +376,26 @@ void list.reload()
             v-model="createForm.name"
             placeholder="如 invoice-lookup（小写字母/数字/连字符）"
             maxlength="64"
+            show-word-limit
             data-test="skill-create-name"
           />
           <div v-if="createNameError" class="field-error">{{ createNameError }}</div>
         </el-form-item>
         <el-form-item label="显示名">
-          <el-input v-model="createForm.display_name" maxlength="128" data-test="skill-create-display-name" />
+          <el-input
+            v-model="createForm.display_name"
+            :maxlength="SKILL_MAX_DISPLAY_NAME_CHARS"
+            show-word-limit
+            data-test="skill-create-display-name"
+          />
         </el-form-item>
         <el-form-item label="描述">
           <el-input
             v-model="createForm.description"
             type="textarea"
             :rows="2"
-            maxlength="1024"
+            :maxlength="SKILL_MAX_DESCRIPTION_CHARS"
+            show-word-limit
             data-test="skill-create-description"
           />
         </el-form-item>
@@ -424,10 +433,22 @@ void list.reload()
           <div class="field-hint">slug 创建后不可修改（后端约束）</div>
         </el-form-item>
         <el-form-item label="显示名">
-          <el-input v-model="editForm.display_name" maxlength="128" data-test="skill-edit-display-name" />
+          <el-input
+            v-model="editForm.display_name"
+            :maxlength="SKILL_MAX_DISPLAY_NAME_CHARS"
+            show-word-limit
+            data-test="skill-edit-display-name"
+          />
         </el-form-item>
         <el-form-item label="描述">
-          <el-input v-model="editForm.description" type="textarea" :rows="2" maxlength="1024" />
+          <el-input
+            v-model="editForm.description"
+            type="textarea"
+            :rows="2"
+            :maxlength="SKILL_MAX_DESCRIPTION_CHARS"
+            show-word-limit
+            data-test="skill-edit-description"
+          />
         </el-form-item>
         <el-form-item label="风险等级">
           <el-select v-model="editForm.risk_level" style="width: 100%" data-test="skill-edit-risk">

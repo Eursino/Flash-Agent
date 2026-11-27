@@ -1,0 +1,209 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/fixFe2Clipboard.test.ts tests/fixFe2SkillPaste.test.ts
+
+ RUN  v4.1.12 /opt/data/profiles/frontend_dev/cache/scratch/fix-fe2-baseline
+
+ ❯ tests/fixFe2Clipboard.test.ts (0 test)
+(node:16165) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/fixFe2SkillPaste.test.ts (10 tests | 9 failed) 3064ms
+     × changelog 原生 maxlength=2000（对齐后端，旧 2048 夹缝消除）且有字数计数器 681ms
+     × changelog 字数计数器实时可见（截断/超限不再静默；真实浏览器粘贴由原生 maxlength=2000 截断，见取证 B） 282ms
+     × 元数据编辑：description maxlength=1000（旧 1024 夹缝消除）+ display_name 128，均带计数器 471ms
+     × skill_md 粘贴 60000 字 → 即时不裁剪、无 maxlength，提交后回读完整（回归保护） 277ms
+     × skill_md 超单文件 256KB → 编辑期显式报错 + 禁用提交（不再提交后才 400，更不静默裁剪） 282ms
+     × 脚本正文超单文件 256KB → 显式报错 + 保存被拦截（文件不入清单） 258ms
+     × 创建对话框：name 64 / display_name 128 / description 1000，均带可见计数器 289ms
+     × 编辑对话框：description maxlength=1000 + 计数器 484ms
+     × changelog 2001 字 → 400 VALIDATION_ERROR，fields 定位 body.changelog（基线 mock 无校验会放行） 14ms
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/fixFe2Clipboard.test.ts [ tests/fixFe2Clipboard.test.ts ]
+Error: Failed to resolve import "@/utils/clipboard" from "tests/fixFe2Clipboard.test.ts". Does the file exist?
+  Plugin: vite:import-analysis
+  File: /opt/data/profiles/frontend_dev/cache/scratch/fix-fe2-baseline/tests/fixFe2Clipboard.test.ts:22:25
+  6  |  import * as ElementPlusIconsVue from "@element-plus/icons-vue";
+  7  |  import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+  8  |  import { copyText } from "@/utils/clipboard";
+     |                            ^
+  9  |  import TokenOnceDialog from "@/components/TokenOnceDialog.vue";
+  10 |  import ConfigBodyEditor from "@/components/ConfigBodyEditor.vue";
+ ❯ TransformPluginContext._formatLog ../../../../../projects/flash-agent/frontend/flash-agent-frontend/node_modules/vite/dist/node/chunks/config.js:29250:43
+ ❯ TransformPluginContext.error ../../../../../projects/flash-agent/frontend/flash-agent-frontend/node_modules/vite/dist/node/chunks/config.js:29247:14
+ ❯ normalizeUrl ../../../../../projects/flash-agent/frontend/flash-agent-frontend/node_modules/vite/dist/node/chunks/config.js:27370:18
+ ❯ ../../../../../projects/flash-agent/frontend/flash-agent-frontend/node_modules/vite/dist/node/chunks/config.js:27428:32
+ ❯ TransformPluginContext.transform ../../../../../projects/flash-agent/frontend/flash-agent-frontend/node_modules/vite/dist/node/chunks/config.js:27396:4
+ ❯ EnvironmentPluginContainer.transform ../../../../../projects/flash-agent/frontend/flash-agent-frontend/node_modules/vite/dist/node/chunks/config.js:29048:14
+ ❯ loadAndTransform ../../../../../projects/flash-agent/frontend/flash-agent-frontend/node_modules/vite/dist/node/chunks/config.js:22914:26
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/10]⎯
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 9 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/fixFe2SkillPaste.test.ts > D5-2 SkillDetailView：受限字段对齐 + 可见计数器（不静默裁剪） > changelog 原生 maxlength=2000（对齐后端，旧 2048 夹缝消除）且有字数计数器
+AssertionError: changelog maxlength 应为后端上限 2000: expected '2048' to be '2000' // Object.is equality
+
+Expected: "2000"
+Received: "2048"
+
+ ❯ tests/fixFe2SkillPaste.test.ts:162:77
+    160|     await openCreateVersionDialog()
+    161|     const ta = q('input[data-test="cv-changelog"]') as HTMLInputElement
+    162|     expect(ta.getAttribute('maxlength'), 'changelog maxlength 应为后端上限 2…
+       |                                                                             ^
+    163|     // show-word-limit 计数器可见（截断不再静默）
+    164|     const formItem = ta.closest('.el-form-item') as HTMLElement
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/10]⎯
+
+ FAIL  tests/fixFe2SkillPaste.test.ts > D5-2 SkillDetailView：受限字段对齐 + 可见计数器（不静默裁剪） > changelog 字数计数器实时可见（截断/超限不再静默；真实浏览器粘贴由原生 maxlength=2000 截断，见取证 B）
+AssertionError: expected '' to contain '1500 / 2000'
+
+- Expected
++ Received
+
+- 1500 / 2000
+
+ ❯ tests/fixFe2SkillPaste.test.ts:177:75
+    175|     const formItem = ta.closest('.el-form-item') as HTMLElement
+    176|     // 计数器逐字可见：当前字数 / 上限（旧版无任何计数器 → 静默裁剪）
+    177|     expect(formItem.querySelector('.el-input__count')?.textContent ?? …
+       |                                                                           ^
+    178|   })
+    179|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/10]⎯
+
+ FAIL  tests/fixFe2SkillPaste.test.ts > D5-2 SkillDetailView：受限字段对齐 + 可见计数器（不静默裁剪） > 元数据编辑：description maxlength=1000（旧 1024 夹缝消除）+ display_name 128，均带计数器
+AssertionError: 等待超时：元数据编辑对话框: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ waitFor tests/fixFe2SkillPaste.test.ts:84:36
+     82|     await flush()
+     83|   }
+     84|   expect(check(), `等待超时：${label}`).toBe(true)
+       |                                    ^
+     85| }
+     86|
+ ❯ tests/fixFe2SkillPaste.test.ts:183:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/10]⎯
+
+ FAIL  tests/fixFe2SkillPaste.test.ts > D5-3 SkillDetailView：正文不裁剪 + 体积守卫（超限显式报错） > skill_md 粘贴 60000 字 → 即时不裁剪、无 maxlength，提交后回读完整（回归保护）
+AssertionError: expected '' to contain '58.6 KB'
+
+- Expected
++ Received
+
+- 58.6 KB
+
+ ❯ tests/fixFe2SkillPaste.test.ts:204:68
+    202|     expect(ta.value.length, '即时不裁剪').toBe(60000)
+    203|     // 实时体积计数可见
+    204|     expect(q('[data-test="cv-skill-md-size"]')?.textContent ?? '').toC…
+       |                                                                    ^
+    205|     ;(q('[data-test="cv-submit"]') as HTMLButtonElement).click()
+    206|     await waitFor(() => messageTexts().some((t) => t.includes('草稿')), …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/10]⎯
+
+ FAIL  tests/fixFe2SkillPaste.test.ts > D5-3 SkillDetailView：正文不裁剪 + 体积守卫（超限显式报错） > skill_md 超单文件 256KB → 编辑期显式报错 + 禁用提交（不再提交后才 400，更不静默裁剪）
+AssertionError: 应有显式超限报错: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ tests/fixFe2SkillPaste.test.ts:223:29
+    221|     expect(ta.value.length, '超限也不裁剪（保留原文供用户精简）').toBe(270 * 1024)
+    222|     const err = q('[data-test="cv-size-error"]')
+    223|     expect(err, '应有显式超限报错').toBeTruthy()
+       |                             ^
+    224|     expect(err!.textContent ?? '').toContain('上限')
+    225|     expect((q('[data-test="cv-submit"]') as HTMLButtonElement).disable…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/10]⎯
+
+ FAIL  tests/fixFe2SkillPaste.test.ts > D5-3 SkillDetailView：正文不裁剪 + 体积守卫（超限显式报错） > 脚本正文超单文件 256KB → 显式报错 + 保存被拦截（文件不入清单）
+AssertionError: expected '' to contain '270.0 KB'
+
+- Expected
++ Received
+
+- 270.0 KB
+
+ ❯ tests/fixFe2SkillPaste.test.ts:236:64
+    234|     setInputValue(q('textarea[data-test="fe-body"]') as HTMLTextAreaEl…
+    235|     await flush()
+    236|     expect(q('[data-test="fe-body-size"]')?.textContent ?? '').toConta…
+       |                                                                ^
+    237|     const err = q('[data-test="fe-size-error"]')
+    238|     expect(err, '应有显式超限报错').toBeTruthy()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/10]⎯
+
+ FAIL  tests/fixFe2SkillPaste.test.ts > D5-4 SkillsView：创建/编辑对话框限额对齐 + 计数器 > 创建对话框：name 64 / display_name 128 / description 1000，均带可见计数器
+AssertionError: expected '' to contain '64'
+
+- Expected
++ Received
+
+- 64
+
+ ❯ tests/fixFe2SkillPaste.test.ts:255:113
+    253|     const name = q('input[data-test="skill-create-name"]') as HTMLInpu…
+    254|     expect(name.getAttribute('maxlength')).toBe('64')
+    255|     expect((name.closest('.el-form-item') as HTMLElement).querySelecto…
+       |                                                                                                                 ^
+    256|     const dn = q('input[data-test="skill-create-display-name"]') as HT…
+    257|     expect(dn.getAttribute('maxlength')).toBe('128')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/10]⎯
+
+ FAIL  tests/fixFe2SkillPaste.test.ts > D5-4 SkillsView：创建/编辑对话框限额对齐 + 计数器 > 编辑对话框：description maxlength=1000 + 计数器
+AssertionError: 等待超时：编辑对话框: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ waitFor tests/fixFe2SkillPaste.test.ts:84:36
+     82|     await flush()
+     83|   }
+     84|   expect(check(), `等待超时：${label}`).toBe(true)
+       |                                    ^
+     85| }
+     86|
+ ❯ tests/fixFe2SkillPaste.test.ts:269:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/10]⎯
+
+ FAIL  tests/fixFe2SkillPaste.test.ts > D5-5 MSW 契约镜像：changelog≤2000（pydantic 同形 400 VALIDATION_ERROR） > changelog 2001 字 → 400 VALIDATION_ERROR，fields 定位 body.changelog（基线 mock 无校验会放行）
+AssertionError: 超限 changelog 应被拒绝: expected null to be an instance of ApiError
+ ❯ tests/fixFe2SkillPaste.test.ts:288:41
+    286|       caught = e
+    287|     }
+    288|     expect(caught, '超限 changelog 应被拒绝').toBeInstanceOf(ApiError)
+       |                                         ^
+    289|     const err = caught as ApiError
+    290|     expect(err.code).toBe('VALIDATION_ERROR')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/10]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  9 failed | 1 passed (10)
+   Start at  03:26:07
+   Duration  6.85s (transform 1.43s, setup 0ms, import 3.02s, tests 3.06s, environment 1.12s)
+

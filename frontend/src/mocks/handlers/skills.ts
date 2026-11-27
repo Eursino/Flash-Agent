@@ -38,6 +38,8 @@ const MAX_PROFILE_MOUNTS = 64
 // W2-fe-fix M2：镜像 SkillCreate/SkillPatch 元数据上限（schemas.py:1321/1331 maxLength/maxItems）
 const MAX_SKILL_DISPLAY_NAME_CHARS = 128
 const MAX_SKILL_DESCRIPTION_CHARS = 1000
+// [FIX-FE2] D5：镜像 SkillVersionCreate.changelog max_length=2000（schemas.py:1420）
+const MAX_SKILL_CHANGELOG_CHARS = 2000
 const MAX_SKILL_LABELS = 20
 const SCRIPT_EXTENSIONS = ['.py', '.sh', '.js', '.mjs']
 const CONSTRAINT_RE = /^(exact|>=):([0-9]+)$/
@@ -812,6 +814,15 @@ export const skillHandlers = [
     const entryErr = bodyError(body.skill_md, ENTRY_REL_PATH)
     if (entryErr) {
       throw skillError(400, 'SKILL_ENTRY_INVALID', `SKILL.md 不合规：${entryErr}`, { rel_path: ENTRY_REL_PATH })
+    }
+    // [FIX-FE2] D5：changelog schema 校验（pydantic max_length=2000，先于服务层业务校验）
+    if (typeof body.changelog === 'string' && body.changelog.length > MAX_SKILL_CHANGELOG_CHARS) {
+      throw skillError(400, 'VALIDATION_ERROR', '请求参数校验失败', {
+        fields: [{
+          loc: ['body', 'changelog'], type: 'string_too_long',
+          msg: `String should have at most ${MAX_SKILL_CHANGELOG_CHARS} characters`,
+        }],
+      })
     }
     const files = await prepareFiles(skill, (body.files ?? []) as SkillFileWrite[])
     const fileCount = 1 + files.length
