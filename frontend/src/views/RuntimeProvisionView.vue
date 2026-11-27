@@ -67,7 +67,7 @@ async function load(): Promise<void> {
     ])
     runtime.value = rt
     nodes.value = nodePage
-    selectedNodeId.value = rt.node_id
+    selectedNodeId.value = rt.node_id ?? ''
   } catch (e) {
     loadError.value = errorMessage(e)
     loadErrorCode.value = e instanceof ApiError ? e.code : null
