@@ -1,0 +1,5 @@
+root=/opt/data/projects/flash-agent
+repo=/opt/data/profiles/backend_dev/cache/scratch/bug002/wt
+secret_values=6
+hits=0
+verdict=NONE
