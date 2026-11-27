@@ -13,8 +13,11 @@
 | `alembic heads` 单 head | **`0016_operation_type_provision (head)`**（唯一） | `alembic_heads.log` |
 | SQLite 真实链路：v1.0 基线 → `--upgrade-source` 冻结链 0001..0016 → 降级 → 再升级 | **17 项检查 / 0 失败** | `sqlite_upgrade_source_roundtrip.log` |
 | 迁移相关既有用例（`test_migration_dialects` + `test_migrate_sqlite_to_pg`） | **52 passed** | §4 命令 |
-| PG 全量矩阵 | **1957 例 / 1 failed（既有顺序依赖，基线同红）/ 0 errors / 8 skipped**，1159.70s | `postgres_matrix.log` / `postgres_matrix.xml` |
+| PG 全量矩阵（单进程全序，修复前） | 1957 例 / 1 failed（`test_acceptance_8…` 日志顺序依赖）/ 0 errors / 8 skipped，1159.70s | `postgres_matrix.log` / `postgres_matrix.xml` |
 | 基线对账（`d13db76` 干净 worktree 同命令全量） | 基线 1951 例 / **同一个 1 failed**；`failed_sets_equal=True`、`regressions_introduced=[]`、新增 6 例全绿 | `baseline_matrix.log` / `baseline_reconcile.txt` |
+| 该 1 failed 的根因与修复 | 2 文件复现（`test_auth_rbac::test_login…` + 本用例）**3.45s 稳定复现**：Console 建 app 重配 logging（`disable_existing_loggers`）→ 模块 logger `disabled`。`log_records` fixture 补齐 `logger.disabled=False` / `logging.disable(NOTSET)` 并在拆卸时恢复 → 同命令 **58 passed** | `matrix_shard1.log`（含修复前红） |
+| PG 全量分片并行矩阵（修复后，两片合并=全量） | 1957 例 = **1947 passed / 2 failed（均环境性，见下）/ 8 skipped**，584.86s + 645.74s | `matrix_shard1.log/.xml`、`matrix_shard2.log/.xml` |
+| 上述 2 failed 的定性 | ① `test_def017_effective_first_hit_race::…mixed_effective_and_diff`（并发用例，双矩阵并行加压下不稳定，**单独复跑绿**）；② `test_openapi_contract_sync::test_contract_matches_live_app_spec[/opt/data/projects/flash-agent/docs/contracts/openapi.json]` —— **仓外项目级契约副本被并行卡改写**（`cmp` 与仓库副本 DIFF，属共享文件竞争，非本卡改动；本卡全序矩阵里该用例是通过的） | 复跑命令见 §4 |
 | schema 基线 | 36 张表 / head 断言全绿；只改 CHECK，无表/列/索引增删 | 矩阵内 `test_migration_dialects`、`test_pg_matrix`、`test_pg_backup` |
 
 > **关于矩阵里那 1 个 failed（既有问题，非本卡引入）**：

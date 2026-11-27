@@ -1,0 +1,87 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+rootdir: /opt/data/projects/flash-agent/backend/flash-agent-backend
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 986 items
+
+tests/test_approval_alias_execution_r3.py ............                   [  1%]
+tests/test_approval_credential_canonical.py ............................ [  4%]
+......                                                                   [  4%]
+tests/test_aud004_005_review_r1_fixes.py ....                            [  5%]
+tests/test_aud006007_review_r2.py ..........................             [  7%]
+tests/test_aud006_mcp_discovery.py .................                     [  9%]
+tests/test_aud007_approval_session_journal.py ..........                 [ 10%]
+tests/test_audit_tool_chain_approval.py .............                    [ 11%]
+tests/test_cfg008_canary_rollout.py .................                    [ 13%]
+tests/test_cm003_cm006_runtime_filters.py ....                           [ 13%]
+tests/test_cm003_r1_fixes.py ............                                [ 15%]
+tests/test_config_url_validation.py .....                                [ 15%]
+tests/test_def006_004_test_terminal.py ......                            [ 16%]
+tests/test_def006r_rollback_operation.py ....                            [ 16%]
+tests/test_def013_fleet_config_status.py ...                             [ 16%]
+tests/test_def015_approval_control_api.py ............                   [ 18%]
+tests/test_effects_and_complex.py .........                              [ 19%]
+tests/test_fix_j_be_p3_4_image_tag.py ......                             [ 19%]
+tests/test_fr012_no_duplicate_write.py ......                            [ 20%]
+tests/test_fr013_dry_run_compare.py .......                              [ 20%]
+tests/test_fs_guard.py ................................................. [ 25%]
+..................................s...........                           [ 30%]
+tests/test_fsguard_cli_redaction.py ......                               [ 31%]
+tests/test_governance_api.py .......                                     [ 31%]
+tests/test_groups_canary.py ....                                         [ 32%]
+tests/test_info06_noop_rollback.py ..                                    [ 32%]
+tests/test_info_compose_ownership_labels.py ........                     [ 33%]
+tests/test_local_exec_skill_workspace.py ...........                     [ 34%]
+tests/test_m08_m11_contract.py .........                                 [ 35%]
+tests/test_major_n2_risk_registry.py .........                           [ 36%]
+tests/test_media_budget.py ................                              [ 37%]
+tests/test_media_ssrf.py ............................                    [ 40%]
+tests/test_migrate_bootstrap_lock.py ............                        [ 41%]
+tests/test_migrate_sqlite_to_pg.py .........................             [ 44%]
+tests/test_migration_dialects.py ...........................             [ 47%]
+tests/test_minor04_last_good_preflight.py ..                             [ 47%]
+tests/test_minor09_channel_atomic.py ..                                  [ 47%]
+tests/test_minor11_openapi_alignment.py ....                             [ 48%]
+tests/test_n11_health_wiring.py ..........                               [ 49%]
+tests/test_node_docker_tls.py .............                              [ 50%]
+tests/test_node_security.py .........                                    [ 51%]
+tests/test_operation_jobs.py .........                                   [ 52%]
+tests/test_pg_backup.py ...........ss..s.                                [ 53%]
+tests/test_pg_matrix.py .....                                            [ 54%]
+tests/test_pg_only_runtime.py ........                                   [ 55%]
+tests/test_profile_injection.py ....................                     [ 57%]
+tests/test_r6_be_fix_profile_and_minors.py ...........                   [ 58%]
+tests/test_r6_be_p3_enroll_and_ceiling.py ...........                    [ 59%]
+tests/test_review_r5_fixes.py ........................                   [ 61%]
+tests/test_rt001_sec005_r1_majors.py ........                            [ 62%]
+tests/test_rt001_startup_schema.py .............                         [ 64%]
+tests/test_sec007_confirmation_gate.py ........................          [ 66%]
+tests/test_sec008_approval_call_binding.py ........                      [ 67%]
+tests/test_secrets_api.py .......                                        [ 68%]
+tests/test_skill_api.py .............................                    [ 70%]
+tests/test_skill_backfill.py ....................                        [ 73%]
+tests/test_skill_mount_api.py .......................................... [ 77%]
+.                                                                        [ 77%]
+tests/test_skill_publish_integration.py ..............                   [ 78%]
+tests/test_v111_d3_d4_compose.py .......                                 [ 79%]
+tests/test_v111_f3_tool_fail.py ........                                 [ 80%]
+tests/test_v112_config_publish.py ..............                         [ 81%]
+tests/test_v12_w11_http_policy.py ...................................... [ 85%]
+........................................................................ [ 92%]
+........                                                                 [ 93%]
+tests/test_vendor_adapter.py ........                                    [ 94%]
+tests/test_wecom_media_inbound.py ...............                        [ 96%]
+tests/test_wecom_runtime_wiring.py ..................................... [ 99%]
+..                                                                       [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /opt/data/projects/flash-agent/backend/flash-agent-backend/docs/evidence/v12_w2_1/matrix_shard2.xml -
+============ 982 passed, 4 skipped, 1 warning in 645.74s (0:10:45) =============
+SHARD2_EXIT=0
