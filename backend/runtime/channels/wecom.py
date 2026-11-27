@@ -202,9 +202,15 @@ def resolve_approver(
     1. 配置了 ``approvers`` → **只有名单内的企微 userid 能审批**，``decided_by`` 用映射到的
        Console 用户名（没写映射值时用 userid 本身）；名单外一律 ``NOT_APPROVER``。
     2. 未配置 ``approvers`` → **回落通道既有的 ``allowed_users``**（入站白名单即是本通道
-       被授权的用户集合，也是升级前的既有权限口径）。这不是「任何人可批」：白名单为空时
-       入站消息在更早的 ``_allowed`` 就被 fail-closed 拒绝，根本走不到这里。
+       被授权的用户集合，也是升级前的既有权限口径）。
     3. 两者都没有 → ``NOT_APPROVER``（fail-closed）。
+
+    与 v1.1.1 FIX-D9 的交界（**集成分支明确口径**）：D9 把「``allowed_users`` 留空」从
+    fail-closed 改成**放行所有入站用户**，因此「空白名单」不再等于「没人能到这里」。但
+    **开放入站 ≠ 开放审批权**：``allowed_users`` 与 ``approvers`` 都为空时本函数仍返回
+    ``NOT_APPROVER`` —— 任何入站者都能触发任务，却没有人能替自己批准写操作，否则审批门
+    就形同虚设。此时企微内无人可批，审批只能在 Console 审批页完成；要让某人在企微内审批，
+    显式配置 ``approvers``（D9 开放白名单下保存侧不做 ∩ allowed_users 交叉校验）。
     """
     mapping = approver_mapping(approvers)
     if mapping:
