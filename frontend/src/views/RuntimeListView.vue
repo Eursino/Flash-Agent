@@ -97,7 +97,9 @@ const selection = ref<RuntimeInfo[]>([])
 
 /** 当前页本地过滤 + 排序（后端不支持服务端过滤/排序） */
 const filteredItems = computed(() => {
-  let items = list.data.value?.items ?? []
+  // D1（v1.1.1）：已注销 Runtime 不再展示——后端 GET /runtimes 默认排除 revoked（FIX-BE-D1b）；
+  // 前端兜底过滤，旧后端过渡期仍返回 revoked 行时也保证列表不显示
+  let items = (list.data.value?.items ?? []).filter((r) => r.status !== 'revoked')
   const kw = filters.keyword.trim().toLowerCase()
   if (kw) items = items.filter((r) => r.name.toLowerCase().includes(kw) || r.id.toLowerCase().includes(kw))
   if (filters.status) items = items.filter((r) => r.status === filters.status)
@@ -113,6 +115,11 @@ const filteredItems = computed(() => {
   }
   return items
 })
+
+/** D1：状态筛选不提供「已注销」选项（revoked 行不在列表展示，筛选无意义） */
+const statusFilterOptions = computed(() =>
+  Object.fromEntries(Object.entries(DEVICE_STATUS_DISPLAY).filter(([s]) => s !== 'revoked')),
+)
 
 onMounted(async () => {
   await list.reload()
@@ -222,10 +229,16 @@ async function onConfirm(payload: { reason: string; grace_period_seconds: number
   }
 }
 
+/** D1（v1.1.1，人类方向修正）：删除入口统一走 DELETE 软注销（status→revoked + 撤销凭证/
+ *  未消费注册令牌），成功后即时刷新列表——revoked 行由后端 GET /runtimes 默认排除
+ *  （FIX-BE-D1b）+ filteredItems 前端兜底过滤，该行随即从列表消失。
+ *  物理删除端点 :purge 非主删除入口（runtimesApi.purge 仅保留契约镜像封装，UI 不使用）。
+ *  修复前：DELETE 实为软注销但确认文案声称「删除后不可恢复」，revoked 行永远滞留列表
+ *  显示「已注销」且无后续动作——人类看到的「无法删除、恒显示已注销」。 */
 async function removeRuntime(row: RuntimeInfo): Promise<void> {
   try {
     await ElMessageBox.confirm(
-      `确认删除 Runtime「${row.name}」？仅离线/已注销的 Runtime 可删除，删除后不可恢复。`,
+      `确认删除 Runtime「${row.name}」？删除后该 Runtime 将被注销（凭证与未消费的注册令牌同时作废），并不再在列表中展示。`,
       '删除 Runtime',
       { type: 'warning', confirmButtonText: '删除', confirmButtonClass: 'el-button--danger' },
     )
@@ -234,7 +247,7 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
   }
   try {
     await runtimesApi.remove(row.id)
-    ElMessage.success('已删除')
+    ElMessage.success('已删除（已注销）')
     await list.reload()
   } catch (e) {
     ElMessage.error(errorMessage(e))
@@ -279,7 +292,7 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
           @clear="search"
         />
         <el-select v-model="filters.status" placeholder="状态" clearable style="width: 130px">
-          <el-option v-for="(d, s) in DEVICE_STATUS_DISPLAY" :key="s" :label="d.label" :value="s" />
+          <el-option v-for="(d, s) in statusFilterOptions" :key="s" :label="d.label" :value="s" />
         </el-select>
         <el-select v-model="filters.group_id" placeholder="资源组" clearable style="width: 170px">
           <el-option v-for="g in groups" :key="g.id" :label="g.name" :value="g.id" />
@@ -403,11 +416,14 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
               >
                 重建
               </el-button>
+              <!-- D1（v1.1.1）：删除 = DELETE 软注销；成功后行即时移出列表
+                   （后端 GET /runtimes 默认排除 revoked + 前端兜底过滤） -->
               <el-button
                 v-if="auth.hasPermission('runtimes:write')"
                 link
                 type="danger"
                 size="small"
+                data-test="runtime-remove"
                 @click="removeRuntime((row as RuntimeInfo))"
               >
                 删除

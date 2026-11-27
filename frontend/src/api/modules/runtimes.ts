@@ -13,6 +13,7 @@ import type {
   RuntimeConfigDiff,
   RuntimeGroup,
   RuntimeInfo,
+  RuntimePurgeResult,
   RuntimeQuery,
 } from '../types'
 
@@ -26,7 +27,14 @@ export const runtimesApi = {
   listAll: () => apiListAll<RuntimeInfo>('/runtimes'),
   get: (id: string) => apiGet<RuntimeInfo>(`/runtimes/${id}`),
   create: (body: CreateRuntimeRequest) => apiPost<RuntimeInfo>('/runtimes', body),
-  remove: (id: string) => apiDelete<{ ok: boolean }>(`/runtimes/${id}`),
+  /** 软注销（语义=后端 revoke_runtime）：status→revoked + 撤销凭证/注册令牌，返回 RuntimeOut
+   *  （D1 v1.1.1 纠偏：旧声明 {ok:boolean} 与契约不符）。列表主删除入口即此端点：
+   *  成功后刷新列表，revoked 行由后端默认排除（FIX-BE-D1b）+ 前端兜底过滤，不再展示。 */
+  remove: (id: string) => apiDelete<RuntimeInfo>(`/runtimes/${id}`),
+  /** D1（v1.1.1）：物理删除端点契约镜像（仅 pending/revoked；在途 409 RUNTIME_BUSY；
+   *  状态不符 409 RUNTIME_NOT_PURGEABLE）。人类方向修正：非主删除入口，UI 不使用，
+   *  仅保留封装与 Mock 镜像以对齐 109 paths 契约。 */
+  purge: (id: string) => apiPost<RuntimePurgeResult>(`/runtimes/${id}:purge`),
   /** 一次性注册 Token（POST /runtimes/{id}/enrollment，CM-001） */
   createEnrollment: (id: string) => apiPost<EnrollmentCreated>(`/runtimes/${id}/enrollment`),
   // R3-m2：原 state（GET /runtimes/{id}/state）与 upgradeReadiness

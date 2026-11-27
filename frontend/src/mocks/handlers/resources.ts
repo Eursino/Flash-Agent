@@ -52,7 +52,7 @@ import {
 } from '@/utils/channelContract'
 import { hasGlobalPermission, hasPermission, hasRuntimeScope } from '@/utils/permissions'
 import { normalizeTags, sortTags, sqliteLower } from '@/api/modules/runtime-tags'
-import { registerEnrollmentToken } from './device'
+import { registerEnrollmentToken, enrollmentTokens } from './device'
 import { nodeDeploymentCommand, runtimeDeploymentCommand } from '../enrollmentCommand'
 import { API, auditFailure, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import {
@@ -74,6 +74,7 @@ import {
   nextId,
   nodes,
   nowIso,
+  operations,
   profiles,
   providers,
   runtimeGroups,
@@ -82,6 +83,7 @@ import {
   secretBindings,
   secrets,
   sha256Hex,
+  tests,
   uuid,
 } from '../db'
 
@@ -523,16 +525,114 @@ export const resourceHandlers = [
     return ok(rt, ctx.requestId)
   })),
 
+  /** D1（v1.1.1）纠偏：DELETE = 软注销（镜像后端 revoke_runtime），不是物理删除——
+   *  status→revoked + 作废未消费注册令牌，行保留并返回注销后的 RuntimeOut。
+   *  旧 mock 三重漂移：① 物理 splice（后端行保留）② 返回 {ok:true}（后端 RuntimeOut）
+   *  ③ 自造 RUNNING 409 门槛（后端无状态限制，在线也可注销）——掩盖了
+   *  「预登记→删除(实为注销)→已注销行永远滞留」的真实缺陷。物理删除走下方 :purge。 */
   http.delete(`${API}/runtimes/:id`, guarded('runtimes:write', async (ctx, { params }) => {
+    const rt = runtimes.find((r) => r.id === params.id)
+    if (!rt) return fail(404, 'RUNTIME_NOT_FOUND', 'Runtime 不存在')
+    if (!hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', '超出角色资源范围')
+    rt.status = 'revoked'
+    rt.updated_at = nowIso()
+    // 后端撤销 active/rotating 凭证 + 未撤销注册令牌；mock 无凭证库，
+    // 注册令牌 Map 删除即「不可再用于注册」（等价 revoked_at 语义）
+    let revokedTokens = 0
+    for (const [token, entry] of enrollmentTokens) {
+      if (entry.kind === 'runtime' && entry.target_id === rt.id) {
+        enrollmentTokens.delete(token)
+        revokedTokens += 1
+      }
+    }
+    auditSuccess(ctx, 'runtime.revoke', 'runtime', rt.id, {
+      revoked_credentials: 0,
+      revoked_enrollment_tokens: revokedTokens,
+    }, rt.name)
+    return ok({ ...rt, tags: sortTags(runtimeTags.get(rt.id) ?? []) }, ctx.requestId)
+  })),
+
+  /** D1（v1.1.1）：物理删除（镜像后端 purge_runtime）——仅 pending/revoked；
+   *  在途 Operation/TestRun → 409 RUNTIME_BUSY；连带清理从属行并返回 released 计数；
+   *  审计行保留（fa_audit_events 无 FK，按 target_id 记账）。 */
+  http.post(`${API}/runtimes/:id\\:purge`, guarded('runtimes:write', async (ctx, { params }) => {
     const idx = runtimes.findIndex((r) => r.id === params.id)
-    if (idx < 0) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
+    if (idx < 0) return fail(404, 'RUNTIME_NOT_FOUND', 'Runtime 不存在')
     const rt = runtimes[idx]
     if (!hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', '超出角色资源范围')
-    if (rt.status === 'online' || rt.status === 'degraded')
-      return fail(409, 'RUNNING', '在线/降级 Runtime 不可删除，请先停止')
+    const statusBefore = rt.status
+    if (statusBefore !== 'pending' && statusBefore !== 'revoked') {
+      return fail(409, 'RUNTIME_NOT_PURGEABLE', `仅待注册/已注销的 Runtime 可删除（当前 ${statusBefore}，请先注销）`, {
+        status: statusBefore,
+        allowed: ['pending', 'revoked'],
+      })
+    }
+    const rtOperations = operations.filter((o) => o.runtime_id === rt.id)
+    const rtTests = tests.filter((t) => t.runtime_id === rt.id)
+    const openOperations = rtOperations.filter((o) =>
+      ['queued', 'accepted', 'running', 'unknown', 'reconcile_required'].includes(o.status),
+    ).length
+    const openTests = rtTests.filter((t) => ['queued', 'running'].includes(t.status)).length
+    if (openOperations > 0 || openTests > 0) {
+      return fail(409, 'RUNTIME_BUSY', `Runtime 仍有 ${openOperations} 个在途操作 / ${openTests} 个在途测试，待终态后再删除`, {
+        open_operations: openOperations,
+        open_tests: openTests,
+      })
+    }
+    // 连带清理（键序镜像后端 released）；mock 无独立存储的类别计 0：
+    // metric_samples（观测 handler 即时生成）/config_assignments（版本 apply 状态随
+    // runtime 行派生）/credentials（无凭证库）/control_messages（无消息库）
+    const released: Record<string, number> = {
+      operations: rtOperations.length,
+      operation_events: rtOperations.reduce((n, o) => n + (o.events?.length ?? 0), 0),
+      test_runs: rtTests.length,
+      metric_samples: 0,
+      config_assignments: 0,
+      group_memberships: 0,
+      tags: 0,
+      credentials: 0,
+      enrollment_tokens: 0,
+      secret_bindings: 0,
+      control_messages: 0,
+    }
+    for (let i = operations.length - 1; i >= 0; i -= 1) {
+      if (operations[i].runtime_id === rt.id) operations.splice(i, 1)
+    }
+    for (let i = tests.length - 1; i >= 0; i -= 1) {
+      if (tests[i].runtime_id === rt.id) tests.splice(i, 1)
+    }
+    for (const g of runtimeGroups) {
+      if (g.member_ids.includes(rt.id)) {
+        g.member_ids = g.member_ids.filter((m) => m !== rt.id)
+        g.member_count = g.member_ids.length
+        released.group_memberships += 1
+      }
+    }
+    released.tags = (runtimeTags.get(rt.id) ?? []).length
+    runtimeTags.delete(rt.id)
+    for (const [token, entry] of enrollmentTokens) {
+      if (entry.kind === 'runtime' && entry.target_id === rt.id) {
+        enrollmentTokens.delete(token)
+        released.enrollment_tokens += 1
+      }
+    }
+    for (let i = secretBindings.length - 1; i >= 0; i -= 1) {
+      if (secretBindings[i].resource_type === 'runtime' && secretBindings[i].resource_id === rt.id) {
+        secretBindings.splice(i, 1)
+        released.secret_bindings += 1
+      }
+    }
+    // 后端 NodeOut.runtime_ids/runtime_count 为查询派生值；mock 为存储字段，
+    // 同步剔除以保持「purge 后节点不再列出该 Runtime」的可观测契约一致
+    for (const n of nodes) {
+      if ((n.runtime_ids ?? []).includes(rt.id)) {
+        n.runtime_ids = (n.runtime_ids ?? []).filter((r) => r !== rt.id)
+        n.runtime_count = n.runtime_ids.length
+      }
+    }
     runtimes.splice(idx, 1)
-    auditSuccess(ctx, 'runtime.delete', 'runtime', rt.id, {}, rt.name)
-    return ok({ ok: true }, ctx.requestId)
+    auditSuccess(ctx, 'runtime.purge', 'runtime', rt.id, { deleted: true, released }, rt.name)
+    return ok({ id: rt.id, name: rt.name, status_before: statusBefore, deleted: true, released }, ctx.requestId)
   })),
 
   http.post(`${API}/runtimes/:id/enrollment`, guarded('runtimes:write', async (ctx, { params, request }) => {

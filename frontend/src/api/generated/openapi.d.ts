@@ -1665,6 +1665,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runtimes/{runtime_id}:purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 物理删除 Runtime（仅待注册/已注销）
+         * @description D1（v1.1.1）：把「删不掉的机器」真正从列表里移除。
+         *
+         *     根因：``DELETE /runtimes/{id}`` 的语义一直是**软注销**（``status='revoked'`` + 撤销
+         *     凭证/注册令牌），系统里从来没有第二条路径做物理删除；而 ``revoked`` 在状态机里是
+         *     终态 —— 于是预登记（pending）的机器一注销就永远留在列表里显示「已注销」，只能手工
+         *     改库清理。本端点补上物理删除，且只接受 ``pending`` / ``revoked`` 两种状态。
+         *
+         *     语义边界：
+         *
+         *     - 有**在途** Operation / TestRun 时 409 ``RUNTIME_BUSY``（先等工作收敛，避免删掉
+         *       一半状态让设备与 Console 对不上）；
+         *     - 连带清理该 Runtime 独有的从属行（操作/测试/指标/期望配置/分组/标签/凭证/注册
+         *       令牌/密钥绑定/控制消息去重记录），计数进响应与审计；
+         *     - **审计行不删**（``fa_audit_events`` 用 ``target_id`` 记账、无外键），保留可追溯性。
+         */
+        post: operations["purge_runtime_api_v1_runtimes__runtime_id__purge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/secret-bindings": {
         parameters: {
             query?: never;
@@ -3210,6 +3243,12 @@ export interface components {
         /** DataEnvelope[RuntimeOut] */
         DataEnvelope_RuntimeOut_: {
             data: components["schemas"]["RuntimeOut"];
+            /** Request Id */
+            request_id: string;
+        };
+        /** DataEnvelope[RuntimePurgeOut] */
+        DataEnvelope_RuntimePurgeOut_: {
+            data: components["schemas"]["RuntimePurgeOut"];
             /** Request Id */
             request_id: string;
         };
@@ -4759,6 +4798,27 @@ export interface components {
             /** Updated At */
             updated_at: string;
         };
+        /**
+         * RuntimePurgeOut
+         * @description D1（v1.1.1）：``POST /runtimes/{id}:purge`` 的回执（物理删除已注销/待注册 Runtime）。
+         */
+        RuntimePurgeOut: {
+            /**
+             * Deleted
+             * @default true
+             */
+            deleted: boolean;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Released */
+            released?: {
+                [key: string]: number;
+            };
+            /** Status Before */
+            status_before: string;
+        };
         /** RuntimeRegistrationOut */
         RuntimeRegistrationOut: {
             device_credential: components["schemas"]["DeviceCredentialOut"];
@@ -5006,6 +5066,8 @@ export interface components {
          * @description 版本文件（``rel_path`` 相对技能根，不含 ``skills/<name>/`` 前缀）。
          */
         SkillFileOut: {
+            /** Body */
+            body?: string | null;
             /**
              * Content Kind
              * @enum {string}
@@ -9202,6 +9264,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataEnvelope_dict_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    purge_runtime_api_v1_runtimes__runtime_id__purge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runtime_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_RuntimePurgeOut_"];
                 };
             };
             /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */

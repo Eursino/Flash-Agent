@@ -129,6 +129,13 @@ export type CreateNodeRequest = S['NodeCreate']
 export type RuntimeInfo = S['RuntimeOut']
 
 /**
+ * [WIRE] D1（v1.1.1）：POST /runtimes/{id}:purge 回执（RuntimePurgeOut）——
+ * 物理删除仅 pending/revoked 的 Runtime；released 为连带清理的 11 类从属行计数。
+ * DELETE /runtimes/{id} 语义不变：软注销（返回 RuntimeOut，status=revoked）。
+ */
+export type RuntimePurgeResult = S['RuntimePurgeOut']
+
+/**
  * [FE] Runtime 列表过滤模型。status/node_id/keyword 为前端本地过滤（M-04）；
  * tag 为服务端 AND 过滤（CM-006：GET /runtimes?tag=a&tag=b 重复参数，大小写不敏感，
  * 非法字符集 400 INVALID_TAG），由 runtimeTagsApi.listByTags 以重复键发送。
