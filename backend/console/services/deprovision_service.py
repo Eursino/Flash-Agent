@@ -52,6 +52,7 @@ from console.security.rbac import Principal
 from console.services import provision_service
 from console.services.audit_service import record_audit
 from shared.protocols import enrollment as enrollment_protocol
+from shared.protocols import provisioning as provisioning_protocol
 from shared.protocols.roles import RoleCode
 
 logger = logging.getLogger("flashagent.console.deprovision")
@@ -59,7 +60,8 @@ logger = logging.getLogger("flashagent.console.deprovision")
 # --- 请求体 / 下发段白名单 ---------------------------------------------------
 BODY_KEYS = frozenset({"remove_volumes", "volume_names", "idempotency_key"})
 #: 与 ``node.supervisor.DEPROVISION_KEYS`` 同源（Console 侧过滤后再下发）。
-DEPROVISION_PAYLOAD_KEYS = frozenset({"container_name", "remove_volumes", "volume_names"})
+#: v1.2 F1 W2-7：唯一来源是 ``shared/protocols/provisioning.py``。
+DEPROVISION_PAYLOAD_KEYS = provisioning_protocol.DEPROVISION_KEYS
 
 #: 允许 deprovision 的 Runtime 状态：待注册（provisioning 失败清理）/ 已注销 / 离线。
 #: ``online``/``degraded`` 必须先软注销（设计 §6.3）。

@@ -27,6 +27,7 @@ from console.db.models import (
     Runtime,
     RuntimeGroupMember,
 )
+from shared.protocols.provisioning import normalize_capabilities
 from shared.protocols.roles import SCOPE_RUNTIME, SCOPE_RUNTIME_GROUP
 
 if TYPE_CHECKING:  # pragma: no cover - 仅类型检查（运行期用函数内局部 import 避免环）
@@ -356,6 +357,12 @@ def record_heartbeat(
     node.updated_at = now
     if payload.get("version"):
         node.version = str(payload["version"])[:64]
+    if "capabilities" in payload:
+        # v1.2 F1 W2-7：能力随心跳持续上报（注册/HELLO/心跳三处同源）。
+        # 只在字段**存在**时覆盖：旧 Node 心跳不带该字段，不能把已有能力清空。
+        node.capabilities_json = json.dumps(
+            normalize_capabilities(payload.get("capabilities")), ensure_ascii=False
+        )
     db.add(node)
     db.flush()
     return HeartbeatResult(

@@ -40,6 +40,7 @@ from node.supervisor import (
     Supervisor,
     SupervisorConfig,
 )
+from shared.protocols import provisioning as provisioning_protocol
 from shared.protocols.envelope import (
     PROTOCOL_VERSION,
     Envelope,
@@ -64,7 +65,8 @@ NODE_VERSION = "0.1.0"
 
 #: v1.2 F1：Node 声明可自动 provisioning（设计 §4.2「能力协商」）。
 #: 追加能力字段不升协议版本；旧 Console 忽略未知能力。
-NODE_CAPABILITIES = ("docker_api", "supervisor", "labels", "container_provision")
+#: v1.2 F1 W2-7：清单收敛到 ``shared/protocols/provisioning.py``（注册 / HELLO / 心跳同源）。
+NODE_CAPABILITIES = provisioning_protocol.NODE_CAPABILITIES
 
 
 #: v1.2 F1 W2-4：provision 成功但注册表写盘失败 —— 容器在跑却不可寻址，必须如实报失败。
@@ -398,6 +400,16 @@ class NodeControlClient:
         ):
             return {"code": ErrorCode.UNAUTHORIZED,
                     "message": f"Runtime {runtime_id} 不在本 Node 归属白名单"}
+        # v1.2 F1 W2-7：provision/deprovision 段先过共享线协议 schema
+        # （``shared/protocols/provisioning.py``，与 Console 组装端同源）：
+        # 未知键 / 类型不符 / 缺必填 一律在 ACK 前拒绝（fail-closed），
+        # 不让未知键流到 provisioner/supervisor 里再各判一遍。
+        if action in provisioning_protocol.CONTAINER_OPERATION_TYPES:
+            try:
+                provisioning_protocol.validate_section(action, payload.get(action))
+            except provisioning_protocol.ProvisionProtocolError as exc:
+                return {"code": ErrorCode.COMMAND_REJECTED,
+                        "message": f"{exc.code}: {exc}"}
         if action == "provision":
             # v1.2 F1 W2-3：provision 是**创建**路径 —— 不校验「容器必须已存在」的归属
             # Label（容器还不存在），改为创建前 payload 白名单校验 + 创建后 create 时
@@ -608,6 +620,9 @@ class NodeControlClient:
                             "version": NODE_VERSION,
                             "components": {"supervisor": "ok"},
                             "container": self.supervisor.config.container,
+                            # v1.2 F1 W2-7：能力随心跳持续上报（注册/HELLO/心跳三处同源），
+                            # 让 Console 在进程重启/升级后无需等下一次 HELLO 就能收敛能力判断。
+                            "capabilities": list(NODE_CAPABILITIES),
                         },
                         node_id=self.node_id,
                     ),

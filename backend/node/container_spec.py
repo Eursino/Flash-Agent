@@ -33,6 +33,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from shared.protocols import provisioning as provisioning_protocol
 from shared.protocols.images import ImageRejected, validate_image
 
 # --- 镜像拉取策略（D14）-----------------------------------------------------
@@ -60,37 +61,16 @@ PROVISIONED_BY_VALUE = "node"
 FLASHAGENT_LABEL_PREFIX = "com.flashagent."
 
 #: 设计 §4.2：Console 只能下发这些 env 键（``FA_RUNTIME_INTERNAL_TOKEN`` 由 Node 现场生成）。
-ENV_KEYS = frozenset(
-    {
-        "FA_RUNTIME_ID",
-        "FA_RUNTIME_NAME",
-        "FA_CONSOLE_URL",
-        "FA_ENROLLMENT_TOKEN",
-        "FA_RUNTIME_STATE_DIR",
-        "FA_RUNTIME_WORKSPACE",
-        "FA_PROVIDER_BASE_URL",
-        "FA_PROVIDER_MODEL",
-        "FA_RUNTIME_INTERNAL_TOKEN",
-    }
-)
+#: v1.2 F1 W2-7：键集合收敛到 ``shared/protocols/provisioning.py``（Console/Node 同源）。
+ENV_KEYS = provisioning_protocol.ENV_KEYS
 
 #: provision 对象允许的键（未知键一律拒绝，见 §4.2 约束）。
-CONTAINER_SPEC_KEYS = frozenset(
-    {
-        "container_name",
-        "image",
-        "network",
-        "labels",
-        "env",
-        "volumes",
-        "restart_policy",
-        "limits",
-    }
-)
-VOLUME_SPEC_KEYS = frozenset({"name", "target"})
-LIMIT_KEYS = frozenset({"memory_bytes", "nano_cpus"})
+#: ``health`` / ``init`` 是编排段级键，不进 create body（由 provisioner 消费）。
+CONTAINER_SPEC_KEYS = provisioning_protocol.PROVISION_KEYS - {"health", "init"}
+VOLUME_SPEC_KEYS = provisioning_protocol.VOLUME_KEYS
+LIMIT_KEYS = provisioning_protocol.LIMIT_KEYS
 #: Runtime 容器只允许 unless-stopped（与人工部署命令一致）。
-ALLOWED_RESTART_POLICIES = frozenset({"unless-stopped"})
+ALLOWED_RESTART_POLICIES = provisioning_protocol.ALLOWED_RESTART_POLICIES
 
 # --- 错误码（设计 §5.4；新增的在 docstring 里说明）--------------------------
 CODE_PARAMS_INVALID = "PROVISION_PARAMS_INVALID"

@@ -45,12 +45,14 @@ from console.db.models import Node, Operation, Runtime
 from console.services import runtime_service
 from console.services.audit_service import record_audit
 from shared.protocols import enrollment as enrollment_protocol
+from shared.protocols import provisioning as provisioning_protocol
 from shared.protocols.images import ImageRejected, validate_image
 
 logger = logging.getLogger("flashagent.console.provision")
 
 # --- 能力协商（设计 §4.2）---------------------------------------------------
-CAPABILITY_CONTAINER_PROVISION = "container_provision"
+#: v1.2 F1 W2-7：能力名单与解析收敛到 ``shared/protocols/provisioning.py``。
+CAPABILITY_CONTAINER_PROVISION = provisioning_protocol.CAPABILITY_CONTAINER_PROVISION
 #: 允许自动 provisioning 的 Node 状态（degraded 仍可接单，与设计 §4.6 候选过滤一致）。
 READY_NODE_STATUSES = frozenset({"online", "degraded"})
 
@@ -58,20 +60,8 @@ READY_NODE_STATUSES = frozenset({"online", "degraded"})
 BODY_KEYS = frozenset({"image", "timeout_seconds", "idempotency_key"})
 
 # --- provision 段白名单（与 node.provisioner.PROVISION_KEYS 同源）------------
-PROVISION_PAYLOAD_KEYS = frozenset(
-    {
-        "container_name",
-        "image",
-        "network",
-        "labels",
-        "env",
-        "volumes",
-        "restart_policy",
-        "health",
-        "init",
-        "limits",
-    }
-)
+#: v1.2 F1 W2-7：唯一来源是 ``shared/protocols/provisioning.py``。
+PROVISION_PAYLOAD_KEYS = provisioning_protocol.PROVISION_KEYS
 #: 下发时由控制面注入、**不允许**出现在 ``request_json`` 里的 env 键。
 INJECTED_ENV_KEYS = frozenset({"FA_ENROLLMENT_TOKEN"})
 
@@ -217,13 +207,12 @@ def resolve_image(intent: ProvisionIntent, settings: Any) -> str:
 
 # --- Node 前置闸 -----------------------------------------------------------
 def node_capabilities(node: Node) -> list[str]:
+    """Node 上报的能力集合；解析规则与 Node 侧 / HELLO 落库同源（W2-7）。"""
     try:
         value = json.loads(node.capabilities_json or "[]")
     except (TypeError, ValueError):
         return []
-    if not isinstance(value, list):
-        return []
-    return [str(item) for item in value]
+    return provisioning_protocol.normalize_capabilities(value)
 
 
 def ensure_node_ready(node: Node | None, *, is_online: bool | None = None) -> Node:

@@ -302,8 +302,14 @@ def record_progress(
     phase: str,
     status: str,
     message: str = "",
+    error_code: str | None = None,
 ) -> Operation:
-    """记录设备上报的阶段；只允许向终态或 running 推进。"""
+    """记录设备上报的阶段；只允许向终态或 running 推进。
+
+    ``error_code``（v1.2 F1 W2-7）为可选结构化失败码：只有真正落到 ``failed`` 时才写库，
+    用于 Node 进度路径上的旧 Node 降级（``NODE_PROVISION_UNSUPPORTED``）等场景 ——
+    否则前端只能从自由文本里猜错误类型。
+    """
     if operation.status in TERMINAL_STATUSES:
         # 幂等：终态后的重复进度不改变状态，但保留为审计事件
         append_event(db, operation, phase=phase, status=status,
@@ -336,6 +342,9 @@ def record_progress(
         operation.finished_at = now
     if target in {"failed", "reconcile_required", "unknown"} and message:
         operation.error_message = message[:1000]
+    if error_code and target == "failed":
+        # v1.2 F1 W2-7：结构化失败码只随真正的 failed 落库（进度事件保留原文）。
+        operation.error_code = error_code[:64]
     db.add(operation)
     db.flush()
     append_event(db, operation, phase=phase, status=target, message=message or phase)

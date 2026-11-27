@@ -34,6 +34,7 @@ from typing import Any, Protocol
 
 from node.backends import BackendUnavailable, validate_image
 from node.runtime_registry import RuntimeRegistry
+from shared.protocols import provisioning as provisioning_protocol
 
 #: v1.2 F1 W2-3：``provision`` 进白名单（设计 §4.4），但**执行**在
 #: ``node/provisioner.py`` —— Supervisor 只做动作放行与参数形状校验，避免两套编排漂移。
@@ -71,8 +72,8 @@ CODE_DEPROVISION_FAILED = "DEPROVISION_FAILED"
 CODE_DEPROVISION_VOLUME_FAILED = "DEPROVISION_VOLUME_REMOVE_FAILED"
 
 #: ``deprovision`` payload（设计 §4.2）：容器名可省略（以 runtime_id 寻址为准），
-#: 但不允许出现未授权键。
-DEPROVISION_KEYS = frozenset({"container_name", "remove_volumes", "volume_names"})
+#: 但不允许出现未授权键。v1.2 F1 W2-7：与 Console 组装端同源。
+DEPROVISION_KEYS = provisioning_protocol.DEPROVISION_KEYS
 
 
 

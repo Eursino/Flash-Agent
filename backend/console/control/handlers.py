@@ -25,6 +25,7 @@ from console.services import (
     tool_audit_service,
 )
 from console.services.audit_service import record_audit
+from shared.protocols import provisioning as provisioning_protocol
 from shared.protocols.envelope import (
     Envelope,
     EnvelopeError,
@@ -396,6 +397,35 @@ def _handle_config_failed(
 # ---------------------------------------------------------------------------
 
 
+def _progress_rejection(
+    operation: Operation, status: str, message: str, payload: dict[str, Any]
+) -> tuple[str | None, str]:
+    """Node 进度路径上的旧 Node 降级（v1.2 F1 W2-7）。
+
+    pre-W2 Node 会在 ``_precheck`` 直接 NACK（走 ``plane._apply_ack``）；再老一点的实现
+    可能先 ACK 再回一条 ``status=failed`` 的 ``OPERATION_PROGRESS``（消息里带
+    ``COMMAND_REJECTED: 动作不在白名单``）。这里对 provision/deprovision 做同一套映射，
+    并补上人工回退出口，避免前端只看到 ``COMMAND_REJECTED``。
+    """
+    if status not in {"failed", "error"}:
+        return None, message
+    explicit = payload.get("error_code")
+    mapped = provisioning_protocol.classify_rejection(
+        operation_type=operation.operation_type or "",
+        error_code=explicit,
+        message=message,
+    )
+    if mapped is None:
+        return None, message
+    text = provisioning_protocol.rejection_message(
+        operation_type=operation.operation_type or "provision",
+        error_code=mapped,
+        detail=message,
+        runtime_id=operation.runtime_id,
+    )
+    return mapped, text
+
+
 def _handle_operation_progress(
     db: Session, *, device_type: str, device_id: str, envelope: Envelope, settings: Any
 ) -> Envelope:
@@ -413,12 +443,18 @@ def _handle_operation_progress(
     if device_type == "runtime":
         if operation.runtime_id != device_id:
             raise ApiError(403, "FORBIDDEN", "Runtime 不属于该操作")
+    raw_status = str(payload.get("status") or "running")
+    raw_message = str(payload.get("message") or "")
+    rejection_code, progress_message = _progress_rejection(
+        operation, raw_status, raw_message, payload
+    )
     operation_service.record_progress(
         db,
         operation,
         phase=str(payload.get("phase") or "unknown"),
-        status=str(payload.get("status") or "running"),
-        message=str(payload.get("message") or ""),
+        status=raw_status,
+        message=progress_message,
+        error_code=rejection_code,
     )
     details = payload.get("details")
     if isinstance(details, dict) and details:

@@ -56,6 +56,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from node.backends import BackendUnavailable
+from shared.protocols import provisioning as provisioning_protocol
 from node.container_spec import (
     CODE_PARAMS_INVALID,
     DEFAULT_OWNER,
@@ -115,22 +116,10 @@ CODE_UNKNOWN = "PROVISION_UNKNOWN"
 ERROR_RECONCILE_REQUIRED = "reconcile_required"
 
 # --- provision 对象文法（设计 §4.2；health/init 是段级键，不进 ContainerSpec）--
-PROVISION_KEYS = frozenset(
-    {
-        "container_name",
-        "image",
-        "network",
-        "labels",
-        "env",
-        "volumes",
-        "restart_policy",
-        "limits",
-        "health",
-        "init",
-    }
-)
-HEALTH_KEYS = frozenset({"url", "timeout_seconds"})
-INIT_KEYS = frozenset({"chown"})
+#: v1.2 F1 W2-7：与 Console 组装端同源（``shared/protocols/provisioning.py``）。
+PROVISION_KEYS = provisioning_protocol.PROVISION_KEYS
+HEALTH_KEYS = provisioning_protocol.HEALTH_KEYS
+INIT_KEYS = provisioning_protocol.INIT_KEYS
 
 DEFAULT_HEALTH_PORT = 8080
 DEFAULT_HEALTH_PATH = "/health"
