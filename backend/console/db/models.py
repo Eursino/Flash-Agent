@@ -662,6 +662,9 @@ class AuditEvent(Base):
         Text, ForeignKey("fa_users.id", ondelete="SET NULL"), nullable=True
     )
     actor_type: Mapped[str] = mapped_column(Text, nullable=False, server_default="user")
+    #: Runtime 来源的审计归属（v1.2 F2 W1-4）：``actor_id`` 有用户外键，设备不能用；
+    #: 历史行/用户审计为 NULL。
+    runtime_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     action: Mapped[str] = mapped_column(Text, nullable=False)
     target_type: Mapped[str] = mapped_column(Text, nullable=False)
     target_id: Mapped[str] = mapped_column(Text, nullable=False)
@@ -682,6 +685,7 @@ class AuditEvent(Base):
         ),
         Index("idx_audit_time", "created_at"),
         Index("idx_audit_actor", "actor_id", "created_at"),
+        Index("idx_audit_runtime", "runtime_id", "created_at"),
     )
 
 

@@ -50,6 +50,7 @@ from runtime.channels.manager import ChannelManager
 from runtime.channels.runner_result import ChannelRunContext, ChannelRunResult
 from runtime.channels.wecom import is_write_task
 from runtime.http_tool import build_http_tools
+from runtime.tool_audit import ToolAuditWriter
 from runtime.local_exec import (
     DESCRIPTION as LOCAL_EXEC_DESCRIPTION,
     PARAMETERS as LOCAL_EXEC_PARAMETERS,
@@ -106,6 +107,7 @@ from shared.protocols.config_schema import HTTP_TOOL_CAPABILITY
 from shared.protocols.internal_auth import check_internal_token
 from shared.protocols.providers import VISION_MODE_DELEGATED, resolve_vision_route
 from shared.protocols.runner_policy import visible_tools_limit
+from shared.protocols.tool_audit import TOOL_AUDIT_CAPABILITY
 
 logger = logging.getLogger("flashagent.runtime.service")
 
@@ -604,6 +606,9 @@ def create_app(
     configure_logging("runtime")
     root = state_dir or os.environ.get("FA_RUNTIME_STATE_DIR", "./var/runtime")
     runtime_store = store or RuntimeStateStore(root)
+    # v1.2 F2（W1-4）：工具审计双写 —— 本地 JSONL（断网也不丢）+ 上报队列
+    # （``RuntimeControlClient`` 的 TOOL_AUDIT 批次循环消费）。
+    tool_audit_writer = ToolAuditWriter(store=runtime_store)
     control_client = client
     if control_client is None and _control_enabled(runtime_store):
         control_client = RuntimeControlClient(
@@ -676,7 +681,11 @@ def create_app(
         enabled_for=local_exec_enabled,
     )
 
-    def _local_tools(config: dict[str, Any] | None) -> list[LocalTool]:
+    def _local_tools(
+        config: dict[str, Any] | None,
+        *,
+        audit_context: dict[str, Any] | None = None,
+    ) -> list[LocalTool]:
         """本 app 的内置工具（含配置开关过滤）：local_exec + HTTP 读写两工具。
 
         同名时以全局注册表为准（扩展点/测试可以注册同名工具覆盖内置实现），
@@ -688,13 +697,22 @@ def create_app(
         ``HttpCallBudget`` 随工具实例创建、随 run 结束丢弃，不会把上一次任务的
         调用数带到下一次；写工具还要 ``tools.http_request.allow_write=true``
         才会通过 ``is_enabled``（未开启 → 既不下发 Schema 也不进执行器）。
+
+        v1.2 F2（W1-4）：``audit_context``（runtime_id/session_key/approval_id）随
+        工具实例绑定，HTTP 工具每次调用都会往 ``tool_audit_writer`` 记一条审计。
         """
         tools = list(registered_tools(config))
         names = {tool.name for tool in tools}
         if local_exec_tool.is_enabled(config) and local_exec_tool.name not in names:
             tools.append(local_exec_tool)
             names.add(local_exec_tool.name)
-        for http_tool in build_http_tools(config_provider=runtime_store.effective_config):
+        audit_kwargs: dict[str, Any] = {}
+        if audit_context is not None:
+            audit_kwargs["audit_sink"] = tool_audit_writer.record
+            audit_kwargs["audit_context"] = lambda: audit_context
+        for http_tool in build_http_tools(
+            config_provider=runtime_store.effective_config, **audit_kwargs
+        ):
             if http_tool.name in names or not http_tool.is_enabled(config):
                 continue
             tools.append(http_tool)
@@ -712,6 +730,7 @@ def create_app(
                 "telemetry",
                 "fast_runner",
                 HTTP_TOOL_CAPABILITY,
+                TOOL_AUDIT_CAPABILITY,
             ]
         base = [item for item in base if item not in CHANNEL_CAPABILITIES]
         # v1.2 F2（W1-3）：``tools.http_request`` 的 Schema 与工具在**同一份代码**里，
@@ -721,6 +740,10 @@ def create_app(
         # ``RuntimeClientConfig.capabilities``。
         if HTTP_TOOL_CAPABILITY not in base:
             base.append(HTTP_TOOL_CAPABILITY)
+        # v1.2 F2（W1-4）：``TOOL_AUDIT`` 信封与工具审计在本 build 内实现；同样显式补齐，
+        # 避免运维整体替换 ``capabilities`` 后 Console 侧看不到中心化审计。
+        if TOOL_AUDIT_CAPABILITY not in base:
+            base.append(TOOL_AUDIT_CAPABILITY)
         return base + (list(CHANNEL_CAPABILITIES) if channel_manager is not None else [])
 
     if control_client is not None:
@@ -1229,7 +1252,14 @@ def create_app(
         # 内置本地工具（t_a7e0a397）：与 MCP 工具共用同一套风险级审批闸门。
         # ``local_exec`` 为 privileged，进入 Schema 后每次调用都会在执行前挂起审批；
         # ``tools.local_exec=false`` 时既不下发也不执行（管理员开关）。
-        builtin_tools = _local_tools(config)
+        builtin_tools = _local_tools(
+            config,
+            audit_context={
+                "runtime_id": _runtime_id(),
+                "session_key": payload.session_key,
+                "approval_id": payload.approval_id,
+            },
+        )
         builtin_specs = [tool.to_spec() for tool in builtin_tools]
         # MAJOR-1（风险级服务端权威）：内置工具的风险级由**运行时注册表**定义，
         # /v1/execute 调用方的工具声明只能升不能降。旧实现里 ``known`` 命中的内置
@@ -1747,7 +1777,18 @@ def create_app(
         # 重放（已批准）时同样要下发工具 Schema：多工具任务在批准后还要继续调用工具，
         # 否则模型第二轮无工具可用 → 任务只完成第一批（WC-006 多工具任务的真实坑）。
         tool_payloads = await build_channel_tool_payloads(
-            config, extra_specs=[tool.to_spec() for tool in _local_tools(config)]
+            config,
+            extra_specs=[
+                tool.to_spec()
+                for tool in _local_tools(
+                    config,
+                    audit_context={
+                        "runtime_id": _runtime_id(),
+                        "session_key": session_key,
+                        "approval_id": str(context.approval_id or ""),
+                    },
+                )
+            ],
         )
         if (
             not tool_payloads

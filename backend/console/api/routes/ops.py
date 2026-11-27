@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import timezone
 
 from fastapi import APIRouter, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
@@ -27,6 +28,7 @@ from console.security.rbac import (
 )
 from console.services import backup_service, confirmation_service, operation_service
 from console.services.audit_service import NO_PRIOR_VALUE, record_audit
+from shared.protocols.envelope import parse_rfc3339
 from shared.protocols.roles import Permission
 
 router = APIRouter(tags=["ops"])
@@ -281,6 +283,23 @@ def verify_backup(backup_id: str, request: Request, db: DbSession, principal: Pr
     return ok(request, backup_service.verify(backup_id, db))
 
 
+def _audit_time_bound(value: str, *, end: bool) -> str:
+    """把用户给的 RFC3339 时间归一化成 ``created_at`` 的文本比较边界。
+
+    ``created_at`` 存的是 ``datetime.isoformat()``（带微秒、无微秒时为 ``...:00Z``）。
+    直接字符串比较会在「秒整点」处错位（``'.'`` < ``'Z'``），所以 start 补齐
+    ``.000000``、end 补齐 ``.999999`` —— 语义是「用户给秒级时间 = 覆盖整秒」。
+    """
+    try:
+        moment = parse_rfc3339(value)
+    except (TypeError, ValueError) as exc:
+        raise ApiError(400, "INVALID_TIME", "时间必须是 RFC3339（如 2026-11-27T03:40:00Z）") from exc
+    # 必须**显式**带微秒：``isoformat`` 在微秒为 0 时会省略 ``.000000``，而存储值是
+    # ``...:12.123456Z``；字符串比较下 ``'.' < 'Z'``，省掉微秒会让上界/下界错位。
+    moment = moment.replace(microsecond=999999 if end else 0)
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
 @router.get("/audit-events", response_model=PageEnvelope[AuditEventOut], summary="审计查询")
 def list_audit_events(
     request: Request,
@@ -288,15 +307,39 @@ def list_audit_events(
     principal: PrincipalDep,
     action: str | None = Query(None, max_length=64),
     outcome: str | None = Query(None, max_length=16),
+    actor_id: str | None = Query(None, max_length=64),
+    runtime_id: str | None = Query(None, max_length=64, description="Runtime 归属（设备审计用它）"),
+    target_type: str | None = Query(None, max_length=32),
+    target_id: str | None = Query(None, max_length=64, description="目标 ID（工具审计用它按工具过滤）"),
+    start: str | None = Query(None, max_length=40, description="起始时间（RFC3339，含）"),
+    end: str | None = Query(None, max_length=40, description="结束时间（RFC3339，含）"),
     page_no: int = Query(1, alias="page", ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ):
+    """审计查询（v1.2 W1-4 起支持按 runtime / 时间 / 工具过滤）。
+
+    ``created_at`` 是文本列（既有契约），时间比较用「归一化到微秒边界」的 RFC3339 字符串：
+    ``start`` 补 ``.000000``、``end`` 补 ``.999999``，因此用户给「秒级」时间也能覆盖整秒
+    （直接字符串比较会在 ``.`` / ``Z`` 处错位，见本卡工程日志）。
+    """
     principal.require(Permission.AUDIT_READ)
     query = db.query(AuditEvent)
     if action:
         query = query.filter(AuditEvent.action == action)
     if outcome:
         query = query.filter(AuditEvent.outcome == outcome)
+    if actor_id:
+        query = query.filter(AuditEvent.actor_id == actor_id)
+    if runtime_id:
+        query = query.filter(AuditEvent.runtime_id == runtime_id)
+    if target_type:
+        query = query.filter(AuditEvent.target_type == target_type)
+    if target_id:
+        query = query.filter(AuditEvent.target_id == target_id)
+    if start:
+        query = query.filter(AuditEvent.created_at >= _audit_time_bound(start, end=False))
+    if end:
+        query = query.filter(AuditEvent.created_at <= _audit_time_bound(end, end=True))
     total = query.count()
     items = (
         query.order_by(AuditEvent.created_at.desc())
@@ -307,6 +350,7 @@ def list_audit_events(
     payload = [
         AuditEventOut(
             id=e.id, actor_id=e.actor_id, actor_type=e.actor_type, action=e.action,
+            runtime_id=e.runtime_id,
             target_type=e.target_type, target_id=e.target_id, request_id=e.request_id,
             ip_address=e.ip_address, outcome=e.outcome, created_at=e.created_at,
             # M-11 / UI-18：补齐操作者名称与变更摘要哈希。

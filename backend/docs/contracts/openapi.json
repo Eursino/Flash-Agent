@@ -241,6 +241,17 @@
             ],
             "title": "Request Id"
           },
+          "runtime_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Id"
+          },
           "target_id": {
             "title": "Target Id",
             "type": "string"
@@ -9172,6 +9183,7 @@
   "paths": {
     "/api/v1/audit-events": {
       "get": {
+        "description": "审计查询（v1.2 W1-4 起支持按 runtime / 时间 / 工具过滤）。\n\n``created_at`` 是文本列（既有契约），时间比较用「归一化到微秒边界」的 RFC3339 字符串：\n``start`` 补 ``.000000``、``end`` 补 ``.999999``，因此用户给「秒级」时间也能覆盖整秒\n（直接字符串比较会在 ``.`` / ``Z`` 处错位，见本卡工程日志）。",
         "operationId": "list_audit_events_api_v1_audit_events_get",
         "parameters": [
           {
@@ -9206,6 +9218,116 @@
                 }
               ],
               "title": "Outcome"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actor_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor Id"
+            }
+          },
+          {
+            "description": "Runtime 归属（设备审计用它）",
+            "in": "query",
+            "name": "runtime_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Runtime 归属（设备审计用它）",
+              "title": "Runtime Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "target_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target Type"
+            }
+          },
+          {
+            "description": "目标 ID（工具审计用它按工具过滤）",
+            "in": "query",
+            "name": "target_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "目标 ID（工具审计用它按工具过滤）",
+              "title": "Target Id"
+            }
+          },
+          {
+            "description": "起始时间（RFC3339，含）",
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "起始时间（RFC3339，含）",
+              "title": "Start"
+            }
+          },
+          {
+            "description": "结束时间（RFC3339，含）",
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "结束时间（RFC3339，含）",
+              "title": "End"
             }
           },
           {

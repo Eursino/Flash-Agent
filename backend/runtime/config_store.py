@@ -31,6 +31,9 @@ STATE_VERSION = 1
 
 #: 遥测缓冲上限（C-03）：超出时丢弃最旧的样本并计数，防止长时间断连把内存吃满。
 MAX_METRICS_BUFFER = 2000
+#: 工具审计上报缓冲上限（v1.2 W1-4）：本地 JSONL 已落盘，这里只做 Console 上报队列；
+#: 断连过久时丢最旧的（本地文件仍在）。
+MAX_TOOL_AUDIT_BUFFER = 512
 
 #: Provider 段落缺省时的兜底（与 ``runtime/service.py::_execute`` 完全同源）。
 DEFAULT_PROVIDER_BASE_URL = "http://mock-llm:8090/v1"
@@ -100,6 +103,11 @@ class RuntimeStateStore:
         self.metrics_buffer: list[dict[str, Any]] = []
         self._metrics_seq = 0
         self.metrics_dropped = 0
+        # v1.2 F2 W1-4：待上报 Console 的工具审计事件（本地 JSONL 同步落盘，
+        # 这里是「已送达」之前的重发队列；语义与 metrics_buffer 一致）。
+        self.tool_audit_buffer: list[dict[str, Any]] = []
+        self._tool_audit_seq = 0
+        self.tool_audit_dropped = 0
         # 人类指令 t_e8b3677c 第 3 点：启动即按本地生效配置缓存 body.profile 拼装结果。
         # t_a7e0a397：同时把技能脚本物化到工作区（启动后就可用，不必等下一次收敛）。
         self._system_prompt = ""
@@ -819,3 +827,38 @@ class RuntimeStateStore:
 
     def metrics_depth(self) -> int:
         return len(self.metrics_buffer)
+
+    # --- 工具审计上报缓冲（v1.2 F2 W1-4） ---
+    def record_tool_audit(self, event: dict[str, Any]) -> int:
+        """入队一条待上报的 ``TOOL_AUDIT`` 事件；返回内部序号。
+
+        与遥测一样是**内存队列**：本地 JSONL 才是留档载体（``runtime.tool_audit``），
+        这里只负责「Console 确认前可重发」。超限丢最旧的（本地文件仍在）。
+        """
+        self._tool_audit_seq += 1
+        item = dict(event)
+        item["_seq"] = self._tool_audit_seq
+        self.tool_audit_buffer.append(item)
+        if len(self.tool_audit_buffer) > MAX_TOOL_AUDIT_BUFFER:
+            overflow = len(self.tool_audit_buffer) - MAX_TOOL_AUDIT_BUFFER
+            del self.tool_audit_buffer[:overflow]
+            self.tool_audit_dropped += overflow
+        return self._tool_audit_seq
+
+    def peek_tool_audits(self, limit: int = 32) -> list[dict[str, Any]]:
+        """读取待上报事件但**不出队**（ACK 后才出队，发送失败下轮重发）。"""
+        return [dict(item) for item in self.tool_audit_buffer[: max(1, int(limit))]]
+
+    def ack_tool_audits(self, events: list[dict[str, Any]]) -> int:
+        """Console 确认后出队；返回移除条数。"""
+        seqs = {item.get("_seq") for item in events if item.get("_seq") is not None}
+        if not seqs:
+            return 0
+        before = len(self.tool_audit_buffer)
+        self.tool_audit_buffer = [
+            item for item in self.tool_audit_buffer if item.get("_seq") not in seqs
+        ]
+        return before - len(self.tool_audit_buffer)
+
+    def tool_audit_depth(self) -> int:
+        return len(self.tool_audit_buffer)

@@ -22,6 +22,7 @@ from console.services import (
     telemetry_service,
     test_case_service,
     test_service,
+    tool_audit_service,
 )
 from console.services.audit_service import record_audit
 from shared.protocols.envelope import (
@@ -34,6 +35,7 @@ from shared.protocols.envelope import (
     rfc3339,
     utc_now,
 )
+from shared.protocols.tool_audit import MAX_EVENTS_PER_BATCH
 
 logger = logging.getLogger("flashagent.console.control.handlers")
 
@@ -500,6 +502,34 @@ def _handle_metrics_batch(
 
 
 # ---------------------------------------------------------------------------
+# 工具审计（v1.2 F2 W1-4 / D6）
+# ---------------------------------------------------------------------------
+
+
+def _handle_tool_audit(
+    db: Session, *, device_type: str, device_id: str, envelope: Envelope, settings: Any
+) -> Envelope:
+    """``TOOL_AUDIT`` → ``fa_audit_events``（action=``tool.http_request``）。
+
+    整批结构问题（非 Runtime / 非数组 / 超过 32 条）NACK；单条事件非法只跳过并计数
+    （见 ``tool_audit_service.ingest_batch``）。
+    """
+    if device_type != "runtime":
+        raise ApiError(400, "NOT_APPLICABLE", "TOOL_AUDIT 只适用于 Runtime")
+    events = envelope.payload.get("events")
+    if not isinstance(events, list):
+        raise ApiError(400, "INVALID_PAYLOAD", "events 必须是数组")
+    if len(events) > MAX_EVENTS_PER_BATCH:
+        raise ApiError(
+            400,
+            "INVALID_PAYLOAD",
+            f"单批事件不得超过 {MAX_EVENTS_PER_BATCH} 条（收到 {len(events)}）",
+        )
+    result = tool_audit_service.ingest_batch(db, runtime_id=device_id, events=events)
+    return _ack(envelope, device_type=device_type, device_id=device_id, result=result)
+
+
+# ---------------------------------------------------------------------------
 # 辅助
 # ---------------------------------------------------------------------------
 _HANDLERS = {
@@ -513,6 +543,7 @@ _HANDLERS = {
     EnvelopeType.TEST_PROGRESS: _handle_test_progress,
     EnvelopeType.TEST_RESULT: _handle_test_result,
     EnvelopeType.METRICS_BATCH: _handle_metrics_batch,
+    EnvelopeType.TOOL_AUDIT: _handle_tool_audit,
 }
 
 

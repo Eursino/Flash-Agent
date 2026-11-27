@@ -36,6 +36,7 @@ from shared.protocols.envelope import (
     make_envelope,
     rfc3339,
 )
+from shared.protocols.tool_audit import MAX_EVENTS_PER_BATCH, TOOL_AUDIT_CAPABILITY
 
 logger = logging.getLogger("flashagent.runtime.control")
 
@@ -68,6 +69,8 @@ class RuntimeClientConfig:
     state_dir: str = "./var/runtime"
     heartbeat_interval_seconds: float = 15.0
     telemetry_interval_seconds: float = 5.0
+    #: 工具审计批次上报间隔（v1.2 F2 W1-4；与遥测同量级，独立可调）。
+    tool_audit_interval_seconds: float = 5.0
     reconnect_base_seconds: float = 0.5
     reconnect_max_seconds: float = 30.0
     mcp_url: str = ""
@@ -88,6 +91,10 @@ class RuntimeClientConfig:
             # v1.2 F2（W1-3）：本 build 认识 ``tools.http_request`` 段（Schema 与工具
             # 同源发布）。Console 只对声明该能力的 Runtime 下发这一段。
             HTTP_TOOL_CAPABILITY,
+            # v1.2 F2（W1-4）：本 build 会发 ``TOOL_AUDIT`` 信封（Console 落
+            # ``fa_audit_events``）。旧 Console 以 ``UNSUPPORTED_TYPE`` NACK，
+            # Runtime 降级为「只落本地 JSONL」，见 ``_tool_audit_loop``。
+            TOOL_AUDIT_CAPABILITY,
         ]
     )
 
@@ -107,6 +114,9 @@ class RuntimeClientConfig:
             ),
             telemetry_interval_seconds=float(
                 os.environ.get("FA_TELEMETRY_INTERVAL_SECONDS", "5")
+            ),
+            tool_audit_interval_seconds=float(
+                os.environ.get("FA_TOOL_AUDIT_INTERVAL_SECONDS", "5")
             ),
             reconnect_base_seconds=float(os.environ.get("FA_RECONNECT_BASE_SECONDS", "0.5")),
             reconnect_max_seconds=float(os.environ.get("FA_RECONNECT_MAX_SECONDS", "30")),
@@ -166,6 +176,7 @@ class RuntimeControlClient:
         self._window = SequenceWindow()
         self._heartbeat_task: asyncio.Task | None = None
         self._telemetry_task: asyncio.Task | None = None
+        self._tool_audit_task: asyncio.Task | None = None
         self._rx_task: asyncio.Task | None = None
         self._heartbeat_interval = float(self.config.heartbeat_interval_seconds)
         #: DEF-008：通道运行时管理器（由 service 注入）。配置应用成功后按生效配置
@@ -287,13 +298,15 @@ class RuntimeControlClient:
                 self._spawn(self._bootstrap_after_welcome(ws, desired))
                 self._heartbeat_task = asyncio.create_task(self._heartbeat_loop(ws))
                 self._telemetry_task = asyncio.create_task(self._telemetry_loop(ws))
+                # W1-4：工具审计批次（能力未声明时循环直接返回）。
+                self._tool_audit_task = asyncio.create_task(self._tool_audit_loop(ws))
                 await self._rx_task
             finally:
                 self.connected = False
-                for task in (self._heartbeat_task, self._telemetry_task):
+                for task in (self._heartbeat_task, self._telemetry_task, self._tool_audit_task):
                     if task is not None:
                         task.cancel()
-                self._heartbeat_task = self._telemetry_task = None
+                self._heartbeat_task = self._telemetry_task = self._tool_audit_task = None
                 self._fail_pending(ControlClientError("控制连接已关闭"))
                 self._ws = None
 
@@ -508,6 +521,56 @@ class RuntimeControlClient:
                 logger.debug("telemetry failed: %s", exc)
                 continue
             self.store.ack_metrics(samples)
+
+    async def _tool_audit_loop(self, ws: Any) -> None:
+        """``TOOL_AUDIT`` 批次上报（v1.2 F2 W1-4 / 设计 §9.2）。
+
+        - 先 peek 后 ACK：发送失败/断连时事件留在队列，下一轮重发（同 C-03）；
+        - 只有 Console 明确 ``UNSUPPORTED_TYPE`` 时**停止上报**并出队（否则会永远重试
+          同一条必失败的批次）；本地 JSONL 已落盘，审计不丢（旧 Console 降级路径）；
+        - 能力未声明（配置被裁剪）时直接返回，不建立任何发送循环。
+        """
+        if TOOL_AUDIT_CAPABILITY not in (self.config.capabilities or []):
+            return
+        interval = max(0.5, float(self.config.tool_audit_interval_seconds))
+        while True:
+            await asyncio.sleep(interval)
+            events = self.store.peek_tool_audits(limit=MAX_EVENTS_PER_BATCH)
+            if not events:
+                continue
+            payload_events = [
+                {key: value for key, value in event.items() if not key.startswith("_")}
+                for event in events
+            ]
+            try:
+                ack = await self._request(
+                    ws,
+                    EnvelopeType.TOOL_AUDIT,
+                    {
+                        "events": payload_events,
+                        "sent_at": rfc3339(datetime.now(timezone.utc)),
+                    },
+                    timeout=10,
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - 断连/TTL：样本保留重发
+                logger.debug("tool audit batch failed: %s", exc)
+                continue
+            if ack.payload.get("ok"):
+                self.store.ack_tool_audits(events)
+                continue
+            code = str(ack.payload.get("error_code") or "")
+            if code == ErrorCode.UNSUPPORTED_TYPE.value:
+                # 设计 §9.2：旧 Console 不认识该信封 → WARN + 降级（本地 JSONL 保留），
+                # 不影响工具执行，也不能无限重试。
+                logger.warning(
+                    "Console 不支持 TOOL_AUDIT（%s 条已保留在本地 JSONL），停止中心化上报",
+                    len(events),
+                )
+                self.store.ack_tool_audits(events)
+                return
+            logger.debug("tool audit batch rejected code=%s（保留重发）", code)
 
     # --- 配置双阶段 ---
     async def _apply_desired(

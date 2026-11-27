@@ -28,9 +28,12 @@
    ``MODE_LIMITS["complex"]["max_tool_rounds"]`` 对齐；同批次并发 ≤ 2）。Dry Run 语义
    不在这里另做一套：读工具 ``read_only=True`` 由既有 ``DryRunToolExecutor`` 真实执行，
    写工具 ``read_only=False`` 被同一层 mock（不出网、无副作用）。
+8. **TOOL_AUDIT**（W1-4）：每次调用（成功/失败/被 guard 拒绝/超预算）都通过
+   ``audit_sink`` 上报一条 §9.1 事件；事件构造与脱敏在 :mod:`runtime.tool_audit`，
+   本模块只负责把「参数 + 结果 + 运行上下文」交给它。审计是旁路 —— sink 抛错不影响
+   工具结果（只记 WARNING）。
 
-不在本卡范围（后续卡）：``tools.http_request`` 的配置 Schema 与能力门控（W1-3）、
-``TOOL_AUDIT`` 审计落点（W1-4）。
+不在本卡范围：``TOOL_AUDIT`` 的 Console 落库与查询端点（同卡 Console 侧实现）。
 """
 
 from __future__ import annotations
@@ -41,6 +44,7 @@ import copy
 import json
 import logging
 import time
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
@@ -56,6 +60,7 @@ from runtime.http_policy import (
     normalize_hostname,
 )
 from runtime.local_tools import LocalTool
+from runtime.tool_audit import build_event as build_audit_event
 from runtime.types import ToolCall, ToolResult
 from shared.protocols.urls import redact_url
 
@@ -631,8 +636,16 @@ def make_http_handler(
     transport_factory: TransportFactory | None = None,
     default_method: str = "GET",
     allow_body: bool = False,
+    risk_level: str = "read_only",
+    audit_sink: Callable[[dict[str, Any]], Any] | None = None,
+    audit_context: Callable[[], Mapping[str, Any] | None] | None = None,
 ) -> Callable[..., Any]:
-    """构造内置 HTTP 工具处理器（策略在**调用时**从生效配置解析、预算在同一次 run 内累计）。"""
+    """构造内置 HTTP 工具处理器（策略在**调用时**从生效配置解析、预算在同一次 run 内累计）。
+
+    ``audit_sink`` / ``audit_context``（W1-4）：前者接一条 §9.1 事件，后者提供
+    ``runtime_id``/``session_key``/``approval_id`` 等运行上下文。任何一侧失败都
+    只记 WARNING —— 审计不能把一次成功的 HTTP 调用变成失败（§9 是旁路观测）。
+    """
 
     async def handler(arguments: dict[str, Any], call: ToolCall | None = None) -> ToolResult:
         call_id = str(getattr(call, "id", "") or "")
@@ -664,6 +677,34 @@ def make_http_handler(
                     )
         elapsed = int(round((time.monotonic() - started) * 1000))
         is_error = not payload.get("ok")
+        # W1-4：每次调用一条 TOOL_AUDIT（成功/失败/guard 拒绝/超预算都记）。
+        # 审计是旁路：构造或投递失败只告警，绝不影响工具结果。
+        if audit_sink is not None:
+            try:
+                context = audit_context() if audit_context is not None else None
+                audit_sink(
+                    build_audit_event(
+                        tool=tool_name,
+                        risk_level=risk_level,
+                        call_id=call_id or uuid.uuid4().hex,
+                        arguments=arguments,
+                        payload=payload,
+                        elapsed_ms=elapsed,
+                        context=context,
+                        sequence=sequence,
+                        budget={
+                            "used": budget.used if budget is not None else 0,
+                            "limit": (
+                                budget.effective_limit(policy.max_requests_per_run)
+                                if budget is not None
+                                else policy.max_requests_per_run
+                            ),
+                        },
+                        default_method=default_method,
+                    )
+                )
+            except Exception:  # noqa: BLE001 - 审计旁路
+                logger.warning("工具审计记录失败 tool=%s", tool_name, exc_info=True)
         if is_error:
             logger.warning(
                 "%s blocked code=%s message=%s",
@@ -711,6 +752,8 @@ def build_http_tools(
     resolver: Resolver | None = None,
     transport_factory: TransportFactory | None = None,
     budget: HttpCallBudget | None = None,
+    audit_sink: Callable[[dict[str, Any]], Any] | None = None,
+    audit_context: Callable[[], Mapping[str, Any] | None] | None = None,
 ) -> list[LocalTool]:
     """构造两个内置 HTTP 工具（**共享一份预算**），开关由 ``enabled_for`` 谓词决定。
 
@@ -730,6 +773,9 @@ def build_http_tools(
             transport_factory=transport_factory,
             default_method="GET",
             allow_body=False,
+            risk_level="read_only",
+            audit_sink=audit_sink,
+            audit_context=audit_context,
         ),
         description=DESCRIPTION,
         parameters=PARAMETERS,
@@ -748,6 +794,9 @@ def build_http_tools(
             transport_factory=transport_factory,
             default_method=http_policy.DEFAULT_WRITE_METHOD,
             allow_body=True,
+            risk_level=RISK_PRIVILEGED,
+            audit_sink=audit_sink,
+            audit_context=audit_context,
         ),
         description=WRITE_DESCRIPTION,
         parameters=WRITE_PARAMETERS,
