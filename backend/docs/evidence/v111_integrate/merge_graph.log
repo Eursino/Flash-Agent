@@ -1,0 +1,19 @@
+* 06718d7 fix(integrate): D9×F3P0 交界口径落地 + 交叉用例 + 统一契约重导
+*   22c5ccc merge: v1.1.1/fix-f3p0 (企微文本审批命令路由 + approvers/TTL + failed 重试) into v1.1.1/integrate
+|\  
+| * 028962f docs(evidence): v1.1.1 FIX-F3P0-fix 证据包 + 工程日志（基线 16F→修复 20P、定向 273P/1S、矩阵 1535C/1527P/0F、契约双副本、凭据 0）
+| * 5ac1af5 fix(wecom): R1 MAJOR-1 failed 可重试 + 6 MINOR 收口
+| * 057ff5a docs(evidence): F3P0 证据包终检凭据扫描（21 文件 1,138,633 B / 7 真实取值 → 0 命中）
+| * ad1a185 docs(evidence): v1.1.1 FIX-F3P0 证据包 + 部署文档（A/B、定向 192P、矩阵 1507P/0F、契约双副本、凭据 0）
+| * ae310d5 test(approval): approval_payload 键集断言纳入 F3P0 新增审计字段
+| * 6eb1895 fix(runtime): 企微入站审批命令路由（F3 P0 解审批阻断）+ approvers/TTL 契约
+*   f826283 merge: v1.1.1/fix-d9 (企微白名单留空=允许所有人) into v1.1.1/integrate
+|\  
+| * 753d488 docs(evidence): v1.1.1 FIX-D9 证据包 + 工程日志（A/B 7红→9绿、PG 1492/0F、契约 2 份、凭据 0）
+| * 1283e19 fix(channels): D9 企微白名单留空=允许所有人（人类裁决覆盖 AUD-004）
+* 0ca4f85 merge: v1.1.1/fix-be (D1 列表排除 revoked + purge + D2 secret_ref + D3 origins + D4 restart) into v1.1.1/integrate
+* ae2a8a3 docs(evidence): v1.1.1 FIX-BE-D1b 证据包 + 工程日志（列表过滤 A/B、矩阵、凭据 0）
+* 0959ec4 fix(console): D1 列表默认排除已注销 Runtime + include_revoked 审计口子
+* ce42a1b docs(evidence): v1.1.1 FIX-BE 证据包 + 工程日志（D1/D2/D3/D4 根因、A/B、矩阵 1492P/0F）
+* 1d32ab3 fix(console): D1 Runtime 物理删除端点 + D2 api_key_ref 接受密钥 id/区分解密失败
+* 0623fb1 fix(deploy): D3 FA_ALLOWED_ORIGINS 改 .env 驱动 + D4 全服务 restart: unless-stopped

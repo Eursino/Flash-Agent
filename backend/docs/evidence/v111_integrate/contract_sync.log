@@ -1,0 +1,18 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0 -- /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/bin/python
+rootdir: /opt/data/projects/flash-agent/.worktrees/t_fc42665a
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 2 items
+
+tests/test_openapi_contract_sync.py::test_contract_matches_live_app_spec[/opt/data/projects/flash-agent/.worktrees/t_fc42665a/docs/contracts/openapi.json] PASSED [ 50%]
+tests/test_openapi_contract_sync.py::test_contract_matches_live_app_spec[/opt/data/projects/flash-agent/docs/contracts/openapi.json] PASSED [100%]
+
+=============================== warnings summary ===============================
+../../backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+========================= 2 passed, 1 warning in 3.37s =========================

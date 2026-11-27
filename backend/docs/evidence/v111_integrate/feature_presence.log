@@ -1,0 +1,36 @@
+# 集成分支特性在场核对（HEAD）
+
+## 源码 witness
+
+[ok] D1 列表排除 revoked: console/api/routes/fleet.py:539: include_revoked: bool = Query(
+[ok] D1 列表排除 revoked: console/api/routes/fleet.py:557: 看到一堆「已注销」的死机器。管理审计要回看时用 ``include_revoked=true``；显式
+[ok] D1 物理删除端点: console/api/routes/fleet.py:1072: "/runtimes/{runtime_id}:purge",
+[ok] D2 api_key_ref 解密: console/api/routes/runtime_self.py:3: 背景：``provider.api_key_ref`` 是 Console 密钥管理里的 SecretRef 名（非明文，配置体
+[ok] D2 api_key_ref 解密: console/api/routes/runtime_self.py:12: （``provider.api_key_ref`` / ``provider.vision.api_key_ref`` / ``providers[].api_key_ref``），
+[ok] D3 origins .env 驱动: deploy/docker-compose.yml:87: # 例：FA_ALLOWED_ORIGINS=http://192.168.112.55,http://192.168.112.55:18000
+[ok] D3 origins .env 驱动: deploy/docker-compose.yml:88: FA_ALLOWED_ORIGINS: ${FA_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:8000}
+[ok] D4 restart unless-stopped: deploy/docker-compose.yml:26: restart: unless-stopped
+[ok] D4 restart unless-stopped: deploy/docker-compose.yml:68: restart: unless-stopped
+[ok] D9 空白名单放行（_allowed）: runtime/channels/wecom.py:1093: def _allowed(self, message: InboundMessage) -> tuple[bool, str]:
+[ok] D9 开放态审计告警: runtime/channels/wecom.py:81: #: 通道处于该开放状态时，首次入站会打一条 WARNING（见 ``OPEN_WHITELIST_WARNING``），
+[ok] D9 开放态审计告警: runtime/channels/wecom.py:83: OPEN_WHITELIST_WARNING = (
+[ok] F3P0 审批指令解析: runtime/channels/wecom.py:140: def parse_approval_command(text: str) -> tuple[bool, str] | None:
+[ok] F3P0 入站审批路由: runtime/channels/wecom.py:1384: async def _handle_approval_command(
+[ok] F3P0 failed 可重试: runtime/channels/wecom.py:1459: if state not in {"pending", "failed"}:
+[ok] F3P0 approvers 字段: shared/protocols/channel_schema.py:201: "approvers": SettingSpec(
+[ok] F3P0 approval_ttl_seconds: shared/protocols/channel_schema.py:212: "approval_ttl_seconds": SettingSpec(
+[ok] D9 契约描述（留空=允许所有人）: shared/protocols/channel_schema.py:176: "允许触发的用户白名单；**留空 = 不限制用户（允许所有人入站）**，一旦登记用户则"
+[ok] 交界口径（开放入站≠开放审批权）: runtime/channels/wecom.py:210: **开放入站 ≠ 开放审批权**：``allowed_users`` 与 ``approvers`` 都为空时本函数仍返回
+[ok] F3P0 审批 schema: console/api/schemas.py:1049: decided_by_verified: bool | None = None
+[ok] D1 purge schema: console/api/schemas.py:153: class RuntimePurgeOut(BaseModel):
+
+## 统一 openapi 契约（docs/contracts/openapi.json）
+paths 总数: 109
+/api/v1/runtimes GET 查询参数: ['page', 'page_size', 'status', 'group_id', 'node_id', 'model', 'version', 'keyword', 'q', 'name', 'tag', 'sort_by', 'sort_order', 'sort', 'include_revoked']
+purge 端点在场: True
+ChannelApprovalOut.expires_at: True
+ChannelApprovalOut.decided_via: True
+ChannelApprovalOut.decided_actor: True
+ChannelApprovalOut.decided_by_verified: True
+ChannelSettingOut.properties: []
+purge schema 在场: True
