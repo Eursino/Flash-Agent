@@ -108,6 +108,19 @@ IDN 归一、不允许裸 `*`。JSON Schema 只能表达「字符串、≤253」
 
 > PG 矩阵数字以 `pg_matrix.log` 末行为准（本文表格与 `pg_matrix_summary.txt` 同源）。
 
+### 3.1 契约门禁的环境注意（项目级副本）
+
+`tests/test_openapi_contract_sync.py` 有两个参数：仓库副本（`backend/.../docs/contracts/openapi.json`）
+与**项目级副本**（`<项目根>/docs/contracts/openapi.json`，前端依赖）。
+
+- 仓库副本：本卡改动后仍与 live spec **逐字节一致**（探针 `content_equal=True`）；
+- 项目级副本：**已被另一张卡在 09:39 重导出**，里面对
+  `/api/v1/config-versions/{version_id}` 多了一个 `delete` operation，不在本分支的 app spec 里
+  → 在主仓工作区跑该参数时会红。**这与本卡无关**：同一探针在基线 `c14f74d` 上同样是
+  `content_equal=False`（`live_paths=109/109`、paths 集合相等，差异只在那个 operation）；
+- 因此本卡的契约门禁在**工作树**里跑（项目级副本按既有逻辑 skip）：
+  **8 passed / 2 skipped**。等集成卡把含该 `delete` 路由的分支合入后再重导时，两份副本会一起回到 true。
+
 ## 4. 与相邻卡片的关系（未越界）
 
 - **W1-1/W1-2**：guard / 读写工具 / 预算 / DryRun 一行未改；`HttpPolicyConfig.from_config`

@@ -22,6 +22,11 @@
 | PG 全量矩阵 | **1901 例 / 0 failed / 0 errors / 9 skipped**（976.61s）；W1-2 1796 → 本卡 1901（+105，无丢例） | `pg_matrix.log` / `postgres_matrix.xml` / `pg_matrix_summary.txt` |
 | 凭据扫描 | `secret_values=6` / `hits=0` / **verdict=NONE** | `leak_check.log` |
 
+> **项目级契约副本**：`<项目根>/docs/contracts/openapi.json` 已被另一张卡在 09:39 重导出，含
+> 本分支还没有的 `DELETE /api/v1/config-versions/{version_id}` operation → 在主仓工作区跑该
+> 参数会红；探针在基线 `c14f74d` 上同样 `content_equal=False`（paths 集合相等，差仅该
+> operation），**不是本卡引入**。本卡仓库副本仍与 live spec 逐字节一致。详见工程日志 §3.1。
+
 ## 2. 用例 ↔ 卡片要求对照（`tests/test_v12_w13_http_config_gate.py`，105 例）
 
 | 卡片要求 | 用例 |
