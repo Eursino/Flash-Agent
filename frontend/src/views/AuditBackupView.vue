@@ -19,18 +19,31 @@ const canCreateBackup = auth.hasPermission('backups:write')
 const activeTab = ref<'audit' | 'backup'>('audit')
 
 // --- 审计 -------------------------------------------------------------------
+// t_59fa6533（v1.2 F2 W1-4）：action/outcome/runtime_id/target_type/target_id/start/end
+// 走服务端过滤（GET /audit-events 契约）；keyword 后端无此参数，仍为当前页本地过滤。
 const keyword = ref('')
+const actionFilter = ref('')
 const outcomeFilter = ref<AuditOutcome | ''>('')
 const targetFilter = ref('')
-const dateRange = ref<[string, string] | null>(null)
+const runtimeFilter = ref('')
+const toolFilter = ref<'' | 'http_request' | 'http_request_write'>('')
+const dateRange = ref<[Date, Date] | null>(null)
 const auditPage = ref(1)
 const auditPageSize = ref(20)
 
-// AuditQuery 仅 action/outcome/page/page_size（M-04）：keyword/目标类型/时间范围为当前页本地过滤
+/** 工具过滤 = target_type=tool + target_id=工具名（后端 ops.py 口径） */
+const effectiveTargetType = computed(() => (toolFilter.value ? 'tool' : targetFilter.value))
+
 const auditList = useAsyncData<Page<AuditEvent>>(
   () => auditApi.list({
     page: auditPage.value, page_size: auditPageSize.value,
+    action: actionFilter.value || undefined,
     outcome: outcomeFilter.value || undefined,
+    runtime_id: runtimeFilter.value.trim() || undefined,
+    target_type: effectiveTargetType.value || undefined,
+    target_id: toolFilter.value || undefined,
+    start: dateRange.value?.[0] ? dateRange.value[0].toISOString() : undefined,
+    end: dateRange.value?.[1] ? dateRange.value[1].toISOString() : undefined,
   }),
   (p) => p.items.length === 0,
 )
@@ -43,22 +56,27 @@ const filteredAudit = computed(() => {
       (e) => e.action.toLowerCase().includes(kw) || (e.target_id ?? '').toLowerCase().includes(kw),
     )
   }
-  if (targetFilter.value) items = items.filter((e) => e.target_type === targetFilter.value)
-  if (dateRange.value) {
-    const [s, t] = dateRange.value
-    const since = s ? new Date(s).getTime() : null
-    const until = t ? new Date(t).getTime() : null
-    items = items.filter((e) => {
-      const ts = new Date(e.created_at).getTime()
-      return (since === null || ts >= since) && (until === null || ts <= until)
-    })
-  }
   return items
 })
 
-watch(outcomeFilter, () => { auditPage.value = 1; void auditList.reload() })
+watch([outcomeFilter, actionFilter, targetFilter, toolFilter, dateRange], () => {
+  auditPage.value = 1
+  void auditList.reload()
+})
 
 function searchAudit(): void {
+  auditPage.value = 1
+  void auditList.reload()
+}
+
+function resetAuditFilters(): void {
+  keyword.value = ''
+  actionFilter.value = ''
+  outcomeFilter.value = ''
+  targetFilter.value = ''
+  runtimeFilter.value = ''
+  toolFilter.value = ''
+  dateRange.value = null
   auditPage.value = 1
   void auditList.reload()
 }
@@ -85,6 +103,30 @@ const CONFIRM_METHOD_LABEL: Record<string, string> = {
   token: '本人确认',
   approver: '他人审批',
 }
+
+// --- t_59fa6533（v1.2 F2）：HTTP 工具审计结构化展示（detail = TOOL_AUDIT 21 字段，
+// 敏感头仅 sha256:16hex 指纹；明文 token/Authorization 永不出现，设计包 §12） ---
+const TOOL_AUDIT_ACTION = 'tool.http_request'
+const RISK_LABEL: Record<string, string> = {
+  read_only: '只读', business_write: '业务写', privileged: '特权（需人工审批）',
+}
+interface ToolAuditDetail {
+  tool?: string; risk_level?: string; approval_id?: string | null
+  method?: string; url?: string; host?: string; port?: number
+  status?: number | null; bytes_read?: number; duration_ms?: number
+  redirects?: number; truncated?: boolean
+  sensitive_headers?: Record<string, string>
+  budget?: { sequence?: number; used?: number; limit?: number }
+  error_code?: string | null; blocked_reason?: string | null
+}
+const toolDetail = computed<ToolAuditDetail | null>(() => {
+  const e = detailEvent.value
+  if (!e || e.action !== TOOL_AUDIT_ACTION) return null
+  return (e.detail ?? {}) as ToolAuditDetail
+})
+const sensitiveFingerprints = computed<Array<[string, string]>>(() =>
+  Object.entries(toolDetail.value?.sensitive_headers ?? {}),
+)
 
 // --- M-13：审计导出（GET /audit-events/export，服务端脱敏 + 哈希链版本） ------
 const exportingAudit = ref(false)
@@ -210,10 +252,25 @@ onMounted(async () => {
         <template v-else>
           <div class="fa-toolbar">
             <el-input v-model="keyword" placeholder="动作 / 目标 ID（当前页过滤）" style="width: 200px" clearable @keyup.enter="searchAudit" />
+            <el-select v-model="actionFilter" clearable filterable allow-create placeholder="动作" style="width: 190px" data-test="audit-action-filter">
+              <el-option label="tool.http_request（HTTP 工具）" value="tool.http_request" />
+              <el-option label="config.publish" value="config.publish" />
+              <el-option label="config.apply" value="config.apply" />
+              <el-option label="runtime.restart" value="runtime.restart" />
+              <el-option label="secret.rotate" value="secret.rotate" />
+              <el-option label="user.login" value="user.login" />
+              <el-option label="mcp.test_tool" value="mcp.test_tool" />
+              <el-option label="backup.create" value="backup.create" />
+            </el-select>
             <el-select v-model="outcomeFilter" clearable placeholder="结果" style="width: 110px">
               <el-option v-for="(label, o) in OUTCOME_LABEL" :key="o" :label="label" :value="o" />
             </el-select>
-            <el-select v-model="targetFilter" clearable placeholder="目标类型" style="width: 140px">
+            <el-input v-model="runtimeFilter" placeholder="Runtime ID（服务端）" style="width: 170px" clearable data-test="audit-runtime-filter" @keyup.enter="searchAudit" @clear="searchAudit" />
+            <el-select v-model="toolFilter" clearable placeholder="HTTP 工具" style="width: 180px" data-test="audit-tool-filter">
+              <el-option label="http_request（只读）" value="http_request" />
+              <el-option label="http_request_write（写）" value="http_request_write" />
+            </el-select>
+            <el-select v-model="targetFilter" clearable placeholder="目标类型" style="width: 140px" :disabled="!!toolFilter">
               <el-option label="runtime" value="runtime" />
               <el-option label="node" value="node" />
               <el-option label="config_version" value="config_version" />
@@ -224,6 +281,7 @@ onMounted(async () => {
               <el-option label="user" value="user" />
               <el-option label="backup" value="backup" />
               <el-option label="test_run" value="test_run" />
+              <el-option label="tool" value="tool" />
             </el-select>
             <el-date-picker
               v-model="dateRange"
@@ -234,13 +292,24 @@ onMounted(async () => {
               style="width: 360px"
             />
             <el-button @click="searchAudit">搜索</el-button>
+            <el-button @click="resetAuditFilters">重置</el-button>
           </div>
+          <p class="fa-muted" style="margin: 4px 0 8px; font-size: 12px">
+            动作 / 结果 / Runtime / 工具 / 目标类型 / 时间范围均为服务端过滤（GET /audit-events，v1.2 F2）；关键字为当前页本地过滤。
+          </p>
           <PageState :loading="auditList.loading.value" :error="auditList.error.value" :empty="auditList.isEmpty.value" empty-text="暂无审计事件" @retry="auditList.reload()">
             <el-table :data="filteredAudit" border stripe size="small">
               <el-table-column label="时间" width="170">
                 <template #default="{ row }">{{ formatDateTime(row.created_at) }}</template>
               </el-table-column>
               <el-table-column prop="actor_name" label="操作者" width="110" />
+              <!-- t_59fa6533（v1.2 F2）：Runtime 归属列（工具/设备审计按 runtime_id 过滤） -->
+              <el-table-column label="Runtime" width="110">
+                <template #default="{ row }">
+                  <span v-if="row.runtime_id" class="fa-mono" data-test="audit-runtime-cell">{{ row.runtime_id }}</span>
+                  <span v-else class="fa-muted">—</span>
+                </template>
+              </el-table-column>
               <!-- SEC-007：确认人可追溯（detail.confirmation；无确认凭据的事件显示 —） -->
               <el-table-column label="确认人" width="150">
                 <template #default="{ row }">
@@ -343,6 +412,7 @@ onMounted(async () => {
           <el-descriptions-item label="事件 ID">{{ detailEvent.id }}</el-descriptions-item>
           <el-descriptions-item label="时间">{{ formatDateTime(detailEvent.created_at) }}</el-descriptions-item>
           <el-descriptions-item label="操作者">{{ detailEvent.actor_name ?? detailEvent.actor_id ?? '系统' }}</el-descriptions-item>
+          <el-descriptions-item label="Runtime 归属">{{ detailEvent.runtime_id ?? '—' }}</el-descriptions-item>
           <el-descriptions-item label="动作">{{ detailEvent.action }}</el-descriptions-item>
           <el-descriptions-item label="目标">{{ detailEvent.target_type }} / {{ detailEvent.target_id }}</el-descriptions-item>
           <el-descriptions-item label="结果">{{ OUTCOME_LABEL[detailEvent.outcome as AuditOutcome] ?? detailEvent.outcome }}</el-descriptions-item>
@@ -356,6 +426,41 @@ onMounted(async () => {
             （{{ CONFIRM_METHOD_LABEL[confirmerOf(detailEvent)?.confirm_method ?? ''] ?? confirmerOf(detailEvent)?.confirm_method }}）
           </el-descriptions-item>
         </el-descriptions>
+        <!-- t_59fa6533（v1.2 F2）：HTTP 工具调用审计结构化摘要（脱敏：敏感头仅指纹） -->
+        <template v-if="toolDetail">
+          <el-divider content-position="left">HTTP 调用摘要（TOOL_AUDIT）</el-divider>
+          <el-descriptions :column="2" border size="small" data-test="audit-tool-summary">
+            <el-descriptions-item label="工具">{{ toolDetail.tool ?? '—' }}</el-descriptions-item>
+            <el-descriptions-item label="风险级别">
+              <el-tag :type="toolDetail.risk_level === 'privileged' ? 'danger' : 'info'" size="small">
+                {{ RISK_LABEL[toolDetail.risk_level ?? ''] ?? toolDetail.risk_level ?? '—' }}
+              </el-tag>
+            </el-descriptions-item>
+            <el-descriptions-item label="请求">{{ toolDetail.method ?? '—' }} {{ toolDetail.url ?? '—' }}</el-descriptions-item>
+            <el-descriptions-item label="主机 / 端口">{{ toolDetail.host ?? '—' }} : {{ toolDetail.port ?? '—' }}</el-descriptions-item>
+            <el-descriptions-item label="HTTP 状态">{{ toolDetail.status ?? '—（未发出/被拦截）' }}</el-descriptions-item>
+            <el-descriptions-item label="响应字节 / 耗时">{{ toolDetail.bytes_read ?? 0 }} B / {{ toolDetail.duration_ms ?? 0 }} ms</el-descriptions-item>
+            <el-descriptions-item label="重定向 / 截断">{{ toolDetail.redirects ?? 0 }} 跳 / {{ toolDetail.truncated ? '是' : '否' }}</el-descriptions-item>
+            <el-descriptions-item label="出网预算">
+              {{ toolDetail.budget?.used ?? '—' }} / {{ toolDetail.budget?.limit ?? '—' }}（第 {{ toolDetail.budget?.sequence ?? '—' }} 次）
+            </el-descriptions-item>
+            <el-descriptions-item v-if="toolDetail.approval_id" label="审批凭据">
+              <span class="fa-mono">{{ toolDetail.approval_id }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item v-if="toolDetail.error_code" label="错误码">
+              <span class="fa-mono">{{ toolDetail.error_code }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item v-if="toolDetail.blocked_reason" label="拦截原因" :span="2">
+              {{ toolDetail.blocked_reason }}
+            </el-descriptions-item>
+          </el-descriptions>
+          <div v-if="sensitiveFingerprints.length" style="margin-top: 8px" data-test="audit-tool-fingerprints">
+            <span class="fa-muted">敏感头指纹（仅 sha256 前 16 位，明文不落审计）：</span>
+            <el-tag v-for="[name, fp] in sensitiveFingerprints" :key="name" size="small" type="info" style="margin: 2px 4px 2px 0">
+              <span class="fa-mono">{{ name }}: {{ fp }}</span>
+            </el-tag>
+          </div>
+        </template>
         <pre class="fa-mono" style="margin-top: 12px; background: var(--el-fill-color-lighter); padding: 12px; border-radius: 6px; font-size: 12px; white-space: pre-wrap">{{ JSON.stringify(detailEvent.detail, null, 2) }}</pre>
         <p class="fa-muted">审计事件不可修改或删除（SEC-005）。</p>
       </template>

@@ -104,15 +104,17 @@ describe('R6-P2-1 证伪：tools.local_exec schema 对齐', () => {
 })
 
 describe('R6-P2-1 契约镜像：前端 schema × 后端 config_schema.py 快照', () => {
-  it('tools 属性键集逐字一致（allowed/denied/max_tools_per_request/local_exec）', () => {
+  it('tools 属性键集逐字一致（allowed/denied/max_tools_per_request/local_exec/http_request）', () => {
     const py = readFileSync(resolve(__dirname, 'contract-snapshot/config_schema.py'), 'utf-8')
     // 后端 tools 块（至 channels 块为止）内 16 空格缩进的属性声明
+    // （http_request 为 _HTTP_REQUEST_SCHEMA 引用，非内联 {，一并计入）
     const toolsBlock = py.slice(py.indexOf('"tools": {'), py.indexOf('"channels": {'))
-    const backendKeys = [...toolsBlock.matchAll(/^ {16}"(\w+)": \{/gm)].map((m) => m[1]).sort()
+    const backendKeys = [...toolsBlock.matchAll(/^ {16}"(\w+)": (?:\{|_HTTP_REQUEST_SCHEMA)/gm)].map((m) => m[1]).sort()
     const feKeys = Object.keys(
       (RUNTIME_CONFIG_SCHEMA.properties!.tools as { properties: Record<string, unknown> }).properties,
     ).sort()
-    expect(feKeys).toEqual(['allowed', 'denied', 'local_exec', 'max_tools_per_request'])
+    // t_59fa6533（v1.2 F2）：新增 http_request（backend main d13db76）
+    expect(feKeys).toEqual(['allowed', 'denied', 'http_request', 'local_exec', 'max_tools_per_request'])
     expect(feKeys).toEqual(backendKeys)
     expect(py).toContain('"local_exec": {"type": "boolean"}')
   })

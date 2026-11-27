@@ -449,6 +449,35 @@ export interface ConfigProviderEntry {
 }
 
 /**
+ * [WIRE] v1.2 F2：tools.http_request 配置段（逐键镜像 shared/protocols/config_schema.py
+ * _HTTP_REQUEST_SCHEMA，additionalProperties:false）。可选对象，缺键=关闭（旧配置兼容）：
+ * - enabled 严格 true 才下发只读工具 http_request（GET/HEAD/OPTIONS，read_only）；
+ * - allow_write 严格 true + 环境 FA_ALLOW_WRITE_TOOLS=true 才有写工具 http_request_write
+ *   （POST/PUT/PATCH/DELETE，privileged），且每次调用必须人工审批；
+ * - denied_hosts 永远优先于 allowed_hosts；allowed_hosts 留空=公网任意（仍强制 SSRF 检查）；
+ * - allowed_ports 默认 [80,443]；超时/响应体上限只能收紧不能放宽。
+ * 值域常量见 utils/configSchema.ts（HTTP_REQUEST_*，与后端同源）。
+ */
+export interface HttpRequestConfig {
+  enabled?: boolean
+  allow_write?: boolean
+  /** 主机白名单（≤64 项、项长 1~253、归一后不得重复；只允许精确主机或 *.example.com） */
+  allowed_hosts?: string[]
+  /** 主机黑名单（永远优先于白名单；约束同 allowed_hosts） */
+  denied_hosts?: string[]
+  /** 端口白名单（1~16 项、1~65535、不得重复；默认 [80,443]） */
+  allowed_ports?: number[]
+  /** 超时秒数 1~30（默认 10） */
+  timeout_seconds?: number
+  /** 响应体字节上限 1024~262144（默认 262144，超出截断标 truncated） */
+  max_response_bytes?: number
+  /** 重定向跳数 0~3（默认 3，每跳重过 SSRF 检查） */
+  max_redirects?: number
+  /** 单 run 出网调用预算 1~16（默认 8） */
+  max_requests_per_run?: number
+}
+
+/**
  * [FE] 配置快照 body（逐键镜像 shared/protocols/config_schema.py RUNTIME_CONFIG_SCHEMA，
  * additionalProperties:false —— 后端 jsonschema 拒绝未知顶层键）。
  * schema_version 为字符串常量 "1.0"；合法顶层键仅 schema_version/runner/provider/providers/tools/channels/profile。
@@ -494,12 +523,14 @@ export interface ConfigBody {
   /** t_fd917460：具名 Provider 列表（≤8 项），双 provider 组合的绑定目标；只出现 api_key_ref 引用 */
   providers?: ConfigProviderEntry[]
   /** 工具白/黑名单（各 ≤64 项）与单请求工具上限 0~32；local_exec 本地执行开关（bool，
-   * t_a7e0a397 后端放开，启用后每次调用必须人工审批） */
+   * t_a7e0a397 后端放开，启用后每次调用必须人工审批）；http_request v1.2 F2 Agent HTTP
+   * 工具（可选对象，缺键=关闭；enabled/allow_write 默认 false，写工具三重闸门） */
   tools?: {
     allowed?: string[]
     denied?: string[]
     max_tools_per_request?: number
     local_exec?: boolean
+    http_request?: HttpRequestConfig
     [key: string]: unknown
   }
   /** 通道段：数组（≤16 项）。后端按 Runtime 归属自动下发，模板手填会被资源表覆盖/剔除 */
@@ -829,10 +860,19 @@ export type AuditOutcome = 'allowed' | 'denied' | 'success' | 'failure'
  */
 export type AuditEvent = S['AuditEventOut']
 
-/** [WIRE] 审计查询（后端实际参数：action/outcome/page/page_size） */
+/** [WIRE] 审计查询（后端 ops.py list_audit_events 实际参数；v1.2 W1-4 起支持
+ * actor_id/runtime_id/target_type/target_id/start/end —— HTTP 工具审计按
+ * action=tool.http_request + runtime_id + target_id(工具名) + 时间范围过滤）。
+ * start/end 为 RFC3339 文本（后端归一化到微秒边界：start 补 .000000、end 补 .999999）。 */
 export interface AuditQuery extends PageQuery {
   action?: string
   outcome?: AuditOutcome
+  actor_id?: string
+  runtime_id?: string
+  target_type?: string
+  target_id?: string
+  start?: string
+  end?: string
 }
 
 export type BackupStatus = 'running' | 'succeeded' | 'failed'
