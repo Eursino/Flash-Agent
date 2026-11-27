@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from jsonschema import Draft202012Validator
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -1008,6 +1008,149 @@ def transition_version(version: ConfigVersion, target: str) -> None:
         version.applied_at = now
     if target == "rolled_back":
         version.rolled_back_at = now
+
+
+# ---------------------------------------------------------------------------
+# v1.1.2 D10：配置版本删除（可删态 + 保护态）
+# ---------------------------------------------------------------------------
+#: 可删的版本状态：还没进入发布/下发链的版本（``retired`` 是「已退役归档」态）。
+VERSION_DELETEABLE_STATUSES = frozenset({"draft", "validated", "retired"})
+#: 发布链生命周期：已发布 / 应用中 / 已应用 —— 版本是审计与回滚锚点，不可删除。
+VERSION_DELETE_PROTECTED_LIFECYCLES = frozenset({"published", "applying", "applied"})
+
+
+def version_snapshot(version: ConfigVersion) -> dict[str, Any]:
+    """审计用摘要（不含 body 明文，只留 sha256）。"""
+    return {
+        "version_id": version.id,
+        "template_id": version.template_id,
+        "version_no": version.version_no,
+        "status": version_lifecycle(version),
+        "apply_status": version.apply_status or "",
+        "body_sha256": version.body_sha256,
+    }
+
+
+def version_delete_blockers(db: Session, version: ConfigVersion) -> list[dict[str, Any]]:
+    """可删性判定 —— 删除端点的**唯一权威**（错误 ``details`` 与前端「不可删」提示同源）。
+
+    可删（v1.1.2 D10）：``draft`` / ``validated`` / ``retired`` —— 还没进入发布/下发链。
+
+    逐项保护（每条 blocker 都带 ``code`` + 人话 + ``guidance`` 指引）：
+
+    - ``published`` / ``applying`` / ``applied``（含 ``rolled_back`` 等 published 派生态）：
+      版本已是审计与回滚锚点，删除会让历史与回滚目标悬空；
+    - **活跃灰度**（pending/pilot_applied/expanding）的目标版本：灰度推进还要用它；
+    - **被 Runtime / 配置分配记录引用**（desired / applied / last_good）：删掉会把引用
+      置空（外键 SET NULL），等于悄悄丢掉下发目标或回滚锚点 —— 与「被 Runtime desired/
+      applied 引用的版本不可删除」同口径（last_good 一并纳入，理由同样是回滚锚点）；
+    - **被任何灰度记录引用**（含已 stopped/succeeded）：灰度流水是 append-only 审计链，
+      且外键是 RESTRICT —— 允许删除会直接抛数据库错误，这里提前给出明确错误码。
+    """
+    blockers: list[dict[str, Any]] = []
+    lifecycle = version_lifecycle(version)
+    if (
+        version.status not in VERSION_DELETEABLE_STATUSES
+        or lifecycle in VERSION_DELETE_PROTECTED_LIFECYCLES
+    ):
+        blockers.append({
+            "code": "VERSION_STATUS_PROTECTED",
+            "status": lifecycle,
+            "message": (
+                f"版本当前状态为 {lifecycle}，已进入发布/下发链，不能删除"
+                "（审计与回滚依赖该版本）"
+            ),
+            "guidance": "如要停用请发布新版本覆盖；历史版本作为审计对象保留",
+        })
+
+    # 灰度引用（活跃目标 / 历史流水）：延迟导入避免 canary_service → config_service 循环
+    from console.db.models import CanaryRelease
+    from console.services.canary_service import ACTIVE_CANARY_STATUSES
+
+    canaries = db.scalars(
+        select(CanaryRelease).where(CanaryRelease.config_version_id == version.id)
+    ).all()
+    active = [c for c in canaries if c.status in ACTIVE_CANARY_STATUSES]
+    if active:
+        blockers.append({
+            "code": "CANARY_ACTIVE",
+            "canary_ids": [c.id for c in active][:20],
+            "canary_statuses": sorted({c.status for c in active}),
+            "message": "该版本是活跃灰度的目标版本，不能删除",
+            "guidance": "先在灰度页推进完成或取消该灰度，再删除版本",
+        })
+    historical = [c for c in canaries if c.status not in ACTIVE_CANARY_STATUSES]
+    if historical:
+        blockers.append({
+            "code": "CANARY_HISTORY",
+            "canary_ids": [c.id for c in historical][:20],
+            "canary_count": len(historical),
+            "message": "该版本被历史灰度记录引用（灰度流水是审计链），不能删除",
+            "guidance": "保留该版本作为灰度审计对象；如需清理请新建版本并停用本模板",
+        })
+
+    referenced = db.scalars(
+        select(Runtime.id).where(
+            or_(
+                Runtime.desired_version_id == version.id,
+                Runtime.applied_version_id == version.id,
+                Runtime.last_good_version_id == version.id,
+            )
+        )
+    ).all()
+    assignment_refs = db.scalars(
+        select(ConfigAssignment.runtime_id).where(
+            or_(
+                ConfigAssignment.desired_version_id == version.id,
+                ConfigAssignment.applied_version_id == version.id,
+                ConfigAssignment.last_good_version_id == version.id,
+            )
+        )
+    ).all()
+    runtime_ids = sorted({*referenced, *assignment_refs})
+    if runtime_ids:
+        blockers.append({
+            "code": "RUNTIME_REFERENCED",
+            "runtime_ids": runtime_ids[:20],
+            "runtime_count": len(runtime_ids),
+            "message": "该版本仍被 Runtime 的 desired/applied/last_good 引用，不能删除",
+            "guidance": "先把这些 Runtime 切到其他版本（发布/回滚）并确认应用完成，再删除",
+        })
+    return blockers
+
+
+def delete_version(db: Session, version_id: str) -> dict[str, Any]:
+    """删除可删态配置版本；受保护版本 → ``409 VERSION_DELETE_PROTECTED`` + 逐条指引。
+
+    返回删除前的审计摘要（路由据此写 ``config.version.delete`` 审计：``before`` = 摘要，
+    ``after`` = 显式「已不存在」）。技能使用面快照（``fa_config_skill_snapshots``）是
+    ``ON DELETE CASCADE`` 子表：先显式清理，避免不同方言下的孤儿行。
+    """
+    version = db.get(ConfigVersion, version_id)
+    if version is None:
+        raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
+    blockers = version_delete_blockers(db, version)
+    if blockers:
+        raise ApiError(
+            409,
+            "VERSION_DELETE_PROTECTED",
+            f"配置版本 v{version.version_no} 不能删除：{blockers[0]['message']}",
+            details={
+                "version_id": version.id,
+                "template_id": version.template_id,
+                "version_no": version.version_no,
+                "status": version_lifecycle(version),
+                "blockers": blockers,
+                "guidance": [item["guidance"] for item in blockers],
+            },
+        )
+    snapshot = version_snapshot(version)
+    db.query(ConfigSkillSnapshot).filter(
+        ConfigSkillSnapshot.config_version_id == version.id
+    ).delete(synchronize_session=False)
+    db.delete(version)
+    db.flush()
+    return snapshot
 
 
 def find_assignment(db: Session, runtime_id: str) -> ConfigAssignment | None:

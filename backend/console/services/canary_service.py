@@ -905,8 +905,17 @@ def _expand_next_batch(
     actor_id: str | None = None,
     request_id: str | None = None,
     ip_address: str | None = None,
-) -> None:
-    """向**下一批**成员下发目标版本；批次内任一失败即停止，后续成员一台都不下发。"""
+) -> str:
+    """向**下一批**成员下发目标版本；批次内任一失败即停止，后续成员一台都不下发。
+
+    返回下发结果（v1.1.2 D11 的显式契约，调用方据此决定是否做完成判定）：
+
+    - ``"dispatched"``：新开了一批并完成下发；
+    - ``"exhausted"``：扩容队列已空 —— **没有下一批可扩**（单成员组 = pilot 即全部成员）。
+      此时调用方必须继续做「全部成员 applied==目标 100%」判定，不能把灰度永久留在
+      ``pilot_applied``；
+    - ``"stopped"``：批次内成员不可用/未就绪/下发失败，已 ``_stop`` 收口。
+    """
     members_list = _load(canary.members_json, [])
     results = _load(canary.results_json, {})
     queue = [rid for rid in members_list if rid != canary.pilot_runtime_id]
@@ -917,7 +926,7 @@ def _expand_next_batch(
     batch_size = max(1, int(canary.batch_size or 1))
     batch = remaining[:batch_size]
     if not batch:
-        return
+        return "exhausted"
     canary.status = "expanding"
     canary.phase = "expand"
     seq = _append_batch(canary, phase="expand", runtime_ids=batch, advance_key=advance_key)
@@ -945,7 +954,7 @@ def _expand_next_batch(
                            "message": "成员已被注销或已从控制面丢失"}},
             )
             _stop_batch(reason, {"runtime_id": runtime_id, "status": "unavailable"})
-            return
+            return "stopped"
         report = readiness_service.evaluate(db, runtime_id)
         if not report["ready"]:
             _set_result(
@@ -961,7 +970,7 @@ def _expand_next_batch(
                 f"MEMBER_NOT_READY:{runtime_id}",
                 {"runtime_id": runtime_id, "blockers": report["blockers"]},
             )
-            return
+            return "stopped"
         try:
             config_service.set_desired(db, runtime_id, version.id)
         except ApiError as exc:
@@ -976,13 +985,14 @@ def _expand_next_batch(
                 f"MEMBER_APPLY_FAILED:{runtime_id}",
                 {"runtime_id": runtime_id, "error": exc.code},
             )
-            return
+            return "stopped"
         _set_result(canary, runtime_id, status="desired_set", desired_version_id=version.id)
         dispatched.append(runtime_id)
 
     _finish_batch(canary, seq, status="desired_set", dispatched=dispatched)
     # 本批的 config.canary.batch 审计在「结算」时写（applied / timeout / unavailable），
     # 一批一条、终态为准；下发瞬间的权威记录是 batches_json（status=desired_set + dispatched）。
+    return "dispatched"
 
 
 def _intercept_unhealthy(
@@ -1297,9 +1307,18 @@ def advance(
                       request_id=request_id, ip_address=ip_address)
             return canary
         # c. 只下发下一批
-        _expand_next_batch(db, canary, version, advance_key=key, actor_id=actor_id,
-                           request_id=request_id, ip_address=ip_address)
-        if canary.status == "stopped":
+        expansion = _expand_next_batch(
+            db, canary, version, advance_key=key, actor_id=actor_id,
+            request_id=request_id, ip_address=ip_address,
+        )
+        if canary.status == "stopped" or expansion == "stopped":
+            return canary
+        if expansion == "exhausted":
+            # v1.1.2 D11：扩容队列已空（**单成员组 = pilot 即全部成员**）时，
+            # 「全部成员 applied==目标 100%」的完成判定必须照做 —— 不能因为
+            # 「没有下一批可发」就直接返回，把灰度永久留在 pilot_applied。
+            _finalize(db, canary, version, actor_id=actor_id,
+                      request_id=request_id, ip_address=ip_address)
             return canary
 
     _finalize(db, canary, version, actor_id=actor_id, request_id=request_id,

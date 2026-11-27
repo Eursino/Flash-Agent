@@ -23,7 +23,7 @@ from console.api.schemas import (
 from console.db.models import ConfigTemplate, ConfigVersion, Runtime
 from console.security.rbac import resolve_runtime_scope_chain
 from console.services import config_service, operation_service
-from console.services.audit_service import record_audit
+from console.services.audit_service import NO_POST_VALUE, record_audit
 from shared.protocols.roles import SCOPE_RUNTIME, SCOPE_RUNTIME_GROUP, Permission
 
 router = APIRouter(tags=["config"])
@@ -342,4 +342,46 @@ def rollback_config(
             change_class=manifest.get("change_class", "hot_reload"),
             warnings=rollback_warnings,
         ).model_dump(),
+    )
+
+
+# ---------------------------------------------------------------------------
+# v1.1.2 D10：配置版本删除（可删态 draft/validated/retired；受保护态 409）
+# ---------------------------------------------------------------------------
+@router.delete("/config-versions/{version_id}", status_code=204,
+               summary="删除配置版本（仅 draft/validated/retired）")
+def delete_config_version(
+    version_id: str, request: Request, db: DbSession, principal: PrincipalDep
+):
+    """删除可删态配置版本；受保护版本 → ``409 VERSION_DELETE_PROTECTED`` + 逐条指引。
+
+    可删：``draft`` / ``validated`` / ``retired``。**保护**：``published`` / ``applying`` /
+    ``applied``（含 published 派生的 ``rolled_back``）、活跃灰度目标版本、被 Runtime
+    的 desired/applied/last_good（或配置分配记录）引用的版本、被任何灰度流水引用的版本。
+
+    「能不能删」的权威判定在 ``config_service.version_delete_blockers``（与错误 ``details``
+    同源）；删除写 ``config.version.delete`` 审计（``before`` = 版本摘要，``after`` =
+    显式「已不存在」快照，SEC-005）。权限与 scope 口径同模板删除：``configs:write`` +
+    模板所在 scope。
+    """
+    # 复用配置路由的 scope 守卫：版本删除与模板删除必须是同一套 RBAC/scope 口径。
+    from console.api.routes.configs import _require_template_scope
+
+    principal.require(Permission.CONFIGS_WRITE)
+    version = db.get(ConfigVersion, version_id)
+    if version is None:
+        raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
+    template = db.get(ConfigTemplate, version.template_id)
+    if template is None:
+        raise ApiError(404, "TEMPLATE_NOT_FOUND", "配置模板不存在")
+    _require_template_scope(db, principal, template, Permission.CONFIGS_WRITE)
+    before = config_service.version_snapshot(version)
+    config_service.delete_version(db, version_id)
+    record_audit(
+        db, action="config.version.delete", target_type="config_version",
+        target_id=version_id, outcome="success", actor_id=principal.user_id,
+        request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        before=before,
+        # SEC-005：删除类操作 → after 用显式「已不存在」快照。
+        after=NO_POST_VALUE,
     )
