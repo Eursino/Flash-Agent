@@ -1,0 +1,40 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+rootdir: /opt/data/profiles/backend_dev/cache/scratch/integ-f1
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 2310 items
+
+tests/test_alembic_url_escape.py ...EEE                                  [  0%]
+tests/test_approval_alias_execution_r3.py ............                   [  0%]
+tests/test_approval_credential_canonical.py ............................ [  1%]
+......                                                                   [  2%]
+tests/test_approval_security_semantics.py .....                          [  2%]
+tests/test_aud004_005_review_r1_fixes.py ..EE                            [  2%]
+tests/test_aud006007_review_r2.py EEE.E.....................             [  3%]
+tests/test_aud006_mcp_discovery.py ..............EEE                     [  4%]
+tests/test_aud007_approval_session_journal.py ..........                 [  4%]
+tests/test_audit_aud004_005.py EE                                        [  5%]
+tests/test_audit_sqlite_coupling.py .........                            [  5%]
+tests/test_audit_tool_chain_approval.py .............                    [  5%]
+tests/test_auth_rbac.py EEEEEEEEEEEEEEE.E                                [  6%]
+tests/test_bug_r3_001_provider_failure.py .........                      [  7%]
+tests/test_bug_r4_002_rejection_receipt.py .......                       [  7%]
+tests/test_c04_upgrade.py .........sEEE                                  [  7%]
+tests/test_cfg008_canary_rollout.py EEEEEEEEEEEEEEEEE                    [  8%]
+tests/test_channels_scope_limits.py .EEEEEEEEE                           [  9%]
+tests/test_cm003_cm006_runtime_filters.py EEEE                           [  9%]
+tests/test_cm003_r1_fixes.py EEEEEEEEEEEE                                [  9%]
+tests/test_config_center.py EEEEEE                                       [ 10%]
+tests/test_config_url_validation.py .....                                [ 10%]
+tests/test_console_api.py EEEEEEEEEEEE                                   [ 10%]
+tests/test_context_budget.py ..........                                  [ 11%]
+tests/test_control_protocol.py EEEEE                                     [ 11%]
+tests/test_def001_rollback_body.py EE                                    [ 11%]
+tests/test_def003_last_good_probe.py EEEE                                [ 11%]
+tests/test_def006_004_test_terminal.py EEEEEE                            [ 11%]
+tests/test_def006r_rollback_operation.py EEEE                            [ 12%]
+tests/test_def013_fleet_config_status.py EEE                             [ 12%]
+tests/test_def014_wecom_reply_protocol.py .....
