@@ -40,7 +40,7 @@ import { deviceHandlers } from '@/mocks/handlers/device'
 import { confirmationHandlers } from '@/mocks/handlers/confirmations'
 import { provisioningHandlers } from '@/mocks/handlers/provisioning'
 import { auditEvents, DEMO_PASSWORD, initDb, nodes, operations, runtimes } from '@/mocks/db'
-import { runtimeContainerName, runtimeVolumeNames } from '@/utils/provisioning'
+import { runtimeContainerName, runtimeTeardownCommand, runtimeVolumeNames } from '@/utils/provisioning'
 import RuntimeProvisionView from '@/views/RuntimeProvisionView.vue'
 import RuntimeDetailView from '@/views/RuntimeDetailView.vue'
 import RuntimeListView from '@/views/RuntimeListView.vue'
@@ -315,7 +315,9 @@ describe('B. F1 UI 接线证伪', () => {
     const hint = q('[data-test="provision-node-hint"]')
     expect(hint, 'Node 容量/能力提示应出现').toBeTruthy()
     expect(hint!.textContent).toContain('支持自动 provisioning')
-    expect(hint!.textContent).toContain('容量')
+    // MAJOR-2 文案收敛：受管 Runtime n + 上限服务端配置（默认 3），不再出现「容量 x/y」旧口径
+    expect(hint!.textContent).toContain('受管 Runtime')
+    expect(hint!.textContent).toContain('上限服务端配置（默认 3）')
     expect(q('[data-test="provision-degraded"]')).toBeNull()
     // latest 镜像 → 前端同源校验错误文案（el-input inheritAttrs:false：data-test 落原生 input）
     const input = q('input[data-test="provision-image-input"]') as HTMLInputElement
@@ -353,5 +355,129 @@ describe('B. F1 UI 接线证伪', () => {
     await flush()
     expect(router.currentRoute.value.name).toBe('runtime-provision')
     expect(router.currentRoute.value.params.id).toBe('rt-dev-02')
+  })
+})
+
+// ============================================================================
+// C. W2-10 复审 4 MAJOR 证伪（基线 45f5c9a 红 → 修复 56b4b0c/87ae04d/6a26077 绿）
+//    MAJOR-1 人工命令同源 / MAJOR-2 容量满保留表单+排除待供给目标 /
+//    MAJOR-3 provision 失败 command="" 渲染引导 / MAJOR-4 deprovision 人工命令接线
+// ============================================================================
+describe('C. W2-10 4MAJOR 修复证伪', () => {
+  beforeEach(async () => {
+    restoreSnapshot(snap)
+    setActivePinia(createPinia())
+    await login('admin')
+  })
+  afterEach(() => {
+    app?.unmount()
+    app = null
+    host?.remove()
+    document.body.querySelectorAll('.el-overlay, .el-message-box, .el-message').forEach((n) => n.remove())
+  })
+
+  it('C1 MAJOR-1 人工部署命令同源：向导渲染 = enrollment 签发命令（非手写），labels/env/卷/chown 真实形状', async () => {
+    await mountAt(RuntimeProvisionView, '/runtimes/rt-legacy-01/provision', FULL_PERMS)
+    await flush(20)
+    const cmd = q('[data-test="provision-manual-command"]')
+    expect(cmd, '人工部署命令应展示').toBeTruthy()
+    const rendered = cmd!.textContent ?? ''
+    // 真实形状探针：镜像 shared/protocols/enrollment.py runtime_deployment_command 的结构要素
+    expect(rendered).toContain(`docker run -d --name ${runtimeContainerName('rt-legacy-01')}`)
+    expect(rendered).toContain('--label com.flashagent.managed=true')
+    expect(rendered).toContain('--label com.flashagent.runtime_id=rt-legacy-01')
+    expect(rendered).toContain('--label com.flashagent.node_id=node-d')
+    expect(rendered).toContain('-e FA_RUNTIME_ID=rt-legacy-01')
+    expect(rendered).toContain('-e FA_RUNTIME_STATE_DIR=/data')
+    expect(rendered).toContain('-e FA_RUNTIME_WORKSPACE=/workspace')
+    expect(rendered).toContain('chown -R 10001:10001 /data')
+    expect(rendered).toContain(`docker volume create ${runtimeVolumeNames('rt-legacy-01')[0]}`)
+    // 同源证明：再签发一次 enrollment，令牌归一后逐字相等（令牌每次不同，其余必须一致）
+    const issued = await runtimesApi.createEnrollment('rt-legacy-01')
+    expect(issued.deployment, 'enrollment 应签发 deployment 命令').toBeTruthy()
+    const norm = (s: string): string => s.replace(/FA_ENROLLMENT_TOKEN=\S+/g, 'FA_ENROLLMENT_TOKEN=<TOKEN>')
+    expect(norm(rendered), '向导命令必须与 enrollment 签发命令同源（禁手写）').toBe(norm(issued.deployment!.command))
+  })
+
+  it('C2 MAJOR-2 容量满保留自动供给表单（非旧 Node 降级）+ 待供给目标不计入受管数（excludeRuntimeId）', async () => {
+    const nodeA = nodes.find((n) => n.id === 'node-a')!
+    // 场景一：受管数=上限 且目标不在受管列表 → 容量已满；能力齐备 → 保留表单 + 分级 warning
+    nodeA.runtime_ids = ['rt-fin-01', 'rt-fin-02', 'rt-dev-01']
+    await mountAt(RuntimeProvisionView, '/runtimes/rt-dev-02/provision', FULL_PERMS)
+    await flush(20)
+    const warn = q('[data-test="provision-node-warnings"]')
+    expect(warn, '容量约束应分级提示（warning）').toBeTruthy()
+    expect(warn!.textContent).toContain('容量已满')
+    expect(q('[data-test="provision-submit"]'), '容量满不得隐藏自动供给表单（服务端最终裁决）').toBeTruthy()
+    expect(q('[data-test="provision-degraded"]'), '容量满不是旧 Node，不得走 manual-only 降级').toBeNull()
+    expect(q('[data-test="provision-node-hint"]')!.textContent).toContain('存在约束')
+    // 场景二：目标已计入受管数（runtime_count=3 含 rt-dev-02）→ 排除后 used=2 < 3 → 支持
+    // （镜像 backend ensure_capacity(exclude_runtime_id)；无排除时此处误报容量满）
+    app?.unmount()
+    host?.remove()
+    nodeA.runtime_ids = ['rt-fin-01', 'rt-fin-02', 'rt-dev-02']
+    await mountAt(RuntimeProvisionView, '/runtimes/rt-dev-02/provision', FULL_PERMS)
+    await flush(20)
+    const hint = q('[data-test="provision-node-hint"]')!
+    expect(hint.querySelector('.el-tag')!.textContent?.trim()).toBe('支持自动 provisioning')
+    expect(hint.textContent).not.toContain('容量已满')
+    expect(q('[data-test="provision-node-warnings"]')).toBeNull()
+  })
+
+  it('C3 MAJOR-3 provision 失败人工出口：command="" → message 引导 + endpoint，不渲染空命令框/复制按钮', async () => {
+    await mountAt(RuntimeProvisionView, '/runtimes/rt-dev-02/provision', FULL_PERMS)
+    await flush(20)
+    q('[data-test="provision-submit"]')!.click()
+    await flush(20)
+    // D8-1 二次确认弹窗（CONFIRMATION_REQUIRED 非权限不足）：reason 必填 → 真实三段式凭据流
+    const reason = document.body.querySelector('textarea[data-test="confirmation-reason"]') as HTMLTextAreaElement
+    expect(reason, '二次确认弹窗应弹出').toBeTruthy()
+    reason.value = '证伪：provision 失败人工出口'
+    reason.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    ;(document.body.querySelector('[data-test="confirmation-submit"]') as HTMLElement).click()
+    // 等待 provision op 落库 → 注入演示失败并回拨创建时间（时间线为经过时间纯函数，立即到终态）
+    let op: Operation | undefined
+    for (let i = 0; i < 60 && !op; i++) {
+      op = operations.find((o) => o.operation_type === 'provision' && o.runtime_id === 'rt-dev-02')
+      if (!op) await sleep(50)
+    }
+    expect(op, 'provision 操作应已创建').toBeTruthy()
+    op!.params = { ...(op!.params ?? {}), simulate: 'fail' }
+    op!.created_at = new Date(Date.now() - 60_000).toISOString()
+    // 等待 useJobWatch 轮询拾取终态（POLL_INTERVAL_MS=2000）
+    let failure: HTMLElement | null = null
+    for (let i = 0; i < 40 && !failure; i++) {
+      failure = q('[data-test="provision-failure"]')
+      if (!failure) await sleep(250)
+    }
+    expect(failure, '失败提示应渲染').toBeTruthy()
+    expect(q('[data-test="provision-manual-fallback"]'), '失败人工出口应渲染').toBeTruthy()
+    const guidance = q('[data-test="provision-fallback-guidance"]')
+    expect(guidance, 'command=""（backend 刻意）→ 应渲染 message 引导').toBeTruthy()
+    expect(guidance!.textContent).toContain('/api/v1/runtimes/rt-dev-02/enrollment')
+    expect(guidance!.textContent).toContain('人工部署命令')
+    expect(q('[data-test="provision-fallback-command"]'), 'command="" 不得渲染空命令框').toBeNull()
+    expect(q('[data-test="provision-fallback-copy"]'), 'command="" 不得渲染复制按钮').toBeNull()
+  })
+
+  it('C4 MAJOR-4 deprovision 被拒 → 真实人工清理命令出口（details.manual_command 同源，D8 默认保留卷）', async () => {
+    await mountAt(RuntimeDetailView, '/runtimes/rt-legacy-01', FULL_PERMS)
+    await flush(20)
+    const deprov = q('[data-test="deprovision-btn"]')
+    expect(deprov, 'pending 旧 Node Runtime 应有清理入口').toBeTruthy()
+    deprov!.click()
+    await flush()
+    ;(document.body.querySelector('[data-test="deprovision-submit"]') as HTMLElement).click()
+    await flush(20)
+    // 旧 Node（node-d 无 container_provision）→ 400 NODE_PROVISION_UNSUPPORTED + details.manual_command
+    const dialog = document.body.querySelector('[data-test="deprovision-manual-dialog"]')
+    expect(dialog, 'deprovision 被拒应弹人工清理命令出口（非仅 toast）').toBeTruthy()
+    const cmd = document.body.querySelector('[data-test="deprovision-manual-command"]')
+    expect(cmd, '应渲染真实人工清理命令').toBeTruthy()
+    expect(cmd!.textContent).toContain(`docker rm -f ${runtimeContainerName('rt-legacy-01')}`)
+    expect(cmd!.textContent).not.toContain('docker volume rm')
+    expect(cmd!.textContent, '命令必须与 utils 同源推导逐字一致').toBe(runtimeTeardownCommand('rt-legacy-01'))
+    expect(document.body.querySelector('[data-test="deprovision-manual-copy"]'), '复制按钮应存在').toBeTruthy()
   })
 })
