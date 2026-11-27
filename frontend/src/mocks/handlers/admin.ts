@@ -1,6 +1,7 @@
 /** 用户角色 / 审计 / 备份 handlers（UI-17/18）。
  * [CONTRACT] 镜像后端真实契约：UserOut 精简（无 roles/grants，角色经授权端点管理）、
- * AuditQuery 仅 action/outcome、BackupOut 用 started_at/file_path。
+ * AuditQuery 过滤 action/outcome/actor_id/runtime_id/target_type/target_id/start/end（v1.2 F2）、
+ * BackupOut 用 started_at/file_path。
  * 后端缺口（不假装实现）：/overview 聚合（B-08，前端组合真实端点）、/backups/{id}:restore（M-12）。
  */
 import { http, HttpResponse } from 'msw'
@@ -117,7 +118,9 @@ export const adminHandlers = [
     }),
   ),
 
-  // ---- 审计（UI-18；SEC-005：无删除/修改接口；契约查询仅 action/outcome） ----
+  // ---- 审计（UI-18；SEC-005：无删除/修改接口） ----
+  // t_59fa6533（v1.2 F2 W1-4 契约）：过滤参数 action/outcome/actor_id/runtime_id/
+  // target_type/target_id/start/end（镜像 ops.py::list_audit_events，全部精确匹配）。
   http.get(
     `${API}/audit-events`,
     guarded('audit:read', async (ctx, { request }) => {
@@ -125,14 +128,41 @@ export const adminHandlers = [
       const q: AuditQuery = {
         action: url.searchParams.get('action') ?? undefined,
         outcome: (url.searchParams.get('outcome') as AuditQuery['outcome']) ?? undefined,
+        actor_id: url.searchParams.get('actor_id') ?? undefined,
+        runtime_id: url.searchParams.get('runtime_id') ?? undefined,
+        target_type: url.searchParams.get('target_type') ?? undefined,
+        target_id: url.searchParams.get('target_id') ?? undefined,
+        start: url.searchParams.get('start') ?? undefined,
+        end: url.searchParams.get('end') ?? undefined,
+      }
+      // 时间边界（镜像 ops.py::_audit_time_bound）：秒级时间覆盖整秒——start 取 .000000、
+      // end 取 .999999；非法 RFC3339 → 400 INVALID_TIME（文案逐字同源）。
+      const timeBound = (value: string | undefined, isEnd: boolean): number | null | undefined => {
+        if (!value) return null
+        if (!/^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/.test(value)
+          || Number.isNaN(Date.parse(value))) return undefined
+        const sec = Math.floor(Date.parse(value) / 1000) * 1000
+        return isEnd ? sec + 999 : sec
+      }
+      const since = timeBound(q.start, false)
+      const until = timeBound(q.end, true)
+      if (since === undefined || until === undefined) {
+        return fail(400, 'INVALID_TIME', '时间必须是 RFC3339（如 2026-11-27T03:40:00Z）')
       }
       const keyword = url.searchParams.get('keyword') ?? ''
       const page = paginate(auditEvents, url, {
         sortFields: { created_at: (e) => e.created_at },
         defaultSort: 'created_at',
         filter: (e) => {
-          if (q.action && !e.action.includes(q.action)) return false
+          if (q.action && e.action !== q.action) return false
           if (q.outcome && e.outcome !== q.outcome) return false
+          if (q.actor_id && e.actor_id !== q.actor_id) return false
+          if (q.runtime_id && e.runtime_id !== q.runtime_id) return false
+          if (q.target_type && e.target_type !== q.target_type) return false
+          if (q.target_id && e.target_id !== q.target_id) return false
+          const ts = Date.parse(e.created_at)
+          if (since !== null && ts < since) return false
+          if (until !== null && ts > until) return false
           if (keyword) {
             const targetName = (e.detail?.target_name as string | undefined) ?? ''
             const hay = `${e.action} ${targetName} ${e.target_id ?? ''}`.toLowerCase()
@@ -160,7 +190,8 @@ export const adminHandlers = [
       ]
       const rowOf = (e: (typeof auditEvents)[number]): Record<string, unknown> => ({
         ...(e as Record<string, unknown>),
-        actor_type: 'user',
+        // t_59fa6533：保留真实 actor_type（工具审计为 runtime，不再硬编码 user）
+        actor_type: e.actor_type,
         chain_hash: (e as Record<string, unknown>).chain_hash ?? '',
       })
       if (url.searchParams.get('format') === 'csv') {

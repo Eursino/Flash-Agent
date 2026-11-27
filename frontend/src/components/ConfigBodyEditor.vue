@@ -18,6 +18,7 @@ import { profilesApi } from '@/api/modules/profiles'
 import { validateConfigBody, CONFIG_BODY_GUIDE } from '@/utils/configSchema'
 import { copyText } from '@/utils/clipboard'
 import VisionRouteEditor from '@/components/VisionRouteEditor.vue'
+import HttpToolEditor from '@/components/HttpToolEditor.vue'
 import type { Profile, ProviderPreset } from '@/api/types'
 
 const props = withDefaults(defineProps<{ modelValue: string; rows?: number }>(), { rows: 14 })
@@ -58,7 +59,7 @@ function mergeSection(section: Record<string, unknown>): boolean {
 /** R6-FE-2 MINOR-1：SCHEMA_HELP 由 CONFIG_BODY_GUIDE 派生（单一数据源，消除双份文案漂移）。
  * 引导 example 是 JSON 片段字符串（'"runner": {…}'），包 {} 解析为可插入段；
  * vision 片段挂到 provider 段下并附端点占位示例（insertExample 会与既有 provider 合并）。 */
-const GUIDE_EDITOR_KEYS = ['runner', 'provider', 'profile', 'provider.vision', 'providers', 'tools']
+const GUIDE_EDITOR_KEYS = ['runner', 'provider', 'profile', 'provider.vision', 'providers', 'tools', 'tools.http_request']
 
 function guideExampleToSection(fragment: string): Record<string, unknown> {
   return JSON.parse(`{${fragment}}`) as Record<string, unknown>
@@ -70,6 +71,10 @@ const SCHEMA_HELP = GUIDE_EDITOR_KEYS.flatMap((key) => {
   let example = guideExampleToSection(doc.example)
   if (key === 'provider.vision') {
     example = { provider: { base_url: 'http://mock-llm:8090/v1', model: 'mock-small', ...example } }
+  }
+  if (key === 'tools.http_request') {
+    // 片段是 '"http_request": {…}'，包 {} 后为 { http_request }；挂到 tools 段下
+    example = { tools: example }
   }
   return [{ key, title: `${key} —— ${doc.label}`, desc: doc.desc, example }]
 })
@@ -83,11 +88,24 @@ function insertExample(example: Record<string, unknown>): void {
       ElMessage.success('示例段已插入，可按需修改')
     return
   }
+  // t_59fa6533（v1.2 F2）：http_request 示例并入既有 tools 段（保留 allowed/denied/local_exec 等）
+  const incomingTools = example.tools as Record<string, unknown> | undefined
+  if (incomingTools?.http_request && parsed.value.ok) {
+    const existing = (parsed.value.body.tools ?? {}) as Record<string, unknown>
+    if (mergeSection({ ...example, tools: { ...existing, ...incomingTools } }))
+      ElMessage.success('示例段已插入，可按需修改')
+    return
+  }
   if (mergeSection(example)) ElMessage.success('示例段已插入，可按需修改')
 }
 
 /** vision 结构化编辑器写回：provider 段合并 + providers 整段替换 */
 function onVisionPatch(section: Record<string, unknown>): void {
+  mergeSection(section)
+}
+
+/** t_59fa6533（v1.2 F2）：HTTP 工具编辑器写回：tools 段合并 http_request（保留其余键） */
+function onHttpToolPatch(section: Record<string, unknown>): void {
   mergeSection(section)
 }
 
@@ -151,7 +169,7 @@ onMounted(() => { void loadResources() })
     <el-alert
       type="info"
       :closable="false"
-      title="body 顶层仅允许 schema_version / runner / provider / providers / profile / tools / channels 七个键（additionalProperties:false）；schema_version 固定 「1.0」，runner 为必填段。preset_ref / profile_ref / context_budget / container 等旧键不是合法配置，后端会拒绝。providers 为双模型组合的具名 Provider 列表，provider.vision 声明视觉能力（见下方编辑器）。"
+      title="body 顶层仅允许 schema_version / runner / provider / providers / profile / tools / channels 七个键（additionalProperties:false）；schema_version 固定 「1.0」，runner 为必填段。preset_ref / profile_ref / context_budget / container 等旧键不是合法配置，后端会拒绝。providers 为双模型组合的具名 Provider 列表，provider.vision 声明视觉能力（见下方编辑器）；tools.http_request 为 v1.2 F2 Agent HTTP 工具（默认关闭，见下方编辑器）。"
       style="margin-bottom: 8px"
     />
     <el-alert
@@ -210,6 +228,7 @@ onMounted(() => { void loadResources() })
 
     <el-input v-model="json" type="textarea" :rows="rows" class="fa-mono" spellcheck="false" />
     <VisionRouteEditor :body="parsed.ok ? parsed.body : null" @patch="onVisionPatch" />
+    <HttpToolEditor :body="parsed.ok ? parsed.body : null" @patch="onHttpToolPatch" />
     <el-alert
       v-if="parsed.error"
       type="error"

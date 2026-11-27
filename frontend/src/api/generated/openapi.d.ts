@@ -11,7 +11,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 审计查询 */
+        /**
+         * 审计查询
+         * @description 审计查询（v1.2 W1-4 起支持按 runtime / 时间 / 工具过滤）。
+         *
+         *     ``created_at`` 是文本列（既有契约），时间比较用「归一化到微秒边界」的 RFC3339 字符串：
+         *     ``start`` 补 ``.000000``、``end`` 补 ``.999999``，因此用户给「秒级」时间也能覆盖整秒
+         *     （直接字符串比较会在 ``.`` / ``Z`` 处错位，见本卡工程日志）。
+         */
         get: operations["list_audit_events_api_v1_audit_events_get"];
         put?: never;
         post?: never;
@@ -2190,6 +2197,8 @@ export interface components {
             prev_chain_hash?: string | null;
             /** Request Id */
             request_id: string | null;
+            /** Runtime Id */
+            runtime_id?: string | null;
             /** Target Id */
             target_id: string;
             /** Target Type */
@@ -5547,6 +5556,16 @@ export interface operations {
             query?: {
                 action?: string | null;
                 outcome?: string | null;
+                actor_id?: string | null;
+                /** @description Runtime 归属（设备审计用它） */
+                runtime_id?: string | null;
+                target_type?: string | null;
+                /** @description 目标 ID（工具审计用它按工具过滤） */
+                target_id?: string | null;
+                /** @description 起始时间（RFC3339，含） */
+                start?: string | null;
+                /** @description 结束时间（RFC3339，含） */
+                end?: string | null;
                 page?: number;
                 page_size?: number;
             };

@@ -1,0 +1,48 @@
+# 变异见证（t_9fbfb83a）：三个变异全部转红，文件逐字节复原
+# 第一段 mutation_witness.py：M-MAJOR（读枚举回退 OPTIONS）rc=1 捕获、M4（默认字节 65536）rc=1 捕获；
+#   M5 锚点与真实实现不符（真实为同步 .then/.catch，参数 val）断言先于写入触发，文件未被改动。
+# 第二段 m5_witness.py（修正锚点）：M5（移除 allow_write 风险确认）rc=1 捕获，逐字节复原。
+
+[M-MAJOR read enum] rc=1 (expect !=0)
+       |                  ^
+    362|     expect(desc).toContain('http_request_write（POST/PUT/PATCH/DELETE/O…
+    363|     // OPTIONS 只允许出现在写工具枚举（后端 READ_ONLY={GET,HEAD}；WRITE 含 OPTIONS，d13…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+[M-MAJOR read enum] restored byte-exact OK
+
+[M4 default bytes] rc=1 (expect !=0)
+       |                                                         ^
+    143|     expect(numberValue('[data-test="http-max-bytes"]')).toBe('262144')
+    144|     expect(numberValue('[data-test="http-max-redirects"]')).toBe(Strin…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+[M4 default bytes] restored byte-exact OK
+
+Traceback (most recent call last):
+  File "/opt/data/profiles/frontend_dev/cache/scratch/w17fix/mutation_witness.py", line 57, in <module>
+    mutate('src/components/HttpToolEditor.vue',
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+           """async function onAllowWriteChange(value: string | number | boolean): Promise<void> {
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<18 lines>...
+           ['tests/httpToolEditor.test.ts', '-t', 'E2'],
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+           'M5 no confirmation')
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/frontend_dev/cache/scratch/w17fix/mutation_witness.py", line 29, in mutate
+    assert text.count(old) == 1, f'{label}: anchor count {text.count(old)} != 1'
+           ^^^^^^^^^^^^^^^^^^^^
+AssertionError: M5 no confirmation: anchor count 0 != 1
+rc= 1 (expect !=0)
+     59|   expect(check(), `等待超时：${label}`).toBe(true)
+       |                                    ^
+     60| }
+     61|
+ ❯ tests/httpToolEditor.test.ts:174:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+M5 CAUGHT; restored byte-exact OK

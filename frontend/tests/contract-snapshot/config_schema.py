@@ -6,6 +6,7 @@ docs/contracts/openapi.json 与前端类型。
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from jsonschema import Draft202012Validator
@@ -104,6 +105,88 @@ _PROFILE_SCHEMA: dict[str, Any] = {
 #: 只在读取侧限制会让第 17 个通道写进库、随后整份生效配置校验失败（CONFIG_FETCH 409），
 #: 把该 Runtime 的所有配置应用/回滚一起卡死（复审 MAJOR-03）。
 MAX_CHANNELS = 16
+
+# --------------------------------------------------------------------------- v1.2 F2
+#: ``tools.http_request``（设计包 ``docs/design/v1.2/02_http_tool.md`` §7 / D2 / D3）。
+#:
+#: 值域常量在**这里**（``shared`` 层不得 import ``runtime.http_policy``，否则分层反向依赖），
+#: 与 ``runtime/http_policy.py`` 的硬上限必须逐项一致；两侧对拍见
+#: ``tests/test_v12_w13_http_config_gate.py``（改一处必须改两处，否则该用例变红）。
+#:
+#: 关键不变量：
+#: - ``http_request`` 是**可选对象**：旧配置不带该键 = 关闭（``enabled`` 缺省 false）；
+#: - ``enabled`` 严格 True 才下发读工具，写工具另需 ``allow_write`` 严格 True；
+#: - ``denied_hosts`` 永远优先于 ``allowed_hosts``（运行期语义在 ``http_policy``）；
+#: - 端口默认 ``[80, 443]``，其他端口必须显式配置（防「公网 IP + 内网端口」探测）；
+#: - 超时/响应体有**硬上限**，配置只能收紧不能放宽。
+HTTP_TOOL_CAPABILITY = "http_tool"
+HTTP_REQUEST_HOSTS_MAX_ITEMS = 64
+HTTP_REQUEST_HOST_MAX_LENGTH = 253
+HTTP_REQUEST_PORTS_DEFAULT: tuple[int, ...] = (80, 443)
+HTTP_REQUEST_PORTS_MAX_ITEMS = 16
+HTTP_REQUEST_TIMEOUT_MIN = 1
+HTTP_REQUEST_TIMEOUT_MAX = 30
+HTTP_REQUEST_RESPONSE_BYTES_MIN = 1024
+HTTP_REQUEST_RESPONSE_BYTES_MAX = 262144
+HTTP_REQUEST_REDIRECTS_MIN = 0
+HTTP_REQUEST_REDIRECTS_MAX = 3
+HTTP_REQUEST_PER_RUN_MIN = 1
+HTTP_REQUEST_PER_RUN_MAX = 16
+
+#: 主机名列表（``allowed_hosts`` / ``denied_hosts``）的**结构**约束。
+#: 字符/标签级语义（只允许 ``*.`` 前缀通配、标签不得以 ``-`` 起止……）由
+#: :func:`http_request_config_errors` 给出，JSON Schema 只兜类型/条数/长度。
+_HTTP_HOST_LIST_SCHEMA: dict[str, Any] = {
+    "type": "array",
+    "maxItems": HTTP_REQUEST_HOSTS_MAX_ITEMS,
+    "uniqueItems": True,
+    "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": HTTP_REQUEST_HOST_MAX_LENGTH,
+    },
+}
+
+_HTTP_REQUEST_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        # 缺省 = 关（旧配置不带该键等价于 enabled=false）
+        "enabled": {"type": "boolean"},
+        # 写工具三重闸门的第二重（另两重：enabled + 环境 FA_ALLOW_WRITE_TOOLS）
+        "allow_write": {"type": "boolean"},
+        # 空 = 公网任意（仍过 SSRF 网段检查）；非空 = 白名单模式；denied 永远优先
+        "allowed_hosts": _HTTP_HOST_LIST_SCHEMA,
+        "denied_hosts": _HTTP_HOST_LIST_SCHEMA,
+        "allowed_ports": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": HTTP_REQUEST_PORTS_MAX_ITEMS,
+            "uniqueItems": True,
+            "items": {"type": "integer", "minimum": 1, "maximum": 65535},
+        },
+        "timeout_seconds": {
+            "type": "number",
+            "minimum": HTTP_REQUEST_TIMEOUT_MIN,
+            "maximum": HTTP_REQUEST_TIMEOUT_MAX,
+        },
+        "max_response_bytes": {
+            "type": "integer",
+            "minimum": HTTP_REQUEST_RESPONSE_BYTES_MIN,
+            "maximum": HTTP_REQUEST_RESPONSE_BYTES_MAX,
+        },
+        "max_redirects": {
+            "type": "integer",
+            "minimum": HTTP_REQUEST_REDIRECTS_MIN,
+            "maximum": HTTP_REQUEST_REDIRECTS_MAX,
+        },
+        "max_requests_per_run": {
+            "type": "integer",
+            "minimum": HTTP_REQUEST_PER_RUN_MIN,
+            "maximum": HTTP_REQUEST_PER_RUN_MAX,
+        },
+    },
+}
 
 RUNTIME_CONFIG_SCHEMA: dict[str, Any] = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -224,6 +307,10 @@ RUNTIME_CONFIG_SCHEMA: dict[str, Any] = {
                 # 启用时 local_exec 进入工具目录，且**每次调用都必须人工审批**
                 # （risk_level=privileged，不因通道关闭审批而直通）。
                 "local_exec": {"type": "boolean"},
+                # v1.2 F2：Agent HTTP 工具（可选对象；旧配置不带该键 = 默认关闭）。
+                # Console 只对声明 ``http_tool`` 能力的 Runtime 下发本段（能力门控
+                # 在 ``config_service.apply_runtime_sections``）。
+                "http_request": _HTTP_REQUEST_SCHEMA,
             },
         },
         # DEF-008：已登记 Channel 必须进入生效配置，否则 Runtime 无从实例化长连接。
@@ -324,14 +411,135 @@ def schema_errors(body: Any) -> list[str]:
     ]
 
 
+#: 主机名标签：字母/数字/``-``/``_``（现实里存在带下划线的主机名，运行期匹配也不拒绝）。
+_HOST_LABEL = re.compile(r"^[0-9a-z_]([0-9a-z_-]{0,61}[0-9a-z_])?$")
+#: 出现即说明写的是 **URL** 而不是主机（scheme/路径/端口/userinfo/IPv6 方括号）。
+_HOST_FORBIDDEN_CHARS = frozenset("/:@?#[]\\ \t\r\n")
+#: 主机名段错误码：错误文本已带字段路径，这里给稳定码便于前端/日志分流。
+HTTP_HOST_FORMAT_INVALID = "HTTP_HOST_FORMAT_INVALID"
+HTTP_HOST_DUPLICATE = "HTTP_HOST_DUPLICATE"
+
+
+def _host_entry_error(value: Any) -> str | None:
+    """一条主机白/黑名单项的**结构**校验；``None`` = 合法。
+
+    JSON Schema 只能表达「字符串、长度 ≤253」，表达不了「允许 ``*.suffix`` 但不允许
+    裸 ``*`` / ``a*b`` / ``example.*``」「标签不得以 ``-`` 起止」这些主机名语义。
+    把这些留给运行期，结果是**配置发布成功、每次调用才失败**（错误码退化成
+    ``HTTP_INVALID_URL``），运维看不到是配置写错了 —— 所以在发布前拦。
+    """
+    if not isinstance(value, str):
+        return "必须是字符串"
+    if value != value.strip():
+        return "不允许首尾空白"
+    text = value.strip()
+    if not text:
+        return "不能为空"
+    if len(text) > HTTP_REQUEST_HOST_MAX_LENGTH:
+        return f"超过 {HTTP_REQUEST_HOST_MAX_LENGTH} 字符上限"
+    if text == "*":
+        return "不允许裸 * 通配（只允许精确主机或 *.example.com）"
+    if text.startswith("*."):
+        suffix = text[2:]
+    else:
+        suffix = text
+        if "*" in text:
+            return "只允许 *. 前缀通配（不接受 a*b / example.*）"
+    if not suffix:
+        return "*. 前缀后必须有主机名"
+    if suffix.startswith(".") or suffix.endswith(".") or ".." in suffix:
+        return "主机名不能以 . 开头/结尾，也不能出现连续点"
+    if any(char in _HOST_FORBIDDEN_CHARS for char in suffix):
+        return "只写主机名，不要带 scheme/路径/端口/方括号（如 https://a.com/x、a.com:443）"
+    for label in suffix.split("."):
+        if not label:
+            return "主机名出现空标签"
+        if label.startswith("-") or label.endswith("-"):
+            return f"标签 {label!r} 不能以 - 开头或结尾"
+        if label.isascii():
+            if not _HOST_LABEL.match(label.lower()):
+                return f"标签 {label!r} 含非法字符（只允许字母/数字/-/_）"
+        else:
+            try:
+                ascii_label = label.encode("idna").decode("ascii")
+            except UnicodeError:
+                return f"标签 {label!r} 不是合法的 IDN（无法转 punycode）"
+            if len(ascii_label) > 63:
+                return f"标签 {label!r} 转 punycode 后超过 63 字符"
+    return None
+
+
+def _normalized_host_key(value: str) -> str:
+    text = value.strip().lower().rstrip(".")
+    if text.isascii():
+        return text
+    try:
+        return text.encode("idna").decode("ascii").lower()
+    except UnicodeError:
+        return text
+
+
+def http_request_config_errors(body: Any) -> list[str]:
+    """``tools.http_request`` 的**语义**校验（JSON Schema 之外的「主机名语义/重复项」）。
+
+    与 :func:`schema_errors` 互补：本函数只报 JSON Schema 表达不了的错误，因此
+    :func:`config_errors` 的合并结果里不会出现「同一处错误两种说法」。
+
+    覆盖（设计 §5.6 / §7 约定）：
+    - 主机名只允许精确主机或 ``*.`` 前缀通配，禁止裸 ``*``/中缀 ``*``/scheme/端口/路径；
+    - 标签长度 ≤63、不得以 ``-`` 起止、IDN 必须能转 punycode；
+    - 同一列表内**归一后**重复的规则（``Example.com`` 与 ``example.com``）；
+    - 数值上限/端口范围由 JSON Schema 管（``timeout_seconds`` 1..30、
+      ``max_response_bytes`` 1024..262144、``allowed_ports`` 1..65535 等）。
+    """
+    errors: list[str] = []
+    if not isinstance(body, dict):
+        return errors
+    tools = body.get("tools")
+    if not isinstance(tools, dict):
+        return errors
+    section = tools.get("http_request")
+    if not isinstance(section, dict):
+        # 非对象 / 缺失：JSON Schema 已经给出结论（缺失 = 关闭，不是错误）
+        return errors
+    for key in ("allowed_hosts", "denied_hosts"):
+        value = section.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, list):
+            # 类型错误由 JSON Schema 报（保持错误文本单一来源）
+            continue
+        seen: dict[str, int] = {}
+        for index, entry in enumerate(value):
+            reason = _host_entry_error(entry)
+            if reason:
+                errors.append(
+                    f"tools/http_request/{key}/{index}: {reason}（{HTTP_HOST_FORMAT_INVALID}）"
+                )
+                continue
+            normalized = _normalized_host_key(str(entry))
+            if normalized in seen:
+                errors.append(
+                    f"tools/http_request/{key}/{index}: {entry!r} 与第 {seen[normalized]} 项"
+                    f"归一后重复（{HTTP_HOST_DUPLICATE}）"
+                )
+            else:
+                seen[normalized] = index
+    return errors
+
+
 def config_errors(body: Any) -> list[str]:
-    """关键字段 + 契约 Schema 的合并错误清单（去重、保序）。
+    """关键字段 + 契约 Schema + ``tools.http_request`` 语义的合并错误清单（去重、保序）。
 
     这是「一份配置能不能被真实应用」的**唯一判定入口**：启动期拒绝、Console 下发前
     复核、Runtime 热应用复核都调用它。
     """
     merged: list[str] = []
-    for item in [*critical_config_errors(body), *schema_errors(body)]:
+    for item in [
+        *critical_config_errors(body),
+        *schema_errors(body),
+        *http_request_config_errors(body),
+    ]:
         if item not in merged:
             merged.append(item)
     return merged

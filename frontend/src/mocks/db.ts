@@ -868,6 +868,106 @@ function seedAudit(): void {
       chain_hash: null,
     })
   })
+
+  // t_59fa6533（v1.2 F2）：HTTP 工具审计种子（镜像 shared/protocols/tool_audit.py：
+  // action=tool.http_request、target_type=tool、target_id=工具名、actor_type=runtime、
+  // request_id=call_id、detail=21 字段 EVENT_FIELDS 键序；敏感头只留 sha256:16hex 指纹，
+  // 明文 token/Authorization 零出现——设计包 §12 grep 0 命中口径）。
+  const toolSeeds: Array<{
+    id: string; minutes: number; runtimeId: string; tool: string; risk: string
+    approvalId: string | null; method: string; url: string; host: string; port: number
+    status: number | null; bytes: number; duration: number; redirects: number
+    truncated: boolean; sensitive: Record<string, string>
+    budget: { sequence: number; used: number; limit: number }
+    outcome: 'success' | 'failure'; errorCode: string | null; blockedReason: string | null
+  }> = [
+    {
+      id: 'audit-tool-01', minutes: 12, runtimeId: 'rt-fin-01', tool: 'http_request',
+      risk: 'read_only', approvalId: null, method: 'GET',
+      url: 'https://api.example.com/v1/tickets?status=open', host: 'api.example.com', port: 443,
+      status: 200, bytes: 48213, duration: 342, redirects: 0, truncated: false,
+      sensitive: { authorization: 'sha256:9f2c41aa77b0d3e5' },
+      budget: { sequence: 1, used: 1, limit: 8 },
+      outcome: 'success', errorCode: null, blockedReason: null,
+    },
+    {
+      id: 'audit-tool-02', minutes: 25, runtimeId: 'rt-fin-01', tool: 'http_request',
+      risk: 'read_only', approvalId: null, method: 'GET',
+      url: 'https://internal.corp.example/admin', host: 'internal.corp.example', port: 443,
+      status: null, bytes: 0, duration: 3, redirects: 0, truncated: false,
+      sensitive: {},
+      budget: { sequence: 2, used: 2, limit: 8 },
+      outcome: 'failure', errorCode: 'HTTP_HOST_DENIED',
+      blockedReason: '主机命中 denied_hosts（denied 永远优先于 allowed）',
+    },
+    {
+      id: 'audit-tool-03', minutes: 48, runtimeId: 'rt-fin-02', tool: 'http_request_write',
+      risk: 'privileged', approvalId: 'apr-http-0001', method: 'POST',
+      url: 'https://api.example.com/v1/orders', host: 'api.example.com', port: 443,
+      status: 201, bytes: 1204, duration: 518, redirects: 0, truncated: false,
+      sensitive: { authorization: 'sha256:9f2c41aa77b0d3e5', 'x-api-key': 'sha256:4b7e2d1c90a8f635' },
+      budget: { sequence: 1, used: 1, limit: 8 },
+      outcome: 'success', errorCode: null, blockedReason: null,
+    },
+    {
+      id: 'audit-tool-04', minutes: 75, runtimeId: 'rt-fin-02', tool: 'http_request',
+      risk: 'read_only', approvalId: null, method: 'GET',
+      url: 'https://api.example.com/v1/reports/daily', host: 'api.example.com', port: 443,
+      status: null, bytes: 0, duration: 1, redirects: 0, truncated: false,
+      sensitive: {},
+      budget: { sequence: 9, used: 8, limit: 8 },
+      outcome: 'failure', errorCode: 'HTTP_BUDGET_EXCEEDED',
+      blockedReason: '单 run 出网预算已用尽（8/8）',
+    },
+  ]
+  toolSeeds.forEach((s) => {
+    const createdAt = minutesAgo(s.minutes)
+    const callId = `call-${s.id}`
+    const event = {
+      ts: createdAt,
+      runtime_id: s.runtimeId,
+      session_key: `sess-${s.runtimeId}-http`,
+      call_id: callId,
+      tool: s.tool,
+      risk_level: s.risk,
+      approval_id: s.approvalId,
+      method: s.method,
+      url: s.url,
+      host: s.host,
+      port: s.port,
+      status: s.status,
+      bytes_read: s.bytes,
+      duration_ms: s.duration,
+      redirects: s.redirects,
+      truncated: s.truncated,
+      sensitive_headers: s.sensitive,
+      budget: s.budget,
+      outcome: s.outcome,
+      error_code: s.errorCode,
+      blocked_reason: s.blockedReason,
+    }
+    auditEvents.push({
+      id: s.id,
+      created_at: createdAt,
+      // 工具审计 actor 为 runtime（actor_id 是用户外键，设备归属走 runtime_id 列）
+      actor_id: null,
+      actor_type: 'runtime',
+      actor_name: null,
+      runtime_id: s.runtimeId,
+      action: 'tool.http_request',
+      target_type: 'tool',
+      target_id: s.tool,
+      outcome: s.outcome,
+      ip_address: null,
+      request_id: callId,
+      detail: event,
+      // SEC-005 全库不变式：before/after 哈希均非空（NO_PRIOR_VALUE / 脱敏快照）
+      before_sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+      after_sha256: 'a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0',
+      prev_chain_hash: null,
+      chain_hash: null,
+    })
+  })
 }
 
 // ---------------------------------------------------------------------------

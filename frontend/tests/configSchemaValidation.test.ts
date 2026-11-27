@@ -159,8 +159,9 @@ describe('UI 引导常量', () => {
     expect(MAX_CHANNELS).toBe(16)
   })
   it('schema 面板覆盖顶层键（含 profile/vision/providers）且 channels 明示自动下发', () => {
+    // v1.2 F2（t_59fa6533）：tools.http_request 引导键插入 tools 与 channels 之间
     expect(CONFIG_BODY_GUIDE.map((g) => g.key)).toEqual([
-      'schema_version', 'runner', 'provider', 'provider.vision', 'profile', 'tools', 'channels', 'providers',
+      'schema_version', 'runner', 'provider', 'provider.vision', 'profile', 'tools', 'tools.http_request', 'channels', 'providers',
     ])
     expect(CONFIG_BODY_GUIDE.find((g) => g.key === 'channels')?.desc).toContain('自动下发')
     expect(CONFIG_BODY_GUIDE.find((g) => g.key === 'profile')?.desc).toContain('内联进 body.profile')
