@@ -1,0 +1,319 @@
+FF..FFFFFFFFFFFFF.F.                                                     [100%]
+=================================== FAILURES ===================================
+____________________ test_retry_after_failure_executes_once ____________________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-977/test_retry_after_failure_execu0')
+
+    @pytest.mark.asyncio
+    async def test_retry_after_failure_executes_once(tmp_path: Path) -> None:
+        """**证伪点**：基线树（057ff5a）此用例在第二次「批准」处得到 already_decided。"""
+        runtime = FlakyToolRuntime(failures=1)
+        channel = _channel(tmp_path, runtime)
+        approval_id = await _suspend_task(channel)
+    
+        first = await channel.handle(_msg(f"批准 {approval_id}", msg_id="r1-approve-1"))
+        assert first.status == "approval_failed", first
+        # 回执承诺「可重试」——修复前这条承诺必然被自己的前置闸门拒掉。
+        assert f"批准 {approval_id}" in first.reply
+        assert "重试" in first.reply
+        item = channel.approvals.get(approval_id)
+        assert item is not None
+        assert item["status"] == "approved" and item["failed"] is True
+        assert item["executed"] is False
+        assert runtime.executed == [], "第一次执行失败，绝不产生业务变更"
+        assert len(runtime.credentials) == 1, "失败路径已释放 claim（不是永久占用）"
+    
+        # 照回执说的做：企微内再次「批准 <id>」→ 真的重试并执行**一次**。
+        retry = await channel.handle(_msg(f"批准 {approval_id}", msg_id="r1-approve-2"))
+>       assert retry.status == "approval_executed", retry
+E       AssertionError: HandleResult(status='approval_already_decided', trace_id='wecom-0f1e1da820d8', session_key='rt-f3p0-r1|wecom|ZhuJun|dm...y='审批指令未执行：审批单 d0eb775f-7e24-4274-abba-39148daded85 已处理过（当前状态：failed），本次「批准」不会改变结果，也不会重复执行。', reason='ALREADY_DECIDED')
+E       assert 'approval_already_decided' == 'approval_executed'
+E         
+E         - approval_executed
+E         + approval_already_decided
+
+tests/test_v111_f3p0_fix_r1_failed_retry.py:173: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  flashagent.runtime.channels.wecom:wecom.py:1650 approval runner failed approval=d0eb775f-7e24-4274-abba-39148daded85 code=RUNNER_FAILED
+_____________________ test_no_runner_failure_allows_retry ______________________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-977/test_no_runner_failure_allows_0')
+
+    @pytest.mark.asyncio
+    async def test_no_runner_failure_allows_retry(tmp_path: Path) -> None:
+        """MAJOR-1 第二处：``no_runner`` 回执也写「请稍后回复『批准 <id>』重试」，必须真能重试。"""
+        channel = WeComChannel(_config(), runner=None, approval_runner=None, state_dir=tmp_path)
+        item = channel.approvals.create(
+            message=_msg("帮我用 local_exec 同步合同模板"),
+            session_key="rt-f3p0-r1|wecom|ZhuJun|dm:ZhuJun",
+            text="帮我用 local_exec 同步合同模板",
+            pending_tool_calls=[dict(PENDING_CALL)],
+        )
+        approval_id = str(item["id"])
+    
+        first = await channel.handle(_msg(f"批准 {approval_id}", msg_id="r1-norunner-1"))
+        assert first.status == "approval_no_runner", first
+        assert "重试" in first.reply
+        stored = channel.approvals.get(approval_id)
+        assert stored is not None and stored["failed"] is True and stored["claimed"] is False
+    
+        # 执行端接上后，同一单号在企微内即可重试成功。
+        replayed: list[str] = []
+    
+        def _plain_runner(session_key: str, text: str) -> dict[str, Any]:
+            replayed.append(text)
+            return {
+                "succeeded": True,
+                "final_content": "命令已执行：hi",
+                "tool_results": [
+                    {"call_id": PENDING_CALL["call_id"], "name": PENDING_CALL["name"], "is_error": False}
+                ],
+            }
+    
+        channel.runner = _plain_runner
+        retry = await channel.handle(_msg(f"批准 {approval_id}", msg_id="r1-norunner-2"))
+>       assert retry.status == "approval_executed", retry
+E       AssertionError: HandleResult(status='approval_already_decided', trace_id='wecom-d4147b876696', session_key='rt-f3p0-r1|wecom|ZhuJun|dm...y='审批指令未执行：审批单 c5589700-a506-4ede-bc54-22fdf7892068 已处理过（当前状态：failed），本次「批准」不会改变结果，也不会重复执行。', reason='ALREADY_DECIDED')
+E       assert 'approval_already_decided' == 'approval_executed'
+E         
+E         - approval_executed
+E         + approval_already_decided
+
+tests/test_v111_f3p0_fix_r1_failed_retry.py:228: AssertionError
+____________ test_notice_reports_remaining_time_not_configured_ttl _____________
+
+    def test_notice_reports_remaining_time_not_configured_ttl() -> None:
+        """已过 800s / TTL 900 的项只剩约 100s，回执不能再写「15 分钟内有效」。"""
+        item = {
+            "id": "apac-12345678",
+            "created_at": _iso_ago(800),
+            "expires_at": _iso_ago(-100),
+            "pending_tool_calls": [dict(PENDING_CALL)],
+            "executed_tool_calls": [],
+        }
+        notice = approval_notice(item, command_ttl_seconds=900)
+>       assert "2 分钟内有效" in notice
+E       AssertionError: assert '2 分钟内有效' in '该任务涉及业务写入，需人工审批后才能执行。\napproval_id=apac-12345678\n在企微回复「批准 apac-12345678」即执行，回复「拒绝 apac-12345678」即取消（15 分钟内有效；仅本通道审批人可用）。\n待执行工具：local_exec（风险级 privileged：高危（需人工确认）；仅限此调用）\n批准后才会真正执行；拒绝则不产生任何业务变更。'
+
+tests/test_v111_f3p0_fix_r1_failed_retry.py:273: AssertionError
+________________________ test_notice_marks_expired_item ________________________
+
+    def test_notice_marks_expired_item() -> None:
+        item = {"id": "apac-12345678", "expires_at": _iso_ago(30)}
+        notice = approval_notice(item, command_ttl_seconds=900)
+>       assert "已过期" in notice
+E       AssertionError: assert '已过期' in '该任务涉及业务写入，需人工审批后才能执行。\napproval_id=apac-12345678\n在企微回复「批准 apac-12345678」即执行，回复「拒绝 apac-12345678」即取消（15 分钟内有效；仅本通道审批人可用）。\n当前未接入可执行的工具调用（无工具场景兜底审批）。\n批准后才会真正执行；拒绝则不产生任何业务变更。'
+
+tests/test_v111_f3p0_fix_r1_failed_retry.py:280: AssertionError
+_____________________ test_extend_restarts_the_ttl_window ______________________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-977/test_extend_restarts_the_ttl_w0')
+
+    def test_extend_restarts_the_ttl_window(tmp_path: Path) -> None:
+        """MINOR-1：重新挂起（extend）必须刷新 expires_at，否则第二批「刚挂起就可能已过期」。"""
+        store = ApprovalStore(tmp_path / "approvals.json", ttl_seconds=900)
+        item = store.create(message=_msg("创建工单"), session_key="rt|wecom|ZhuJun|dm", text="创建工单")
+        stale = _iso_ago(60 * 60)  # 首批挂了 1 小时
+        store._items[item["id"]]["expires_at"] = stale  # noqa: SLF001 - 直接构造陈旧状态
+        extended = store.extend(
+            item["id"],
+            pending_tool_calls=[dict(PENDING_CALL)],
+            executed_call_ids=[],
+        )
+        assert extended["status"] == "pending"
+>       assert extended["expires_at"] != stale
+E       AssertionError: assert '2026-11-27T04:19:42.840576Z' != '2026-11-27T04:19:42.840576Z'
+
+tests/test_v111_f3p0_fix_r1_failed_retry.py:296: AssertionError
+_______________ test_payload_derives_expires_at_for_legacy_items _______________
+
+    def test_payload_derives_expires_at_for_legacy_items() -> None:
+        legacy = {"id": "a-1", "status": "pending", "executed": False, "created_at": _iso_ago(60)}
+>       payload = approval_payload(legacy, ttl_seconds=900)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       TypeError: approval_payload() got an unexpected keyword argument 'ttl_seconds'
+
+tests/test_v111_f3p0_fix_r1_failed_retry.py:303: TypeError
+________________ test_denial_branches_append_structured_events _________________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-977/test_denial_branches_append_st0')
+
+    @pytest.mark.asyncio
+    async def test_denial_branches_append_structured_events(tmp_path: Path) -> None:
+        runtime = FlakyToolRuntime(failures=0)
+        channel = _channel(
+            tmp_path, runtime, allowed_users=["ZhuJun", "boss"], approvers=["boss=bob"]
+        )
+        approval_id = await _suspend_task(channel)
+    
+        denied = await channel.handle(_msg(f"批准 {approval_id}", msg_id="r1-deny-1"))
+        assert denied.status == "approval_denied"
+        events = [event for event in channel.log if event.get("event") == "approval_command_denied"]
+>       assert [event["reason"] for event in events] == ["NOT_APPROVER"]
+E       AssertionError: assert [] == ['NOT_APPROVER']
+E         
+E         Right contains one more item: 'NOT_APPROVER'
+E         Use -v to get more diff
+
+tests/test_v111_f3p0_fix_r1_failed_retry.py:322: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  flashagent.runtime.channels.wecom:wecom.py:1322 channel approval command denied approval=411ce28a-7bf5-479b-a0a8-e3eb507a5548 actor=ZhuJun reason=NOT_APPROVER
+__________ test_decided_by_verified_marker_reflects_explicit_mapping ___________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-977/test_decided_by_verified_marke0')
+
+    @pytest.mark.asyncio
+    async def test_decided_by_verified_marker_reflects_explicit_mapping(tmp_path: Path) -> None:
+        runtime = FlakyToolRuntime(failures=0)
+        # 显式 userid=username 映射 → 可核验（decided_by=bob，actor=boss）。
+        mapped = _channel(
+            tmp_path / "mapped", runtime, allowed_users=["boss"], approvers=["boss=bob"]
+        )
+        approval_id = await _suspend_task(mapped, msg_id="r1-map-task", user_id="boss")
+        result = await mapped.handle(
+            _msg(f"批准 {approval_id}", user_id="boss", msg_id="r1-map")
+        )
+        assert result.status == "approval_executed", result
+        item = mapped.approvals.get(approval_id)
+        assert item is not None
+>       assert item["decided_by"] == "bob" and item["decided_by_verified"] is True
+                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'decided_by_verified'
+
+tests/test_v111_f3p0_fix_r1_failed_retry.py:358: KeyError
+___________ test_approvers_entries_are_normalized_and_blank_dropped ____________
+
+    def test_approvers_entries_are_normalized_and_blank_dropped() -> None:
+        cleaned = normalize_channel_settings(
+            "wecom",
+            {"allowed_users": ["boss"], "approvers": ["  boss = bob  ", "   "]},
+        )
+>       assert cleaned["approvers"] == ["boss=bob"]
+E       AssertionError: assert ['  boss = bob  ', '   '] == ['boss=bob']
+E         
+E         At index 0 diff: '  boss = bob  ' != 'boss=bob'
+E         Left contains one more item: '   '
+E         Use -v to get more diff
+
+tests/test_v111_f3p0_fix_r1_failed_retry.py:382: AssertionError
+______________ test_malformed_approvers_entry_is_rejected[boss=] _______________
+
+entry = 'boss='
+
+    @pytest.mark.parametrize(
+        "entry",
+        ["boss=", "=bob", "boss=bob=extra", "boss bob", " boss bob=bob"],
+    )
+    def test_malformed_approvers_entry_is_rejected(entry: str) -> None:
+>       with pytest.raises(ChannelSettingError) as excinfo:
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ChannelSettingError
+
+tests/test_v111_f3p0_fix_r1_failed_retry.py:390: Failed
+_______________ test_malformed_approvers_entry_is_rejected[=bob] _______________
+
+entry = '=bob'
+
+    @pytest.mark.parametrize(
+        "entry",
+        ["boss=", "=bob", "boss=bob=extra", "boss bob", " boss bob=bob"],
+    )
+    def test_malformed_approvers_entry_is_rejected(entry: str) -> None:
+>       with pytest.raises(ChannelSettingError) as excinfo:
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ChannelSettingError
+
+tests/test_v111_f3p0_fix_r1_failed_retry.py:390: Failed
+__________ test_malformed_approvers_entry_is_rejected[boss=bob=extra] __________
+
+entry = 'boss=bob=extra'
+
+    @pytest.mark.parametrize(
+        "entry",
+        ["boss=", "=bob", "boss=bob=extra", "boss bob", " boss bob=bob"],
+    )
+    def test_malformed_approvers_entry_is_rejected(entry: str) -> None:
+>       with pytest.raises(ChannelSettingError) as excinfo:
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ChannelSettingError
+
+tests/test_v111_f3p0_fix_r1_failed_retry.py:390: Failed
+_____________ test_malformed_approvers_entry_is_rejected[boss bob] _____________
+
+entry = 'boss bob'
+
+    @pytest.mark.parametrize(
+        "entry",
+        ["boss=", "=bob", "boss=bob=extra", "boss bob", " boss bob=bob"],
+    )
+    def test_malformed_approvers_entry_is_rejected(entry: str) -> None:
+>       with pytest.raises(ChannelSettingError) as excinfo:
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ChannelSettingError
+
+tests/test_v111_f3p0_fix_r1_failed_retry.py:390: Failed
+__________ test_malformed_approvers_entry_is_rejected[ boss bob=bob] ___________
+
+entry = ' boss bob=bob'
+
+    @pytest.mark.parametrize(
+        "entry",
+        ["boss=", "=bob", "boss=bob=extra", "boss bob", " boss bob=bob"],
+    )
+    def test_malformed_approvers_entry_is_rejected(entry: str) -> None:
+>       with pytest.raises(ChannelSettingError) as excinfo:
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ChannelSettingError
+
+tests/test_v111_f3p0_fix_r1_failed_retry.py:390: Failed
+_______________ test_approver_outside_allowed_users_is_rejected ________________
+
+    def test_approver_outside_allowed_users_is_rejected() -> None:
+        """MINOR-4：approvers ∩ allowed_users 为真的「静默忽略」现改为保存时报错。"""
+>       with pytest.raises(ChannelSettingError) as excinfo:
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ChannelSettingError
+
+tests/test_v111_f3p0_fix_r1_failed_retry.py:399: Failed
+_________________ test_business_number_id_falls_back_to_agent __________________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-977/test_business_number_id_falls_0')
+
+    @pytest.mark.asyncio
+    async def test_business_number_id_falls_back_to_agent(tmp_path: Path) -> None:
+        runtime = AlwaysSuspendRuntime()
+        channel = _channel(tmp_path, runtime)
+    
+        result = await channel.handle(_msg("同意 20241127", msg_id="r1-business"))
+    
+        # 纯数字单号不可能是审批单号（uuid4）→ 消息必须进 agent，而不是「未找到审批单」。
+>       assert result.status != "approval_not_found", result
+E       AssertionError: HandleResult(status='approval_not_found', trace_id='wecom-a98ee65ccff6', session_key='rt-f3p0-r1|wecom|ZhuJun|dm:ZhuJu..._id='20241127', reply='审批指令未执行：未找到审批单 20241127。请核对审批回执里的完整 approval_id，或到 Console 审批页处理。', reason='APPROVAL_NOT_FOUND')
+E       assert 'approval_not_found' != 'approval_not_found'
+E        +  where 'approval_not_found' = HandleResult(status='approval_not_found', trace_id='wecom-a98ee65ccff6', session_key='rt-f3p0-r1|wecom|ZhuJun|dm:ZhuJu..._id='20241127', reply='审批指令未执行：未找到审批单 20241127。请核对审批回执里的完整 approval_id，或到 Console 审批页处理。', reason='APPROVAL_NOT_FOUND').status
+
+tests/test_v111_f3p0_fix_r1_failed_retry.py:425: AssertionError
+=============================== warnings summary ===============================
+../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_v111_f3p0_fix_r1_failed_retry.py::test_retry_after_failure_executes_once
+FAILED tests/test_v111_f3p0_fix_r1_failed_retry.py::test_no_runner_failure_allows_retry
+FAILED tests/test_v111_f3p0_fix_r1_failed_retry.py::test_notice_reports_remaining_time_not_configured_ttl
+FAILED tests/test_v111_f3p0_fix_r1_failed_retry.py::test_notice_marks_expired_item
+FAILED tests/test_v111_f3p0_fix_r1_failed_retry.py::test_extend_restarts_the_ttl_window
+FAILED tests/test_v111_f3p0_fix_r1_failed_retry.py::test_payload_derives_expires_at_for_legacy_items
+FAILED tests/test_v111_f3p0_fix_r1_failed_retry.py::test_denial_branches_append_structured_events
+FAILED tests/test_v111_f3p0_fix_r1_failed_retry.py::test_decided_by_verified_marker_reflects_explicit_mapping
+FAILED tests/test_v111_f3p0_fix_r1_failed_retry.py::test_approvers_entries_are_normalized_and_blank_dropped
+FAILED tests/test_v111_f3p0_fix_r1_failed_retry.py::test_malformed_approvers_entry_is_rejected[boss=]
+FAILED tests/test_v111_f3p0_fix_r1_failed_retry.py::test_malformed_approvers_entry_is_rejected[=bob]
+FAILED tests/test_v111_f3p0_fix_r1_failed_retry.py::test_malformed_approvers_entry_is_rejected[boss=bob=extra]
+FAILED tests/test_v111_f3p0_fix_r1_failed_retry.py::test_malformed_approvers_entry_is_rejected[boss bob]
+FAILED tests/test_v111_f3p0_fix_r1_failed_retry.py::test_malformed_approvers_entry_is_rejected[ boss bob=bob]
+FAILED tests/test_v111_f3p0_fix_r1_failed_retry.py::test_approver_outside_allowed_users_is_rejected
+FAILED tests/test_v111_f3p0_fix_r1_failed_retry.py::test_business_number_id_falls_back_to_agent
+16 failed, 4 passed, 1 warning in 0.52s

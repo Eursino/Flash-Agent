@@ -1,0 +1,50 @@
+........................................................................ [ 26%]
+........................................................................ [ 52%]
+............................................................F........... [ 78%]
+........................s..................................              [100%]
+=================================== FAILURES ===================================
+__________ test_approval_payload_exposes_risk_level_and_pending_tools __________
+
+    def test_approval_payload_exposes_risk_level_and_pending_tools():
+        """``approval_payload`` 暴露 risk_level / approval_reason / pending_tool_calls / tool_calls。"""
+        from runtime.channels.wecom import approval_payload
+    
+        pending = approval_payload({
+            "id": "a-1", "status": "pending", "user_id": "zhangsan", "chat_type": "single",
+            "chat_id": "", "msg_id": "m-1", "text": "帮我创建一张工单",
+            "session_key": "rt|wecom|zhangsan|dm:zhangsan", "created_at": "2026-11-21T00:00:00Z",
+            "decided_at": None, "decided_by": None, "executed": False,
+            "approval_reason": "risk_level", "risk_level": "business_write",
+            "pending_tool_calls": [
+                {"call_id": "c-1", "name": "create_ticket", "arguments": {"title": "x"},
+                 "risk_level": "business_write"},
+            ],
+        })
+        assert pending["approval_reason"] == "risk_level"
+        assert pending["risk_level"] == "business_write"
+        assert [tool["name"] for tool in pending["pending_tool_calls"]] == ["create_ticket"]
+        assert pending["tool_calls"] == ["create_ticket"]
+>       assert set(pending) == {
+            "id", "status", "executed", "user_id", "chat_type", "chat_id", "msg_id",
+            "text", "session_key", "created_at", "decided_at", "decided_by", "result",
+            "approval_reason", "risk_level", "pending_tool_calls", "executed_tool_calls",
+            "tool_calls",
+            # v1.1.1 FIX-F3P0：企微文本审批的审计面（指令有效期 / 决策来源 / 企微操作者）
+            "expires_at", "decided_via", "decided_actor",
+        }
+E       AssertionError: assert {'approval_re...ided_at', ...} == {'approval_re...ided_at', ...}
+E         
+E         Extra items in the left set:
+E         'decided_by_verified'
+E         Use -v to get more diff
+
+tests/test_audit_tool_chain_approval.py:420: AssertionError
+=============================== warnings summary ===============================
+../../.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_audit_tool_chain_approval.py::test_approval_payload_exposes_risk_level_and_pending_tools
+1 failed, 273 passed, 1 skipped, 1 warning in 72.62s (0:01:12)
