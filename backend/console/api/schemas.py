@@ -1031,6 +1031,10 @@ class ChannelApprovalOut(BaseModel):
     decided_via: str | None = None
     #: 企微决策者的原始 userid（审计用；``decided_by`` 是它映射到的 Console 用户名）。
     decided_actor: str | None = None
+    #: R1 MINOR-3（security）：``decided_by`` 是否来自显式 ``userid=Console 用户名`` 映射。
+    #: ``false``/``null`` = 配置字符串或回落 ``allowed_users`` 里的用户名，未经 Console
+    #: 账号存在性/active 核验，审计时不得当作真实账号。
+    decided_by_verified: bool | None = None
     result: dict[str, Any] | None = None
 
 

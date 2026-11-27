@@ -723,6 +723,17 @@
             ],
             "title": "Decided By"
           },
+          "decided_by_verified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By Verified"
+          },
           "decided_via": {
             "anyOf": [
               {
@@ -10049,11 +10060,11 @@
                 },
                 "approvers": {
                   "default": [],
-                  "description": "企微审批人映射，条目形如「企微 userid=Console 用户名」（v1.1.1 F3 P0：企微内「批准/拒绝 <approval_id>」文本指令的授权名单）。**留空 = 回落 allowed_users**：通道既有的入站用户白名单即审批人，保证升级后开箱可用；配置后只有名单内的企微用户能审批，其余用户回执「不在审批人名单内」且不落库",
+                  "description": "企微审批人映射，条目形如「企微 userid=Console 用户名」（v1.1.1 F3 P0：企微内「批准/拒绝 <approval_id>」文本指令的授权名单）。**留空 = 回落 allowed_users**：通道既有的入站用户白名单即审批人，保证升级后开箱可用；配置后只有名单内的企微用户能审批，其余用户回执「不在审批人名单内」且不落库。保存时校验条目格式，并要求 userid 同时出现在 allowed_users 内（R1 MINOR-3/4）",
                   "max_items": 100,
                   "schema": {
                     "default": [],
-                    "description": "企微审批人映射，条目形如「企微 userid=Console 用户名」（v1.1.1 F3 P0：企微内「批准/拒绝 <approval_id>」文本指令的授权名单）。**留空 = 回落 allowed_users**：通道既有的入站用户白名单即审批人，保证升级后开箱可用；配置后只有名单内的企微用户能审批，其余用户回执「不在审批人名单内」且不落库",
+                    "description": "企微审批人映射，条目形如「企微 userid=Console 用户名」（v1.1.1 F3 P0：企微内「批准/拒绝 <approval_id>」文本指令的授权名单）。**留空 = 回落 allowed_users**：通道既有的入站用户白名单即审批人，保证升级后开箱可用；配置后只有名单内的企微用户能审批，其余用户回执「不在审批人名单内」且不落库。保存时校验条目格式，并要求 userid 同时出现在 allowed_users 内（R1 MINOR-3/4）",
                     "items": {
                       "maxLength": 160,
                       "minLength": 1,

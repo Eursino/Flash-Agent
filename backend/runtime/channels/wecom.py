@@ -208,6 +208,39 @@ def resolve_approver(
     return None, "NOT_APPROVER"
 
 
+def approver_identity_verified(
+    approvers: Iterable[str] | None, user_id: str
+) -> bool:
+    """决策人身份是否**显式登记**（MINOR-3，security）：只回答可核验性，不放宽授权。
+
+    ``approvers=["ZhuJun"]`` / 未配 ``approvers`` 回落 ``allowed_users`` 两种口径下，
+    ``decided_by`` 只是把企微 userid 当 Console 用户名用 —— 这个用户名是否真的存在、
+    是否 active、是否具备 ``channels:write`` **这里无法判定**（需要 Console DB/RBAC，
+    属 v1.2 F3 P1 的保存侧校验）。因此审批项必须显式标记「该身份未经核验」：
+    ``decided_by_verified=false``，避免审计把配置里编出来的用户名当成真实账号。
+    """
+    for entry in approvers or []:
+        value = str(entry).strip()
+        if not value:
+            continue
+        entry_userid, sep, username = value.partition("=")
+        if entry_userid.strip() != str(user_id).strip():
+            continue
+        return bool(sep and username.strip())
+    return False
+
+
+def _looks_like_business_number(approval_id: str) -> bool:
+    """单号形如业务数字（``20241127`` / ``12345678``）而不是审批单号（MINOR-5）。
+
+    真实审批单号是 ``uuid4``（含字母或连字符）。纯数字 6~64 位绝不可能是审批单号，
+    因此「同意 20241127」这类业务话术在单号不存在时必须**回落 agent**，不能被审批
+    路由吞掉（旧实现回执「未找到审批单」，用户的业务消息凭空消失）。
+    """
+    text = str(approval_id or "").strip()
+    return len(text) >= 6 and text.isdigit()
+
+
 def _parse_iso(value: str) -> datetime | None:
     """解析 ``utc_now()`` 产出的 ISO 时间串（``...Z`` 或带偏移）；失败返回 ``None``。"""
     text = str(value or "").strip()
@@ -248,6 +281,22 @@ def approval_is_expired(
     if expires is None:
         return False
     return (now or datetime.now(timezone.utc)) >= expires
+
+
+def approval_remaining_seconds(
+    item: dict[str, Any], ttl_seconds: int | float, *, now: datetime | None = None
+) -> float | None:
+    """审批项**真实剩余**有效秒数（MINOR-1）；时间不可解析返回 ``None``。
+
+    回执文案此前按**配置 TTL** 写「N 分钟内有效」，对已挂起一段时间的审批项是错的
+    （构造一个「已过 800s / TTL 900」的项，回执仍写「15 分钟内有效」）。这里按
+    ``expires_at``（历史项按 ``created_at + ttl`` 现算）扣掉已流逝时间；已过期返回
+    ``<= 0``，调用方据此给出「已过期」而不是虚假的有效期。
+    """
+    expires = _parse_iso(approval_expires_at(item, ttl_seconds))
+    if expires is None:
+        return None
+    return (expires - (now or datetime.now(timezone.utc))).total_seconds()
 
 
 def utc_now() -> str:
@@ -529,17 +578,32 @@ class ApprovalStore:
             item["status"] = "approved" if approved else "rejected"
             item["decided_at"] = utc_now()
             item["decided_by"] = decided_by
+            # MINOR-3（security）：到这里为止 ``decided_by`` 来自**已认证的调用方**
+            # （Console 会话用户，或企微路径随后由 ``record_decision_source`` 按
+            # ``approvers`` 映射复核并改写成显式登记与否）。
+            item["decided_by_verified"] = True
             self._persist()
         return item
 
     def record_decision_source(
-        self, approval_id: str, *, source: str, actor: str = "", msg_id: str = ""
+        self,
+        approval_id: str,
+        *,
+        source: str,
+        actor: str = "",
+        msg_id: str = "",
+        verified: bool = True,
     ) -> dict[str, Any] | None:
         """记录「这次决策是从哪条路径进来的」（审计：谁在企微批准了什么）。
 
         只在 ``decide()`` 之后调用（``decided_via`` 不参与状态机，纯留痕）：
         ``source="wecom_command"`` + 企微 ``userid`` + 触发决策的消息 ``msg_id``，
         让事后核验能回答「这条审批是谁、以什么身份、通过什么通道拍板的」。
+
+        ``verified``（MINOR-3，security）：``decided_by`` 是**配置里给的字符串**，
+        不是经过 Console DB/RBAC 核验的账号。未显式登记 ``userid=username`` 映射
+        （含回落 ``allowed_users``）时落 ``decided_by_verified=False``，事后核验不会
+        把「配置里编出来的用户名」当成真实账号。
         """
         item = self._items.get(approval_id)
         if item is None:
@@ -547,6 +611,7 @@ class ApprovalStore:
         item["decided_via"] = source
         item["decided_actor"] = actor or None
         item["decision_msg_id"] = msg_id or None
+        item["decided_by_verified"] = bool(verified)
         self._persist()
         return item
 
@@ -672,6 +737,10 @@ class ApprovalStore:
         item["failed"] = False
         item["failed_at"] = None
         item["failed_error"] = None
+        # MINOR-1：重新挂起即**重新计时**。旧实现不刷新 ``expires_at``，首批执行耗时较长
+        # 时第二批「刚挂起就可能已经过期」—— 企微文本批准会被判 APPROVAL_EXPIRED
+        # （Console 仍可批，两条路径行为不一致），人类必须回 Console。
+        item["expires_at"] = approval_expires_at({"created_at": utc_now()}, self.ttl_seconds)
         self._persist()
         return item
 
@@ -731,14 +800,23 @@ def approval_state(item: dict[str, Any]) -> str:
     return status if status in APPROVAL_STATES else "pending"
 
 
-def approval_payload(item: dict[str, Any]) -> dict[str, Any]:
+def approval_payload(
+    item: dict[str, Any], *, ttl_seconds: int | float | None = None
+) -> dict[str, Any]:
     """审批项的对外结构（``GET /channels/{id}/approvals`` 与 ``approve`` 响应共用）。
 
     只暴露控制面需要的字段；``status`` 是派生状态
     （``pending|approved|rejected|executed|failed``），``executed`` 单独给出，保证 WC-006
     「明确最终执行状态」可判定。``failed`` 表示最近一次执行尝试失败且已释放领取权
     （可再次批准），成功执行后由 ``executed`` 覆盖。
+
+    ``expires_at``（MINOR-1）：历史审批项（升级前 JSON 无该字段）按 ``created_at + ttl``
+    现算，因此控制面列表也能看到真实有效期，而不是 ``null``。``decided_by_verified``
+    （MINOR-3，security）明确 ``decided_by`` 是否来自显式登记的身份映射。
     """
+    expires_at = item.get("expires_at")
+    if not expires_at and ttl_seconds is not None:
+        expires_at = approval_expires_at(item, ttl_seconds) or None
     return {
         "id": str(item.get("id") or ""),
         "status": approval_state(item),
@@ -750,13 +828,16 @@ def approval_payload(item: dict[str, Any]) -> dict[str, Any]:
         "text": str(item.get("text") or ""),
         "session_key": str(item.get("session_key") or ""),
         "created_at": item.get("created_at"),
-        "expires_at": item.get("expires_at"),
+        "expires_at": expires_at,
         "decided_at": item.get("decided_at"),
         "decided_by": item.get("decided_by"),
         # v1.1.1 FIX-F3P0：决策来源（console / wecom_command）与企业微信操作者 userid，
         # 让控制面能核验「谁在企微批的」，无需翻 JSON 文件。
         "decided_via": item.get("decided_via"),
         "decided_actor": item.get("decided_actor"),
+        # MINOR-3（security）：``decided_by`` 是否来自显式 ``userid=username`` 映射；
+        # False = 配置字符串/回落白名单里的用户名，未经 Console 账号存在性核验。
+        "decided_by_verified": item.get("decided_by_verified"),
         "result": item.get("result"),
         # AUD-001/003：审批项必须能看出「批准后到底会执行什么」，否则控制面只能看到
         # 一句自然语言任务描述，无法核验「批准 = 真实工具调用」。
@@ -794,11 +875,20 @@ def approval_notice(item: dict[str, Any], *, command_ttl_seconds: int | None = N
     approval_id = str(item.get("id") or "")
     if approval_id:
         ttl = int(command_ttl_seconds or DEFAULT_APPROVAL_TTL_SECONDS)
-        minutes = max(1, int(round(ttl / 60)))
         lines.append(f"approval_id={approval_id}")
+        # MINOR-1：有效期文案必须反映**真实剩余时间**，不能永远照抄配置 TTL
+        # （「已过 800s / TTL 900」的项只剩约 100s，旧文案仍写「15 分钟内有效」）。
+        # 时间不可解析（历史脏数据）时退回配置 TTL，保持既有开箱文案。
+        remaining = approval_remaining_seconds(item, ttl)
+        if remaining is not None and remaining <= 0:
+            window = "已过期，请重新发起任务后再审批"
+        else:
+            seconds = ttl if remaining is None else remaining
+            minutes = max(1, int(round(seconds / 60)))
+            window = f"{minutes} 分钟内有效"
         lines.append(
             f"在企微回复「批准 {approval_id}」即执行，回复「拒绝 {approval_id}」即取消"
-            f"（{minutes} 分钟内有效；仅本通道审批人可用）。"
+            f"（{window}；仅本通道审批人可用）。"
         )
     if pending:
         for tool in pending[:5]:
@@ -1197,9 +1287,14 @@ class WeComChannel:
         # 不需要（也不可能正确）把一段文本理解成「人类的授权动作」。
         approval_command = parse_approval_command(text)
         if approval_command is not None:
-            return await self._handle_approval_command(
+            handled = await self._handle_approval_command(
                 message, session_key, trace_id, approval_command
             )
+            if handled is not None:
+                return handled
+            # MINOR-5：单号不存在且形如业务数字（「同意 20241127」）→ 不吞消息，回落 agent。
+            # 日志已记下落回原因，业务话术照常进 agent（有响应、可追问），
+            # 而不是收到一句「未找到审批单」然后任务凭空消失。
 
         # 即时确认（WC-004）：确认不代表任务已成功
         ack = self.config.ack_message
@@ -1289,26 +1384,43 @@ class WeComChannel:
         session_key: str,
         trace_id: str,
         command: tuple[bool, str],
-    ) -> HandleResult:
+    ) -> HandleResult | None:
         """企微入站文本审批指令（v1.1.1 FIX-F3P0）：校验 → 落库 → 执行 → 如实回执。
 
         与 Console 审批**同一个决策函数** ``self.approve()``：
         批准时同样先 ``decide`` 再原子 ``claim``、再签审批凭据重放固化的工具调用；
         因此「企微批准」与「Console 批准」在状态机/执行/幂等上没有第二条路径。
 
-        拒绝（``reason`` 明确可判定）：
+        拒绝（``reason`` 明确可判定，且每个拒绝分支都落结构化事件，见 :meth:`_log_approval_denial`）：
         - ``APPROVAL_NOT_FOUND``：单号不存在（不回显其它通道的审批内容）；
         - ``NOT_APPROVER``：发送者不在 ``approvers``（未配置时回落 ``allowed_users``）；
-        - ``ALREADY_DECIDED``：终态不可翻转（已批准/已拒绝/已执行）—— 重复指令不重复执行；
+        - ``ALREADY_DECIDED``：**真终态**不可翻转（已执行/已拒绝）—— 重复指令不重复执行；
         - ``APPROVAL_EXPIRED``：超过 ``approval_ttl_seconds``（防陈旧授权/重放）。
+
+        **``failed`` 是可重试态而不是终态**（R1 MAJOR-1）：执行失败回执明示「可再次回复
+        『批准 <id>』重试」，Console 同一 id 也确实可重试，因此企微内同样必须放行 —— 否则
+        回执把人类引向一条必然被自己拒掉的死路（失败后企微内没有任何恢复路径）。
+
+        返回 ``None`` 表示「这不是一条可判定的审批指令」：单号不存在且形如业务数字
+        （MINOR-5，如「同意 20241127」），调用方回落 agent，绝不静默吞掉业务话术。
         """
         approved, approval_id = command
         action = "批准" if approved else "拒绝"
         item = self.approvals.get(approval_id)
         if item is None:
+            if _looks_like_business_number(approval_id):
+                logger.info(
+                    "approval command id looks like business text, falling back to agent "
+                    "approval=%s actor=%s", approval_id, message.user_id,
+                )
+                return None
             reply = (
                 f"{APPROVAL_COMMAND_DENIED_PREFIX}：未找到审批单 {approval_id}。"
                 "请核对审批回执里的完整 approval_id，或到 Console 审批页处理。"
+            )
+            self._log_approval_denial(
+                approval_id, message, trace_id, "APPROVAL_NOT_FOUND",
+                approved=approved,
             )
             return self._approval_command_result(
                 "approval_not_found", reply, trace_id, session_key, approval_id,
@@ -1328,16 +1440,27 @@ class WeComChannel:
                 f"审批单 {approval_id} 保持待审批状态。请联系管理员把你的企微 userid "
                 "加入通道设置 approvers，或到 Console 审批页处理。"
             )
+            self._log_approval_denial(
+                approval_id, message, trace_id, deny_reason or "NOT_APPROVER",
+                approved=approved,
+            )
             return self._approval_command_result(
                 "approval_denied", reply, trace_id, session_key, approval_id,
                 deny_reason or "NOT_APPROVER",
             )
 
         state = approval_state(item)
-        if state != "pending":
+        # R1 MAJOR-1：``failed`` 是「上次执行失败、已释放领取权」的**可重试态**
+        # （release() 文档/Console 502 文案/本通道回执都这么承诺），必须放行；
+        # 真正的终态只有 executed / rejected / 执行中(claimed)。
+        if state not in {"pending", "failed"}:
             reply = (
                 f"{APPROVAL_COMMAND_DENIED_PREFIX}：审批单 {approval_id} 已处理过"
                 f"（当前状态：{state}），本次「{action}」不会改变结果，也不会重复执行。"
+            )
+            self._log_approval_denial(
+                approval_id, message, trace_id, "ALREADY_DECIDED",
+                approved=approved, state=state,
             )
             return self._approval_command_result(
                 "approval_already_decided", reply, trace_id, session_key, approval_id,
@@ -1355,20 +1478,27 @@ class WeComChannel:
                 "channel approval command expired approval=%s actor=%s ttl=%d",
                 approval_id, message.user_id, ttl,
             )
+            self._log_approval_denial(
+                approval_id, message, trace_id, "APPROVAL_EXPIRED",
+                approved=approved, state=state,
+            )
             return self._approval_command_result(
                 "approval_expired", reply, trace_id, session_key, approval_id,
                 "APPROVAL_EXPIRED",
             )
 
+        # 只有**本次真的产生了决策**（批准前的存储状态仍是 pending）才写决策来源：
+        # failed 重试者不得覆盖首次决策人的 ``decided_actor``/``decision_msg_id``（审计串台）。
+        made_decision = item.get("status") == "pending"
+        verified = approver_identity_verified(self.config.approvers, message.user_id)
         logger.info(
-            "channel approval command approval=%s action=%s actor=%s decided_by=%s",
-            approval_id, action, message.user_id, decided_by,
+            "channel approval command approval=%s action=%s actor=%s decided_by=%s retry=%s",
+            approval_id, action, message.user_id, decided_by, state == "failed",
         )
         result = await self.approve(approval_id, approved=approved, decided_by=decided_by)
         status = str(result.get("status") or "")
-        if status in {
+        if made_decision and status in {
             "executed", "rejected", "pending_more", "failed",
-            "already_decided", "already_executed", "in_progress",
         }:
             # 审计：谁在企微批准了什么（来源 + 企微 userid + 触发消息），随审批项落盘。
             self.approvals.record_decision_source(
@@ -1376,6 +1506,7 @@ class WeComChannel:
                 source="wecom_command",
                 actor=message.user_id,
                 msg_id=message.msg_id,
+                verified=verified,
             )
         reply = self._approval_command_reply(status, result, approved=approved, item=item)
         if status in {"executed", "rejected", "failed"}:
@@ -1385,6 +1516,9 @@ class WeComChannel:
             "event": "approval_command", "msg_id": message.msg_id,
             "user_id": message.user_id, "trace_id": trace_id, "at": utc_now(),
             "approval_id": approval_id, "approved": approved, "result": status or "unknown",
+            # R1 MAJOR-1：failed 重试单独可见（同一审批单第 N 次尝试），便于运维核对
+            # 「失败 → 重试 → 成功」的完整时间线。
+            "retry": state == "failed",
         })
         logger.info(
             "channel approval command done approval=%s action=%s result=%s",
@@ -1394,6 +1528,29 @@ class WeComChannel:
             _APPROVAL_COMMAND_STATUSES.get(status, f"approval_{status or 'unknown'}"),
             reply, trace_id, session_key, approval_id, status.upper() or "UNKNOWN",
         )
+
+    def _log_approval_denial(
+        self,
+        approval_id: str,
+        message: InboundMessage,
+        trace_id: str,
+        reason: str,
+        *,
+        approved: bool,
+        state: str = "",
+    ) -> None:
+        """拒绝类分支的结构化事件（MINOR-2）：可检索「谁在企微试图越权/失效批准」。
+
+        旧实现只 ``logger.warning`` + ``HandleResult.reason``，审批项与 ``self.log``
+        都没有痕迹，运维无法在控制面/快照里检索拒绝历史（例如「谁反复尝试批准别人的单」）。
+        这里与成功决策的 ``approval_command`` 事件同结构，多带 ``reason`` 与被拒时的状态。
+        """
+        self.log.append({
+            "event": "approval_command_denied", "msg_id": message.msg_id,
+            "user_id": message.user_id, "trace_id": trace_id, "at": utc_now(),
+            "approval_id": approval_id, "approved": approved,
+            "reason": reason, "state": state or None,
+        })
 
     def _approval_command_reply(
         self,
@@ -1476,14 +1633,17 @@ class WeComChannel:
             # 返回 already_decided，不能把未发生的状态变更报成 rejected。
             if approval_state(current) != "pending":
                 return {"status": "already_decided", "approval_id": approval_id,
-                        "item": approval_payload(current), "replayed": True}
+                        "item": approval_payload(
+                            current, ttl_seconds=self.approvals.ttl_seconds),
+                        "replayed": True}
             item = self.approvals.decide(approval_id, approved=False, decided_by=decided_by)
             # BUG-R4-002：拒绝必须与批准对称地投递回执。旧实现直接 return，用户被
             # 拒绝后收不到任何说明；这里给出「审批已拒绝 + 任务摘要」并按同一
             # ``max_segment_chars`` 规则分段（由 manager.approve 投递）。
             notice = rejection_notice(item)
             return {"status": "rejected", "approval_id": approval_id,
-                    "item": approval_payload(item), "reply": notice,
+                    "item": approval_payload(item, ttl_seconds=self.approvals.ttl_seconds),
+                    "reply": notice,
                     "segments": chunk_message(
                         notice, max_chars=self.config.max_segment_chars)}
         item = self.approvals.decide(approval_id, approved=True, decided_by=decided_by)
@@ -1496,7 +1656,8 @@ class WeComChannel:
             else:
                 status = "in_progress"
             return {"status": status, "approval_id": approval_id,
-                    "item": approval_payload(item), "replayed": True}
+                    "item": approval_payload(
+                        item, ttl_seconds=self.approvals.ttl_seconds), "replayed": True}
         callback: RunnerCallback | None = runner or self.runner
         resume_context: ChannelRunContext | None = None
         if runner is None and self.approval_runner is not None:
@@ -1524,7 +1685,8 @@ class WeComChannel:
                     "status": "failed",
                     "approval_id": approval_id,
                     "error": "APPROVAL_UNBINDABLE",
-                    "item": approval_payload(released),
+                    "item": approval_payload(
+                        released, ttl_seconds=self.approvals.ttl_seconds),
                 }
             resume_context = ChannelRunContext(
                 write_approval_required=self.config.write_approval_required,
@@ -1541,7 +1703,8 @@ class WeComChannel:
             # 否则重试永远命中 claim=False → in_progress（409），审批永久卡死。
             released = self.approvals.release(approval_id, error="runner_unavailable")
             return {"status": "no_runner", "approval_id": approval_id,
-                    "item": approval_payload(released)}
+                    "item": approval_payload(
+                        released, ttl_seconds=self.approvals.ttl_seconds)}
         try:
             if resume_context is not None:
                 # AUD-001 重放：附件随重放上下文一起带回 Runtime
@@ -1598,7 +1761,8 @@ class WeComChannel:
             return {
                 "status": "pending_more",
                 "approval_id": approval_id,
-                "item": approval_payload(extended),
+                "item": approval_payload(
+                    extended, ttl_seconds=self.approvals.ttl_seconds),
                 "reply": notice,
                 "segments": chunk_message(notice, max_chars=self.config.max_segment_chars),
             }
@@ -1632,7 +1796,8 @@ class WeComChannel:
             return {
                 "status": "executed",
                 "approval_id": approval_id,
-                "item": approval_payload(item),
+                "item": approval_payload(
+                    item, ttl_seconds=self.approvals.ttl_seconds),
                 "partial": True,
                 "run_status": outcome["run_status"],
                 "executed_tools": run.executed_tools,
@@ -1653,7 +1818,8 @@ class WeComChannel:
             return {
                 "status": "failed",
                 "approval_id": approval_id,
-                "item": approval_payload(released),
+                "item": approval_payload(
+                    released, ttl_seconds=self.approvals.ttl_seconds),
                 "reply": notice,
                 "segments": chunk_message(notice, max_chars=self.config.max_segment_chars),
                 "error": run.failure_code,
@@ -1675,7 +1841,9 @@ class WeComChannel:
         }
         self.approvals.mark_executed(approval_id, outcome)
         return {"status": "executed", "approval_id": approval_id,
-                "item": approval_payload(item), "segments": segments, "reply": reply}
+                "item": approval_payload(
+                    item, ttl_seconds=self.approvals.ttl_seconds),
+                "segments": segments, "reply": reply}
 
 
 # ---------------------------------------------------------------------------
