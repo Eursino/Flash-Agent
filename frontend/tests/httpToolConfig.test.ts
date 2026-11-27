@@ -149,8 +149,15 @@ describe('v1.2 F2 主机名语义证伪（_host_entry_error 逐字镜像）', ()
     expect(normalizedHostKey('example.com.')).toBe('example.com')
     const errs = httpRequestConfigErrors(bodyWith({ allowed_hosts: ['Example.com', 'example.com'] }))
     expect(errs).toEqual(["tools/http_request/allowed_hosts/1: 'example.com' 与第 0 项归一后重复（HTTP_HOST_DUPLICATE）"])
+    // 尾点主机名先被结构校验拒绝（后端 _host_entry_error 逐字：suffix.endswith('.')，d13db76 实测）；
+    // normalizedHostKey 的 rstrip('.') 只用于归一化键，不放宽发布期结构校验
     const errs2 = httpRequestConfigErrors(bodyWith({ denied_hosts: ['example.com.', 'example.com'] }))
-    expect(errs2).toEqual(["tools/http_request/denied_hosts/1: 'example.com' 与第 0 项归一后重复（HTTP_HOST_DUPLICATE）"])
+    expect(errs2).toEqual([
+      'tools/http_request/denied_hosts/0: 主机名不能以 . 开头/结尾，也不能出现连续点（HTTP_HOST_FORMAT_INVALID）',
+    ])
+    // denied 与 allowed 同规则：大小写归一后重复
+    const errs3 = httpRequestConfigErrors(bodyWith({ denied_hosts: ['Example.com', 'example.com'] }))
+    expect(errs3).toEqual(["tools/http_request/denied_hosts/1: 'example.com' 与第 0 项归一后重复（HTTP_HOST_DUPLICATE）"])
     // 裸 * 的语义错误带 HTTP_HOST_FORMAT_INVALID 码
     expect(httpRequestConfigErrors(bodyWith({ allowed_hosts: ['*'] }))).toEqual([
       'tools/http_request/allowed_hosts/0: 不允许裸 * 通配（只允许精确主机或 *.example.com）（HTTP_HOST_FORMAT_INVALID）',

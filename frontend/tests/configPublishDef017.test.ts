@@ -403,8 +403,8 @@ describe('B. ConfigBodyEditor 引导（schema 说明 / 资源插入 / 内联校�
     expect(host.textContent).toContain('provider.vision —— 视觉能力声明')
     expect(host.textContent).toContain('providers —— 具名 Provider 列表')
     const insertBtns = [...host.querySelectorAll('button')].filter((b) => b.textContent?.includes('插入此示例段'))
-    // 合并并集：runner/provider/profile（main）+ vision/providers（t_70312917）+ tools = 6 个示例段
-    expect(insertBtns.length).toBe(6)
+    // 合并并集：runner/provider/profile（main）+ vision/providers（t_70312917）+ tools + tools.http_request（v1.2 F2）= 7 个示例段
+    expect(insertBtns.length).toBe(7)
     insertBtns[0].click() // runner 示例
     await flush()
     const body = JSON.parse(m.json()) as Record<string, unknown>

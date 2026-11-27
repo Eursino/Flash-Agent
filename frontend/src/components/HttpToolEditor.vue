@@ -114,8 +114,8 @@ const semanticErrors = computed<string[]>(() =>
 )
 
 /** 写工具开关：开启需显式风险确认（取消则回弹） */
-function onAllowWriteChange(value: boolean): void {
-  if (!value) {
+function onAllowWriteChange(val: string | number | boolean): void {
+  if (val !== true) {
     allowWrite.value = false
     return
   }
@@ -214,7 +214,7 @@ function apply(): void {
 
           <el-form-item label="主机白名单 allowed_hosts">
             <div class="host-list">
-              <div v-for="(h, i) in allowedHosts" :key="i" class="host-row" data-test="http-allowed-host-row">
+              <div v-for="(_h, i) in allowedHosts" :key="i" class="host-row" data-test="http-allowed-host-row">
                 <el-input v-model="allowedHosts[i]" placeholder="如 api.example.com 或 *.example.com" style="width: 320px" data-test="http-allowed-host-input" />
                 <el-button size="small" type="danger" plain data-test="http-allowed-host-remove" @click="removeHost('allowed', i)">删除</el-button>
               </div>
@@ -227,7 +227,7 @@ function apply(): void {
           </el-form-item>
           <el-form-item label="主机黑名单 denied_hosts">
             <div class="host-list">
-              <div v-for="(h, i) in deniedHosts" :key="i" class="host-row" data-test="http-denied-host-row">
+              <div v-for="(_h, i) in deniedHosts" :key="i" class="host-row" data-test="http-denied-host-row">
                 <el-input v-model="deniedHosts[i]" placeholder="如 internal.example.com" style="width: 320px" data-test="http-denied-host-input" />
                 <el-button size="small" type="danger" plain data-test="http-denied-host-remove" @click="removeHost('denied', i)">删除</el-button>
               </div>
@@ -239,7 +239,7 @@ function apply(): void {
           </el-form-item>
           <el-form-item label="端口白名单 allowed_ports">
             <div class="host-list">
-              <div v-for="(p, i) in allowedPorts" :key="i" class="host-row" data-test="http-port-row">
+              <div v-for="(_p, i) in allowedPorts" :key="i" class="host-row" data-test="http-port-row">
                 <el-input-number v-model="allowedPorts[i]" :min="1" :max="65535" data-test="http-port-input" />
                 <el-button size="small" type="danger" plain data-test="http-port-remove" @click="removePort(i)">删除</el-button>
               </div>

@@ -354,6 +354,7 @@ export const HTTP_HOST_FORMAT_INVALID = 'HTTP_HOST_FORMAT_INVALID'
 export const HTTP_HOST_DUPLICATE = 'HTTP_HOST_DUPLICATE'
 
 function isAscii(s: string): boolean {
+  // eslint-disable-next-line no-control-regex -- ASCII 判定含 \x00 控制字符（镜像后端 str.isascii() 口径）
   return /^[\x00-\x7F]*$/.test(s)
 }
 
