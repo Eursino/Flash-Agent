@@ -24,7 +24,7 @@ from runtime.config_store import RuntimeStateStore, utc_now
 from runtime.secret_client import ConsoleSecretResolver
 from runtime.test_executor import RUNTIME_VERSION, RuntimeTestExecutor
 from shared.protocols.config_merge import CHANGE_CLASSES, body_sha256
-from shared.protocols.config_schema import config_errors
+from shared.protocols.config_schema import HTTP_TOOL_CAPABILITY, config_errors
 from shared.protocols.envelope import (
     PROTOCOL_VERSION,
     Envelope,
@@ -85,6 +85,9 @@ class RuntimeClientConfig:
             # 不再报 CAPABILITY_WECOM_MISSING。
             "wecom_ws",
             "channels",
+            # v1.2 F2（W1-3）：本 build 认识 ``tools.http_request`` 段（Schema 与工具
+            # 同源发布）。Console 只对声明该能力的 Runtime 下发这一段。
+            HTTP_TOOL_CAPABILITY,
         ]
     )
 

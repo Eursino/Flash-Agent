@@ -102,6 +102,7 @@ from runtime.tool_runtime import (
 from runtime.tool_selector import ToolSelector
 from runtime.types import ExecutionMode, ModelCallRequest, RunRequest, StopReason, ToolSpec
 from shared.logging_setup import configure_logging
+from shared.protocols.config_schema import HTTP_TOOL_CAPABILITY
 from shared.protocols.internal_auth import check_internal_token
 from shared.protocols.providers import VISION_MODE_DELEGATED, resolve_vision_route
 from shared.protocols.runner_policy import visible_tools_limit
@@ -704,8 +705,22 @@ def create_app(
         if control_client is not None:
             base = list(control_client.config.capabilities)
         else:
-            base = ["flash", "mcp", "config_two_phase", "telemetry", "fast_runner"]
+            base = [
+                "flash",
+                "mcp",
+                "config_two_phase",
+                "telemetry",
+                "fast_runner",
+                HTTP_TOOL_CAPABILITY,
+            ]
         base = [item for item in base if item not in CHANNEL_CAPABILITIES]
+        # v1.2 F2（W1-3）：``tools.http_request`` 的 Schema 与工具在**同一份代码**里，
+        # 因此这个 build 一定认识该配置段；能力名必须上报，否则 Console 的能力门控
+        # （``config_service.apply_capability_gating``）永远不会下发该段。
+        # 显式补齐而不是只依赖默认清单：运维/测试可能整体替换
+        # ``RuntimeClientConfig.capabilities``。
+        if HTTP_TOOL_CAPABILITY not in base:
+            base.append(HTTP_TOOL_CAPABILITY)
         return base + (list(CHANNEL_CAPABILITIES) if channel_manager is not None else [])
 
     if control_client is not None:
