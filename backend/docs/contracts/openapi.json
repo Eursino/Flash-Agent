@@ -3101,6 +3101,23 @@
         "title": "DataEnvelope[RuntimeOut]",
         "type": "object"
       },
+      "DataEnvelope_RuntimePurgeOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RuntimePurgeOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "DataEnvelope[RuntimePurgeOut]",
+        "type": "object"
+      },
       "DataEnvelope_RuntimeRegistrationOut_": {
         "properties": {
           "data": {
@@ -7313,6 +7330,42 @@
           "updated_at"
         ],
         "title": "RuntimeOut",
+        "type": "object"
+      },
+      "RuntimePurgeOut": {
+        "description": "D1（v1.1.1）：``POST /runtimes/{id}:purge`` 的回执（物理删除已注销/待注册 Runtime）。",
+        "properties": {
+          "deleted": {
+            "default": true,
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "released": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Released",
+            "type": "object"
+          },
+          "status_before": {
+            "title": "Status Before",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status_before"
+        ],
+        "title": "RuntimePurgeOut",
         "type": "object"
       },
       "RuntimeRegistrationOut": {
@@ -14106,7 +14159,7 @@
     },
     "/api/v1/runtimes": {
       "get": {
-        "description": "CM-003：服务端筛选/排序/关键词检索 + 分页。\n\n设计要点：\n\n- 各维度之间 **AND**，同维度多值之间 **OR**；标签是唯一例外（多个 tag 必须全部具备，\n  语义 = 「同时带 prod 和 canary 的机器」）。\n- ``total`` 是**筛选后**的总数（不是当前页条数）：前端据此翻页；跨页检索因此可用\n  （关键词命中第 3 页的机器时，第 1 页就能搜到）。\n- 排序字段走白名单映射，非法值 400 而不是拼进 SQL；翻页有 ``id`` 兜底排序，重复\n  ``created_at`` 时顺序稳定、不会漏条/重复。\n- 所有筛选在 SQL 层完成（不是取全表在 Python 里过滤），50 台与 5 万台是同一条查询路径。",
+        "description": "CM-003：服务端筛选/排序/关键词检索 + 分页。\n\n设计要点：\n\n- 各维度之间 **AND**，同维度多值之间 **OR**；标签是唯一例外（多个 tag 必须全部具备，\n  语义 = 「同时带 prod 和 canary 的机器」）。\n- ``total`` 是**筛选后**的总数（不是当前页条数）：前端据此翻页；跨页检索因此可用\n  （关键词命中第 3 页的机器时，第 1 页就能搜到）。\n- 排序字段走白名单映射，非法值 400 而不是拼进 SQL；翻页有 ``id`` 兜底排序，重复\n  ``created_at`` 时顺序稳定、不会漏条/重复。\n- 所有筛选在 SQL 层完成（不是取全表在 Python 里过滤），50 台与 5 万台是同一条查询路径。\n- **软删除默认不可见**（v1.1.1 D1）：``DELETE /runtimes/{id}`` 是软注销\n  （``status='revoked'``，行保留可审计），已注销机器默认不进出列表，否则客户端只能\n  看到一堆「已注销」的死机器。管理审计要回看时用 ``include_revoked=true``；显式\n  ``?status=revoked`` 同样视为查看意图（筛选即授权可见），二者互不依赖。",
         "operationId": "list_runtimes_api_v1_runtimes_get",
         "parameters": [
           {
@@ -14364,6 +14417,18 @@
               ],
               "description": "sort_by 的别名，前缀 '-' 表示降序（如 sort=-created_at）",
               "title": "Sort"
+            }
+          },
+          {
+            "description": "是否包含已注销（status=revoked）的 Runtime；默认 false（软删除终态不进列表）",
+            "in": "query",
+            "name": "include_revoked",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "是否包含已注销（status=revoked）的 Runtime；默认 false（软删除终态不进列表）",
+              "title": "Include Revoked",
+              "type": "boolean"
             }
           }
         ],
@@ -15798,6 +15863,49 @@
         "summary": "Upgrade Readiness（能力/版本/配置兼容性）",
         "tags": [
           "governance"
+        ]
+      }
+    },
+    "/api/v1/runtimes/{runtime_id}:purge": {
+      "post": {
+        "description": "D1（v1.1.1）：把「删不掉的机器」真正从列表里移除。\n\n根因：``DELETE /runtimes/{id}`` 的语义一直是**软注销**（``status='revoked'`` + 撤销\n凭证/注册令牌），系统里从来没有第二条路径做物理删除；而 ``revoked`` 在状态机里是\n终态 —— 于是预登记（pending）的机器一注销就永远留在列表里显示「已注销」，只能手工\n改库清理。本端点补上物理删除，且只接受 ``pending`` / ``revoked`` 两种状态。\n\n语义边界：\n\n- 有**在途** Operation / TestRun 时 409 ``RUNTIME_BUSY``（先等工作收敛，避免删掉\n  一半状态让设备与 Console 对不上）；\n- 连带清理该 Runtime 独有的从属行（操作/测试/指标/期望配置/分组/标签/凭证/注册\n  令牌/密钥绑定/控制消息去重记录），计数进响应与审计；\n- **审计行不删**（``fa_audit_events`` 用 ``target_id`` 记账、无外键），保留可追溯性。",
+        "operationId": "purge_runtime_api_v1_runtimes__runtime_id__purge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime_id",
+            "required": true,
+            "schema": {
+              "title": "Runtime Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_RuntimePurgeOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "物理删除 Runtime（仅待注册/已注销）",
+        "tags": [
+          "fleet"
         ]
       }
     },

@@ -861,6 +861,35 @@ docker exec -it flash-agent-postgres-1 psql -U flashagent -d flashagent \
 
 ---
 
+## 9. 容器自动重启策略（D4 / v1.1.1）
+
+`deploy/docker-compose.yml` 的**每个服务**（`postgres` / `console` / `mock-llm` / `mock-mcp` /
+`runtime` / `node`）都声明了：
+
+```yaml
+restart: unless-stopped
+```
+
+语义与运维含义：
+
+- 宿主重启 → Docker daemon 启动后自动拉起全部服务（依赖顺序仍由 `depends_on` 的健康条件保证）；
+- 容器异常退出（OOM / 崩溃 / 被 SIGKILL）→ 自动重启，不必人工介入；
+- **人工 `docker stop` / `docker compose stop` 的容器不会被自动拉起**（这正是 `unless-stopped`
+  与 `always` 的差别：需要停就真的停住，不会在人工停服后排障时又被拉起来）。
+
+注意与「升级/回滚」的关系：升级/回滚走管理面（Operation）而不是 compose，因此容器的
+`restart` 策略不会让旧代容器回魂；但**不要**用 `docker kill` 交接升级，见 §2.5 的优雅停止规程。
+
+验证：
+
+```bash
+docker inspect -f '{{.Name}} {{.HostConfig.RestartPolicy.Name}}' \
+  flash-agent-console-1 flash-agent-postgres-1 flash-agent-runtime-1
+# 期望每行结尾都是 unless-stopped
+```
+
+---
+
 ## 代码依据
 
 - 备份/恢复/校验：`console/db/backup.py`、`console/services/backup_service.py`、`console/api/routes/ops.py`

@@ -25,6 +25,7 @@ from console.api.schemas import (
     RuntimeFilterOptionsOut,
     RuntimeLogOut,
     RuntimeOut,
+    RuntimePurgeOut,
     RuntimeTagsOut,
     RuntimeTagsUpdate,
     RuntimeTagSummaryOut,
@@ -32,7 +33,12 @@ from console.api.schemas import (
 from console.db.json import json_text
 from console.db.models import (
     AuditEvent,
+    ConfigAssignment,
     ConfigVersion,
+    ControlMessage,
+    DeviceCredential,
+    EnrollmentToken,
+    MetricSample,
     Node,
     Operation,
     OperationEvent,
@@ -40,6 +46,7 @@ from console.db.models import (
     RuntimeGroup,
     RuntimeGroupMember,
     RuntimeTag,
+    SecretBinding,
     TestRun,
 )
 from console.security.rbac import resolve_node_scope_chain, resolve_runtime_scope_chain
@@ -529,6 +536,10 @@ def list_runtimes(
     sort_by: str | None = Query(None, description="排序字段：created_at/updated_at/name/status/last_seen_at/runtime_version/id/node_id"),
     sort_order: str | None = Query(None, description="asc|desc（默认 asc）"),
     sort: str | None = Query(None, description="sort_by 的别名，前缀 '-' 表示降序（如 sort=-created_at）"),
+    include_revoked: bool = Query(
+        False,
+        description="是否包含已注销（status=revoked）的 Runtime；默认 false（软删除终态不进列表）",
+    ),
 ):
     """CM-003：服务端筛选/排序/关键词检索 + 分页。
 
@@ -541,6 +552,10 @@ def list_runtimes(
     - 排序字段走白名单映射，非法值 400 而不是拼进 SQL；翻页有 ``id`` 兜底排序，重复
       ``created_at`` 时顺序稳定、不会漏条/重复。
     - 所有筛选在 SQL 层完成（不是取全表在 Python 里过滤），50 台与 5 万台是同一条查询路径。
+    - **软删除默认不可见**（v1.1.1 D1）：``DELETE /runtimes/{id}`` 是软注销
+      （``status='revoked'``，行保留可审计），已注销机器默认不进出列表，否则客户端只能
+      看到一堆「已注销」的死机器。管理审计要回看时用 ``include_revoked=true``；显式
+      ``?status=revoked`` 同样视为查看意图（筛选即授权可见），二者互不依赖。
     """
     principal.require(Permission.RUNTIMES_READ)
     statuses = [value.lower() for value in _multi_values(status)]
@@ -584,6 +599,13 @@ def list_runtimes(
         # 让既有 ``idx_runtime_status(status, last_seen_at)`` 真正生效（R1 审查 MINOR m6：
         # 包一层 lower() 会让该索引失效，退化成全表扫描）。
         query = query.filter(Runtime.status.in_(statuses))
+    if not include_revoked and "revoked" not in statuses:
+        # v1.1.1 D1：``DELETE /runtimes/{id}`` 是软注销（``status='revoked'`` 终态），
+        # 行保留只为审计可追溯 —— 列表默认把它排除，否则客户端永远看得到「已注销」的死机器
+        # （人类反馈 D1：新注册 Runtime 删不掉、恒显示已注销）。
+        # 想查看已注销：``include_revoked=true``（与其它筛选并存），或显式 ``?status=revoked``
+        # （筛选即查看意图，管理审计常用这个入口）；两者都不改变 DELETE 的软注销语义。
+        query = query.filter(Runtime.status != "revoked")
     if nodes:
         query = query.filter(Runtime.node_id.in_(nodes))
     if groups:
@@ -1038,6 +1060,170 @@ def revoke_runtime(runtime_id: str, request: Request, db: DbSession, principal: 
         detail={"revoked_credentials": len(credentials), "revoked_enrollment_tokens": len(tokens)},
     )
     return ok(request, _runtime_dict(runtime, db))
+
+
+#: D1（v1.1.1）：允许**物理删除**的 Runtime 状态 —— 只有「待注册」与「已注销」。
+#: 在线/离线/降级的机器必须先注销（撤销凭证与注册令牌）再删除：直接删掉一台还在跑的
+#: 机器会让 Node/控制面继续把它当有效设备，而 Console 侧已无记录可对账。
+_RUNTIME_PURGEABLE_STATUSES = ("pending", "revoked")
+
+
+@router.post(
+    "/runtimes/{runtime_id}:purge",
+    response_model=DataEnvelope[RuntimePurgeOut],
+    summary="物理删除 Runtime（仅待注册/已注销）",
+)
+def purge_runtime(runtime_id: str, request: Request, db: DbSession, principal: PrincipalDep):
+    """D1（v1.1.1）：把「删不掉的机器」真正从列表里移除。
+
+    根因：``DELETE /runtimes/{id}`` 的语义一直是**软注销**（``status='revoked'`` + 撤销
+    凭证/注册令牌），系统里从来没有第二条路径做物理删除；而 ``revoked`` 在状态机里是
+    终态 —— 于是预登记（pending）的机器一注销就永远留在列表里显示「已注销」，只能手工
+    改库清理。本端点补上物理删除，且只接受 ``pending`` / ``revoked`` 两种状态。
+
+    语义边界：
+
+    - 有**在途** Operation / TestRun 时 409 ``RUNTIME_BUSY``（先等工作收敛，避免删掉
+      一半状态让设备与 Console 对不上）；
+    - 连带清理该 Runtime 独有的从属行（操作/测试/指标/期望配置/分组/标签/凭证/注册
+      令牌/密钥绑定/控制消息去重记录），计数进响应与审计；
+    - **审计行不删**（``fa_audit_events`` 用 ``target_id`` 记账、无外键），保留可追溯性。
+    """
+    principal.require(Permission.RUNTIMES_WRITE)
+    runtime = db.get(Runtime, runtime_id)
+    if runtime is None:
+        raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
+    principal.require_scoped(
+        Permission.RUNTIMES_WRITE, resolve_runtime_scope_chain(db, runtime_id)
+    )
+    if runtime.status not in _RUNTIME_PURGEABLE_STATUSES:
+        raise ApiError(
+            409,
+            "RUNTIME_NOT_PURGEABLE",
+            f"Runtime 当前状态 {runtime.status} 不可删除：仅 pending（待注册）/ revoked（已注销）"
+            " 可删除；运行中的机器请先注销",
+            details={"status": runtime.status, "allowed": list(_RUNTIME_PURGEABLE_STATUSES)},
+        )
+    open_operations = (
+        db.query(Operation)
+        .filter(
+            Operation.runtime_id == runtime_id,
+            Operation.status.in_(_OPEN_OPERATION_STATUSES),
+        )
+        .count()
+    )
+    open_tests = (
+        db.query(TestRun)
+        .filter(TestRun.runtime_id == runtime_id, TestRun.status.in_(_OPEN_TEST_STATUSES))
+        .count()
+    )
+    if open_operations or open_tests:
+        raise ApiError(
+            409,
+            "RUNTIME_BUSY",
+            f"Runtime 仍有在途任务（operations={open_operations}, tests={open_tests}），"
+            "请等待收敛后再删除",
+            details={"open_operations": open_operations, "open_tests": open_tests},
+        )
+
+    before_state = {
+        "name": runtime.name,
+        "status": runtime.status,
+        "node_id": runtime.node_id,
+        "applied_version_id": runtime.applied_version_id,
+        "desired_version_id": runtime.desired_version_id,
+    }
+    released: dict[str, int] = {}
+    # 外键顺序：OperationEvent（RESTRICT → Operation）先于 Operation。
+    released["operation_events"] = (
+        db.query(OperationEvent)
+        .filter(
+            OperationEvent.operation_id.in_(
+                select(Operation.id).where(Operation.runtime_id == runtime_id)
+            )
+        )
+        .delete(synchronize_session=False)
+    )
+    released["operations"] = (
+        db.query(Operation)
+        .filter(Operation.runtime_id == runtime_id)
+        .delete(synchronize_session=False)
+    )
+    released["test_runs"] = (
+        db.query(TestRun).filter(TestRun.runtime_id == runtime_id)
+        .delete(synchronize_session=False)
+    )
+    released["metric_samples"] = (
+        db.query(MetricSample).filter(MetricSample.runtime_id == runtime_id)
+        .delete(synchronize_session=False)
+    )
+    released["config_assignments"] = (
+        db.query(ConfigAssignment)
+        .filter(ConfigAssignment.runtime_id == runtime_id)
+        .delete(synchronize_session=False)
+    )
+    released["group_memberships"] = (
+        db.query(RuntimeGroupMember)
+        .filter(RuntimeGroupMember.runtime_id == runtime_id)
+        .delete(synchronize_session=False)
+    )
+    released["tags"] = (
+        db.query(RuntimeTag).filter(RuntimeTag.runtime_id == runtime_id)
+        .delete(synchronize_session=False)
+    )
+    released["credentials"] = (
+        db.query(DeviceCredential)
+        .filter(
+            DeviceCredential.device_type == "runtime",
+            DeviceCredential.device_id == runtime_id,
+        )
+        .delete(synchronize_session=False)
+    )
+    released["enrollment_tokens"] = (
+        db.query(EnrollmentToken)
+        .filter(
+            EnrollmentToken.device_type == "runtime",
+            EnrollmentToken.target_id == runtime_id,
+        )
+        .delete(synchronize_session=False)
+    )
+    released["secret_bindings"] = (
+        db.query(SecretBinding)
+        .filter(
+            SecretBinding.resource_type == "runtime",
+            SecretBinding.resource_id == runtime_id,
+        )
+        .delete(synchronize_session=False)
+    )
+    released["control_messages"] = (
+        db.query(ControlMessage)
+        .filter(
+            ControlMessage.device_type == "runtime",
+            ControlMessage.device_id == runtime_id,
+        )
+        .delete(synchronize_session=False)
+    )
+    db.delete(runtime)
+    db.flush()
+    record_audit(
+        db, action="runtime.purge", target_type="runtime", target_id=runtime_id,
+        outcome="success", actor_id=principal.user_id,
+        request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        # SEC-005：物理删除 = 有这条 Runtime → 已不存在（连带从属行计数一并留痕）。
+        before=before_state,
+        after={"deleted": True, "released": released},
+        detail={"released": released},
+    )
+    return ok(
+        request,
+        {
+            "id": runtime_id,
+            "name": before_state["name"],
+            "status_before": before_state["status"],
+            "deleted": True,
+            "released": released,
+        },
+    )
 
 
 @router.post(

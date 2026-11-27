@@ -27,13 +27,12 @@ from typing import Any
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from console.api.deps import DbSession, client_ip, request_id
 from console.api.errors import ApiError
-from console.db.models import ConfigVersion, Runtime, Secret
-from console.services import runtime_service, secret_service
+from console.db.models import ConfigVersion, Runtime
+from console.services import runtime_service, secret_injection, secret_service
 from console.services.audit_service import NO_POST_VALUE, NO_PRIOR_VALUE, record_audit
 
 logger = logging.getLogger("flashagent.console.api.runtime_self")
@@ -161,7 +160,7 @@ def resolve_provider_secrets(
                 "provider secret resolve denied runtime=%s ref=%s", runtime.id, ref
             )
             continue
-        secret = db.scalar(select(Secret).where(Secret.name == ref))
+        secret = secret_injection.find_secret_by_ref(db, ref)
         if secret is None:
             unresolved.append(ref)
             _audit(db, request, runtime, ref=ref, outcome="failure",

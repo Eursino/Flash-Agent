@@ -150,6 +150,18 @@ class RuntimeOut(BaseModel):
     updated_at: str
 
 
+class RuntimePurgeOut(BaseModel):
+    """D1（v1.1.1）：``POST /runtimes/{id}:purge`` 的回执（物理删除已注销/待注册 Runtime）。"""
+
+    id: str
+    name: str
+    #: 删除前的状态（``pending`` / ``revoked``）——前端据此提示「已移除待注册机器」或「已移除已注销机器」。
+    status_before: str
+    deleted: bool = True
+    #: 连带清理的对象计数（operations / test_runs / …），便于运维核对与审计。
+    released: dict[str, int] = Field(default_factory=dict)
+
+
 class RuntimeTagsUpdate(BaseModel):
     """整体覆盖的标签集合（CM-006）。空数组 = 清空。"""
 

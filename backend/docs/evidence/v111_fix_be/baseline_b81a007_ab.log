@@ -1,0 +1,33 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+rootdir: /opt/data/profiles/backend_dev/cache/scratch/wt-base-d3d4-1
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 17 items
+
+tests/test_v111_d1_d2_fixes.py F.FFFFFFF.                                [ 58%]
+tests/test_v111_d3_d4_compose.py FF.FFFF                                 [100%]
+
+=============================== warnings summary ===============================
+../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_v111_d1_d2_fixes.py::test_api_key_ref_accepts_secret_id - A...
+FAILED tests/test_v111_d1_d2_fixes.py::test_api_key_ref_missing_reports_not_found
+FAILED tests/test_v111_d1_d2_fixes.py::test_api_key_ref_decrypt_failure_reports_separate_code
+FAILED tests/test_v111_d1_d2_fixes.py::test_purge_pending_runtime_removes_it_from_list
+FAILED tests/test_v111_d1_d2_fixes.py::test_purge_revoked_runtime_releases_dependents_and_keeps_audit
+FAILED tests/test_v111_d1_d2_fixes.py::test_purge_rejects_active_runtime - As...
+FAILED tests/test_v111_d1_d2_fixes.py::test_purge_rejects_in_flight_operation
+FAILED tests/test_v111_d1_d2_fixes.py::test_purge_requires_write_permission
+FAILED tests/test_v111_d3_d4_compose.py::test_console_allowed_origins_is_env_driven_not_hardcoded
+FAILED tests/test_v111_d3_d4_compose.py::test_console_allowed_origins_renders_deploy_host_from_env
+FAILED tests/test_v111_d3_d4_compose.py::test_env_example_documents_deploy_host_origin
+FAILED tests/test_v111_d3_d4_compose.py::test_deployment_docs_explain_env_driven_origins
+FAILED tests/test_v111_d3_d4_compose.py::test_every_compose_service_restarts_unless_stopped
+FAILED tests/test_v111_d3_d4_compose.py::test_restart_policy_documented - Ass...
+=================== 14 failed, 3 passed, 1 warning in 15.58s ===================
