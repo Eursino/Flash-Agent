@@ -25,7 +25,7 @@ import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
 import { copyText } from '@/utils/clipboard'
-import { CONFIG_VERSION_DISPLAY, configVersionDisplay, isPublishedVersion } from '@/utils/stateMachine'
+import { CONFIG_VERSION_DISPLAY, configVersionDisplay, isPublishedVersion, isDeletableVersion, versionDeleteProtectedHint } from '@/utils/stateMachine'
 import { CHANGE_TYPE_LABELS, CHANGE_TYPE_DESCRIPTIONS, classifyConfigChange } from '@/utils/configChange'
 import { defaultRuntimeConfig } from '@/utils/configSchema'
 import { modeCeilingIssues } from '@/utils/validation'
@@ -36,6 +36,7 @@ import JobProgressPanel from '@/components/JobProgressPanel.vue'
 import ConfigBodyEditor from '@/components/ConfigBodyEditor.vue'
 import type {
   Canary, ChangeType, ConfigBody, ConfigCeilingWarning, ConfigProfileBlock, ConfigTemplate, ConfigVersion,
+  ConfigVersionDeleteBlocker, ConfigVersionDeleteProtectedDetails,
   CreateConfigTemplateRequest, PatchConfigTemplateRequest,
   Page, ProfileManifestEntry, PublishResult, RuntimeConfigDiff, RuntimeInfo, ValidateResult,
 } from '@/api/types'
@@ -72,6 +73,20 @@ const templateById = computed(() => new Map(templates.value.map((t) => [t.id, t]
 function templateName(v: ConfigVersion): string {
   return templateById.value.get(v.template_id)?.name ?? v.template_id
 }
+
+/** D10 UX：版本生命周期态（应用中/已应用）≠ Runtime 实时生效态。
+ * 只有被某 Runtime 的 applied_version_id 真正引用的版本才标「生效中」——
+ * 让用户在多版本中一眼看出哪个真正在跑（数据源：loadRefs 的 Runtime 列表）。 */
+const appliedRuntimeByVersion = computed(() => {
+  const m = new Map<string, RuntimeInfo[]>()
+  for (const r of runtimes.value) {
+    if (!r.applied_version_id) continue
+    const arr = m.get(r.applied_version_id) ?? []
+    arr.push(r)
+    m.set(r.applied_version_id, arr)
+  }
+  return m
+})
 const SCOPE_TYPE_LABEL: Record<string, string> = { global: '全局', runtime_group: '分组', runtime: 'Runtime' }
 function scopeText(v: ConfigVersion): string {
   const tpl = templateById.value.get(v.template_id)
@@ -261,6 +276,49 @@ async function removeTpl(t: ConfigTemplate): Promise<void> {
       return
     }
     showTplApiError(e, '删除失败')
+  }
+}
+
+// --- D10：版本删除（可删态 draft/validated/retired；受保护态置灰+提示；409 如实展示 blockers/guidance） ---
+// 「能不能删」的权威判定在后端 version_delete_blockers：可删态版本仍可能因灰度目标/Runtime 引用被拒删，
+// 前端 isDeletableVersion 仅预判按钮可用性，真实拒删原因以后端 409 details 为准。
+const versionDeleting = ref(false)
+const deleteProtectedVisible = ref(false)
+const deleteProtectedInfo = ref<{ version: ConfigVersion; message: string; details: ConfigVersionDeleteProtectedDetails } | null>(null)
+const DELETE_BLOCKER_LABEL: Record<string, string> = {
+  VERSION_STATUS_PROTECTED: '版本状态受保护',
+  CANARY_ACTIVE: '活跃灰度目标',
+  CANARY_HISTORY: '灰度历史引用',
+  RUNTIME_REFERENCED: 'Runtime 引用',
+}
+
+async function removeVersion(v: ConfigVersion): Promise<void> {
+  if (versionDeleting.value) return
+  try {
+    await ElMessageBox.confirm(
+      `确定删除配置版本 v${v.version_no}（${templateName(v)}）？仅草稿/已校验/已停用态可删除，删除后不可恢复。`,
+      '删除配置版本',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+    )
+  } catch { return }
+  versionDeleting.value = true
+  try {
+    await configApi.versions.remove(v.id)
+    ElMessage.success(`版本 v${v.version_no} 已删除`)
+    await list.reload()
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'VERSION_DELETE_PROTECTED') {
+      deleteProtectedInfo.value = {
+        version: v,
+        message: e.message,
+        details: (e.details ?? {}) as ConfigVersionDeleteProtectedDetails,
+      }
+      deleteProtectedVisible.value = true
+      return
+    }
+    ElMessage.error(errorMessage(e))
+  } finally {
+    versionDeleting.value = false
   }
 }
 
@@ -860,8 +918,18 @@ onMounted(async () => {
         <el-table-column label="作用域" min-width="150">
           <template #default="{ row }">{{ scopeText(row as ConfigVersion) }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="100">
-          <template #default="{ row }"><StatusTag :display="configVersionDisplay(row.status)" /></template>
+        <el-table-column label="状态" width="150">
+          <template #default="{ row }">
+            <StatusTag :display="configVersionDisplay(row.status)" />
+            <!-- D10 UX：生命周期态之外的「Runtime 实时生效」标识——仅 applied_version_id 真正引用时展示 -->
+            <el-tooltip
+              v-if="appliedRuntimeByVersion.get(row.id)?.length"
+              :content="`当前生效于 Runtime：${appliedRuntimeByVersion.get(row.id)!.map((r) => r.name).join('、')}`"
+              placement="top"
+            >
+              <el-tag type="success" size="small" effect="dark" style="margin-top: 4px" data-test="version-applied-badge">生效中</el-tag>
+            </el-tooltip>
+          </template>
         </el-table-column>
         <el-table-column prop="change_summary" label="变更说明" min-width="180" show-overflow-tooltip />
         <el-table-column label="创建人" width="130">
@@ -886,8 +954,16 @@ onMounted(async () => {
 灰度
 </el-button>
             <el-button v-if="canPublish && isPublishedVersion(row.status)" link type="warning" @click="openRollback((row as ConfigVersion))">回滚</el-button>
-            <el-tooltip v-if="canEdit && row.status === 'draft'" content="后端能力未就绪：DELETE /config-versions/{id} 未实现" placement="top">
-              <el-button link type="danger" disabled>删除</el-button>
+            <!-- D10：可删态（draft/validated/retired）显示删除 → 二次确认 → DELETE /config-versions/{id}；
+                 受保护态置灰+提示（published 系审计链；灰度/Runtime 引用拒删以后端 409 为准） -->
+            <el-button
+              v-if="canEdit && isDeletableVersion(row.status)"
+              link type="danger" :loading="versionDeleting"
+              data-test="version-delete"
+              @click="removeVersion((row as ConfigVersion))"
+            >删除</el-button>
+            <el-tooltip v-else-if="canEdit" :content="versionDeleteProtectedHint(row.status)" placement="top">
+              <span><el-button link type="danger" disabled data-test="version-delete-protected">删除</el-button></span>
             </el-tooltip>
           </template>
         </el-table-column>
@@ -1282,6 +1358,44 @@ onMounted(async () => {
       </el-table>
       <template #footer>
         <el-button type="primary" @click="inUseVisible = false">知道了</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- D10：409 VERSION_DELETE_PROTECTED —— 后端 blockers/guidance 如实展示（为何不可删 + 怎么处理） -->
+    <el-dialog v-model="deleteProtectedVisible" title="版本不可删除（409 VERSION_DELETE_PROTECTED）" width="760px" destroy-on-close>
+      <template v-if="deleteProtectedInfo">
+        <el-alert
+          type="warning"
+          :closable="false"
+          style="margin-bottom: 12px"
+          data-test="version-delete-protected-message"
+        >
+          <template #title>{{ deleteProtectedInfo.message }}</template>
+        </el-alert>
+        <el-table :data="deleteProtectedInfo.details.blockers ?? []" size="small" border style="margin-bottom: 12px">
+          <el-table-column label="保护原因" width="150">
+            <template #default="{ row }">
+              <el-tag type="danger" size="small">{{ DELETE_BLOCKER_LABEL[(row as ConfigVersionDeleteBlocker).code] ?? (row as ConfigVersionDeleteBlocker).code }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="说明" min-width="240">
+            <template #default="{ row }">
+              {{ (row as ConfigVersionDeleteBlocker).message }}
+              <div v-if="(row as ConfigVersionDeleteBlocker).runtime_ids?.length" class="fa-muted fa-mono" style="font-size: 12px">
+                Runtime：{{ (row as ConfigVersionDeleteBlocker).runtime_ids!.join('、') }}
+              </div>
+              <div v-if="(row as ConfigVersionDeleteBlocker).canary_ids?.length" class="fa-muted fa-mono" style="font-size: 12px">
+                灰度：{{ (row as ConfigVersionDeleteBlocker).canary_ids!.join('、') }}
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="处理指引" min-width="240">
+            <template #default="{ row }">{{ (row as ConfigVersionDeleteBlocker).guidance }}</template>
+          </el-table-column>
+        </el-table>
+      </template>
+      <template #footer>
+        <el-button type="primary" @click="deleteProtectedVisible = false">知道了</el-button>
       </template>
     </el-dialog>
   </div>

@@ -572,6 +572,38 @@ export type CreateConfigVersionRequest = Omit<S['ConfigVersionCreate'], 'body'> 
 /** [WIRE] 更新草稿版本（ConfigVersionPatch，2026-11-19 新增端点） */
 export type PatchConfigVersionRequest = S['ConfigVersionPatch']
 
+/**
+ * [FE] D10 版本删除保护（409 VERSION_DELETE_PROTECTED）details 窄化。
+ * 与后端 config_service.version_delete_blockers 同源：blockers[] 逐条保护原因
+ * （code + message + guidance + 引用 ID 清单），guidance 为逐条 guidance 汇总。
+ * 已知 code：VERSION_STATUS_PROTECTED / CANARY_ACTIVE / CANARY_HISTORY / RUNTIME_REFERENCED。
+ * 契约 ErrorEnvelope.details 为自由 dict，此处按后端实现约定窄化（未知 code 原样透传展示）。
+ */
+export interface ConfigVersionDeleteBlocker {
+  code: string
+  message: string
+  guidance: string
+  /** VERSION_STATUS_PROTECTED：当前生命周期态 */
+  status?: string
+  /** CANARY_ACTIVE / CANARY_HISTORY：灰度 ID 清单（后端截断 ≤20）与状态集 */
+  canary_ids?: string[]
+  canary_statuses?: string[]
+  canary_count?: number
+  /** RUNTIME_REFERENCED：引用该版本的 Runtime ID 清单（后端截断 ≤20）与总数 */
+  runtime_ids?: string[]
+  runtime_count?: number
+}
+
+/** [FE] D10 删除保护 409 details（version_delete_blockers 响应形状） */
+export interface ConfigVersionDeleteProtectedDetails {
+  version_id?: string
+  template_id?: string
+  version_no?: number
+  status?: string
+  blockers?: ConfigVersionDeleteBlocker[]
+  guidance?: string[]
+}
+
 /** [WIRE] 校验结果（M-06）：ValidationOut {valid, errors:string[]} */
 export type ValidateResult = S['ValidationOut']
 

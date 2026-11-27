@@ -2,7 +2,8 @@
  * 2026-11-19 契约新增 PATCH /config-versions/{id}（If-Match 乐观锁，缺失 428/不匹配 409）。
  * DEF-017（2026-11-22）：模板 GET/PATCH/DELETE /config-templates/{id} 后端已补齐 → 解除降级。
  * UI-12（2026-11-24）：/runner-policy API 族补齐（GET/PUT + publish + test）→ 解除 M-09 降级。
- * 后端仍无 GET/DELETE /config-versions/{id}、无 :preview（显式降级）。
+ * D10（2026-11-27）：DELETE /config-versions/{id} 后端已补齐 → 解除降级（仅 draft/validated/retired 可删，
+ * 受保护版本 409 VERSION_DELETE_PROTECTED + blockers/guidance）。后端仍无 GET /config-versions/{id}、无 :preview（显式降级）。
  * 下发/回滚经 /runtimes/{id}/config:apply|:rollback（强制 Idempotency-Key）。 */
 import { apiDelete, apiGet, apiList, apiListAll, apiPatch, apiPost, apiPut, CapabilityUnavailableError } from '../client'
 import type {
@@ -72,10 +73,10 @@ export const configApi = {
      * 不匹配 409 ETAG_MISMATCH。仅 draft 可编辑。 */
     update: (id: string, body: PatchConfigVersionRequest, etag: string) =>
       apiPatch<ConfigVersion>(`/config-versions/${id}`, body, { ifMatch: etag }),
-    /** [NOT_IMPLEMENTED] 后端无 DELETE /config-versions/{id} —— 显式降级 */
-    remove: async (_id: string): Promise<never> => {
-      throw new CapabilityUnavailableError('版本删除 DELETE /config-versions/{id}')
-    },
+    /** D10：删除可删态版本（draft/validated/retired）→ 204。
+     * 受保护版本 → 409 VERSION_DELETE_PROTECTED，details.blockers/guidance 与后端
+     * config_service.version_delete_blockers 同源（已发布/应用中/灰度目标/Runtime 引用）。 */
+    remove: (id: string) => apiDelete<void>(`/config-versions/${id}`),
     /** [NOT_IMPLEMENTED] 无独立 :preview；发布前差异请用 apply dry_run 或 config:diff */
     preview: async (_id: string, _body: unknown): Promise<never> => {
       throw new CapabilityUnavailableError('发布预览 :preview（改用 config:diff）')

@@ -11365,6 +11365,40 @@
       }
     },
     "/api/v1/config-versions/{version_id}": {
+      "delete": {
+        "description": "删除可删态配置版本；受保护版本 → ``409 VERSION_DELETE_PROTECTED`` + 逐条指引。\n\n可删：``draft`` / ``validated`` / ``retired``。**保护**：``published`` / ``applying`` /\n``applied``（含 published 派生的 ``rolled_back``）、活跃灰度目标版本、被 Runtime\n的 desired/applied/last_good（或配置分配记录）引用的版本、被任何灰度流水引用的版本。\n\n「能不能删」的权威判定在 ``config_service.version_delete_blockers``（与错误 ``details``\n同源）；删除写 ``config.version.delete`` 审计（``before`` = 版本摘要，``after`` =\n显式「已不存在」快照，SEC-005）。权限与 scope 口径同模板删除：``configs:write`` +\n模板所在 scope。",
+        "operationId": "delete_config_version_api_v1_config_versions__version_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "删除配置版本（仅 draft/validated/retired）",
+        "tags": [
+          "config"
+        ]
+      },
       "patch": {
         "description": "M-08：草稿原地编辑，配合 ``If-Match``/``etag`` 防丢失更新（需求 §7.2）。\n\n仅 ``draft`` 可编辑；``If-Match`` 必填，缺失 428、不匹配 409 ``ETAG_MISMATCH``。\n响应体与新 ``ETag`` 头都返回编辑后的 sha，供前端下一次编辑使用。",
         "operationId": "patch_version_api_v1_config_versions__version_id__patch",

@@ -7,7 +7,9 @@
  *    diff→DiffOut{left,right,changes}、effective→EffectiveConfigOut{body,layers,runtime_id,sha256}。
  *  - PATCH 版本 If-Match 必填（etag=body_sha256）：缺失 428 / 不匹配 409。
  *  - body 校验与 shared/protocols/config_schema.py 同源（utils/configSchema.ts，golden 实证）。
- * 后端缺口（不假装实现，模块已降级）：GET/DELETE /config-versions/{id}、:preview。
+ * 后端缺口（不假装实现，模块已降级）：GET /config-versions/{id}、:preview。
+ * D10（2026-11-27）：DELETE /config-versions/{id} 已镜像（可删态 draft/validated/retired；
+ * 受保护 → 409 VERSION_DELETE_PROTECTED，blockers/guidance 与后端 version_delete_blockers 同源）。
  * UI-12（2026-11-24）：/runner-policy 系列已由 ./runnerPolicy.ts 镜像真实契约（86 paths），
  * 本文件导出 latestPublished/buildEffective/versionOut/publishTargets/createConfigOperation 供其复用。
  * t_0977225d（2026-11-24）：body.profile 发布期内联镜像（utils/profileInline.ts）——
@@ -45,6 +47,7 @@ import { effectiveProfileFromLayers, inlineProfileForPublish, profilePromptPrevi
 import { API, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import {
   artifacts,
+  canaries,
   channels,
   configTemplates,
   configVersions,
@@ -246,6 +249,64 @@ function versionLifecycle(v: ConfigVersion): ConfigVersion['status'] {
 /** 版本 wire 序列化：status 取 lifecycle 派生值；内部逻辑仍用 DB status（published 判定不受影响） */
 export function versionOut(v: ConfigVersion): ConfigVersion {
   return { ...v, status: versionLifecycle(v) }
+}
+
+/** D10：镜像后端 config_service.version_delete_blockers —— 删除端点「能不能删」的唯一权威。
+ * 文案逐字同源；数据模型差异明示：
+ *  - mock 无配置分配表（ConfigAssignment），Runtime 引用取 desired/applied/last_good（后端含分配记录并集）；
+ *  - mock 灰度状态词表为 in_progress/succeeded/failed/stopped（后端 pending/pilot_applied/expanding + 终态），
+ *    活跃判定 = 非终态（与 resources.ts 分组删除保护同口径）。 */
+const MOCK_DELETEABLE_STATUSES: readonly string[] = ['draft', 'validated', 'retired']
+const MOCK_PROTECTED_LIFECYCLES: readonly string[] = ['published', 'applying', 'applied']
+const MOCK_CANARY_TERMINAL_STATUSES: readonly string[] = ['succeeded', 'failed', 'stopped']
+
+function versionDeleteBlockers(v: ConfigVersion): Array<Record<string, unknown>> {
+  const blockers: Array<Record<string, unknown>> = []
+  const lifecycle = versionLifecycle(v)
+  if (!MOCK_DELETEABLE_STATUSES.includes(v.status) || MOCK_PROTECTED_LIFECYCLES.includes(lifecycle)) {
+    blockers.push({
+      code: 'VERSION_STATUS_PROTECTED',
+      status: lifecycle,
+      message: `版本当前状态为 ${lifecycle}，已进入发布/下发链，不能删除（审计与回滚依赖该版本）`,
+      guidance: '如要停用请发布新版本覆盖；历史版本作为审计对象保留',
+    })
+  }
+  const referencing = canaries.filter((c) => c.config_version_id === v.id)
+  const active = referencing.filter((c) => !MOCK_CANARY_TERMINAL_STATUSES.includes(c.status))
+  if (active.length) {
+    blockers.push({
+      code: 'CANARY_ACTIVE',
+      canary_ids: active.map((c) => c.id).slice(0, 20),
+      canary_statuses: [...new Set(active.map((c) => c.status))].sort(),
+      message: '该版本是活跃灰度的目标版本，不能删除',
+      guidance: '先在灰度页推进完成或取消该灰度，再删除版本',
+    })
+  }
+  const historical = referencing.filter((c) => MOCK_CANARY_TERMINAL_STATUSES.includes(c.status))
+  if (historical.length) {
+    blockers.push({
+      code: 'CANARY_HISTORY',
+      canary_ids: historical.map((c) => c.id).slice(0, 20),
+      canary_count: historical.length,
+      message: '该版本被历史灰度记录引用（灰度流水是审计链），不能删除',
+      guidance: '保留该版本作为灰度审计对象；如需清理请新建版本并停用本模板',
+    })
+  }
+  const runtimeIds = [...new Set(
+    runtimes
+      .filter((r) => r.desired_version_id === v.id || r.applied_version_id === v.id || r.last_good_version_id === v.id)
+      .map((r) => r.id),
+  )].sort()
+  if (runtimeIds.length) {
+    blockers.push({
+      code: 'RUNTIME_REFERENCED',
+      runtime_ids: runtimeIds.slice(0, 20),
+      runtime_count: runtimeIds.length,
+      message: '该版本仍被 Runtime 的 desired/applied/last_good 引用，不能删除',
+      guidance: '先把这些 Runtime 切到其他版本（发布/回滚）并确认应用完成，再删除',
+    })
+  }
+  return blockers
 }
 
 /** pydantic ConfigTemplateCreate 字段校验（name 1..128 / scope Literal / scope_id ≤64 / body dict） */
@@ -522,7 +583,7 @@ export const configHandlers = [
     return new Response(null, { status: 204 })
   })),
 
-  // --- 版本（GET/DELETE 单条为后端缺口；列表/创建/PATCH/validate/publish/diff 真实） ---
+  // --- 版本（GET 单条为后端缺口；列表/创建/PATCH/DELETE/validate/publish/diff 真实） ---
   http.get(`${API}/config-versions`, guarded('configs:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
     const templateId = url.searchParams.get('template_id')
@@ -614,6 +675,38 @@ export const configHandlers = [
       changes: flatDiffChanges(lv?.body ?? {}, rv?.body ?? {}),
     }
     return ok(diff, requestId)
+  })),
+  // D10：删除可删态版本（draft/validated/retired）→ 204；受保护 → 409 VERSION_DELETE_PROTECTED + 逐条指引。
+  // 权限/scope 口径同模板删除（configs:write + 模板所在 scope）；审计 before=版本摘要、after=显式「已不存在」（SEC-005）。
+  http.delete(`${API}/config-versions/:id`, guarded('configs:write', async (ctx, { params }) => {
+    const idx = configVersions.findIndex((v) => v.id === params.id)
+    if (idx < 0) return fail(404, 'VERSION_NOT_FOUND', '配置版本不存在')
+    const v = configVersions[idx]
+    const tpl = configTemplates.find((t) => t.id === v.template_id)
+    if (!tpl) return fail(404, 'TEMPLATE_NOT_FOUND', '配置模板不存在')
+    if (!scopeWriteAllowed(ctx.user, tpl.scope_type as ScopeType, tpl.scope_id))
+      return scopeForbidden(tpl.scope_type as ScopeType, tpl.scope_id)
+    const blockers = versionDeleteBlockers(v)
+    if (blockers.length) {
+      return fail(409, 'VERSION_DELETE_PROTECTED', `配置版本 v${v.version_no} 不能删除：${blockers[0].message}`, {
+        version_id: v.id,
+        template_id: v.template_id,
+        version_no: v.version_no,
+        status: versionLifecycle(v),
+        blockers,
+        guidance: blockers.map((b) => b.guidance),
+      })
+    }
+    const before = {
+      version_id: v.id, template_id: v.template_id, version_no: v.version_no,
+      status: versionLifecycle(v), apply_status: v.apply_status ?? '', body_sha256: v.body_sha256,
+    }
+    configVersions.splice(idx, 1)
+    auditSuccess(ctx, 'config.version.delete', 'config_version', v.id, {
+      before,
+      after: { exists: false, note: '版本已删除，不再存在（SEC-005 显式快照）' },
+    }, `v${v.version_no}`)
+    return new Response(null, { status: 204 })
   })),
   http.post(`${API}/config-versions/:id/validate`, guarded('configs:write', async (ctx, { params }) => {
     const v = configVersions.find((x) => x.id === params.id)

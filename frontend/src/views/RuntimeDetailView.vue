@@ -90,6 +90,11 @@ const effectiveRows = computed(() => {
   return rows
 })
 
+/** D10 UX：当前 applied_version 所在继承层高亮（生效配置面板一眼看出哪个版本真正在跑） */
+function effectiveRowClass({ row }: { row: { version_id?: string | null } }): string {
+  return row.version_id && row.version_id === runtime.value?.applied_version_id ? 'effective-applied-row' : ''
+}
+
 /** t_e8b3677c：body.profile 内联结果（发布期 Console 生成）——如实呈现，缺失不虚构 */
 const effectiveProfile = computed<Record<string, unknown> | null>(() => {
   const p = (effective.value?.body as Record<string, unknown> | undefined)?.profile
@@ -510,11 +515,15 @@ onMounted(async () => {
               </el-tooltip>
               <span v-else>—</span>
             </el-descriptions-item>
+            <!-- D10 UX：applied_version = Runtime 实时生效版本（区别于版本生命周期态「应用中/已应用」） -->
             <el-descriptions-item label="已应用版本">
-              <el-tooltip v-if="runtime.applied_version_id" :content="runtime.applied_version_id" placement="top">
-                <span class="fa-mono">{{ shortSha(runtime.applied_version_id) }}</span>
-              </el-tooltip>
-              <span v-else>—</span>
+              <template v-if="runtime.applied_version_id">
+                <el-tag type="success" size="small" effect="dark" data-test="applied-version-badge">生效中</el-tag>
+                <el-tooltip :content="runtime.applied_version_id" placement="top">
+                  <span class="fa-mono" style="margin-left: 6px">{{ shortSha(runtime.applied_version_id) }}</span>
+                </el-tooltip>
+              </template>
+              <span v-else class="fa-muted">—</span>
             </el-descriptions-item>
             <el-descriptions-item label="配置状态">
               <StatusTag :display="reconcileDisplay(runtime.config_status)" />
@@ -654,7 +663,7 @@ onMounted(async () => {
                   <el-option
                     v-for="v in applicableVersions"
                     :key="v.id"
-                    :label="`v${v.version_no} · ${v.change_summary || v.id.slice(0, 8)}`"
+                    :label="`v${v.version_no} · ${v.change_summary || v.id.slice(0, 8)}${v.id === runtime?.applied_version_id ? ' · 生效中' : ''}`"
                     :value="v.id"
                   />
                 </el-select>
@@ -794,18 +803,29 @@ onMounted(async () => {
               <p class="fa-muted">
                 生效配置 SHA-256：<span class="fa-mono">{{ shortSha(effective.sha256) }}</span>
               </p>
-              <el-table :data="effective.layers" stripe size="small" style="margin-bottom: 12px">
+              <el-table :data="effective.layers" stripe size="small" style="margin-bottom: 12px" :row-class-name="effectiveRowClass">
                 <el-table-column label="继承层" width="140">
                   <template #default="{ row }">{{ SOURCE_LABEL[(row.scope_type as ConfigSource)] ?? row.scope_type }}</template>
                 </el-table-column>
                 <el-table-column prop="name" label="配置名称" min-width="160" />
-                <el-table-column label="版本" width="100">
-                  <template #default="{ row }">{{ row.version_no !== null ? `v${row.version_no}` : '—' }}</template>
+                <el-table-column label="版本" width="150">
+                  <template #default="{ row }">
+                    {{ row.version_no !== null ? `v${row.version_no}` : '—' }}
+                    <!-- D10 UX：标注当前 applied_version —— 多版本中真正在跑的那一个（Runtime 实时生效态） -->
+                    <el-tag
+                      v-if="row.version_id && row.version_id === runtime?.applied_version_id"
+                      type="success" size="small" effect="dark" style="margin-left: 6px"
+                      data-test="effective-applied-badge"
+                    >生效中</el-tag>
+                  </template>
                 </el-table-column>
                 <el-table-column label="作用域 ID" min-width="160">
                   <template #default="{ row }"><span class="fa-mono">{{ row.scope_id }}</span></template>
                 </el-table-column>
               </el-table>
+              <p class="fa-muted" style="font-size: 12px; margin: -6px 0 12px">
+                「生效中」= 本 Runtime 实时应用的版本（applied_version）；配置发布中心版本列表的「应用中/已应用」是版本生命周期态，不代表该版本正在本 Runtime 上运行。
+              </p>
               <!-- t_e8b3677c：Profile 内联 manifest（发布期生成，随配置下发生效于对话） -->
               <template v-if="effectiveProfile">
                 <h4 class="rt-profile-title">Profile 内联（body.profile，发布期生成）</h4>
@@ -950,5 +970,12 @@ onMounted(async () => {
 .rt-tags-actions {
   display: flex;
   gap: 8px;
+}
+/* D10 UX：当前 applied_version 所在继承层高亮（生效配置面板） */
+:deep(.effective-applied-row) {
+  background-color: var(--el-color-success-light-9);
+}
+:deep(.effective-applied-row td.el-table__cell) {
+  background-color: var(--el-color-success-light-9);
 }
 </style>

@@ -77,6 +77,21 @@ export function isPublishedVersion(status: string): boolean {
   return (PUBLISHED_LIFECYCLE_STATUSES as readonly string[]).includes(status)
 }
 
+/** D10：可删态（与后端 VERSION_DELETEABLE_STATUSES 同源）。
+ * 「能不能删」的权威判定在后端 version_delete_blockers（409 details）——
+ * 可删态版本仍可能因灰度目标/Runtime 引用被拒删；前端仅预判按钮可用性。 */
+export const DELETABLE_VERSION_STATUSES: readonly ConfigVersionStatus[] = ['draft', 'validated', 'retired']
+
+export function isDeletableVersion(status: string): boolean {
+  return (DELETABLE_VERSION_STATUSES as readonly string[]).includes(status)
+}
+
+/** D10：受保护态（published 系生命周期）删除按钮置灰提示——镜像后端
+ * VERSION_STATUS_PROTECTED 的 message/guidance 口径（审计与回滚依赖该版本）。 */
+export function versionDeleteProtectedHint(status: string): string {
+  return `当前状态「${configVersionDisplay(status).label}」已进入发布/下发链，不能删除（审计与回滚依赖该版本）。如要停用请发布新版本覆盖；历史版本作为审计对象保留。`
+}
+
 // --- 配置应用对账（desired/applied，§7.6 applying/applied/failed/rolled_back） ---
 
 export type ApplyStatus = 'pending' | 'applying' | 'applied' | 'failed' | 'rolled_back'

@@ -535,7 +535,20 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * 删除配置版本（仅 draft/validated/retired）
+         * @description 删除可删态配置版本；受保护版本 → ``409 VERSION_DELETE_PROTECTED`` + 逐条指引。
+         *
+         *     可删：``draft`` / ``validated`` / ``retired``。**保护**：``published`` / ``applying`` /
+         *     ``applied``（含 published 派生的 ``rolled_back``）、活跃灰度目标版本、被 Runtime
+         *     的 desired/applied/last_good（或配置分配记录）引用的版本、被任何灰度流水引用的版本。
+         *
+         *     「能不能删」的权威判定在 ``config_service.version_delete_blockers``（与错误 ``details``
+         *     同源）；删除写 ``config.version.delete`` 审计（``before`` = 版本摘要，``after`` =
+         *     显式「已不存在」快照，SEC-005）。权限与 scope 口径同模板删除：``configs:write`` +
+         *     模板所在 scope。
+         */
+        delete: operations["delete_config_version_api_v1_config_versions__version_id__delete"];
         options?: never;
         head?: never;
         /**
@@ -6607,6 +6620,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DataEnvelope_DiffOut_"];
                 };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_config_version_api_v1_config_versions__version_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
             400: {
