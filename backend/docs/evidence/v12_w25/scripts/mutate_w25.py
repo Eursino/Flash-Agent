@@ -17,7 +17,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = next(
+    parent for parent in Path(__file__).resolve().parents if (parent / "pyproject.toml").exists()
+)
 TEST_FILE = "tests/test_v12_w25_console_provision.py"
 PYTHON = os.environ.get("PYTHON_BIN") or sys.executable
 

@@ -33,7 +33,7 @@ from shared.protocols import enrollment as enrollment_protocol
 from shared.protocols.roles import Permission, RoleCode
 from console.security.passwords import hash_password
 from tests.confirm_helpers import confirmed
-from tests.conftest import ADMIN_PASSWORD, auth_headers, login
+from tests.conftest import auth_headers, login
 
 CAPABLE = '["docker_api","supervisor","labels","container_provision"]'
 LEGACY = '["docker_api","supervisor","labels"]'
@@ -636,6 +636,12 @@ def test_provision_scoped_operator_cannot_provision_outside_scope(
     deny = provision(client, headers, outside, key="scoped-outside")
     assert deny.status_code == 403, deny.text
     assert deny.json()["error"]["code"] == "FORBIDDEN"
+    # 不泄漏目标细节：错误体只有权限语义，不含 Node/镜像/Runtime 名
+    deny_body = json.dumps(deny.json())
+    with app.state.session_factory() as db:
+        outside_node = db.get(Runtime, outside).node_id
+    assert outside_node not in deny_body
+    assert "occupied" not in deny_body and IMAGE not in deny_body
 
     gate = confirmed(client, headers, action="runtime.provision", target_type="runtime",
                      target_id=owned, intent={"params": {}})
@@ -803,3 +809,44 @@ def test_operation_detail_never_contains_plaintext_token(
     assert detail.status_code == 200
     assert pending.raw_token not in json.dumps(detail.json())
     assert detail.json()["data"]["operation_type"] == "provision"
+
+
+def test_node_progress_marks_provision_succeeded(
+    app, client: TestClient, admin_headers, monkeypatch
+) -> None:
+    """Node 的最终 OPERATION_PROGRESS 必须能把 provision Operation 收敛到终态。
+
+    下发（本卡）与执行（W2-3 阶段编排）之间没有别的状态机：Node 报
+    ``phase=completed/status=succeeded`` 就该落 ``succeeded``，否则控制面永远重投。
+    """
+    from console.control import handlers
+    from shared.protocols.envelope import Envelope, EnvelopeType
+
+    hub_online(monkeypatch, app)
+    _, data = ok_provision(app, client, admin_headers)
+    with app.state.session_factory() as db:
+        operation = db.get(Operation, data["id"])
+        node_id = operation.node_id
+        handlers._handle_operation_progress(
+            db,
+            device_type="node",
+            device_id=node_id,
+            envelope=Envelope(
+                type=EnvelopeType.OPERATION_PROGRESS,
+                payload={
+                    "operation_id": operation.id,
+                    "runtime_id": operation.runtime_id,
+                    "phase": "completed",
+                    "status": "succeeded",
+                    "message": "ok",
+                },
+            ),
+            settings=app.state.settings,
+        )
+        db.commit()
+    detail = client.get(f"/api/v1/operations/{data['id']}", headers=admin_headers)
+    assert detail.status_code == 200
+    body = detail.json()["data"]
+    assert body["status"] == "succeeded"
+    assert body["phase"] == "completed"
+    assert body["finished_at"]
