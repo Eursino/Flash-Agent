@@ -73,7 +73,9 @@ describe('A. applied 状态映射同源（version_lifecycle 派生态）', () =>
     expect(OPERATION_PHASE_LABELS.health_checking).toBe('健康检查')
   })
   it('OPERATION_TYPES/ALLOWED_OPERATION_PARAMS 逐字镜像 operation_service.py', () => {
-    expect([...OPERATION_TYPES]).toEqual(['config_apply', 'config_rollback', 'restart', 'start', 'stop', 'recreate', 'upgrade', 'rollback'])
+    // v1.2 F1（W2-5/W2-6）：OPERATION_TYPES 追加 provision/deprovision（专用 :provision/:deprovision
+    // 端点创建，DB CHECK 迁移）；ALLOWED_OPERATION_PARAMS 不变。真源 backend t_67cac4db@a71e0dd。
+    expect([...OPERATION_TYPES]).toEqual(['config_apply', 'config_rollback', 'restart', 'start', 'stop', 'recreate', 'upgrade', 'rollback', 'provision', 'deprovision'])
     expect([...ALLOWED_OPERATION_PARAMS]).toEqual(['grace_period_seconds', 'target_image', 'backup_id', 'reason', 'require_healthy_after', 'skip_backup'])
   })
 })
