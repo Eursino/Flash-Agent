@@ -150,7 +150,7 @@ tests/test_wecom_runtime_wiring.py ..................................... [ 99%]
 _______ test_upgrade_source_upgrades_real_v1_0_copy_then_migrates_green ________
 
 tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_upgrade_source_upgrades_r0')
-target_url = 'postgresql+psycopg://flashagent_owner:2xIWfiYWyMTvGQmvITy4LLvD0ULz@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_3d878e085cf4&sslmode=disable'
+target_url = 'postgresql+psycopg://flashagent_owner:[REDACTED]@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_3d878e085cf4&sslmode=disable'
 
     def test_upgrade_source_upgrades_real_v1_0_copy_then_migrates_green(
         tmp_path: Path, target_url: str
@@ -199,7 +199,7 @@ tests/test_migrate_sqlite_to_pg.py:745: AssertionError
 _____ test_live_wal_source_fails_closed_then_migrates_every_committed_row ______
 
 tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_live_wal_source_fails_clo0')
-target_url = 'postgresql+psycopg://flashagent_owner:2xIWfiYWyMTvGQmvITy4LLvD0ULz@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_de61c826a837&sslmode=disable'
+target_url = 'postgresql+psycopg://flashagent_owner:[REDACTED]@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_de61c826a837&sslmode=disable'
 
     def test_live_wal_source_fails_closed_then_migrates_every_committed_row(
         tmp_path: Path, target_url: str
@@ -289,7 +289,7 @@ tests/test_migrate_sqlite_to_pg.py:888: AssertionError
 ____________ test_preflight_rejects_json_shape_violating_v1_0_rows _____________
 
 tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1064/test_preflight_rejects_json_sh0')
-target_url = 'postgresql+psycopg://flashagent_owner:2xIWfiYWyMTvGQmvITy4LLvD0ULz@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_89c9a1045d9a&sslmode=disable'
+target_url = 'postgresql+psycopg://flashagent_owner:[REDACTED]@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_89c9a1045d9a&sslmode=disable'
 
     def test_preflight_rejects_json_shape_violating_v1_0_rows(
         tmp_path: Path, target_url: str
@@ -330,7 +330,7 @@ E         Use -v to get more diff
 tests/test_migration_dialects.py:72: AssertionError
 _______________________ test_pg_fresh_install_roundtrip ________________________
 
-migration_db = 'postgresql+psycopg://flashagent_owner:2xIWfiYWyMTvGQmvITy4LLvD0ULz@192.168.112.55:5432/fa_mig_test_2671a80efb32?sslmode=disable'
+migration_db = 'postgresql+psycopg://flashagent_owner:[REDACTED]@192.168.112.55:5432/fa_mig_test_2671a80efb32?sslmode=disable'
 
     @pytest.mark.pg
     def test_pg_fresh_install_roundtrip(migration_db: str) -> None:
@@ -372,7 +372,7 @@ INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_
 INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
 _______________________ test_pg_capacity_and_ready_shape _______________________
 
-pg_databases = {'source_url': 'postgresql+psycopg://flashagent_owner:2xIWfiYWyMTvGQmvITy4LLvD0ULz@192.168.112.55:5432/fa_bk_src_493a7...vGQmvITy4LLvD0ULz@192.168.112.55:5432/fa_bk_busy_493a761c00?sslmode=disable', 'source_db': 'fa_bk_src_493a761c00', ...}
+pg_databases = {'source_url': 'postgresql+psycopg://flashagent_owner:[REDACTED]@192.168.112.55:5432/fa_bk_src_493a7...vGQmvITy4LLvD0ULz@192.168.112.55:5432/fa_bk_busy_493a761c00?sslmode=disable', 'source_db': 'fa_bk_src_493a761c00', ...}
 
     @pytest.mark.pg
     def test_pg_capacity_and_ready_shape(pg_databases: dict[str, Any]) -> None:
@@ -478,7 +478,7 @@ INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_
 INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
 _________________ test_migration_roundtrip_in_isolated_schema __________________
 
-db_url = 'postgresql+psycopg://flashagent_owner:2xIWfiYWyMTvGQmvITy4LLvD0ULz@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_8e41c1b2a680&sslmode=disable'
+db_url = 'postgresql+psycopg://flashagent_owner:[REDACTED]@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_8e41c1b2a680&sslmode=disable'
 pg_schema = 't_8e41c1b2a680'
 
     def test_migration_roundtrip_in_isolated_schema(db_url: str, pg_schema: str) -> None:
