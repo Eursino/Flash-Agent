@@ -2333,15 +2333,21 @@ export interface components {
             chat_type: string;
             /** Created At */
             created_at?: string | null;
+            /** Decided Actor */
+            decided_actor?: string | null;
             /** Decided At */
             decided_at?: string | null;
             /** Decided By */
             decided_by?: string | null;
+            /** Decided Via */
+            decided_via?: string | null;
             /**
              * Executed
              * @default false
              */
             executed: boolean;
+            /** Expires At */
+            expires_at?: string | null;
             /** Id */
             id: string;
             /**
