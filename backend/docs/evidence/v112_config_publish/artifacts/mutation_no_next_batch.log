@@ -1,0 +1,152 @@
+FF.F.                                                                    [100%]
+=================================== FAILURES ===================================
+___________ test_single_member_canary_completes_after_pilot_applied ____________
+
+client = <starlette.testclient.TestClient object at 0x7fc24cfa0c20>
+admin_headers = {'X-CSRF-Token': 'KIBIwSEr4nHFv8zGQDRW6JBkt2pJoWx9J9NZUY3afTA', 'Origin': 'http://localhost:5173'}
+
+    def test_single_member_canary_completes_after_pilot_applied(client, admin_headers):
+        app = client.app
+        runtime_id, version_id, canary_id = single_member_canary(
+            client, admin_headers, app, "d11-solo"
+        )
+        # Runtime 走真实处理函数上报 CONFIG_APPLIED（与 WSS 同路径）
+        report_applied(app, runtime_id, version_id)
+    
+        result = advance(client, admin_headers, canary_id)
+>       assert result["status"] == "succeeded", result
+E       AssertionError: {'id': '53a607b3-d05d-4b87-80fc-e419c88358d0', 'group_id': 'bd2e3d4f-36c8-4d6a-841e-0d0b3ad19f65', 'config_version_id': '9f0e4782-dc04-4e2d-a981-2f147d9252c1', 'status': 'pilot_applied', ...}
+E       assert 'pilot_applied' == 'succeeded'
+E         
+E         - succeeded
+E         + pilot_applied
+
+tests/test_v112_config_publish.py:289: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+________ test_single_member_canary_recovers_after_retryable_pilot_stop _________
+
+client = <starlette.testclient.TestClient object at 0x7fc24cf71450>
+admin_headers = {'X-CSRF-Token': 'OSC4KFZq1oE1PIyxjYcwGI3neyGqlRFf_LEJfkVeaYY', 'Origin': 'http://localhost:5173'}
+
+    def test_single_member_canary_recovers_after_retryable_pilot_stop(client, admin_headers):
+        """试点未应用 → stopped（可重试）；应用后再次 advance 必须能完成，而不是卡在 pilot。"""
+        app = client.app
+        runtime_id, version_id, canary_id = single_member_canary(
+            client, admin_headers, app, "d11-retry"
+        )
+        stopped = advance(client, admin_headers, canary_id)
+        assert stopped["status"] == "stopped"
+        assert stopped["stop_reason"] == "PILOT_NOT_APPLIED"
+    
+        report_applied(app, runtime_id, version_id)
+        done = advance(client, admin_headers, canary_id)
+>       assert done["status"] == "succeeded", done
+E       AssertionError: {'id': 'f2a3a15e-a61e-4d84-936c-ead4d05e8961', 'group_id': '834f9064-8742-444c-93bc-6fdcb960c17c', 'config_version_id': '3435cadc-18ba-4c08-aaeb-2db2307839a0', 'status': 'pilot_applied', ...}
+E       assert 'pilot_applied' == 'succeeded'
+E         
+E         - succeeded
+E         + pilot_applied
+
+tests/test_v112_config_publish.py:317: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+____________ test_multi_member_canary_still_expands_batch_by_batch _____________
+
+client = <starlette.testclient.TestClient object at 0x7fc24ca4f5c0>
+admin_headers = {'X-CSRF-Token': 'MnTsop8ar3pEbVImENA7bFw4_v8kO61aQDYgRSclbdo', 'Origin': 'http://localhost:5173'}
+
+    def test_multi_member_canary_still_expands_batch_by_batch(client, admin_headers):
+        """多成员不回归：仍然一次只放一批，最后一台应用完才 succeeded。"""
+        app = client.app
+        ids = [make_runtime(app, f"d11-multi-{i}") for i in range(3)]
+        group_id = make_group(client, admin_headers, "d11-multi-group", ids)
+        template_id, body = make_template(client, admin_headers, "d11-multi-tpl", max_model_calls=1)
+        v1, _ = publish(client, admin_headers, template_id, body, summary="d11-multi-v1")
+        for runtime_id in ids:
+            report_applied(app, runtime_id, v1)
+        v2, _ = publish(client, admin_headers, template_id,
+                        {**body, "runner": {**body["runner"], "max_model_calls": 2}},
+                        summary="d11-multi-v2")
+        created = create_canary(client, admin_headers, group_id, v2, ids[0],
+                                batch_size=1, key="d11-multi-create")
+        canary_id = created.json()["data"]["id"]
+    
+        report_applied(app, ids[0], v2)
+        first = advance(client, admin_headers, canary_id)
+        assert first["status"] == "expanding", first
+        assert first["applied_count"] == 1  # 只放了一批（1 台），没有一次放全量
+    
+        report_applied(app, ids[1], v2)
+        second = advance(client, admin_headers, canary_id)
+        assert second["status"] == "expanding", second
+        assert second["applied_count"] <= 2
+    
+        report_applied(app, ids[2], v2)
+        third = advance(client, admin_headers, canary_id)
+>       assert third["status"] == "succeeded", third
+E       AssertionError: {'id': '7b5c23fd-0296-490b-929f-e988928e4835', 'group_id': 'b209fb3b-20f3-4a37-8db1-508fbd24befe', 'config_version_id': '01523703-38ab-4068-aedb-0ef071f83b9b', 'status': 'expanding', ...}
+E       assert 'expanding' == 'succeeded'
+E         
+E         - succeeded
+E         + expanding
+
+tests/test_v112_config_publish.py:370: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+=============================== warnings summary ===============================
+../../.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_v112_config_publish.py::test_single_member_canary_completes_after_pilot_applied
+FAILED tests/test_v112_config_publish.py::test_single_member_canary_recovers_after_retryable_pilot_stop
+FAILED tests/test_v112_config_publish.py::test_multi_member_canary_still_expands_batch_by_batch
+3 failed, 2 passed, 9 deselected, 1 warning in 8.41s
