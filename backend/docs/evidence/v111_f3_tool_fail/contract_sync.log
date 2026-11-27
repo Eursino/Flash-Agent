@@ -1,0 +1,2 @@
+# test_openapi_contract_sync（PG 全量矩阵内，2 个参数各 1 例，均 PASSED，无 skip）
+tests/test_openapi_contract_sync.py ..                                   [ 51%]

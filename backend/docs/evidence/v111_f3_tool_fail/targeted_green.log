@@ -1,0 +1,36 @@
+== PostgreSQL 全量（-m 'not sqlite_only'，每用例独立 schema）
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+rootdir: /opt/data/projects/flash-agent/backend/flash-agent-backend/.worktrees/t_164d4d47
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 239 items
+
+tests/test_v111_f3_tool_fail.py ........                                 [  3%]
+tests/test_wecom_channel.py ....................                         [ 11%]
+tests/test_wecom_protocol.py .............                               [ 17%]
+tests/test_wecom_runtime_wiring.py ..................................... [ 32%]
+..                                                                       [ 33%]
+tests/test_wecom_media_inbound.py ...............                        [ 39%]
+tests/test_wecom_creation_defaults.py ..............                     [ 45%]
+tests/test_skill_exec_b1_major_fixes.py ........                         [ 48%]
+tests/test_approval_security_semantics.py .....                          [ 51%]
+tests/test_audit_tool_chain_approval.py .............                    [ 56%]
+tests/test_sec008_approval_call_binding.py ........                      [ 59%]
+tests/test_v111_f3p0_wecom_text_approval.py ............................ [ 71%]
+....                                                                     [ 73%]
+tests/test_v111_f3p0_fix_r1_failed_retry.py ....................         [ 81%]
+tests/test_local_exec_skill_workspace.py ...........                     [ 86%]
+tests/test_v111_integrate_d9_f3p0.py .......                             [ 89%]
+tests/test_dryrun_r2_minors.py .................                         [ 96%]
+tests/test_bug_r3_001_provider_failure.py .........                      [100%]
+
+=============================== warnings summary ===============================
+../../.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+---------- generated xml file: /tmp/f3p1-targeted/postgres_matrix.xml ----------
+======================= 239 passed, 1 warning in 53.25s ========================
