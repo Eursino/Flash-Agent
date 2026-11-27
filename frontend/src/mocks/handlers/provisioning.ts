@@ -90,8 +90,6 @@ export const provisioningHandlers = [
     let image: string | null = null
     if (body.image != null) {
       if (typeof body.image !== 'string') return fail(400, 'PROVISION_PARAMS_INVALID', 'image 必须是字符串')
-      const imageErr = validateImageRef(body.image)
-      if (imageErr) return fail(400, 'PROVISION_IMAGE_REJECTED', `镜像引用被拒绝: ${imageErr}`)
       image = body.image.trim()
     }
     let timeout: number | null = null
@@ -138,6 +136,12 @@ export const provisioningHandlers = [
         `Node 受管 Runtime 已达上限 ${managed}/${capacity}：请换 Node 或先 deprovision 旧 Runtime`,
         { node_id: node!.id, managed_runtimes: managed, max_runtimes: capacity },
       )
+    }
+
+    // --- resolve_image（Node 闸/容量之后，镜像 ops.py:336；默认镜像不受白名单校验）---
+    if (image != null) {
+      const imageErr = validateImageRef(image)
+      if (imageErr) return deny(400, 'PROVISION_IMAGE_REJECTED', `镜像引用被拒绝: ${imageErr}`)
     }
 
     // --- SEC-007 D8-1：provision 与 recreate 同级；intent={"params": 显式语义字段} ---

@@ -54,6 +54,12 @@ const routes: RouteRecordRaw[] = [
         meta: { permission: 'runtimes:read', title: 'Runtime 详情' },
       },
       {
+        path: 'runtimes/:id/provision',
+        name: 'runtime-provision',
+        component: () => import('@/views/RuntimeProvisionView.vue'),
+        meta: { permission: 'runtimes:write', title: '供给容器（provision）' },
+      },
+      {
         path: 'runtime-groups',
         name: 'runtime-groups',
         component: () => import('@/views/RuntimeGroupsView.vue'),

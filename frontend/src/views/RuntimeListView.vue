@@ -397,6 +397,17 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
               >
                 注册凭证
               </el-button>
+              <!-- v1.2 F1（D5）：pending 行 → provisioning 向导（容量/能力提示 + 阶段时间线） -->
+              <el-button
+                v-if="auth.hasPermission('runtimes:write') && row.status === 'pending'"
+                link
+                type="success"
+                size="small"
+                data-test="list-provision-btn"
+                @click="router.push(`/runtimes/${row.id}/provision`)"
+              >
+                供给
+              </el-button>
               <el-button
                 v-if="auth.hasPermission('runtimes:operate') && row.status !== 'revoked'"
                 link

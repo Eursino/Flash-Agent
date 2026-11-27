@@ -78,7 +78,7 @@ export const CONFIRMATION_INTENT_KEYS: Record<ConfirmationAction, readonly strin
   'runtime.recreate': ['params.reason', 'params.grace_period_seconds', 'params.require_healthy_after'],
   // v1.2 F1：三动作 intent 键名（镜像 utils/provisioning.ts provisionIntent/deprovisionIntent
   // 与 fleet.py purge_force intent；永不回显参数值）
-  'runtime.provision': ['image', 'timeout_seconds'],
+  'runtime.provision': ['params.image', 'params.timeout_seconds'],
   'runtime.deprovision': ['remove_volumes', 'volume_names'],
   'runtime.purge_force': ['force', 'container_presence', 'container_name'],
 }

@@ -23,6 +23,13 @@ import {
   validateTag,
 } from '@/api/modules/runtime-tags'
 import { operationsApi } from '@/api/modules/operations'
+import { provisioningApi } from '@/api/modules/provisioning'
+import { ApiError } from '@/api/client'
+import {
+  DEPROVISIONABLE_RUNTIME_STATUSES,
+  deprovisionIntent,
+  runtimeVolumeNames,
+} from '@/utils/provisioning'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/composables/useAsyncData'
 import { useHighRiskConfirmation } from '@/composables/useHighRiskConfirmation'
@@ -446,6 +453,89 @@ async function onOperationConfirmed(payload: { reason: string; grace_period_seco
   }
 }
 
+// --- v1.2 F1（D5/D8）：provision 入口 / deprovision 删卷显式 / purge force 超管 ---
+const canWrite = auth.hasPermission('runtimes:write')
+const deprovisionVisible = ref(false)
+const removeVolumes = ref(false)
+const deprovisionBusy = ref(false)
+const volumeNames = computed(() => runtimeVolumeNames(runtimeId.value))
+
+function askDeprovision(): void {
+  removeVolumes.value = false
+  deprovisionVisible.value = true
+}
+
+/** D8：卷默认保留（{} 无需确认）；显式删卷 → runtime.deprovision 二次确认（intent 绑定卷名） */
+async function submitDeprovision(): Promise<void> {
+  const body = removeVolumes.value
+    ? { remove_volumes: true, volume_names: volumeNames.value }
+    : {}
+  const key = `deprov-${runtimeId.value}-${Date.now()}`
+  deprovisionBusy.value = true
+  try {
+    const op = removeVolumes.value
+      ? await hr.run(
+          {
+            action: 'runtime.deprovision',
+            targetType: 'runtime',
+            targetId: runtimeId.value,
+            targetName: runtime.value?.name,
+            intent: deprovisionIntent({ remove_volumes: true, volume_names: volumeNames.value }),
+          },
+          (cred) => provisioningApi.deprovision(runtimeId.value, body, { idempotencyKey: key, confirmation: cred }),
+        )
+      : await provisioningApi.deprovision(runtimeId.value, body, { idempotencyKey: key })
+    deprovisionVisible.value = false
+    ElMessage.success(removeVolumes.value ? '容器清理任务已创建（含删卷，已二次确认）' : '容器清理任务已创建（数据卷保留）')
+    void router.push({ name: 'job-progress', params: { id: op.id } })
+  } catch (e) {
+    if (!isConfirmationCancelled(e)) ElMessage.error(errorMessage(e))
+  } finally {
+    deprovisionBusy.value = false
+  }
+}
+
+/** D8-2：purge 遇容器 409 → 引导先 deprovision；force 仅超管 + runtime.purge_force 二次确认 */
+async function askPurge(): Promise<void> {
+  try {
+    await runtimesApi.purge(runtimeId.value)
+    ElMessage.success('已物理删除')
+    void router.push({ name: 'runtimes' })
+    return
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.code !== 'RUNTIME_CONTAINER_PRESENT') {
+      ElMessage.error(errorMessage(e))
+      return
+    }
+    const d = (e.details ?? {}) as Record<string, unknown>
+    try {
+      await ElMessageBox.confirm(
+        '该 Runtime 的容器可能仍在目标 Node 上：请先「清理容器（deprovision）」或人工清理。强制物理删除仅限系统管理员，且容器需人工清理（孤儿容器后果自负）。',
+        '容器可能未清理',
+        { type: 'warning', confirmButtonText: '强制删除（超管）', cancelButtonText: '返回', confirmButtonClass: 'el-button--danger' },
+      )
+    } catch {
+      return
+    }
+    try {
+      await hr.run(
+        {
+          action: 'runtime.purge_force',
+          targetType: 'runtime',
+          targetId: runtimeId.value,
+          targetName: runtime.value?.name,
+          intent: { force: true, container_presence: d.container_presence ?? 'unknown', container_name: d.container_name ?? null },
+        },
+        (cred) => runtimesApi.purge(runtimeId.value, { force: true, confirmation: cred }),
+      )
+      ElMessage.success('已强制物理删除（容器需人工清理，审计已留痕）')
+      void router.push({ name: 'runtimes' })
+    } catch (e2) {
+      if (!isConfirmationCancelled(e2)) ElMessage.error(errorMessage(e2))
+    }
+  }
+}
+
 const SOURCE_LABEL: Record<ConfigSource, string> = {
   global: '公司默认',
   runtime_group: '组模板',
@@ -493,6 +583,35 @@ onMounted(async () => {
           @click="askOperation('recreate')"
         >
           重建 Runtime
+        </el-button>
+        <!-- v1.2 F1（D5）：pending → provisioning 向导 -->
+        <el-button
+          v-if="canWrite && runtime?.status === 'pending'"
+          type="primary"
+          data-test="provision-entry-btn"
+          @click="router.push({ name: 'runtime-provision', params: { id: runtimeId } })"
+        >
+          供给容器
+        </el-button>
+        <!-- v1.2 F1（D8）：deprovision（卷默认保留；显式删卷需二次确认） -->
+        <el-button
+          v-if="canWrite && runtime && (DEPROVISIONABLE_RUNTIME_STATUSES as readonly string[]).includes(runtime.status)"
+          type="warning"
+          plain
+          data-test="deprovision-btn"
+          @click="askDeprovision"
+        >
+          清理容器
+        </el-button>
+        <!-- v1.2 F1（D8-2）：revoked 物理删除；容器在场 → force 超管二次确认 -->
+        <el-button
+          v-if="canWrite && runtime?.status === 'revoked'"
+          type="danger"
+          plain
+          data-test="purge-force-btn"
+          @click="askPurge"
+        >
+          物理删除
         </el-button>
       </div>
     </div>
@@ -911,6 +1030,26 @@ onMounted(async () => {
       :node="null"
       @confirm="onOperationConfirmed"
     />
+
+    <!-- v1.2 F1（D8）：deprovision 对话框——卷默认保留，显式删卷不可恢复 -->
+    <el-dialog v-model="deprovisionVisible" title="清理容器（deprovision）" width="540px">
+      <el-alert
+        type="warning"
+        :closable="false"
+        title="数据卷默认保留（D8）"
+        description="停止并删除容器；数据卷保留以便重新 provision。显式删除数据卷不可恢复，需二次确认。"
+        style="margin-bottom: 12px"
+      />
+      <el-checkbox v-model="removeVolumes" data-test="deprovision-remove-volumes">
+        同时删除数据卷（{{ volumeNames.join('、') }}）——不可恢复
+      </el-checkbox>
+      <template #footer>
+        <el-button data-test="deprovision-cancel" @click="deprovisionVisible = false">取消</el-button>
+        <el-button type="danger" :loading="deprovisionBusy" data-test="deprovision-submit" @click="submitDeprovision">
+          确认清理
+        </el-button>
+      </template>
+    </el-dialog>
 
     <!-- SEC-007 高风险操作统一二次确认（容器重建） -->
     <HighRiskConfirmDialog
