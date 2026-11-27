@@ -1,0 +1,240 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/fixFe2Followup.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/.worktrees/t_e3c11b57_base
+
+(node:18529) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | tests/fixFe2Followup.test.ts > MINOR-1 超限粘贴显式「已截断」提示（pasteGuard 指令） > cv-changelog：paste 3000 字 → warning「内容超出 2000 字上限，已截断至 2000 字，请确认尾部内容」
+[Vue Router warn]: No match found for location with path ""
+
+stderr | tests/fixFe2Followup.test.ts > MINOR-1 超限粘贴显式「已截断」提示（pasteGuard 指令） > 详情页元数据 description：paste 1500 字 → warning 1000 字口径
+[Vue Router warn]: No match found for location with path ""
+
+stderr | tests/fixFe2Followup.test.ts > MINOR-1 超限粘贴显式「已截断」提示（pasteGuard 指令） > SkillsView 创建 description：paste 1500 字 → warning 1000 字口径
+[Vue Router warn]: No match found for location with path ""
+
+stderr | tests/fixFe2Followup.test.ts > MINOR-1 超限粘贴显式「已截断」提示（pasteGuard 指令） > SkillsView 编辑 description：paste 1500 字 → warning 1000 字口径
+[Vue Router warn]: No match found for location with path ""
+
+stderr | tests/fixFe2Followup.test.ts > MINOR-1 超限粘贴显式「已截断」提示（pasteGuard 指令） > display_name 同口径：paste 200 字 → warning 128 字（复审 MINOR-1 位置含 display_name）
+[Vue Router warn]: No match found for location with path ""
+
+stderr | tests/fixFe2Followup.test.ts > MINOR-3 大正文预览卡顿治理（按需 v-if + 300ms 防抖 + flush:post 汇总缓存） > 预览默认关闭：开关存在、MarkdownView 未渲染、关闭提示可见
+[Vue Router warn]: No match found for location with path ""
+
+stderr | tests/fixFe2Followup.test.ts > MINOR-3 大正文预览卡顿治理（按需 v-if + 300ms 防抖 + flush:post 汇总缓存） > 开启预览：立即同步渲染当前正文（不等防抖）
+[Vue Router warn]: No match found for location with path ""
+
+stderr | tests/fixFe2Followup.test.ts > MINOR-3 大正文预览卡顿治理（按需 v-if + 300ms 防抖 + flush:post 汇总缓存） > 开启期间连续输入走 300ms 防抖：flush 后仍是旧内容，≥300ms 后才更新
+[Vue Router warn]: No match found for location with path ""
+
+stderr | tests/fixFe2Followup.test.ts > MINOR-3 大正文预览卡顿治理（按需 v-if + 300ms 防抖 + flush:post 汇总缓存） > 关闭预览：MarkdownView 卸载（v-if），回到关闭提示
+[Vue Router warn]: No match found for location with path ""
+
+ ❯ tests/fixFe2Followup.test.ts (15 tests | 11 failed) 7936ms
+     × cv-changelog：paste 3000 字 → warning「内容超出 2000 字上限，已截断至 2000 字，请确认尾部内容」 1279ms
+     × 详情页元数据 description：paste 1500 字 → warning 1000 字口径 826ms
+     × SkillsView 创建 description：paste 1500 字 → warning 1000 字口径 752ms
+     × SkillsView 编辑 description：paste 1500 字 → warning 1000 字口径 448ms
+     × display_name 同口径：paste 200 字 → warning 128 字（复审 MINOR-1 位置含 display_name） 763ms
+     × 预览默认关闭：开关存在、MarkdownView 未渲染、关闭提示可见 427ms
+     × 开启预览：立即同步渲染当前正文（不等防抖） 662ms
+     × 开启期间连续输入走 300ms 防抖：flush 后仍是旧内容，≥300ms 后才更新 428ms
+     × 关闭预览：MarkdownView 卸载（v-if），回到关闭提示 277ms
+     × 双违规：SKILL.md 为空 + changelog 2001 字 → VALIDATION_ERROR（基线先抛 SKILL_ENTRY_INVALID） 43ms
+     × archived + changelog 超长 → VALIDATION_ERROR 先于 SKILL_ARCHIVED（pydantic 先于全部服务层守卫） 77ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 11 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/fixFe2Followup.test.ts > MINOR-1 超限粘贴显式「已截断」提示（pasteGuard 指令） > cv-changelog：paste 3000 字 → warning「内容超出 2000 字上限，已截断至 2000 字，请确认尾部内容」
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/fixFe2Followup.test.ts:197:89
+    195|     paste(nativeInput('cv-changelog'), 'A'.repeat(3000))
+    196|     await flush()
+    197|     expect(warningTexts().some((t) => t.includes('内容超出 2000 字上限，已截断至 2…
+       |                                                                                         ^
+    198|   })
+    199|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/11]⎯
+
+ FAIL  tests/fixFe2Followup.test.ts > MINOR-1 超限粘贴显式「已截断」提示（pasteGuard 指令） > 详情页元数据 description：paste 1500 字 → warning 1000 字口径
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/fixFe2Followup.test.ts:205:89
+    203|     paste(nativeInput('skill-edit-description'), 'A'.repeat(1500))
+    204|     await flush()
+    205|     expect(warningTexts().some((t) => t.includes('内容超出 1000 字上限，已截断至 1…
+       |                                                                                         ^
+    206|   })
+    207|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/11]⎯
+
+ FAIL  tests/fixFe2Followup.test.ts > MINOR-1 超限粘贴显式「已截断」提示（pasteGuard 指令） > SkillsView 创建 description：paste 1500 字 → warning 1000 字口径
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/fixFe2Followup.test.ts:214:89
+    212|     paste(nativeInput('skill-create-description'), 'A'.repeat(1500))
+    213|     await flush()
+    214|     expect(warningTexts().some((t) => t.includes('内容超出 1000 字上限，已截断至 1…
+       |                                                                                         ^
+    215|   })
+    216|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/11]⎯
+
+ FAIL  tests/fixFe2Followup.test.ts > MINOR-1 超限粘贴显式「已截断」提示（pasteGuard 指令） > SkillsView 编辑 description：paste 1500 字 → warning 1000 字口径
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/fixFe2Followup.test.ts:223:89
+    221|     paste(nativeInput('skill-edit-description'), 'A'.repeat(1500))
+    222|     await flush()
+    223|     expect(warningTexts().some((t) => t.includes('内容超出 1000 字上限，已截断至 1…
+       |                                                                                         ^
+    224|   })
+    225|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/11]⎯
+
+ FAIL  tests/fixFe2Followup.test.ts > MINOR-1 超限粘贴显式「已截断」提示（pasteGuard 指令） > display_name 同口径：paste 200 字 → warning 128 字（复审 MINOR-1 位置含 display_name）
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/fixFe2Followup.test.ts:231:87
+    229|     paste(nativeInput('skill-edit-display-name'), 'A'.repeat(200))
+    230|     await flush()
+    231|     expect(warningTexts().some((t) => t.includes('内容超出 128 字上限，已截断至 12…
+       |                                                                                       ^
+    232|   })
+    233|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/11]⎯
+
+ FAIL  tests/fixFe2Followup.test.ts > MINOR-3 大正文预览卡顿治理（按需 v-if + 300ms 防抖 + flush:post 汇总缓存） > 预览默认关闭：开关存在、MarkdownView 未渲染、关闭提示可见
+AssertionError: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ tests/fixFe2Followup.test.ts:264:50
+    262|     await mountDetail()
+    263|     await openCvDialog()
+    264|     expect(q('[data-test="cv-preview-toggle"]')).toBeTruthy()
+       |                                                  ^
+    265|     expect(q('.md-editor-preview .markdown-view')).toBeNull()
+    266|     expect(q('[data-test="cv-preview-off-hint"]')).toBeTruthy()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/11]⎯
+
+ FAIL  tests/fixFe2Followup.test.ts > MINOR-3 大正文预览卡顿治理（按需 v-if + 300ms 防抖 + flush:post 汇总缓存） > 开启预览：立即同步渲染当前正文（不等防抖）
+Error: missing [data-test="cv-preview-toggle"]
+ ❯ click tests/fixFe2Followup.test.ts:102:18
+    100| async function click(sel: string): Promise<void> {
+    101|   const el = q(sel)
+    102|   if (!el) throw new Error(`missing ${sel}`)
+       |                  ^
+    103|   el.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    104|   await flush()
+ ❯ tests/fixFe2Followup.test.ts:274:11
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/11]⎯
+
+ FAIL  tests/fixFe2Followup.test.ts > MINOR-3 大正文预览卡顿治理（按需 v-if + 300ms 防抖 + flush:post 汇总缓存） > 开启期间连续输入走 300ms 防抖：flush 后仍是旧内容，≥300ms 后才更新
+Error: missing [data-test="cv-preview-toggle"]
+ ❯ click tests/fixFe2Followup.test.ts:102:18
+    100| async function click(sel: string): Promise<void> {
+    101|   const el = q(sel)
+    102|   if (!el) throw new Error(`missing ${sel}`)
+       |                  ^
+    103|   el.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    104|   await flush()
+ ❯ tests/fixFe2Followup.test.ts:285:11
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/11]⎯
+
+ FAIL  tests/fixFe2Followup.test.ts > MINOR-3 大正文预览卡顿治理（按需 v-if + 300ms 防抖 + flush:post 汇总缓存） > 关闭预览：MarkdownView 卸载（v-if），回到关闭提示
+Error: missing [data-test="cv-preview-toggle"]
+ ❯ click tests/fixFe2Followup.test.ts:102:18
+    100| async function click(sel: string): Promise<void> {
+    101|   const el = q(sel)
+    102|   if (!el) throw new Error(`missing ${sel}`)
+       |                  ^
+    103|   el.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    104|   await flush()
+ ❯ tests/fixFe2Followup.test.ts:301:11
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/11]⎯
+
+ FAIL  tests/fixFe2Followup.test.ts > MINOR-4 MSW 校验顺序对齐后端（pydantic schema 先于服务层） > 双违规：SKILL.md 为空 + changelog 2001 字 → VALIDATION_ERROR（基线先抛 SKILL_ENTRY_INVALID）
+AssertionError: expected 'SKILL_ENTRY_INVALID' to be 'VALIDATION_ERROR' // Object.is equality
+
+Expected: "VALIDATION_ERROR"
+Received: "SKILL_ENTRY_INVALID"
+
+ ❯ tests/fixFe2Followup.test.ts:338:36
+    336|     }
+    337|     expect(err).toBeInstanceOf(ApiError)
+    338|     expect((err as ApiError).code).toBe('VALIDATION_ERROR')
+       |                                    ^
+    339|     const fields = ((err as ApiError).details as { fields?: Array<{ lo…
+    340|     expect(fields?.[0]?.loc).toEqual(['body', 'changelog'])
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/11]⎯
+
+ FAIL  tests/fixFe2Followup.test.ts > MINOR-4 MSW 校验顺序对齐后端（pydantic schema 先于服务层） > archived + changelog 超长 → VALIDATION_ERROR 先于 SKILL_ARCHIVED（pydantic 先于全部服务层守卫）
+AssertionError: expected 'SKILL_ARCHIVED' to be 'VALIDATION_ERROR' // Object.is equality
+
+Expected: "VALIDATION_ERROR"
+Received: "SKILL_ARCHIVED"
+
+ ❯ tests/fixFe2Followup.test.ts:365:36
+    363|     }
+    364|     expect(err).toBeInstanceOf(ApiError)
+    365|     expect((err as ApiError).code).toBe('VALIDATION_ERROR')
+       |                                    ^
+    366|   })
+    367| })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/11]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  11 failed | 4 passed (15)
+   Start at  04:03:36
+   Duration  14.40s (transform 2.65s, setup 0ms, import 5.06s, tests 7.94s, environment 921ms)
+

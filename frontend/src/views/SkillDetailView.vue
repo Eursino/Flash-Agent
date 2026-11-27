@@ -1,14 +1,14 @@
 <script setup lang="ts">
 /**
  * [v1.1][W2-5] 技能详情（SKILL-005，路由 /skills/:id）。
- * 版本历史 + 内容查看（SKILL.md 渲染 / 脚本正文）、新建草稿版本（SKILL.md 编辑+实时预览、
+ * 版本历史 + 内容查看（SKILL.md 渲染 / 脚本正文）、新建草稿版本（SKILL.md 编辑+按需预览、
  * 附属脚本增删改，白名单提示）、发布（draft→published，privileged 风险确认）、
  * 版本间 Diff（契约无 Diff 端点：取两版 include_body=true 正文本地 utils/diff 计算）、
  * 依赖声明（草稿可编辑，服务端复核环/自依赖/约束）、引用面 usage（只读）。
  * 版本不可变（契约无版本 PATCH/DELETE）：修改内容 = 基于现有版本新建草稿。
  * Profile 挂载操作属 W2-6，本页仅展示引用列表。
  */
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { skillsApi } from '@/api/modules/skills'
@@ -35,6 +35,7 @@ import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import MarkdownView from '@/components/MarkdownView.vue'
 import DiffViewer from '@/components/DiffViewer.vue'
+import { pasteGuard as vPasteGuard } from '@/directives/pasteGuard'
 import type {
   Skill,
   SkillDependencies,
@@ -200,18 +201,31 @@ const cvEmptyBodyFiles = computed(() => cvFiles.value.filter((f) => !f.body.trim
  * [FIX-FE2] D5：体积守卫（与后端逐字同口径：单文件 ≤256KB、版本合计 ≤2MB，UTF-8 字节）。
  * skill_md 编辑器无 maxlength（粘贴不裁剪）；超限时提交前显式报错并禁用提交，
  * 不再「提交后才被服务端 400」，更不静默裁剪。
+ *
+ * [FIX-FE2-FOLLOWUP MINOR-3] 汇总缓存：字节重算改为 flush:'post' watch 一次性汇总，
+ * 不再每次按键对全部文件同步重算 utf8ByteLength（大正文连续输入时加重主线程卡顿）。
+ * 守卫口径与报错文案保持不变。
  */
-const cvMdBytes = computed(() => utf8ByteLength(cvForm.skill_md))
-const cvTotalBytes = computed(
-  () => cvMdBytes.value + cvFiles.value.reduce((sum, f) => sum + utf8ByteLength(f.body), 0),
+const cvMdBytes = ref(0)
+const cvFileBytes = ref<number[]>([])
+const cvTotalBytes = ref(0)
+watch(
+  () => [cvForm.skill_md, cvFiles.value.map((f) => f.body)] as const,
+  () => {
+    cvMdBytes.value = utf8ByteLength(cvForm.skill_md)
+    cvFileBytes.value = cvFiles.value.map((f) => utf8ByteLength(f.body))
+    cvTotalBytes.value = cvMdBytes.value + cvFileBytes.value.reduce((sum, n) => sum + n, 0)
+  },
+  { flush: 'post', immediate: true },
 )
 const cvSizeError = computed(() => {
   if (cvMdBytes.value > SKILL_MAX_FILE_BYTES) {
     return `SKILL.md 超过单文件 ${formatBytes(SKILL_MAX_FILE_BYTES)} 上限（实测 ${formatBytes(cvMdBytes.value)}），请精简后再提交`
   }
-  const over = cvFiles.value.find((f) => utf8ByteLength(f.body) > SKILL_MAX_FILE_BYTES)
-  if (over) {
-    return `脚本文件 ${over.rel_path} 超过单文件 ${formatBytes(SKILL_MAX_FILE_BYTES)} 上限（实测 ${formatBytes(utf8ByteLength(over.body))}）`
+  const overIdx = cvFileBytes.value.findIndex((n) => n > SKILL_MAX_FILE_BYTES)
+  if (overIdx >= 0) {
+    const over = cvFiles.value[overIdx]
+    return `脚本文件 ${over.rel_path} 超过单文件 ${formatBytes(SKILL_MAX_FILE_BYTES)} 上限（实测 ${formatBytes(cvFileBytes.value[overIdx])}）`
   }
   if (cvTotalBytes.value > SKILL_MAX_VERSION_BYTES) {
     return `版本总体积 ${formatBytes(cvTotalBytes.value)} 超过 ${formatBytes(SKILL_MAX_VERSION_BYTES)} 上限，请精简后再提交`
@@ -227,12 +241,55 @@ const cvValid = computed(
     !cvSizeError.value,
 )
 
+/**
+ * [FIX-FE2-FOLLOWUP MINOR-3] 大正文实时预览卡顿治理（复审实测 80,000 字单次输入→绘制 8.4s）：
+ * ① 预览默认关闭、按需开启（v-if 卸载 MarkdownView，关闭时零渲染开销）；
+ * ② 开启期间 source 走 300ms 防抖，连续输入只在停顿后渲染一次；
+ * ③ 开启瞬间立即同步当前正文（不等防抖），关闭/卸载清理定时器。
+ * 体积守卫（cvSizeError）不依赖预览，断言口径不变。
+ */
+const cvPreviewOn = ref(false)
+const cvPreviewSource = ref('')
+let cvPreviewTimer: ReturnType<typeof setTimeout> | null = null
+function clearCvPreviewTimer(): void {
+  if (cvPreviewTimer !== null) {
+    clearTimeout(cvPreviewTimer)
+    cvPreviewTimer = null
+  }
+}
+function onCvPreviewToggle(on: boolean | string | number): void {
+  clearCvPreviewTimer()
+  cvPreviewSource.value = on ? cvForm.skill_md : ''
+}
+watch(
+  () => cvForm.skill_md,
+  (md) => {
+    if (!cvPreviewOn.value) return
+    clearCvPreviewTimer()
+    cvPreviewTimer = setTimeout(() => {
+      cvPreviewTimer = null
+      cvPreviewSource.value = md
+    }, 300)
+  },
+)
+watch(cvVisible, (visible) => {
+  if (!visible) {
+    clearCvPreviewTimer()
+    cvPreviewOn.value = false
+    cvPreviewSource.value = ''
+  }
+})
+onBeforeUnmount(clearCvPreviewTimer)
+
 function resetCvForm(): void {
   cvForm.based_on_version = null
   cvForm.changelog = ''
   cvForm.skill_md = ''
   cvFiles.value = []
   cvPrefillError.value = ''
+  clearCvPreviewTimer()
+  cvPreviewOn.value = false
+  cvPreviewSource.value = ''
 }
 
 /**
@@ -1029,6 +1086,7 @@ void loadAll()
         <el-form-item label="变更说明">
           <el-input
             v-model="cvForm.changelog"
+            v-paste-guard="SKILL_MAX_CHANGELOG_CHARS"
             :maxlength="SKILL_MAX_CHANGELOG_CHARS"
             show-word-limit
             placeholder="本版本改了什么（发布审计可见）"
@@ -1046,8 +1104,21 @@ void loadAll()
               data-test="cv-skill-md"
             />
             <div class="md-editor-preview">
-              <div class="md-editor-preview-title">实时预览</div>
-              <MarkdownView :source="cvForm.skill_md" />
+              <!-- [FIX-FE2-FOLLOWUP MINOR-3] 预览按需开启（默认关闭）+ 开启时 300ms 防抖，
+                   治理大正文（80KB+）连续输入时 MarkdownView 同步渲染导致的主线程卡顿 -->
+              <div class="md-editor-preview-title">
+                <span>实时预览</span>
+                <el-switch
+                  v-model="cvPreviewOn"
+                  size="small"
+                  data-test="cv-preview-toggle"
+                  @change="onCvPreviewToggle"
+                />
+              </div>
+              <MarkdownView v-if="cvPreviewOn" :source="cvPreviewSource" />
+              <div v-else class="field-hint" data-test="cv-preview-off-hint">
+                预览默认关闭：大正文实时渲染会卡顿，需要时打开（更新有 300ms 防抖）
+              </div>
             </div>
           </div>
           <!-- [FIX-FE2] D5：实时体积计数 + 超限显式报错（不静默裁剪；与后端 256KB/2MB 同口径） -->
@@ -1173,6 +1244,7 @@ void loadAll()
         <el-form-item label="显示名">
           <el-input
             v-model="editForm.display_name"
+            v-paste-guard="SKILL_MAX_DISPLAY_NAME_CHARS"
             :maxlength="SKILL_MAX_DISPLAY_NAME_CHARS"
             show-word-limit
             data-test="skill-edit-display-name"
@@ -1181,6 +1253,7 @@ void loadAll()
         <el-form-item label="描述">
           <el-input
             v-model="editForm.description"
+            v-paste-guard="SKILL_MAX_DESCRIPTION_CHARS"
             type="textarea"
             :rows="2"
             :maxlength="SKILL_MAX_DESCRIPTION_CHARS"
@@ -1328,6 +1401,9 @@ void loadAll()
   font-size: 12px;
   color: var(--fa-text-secondary);
   margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 .draft-files {
   width: 100%;

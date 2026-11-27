@@ -1,0 +1,47 @@
+===== M1 MINOR-1 pasteGuard 警告关闭 =====
+注入: src/directives/pasteGuard.ts
+命令: npx vitest run tests/fixFe2Followup.test.ts -t 'MINOR-1'
+rc=1
+     × cv-changelog：paste 3000 字 → warning「内容超出 2000 字上限，已截断至 2000 字，请确认尾部内容」 860ms
+     × 详情页元数据 description：paste 1500 字 → warning 1000 字口径 478ms
+     × SkillsView 创建 description：paste 1500 字 → warning 1000 字口径 447ms
+     × SkillsView 编辑 description：paste 1500 字 → warning 1000 字口径 471ms
+     × display_name 同口径：paste 200 字 → warning 128 字（复审 MINOR-1 位置含 display_name） 332ms
+ Test Files  1 failed (1)
+      Tests  5 failed | 1 passed | 9 skipped (15)
+还原后 git status: ?? node_modules
+?? run_mutations.py
+
+===== M2 MINOR-2 删除版本总体积第三分支 =====
+注入: src/views/SkillDetailView.vue
+命令: npx vitest run tests/fixFe2Followup.test.ts -t 'MINOR-2'
+rc=1
+     × md 250KB + 8×240KB 脚本（每个 <256KB）→ cv-size-error 含「版本总体积」且提交禁用 1509ms
+ Test Files  1 failed (1)
+      Tests  1 failed | 14 skipped (15)
+stderr | tests/fixFe2Followup.test.ts > MINOR-2 版本合计 2MB 守卫分支用例（补测；红证据=删分支变异） > md 250KB + 8×240KB 脚本（每个 <256KB）→ cv-size-error 含「版本总体积」且提交禁用
+ FAIL  tests/fixFe2Followup.test.ts > MINOR-2 版本合计 2MB 守卫分支用例（补测；红证据=删分支变异） > md 250KB + 8×240KB 脚本（每个 <256KB）→ cv-size-error 含「版本总体积」且提交禁用
+    253|     // 250KB + 8×240KB = 2170KB > 2048KB；单文件均未超 256KB → 必命中第三分支
+还原后 git status: ?? node_modules
+?? run_mutations.py
+
+===== M3 MINOR-3 取消防抖（直接同步 source） =====
+注入: src/views/SkillDetailView.vue
+命令: npx vitest run tests/fixFe2Followup.test.ts -t 'MINOR-3'
+rc=1
+     × 开启期间连续输入走 300ms 防抖：flush 后仍是旧内容，≥300ms 后才更新 343ms
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 passed | 10 skipped (15)
+还原后 git status: ?? node_modules
+?? run_mutations.py
+
+===== M4 MINOR-4 changelog 校验关闭（回到 entryErr 先抛） =====
+注入: src/mocks/handlers/skills.ts
+命令: npx vitest run tests/fixFe2Followup.test.ts -t 'MINOR-4'
+rc=1
+     × 双违规：SKILL.md 为空 + changelog 2001 字 → VALIDATION_ERROR（基线先抛 SKILL_ENTRY_INVALID） 100ms
+     × archived + changelog 超长 → VALIDATION_ERROR 先于 SKILL_ARCHIVED（pydantic 先于全部服务层守卫） 44ms
+ Test Files  1 failed (1)
+      Tests  2 failed | 1 passed | 12 skipped (15)
+还原后 git status: ?? node_modules
+?? run_mutations.py
