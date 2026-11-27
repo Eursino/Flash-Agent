@@ -10,6 +10,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { EnrollmentCreated } from '@/api/types'
 import { formatDateTime } from '@/utils/format'
+import { copyText } from '@/utils/clipboard'
 
 const props = defineProps<{
   modelValue: boolean
@@ -63,12 +64,12 @@ onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
 })
 
+/** [FIX-FE2] D6：统一复制工具——非安全上下文（HTTP IP 部署）回退 execCommand，不再直接失败 */
 async function copy(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text)
+  if (await copyText(text)) {
     ElMessage.success('已复制到剪贴板')
-  } catch {
-    ElMessage.warning('浏览器不允许自动复制，请手动选择复制')
+  } else {
+    ElMessage.warning('自动复制失败，请手动选择复制')
   }
 }
 
@@ -76,11 +77,10 @@ async function copy(text: string): Promise<void> {
 async function copyCommand(): Promise<void> {
   const command = deployment.value?.command
   if (!command) return
-  try {
-    await navigator.clipboard.writeText(command)
+  if (await copyText(command)) {
     ElMessage.success('部署命令已复制（内含一次性令牌，请勿泄露）')
-  } catch {
-    ElMessage.warning('浏览器不允许自动复制，请手动选择命令复制')
+  } else {
+    ElMessage.warning('自动复制失败，请手动选择命令复制')
   }
 }
 

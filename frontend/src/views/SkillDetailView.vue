@@ -18,12 +18,18 @@ import { useAuthStore } from '@/stores/auth'
 import { formatBytes, formatDateTime } from '@/utils/format'
 import {
   SKILL_CONTENT_KIND_LABEL,
+  SKILL_MAX_CHANGELOG_CHARS,
+  SKILL_MAX_DESCRIPTION_CHARS,
+  SKILL_MAX_DISPLAY_NAME_CHARS,
+  SKILL_MAX_FILE_BYTES,
+  SKILL_MAX_VERSION_BYTES,
   SKILL_RISK_HINT,
   SKILL_SCRIPT_SUFFIXES,
   formatSkillVersion,
   skillRiskDisplay,
   skillStatusDisplay,
   skillVersionStatusDisplay,
+  utf8ByteLength,
 } from '@/utils/skillDisplay'
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
@@ -189,8 +195,36 @@ const cvFileError = computed(() => {
 /** [MINOR-2] 空 body 附属文件清单（服务端未返回 / 未手动补全）：空内容提交必被服务端 400 拒绝，
  * 提交前拦截并显式提示补全或移除 —— 避免剥离态下只粘贴 SKILL.md 就放行、脚本被静默丢弃。 */
 const cvEmptyBodyFiles = computed(() => cvFiles.value.filter((f) => !f.body.trim()).map((f) => f.rel_path))
+
+/**
+ * [FIX-FE2] D5：体积守卫（与后端逐字同口径：单文件 ≤256KB、版本合计 ≤2MB，UTF-8 字节）。
+ * skill_md 编辑器无 maxlength（粘贴不裁剪）；超限时提交前显式报错并禁用提交，
+ * 不再「提交后才被服务端 400」，更不静默裁剪。
+ */
+const cvMdBytes = computed(() => utf8ByteLength(cvForm.skill_md))
+const cvTotalBytes = computed(
+  () => cvMdBytes.value + cvFiles.value.reduce((sum, f) => sum + utf8ByteLength(f.body), 0),
+)
+const cvSizeError = computed(() => {
+  if (cvMdBytes.value > SKILL_MAX_FILE_BYTES) {
+    return `SKILL.md 超过单文件 ${formatBytes(SKILL_MAX_FILE_BYTES)} 上限（实测 ${formatBytes(cvMdBytes.value)}），请精简后再提交`
+  }
+  const over = cvFiles.value.find((f) => utf8ByteLength(f.body) > SKILL_MAX_FILE_BYTES)
+  if (over) {
+    return `脚本文件 ${over.rel_path} 超过单文件 ${formatBytes(SKILL_MAX_FILE_BYTES)} 上限（实测 ${formatBytes(utf8ByteLength(over.body))}）`
+  }
+  if (cvTotalBytes.value > SKILL_MAX_VERSION_BYTES) {
+    return `版本总体积 ${formatBytes(cvTotalBytes.value)} 超过 ${formatBytes(SKILL_MAX_VERSION_BYTES)} 上限，请精简后再提交`
+  }
+  return ''
+})
+
 const cvValid = computed(
-  () => cvForm.skill_md.trim().length > 0 && !cvFileError.value && cvEmptyBodyFiles.value.length === 0,
+  () =>
+    cvForm.skill_md.trim().length > 0 &&
+    !cvFileError.value &&
+    cvEmptyBodyFiles.value.length === 0 &&
+    !cvSizeError.value,
 )
 
 function resetCvForm(): void {
@@ -267,6 +301,14 @@ const fePathError = computed(() => {
   return ''
 })
 
+/** [FIX-FE2] D5：脚本正文体积守卫（单文件 ≤256KB，与后端同口径；超限显式报错不静默裁剪） */
+const feBytes = computed(() => utf8ByteLength(feForm.body))
+const feSizeError = computed(() =>
+  feBytes.value > SKILL_MAX_FILE_BYTES
+    ? `正文超过单文件 ${formatBytes(SKILL_MAX_FILE_BYTES)} 上限（实测 ${formatBytes(feBytes.value)}），请精简后再保存`
+    : '',
+)
+
 function openFileEditor(index: number): void {
   feIndex.value = index
   if (index >= 0) {
@@ -284,6 +326,10 @@ function saveFileEditor(): void {
   const rel = feForm.rel_path.trim()
   if (!rel || fePathError.value) {
     ElMessage.warning('请填写合法的脚本路径')
+    return
+  }
+  if (feSizeError.value) {
+    ElMessage.warning(feSizeError.value)
     return
   }
   const dup = cvFiles.value.some((f, i) => i !== feIndex.value && f.rel_path === rel)
@@ -983,7 +1029,8 @@ void loadAll()
         <el-form-item label="变更说明">
           <el-input
             v-model="cvForm.changelog"
-            maxlength="2048"
+            :maxlength="SKILL_MAX_CHANGELOG_CHARS"
+            show-word-limit
             placeholder="本版本改了什么（发布审计可见）"
             data-test="cv-changelog"
           />
@@ -1003,6 +1050,12 @@ void loadAll()
               <MarkdownView :source="cvForm.skill_md" />
             </div>
           </div>
+          <!-- [FIX-FE2] D5：实时体积计数 + 超限显式报错（不静默裁剪；与后端 256KB/2MB 同口径） -->
+          <div class="field-hint" data-test="cv-skill-md-size">
+            当前 {{ formatBytes(cvMdBytes) }} / 单文件上限 {{ formatBytes(SKILL_MAX_FILE_BYTES) }}；版本合计
+            {{ formatBytes(cvTotalBytes) }} / {{ formatBytes(SKILL_MAX_VERSION_BYTES) }}（服务端复核）
+          </div>
+          <div v-if="cvSizeError" class="field-error" data-test="cv-size-error">{{ cvSizeError }}</div>
         </el-form-item>
         <el-form-item label="附属脚本">
           <div class="draft-files">
@@ -1064,6 +1117,11 @@ void loadAll()
         </el-form-item>
         <el-form-item label="正文">
           <el-input v-model="feForm.body" type="textarea" :rows="12" class="mono-input" data-test="fe-body" />
+          <!-- [FIX-FE2] D5：实时体积计数 + 超限显式报错（单文件 ≤256KB，与后端同口径） -->
+          <div class="field-hint" data-test="fe-body-size">
+            当前 {{ formatBytes(feBytes) }} / 单文件上限 {{ formatBytes(SKILL_MAX_FILE_BYTES) }}（服务端复核）
+          </div>
+          <div v-if="feSizeError" class="field-error" data-test="fe-size-error">{{ feSizeError }}</div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -1113,10 +1171,22 @@ void loadAll()
           <div class="field-hint">slug 创建后不可修改（后端约束）</div>
         </el-form-item>
         <el-form-item label="显示名">
-          <el-input v-model="editForm.display_name" maxlength="128" data-test="skill-edit-display-name" />
+          <el-input
+            v-model="editForm.display_name"
+            :maxlength="SKILL_MAX_DISPLAY_NAME_CHARS"
+            show-word-limit
+            data-test="skill-edit-display-name"
+          />
         </el-form-item>
         <el-form-item label="描述">
-          <el-input v-model="editForm.description" type="textarea" :rows="2" maxlength="1024" />
+          <el-input
+            v-model="editForm.description"
+            type="textarea"
+            :rows="2"
+            :maxlength="SKILL_MAX_DESCRIPTION_CHARS"
+            show-word-limit
+            data-test="skill-edit-description"
+          />
         </el-form-item>
         <el-form-item label="风险等级">
           <el-select v-model="editForm.risk_level" style="width: 100%" data-test="skill-edit-risk">

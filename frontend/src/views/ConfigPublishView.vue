@@ -24,6 +24,7 @@ import { ApiError } from '@/api/client'
 import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
+import { copyText } from '@/utils/clipboard'
 import { CONFIG_VERSION_DISPLAY, configVersionDisplay, isPublishedVersion } from '@/utils/stateMachine'
 import { CHANGE_TYPE_LABELS, CHANGE_TYPE_DESCRIPTIONS, classifyConfigChange } from '@/utils/configChange'
 import { defaultRuntimeConfig } from '@/utils/configSchema'
@@ -464,11 +465,11 @@ const validateRows = computed<ValidateRow[]>(() => {
 /** W2-fe-fix M6：legacy 回填命令（与 profileInline D3 引导文案同源；脚本 backend scripts/backfill_skill_model.py） */
 const BACKFILL_COMMAND = 'python scripts/backfill_skill_model.py'
 async function copyBackfillCommand(): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(BACKFILL_COMMAND)
+  // [FIX-FE2] D6：非安全上下文回退 execCommand（HTTP IP 部署可复制）
+  if (await copyText(BACKFILL_COMMAND)) {
     ElMessage.success('已复制到剪贴板')
-  } catch {
-    ElMessage.warning('浏览器不允许自动复制，请手动选择复制')
+  } else {
+    ElMessage.warning('自动复制失败，请手动选择复制')
   }
 }
 
