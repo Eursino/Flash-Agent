@@ -114,6 +114,13 @@ async function loadRefs(): Promise<void> {
   refsLoading.value = false
 }
 
+/** BUG-001：页内「刷新」必须同时重载 Runtime 引用（applied_version_id）——
+ * 只 reload 版本列表会让灰度/回滚改变 applied 后的「生效中」徽标滞后（须 F5 才正确）。
+ * 版本列表与引用两路并行重载，徽标/作用域文案/回滚与灰度候选即时随服务端收敛。 */
+async function refreshAll(): Promise<void> {
+  await Promise.all([loadRefs(), list.reload()])
+}
+
 // --- DEF-017：作用域预筛（Runtime 详情「去配置」跳转携带 query） ----------------
 type TplScope = 'global' | 'runtime_group' | 'runtime'
 const scopeFilter = ref<{ scope_type: TplScope; scope_id: string } | null>(null)
@@ -857,7 +864,7 @@ onMounted(async () => {
       <el-select v-model="statusFilter" clearable placeholder="按状态筛选（当前页）" style="width: 200px">
         <el-option v-for="(d, s) in CONFIG_VERSION_DISPLAY" :key="s" :label="d.label" :value="s" />
       </el-select>
-      <el-button @click="list.reload()">刷新</el-button>
+      <el-button data-test="refresh-all" @click="refreshAll">刷新</el-button>
       <span class="fa-muted">状态筛选为当前页内存过滤（后端列表仅支持模板 / 分页）</span>
     </div>
 
