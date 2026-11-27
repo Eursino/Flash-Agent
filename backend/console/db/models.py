@@ -100,6 +100,10 @@ class Node(Base):
     version: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     protocol_version: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     capabilities_json: Mapped[str] = mapped_column(JSONText, nullable=False, server_default="[]")
+    #: v1.2 OBS N1：Node 注册/心跳上报的 Docker 客户端 TLS 摘要
+    #: （``state/enabled/error/degraded/detail``，见 ``console.services.node_telemetry_service``）。
+    #: 可空：历史 Node 与首次心跳前没有该上报，含义是「未上报」而不是「健康」。
+    docker_tls_json: Mapped[str | None] = mapped_column(JSONText, nullable=True)
     last_seen_at: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[str] = mapped_column(Text, nullable=False)

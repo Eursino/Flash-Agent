@@ -1,0 +1,189 @@
+== PostgreSQL 全量（-m 'not sqlite_only'，每用例独立 schema）
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+rootdir: /opt/data/profiles/backend_dev/cache/scratch/n1_contract2/repo/backend/flash-agent-backend
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 1969 items
+
+tests/test_alembic_url_escape.py ......                                  [  0%]
+tests/test_approval_alias_execution_r3.py ............                   [  0%]
+tests/test_approval_credential_canonical.py ............................ [  2%]
+......                                                                   [  2%]
+tests/test_approval_security_semantics.py .....                          [  2%]
+tests/test_aud004_005_review_r1_fixes.py ....                            [  3%]
+tests/test_aud006007_review_r2.py ..........................             [  4%]
+tests/test_aud006_mcp_discovery.py .................                     [  5%]
+tests/test_aud007_approval_session_journal.py ..........                 [  5%]
+tests/test_audit_aud004_005.py ..                                        [  5%]
+tests/test_audit_sqlite_coupling.py .........                            [  6%]
+tests/test_audit_tool_chain_approval.py .............                    [  7%]
+tests/test_auth_rbac.py .................                                [  7%]
+tests/test_bug_r3_001_provider_failure.py .........                      [  8%]
+tests/test_bug_r4_002_rejection_receipt.py .......                       [  8%]
+tests/test_c04_upgrade.py .........s...                                  [  9%]
+tests/test_cfg008_canary_rollout.py .................                    [ 10%]
+tests/test_channels_scope_limits.py ..........                           [ 10%]
+tests/test_cm003_cm006_runtime_filters.py ....                           [ 10%]
+tests/test_cm003_r1_fixes.py ............                                [ 11%]
+tests/test_config_center.py ......                                       [ 11%]
+tests/test_config_url_validation.py .....                                [ 12%]
+tests/test_console_api.py .........s..                                   [ 12%]
+tests/test_context_budget.py ..........                                  [ 13%]
+tests/test_control_protocol.py .....                                     [ 13%]
+tests/test_def001_rollback_body.py ..                                    [ 13%]
+tests/test_def003_last_good_probe.py ....                                [ 13%]
+tests/test_def006_004_test_terminal.py ......                            [ 14%]
+tests/test_def006r_rollback_operation.py ....                            [ 14%]
+tests/test_def013_fleet_config_status.py ...                             [ 14%]
+tests/test_def014_wecom_reply_protocol.py ......                         [ 14%]
+tests/test_def015_approval_control_api.py ............                   [ 15%]
+tests/test_def016_secret_referrers.py .....                              [ 15%]
+tests/test_def017_effective_first_hit_race.py .....                      [ 15%]
+tests/test_def017_template_crud.py ......................                [ 16%]
+tests/test_def_pv001_provider_secret_ref.py ......................       [ 18%]
+tests/test_dryrun_b1_major_fixes.py ...........                          [ 18%]
+tests/test_dryrun_r2_minors.py .................                         [ 19%]
+tests/test_effects_and_complex.py .........                              [ 19%]
+tests/test_entrypoint_shell.py ..............                            [ 20%]
+tests/test_envelope.py .............                                     [ 21%]
+tests/test_fix_d9_open_whitelist.py .........                            [ 21%]
+tests/test_fix_j3_p1_channel_hot_reload.py ........                      [ 22%]
+tests/test_fix_j_be_p3_4_image_tag.py ......                             [ 22%]
+tests/test_fr012_no_duplicate_write.py ......                            [ 22%]
+tests/test_fr013_dry_run_compare.py .......                              [ 23%]
+tests/test_fr013_test_center.py .....                                    [ 23%]
+tests/test_fs_guard.py ................................................. [ 25%]
+..................................s...........                           [ 28%]
+tests/test_fsguard_cli_redaction.py ......                               [ 28%]
+tests/test_governance_api.py .......                                     [ 28%]
+tests/test_groups_canary.py ....                                         [ 29%]
+tests/test_info05_read_after_write.py .                                  [ 29%]
+tests/test_info06_noop_rollback.py ..                                    [ 29%]
+tests/test_info_compose_ownership_labels.py ........                     [ 29%]
+tests/test_local_exec_skill_workspace.py ...........                     [ 30%]
+tests/test_m08_m11_contract.py .........                                 [ 30%]
+tests/test_major_n2_risk_registry.py .........                           [ 31%]
+tests/test_media_budget.py ................                              [ 31%]
+tests/test_media_ssrf.py ............................                    [ 33%]
+tests/test_migrate_bootstrap_lock.py ............                        [ 33%]
+tests/test_migrate_sqlite_to_pg.py .........................             [ 35%]
+tests/test_migration_dialects.py ...........................             [ 36%]
+tests/test_minor04_last_good_preflight.py ..                             [ 36%]
+tests/test_minor09_channel_atomic.py ..                                  [ 36%]
+tests/test_minor11_openapi_alignment.py ....                             [ 37%]
+tests/test_mocks.py .............                                        [ 37%]
+tests/test_n11_health_wiring.py ..........                               [ 38%]
+tests/test_node_backend_telemetry.py ..........                          [ 38%]
+tests/test_node_docker_tls.py .............                              [ 39%]
+tests/test_node_docker_tls_deploy.py ...........                         [ 39%]
+tests/test_node_security.py .........                                    [ 40%]
+tests/test_node_supervisor.py .....................                      [ 41%]
+tests/test_openapi_contract_sync.py ..                                   [ 41%]
+tests/test_operation_idempotency.py ...s.....                            [ 42%]
+tests/test_operation_jobs.py .........                                   [ 42%]
+tests/test_pg_backup.py ...........ss..s.                                [ 43%]
+tests/test_pg_error_mapping.py .................                         [ 44%]
+tests/test_pg_matrix.py .....                                            [ 44%]
+tests/test_pg_only_runtime.py ........                                   [ 44%]
+tests/test_pg_profile.py ......................                          [ 45%]
+tests/test_profile_injection.py ....................                     [ 46%]
+tests/test_provider_discovery.py ........................                [ 48%]
+tests/test_r6_be_fix_profile_and_minors.py ...........                   [ 48%]
+tests/test_r6_be_p1_p2_hash_basis.py ....                                [ 48%]
+tests/test_r6_be_p3_enroll_and_ceiling.py ...........                    [ 49%]
+tests/test_resources_api.py ...............                              [ 50%]
+tests/test_review_r2_fixes.py ...........                                [ 50%]
+tests/test_review_r5_fixes.py ........................                   [ 52%]
+tests/test_rt001_sec005_r1_majors.py ........                            [ 52%]
+tests/test_rt001_startup_schema.py .............                         [ 53%]
+tests/test_runtime_runner.py ..........................                  [ 54%]
+tests/test_script_entrypoints.py .....                                   [ 54%]
+tests/test_sec005_audit_before_after.py .s..                             [ 54%]
+tests/test_sec007_confirmation_gate.py ........................          [ 56%]
+tests/test_sec007_r2_effective_risk.py .......                           [ 56%]
+tests/test_sec008_approval_call_binding.py ........                      [ 56%]
+tests/test_secrets_api.py .......                                        [ 57%]
+tests/test_skill_api.py .............................                    [ 58%]
+tests/test_skill_artifact_deprecation.py .........                       [ 59%]
+tests/test_skill_backfill.py ....................                        [ 60%]
+tests/test_skill_binding_inline.py ....................                  [ 61%]
+tests/test_skill_exec_b1_major_fixes.py ........                         [ 61%]
+tests/test_skill_mount_api.py .......................................... [ 63%]
+.                                                                        [ 63%]
+tests/test_skill_publish_integration.py ..............                   [ 64%]
+tests/test_skill_w1_fix_r1.py .........                                  [ 64%]
+tests/test_test_cases_reports.py ....................................... [ 66%]
+.........                                                                [ 67%]
+tests/test_test_feedback_round1.py .......................               [ 68%]
+tests/test_ui12_runner_policy.py .................................       [ 70%]
+tests/test_v111_d1_d2_fixes.py ..........                                [ 70%]
+tests/test_v111_d1b_list_excludes_revoked.py ......                      [ 71%]
+tests/test_v111_d3_d4_compose.py .......                                 [ 71%]
+tests/test_v111_f3_tool_fail.py ........                                 [ 71%]
+tests/test_v111_f3p0_fix_r1_failed_retry.py ....................         [ 72%]
+tests/test_v111_f3p0_wecom_text_approval.py ............................ [ 74%]
+....                                                                     [ 74%]
+tests/test_v111_integrate_d9_f3p0.py .......                             [ 74%]
+tests/test_v112_config_publish.py ..............                         [ 75%]
+tests/test_v12_n1_node_docker_tls.py ........                            [ 75%]
+tests/test_v12_w11_http_policy.py ...................................... [ 77%]
+........................................................................ [ 81%]
+........                                                                 [ 81%]
+tests/test_v12_w11_http_tool.py .....................F.................. [ 83%]
+.................                                                        [ 84%]
+tests/test_v12_w12_http_write_budget.py ................................ [ 86%]
+.......                                                                  [ 86%]
+tests/test_v12_w13_http_config_gate.py ................................. [ 88%]
+........................................................................ [ 92%]
+                                                                         [ 92%]
+tests/test_v12_w14_tool_audit.py ....................................    [ 93%]
+tests/test_vendor_adapter.py ........                                    [ 94%]
+tests/test_vision_secret_ref.py ..........                               [ 94%]
+tests/test_wecom_channel.py ....................                         [ 95%]
+tests/test_wecom_creation_defaults.py ..............                     [ 96%]
+tests/test_wecom_media_inbound.py ...............                        [ 97%]
+tests/test_wecom_protocol.py .............                               [ 98%]
+tests/test_wecom_runtime_wiring.py ..................................... [ 99%]
+..                                                                       [100%]
+
+=================================== FAILURES ===================================
+____________ test_acceptance_8_no_secret_leaks_into_result_or_logs _____________
+
+log_records = []
+
+    async def test_acceptance_8_no_secret_leaks_into_result_or_logs(log_records) -> None:
+        secret = "supersecret-token-8f14e45f"
+        url = f"https://api.example.com/v1/items?access_token={secret}"
+        payload, recorder = await run_tool(
+            {"url": url, "headers": {"Authorization": f"Bearer {secret}", "Cookie": f"sid={secret}"}},
+            specs=[json_response({"items": []})],
+        )
+        assert payload["ok"] is True
+    
+        # 凭据确实发出去了（否则工具没有意义），但结果/日志里不得出现明文
+        sent = recorder.requests[0]
+        assert sent.headers["authorization"] == f"Bearer {secret}"
+    
+        serialized = json.dumps(payload, ensure_ascii=False)
+        assert secret not in serialized
+        assert "…" in payload["request"]["url"]  # query 已被 redact_url 折叠
+    
+        logged = "\n".join(record.getMessage() for record in log_records)
+        assert secret not in logged
+>       assert "sha256:" in logged
+E       AssertionError: assert 'sha256:' in ''
+
+tests/test_v12_w11_http_tool.py:337: AssertionError
+=============================== warnings summary ===============================
+../../../../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /opt/data/profiles/backend_dev/cache/scratch/n1_contract2/repo/backend/flash-agent-backend/docs/evidence/v12_n1/postgres_matrix.xml -
+=========================== short test summary info ============================
+FAILED tests/test_v12_w11_http_tool.py::test_acceptance_8_no_secret_leaks_into_result_or_logs
+====== 1 failed, 1960 passed, 8 skipped, 1 warning in 1095.45s (0:18:15) =======

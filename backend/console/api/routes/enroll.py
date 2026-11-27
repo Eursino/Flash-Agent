@@ -26,7 +26,7 @@ from console.api.schemas import (
     RuntimeOut,
 )
 from console.db.models import Node
-from console.services import runtime_service
+from console.services import node_telemetry_service, runtime_service
 from console.services.audit_service import record_audit
 
 router = APIRouter(tags=["enrollment"])
@@ -117,6 +117,8 @@ def enroll_node(payload: NodeEnrollmentRequest, request: Request, db: DbSession)
     node.version = payload.version[:64]
     node.protocol_version = payload.protocol_version[:32]
     node.capabilities_json = json.dumps(payload.capabilities, ensure_ascii=False)
+    # v1.2 OBS N1：注册即采集 Docker 后端 TLS 摘要（形状由服务层收敛，非法值不落库）
+    tls_summary = node_telemetry_service.store_docker_tls(node, payload.docker_tls)
     before_state = {
         "status": node.status,
         "version": node.version,
@@ -141,12 +143,17 @@ def enroll_node(payload: NodeEnrollmentRequest, request: Request, db: DbSession)
             "version": node.version,
             "credential_id": credential.credential_id,
             "enrolled": True,
+            "capabilities": payload.capabilities[:32],
+            "docker_tls_state": (tls_summary or {}).get("state"),
         },
+        detail={"name": node.name, "docker_tls_state": (tls_summary or {}).get("state")},
     )
     return ok(
         request,
         {
-            "node": NodeOut.model_validate(node).model_dump(),
+            "node": NodeOut.model_validate(node).model_dump()
+            | {"capabilities": list(payload.capabilities)[:32]}
+            | node_telemetry_service.node_docker_tls_view(node),
             "device_credential": DeviceCredentialOut(
                 credential_id=credential.credential_id,
                 device_credential=credential.raw_credential,

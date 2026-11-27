@@ -1,0 +1,56 @@
+[
+  {
+    "id": "M1_capabilities_hardcoded",
+    "desc": "capabilities 退回硬编码（未配 Docker 后端也报 docker_api）",
+    "exit_code": 1,
+    "killed": true,
+    "failed": [
+      "tests/test_node_backend_telemetry.py::test_capabilities_drop_docker_api_without_backend",
+      "tests/test_node_backend_telemetry.py::test_enroll_payload_without_backend_has_no_docker_api"
+    ]
+  },
+  {
+    "id": "M2_nodes_endpoint_without_view",
+    "desc": "GET /api/v1/nodes 不合并 docker_tls 视图（回退到字段缺失）",
+    "exit_code": 1,
+    "killed": true,
+    "failed": [
+      "tests/test_v12_n1_node_docker_tls.py::test_enroll_persists_docker_tls_and_nodes_endpoint_exposes_it",
+      "tests/test_v12_n1_node_docker_tls.py::test_heartbeat_updates_state_and_recomputes_degraded",
+      "tests/test_v12_n1_node_docker_tls.py::test_heartbeat_without_field_keeps_last_known_state",
+      "tests/test_v12_n1_node_docker_tls.py::test_hello_collects_docker_tls",
+      "tests/test_v12_n1_node_docker_tls.py::test_missing_state_detail_is_truncated"
+    ]
+  },
+  {
+    "id": "M3_degraded_blind_trust",
+    "desc": "degraded 盲信设备自报（不做 missing/error 复算）",
+    "exit_code": 1,
+    "killed": true,
+    "failed": [
+      "tests/test_v12_n1_node_docker_tls.py::test_heartbeat_updates_state_and_recomputes_degraded"
+    ]
+  },
+  {
+    "id": "M4_no_url_redaction",
+    "desc": "docker_tls.error/detail 不做 URL 脱敏（凭据可能出容器）",
+    "exit_code": 1,
+    "killed": true,
+    "failed": [
+      "tests/test_node_backend_telemetry.py::test_docker_tls_missing_detail_redacts_url_credentials"
+    ]
+  },
+  {
+    "id": "M5_not_persisted",
+    "desc": "注册/心跳采集后不落库（NodeOut 恒为 null）",
+    "exit_code": 1,
+    "killed": true,
+    "failed": [
+      "tests/test_v12_n1_node_docker_tls.py::test_enroll_persists_docker_tls_and_nodes_endpoint_exposes_it",
+      "tests/test_v12_n1_node_docker_tls.py::test_heartbeat_updates_state_and_recomputes_degraded",
+      "tests/test_v12_n1_node_docker_tls.py::test_heartbeat_without_field_keeps_last_known_state",
+      "tests/test_v12_n1_node_docker_tls.py::test_hello_collects_docker_tls",
+      "tests/test_v12_n1_node_docker_tls.py::test_missing_state_detail_is_truncated"
+    ]
+  }
+]

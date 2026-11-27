@@ -50,7 +50,7 @@ from console.db.models import (
     TestRun,
 )
 from console.security.rbac import resolve_node_scope_chain, resolve_runtime_scope_chain
-from console.services import runtime_service
+from console.services import node_telemetry_service, runtime_service
 from console.services.audit_service import NO_PRIOR_VALUE, record_audit
 from shared.protocols import enrollment as enrollment_protocol
 from shared.protocols.roles import SCOPE_RUNTIME, Permission
@@ -309,6 +309,9 @@ def _nodes_payload(nodes: list[Node], db: Session) -> list[dict]:
                 "runtime_count": len(runtime_ids),
                 "runtime_ids": runtime_ids,
             }
+            # v1.2 OBS N1：docker_tls/degraded/error 来自 node 上报（不在 ORM 列名上，
+            # 必须由服务层解析 docker_tls_json 后显式覆盖，否则 response_model 会填默认值）
+            | node_telemetry_service.node_docker_tls_view(node)
         )
     return payload
 

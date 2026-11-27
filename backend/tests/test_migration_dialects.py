@@ -69,7 +69,7 @@ def test_single_head() -> None:
     )
     heads = script.get_heads()
     assert len(heads) == 1, f"迁移链必须单 head，实际 {heads}"
-    assert heads == ["0015_audit_runtime_id"]
+    assert heads == ["0016_node_docker_tls"]
 
 
 @pytest.mark.parametrize("revision", DIALECT_MODULES)
@@ -185,7 +185,7 @@ def test_pg_fresh_install_roundtrip(migration_db: str) -> None:
 
         with engine.connect() as conn:
             version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-            assert version == "0015_audit_runtime_id"
+            assert version == "0016_node_docker_tls"
 
             column_types = dict(
                 conn.execute(

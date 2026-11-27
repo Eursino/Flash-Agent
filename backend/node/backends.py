@@ -155,8 +155,32 @@ __all__ = [
     "resolve_backend", "build_backend_from_env", "normalize_docker_api_url",
     "DockerTlsConfig", "TLS_CA_ENV", "TLS_CERT_ENV", "TLS_KEY_ENV",
     "TLS_STATE_OK", "TLS_STATE_MISSING", "TLS_STATE_ERROR", "TLS_STATE_NOT_CONFIGURED",
-    "docker_tls_report",
+    "DOCKER_TLS_STATES", "docker_tls_report", "node_capabilities",
 ]
+
+#: ``state`` 的完整枚举（``/ready``、注册/心跳上报、Console 出参共用同一口径）。
+DOCKER_TLS_STATES: tuple[str, ...] = (
+    TLS_STATE_OK, TLS_STATE_NOT_CONFIGURED, TLS_STATE_MISSING, TLS_STATE_ERROR,
+)
+
+
+def node_capabilities(backend: Any) -> list[str]:
+    """本 Node **真实具备**的能力集（``capabilities`` 声明的唯一事实源，v1.2 OBS N1）。
+
+    修复前 ``node/control_client.py`` 把 ``["docker_api", "supervisor", "labels"]``
+    写死：没配 ``FA_NODE_DOCKER_API`` 的开发态 Node 也照报 ``docker_api``，
+    于是该字段根本不能作为「容器后端就绪」的证据（B2 复验 N1）。
+
+    现在 ``docker_api`` 只在后端**确实能执行容器动作**时上报 —— 即
+    ``resolve_backend()`` 没有退化成 ``UnavailableBackend``。TLS 材料是否就绪
+    **不参与**能力判定：配了 Docker API 但证书缺/坏时仍报 ``docker_api``，
+    「就绪度」由同一份遥测里的 ``docker_tls.state/degraded`` 表达
+    （``missing``/``error`` = 动作会 503），两者合起来才是完整证据。
+    """
+    capabilities = ["supervisor", "labels"]
+    if backend is not None and not isinstance(backend, UnavailableBackend):
+        capabilities.insert(0, "docker_api")
+    return capabilities
 
 
 def docker_tls_report(backend: Any) -> dict[str, Any]:

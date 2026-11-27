@@ -356,6 +356,10 @@ def record_heartbeat(
     node.updated_at = now
     if payload.get("version"):
         node.version = str(payload["version"])[:64]
+    # v1.2 OBS N1：心跳持续刷新 Docker 后端 TLS 摘要（缺失/非法上报不覆盖既有值）
+    from console.services import node_telemetry_service
+
+    node_telemetry_service.store_docker_tls(node, payload.get("docker_tls"))
     db.add(node)
     db.flush()
     return HeartbeatResult(
