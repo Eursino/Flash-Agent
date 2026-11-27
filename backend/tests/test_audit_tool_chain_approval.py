@@ -422,6 +422,8 @@ def test_approval_payload_exposes_risk_level_and_pending_tools():
         "text", "session_key", "created_at", "decided_at", "decided_by", "result",
         "approval_reason", "risk_level", "pending_tool_calls", "executed_tool_calls",
         "tool_calls",
+        # v1.1.1 FIX-F3P0：企微文本审批的审计面（指令有效期 / 决策来源 / 企微操作者）
+        "expires_at", "decided_via", "decided_actor",
     }
     # 无待审批工具的旧审批项：新字段为空/空列表，不破坏既有语义
     legacy = approval_payload({"id": "a-2", "status": "pending", "executed": False})
