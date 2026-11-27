@@ -296,6 +296,31 @@ def test_deprovision_idempotent_replay_returns_same_operation(
     assert len(audits(app, "runtime.deprovision")) == 1
 
 
+def test_idempotent_replay_of_volume_deletion_needs_no_second_confirmation(
+    app, client: TestClient, admin_headers, monkeypatch
+) -> None:
+    """重放不是新执行：原确认凭据已被 consume，再要一次确认会让幂等形同虚设。"""
+    hub_online(monkeypatch, app)
+    runtime_id = make_runtime(app, node_id=make_node(app))
+    state_volume, workspace_volume = enrollment_protocol.runtime_volume_names(runtime_id)
+    intent = {"remove_volumes": True, "volume_names": [state_volume, workspace_volume]}
+    gate = gate_for(client, admin_headers, runtime_id, intent=intent)
+    first = deprovision(
+        client, admin_headers, runtime_id,
+        body={"remove_volumes": True, "volume_names": [state_volume, workspace_volume]},
+        key="replay-volumes", gate=gate,
+    )
+    assert first.status_code == 201, first.text
+
+    replay = deprovision(
+        client, admin_headers, runtime_id,
+        body={"remove_volumes": True, "volume_names": [state_volume, workspace_volume]},
+        key="replay-volumes",
+    )
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["data"]["id"] == first.json()["data"]["id"]
+
+
 def test_deprovision_idempotency_key_conflict_across_runtimes(
     app, client: TestClient, admin_headers, monkeypatch
 ) -> None:
