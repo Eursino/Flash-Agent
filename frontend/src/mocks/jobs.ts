@@ -248,7 +248,9 @@ function finalizeProvisionOperation(op: Operation, computed: OperationComputed):
       summary,
       healthy_after: simulate === 'unknown' ? null : false,
       // 失败时本次容器已删除、卷保留（设计 §5.1）；人工出口给清理/重建命令
-      manual_fallback: manualFallback(runtimeId, 'provision', errorCode, summary, runtimeTeardownCommand(runtimeId)),
+      // MAJOR-3：镜像 backend manual_fallback —— provision 失败刻意 command=""，
+      // message 引导去 POST /runtimes/{id}/enrollment 取 docker run 命令（不渲染空命令框）。
+      manual_fallback: manualFallback(runtimeId, 'provision', errorCode, summary, ''),
       per_runtime: perRuntime.map((p) => ({ ...p, error_code: errorCode })),
     }
     return

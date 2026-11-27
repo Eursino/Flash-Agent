@@ -8,9 +8,11 @@
  *    node_id（PROVISION_BODY_KEYS 仅 image/timeout_seconds/idempotency_key）——
  *    选择器用于人工核对与换 Node 引导，改绑需重新注册。
  *  - 阶段进度时间线：PROVISION_PHASE_ORDER 同源渲染（useJobWatch 轮询 + WS 事件）。
- *  - 失败人工出口：op.result.manual_fallback（parseManualFallback）可复制命令。
- *  - 降级 UI：旧 Node/无 Node（NODE_PROVISION_UNSUPPORTED）→ 人工部署命令回退引导，
- *    不阻塞人工路径（D8-3 白名单 fail-closed 只约束自动 provisioning）。
+ *  - 失败人工出口：op.result.manual_fallback（parseManualFallback）→ ManualCommandPanel
+ *    （command 空时只给 message 引导，不渲染复制按钮/复制空串，MAJOR-3）。
+ *  - 降级 UI：仅缺 container_provision 能力（manualOnly）→ 人工部署命令回退引导，
+ *    命令改用后端注册令牌签发的真实命令（enrollment deployment.command，MAJOR-1）；
+ *    容量/状态/TLS 约束保留自动表单 + 独立分级 warning（MAJOR-2）。
  *  - SEC-007 D8-1：provision 与 recreate 同级二次确认（intent={params: 显式语义字段}）。
  */
 import { computed, onMounted, ref } from 'vue'
@@ -33,15 +35,14 @@ import {
   nodeProvisionSupport,
   parseManualFallback,
   provisionIntent,
-  runtimeContainerName,
-  runtimeVolumeNames,
   validateImageRef,
 } from '@/utils/provisioning'
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import ManualCommandPanel from '@/components/ManualCommandPanel.vue'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import { deviceStatusDisplay, operationDisplay } from '@/utils/stateMachine'
-import type { NodeInfo, Operation, RuntimeInfo } from '@/api/types'
+import type { DeploymentCommand, NodeInfo, Operation, RuntimeInfo } from '@/api/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -68,6 +69,9 @@ async function load(): Promise<void> {
     runtime.value = rt
     nodes.value = nodePage
     selectedNodeId.value = rt.node_id ?? ''
+    // MAJOR-1：缺能力降级 → 签发后端真实人工部署命令（enrollment deployment.command）
+    manualEnrollment.value = null
+    if (manualOnly.value) void loadManualEnrollment()
   } catch (e) {
     loadError.value = errorMessage(e)
     loadErrorCode.value = e instanceof ApiError ? e.code : null
@@ -103,18 +107,25 @@ const manualOnlyReason = computed(() =>
 const nodeWarnings = computed(() => (!manualOnly.value && boundSupport.value ? boundSupport.value.reasons : []))
 const nodeMismatch = computed(() => selectedNodeId.value !== '' && selectedNodeId.value !== runtime.value?.node_id)
 
-/** 人工部署命令（降级引导，D8-3：白名单 fail-closed 不阻塞人工路径） */
-const manualDeployCommand = computed(() => {
-  const name = runtimeContainerName(runtimeId.value)
-  const [configVol, dataVol] = runtimeVolumeNames(runtimeId.value)
-  const img = image.value.trim() || 'flash-agent-runtime:1.0.0'
-  return [
-    `docker run -d --name ${name} \\`,
-    `  -v ${configVol}:/etc/flash-agent -v ${dataVol}:/var/lib/flash-agent \\`,
-    `  ${img}`,
-    '# 人工部署后请在控制台核对容器状态；旧 Node 不支持自动 provisioning',
-  ].join('\n')
-})
+/** MAJOR-1：人工部署命令改用后端注册令牌签发的真实命令（enrollment deployment.command），
+ *  不再手写 docker run（与后端同源：3 Label + 7 env + /data /workspace + chown）。 */
+const manualEnrollment = ref<DeploymentCommand | null>(null)
+const manualEnrollmentLoading = ref(false)
+const manualEnrollmentError = ref('')
+async function loadManualEnrollment(): Promise<void> {
+  if (!runtimeId.value) return
+  manualEnrollmentLoading.value = true
+  manualEnrollmentError.value = ''
+  try {
+    const res = await runtimesApi.createEnrollment(runtimeId.value)
+    manualEnrollment.value = res.deployment ?? null
+  } catch (e) {
+    manualEnrollment.value = null
+    manualEnrollmentError.value = errorMessage(e)
+  } finally {
+    manualEnrollmentLoading.value = false
+  }
+}
 
 // --- 表单（image 可选；白名单/固定 tag 校验同源 validateImageRef） -------------
 const image = ref('')
@@ -141,15 +152,6 @@ const failed = computed(() =>
   op.value !== null && ['failed', 'timed_out', 'unknown', 'reconcile_required'].includes(op.value.status),
 )
 const manualFallback = computed(() => parseManualFallback(op.value?.result))
-
-async function copyText(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text)
-    ElMessage.success('已复制到剪贴板')
-  } catch {
-    ElMessage.warning('当前环境不支持自动复制，请手动选择命令文本复制')
-  }
-}
 
 async function submit(): Promise<void> {
   if (!runtime.value || submitting.value) return
@@ -248,10 +250,15 @@ onMounted(load)
           data-test="provision-degraded"
           style="margin-top: 12px"
         />
+        <!-- MAJOR-1：人工部署命令 = 后端注册令牌签发的真实命令（ManualCommandPanel 一处实现） -->
         <div v-if="manualOnly" class="prov-manual" data-test="provision-manual-guidance">
-          <p>回退路径：在目标 Node 上人工执行以下部署命令（容器名/数据卷与控制台约定一致）：</p>
-          <pre class="fa-mono prov-cmd" data-test="provision-manual-command">{{ manualDeployCommand }}</pre>
-          <el-button size="small" data-test="provision-manual-copy" @click="copyText(manualDeployCommand)">复制命令</el-button>
+          <p>回退路径：该 Node 不支持自动 provisioning，请在目标 Node 上人工执行控制台签发的部署命令（与后端同源）：</p>
+          <ManualCommandPanel
+            :command="manualEnrollment?.command ?? ''"
+            :message="manualEnrollmentError || (manualEnrollmentLoading ? '正在签发人工部署命令…' : '人工部署命令尚未签发，请重试')"
+            :endpoint="`POST /api/v1/runtimes/${runtimeId}/enrollment`"
+            test-id="provision-manual"
+          />
         </div>
         <!-- MAJOR-2：容量/状态/TLS 约束 → 独立分级 warning，保留自动供给表单（服务端最终裁决） -->
         <el-alert
@@ -320,11 +327,15 @@ onMounted(load)
             :description="op.error_message ?? '详见操作事件'"
             data-test="provision-failure"
           />
-          <!-- 失败人工出口：manual_fallback 可复制 -->
+          <!-- MAJOR-3：失败人工出口 —— command 空（backend 刻意）→ message 引导，不渲染复制按钮 -->
           <div v-if="failed && manualFallback" class="prov-manual" data-test="provision-manual-fallback">
             <p>人工出口（容器已按失败语义回滚/保留，详见操作结果）：</p>
-            <pre class="fa-mono prov-cmd" data-test="provision-fallback-command">{{ manualFallback.command }}</pre>
-            <el-button size="small" data-test="provision-fallback-copy" @click="copyText(manualFallback.command)">复制人工命令</el-button>
+            <ManualCommandPanel
+              :command="manualFallback.command"
+              :message="manualFallback.message"
+              :endpoint="manualFallback.endpoint"
+              test-id="provision-fallback"
+            />
           </div>
           <el-alert
             v-if="op.status === 'succeeded'"

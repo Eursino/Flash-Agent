@@ -28,6 +28,7 @@ import { ApiError } from '@/api/client'
 import {
   DEPROVISIONABLE_RUNTIME_STATUSES,
   deprovisionIntent,
+  manualCommandFromDetails,
   runtimeVolumeNames,
 } from '@/utils/provisioning'
 import { useAuthStore } from '@/stores/auth'
@@ -45,6 +46,7 @@ import {
 } from '@/utils/stateMachine'
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import ManualCommandPanel from '@/components/ManualCommandPanel.vue'
 import OperationConfirmDialog from '@/components/OperationConfirmDialog.vue'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import {
@@ -459,6 +461,10 @@ const deprovisionVisible = ref(false)
 const removeVolumes = ref(false)
 const deprovisionBusy = ref(false)
 const volumeNames = computed(() => runtimeVolumeNames(runtimeId.value))
+/** MAJOR-4：deprovision 被拒（details.manual_command）→ 真实人工清理命令出口 */
+const deprovManualVisible = ref(false)
+const deprovManualCommand = ref('')
+const deprovManualMessage = ref('')
 
 function askDeprovision(): void {
   removeVolumes.value = false
@@ -489,7 +495,18 @@ async function submitDeprovision(): Promise<void> {
     ElMessage.success(removeVolumes.value ? '容器清理任务已创建（含删卷，已二次确认）' : '容器清理任务已创建（数据卷保留）')
     void router.push({ name: 'job-progress', params: { id: op.id } })
   } catch (e) {
-    if (!isConfirmationCancelled(e)) ElMessage.error(errorMessage(e))
+    // MAJOR-4：NODE_PROVISION_UNSUPPORTED 等拒绝携带 details.manual_command →
+    // 弹真实人工清理命令对话框（ManualCommandPanel，一处实现）；无命令退回 toast。
+    if (!isConfirmationCancelled(e)) {
+      const manual = e instanceof ApiError ? manualCommandFromDetails(e.details) : ''
+      if (manual) {
+        deprovManualCommand.value = manual
+        deprovManualMessage.value = errorMessage(e)
+        deprovManualVisible.value = true
+      } else {
+        ElMessage.error(errorMessage(e))
+      }
+    }
   } finally {
     deprovisionBusy.value = false
   }
@@ -604,8 +621,9 @@ onMounted(async () => {
           清理容器
         </el-button>
         <!-- v1.2 F1（D8-2）：revoked 物理删除；容器在场 → force 超管二次确认 -->
+        <!-- MINOR：物理删除仅系统管理员前置可见（后端 PURGE_FORCE_FORBIDDEN 兜底） -->
         <el-button
-          v-if="canWrite && runtime?.status === 'revoked'"
+          v-if="canWrite && auth.hasRole('system_admin') && runtime?.status === 'revoked'"
           type="danger"
           plain
           data-test="purge-force-btn"
@@ -1030,6 +1048,15 @@ onMounted(async () => {
       :node="null"
       @confirm="onOperationConfirmed"
     />
+
+    <!-- MAJOR-4：deprovision 被拒 → 真实人工清理命令出口（details.manual_command，ManualCommandPanel 一处实现） -->
+    <el-dialog v-model="deprovManualVisible" title="人工清理命令（deprovision 被拒）" width="640px" data-test="deprovision-manual-dialog">
+      <el-alert type="warning" :closable="false" :title="deprovManualMessage" style="margin-bottom: 12px" />
+      <ManualCommandPanel :command="deprovManualCommand" :message="deprovManualMessage" test-id="deprovision-manual" />
+      <template #footer>
+        <el-button type="primary" data-test="deprovision-manual-close" @click="deprovManualVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
 
     <!-- v1.2 F1（D8）：deprovision 对话框——卷默认保留，显式删卷不可恢复 -->
     <el-dialog v-model="deprovisionVisible" title="清理容器（deprovision）" width="540px">

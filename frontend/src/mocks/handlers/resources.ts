@@ -54,7 +54,7 @@ import { hasGlobalPermission, hasPermission, hasRuntimeScope } from '@/utils/per
 import { normalizeTags, sortTags, sqliteLower } from '@/api/modules/runtime-tags'
 import { registerEnrollmentToken, enrollmentTokens } from './device'
 import { nodeDeploymentCommand, runtimeDeploymentCommand } from '../enrollmentCommand'
-import { containerStateFor } from '../provisioningState'
+import { containerStateFor, forcePurgeGate } from '../provisioningState'
 import { runtimeTeardownCommand } from '@/utils/provisioning'
 import { API, auditFailure, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import {
@@ -602,10 +602,10 @@ export const resourceHandlers = [
     }
     let purgeConfirmation: Awaited<ReturnType<typeof enforceConfirmation>> | null = null
     if (force) {
-      if (!ctx.user.roles.includes('system_admin')) {
-        return fail(403, 'PURGE_FORCE_FORBIDDEN',
-          '强制物理删除（force=true）仅限系统管理员：容器可能仍在运行，需要有人为后果负责',
-          { required_role: 'system_admin' })
+      // MINOR：force 仅超管 —— 复用 provisioningState.forcePurgeGate（单一事实源，403 PURGE_FORCE_FORBIDDEN）
+      const forceGate = forcePurgeGate(ctx.user.roles)
+      if (forceGate) {
+        return fail(forceGate.status, forceGate.code, forceGate.message, forceGate.details)
       }
       purgeConfirmation = await enforceConfirmation({
         user: ctx.user,

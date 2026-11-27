@@ -139,7 +139,10 @@ export function forcePurgeGate(roles: readonly string[]): GateFailure | null {
   return null
 }
 
-/** 失败人工出口（设计 §4.7 result_json.manual_fallback 形状；FE parseManualFallback 同源） */
+/** [WIRE] shared/protocols/provisioning.py manual_fallback()：人工回退出口。
+ *  endpoint 恒为注册令牌端点 MANUAL_FALLBACK_ENDPOINT（/api/v1/runtimes/{id}/enrollment）；
+ *  provision 刻意 command=""（message 引导去 enrollment 取 docker run 命令），
+ *  deprovision 给 teardown 命令（默认保留数据卷）。 */
 export function manualFallback(
   runtimeId: string,
   operationType: 'provision' | 'deprovision',
@@ -147,12 +150,17 @@ export function manualFallback(
   message: string,
   command: string,
 ): Record<string, unknown> {
+  const endpoint = `/api/v1/runtimes/${runtimeId}/enrollment`
+  const guidance = operationType === 'deprovision'
+    ? '请在目标主机执行人工清理命令（默认保留数据卷）'
+    : `请改用人工部署命令（POST ${endpoint} 获取 docker run 命令），Runtime 注册流不受影响`
   return {
     code,
     operation_type: operationType,
-    endpoint: `POST /api/v1/runtimes/${runtimeId}:${operationType}`,
-    message,
-    command,
+    endpoint,
+    message: `${message}；${guidance}`,
+    // backend provision 分支 command="" 刻意；deprovision 才给可执行 teardown
+    command: operationType === 'provision' ? '' : command,
   }
 }
 

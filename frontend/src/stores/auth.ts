@@ -46,6 +46,10 @@ export const useAuthStore = defineStore('auth', {
     hasAny(ps: Permission[]): boolean {
       return ps.some((p) => this.permissions.includes(p))
     },
+    /** 角色判定（MINOR：force purge 仅 system_admin 前置隐藏；镜像后端角色码数组） */
+    hasRole(role: string): boolean {
+      return (this.user?.roles ?? []).includes(role)
+    },
     /** 会话恢复：刷新页面后通过 auth/me 重建登录态。
      * CSRF token 经 fa_csrf Cookie 持久化（client.getCsrfToken 自动读取），无需 me 下发。 */
     async fetchMe(): Promise<void> {
