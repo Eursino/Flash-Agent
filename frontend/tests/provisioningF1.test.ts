@@ -40,6 +40,7 @@ import { deviceHandlers } from '@/mocks/handlers/device'
 import { confirmationHandlers } from '@/mocks/handlers/confirmations'
 import { provisioningHandlers } from '@/mocks/handlers/provisioning'
 import { auditEvents, DEMO_PASSWORD, initDb, nodes, operations, runtimes } from '@/mocks/db'
+import { advanceOperation, computeOperation, subscribeJobEvents, type JobEvent } from '@/mocks/jobs'
 import { runtimeContainerName, runtimeTeardownCommand, runtimeVolumeNames } from '@/utils/provisioning'
 import RuntimeProvisionView from '@/views/RuntimeProvisionView.vue'
 import RuntimeDetailView from '@/views/RuntimeDetailView.vue'
@@ -480,4 +481,153 @@ describe('C. W2-10 4MAJOR 修复证伪', () => {
     expect(cmd!.textContent, '命令必须与 utils 同源推导逐字一致').toBe(runtimeTeardownCommand('rt-legacy-01'))
     expect(document.body.querySelector('[data-test="deprovision-manual-copy"]'), '复制按钮应存在').toBeTruthy()
   })
+})
+
+// ============================================================================
+// D. R2-MAJOR-1 终态时序证伪（基线 e8c2154 红 → 修复绿）
+//    根因：mock failed 步 durationMs=2000 使 status 早于 finished/result 2s，
+//    advanceOperation 真终态不再 emit，useJobWatch 以 status 判终态停轮询 →
+//    result_json.manual_fallback 永不入 UI。与 C3 的关键差异：不回拨 created_at，
+//    走真实时间线 + 真实轮询/WS 通道。
+// ============================================================================
+describe('D. R2-MAJOR-1 失败出口终态时序证伪（真实计时，不回拨 created_at）', () => {
+  beforeEach(async () => {
+    restoreSnapshot(snap)
+    setActivePinia(createPinia())
+    await login('admin')
+  })
+  afterEach(() => {
+    app?.unmount()
+    app = null
+    host?.remove()
+    document.body.querySelectorAll('.el-overlay, .el-message-box, .el-message').forEach((n) => n.remove())
+  })
+
+  /** 构造一个全新 provision op（镜像 handlers/ops.ts 的建 op 形状） */
+  function freshProvisionOp(id: string, createdAtMs: number): Operation {
+    return {
+      id,
+      runtime_id: 'rt-dev-02',
+      node_id: 'node-a',
+      operation_type: 'provision',
+      status: 'queued',
+      phase: '',
+      requested_by: 'u-admin',
+      params: { simulate: 'fail' },
+      result: null,
+      error_code: null,
+      error_message: null,
+      created_at: new Date(createdAtMs).toISOString(),
+      started_at: null,
+      finished_at: null,
+      events: [],
+    }
+  }
+
+  it('D1 mock 终态原子性：failed 的 status 与 finished/result 同帧落地（镜像后端同事务写 status+result_json）', () => {
+    const start = Date.now()
+    const op = freshProvisionOp('op-r2-d1', start)
+    // provision 时间线 failed 之前各步时长和：600+800+900+900+1200+1000+1500 = 6900ms
+    const atFailed = start + 6900
+    const computed = computeOperation(op, atFailed)
+    expect(computed.status).toBe('failed')
+    expect(computed.finished, 'failed 终态必须同帧 finished（基线此处 false：status 早于 result 2s）').toBe(true)
+    advanceOperation(op, atFailed)
+    expect(op.status).toBe('failed')
+    expect(op.finished_at, 'finished_at 必须与 status 同帧落地').toBeTruthy()
+    const mf = op.result?.manual_fallback as Record<string, unknown> | undefined
+    expect(mf, 'result.manual_fallback 必须与 failed status 同帧就绪（基线 result=null）').toBeTruthy()
+    expect(mf!.command, 'provision 失败 command=""（backend 刻意）').toBe('')
+    expect(mf!.endpoint).toBe('/api/v1/runtimes/rt-dev-02/enrollment')
+  })
+
+  it('D2 advanceOperation 终态 emit 覆盖 finished 落地：status 已终态时 result 就绪仍须 emit 一次', () => {
+    // 模拟残留时序：上一帧已把 status 置 failed，但 finished_at/result 尚未落地
+    const op = freshProvisionOp('op-r2-d2', Date.now() - 60_000)
+    op.status = 'failed'
+    op.phase = 'failed'
+    const events: JobEvent[] = []
+    const unsub = subscribeJobEvents((ev) => {
+      if (ev.type === 'operation_progress' && ev.entity_id === op.id) events.push(ev)
+    })
+    try {
+      const changed = advanceOperation(op)
+      expect(op.result?.manual_fallback, '真终态应写入 result.manual_fallback').toBeTruthy()
+      expect(changed, 'finished 落地（result 就绪）必须视为状态变化（基线 before===status 返回 false）').toBe(true)
+      expect(events.length, '必须 emit operation_progress（否则消费侧停轮询后永远拿不到 result）').toBe(1)
+      expect(events[0].payload.finished).toBe(true)
+    } finally {
+      unsub()
+    }
+  })
+
+  it('D3 端到端证伪：失败 op 经真实轮询/WS 后 UI 渲染 manual_fallback 引导 + endpoint（不回拨 created_at）', async () => {
+    await mountAt(RuntimeProvisionView, '/runtimes/rt-dev-02/provision', FULL_PERMS)
+    await flush(20)
+    q('[data-test="provision-submit"]')!.click()
+    await flush(20)
+    const reason = document.body.querySelector('textarea[data-test="confirmation-reason"]') as HTMLTextAreaElement
+    expect(reason, '二次确认弹窗应弹出').toBeTruthy()
+    reason.value = '证伪：R2-MAJOR-1 真实计时失败出口'
+    reason.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    ;(document.body.querySelector('[data-test="confirmation-submit"]') as HTMLElement).click()
+    let op: Operation | undefined
+    for (let i = 0; i < 60 && !op; i++) {
+      op = operations.find((o) => o.operation_type === 'provision' && o.runtime_id === 'rt-dev-02')
+      if (!op) await sleep(50)
+    }
+    expect(op, 'provision 操作应已创建').toBeTruthy()
+    // 注入演示失败；与 C3 的关键差异：不回拨 created_at —— 真实时间线 ~6.9s 到 failed
+    op!.params = { ...(op!.params ?? {}), simulate: 'fail' }
+    let guidance: HTMLElement | null = null
+    for (let i = 0; i < 60 && !guidance; i++) {
+      guidance = q('[data-test="provision-fallback-guidance"]')
+      if (!guidance) await sleep(250)
+    }
+    expect(q('[data-test="provision-failure"]'), '失败提示应渲染').toBeTruthy()
+    expect(guidance, '真实计时下失败终态必须经轮询/WS 渲染人工出口引导（基线 result=null 永不出现）').toBeTruthy()
+    expect(guidance!.textContent).toContain('/api/v1/runtimes/rt-dev-02/enrollment')
+    expect(guidance!.textContent).toContain('人工部署命令')
+    expect(q('[data-test="provision-fallback-command"]'), 'command="" 不得渲染空命令框').toBeNull()
+    expect(q('[data-test="provision-fallback-copy"]'), 'command="" 不得渲染复制按钮').toBeNull()
+    // wire 级：UI 拿到的终态 op 必须带完整 result（基线末次轮询 status=failed/result=null）
+    const wire = await operationsApi.get(op!.id)
+    expect(wire.status).toBe('failed')
+    const mf = wire.result?.manual_fallback as Record<string, unknown> | undefined
+    expect(mf, '终态 GET 的 result.manual_fallback 不得缺失').toBeTruthy()
+    expect(mf!.command).toBe('')
+    expect(mf!.endpoint).toBe('/api/v1/runtimes/rt-dev-02/enrollment')
+  }, 30000)
+
+  it('D4 succeeded 路径 result 同样完整（真实计时，不回拨）：终态同帧带 container_name/volume_names 入 UI', async () => {
+    await mountAt(RuntimeProvisionView, '/runtimes/rt-dev-02/provision', FULL_PERMS)
+    await flush(20)
+    q('[data-test="provision-submit"]')!.click()
+    await flush(20)
+    const reason = document.body.querySelector('textarea[data-test="confirmation-reason"]') as HTMLTextAreaElement
+    expect(reason, '二次确认弹窗应弹出').toBeTruthy()
+    reason.value = '证伪：R2-MAJOR-1 成功路径 result 完整性'
+    reason.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    ;(document.body.querySelector('[data-test="confirmation-submit"]') as HTMLElement).click()
+    let op: Operation | undefined
+    for (let i = 0; i < 60 && !op; i++) {
+      op = operations.find((o) => o.operation_type === 'provision' && o.runtime_id === 'rt-dev-02')
+      if (!op) await sleep(50)
+    }
+    expect(op, 'provision 操作应已创建').toBeTruthy()
+    let success: HTMLElement | null = null
+    for (let i = 0; i < 60 && !success; i++) {
+      success = q('[data-test="provision-success"]')
+      if (!success) await sleep(250)
+    }
+    expect(success, '成功提示应渲染（真实计时 ~6.9s）').toBeTruthy()
+    const wire = await operationsApi.get(op!.id)
+    expect(wire.status).toBe('succeeded')
+    expect(wire.result, 'succeeded 终态 result 不得为 null').toBeTruthy()
+    expect(wire.result!.container_name).toBe(runtimeContainerName('rt-dev-02'))
+    expect(wire.result!.volume_names).toEqual(runtimeVolumeNames('rt-dev-02'))
+    expect(wire.result!.summary, 'result.summary 应完整').toBeTruthy()
+  }, 30000)
 })

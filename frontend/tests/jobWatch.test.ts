@@ -30,6 +30,7 @@ const POLL_MAX = 150
 interface FakeJob {
   id: string
   status: string
+  result?: Record<string, unknown> | null
 }
 
 /** 按序返回预设响应；耗尽后按请求 id 回显最后一个状态 */
@@ -215,5 +216,56 @@ describe('Job 切换', () => {
     await vi.advanceTimersByTimeAsync(10000)
     expect(fetcher).toHaveBeenCalledTimes(calls)
     expect(w.polling.value).toBe(false)
+  })
+})
+
+describe('useJobWatch — 终态 result 补拉（R2-MAJOR-1：不以 status 早退丢 result）', () => {
+  const resultReady = (j: FakeJob) => j.result != null
+
+  it('终态但 result 未就绪 → 有界补拉至 result 完整再停轮询', async () => {
+    const id = ref<string | null>('job-1')
+    const fetcher = makeFetcher([
+      { id: 'job-1', status: 'running' },
+      { id: 'job-1', status: 'failed', result: null },
+      { id: 'job-1', status: 'failed', result: { manual_fallback: { command: '' } } },
+    ])
+    const w = useJobWatch(id, fetcher, isTerminal, 'operation_progress', resultReady)
+    await flush()
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS)
+    // 终态已到但 result=null：不得立即停轮询（基线在此早退，result 永不入 UI）
+    expect(w.terminal.value).toBe(true)
+    expect(w.polling.value).toBe(true)
+    expect(w.data.value?.result).toBeNull()
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS)
+    expect(fetcher).toHaveBeenCalledTimes(3)
+    expect(w.data.value?.result).toEqual({ manual_fallback: { command: '' } })
+    expect(w.polling.value).toBe(false)
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(fetcher).toHaveBeenCalledTimes(3) // result 就绪后不再拉取
+    w.stop()
+  })
+
+  it('result 始终未就绪 → 补拉有界（不无限轮询），预算耗尽即停', async () => {
+    const fetcher = makeFetcher([{ id: 'job-1', status: 'failed', result: null }])
+    const w = useJobWatch(ref<string | null>('job-1'), fetcher, isTerminal, 'operation_progress', resultReady)
+    await flush()
+    for (let i = 0; i < 3; i++) await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS)
+    expect(fetcher).toHaveBeenCalledTimes(4) // 首次 + 3 次有界补拉
+    expect(w.polling.value).toBe(false)
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(fetcher).toHaveBeenCalledTimes(4)
+    w.stop()
+  })
+
+  it('终态且 result 已就绪 → 立即停止（不多余拉取）', async () => {
+    const fetcher = makeFetcher([{ id: 'job-1', status: 'succeeded', result: { summary: 'ok' } }])
+    const w = useJobWatch(ref<string | null>('job-1'), fetcher, isTerminal, 'operation_progress', resultReady)
+    await flush()
+    expect(w.terminal.value).toBe(true)
+    expect(w.polling.value).toBe(false)
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    w.stop()
   })
 })
