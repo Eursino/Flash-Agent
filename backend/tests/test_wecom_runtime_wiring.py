@@ -31,7 +31,6 @@ from mocks.mock_wecom import reset_state as reset_mock_state
 from runtime.channels.manager import ChannelManager
 from runtime.channels.transports import WeComBotTransport
 from runtime.channels.wecom_protocol import stream_body, text_body
-from runtime.channels.wecom import ALLOWED_USERS_UNCONFIGURED_NOTICE
 from runtime.config_store import RuntimeStateStore
 from runtime.control_client import RuntimeClientConfig
 from runtime.service import create_app as create_runtime_app
@@ -656,17 +655,18 @@ async def test_duplicate_callback_is_not_reprocessed(tmp_path, wecom_server):
         await manager.aclose()
 
 
-async def test_empty_allowed_users_rejects_inbound_over_long_connection(tmp_path, wecom_server):
-    """AUD-004 效果级（需求 §6.4）：空白名单 → 入站被拒 + 如实回执，0 runner 调用。
+async def test_empty_allowed_users_allows_inbound_over_long_connection(tmp_path, wecom_server):
+    """v1.1.1 FIX-D9 效果级（人类裁决，覆盖 AUD-004）：空白名单 → 入站被完整处理并回包。
 
     走真实长连接协议链（aibot 回调注入 → ChannelManager → WeComChannel → 回包），
     只把企微网关换成协议级 Mock；断言的是「用户可感知效果」而不是函数返回值。
+    基线 b81a007 这里是「拒绝 + 回执未配置允许用户 + 0 runner 调用」，已被人类裁决撤销。
     """
     calls: list[str] = []
 
     async def runner(session_key: str, text: str) -> str:
         calls.append(text)
-        return "不该被执行"
+        return "收到"
 
     manager = make_manager(tmp_path, runner=runner)
     try:
@@ -674,12 +674,12 @@ async def test_empty_allowed_users_rejects_inbound_over_long_connection(tmp_path
             long_connection_url=wecom_server.ws_url, allowed_users=[],
         ))
         await wait_for(lambda: manager.state("wecom-main")["connected"], label="连接")
-        wecom_server.push(text="你好", user_id="intruder-default", msg_id="aud004-ws-1")
+        wecom_server.push(text="你好", user_id="anyone-default", msg_id="d9-ws-1")
 
-        replies = await wait_for(lambda: wecom_server.replies_for("aud004-ws-1"),
-                                 label="空白名单拒绝回执")
-        assert "".join(item["text"] for item in replies) == ALLOWED_USERS_UNCONFIGURED_NOTICE
-        assert calls == [], f"空白名单不得调用 runner：{calls}"
+        replies = await wait_for(lambda: wecom_server.replies_for("d9-ws-1"),
+                                 label="空白名单放行回包")
+        assert "".join(item["text"] for item in replies) == "收到"
+        assert calls == ["你好"], f"空白名单必须调用 runner：{calls}"
         assert wecom_server.state()["rejected"] == []
     finally:
         await manager.aclose()

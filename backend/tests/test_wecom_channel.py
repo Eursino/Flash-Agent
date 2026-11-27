@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 
 from runtime.channels.wecom import (
-    ALLOWED_USERS_UNCONFIGURED_NOTICE,
     InboundMessage,
     WeComChannel,
     WeComConfig,
@@ -117,31 +116,43 @@ async def test_whitelist_and_mention_trigger(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_empty_whitelist_fails_closed_with_honest_receipt(tmp_path):
-    """AUD-004（需求 §6.4）：空白名单 = 未配置 → 拒绝处理 + 如实回执，绝无 runner 调用。"""
+async def test_empty_whitelist_allows_every_user(tmp_path):
+    """v1.1.1 FIX-D9（人类裁决 2026-11-27，覆盖 AUD-004）：空白名单 = 允许所有人入站。
+
+    基线 b81a007 的 fail-closed（拒绝 + 「通道未配置允许用户」回执）已被人类明确撤销：
+    留空不再表示「配置缺失」，而是**不做用户限制**。
+    """
     calls: list[str] = []
 
     async def runner(session_key: str, text: str) -> str:
         calls.append(text)
-        return "不该被执行"
+        return "答复"
 
-    channel = WeComChannel(_config(allowed_users=[]), runner=runner, state_dir=tmp_path)
-    result = await channel.handle(_msg(text="你好", msg_id="aud004-1", user_id="intruder-default"))
-    assert result.status == "rejected"
-    assert result.reason == "ALLOWED_USERS_UNCONFIGURED"
-    assert result.reply == ALLOWED_USERS_UNCONFIGURED_NOTICE
-    assert result.segments == [ALLOWED_USERS_UNCONFIGURED_NOTICE]
-    assert calls == [], "空白名单不得调用 runner（旧实现 fail-open：未授权消息被完整处理）"
+    channel = WeComChannel(_config(allowed_users=[], require_mention=False, ack_message=""),
+                           runner=runner, state_dir=tmp_path)
+    result = await channel.handle(_msg(text="你好", msg_id="d9-1", user_id="anyone-default"))
+    assert result.status == "replied"
+    assert result.reply == "答复"
+    assert result.segments == ["答复"]
+    assert calls == ["你好"], "空白名单必须放行（基线 AUD-004 是拒绝且回执「未配置允许用户」）"
 
 
 @pytest.mark.asyncio
-async def test_whitespace_only_whitelist_is_treated_as_unconfigured(tmp_path):
-    """只有空白字符的条目不算「配置了白名单」，同样 fail-closed。"""
-    channel = WeComChannel(_config(allowed_users=["  ", ""]), state_dir=tmp_path)
-    result = await channel.handle(_msg(msg_id="aud004-2", user_id="intruder-default"))
-    assert result.status == "rejected"
-    assert result.reason == "ALLOWED_USERS_UNCONFIGURED"
-    assert result.segments == [ALLOWED_USERS_UNCONFIGURED_NOTICE]
+async def test_whitespace_only_whitelist_is_treated_as_empty(tmp_path):
+    """只有空白字符的条目等于没登记用户 → 同样按「允许所有人」处理。"""
+    calls: list[str] = []
+
+    async def runner(session_key: str, text: str) -> str:
+        calls.append(text)
+        return "答复"
+
+    channel = WeComChannel(_config(allowed_users=["  ", ""], require_mention=False,
+                                   ack_message=""),
+                           runner=runner, state_dir=tmp_path)
+    result = await channel.handle(_msg(msg_id="d9-2", user_id="anyone-default"))
+    assert result.status == "replied"
+    assert result.reply == "答复"
+    assert calls == ["你好"]
 
 
 @pytest.mark.asyncio

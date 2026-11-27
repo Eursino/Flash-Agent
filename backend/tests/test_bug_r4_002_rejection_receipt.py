@@ -107,8 +107,8 @@ def _outbound_sink() -> tuple[FastAPI, list[dict[str, Any]]]:
 def _manager_config(*, outbound_url: str, **settings: Any) -> dict[str, Any]:
     base = {
         "bot_id": "bot-1",
-        # AUD-004：空白名单已改为 fail-closed（拒绝所有入站），这里显式登记被测用户，
-        # 保持本用例「非空白名单语义」不变。
+        # v1.1.1 FIX-D9：白名单留空=允许所有人（覆盖 AUD-004 fail-closed），这里仍显式
+        # 登记被测用户，保持本用例「非空白名单语义」不变（不依赖安全策略默认值）。
         "allowed_users": ["ZhuJun"],
         "allowed_groups": [],
         "require_mention": False,

@@ -3,8 +3,11 @@
 背景（``docs/requirements_coverage_audit.md``）：
 
 * **AUD-004（P1）**：``allowed_users`` 默认空 = 放行所有人（fail-open），实测未授权用户
-  消息被完整处理，违反需求 §6.4「禁止默认任意用户」。修复后空白名单是**未配置**：
+  消息被完整处理，违反需求 §6.4「禁止默认任意用户」。当年修复后空白名单是**未配置**：
   拒绝处理 + 如实回执，绝无 runner 调用。
+  **v1.1.1 FIX-D9（人类裁决 2026-11-27，安全权衡已告知）明确覆盖本条**：空白名单
+  回到「允许所有人入站」，一旦登记用户则仅白名单内用户可触发；本文件只保留 AUD-005
+  设备侧回归，白名单语义的可执行用例见 ``tests/test_fix_d9_open_whitelist.py``。
 * **AUD-005（P1）**：坏配置 → Runtime degraded → ``_collect_config_pushes`` 只对
   ``online`` 下发 → 修复版本再也到不了设备，rollback/reapply 同样卡死（不自愈死锁）。
   修复后 degraded 也下发，设备上报 CONFIG_APPLIED 即收敛回 ``online``。

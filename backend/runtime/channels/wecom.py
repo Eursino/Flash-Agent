@@ -4,7 +4,9 @@
 
 - 长连接：``WeComLongConnection`` 带心跳、指数退避重连、断线补发/去重；
 - 消息去重/幂等：``msg_id`` 持久化去重（TTL），重复消息不重复响应/不重复业务写入；
-- 白名单：allowed_users / allowed_groups；群聊 ``@`` 触发（require_mention）；
+- 白名单：allowed_users **留空 = 允许所有入站用户**、非空 = 仅白名单内用户
+  （v1.1.1 FIX-D9 人类裁决 2026-11-27，**覆盖** AUD-004/需求 §6.4 的 fail-closed 默认）；
+  allowed_groups（群聊白名单）语义不变，群聊 ``@`` 触发（require_mention）；
 - Session 隔离：``runtime|wecom|user_id|conversation_id``，私聊 ``dm:<user>``、
   群聊 ``group:<chat_id>`` 互不串话；
 - 即时确认：ack_message 单独发送，且不表示任务成功；
@@ -70,10 +72,16 @@ logger = logging.getLogger("flashagent.runtime.channels.wecom")
 WRITE_HINTS = ("创建", "新建", "提交", "修改", "删除", "写入", "create", "update", "delete",
                "submit", "insert", "patch", "write")
 
-#: AUD-004（需求 §6.4「禁止默认任意用户」）：``allowed_users`` 为空 = **未配置**，
-#: 语义是 fail-closed（拒绝所有入站），绝不等于「不限制用户」。命中时的回执文案
-#: 必须如实说明原因，不能静默丢弃（用户/管理员要能看出是配置缺失而不是链路故障）。
-ALLOWED_USERS_UNCONFIGURED_NOTICE = "通道未配置允许用户，请联系管理员"
+#: **安全策略变更（v1.1.1 FIX-D9，人类裁决 2026-11-27）**：``allowed_users``
+#: **留空 = 不做用户限制（放行所有入站用户）**；一旦登记用户，则仅白名单内用户可触发。
+#: 这**明确覆盖** AUD-004（需求 §6.4「禁止默认任意用户」）的 fail-closed 默认 ——
+#: 安全权衡已告知人类，人类选择「留空=允许所有人」以换取开箱可用（不必先登记 userid）。
+#: 通道处于该开放状态时，首次入站会打一条 WARNING（见 ``OPEN_WHITELIST_WARNING``），
+#: 让「这台通道对所有人开放」在运行日志/审计面可见；放行语义本身不因此改变。
+OPEN_WHITELIST_WARNING = (
+    "通道 %s 的 allowed_users 为空：按 v1.1.1 FIX-D9 人类裁决放行所有入站用户"
+    "（覆盖 AUD-004 fail-closed）；如需限制访问，请在通道配置中登记允许用户"
+)
 
 #: 断线重连退避的硬上限（需求 WC-002：≤30s）。契约层已拒绝 >30 的配置，
 #: 这里再夹一次，保证历史库中已存的大值也不会让退避突破 30 秒。
@@ -740,8 +748,8 @@ class WeComChannel:
         else:
             self.media = None
         self.log: list[dict[str, Any]] = []
-        #: AUD-004：空白名单告警只打一次（每条入站都 WARNING 会在被扫描时刷屏）。
-        self._warned_unconfigured = False
+        #: v1.1.1 FIX-D9：空白名单告警只打一次（每条入站都 WARNING 会在被扫描时刷屏）。
+        self._open_whitelist_noted = False
         #: WC-002 分类计数：按 ``msgtype`` 统计入站条数（可观测「到底收到了什么」）。
         self.type_counts: dict[str, int] = {}
         #: 入站媒体统计：成功落盘数 / 失败数（``/v1/channels`` 快照会带出去）。
@@ -749,17 +757,24 @@ class WeComChannel:
         self.media_failed = 0
 
     # --- 校验 ---
-    def _allowed(self, message: InboundMessage) -> tuple[bool, str]:
-        # AUD-004：空白名单（含只有空白字符的条目）视为**未配置** → fail-closed。
-        # 旧实现是 ``if allowed_users and user not in ...``，空列表直接放行所有人，
-        # 与需求 §6.4「禁止默认任意用户」相反；这里把「未配置」与「不在白名单」分开，
-        # 以便分别给出如实回执 / 静默忽略（后者沿用既有语义，不新增回执）。
-        allowed_users = [
-            str(user).strip() for user in (self.config.allowed_users or []) if str(user).strip()
+    def _normalized_allowed_users(self) -> list[str]:
+        """规范化用户白名单：空白字符条目（``["  ", ""]``）等于没登记任何人。
+
+        v1.1.1 FIX-D9 起「留空」不是配置缺失，而是**明确的不限制用户**语义。
+        """
+        return [
+            str(user).strip()
+            for user in (self.config.allowed_users or [])
+            if str(user).strip()
         ]
-        if not allowed_users:
-            return False, "ALLOWED_USERS_UNCONFIGURED"
-        if message.user_id not in allowed_users:
+
+    def _allowed(self, message: InboundMessage) -> tuple[bool, str]:
+        # v1.1.1 FIX-D9（人类裁决 2026-11-27，**覆盖** AUD-004/需求 §6.4 的 fail-closed 默认）：
+        # ``allowed_users`` 留空 = 不限制用户 → 放行所有入站；一旦登记用户 → 仅白名单内用户。
+        # 群聊门禁（allowed_groups / require_mention）与用户白名单正交：两条路径都要过，
+        # 空白名单不会绕过群/@ 门禁（否则开放用户白名单等于同时开放任意群任意消息）。
+        allowed_users = self._normalized_allowed_users()
+        if allowed_users and message.user_id not in allowed_users:
             return False, "USER_NOT_ALLOWED"
         gate = self._group_gate_reason(message)
         if gate:
@@ -769,8 +784,8 @@ class WeComChannel:
     def _group_gate_reason(self, message: InboundMessage) -> str:
         """群聊门禁（``allowed_groups`` / ``require_mention``）判定，返回原因或空串。
 
-        与 ``_allowed`` 的群聊分支同一口径，单独抽出来给「空白名单回执」用：
-        MINOR-1 要求群聊的回执同样受群/@ 门禁约束（不能因为白名单没配就绕过门禁刷屏）。
+        与 ``_allowed`` 的群聊分支同一口径：用户白名单留空（允许所有用户）时，
+        群聊仍然只响应白名单群 + 被 @ 的消息，两者互不替代。
         """
         if message.chat_type != "group":
             return ""
@@ -869,42 +884,24 @@ class WeComChannel:
         allowed, reason = self._allowed(message)
         if not allowed:
             # 白名单/群 @ 校验在**媒体下载之前**：未授权发送者的附件绝不落地。
+            # v1.1.1 FIX-D9 起这里只剩两类原因：``USER_NOT_ALLOWED``（登记了用户但
+            # 发送者不在其中）/ 群聊门禁（``GROUP_NOT_ALLOWED`` / ``MENTION_REQUIRED``）；
+            # 「空白名单」不再是被拒原因 —— 它是放行所有用户的开放态。
             logger.info(
                 "channel inbound rejected msg_id=%s type=%s reason=%s",
                 message.msg_id, msg_type or "unknown", reason,
             )
-            if reason == "ALLOWED_USERS_UNCONFIGURED":
-                # AUD-004：fail-closed 不等于「静默丢弃」。空白名单是**配置缺失**，
-                # 必须如实回执（否则用户以为消息丢了、管理员看不出根因）。
-                if not self._warned_unconfigured:
-                    self._warned_unconfigured = True
-                    logger.warning(
-                        "通道 %s 未配置 allowed_users，入站消息按 fail-closed 拒绝"
-                        "（需求 §6.4 禁止默认任意用户）；请在通道配置中登记允许用户",
-                        self.config.name or self.config.bot_id or self.config.runtime_id,
-                    )
-                notice = ALLOWED_USERS_UNCONFIGURED_NOTICE
-                if message.chat_type == "group":
-                    # MINOR-1（AUD-005 审查 R1）：空白名单时**群聊不投递回执**。
-                    # 旧实现把「未配置」回执发给任何群里的每条消息（含未 @ 机器人的），
-                    # 既刷屏、又与非空白名单「未授权静默」的口径不一致；群/@ 门禁同样
-                    # 先判一遍，把真实原因（GROUP_NOT_ALLOWED / MENTION_REQUIRED）落日志。
-                    gate = self._group_gate_reason(message)
-                    logger.info(
-                        "群聊空白名单：不投递回执 msg_id=%s gate=%s",
-                        message.msg_id, gate or "-",
-                    )
-                    return HandleResult(
-                        status="ignored", trace_id=trace_id, session_key=session_key,
-                        reason=gate or reason,
-                    )
-                return HandleResult(
-                    status="rejected", trace_id=trace_id, session_key=session_key,
-                    segments=chunk_message(notice, max_chars=self.config.max_segment_chars),
-                    reply=notice, reason=reason,
-                )
             return HandleResult(status="ignored", trace_id=trace_id,
                                 session_key=session_key, reason=reason)
+
+        # v1.1.1 FIX-D9：空白名单 = 通道对所有人开放。放行是既定语义，但「开放态」
+        # 必须可审计 —— 首次入站打一条 WARNING（只打一次，避免每条消息刷屏）。
+        if not self._normalized_allowed_users() and not self._open_whitelist_noted:
+            self._open_whitelist_noted = True
+            logger.warning(
+                OPEN_WHITELIST_WARNING,
+                self.config.name or self.config.bot_id or self.config.runtime_id,
+            )
 
         # MINOR-3（AUD-005 审查 R1）：去重标记必须在**鉴权通过之后**。
         # 旧实现先 mark 再鉴权：被拒消息的 msg_id 已被消费，管理员补上白名单后网关按

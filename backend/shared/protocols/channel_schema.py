@@ -173,8 +173,9 @@ _WECOM: dict[str, SettingSpec] = {
     ),
     "allowed_users": SettingSpec(
         "string_list", [],
-        "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执"
-        "「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）",
+        "允许触发的用户白名单；**留空 = 不限制用户（允许所有人入站）**，一旦登记用户则"
+        "**仅白名单内用户**可触发（v1.1.1 FIX-D9 人类裁决 2026-11-27，覆盖 AUD-004 的"
+        " fail-closed 默认：不再回执「通道未配置允许用户」）",
         max_items=500, item_max_length=128,
     ),
     "allowed_groups": SettingSpec(

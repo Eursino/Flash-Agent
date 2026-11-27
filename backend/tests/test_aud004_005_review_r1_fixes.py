@@ -9,6 +9,8 @@
   审计告警；新版本发布重置计数（自愈路径不受影响）。
 * **MINOR-1**：空白名单的「未配置」回执绕过群/@ 门禁 → 群聊逐条回执刷屏。修复后
   群聊不投递回执，且门禁原因（``GROUP_NOT_ALLOWED`` / ``MENTION_REQUIRED``）如实落库。
+  **v1.1.1 FIX-D9（人类裁决 2026-11-27）**：空白名单本身已从 fail-closed 改为
+  「允许所有用户」，本文件的对应用例改为断言「开放态**仍**受群/@ 门禁约束」。
 * **MINOR-2**：``mark_applied`` 无条件置 ``online`` → 组件故障型 degraded 在应用配置
   后被短暂抹平（假 online 窗口）。修复后只有「配置失败导致的 degraded」才收敛 online。
 * **MINOR-3**：dedupe 先于鉴权 → 被拒消息的 ``msg_id`` 已被消费，补白名单后重投被判
@@ -30,7 +32,6 @@ import pytest
 from console.db.models import AuditEvent, ConfigAssignment, Runtime
 from console.services import config_service
 from runtime.channels.wecom import (
-    ALLOWED_USERS_UNCONFIGURED_NOTICE,
     InboundMessage,
     WeComChannel,
     WeComConfig,
@@ -84,26 +85,30 @@ def _msg(text: str = "你好", *, msg_id: str = "m-1", chat_type: str = "single"
     )
 
 
-async def test_empty_whitelist_group_message_gets_no_receipt(tmp_path) -> None:
-    """MINOR-1：空白名单时群聊不得回执（不绕过群/@ 门禁），私聊仍如实回执。"""
+async def test_open_whitelist_still_respects_group_gates(tmp_path) -> None:
+    """空白名单（v1.1.1 FIX-D9：允许所有用户）**不绕过群聊门禁**。
+
+    MINOR-1 的原始诉求是「空白名单不能绕过群/@ 门禁刷屏/收到不该处理的消息」；
+    v1.1.1 人类裁决把空白名单从 fail-closed 改为开放态后，这条诉求依然成立：
+    允许的群 + @机器人 → 正常处理；未登记群 / 未 @ → 仍是 GROUP_NOT_ALLOWED /
+    MENTION_REQUIRED（静默忽略，0 回执 0 runner 调用）。
+    """
     calls: list[str] = []
 
     async def runner(session_key: str, text: str) -> str:
         calls.append(text)
-        return "不该被执行"
+        return "答复"
 
     channel = WeComChannel(_config(allowed_users=[]), runner=runner, state_dir=tmp_path)
 
-    # 1) @ 了机器人、群也在允许列表里：依旧**不投递**回执（否则空白名单期间每个群每条
-    #    消息都会被刷一条「通道未配置允许用户」）。
+    # 1) 群在允许列表 + @ 了机器人：开放态下正常处理（基线 b81a007 这里是「未配置」拒绝）。
     mentioned = await channel.handle(_msg(
         msg_id="empty-g1", chat_type="group", chat_id="group-1", mentions=True,
     ))
-    assert mentioned.status == "ignored"
-    assert mentioned.reason == "ALLOWED_USERS_UNCONFIGURED"
-    assert mentioned.segments == [] and mentioned.reply == ""
+    assert mentioned.status == "replied"
+    assert mentioned.reply == "答复"
 
-    # 2) 群不在允许列表 / 未 @ 机器人：门禁原因如实（门禁优先于回执）。
+    # 2) 群不在允许列表 / 未 @ 机器人：门禁原因如实（门禁优先，与用户白名单无关）。
     wrong_group = await channel.handle(_msg(
         msg_id="empty-g2", chat_type="group", chat_id="group-x", mentions=True,
     ))
@@ -118,13 +123,12 @@ async def test_empty_whitelist_group_message_gets_no_receipt(tmp_path) -> None:
     assert no_mention.reason == "MENTION_REQUIRED"
     assert no_mention.segments == [] and no_mention.reply == ""
 
-    # 3) 私聊保留如实回执（配置缺失必须让用户知道，不能静默丢弃）。
+    # 3) 私聊：开放态下同样放行（任何 userid 都能触发）。
     dm = await channel.handle(_msg(msg_id="empty-dm", chat_type="single", user_id="intruder"))
-    assert dm.status == "rejected"
-    assert dm.reason == "ALLOWED_USERS_UNCONFIGURED"
-    assert dm.segments == [ALLOWED_USERS_UNCONFIGURED_NOTICE]
+    assert dm.status == "replied"
+    assert dm.reply == "答复"
 
-    assert calls == [], "空白名单不得调用 runner"
+    assert calls == ["你好", "你好"], "只有通过门禁的两条消息可以进 runner"
 
 
 async def test_rejected_message_is_not_dedupe_marked(tmp_path) -> None:
@@ -135,13 +139,16 @@ async def test_rejected_message_is_not_dedupe_marked(tmp_path) -> None:
         calls.append(text)
         return "答复"
 
-    channel = WeComChannel(_config(allowed_users=[]), runner=runner, state_dir=tmp_path)
-    rejected = await channel.handle(_msg(msg_id="redeliver-1", user_id="zhangsan"))
-    assert rejected.status == "rejected"
+    # 非空白名单才有「拒绝」：stranger 不在 ["zhangsan"] 内 → USER_NOT_ALLOWED。
+    channel = WeComChannel(_config(allowed_users=["zhangsan"]), runner=runner,
+                           state_dir=tmp_path)
+    rejected = await channel.handle(_msg(msg_id="redeliver-1", user_id="stranger"))
+    assert rejected.status == "ignored"
+    assert rejected.reason == "USER_NOT_ALLOWED"
 
-    # 管理员补齐白名单后，网关按同一 msg_id 重投（同一通道实例）。
-    channel.config = _config(allowed_users=["zhangsan"])
-    redelivered = await channel.handle(_msg(msg_id="redeliver-1", user_id="zhangsan"))
+    # 管理员把 stranger 加进白名单后，网关按同一 msg_id 重投（同一通道实例）。
+    channel.config = _config(allowed_users=["zhangsan", "stranger"])
+    redelivered = await channel.handle(_msg(msg_id="redeliver-1", user_id="stranger"))
     assert redelivered.status != "duplicate", (
         "被拒消息的 msg_id 不应被 dedupe 消费，否则补白名单后重投会被静默丢弃"
     )
@@ -149,7 +156,7 @@ async def test_rejected_message_is_not_dedupe_marked(tmp_path) -> None:
     assert calls == ["你好"]
 
     # 通过鉴权后的重复投递仍然去重（幂等护栏不回退）。
-    again = await channel.handle(_msg(msg_id="redeliver-1", user_id="zhangsan"))
+    again = await channel.handle(_msg(msg_id="redeliver-1", user_id="stranger"))
     assert again.status == "duplicate"
     assert len(calls) == 1
 
