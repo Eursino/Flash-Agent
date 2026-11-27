@@ -47,15 +47,15 @@ purge 端点仅保留 API 封装 / MSW 镜像 / 契约快照（对齐 109 paths�
 | r4 末例 revoked 不展示 | **1 failed**（基线渲染 revoked 行） | 1 passed |
 | 合计（两文件 34 例） | **16 failed / 18 passed** | **34 passed** |
 
-原始日志：`baseline_ab_25b96e8.log`（基线 rc=1）。修复分支单文件 17/17（02:43:55 首版、转向后重跑全绿）。
+原始日志：`baseline_ab_25b96e8.txt`（基线 rc=1）。修复分支单文件 17/17（02:43:55 首版、转向后重跑全绿）。
 
 ## 4. 三门禁（修复分支，全 0）
 
 | 门禁 | rc | 结果 | 日志 |
 |------|----|------|------|
-| vitest run（全量） | 0 | **741 passed (741)**，41 文件，24.37s | `gate_vitest_full.log` |
-| build（vue-tsc --noEmit && vite build） | 0 | vue-tsc 零错误；vite build 14.58s | `gate_build.log` |
-| eslint . | 0 | **0 errors** / 8 warnings | `gate_eslint.log` |
+| vitest run（全量） | 0 | **741 passed (741)**，39 文件，24.37s | `gate_vitest_full.txt` |
+| build（vue-tsc --noEmit && vite build） | 0 | vue-tsc 零错误；vite build 14.58s | `gate_build.txt` |
+| eslint . | 0 | **0 errors** / 8 warnings | `gate_eslint.txt` |
 
 8 warnings 全部位于 `src/views/ProfileEditorView.vue`（591/647/676/683 行，本卡未触碰）；
 `git stash` 对照基线同样 8 warnings → **基线遗留，非本卡引入**。
