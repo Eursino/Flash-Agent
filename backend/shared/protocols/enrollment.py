@@ -89,6 +89,16 @@ def runtime_container_name(runtime_id: str) -> str:
     return f"fa-runtime-{_short_id(runtime_id)}"
 
 
+def runtime_volume_names(runtime_id: str) -> tuple[str, str]:
+    """Runtime 的两个具名卷（**唯一**派生规则）：``(state, workspace)``。
+
+    v1.2 F1 W2-5：Node 自动 provisioning 与人工部署命令必须挂同一对卷名，
+    否则「先自动、后人工接手」会看到两套空卷。两处都从这里派生。
+    """
+    short = _short_id(runtime_id)
+    return f"fa-rt-{short}-data", f"fa-rt-{short}-workspace"
+
+
 def runtime_deployment_command(
     *,
     runtime_id: str,
@@ -103,10 +113,8 @@ def runtime_deployment_command(
     expires_at: str = "",
 ) -> DeploymentCommand:
     """生成 Runtime 的首次接入命令（``docs/deployment/05_runtime.md`` §3.3 的服务端版本）。"""
-    short = _short_id(runtime_id)
     container = runtime_container_name(runtime_id)
-    state_volume = f"fa-rt-{short}-data"
-    workspace_volume = f"fa-rt-{short}-workspace"
+    state_volume, workspace_volume = runtime_volume_names(runtime_id)
     labels = [
         "--label com.flashagent.managed=true",
         f"--label com.flashagent.runtime_id={_q(runtime_id)}",

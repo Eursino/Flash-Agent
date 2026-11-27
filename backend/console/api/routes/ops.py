@@ -20,13 +20,20 @@ from console.api.schemas import (
     OperationDetailOut,
     OperationOut,
     PageEnvelope,
+    ProvisionCreate,
 )
-from console.db.models import AuditEvent, MetricSample, Operation, Runtime, User
+from console.db.models import AuditEvent, MetricSample, Node, Operation, Runtime, User
 from console.security.rbac import (
+    resolve_node_scope_chain,
     resolve_runtime_scope_chain,
     visible_runtime_ids,
 )
-from console.services import backup_service, confirmation_service, operation_service
+from console.services import (
+    backup_service,
+    confirmation_service,
+    operation_service,
+    provision_service,
+)
 from console.services.audit_service import NO_PRIOR_VALUE, record_audit
 from shared.protocols.envelope import parse_rfc3339
 from shared.protocols.roles import Permission
@@ -227,6 +234,208 @@ def create_operation(
         after=audit_after, detail=audit_detail or None,
     )
     return ok(request, _operation_dict(operation))
+
+
+@router.post(
+    "/runtimes/{runtime_id}:provision",
+    response_model=DataEnvelope[OperationOut],
+    status_code=201,
+    summary="下发 Runtime 自动 provisioning（需二次确认 + Idempotency-Key）",
+)
+def provision_runtime(
+    runtime_id: str,
+    payload: ProvisionCreate,
+    request: Request,
+    response: Response,
+    db: DbSession,
+    principal: PrincipalDep,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    confirmation_id: str | None = Header(default=None, alias="X-Confirmation-Id"),
+    confirm_token: str | None = Header(default=None, alias="X-Confirm-Token"),
+):
+    """F1（v1.2 W2-5）：两步 provisioning 的第二步 —— 注册完 Runtime 后下发 Node 建容器。
+
+    为什么是独立端点（D5）：``POST /runtimes`` 保持既有语义（只登记 ``pending``），
+    `:provision` 幂等、可重试、可单独审计/确认；失败回滚不会污染注册流。
+
+    顺序要点：
+
+    1. **幂等重放先于二次确认**：重放不是一次新的执行，不能再要一次确认
+       （原凭据已 consume，重放会 403 ``CONFIRMATION_ALREADY_USED`` → 幂等形同虚设）；
+    2. **Node 前置闸先于确认闸**：不可执行的请求（旧 Node / 离线 / 超容量）不该占用
+       一次确认凭据，且拒绝会留 ``runtime.provision`` denied 审计；
+    3. 令牌签发在 ``prepare_params`` 里 —— 那是 ``create_operation`` 的「只在真正新建时
+       执行」回调，重放不会重复签发（设计 §5.3）。
+    """
+    # 设计 §6.2：RUNTIMES_WRITE + NODES_WRITE 双权限。两者都按**资源范围**校验，
+    # 不要求全局（否则 group/runtime 范围运维无法自助上线；确认闸门同口径 global_scope=False）。
+    principal.require(Permission.RUNTIMES_WRITE)
+    pass
+
+    runtime = db.get(Runtime, runtime_id)
+    if runtime is None:
+        raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
+    principal.require_scoped(Permission.RUNTIMES_WRITE, resolve_runtime_scope_chain(db, runtime_id))
+    if runtime.status == "revoked":
+        raise ApiError(409, "RUNTIME_REVOKED", "Runtime 已注销；重新接入需重新授权注册")
+
+    key = _resolve_provision_key(idempotency_key, payload.idempotency_key)
+    settings = request.app.state.settings
+    # 请求体校验先做（未知键/镜像/超时；无副作用），保证任何一次请求都拿到设计里的错误码。
+    provided = {
+        "image": payload.image,
+        "timeout_seconds": payload.timeout_seconds,
+        "idempotency_key": payload.idempotency_key,
+    }
+    provided.update(payload.model_extra or {})
+    intent = provision_service.normalize_body(provided)
+
+    node = db.get(Node, runtime.node_id) if runtime.node_id else None
+    node_id = node.id if node is not None else runtime.node_id
+
+    replayed_op = operation_service.find_replay(
+        db,
+        requested_by=principal.user_id,
+        idempotency_key=key,
+        runtime_id=runtime_id,
+        node_id=node_id,
+        operation_type="provision",
+    )
+    if replayed_op is not None:
+        response.status_code = 200
+        return ok(request, _operation_dict(replayed_op))
+
+    def _deny(exc: ApiError) -> None:
+        provision_service.audit_denied(
+            db,
+            principal_id=principal.user_id,
+            runtime_id=runtime_id,
+            node_id=node_id,
+            runtime_status=runtime.status,
+            code=exc.code,
+            message=exc.message,
+            request_id=request_id(request) or None,
+            ip_address=client_ip(request) or None,
+        )
+
+    try:
+        node = provision_service.ensure_node_ready(
+            node,
+            is_online=request.app.state.hub.is_online("node", node.id) if node else None,
+        )
+        principal.require_scoped(
+            Permission.NODES_WRITE, resolve_node_scope_chain(db, node.id)
+        )
+        provision_service.ensure_capacity(db, node, settings, runtime_id=runtime_id)
+    except ApiError as exc:
+        _deny(exc)
+        raise
+
+    image = provision_service.resolve_image(intent, settings)
+    spec = provision_service.build_provision_spec(
+        runtime=runtime, node=node, settings=settings, image=image, intent=intent
+    )
+
+    # SEC-007 / D8-1：provision 新建容器并消耗 Node 容量，与 recreate 同级二次确认。
+    # 闸门放在全部前置校验之后、建 Operation 之前：拒绝时零副作用（无 Operation/令牌）。
+    confirmation = confirmation_service.enforce(
+        db, principal=principal, action="runtime.provision", target_type="runtime",
+        target_id=runtime_id, intent={"params": intent.as_intent()},
+        confirmation_id=confirmation_id, token=confirm_token,
+        request_id=request_id(request) or None,
+        ip_address=client_ip(request) or None,
+    )
+
+    issued_holder: dict = {}
+
+    def prepare_params(current: dict) -> dict:
+        """只在**真正新建** Operation 时执行：并发闸 + 签发一次性注册令牌。"""
+        provision_service.assert_no_open_provision(db, runtime_id)
+        issued = provision_service.issue_token(
+            db, runtime_id=runtime_id, created_by=principal.user_id
+        )
+        issued_holder["issued"] = issued
+        return {
+            **current,
+            "token_id": issued.token_id,
+            "token_expires_at": issued.expires_at,
+        }
+
+    operation, replayed = operation_service.create_operation(
+        db,
+        runtime_id=runtime_id,
+        node_id=node_id,
+        operation_type="provision",
+        idempotency_key=key,
+        requested_by=principal.user_id,
+        params={
+            "image": image,
+            "timeout_seconds": intent.timeout_seconds,
+            "provision": spec,
+        },
+        prepare_params=prepare_params,
+    )
+    if replayed:
+        # 并发窗口内的同 Key 重复提交：返回既有 Operation，不消费新凭据（未签发令牌）。
+        response.status_code = 200
+        return ok(request, _operation_dict(operation))
+
+    issued = issued_holder.get("issued")
+    if issued is not None:
+        # 明文令牌只进进程内存（控制面下发时注入 env），库/审计只留 token_id。
+        provision_service.remember_pending_token(
+            operation.id,
+            raw_token=issued.raw_token,
+            token_id=issued.token_id,
+            expires_at=issued.expires_at,
+        )
+
+    confirmation_service.consume(
+        db, confirmation, principal=principal,
+        request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+    )
+    record_audit(
+        db, action="runtime.provision", target_type="runtime", target_id=runtime_id,
+        outcome="success", actor_id=principal.user_id,
+        request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        # SEC-005：提交前（无容器/无在途 Operation）→ 提交后（queued Operation + 待建容器）。
+        before={"status": runtime.status, "node_id": runtime.node_id, "container_created": False},
+        after={
+            "status": runtime.status,
+            "node_id": node_id,
+            "container_created": False,
+            "container_name": spec["container_name"],
+            "image": image,
+            "operation_id": operation.id,
+            "operation_status": operation.status,
+            "token_id": issued.token_id if issued is not None else None,
+        },
+        detail={
+            "operation_id": operation.id,
+            "node_id": node_id,
+            "container_name": spec["container_name"],
+            "image": image,
+            "token_id": issued.token_id if issued is not None else None,
+            "idempotency_key": key,
+            "confirmation": confirmation_service.audit_detail(confirmation),
+        },
+    )
+    return ok(request, _operation_dict(operation))
+
+
+def _resolve_provision_key(header_value: str | None, body_value: str | None) -> str:
+    """Idempotency-Key 头与请求体二选一；同时给且不一致直接 400（不静默取其一）。"""
+    header = (header_value or "").strip()
+    body = (body_value or "").strip()
+    if header and body and header != body:
+        raise ApiError(
+            400, "IDEMPOTENCY_KEY_MISMATCH",
+            "Idempotency-Key 头与请求体 idempotency_key 不一致（只允许一种事实源）",
+        )
+    key = header or body
+    if not key:
+        raise ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "写操作必须携带 Idempotency-Key")
+    return key[: operation_service.IDEMPOTENCY_KEY_MAX_LENGTH]
 
 
 @router.get("/operations/{operation_id}", response_model=DataEnvelope[OperationDetailOut],

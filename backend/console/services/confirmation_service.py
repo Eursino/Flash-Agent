@@ -95,6 +95,12 @@ GATED_ACTIONS: dict[str, GatedAction] = {
     "runtime.recreate": GatedAction(
         Permission.RUNTIMES_OPERATE, "runtime", "容器重建（recreate）", global_scope=False
     ),
+    # v1.2 F1 W2-5（D8-1）：provisioning 会新建容器并消耗 Node 容量，与 recreate 同级；
+    # 与 recreate 同口径**不要求全局范围**（否则 group/runtime 范围的运维无法自助上线）。
+    "runtime.provision": GatedAction(
+        Permission.RUNTIMES_WRITE, "runtime", "Runtime 自动 provisioning（新建容器）",
+        global_scope=False,
+    ),
 }
 
 

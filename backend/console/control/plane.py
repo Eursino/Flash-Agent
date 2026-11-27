@@ -30,7 +30,13 @@ from console.db.models import (
     Runtime,
     TestRun,
 )
-from console.services import canary_service, config_service, operation_service, test_service
+from console.services import (
+    canary_service,
+    config_service,
+    operation_service,
+    provision_service,
+    test_service,
+)
 from shared.protocols.envelope import EnvelopeType
 
 logger = logging.getLogger("flashagent.console.control.plane")
@@ -433,6 +439,15 @@ class ControlPlane:
             for key in ("target_image", "backup_id"):
                 if params.get(key):
                     payload[key] = str(params[key])[:300]
+            if operation.operation_type == "provision":
+                # v1.2 F1 W2-5：provision 段经白名单过滤后才下发（未知键不透传），
+                # 一次性注册令牌由 provision_service 在**下发时**注入 env —— 令牌明文
+                # 不进 DB/审计，只在 Console→Node 的加密 WSS 指令里出现一次（设计 §4.1）。
+                section = provision_service.node_payload(db, operation, params)
+                if section is None:
+                    # 参数缺失 / 令牌签发失败：本 tick 不下发，下一 tick 重试（不假装成功）。
+                    continue
+                payload["provision"] = section
             specs.append(
                 CommandSpec(
                     kind="operation",

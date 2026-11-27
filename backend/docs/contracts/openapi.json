@@ -2242,7 +2242,8 @@
               "mcp.server.create",
               "mcp.server.update",
               "mcp.server.delete",
-              "runtime.recreate"
+              "runtime.recreate",
+              "runtime.provision"
             ],
             "title": "Action",
             "type": "string"
@@ -6478,6 +6479,49 @@
           }
         },
         "title": "ProviderSecretResolveIn",
+        "type": "object"
+      },
+      "ProvisionCreate": {
+        "additionalProperties": true,
+        "description": "``POST /runtimes/{id}:provision`` 请求体（v1.2 F1 W2-5，设计 §4.3）。\n\n``extra=\"allow\"`` 是刻意的：未知键必须由服务层映射成 **400\n``PROVISION_PARAMS_INVALID``**（设计 §5.4），而不是 FastAPI 的 422 校验错误 ——\n两种错误码混用会让前端无法按设计文档分支处理。",
+        "properties": {
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Seconds"
+          }
+        },
+        "title": "ProvisionCreate",
         "type": "object"
       },
       "PublishOut": {
@@ -16098,6 +16142,107 @@
         "summary": "Upgrade Readiness（能力/版本/配置兼容性）",
         "tags": [
           "governance"
+        ]
+      }
+    },
+    "/api/v1/runtimes/{runtime_id}:provision": {
+      "post": {
+        "description": "F1（v1.2 W2-5）：两步 provisioning 的第二步 —— 注册完 Runtime 后下发 Node 建容器。\n\n为什么是独立端点（D5）：``POST /runtimes`` 保持既有语义（只登记 ``pending``），\n`:provision` 幂等、可重试、可单独审计/确认；失败回滚不会污染注册流。\n\n顺序要点：\n\n1. **幂等重放先于二次确认**：重放不是一次新的执行，不能再要一次确认\n   （原凭据已 consume，重放会 403 ``CONFIRMATION_ALREADY_USED`` → 幂等形同虚设）；\n2. **Node 前置闸先于确认闸**：不可执行的请求（旧 Node / 离线 / 超容量）不该占用\n   一次确认凭据，且拒绝会留 ``runtime.provision`` denied 审计；\n3. 令牌签发在 ``prepare_params`` 里 —— 那是 ``create_operation`` 的「只在真正新建时\n   执行」回调，重放不会重复签发（设计 §5.3）。",
+        "operationId": "provision_runtime_api_v1_runtimes__runtime_id__provision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime_id",
+            "required": true,
+            "schema": {
+              "title": "Runtime Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirmation-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirmation-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirm-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirm-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProvisionCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_OperationOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "下发 Runtime 自动 provisioning（需二次确认 + Idempotency-Key）",
+        "tags": [
+          "ops"
         ]
       }
     },

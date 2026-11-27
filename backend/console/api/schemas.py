@@ -530,6 +530,25 @@ class OperationCreate(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
 
 
+class ProvisionCreate(BaseModel):
+    """``POST /runtimes/{id}:provision`` 请求体（v1.2 F1 W2-5，设计 §4.3）。
+
+    ``extra="allow"`` 是刻意的：未知键必须由服务层映射成 **400
+    ``PROVISION_PARAMS_INVALID``**（设计 §5.4），而不是 FastAPI 的 422 校验错误 ——
+    两种错误码混用会让前端无法按设计文档分支处理。
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    #: 目标镜像；留空 = 用部署默认镜像（``FA_DEPLOYMENT_RUNTIME_IMAGE``）。
+    image: str | None = Field(default=None, max_length=300)
+    #: 健康检查超时（秒）；None = 默认 120s。范围校验在服务层做（400 PROVISION_PARAMS_INVALID，
+    #: 不用 pydantic 的 422 —— 设计 §5.4 只定义 400，前端按 DESIGN 分支处理）。
+    timeout_seconds: int | None = Field(default=None)
+    #: 幂等键（也接受 ``Idempotency-Key`` 头；两者都带且不一致 → 400）。
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+
 class OperationOut(BaseModel):
     id: str
     runtime_id: str | None
@@ -1276,6 +1295,8 @@ class ConfirmationCreate(BaseModel):
         "secret.rotate", "secret.delete", "secret.rekey",
         "mcp.server.create", "mcp.server.update", "mcp.server.delete",
         "runtime.recreate",
+        # v1.2 F1 W2-5（D8-1）：provisioning 与 recreate 同级（新建容器/消耗 Node 容量）。
+        "runtime.provision",
     ]
     target_type: Literal["secret", "mcp_server", "runtime"]
     target_id: str = Field(min_length=1, max_length=128)
