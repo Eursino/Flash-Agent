@@ -78,12 +78,15 @@ function operationTimeline(op: Operation): PhaseStep[] {
       { phase: 'container_starting', status: 'running', durationMs: 1000, message: '启动容器' },
       { phase: 'health_checking', status: 'running', durationMs: 1500, message: '等待 Runtime 健康检查通过' },
     )
+    // R2-MAJOR-1：终态步 durationMs 恒 0 —— status 与 result_json 同刻落地（镜像后端
+    // 同事务写 status+result_json 的原子性）。非零时长会制造「status 已终态 / result 未写入」
+    // 窗口，消费侧以 status 判终态停轮询即永久丢失 result（失败人工出口不可达）。
     if (simulate === 'timeout') {
-      base.push({ phase: 'health_checking', status: 'timed_out', durationMs: 2500, message: '健康检查超时（演示）' })
+      base.push({ phase: 'health_checking', status: 'timed_out', durationMs: 0, message: '健康检查超时（演示）' })
     } else if (simulate === 'unknown') {
-      base.push({ phase: 'reconcile_required', status: 'unknown', durationMs: 2500, message: 'Node 连接中断，容器结果未知（演示）' })
+      base.push({ phase: 'reconcile_required', status: 'unknown', durationMs: 0, message: 'Node 连接中断，容器结果未知（演示）' })
     } else if (simulate === 'fail') {
-      base.push({ phase: 'failed', status: 'failed', durationMs: 2000, message: '容器启动失败（演示失败）' })
+      base.push({ phase: 'failed', status: 'failed', durationMs: 0, message: '容器启动失败（演示失败）' })
     } else {
       base.push({ phase: 'online', status: 'succeeded', durationMs: 0, message: '上线完成' })
     }
@@ -91,12 +94,13 @@ function operationTimeline(op: Operation): PhaseStep[] {
   }
   if (op.operation_type === 'deprovision') {
     base.push({ phase: 'deprovisioning', status: 'running', durationMs: 1800, message: '停止并删除容器（卷默认保留）' })
+    // R2-MAJOR-1：终态步 durationMs 恒 0（同 provision，status 与 result 同刻落地）
     if (simulate === 'timeout') {
-      base.push({ phase: 'deprovisioning', status: 'timed_out', durationMs: 2500, message: '清理超时（演示）' })
+      base.push({ phase: 'deprovisioning', status: 'timed_out', durationMs: 0, message: '清理超时（演示）' })
     } else if (simulate === 'unknown') {
-      base.push({ phase: 'reconcile_required', status: 'unknown', durationMs: 2500, message: 'Node 连接中断，清理结果未知（演示）' })
+      base.push({ phase: 'reconcile_required', status: 'unknown', durationMs: 0, message: 'Node 连接中断，清理结果未知（演示）' })
     } else if (simulate === 'fail') {
-      base.push({ phase: 'failed', status: 'failed', durationMs: 2000, message: '容器清理失败（演示失败）' })
+      base.push({ phase: 'failed', status: 'failed', durationMs: 0, message: '容器清理失败（演示失败）' })
     } else {
       base.push({ phase: 'deprovisioned', status: 'succeeded', durationMs: 0, message: '清理完成' })
     }
@@ -144,12 +148,13 @@ function operationTimeline(op: Operation): PhaseStep[] {
     default:
       base.push({ phase: 'running', status: 'running', durationMs: 3000, message: '执行中' })
   }
+  // R2-MAJOR-1：终态步 durationMs 恒 0（同 provision/deprovision，status 与 result 同刻落地）
   if (simulate === 'timeout') {
-    base.push({ phase: 'health_check', status: 'timed_out', durationMs: 2500, message: '健康检查超时（演示）' })
+    base.push({ phase: 'health_check', status: 'timed_out', durationMs: 0, message: '健康检查超时（演示）' })
   } else if (simulate === 'unknown') {
-    base.push({ phase: 'reconciling', status: 'unknown', durationMs: 2500, message: 'Gateway 连接中断，结果未知（演示）' })
+    base.push({ phase: 'reconciling', status: 'unknown', durationMs: 0, message: 'Gateway 连接中断，结果未知（演示）' })
   } else if (simulate === 'fail') {
-    base.push({ phase: 'failed', status: 'failed', durationMs: 2000, message: '健康检查未通过（演示失败）' })
+    base.push({ phase: 'failed', status: 'failed', durationMs: 0, message: '健康检查未通过（演示失败）' })
   } else {
     base.push({ phase: 'done', status: 'succeeded', durationMs: 0, message: '操作完成' })
   }
@@ -296,6 +301,7 @@ function finalizeProvisionOperation(op: Operation, computed: OperationComputed):
 /** 将推导结果写回 Operation（含终态 result），返回是否发生状态变化 */
 export function advanceOperation(op: Operation, now = Date.now()): boolean {
   const before = op.status
+  const wasFinished = Boolean(op.finished_at)
   const computed = computeOperation(op, now)
   op.status = computed.status
   op.phase = computed.phase
@@ -305,40 +311,35 @@ export function advanceOperation(op: Operation, now = Date.now()): boolean {
     op.started_at = op.started_at ?? op.created_at
     if (op.operation_type === 'provision' || op.operation_type === 'deprovision') {
       finalizeProvisionOperation(op, computed)
-      if (before !== op.status) {
-        emitJobEvent({
-          type: 'operation_progress',
-          entity_id: op.id,
-          payload: { status: op.status, phase: op.phase, finished: true },
-        })
-        return true
+    } else {
+      const simulate = (opParams(op).simulate as string | undefined) ?? ''
+      const ok = computed.status === 'succeeded'
+      const perRuntime = op.runtime_id
+        ? [{
+            runtime_id: op.runtime_id,
+            runtime_name: runtimes.find((r) => r.id === op.runtime_id)?.name ?? '',
+            status: ok ? 'applied' : 'failed',
+            version_no: null,
+            error_code: ok ? null : simulate === 'timeout' ? 'HEALTH_CHECK_TIMEOUT' : simulate === 'unknown' ? 'GATEWAY_DISCONNECTED' : 'HEALTH_CHECK_FAILED',
+            message: computed.events.at(-1)?.message ?? '',
+          }]
+        : []
+      const summary = ok ? '操作完成，健康检查通过' : computed.events.at(-1)?.message ?? '操作未成功'
+      op.result = {
+        summary,
+        healthy_after: ok ? true : simulate === 'unknown' ? null : false,
+        per_runtime: perRuntime,
       }
-      return false
-    }
-    const simulate = (opParams(op).simulate as string | undefined) ?? ''
-    const ok = computed.status === 'succeeded'
-    const perRuntime = op.runtime_id
-      ? [{
-          runtime_id: op.runtime_id,
-          runtime_name: runtimes.find((r) => r.id === op.runtime_id)?.name ?? '',
-          status: ok ? 'applied' : 'failed',
-          version_no: null,
-          error_code: ok ? null : simulate === 'timeout' ? 'HEALTH_CHECK_TIMEOUT' : simulate === 'unknown' ? 'GATEWAY_DISCONNECTED' : 'HEALTH_CHECK_FAILED',
-          message: computed.events.at(-1)?.message ?? '',
-        }]
-      : []
-    const summary = ok ? '操作完成，健康检查通过' : computed.events.at(-1)?.message ?? '操作未成功'
-    op.result = {
-      summary,
-      healthy_after: ok ? true : simulate === 'unknown' ? null : false,
-      per_runtime: perRuntime,
-    }
-    if (!ok) {
-      op.error_code = perRuntime[0]?.error_code ?? 'OPERATION_FAILED'
-      op.error_message = summary
+      if (!ok) {
+        op.error_code = perRuntime[0]?.error_code ?? 'OPERATION_FAILED'
+        op.error_message = summary
+      }
     }
   }
-  if (before !== op.status) {
+  // R2-MAJOR-1：emit 必须覆盖「finished 落地」——终态 result 就绪即使 status 未变也要 emit。
+  // 否则残留时序（status 已终态 / result 后到）下消费侧以 status 判终态停轮询，
+  // 永远拿不到 result_json（失败人工出口丢失）。
+  if (before !== op.status || (!wasFinished && computed.finished)) {
     emitJobEvent({
       type: 'operation_progress',
       entity_id: op.id,

@@ -54,6 +54,8 @@ const detailWatch = useJobWatch<Operation>(
   (id) => operationsApi.get(id),
   (status) => isTerminalOperation(status),
   'operation_progress',
+  // R2-MAJOR-1：终态须取到完整 result 再停轮询（不以 status 早退丢 result_json）
+  (op) => op.result != null,
 )
 const op = computed(() => detailWatch.data.value)
 const uncertain = computed(() => (op.value ? isUncertainOperation(op.value.status) : false))

@@ -141,6 +141,8 @@ const watch = useJobWatch<Operation>(
   (id) => operationsApi.get(id),
   (s) => ['succeeded', 'failed', 'timed_out', 'unknown', 'reconcile_required', 'cancelled'].includes(s),
   'operation_progress',
+  // R2-MAJOR-1：终态须取到完整 result（manual_fallback）再停轮询，不以 status 早退丢失败出口
+  (op) => op.result != null,
 )
 const op = computed(() => watch.data.value)
 const currentPhaseIdx = computed(() => {
