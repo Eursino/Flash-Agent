@@ -1,7 +1,7 @@
 /**
  * 表单校验单测（需求 §6.4 全量关键项）。
  * 重点：max_model_calls 1~20、direct 时 max_tool_rounds 必须为 0、
- * base_url 协议/内网规则、企微白名单禁止任意用户、Secret 长度。
+ * base_url 协议/内网规则、企微白名单（D9 留空=允许所有人，无必填校验）、Secret 长度。
  */
 import { describe, expect, it } from 'vitest'
 import type { ChannelSettings, McpServerInput, ProviderPresetInput, RunnerPolicyFields } from '@/api/types'
@@ -368,7 +368,7 @@ describe('validateChannelForm（DEF-009：settings 逐键镜像后端契约）',
   it('合法配置无错误', () => {
     expect(validateChannelForm('wecom-ops', channelSettings())).toEqual({})
   })
-  it('空白名单写端接受（运行期 allowed_users 空=fail-closed 拒绝全部入站；allowed_groups 空=不限制群）', () => {
+  it('空白名单写端接受、无必填校验（D9 运行期 allowed_users 空=允许所有人；allowed_groups 空=不限制群）', () => {
     expect(validateChannelForm('c', channelSettings({ allowed_users: [], allowed_groups: [] }))).toEqual({})
   })
   it('白名单条目为任意非空 ≤128 字符串（无身份格式限制）', () => {

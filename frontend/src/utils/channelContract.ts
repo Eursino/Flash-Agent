@@ -11,10 +11,10 @@
  * 与后端逐条一致的语义（勿按旧 UI 直觉修改）：
  * - normalize **只处理显式提交的键**（写入端「只存用户显式给的值」），
  *   默认值由 Runtime 消费端 apply_channel_defaults 补全；
- * - allowed_users 空列表 = **未配置（fail-closed）**：运行期拒绝全部入站并回执
- *   「通道未配置允许用户，请联系管理员」（需求 §6.4）；allowed_groups 空 = 不限制群；
- *   写入端 normalize 仍接受显式空列表提交（只校验条目形状，不注入默认值）；
- *   白名单条目为任意非空 ≤128 字符字符串（不 trim、无身份格式限制）；
+ * - allowed_users 空列表 = **允许所有人**（v1.1.1 D9 人类裁决 2026-11-27，覆盖
+ *   AUD-004/需求 §6.4 fail-closed 默认）：运行期放行全部入站；非空 = 仅白名单内用户；
+ *   allowed_groups 空 = 不限制群；写入端 normalize 接受显式空列表提交（只校验条目形状，
+ *   不注入默认值）；白名单条目为任意非空 ≤128 字符字符串（不 trim、无身份格式限制）；
  * - 两层默认值（勿混用，镜像后端 channel_schema.py 模块文档）：default/defaults =
  *   运行期合并语义（"" 有含义：long_connection_url 留空=不做长连接、outbound_url
  *   留空=走长连接回帧出站）；creation_default/creation_defaults = 创建期默认层，
@@ -103,7 +103,7 @@ const WECOM_KEYS: Record<string, ChannelSettingSpec> = {
   },
   allowed_users: {
     type: 'string_list', default: [],
-    description: '允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）',
+    description: '允许触发的企微 userid 白名单；**留空 = 允许所有人**；添加用户 = 仅白名单内用户可访问（v1.1.1 D9 人类裁决 2026-11-27，覆盖 AUD-004/需求 §6.4 fail-closed 默认）',
     max_items: 500, item_max_length: 128,
   },
   allowed_groups: {

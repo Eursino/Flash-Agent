@@ -1,0 +1,132 @@
+===== A. 基线 25b96e8 隔离 worktree（t_606b3823_base）D9 套件 RED =====
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/channelWhitelistD9.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/.worktrees/t_606b3823_base
+
+(node:18591) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/channelWhitelistD9.test.ts (9 tests | 6 failed) 3456ms
+     × ① 真实 MSW × 真实 client：wecom/web/other description 均为新语义，旧 fail-closed 文案清零 111ms
+     × ① 镜像单元：CHANNEL_SETTINGS_CONTRACT description 与 MSW 同源新语义 2ms
+     × ② 页面描述含新语义，不再出现「拒绝全部入站」误导 760ms
+     × ② 编辑表单提示逐字：留空=允许所有人；添加用户=仅白名单内用户可访问 1056ms
+     × ② 列表 tooltip：空白名单通道展示「用户：允许所有人」（chan-wecom-offline） 410ms
+     × ③ UI 编辑清空白名单：保存成功、PATCH 落库 []、tooltip 转「允许所有人」 688ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 6 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/channelWhitelistD9.test.ts > A. D9 契约语义：settings-schema allowed_users 留空=允许所有人 > ① 真实 MSW × 真实 client：wecom/web/other description 均为新语义，旧 fail-closed 文案清零
+AssertionError: wecom allowed_users description: expected '允许触发的企微 userid 白名单；**留空 = 未配置（fail-cl…' to contain '留空 = 允许所有人'
+
+Expected: "留空 = 允许所有人"
+Received: "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）"
+
+ ❯ tests/channelWhitelistD9.test.ts:210:66
+    208|     for (const t of ['wecom', 'web', 'other']) {
+    209|       const spec = payload.channel_types[t].keys.allowed_users
+    210|       expect(spec.description, `${t} allowed_users description`).toCon…
+       |                                                                  ^
+    211|       expect(spec.description).toContain('仅白名单内用户可访问')
+    212|       for (const old of OLD_MISLEADING) {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/6]⎯
+
+ FAIL  tests/channelWhitelistD9.test.ts > A. D9 契约语义：settings-schema allowed_users 留空=允许所有人 > ① 镜像单元：CHANNEL_SETTINGS_CONTRACT description 与 MSW 同源新语义
+AssertionError: expected '允许触发的企微 userid 白名单；**留空 = 未配置（fail-cl…' to contain '留空 = 允许所有人'
+
+Expected: "留空 = 允许所有人"
+Received: "允许触发的企微 userid 白名单；**留空 = 未配置（fail-closed）**：拒绝全部入站并回执「通道未配置允许用户，请联系管理员」，绝不放行任意用户（需求 §6.4）"
+
+ ❯ tests/channelWhitelistD9.test.ts:227:20
+    225|     for (const t of ['wecom', 'web', 'other'] as const) {
+    226|       const desc = CHANNEL_SETTINGS_CONTRACT[t].allowed_users.descript…
+    227|       expect(desc).toContain('留空 = 允许所有人')
+       |                    ^
+    228|       expect(desc).toContain('仅白名单内用户可访问')
+    229|       for (const old of OLD_MISLEADING) expect(desc).not.toContain(old)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/6]⎯
+
+ FAIL  tests/channelWhitelistD9.test.ts > B. D9 UI 提示：留空=允许所有人；添加用户=仅白名单 > ② 页面描述含新语义，不再出现「拒绝全部入站」误导
+AssertionError: expected ' 长连接身份（Bot ID + SecretRef）+ 归属 Runtim…' to contain '留空=允许所有人'
+
+Expected: "留空=允许所有人"
+Received: " 长连接身份（Bot ID + SecretRef）+ 归属 Runtime + 用户/群白名单 + 消息策略；设置键与后端 settings-schema 契约逐键对齐（DEF-009）。用户白名单留空 = 未配置（fail-closed）：拒绝全部入站；群白名单留空 = 不限制群。 通道总数上限 16（MAJOR-03，与生效配置 channels.maxItems 同源）。 "
+
+ ❯ tests/channelWhitelistD9.test.ts:242:31
+    240|     const desc = host.querySelector('.fa-page-desc')
+    241|     expect(desc, '页面描述应存在').toBeTruthy()
+    242|     expect(desc!.textContent).toContain('留空=允许所有人')
+       |                               ^
+    243|     expect(desc!.textContent).toContain('仅白名单内用户可访问')
+    244|     for (const old of OLD_MISLEADING) expect(desc!.textContent).not.to…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/6]⎯
+
+ FAIL  tests/channelWhitelistD9.test.ts > B. D9 UI 提示：留空=允许所有人；添加用户=仅白名单 > ② 编辑表单提示逐字：留空=允许所有人；添加用户=仅白名单内用户可访问
+Error: 等待「白名单提示（data-test=allowed-users-hint）」超时
+ ❯ waitForEl tests/channelWhitelistD9.test.ts:174:9
+    172|     await flush()
+    173|   }
+    174|   throw new Error(`等待「${what}」超时`)
+       |         ^
+    175| }
+    176|
+ ❯ tests/channelWhitelistD9.test.ts:250:18
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/6]⎯
+
+ FAIL  tests/channelWhitelistD9.test.ts > B. D9 UI 提示：留空=允许所有人；添加用户=仅白名单 > ② 列表 tooltip：空白名单通道展示「用户：允许所有人」（chan-wecom-offline）
+AssertionError: expected '用户：未配置（拒绝全部入站）；群：不限制' to be '用户：允许所有人；群：不限制' // Object.is equality
+
+Expected: "用户：允许所有人；群：不限制"
+Received: "用户：未配置（拒绝全部入站）；群：不限制"
+
+ ❯ tests/channelWhitelistD9.test.ts:263:21
+    261|     await mountChannels()
+    262|     const content = await whitelistTooltip(rowOf('企微客服机器人'))
+    263|     expect(content).toBe('用户：允许所有人；群：不限制')
+       |                     ^
+    264|   })
+    265|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/6]⎯
+
+ FAIL  tests/channelWhitelistD9.test.ts > C. D9 写端：空白名单无必填校验，显式 [] 落库 > ③ UI 编辑清空白名单：保存成功、PATCH 落库 []、tooltip 转「允许所有人」
+AssertionError: expected '用户：未配置（拒绝全部入站）；群：finance-group-01' to be '用户：允许所有人；群：finance-group-01' // Object.is equality
+
+Expected: "用户：允许所有人；群：finance-group-01"
+Received: "用户：未配置（拒绝全部入站）；群：finance-group-01"
+
+ ❯ tests/channelWhitelistD9.test.ts:293:21
+    291|     }, '列表刷新（白名单清空后仅剩 1 个群身份）')
+    292|     const content = await whitelistTooltip(rowOf('企微财务机器人'))
+    293|     expect(content).toBe('用户：允许所有人；群：finance-group-01')
+       |                     ^
+    294|   })
+    295|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/6]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  6 failed | 3 passed (9)
+   Start at  03:43:16
+   Duration  7.74s (transform 1.07s, setup 0ms, import 2.84s, tests 3.46s, environment 1.19s)
+
+
+===== B. 修复提交 cf39e48（v1.1.1/fix-d9-fe）D9 套件 GREEN =====
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/channelWhitelistD9.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/.worktrees/t_606b3823
+
+(node:28331) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ Test Files  1 passed (1)
+      Tests  9 passed (9)
+   Start at  03:56:36
+   Duration  10.92s (transform 1.13s, setup 0ms, import 2.97s, tests 6.82s, environment 849ms)
+

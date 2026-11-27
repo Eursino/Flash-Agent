@@ -6,8 +6,9 @@
  * allowed_users/allowed_groups 白名单 + require_mention/max_segment_chars 等。
  * 旧键 allow_from/mention_required/session_isolation/max_message_length/
  * retry_max/corp_id 后端不认（400 INVALID_CHANNEL_SETTING），已全部移除。
- * 白名单语义以后端契约为准：allowed_users 空 = 未配置（fail-closed，拒绝全部入站，
- * 回复「通道未配置允许用户，请联系管理员」）；allowed_groups 空 = 不限制群（M-1）。
+ * 白名单语义以后端契约为准（v1.1.1 D9 人类裁决 2026-11-27，覆盖 AUD-004/§6.4）：
+ * allowed_users 留空=允许所有人；添加用户=仅白名单内用户可访问；
+ * allowed_groups 空 = 不限制群（M-1）。
  * 创建表单消费 creation_defaults 创建期默认层（B-1）：企微长连接地址预填官方网关
  * wss://openws.work.weixin.qq.com（可编辑）；运行期默认层 channelDefaults 仅用于编辑回填。
  * 连接状态由 secret_configured 推导（B-09：后端无 connection_status 字段）。
@@ -336,7 +337,7 @@ function channelTypeTag(t: string): 'primary' | 'success' | 'warning' | 'info' {
   return 'info'
 }
 
-/** 白名单展示（用户 + 群）：allowed_users 空 = 未配置（fail-closed 拒绝全部入站）；
+/** 白名单展示（用户 + 群）：allowed_users 留空=允许所有人（D9 人类裁决，覆盖原 fail-closed）；
  * allowed_groups 空 = 不限制群（后端契约语义，M-1）。 */
 function whitelistOf(row: Channel): { users: string[]; groups: string[] } {
   return {
@@ -364,7 +365,7 @@ function openApprovals(row: Channel): void {
         <div class="fa-page-title">企微 Channel</div>
         <div class="fa-page-desc">
           长连接身份（Bot ID + SecretRef）+ 归属 Runtime + 用户/群白名单 + 消息策略；设置键与后端
-          settings-schema 契约逐键对齐（DEF-009）。用户白名单留空 = 未配置（fail-closed）：拒绝全部入站；群白名单留空 = 不限制群。
+          settings-schema 契约逐键对齐（DEF-009）。用户白名单留空=允许所有人；添加用户=仅白名单内用户可访问（D9）；群白名单留空 = 不限制群。
           通道总数上限 {{ MAX_CHANNELS }}（MAJOR-03，与生效配置 channels.maxItems 同源）。
         </div>
       </div>
@@ -458,7 +459,7 @@ function openApprovals(row: Channel): void {
         <el-table-column label="白名单" width="120">
           <template #default="{ row }">
             <el-tooltip
-              :content="`用户：${whitelistOf(row as Channel).users.join(', ') || '未配置（拒绝全部入站）'}；群：${whitelistOf(row as Channel).groups.join(', ') || '不限制'}`"
+              :content="`用户：${whitelistOf(row as Channel).users.join(', ') || '允许所有人'}；群：${whitelistOf(row as Channel).groups.join(', ') || '不限制'}`"
               placement="top"
             >
               <span>
@@ -604,9 +605,8 @@ function openApprovals(row: Channel): void {
             :rows="3"
             placeholder="每行一个用户 ID，如 zhang.san"
           />
-          <div class="fa-muted">
-            每行一个 ID（≤128 字符，最多 500 项）；留空 = 未配置（fail-closed）：拒绝全部入站，
-            回复「通道未配置允许用户，请联系管理员」。生产必须显式配置。
+          <div class="fa-muted" data-test="allowed-users-hint">
+            每行一个 ID（≤128 字符，最多 500 项）；留空=允许所有人；添加用户=仅白名单内用户可访问。
           </div>
         </el-form-item>
         <el-form-item v-if="hasKey('allowed_groups')" label="群白名单" :error="formErrors.allowed_groups">
