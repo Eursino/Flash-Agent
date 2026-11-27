@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // t_59fa6533（v1.2 F2 W1-6）HTTP 工具前端配置 — 证伪用例（三层）
 //
 // 1. schema 单元证伪：tools.http_request 值域/类型/主机名语义逐字对齐后端
@@ -10,13 +11,14 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { setActivePinia, createPinia } from 'pinia'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { setupServer } from 'msw/node'
 import { configHandlers } from '@/mocks/handlers/config'
 import { authHandlers } from '@/mocks/handlers/auth'
 import { adminHandlers } from '@/mocks/handlers/admin'
+import { resourceHandlers } from '@/mocks/handlers/resources'
 import { DEMO_PASSWORD, initDb } from '@/mocks/db'
-import { apiGet, apiPost } from '@/api/client'
+import { apiGet, apiList, apiPost } from '@/api/client'
 import {
   HTTP_REQUEST_HOSTS_MAX_ITEMS,
   HTTP_REQUEST_HOST_MAX_LENGTH,
@@ -211,7 +213,9 @@ describe('v1.2 F2 快照镜像：前端 HTTP_REQUEST_SCHEMA × 后端 config_sch
 // ---------------------------------------------------------------------------
 // MSW 全链路
 // ---------------------------------------------------------------------------
-const server = setupServer(...authHandlers, ...configHandlers, ...adminHandlers)
+vi.mock('@/views/LoginView.vue', () => ({ default: { render: () => null } }))
+
+const server = setupServer(...authHandlers, ...configHandlers, ...resourceHandlers, ...adminHandlers)
 beforeAll(async () => {
   await initDb()
   server.listen({ onUnhandledRequest: 'error' })
@@ -220,13 +224,10 @@ beforeAll(async () => {
 })
 afterAll(() => server.close())
 
-interface AuditPageShape {
-  items: Array<{
-    id: string; action: string; outcome: string; actor_type: string
-    runtime_id?: string | null; target_type: string; target_id: string
-    created_at: string; detail: Record<string, unknown>
-  }>
-  total: number
+interface AuditEventRow {
+  id: string; action: string; outcome: string; actor_type: string
+  runtime_id?: string | null; target_type: string; target_id: string
+  created_at: string; detail: Record<string, unknown>
 }
 
 describe('v1.2 F2 MSW 全链路：http_request 建版/validate', () => {
@@ -273,7 +274,7 @@ describe('v1.2 F2 MSW 全链路：http_request 建版/validate', () => {
 
 describe('v1.2 F2 MSW 全链路：GET /audit-events 过滤 + 脱敏', () => {
   it('action=tool.http_request → 4 条工具审计（target_type=tool）', async () => {
-    const page = await apiGet<AuditPageShape>('/audit-events', { action: 'tool.http_request', page_size: 100 })
+    const page = await apiList<AuditEventRow>('/audit-events', { action: 'tool.http_request', page_size: 100 })
     expect(page.total).toBe(4)
     expect(page.items.every((e) => e.target_type === 'tool')).toBe(true)
     expect(page.items.map((e) => e.target_id).sort()).toEqual([
@@ -282,10 +283,10 @@ describe('v1.2 F2 MSW 全链路：GET /audit-events 过滤 + 脱敏', () => {
   })
 
   it('runtime_id 过滤 → rt-fin-01 两条；与工具过滤组合 → 写工具一条', async () => {
-    const byRuntime = await apiGet<AuditPageShape>('/audit-events', { action: 'tool.http_request', runtime_id: 'rt-fin-01' })
+    const byRuntime = await apiList<AuditEventRow>('/audit-events', { action: 'tool.http_request', runtime_id: 'rt-fin-01' })
     expect(byRuntime.total).toBe(2)
     expect(byRuntime.items.every((e) => e.runtime_id === 'rt-fin-01')).toBe(true)
-    const write = await apiGet<AuditPageShape>('/audit-events', {
+    const write = await apiList<AuditEventRow>('/audit-events', {
       action: 'tool.http_request', target_type: 'tool', target_id: 'http_request_write',
     })
     expect(write.total).toBe(1)
@@ -294,11 +295,11 @@ describe('v1.2 F2 MSW 全链路：GET /audit-events 过滤 + 脱敏', () => {
   })
 
   it('时间范围过滤（服务端）：start/end 收窄到 0 条；非法时间 → 400 INVALID_TIME 逐字文案', async () => {
-    const future = await apiGet<AuditPageShape>('/audit-events', {
+    const future = await apiList<AuditEventRow>('/audit-events', {
       action: 'tool.http_request', start: '2099-01-01T00:00:00Z',
     })
     expect(future.total).toBe(0)
-    const wide = await apiGet<AuditPageShape>('/audit-events', {
+    const wide = await apiList<AuditEventRow>('/audit-events', {
       action: 'tool.http_request', start: '2020-01-01T00:00:00Z', end: '2099-01-01T00:00:00Z',
     })
     expect(wide.total).toBe(4)
@@ -310,7 +311,7 @@ describe('v1.2 F2 MSW 全链路：GET /audit-events 过滤 + 脱敏', () => {
   })
 
   it('脱敏证伪（设计包 §12）：敏感头仅 sha256:16hex 指纹，明文 token/Authorization 零出现', async () => {
-    const page = await apiGet<AuditPageShape>('/audit-events', { action: 'tool.http_request', page_size: 100 })
+    const page = await apiList<AuditEventRow>('/audit-events', { action: 'tool.http_request', page_size: 100 })
     const serialized = JSON.stringify(page.items)
     // 明文凭证零出现（grep 0 命中口径）
     expect(serialized).not.toContain('Bearer ')
