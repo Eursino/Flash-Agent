@@ -70,7 +70,9 @@
   与真实仓库布局同构 —— 否则 `test_openapi_contract_sync` 的「项目级副本」在 worktree 里
   会解析到主仓 main 的陈旧副本（W2-6 同口径教训）。
 - 数据库：测试服务器 `192.168.112.55` 的 `flashagent` 库（`secret/pg.env`），每用例独立 schema。
-- **结果**：见 `logs/pg_matrix.log` + `pg_matrix.xml`（下文数字在矩阵结束后回填）。
+- **结果**：**2270 passed / 8 skipped / 0 failed in 1139.38s**（`tests=2278`，
+  `logs/pg_matrix.log` + `pg_matrix.xml`；JUnit：`tests=2278 failures=0 errors=0 skipped=8`）。
+  8 skipped 均为既有环境条件跳过（无 `pg_dump/pg_restore`、64 位平台符号位用例），与 W2-6 同集合。
 
 ## 5. 契约副本
 
@@ -103,7 +105,7 @@
 | 基线红 | collection `ImportError`（`a71e0dd`） |
 | 变异 | **6/6 KILLED**（`SURVIVORS: []`） |
 | 定向回归 | **388 passed / 2 skipped / 0 failed** |
-| PG 全量矩阵 | 待回填 |
+| PG 全量矩阵 | **2270 passed / 8 skipped / 0 failed**（2278 tests，1139.38s，JUnit `failures=0 errors=0`） |
 | 契约 | 111 paths / 148 operations，三副本同 sha256 `cd38cdb2…663e`（与基线一致） |
 | 凭据 | 改动面 0 命中（真实值面）；全树仅既有 W1-4 证据发现 |
 

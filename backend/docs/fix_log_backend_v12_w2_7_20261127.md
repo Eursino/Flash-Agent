@@ -77,7 +77,7 @@ W2-2..W2-6 已把 Node Docker 能力、provisioner、Console provision/deprovisi
 | 基线红 | `a71e0dd` collection `ImportError: provisioning` |
 | 变异 | 6/6 KILLED |
 | 定向回归 | 388 passed / 2 skipped / 0 failed |
-| PG 全量 | 2278 collected；结果见证据包 §4 |
+| PG 全量 | **2270 passed / 8 skipped / 0 failed**（2278 tests，1139.38s，JUnit failures=0） |
 | 契约 | 111 paths / 148 operations；三副本同 sha256（与基线一致，本卡无 HTTP 面变更） |
 | 凭据 | 改动面真实值 0 命中；全树仅既有 W1-4 证据发现 |
 
