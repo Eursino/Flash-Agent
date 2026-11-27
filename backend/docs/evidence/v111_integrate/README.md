@@ -1,8 +1,8 @@
 # v1.1.1 后端三分支集成证据包（v1.1.1/integrate）
 
-**集成基线**：main `b81a007`　**集成分支**：`v1.1.1/integrate`
+**集成基线**：main `b81a007`　**集成分支**：`v1.1.1/integrate`（HEAD 以 `git rev-parse v1.1.1/integrate` 为准）
 **代码提交**：`06718d7`（D9×F3P0 交界口径 + 交叉用例 + 统一契约重导）
-**证据提交**：本目录所在提交（`git log --oneline -1 v1.1.1/integrate`）
+**证据提交**：`8edc6fa`（本证据包 + 工程日志）、`7fd0317`（最终 HEAD 复验，56 passed）
 
 > 本卡**只准备集成分支**：未 push、main 仍停在 `b81a007`、前端零改动（见 §7）。
 
