@@ -101,6 +101,17 @@ GATED_ACTIONS: dict[str, GatedAction] = {
         Permission.RUNTIMES_WRITE, "runtime", "Runtime 自动 provisioning（新建容器）",
         global_scope=False,
     ),
+    # v1.2 F1 W2-6（D8）：deprovision 只在「删卷」时要求二次确认（卷默认保留）；
+    # 摘要绑定 {remove_volumes, volume_names}，防「确认删一个卷、执行删两个」。
+    "runtime.deprovision": GatedAction(
+        Permission.RUNTIMES_WRITE, "runtime", "Runtime deprovision（删除数据卷）",
+        global_scope=False,
+    ),
+    # v1.2 F1 W2-6（D8-2）：容器未清理仍要物理删除 = 制造孤儿容器，超管 + 二次确认 + 审计。
+    "runtime.purge_force": GatedAction(
+        Permission.RUNTIMES_WRITE, "runtime", "强制物理删除 Runtime（容器未清理）",
+        global_scope=False,
+    ),
 }
 
 

@@ -7,7 +7,7 @@ import re
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Header, Query, Request
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -50,7 +50,7 @@ from console.db.models import (
     TestRun,
 )
 from console.security.rbac import resolve_node_scope_chain, resolve_runtime_scope_chain
-from console.services import runtime_service
+from console.services import confirmation_service, deprovision_service, runtime_service
 from console.services.audit_service import NO_PRIOR_VALUE, record_audit
 from shared.protocols import enrollment as enrollment_protocol
 from shared.protocols.roles import SCOPE_RUNTIME, Permission
@@ -1073,7 +1073,18 @@ _RUNTIME_PURGEABLE_STATUSES = ("pending", "revoked")
     response_model=DataEnvelope[RuntimePurgeOut],
     summary="物理删除 Runtime（仅待注册/已注销）",
 )
-def purge_runtime(runtime_id: str, request: Request, db: DbSession, principal: PrincipalDep):
+def purge_runtime(
+    runtime_id: str,
+    request: Request,
+    db: DbSession,
+    principal: PrincipalDep,
+    force: bool = Query(
+        False,
+        description="强制物理删除（容器可能未清理；仅系统管理员 + 二次确认，单独审计）",
+    ),
+    confirmation_id: str | None = Header(default=None, alias="X-Confirmation-Id"),
+    confirm_token: str | None = Header(default=None, alias="X-Confirm-Token"),
+):
     """D1（v1.1.1）：把「删不掉的机器」真正从列表里移除。
 
     根因：``DELETE /runtimes/{id}`` 的语义一直是**软注销**（``status='revoked'`` + 撤销
@@ -1088,6 +1099,13 @@ def purge_runtime(runtime_id: str, request: Request, db: DbSession, principal: P
     - 连带清理该 Runtime 独有的从属行（操作/测试/指标/期望配置/分组/标签/凭证/注册
       令牌/密钥绑定/控制消息去重记录），计数进响应与审计；
     - **审计行不删**（``fa_audit_events`` 用 ``target_id`` 记账、无外键），保留可追溯性。
+
+    v1.2 F1 W2-6（D8-2）：**孤儿容器**。如果操作账本显示这台 Runtime 的受管容器可能还在
+    （最近的 provision 成功/结果不确定，且其后没有成功的 deprovision），删库就等于
+    「Console 没有记录、机器还在跑」—— 409 ``RUNTIME_CONTAINER_PRESENT``，要求先
+    ``POST /runtimes/{id}:deprovision``（或按 ``manual_command`` 人工清理）。
+    ``force=true`` 是超管出口：必须 system_admin + 二次确认，并单独审计
+    ``runtime.purge_force``。
     """
     principal.require(Permission.RUNTIMES_WRITE)
     runtime = db.get(Runtime, runtime_id)
@@ -1124,6 +1142,41 @@ def purge_runtime(runtime_id: str, request: Request, db: DbSession, principal: P
             f"Runtime 仍有在途任务（operations={open_operations}, tests={open_tests}），"
             "请等待收敛后再删除",
             details={"open_operations": open_operations, "open_tests": open_tests},
+        )
+
+    # --- v1.2 F1 W2-6（D8-2）：孤儿容器闸 -----------------------------------
+    # Console 没有「同步问 Node 一句」的 RPC，容器存在性用操作账本推断（见
+    # ``deprovision_service.container_state`` 模块 docstring）：只有「provision 到位且
+    # 其后没有成功 deprovision」才拒绝，人工部署 / 从未 provisioning 的机器保持 v1.1 行为。
+    state = deprovision_service.container_state(db, runtime_id)
+    confirmation = None
+    if state.may_exist and not force:
+        raise ApiError(
+            409,
+            "RUNTIME_CONTAINER_PRESENT",
+            "该 Runtime 的受管容器可能仍在运行：请先 POST /runtimes/{id}:deprovision 清理"
+            "（默认保留卷），确认已在目标主机清理后再用 force=true 物理删除",
+            details={
+                "container_presence": state.presence,
+                "container_name": state.container_name,
+                "provision_operation_id": state.provision_operation_id,
+                "manual_command": deprovision_service.manual_command(runtime_id),
+            },
+        )
+    if force:
+        # 超管 + 二次确认（D8）：制造孤儿容器要有人为后果负责，且摘要绑定当前判定。
+        deprovision_service.ensure_force_purge_allowed(principal)
+        confirmation = confirmation_service.enforce(
+            db, principal=principal, action="runtime.purge_force", target_type="runtime",
+            target_id=runtime_id,
+            intent={
+                "force": True,
+                "container_presence": state.presence,
+                "container_name": state.container_name,
+            },
+            confirmation_id=confirmation_id, token=confirm_token,
+            request_id=request_id(request) or None,
+            ip_address=client_ip(request) or None,
         )
 
     before_state = {
@@ -1205,15 +1258,59 @@ def purge_runtime(runtime_id: str, request: Request, db: DbSession, principal: P
     )
     db.delete(runtime)
     db.flush()
+    # 二次确认凭据一次性使用：删除确实落库后再标记 consumed（失败路径不占凭据）。
+    if confirmation is not None:
+        confirmation_service.consume(
+            db, confirmation, principal=principal,
+            request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        )
     record_audit(
         db, action="runtime.purge", target_type="runtime", target_id=runtime_id,
         outcome="success", actor_id=principal.user_id,
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
         # SEC-005：物理删除 = 有这条 Runtime → 已不存在（连带从属行计数一并留痕）。
-        before=before_state,
-        after={"deleted": True, "released": released},
-        detail={"released": released},
+        before={**before_state, "container_presence": state.presence},
+        after={"deleted": True, "released": released, "forced": bool(force),
+               "container_presence": state.presence},
+        detail={
+            "released": released,
+            "container_presence": state.presence,
+            "container_name": state.container_name,
+            "forced": bool(force),
+            "confirmation": (
+                confirmation_service.audit_detail(confirmation)
+                if confirmation is not None else None
+            ),
+        },
     )
+    if force:
+        # 设计 §6.3：force 路径必须**单独**留一条审计（可被「孤儿容器」事后追责检索）。
+        record_audit(
+            db, action="runtime.purge_force", target_type="runtime", target_id=runtime_id,
+            outcome="success", actor_id=principal.user_id,
+            request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+            # SEC-005：强制删除前「容器可能存在」→ 删除后「Console 无记录但容器未清理」。
+            before={
+                "container_presence": state.presence,
+                "container_name": state.container_name,
+                "provision_operation_id": state.provision_operation_id,
+            },
+            after={
+                "runtime_deleted": True,
+                "container_presence": state.presence,
+                "container_removed": False,
+                "orphan_container_possible": state.may_exist,
+            },
+            detail={
+                "container_presence": state.presence,
+                "container_name": state.container_name,
+                "manual_command": deprovision_service.manual_command(runtime_id),
+                "confirmation": (
+                    confirmation_service.audit_detail(confirmation)
+                    if confirmation is not None else None
+                ),
+            },
+        )
     return ok(
         request,
         {
@@ -1222,6 +1319,8 @@ def purge_runtime(runtime_id: str, request: Request, db: DbSession, principal: P
             "status_before": before_state["status"],
             "deleted": True,
             "released": released,
+            "container_presence": state.presence,
+            "forced": bool(force),
         },
     )
 

@@ -15,6 +15,7 @@ from console.api.schemas import (
     AuditEventOut,
     BackupOut,
     DataEnvelope,
+    DeprovisionCreate,
     MetricOut,
     OperationCreate,
     OperationDetailOut,
@@ -31,6 +32,7 @@ from console.security.rbac import (
 from console.services import (
     backup_service,
     confirmation_service,
+    deprovision_service,
     operation_service,
     provision_service,
 )
@@ -418,6 +420,175 @@ def provision_runtime(
             "token_id": issued.token_id if issued is not None else None,
             "idempotency_key": key,
             "confirmation": confirmation_service.audit_detail(confirmation),
+        },
+    )
+    return ok(request, _operation_dict(operation))
+
+
+@router.post(
+    "/runtimes/{runtime_id}:deprovision",
+    response_model=DataEnvelope[OperationOut],
+    status_code=201,
+    summary="下发 Runtime 自动 deprovision（默认保留卷；删卷需二次确认）",
+)
+def deprovision_runtime(
+    runtime_id: str,
+    payload: DeprovisionCreate,
+    request: Request,
+    response: Response,
+    db: DbSession,
+    principal: PrincipalDep,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    confirmation_id: str | None = Header(default=None, alias="X-Confirmation-Id"),
+    confirm_token: str | None = Header(default=None, alias="X-Confirm-Token"),
+):
+    """F1（v1.2 W2-6）：按 runtime_id 删除 Node 上的 Runtime 容器（可选删卷）。
+
+    设计口径（``01_node_provisioning.md`` §4.2 / §5.2 / §6.3，需求 D8）：
+
+    - **容器默认清理、卷默认保留**：``remove_volumes`` 缺省 ``False``；
+    - **删卷双闸**：``remove_volumes=true`` 必须显式 ``volume_names``（只允许本 Runtime
+      的派生卷名）+ ``X-Confirmation-Id`` / ``X-Confirm-Token``（摘要绑定卷集合）；
+    - **先软注销再 deprovision**：``online``/``degraded`` → 409 ``RUNTIME_NOT_REVOKED``；
+    - **人工回退**：Node 缺失/离线/旧 Node 时错误详情带 ``manual_command``，与自动路径
+      同一容器名/卷名派生规则 —— 人工部署命令不会因为引入 provisioning 而失效。
+
+    顺序要点与 ``:provision`` 一致：幂等重放先于二次确认（重放不再要求确认），
+    前置闸（Runtime 状态 / Node / 并发）先于确认闸（不可执行的请求不占凭据）。
+    """
+    # 设计 §6.2 同口径：Runtime 侧写权限（按范围）+ Node 侧写权限（按范围）。
+    principal.require(Permission.RUNTIMES_WRITE)
+
+    runtime = db.get(Runtime, runtime_id)
+    if runtime is None:
+        raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
+    principal.require_scoped(Permission.RUNTIMES_WRITE, resolve_runtime_scope_chain(db, runtime_id))
+
+    key = _resolve_provision_key(idempotency_key, payload.idempotency_key)
+    provided = {
+        "remove_volumes": payload.remove_volumes,
+        "volume_names": payload.volume_names,
+        "idempotency_key": payload.idempotency_key,
+    }
+    # 请求体里显式出现的键才校验（None = 未提供），未知键由服务层映射成 400。
+    provided = {name: value for name, value in provided.items() if value is not None}
+    provided.update(payload.model_extra or {})
+    intent = deprovision_service.normalize_body(provided, runtime_id=runtime_id)
+
+    node = db.get(Node, runtime.node_id) if runtime.node_id else None
+    node_id = node.id if node is not None else runtime.node_id
+
+    replayed_op = operation_service.find_replay(
+        db,
+        requested_by=principal.user_id,
+        idempotency_key=key,
+        runtime_id=runtime_id,
+        node_id=node_id,
+        operation_type="deprovision",
+    )
+    if replayed_op is not None:
+        response.status_code = 200
+        return ok(request, _operation_dict(replayed_op))
+
+    def _deny(exc: ApiError) -> None:
+        deprovision_service.audit_denied(
+            db,
+            principal_id=principal.user_id,
+            runtime_id=runtime_id,
+            node_id=node_id,
+            runtime_status=runtime.status,
+            code=exc.code,
+            message=exc.message,
+            request_id=request_id(request) or None,
+            ip_address=client_ip(request) or None,
+        )
+
+    try:
+        deprovision_service.assert_runtime_deprovisionable(runtime)
+        node = deprovision_service.ensure_node_ready(
+            node,
+            runtime_id=runtime_id,
+            is_online=request.app.state.hub.is_online("node", node.id) if node else None,
+            remove_volumes=intent.remove_volumes,
+            volume_names=intent.volume_names,
+        )
+        principal.require_scoped(Permission.NODES_WRITE, resolve_node_scope_chain(db, node.id))
+    except ApiError as exc:
+        _deny(exc)
+        raise
+
+    state = deprovision_service.container_state(db, runtime_id)
+    section = deprovision_service.build_deprovision_section(state=state, intent=intent)
+
+    # D8：只有删除数据卷需要二次确认（卷默认保留 → 默认路径零确认、零凭据占用）。
+    confirmation = None
+    if intent.remove_volumes:
+        confirmation = confirmation_service.enforce(
+            db, principal=principal, action="runtime.deprovision", target_type="runtime",
+            target_id=runtime_id, intent=intent.as_intent(),
+            confirmation_id=confirmation_id, token=confirm_token,
+            request_id=request_id(request) or None,
+            ip_address=client_ip(request) or None,
+        )
+
+    def prepare_params(current: dict) -> dict:
+        """只在**真正新建** Operation 时执行：并发闸（在途 provision/deprovision → 409）。"""
+        deprovision_service.assert_no_open_operation(db, runtime_id)
+        return {**current}
+
+    operation, replayed = operation_service.create_operation(
+        db,
+        runtime_id=runtime_id,
+        node_id=node_id,
+        operation_type="deprovision",
+        idempotency_key=key,
+        requested_by=principal.user_id,
+        params={"deprovision": section},
+        prepare_params=prepare_params,
+    )
+    if replayed:
+        # 并发窗口内的同 Key 重复提交：返回既有 Operation，不消费新凭据。
+        response.status_code = 200
+        return ok(request, _operation_dict(operation))
+
+    if confirmation is not None:
+        confirmation_service.consume(
+            db, confirmation, principal=principal,
+            request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        )
+    record_audit(
+        db, action="runtime.deprovision", target_type="runtime", target_id=runtime_id,
+        outcome="success", actor_id=principal.user_id,
+        request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        # SEC-005：提交前（容器未知/未清理、无在途 Operation）→ 提交后（queued 清理任务）。
+        before={
+            "status": runtime.status,
+            "node_id": runtime.node_id,
+            "container_removed": False,
+            "container_presence": state.presence,
+        },
+        after={
+            "status": runtime.status,
+            "node_id": node_id,
+            "container_removed": False,
+            "operation_id": operation.id,
+            "operation_status": operation.status,
+            "container_name": section.get("container_name"),
+            "remove_volumes": intent.remove_volumes,
+            "volume_names": list(intent.volume_names),
+        },
+        detail={
+            "operation_id": operation.id,
+            "node_id": node_id,
+            "container_presence": state.presence,
+            "container_name": section.get("container_name"),
+            "remove_volumes": intent.remove_volumes,
+            "volume_names": list(intent.volume_names),
+            "idempotency_key": key,
+            "confirmation": (
+                confirmation_service.audit_detail(confirmation)
+                if confirmation is not None else None
+            ),
         },
     )
     return ok(request, _operation_dict(operation))

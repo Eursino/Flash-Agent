@@ -33,6 +33,7 @@ from console.db.models import (
 from console.services import (
     canary_service,
     config_service,
+    deprovision_service,
     operation_service,
     provision_service,
     test_service,
@@ -448,6 +449,13 @@ class ControlPlane:
                     # 参数缺失 / 令牌签发失败：本 tick 不下发，下一 tick 重试（不假装成功）。
                     continue
                 payload["provision"] = section
+            elif operation.operation_type == "deprovision":
+                # v1.2 F1 W2-6：deprovision 段同样只按白名单下发（container_name /
+                # remove_volumes / volume_names）。没有令牌要注入，参数缺失即不合法。
+                section = deprovision_service.node_payload(params)
+                if section is None:
+                    continue
+                payload["deprovision"] = section
             specs.append(
                 CommandSpec(
                     kind="operation",

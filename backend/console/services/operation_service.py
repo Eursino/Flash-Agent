@@ -31,8 +31,8 @@ OPERATION_TYPES = frozenset(
         "config_apply", "config_rollback", "restart", "start", "stop", "recreate", "upgrade",
         "rollback",
         # v1.2 F1 W2-5：provision 由 ``POST /runtimes/{id}:provision`` 创建（DB CHECK 见迁移 0016）；
-        # deprovision 由 W2-6 接入（本卡不放行，避免半成品语义）。
-        "provision",
+        # v1.2 F1 W2-6：deprovision 由 ``POST /runtimes/{id}:deprovision`` 创建（同一次迁移的 CHECK）。
+        "provision", "deprovision",
     }
 )
 # 允许从 API 透传到 Node Supervisor 的参数白名单（与 node.supervisor allowed_keys 对齐）
