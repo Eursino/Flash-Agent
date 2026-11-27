@@ -451,7 +451,10 @@ async def test_workdir_traversal_is_rejected(runtime_env) -> None:
         result = await manager.approve(
             "wecom-main", approval_id=approval_id, approved=True, decided_by="admin",
         )
-        assert result["result"]["status"] == "executed", result["result"]
+        # v1.1.1 F3 P1-1：工具返回 is_error（这里是 LOCAL_EXEC_WORKDIR_INVALID）说明命令
+        # **没有执行**，审批不能再报「已真实执行」—— 必须派生 failed 并如实给出错误码。
+        assert result["result"]["status"] == "failed", result["result"]
+        assert "LOCAL_EXEC_WORKDIR_INVALID" in result["result"]["reply"], result["result"]
         assert not outside.exists(), "穿越路径必须被拒绝，命令不得执行"
         assert any("WORKDIR" in content for content in tool_messages()), tool_messages()
 
@@ -476,7 +479,14 @@ async def test_timeout_kills_process_group(runtime_env) -> None:
             "wecom-main", approval_id=approval_id, approved=True, decided_by="admin",
         )
         elapsed = time.monotonic() - started
-        assert result["result"]["status"] == "executed", result["result"]
+        # v1.1.1 F3 P1-1：工具 is_error（LOCAL_EXEC_TIMEOUT；效果账本记为
+        # EFFECT_OUTCOME_UNKNOWN，因为超时命令是否有副作用未知）= 本次执行失败，
+        # 审批派生 failed（可重试）并如实给出错误码，不能落成 executed 的「假成功」终态。
+        assert result["result"]["status"] == "failed", result["result"]
+        reply = result["result"]["reply"]
+        assert "local_exec" in reply and any(
+            code in reply for code in ("LOCAL_EXEC_TIMEOUT", "EFFECT_OUTCOME_UNKNOWN")
+        ), result["result"]
         assert elapsed < 4.5, f"超时后必须立即终止，实测耗时 {elapsed:.1f}s"
         # 进程组被 SIGKILL：超时后的写入不会发生
         await asyncio.sleep(1.0)

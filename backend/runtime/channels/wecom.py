@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Iterable, Protocol
+from typing import Any, Awaitable, Callable, Iterable, Mapping, Protocol
 
 from runtime.approvals import (
     CallFingerprintError,
@@ -639,20 +639,25 @@ class ApprovalStore:
         item["result"] = result
         # MAJOR-1：执行过的调用纳入审批单可核验范围（回执/控制面都能看到）。
         # 与上一批的已执行调用**合并**（挂起续审时逐批累积），不是覆盖。
+        #
+        # P1-1（v1.1.1 F3）：同一 ``(name, call_id)`` 的重试**以最新回执为准**（替换而不是
+        # 跳过）。失败一次后重试成功时，重放的是同一个 call_id：沿用旧的 ``ok=false``
+        # 条目会让审批单在「已执行」状态下继续显示失败，回执与事实再次不一致。
         if result.get("executed_tool_calls"):
             merged = [dict(tool) for tool in (item.get("executed_tool_calls") or [])]
-            seen = {
-                (str(entry.get("name") or ""), str(entry.get("call_id") or entry.get("id") or ""))
-                for entry in merged
+            index = {
+                (str(entry.get("name") or ""), str(entry.get("call_id") or entry.get("id") or "")): pos
+                for pos, entry in enumerate(merged)
             }
             for tool in result["executed_tool_calls"]:
                 key = (
                     str(tool.get("name") or ""),
                     str(tool.get("call_id") or tool.get("id") or ""),
                 )
-                if key in seen:
+                if key in index:
+                    merged[index[key]] = dict(tool)
                     continue
-                seen.add(key)
+                index[key] = len(merged)
                 merged.append(dict(tool))
             item["executed_tool_calls"] = merged
         self._persist()
@@ -704,30 +709,49 @@ class ApprovalStore:
             )
 
         merged_executed = [dict(tool) for tool in (item.get("executed_tool_calls") or [])]
-        executed_keys = {_call_key(entry) for entry in merged_executed}
+        # P1-1（v1.1.1 F3）：只有**成功**（``ok`` 不是 False）的调用才算「已执行」并从
+        # 待执行范围移出。旧实现把 ``executed_tool_calls`` 里的失败条目也当成已执行：
+        # 工具失败后又出现新的高危调用时，失败的那条会被悄悄从待执行范围删掉、并在
+        # 回执里被标成「已执行（批准也不会重复执行）」—— 同一个「假成功」缺陷的续审分支。
+        recorded_keys = {_call_key(entry) for entry in merged_executed}
+        executed_keys = {
+            _call_key(entry) for entry in merged_executed if entry.get("ok") is not False
+        }
         for tool in executed_tool_calls or []:
             key = _call_key(tool)
-            if key in executed_keys:
-                continue
-            executed_keys.add(key)
-            merged_executed.append(dict(tool))
+            receipt = dict(tool)
+            if key in recorded_keys:
+                # 同一调用的最新回执覆盖旧回执（失败后重试成功时以成功为准）。
+                merged_executed = [
+                    receipt if _call_key(entry) == key else entry for entry in merged_executed
+                ]
+            else:
+                recorded_keys.add(key)
+                merged_executed.append(receipt)
+            if receipt.get("ok") is not False:
+                executed_keys.add(key)
+            else:
+                executed_keys.discard(key)
         # MAJOR-3：``executed_call_ids``（成功执行过的 call_id）同样记为「已执行」并
         # 从待执行范围移除（旧调用方只给 id，不传逐条回执）。
         for tool in existing:
             if str(tool.get("id") or "") not in already:
                 continue
             key = _call_key(tool)
-            if key in executed_keys:
-                continue
+            receipt = {
+                "call_id": str(tool.get("id") or ""),
+                "name": str(tool.get("name") or ""),
+                "ok": True,
+                "error_code": None,
+            }
+            if key in recorded_keys:
+                merged_executed = [
+                    receipt if _call_key(entry) == key else entry for entry in merged_executed
+                ]
+            else:
+                recorded_keys.add(key)
+                merged_executed.append(receipt)
             executed_keys.add(key)
-            merged_executed.append(
-                {
-                    "call_id": str(tool.get("id") or ""),
-                    "name": str(tool.get("name") or ""),
-                    "ok": True,
-                    "error_code": None,
-                }
-            )
         item["executed_tool_calls"] = merged_executed
         new_batch = [dict(tool) for tool in pending_tool_calls]
         # 旧批里尚未执行、也不在新一批中的调用仍需批准（只去重，不丢弃未执行项）。
@@ -779,6 +803,32 @@ class ApprovalStore:
         记在 ``failed_error``（不对外暴露）。释放后该项在派生状态上为 ``failed``，
         可再次批准（``claim()`` 只拦 ``executed``/``claimed``，存储状态仍是 ``approved``）。
         """
+        return self.mark_failed(approval_id, error=error)
+
+    def mark_failed(
+        self,
+        approval_id: str,
+        *,
+        error: str = "",
+        executed_tool_calls: Iterable[Mapping[str, Any]] = (),
+        result: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """一次失败的执行尝试：释放领取权 + 派生 ``failed``（可重试）。
+
+        P1-1（v1.1.1 F3）：批准后重放的工具调用返回 ``is_error=true`` 说明**业务写
+        没有发生**。旧实现只用 ``succeeded``（模型是否收尾）分流，工具失败于是落成
+        ``executed`` 终态：回执宣称「已批准并真实执行」、再批准被终态拒，privileged
+        写操作「假成功」且没有重试入口。工具级失败必须走这里。
+
+        ``executed_tool_calls``（逐条回执 call_id/name/ok/error_code）有两个作用：
+
+        1. 并入 ``executed_tool_calls`` 供事后核验「这次到底执行了什么」；
+        2. **已成功**（``ok=true``）的调用从 ``pending_tool_calls`` 移出 —— 重试只重放
+           失败的那批，已落库/已产生副作用的调用不会被重复执行（非幂等命令安全）。
+
+        ``result`` 记录本次失败尝试的结果（``status=failed`` + 逐条回执），审批单
+        因此可事后核验，而不是 ``result=null``。
+        """
         item = self._items.get(approval_id)
         if item is None:
             raise KeyError(approval_id)
@@ -790,8 +840,49 @@ class ApprovalStore:
         item["failed"] = True
         item["failed_at"] = utc_now()
         item["failed_error"] = error or None
+        receipts = [dict(tool) for tool in executed_tool_calls]
+        if receipts:
+            merged = [dict(tool) for tool in (item.get("executed_tool_calls") or [])]
+            index = {
+                (str(entry.get("name") or ""), str(entry.get("call_id") or entry.get("id") or "")): pos
+                for pos, entry in enumerate(merged)
+            }
+            for tool in receipts:
+                key = (
+                    str(tool.get("name") or ""),
+                    str(tool.get("call_id") or tool.get("id") or ""),
+                )
+                if key in index:
+                    # 同一调用的第 N 次尝试：以**最新**回执为准（失败码可能变了）。
+                    merged[index[key]] = dict(tool)
+                    continue
+                index[key] = len(merged)
+                merged.append(dict(tool))
+            item["executed_tool_calls"] = merged
+            # 重试安全性：只保留**尚未成功**的调用（失败的调用仍可再次批准）。
+            done = {
+                (
+                    str(tool.get("name") or ""),
+                    str(tool.get("call_id") or tool.get("id") or ""),
+                )
+                for tool in receipts
+                if tool.get("ok")
+            }
+            if done:
+                item["pending_tool_calls"] = [
+                    dict(tool)
+                    for tool in (item.get("pending_tool_calls") or [])
+                    if (
+                        str(tool.get("name") or ""),
+                        str(tool.get("id") or tool.get("call_id") or ""),
+                    )
+                    not in done
+                ]
+        if result is not None:
+            item["result"] = result
         self._persist()
         return item
+
 
 
 #: 审批项对外的字段集（DEF-015：Runtime ``approvals`` 动作与 Console 列表/详情同源）。
@@ -921,11 +1012,21 @@ def approval_notice(item: dict[str, Any], *, command_ttl_seconds: int | None = N
     else:
         lines.append("当前未接入可执行的工具调用（无工具场景兜底审批）。")
     executed = item.get("executed_tool_calls") or []
-    if executed:
-        names = "、".join(str(tool.get("name") or "") for tool in executed[:5])
+    # P1-1（v1.1.1 F3）：失败的回执绝不能混进「已执行」——失败的调用仍在待执行范围，
+    # 批准后会重试；把它报成「已执行（批准也不会重复执行）」会让人类以为它已经跑过。
+    done = [tool for tool in executed if tool.get("ok") is not False]
+    failed = [tool for tool in executed if tool.get("ok") is False]
+    if done:
+        names = "、".join(str(tool.get("name") or "") for tool in done[:5])
         lines.append(
             f"本次审批单已执行：{names}（已执行工具，批准也不会重复执行；其余调用需另行确认）"
         )
+    if failed:
+        names = "、".join(
+            f"{tool.get('name') or ''}（{tool.get('error_code') or 'TOOL_CALL_ERROR'}）"
+            for tool in failed[:5]
+        )
+        lines.append(f"上次尝试失败的调用：{names}（仍在待执行范围，批准后会重试）")
     # MAJOR-1：回执必须明示授权范围 —— 人批准的是上面列出的调用，不是整个任务。
     lines.append("批准后才会真正执行；拒绝则不产生任何业务变更。")
     return "\n".join(lines)
@@ -1769,13 +1870,66 @@ class WeComChannel:
                 "reply": notice,
                 "segments": chunk_message(notice, max_chars=self.config.max_segment_chars),
             }
+        if run.failed_tool_calls:
+            # P1-1（v1.1.1 F3）：**工具级执行失败不是「已执行」**。
+            #
+            # 旧实现只按 ``run.succeeded``（模型是否收尾）分流：工具返回 ``is_error=true``
+            # （MCP 工具下线/未注册 → ``TOOL_NOT_FOUND``）时模型仍会给出收尾文本，
+            # 于是落到下面的成功分支，``mark_executed()`` 无条件写 ``executed`` ——
+            # 回执宣称「已批准并真实执行」、再批准被终态拒（already_executed），
+            # privileged 写操作「假成功」且人类没有任何重试入口（F3-13）。
+            #
+            # 现在：终态判定纳入「本批 approved_tool_calls 全部 ok=true」，任一
+            # ``is_error`` → 释放领取权 + 派生 ``failed``（可再次批准重试），回执如实
+            # 给出失败工具 + 错误码。已成功的调用从待执行范围移出（``mark_failed``），
+            # 重试只重放失败的那批 —— 不会重复执行已产生副作用的调用。
+            notice = run.tool_failure_notice
+            outcome = {
+                "status": "failed",
+                "error": run.tool_failure_code,
+                "run_status": "failed",
+                "executed_tools": run.executed_tools,
+                "executed_tool_calls": [dict(tool) for tool in run.executed_tool_calls],
+                "reply": notice,
+            }
+            released = self.approvals.mark_failed(
+                approval_id,
+                error=run.tool_failure_code,
+                executed_tool_calls=run.executed_tool_calls,
+                result=outcome,
+            )
+            logger.warning(
+                "approval tool calls failed approval=%s code=%s failed_tools=%s "
+                "executed_tools=%d",
+                approval_id,
+                run.tool_failure_code,
+                [
+                    (tool.get("name"), tool.get("error_code"))
+                    for tool in run.failed_tool_calls
+                ],
+                run.executed_tools,
+            )
+            return {
+                "status": "failed",
+                "approval_id": approval_id,
+                "item": approval_payload(
+                    released, ttl_seconds=self.approvals.ttl_seconds),
+                "reply": notice,
+                "segments": chunk_message(notice, max_chars=self.config.max_segment_chars),
+                "error": run.tool_failure_code,
+                "executed_tools": run.executed_tools,
+                "failed_tool_calls": [dict(tool) for tool in run.failed_tool_calls],
+            }
         if not run.succeeded and run.executed:
             # MAJOR-3（回执与副作用一致）：本批「已批准的工具调用」**真的执行过**了
-            # （tool_results 里有成功结果），只是后续轮次没走完（轮次/模型预算耗尽）。
-            # 旧实现按 ``succeeded`` 判定，把这种情况报成 ``failed/executed=false``：
+            # （tool_results 里全部成功、没有 is_error），只是后续轮次没走完（轮次/模型
+            # 预算耗尽）。旧实现按 ``succeeded`` 判定，把这种情况报成 ``failed/executed=false``：
             # 审计说「没执行」而磁盘上已经改了，并且 ``failed`` 会诱导运维再批准重试 ——
             # 每次重试都是新 call_id，效果账本无法去重，非幂等命令会被重复执行。
             # 现在：如实 ``executed=true`` + ``partial=true`` + ``run_status``。
+            #
+            # P2-1（v1.1.1 F3）：回执称「工具调用成功 N 次」，outcome 就必须带
+            # ``executed_tool_calls`` 明细 —— 否则 Console/审计无法核验「成功的是哪一条」。
             notice = run.notice
             summary = (
                 f"已批准的操作已真实执行（工具调用成功 {run.executed_tools} 次），"
@@ -1788,6 +1942,7 @@ class WeComChannel:
                 "partial": True,
                 "run_status": run.run_status or "incomplete",
                 "executed_tools": run.executed_tools,
+                "executed_tool_calls": [dict(tool) for tool in run.executed_tool_calls],
                 "reply": reply,
                 "segments": segments,
             }

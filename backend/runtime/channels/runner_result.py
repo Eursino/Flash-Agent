@@ -28,6 +28,13 @@ from typing import Any, Mapping
 #: 兜底失败提示：Provider/Runner 都没给出 ``user_message`` 时使用（绝不回空串）。
 DEFAULT_FAILURE_NOTICE = "执行失败，本次任务未完成，请稍后重试。"
 
+#: 本批工具调用存在 ``is_error=true`` 时的稳定错误码（P1-1）：审批必须派生
+#: ``failed``（释放领取权 + 可重试），而不是把「模型仍能收尾」当成执行成功。
+TOOL_CALL_FAILED = "TOOL_CALL_FAILED"
+
+#: 工具回执既没给 ``error_code`` 也没给原因时的兜底错误码（回执仍要可判定）。
+DEFAULT_TOOL_FAILURE_ERROR = "TOOL_CALL_ERROR"
+
 
 @dataclass(slots=True)
 class ChannelRunResult:
@@ -131,6 +138,57 @@ class ChannelRunResult:
         notice = (self.user_message or "").strip()
         return notice or DEFAULT_FAILURE_NOTICE
 
+    # ------------------------------------------------------------------
+    # P1-1（v1.1.1 F3）：**工具级**成败必须影响审批终态
+    # ------------------------------------------------------------------
+    #: 本批工具调用存在失败时的稳定错误码（审批派生 ``failed``，可重试）。
+    #:
+    #: 根因：旧实现的终态只看 ``succeeded``（模型是否收尾）。工具返回
+    #: ``is_error=true``（MCP 下线/未注册 → ``TOOL_NOT_FOUND``）时模型仍能给出收尾
+    #: 文本，审批于是被记成 ``executed``，企微回执宣称「已批准并真实执行」，
+    #: 而业务写从未发生、也没有重试入口。
+    tool_failure_code = TOOL_CALL_FAILED
+
+    @property
+    def failed_tool_calls(self) -> list[dict[str, Any]]:
+        """本批**执行失败**（``is_error=true``）的工具调用（逐条回执，可核验）。"""
+        return [dict(item) for item in self.executed_tool_calls if not item.get("ok")]
+
+    @property
+    def successful_tool_calls(self) -> list[dict[str, Any]]:
+        """本批真实执行成功（``is_error=false``）的工具调用。"""
+        return [dict(item) for item in self.executed_tool_calls if item.get("ok")]
+
+    @property
+    def all_tool_calls_ok(self) -> bool:
+        """本批工具调用是否**全部**成功（没有工具结果时也算成功）。"""
+        return not self.failed_tool_calls
+
+    @property
+    def tool_failure_notice(self) -> str:
+        """失败工具的如实回执（工具名 + 错误码 + 已成功的部分），无失败时为空串。
+
+        绝不包含模型收尾文本：工具失败时模型仍会编出「根据工具结果…」的答案，
+        把它当成执行结果回给人类正是 P1-1 的失真来源。
+        """
+        failed = self.failed_tool_calls
+        if not failed:
+            return ""
+        lines: list[str] = []
+        successful = self.successful_tool_calls
+        if successful:
+            names = "、".join(dict.fromkeys(str(tool.get("name") or "") for tool in successful))
+            lines.append(
+                f"已成功执行 {len(successful)} 次：{names}（重试不会重复执行已成功的调用）。"
+            )
+        lines.append("失败的调用：")
+        for tool in failed:
+            name = str(tool.get("name") or "未知工具")
+            code = str(tool.get("error_code") or DEFAULT_TOOL_FAILURE_ERROR)
+            lines.append(f"- {name}：{code}")
+        return "\n".join(lines)
+
+
     @property
     def failure_code(self) -> str:
         """失败原因的稳定错误码（不含 Provider 内部报文，仅用于状态/日志）。"""
@@ -220,4 +278,11 @@ def normalize_runner_result(value: Any) -> ChannelRunResult:
     return ChannelRunResult(reply=str(value or ""), succeeded=True)
 
 
-__all__ = ["ChannelRunContext", "ChannelRunResult", "DEFAULT_FAILURE_NOTICE", "normalize_runner_result"]
+__all__ = [
+    "ChannelRunContext",
+    "ChannelRunResult",
+    "DEFAULT_FAILURE_NOTICE",
+    "DEFAULT_TOOL_FAILURE_ERROR",
+    "TOOL_CALL_FAILED",
+    "normalize_runner_result",
+]
