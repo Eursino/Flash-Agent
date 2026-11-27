@@ -27,7 +27,7 @@ import { useHighRiskConfirmation } from '@/composables/useHighRiskConfirmation'
 import { useJobWatch } from '@/composables/useJobWatch'
 import { isConfirmationCancelled } from '@/utils/confirmation'
 import {
-  DEFAULT_NODE_CAPACITY,
+  CAPABILITY_CONTAINER_PROVISION,
   PROVISION_PHASE_LABELS,
   PROVISION_PHASE_ORDER,
   nodeProvisionSupport,
@@ -81,23 +81,26 @@ const selectedNodeId = ref('')
 const boundNode = computed(() => nodes.value.find((n) => n.id === runtime.value?.node_id) ?? null)
 const selectedNode = computed(() => nodes.value.find((n) => n.id === selectedNodeId.value) ?? null)
 
-/** 容量提示：能力位 runtime_slots:N（与 mock provisioningState.nodeCapacity 同源），缺省 3 */
-function capacityOf(node: NodeInfo): number {
-  const cap = (node.capabilities ?? []).find((c) => c.startsWith('runtime_slots:'))
-  const n = cap ? Number.parseInt(cap.slice('runtime_slots:'.length), 10) : Number.NaN
-  return Number.isFinite(n) && n >= 1 ? n : DEFAULT_NODE_CAPACITY
-}
 function managedOf(node: NodeInfo): number {
   return node.runtime_count ?? 0
 }
+// 容量上限单一事实源 = utils/provisioning.nodeCapacity（MAJOR-2：不读契约外 runtime_slots）
 const selectedSupport = computed(() =>
-  selectedNode.value ? nodeProvisionSupport(selectedNode.value, capacityOf(selectedNode.value)) : null,
+  selectedNode.value ? nodeProvisionSupport(selectedNode.value) : null,
 )
 const boundSupport = computed(() =>
-  boundNode.value ? nodeProvisionSupport(boundNode.value, capacityOf(boundNode.value)) : null,
+  boundNode.value ? nodeProvisionSupport(boundNode.value) : null,
 )
-/** 旧 Node/无 Node 降级：绑定 Node 不支持自动 provisioning → 人工部署回退引导 */
-const degraded = computed(() => boundSupport.value !== null && !boundSupport.value.supported)
+/** MAJOR-2：仅「缺 container_provision 能力」才降级为纯人工部署（隐藏自动表单）。
+ *  容量/状态/TLS 约束不在此列 —— 用独立 warning 提示且保留自动供给表单，由服务端最终裁决。 */
+const manualOnly = computed(() =>
+  Boolean(boundNode.value) && !(boundNode.value!.capabilities ?? []).includes(CAPABILITY_CONTAINER_PROVISION),
+)
+const manualOnlyReason = computed(() =>
+  boundSupport.value?.reasons.find((r) => r.includes('container_provision')) ?? 'Node 未声明 container_provision 能力',
+)
+/** 非能力类约束（容量/状态/TLS）：manualOnly=false 时 boundSupport.reasons 仅含这些原因。 */
+const nodeWarnings = computed(() => (!manualOnly.value && boundSupport.value ? boundSupport.value.reasons : []))
 const nodeMismatch = computed(() => selectedNodeId.value !== '' && selectedNodeId.value !== runtime.value?.node_id)
 
 /** 人工部署命令（降级引导，D8-3：白名单 fail-closed 不阻塞人工路径） */
@@ -216,10 +219,10 @@ onMounted(load)
           />
         </el-select>
         <div v-if="selectedNode && selectedSupport" class="prov-node-hint" data-test="provision-node-hint">
-          <el-tag size="small" :type="selectedSupport.supported ? 'success' : 'danger'" effect="plain">
-            {{ selectedSupport.supported ? '支持自动 provisioning' : '不支持自动 provisioning' }}
+          <el-tag size="small" :type="selectedSupport.supported ? 'success' : 'warning'" effect="plain">
+            {{ selectedSupport.supported ? '支持自动 provisioning' : '存在约束（详见下方提示）' }}
           </el-tag>
-          <span class="fa-mono">受管 Runtime {{ managedOf(selectedNode) }} / 容量 {{ capacityOf(selectedNode) }}</span>
+          <span class="fa-mono">受管 Runtime {{ managedOf(selectedNode) }} · 上限服务端配置（默认 {{ selectedSupport.capacity }}）</span>
           <span v-if="!selectedSupport.supported" class="prov-hint-reason">{{ selectedSupport.reasons.join('；') }}</span>
           <div class="prov-caps">
             <el-tag v-for="c in selectedNode.capabilities" :key="c" size="small" type="info" effect="plain">{{ c }}</el-tag>
@@ -235,24 +238,34 @@ onMounted(load)
           style="margin-top: 8px"
         />
 
-        <!-- 降级 UI：旧 Node/无 Node → 人工部署命令回退引导 -->
+        <!-- MAJOR-2：缺 container_provision 能力 → 纯人工部署回退（隐藏自动表单） -->
         <el-alert
-          v-if="degraded"
-          type="warning"
+          v-if="manualOnly"
+          type="error"
           :closable="false"
           title="该 Node 不支持自动 provisioning（NODE_PROVISION_UNSUPPORTED）"
-          :description="boundSupport?.reasons.join('；') ?? 'Node 未声明 container_provision 能力'"
+          :description="manualOnlyReason"
           data-test="provision-degraded"
           style="margin-top: 12px"
         />
-        <div v-if="degraded" class="prov-manual" data-test="provision-manual-guidance">
+        <div v-if="manualOnly" class="prov-manual" data-test="provision-manual-guidance">
           <p>回退路径：在目标 Node 上人工执行以下部署命令（容器名/数据卷与控制台约定一致）：</p>
           <pre class="fa-mono prov-cmd" data-test="provision-manual-command">{{ manualDeployCommand }}</pre>
           <el-button size="small" data-test="provision-manual-copy" @click="copyText(manualDeployCommand)">复制命令</el-button>
         </div>
+        <!-- MAJOR-2：容量/状态/TLS 约束 → 独立分级 warning，保留自动供给表单（服务端最终裁决） -->
+        <el-alert
+          v-if="nodeWarnings.length"
+          type="warning"
+          :closable="false"
+          title="目标 Node 存在约束（表单仍可提交，服务端将最终裁决）"
+          :description="nodeWarnings.join('；')"
+          data-test="provision-node-warnings"
+          style="margin-top: 12px"
+        />
 
-        <!-- provisioning 表单 -->
-        <template v-if="!degraded">
+        <!-- provisioning 表单（MAJOR-2：仅缺能力时隐藏；容量/状态/TLS 约束保留表单） -->
+        <template v-if="!manualOnly">
           <h3 class="prov-section-title">供给参数</h3>
           <el-form label-width="140px" style="max-width: 640px">
             <el-form-item label="镜像（可选）">

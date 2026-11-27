@@ -90,6 +90,15 @@ export interface NodeProvisionSupport {
 }
 
 /**
+ * 容量上限单一事实源（MAJOR-2 收敛 capacityOf/nodeCapacity 两份实现）：契约 NodeOut
+ * 无容量字段，上限由服务端 settings.FA_NODE_MAX_RUNTIMES 配置（缺省 DEFAULT_NODE_CAPACITY=3）。
+ * 前端不读契约外 runtime_slots 能力位；视图与 mock handler 共用本函数，避免漂移。
+ */
+export function nodeCapacity(_node: NodeInfo): number {
+  return DEFAULT_NODE_CAPACITY
+}
+
+/**
  * 评估 Node 是否可承接 provisioning。镜像 provision_service.ensure_node_ready
  * 的判定顺序：状态就绪 → 能力位 → Docker TLS（OBS-N1）→ 容量。
  * degraded 状态本身可下发（READY_NODE_STATUSES 含 degraded），但 docker_tls

@@ -11,7 +11,6 @@
 import type { NodeInfo } from '@/api/types'
 import {
   CAPABILITY_CONTAINER_PROVISION,
-  DEFAULT_NODE_CAPACITY,
   READY_NODE_STATUSES,
   containerPresenceFromLedger,
   runtimeTeardownCommand,
@@ -19,13 +18,9 @@ import {
 } from '@/utils/provisioning'
 import { nodes, operations, runtimes } from './db'
 
-/** 容量上限：mock 以 Node 能力位 runtime_slots:N 表达（种子 node-a/b=8），
- *  无能力位时回落 settings.node_default_capacity 缺省 3（与后端一致）。 */
-export function nodeCapacity(node: NodeInfo): number {
-  const slot = (node.capabilities ?? []).find((c) => c.startsWith('runtime_slots:'))
-  const n = slot ? Number(slot.split(':')[1]) : NaN
-  return Number.isFinite(n) && n > 0 ? n : DEFAULT_NODE_CAPACITY
-}
+/** 容量上限单一事实源 = utils/provisioning.nodeCapacity（MAJOR-2 收敛：契约 NodeOut
+ *  无容量字段，上限服务端配置默认 3；不读契约外 runtime_slots 假象能力位）。 */
+export { nodeCapacity } from '@/utils/provisioning'
 
 /** [WIRE] provision_service.managed_runtime_count：同 Node 且未注销的 Runtime 行数 */
 export function managedRuntimeCount(nodeId: string, excludeRuntimeId?: string): number {
