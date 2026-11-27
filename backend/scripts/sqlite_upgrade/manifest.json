@@ -3,14 +3,14 @@
   "provenance": {
     "source_branch": "v1.1/w4-6",
     "frozen_from_commit": "ab559ab",
-    "description": "W4-6 SQLite 退役前（ab559ab）的 0001–0014 迁移链 verbatim 冻结：逐 revision 抓取其 SQLite 分支真正执行的语句，供 scripts/migrate_sqlite_to_pg.py --upgrade-source 升级源库副本。v1.2 W1-4 追加 0015_audit_runtime_id（SQLite 退役后 alembic 只产出 PG DDL；该 revision 仅用方言无关 API，按其 SQLite 等价语句追加）。",
+    "description": "W4-6 SQLite 退役前（ab559ab）的 0001–0014 迁移链 verbatim 冻结：逐 revision 抓取其 SQLite 分支真正执行的语句，供 scripts/migrate_sqlite_to_pg.py --upgrade-source 升级源库副本。v1.2 W1-4 追加 0015_audit_runtime_id（SQLite 退役后 alembic 只产出 PG DDL；该 revision 仅用方言无关 API，按其 SQLite 等价语句追加）；v1.2 W2-1 追加 0016_operation_type_provision（fa_operations.operation_type CHECK 增 provision/deprovision，SQLite 侧为 12 步表重建）。",
     "generator": "scratch/gen_frozen_sqlite.py（一次性，不入库）"
   },
   "baseline": {
     "v1_0_ddl": "docs/sqlite_legacy/v1_0_baseline.sql",
     "description": "v1.0.0 development baseline（25 表，归档自 docs/FlashAgent_Console_SQLite_schema_v1.sql）"
   },
-  "head_revision": "0015_audit_runtime_id",
+  "head_revision": "0016_operation_type_provision",
   "revisions": [
     {
       "revision": "0001_initial",
@@ -116,6 +116,13 @@
       "file": "ddl/0015_audit_runtime_id.sql",
       "statements": 3,
       "sha256": "0c47e182da66caee7301cb1249cc9d5ffd80deb76d84f99c6da7c2027047cf8a"
+    },
+    {
+      "revision": "0016_operation_type_provision",
+      "down_revision": "0015_audit_runtime_id",
+      "file": "ddl/0016_operation_type_provision.sql",
+      "statements": 7,
+      "sha256": "66f72656c459842d697def1cb0ed958605ebed07ee28247137ebb18968358a58"
     }
   ]
 }

@@ -336,7 +336,7 @@ def test_pg_backup_restore_drill(
         restore = profile.restore_backup(result.file_path, pg_databases["target_url"])
         assert restore["integrity"] == "ok"
         assert restore["table_count"] >= 36
-        assert restore["alembic_head"] == "0015_audit_runtime_id"
+        assert restore["alembic_head"] == "0016_operation_type_provision"
 
         source_counts = postgres_row_counts(pg_databases["source_url"])
         target_counts = postgres_row_counts(pg_databases["target_url"])
@@ -407,7 +407,7 @@ def test_pg_capacity_and_ready_shape(pg_databases: dict[str, Any]) -> None:
             assert key in health and health[key] is None
         assert health["storage_profile"] == "postgresql"
         assert health["database_size"] > 0
-        assert health["alembic_head"] == "0015_audit_runtime_id"
+        assert health["alembic_head"] == "0016_operation_type_provision"
         assert health["in_recovery"] is False
         assert int(health["table_count"]) >= 36
     finally:
