@@ -198,15 +198,17 @@ export const sessions = new Map<string, MockSession>()
 export const nodes: NodeInfo[] = [
   {
     id: 'node-a', name: 'prod-node-a', host_label: '10.20.1.11', status: 'online',
-    capabilities: ['docker:26.1.4', 'gpu:none', 'runtime_slots:8'],
+    capabilities: ['docker:26.1.4', 'gpu:none', 'runtime_slots:8', 'container_provision'],
     last_seen_at: minutesAgo(0.5), version: '1.0.0', protocol_version: '1',
+    degraded: false,
     runtime_count: 4, runtime_ids: ['rt-fin-01', 'rt-fin-02', 'rt-dev-01', 'rt-dev-02'],
     created_at: hoursAgo(24 * 20), updated_at: minutesAgo(1),
   },
   {
     id: 'node-b', name: 'prod-node-b', host_label: '10.20.1.12', status: 'online',
-    capabilities: ['docker:26.1.4', 'gpu:none', 'runtime_slots:8'],
+    capabilities: ['docker:26.1.4', 'gpu:none', 'runtime_slots:8', 'container_provision'],
     last_seen_at: minutesAgo(0.8), version: '1.0.0', protocol_version: '1',
+    degraded: false,
     runtime_count: 3, runtime_ids: ['rt-fin-03', 'rt-sup-01', 'rt-sup-02'],
     created_at: hoursAgo(24 * 20), updated_at: minutesAgo(2),
   },
@@ -214,8 +216,19 @@ export const nodes: NodeInfo[] = [
     id: 'node-c', name: 'staging-node-c', host_label: '10.20.2.21', status: 'offline',
     capabilities: ['docker:25.0.5', 'runtime_slots:4'],
     last_seen_at: hoursAgo(26), version: '0.9.2', protocol_version: '1',
+    degraded: false,
     runtime_count: 1, runtime_ids: ['rt-old-01'],
     created_at: hoursAgo(24 * 10), updated_at: hoursAgo(26),
+  },
+  {
+    // v1.2 F1 证伪种子：在线但未声明 container_provision 的旧 Node
+    // （NODE_PROVISION_UNSUPPORTED 分支；node-c 离线走 NODE_NOT_ONLINE 分支）
+    id: 'node-d', name: 'legacy-node-d', host_label: '10.20.2.22', status: 'online',
+    capabilities: ['docker:24.0.7', 'runtime_slots:4'],
+    last_seen_at: minutesAgo(1.2), version: '0.9.5', protocol_version: '1',
+    degraded: false,
+    runtime_count: 1, runtime_ids: ['rt-legacy-01'],
+    created_at: hoursAgo(24 * 12), updated_at: minutesAgo(1),
   },
 ]
 
@@ -275,6 +288,10 @@ export const runtimes: RuntimeInfo[] = [
   }),
   makeRuntime('rt-old-01', 'legacy-assistant-01', 'node-c', 'revoked', ['grp-dev'], {
     last_seen_at: hoursAgo(24 * 6), in_flight_tasks: 0,
+  }),
+  // v1.2 F1 证伪种子：旧 Node 上的待供给 Runtime（provision/deprovision 均走人工回退）
+  makeRuntime('rt-legacy-01', 'legacy-assistant-02', 'node-d', 'pending', ['grp-dev'], {
+    desired_version_id: null, applied_version_id: null, config_status: 'pending', last_seen_at: null, in_flight_tasks: 0, last_good_version_id: null,
   }),
 ]
 

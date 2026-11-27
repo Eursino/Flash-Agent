@@ -51,6 +51,11 @@ const GATED_ACTIONS: Record<string, { permission: Permission; target_type: Confi
   'mcp.server.update': { permission: 'mcp:write', target_type: 'mcp_server' },
   'mcp.server.delete': { permission: 'mcp:write', target_type: 'mcp_server' },
   'runtime.recreate': { permission: 'runtimes:operate', target_type: 'runtime' },
+  // v1.2 F1（W2-9-UI 补齐）：三动作均 RUNTIMES_WRITE + scoped（global_scope=False，
+  // 由 handler 先行校验资源范围）；provision/deprovision 的 intent 形状见 handlers/provisioning.ts
+  'runtime.provision': { permission: 'runtimes:write', target_type: 'runtime' },
+  'runtime.deprovision': { permission: 'runtimes:write', target_type: 'runtime' },
+  'runtime.purge_force': { permission: 'runtimes:write', target_type: 'runtime' },
 }
 
 /** Python json.dumps(sort_keys=True) 等价序列化（默认分隔符 ', ' / ': '，非 ASCII 不转义） */

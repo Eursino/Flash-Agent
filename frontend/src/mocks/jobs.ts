@@ -10,6 +10,12 @@ import type {
   TestRun,
 } from '@/api/types'
 import { nowIso, runtimes } from './db'
+import {
+  runtimeContainerName,
+  runtimeTeardownCommand,
+  runtimeVolumeNames,
+} from '@/utils/provisioning'
+import { manualFallback } from './provisioningState'
 
 /** Operation.params / TestRun.request 在契约中为自由 dict，安全取演示开关字段 */
 const opParams = (op: Operation): Record<string, unknown> =>
@@ -61,6 +67,41 @@ interface PhaseStep {
 function operationTimeline(op: Operation): PhaseStep[] {
   const simulate = (opParams(op).simulate as string | undefined) ?? ''
   const base: PhaseStep[] = [{ phase: 'accepted', status: 'accepted', durationMs: 600, message: '操作已接受，等待 Gateway 调度' }]
+  // v1.2 F1（W2-9-UI）：provision/deprovision 阶段时间线逐字镜像 node/provisioner.py
+  // PHASE_ORDER（D14 预构建镜像 image_pull_policy=Never → 默认无 image_pulling 阶段）
+  if (op.operation_type === 'provision') {
+    base.push(
+      { phase: 'image_present', status: 'running', durationMs: 800, message: '镜像就绪（预构建镜像，不拉取）' },
+      { phase: 'volume_preparing', status: 'running', durationMs: 900, message: '准备数据卷' },
+      { phase: 'volume_initializing', status: 'running', durationMs: 900, message: '初始化数据卷（首启种子数据）' },
+      { phase: 'container_creating', status: 'running', durationMs: 1200, message: '创建容器' },
+      { phase: 'container_starting', status: 'running', durationMs: 1000, message: '启动容器' },
+      { phase: 'health_checking', status: 'running', durationMs: 1500, message: '等待 Runtime 健康检查通过' },
+    )
+    if (simulate === 'timeout') {
+      base.push({ phase: 'health_checking', status: 'timed_out', durationMs: 2500, message: '健康检查超时（演示）' })
+    } else if (simulate === 'unknown') {
+      base.push({ phase: 'reconcile_required', status: 'unknown', durationMs: 2500, message: 'Node 连接中断，容器结果未知（演示）' })
+    } else if (simulate === 'fail') {
+      base.push({ phase: 'failed', status: 'failed', durationMs: 2000, message: '容器启动失败（演示失败）' })
+    } else {
+      base.push({ phase: 'online', status: 'succeeded', durationMs: 0, message: '上线完成' })
+    }
+    return base
+  }
+  if (op.operation_type === 'deprovision') {
+    base.push({ phase: 'deprovisioning', status: 'running', durationMs: 1800, message: '停止并删除容器（卷默认保留）' })
+    if (simulate === 'timeout') {
+      base.push({ phase: 'deprovisioning', status: 'timed_out', durationMs: 2500, message: '清理超时（演示）' })
+    } else if (simulate === 'unknown') {
+      base.push({ phase: 'reconcile_required', status: 'unknown', durationMs: 2500, message: 'Node 连接中断，清理结果未知（演示）' })
+    } else if (simulate === 'fail') {
+      base.push({ phase: 'failed', status: 'failed', durationMs: 2000, message: '容器清理失败（演示失败）' })
+    } else {
+      base.push({ phase: 'deprovisioned', status: 'succeeded', durationMs: 0, message: '清理完成' })
+    }
+    return base
+  }
   switch (op.operation_type) {
     case 'restart':
     case 'start':
@@ -152,6 +193,104 @@ export function computeOperation(op: Operation, now = Date.now()): OperationComp
   return { status, phase, events, finished }
 }
 
+/**
+ * v1.2 F1：provision/deprovision 终态落地（镜像 node/provisioner.py 语义）。
+ * - provision 成功 → Runtime online + result 带 container_name/image/volume_names；
+ * - provision 失败 → 容器已回滚删除、卷保留，result.manual_fallback 人工出口；
+ * - deprovision 成功 → 容器删除、卷默认保留（remove_volumes=true 才删卷）；
+ * - 失败/unknown → manual_fallback 携带可复制人工命令（§5.1）。
+ */
+function finalizeProvisionOperation(op: Operation, computed: OperationComputed): void {
+  const simulate = (opParams(op).simulate as string | undefined) ?? ''
+  const ok = computed.status === 'succeeded'
+  const runtimeId = op.runtime_id ?? ''
+  const rt = runtimes.find((r) => r.id === op.runtime_id)
+  const summary = computed.events.at(-1)?.message ?? (ok ? '操作完成' : '操作未成功')
+  const perRuntime = op.runtime_id
+    ? [{
+        runtime_id: op.runtime_id,
+        runtime_name: rt?.name ?? '',
+        status: ok ? 'applied' : 'failed',
+        version_no: null,
+        error_code: null,
+        message: summary,
+      }]
+    : []
+
+  if (op.operation_type === 'provision') {
+    const containerName = runtimeContainerName(runtimeId)
+    const volumeNames = runtimeVolumeNames(runtimeId)
+    if (ok) {
+      if (rt) {
+        rt.status = 'online'
+        rt.last_seen_at = nowIso()
+        rt.runtime_version = '1.2.0'
+        emitJobEvent({ type: 'runtime_status', entity_id: rt.id, payload: { status: 'online' } })
+      }
+      op.result = {
+        summary: '容器供给完成，健康检查通过',
+        healthy_after: true,
+        container_name: containerName,
+        image: (opParams(op).image as string | undefined) ?? '',
+        volume_names: volumeNames,
+        per_runtime: perRuntime,
+      }
+      return
+    }
+    const errorCode = simulate === 'timeout'
+      ? 'PROVISION_HEALTH_TIMEOUT'
+      : simulate === 'unknown'
+        ? 'PROVISION_UNKNOWN'
+        : 'PROVISION_START_FAILED'
+    op.error_code = errorCode
+    op.error_message = summary
+    op.result = {
+      summary,
+      healthy_after: simulate === 'unknown' ? null : false,
+      // 失败时本次容器已删除、卷保留（设计 §5.1）；人工出口给清理/重建命令
+      manual_fallback: manualFallback(runtimeId, 'provision', errorCode, summary, runtimeTeardownCommand(runtimeId)),
+      per_runtime: perRuntime.map((p) => ({ ...p, error_code: errorCode })),
+    }
+    return
+  }
+
+  // deprovision
+  const removeVolumes = opParams(op).remove_volumes === true
+  const volumeNames = (opParams(op).volume_names as string[] | undefined) ?? []
+  if (ok) {
+    op.result = {
+      summary: removeVolumes ? '容器与指定数据卷已删除' : '容器已删除，数据卷保留',
+      healthy_after: null,
+      container_removed: true,
+      volumes_removed: removeVolumes,
+      volume_names: removeVolumes ? volumeNames : [],
+      per_runtime: perRuntime,
+    }
+    return
+  }
+  const errorCode = simulate === 'timeout'
+    ? 'DEPROVISION_FAILED'
+    : simulate === 'unknown'
+      ? 'PROVISION_UNKNOWN'
+      : removeVolumes
+        ? 'DEPROVISION_VOLUME_REMOVE_FAILED'
+        : 'DEPROVISION_FAILED'
+  op.error_code = errorCode
+  op.error_message = summary
+  op.result = {
+    summary,
+    healthy_after: simulate === 'unknown' ? null : false,
+    manual_fallback: manualFallback(
+      runtimeId,
+      'deprovision',
+      errorCode,
+      summary,
+      runtimeTeardownCommand(runtimeId, { removeVolumes, volumeNames }),
+    ),
+    per_runtime: perRuntime.map((p) => ({ ...p, error_code: errorCode })),
+  }
+}
+
 /** 将推导结果写回 Operation（含终态 result），返回是否发生状态变化 */
 export function advanceOperation(op: Operation, now = Date.now()): boolean {
   const before = op.status
@@ -162,6 +301,18 @@ export function advanceOperation(op: Operation, now = Date.now()): boolean {
   if (computed.finished && !op.finished_at) {
     op.finished_at = nowIso()
     op.started_at = op.started_at ?? op.created_at
+    if (op.operation_type === 'provision' || op.operation_type === 'deprovision') {
+      finalizeProvisionOperation(op, computed)
+      if (before !== op.status) {
+        emitJobEvent({
+          type: 'operation_progress',
+          entity_id: op.id,
+          payload: { status: op.status, phase: op.phase, finished: true },
+        })
+        return true
+      }
+      return false
+    }
     const simulate = (opParams(op).simulate as string | undefined) ?? ''
     const ok = computed.status === 'succeeded'
     const perRuntime = op.runtime_id

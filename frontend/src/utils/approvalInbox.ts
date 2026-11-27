@@ -76,6 +76,11 @@ export const CONFIRMATION_INTENT_KEYS: Record<ConfirmationAction, readonly strin
   'mcp.server.update': ['server_id', 'changes'],
   'mcp.server.delete': [],
   'runtime.recreate': ['params.reason', 'params.grace_period_seconds', 'params.require_healthy_after'],
+  // v1.2 F1：三动作 intent 键名（镜像 utils/provisioning.ts provisionIntent/deprovisionIntent
+  // 与 fleet.py purge_force intent；永不回显参数值）
+  'runtime.provision': ['image', 'timeout_seconds'],
+  'runtime.deprovision': ['remove_volumes', 'volume_names'],
+  'runtime.purge_force': ['force', 'container_presence', 'container_name'],
 }
 
 /** 统一 inbox 行（两来源归一；原始对象保留供决策/回写用） */

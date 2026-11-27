@@ -54,6 +54,8 @@ import { hasGlobalPermission, hasPermission, hasRuntimeScope } from '@/utils/per
 import { normalizeTags, sortTags, sqliteLower } from '@/api/modules/runtime-tags'
 import { registerEnrollmentToken, enrollmentTokens } from './device'
 import { nodeDeploymentCommand, runtimeDeploymentCommand } from '../enrollmentCommand'
+import { containerStateFor } from '../provisioningState'
+import { runtimeTeardownCommand } from '@/utils/provisioning'
 import { API, auditFailure, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import {
   confirmationAuditDetail,
@@ -392,6 +394,7 @@ export const resourceHandlers = [
       runtime_count: 0,
       runtime_ids: [] as string[],
       last_seen_at: null,
+      degraded: false,
       created_at: nowIso(),
       updated_at: nowIso(),
     }
@@ -554,8 +557,11 @@ export const resourceHandlers = [
 
   /** D1（v1.1.1）：物理删除（镜像后端 purge_runtime）——仅 pending/revoked；
    *  在途 Operation/TestRun → 409 RUNTIME_BUSY；连带清理从属行并返回 released 计数；
-   *  审计行保留（fa_audit_events 无 FK，按 target_id 记账）。 */
-  http.post(`${API}/runtimes/:id\\:purge`, guarded('runtimes:write', async (ctx, { params }) => {
+   *  审计行保留（fa_audit_events 无 FK，按 target_id 记账）。
+   *  v1.2 F1 D8-2：容器存在性闸——容器可能存在必须先 deprovision（409
+   *  RUNTIME_CONTAINER_PRESENT + manual_command）；force=true 仅 system_admin，
+   *  且走 runtime.purge_force 二次确认（intent 绑定 force/presence/container_name）。 */
+  http.post(`${API}/runtimes/:id\\:purge`, guarded('runtimes:write', async (ctx, { params, request }) => {
     const idx = runtimes.findIndex((r) => r.id === params.id)
     if (idx < 0) return fail(404, 'RUNTIME_NOT_FOUND', 'Runtime 不存在')
     const rt = runtimes[idx]
@@ -577,6 +583,38 @@ export const resourceHandlers = [
       return fail(409, 'RUNTIME_BUSY', `Runtime 仍有 ${openOperations} 个在途操作 / ${openTests} 个在途测试，待终态后再删除`, {
         open_operations: openOperations,
         open_tests: openTests,
+      })
+    }
+    // v1.2 F1 D8-2（镜像 fleet.py purge + deprovision_service.container_state /
+    // ensure_force_purge_allowed）：容器存在性按操作账本判定，不依赖 Node 在线。
+    const forceRaw = (new URL(request.url).searchParams.get('force') ?? '').toLowerCase()
+    const force = ['1', 'true', 'yes', 'on'].includes(forceRaw)
+    const state = containerStateFor(rt.id)
+    if (state.may_exist && !force) {
+      return fail(409, 'RUNTIME_CONTAINER_PRESENT',
+        '该 Runtime 的容器可能仍在目标 Node 上：请先 POST /runtimes/{id}:deprovision 清理容器，或由系统管理员 force=true 强制删除（容器需人工清理）',
+        {
+          container_presence: state.presence,
+          container_name: state.container_name,
+          provision_operation_id: state.provision_operation_id,
+          manual_command: runtimeTeardownCommand(rt.id),
+        })
+    }
+    let purgeConfirmation: Awaited<ReturnType<typeof enforceConfirmation>> | null = null
+    if (force) {
+      if (!ctx.user.roles.includes('system_admin')) {
+        return fail(403, 'PURGE_FORCE_FORBIDDEN',
+          '强制物理删除（force=true）仅限系统管理员：容器可能仍在运行，需要有人为后果负责',
+          { required_role: 'system_admin' })
+      }
+      purgeConfirmation = await enforceConfirmation({
+        user: ctx.user,
+        requestId: ctx.requestId,
+        action: 'runtime.purge_force',
+        targetType: 'runtime',
+        targetId: rt.id,
+        intent: { force: true, container_presence: state.presence, container_name: state.container_name },
+        ...readConfirmationHeaders(request),
       })
     }
     // 连带清理（键序镜像后端 released）；mock 无独立存储的类别计 0：
@@ -631,7 +669,26 @@ export const resourceHandlers = [
       }
     }
     runtimes.splice(idx, 1)
-    auditSuccess(ctx, 'runtime.purge', 'runtime', rt.id, { deleted: true, released }, rt.name)
+    // 二次确认凭据一次性使用：删除确实落库后再消费（镜像 fleet.py，失败路径不占凭据）
+    if (purgeConfirmation) consumeConfirmation(ctx.user, ctx.requestId, purgeConfirmation)
+    auditSuccess(ctx, 'runtime.purge', 'runtime', rt.id, {
+      deleted: true,
+      released,
+      container_presence: state.presence,
+      container_name: state.container_name,
+      forced: force,
+      confirmation: confirmationAuditDetail(purgeConfirmation),
+    }, rt.name)
+    if (force) {
+      // 设计 §6.3：force 路径单独留一条审计（「孤儿容器」事后追责可检索）
+      auditSuccess(ctx, 'runtime.purge_force', 'runtime', rt.id, {
+        runtime_deleted: true,
+        container_presence: state.presence,
+        container_name: state.container_name,
+        provision_operation_id: state.provision_operation_id,
+        confirmation: confirmationAuditDetail(purgeConfirmation),
+      }, rt.name)
+    }
     return ok({ id: rt.id, name: rt.name, status_before: statusBefore, deleted: true, released }, ctx.requestId)
   })),
 
