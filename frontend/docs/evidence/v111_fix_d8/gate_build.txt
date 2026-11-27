@@ -1,0 +1,101 @@
+npm notice run flash-agent-frontend@0.1.0 build
+npm notice run vue-tsc --noEmit && vite build
+vite v7.3.8 building client environment for production...
+transforming...
+✓ 1831 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                                                         0.63 kB │ gzip:   0.36 kB
+dist/assets/SecretsView-DqeUJn7x.css                                                    0.06 kB │ gzip:   0.08 kB
+dist/assets/HighRiskConfirmDialog-BJMLGmhU.css                                          0.06 kB │ gzip:   0.07 kB
+dist/assets/OperationConfirmDialog-CYR30FXk.css                                         0.11 kB │ gzip:   0.09 kB
+dist/assets/NotFoundView-BjwdkSCI.css                                                   0.13 kB │ gzip:   0.13 kB
+dist/assets/TestCenterView-Be-nNtk1.css                                                 0.14 kB │ gzip:   0.14 kB
+dist/assets/PageState-CGanu1Nd.css                                                      0.18 kB │ gzip:   0.13 kB
+dist/assets/ForbiddenView-CXQmc9yz.css                                                  0.23 kB │ gzip:   0.18 kB
+dist/assets/NodeListView-C1wHMZwx.css                                                   0.24 kB │ gzip:   0.16 kB
+dist/assets/RunnerPolicyView-CuPhvp3c.css                                               0.41 kB │ gzip:   0.23 kB
+dist/assets/ProviderView-Cj2UbLP1.css                                                   0.47 kB │ gzip:   0.24 kB
+dist/assets/RuntimeRegisterView-cZh9A88q.css                                            0.48 kB │ gzip:   0.22 kB
+dist/assets/RuntimeListView-BnuHXDlm.css                                                0.49 kB │ gzip:   0.24 kB
+dist/assets/JobProgressPanel-Cm04s0YU.css                                               0.61 kB │ gzip:   0.27 kB
+dist/assets/SkillsView-BTMmtgwn.css                                                     0.68 kB │ gzip:   0.30 kB
+dist/assets/LoginView-BvMVkgsy.css                                                      0.71 kB │ gzip:   0.34 kB
+dist/assets/MarkdownView-CyxQuxn2.css                                                   0.78 kB │ gzip:   0.30 kB
+dist/assets/RuntimeDetailView-CMgXRxo2.css                                              0.83 kB │ gzip:   0.31 kB
+dist/assets/TokenOnceDialog-Byf4zF7L.css                                                0.91 kB │ gzip:   0.41 kB
+dist/assets/DiffViewer-27yfYxUT.css                                                     1.28 kB │ gzip:   0.49 kB
+dist/assets/OverviewView-Bot26-0r.css                                                   1.30 kB │ gzip:   0.49 kB
+dist/assets/ConfigPublishView-Dci-hnc0.css                                              1.30 kB │ gzip:   0.44 kB
+dist/assets/ConsoleLayout-L-efdMWl.css                                                  1.77 kB │ gzip:   0.49 kB
+dist/assets/SkillDetailView-BE4iYRXg.css                                                2.58 kB │ gzip:   0.70 kB
+dist/assets/index-CXJv6tFa.css                                                        367.34 kB │ gzip:  49.67 kB
+dist/assets/_plugin-vue_export-helper-DlAUqK2U.js                                       0.09 kB │ gzip:   0.10 kB
+dist/assets/confirmations-Bri2BC-p.js                                                   0.23 kB │ gzip:   0.16 kB
+dist/assets/nodes-DpYqqMRM.js                                                           0.29 kB │ gzip:   0.20 kB
+dist/assets/operations-CJb_m9D2.js                                                      0.34 kB │ gzip:   0.25 kB
+dist/assets/providers-H9p9AXDJ.js                                                       0.35 kB │ gzip:   0.21 kB
+dist/assets/channels-BCQD1D1K.js                                                        0.36 kB │ gzip:   0.22 kB
+dist/assets/tests-iZnpO97Q.js                                                           0.40 kB │ gzip:   0.29 kB
+dist/assets/StatusTag.vue_vue_type_script_setup_true_lang-B-R4KRmd.js                   0.45 kB │ gzip:   0.32 kB
+dist/assets/profiles-DqYpTccR.js                                                        0.55 kB │ gzip:   0.30 kB
+dist/assets/NotFoundView-BN64ixfm.js                                                    0.64 kB │ gzip:   0.51 kB
+dist/assets/secrets-Bh_bJ8AH.js                                                         0.66 kB │ gzip:   0.36 kB
+dist/assets/skills-CLTHe-Er.js                                                          0.68 kB │ gzip:   0.32 kB
+dist/assets/useAsyncData-CqO5n4lt.js                                                    0.80 kB │ gzip:   0.48 kB
+dist/assets/ForbiddenView-D-jsYa05.js                                                   0.97 kB │ gzip:   0.69 kB
+dist/assets/runtimes-aokOS_cF.js                                                        1.06 kB │ gzip:   0.43 kB
+dist/assets/skillDisplay-D6d1MX4Y.js                                                    1.08 kB │ gzip:   0.62 kB
+dist/assets/PageState-CupmQ1Ja.js                                                       1.12 kB │ gzip:   0.72 kB
+dist/assets/format-q_a5V9oe.js                                                          1.19 kB │ gzip:   0.61 kB
+dist/assets/config-GxjwJdTD.js                                                          1.37 kB │ gzip:   0.61 kB
+dist/assets/permissions-D-RKGx2I.js                                                     1.39 kB │ gzip:   0.51 kB
+dist/assets/useJobWatch-O0qhoizG.js                                                     1.51 kB │ gzip:   0.91 kB
+dist/assets/confirmation-alKR30b2.js                                                    2.26 kB │ gzip:   1.10 kB
+dist/assets/LoginView-BHUknIOP.js                                                       2.45 kB │ gzip:   1.44 kB
+dist/assets/diff-Cjyg3MQE.js                                                            2.71 kB │ gzip:   1.07 kB
+dist/assets/stateMachine-ZfZ_Ar3v.js                                                    2.90 kB │ gzip:   1.10 kB
+dist/assets/visionContract-BWtusWKD.js                                                  3.71 kB │ gzip:   1.75 kB
+dist/assets/DiffViewer-C1ws01pw.js                                                      3.86 kB │ gzip:   1.73 kB
+dist/assets/RuntimeGroupsView-DIznugxc.js                                               4.06 kB │ gzip:   1.92 kB
+dist/assets/TokenOnceDialog-Mwj_r0GY.js                                                 4.95 kB │ gzip:   2.32 kB
+dist/assets/HighRiskConfirmDialog-CcEHuVpX.js                                           5.02 kB │ gzip:   2.43 kB
+dist/assets/JobProgressPanel-DCTCSDbp.js                                                5.51 kB │ gzip:   2.36 kB
+dist/assets/OperationConfirmDialog-DBUTkoJ4.js                                          5.94 kB │ gzip:   2.96 kB
+dist/assets/RuntimeRegisterView-BQ1-rAvM.js                                             6.09 kB │ gzip:   2.88 kB
+dist/assets/ConsoleLayout-CSD6ybHc.js                                                   6.23 kB │ gzip:   2.63 kB
+dist/assets/OverviewView-DNkz929R.js                                                    6.46 kB │ gzip:   2.98 kB
+dist/assets/OperationsView-CdhA4wgH.js                                                  7.48 kB │ gzip:   3.08 kB
+dist/assets/jobs-C92l68HE.js                                                            7.70 kB │ gzip:   3.13 kB
+dist/assets/NodeListView-DlnnHMjY.js                                                    8.20 kB │ gzip:   3.30 kB
+dist/assets/UsersView-CKVdZ5Dh.js                                                       8.82 kB │ gzip:   3.50 kB
+dist/assets/ChannelApprovalsView-C0l6Jcx7.js                                            8.83 kB │ gzip:   3.73 kB
+dist/assets/ApprovalWorkbenchView-DeT4Mx_8.js                                           8.83 kB │ gzip:   3.87 kB
+dist/assets/ApprovalDecisionDialog.vue_vue_type_script_setup_true_lang-CycNxk9_.js      9.02 kB │ gzip:   3.69 kB
+dist/assets/MetricsLogsView-DeEZMwaa.js                                                 9.27 kB │ gzip:   3.86 kB
+dist/assets/RuntimeListView-BJiiykVC.js                                                10.53 kB │ gzip:   4.25 kB
+dist/assets/MemorySessionView-CNOTnmep.js                                              10.55 kB │ gzip:   4.22 kB
+dist/assets/SecretsView-CycbnOIA.js                                                    11.20 kB │ gzip:   4.46 kB
+dist/assets/configSchema-CYaeD79t.js                                                   11.60 kB │ gzip:   4.49 kB
+dist/assets/AuditBackupView-CWx5K0ri.js                                                12.10 kB │ gzip:   4.75 kB
+dist/assets/McpView-C3K0qxzU.js                                                        13.37 kB │ gzip:   4.89 kB
+dist/assets/TestCenterView-BspTJCOx.js                                                 14.83 kB │ gzip:   5.58 kB
+dist/assets/SkillsView-l-9TsV2M.js                                                     15.04 kB │ gzip:   4.87 kB
+dist/assets/ProviderView-Hy9DbbBh.js                                                   15.27 kB │ gzip:   5.94 kB
+dist/assets/validation-DfWrUO_m.js                                                     15.85 kB │ gzip:   6.34 kB
+dist/assets/RunnerPolicyView-CoO34Xy8.js                                               16.48 kB │ gzip:   5.81 kB
+dist/assets/ProfileEditorView-COJ8gcgX.js                                              20.06 kB │ gzip:   6.79 kB
+dist/assets/ChannelView-DTsd6myp.js                                                    20.15 kB │ gzip:   6.99 kB
+dist/assets/RuntimeDetailView-BTlTBwnD.js                                              23.93 kB │ gzip:   8.28 kB
+dist/assets/index-B2BKcVjK.js                                                          28.28 kB │ gzip:   9.33 kB
+dist/assets/SkillDetailView-DCgP9Hyu.js                                                30.44 kB │ gzip:   9.54 kB
+dist/assets/ConfigPublishView-h3Pl6wcF.js                                              59.82 kB │ gzip:  18.08 kB
+dist/assets/MarkdownView-Dz_N4TaA.js                                                   69.25 kB │ gzip:  23.81 kB
+dist/assets/vendor-BD7WPW2A.js                                                        173.74 kB │ gzip:  66.24 kB
+dist/assets/element-plus-BkT02ruZ.js                                                1,074.24 kB │ gzip: 338.64 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 33.83s

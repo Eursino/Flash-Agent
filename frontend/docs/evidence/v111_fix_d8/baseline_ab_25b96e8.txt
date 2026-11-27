@@ -1,0 +1,267 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/approvalInboxD8.test.ts tests/sec007AuditWorkbench.test.ts tests/channelApprovalsFilter.test.ts tests/channelApprovals.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/.worktrees/d8-baseline
+
+(node:4474) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:4472) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:4475) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:4473) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/sec007AuditWorkbench.test.ts (4 tests | 2 failed) 2605ms
+     × admin 发起 → ops 工作台批准（空 body）→ admin 带凭据执行成功；token 永不渲染 376ms
+     × 自审拒绝：发起人本人在工作台批准自己的 pending → 错误提示，行保持待确认 443ms
+ ❯ tests/approvalInboxD8.test.ts (11 tests | 11 failed) 4067ms
+     × 确认单 + 通道写审批聚合同一视图：按来源标注，agent 通道审批可见且可决策 782ms
+     × 默认 pending 只列待办；切「全部状态」可见 executed/rejected 历史 319ms
+     × 来源筛选「通道写审批」：确认单隐藏、通道审批保留 724ms
+     × 单通道离线（503）不阻塞 inbox：来源级明示，其余来源正常载入 317ms
+     × 同意：详情 → 选同意 → 确认 → 已执行反馈；记录原位保留不被 pending 过滤吞掉 237ms
+     × 拒绝：选拒绝 → 确认 → 已拒绝反馈；记录原位保留且终态不可翻转 360ms
+     × 409 已被他处决策：明示错误码并刷新同步（对外部已执行项再拒绝） 241ms
+     × 参数键名摘要可见、参数值永不渲染；批准后记录保留（已确认待执行） 261ms
+     × 确认单拒绝=不批准（无服务端拒绝接口）：不改 API 状态，明示到期自动失效 311ms
+     × 操作列仅「审批」单入口（无预设立场批准/拒绝双按钮）；决策后记录保留 270ms
+     × 通道审批按钮禁用 + 提示；确认单审批不受影响 221ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 13 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/approvalInboxD8.test.ts > D8-1 统一审批 inbox（聚合 + 来源标注 + 历史） > 确认单 + 通道写审批聚合同一视图：按来源标注，agent 通道审批可见且可决策
+AssertionError: expected '2026-11-27 04:08:58容器重建（recreate）Runt…' to contain '确认单'
+
+Expected: "确认单"
+Received: "2026-11-27 04:08:58容器重建（recreate）Runtime：rt-fin-01usr-adminD8 聚合验证待确认2026-11-27 04:13:58— 批准 "
+
+ ❯ tests/approvalInboxD8.test.ts:181:34
+    179|     const confRow = rowByText('rt-fin-01')
+    180|     expect(confRow, '确认单行应在统一 inbox 可见').toBeTruthy()
+    181|     expect(confRow!.textContent).toContain('确认单')
+       |                                  ^
+    182|     expect(confRow!.textContent).toContain('容器重建（recreate）')
+    183|     // 来源 2：WC-006 通道写审批（chan-wecom 两条 pending 种子）—— 不再「找不到」
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/13]⎯
+
+ FAIL  tests/approvalInboxD8.test.ts > D8-1 统一审批 inbox（聚合 + 来源标注 + 历史） > 默认 pending 只列待办；切「全部状态」可见 executed/rejected 历史
+AssertionError: 筛选器 inbox-status-filter 应存在: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ chooseOption tests/approvalInboxD8.test.ts:111:40
+    109| async function chooseOption(testId: string, label: string): Promise<vo…
+    110|   const wrapper = host.querySelector(`[data-test="${testId}"] .el-sele…
+    111|   expect(wrapper, `筛选器 ${testId} 应存在`).toBeTruthy()
+       |                                        ^
+    112|   wrapper.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    113|   await flush()
+ ❯ tests/approvalInboxD8.test.ts:199:11
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/13]⎯
+
+ FAIL  tests/approvalInboxD8.test.ts > D8-1 统一审批 inbox（聚合 + 来源标注 + 历史） > 来源筛选「通道写审批」：确认单隐藏、通道审批保留
+AssertionError: 筛选器 inbox-source-filter 应存在: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ chooseOption tests/approvalInboxD8.test.ts:111:40
+    109| async function chooseOption(testId: string, label: string): Promise<vo…
+    110|   const wrapper = host.querySelector(`[data-test="${testId}"] .el-sele…
+    111|   expect(wrapper, `筛选器 ${testId} 应存在`).toBeTruthy()
+       |                                        ^
+    112|   wrapper.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    113|   await flush()
+ ❯ tests/approvalInboxD8.test.ts:216:11
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/13]⎯
+
+ FAIL  tests/approvalInboxD8.test.ts > D8-1 统一审批 inbox（聚合 + 来源标注 + 历史） > 单通道离线（503）不阻塞 inbox：来源级明示，其余来源正常载入
+AssertionError: 离线通道应有来源级提示: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ tests/approvalInboxD8.test.ts:229:34
+    227|     await mountView(ApprovalWorkbenchView, ADMIN_PERMS)
+    228|     const notes = host.querySelector('[data-test="inbox-source-notes"]…
+    229|     expect(notes, '离线通道应有来源级提示').toBeTruthy()
+       |                                  ^
+    230|     expect(host.textContent).toContain('CHANNEL_RUNTIME_OFFLINE')
+    231|     expect(host.textContent).toContain('写审批未载入')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/13]⎯
+
+ FAIL  tests/approvalInboxD8.test.ts > D8-2 通道写审批决策框（同意/拒绝 + 反馈保留 + 409） > 同意：详情 → 选同意 → 确认 → 已执行反馈；记录原位保留不被 pending 过滤吞掉
+TypeError: Cannot read properties of undefined (reading 'querySelectorAll')
+ ❯ buttonsOf tests/approvalInboxD8.test.ts:61:20
+     59| }
+     60| function buttonsOf(scope: ParentNode): HTMLButtonElement[] {
+     61|   return [...scope.querySelectorAll('button')] as HTMLButtonElement[]
+       |                    ^
+     62| }
+     63| function btnByText(scope: ParentNode, text: string): HTMLButtonElement…
+ ❯ btnByText tests/approvalInboxD8.test.ts:64:10
+ ❯ openDecisionDialog tests/approvalInboxD8.test.ts:123:15
+ ❯ tests/approvalInboxD8.test.ts:242:23
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/13]⎯
+
+ FAIL  tests/approvalInboxD8.test.ts > D8-2 通道写审批决策框（同意/拒绝 + 反馈保留 + 409） > 拒绝：选拒绝 → 确认 → 已拒绝反馈；记录原位保留且终态不可翻转
+TypeError: Cannot read properties of undefined (reading 'querySelectorAll')
+ ❯ buttonsOf tests/approvalInboxD8.test.ts:61:20
+     59| }
+     60| function buttonsOf(scope: ParentNode): HTMLButtonElement[] {
+     61|   return [...scope.querySelectorAll('button')] as HTMLButtonElement[]
+       |                    ^
+     62| }
+     63| function btnByText(scope: ParentNode, text: string): HTMLButtonElement…
+ ❯ btnByText tests/approvalInboxD8.test.ts:64:10
+ ❯ openDecisionDialog tests/approvalInboxD8.test.ts:123:15
+ ❯ tests/approvalInboxD8.test.ts:270:23
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/13]⎯
+
+ FAIL  tests/approvalInboxD8.test.ts > D8-2 通道写审批决策框（同意/拒绝 + 反馈保留 + 409） > 409 已被他处决策：明示错误码并刷新同步（对外部已执行项再拒绝）
+TypeError: Cannot read properties of undefined (reading 'textContent')
+ ❯ tests/approvalInboxD8.test.ts:288:16
+    286|     await channelsApi.approve('chan-wecom', { approval_id: 'apr-wecom-…
+    287|     const row = rowByText('删除测试发票记录 INV-2026-0001')!
+    288|     expect(row.textContent).toContain('待审批')
+       |                ^
+    289|     const dlg = await openDecisionDialog(row)
+    290|     await chooseDecision(dlg, 'reject')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/13]⎯
+
+ FAIL  tests/approvalInboxD8.test.ts > D8-3 确认单决策框（参数键名/值防泄漏 + 拒绝诚实语义） > 参数键名摘要可见、参数值永不渲染；批准后记录保留（已确认待执行）
+AssertionError: 行内应有「审批」入口: expected undefined to be truthy
+
+- Expected:
+true
+
++ Received:
+undefined
+
+ ❯ openDecisionDialog tests/approvalInboxD8.test.ts:124:29
+    122| async function openDecisionDialog(row: Element): Promise<HTMLElement> {
+    123|   const btn = btnByText(row, '审批')
+    124|   expect(btn, '行内应有「审批」入口').toBeTruthy()
+       |                             ^
+    125|   btn!.click()
+    126|   await flush()
+ ❯ tests/approvalInboxD8.test.ts:319:23
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/13]⎯
+
+ FAIL  tests/approvalInboxD8.test.ts > D8-3 确认单决策框（参数键名/值防泄漏 + 拒绝诚实语义） > 确认单拒绝=不批准（无服务端拒绝接口）：不改 API 状态，明示到期自动失效
+AssertionError: 行内应有「审批」入口: expected undefined to be truthy
+
+- Expected:
+true
+
++ Received:
+undefined
+
+ ❯ openDecisionDialog tests/approvalInboxD8.test.ts:124:29
+    122| async function openDecisionDialog(row: Element): Promise<HTMLElement> {
+    123|   const btn = btnByText(row, '审批')
+    124|   expect(btn, '行内应有「审批」入口').toBeTruthy()
+       |                             ^
+    125|   btn!.click()
+    126|   await flush()
+ ❯ tests/approvalInboxD8.test.ts:345:23
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/13]⎯
+
+ FAIL  tests/approvalInboxD8.test.ts > D8-4 通道审批页（ChannelApprovalsView）决策框 + 保留 > 操作列仅「审批」单入口（无预设立场批准/拒绝双按钮）；决策后记录保留
+AssertionError: expected <button …(4)>…(1)</button> to be null
+
+- Expected:
+null
+
++ Received:
+<button
+  aria-disabled="false"
+  class="el-button el-button--primary is-link"
+  data-test="approve-btn"
+  type="button"
+>
+  <!--v-if-->
+  <span
+    class=""
+  >
+    
+    批准
+    
+  </span>
+</button>
+
+ ❯ tests/approvalInboxD8.test.ts:366:61
+    364|     })
+    365|     // 旧双按钮选择器不得再出现
+    366|     expect(host.querySelector('[data-test="approve-btn"]')).toBeNull()
+       |                                                             ^
+    367|     expect(host.querySelector('[data-test="reject-btn"]')).toBeNull()
+    368|     expect(host.querySelector('[data-test="retention-hint"]'), '应有保留/历…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/13]⎯
+
+ FAIL  tests/approvalInboxD8.test.ts > D8-5 权限降级（非全局 channels:write） > 通道审批按钮禁用 + 提示；确认单审批不受影响
+TypeError: Cannot read properties of undefined (reading 'querySelectorAll')
+ ❯ buttonsOf tests/approvalInboxD8.test.ts:61:20
+     59| }
+     60| function buttonsOf(scope: ParentNode): HTMLButtonElement[] {
+     61|   return [...scope.querySelectorAll('button')] as HTMLButtonElement[]
+       |                    ^
+     62| }
+     63| function btnByText(scope: ParentNode, text: string): HTMLButtonElement…
+ ❯ btnByText tests/approvalInboxD8.test.ts:64:10
+ ❯ tests/approvalInboxD8.test.ts:395:19
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/13]⎯
+
+ FAIL  tests/sec007AuditWorkbench.test.ts > 审批工作台（交付要求 5：四眼审批全链路） > admin 发起 → ops 工作台批准（空 body）→ admin 带凭据执行成功；token 永不渲染
+TypeError: Cannot read properties of undefined (reading 'click')
+ ❯ openDecisionDialog tests/sec007AuditWorkbench.test.ts:99:22
+     97|  *  替代旧「批准」按钮 + ElMessageBox 预设立场确认。 */
+     98| async function openDecisionDialog(row: Element): Promise<HTMLElement> {
+     99|   btnByText(row, '审批')!.click()
+       |                      ^
+    100|   await flush()
+    101|   const dlg = document.querySelector('[data-test="approval-decision-di…
+ ❯ tests/sec007AuditWorkbench.test.ts:187:23
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/13]⎯
+
+ FAIL  tests/sec007AuditWorkbench.test.ts > 审批工作台（交付要求 5：四眼审批全链路） > 自审拒绝：发起人本人在工作台批准自己的 pending → 错误提示，行保持待确认
+TypeError: Cannot read properties of undefined (reading 'click')
+ ❯ openDecisionDialog tests/sec007AuditWorkbench.test.ts:99:22
+     97|  *  替代旧「批准」按钮 + ElMessageBox 预设立场确认。 */
+     98| async function openDecisionDialog(row: Element): Promise<HTMLElement> {
+     99|   btnByText(row, '审批')!.click()
+       |                      ^
+    100|   await flush()
+    101|   const dlg = document.querySelector('[data-test="approval-decision-di…
+ ❯ tests/sec007AuditWorkbench.test.ts:239:23
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/13]⎯
+
+
+ Test Files  2 failed | 2 passed (4)
+      Tests  13 failed | 29 passed (42)
+   Start at  04:08:52
+   Duration  9.72s (transform 2.76s, setup 0ms, import 14.48s, tests 11.73s, environment 3.05s)
+

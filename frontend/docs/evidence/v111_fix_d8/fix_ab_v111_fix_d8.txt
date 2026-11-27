@@ -1,0 +1,19 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/approvalInboxD8.test.ts tests/sec007AuditWorkbench.test.ts tests/channelApprovalsFilter.test.ts tests/channelApprovals.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/.worktrees/t_d2405d8b
+
+(node:8147) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:8146) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:8140) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:8141) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ Test Files  4 passed (4)
+      Tests  42 passed (42)
+   Start at  04:09:10
+   Duration  11.06s (transform 4.20s, setup 0ms, import 12.29s, tests 13.87s, environment 2.65s)
+
