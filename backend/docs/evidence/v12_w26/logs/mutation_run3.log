@@ -1,0 +1,5 @@
+MUT {'id': 'm11', 'name': 'deprovision 成功后仍判定容器存在（purge 永久 409）', 'failed': 1, 'passed': 55, 'exit': 1, 'summary': '1 failed, 55 passed, 1 warning in 81.01s (0:01:21)', 'status': 'done'}
+MUT {'id': 'm12', 'name': '幂等重放判定被移除（重放再要一次确认）', 'status': 'BAD_PATTERN count=2'}
+MUT {'id': 'm13', 'name': '双权限退化成只校验 runtime 权限', 'failed': 1, 'passed': 55, 'exit': 1, 'summary': '1 failed, 55 passed, 1 warning in 78.03s (0:01:18)', 'status': 'done'}
+MUT {'id': 'm14', 'name': '删卷时不再下发卷名（Node 侧删卷失效）', 'failed': 4, 'passed': 52, 'exit': 1, 'summary': '4 failed, 52 passed, 1 warning in 90.41s (0:01:30)', 'status': 'done'}
+job3=0

@@ -1,0 +1,146 @@
+{
+  "rows": [
+    {
+      "id": "m1",
+      "name": "卷默认保留被反转（默认 remove_volumes=True）",
+      "failed": 24,
+      "passed": 32,
+      "exit": 1,
+      "summary": "24 failed, 32 passed, 1 warning in 80.39s (0:01:20)",
+      "status": "done",
+      "job": "run1.log"
+    },
+    {
+      "id": "m10",
+      "name": "下发给 Node 的 deprovision 段不再过滤未知键",
+      "failed": 1,
+      "passed": 55,
+      "exit": 1,
+      "summary": "1 failed, 55 passed, 1 warning in 74.25s (0:01:14)",
+      "status": "done",
+      "job": "run2.log"
+    },
+    {
+      "id": "m11",
+      "name": "deprovision 成功后仍判定容器存在（purge 永久 409）",
+      "failed": 1,
+      "passed": 55,
+      "exit": 1,
+      "summary": "1 failed, 55 passed, 1 warning in 81.01s (0:01:21)",
+      "status": "done",
+      "job": "run3.log"
+    },
+    {
+      "id": "m12",
+      "name": "幂等重放判定被移除（重放再要一次确认）",
+      "failed": 1,
+      "passed": 56,
+      "exit": 1,
+      "summary": "1 failed, 56 passed, 1 warning in 76.85s (0:01:16)",
+      "status": "done",
+      "job": "run6.log"
+    },
+    {
+      "id": "m13",
+      "name": "双权限退化成只校验 runtime 权限",
+      "failed": 1,
+      "passed": 55,
+      "exit": 1,
+      "summary": "1 failed, 55 passed, 1 warning in 78.03s (0:01:18)",
+      "status": "done",
+      "job": "run3.log"
+    },
+    {
+      "id": "m14",
+      "name": "删卷时不再下发卷名（Node 侧删卷失效）",
+      "failed": 4,
+      "passed": 52,
+      "exit": 1,
+      "summary": "4 failed, 52 passed, 1 warning in 90.41s (0:01:30)",
+      "status": "done",
+      "job": "run3.log"
+    },
+    {
+      "id": "m2",
+      "name": "remove_volumes=false 时给出卷名不再拒绝",
+      "failed": 1,
+      "passed": 55,
+      "exit": 1,
+      "summary": "1 failed, 55 passed, 1 warning in 77.80s (0:01:17)",
+      "status": "done",
+      "job": "run1.log"
+    },
+    {
+      "id": "m3",
+      "name": "卷归属校验失效（允许删别人的卷）",
+      "failed": 1,
+      "passed": 55,
+      "exit": 1,
+      "summary": "1 failed, 55 passed, 1 warning in 90.83s (0:01:30)",
+      "status": "done",
+      "job": "run1.log"
+    },
+    {
+      "id": "m4",
+      "name": "删卷不再要求二次确认",
+      "failed": 3,
+      "passed": 53,
+      "exit": 1,
+      "summary": "3 failed, 53 passed, 1 warning in 82.71s (0:01:22)",
+      "status": "done",
+      "job": "run1.log"
+    },
+    {
+      "id": "m5",
+      "name": "在线机器可直接 deprovision（先注销闸失效）",
+      "failed": 2,
+      "passed": 54,
+      "exit": 1,
+      "summary": "2 failed, 54 passed, 1 warning in 74.27s (0:01:14)",
+      "status": "done",
+      "job": "run1.log"
+    },
+    {
+      "id": "m6",
+      "name": "拒绝时不给人工作业命令（人工回退失效）",
+      "failed": 4,
+      "passed": 52,
+      "exit": 1,
+      "summary": "4 failed, 52 passed, 1 warning in 84.20s (0:01:24)",
+      "status": "done",
+      "job": "run4.log"
+    },
+    {
+      "id": "m7",
+      "name": "purge 不再拦「容器可能还在」",
+      "failed": 1,
+      "passed": 55,
+      "exit": 1,
+      "summary": "1 failed, 55 passed, 1 warning in 77.39s (0:01:17)",
+      "status": "done",
+      "job": "run2.log"
+    },
+    {
+      "id": "m8",
+      "name": "force purge 不再要求超管",
+      "failed": 1,
+      "passed": 55,
+      "exit": 1,
+      "summary": "1 failed, 55 passed, 1 warning in 90.88s (0:01:30)",
+      "status": "done",
+      "job": "run2.log"
+    },
+    {
+      "id": "m9",
+      "name": "force purge 不再二次确认/不写 purge_force 审计",
+      "failed": 3,
+      "passed": 53,
+      "exit": 1,
+      "summary": "3 failed, 53 passed, 1 warning in 82.74s (0:01:22)",
+      "status": "done",
+      "job": "run2.log"
+    }
+  ],
+  "killed": 14,
+  "survivors": 0
+}

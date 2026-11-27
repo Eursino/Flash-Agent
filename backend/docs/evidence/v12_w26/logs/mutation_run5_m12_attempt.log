@@ -1,0 +1,2 @@
+MUT {'id': 'm12', 'name': '幂等重放判定被移除（重放再要一次确认）', 'failed': 0, 'passed': 56, 'exit': 0, 'summary': '56 passed, 1 warning in 83.14s (0:01:23)', 'status': 'done'}
+job5=0

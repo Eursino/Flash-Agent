@@ -64,6 +64,14 @@ def walk(root: Path) -> list[Path]:
     return files
 
 
+def _redact(line: str, values: dict[str, str]) -> str:
+    """证据日志本身不能成为泄漏面：命中的真实值一律打码后再落盘。"""
+    for value in values.values():
+        if value:
+            line = line.replace(value, "***REDACTED***")
+    return line
+
+
 def main() -> int:
     root = Path(sys.argv[1]).resolve()
     files = walk(root)
@@ -79,10 +87,15 @@ def main() -> int:
         scanned_bytes += len(text)
         for number, line in enumerate(text.splitlines(), start=1):
             if PATTERN.search(line):
-                pattern_hits.append(f"{path.relative_to(root)}:{number}: {line.strip()[:160]}")
+                pattern_hits.append(
+                    f"{path.relative_to(root)}:{number}: {_redact(line.strip()[:160], values)}"
+                )
             for name, value in values.items():
                 if value and value in line:
-                    value_hits.append(f"{path.relative_to(root)}:{number}: [{name}] {line.strip()[:160]}")
+                    value_hits.append(
+                        f"{path.relative_to(root)}:{number}: [{name}] "
+                        f"{_redact(line.strip()[:160], values)}"
+                    )
 
     print(f"scanned files={len(files)} bytes={scanned_bytes} pattern_hits={len(pattern_hits)} "
           f"real_value_hits={len(value_hits)}")
