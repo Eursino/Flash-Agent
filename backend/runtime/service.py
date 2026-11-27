@@ -49,6 +49,7 @@ from runtime.channel_tools import build_channel_tool_payloads
 from runtime.channels.manager import ChannelManager
 from runtime.channels.runner_result import ChannelRunContext, ChannelRunResult
 from runtime.channels.wecom import is_write_task
+from runtime.http_tool import build_http_tools
 from runtime.local_exec import (
     DESCRIPTION as LOCAL_EXEC_DESCRIPTION,
     PARAMETERS as LOCAL_EXEC_PARAMETERS,
@@ -675,15 +676,28 @@ def create_app(
     )
 
     def _local_tools(config: dict[str, Any] | None) -> list[LocalTool]:
-        """本 app 的内置工具（含配置开关过滤）：默认 local_exec，管理员可禁用。
+        """本 app 的内置工具（含配置开关过滤）：local_exec + HTTP 读写两工具。
 
         同名时以全局注册表为准（扩展点/测试可以注册同名工具覆盖内置实现），
-        生产路径注册表为空，因此总是使用本 app 的 ``local_exec_tool``。
+        生产路径注册表为空，因此总是使用本 app 的实现。
+
+        v1.2 F2（W1-2）：``http_request``（GET/HEAD，``read_only``）与
+        ``http_request_write``（写方法，``privileged``，默认不下发）在这里装配。
+        **每次调用都新建一份工具集** —— 这就是「每次 run 的出网预算重置」：
+        ``HttpCallBudget`` 随工具实例创建、随 run 结束丢弃，不会把上一次任务的
+        调用数带到下一次；写工具还要 ``tools.http_request.allow_write=true``
+        才会通过 ``is_enabled``（未开启 → 既不下发 Schema 也不进执行器）。
         """
         tools = list(registered_tools(config))
         names = {tool.name for tool in tools}
         if local_exec_tool.is_enabled(config) and local_exec_tool.name not in names:
             tools.append(local_exec_tool)
+            names.add(local_exec_tool.name)
+        for http_tool in build_http_tools(config_provider=runtime_store.effective_config):
+            if http_tool.name in names or not http_tool.is_enabled(config):
+                continue
+            tools.append(http_tool)
+            names.add(http_tool.name)
         return tools
 
     def _capabilities() -> list[str]:

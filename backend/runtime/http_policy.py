@@ -77,8 +77,11 @@ DEFAULT_TIMEOUT_SECONDS = 10.0
 MAX_REDIRECTS = 3
 #: 允许的默认端口（D3：其他端口需显式配置）
 DEFAULT_ALLOWED_PORTS: tuple[int, ...] = (80, 443)
-#: 每次 run 的调用数上限（§4.3；预算实现在 W1-2）
+#: 每次 run 的调用数上限（§4.3；预算由 ``http_tool.HttpCallBudget`` 在 W1-2 实现，
+#: 默认值与 ``MODE_LIMITS["complex"]["max_tool_rounds"]`` 对齐 = 8 个工具批次上限）
 MAX_REQUESTS_PER_RUN = 8
+#: 写工具请求体上限（§4.3：JSON 由模型自行序列化，按 UTF-8 字节数计）
+MAX_REQUEST_BODY_BYTES = 65536
 #: 配置值域下限（与 §7 的 Schema 值域一致）
 MIN_RESPONSE_BYTES = 1024
 
@@ -153,6 +156,11 @@ FORBIDDEN_REQUEST_HEADERS: frozenset[str] = frozenset(
 
 #: 允许的读工具方法（D2：读/写拆两个工具）。
 READ_ONLY_METHODS: frozenset[str] = frozenset({"GET", "HEAD"})
+#: 写工具方法（D2/§4.1：``http_request_write``）；GET/HEAD 不在其中，读写方法集不相交。
+WRITE_METHODS: frozenset[str] = frozenset({"POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
+ALL_METHODS: frozenset[str] = READ_ONLY_METHODS | WRITE_METHODS
+#: 写工具省略 ``method`` 时的默认值（写工具的存在本身就是写语义，不能默认成只读方法）。
+DEFAULT_WRITE_METHOD = "POST"
 
 _DEFAULT_SCHEME_PORTS = {"http": 80, "https": 443}
 _SHA256_PREFIX_LENGTH = 16
@@ -656,10 +664,12 @@ def strip_sensitive_headers(headers: Mapping[str, str]) -> dict[str, str]:
 
 
 __all__ = [
+    "ALL_METHODS",
     "BLOCKED_HOSTNAMES",
     "BLOCKED_NETWORKS",
     "DEFAULT_ALLOWED_PORTS",
     "DEFAULT_TIMEOUT_SECONDS",
+    "DEFAULT_WRITE_METHOD",
     "FORBIDDEN_REQUEST_HEADERS",
     "HTTP_BLOCKED_HOST",
     "HTTP_BLOCKED_METADATA",
@@ -678,6 +688,7 @@ __all__ = [
     "HTTP_TOO_LARGE",
     "HttpPolicyConfig",
     "MAX_REDIRECTS",
+    "MAX_REQUEST_BODY_BYTES",
     "MAX_REQUEST_HEADERS",
     "MAX_RESPONSE_BYTES",
     "MAX_TIMEOUT_SECONDS",
@@ -686,6 +697,7 @@ __all__ = [
     "PolicyDecision",
     "READ_ONLY_METHODS",
     "SENSITIVE_HEADER_NAMES",
+    "WRITE_METHODS",
     "classify_ip",
     "evaluate_target",
     "evaluate_url",
