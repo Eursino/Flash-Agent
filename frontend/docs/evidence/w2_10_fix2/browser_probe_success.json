@@ -1,0 +1,24 @@
+{
+ "probe": "real-browser succeeded path result completeness (fixed tree 03df8ed)",
+ "assertions": {
+  "success_alert": true,
+  "op_id": "op-mwzkzbmub",
+  "op_status": "succeeded",
+  "result_null": false,
+  "container_name": "fa-runtime-rtdev02",
+  "volume_names": [
+   "fa-rt-rtdev02-data",
+   "fa-rt-rtdev02-workspace"
+  ],
+  "summary": "容器供给完成，健康检查通过",
+  "poll_count": 5,
+  "last_get": {
+   "t": 1795820208769,
+   "status": "succeeded",
+   "result_null": false,
+   "mf": null
+  },
+  "succeeded_null_result": 0
+ },
+ "pass": true
+}

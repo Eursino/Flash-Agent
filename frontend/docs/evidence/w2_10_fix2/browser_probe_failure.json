@@ -1,0 +1,26 @@
+{
+ "probe": "real-browser R2-MAJOR-1 failure exit (fixed tree 03df8ed)",
+ "op_id": "op-mwzkyerr5",
+ "created_at_rollback": false,
+ "assertions": {
+  "fallback_rendered": true,
+  "failure_alert": true,
+  "guidance_text": "无可直接执行的人工命令容器启动失败（演示失败）；请改用人工部署命令（POST /api/v1/runtimes/rt-dev-02/enrollment 获取 docker run 命令），Runtime 注册流不受影响/api/v1/runtimes/rt-dev-02/enrollment",
+  "empty_command_box": false,
+  "copy_btn": false,
+  "op_status_text": "失败",
+  "poll_count": 5,
+  "last_get": {
+   "t": 1795820165771,
+   "status": "failed",
+   "result_null": false,
+   "mf": {
+    "command": "",
+    "endpoint": "/api/v1/runtimes/rt-dev-02/enrollment"
+   }
+  },
+  "terminal_with_result": 1,
+  "failed_null_result": 0
+ },
+ "pass": true
+}

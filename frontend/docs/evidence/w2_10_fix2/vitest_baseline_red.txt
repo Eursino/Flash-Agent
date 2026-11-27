@@ -1,0 +1,117 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/jobWatch.test.ts tests/provisioningF1.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend
+
+stderr | tests/jobWatch.test.ts > useJobWatch — 终态 result 补拉（R2-MAJOR-1：不以 status 早退丢 result） > 终态但 result 未就绪 → 有界补拉至 result 完整再停轮询
+[Vue warn]: onBeforeUnmount is called when there is no active component instance to be associated with. Lifecycle injection APIs can only be used during execution of setup(). If you are using async setup(), make sure to register lifecycle hooks before the first await statement.
+
+stderr | tests/jobWatch.test.ts > useJobWatch — 终态 result 补拉（R2-MAJOR-1：不以 status 早退丢 result） > result 始终未就绪 → 补拉有界（不无限轮询），预算耗尽即停
+[Vue warn]: onBeforeUnmount is called when there is no active component instance to be associated with. Lifecycle injection APIs can only be used during execution of setup(). If you are using async setup(), make sure to register lifecycle hooks before the first await statement.
+
+ ❯ tests/jobWatch.test.ts (13 tests | 2 failed) 55ms
+     × 终态但 result 未就绪 → 有界补拉至 result 完整再停轮询 10ms
+     × result 始终未就绪 → 补拉有界（不无限轮询），预算耗尽即停 5ms
+(node:21570) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/provisioningF1.test.ts (19 tests | 3 failed) 33751ms
+     × D1 mock 终态原子性：failed 的 status 与 finished/result 同帧落地（镜像后端同事务写 status+result_json） 10ms
+     × D2 advanceOperation 终态 emit 覆盖 finished 落地：status 已终态时 result 就绪仍须 emit 一次 4ms
+     × D3 端到端证伪：失败 op 经真实轮询/WS 后 UI 渲染 manual_fallback 引导 + endpoint（不回拨 created_at） 15428ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/jobWatch.test.ts > useJobWatch — 终态 result 补拉（R2-MAJOR-1：不以 status 早退丢 result） > 终态但 result 未就绪 → 有界补拉至 result 完整再停轮询
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/jobWatch.test.ts:238:29
+    236|     // 终态已到但 result=null：不得立即停轮询（基线在此早退，result 永不入 UI）
+    237|     expect(w.terminal.value).toBe(true)
+    238|     expect(w.polling.value).toBe(true)
+       |                             ^
+    239|     expect(w.data.value?.result).toBeNull()
+    240|     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯
+
+ FAIL  tests/jobWatch.test.ts > useJobWatch — 终态 result 补拉（R2-MAJOR-1：不以 status 早退丢 result） > result 始终未就绪 → 补拉有界（不无限轮询），预算耗尽即停
+AssertionError: expected "vi.fn()" to be called 4 times, but got 1 times
+ ❯ tests/jobWatch.test.ts:254:21
+    252|     await flush()
+    253|     for (let i = 0; i < 3; i++) await vi.advanceTimersByTimeAsync(POLL…
+    254|     expect(fetcher).toHaveBeenCalledTimes(4) // 首次 + 3 次有界补拉
+       |                     ^
+    255|     expect(w.polling.value).toBe(false)
+    256|     await vi.advanceTimersByTimeAsync(60000)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯
+
+ FAIL  tests/provisioningF1.test.ts > D. R2-MAJOR-1 失败出口终态时序证伪（真实计时，不回拨 created_at） > D1 mock 终态原子性：failed 的 status 与 finished/result 同帧落地（镜像后端同事务写 status+result_json）
+AssertionError: failed 终态必须同帧 finished（基线此处 false：status 早于 result 2s）: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/provisioningF1.test.ts:534:89
+    532|     const computed = computeOperation(op, atFailed)
+    533|     expect(computed.status).toBe('failed')
+    534|     expect(computed.finished, 'failed 终态必须同帧 finished（基线此处 false：statu…
+       |                                                                                         ^
+    535|     advanceOperation(op, atFailed)
+    536|     expect(op.status).toBe('failed')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯
+
+ FAIL  tests/provisioningF1.test.ts > D. R2-MAJOR-1 失败出口终态时序证伪（真实计时，不回拨 created_at） > D2 advanceOperation 终态 emit 覆盖 finished 落地：status 已终态时 result 就绪仍须 emit 一次
+AssertionError: finished 落地（result 就绪）必须视为状态变化（基线 before===status 返回 false）: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/provisioningF1.test.ts:556:86
+    554|       const changed = advanceOperation(op)
+    555|       expect(op.result?.manual_fallback, '真终态应写入 result.manual_fallbac…
+    556|       expect(changed, 'finished 落地（result 就绪）必须视为状态变化（基线 before===stat…
+       |                                                                                      ^
+    557|       expect(events.length, '必须 emit operation_progress（否则消费侧停轮询后永远拿不到…
+    558|       expect(events[0].payload.finished).toBe(true)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/5]⎯
+
+ FAIL  tests/provisioningF1.test.ts > D. R2-MAJOR-1 失败出口终态时序证伪（真实计时，不回拨 created_at） > D3 端到端证伪：失败 op 经真实轮询/WS 后 UI 渲染 manual_fallback 引导 + endpoint（不回拨 created_at）
+AssertionError: 真实计时下失败终态必须经轮询/WS 渲染人工出口引导（基线 result=null 永不出现）: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ tests/provisioningF1.test.ts:589:73
+    587|     }
+    588|     expect(q('[data-test="provision-failure"]'), '失败提示应渲染').toBeTruthy…
+    589|     expect(guidance, '真实计时下失败终态必须经轮询/WS 渲染人工出口引导（基线 result=null 永不出现）'…
+       |                                                                         ^
+    590|     expect(guidance!.textContent).toContain('/api/v1/runtimes/rt-dev-0…
+    591|     expect(guidance!.textContent).toContain('人工部署命令')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  5 failed | 27 passed (32)
+   Start at  22:48:17
+   Duration  39.40s (transform 1.96s, setup 0ms, import 4.98s, tests 33.81s, environment 1.00s)
+
