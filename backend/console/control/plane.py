@@ -30,7 +30,15 @@ from console.db.models import (
     Runtime,
     TestRun,
 )
-from console.services import canary_service, config_service, operation_service, test_service
+from console.services import (
+    canary_service,
+    config_service,
+    deprovision_service,
+    operation_service,
+    provision_service,
+    test_service,
+)
+from shared.protocols import provisioning as provisioning_protocol
 from shared.protocols.envelope import EnvelopeType
 
 logger = logging.getLogger("flashagent.console.control.plane")
@@ -54,6 +62,39 @@ def _canary_confined(confinement: list[dict[str, Any]], runtime: Runtime) -> boo
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _map_node_rejection(
+    operation: Operation, error_code: str, message: str
+) -> tuple[str, str, dict[str, Any] | None]:
+    """旧 Node NACK 降级（v1.2 F1 W2-7，设计 §7）。
+
+    旧 Node 不认识 ``provision``/``deprovision``：极老实现回 ``UNSUPPORTED_TYPE``，
+    pre-W2 实现回 ``COMMAND_REJECTED`` +「动作不在白名单」。两者都映射成
+    ``NODE_PROVISION_UNSUPPORTED``（**不崩、不伪装成可重试**），并把人工回退出口
+    （部署命令端点 / 清理命令）写进 ``error_message`` 与结构化 ``manual_fallback``。
+
+    其它拒绝（镜像非法、参数非法、归属不符）原样保留 —— 那类错误可以修，不该被
+    说成「Node 太旧」。返回 ``(code, error_message, manual_fallback|None)``。
+    """
+    mapped = provisioning_protocol.classify_rejection(
+        operation_type=operation.operation_type or "",
+        error_code=error_code,
+        message=message,
+    )
+    if mapped is None:
+        return error_code, message, None
+    fallback = provisioning_protocol.manual_fallback(
+        operation_type=operation.operation_type or "provision",
+        runtime_id=operation.runtime_id,
+    )
+    text = provisioning_protocol.rejection_message(
+        operation_type=operation.operation_type or "provision",
+        error_code=mapped,
+        detail=message,
+        runtime_id=operation.runtime_id,
+    )
+    return mapped, text, fallback
 
 
 def _parse(value: str | None) -> datetime | None:
@@ -433,6 +474,41 @@ class ControlPlane:
             for key in ("target_image", "backup_id"):
                 if params.get(key):
                     payload[key] = str(params[key])[:300]
+            if operation.operation_type == "provision":
+                # v1.2 F1 W2-5：provision 段经白名单过滤后才下发（未知键不透传），
+                # 一次性注册令牌由 provision_service 在**下发时**注入 env —— 令牌明文
+                # 不进 DB/审计，只在 Console→Node 的加密 WSS 指令里出现一次（设计 §4.1）。
+                section = provision_service.node_payload(db, operation, params)
+                if section is None:
+                    # 参数缺失 / 令牌签发失败：本 tick 不下发，下一 tick 重试（不假装成功）。
+                    continue
+                payload["provision"] = section
+            elif operation.operation_type == "deprovision":
+                # v1.2 F1 W2-6：deprovision 段同样只按白名单下发（container_name /
+                # remove_volumes / volume_names）。没有令牌要注入，参数缺失即不合法。
+                section = deprovision_service.node_payload(params)
+                if section is None:
+                    continue
+                payload["deprovision"] = section
+            if operation.operation_type in provisioning_protocol.CONTAINER_OPERATION_TYPES:
+                # v1.2 F1 W2-7：下发前再过一次共享线协议 schema（与 Node ``_precheck``
+                # 同源）。段被库里的脏数据写坏（未知键/类型不符）时**本 tick 就终结**，
+                # 不再逐 tick 重试、也不把脏段送给 Node —— 失败码与人工出口写清。
+                try:
+                    provisioning_protocol.validate_section(
+                        operation.operation_type, payload.get(operation.operation_type)
+                    )
+                except provisioning_protocol.ProvisionProtocolError as exc:
+                    logger.warning(
+                        "控制面拒绝下发非法 %s 段 operation=%s: %s",
+                        operation.operation_type, operation.id, exc,
+                    )
+                    operation_service.transition(
+                        db, operation, "failed", phase="params_rejected",
+                        error_code=exc.code, error_message=str(exc)[:1000],
+                        message=f"控制面拒绝下发：{exc}",
+                    )
+                    continue
             specs.append(
                 CommandSpec(
                     kind="operation",
@@ -538,11 +614,21 @@ class ControlPlane:
                             phase="dispatched", message="Node 已接收操作命令",
                         )
                 else:
+                    # v1.2 F1 W2-7：旧 Node 不认识 provision/deprovision 时降级为
+                    # NODE_PROVISION_UNSUPPORTED + 人工回退出口，而不是把
+                    # COMMAND_REJECTED/UNSUPPORTED_TYPE 原样丢给前端（设计 §7）。
+                    effective_code, effective_message, fallback = _map_node_rejection(
+                        operation, error_code, message
+                    )
                     operation_service.transition(
                         db, operation, "failed", phase="rejected",
-                        error_code=error_code, error_message=message,
+                        error_code=effective_code, error_message=effective_message,
                         message=f"Node 拒绝执行：{message}",
                     )
+                    if fallback is not None:
+                        operation_service.record_result(
+                            db, operation, {"manual_fallback": fallback}
+                        )
             elif spec.kind == "test" and spec.test_run_id:
                 run = db.get(TestRun, spec.test_run_id)
                 if run is not None and not ok:

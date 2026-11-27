@@ -1,0 +1,6 @@
+cd38cdb23a07c14c2f5e3b26bdc5eba31e13f7f6d4b192967ed949cb9b2e663e  docs/contracts/openapi.json
+cd38cdb23a07c14c2f5e3b26bdc5eba31e13f7f6d4b192967ed949cb9b2e663e  /opt/data/projects/flash-agent/docs/contracts/openapi.json
+cd38cdb23a07c14c2f5e3b26bdc5eba31e13f7f6d4b192967ed949cb9b2e663e  /opt/data/projects/flash-agent/frontend/flash-agent-frontend/tests/contract-snapshot/openapi.json
+paths=111 operations=148 (unchanged from baseline a71e0dd; no HTTP surface change in W2-7)
+repo == project-level: byte-identical
+repo == frontend snapshot: byte-identical

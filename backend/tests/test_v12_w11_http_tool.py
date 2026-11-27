@@ -167,6 +167,12 @@ def log_records():
     handler.emit = records.append  # type: ignore[method-assign]
     logger = logging.getLogger("flashagent.runtime.tools")
     previous_level = logger.level
+    previous_disabled = logger.disabled
+    previous_disable = logging.root.manager.disable
+    # Console 建 app / 跑迁移会重配 logging（disable_existing_loggers），全量顺序下本
+    # logger 可能已被 disabled（本用例在整套里红、单独跑绿）。捕获期间临时放开，拆卸时恢复。
+    logger.disabled = False
+    logging.disable(logging.NOTSET)
     logger.addHandler(handler)
     logger.setLevel(logging.INFO)
     try:
@@ -174,6 +180,8 @@ def log_records():
     finally:
         logger.removeHandler(handler)
         logger.setLevel(previous_level)
+        logger.disabled = previous_disabled
+        logging.disable(previous_disable)
 
 
 # --------------------------------------------------------------------------- §12.2 1–3

@@ -1,0 +1,101 @@
+{
+  "mutations": [
+    {
+      "name": "M1-whitelist-stripped",
+      "status": "KILLED",
+      "failed": 1,
+      "errors": 0,
+      "tail": "1 failed, 35 passed, 1 warning in 47.80s",
+      "note": "console 下发不再按白名单过滤 provision 段（未知键透传）"
+    },
+    {
+      "name": "M2-no-confirmation-gate",
+      "status": "KILLED",
+      "failed": 30,
+      "errors": 0,
+      "tail": "30 failed, 6 passed, 1 warning in 42.60s",
+      "note": "确认闸门不再登记 runtime.provision（等于该动作无需二次确认）"
+    },
+    {
+      "name": "M3-no-idempotent-replay",
+      "status": "KILLED",
+      "failed": 3,
+      "errors": 0,
+      "tail": "3 failed, 33 passed, 1 warning in 45.63s",
+      "note": "路由不再先判定幂等重放（重放会重新走确认/建 Operation）"
+    },
+    {
+      "name": "M4-no-capacity-gate",
+      "status": "KILLED",
+      "failed": 1,
+      "errors": 0,
+      "tail": "1 failed, 35 passed, 1 warning in 46.93s",
+      "note": "容量预检失效（超限仍建 Operation）"
+    },
+    {
+      "name": "M5-no-capability-gate",
+      "status": "KILLED",
+      "failed": 1,
+      "errors": 0,
+      "tail": "1 failed, 35 passed, 1 warning in 48.41s",
+      "note": "旧 Node 能力缺失不再拦截"
+    },
+    {
+      "name": "M6-token-persisted",
+      "status": "KILLED",
+      "failed": 1,
+      "errors": 0,
+      "tail": "1 failed, 35 passed, 1 warning in 49.33s",
+      "note": "把令牌明文写进 request_json（库里长期留存）"
+    },
+    {
+      "name": "M7-drop-node-permission",
+      "status": "KILLED",
+      "failed": 1,
+      "errors": 0,
+      "tail": "1 failed, 35 passed, 1 warning in 47.95s",
+      "note": "双权限退化成「只校验 runtime 权限」"
+    },
+    {
+      "name": "M8-wrong-labels",
+      "status": "KILLED",
+      "failed": 3,
+      "errors": 0,
+      "tail": "3 failed, 33 passed, 1 warning in 45.67s",
+      "note": "Label 与 Node 期望值不一致（Node 侧会拒，Console 侧契约用例也红）"
+    },
+    {
+      "name": "M9-token-injected-wrong",
+      "status": "KILLED",
+      "failed": 1,
+      "errors": 0,
+      "tail": "1 failed, 35 passed, 1 warning in 46.91s",
+      "note": "控制面下发的令牌不是本次签发的那一枚（Runtime 无法注册）"
+    },
+    {
+      "name": "M10-audit-token-id-dropped",
+      "status": "KILLED",
+      "failed": 1,
+      "errors": 0,
+      "tail": "1 failed, 35 passed, 1 warning in 47.80s",
+      "note": "成功审计的 after 快照丢 token_id（审计无法追溯令牌）"
+    },
+    {
+      "name": "M11-open-operation-gate-reversed",
+      "status": "KILLED",
+      "failed": 15,
+      "errors": 0,
+      "tail": "15 failed, 21 passed, 1 warning in 49.62s",
+      "note": "并发闸反向（有在途操作反而放行）"
+    },
+    {
+      "name": "M12-replay-not-before-gate",
+      "status": "KILLED",
+      "failed": 2,
+      "errors": 0,
+      "tail": "2 failed, 34 passed, 1 warning in 50.68s",
+      "note": "重放判定失效（重放会要求第二次确认 → 幂等不可用）"
+    }
+  ],
+  "survivors": []
+}

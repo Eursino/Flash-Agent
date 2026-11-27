@@ -186,6 +186,11 @@ class RuntimePurgeOut(BaseModel):
     deleted: bool = True
     #: 连带清理的对象计数（operations / test_runs / …），便于运维核对与审计。
     released: dict[str, int] = Field(default_factory=dict)
+    #: v1.2 F1 W2-6（D8-2）：删除前 Console 对受管容器的判定
+    #: （``provisioned`` / ``deprovisioned`` / ``never_provisioned`` / ``provision_failed``）。
+    container_presence: str = "never_provisioned"
+    #: 是否走了 ``force=true`` 强制删除（容器未清理仍然删库，超管专属，已单独审计）。
+    forced: bool = False
 
 
 class RuntimeTagsUpdate(BaseModel):
@@ -558,6 +563,48 @@ class OperationCreate(BaseModel):
         "config_apply", "config_rollback", "restart", "start", "stop", "recreate", "upgrade", "rollback"
     ]
     params: dict[str, Any] = Field(default_factory=dict)
+
+
+class ProvisionCreate(BaseModel):
+    """``POST /runtimes/{id}:provision`` 请求体（v1.2 F1 W2-5，设计 §4.3）。
+
+    ``extra="allow"`` 是刻意的：未知键必须由服务层映射成 **400
+    ``PROVISION_PARAMS_INVALID``**（设计 §5.4），而不是 FastAPI 的 422 校验错误 ——
+    两种错误码混用会让前端无法按设计文档分支处理。
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    #: 目标镜像；留空 = 用部署默认镜像（``FA_DEPLOYMENT_RUNTIME_IMAGE``）。
+    image: str | None = Field(default=None, max_length=300)
+    #: 健康检查超时（秒）；None = 默认 120s。范围校验在服务层做（400 PROVISION_PARAMS_INVALID，
+    #: 不用 pydantic 的 422 —— 设计 §5.4 只定义 400，前端按 DESIGN 分支处理）。
+    timeout_seconds: int | None = Field(default=None)
+    #: 幂等键（也接受 ``Idempotency-Key`` 头；两者都带且不一致 → 400）。
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+
+class DeprovisionCreate(BaseModel):
+    """``POST /runtimes/{id}:deprovision`` 请求体（v1.2 F1 W2-6，设计 §4.2/§6.3）。
+
+    与 ``ProvisionCreate`` 同口径 ``extra="allow"``：未知键由服务层映射成 **400
+    ``DEPROVISION_PARAMS_INVALID``**，而不是 FastAPI 的 422 —— 前端只需按错误码分支。
+
+    **卷默认保留**（D8）：``remove_volumes`` 缺省 ``False``；只有显式 ``true`` +
+    ``volume_names`` 才会删卷，且必须带二次确认凭据。
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    #: 是否删除数据卷（默认 False = 保留；D8）。类型用 ``Any`` 而不是 ``bool``：非法值
+    #: 必须由服务层映射成 **400 DEPROVISION_PARAMS_INVALID**（与未知键同一错误码），
+    #: 不能被 pydantic 的 422 抢先 —— 前端只按设计里的错误码分支。
+    remove_volumes: Any = Field(default=None)
+    #: 要删除的卷名（只在 ``remove_volumes=true`` 时允许，且必须是本 Runtime 的派生卷名）。
+    #: 同上：类型校验在服务层做（400），不用 pydantic。
+    volume_names: Any = Field(default=None)
+    #: 幂等键（也接受 ``Idempotency-Key`` 头；两者都带且不一致 → 400）。
+    idempotency_key: str | None = Field(default=None, max_length=128)
 
 
 class OperationOut(BaseModel):
@@ -1306,6 +1353,12 @@ class ConfirmationCreate(BaseModel):
         "secret.rotate", "secret.delete", "secret.rekey",
         "mcp.server.create", "mcp.server.update", "mcp.server.delete",
         "runtime.recreate",
+        # v1.2 F1 W2-5（D8-1）：provisioning 与 recreate 同级（新建容器/消耗 Node 容量）。
+        "runtime.provision",
+        # v1.2 F1 W2-6（D8）：deprovision 删卷（卷默认保留，删卷才需要确认）。
+        "runtime.deprovision",
+        # v1.2 F1 W2-6（D8-2）：容器未清理仍强制物理删除（超管专属）。
+        "runtime.purge_force",
     ]
     target_type: Literal["secret", "mcp_server", "runtime"]
     target_id: str = Field(min_length=1, max_length=128)

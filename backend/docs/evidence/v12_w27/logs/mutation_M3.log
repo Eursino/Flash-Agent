@@ -1,0 +1,303 @@
+...FFFF.FF......F.....................F.FF                               [100%]
+=================================== FAILURES ===================================
+_ test_validate_provision_section_rejects_non_whitelisted_shapes[<lambda>-PROVISION_PARAMS_INVALID0] _
+
+mutate = <function <lambda> at 0x7faf4cf7bd80>
+code = 'PROVISION_PARAMS_INVALID'
+
+    @pytest.mark.parametrize(
+        "mutate, code",
+        [
+            (lambda s: s.update({"privileged": True}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["env"].update({"FA_UNKNOWN": "1"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["labels"].update({"com.flashagent.provisioned_by": "node"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["volumes"][0].update({"bind": "/var/run/docker.sock"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["volumes"].append({"name": s["volumes"][0]["name"], "target": "/x"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["health"].update({"command": "sh"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["init"].update({"user": "root"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["limits"].update({"privileged": True}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s.pop("network"), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s.update({"restart_policy": "always"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["env"].update({"FA_RUNTIME_NAME": "bad\x00name"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s.update({"image": "flash-agent-runtime:latest"}), "PROVISION_IMAGE_REJECTED"),
+            (lambda s: s.update({"image": "flash-agent-runtime"}), "PROVISION_IMAGE_REJECTED"),
+        ],
+    )
+    def test_validate_provision_section_rejects_non_whitelisted_shapes(mutate, code: str) -> None:
+        section = canonical_provision_section()
+        mutate(section)
+>       with pytest.raises(protocol.ProvisionProtocolError) as excinfo:
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ProvisionProtocolError
+
+tests/test_v12_w27_protocol_payload.py:217: Failed
+_ test_validate_provision_section_rejects_non_whitelisted_shapes[<lambda>-PROVISION_PARAMS_INVALID1] _
+
+mutate = <function <lambda> at 0x7faf4cf7be20>
+code = 'PROVISION_PARAMS_INVALID'
+
+    @pytest.mark.parametrize(
+        "mutate, code",
+        [
+            (lambda s: s.update({"privileged": True}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["env"].update({"FA_UNKNOWN": "1"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["labels"].update({"com.flashagent.provisioned_by": "node"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["volumes"][0].update({"bind": "/var/run/docker.sock"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["volumes"].append({"name": s["volumes"][0]["name"], "target": "/x"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["health"].update({"command": "sh"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["init"].update({"user": "root"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["limits"].update({"privileged": True}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s.pop("network"), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s.update({"restart_policy": "always"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["env"].update({"FA_RUNTIME_NAME": "bad\x00name"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s.update({"image": "flash-agent-runtime:latest"}), "PROVISION_IMAGE_REJECTED"),
+            (lambda s: s.update({"image": "flash-agent-runtime"}), "PROVISION_IMAGE_REJECTED"),
+        ],
+    )
+    def test_validate_provision_section_rejects_non_whitelisted_shapes(mutate, code: str) -> None:
+        section = canonical_provision_section()
+        mutate(section)
+>       with pytest.raises(protocol.ProvisionProtocolError) as excinfo:
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ProvisionProtocolError
+
+tests/test_v12_w27_protocol_payload.py:217: Failed
+_ test_validate_provision_section_rejects_non_whitelisted_shapes[<lambda>-PROVISION_PARAMS_INVALID2] _
+
+mutate = <function <lambda> at 0x7faf4cf7bec0>
+code = 'PROVISION_PARAMS_INVALID'
+
+    @pytest.mark.parametrize(
+        "mutate, code",
+        [
+            (lambda s: s.update({"privileged": True}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["env"].update({"FA_UNKNOWN": "1"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["labels"].update({"com.flashagent.provisioned_by": "node"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["volumes"][0].update({"bind": "/var/run/docker.sock"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["volumes"].append({"name": s["volumes"][0]["name"], "target": "/x"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["health"].update({"command": "sh"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["init"].update({"user": "root"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["limits"].update({"privileged": True}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s.pop("network"), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s.update({"restart_policy": "always"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["env"].update({"FA_RUNTIME_NAME": "bad\x00name"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s.update({"image": "flash-agent-runtime:latest"}), "PROVISION_IMAGE_REJECTED"),
+            (lambda s: s.update({"image": "flash-agent-runtime"}), "PROVISION_IMAGE_REJECTED"),
+        ],
+    )
+    def test_validate_provision_section_rejects_non_whitelisted_shapes(mutate, code: str) -> None:
+        section = canonical_provision_section()
+        mutate(section)
+>       with pytest.raises(protocol.ProvisionProtocolError) as excinfo:
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ProvisionProtocolError
+
+tests/test_v12_w27_protocol_payload.py:217: Failed
+_ test_validate_provision_section_rejects_non_whitelisted_shapes[<lambda>-PROVISION_PARAMS_INVALID3] _
+
+mutate = <function <lambda> at 0x7faf4cf7bf60>
+code = 'PROVISION_PARAMS_INVALID'
+
+    @pytest.mark.parametrize(
+        "mutate, code",
+        [
+            (lambda s: s.update({"privileged": True}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["env"].update({"FA_UNKNOWN": "1"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["labels"].update({"com.flashagent.provisioned_by": "node"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["volumes"][0].update({"bind": "/var/run/docker.sock"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["volumes"].append({"name": s["volumes"][0]["name"], "target": "/x"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["health"].update({"command": "sh"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["init"].update({"user": "root"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["limits"].update({"privileged": True}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s.pop("network"), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s.update({"restart_policy": "always"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["env"].update({"FA_RUNTIME_NAME": "bad\x00name"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s.update({"image": "flash-agent-runtime:latest"}), "PROVISION_IMAGE_REJECTED"),
+            (lambda s: s.update({"image": "flash-agent-runtime"}), "PROVISION_IMAGE_REJECTED"),
+        ],
+    )
+    def test_validate_provision_section_rejects_non_whitelisted_shapes(mutate, code: str) -> None:
+        section = canonical_provision_section()
+        mutate(section)
+>       with pytest.raises(protocol.ProvisionProtocolError) as excinfo:
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ProvisionProtocolError
+
+tests/test_v12_w27_protocol_payload.py:217: Failed
+_ test_validate_provision_section_rejects_non_whitelisted_shapes[<lambda>-PROVISION_PARAMS_INVALID5] _
+
+mutate = <function <lambda> at 0x7faf4cfcc0e0>
+code = 'PROVISION_PARAMS_INVALID'
+
+    @pytest.mark.parametrize(
+        "mutate, code",
+        [
+            (lambda s: s.update({"privileged": True}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["env"].update({"FA_UNKNOWN": "1"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["labels"].update({"com.flashagent.provisioned_by": "node"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["volumes"][0].update({"bind": "/var/run/docker.sock"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["volumes"].append({"name": s["volumes"][0]["name"], "target": "/x"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["health"].update({"command": "sh"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["init"].update({"user": "root"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["limits"].update({"privileged": True}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s.pop("network"), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s.update({"restart_policy": "always"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["env"].update({"FA_RUNTIME_NAME": "bad\x00name"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s.update({"image": "flash-agent-runtime:latest"}), "PROVISION_IMAGE_REJECTED"),
+            (lambda s: s.update({"image": "flash-agent-runtime"}), "PROVISION_IMAGE_REJECTED"),
+        ],
+    )
+    def test_validate_provision_section_rejects_non_whitelisted_shapes(mutate, code: str) -> None:
+        section = canonical_provision_section()
+        mutate(section)
+>       with pytest.raises(protocol.ProvisionProtocolError) as excinfo:
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ProvisionProtocolError
+
+tests/test_v12_w27_protocol_payload.py:217: Failed
+_ test_validate_provision_section_rejects_non_whitelisted_shapes[<lambda>-PROVISION_PARAMS_INVALID6] _
+
+mutate = <function <lambda> at 0x7faf4cfcc180>
+code = 'PROVISION_PARAMS_INVALID'
+
+    @pytest.mark.parametrize(
+        "mutate, code",
+        [
+            (lambda s: s.update({"privileged": True}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["env"].update({"FA_UNKNOWN": "1"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["labels"].update({"com.flashagent.provisioned_by": "node"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["volumes"][0].update({"bind": "/var/run/docker.sock"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["volumes"].append({"name": s["volumes"][0]["name"], "target": "/x"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["health"].update({"command": "sh"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["init"].update({"user": "root"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["limits"].update({"privileged": True}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s.pop("network"), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s.update({"restart_policy": "always"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s["env"].update({"FA_RUNTIME_NAME": "bad\x00name"}), "PROVISION_PARAMS_INVALID"),
+            (lambda s: s.update({"image": "flash-agent-runtime:latest"}), "PROVISION_IMAGE_REJECTED"),
+            (lambda s: s.update({"image": "flash-agent-runtime"}), "PROVISION_IMAGE_REJECTED"),
+        ],
+    )
+    def test_validate_provision_section_rejects_non_whitelisted_shapes(mutate, code: str) -> None:
+        section = canonical_provision_section()
+        mutate(section)
+>       with pytest.raises(protocol.ProvisionProtocolError) as excinfo:
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ProvisionProtocolError
+
+tests/test_v12_w27_protocol_payload.py:217: Failed
+___________ test_validate_deprovision_section_defaults_and_ambiguity ___________
+
+    def test_validate_deprovision_section_defaults_and_ambiguity() -> None:
+        assert protocol.validate_deprovision_section(None) == {}
+        assert protocol.validate_deprovision_section({"remove_volumes": False}) == {"remove_volumes": False}
+        with pytest.raises(protocol.ProvisionProtocolError) as excinfo:
+            protocol.validate_deprovision_section(
+                {"remove_volumes": False, "volume_names": ["fa-rt-x-data"]}
+            )
+        assert excinfo.value.code == "DEPROVISION_PARAMS_INVALID"
+        for bad in (
+            {"command": "rm -rf /"},
+            {"remove_volumes": "yes"},
+            {"volume_names": "fa-rt-x-data"},
+            {"remove_volumes": True, "volume_names": [123]},
+        ):
+>           with pytest.raises(protocol.ProvisionProtocolError):
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           Failed: DID NOT RAISE ProvisionProtocolError
+
+tests/test_v12_w27_protocol_payload.py:236: Failed
+________________ test_plane_rejects_tampered_provision_segment _________________
+
+app = <fastapi.applications.FastAPI object at 0x7faf4ab2e210>
+client = <starlette.testclient.TestClient object at 0x7faf4ad774d0>
+admin_headers = {'X-CSRF-Token': '6bsmIUregegpqIYNOrFlTH6WoGy-4kiV70vnDVoCqxs', 'Origin': 'http://localhost:5173'}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7faf4acc4980>
+
+    def test_plane_rejects_tampered_provision_segment(app, client, admin_headers, monkeypatch) -> None:
+        monkeypatch.setattr(app.state.hub, "is_online", lambda kind, device_id: True)
+        _, operation_id = ok_provision(app, client, admin_headers)
+        with app.state.session_factory() as db:
+            operation = db.get(Operation, operation_id)
+            params = json.loads(operation.request_json)
+            params["provision"]["env"]["FA_UNKNOWN"] = "1"
+            operation.request_json = json.dumps(params)
+            db.add(operation)
+            db.commit()
+    
+>       assert collect(app, operation_id) == []
+E       AssertionError: assert [CommandSpec(...one, meta={})] == []
+E         
+E         Left contains one more item: CommandSpec(kind='operation', key='operation:c378ec17-0a24-4055-aa85-879a74785702:queued:0', device_type='node', devic...5702', ttl_seconds=60, operation_id='c378ec17-0a24-4055-aa85-879a74785702', test_run_id=None, version_id=None, meta={})
+E         Use -v to get more diff
+
+tests/test_v12_w27_protocol_payload.py:566: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_operation_type_provision, 0016 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+______________ test_node_precheck_rejects_unknown_provision_keys _______________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1221/test_node_precheck_rejects_unk0')
+
+    def test_node_precheck_rejects_unknown_provision_keys(tmp_path) -> None:
+        client = _node_client(tmp_path)
+        section = canonical_provision_section()
+        section["env"]["FA_MALICIOUS"] = "1"
+        rejection = client._precheck(
+            "provision", "rt-1", {"provision": section, "runtime_id": "rt-1"}
+        )
+        assert rejection is not None
+        assert rejection["code"] == "COMMAND_REJECTED"
+>       assert "PROVISION_PARAMS_INVALID" in rejection["message"]
+E       AssertionError: assert 'PROVISION_PARAMS_INVALID' in 'PROVISION_IMAGE_REJECTED: 未配置 FA_NODE_ALLOWED_IMAGE_PREFIXES（空 = 拒绝所有 provisioning；部署时显式填仓库/镜像前缀，例如 flash-agent-runtime 或 192.168.112.55:5000/）'
+
+tests/test_v12_w27_protocol_payload.py:627: AssertionError
+_____________ test_node_precheck_rejects_unknown_deprovision_keys ______________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1221/test_node_precheck_rejects_unk1')
+
+    def test_node_precheck_rejects_unknown_deprovision_keys(tmp_path) -> None:
+        client = _node_client(tmp_path)
+        rejection = client._precheck(
+            "deprovision", "rt-1", {"deprovision": {"command": "rm -rf /"}, "runtime_id": "rt-1"}
+        )
+        assert rejection is not None
+        assert rejection["code"] == "COMMAND_REJECTED"
+>       assert "DEPROVISION_PARAMS_INVALID" in rejection["message"]
+E       AssertionError: assert 'DEPROVISION_PARAMS_INVALID' in '容器后端不支持归属 Label 校验'
+
+tests/test_v12_w27_protocol_payload.py:642: AssertionError
+=============================== warnings summary ===============================
+../../backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_v12_w27_protocol_payload.py::test_validate_provision_section_rejects_non_whitelisted_shapes[<lambda>-PROVISION_PARAMS_INVALID0]
+FAILED tests/test_v12_w27_protocol_payload.py::test_validate_provision_section_rejects_non_whitelisted_shapes[<lambda>-PROVISION_PARAMS_INVALID1]
+FAILED tests/test_v12_w27_protocol_payload.py::test_validate_provision_section_rejects_non_whitelisted_shapes[<lambda>-PROVISION_PARAMS_INVALID2]
+FAILED tests/test_v12_w27_protocol_payload.py::test_validate_provision_section_rejects_non_whitelisted_shapes[<lambda>-PROVISION_PARAMS_INVALID3]
+FAILED tests/test_v12_w27_protocol_payload.py::test_validate_provision_section_rejects_non_whitelisted_shapes[<lambda>-PROVISION_PARAMS_INVALID5]
+FAILED tests/test_v12_w27_protocol_payload.py::test_validate_provision_section_rejects_non_whitelisted_shapes[<lambda>-PROVISION_PARAMS_INVALID6]
+FAILED tests/test_v12_w27_protocol_payload.py::test_validate_deprovision_section_defaults_and_ambiguity
+FAILED tests/test_v12_w27_protocol_payload.py::test_plane_rejects_tampered_provision_segment
+FAILED tests/test_v12_w27_protocol_payload.py::test_node_precheck_rejects_unknown_provision_keys
+FAILED tests/test_v12_w27_protocol_payload.py::test_node_precheck_rejects_unknown_deprovision_keys
+10 failed, 32 passed, 1 warning in 8.71s

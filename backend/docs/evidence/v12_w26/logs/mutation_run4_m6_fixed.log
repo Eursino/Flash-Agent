@@ -1,0 +1,2 @@
+MUT {'id': 'm6', 'name': '拒绝时不给人工作业命令（人工回退失效）', 'failed': 4, 'passed': 52, 'exit': 1, 'summary': '4 failed, 52 passed, 1 warning in 84.20s (0:01:24)', 'status': 'done'}
+job4=0

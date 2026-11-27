@@ -1,0 +1,13 @@
+$ # 本卡分支 @8346364（深度 2 worktree）
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_openapi_contract_sync.py::test_contract_matches_live_app_spec[/opt/data/projects/flash-agent/docs/contracts/openapi.json]
+1 failed, 1 passed, 1 warning in 3.59s
+
+$ # 基线 6303c11（深度 2 worktree）
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_openapi_contract_sync.py::test_contract_matches_live_app_spec[/opt/data/projects/flash-agent/docs/contracts/openapi.json]
+1 failed, 1 passed, 1 warning in 3.49s
+
+# 项目级契约副本 docs/contracts/openapi.json 被其它分支 scripts/export_openapi.py 重写（共享文件），两侧同红；仓库内副本两侧均 passed。

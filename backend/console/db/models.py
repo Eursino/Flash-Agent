@@ -563,7 +563,7 @@ class Operation(Base):
         UniqueConstraint("requested_by", "idempotency_key", name="uq_fa_operations_idempotency"),
         CheckConstraint(
             "operation_type IN ('config_apply','config_rollback','restart','start','stop',"
-            "'recreate','upgrade','rollback')",
+            "'recreate','upgrade','rollback','provision','deprovision')",
             name="ck_fa_operations_type",
         ),
         CheckConstraint(

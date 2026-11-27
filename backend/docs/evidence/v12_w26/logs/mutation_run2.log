@@ -1,0 +1,6 @@
+MUT {'id': 'm6', 'name': '拒绝时不给人工作业命令（人工回退失效）', 'failed': 0, 'passed': 56, 'exit': 0, 'summary': '56 passed, 1 warning in 80.21s (0:01:20)', 'status': 'done'}
+MUT {'id': 'm7', 'name': 'purge 不再拦「容器可能还在」', 'failed': 1, 'passed': 55, 'exit': 1, 'summary': '1 failed, 55 passed, 1 warning in 77.39s (0:01:17)', 'status': 'done'}
+MUT {'id': 'm8', 'name': 'force purge 不再要求超管', 'failed': 1, 'passed': 55, 'exit': 1, 'summary': '1 failed, 55 passed, 1 warning in 90.88s (0:01:30)', 'status': 'done'}
+MUT {'id': 'm9', 'name': 'force purge 不再二次确认/不写 purge_force 审计', 'failed': 3, 'passed': 53, 'exit': 1, 'summary': '3 failed, 53 passed, 1 warning in 82.74s (0:01:22)', 'status': 'done'}
+MUT {'id': 'm10', 'name': '下发给 Node 的 deprovision 段不再过滤未知键', 'failed': 1, 'passed': 55, 'exit': 1, 'summary': '1 failed, 55 passed, 1 warning in 74.25s (0:01:14)', 'status': 'done'}
+job2=0

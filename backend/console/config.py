@@ -76,8 +76,12 @@ class Settings(BaseSettings):
     deployment_runtime_image: str = ""
     deployment_node_image: str = ""
     deployment_network: str = "flash-agent_default"
-    #: Node 侧 FA_NODE_RUNTIME_CONTAINER 的默认值（必须等于 Runtime 容器 --name）。
+    #: Node 侧 ``FA_NODE_RUNTIME_CONTAINER`` 的默认值（必须等于 Runtime 容器 --name）。
     deployment_runtime_container: str = "flash-agent-runtime"
+    #: F1 §4.6（v1.2 W2-5）：Node 可承载的 Runtime 数上限的 **Console 侧预检值**。
+    #: Node 未在 HELLO 里上报容量，故按部署配置判定；Node 侧最终闸门仍是
+    #: ``FA_NODE_MAX_RUNTIMES``（默认 3），两处默认值保持一致。
+    node_default_capacity: int = 3
     # engine 维度（flash / native），**不是**执行 mode（``runner.mode`` ∈
     # direct/fast_tool/complex，见 shared/protocols/config_schema.py 与 RT-001 启动校验）。
     # 旧名 ``runner_mode`` 把「引擎」误读成「执行模式」，且当前无任何代码消费者。

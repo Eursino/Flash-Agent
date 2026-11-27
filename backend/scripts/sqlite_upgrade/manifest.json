@@ -3,14 +3,14 @@
   "provenance": {
     "source_branch": "v1.1/w4-6",
     "frozen_from_commit": "ab559ab",
-    "description": "W4-6 SQLite 退役前（ab559ab）的 0001–0014 迁移链 verbatim 冻结：逐 revision 抓取其 SQLite 分支真正执行的语句，供 scripts/migrate_sqlite_to_pg.py --upgrade-source 升级源库副本。v1.2 W1-4 追加 0015_audit_runtime_id（SQLite 退役后 alembic 只产出 PG DDL；该 revision 仅用方言无关 API，按其 SQLite 等价语句追加）。",
+    "description": "W4-6 SQLite 退役前（ab559ab）的 0001–0014 迁移链 verbatim 冻结：逐 revision 抓取其 SQLite 分支真正执行的语句，供 scripts/migrate_sqlite_to_pg.py --upgrade-source 升级源库副本。v1.2 W1-4 追加 0015_audit_runtime_id（SQLite 退役后 alembic 只产出 PG DDL；该 revision 仅用方言无关 API，按其 SQLite 等价语句追加）；v1.2 OBS-N1 追加 0016_node_docker_tls（fa_nodes.docker_tls_json 可空列）；v1.2 W2-1 追加 0017_operation_type_provision（fa_operations.operation_type CHECK 增 provision/deprovision，SQLite 侧为 12 步表重建；合入 main 时 N1 已占 0016，故由本目录内 0016 顺延为 0017）。",
     "generator": "scratch/gen_frozen_sqlite.py（一次性，不入库）"
   },
   "baseline": {
     "v1_0_ddl": "docs/sqlite_legacy/v1_0_baseline.sql",
     "description": "v1.0.0 development baseline（25 表，归档自 docs/FlashAgent_Console_SQLite_schema_v1.sql）"
   },
-  "head_revision": "0016_node_docker_tls",
+  "head_revision": "0017_operation_type_provision",
   "revisions": [
     {
       "revision": "0001_initial",
@@ -123,6 +123,13 @@
       "file": "ddl/0016_node_docker_tls.sql",
       "statements": 2,
       "sha256": "524efa405160dfdc8e71fb5992d9d36db4b5c8e9b1e1070b150f4327db01f1bc"
+    },
+    {
+      "revision": "0017_operation_type_provision",
+      "down_revision": "0016_node_docker_tls",
+      "file": "ddl/0017_operation_type_provision.sql",
+      "statements": 7,
+      "sha256": "1688aef731302faa077148194552bebf51a49afd075a8f5a19d9e11f660b5c8a"
     }
   ]
 }

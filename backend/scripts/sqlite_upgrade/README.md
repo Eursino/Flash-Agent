@@ -1,4 +1,4 @@
-# 冻结的 v1.0 → 0014 SQLite 迁移链（只服务 `--upgrade-source`）
+# 冻结的 v1.0 → head SQLite 迁移链（只服务 `--upgrade-source`）
 
 v1.1 W4-6 把 SQLite 从**运行期**彻底退役（`deploy/entrypoint-console.sh` 只接受
 `postgresql`，`console/migrations` 0001–0014 只产出 PostgreSQL DDL）。但 G7 要求
@@ -7,7 +7,7 @@ head 再导入 PG。本目录就是那条路的数据面：
 
 | 文件 | 内容 |
 |---|---|
-| `manifest.json` | 14 个 revision（0001→0014）+ SQL 文件 sha256 + 冻结来源 commit + head |
+| `manifest.json` | 17 个 revision（0001→0017：0001–0014 冻结 + 0015/0016/0017 逐条追加）+ SQL 文件 sha256 + 冻结来源 commit + head |
 | `ddl/<revision>.sql` | 该 revision 的 SQLite 分支**逐条**语句（`-- @@stmt` 分隔；触发器体里的 `;` 不受影响） |
 
 ## 来源与生成方式（不是手写）

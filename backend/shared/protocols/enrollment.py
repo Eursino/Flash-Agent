@@ -89,6 +89,45 @@ def runtime_container_name(runtime_id: str) -> str:
     return f"fa-runtime-{_short_id(runtime_id)}"
 
 
+def runtime_volume_names(runtime_id: str) -> tuple[str, str]:
+    """Runtime 的两个具名卷（**唯一**派生规则）：``(state, workspace)``。
+
+    v1.2 F1 W2-5：Node 自动 provisioning 与人工部署命令必须挂同一对卷名，
+    否则「先自动、后人工接手」会看到两套空卷。两处都从这里派生。
+    """
+    short = _short_id(runtime_id)
+    return f"fa-rt-{short}-data", f"fa-rt-{short}-workspace"
+
+
+def runtime_teardown_command(
+    *,
+    runtime_id: str,
+    remove_volumes: bool = False,
+    volume_names: list[str] | tuple[str, ...] | None = None,
+) -> str:
+    """Runtime 容器清理的**人工回退命令**（v1.2 F1 W2-6）。
+
+    用途：无 Node / 跨网 / 旧 Node（未声明 ``container_provision``）时，Console 的
+    ``POST /runtimes/{id}:deprovision`` 无法把删除动作下发下去，运维必须能在目标主机
+    上手工完成同一件事。命令与自动路径**同一派生规则**（容器名/卷名都来自本模块），
+    避免「自动删了 A、人工删了 B」。
+
+    口径：
+    - 默认**只删容器、保留卷**（D8：数据卷默认保留）；
+    - ``remove_volumes=True`` 才追加 ``docker volume rm``；未显式给 ``volume_names``
+      时用本 Runtime 的两个派生卷名（与 provisioning / 人工部署命令同名）；
+    - 命令**不含任何令牌**（清理不需要凭据），可以随便贴进工单/聊天。
+    """
+    lines = [f"docker rm -f {_q(runtime_container_name(runtime_id))}"]
+    if remove_volumes:
+        names = [str(name) for name in (volume_names or ())]
+        if not names:
+            names = list(runtime_volume_names(runtime_id))
+        lines.append("docker volume rm " + " ".join(_q(name) for name in names))
+    lines.append("# 卷默认保留：本命令不删数据卷（要删卷请显式 remove_volumes=true 并二次确认）")
+    return "\n".join(lines)
+
+
 def runtime_deployment_command(
     *,
     runtime_id: str,
@@ -103,10 +142,8 @@ def runtime_deployment_command(
     expires_at: str = "",
 ) -> DeploymentCommand:
     """生成 Runtime 的首次接入命令（``docs/deployment/05_runtime.md`` §3.3 的服务端版本）。"""
-    short = _short_id(runtime_id)
     container = runtime_container_name(runtime_id)
-    state_volume = f"fa-rt-{short}-data"
-    workspace_volume = f"fa-rt-{short}-workspace"
+    state_volume, workspace_volume = runtime_volume_names(runtime_id)
     labels = [
         "--label com.flashagent.managed=true",
         f"--label com.flashagent.runtime_id={_q(runtime_id)}",
