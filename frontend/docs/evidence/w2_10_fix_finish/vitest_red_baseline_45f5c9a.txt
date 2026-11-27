@@ -1,0 +1,117 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/provisioningF1.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/.red-t_c50731ce
+
+(node:13441) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/provisioningF1.test.ts (15 tests | 5 failed) 10548ms
+     × B2 正常 Node 向导 → 容量/能力提示 + latest 镜像前端校验拦截 165ms
+     × C1 MAJOR-1 人工部署命令同源：向导渲染 = enrollment 签发命令（非手写），labels/env/卷/chown 真实形状 117ms
+     × C2 MAJOR-2 容量满保留自动供给表单（非旧 Node 降级）+ 待供给目标不计入受管数（excludeRuntimeId） 132ms
+     × C3 MAJOR-3 provision 失败人工出口：command="" → message 引导 + endpoint，不渲染空命令框/复制按钮 1099ms
+     × C4 MAJOR-4 deprovision 被拒 → 真实人工清理命令出口（details.manual_command 同源，D8 默认保留卷） 236ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/provisioningF1.test.ts > B. F1 UI 接线证伪 > B2 正常 Node 向导 → 容量/能力提示 + latest 镜像前端校验拦截
+AssertionError: expected '支持自动 provisioning受管 Runtime 4 / 容量 8d…' to contain '上限服务端配置（默认 3）'
+
+Expected: "上限服务端配置（默认 3）"
+Received: "支持自动 provisioning受管 Runtime 4 / 容量 8docker:26.1.4gpu:noneruntime_slots:8container_provision"
+
+ ❯ tests/provisioningF1.test.ts:320:31
+    318|     // MAJOR-2 文案收敛：受管 Runtime n + 上限服务端配置（默认 3），不再出现「容量 x/y」旧口径
+    319|     expect(hint!.textContent).toContain('受管 Runtime')
+    320|     expect(hint!.textContent).toContain('上限服务端配置（默认 3）')
+       |                               ^
+    321|     expect(q('[data-test="provision-degraded"]')).toBeNull()
+    322|     // latest 镜像 → 前端同源校验错误文案（el-input inheritAttrs:false：data-test 落原…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯
+
+ FAIL  tests/provisioningF1.test.ts > C. W2-10 4MAJOR 修复证伪 > C1 MAJOR-1 人工部署命令同源：向导渲染 = enrollment 签发命令（非手写），labels/env/卷/chown 真实形状
+AssertionError: expected 'docker run -d --name fa-runtime-rtleg…' to contain '--label com.flashagent.managed=true'
+
+- Expected
++ Received
+
+- --label com.flashagent.managed=true
++ docker run -d --name fa-runtime-rtlegacy \
++   -v fa-rt-rtlegacy-data:/etc/flash-agent -v fa-rt-rtlegacy-workspace:/var/lib/flash-agent \
++   flash-agent-runtime:1.0.0
++ # 人工部署后请在控制台核对容器状态；旧 Node 不支持自动 provisioning
+
+ ❯ tests/provisioningF1.test.ts:387:22
+    385|     // 真实形状探针：镜像 shared/protocols/enrollment.py runtime_deployment_com…
+    386|     expect(rendered).toContain(`docker run -d --name ${runtimeContaine…
+    387|     expect(rendered).toContain('--label com.flashagent.managed=true')
+       |                      ^
+    388|     expect(rendered).toContain('--label com.flashagent.runtime_id=rt-l…
+    389|     expect(rendered).toContain('--label com.flashagent.node_id=node-d')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯
+
+ FAIL  tests/provisioningF1.test.ts > C. W2-10 4MAJOR 修复证伪 > C2 MAJOR-2 容量满保留自动供给表单（非旧 Node 降级）+ 待供给目标不计入受管数（excludeRuntimeId）
+AssertionError: 容量约束应分级提示（warning）: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ tests/provisioningF1.test.ts:409:40
+    407|     await flush(20)
+    408|     const warn = q('[data-test="provision-node-warnings"]')
+    409|     expect(warn, '容量约束应分级提示（warning）').toBeTruthy()
+       |                                        ^
+    410|     expect(warn!.textContent).toContain('容量已满')
+    411|     expect(q('[data-test="provision-submit"]'), '容量满不得隐藏自动供给表单（服务端最终裁决…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯
+
+ FAIL  tests/provisioningF1.test.ts > C. W2-10 4MAJOR 修复证伪 > C3 MAJOR-3 provision 失败人工出口：command="" → message 引导 + endpoint，不渲染空命令框/复制按钮
+AssertionError: command=""（backend 刻意）→ 应渲染 message 引导: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ tests/provisioningF1.test.ts:457:64
+    455|     expect(q('[data-test="provision-manual-fallback"]'), '失败人工出口应渲染').…
+    456|     const guidance = q('[data-test="provision-fallback-guidance"]')
+    457|     expect(guidance, 'command=""（backend 刻意）→ 应渲染 message 引导').toBeTru…
+       |                                                                ^
+    458|     expect(guidance!.textContent).toContain('/api/v1/runtimes/rt-dev-0…
+    459|     expect(guidance!.textContent).toContain('人工部署命令')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/5]⎯
+
+ FAIL  tests/provisioningF1.test.ts > C. W2-10 4MAJOR 修复证伪 > C4 MAJOR-4 deprovision 被拒 → 真实人工清理命令出口（details.manual_command 同源，D8 默认保留卷）
+AssertionError: deprovision 被拒应弹人工清理命令出口（非仅 toast）: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ tests/provisioningF1.test.ts:475:58
+    473|     // 旧 Node（node-d 无 container_provision）→ 400 NODE_PROVISION_UNSUPP…
+    474|     const dialog = document.body.querySelector('[data-test="deprovisio…
+    475|     expect(dialog, 'deprovision 被拒应弹人工清理命令出口（非仅 toast）').toBeTruthy()
+       |                                                          ^
+    476|     const cmd = document.body.querySelector('[data-test="deprovision-m…
+    477|     expect(cmd, '应渲染真实人工清理命令').toBeTruthy()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  5 failed | 10 passed (15)
+   Start at  22:23:45
+   Duration  14.69s (transform 1.83s, setup 0ms, import 3.39s, tests 10.55s, environment 545ms)
+
