@@ -272,6 +272,8 @@ def test_delete_version_requires_write_permission(client, viewer_headers, admin_
     denied = delete_version(client, viewer_headers, version_id)
     assert denied.status_code == 403, denied.text
     assert version_id in version_ids(client, admin_headers, template_id)
+    # 同一版本：有写权限的 admin 可以删 —— 上面的 403 是权限结论，不是「端点不存在」
+    assert delete_version(client, admin_headers, version_id).status_code == 204
 
 
 # ---------------------------------------------------------------------------
