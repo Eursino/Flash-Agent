@@ -705,7 +705,7 @@ def test_upgrade_source_upgrades_real_v1_0_copy_then_migrates_green(
     # 副本升到 head：表数 = 计划 schema、alembic head、user_version 跟随 head
     assert sorted(_fa_tables(destination)) == sorted(TOOL.PlannedSchema().tables())
     assert _alembic_version(destination) == TOOL.code_alembic_head()
-    assert _user_version(destination) == 14
+    assert _user_version(destination) == int(TOOL.code_alembic_head()[:4])
 
     # 冻结链回填/默认值按迁移语义生效（存量行不丢语义）
     connection = sqlite3.connect(destination)
