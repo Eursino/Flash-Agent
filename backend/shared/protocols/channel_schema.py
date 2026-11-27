@@ -198,6 +198,22 @@ _WECOM: dict[str, SettingSpec] = {
     "write_approval_required": SettingSpec(
         "boolean", True, "写类任务需人工审批后才执行（WC-006）",
     ),
+    "approvers": SettingSpec(
+        "string_list", [],
+        "企微审批人映射，条目形如「企微 userid=Console 用户名」（v1.1.1 F3 P0：企微内"
+        "「批准/拒绝 <approval_id>」文本指令的授权名单）。**留空 = 回落 allowed_users**："
+        "通道既有的入站用户白名单即审批人，保证升级后开箱可用；配置后只有名单内的企微"
+        "用户能审批，其余用户回执「不在审批人名单内」且不落库。保存时校验条目格式，"
+        "并要求 userid 同时出现在 allowed_users 内（R1 MINOR-3/4）",
+        max_items=100, item_max_length=160,
+    ),
+    "approval_ttl_seconds": SettingSpec(
+        "integer", 900,
+        "企微文本审批指令有效期（秒）：超过该时限的「批准/拒绝」指令一律拒绝，"
+        "需重新发起任务（F3 P0 防重放）",
+        minimum=60, maximum=86400, type_error="approval_ttl_seconds 必须是整数",
+        range_error="approval_ttl_seconds 必须在 60~86400",
+    ),
     "dedupe_ttl_seconds": SettingSpec(
         "integer", 300, "msg_id 去重窗口（秒），断线补发不重复响应（WC-002）",
         minimum=30, maximum=86400, type_error="dedupe_ttl_seconds 必须是整数",
@@ -304,6 +320,61 @@ def _coerce_string_list(key: str, spec: SettingSpec, value: Any) -> list[str]:
     return list(value)
 
 
+def _validate_approvers(
+    key: str, entries: list[str], allowed_users: Any
+) -> list[str]:
+    """``approvers`` 条目的格式/交叉校验（MINOR-3 + MINOR-4）。
+
+    - 格式（security MINOR-3）：条目必须是「企微 userid」或「企微 userid=Console 用户名」。
+      userid 内含空白/``=`` 右侧为空/空白条目一律 400 —— 否则配置里一个笔误就会被
+      ``approver_mapping`` 静默解析成**另一个身份**，审计里的 ``decided_by`` 指向不存在
+      的账号（保存侧的存在性/active/``channels:write`` 校验属 v1.2 F3 P1，需 Console DB）。
+      规范化后写回（去首尾空白），空白条目直接丢弃（不产生「万能审批人」）。
+    - 交叉（MINOR-4）：``approvers`` 的企微 userid 必须同时在 ``allowed_users`` 内
+      （``allowed_users`` 留空 = 放行所有入站用户，见 v1.1.1 FIX-D9，此时无需交叉校验）。
+      旧实现两者取交集且**静默**：登记在 approvers 却不在 allowed_users 的用户发指令会被
+      入站白名单直接 ``ignored``（无回执、审批一直 pending），管理员只能看到「审批没人批」。
+    """
+    validated: list[str] = []
+    for entry in entries:
+        value = str(entry).strip()
+        if not value:
+            continue
+        userid, sep, username = value.partition("=")
+        userid = userid.strip()
+        username = username.strip()
+        if not userid or any(char.isspace() for char in userid) or (sep and not username):
+            raise ChannelSettingError(
+                CODE_INVALID_SETTING,
+                f"{key} 条目必须是「企微 userid」或「企微 userid=Console 用户名」"
+                f"（userid 不含空白），收到: {value!r}",
+            )
+        if sep and "=" in username:
+            raise ChannelSettingError(
+                CODE_INVALID_SETTING, f"{key} 条目只允许一个 '='，收到: {value!r}"
+            )
+        validated.append(f"{userid}={username}" if sep else userid)
+    allowed = [
+        str(user).strip()
+        for user in (allowed_users if isinstance(allowed_users, list) else [])
+        if isinstance(user, str) and str(user).strip()
+    ]
+    if validated and allowed:
+        allowed_set = set(allowed)
+        missing = [
+            entry.split("=", 1)[0]
+            for entry in validated
+            if entry.split("=", 1)[0] not in allowed_set
+        ]
+        if missing:
+            raise ChannelSettingError(
+                CODE_INVALID_SETTING,
+                f"{key} 的企微 userid 必须同时出现在 allowed_users 内，否则审批指令会被"
+                f"入站白名单静默丢弃（缺失: {sorted(set(missing))}）",
+            )
+    return validated
+
+
 def _coerce_integer(key: str, spec: SettingSpec, value: Any) -> int:
     if isinstance(value, bool):
         raise ChannelSettingError(CODE_INVALID_SETTING, spec.type_error or f"{key} 必须是整数")
@@ -400,6 +471,12 @@ def normalize_channel_settings(
             cleaned[key] = _coerce_endpoint(key, spec, value, url_validator)
         else:
             cleaned[key] = _coerce_string(key, spec, value)
+    # MINOR-3/4：``approvers`` 的条目格式与「∩ allowed_users」交叉校验在**保存侧**完成
+    # （Runtime 消费端只做 fail-closed 匹配，不可能替人类发现配置笔误）。
+    if "approvers" in cleaned:
+        cleaned["approvers"] = _validate_approvers(
+            "approvers", cleaned["approvers"], cleaned.get("allowed_users")
+        )
     return cleaned
 
 

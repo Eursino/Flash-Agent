@@ -1,0 +1,67 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+rootdir: /opt/data/projects/flash-agent/backend/flash-agent-backend/.worktrees/t_8f69926e
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 151 items
+
+tests/test_v111_f3p0_wecom_text_approval.py ............................ [ 18%]
+....                                                                     [ 21%]
+tests/test_wecom_runtime_wiring.py ..................................... [ 45%]
+..                                                                       [ 47%]
+tests/test_wecom_creation_defaults.py ..............                     [ 56%]
+tests/test_approval_security_semantics.py .....                          [ 59%]
+tests/test_bug_r4_002_rejection_receipt.py .......                       [ 64%]
+tests/test_aud007_approval_session_journal.py ..........                 [ 70%]
+tests/test_def015_approval_control_api.py ............                   [ 78%]
+tests/test_audit_tool_chain_approval.py ....F........                    [ 87%]
+tests/test_skill_exec_b1_major_fixes.py ........                         [ 92%]
+tests/test_local_exec_skill_workspace.py ...........                     [100%]
+
+=================================== FAILURES ===================================
+__________ test_approval_payload_exposes_risk_level_and_pending_tools __________
+
+    def test_approval_payload_exposes_risk_level_and_pending_tools():
+        """``approval_payload`` 暴露 risk_level / approval_reason / pending_tool_calls / tool_calls。"""
+        from runtime.channels.wecom import approval_payload
+    
+        pending = approval_payload({
+            "id": "a-1", "status": "pending", "user_id": "zhangsan", "chat_type": "single",
+            "chat_id": "", "msg_id": "m-1", "text": "帮我创建一张工单",
+            "session_key": "rt|wecom|zhangsan|dm:zhangsan", "created_at": "2026-11-21T00:00:00Z",
+            "decided_at": None, "decided_by": None, "executed": False,
+            "approval_reason": "risk_level", "risk_level": "business_write",
+            "pending_tool_calls": [
+                {"call_id": "c-1", "name": "create_ticket", "arguments": {"title": "x"},
+                 "risk_level": "business_write"},
+            ],
+        })
+        assert pending["approval_reason"] == "risk_level"
+        assert pending["risk_level"] == "business_write"
+        assert [tool["name"] for tool in pending["pending_tool_calls"]] == ["create_ticket"]
+        assert pending["tool_calls"] == ["create_ticket"]
+>       assert set(pending) == {
+            "id", "status", "executed", "user_id", "chat_type", "chat_id", "msg_id",
+            "text", "session_key", "created_at", "decided_at", "decided_by", "result",
+            "approval_reason", "risk_level", "pending_tool_calls", "executed_tool_calls",
+            "tool_calls",
+        }
+E       AssertionError: assert {'approval_re...ided_at', ...} == {'approval_re...ided_by', ...}
+E         
+E         Extra items in the left set:
+E         'decided_via'
+E         'decided_actor'
+E         'expires_at'
+E         Use -v to get more diff
+
+tests/test_audit_tool_chain_approval.py:420: AssertionError
+=============================== warnings summary ===============================
+../../.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_audit_tool_chain_approval.py::test_approval_payload_exposes_risk_level_and_pending_tools
+============= 1 failed, 150 passed, 1 warning in 73.72s (0:01:13) ==============

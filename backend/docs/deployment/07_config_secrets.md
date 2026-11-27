@@ -262,7 +262,7 @@ curl -s -b /tmp/fa.cookies -X POST \
 
 | channel_type | 允许的 settings 键 |
 |---|---|
-| `wecom` | `bot_id`、`long_connection_url`、`outbound_url`、`secret_env`、`allowed_users`、`allowed_groups`、`require_mention`、`ack_message`、`max_segment_chars`、`write_approval_required`、`dedupe_ttl_seconds`、`reconnect_max_seconds`、`heartbeat_seconds`（`app_id`/`agent_id` 为兼容旧配置的 deprecated 键，长连接模式不消费） |
+| `wecom` | `bot_id`、`long_connection_url`、`outbound_url`、`secret_env`、`allowed_users`、`allowed_groups`、`require_mention`、`ack_message`、`max_segment_chars`、`write_approval_required`、`approvers`、`approval_ttl_seconds`、`dedupe_ttl_seconds`、`reconnect_max_seconds`、`heartbeat_seconds`（`app_id`/`agent_id` 为兼容旧配置的 deprecated 键，长连接模式不消费） |
 | `web` | `allowed_users`、`require_mention`、`ack_message`、`max_segment_chars` |
 | `cli` | `ack_message`、`max_segment_chars` |
 | `other` | `allowed_users`、`require_mention`、`ack_message`、`max_segment_chars` |
@@ -345,6 +345,42 @@ Runtime 按企业微信官方 SDK（`WecomTeam/wecom-aibot-python-sdk` 1.0.1，N
 > `wecom_ws` 能力 → blocker**。当前 Runtime 构建默认声明该能力；未归属到某 Runtime 的通道
 > 不会影响该 Runtime 的就绪评估，多 Runtime 下历史未归属通道还会产生
 > `CHANNEL_RUNTIME_UNASSIGNED` 警告，请尽快为其显式指定 `runtime_id`。
+
+### 4.4 企微内文本指令审批（v1.1.1 F3 P0）
+
+高危调用（`privileged`，如 `local_exec`）挂起时，Runtime 回执里会给出**真正可用的批准入口**：
+
+```
+该任务涉及业务写入，需人工审批后才能执行。
+approval_id=<uuid>
+在企微回复「批准 <uuid>」即执行，回复「拒绝 <uuid>」即取消（15 分钟内有效；仅本通道审批人可用）。
+待执行工具：local_exec（风险级 privileged…）
+```
+
+- 入站识别：`批准/同意/通过/拒绝/驳回 <approval_id>`，兼容 `/approve`、`/reject`、`APPROVE`、`DENY`
+  （单号 6~64 位 `[A-Za-z0-9_-]`，动作词必须在句首；「批准这个方案」这类业务话术不会被误吞）；
+- 命中后直接走与 Console 完全相同的 `WeComChannel.approve()`（`ApprovalStore.decide` 落库 →
+  原子 `claim` → 签审批凭据重放那批工具调用），**指令文本不再进 agent LLM**；
+- 授权：Channel 设置 `approvers: ["企微userid=Console用户名", …]`；名单外用户回执
+  「不在本通道审批人名单内」且审批保持 `pending`。**留空 = 回落 `allowed_users`**
+  （升级后开箱可用；生产建议显式配置，便于把「能触发」和「能审批」分开）；
+- 防重放：终态（已批准/已拒绝/已执行）再次回复 → 「已处理过」，绝不重复执行；超过
+  `approval_ttl_seconds`（默认 900，60~86400）的指令一律拒绝；
+- 审计：审批项落 `decided_by`（映射到的 Console 用户名）+ `decided_via=wecom_command` +
+  `decided_actor`（企微 userid）+ `decision_msg_id`，`GET /api/v1/channels/{id}/approvals`
+  可直接核验「谁在企微批了什么」（Console UI 审批仍走 `fa_audit_events` 的 `channel.approve`）。
+
+```bash
+# 通道上登记审批人（企微 userid=Console 用户名）
+curl -s -b /tmp/fa.cookies -X PUT http://127.0.0.1:18000/api/v1/channels/<channel_id> \
+  -H 'Content-Type: application/json' -H 'Origin: http://localhost:5173' -H "X-CSRF-Token: $CSRF" \
+  -d '{"settings":{"approvers":["zhangsan=alice"],"approval_ttl_seconds":900}}'
+```
+
+> 边界（v1.1.1 最小修复）：企微文本审批在 Runtime 内完成决策与留痕，**不经过 Console RBAC**；
+> 「Runtime → Console 统一决策端点（设备凭据 + `channels:write` + 四眼）」、「企微原生审批卡片」
+> 与「过期派生状态」按 v1.2 F3 设计（`docs/design/v1.2/03_wecom_approval_card.md` §4/§6.4）落地。
+
 
 ---
 

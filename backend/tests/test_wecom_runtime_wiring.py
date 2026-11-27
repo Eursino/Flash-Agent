@@ -211,6 +211,8 @@ def test_channel_settings_contract_covers_adapter_fields():
     adapter_keys = {
         "bot_id", "allowed_users", "allowed_groups", "require_mention", "ack_message",
         "max_segment_chars", "write_approval_required", "dedupe_ttl_seconds",
+        # v1.1.1 FIX-F3P0：企微文本指令审批（授权名单 + 指令有效期）
+        "approvers", "approval_ttl_seconds",
         "reconnect_max_seconds", "heartbeat_seconds", "long_connection_url",
         "outbound_url", "secret_env",
     }

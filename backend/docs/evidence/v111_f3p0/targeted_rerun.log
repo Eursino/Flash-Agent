@@ -1,0 +1,30 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+rootdir: /opt/data/projects/flash-agent/backend/flash-agent-backend/.worktrees/t_8f69926e
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 192 items
+
+tests/test_v111_f3p0_wecom_text_approval.py ............................ [ 14%]
+....                                                                     [ 16%]
+tests/test_audit_tool_chain_approval.py .............                    [ 23%]
+tests/test_wecom_channel.py ....................                         [ 33%]
+tests/test_bug_r3_001_provider_failure.py .........                      [ 38%]
+tests/test_wecom_runtime_wiring.py ..................................... [ 57%]
+..                                                                       [ 58%]
+tests/test_def014_wecom_reply_protocol.py ......                         [ 61%]
+tests/test_wecom_media_inbound.py ...............                        [ 69%]
+tests/test_aud004_005_review_r1_fixes.py ....                            [ 71%]
+tests/test_approval_credential_canonical.py ............................ [ 86%]
+......                                                                   [ 89%]
+tests/test_approval_alias_execution_r3.py ............                   [ 95%]
+tests/test_sec008_approval_call_binding.py ........                      [100%]
+
+=============================== warnings summary ===============================
+../../.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 192 passed, 1 warning in 39.08s ========================

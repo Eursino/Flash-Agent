@@ -690,6 +690,17 @@
             ],
             "title": "Created At"
           },
+          "decided_actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided Actor"
+          },
           "decided_at": {
             "anyOf": [
               {
@@ -712,10 +723,43 @@
             ],
             "title": "Decided By"
           },
+          "decided_by_verified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By Verified"
+          },
+          "decided_via": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided Via"
+          },
           "executed": {
             "default": false,
             "title": "Executed",
             "type": "boolean"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
           },
           "id": {
             "title": "Id",
@@ -9946,6 +9990,8 @@
                 "allowed_groups": [],
                 "allowed_users": [],
                 "app_id": "",
+                "approval_ttl_seconds": 900,
+                "approvers": [],
                 "bot_id": "",
                 "dedupe_ttl_seconds": 300,
                 "heartbeat_seconds": 15.0,
@@ -9963,6 +10009,8 @@
                 "allowed_groups": [],
                 "allowed_users": [],
                 "app_id": "",
+                "approval_ttl_seconds": 900,
+                "approvers": [],
                 "bot_id": "",
                 "dedupe_ttl_seconds": 300,
                 "heartbeat_seconds": 15.0,
@@ -10048,6 +10096,37 @@
                     "type": "string"
                   },
                   "type": "string"
+                },
+                "approval_ttl_seconds": {
+                  "default": 900,
+                  "description": "企微文本审批指令有效期（秒）：超过该时限的「批准/拒绝」指令一律拒绝，需重新发起任务（F3 P0 防重放）",
+                  "maximum": 86400,
+                  "minimum": 60,
+                  "schema": {
+                    "default": 900,
+                    "description": "企微文本审批指令有效期（秒）：超过该时限的「批准/拒绝」指令一律拒绝，需重新发起任务（F3 P0 防重放）",
+                    "maximum": 86400,
+                    "minimum": 60,
+                    "type": "integer"
+                  },
+                  "type": "integer"
+                },
+                "approvers": {
+                  "default": [],
+                  "description": "企微审批人映射，条目形如「企微 userid=Console 用户名」（v1.1.1 F3 P0：企微内「批准/拒绝 <approval_id>」文本指令的授权名单）。**留空 = 回落 allowed_users**：通道既有的入站用户白名单即审批人，保证升级后开箱可用；配置后只有名单内的企微用户能审批，其余用户回执「不在审批人名单内」且不落库。保存时校验条目格式，并要求 userid 同时出现在 allowed_users 内（R1 MINOR-3/4）",
+                  "max_items": 100,
+                  "schema": {
+                    "default": [],
+                    "description": "企微审批人映射，条目形如「企微 userid=Console 用户名」（v1.1.1 F3 P0：企微内「批准/拒绝 <approval_id>」文本指令的授权名单）。**留空 = 回落 allowed_users**：通道既有的入站用户白名单即审批人，保证升级后开箱可用；配置后只有名单内的企微用户能审批，其余用户回执「不在审批人名单内」且不落库。保存时校验条目格式，并要求 userid 同时出现在 allowed_users 内（R1 MINOR-3/4）",
+                    "items": {
+                      "maxLength": 160,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 100,
+                    "type": "array"
+                  },
+                  "type": "string_list"
                 },
                 "bot_id": {
                   "default": "",

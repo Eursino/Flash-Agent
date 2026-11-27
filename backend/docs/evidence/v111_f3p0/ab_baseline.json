@@ -1,0 +1,19 @@
+{
+  "tree": "/opt/data/projects/flash-agent/backend/flash-agent-backend/.worktrees/t_8f69926e/docs/evidence/v111_f3p0",
+  "wecom_module": "/opt/data/profiles/backend_dev/cache/scratch/f3p0/base/runtime/channels/wecom.py",
+  "suspend_status": "approval_required",
+  "command_status": "approval_required",
+  "command_reason": "",
+  "command_reply_head": "该任务涉及业务写入，需人工审批后才能执行。\n待执行工具：local_exec（风险级 privileged：高危（需人工确认）；仅限此调用）\n批准后才会真正执行；拒绝则不产生任何业务变更。\napproval_id=aab8302c-029a",
+  "runner_texts": [
+    "帮我用 local_exec 同步合同模板",
+    "批准 78bae0ca-4bad-42e5-991b-de46d8ebbfba"
+  ],
+  "command_text_fed_to_runner": true,
+  "approval_status": "pending",
+  "approval_executed": false,
+  "decided_by": null,
+  "decided_via": null,
+  "replays": 0,
+  "pending_count": 2
+}

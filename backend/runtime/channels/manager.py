@@ -622,7 +622,10 @@ class ChannelManager:
         record = self._record(name)
         if record is None:
             return {"ok": False, "error_code": "CHANNEL_NOT_FOUND", "name": name}
-        items = [approval_payload(item) for item in record.channel.approvals.snapshot()]
+        items = [
+            approval_payload(item, ttl_seconds=record.channel.approvals.ttl_seconds)
+            for item in record.channel.approvals.snapshot()
+        ]
         return {
             "ok": True,
             "items": items,
