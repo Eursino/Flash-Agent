@@ -1,0 +1,62 @@
+.......................................s.......................F........ [ 30%]
+........................................................................ [ 60%]
+........................................................................ [ 90%]
+.......................                                                  [100%]
+=================================== FAILURES ===================================
+_____________ test_ready_reports_degraded_when_tls_material_broken _____________
+
+action_token = {'X-Node-Token': 'test-node-token'}
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1132/test_ready_reports_degraded_wh0')
+tls_kit = {'ca': '/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1132/docker-tls-deploy0/ca.pem', 'client_...data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1132/docker-tls-deploy0/client-key-encrypted.pem', ...}
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7f1a7177dd30>
+
+    def test_ready_reports_degraded_when_tls_material_broken(
+        action_token, tmp_path: Path, tls_kit, caplog
+    ) -> None:
+        """坏 CA：``/ready`` 必须是 degraded + docker_tls.state=error（不是静默 ok）。"""
+        import logging
+    
+        from node.backends import DockerApiBackend, DockerTlsConfig
+    
+        backend = DockerApiBackend(
+            "tcp://127.0.0.1:2376",
+            tls=DockerTlsConfig(
+                ca=str(tmp_path / "missing-ca.pem"),
+                cert=tls_kit["client_cert"],
+                key=tls_kit["client_key"],
+            ),
+        )
+        with caplog.at_level(logging.WARNING, logger="node.service"):
+            with _client(backend) as client:
+                health = client.get("/health")
+                assert health.status_code == 200  # 存活探针仍是 200（liveness）
+    
+                ready = client.get("/ready").json()
+                assert ready["status"] == "degraded", ready
+                assert ready["degraded_reasons"] == ["docker_tls_error"]
+                assert ready["docker_tls"]["state"] == "error"
+                assert "TLS 证书读取失败" in ready["docker_tls"]["error"]
+                assert "10001" in ready["docker_tls"]["error"]
+    
+                # 动作面仍是 503（fail-closed），且错误里有原因
+                response = client.post("/actions/health", headers=action_token)
+                assert response.status_code == 503, response.text
+                assert response.json()["error"]["code"] == "BACKEND_UNAVAILABLE"
+                assert "TLS" in response.json()["error"]["message"]
+    
+        # 启动期也必须有告警日志（不得静默 healthy）
+>       assert any("TLS 降级" in record.getMessage() for record in caplog.records), caplog.text
+E       AssertionError: 
+E       assert False
+E        +  where False = any(<generator object test_ready_reports_degraded_when_tls_material_broken.<locals>.<genexpr> at 0x7f1a713a4110>)
+
+tests/test_node_docker_tls_deploy.py:203: AssertionError
+=============================== warnings summary ===============================
+../../backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_node_docker_tls_deploy.py::test_ready_reports_degraded_when_tls_material_broken
+1 failed, 237 passed, 1 skipped, 1 warning in 26.10s
