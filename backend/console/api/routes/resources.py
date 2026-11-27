@@ -803,10 +803,14 @@ def create_channel(payload: ChannelCreate, request: Request, db: DbSession,
         settings=payload.settings, secret_ref_id=payload.secret_ref_id,
         runtime_id=payload.runtime_id,
     )
+    created = resource_service.channel_payload(channel)
     _audit(request, db, principal, "channel.create", "channel", channel.id,
            after={"name": channel.name, "channel_type": channel.channel_type,
-                  "runtime_id": channel.runtime_id})
-    return ok(request, resource_service.channel_payload(channel))
+                  "runtime_id": channel.runtime_id},
+           # v1.1.1 FIX-D9：审计标注「该通道是否对所有人开放」（覆盖 AUD-004 fail-closed）。
+           detail={"whitelist_policy": resource_service.channel_whitelist_policy(
+               created["settings"])})
+    return ok(request, created)
 
 
 @router.get("/channels/settings-schema", response_model=DataEnvelope[ChannelSettingsSchemaOut],
@@ -846,9 +850,17 @@ def patch_channel(channel_id: str, payload: ChannelPatch, request: Request, db: 
     changes = payload.model_dump(exclude_unset=True)
     before = resource_service.channel_payload(channel)
     resource_service.update_channel(db, channel, **changes)
+    after = resource_service.channel_payload(channel)
     _audit(request, db, principal, "channel.update", "channel", channel.id,
-           before=before, after=resource_service.channel_payload(channel))
-    return ok(request, resource_service.channel_payload(channel))
+           before=before, after=after,
+           # v1.1.1 FIX-D9：审计标注白名单策略变更（留空=允许所有人 / 非空=仅白名单）。
+           detail={
+               "whitelist_policy_before": resource_service.channel_whitelist_policy(
+                   before["settings"]),
+               "whitelist_policy_after": resource_service.channel_whitelist_policy(
+                   after["settings"]),
+           })
+    return ok(request, after)
 
 
 @router.delete("/channels/{channel_id}", status_code=204, summary="删除 Channel")

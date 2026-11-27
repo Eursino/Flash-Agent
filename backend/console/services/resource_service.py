@@ -914,6 +914,33 @@ def channel_payload(channel: Channel) -> dict[str, Any]:
     }
 
 
+#: 用户白名单策略快照的取值（v1.1.1 FIX-D9，人类裁决 2026-11-27）。
+WHITELIST_POLICY_OPEN_ALL = "open_all"
+WHITELIST_POLICY_RESTRICTED = "restricted"
+
+
+def channel_whitelist_policy(settings: dict[str, Any] | None) -> dict[str, Any]:
+    """通道用户白名单策略快照（``channel.create`` / ``channel.update`` 审计标注用）。
+
+    v1.1.1 FIX-D9（人类裁决 2026-11-27）明确**覆盖** AUD-004/需求 §6.4 的 fail-closed
+    默认：``allowed_users`` 留空 = **允许所有入站用户**（``open_all``）；一旦登记用户
+    则只允许白名单内用户（``restricted``）。把结论写进审计 ``detail``，让「这次保存后
+    通道对所有人开放 / 收紧到白名单」在审计面直接可读，而不必反解整份 settings。
+    """
+    raw = (settings or {}).get("allowed_users") or []
+    users = (
+        [str(user).strip() for user in raw if str(user).strip()]
+        if isinstance(raw, (list, tuple))
+        else []
+    )
+    return {
+        "whitelist_policy": (
+            WHITELIST_POLICY_RESTRICTED if users else WHITELIST_POLICY_OPEN_ALL
+        ),
+        "allowed_users_count": len(users),
+    }
+
+
 def _resolve_channel_runtime_scope(db: Session, runtime_id: str | None) -> str | None:
     """确定通道归属的 Runtime（MAJOR-02）。
 
