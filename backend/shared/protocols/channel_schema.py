@@ -197,6 +197,21 @@ _WECOM: dict[str, SettingSpec] = {
     "write_approval_required": SettingSpec(
         "boolean", True, "写类任务需人工审批后才执行（WC-006）",
     ),
+    "approvers": SettingSpec(
+        "string_list", [],
+        "企微审批人映射，条目形如「企微 userid=Console 用户名」（v1.1.1 F3 P0：企微内"
+        "「批准/拒绝 <approval_id>」文本指令的授权名单）。**留空 = 回落 allowed_users**："
+        "通道既有的入站用户白名单即审批人，保证升级后开箱可用；配置后只有名单内的企微"
+        "用户能审批，其余用户回执「不在审批人名单内」且不落库",
+        max_items=100, item_max_length=160,
+    ),
+    "approval_ttl_seconds": SettingSpec(
+        "integer", 900,
+        "企微文本审批指令有效期（秒）：超过该时限的「批准/拒绝」指令一律拒绝，"
+        "需重新发起任务（F3 P0 防重放）",
+        minimum=60, maximum=86400, type_error="approval_ttl_seconds 必须是整数",
+        range_error="approval_ttl_seconds 必须在 60~86400",
+    ),
     "dedupe_ttl_seconds": SettingSpec(
         "integer", 300, "msg_id 去重窗口（秒），断线补发不重复响应（WC-002）",
         minimum=30, maximum=86400, type_error="dedupe_ttl_seconds 必须是整数",

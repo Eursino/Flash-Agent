@@ -1023,8 +1023,14 @@ class ChannelApprovalOut(BaseModel):
     text: str = ""
     session_key: str = ""
     created_at: str | None = None
+    #: v1.1.1 FIX-F3P0：审批项有效期（TTL）；超期后企微文本指令一律拒绝。
+    expires_at: str | None = None
     decided_at: str | None = None
     decided_by: str | None = None
+    #: 决策来源：``wecom_command``（企微文本指令）或空（Console UI / 历史数据）。
+    decided_via: str | None = None
+    #: 企微决策者的原始 userid（审计用；``decided_by`` 是它映射到的 Console 用户名）。
+    decided_actor: str | None = None
     result: dict[str, Any] | None = None
 
 
