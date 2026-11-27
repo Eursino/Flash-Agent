@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -79,9 +80,24 @@ def verify_container_ownership(
     return OwnershipResult(ok=not errors, errors=errors)
 
 
-def is_runtime_allowed(runtime_id: str, allowed_runtime_ids: set[str] | frozenset[str] | None) -> bool:
-    """``None`` 表示由 Label 归属校验兜底；显式白名单则必须先命中。"""
-    return allowed_runtime_ids is None or runtime_id in allowed_runtime_ids
+def is_runtime_allowed(
+    runtime_id: str,
+    allowed_runtime_ids: set[str] | frozenset[str] | None,
+    *,
+    registry_ids: Iterable[str] | None = None,
+) -> bool:
+    """``None`` 表示由 Label 归属校验兜底；显式白名单则必须先命中。
+
+    v1.2 F1 W2-4：一 Node 多 Runtime 时 ``FA_NODE_ALLOWED_RUNTIMES`` 是**静态**配置，
+    而 provision 出来的 runtime_id 由 Console 动态决定。因此白名单扩为「静态名单 ∪ 本 Node
+    注册表」：注册表条目只可能来自经过 Console 凭据校验的 provision，且每条都要过归属 Label
+    校验，不构成越权面；注册表为空时行为与旧版完全一致。
+    """
+    if allowed_runtime_ids is None:
+        return True
+    if runtime_id in allowed_runtime_ids:
+        return True
+    return registry_ids is not None and runtime_id in registry_ids
 
 
 def parse_allowlist(raw: str | None) -> set[str]:
@@ -108,7 +124,8 @@ async def ensure_container_owned(
     node_id: str,
     runtime_id: str | None = None,
     unsupported_message: str = "容器后端不支持归属 Label 校验",
-) -> None:
+    allow_missing: bool = False,
+) -> bool:
     """inspect 目标容器并校验归属 Label；**无法校验一律 fail-closed**。
 
     HTTP 旁路（``node/service.py``）与 WSS 路径（``node/control_client.py``）共用本函数，
@@ -118,7 +135,7 @@ async def ensure_container_owned(
     | 后端结果 | 抛出异常 | HTTP 旁路 | WSS |
     |---|---|---|---|
     | 后端没有 ``inspect`` | ``CommandRejected`` | 400 ``COMMAND_REJECTED`` | 拒绝回执 |
-    | ``inspect`` 404（容器不存在 = 名字/后端配错） | ``CommandRejected`` | 400 ``COMMAND_REJECTED`` | 拒绝回执 |
+    | ``inspect`` 404（容器不存在 = 名字/后端配错） | ``CommandRejected``｜``allow_missing`` 时返回 ``False`` | 400 | 拒绝回执 |
     | ``inspect`` 其它非 2xx（4xx/5xx） | ``BackendUnavailable`` | 503 ``BACKEND_UNAVAILABLE`` | ``reconcile_required`` |
     | 连接/TLS/超时（``httpx.RequestError``） | ``BackendUnavailable`` | 503 | ``reconcile_required`` |
     | 后端抛其它异常 | ``BackendUnavailable`` | 503 | ``reconcile_required`` |
@@ -127,6 +144,10 @@ async def ensure_container_owned(
     语义要点：404 是**部署方配错**（``FA_NODE_RUNTIME_CONTAINER`` 与实际容器名不一致），
     属于干净的 4xx 业务拒绝，Console 可据此提示配置问题；只有「后端本身不可用/状态未知」
     才用 503 或 ``reconcile_required``，避免污染告警与重试策略。
+
+    ``allow_missing=True``（v1.2 F1 W2-4，``deprovision`` 专用）：容器不存在不再是错误，
+    返回 ``False`` 让调用方按「已清理 = 幂等成功」处理；此时**没有容器可校验**，
+    所以不存在越权风险（不会对任何容器下手）。
     """
     inspect = getattr(backend, "inspect", None)
     if inspect is None:
@@ -136,6 +157,8 @@ async def ensure_container_owned(
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
         if status == 404:
+            if allow_missing:
+                return False
             raise CommandRejected(
                 f"目标容器不存在（{container}），无法校验归属，拒绝执行；"
                 "请核对 FA_NODE_RUNTIME_CONTAINER 与容器实际名称"
@@ -154,3 +177,4 @@ async def ensure_container_owned(
     result = verify_container_ownership(detail, node_id=node_id, runtime_id=runtime_id)
     if not result.ok:
         raise CommandRejected("归属校验失败: " + "; ".join(result.errors))
+    return True

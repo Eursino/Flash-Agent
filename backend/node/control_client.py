@@ -26,7 +26,14 @@ from node.ownership import (
     is_runtime_allowed,
     parse_allowlist,
 )
-from node.provisioner import Provisioner, ProvisionerConfig, ProvisionRejected
+from node.provisioner import (
+    PHASE_FAILED as PROVISION_PHASE_FAILED,
+    Provisioner,
+    ProvisionerConfig,
+    ProvisionPhase,
+    ProvisionRejected,
+)
+from node.runtime_registry import DEFAULT_REGISTRY_FILENAME, RuntimeRegistry, RuntimeRegistryError
 from node.supervisor import (
     ALLOWED_ACTIONS,
     CommandRejected,
@@ -60,6 +67,10 @@ NODE_VERSION = "0.1.0"
 NODE_CAPABILITIES = ("docker_api", "supervisor", "labels", "container_provision")
 
 
+#: v1.2 F1 W2-4：provision 成功但注册表写盘失败 —— 容器在跑却不可寻址，必须如实报失败。
+CODE_REGISTRY_FAILED = "RUNTIME_REGISTRY_FAILED"
+
+
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -77,19 +88,24 @@ class NodeClientConfig:
     reconnect_max_seconds: float = 30.0
     allowed_runtime_ids: set[str] = field(default_factory=set)
     verify_labels: bool = True
+    #: v1.2 F1 W2-4：多 Runtime 容器注册表文件；空串 = 纯内存（测试/单容器部署）。
+    registry_path: str = ""
 
     @classmethod
     def from_env(cls) -> "NodeClientConfig":
+        state_dir = os.environ.get("FA_NODE_STATE_DIR", "./var/node")
         return cls(
             console_url=os.environ.get("FA_CONSOLE_URL", "http://127.0.0.1:8000"),
             console_ws_url=os.environ.get("FA_CONSOLE_WS_URL", ""),
             enrollment_token=os.environ.get("FA_NODE_ENROLLMENT_TOKEN", ""),
             node_name=os.environ.get("FA_NODE_NAME") or os.environ.get("FA_NODE_ID", "node-dev-1"),
             host_label=os.environ.get("FA_NODE_HOST_LABEL", ""),
-            state_dir=os.environ.get("FA_NODE_STATE_DIR", "./var/node"),
+            state_dir=state_dir,
             heartbeat_interval_seconds=float(os.environ.get("FA_HEARTBEAT_INTERVAL_SECONDS", "15")),
             allowed_runtime_ids=parse_allowlist(os.environ.get("FA_NODE_ALLOWED_RUNTIMES")),
             verify_labels=os.environ.get("FA_NODE_VERIFY_LABELS", "1") not in {"0", "false"},
+            # 生产入口才落盘（与 credential.json 同目录）；直接用构造器 = 内存态，测试不写盘。
+            registry_path=os.path.join(state_dir, DEFAULT_REGISTRY_FILENAME),
         )
 
     def ws_url(self) -> str:
@@ -109,6 +125,7 @@ class NodeControlClient:
         supervisor: Supervisor | None = None,
         backend: Any | None = None,
         provisioner: Provisioner | None = None,
+        registry: RuntimeRegistry | None = None,
     ) -> None:
         self.config = config or NodeClientConfig.from_env()
         supervisor_config = SupervisorConfig.from_env()
@@ -118,6 +135,14 @@ class NodeControlClient:
             supervisor_config, backend or resolve_backend()
         )
         self.backend = backend or self.supervisor.backend
+        # v1.2 F1 W2-4：一 Node 多 Runtime 容器注册表（runtime_id → 容器名）。
+        # 生产由 config.registry_path 落盘；测试/单容器部署为内存态。
+        self.registry = registry if registry is not None else RuntimeRegistry(
+            self.config.registry_path or None,
+            node_id=supervisor_config.node_id or self.config.node_name,
+        )
+        if self.supervisor.config.registry is None:
+            self.supervisor.config.registry = self.registry
         # v1.2 F1 W2-3：provisioning 编排（阶段/幂等/回滚/容量），控制面唯一入口
         self.provisioner = provisioner or Provisioner(
             self.backend,
@@ -125,6 +150,9 @@ class NodeControlClient:
             config=ProvisionerConfig.from_env(),
             policy=getattr(self.backend, "policy", None) or ProvisionPolicy.from_env(),
             health_checker=self.supervisor.health_checker,
+            # 容量口径 = 本 Node 受管 Runtime 数（注册表，设计 §4.5）；容器在别处被删时
+            # 由 deprovision / reconcile 收敛，不靠猜。
+            capacity_source=self.registry.count,
         )
         self.node_id: str | None = None
         self.credential: str | None = None
@@ -363,7 +391,11 @@ class NodeControlClient:
                     "message": f"拒绝参数透传: {sorted(forbidden)}"}
         if not runtime_id:
             return {"code": ErrorCode.INVALID_PAYLOAD, "message": "缺少 runtime_id"}
-        if not is_runtime_allowed(runtime_id, self.config.allowed_runtime_ids or None):
+        if not is_runtime_allowed(
+            runtime_id,
+            self.config.allowed_runtime_ids or None,
+            registry_ids=self.registry.ids(),
+        ):
             return {"code": ErrorCode.UNAUTHORIZED,
                     "message": f"Runtime {runtime_id} 不在本 Node 归属白名单"}
         if action == "provision":
@@ -400,29 +432,36 @@ class NodeControlClient:
                     runtime_id=runtime_id,
                     node_id=self.node_id or "",
                 )
+                # v1.2 F1 W2-4：provision 成功即登记 runtime_id → 容器名（多 Runtime 寻址）。
+                if result.ok:
+                    result = self._record_provision_binding(result, runtime_id)
             else:
+                # v1.2 F1 W2-4：先按 runtime_id 找到**唯一**容器（注册表 → 单容器回落 →
+                # RUNTIME_NOT_MANAGED）；找不到就拒绝，绝不默认操作单容器配置里的那个。
+                target = self.supervisor.resolve_target(runtime_id)
                 if self.config.verify_labels:
                     # 与 HTTP 旁路共用同一套「inspect + 归属校验 + 错误面收敛」：
                     # 404（容器不存在）→ CommandRejected → 拒绝回执；
                     # 连接/TLS/其它非 2xx → BackendUnavailable → reconcile_required。
-                    # 修复前这里把 httpx 异常交给下方兜底分支，被记成 OPERATION_UNCERTAIN。
+                    # deprovision 允许容器已不存在（幂等清理），但仍逐容器校验 Label。
                     await ensure_container_owned(
                         self.backend,
-                        self.supervisor.config.container,
+                        target.container,
                         node_id=self.node_id or "",
                         runtime_id=runtime_id,
+                        allow_missing=action == "deprovision",
                     )
                 if payload.get("reconcile"):
-                    result = await self.supervisor.execute("reconcile")
+                    result = await self.supervisor.execute("reconcile", target=target)
                 else:
                     params: dict[str, Any] = {
                         "grace_period_seconds": payload.get("grace_period_seconds")
                     }
                     for key in ("target_image", "backup_id", "reason",
-                                "require_healthy_after", "skip_backup"):
+                                "require_healthy_after", "skip_backup", "deprovision"):
                         if key in payload:
                             params[key] = payload[key]
-                    result = await self.supervisor.execute(action, params=params)
+                    result = await self.supervisor.execute(action, params=params, target=target)
             self.executed_count += 1
             for report in result.phases:
                 progress = {
@@ -473,6 +512,41 @@ class NodeControlClient:
             self._record_uncertain(
                 ws, operation_id, runtime_id, "OPERATION_UNCERTAIN", f"{type(exc).__name__}: {exc}"
             )
+
+    def _record_provision_binding(self, result: Any, runtime_id: str) -> Any:
+        """provision 成功后把 ``runtime_id → 容器`` 写进注册表（设计 §4.5）。
+
+        写盘失败 = 容器在跑但本 Node 无法再寻址它，属**必须暴露**的失败：
+        把结果翻成 failed（``RUNTIME_REGISTRY_FAILED``）并提示人工对账，
+        绝不谎报 succeeded（否则 Console 会以为生命周期可用）。
+        """
+        container = str((result.details or {}).get("container") or "")
+        if not container:
+            return result
+        health_url = (result.details or {}).get("health_url") or None
+        try:
+            self.registry.register(runtime_id, container, health_url=str(health_url) if health_url else None)
+        except RuntimeRegistryError as exc:
+            logger.error(
+                "provision 成功但注册表写入失败 runtime_id=%s container=%s: %s",
+                runtime_id, container, exc,
+            )
+            result.ok = False
+            result.error = CODE_REGISTRY_FAILED
+            result.error_code = CODE_REGISTRY_FAILED
+            result.message = f"{CODE_REGISTRY_FAILED}: {exc}"
+            details = dict(result.details or {})
+            details.update({"requires_reconcile": True, "registry_error": str(exc)})
+            result.details = details
+            result.phases.append(
+                ProvisionPhase(
+                    phase=PROVISION_PHASE_FAILED,
+                    status="failed",
+                    message=f"{CODE_REGISTRY_FAILED}: {exc}",
+                    at=utc_now(),
+                )
+            )
+        return result
 
     def _record_uncertain(
         self, ws: Any, operation_id: str, runtime_id: str, code: str, message: str

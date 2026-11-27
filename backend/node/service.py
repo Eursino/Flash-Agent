@@ -66,7 +66,7 @@ def _expected_runtime_id() -> str | None:
     return os.environ.get("FA_NODE_RUNTIME_ID") or None
 
 
-async def _verify_action_ownership(supervisor: Supervisor) -> None:
+async def _verify_action_ownership(supervisor: Supervisor):
     """M-10：``/actions/{action}`` 是 WSS 之外的旁路，必须复用同一套归属校验。
 
     WSS 路径（``node/control_client.py``）在下发动作前校验 Docker Label；HTTP 旁路
@@ -79,14 +79,18 @@ async def _verify_action_ownership(supervisor: Supervisor) -> None:
     不再让 ``httpx`` 异常漏成 HTTP 500。
     """
     if not _verify_labels_enabled():
-        return
+        return None
+    # v1.2 F1 W2-4：旁路同样按 runtime_id 寻址（注册表 → 单容器回落 → RUNTIME_NOT_MANAGED），
+    # 不再无条件信任单容器配置；没有 FA_NODE_RUNTIME_ID 时保持历史单容器语义。
+    target = supervisor.resolve_target(_expected_runtime_id())
     await ensure_container_owned(
         supervisor.backend,
-        supervisor.config.container,
+        target.container,
         node_id=supervisor.config.node_id or "",
         runtime_id=_expected_runtime_id(),
         unsupported_message="容器后端不支持归属 Label 校验，拒绝执行旁路动作",
     )
+    return target
 
 
 def _control_enabled() -> bool:
@@ -193,8 +197,8 @@ def create_app(
     async def run_action(action: str, x_node_token: str | None = Header(default=None)):
         _require_action_token(x_node_token)
         try:
-            await _verify_action_ownership(app.state.supervisor)
-            result = await app.state.supervisor.execute(action)
+            target = await _verify_action_ownership(app.state.supervisor)
+            result = await app.state.supervisor.execute(action, target=target)
         except CommandRejected as exc:
             return JSONResponse(status_code=400, content={"error": {
                 "code": "COMMAND_REJECTED", "message": str(exc)}})

@@ -125,8 +125,9 @@ def test_node_service_exposes_health_and_whitelist() -> None:
         actions = client.get("/actions").json()["allowed"]
         assert actions == [
             # v1.2 F1 W2-3：provision 进动作白名单（编排在 node/provisioner.py）
-            "health", "provision", "reconcile", "recreate", "restart", "rollback", "start",
-            "stop", "upgrade",
+            # v1.2 F1 W2-4：deprovision 进白名单（按 runtime_id 寻址 + Label 校验）
+            "deprovision", "health", "provision", "reconcile", "recreate", "restart",
+            "rollback", "start", "stop", "upgrade",
         ]
 
 
