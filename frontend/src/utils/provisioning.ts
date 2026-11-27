@@ -104,10 +104,12 @@ export function nodeCapacity(_node: NodeInfo): number {
  * degraded 状态本身可下发（READY_NODE_STATUSES 含 degraded），但 docker_tls
  * 降级（degraded=true / state != ok 且已配置）时容器动作 fail-closed，需提示。
  */
-export function nodeProvisionSupport(node: NodeInfo, capacity = DEFAULT_NODE_CAPACITY): NodeProvisionSupport {
+export function nodeProvisionSupport(node: NodeInfo, capacity = DEFAULT_NODE_CAPACITY, excludeRuntimeId?: string): NodeProvisionSupport {
   const reasons: string[] = []
   const caps = node.capabilities ?? []
-  const used = node.runtime_count ?? 0
+  // 镜像 backend ensure_capacity(exclude_runtime_id)：待供给的目标 Runtime 不计入受管数
+  const excluded = excludeRuntimeId && (node.runtime_ids ?? []).includes(excludeRuntimeId) ? 1 : 0
+  const used = Math.max(0, (node.runtime_count ?? 0) - excluded)
   if (!READY_NODE_STATUSES.includes(node.status)) {
     reasons.push(`Node 状态为 ${node.status}，仅 online/degraded 可下发`)
   }

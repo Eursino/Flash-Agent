@@ -90,10 +90,10 @@ function managedOf(node: NodeInfo): number {
 }
 // 容量上限单一事实源 = utils/provisioning.nodeCapacity（MAJOR-2：不读契约外 runtime_slots）
 const selectedSupport = computed(() =>
-  selectedNode.value ? nodeProvisionSupport(selectedNode.value) : null,
+  selectedNode.value ? nodeProvisionSupport(selectedNode.value, undefined, runtimeId.value) : null,
 )
 const boundSupport = computed(() =>
-  boundNode.value ? nodeProvisionSupport(boundNode.value) : null,
+  boundNode.value ? nodeProvisionSupport(boundNode.value, undefined, runtimeId.value) : null,
 )
 /** MAJOR-2：仅「缺 container_provision 能力」才降级为纯人工部署（隐藏自动表单）。
  *  容量/状态/TLS 约束不在此列 —— 用独立 warning 提示且保留自动供给表单，由服务端最终裁决。 */
