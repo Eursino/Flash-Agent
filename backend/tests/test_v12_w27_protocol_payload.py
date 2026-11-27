@@ -291,6 +291,10 @@ def test_manual_fallback_points_at_enrollment_and_teardown() -> None:
 def test_registration_payload_reports_container_provision(monkeypatch, tmp_path) -> None:
     import node.control_client as control_client
 
+    # 合入 N1 后能力集按真实后端推导：能自动 provisioning 的 Node 必然配了 Docker API
+    # （否则 docker_api 与 container_provision 一起消失，Console 会以
+    #  NODE_PROVISION_UNSUPPORTED 拒下发）。这里显式配一个不连网的 Docker API。
+    monkeypatch.setenv("FA_NODE_DOCKER_API", "https://docker.internal:2376")
     captured: dict = {}
 
     class FakeResponse:

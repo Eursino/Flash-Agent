@@ -162,7 +162,8 @@ def test_capabilities_keep_docker_api_when_backend_configured(
     """配了 Docker API（即使 TLS 材料缺失）：能力集仍声明 docker_api。"""
     monkeypatch.setenv(DOCKER_API_ENV, "https://docker.internal:2376")
     capabilities = node_capabilities(resolve_backend())
-    assert capabilities == ["docker_api", "supervisor", "labels"]
+    # 合入 F1 后：有容器后端即同时具备 docker_api 与 container_provision（同源）
+    assert capabilities == ["docker_api", "supervisor", "labels", "container_provision"]
 
 
 def test_capabilities_without_backend_object_are_conservative() -> None:
@@ -232,7 +233,9 @@ async def test_enroll_payload_with_configured_backend_reports_ok(
     monkeypatch.setenv(TLS_KEY_ENV, tls_material["client_key"])
 
     payload = await _enroll_payload(resolve_backend(), tmp_path)
-    assert payload["capabilities"] == ["docker_api", "supervisor", "labels"]
+    assert payload["capabilities"] == [
+        "docker_api", "supervisor", "labels", "container_provision",
+    ]
     assert payload["docker_tls"] == {
         "state": "ok",
         "enabled": True,
