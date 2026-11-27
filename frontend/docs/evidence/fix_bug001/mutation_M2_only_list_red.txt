@@ -1,0 +1,34 @@
+# 变异 M2_only_list: 去掉 refs 重载（只 reload 列表，等价基线缺陷）→ 徽标迁移断言应红
+# 注入: 'await Promise.all([loadRefs(), list.reload()])' -> 'await list.reload()'
+
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/configPublishRefreshRefs.test.ts -t 核心证伪
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend
+
+(node:10303) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/configPublishRefreshRefs.test.ts (3 tests | 1 failed | 2 skipped) 759ms
+     × 核心证伪：灰度+回滚改变 applied 后点「刷新」，徽标从 v26 迁移到 v25（基线滞后→修复即时） 756ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/configPublishRefreshRefs.test.ts > BUG-001 页内刷新重载 Runtime 引用（生效徽标即时随 applied） > 核心证伪：灰度+回滚改变 applied 后点「刷新」，徽标从 v26 迁移到 v25（基线滞后→修复即时）
+Error: 刷新后「生效中」徽标应迁移到 v25（applied_version_id 已变）
+ ❯ waitFor tests/configPublishRefreshRefs.test.ts:116:9
+    114|     await flush()
+    115|   }
+    116|   throw new Error(msg)
+       |         ^
+    117| }
+    118|
+ ❯ tests/configPublishRefreshRefs.test.ts:202:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 skipped (3)
+   Start at  13:13:20
+   Duration  5.83s (transform 2.38s, setup 0ms, import 4.05s, tests 759ms, environment 744ms)
+

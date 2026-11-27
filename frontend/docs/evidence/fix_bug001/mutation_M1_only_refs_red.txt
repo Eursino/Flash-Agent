@@ -1,0 +1,33 @@
+# 变异 M1_only_refs: 去掉版本列表重载（只 reload refs）→ 版本列表重载断言应红
+# 注入: 'await Promise.all([loadRefs(), list.reload()])' -> 'await loadRefs()'
+
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/configPublishRefreshRefs.test.ts -t 双向护栏
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend
+
+(node:8920) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/configPublishRefreshRefs.test.ts (3 tests | 1 failed | 2 skipped) 909ms
+     × 双向护栏：刷新同时重载版本列表与引用；连续刷新幂等（徽标不漂移） 906ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/configPublishRefreshRefs.test.ts > BUG-001 页内刷新重载 Runtime 引用（生效徽标即时随 applied） > 双向护栏：刷新同时重载版本列表与引用；连续刷新幂等（徽标不漂移）
+AssertionError: 刷新不得丢弃版本列表重载（防「只 reload refs」变异）: expected 1 to be greater than or equal to 2
+ ❯ tests/configPublishRefreshRefs.test.ts:223:83
+    221|     refreshButton().click()
+    222|     await waitFor(() => badgeOn('回滚目标版本'), '第一次刷新后徽标应迁移到 v25')
+    223|     expect(versionsListSpy.mock.calls.length, '刷新不得丢弃版本列表重载（防「只 reload…
+       |                                                                                   ^
+    224|     expect(listAllSpy.mock.calls.length).toBeGreaterThanOrEqual(2)
+    225|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 skipped (3)
+   Start at  13:13:12
+   Duration  6.05s (transform 2.38s, setup 0ms, import 4.20s, tests 909ms, environment 687ms)
+

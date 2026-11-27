@@ -1,0 +1,59 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/configPublishRefreshRefs.test.ts --reporter=default
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend
+
+(node:546) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/configPublishRefreshRefs.test.ts (3 tests | 3 failed) 1706ms
+     × 核心证伪：灰度+回滚改变 applied 后点「刷新」，徽标从 v26 迁移到 v25（基线滞后→修复即时） 821ms
+     × 双向护栏：刷新同时重载版本列表与引用；连续刷新幂等（徽标不漂移） 419ms
+     × 旅程补全：刷新后 SPA 导航 Runtime 详情（非 F5），概览徽标 + 生效面板高亮随 applied 463ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/configPublishRefreshRefs.test.ts > BUG-001 页内刷新重载 Runtime 引用（生效徽标即时随 applied） > 核心证伪：灰度+回滚改变 applied 后点「刷新」，徽标从 v26 迁移到 v25（基线滞后→修复即时）
+Error: 刷新后「生效中」徽标应迁移到 v25（applied_version_id 已变）
+ ❯ waitFor tests/configPublishRefreshRefs.test.ts:116:9
+    114|     await flush()
+    115|   }
+    116|   throw new Error(msg)
+       |         ^
+    117| }
+    118|
+ ❯ tests/configPublishRefreshRefs.test.ts:202:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  tests/configPublishRefreshRefs.test.ts > BUG-001 页内刷新重载 Runtime 引用（生效徽标即时随 applied） > 双向护栏：刷新同时重载版本列表与引用；连续刷新幂等（徽标不漂移）
+Error: 第一次刷新后徽标应迁移到 v25
+ ❯ waitFor tests/configPublishRefreshRefs.test.ts:116:9
+    114|     await flush()
+    115|   }
+    116|   throw new Error(msg)
+       |         ^
+    117| }
+    118|
+ ❯ tests/configPublishRefreshRefs.test.ts:222:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  tests/configPublishRefreshRefs.test.ts > BUG-001 页内刷新重载 Runtime 引用（生效徽标即时随 applied） > 旅程补全：刷新后 SPA 导航 Runtime 详情（非 F5），概览徽标 + 生效面板高亮随 applied
+Error: 刷新后版本列表徽标应先迁移到 v25
+ ❯ waitFor tests/configPublishRefreshRefs.test.ts:116:9
+    114|     await flush()
+    115|   }
+    116|   throw new Error(msg)
+       |         ^
+    117| }
+    118|
+ ❯ tests/configPublishRefreshRefs.test.ts:238:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed (3)
+   Start at  13:12:03
+   Duration  9.52s (transform 2.18s, setup 0ms, import 5.75s, tests 1.71s, environment 1.77s)
+
