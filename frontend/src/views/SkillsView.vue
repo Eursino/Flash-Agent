@@ -25,6 +25,7 @@ import {
 } from '@/utils/skillDisplay'
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import { pasteGuard as vPasteGuard } from '@/directives/pasteGuard'
 import type { Skill, SkillPatch, SkillReference, SkillRiskLevel, SkillStatus } from '@/api/types'
 
 const auth = useAuthStore()
@@ -374,6 +375,7 @@ void list.reload()
         <el-form-item label="slug" required>
           <el-input
             v-model="createForm.name"
+            v-paste-guard="64"
             placeholder="如 invoice-lookup（小写字母/数字/连字符）"
             maxlength="64"
             show-word-limit
@@ -384,6 +386,7 @@ void list.reload()
         <el-form-item label="显示名">
           <el-input
             v-model="createForm.display_name"
+            v-paste-guard="SKILL_MAX_DISPLAY_NAME_CHARS"
             :maxlength="SKILL_MAX_DISPLAY_NAME_CHARS"
             show-word-limit
             data-test="skill-create-display-name"
@@ -392,6 +395,7 @@ void list.reload()
         <el-form-item label="描述">
           <el-input
             v-model="createForm.description"
+            v-paste-guard="SKILL_MAX_DESCRIPTION_CHARS"
             type="textarea"
             :rows="2"
             :maxlength="SKILL_MAX_DESCRIPTION_CHARS"
@@ -435,6 +439,7 @@ void list.reload()
         <el-form-item label="显示名">
           <el-input
             v-model="editForm.display_name"
+            v-paste-guard="SKILL_MAX_DISPLAY_NAME_CHARS"
             :maxlength="SKILL_MAX_DISPLAY_NAME_CHARS"
             show-word-limit
             data-test="skill-edit-display-name"
@@ -443,6 +448,7 @@ void list.reload()
         <el-form-item label="描述">
           <el-input
             v-model="editForm.description"
+            v-paste-guard="SKILL_MAX_DESCRIPTION_CHARS"
             type="textarea"
             :rows="2"
             :maxlength="SKILL_MAX_DESCRIPTION_CHARS"

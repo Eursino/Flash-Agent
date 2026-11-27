@@ -808,14 +808,9 @@ export const skillHandlers = [
   http.post(`${API}/skills/:skillId/versions`, guarded('profiles:write', async (ctx, { request, params }) => {
     const skill = requireSkill(String(params.skillId))
     const body = (await request.json()) as Record<string, unknown>
-    if (skill.status === 'archived') {
-      throw skillError(409, 'SKILL_ARCHIVED', '技能已归档，不能再新建版本', { skill_id: skill.id, slug: skill.name })
-    }
-    const entryErr = bodyError(body.skill_md, ENTRY_REL_PATH)
-    if (entryErr) {
-      throw skillError(400, 'SKILL_ENTRY_INVALID', `SKILL.md 不合规：${entryErr}`, { rel_path: ENTRY_REL_PATH })
-    }
-    // [FIX-FE2] D5：changelog schema 校验（pydantic max_length=2000，先于服务层业务校验）
+    // [FIX-FE2] D5：changelog schema 校验（pydantic max_length=2000）。
+    // [FIX-FE2-FOLLOWUP MINOR-4] 上移至所有服务层守卫（archived/entryErr/体积…）之前：
+    // 后端 pydantic 在路由处理前校验请求体，schema 错误必须先于业务错误返回。
     if (typeof body.changelog === 'string' && body.changelog.length > MAX_SKILL_CHANGELOG_CHARS) {
       throw skillError(400, 'VALIDATION_ERROR', '请求参数校验失败', {
         fields: [{
@@ -823,6 +818,13 @@ export const skillHandlers = [
           msg: `String should have at most ${MAX_SKILL_CHANGELOG_CHARS} characters`,
         }],
       })
+    }
+    if (skill.status === 'archived') {
+      throw skillError(409, 'SKILL_ARCHIVED', '技能已归档，不能再新建版本', { skill_id: skill.id, slug: skill.name })
+    }
+    const entryErr = bodyError(body.skill_md, ENTRY_REL_PATH)
+    if (entryErr) {
+      throw skillError(400, 'SKILL_ENTRY_INVALID', `SKILL.md 不合规：${entryErr}`, { rel_path: ENTRY_REL_PATH })
     }
     const files = await prepareFiles(skill, (body.files ?? []) as SkillFileWrite[])
     const fileCount = 1 + files.length
