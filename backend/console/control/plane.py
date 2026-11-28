@@ -36,6 +36,7 @@ from console.services import (
     deprovision_service,
     operation_service,
     provision_service,
+    provisioning_fallback,
     test_service,
 )
 from shared.protocols import provisioning as provisioning_protocol
@@ -64,37 +65,60 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _manual_fallback_for(
+    operation: Operation, error_code: str, message: str
+) -> tuple[str, dict[str, Any]]:
+    """失败终态的人工出口 + 文案（v1.2 W4-FIX P2-1，实现见 provisioning_fallback）。
+
+    设计 §4.7/§7：**失败即可自助恢复** —— 任何 provision/deprovision 失败终态都必须
+    给出人工出口，而不是只有「旧 Node 不认识操作」这一种。``code`` 保留节点原始码
+    （P3-3，见 ``node_error_code``），这样前端失败块显示 ``PROVISION_IMAGE_REJECTED``
+    而不是被 ``COMMAND_REJECTED`` 冲掉。
+    """
+    return provisioning_fallback.fallback_for(operation, error_code, message)
+
+
 def _map_node_rejection(
     operation: Operation, error_code: str, message: str
 ) -> tuple[str, str, dict[str, Any] | None]:
-    """旧 Node NACK 降级（v1.2 F1 W2-7，设计 §7）。
+    """把 Node 的 NACK/失败回执收敛成 ``(code, error_message, manual_fallback|None)``。
 
-    旧 Node 不认识 ``provision``/``deprovision``：极老实现回 ``UNSUPPORTED_TYPE``，
-    pre-W2 实现回 ``COMMAND_REJECTED`` +「动作不在白名单」。两者都映射成
-    ``NODE_PROVISION_UNSUPPORTED``（**不崩、不伪装成可重试**），并把人工回退出口
-    （部署命令端点 / 清理命令）写进 ``error_message`` 与结构化 ``manual_fallback``。
+    两类路径：
 
-    其它拒绝（镜像非法、参数非法、归属不符）原样保留 —— 那类错误可以修，不该被
-    说成「Node 太旧」。返回 ``(code, error_message, manual_fallback|None)``。
+    1. **旧 Node 降级**（v1.2 F1 W2-7，设计 §7）：旧 Node 不认识 ``provision``/
+       ``deprovision`` —— 极老实现回 ``UNSUPPORTED_TYPE``，pre-W2 实现回
+       ``COMMAND_REJECTED`` +「动作不在白名单」。两者映射成
+       ``NODE_PROVISION_UNSUPPORTED``（**不崩、不伪装成可重试**），并给出人工回退出口。
+       这一段行为**保持不变**（W4-FIX 明确不回退既有降级）。
+    2. **其它失败**（v1.2 W4-FIX P2-1/P3-3）：镜像白名单拒绝、参数非法、归属不符、
+       容量超限…… 这些是**可修复的真实失败**，原样保留节点原始码，并同样写
+       ``manual_fallback`` —— 前端失败页据此渲染引导/命令，运维不必自己去猜入口。
     """
+    operation_type = operation.operation_type or "provision"
     mapped = provisioning_protocol.classify_rejection(
-        operation_type=operation.operation_type or "",
+        operation_type=operation_type,
         error_code=error_code,
         message=message,
     )
-    if mapped is None:
+    if mapped is not None:
+        fallback = provisioning_protocol.manual_fallback(
+            operation_type=operation_type,
+            runtime_id=operation.runtime_id,
+            error_code=mapped,
+            detail=message,
+        )
+        text = provisioning_protocol.rejection_message(
+            operation_type=operation_type,
+            error_code=mapped,
+            detail=message,
+            runtime_id=operation.runtime_id,
+        )
+        return mapped, text, fallback
+    if operation_type not in provisioning_protocol.CONTAINER_OPERATION_TYPES:
         return error_code, message, None
-    fallback = provisioning_protocol.manual_fallback(
-        operation_type=operation.operation_type or "provision",
-        runtime_id=operation.runtime_id,
-    )
-    text = provisioning_protocol.rejection_message(
-        operation_type=operation.operation_type or "provision",
-        error_code=mapped,
-        detail=message,
-        runtime_id=operation.runtime_id,
-    )
-    return mapped, text, fallback
+    code = provisioning_protocol.node_error_code(error_code=error_code, message=message) or error_code
+    text, fallback = _manual_fallback_for(operation, code or "COMMAND_REJECTED", message)
+    return code, text, fallback
 
 
 def _parse(value: str | None) -> datetime | None:
@@ -503,10 +527,16 @@ class ControlPlane:
                         "控制面拒绝下发非法 %s 段 operation=%s: %s",
                         operation.operation_type, operation.id, exc,
                     )
+                    # v1.2 W4-FIX P2-1：库里的脏段同样是**失败终态**，也要给人工出口
+                    # （否则前端失败页拿不到 manual_fallback，运维只能自己找入口）。
+                    text, fallback = _manual_fallback_for(operation, exc.code, str(exc))
                     operation_service.transition(
                         db, operation, "failed", phase="params_rejected",
-                        error_code=exc.code, error_message=str(exc)[:1000],
+                        error_code=exc.code, error_message=text,
                         message=f"控制面拒绝下发：{exc}",
+                    )
+                    operation_service.record_result(
+                        db, operation, {"manual_fallback": fallback}
                     )
                     continue
             specs.append(

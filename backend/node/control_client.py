@@ -29,7 +29,9 @@ from node.backends import (
     resolve_backend,
 )
 from node.ownership import (
+    LABEL_RUNTIME_ID,
     ensure_container_owned,
+    inspect_container_labels,
     is_runtime_allowed,
     parse_allowlist,
 )
@@ -43,7 +45,9 @@ from node.provisioner import (
 from node.runtime_registry import DEFAULT_REGISTRY_FILENAME, RuntimeRegistry, RuntimeRegistryError
 from node.supervisor import (
     ALLOWED_ACTIONS,
+    CODE_RUNTIME_NOT_MANAGED,
     CommandRejected,
+    ContainerTarget,
     Supervisor,
     SupervisorConfig,
 )
@@ -500,6 +504,84 @@ class NodeControlClient:
                     "message": "容器后端不支持归属 Label 校验"}
         return None
 
+    async def _execute_container_action(
+        self, action: str, runtime_id: str, payload: dict[str, Any]
+    ) -> Any:
+        """生命周期动作的寻址 → 归属校验 → 执行（``deprovision`` 有无容器两种收敛）。
+
+        v1.2 W4-FIX P2-2b（fail-closed 前提下的死锁修复）：原来「无容器 Runtime」的
+        deprovision 会被两道闸拦死 ——
+
+        1. 注册表未命中且没有单容器回落 → ``RUNTIME_NOT_MANAGED`` 拒绝；
+        2. 有单容器回落时，回落容器其实是**别的 Runtime 的容器** → 归属校验拒绝。
+
+        两种情况 Console 都拿不到「清理完成」，Runtime 卡在软注销态、容量释放不了，
+        形成 provision 死锁。修复口径：**没有属于本 Runtime 的容器 = 没有可删对象**，
+        按幂等成功收敛且**绝不调用任何后端删除**（有主容器时归属校验仍 fail-closed）。
+        结果里带 ``manual_command``，运维仍可据此人工清理残留。
+        """
+        try:
+            target = self.supervisor.resolve_target(runtime_id)
+        except CommandRejected as exc:
+            if action == "deprovision" and str(exc).startswith(CODE_RUNTIME_NOT_MANAGED):
+                return self.supervisor.deprovision_container_absent(
+                    ContainerTarget(
+                        container="", health_url="", source="absent", runtime_id=runtime_id
+                    ),
+                    reason=f"{CODE_RUNTIME_NOT_MANAGED}: {exc}",
+                )
+            raise
+        if self.config.verify_labels:
+            foreign_owner = await self._foreign_runtime_owner(action, runtime_id, target)
+            if foreign_owner is not None:
+                return self.supervisor.deprovision_container_absent(
+                    target,
+                    reason=(
+                        f"回落容器 {target.container} 的归属 Label 指向 Runtime {foreign_owner}，"
+                        f"不是目标 {runtime_id}：归属校验不通过，已跳过删除"
+                    ),
+                    foreign_container=target.container,
+                    foreign_runtime_id=foreign_owner,
+                )
+            # 与 HTTP 旁路共用同一套「inspect + 归属校验 + 错误面收敛」：
+            # 404（容器不存在）→ CommandRejected → 拒绝回执；
+            # 连接/TLS/其它非 2xx → BackendUnavailable → reconcile_required。
+            # deprovision 允许容器已不存在（幂等清理），但仍逐容器校验 Label。
+            await ensure_container_owned(
+                self.backend,
+                target.container,
+                node_id=self.node_id or "",
+                runtime_id=runtime_id,
+                allow_missing=action == "deprovision",
+            )
+        if payload.get("reconcile"):
+            return await self.supervisor.execute("reconcile", target=target)
+        params: dict[str, Any] = {"grace_period_seconds": payload.get("grace_period_seconds")}
+        for key in ("target_image", "backup_id", "reason",
+                    "require_healthy_after", "skip_backup", "deprovision"):
+            if key in payload:
+                params[key] = payload[key]
+        return await self.supervisor.execute(action, params=params, target=target)
+
+    async def _foreign_runtime_owner(
+        self, action: str, runtime_id: str, target: ContainerTarget
+    ) -> str | None:
+        """deprovision + 单容器回落：回落容器归属**别的** Runtime 时返回其 runtime_id。
+
+        只读探测（``inspect_container_labels``）。容器没有 runtime_id Label / 属于目标
+        Runtime / 容器不存在 → ``None``（交给 ``ensure_container_owned`` 按原口径处理，
+        该拒绝就拒绝，绝不因为「探测不到」而放宽）。
+        """
+        if action != "deprovision" or target.source != "fallback":
+            return None
+        if getattr(self.backend, "inspect", None) is None:
+            return None
+        labels = await inspect_container_labels(self.backend, target.container)
+        owner = str((labels or {}).get(LABEL_RUNTIME_ID) or "")
+        if owner and owner != runtime_id:
+            return owner
+        return None
+
     async def _execute(
         self, ws: Any, operation_id: str, action: str, payload: dict[str, Any]
     ) -> None:
@@ -520,30 +602,9 @@ class NodeControlClient:
             else:
                 # v1.2 F1 W2-4：先按 runtime_id 找到**唯一**容器（注册表 → 单容器回落 →
                 # RUNTIME_NOT_MANAGED）；找不到就拒绝，绝不默认操作单容器配置里的那个。
-                target = self.supervisor.resolve_target(runtime_id)
-                if self.config.verify_labels:
-                    # 与 HTTP 旁路共用同一套「inspect + 归属校验 + 错误面收敛」：
-                    # 404（容器不存在）→ CommandRejected → 拒绝回执；
-                    # 连接/TLS/其它非 2xx → BackendUnavailable → reconcile_required。
-                    # deprovision 允许容器已不存在（幂等清理），但仍逐容器校验 Label。
-                    await ensure_container_owned(
-                        self.backend,
-                        target.container,
-                        node_id=self.node_id or "",
-                        runtime_id=runtime_id,
-                        allow_missing=action == "deprovision",
-                    )
-                if payload.get("reconcile"):
-                    result = await self.supervisor.execute("reconcile", target=target)
-                else:
-                    params: dict[str, Any] = {
-                        "grace_period_seconds": payload.get("grace_period_seconds")
-                    }
-                    for key in ("target_image", "backup_id", "reason",
-                                "require_healthy_after", "skip_backup", "deprovision"):
-                        if key in payload:
-                            params[key] = payload[key]
-                    result = await self.supervisor.execute(action, params=params, target=target)
+                # v1.2 W4-FIX P2-2b：deprovision 例外 —— 没有可寻址容器时按幂等成功收敛
+                # （见 ``_execute_container_action``），否则无容器 Runtime 永远无法释放。
+                result = await self._execute_container_action(action, runtime_id, payload)
             self.executed_count += 1
             for report in result.phases:
                 progress = {

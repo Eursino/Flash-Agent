@@ -697,6 +697,56 @@ class Supervisor:
         )
         return SupervisorResult("deprovision", True, list(self._phases), details=details)
 
+    def deprovision_container_absent(
+        self,
+        target: ContainerTarget,
+        *,
+        reason: str,
+        foreign_container: str | None = None,
+        foreign_runtime_id: str | None = None,
+    ) -> SupervisorResult:
+        """deprovision：本 Runtime 在 Node 上**没有可寻址容器**时按幂等成功收敛。
+
+        v1.2 W4-FIX P2-2b（fail-closed 前提下的死锁修复）：
+
+        - **不调用任何后端删除动作** —— 没有属于该 Runtime 的容器可删；
+        - 单容器回落命中「别的 Runtime 的容器」时（归属 Label 明确写了另一个
+          runtime_id），绝不删除它，只把容器名/归属写进结果，Console 的
+          「先软注销再 deprovision」状态机得以收敛（容量因此能通过 UI 释放）；
+        - 结果里同时给 ``manual_command``（与自动路径同源的 teardown 命令），
+          运维仍可据此人工清理失败残留。
+
+        安全边界不变：**有主容器时的归属校验仍然 fail-closed**（由
+        ``ensure_container_owned`` 负责），这里只处理「没有容器可操作」的情形。
+        """
+        from shared.protocols import enrollment as enrollment_protocol
+
+        runtime_id = target.runtime_id or ""
+        self._phases = []
+        self._record(PHASE_DEPROVISIONING, "running", reason)
+        message = "本 Runtime 无可寻址容器（幂等成功，未删除任何容器）"
+        if foreign_container:
+            message += (
+                f"；回落容器 {foreign_container} 属于 Runtime {foreign_runtime_id or 'unknown'}，"
+                "已跳过（未触碰）"
+            )
+        self._record(PHASE_DEPROVISIONED, "succeeded", message)
+        details: dict[str, Any] = {
+            **target.as_dict(),
+            "container_removed": False,
+            "found": False,
+            "container_absent": True,
+            "reason": reason[:500],
+        }
+        if foreign_container:
+            details["foreign_container"] = foreign_container
+            details["foreign_runtime_id"] = foreign_runtime_id or ""
+        if runtime_id:
+            details["manual_command"] = enrollment_protocol.runtime_teardown_command(
+                runtime_id=runtime_id
+            )
+        return SupervisorResult("deprovision", True, list(self._phases), details=details)
+
     async def _reconcile(self, target: ContainerTarget) -> SupervisorResult:
         """无法确认上一步结果时，先探测健康再决定是否需要重启。"""
         self._record("reconciling", "running", "探测 Runtime 实际状态")

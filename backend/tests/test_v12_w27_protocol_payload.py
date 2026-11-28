@@ -472,7 +472,10 @@ def test_old_node_deprovision_ack_maps_with_cleanup_command(app) -> None:
     assert fallback["command"].startswith("docker rm -f fa-runtime-")
 
 
-def test_actionable_nack_is_not_downgraded(app) -> None:
+def test_actionable_nack_keeps_node_code_and_manual_fallback(app) -> None:
+    """v1.2 W4-FIX（P3-3 / P2-1）：真实可修复失败**不**降级成「Node 太旧」，
+    但必须保留节点原始码（不被壳码 ``COMMAND_REJECTED`` 冲掉）并给结构化人工出口。
+    """
     node_id = make_node(app)
     runtime_id = make_runtime(app, node_id=node_id)
     operation_id = add_operation(app, runtime_id=runtime_id, node_id=node_id)
@@ -482,9 +485,12 @@ def test_actionable_nack_is_not_downgraded(app) -> None:
 
     operation = get_operation(app, operation_id)
     assert operation.status == "failed"
-    assert operation.error_code == "COMMAND_REJECTED"
-    assert operation.result_json is None
-    assert "/enrollment" not in (operation.error_message or "")
+    assert operation.error_code == "PROVISION_IMAGE_REJECTED"
+    assert "PROVISION_IMAGE_REJECTED" in (operation.error_message or "")
+    fallback = json.loads(operation.result_json)["manual_fallback"]
+    assert fallback["code"] == "PROVISION_IMAGE_REJECTED"
+    assert fallback["endpoint"] == f"/api/v1/runtimes/{runtime_id}/enrollment"
+    assert "docker run" in fallback["message"]
 
 
 def test_progress_rejected_path_maps_old_node(app) -> None:

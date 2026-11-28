@@ -101,6 +101,32 @@ PHASE_ORDER = (
     PHASE_ONLINE,
 )
 
+#: 计入容量的容器状态（Docker ``GET /containers/json?all=1`` 的 ``State``）。
+#: v1.2 W4-FIX P2-2a：``exited``/``dead``/``created`` 是备份（``-bak16``）或失败残留，
+#: 不是 active Runtime；把它们计进 ``FA_NODE_MAX_RUNTIMES`` 会让 Node 在重启/redeploy
+#: 后永远「容量已满」，而 Console 侧又已软注销这些 Runtime —— 形成 provision 死锁。
+ACTIVE_CONTAINER_STATES = frozenset({"running", "restarting", "paused"})
+
+
+def container_counts_toward_capacity(item: Mapping[str, Any]) -> bool:
+    """该容器是否计入 ``FA_NODE_MAX_RUNTIMES``（v1.2 W4-FIX P2-2a）。
+
+    只认**活跃**容器：``exited``/``dead``/``created`` 是 redeploy 备份（``-bak16``）或
+    失败残留，不是 active Runtime。状态字段缺失/无法判定时**计入**（fail-closed：
+    宁可提前拒绝一次 provisioning，也不超卖容量）。
+    """
+    state = item.get("State")
+    if isinstance(state, Mapping):  # inspect 形状：{"State": {"Running": bool}}
+        running = state.get("Running")
+        return True if running is None else bool(running)
+    raw = str(state or "").strip().lower()
+    if raw:
+        return raw in ACTIVE_CONTAINER_STATES
+    status = str(item.get("Status") or "").strip().lower()
+    if status:
+        return status.startswith("up")
+    return True
+
 # --- 错误码（设计 §5.4 + 本卡新增，见模块 docstring）-------------------------
 CODE_CAPACITY_EXCEEDED = "PROVISION_CAPACITY_EXCEEDED"
 CODE_CAPACITY_CHECK_FAILED = "PROVISION_CAPACITY_CHECK_FAILED"
@@ -457,11 +483,17 @@ class Provisioner:
 
         # 容量闸：创建前拒绝，零副作用（设计 §6.1）
         try:
-            managed = await self._count_managed(exclude_runtime_id=request.runtime_id)
+            managed, inactive = await self._count_managed(exclude_runtime_id=request.runtime_id)
         except ProvisionUncertain as exc:
             self._emit(phases, PHASE_FAILED, "failed", f"容量统计失败：{exc}")
             return self._fail(
                 result, CODE_CAPACITY_CHECK_FAILED, str(exc), stage=PHASE_ACCEPTED
+            )
+        if inactive:
+            # 可观测：备份/残留容器被排除在容量之外（P2-2a），排障时能看出「为什么不满了」。
+            logger.info(
+                "容量统计排除 %s 个非活跃受管容器（exited/created 备份），runtime_id=%s",
+                inactive, request.runtime_id,
             )
         if managed >= self.config.max_runtimes:
             message = (
@@ -474,7 +506,11 @@ class Provisioner:
                 CODE_CAPACITY_EXCEEDED,
                 message,
                 stage=PHASE_ACCEPTED,
-                extra={"managed_runtimes": managed, "max_runtimes": self.config.max_runtimes},
+                extra={
+                    "managed_runtimes": managed,
+                    "max_runtimes": self.config.max_runtimes,
+                    "inactive_excluded": inactive,
+                },
             )
 
         created_volumes: list[str] = []
@@ -1012,31 +1048,44 @@ class Provisioner:
                 CODE_UNKNOWN, f"容器后端不可达（{type(exc).__name__}），无法对账"
             ) from exc
 
-    async def _count_managed(self, *, exclude_runtime_id: str) -> int:
-        """统计本 Node 受管 Runtime 容器数（容量闸）。"""
+    async def _count_managed(self, *, exclude_runtime_id: str) -> tuple[int, int]:
+        """统计本 Node **活跃**受管 Runtime 容器数（容量闸，v1.2 W4-FIX P2-2a）。
+
+        返回 ``(active, inactive_excluded)``：
+
+        - ``capacity_source``（W2-4 的多 Runtime 注册表）本身就是「活跃 Runtime」口径，
+          备份容器/历史残留根本不会进注册表，因此直接采用它的计数；
+        - 兜底路径（Docker Label 过滤）必须自己剔除 **Exited 备份容器**（``-bak16``）
+          与失败残留：它们带着旧 Label 但没有在跑，计进容量就是 P2-2 的死锁来源。
+          状态无法判定时**计入**（fail-closed：宁可提前拒绝 provisioning，也不超卖）。
+        """
         if self.capacity_source is not None:
             value = self.capacity_source()
             if py_inspect.isawaitable(value):
                 value = await value
-            return int(value)
+            return int(value), 0
         lister = getattr(self.backend, "list_managed_containers", None)
         if lister is None:
-            return 0
+            return 0, 0
         try:
             containers = await lister()
         except Exception as exc:  # noqa: BLE001 - 无法统计 = fail-closed
             raise ProvisionUncertain(
                 CODE_CAPACITY_CHECK_FAILED, f"受管容器统计失败: {type(exc).__name__}: {exc}"
             ) from exc
-        count = 0
+        active = 0
+        inactive = 0
         for item in containers or []:
             labels = container_labels(dict(item))
             if labels.get(LABEL_MANAGED) != "true":
                 continue
             if str(labels.get(LABEL_RUNTIME_ID) or "") == exclude_runtime_id:
                 continue
-            count += 1
-        return count
+            if container_counts_toward_capacity(item):
+                active += 1
+            else:
+                inactive += 1
+        return active, inactive
 
     async def _wait_healthy(self, url: str, timeout_seconds: float) -> bool:
         deadline = time.monotonic() + timeout_seconds
@@ -1072,6 +1121,7 @@ __all__ = [
     "PHASE_FAILED",
     "PHASE_RECONCILE_REQUIRED",
     "PHASE_ORDER",
+    "ACTIVE_CONTAINER_STATES",
     "CODE_CAPACITY_EXCEEDED",
     "CODE_CAPACITY_CHECK_FAILED",
     "CODE_IN_PROGRESS",

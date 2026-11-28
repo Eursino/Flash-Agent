@@ -18,6 +18,7 @@ from console.services import (
     config_service,
     node_telemetry_service,
     operation_service,
+    provisioning_fallback,
     runtime_service,
     secret_injection,
     telemetry_service,
@@ -404,31 +405,51 @@ def _handle_config_failed(
 
 def _progress_rejection(
     operation: Operation, status: str, message: str, payload: dict[str, Any]
-) -> tuple[str | None, str]:
-    """Node 进度路径上的旧 Node 降级（v1.2 F1 W2-7）。
+) -> tuple[str | None, str, dict[str, Any] | None]:
+    """Node 进度路径上的失败收敛（v1.2 F1 W2-7 + W4-FIX P2-1/P3-3）。
 
-    pre-W2 Node 会在 ``_precheck`` 直接 NACK（走 ``plane._apply_ack``）；再老一点的实现
-    可能先 ACK 再回一条 ``status=failed`` 的 ``OPERATION_PROGRESS``（消息里带
-    ``COMMAND_REJECTED: 动作不在白名单``）。这里对 provision/deprovision 做同一套映射，
-    并补上人工回退出口，避免前端只看到 ``COMMAND_REJECTED``。
+    两条子路径：
+
+    1. **旧 Node 降级**：pre-W2 Node 会在 ``_precheck`` 直接 NACK（走
+       ``plane._apply_ack``）；再老一点的实现可能先 ACK 再回一条 ``status=failed`` 的
+       ``OPERATION_PROGRESS``（消息里带 ``COMMAND_REJECTED: 动作不在白名单``）。这里做
+       同一套映射，并补上人工回退出口，避免前端只看到 ``COMMAND_REJECTED``。
+    2. **其它失败**（W4-FIX）：provision/deprovision 的真实失败（镜像 pull 失败、
+       健康检查超时、卷初始化失败……）同样是终态 —— 保留节点原始码并给出结构化
+       ``manual_fallback``，让失败页能自助恢复（设计 §4.7/§5.1）。
     """
     if status not in {"failed", "error"}:
-        return None, message
+        return None, message, None
     explicit = payload.get("error_code")
+    operation_type = operation.operation_type or "provision"
     mapped = provisioning_protocol.classify_rejection(
-        operation_type=operation.operation_type or "",
+        operation_type=operation_type,
         error_code=explicit,
         message=message,
     )
-    if mapped is None:
-        return None, message
-    text = provisioning_protocol.rejection_message(
-        operation_type=operation.operation_type or "provision",
-        error_code=mapped,
-        detail=message,
-        runtime_id=operation.runtime_id,
-    )
-    return mapped, text
+    if mapped is not None:
+        text = provisioning_protocol.rejection_message(
+            operation_type=operation_type,
+            error_code=mapped,
+            detail=message,
+            runtime_id=operation.runtime_id,
+        )
+        fallback = provisioning_protocol.manual_fallback(
+            operation_type=operation_type,
+            runtime_id=operation.runtime_id,
+            error_code=mapped,
+            detail=message,
+        )
+        return mapped, text, fallback
+    if operation_type not in provisioning_protocol.CONTAINER_OPERATION_TYPES:
+        return None, message, None
+    # 进度路径的 error_code 常被 Node 塞进 ``details.error_code``（``_fail`` 的 details），
+    # payload 顶层不一定有；两处都认，避免把可修复失败退化成「未知」。
+    details = payload.get("details")
+    if explicit is None and isinstance(details, dict):
+        explicit = details.get("error_code")
+    code, text, fallback = provisioning_fallback.node_failure(operation, explicit, message)
+    return code, text, fallback
 
 
 def _handle_operation_progress(
@@ -450,7 +471,7 @@ def _handle_operation_progress(
             raise ApiError(403, "FORBIDDEN", "Runtime 不属于该操作")
     raw_status = str(payload.get("status") or "running")
     raw_message = str(payload.get("message") or "")
-    rejection_code, progress_message = _progress_rejection(
+    rejection_code, progress_message, fallback = _progress_rejection(
         operation, raw_status, raw_message, payload
     )
     operation_service.record_progress(
@@ -462,9 +483,14 @@ def _handle_operation_progress(
         error_code=rejection_code,
     )
     details = payload.get("details")
-    if isinstance(details, dict) and details:
+    merged: dict[str, Any] = dict(details) if isinstance(details, dict) else {}
+    if fallback is not None:
+        # v1.2 W4-FIX P2-1：失败终态必须落结构化人工出口；与 Node 自带的 details
+        # 合并（不覆盖 Node 的容器名/阶段等对账信息），且不改写 Node 给的同名键。
+        merged.setdefault("manual_fallback", fallback)
+    if merged:
         # C-04：保留 upgrade/recreate/rollback 的卷与镜像信息（不含任何凭据）
-        operation_service.record_result(db, operation, details)
+        operation_service.record_result(db, operation, merged)
     return _ack(
         envelope, device_type=device_type, device_id=device_id,
         result={"operation_id": operation.id, "status": operation.status,

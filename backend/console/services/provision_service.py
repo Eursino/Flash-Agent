@@ -261,11 +261,25 @@ def ensure_capacity(db: Session, node: Node, settings: Any, *, runtime_id: str) 
     capacity = node_capacity(settings)
     managed = managed_runtime_count(db, node.id, exclude_runtime_id=runtime_id)
     if managed >= capacity:
+        # v1.2 W4-FIX P2-1：容量预检是**失败即需自助恢复**的一类 —— 除了提示「换 Node /
+        # 先 deprovision」，同时给结构化人工出口（注册令牌端点取 docker run 命令），
+        # 与 Operation 失败终态的 ``result_json.manual_fallback`` 同一形状。
+        fallback = provisioning_protocol.manual_fallback(
+            operation_type="provision",
+            runtime_id=runtime_id,
+            error_code="PROVISION_CAPACITY_EXCEEDED",
+            detail=f"Node 受管 Runtime 已达上限 {managed}/{capacity}",
+        )
         raise ApiError(
             409,
             "PROVISION_CAPACITY_EXCEEDED",
             f"Node 受管 Runtime 已达上限 {managed}/{capacity}：请换 Node 或先 deprovision 旧 Runtime",
-            details={"node_id": node.id, "managed_runtimes": managed, "max_runtimes": capacity},
+            details={
+                "node_id": node.id,
+                "managed_runtimes": managed,
+                "max_runtimes": capacity,
+                "manual_fallback": fallback,
+            },
         )
 
 

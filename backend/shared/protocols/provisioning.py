@@ -139,6 +139,17 @@ PROVISION_ERROR_CODES = frozenset(
 #: 人工回退出口（设计 §4.7 / §7）：旧 Node / 无 Node 时照旧签发部署命令。
 MANUAL_FALLBACK_ENDPOINT = "/api/v1/runtimes/{runtime_id}/enrollment"
 
+#: Node 回执的「外壳」码：节点把具体码写进 message 前缀时，error_code 只剩这些壳。
+#: v1.2 W4-FIX（P3-3）：``operation.error_code`` 不许被壳码冲掉节点原始码。
+CODE_COMMAND_REJECTED = "COMMAND_REJECTED"
+SHELL_ERROR_CODES = frozenset({CODE_COMMAND_REJECTED, "INVALID_PAYLOAD", "UNSUPPORTED_TYPE"})
+
+#: ``COMMAND_REJECTED: PROVISION_IMAGE_REJECTED: ...`` / ``PROVISION_IMAGE_REJECTED: ...``
+_CODE_PREFIX = re.compile(
+    r"^\s*(?:COMMAND_REJECTED\s*[:：]\s*)?([A-Z][A-Z0-9_]{2,63})\s*[:：]"
+)
+_CODE_ANYWHERE = re.compile(r"[A-Z][A-Z0-9_]{2,63}")
+
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _OWNER_PATTERN = re.compile(r"^\d{1,10}:\d{1,10}$")
 #: 旧 Node 拒绝「未知动作」时的措辞（pre-W2 ``_precheck``；再老的实现可能走信封锁型）。
@@ -399,45 +410,138 @@ def classify_rejection(
     return None
 
 
+def node_error_code(*, error_code: Any = None, message: Any = None) -> str:
+    """从 Node 的拒绝/失败回执里取出**节点侧原始错误码**（v1.2 W4-FIX P3-3）。
+
+    根因：Node 的 ACK/进度回执常用壳码 ``COMMAND_REJECTED`` 包住真正的业务码
+    （``message="PROVISION_IMAGE_REJECTED: 未配置 ..."``），Console 若把壳码直接写进
+    ``operation.error_code``，前端失败块只会显示 ``COMMAND_REJECTED``，运维看不到
+    「到底哪一步不合规」。这里按如下顺序收敛：
+
+    1. ``error_code`` 本身就是具体码（不在 :data:`SHELL_ERROR_CODES`）→ 原样保留；
+    2. ``message`` 前缀（允许再套一层 ``COMMAND_REJECTED:``）是已知 provisioning 码 → 用它；
+    3. ``message`` 任意位置出现已知 provisioning 码 → 用它（兼容「失败：xxx: 码」）；
+    4. 都不匹配 → 返回原 ``error_code``（壳码/空），绝不凭空造码。
+    """
+    code = str(error_code or "").strip().upper()
+    if code and code not in SHELL_ERROR_CODES:
+        return code
+    text = str(message or "")
+    match = _CODE_PREFIX.match(text)
+    if match and match.group(1) in PROVISION_ERROR_CODES:
+        return match.group(1)
+    for token in _CODE_ANYWHERE.findall(text):
+        if token in PROVISION_ERROR_CODES:
+            return token
+    return code
+
+
 def manual_fallback(
-    *, operation_type: str, runtime_id: str | None = None, volume_names: Iterable[str] | None = None
+    *,
+    operation_type: str,
+    runtime_id: str | None = None,
+    volume_names: Iterable[str] | None = None,
+    error_code: str | None = None,
+    detail: str = "",
+    remove_volumes: bool = False,
 ) -> dict[str, Any]:
-    """人工回退出口（设计 §4.7 / §7）：无 Node / 旧 Node 时运维该执行什么。
+    """人工回退出口（设计 §4.7 / §7）：失败/被拒后运维该执行什么。
 
     返回结构化字段（可直接塞进 Operation ``result_json`` / 前端失败页），不依赖 Console
-    业务模块，因此 Node/测试也能复用。``command`` 只在知道 ``runtime_id`` 时生成。
+    业务模块，因此 Node/测试也能复用。``command`` 只在 ``runtime_id`` 可知时生成：
+
+    - **deprovision**：真实人工清理命令（``runtime_teardown_command`` 同源；默认保留卷）；
+    - **provision**：``command=""`` —— 部署命令需要一次性注册令牌，必须由
+      ``POST /runtimes/{id}/enrollment`` 现签，不能预先内联（前端据此渲染 message +
+      endpoint 引导，不渲染空命令框）。
+
+    v1.2 W4-FIX（P2-1）：不再只服务「旧 Node 不认识 provision」这一种降级 ——
+    **所有** provision/deprovision 失败终态都调它，``code`` 保留节点原始码
+    （见 :func:`node_error_code`），``message`` 说清自助恢复路径。
     """
     from shared.protocols import enrollment as enrollment_protocol
 
     endpoint = MANUAL_FALLBACK_ENDPOINT
     if runtime_id:
         endpoint = endpoint.format(runtime_id=runtime_id)
+    code = str(error_code or "").strip() or CODE_NODE_PROVISION_UNSUPPORTED
+    old_node = code == CODE_NODE_PROVISION_UNSUPPORTED
+    reason = str(detail or "").strip()[:300]
     if operation_type == "deprovision":
+        volumes = list(volume_names or ())
         command = (
             enrollment_protocol.runtime_teardown_command(
-                runtime_id=runtime_id, volume_names=list(volume_names or ())
+                runtime_id=runtime_id,
+                remove_volumes=remove_volumes,
+                volume_names=volumes,
             )
             if runtime_id
             else ""
         )
-        message = (
-            "Node 未声明 container_provision 能力（旧 Node），无法自动 deprovision："
-            "请在目标主机执行人工清理命令（默认保留数据卷）"
-        )
+        if old_node:
+            message = (
+                "Node 未声明 container_provision 能力（旧 Node），无法自动 deprovision："
+                "请在目标主机执行人工清理命令（默认保留数据卷）"
+            )
+        else:
+            prefix = f"自动 deprovision 失败（{reason}）" if reason else f"自动 deprovision 失败（{code}）"
+            message = (
+                f"{prefix}：请在目标主机执行人工清理命令（默认保留数据卷；"
+                "删卷需显式 remove_volumes=true 并二次确认）"
+            )
     else:
         command = ""
-        message = (
-            "Node 未声明 container_provision 能力（旧 Node），无法自动 provisioning："
-            "请改用人工部署命令（POST "
-            f"{endpoint} 获取 docker run 命令），Runtime 注册流不受影响"
-        )
+        if old_node:
+            message = (
+                "Node 未声明 container_provision 能力（旧 Node），无法自动 provisioning："
+                "请改用人工部署命令（POST "
+                f"{endpoint} 获取 docker run 命令），Runtime 注册流不受影响"
+            )
+        else:
+            prefix = f"自动 provisioning 失败（{reason}）" if reason else f"自动 provisioning 失败（{code}）"
+            message = (
+                f"{prefix}：可在 Console 重试 provisioning，或改用人工部署命令（POST "
+                f"{endpoint} 获取 docker run 命令），Runtime 注册流不受影响"
+            )
     return {
-        "code": CODE_NODE_PROVISION_UNSUPPORTED,
+        "code": code,
         "operation_type": operation_type,
         "endpoint": endpoint,
         "message": message,
         "command": command,
     }
+
+
+def failure_message(
+    *,
+    operation_type: str,
+    error_code: str,
+    detail: str = "",
+    runtime_id: str | None = None,
+    volume_names: Iterable[str] | None = None,
+    remove_volumes: bool = False,
+) -> str:
+    """失败终态的单行文案：``原始码 + 节点原文 + 人工出口``（写入 ``error_message``）。
+
+    与 :func:`rejection_message` 的区别：那个只服务旧 Node 降级（码恒为
+    ``NODE_PROVISION_UNSUPPORTED``），本函数服务**任意** provisioning 失败（P2-1）。
+    """
+    fallback = manual_fallback(
+        operation_type=operation_type,
+        runtime_id=runtime_id,
+        volume_names=volume_names,
+        error_code=error_code,
+        detail=detail,
+        remove_volumes=remove_volumes,
+    )
+    detail = str(detail or "").strip()
+    if detail and str(error_code) in detail:
+        head = detail
+    elif detail:
+        head = f"{error_code}: {detail}"
+    else:
+        head = str(error_code)
+    return "；".join(part for part in (head, str(fallback["message"])) if part)[:1000]
 
 
 def rejection_message(
@@ -454,6 +558,7 @@ def rejection_message(
 __all__ = [
     "ALLOWED_RESTART_POLICIES",
     "CAPABILITY_CONTAINER_PROVISION",
+    "CODE_COMMAND_REJECTED",
     "CODE_DEPROVISION_PARAMS_INVALID",
     "CODE_NODE_PROVISION_UNSUPPORTED",
     "CODE_PROVISION_NETWORK_NOT_ALLOWED",
@@ -473,9 +578,12 @@ __all__ = [
     "PROVISION_KEYS",
     "ProvisionProtocolError",
     "REQUIRED_PROVISION_KEYS",
+    "SHELL_ERROR_CODES",
     "VOLUME_KEYS",
     "classify_rejection",
+    "failure_message",
     "manual_fallback",
+    "node_error_code",
     "normalize_capabilities",
     "rejection_message",
     "supports_capability",

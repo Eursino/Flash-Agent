@@ -117,6 +117,35 @@ def validate_provision_labels(
     return validate_labels(labels, required=expected_labels(node_id, runtime_id))
 
 
+async def inspect_container_labels(backend: Any, container: str) -> dict[str, str] | None:
+    """inspect 目标容器并返回其 Label 映射；容器不存在（404）→ ``None``。
+
+    v1.2 W4-FIX P2-2b：``deprovision`` 的**单容器回落**路径需要在「归属校验失败」之前
+    先判断「这个回落容器到底属于谁」。只读、不删除任何东西；后端故障与
+    ``ensure_container_owned`` 同口径收敛成 ``BackendUnavailable``（fail-closed）。
+    """
+    inspect = getattr(backend, "inspect", None)
+    if inspect is None:
+        raise CommandRejected("容器后端不支持归属 Label 校验")
+    try:
+        detail = await inspect(container)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 404:
+            return None
+        raise BackendUnavailable(
+            f"容器后端 inspect 失败（HTTP {exc.response.status_code}），无法判定归属: {exc}"
+        ) from exc
+    except httpx.RequestError as exc:
+        raise BackendUnavailable(
+            f"容器后端不可达（{type(exc).__name__}），无法判定归属: {exc}"
+        ) from exc
+    except Exception as exc:  # 兜底：未知异常同样不得漏成 500 / 误删容器
+        raise BackendUnavailable(
+            f"归属探测时容器后端异常（{type(exc).__name__}），拒绝执行: {exc}"
+        ) from exc
+    return container_labels(detail)
+
+
 async def ensure_container_owned(
     backend: Any,
     container: str,
