@@ -1,0 +1,43 @@
+# 控制面写 fa_runtimes.status / fa_nodes.status 的全量 grep（不含 tests/）
+# 命令：grep -rn 'runtime\.status\s*=\|node\.status\s*=' --include=*.py console/ shared/ runtime/ node/ | grep -v tests/
+
+console/api/routes/ops.py:281:    if runtime.status == "revoked":
+console/api/routes/enroll.py:61:    if runtime.status == "revoked":
+console/api/routes/enroll.py:63:    runtime.status = "online"
+console/api/routes/enroll.py:113:    if node.status == "revoked":
+console/api/routes/enroll.py:127:    node.status = "online"
+console/api/routes/fleet.py:1036:    runtime.status = "revoked"
+console/api/routes/fleet.py:1434:    if runtime.status == "revoked":
+console/services/config_service.py:1943:    if runtime.status == "revoked":
+console/services/config_service.py:1990:        runtime.status = "online"
+console/services/config_service.py:2316:    runtime.status = "degraded"
+console/services/runtime_service.py:197:    elif runtime.status == "revoked":
+console/services/runtime_service.py:297:        if runtime.status == "revoked":
+console/services/runtime_service.py:302:        runtime.status = status
+console/services/runtime_service.py:360:    if node.status == "revoked":
+console/services/runtime_service.py:363:    node.status = status
+console/services/runtime_service.py:395:            runtime.status = "offline"
+console/services/runtime_service.py:408:            node.status = "offline"
+console/services/canary_service.py:188:        if runtime.status == "revoked":
+console/services/canary_service.py:948:        if runtime is None or runtime.status == "revoked":
+console/services/canary_service.py:1027:        if runtime is None or runtime.status == "revoked":
+console/services/canary_service.py:1093:        if runtime is None or runtime.status == "revoked":
+console/services/readiness_service.py:55:    if runtime.status == "revoked":
+console/services/drift_service.py:91:    if runtime.status == "revoked":
+console/control/plane.py:246:                runtime.status = "offline"
+console/control/plane.py:252:                runtime.status = "offline"
+console/control/plane.py:258:                node.status = "offline"
+console/control/plane.py:438:            if runtime.status == "degraded":
+console/control/handlers.py:110:        if runtime.status == "revoked":
+console/control/handlers.py:114:        runtime.status = "online"
+console/control/handlers.py:154:        if node.status == "revoked":
+console/control/handlers.py:158:        node.status = "online"
+
+# 每处写入前的终态保护（revoked 闸）
+console/api/routes/enroll.py:61/113        -> 409 RUNTIME/NODE_REVOKED（既有）
+console/api/routes/fleet.py:1036           -> 注销动作本身（写入 revoked）
+console/services/config_service.py:1958+   -> 本卡新增 require_config_receipt_runtime（mark_applying/applied/failed）
+console/services/runtime_service.py:302    -> P1-1 revoked 闸（record_heartbeat，写库前 403）
+console/services/runtime_service.py:395    -> mark_device_offline: status != revoked 守卫
+console/control/handlers.py:110/154       -> HELLO revoked 闸（403）
+console/control/plane.py:246/252          -> _sweep_offline: 只处理 online/degraded
