@@ -28,6 +28,27 @@ P1-1 / BE2 的终态闸是 **check-then-write**：
   （``UPDATE ... WHERE id=:id AND status <> 'revoked'``），给「行可能已不存在」的幂等
   收尾路径用；``rowcount == 0`` 表示注销已生效（或行已删）→ 调用方忽略该次写。
 
+锁序（v1.2 W4-R2-FIX-BE4 统一口径，**不许反转**）
+--------------------------------------------------
+一个事务同时写 ``fa_runtimes``（R）与 ``fa_config_versions``（V）时，一律 **R → V**：
+
+- 回执 / 心跳 / HELLO：先 :func:`lock_runtime_for_write` 取 R 行锁，再写 V
+  （``mark_applying`` / ``mark_applied`` / ``mark_failed`` 的 ``applied_at`` /
+  ``_refresh_version_status``）；
+- ``rollback_runtime``：先用 :func:`lock_runtime_row` 取 R 行锁，再 ``mark_rolled_back`` /
+  ``set_desired`` 写 V —— BE3 把回执改成 R→V 后，回滚仍是 V→R，两者成环，
+  审查探针确定性复现 ``40P01 deadlock_detected``（MINOR-1）→ BE4 统一为 R→V。
+
+锁序图无环的论证（本仓写路径）：
+
+- 唯一的「双表事务」是 (R, V) 与 (R, ``fa_config_assignments``)：(R,A) 在所有路径
+  都是先锁/先写 R 再写 A（闸在 ``ensure_assignment`` 之前）；(R,V) 由本模块统一 R→V。
+- 心跳 / Node 心跳 / Node HELLO / 断连收尾只写单个设备行（R 或 N），不构成跨表边；
+  全仓无「同一事务既写 ``fa_nodes`` 又写 ``fa_runtimes``」的路径，故 N 与 R 之间无边。
+- 版本行唯一的「先写 V 后写 R」历史路径是 ``publish_version``（对**新建**版本行的
+  INSERT + desired 扇出）：其 V 行是新行、发布前无人可持有回执，且与 R 之间不存在
+  「同一 V 行被两事务反向加锁」的对，不构成环（INFO 记录，见工程日志）。
+
 方言
 ----
 v1.1 D1=A 起 PostgreSQL 是唯一发布后端（``console.db.dialect`` 只注册 PG，
@@ -65,6 +86,31 @@ _DEVICE_SPECS: dict[str, tuple[Any, str, str, str, str]] = {
 }
 
 
+def lock_device_row(db: Session, *, device_type: str, device_id: str) -> Runtime | Node | None:
+    """只取**行锁**（``SELECT ... FOR UPDATE`` + 锁下重读），不做 ``revoked`` 判断。
+
+    给「同一事务先写设备行、再写配置版本行」的路径用（统一锁序 **R→V**）：
+    ``rollback_runtime`` 先在 Runtime 行上加锁，再去写 ``fa_config_versions``，与回执
+    （R→V）同向；若不加锁，回滚就是 V→R，与回执成环 → ``40P01``（BE3 MINOR-1）。
+
+    终态语义由调用方决定：需要 ``revoked`` 闸的入口用
+    :func:`lock_runtime_for_write` / :func:`lock_node_for_write`；本函数返回 ``None``
+    仅表示**行不存在**。
+    """
+    try:
+        model = _DEVICE_SPECS[device_type][0]
+    except KeyError as exc:  # pragma: no cover - 调用点只有 runtime/node
+        raise ValueError(f"未知设备类型 {device_type!r}") from exc
+    stmt = (
+        select(model)
+        .where(model.id == device_id)
+        .with_for_update()
+        # 关键：锁下重读，丢弃身份映射里可能陈旧的列（否则仍是 check-then-write）。
+        .execution_options(populate_existing=True)
+    )
+    return db.execute(stmt).scalar_one_or_none()
+
+
 @overload
 def _lock_device_for_write(
     db: Session, *, device_type: str, device_id: str, allow_revoked: Literal[False] = False
@@ -91,20 +137,13 @@ def _lock_device_for_write(
     后续对 ``status`` 等列的写入都在同一事务、同一行锁内，commit 前无人能插入注销。
     """
     try:
-        model, missing_code, missing_message, revoked_code, revoked_message = _DEVICE_SPECS[
+        _, missing_code, missing_message, revoked_code, revoked_message = _DEVICE_SPECS[
             device_type
         ]
     except KeyError as exc:  # pragma: no cover - 调用点只有 runtime/node
         raise ValueError(f"未知设备类型 {device_type!r}") from exc
 
-    stmt = (
-        select(model)
-        .where(model.id == device_id)
-        .with_for_update()
-        # 关键：锁下重读，丢弃身份映射里可能陈旧的 status（否则仍是 check-then-write）。
-        .execution_options(populate_existing=True)
-    )
-    device = db.execute(stmt).scalar_one_or_none()
+    device = lock_device_row(db, device_type=device_type, device_id=device_id)
     if device is None:
         raise ApiError(404, missing_code, missing_message)
     if device.status == "revoked":
@@ -133,6 +172,15 @@ def lock_runtime_for_write(
     return _lock_device_for_write(
         db, device_type="runtime", device_id=runtime_id, allow_revoked=allow_revoked
     )
+
+
+def lock_runtime_row(db: Session, runtime_id: str) -> Runtime | None:
+    """Runtime **行锁**（不判 ``revoked``，行不存在返回 ``None``）。
+
+    统一锁序用：``rollback_runtime`` 这类「先写 R、后写 V」的事务必须在**任何** V 写入
+    之前先拿到 R 行锁，否则与回执（R→V）成环（BE3 MINOR-1 的 ``40P01``）。
+    """
+    return lock_device_row(db, device_type="runtime", device_id=runtime_id)
 
 
 @overload

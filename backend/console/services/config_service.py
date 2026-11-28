@@ -2495,8 +2495,15 @@ def classify_preview(db: Session, runtime_id: str, version_id: str) -> dict[str,
 def rollback_runtime(
     db: Session, runtime_id: str, target_version_id: str | None
 ) -> dict[str, Any]:
-    """回滚到 last_good（或显式指定的已发布版本）。"""
-    runtime = db.get(Runtime, runtime_id)
+    """回滚到 last_good（或显式指定的已发布版本）。
+
+    锁序（BE4 MINOR-1）：本函数会写 ``fa_config_versions``（``mark_rolled_back`` /
+    ``_refresh_version_status``）与 ``fa_runtimes``（``set_desired``），因此**先取 R 行锁**
+    再动 V —— 与回执 / 心跳 / HELLO 的 **R→V** 同向。BE3 的行锁把回执改成 R→V 后，回滚
+    仍是 V→R，两者确定性成环（``40P01 deadlock_detected``）；此处统一后环消失。
+    只需行锁、不需要 ``revoked`` 闸：回滚本身不写 ``status``，注销后的清理/回滚语义不变。
+    """
+    runtime = revocation_guard.lock_runtime_row(db, runtime_id)
     if runtime is None:
         raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
     current = runtime.desired_version_id
