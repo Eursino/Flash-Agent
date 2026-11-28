@@ -1,0 +1,31 @@
+== t_32bc34ee 环境清理复验 2026-11-28T07:56:59Z ==
+
+-- 本卡进程（console_serve / fake_node.py / fake_runtime_p21 / vite 5273 树）--
+SIGTERM 3380(console_serve.py) / 10769(fake_node.py) / 18040+18039+18025(vite 树)，
+归属按 /proc cmdline+cwd 核实后停止；fake_runtime_p21 此前已自行退出。
+复验：无残留进程。
+
+-- 端口 --
+18199（Console）/ 5273（vite）均已释放（socket connect 拒绝 + ss 无监听）。
+
+-- PG（secret/pg.env 运行时读取，凭据不回显）--
+1) DROP DATABASE p21_smoke_967d7d60 —— cleanup_notes.txt 记录的孤儿库，已 drop。
+2) DROP SCHEMA p21_smoke_eaf3360f CASCADE —— 本卡冒烟 schema（flashagent 库内），已 drop。
+3) 复验新发现孤儿库 p21_smoke_18aa552f：全 scratch 检索仅本卡系 smoke.env.old_gen 引用
+   （前次尝试独立库方案遗留，现行方案为 schema），drop 前 active_backends=[]、
+   owner=flashagent_owner，确认无主后 drop。
+复验：residual_p21_dbs = []，residual_p21_schemas = []（p21_smoke% 全清）。
+
+-- 浏览器 --
+无 chrome/browser 守护进程残留（ps 核实），无需 cookie 清理。
+
+-- 他卡进程（不动）--
+8252  uvicorn console.main:app 18099（3天22小时，他卡）
+10748 ui12_finish/smoke/fake_runtime.py（3天22小时，他卡）
+
+-- git 纪律 --
+HEAD=fc1bf936b534364bf33312165d947ee0c41af65f（amend 前）
+branch=v1.2/w4-r2-fix-fe
+本地 main=45ff144（未动）；origin/main=6dafed9（基线，未动）
+git ls-remote --heads origin v1.2/w4-r2-fix-fe → 空（未 push）
+status_clean=0；本卡仅新增 docs/evidence/v12_w4_r2_fix_fe/。

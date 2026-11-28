@@ -1,0 +1,4 @@
+default total= 1 [('6da4915a', 'p21-runtime-f6e7d7', 'online')]
+status=revoked total= 0 []
+include_revoked total= 1 [('6da4915a', 'p21-runtime-f6e7d7', 'online')]
+detail 6da4915a online

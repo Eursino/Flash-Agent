@@ -1,0 +1,185 @@
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+ALEMBIC OK
+BOOTSTRAP OK: BootstrapReport(roles_created=6, admin_created=True, admin_username='admin')
+INFO:     Started server process [3380]
+INFO:     Waiting for application startup.
+WARNI [flashagent.console.db.dialect.postgres] PG 明文连接被逃生阀放行（FA_ALLOW_INSECURE_PG=1）host=192.168.112.55 sslmode=disable：仅限测试环境
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:18199 (Press CTRL+C to quit)
+INFO:     127.0.0.1:52300 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52340 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52340 - "POST /api/v1/nodes HTTP/1.1" 201 Created
+INFO:     127.0.0.1:52340 - "POST /api/v1/runtimes HTTP/1.1" 201 Created
+INFO:     127.0.0.1:52340 - "POST /api/v1/nodes/a1edebae-c0cf-4fec-8d6a-c79dc667348c/enrollment HTTP/1.1" 201 Created
+INFO:     127.0.0.1:52340 - "POST /api/v1/enroll/node HTTP/1.1" 201 Created
+INFO:     127.0.0.1:52340 - "POST /api/v1/runtimes/b469a77c-2764-4c7e-9476-f61cb5a8d54e/enrollment HTTP/1.1" 201 Created
+INFO:     127.0.0.1:52340 - "POST /api/v1/enroll/runtime HTTP/1.1" 400 Bad Request
+INFO:     127.0.0.1:52372 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52372 - "POST /api/v1/nodes HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:52438 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52438 - "POST /api/v1/nodes HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:53488 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53488 - "POST /api/v1/nodes HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53488 - "POST /api/v1/runtimes HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53488 - "POST /api/v1/nodes/f6f845cb-ee7d-4a79-b42c-1a321d601dc8/enrollment HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53488 - "POST /api/v1/enroll/node HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53488 - "POST /api/v1/runtimes/e4df88f7-54bb-4acd-87dc-3541863ccf2b/enrollment HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53488 - "POST /api/v1/enroll/runtime HTTP/1.1" 400 Bad Request
+INFO:     127.0.0.1:53650 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53650 - "POST /api/v1/nodes HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53650 - "POST /api/v1/runtimes HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53650 - "POST /api/v1/nodes/8ffccbf0-4590-4d3d-8c50-111de52d29ca/enrollment HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53650 - "POST /api/v1/enroll/node HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53650 - "POST /api/v1/runtimes/848b1cad-bf19-4fc4-9aa6-721bb9ef37bd/enrollment HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53650 - "POST /api/v1/enroll/runtime HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53808 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53808 - "POST /api/v1/nodes HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53808 - "POST /api/v1/runtimes HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53808 - "POST /api/v1/nodes/e2fdf6c0-f700-4146-ac72-c5cf43533085/enrollment HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53808 - "POST /api/v1/enroll/node HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53808 - "POST /api/v1/runtimes/6af4eef5-4fe2-4a78-9f3f-542ef303dae9/enrollment HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53808 - "POST /api/v1/enroll/runtime HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53808 - "GET /api/v1/runtimes/6af4eef5-4fe2-4a78-9f3f-542ef303dae9/runner-policy HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:53866 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53866 - "POST /api/v1/nodes HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53866 - "POST /api/v1/runtimes HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53866 - "POST /api/v1/nodes/cfd9c83f-add5-4894-a34e-e8dc8f683b62/enrollment HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53866 - "POST /api/v1/enroll/node HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53866 - "POST /api/v1/runtimes/0b8a7c35-175e-41b9-9766-b24b027ff75f/enrollment HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53866 - "POST /api/v1/enroll/runtime HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53866 - "GET /api/v1/runtimes/0b8a7c35-175e-41b9-9766-b24b027ff75f/runner-policy HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:54162 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54162 - "POST /api/v1/nodes HTTP/1.1" 201 Created
+INFO:     127.0.0.1:54162 - "POST /api/v1/runtimes HTTP/1.1" 201 Created
+INFO:     127.0.0.1:54162 - "POST /api/v1/nodes/a404dab5-eb75-445c-ba04-6561ad5e9566/enrollment HTTP/1.1" 201 Created
+INFO:     127.0.0.1:54162 - "POST /api/v1/enroll/node HTTP/1.1" 201 Created
+INFO:     127.0.0.1:54162 - "POST /api/v1/runtimes/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e/enrollment HTTP/1.1" 201 Created
+INFO:     127.0.0.1:54162 - "POST /api/v1/enroll/runtime HTTP/1.1" 201 Created
+INFO:     127.0.0.1:54502 - "WebSocket /api/v1/control/connect/node" [accepted]
+INFO:     connection open
+WARNI [flashagent.console.control] invalid envelope device=node/a404dab5-eb75-445c-ba04-6561ad5e9566 code=BAD_ENVELOPE msg=信封字段校验失败: ('type',) Field required
+INFO:     127.0.0.1:54504 - "WebSocket /api/v1/control/connect/runtime" [accepted]
+INFO:     connection open
+WARNI [flashagent.console.control] invalid envelope device=runtime/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e code=BAD_ENVELOPE msg=信封字段校验失败: ('type',) Field required
+WARNI [flashagent.console.control] invalid envelope device=node/a404dab5-eb75-445c-ba04-6561ad5e9566 code=BAD_ENVELOPE msg=信封字段校验失败: ('type',) Field required
+WARNI [flashagent.console.control] invalid envelope device=runtime/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e code=BAD_ENVELOPE msg=信封字段校验失败: ('type',) Field required
+WARNI [flashagent.console.control] invalid envelope device=node/a404dab5-eb75-445c-ba04-6561ad5e9566 code=BAD_ENVELOPE msg=信封字段校验失败: ('type',) Field required
+WARNI [flashagent.console.control] invalid envelope device=runtime/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e code=BAD_ENVELOPE msg=信封字段校验失败: ('type',) Field required
+WARNI [flashagent.console.control] invalid envelope device=node/a404dab5-eb75-445c-ba04-6561ad5e9566 code=BAD_ENVELOPE msg=信封字段校验失败: ('type',) Field required
+WARNI [flashagent.console.control] invalid envelope device=runtime/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e code=BAD_ENVELOPE msg=信封字段校验失败: ('type',) Field required
+WARNI [flashagent.console.control] invalid envelope device=node/a404dab5-eb75-445c-ba04-6561ad5e9566 code=BAD_ENVELOPE msg=信封字段校验失败: ('type',) Field required
+WARNI [flashagent.console.control] invalid envelope device=runtime/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e code=BAD_ENVELOPE msg=信封字段校验失败: ('type',) Field required
+WARNI [flashagent.console.control] invalid envelope device=node/a404dab5-eb75-445c-ba04-6561ad5e9566 code=BAD_ENVELOPE msg=信封字段校验失败: ('type',) Field required
+WARNI [flashagent.console.control] invalid envelope device=runtime/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e code=BAD_ENVELOPE msg=信封字段校验失败: ('type',) Field required
+INFO:     127.0.0.1:55280 - "WebSocket /api/v1/control/connect/node" [accepted]
+INFO:     connection open
+INFO:     127.0.0.1:55284 - "WebSocket /api/v1/control/connect/runtime" [accepted]
+INFO:     connection open
+INFO:     127.0.0.1:55456 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55456 - "GET /api/v1/runtimes?page=1&page_size=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55456 - "GET /api/v1/runtimes?page=1&page_size=50&status=revoked HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55456 - "GET /api/v1/runtimes?page=1&page_size=50&include_revoked=true HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55456 - "GET /api/v1/runtimes/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55532 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55532 - "GET /api/v1/runtimes?page=1&page_size=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55976 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55976 - "GET /api/v1/runtimes?page=1&page_size=100&include_revoked=true HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55976 - "POST /api/v1/runtimes/b469a77c-2764-4c7e-9476-f61cb5a8d54e%3Apurge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55976 - "POST /api/v1/runtimes/e4df88f7-54bb-4acd-87dc-3541863ccf2b%3Apurge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55982 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55982 - "GET /api/v1/runtimes?page=1&page_size=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55982 - "GET /api/v1/runtimes?page=1&page_size=50&status=revoked HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55982 - "GET /api/v1/runtimes?page=1&page_size=50&include_revoked=true HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55982 - "GET /api/v1/runtimes/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56124 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56124 - "GET /api/v1/runtimes?page=1&page_size=100&include_revoked=true HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56124 - "DELETE /api/v1/runtimes/848b1cad-bf19-4fc4-9aa6-721bb9ef37bd HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56124 - "POST /api/v1/runtimes/848b1cad-bf19-4fc4-9aa6-721bb9ef37bd%3Apurge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56124 - "DELETE /api/v1/runtimes/6af4eef5-4fe2-4a78-9f3f-542ef303dae9 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56124 - "POST /api/v1/runtimes/6af4eef5-4fe2-4a78-9f3f-542ef303dae9%3Apurge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56124 - "DELETE /api/v1/runtimes/0b8a7c35-175e-41b9-9766-b24b027ff75f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56124 - "POST /api/v1/runtimes/0b8a7c35-175e-41b9-9766-b24b027ff75f%3Apurge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56144 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56144 - "GET /api/v1/runtimes?page=1&page_size=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56144 - "GET /api/v1/runtimes?page=1&page_size=50&status=revoked HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56144 - "GET /api/v1/runtimes?page=1&page_size=50&include_revoked=true HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56144 - "GET /api/v1/runtimes/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56292 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56292 - "GET /api/v1/runtimes?page=1&page_size=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56292 - "GET /api/v1/runtimes?page=1&page_size=50&status=revoked HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56292 - "GET /api/v1/runtimes?page=1&page_size=50&include_revoked=true HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56292 - "GET /api/v1/runtimes/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56588 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56600 - "GET /api/v1/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:56600 - "GET /api/v1/auth/me HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56612 - "GET /api/v1/operations?page_size=100 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56610 - "GET /api/v1/nodes?page_size=100 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56600 - "GET /api/v1/runtimes?page_size=100 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56616 - "GET /api/v1/runtime-groups?page_size=100 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56614 - "GET /api/v1/config-versions?page_size=100 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56786 - "GET /api/v1/auth/me HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56786 - "GET /api/v1/runtimes?page=1&page_size=20 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56786 - "GET /api/v1/runtime-groups?page_size=100 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57058 - "OPTIONS /api/v1/runtimes/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57060 - "DELETE /api/v1/runtimes/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57060 - "GET /api/v1/runtimes?page=1&page_size=20 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57094 - "GET /api/v1/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:57490 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57490 - "GET /api/v1/runtimes?page=1&page_size=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57490 - "GET /api/v1/runtimes?page=1&page_size=50&status=revoked HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57490 - "GET /api/v1/runtimes?page=1&page_size=50&include_revoked=true HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57490 - "GET /api/v1/runtimes/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58782 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58792 - "GET /api/v1/auth/me HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58792 - "GET /api/v1/runtimes?page=1&page_size=20 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58792 - "GET /api/v1/runtime-groups?page_size=100 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58792 - "GET /api/v1/runtimes?page=1&page_size=20&status=revoked HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58792 - "GET /api/v1/runtimes?page=1&page_size=20&status=revoked HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58992 - "GET /api/v1/runtimes/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e/tags HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58990 - "GET /api/v1/runtimes/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58990 - "GET /api/v1/operations?runtime_id=6da4915a-46a2-47bf-a3d1-e9e3881d3b6e&page_size=10 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59258 - "OPTIONS /api/v1/runtimes/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e%3Adeprovision HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59260 - "POST /api/v1/runtimes/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e%3Adeprovision HTTP/1.1" 400 Bad Request
+INFO:     127.0.0.1:59652 - "WebSocket /api/v1/control/connect/node" [accepted]
+INFO:     connection open
+INFO:     127.0.0.1:59756 - "POST /api/v1/runtimes/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e%3Adeprovision HTTP/1.1" 201 Created
+INFO:     127.0.0.1:60824 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60824 - "GET /api/v1/operations?runtime_id=6da4915a-46a2-47bf-a3d1-e9e3881d3b6e&page=1&page_size=20 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60824 - "GET /api/v1/runtimes/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60846 - "GET /api/v1/auth/me HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60850 - "GET /api/v1/runtimes/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e/tags HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60846 - "GET /api/v1/runtimes/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60846 - "GET /api/v1/operations?runtime_id=6da4915a-46a2-47bf-a3d1-e9e3881d3b6e&page_size=10 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60906 - "OPTIONS /api/v1/runtimes/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e%3Apurge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60908 - "POST /api/v1/runtimes/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e%3Apurge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60908 - "GET /api/v1/runtimes?page=1&page_size=20 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60908 - "GET /api/v1/runtime-groups?page_size=100 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60932 - "GET /api/v1/runtimes?page=1&page_size=20&status=revoked HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60932 - "GET /api/v1/runtimes?page=1&page_size=20&status=revoked HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60966 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60966 - "GET /api/v1/runtimes?page=1&page_size=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60966 - "GET /api/v1/runtimes?page=1&page_size=50&status=revoked HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60966 - "GET /api/v1/runtimes?page=1&page_size=50&include_revoked=true HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60966 - "GET /api/v1/runtimes/6da4915a-46a2-47bf-a3d1-e9e3881d3b6e HTTP/1.1" 404 Not Found
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [3380]

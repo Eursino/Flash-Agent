@@ -1,0 +1,339 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/runtimeRevokedReach.test.ts --reporter=verbose
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t_9307e9af
+
+(node:30852) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ × tests/runtimeRevokedReach.test.ts > A. GET /runtimes revoked 查看通道（默认隐藏 / include_revoked / status=revoked） > A1 默认（不带参数）隐藏 revoked（FIX-BE-D1b）：rt-old-01 不在列表，total 不含 revoked 29ms
+   → 默认列表不得出现 revoked 死行: expected true to be false // Object.is equality
+ ✓ tests/runtimeRevokedReach.test.ts > A. GET /runtimes revoked 查看通道（默认隐藏 / include_revoked / status=revoked） > A2 include_revoked=true → 列表含 revoked，total 为全量口径（守卫） 14ms
+ × tests/runtimeRevokedReach.test.ts > A. GET /runtimes revoked 查看通道（默认隐藏 / include_revoked / status=revoked） > A3 status=revoked 即查看意图（无需 include_revoked）：仅 revoked 行，total 同口径（守卫） 19ms
+   → expected false to be true // Object.is equality
+ × tests/runtimeRevokedReach.test.ts > A. GET /runtimes revoked 查看通道（默认隐藏 / include_revoked / status=revoked） > A4 total 分区不变量：默认 total + revoked total = include_revoked total（同口径） 24ms
+   → expected 10 to be 9 // Object.is equality
+ × tests/runtimeRevokedReach.test.ts > A. GET /runtimes revoked 查看通道（默认隐藏 / include_revoked / status=revoked） > A5 status 多值 OR（镜像 fleet.py::_multi_values）：online,revoked 两类行都可见 9ms
+   → expected false to be true // Object.is equality
+ × tests/runtimeRevokedReach.test.ts > A. GET /runtimes revoked 查看通道（默认隐藏 / include_revoked / status=revoked） > A6 软注销后可达：DELETE → 默认列表隐藏 / status=revoked 可见 / 详情 200（revoked 终态） 15ms
+   → 注销后默认列表必须即时隐藏: expected true to be false // Object.is equality
+ × tests/runtimeRevokedReach.test.ts > A. GET /runtimes revoked 查看通道（默认隐藏 / include_revoked / status=revoked） > A7 wire 级参数转发：list({status}) → ?status=；list({include_revoked}) → ?include_revoked=true；默认不带 10ms
+   → expected null to be 'revoked' // Object.is equality
+ × tests/runtimeRevokedReach.test.ts > B. RuntimeListView：「已注销」筛选 → 服务端拉取 → 行可达清理入口 > B1 状态筛选提供「已注销」选项（P2-1 推翻 D1 旧限制；保留待注册/在线等） 575ms
+   → expected [ '待注册', '在线', '降级', '离线', …(3) ] to include '已注销'
+ × tests/runtimeRevokedReach.test.ts > B. RuntimeListView：「已注销」筛选 → 服务端拉取 → 行可达清理入口 > B2 选「已注销」→ 服务端 status=revoked 拉取 + revoked 行渲染（不再被兜底过滤剔除） 290ms
+   → 状态筛选应提供「已注销」选项: expected undefined to be truthy
+ ✓ tests/runtimeRevokedReach.test.ts > B. RuntimeListView：「已注销」筛选 → 服务端拉取 → 行可达清理入口 > B3 默认口径守卫：不带 status/include_revoked 拉取，revoked 行仍被剔除（D1 语义不破坏） 215ms
+ × tests/runtimeRevokedReach.test.ts > B. RuntimeListView：「已注销」筛选 → 服务端拉取 → 行可达清理入口 > B4 从「已注销」切回「在线」→ 恢复默认口径拉取（不再上送 status=revoked） 228ms
+   → 状态筛选应提供「已注销」选项: expected undefined to be truthy
+ × tests/runtimeRevokedReach.test.ts > B. RuntimeListView：「已注销」筛选 → 服务端拉取 → 行可达清理入口 > B5 revoked 行入口：清理容器 + 物理删除（超管）；无删除/重启/重建；点清理容器 → 详情页 262ms
+   → 状态筛选应提供「已注销」选项: expected undefined to be truthy
+ × tests/runtimeRevokedReach.test.ts > B. RuntimeListView：「已注销」筛选 → 服务端拉取 → 行可达清理入口 > B6 角色闸门：write 但非 system_admin → 仅清理容器，无物理删除（后端 PURGE_FORCE_FORBIDDEN 同口径） 354ms
+   → 行「已注销机」应存在: expected undefined to be truthy
+ × tests/runtimeRevokedReach.test.ts > B. RuntimeListView：「已注销」筛选 → 服务端拉取 → 行可达清理入口 > B7 深链 ?status=revoked + 只读权限：服务端拉取 + 行可见，但无任何写入口 387ms
+   → expected { page: 1, page_size: 20 } to match object { status: 'revoked' }
+(2 matching properties omitted from actual)
+ × tests/runtimeRevokedReach.test.ts > B. RuntimeListView：「已注销」筛选 → 服务端拉取 → 行可达清理入口 > B8 标签筛选 + 已注销：listByTags 同样上送 status=revoked（服务端 AND 交集口径不变） 351ms
+   → expected { page: 1, page_size: 20 } to match object { status: 'revoked', page: 1 }
+(1 matching property omitted from actual)
+ ✓ tests/runtimeRevokedReach.test.ts > B. RuntimeListView：「已注销」筛选 → 服务端拉取 → 行可达清理入口 > B9 非 revoked 行不出现清理容器/物理删除入口（守卫） 192ms
+ × tests/runtimeRevokedReach.test.ts > B. RuntimeListView：「已注销」筛选 → 服务端拉取 → 行可达清理入口 > B10 删除确认文案如实：默认列表不再展示 + 引导「已注销」筛选查看/清理 320ms
+   → expected '删除 Runtime确认删除 Runtime「在线机」？删除后该 Runt…' to contain '默认列表不再展示'
+ ✓ tests/runtimeRevokedReach.test.ts > B. RuntimeListView：「已注销」筛选 → 服务端拉取 → 行可达清理入口 > B11 标签模式默认口径守卫：listByTags 不上送 status/include_revoked 361ms
+ × tests/runtimeRevokedReach.test.ts > C. 真实 handler 集成：在线 Runtime 注销后经「已注销」筛选可达清理入口 > C1 注销 → toast → 默认列表消失 → 已注销筛选行可见 → 清理容器入口进详情 529ms
+   → 状态筛选应提供「已注销」选项: expected undefined to be truthy
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 15 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/runtimeRevokedReach.test.ts > A. GET /runtimes revoked 查看通道（默认隐藏 / include_revoked / status=revoked） > A1 默认（不带参数）隐藏 revoked（FIX-BE-D1b）：rt-old-01 不在列表，total 不含 revoked
+AssertionError: 默认列表不得出现 revoked 死行: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/runtimeRevokedReach.test.ts:108:78
+    106|   it('A1 默认（不带参数）隐藏 revoked（FIX-BE-D1b）：rt-old-01 不在列表，total 不含 revoke…
+    107|     const p = await apiList<RuntimeInfo>('/runtimes', { page: 1, page_…
+    108|     expect(p.items.some((r) => r.id === 'rt-old-01'), '默认列表不得出现 revoke…
+       |                                                                              ^
+    109|     expect(p.items.every((r) => r.status !== 'revoked')).toBe(true)
+    110|     expect(p.total).toBe(runtimes.filter((r) => r.status !== 'revoked'…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/15]⎯
+
+ FAIL  tests/runtimeRevokedReach.test.ts > A. GET /runtimes revoked 查看通道（默认隐藏 / include_revoked / status=revoked） > A3 status=revoked 即查看意图（无需 include_revoked）：仅 revoked 行，total 同口径（守卫）
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/runtimeRevokedReach.test.ts:122:58
+    120|     const p = await runtimesApi.list({ page: 1, page_size: 100, status…
+    121|     expect(p.items.length).toBeGreaterThan(0)
+    122|     expect(p.items.every((r) => r.status === 'revoked')).toBe(true)
+       |                                                          ^
+    123|     expect(p.items.some((r) => r.id === 'rt-old-01')).toBe(true)
+    124|     expect(p.total).toBe(runtimes.filter((r) => r.status === 'revoked'…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/15]⎯
+
+ FAIL  tests/runtimeRevokedReach.test.ts > A. GET /runtimes revoked 查看通道（默认隐藏 / include_revoked / status=revoked） > A4 total 分区不变量：默认 total + revoked total = include_revoked total（同口径）
+AssertionError: expected 10 to be 9 // Object.is equality
+
+- Expected
++ Received
+
+- 9
++ 10
+
+ ❯ tests/runtimeRevokedReach.test.ts:131:35
+    129|     const rev = await apiList<RuntimeInfo>('/runtimes', { page: 1, pag…
+    130|     const all = await apiList<RuntimeInfo>('/runtimes', { page: 1, pag…
+    131|     expect(def.total + rev.total).toBe(all.total)
+       |                                   ^
+    132|   })
+    133|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/15]⎯
+
+ FAIL  tests/runtimeRevokedReach.test.ts > A. GET /runtimes revoked 查看通道（默认隐藏 / include_revoked / status=revoked） > A5 status 多值 OR（镜像 fleet.py::_multi_values）：online,revoked 两类行都可见
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/runtimeRevokedReach.test.ts:137:36
+    135|     const p = await apiList<RuntimeInfo>('/runtimes', { page: 1, page_…
+    136|     const statuses = new Set(p.items.map((r) => r.status))
+    137|     expect(statuses.has('online')).toBe(true)
+       |                                    ^
+    138|     expect(statuses.has('revoked')).toBe(true)
+    139|     expect(p.items.every((r) => r.status === 'online' || r.status === …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/15]⎯
+
+ FAIL  tests/runtimeRevokedReach.test.ts > A. GET /runtimes revoked 查看通道（默认隐藏 / include_revoked / status=revoked） > A6 软注销后可达：DELETE → 默认列表隐藏 / status=revoked 可见 / 详情 200（revoked 终态）
+AssertionError: 注销后默认列表必须即时隐藏: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/runtimeRevokedReach.test.ts:147:74
+    145|     expect(revoked.status).toBe('revoked')
+    146|     const def = await apiList<RuntimeInfo>('/runtimes', { page: 1, pag…
+    147|     expect(def.items.some((r) => r.id === 'rt-fin-01'), '注销后默认列表必须即时隐藏…
+       |                                                                          ^
+    148|     const rev = await apiList<RuntimeInfo>('/runtimes', { page: 1, pag…
+    149|     expect(rev.items.some((r) => r.id === 'rt-fin-01' && r.status === …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/15]⎯
+
+ FAIL  tests/runtimeRevokedReach.test.ts > A. GET /runtimes revoked 查看通道（默认隐藏 / include_revoked / status=revoked） > A7 wire 级参数转发：list({status}) → ?status=；list({include_revoked}) → ?include_revoked=true；默认不带
+AssertionError: expected null to be 'revoked' // Object.is equality
+
+- Expected:
+"revoked"
+
++ Received:
+null
+
+ ❯ tests/runtimeRevokedReach.test.ts:158:43
+    156|     const u1 = new URL(wireUrls[wireUrls.length - 1])
+    157|     expect(u1.pathname).toBe('/api/v1/runtimes')
+    158|     expect(u1.searchParams.get('status')).toBe('revoked')
+       |                                           ^
+    159|
+    160|     await runtimesApi.list({ page: 1, page_size: 20, include_revoked: …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/15]⎯
+
+ FAIL  tests/runtimeRevokedReach.test.ts > B. RuntimeListView：「已注销」筛选 → 服务端拉取 → 行可达清理入口 > B1 状态筛选提供「已注销」选项（P2-1 推翻 D1 旧限制；保留待注册/在线等）
+AssertionError: expected [ '待注册', '在线', '降级', '离线', …(3) ] to include '已注销'
+ ❯ tests/runtimeRevokedReach.test.ts:258:21
+    256|     const options = [...document.body.querySelectorAll('.el-select-dro…
+    257|     expect(options.length, '状态下拉应展开').toBeGreaterThan(0)
+    258|     expect(options).toContain('已注销')
+       |                     ^
+    259|     expect(options).toContain('待注册')
+    260|     expect(options).toContain('在线')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/15]⎯
+
+ FAIL  tests/runtimeRevokedReach.test.ts > B. RuntimeListView：「已注销」筛选 → 服务端拉取 → 行可达清理入口 > B2 选「已注销」→ 服务端 status=revoked 拉取 + revoked 行渲染（不再被兜底过滤剔除）
+AssertionError: 状态筛选应提供「已注销」选项: expected undefined to be truthy
+
+- Expected:
+true
+
++ Received:
+undefined
+
+ ❯ selectStatusOption tests/runtimeRevokedReach.test.ts:222:41
+    220|   const option = [...document.body.querySelectorAll('.el-select-dropdo…
+    221|     .find((o) => o.textContent?.trim() === label) as HTMLElement | und…
+    222|   expect(option, `状态筛选应提供「${label}」选项`).toBeTruthy()
+       |                                         ^
+    223|   option!.click()
+    224|   await flush()
+ ❯ tests/runtimeRevokedReach.test.ts:264:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/15]⎯
+
+ FAIL  tests/runtimeRevokedReach.test.ts > B. RuntimeListView：「已注销」筛选 → 服务端拉取 → 行可达清理入口 > B4 从「已注销」切回「在线」→ 恢复默认口径拉取（不再上送 status=revoked）
+AssertionError: 状态筛选应提供「已注销」选项: expected undefined to be truthy
+
+- Expected:
+true
+
++ Received:
+undefined
+
+ ❯ selectStatusOption tests/runtimeRevokedReach.test.ts:222:41
+    220|   const option = [...document.body.querySelectorAll('.el-select-dropdo…
+    221|     .find((o) => o.textContent?.trim() === label) as HTMLElement | und…
+    222|   expect(option, `状态筛选应提供「${label}」选项`).toBeTruthy()
+       |                                         ^
+    223|   option!.click()
+    224|   await flush()
+ ❯ tests/runtimeRevokedReach.test.ts:281:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/15]⎯
+
+ FAIL  tests/runtimeRevokedReach.test.ts > B. RuntimeListView：「已注销」筛选 → 服务端拉取 → 行可达清理入口 > B5 revoked 行入口：清理容器 + 物理删除（超管）；无删除/重启/重建；点清理容器 → 详情页
+AssertionError: 状态筛选应提供「已注销」选项: expected undefined to be truthy
+
+- Expected:
+true
+
++ Received:
+undefined
+
+ ❯ selectStatusOption tests/runtimeRevokedReach.test.ts:222:41
+    220|   const option = [...document.body.querySelectorAll('.el-select-dropdo…
+    221|     .find((o) => o.textContent?.trim() === label) as HTMLElement | und…
+    222|   expect(option, `状态筛选应提供「${label}」选项`).toBeTruthy()
+       |                                         ^
+    223|   option!.click()
+    224|   await flush()
+ ❯ tests/runtimeRevokedReach.test.ts:290:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/15]⎯
+
+ FAIL  tests/runtimeRevokedReach.test.ts > B. RuntimeListView：「已注销」筛选 → 服务端拉取 → 行可达清理入口 > B6 角色闸门：write 但非 system_admin → 仅清理容器，无物理删除（后端 PURGE_FORCE_FORBIDDEN 同口径）
+AssertionError: 行「已注销机」应存在: expected undefined to be truthy
+
+- Expected:
+true
+
++ Received:
+undefined
+
+ ❯ rowByName tests/runtimeRevokedReach.test.ts:212:32
+    210| function rowByName(name: string): HTMLElement {
+    211|   const row = [...host.querySelectorAll('.el-table__row')].find((r) =>…
+    212|   expect(row, `行「${name}」应存在`).toBeTruthy()
+       |                                ^
+    213|   return row as HTMLElement
+    214| }
+ ❯ tests/runtimeRevokedReach.test.ts:306:17
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/15]⎯
+
+ FAIL  tests/runtimeRevokedReach.test.ts > B. RuntimeListView：「已注销」筛选 → 服务端拉取 → 行可达清理入口 > B7 深链 ?status=revoked + 只读权限：服务端拉取 + 行可见，但无任何写入口
+AssertionError: expected { page: 1, page_size: 20 } to match object { status: 'revoked' }
+(2 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "status": "revoked",
++   "page": 1,
++   "page_size": 20,
+  }
+
+ ❯ tests/runtimeRevokedReach.test.ts:316:18
+    314|     await mountAt('/runtimes?status=revoked', ['runtimes:read'])
+    315|     const last = listSpy.mock.calls[listSpy.mock.calls.length - 1][0] …
+    316|     expect(last).toMatchObject({ status: 'revoked' })
+       |                  ^
+    317|     const row = rowByName('已注销机')
+    318|     expect(btnByText(row, '清理容器')).toBeUndefined()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/15]⎯
+
+ FAIL  tests/runtimeRevokedReach.test.ts > B. RuntimeListView：「已注销」筛选 → 服务端拉取 → 行可达清理入口 > B8 标签筛选 + 已注销：listByTags 同样上送 status=revoked（服务端 AND 交集口径不变）
+AssertionError: expected { page: 1, page_size: 20 } to match object { status: 'revoked', page: 1 }
+(1 matching property omitted from actual)
+
+- Expected
++ Received
+
+  {
+    "page": 1,
+-   "status": "revoked",
+  }
+
+ ❯ tests/runtimeRevokedReach.test.ts:330:19
+    328|     const [tags, query] = tagsSpy.mock.calls[tagsSpy.mock.calls.length…
+    329|     expect(tags).toEqual(['生产'])
+    330|     expect(query).toMatchObject({ status: 'revoked', page: 1 })
+       |                   ^
+    331|     expect(listSpy, '标签模式不应走普通 list').not.toHaveBeenCalled()
+    332|     expect(host.textContent).toContain('已注销机')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/15]⎯
+
+ FAIL  tests/runtimeRevokedReach.test.ts > B. RuntimeListView：「已注销」筛选 → 服务端拉取 → 行可达清理入口 > B10 删除确认文案如实：默认列表不再展示 + 引导「已注销」筛选查看/清理
+AssertionError: expected '删除 Runtime确认删除 Runtime「在线机」？删除后该 Runt…' to contain '默认列表不再展示'
+
+Expected: "默认列表不再展示"
+Received: "删除 Runtime确认删除 Runtime「在线机」？删除后该 Runtime 将被注销（凭证与未消费的注册令牌同时作废），并不再在列表中展示。取消删除"
+
+ ❯ tests/runtimeRevokedReach.test.ts:349:30
+    347|     expect(box, '确认框应弹出').toBeTruthy()
+    348|     expect(box!.textContent).toContain('将被注销')
+    349|     expect(box!.textContent).toContain('默认列表不再展示')
+       |                              ^
+    350|     expect(box!.textContent, '应引导用户通过已注销筛选进入清理').toContain('已注销')
+    351|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/15]⎯
+
+ FAIL  tests/runtimeRevokedReach.test.ts > C. 真实 handler 集成：在线 Runtime 注销后经「已注销」筛选可达清理入口 > C1 注销 → toast → 默认列表消失 → 已注销筛选行可见 → 清理容器入口进详情
+AssertionError: 状态筛选应提供「已注销」选项: expected undefined to be truthy
+
+- Expected:
+true
+
++ Received:
+undefined
+
+ ❯ selectStatusOption tests/runtimeRevokedReach.test.ts:222:41
+    220|   const option = [...document.body.querySelectorAll('.el-select-dropdo…
+    221|     .find((o) => o.textContent?.trim() === label) as HTMLElement | und…
+    222|   expect(option, `状态筛选应提供「${label}」选项`).toBeTruthy()
+       |                                         ^
+    223|   option!.click()
+    224|   await flush()
+ ❯ tests/runtimeRevokedReach.test.ts:409:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/15]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  15 failed | 4 passed (19)
+   Start at  07:08:13
+   Duration  9.96s (transform 1.66s, setup 0ms, import 4.60s, tests 4.26s, environment 875ms)
+

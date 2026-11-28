@@ -1,0 +1,7 @@
+vitest exit=0
+tsc exit=0
+build exit=0
+eslint exit=0
+DONE
+note=vitest 首跑 904/904 全过但 2 条 unhandled rAF rejection（tests/fixJourneyFe.test.ts，既存文件、不在本卡 diff）exit=1；同树复跑全绿 exit=0；前卡同提交日志 vitest_prev_card.txt 亦全绿。
+note=eslint 0 errors / 8 warnings，与基线 eslint_baseline 逐条相同（ProfileEditorView 4 + RuntimeDetailView 4，vue/multiline-html-element-content-newline，基线既有不动）。

@@ -1,0 +1,5 @@
+HEAD=18c5dd0af1fc53d896d610bc1fd4e86d9083ceb8
+branch=v1.2/w4-r2-fix-fe
+status_clean=0
+start=2026-11-28T07:49:17Z
+end=2026-11-28T07:50:46Z

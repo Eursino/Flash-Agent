@@ -1,0 +1,7 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vite' --port 5273 --strictPort --host 127.0.0.1
+7:32:13 AM [vite] (client) Re-optimizing dependencies because vite config has changed
+
+  VITE v7.3.8  ready in 483 ms
+
+  ➜  Local:   http://127.0.0.1:5273/
