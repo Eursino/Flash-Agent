@@ -294,6 +294,11 @@ def record_heartbeat(
         runtime = db.get(Runtime, device_id)
         if runtime is None:
             raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
+        if runtime.status == "revoked":
+            # P1-1（v1.2 W4-R2）：``revoked`` 是终态 —— 心跳绝不能把它写回
+            # online/degraded，否则注销被 "复活"（depprovision 409 / purge 拒绝 /
+            # 容量无法释放）。与 HELLO 同口径：403 ``RUNTIME_REVOKED``。
+            raise ApiError(403, "RUNTIME_REVOKED", "Runtime 已注销，拒绝心跳写库")
         runtime.status = status
         runtime.last_seen_at = now
         runtime.updated_at = now
@@ -352,6 +357,9 @@ def record_heartbeat(
     node = db.get(Node, device_id)
     if node is None:
         raise ApiError(404, "NODE_NOT_FOUND", "Node 不存在")
+    if node.status == "revoked":
+        # P1-1 同口径（Node）：注销是终态，心跳不得复活。与 HELLO 403 一致。
+        raise ApiError(403, "NODE_REVOKED", "Node 已注销，拒绝心跳写库")
     node.status = status
     node.last_seen_at = now
     node.updated_at = now

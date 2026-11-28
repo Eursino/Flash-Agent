@@ -40,6 +40,15 @@ logger = logging.getLogger("flashagent.console.control")
 
 DEVICE_TYPES = ("node", "runtime")
 
+#: P1-1（v1.2 W4-R2）：注销是终态 —— 控制面主动关闭已注销设备的控制连接时使用的
+#: WebSocket close code（4001 属应用自定义段；1000/1001 已被正常关闭复用）。
+CLOSE_CODE_REVOKED = 4001
+
+#: 这些 NACK 错误码代表「设备身份已失效」（注销 / 凭证撤销）。控制面在把 NACK 发给
+#: 设备后主动断开连接 —— 即便注销时漏掉了主动断连（例如并发重连窗口），第一条心跳也会
+#: 让被注销设备的控制通道立刻失效，而不是让它在半死状态继续收发。
+REVOKED_ERROR_CODES = frozenset({"RUNTIME_REVOKED", "NODE_REVOKED", "DEVICE_REVOKED"})
+
 
 class DeviceOffline(RuntimeError):
     """目标设备当前没有控制连接。"""
@@ -74,11 +83,15 @@ class ControlHub:
         self._connections: dict[tuple[str, str], DeviceConnection] = {}
         self._pending: dict[str, tuple[tuple[str, str], asyncio.Future]] = {}
         self._lock = asyncio.Lock()
+        #: 控制连接所在的 event loop（register 时捕获）。同步 HTTP 路由跑在线程池里，
+        #: 需要 ``run_coroutine_threadsafe`` 把「主动断连」投递回这个 loop。
+        self._loop: asyncio.AbstractEventLoop | None = None
 
     # --- 连接管理 ---
     async def register(self, device_type: str, device_id: str, websocket: Any) -> DeviceConnection:
         if device_type not in DEVICE_TYPES:
             raise ValueError(f"非法设备类型: {device_type}")
+        self._loop = asyncio.get_running_loop()
         connection = DeviceConnection(
             device_type=device_type, device_id=device_id, websocket=websocket
         )
@@ -100,6 +113,65 @@ class ControlHub:
                 self._connections.pop(connection.key, None)
         await self._fail_pending(connection.key, DeviceOffline("设备控制连接已断开"))
         logger.info("control disconnected device=%s/%s", connection.device_type, connection.device_id)
+
+    async def disconnect(
+        self,
+        device_type: str,
+        device_id: str,
+        *,
+        code: int = CLOSE_CODE_REVOKED,
+        reason: str = "",
+    ) -> bool:
+        """主动关闭某设备当前的控制连接（注销 / 凭证失效时使用）。
+
+        先把连接从索引里摘掉（``is_online`` 立刻为 False、不再接收命令），再让挂起的
+        命令以 ``DeviceOffline`` 失败，最后关闭底层 WS。连接自身的 ``unregister`` /
+        ``_mark_offline`` 收尾仍会执行（``mark_device_offline`` 对 ``revoked`` 幂等跳过）。
+        """
+        key = (device_type, device_id)
+        async with self._lock:
+            connection = self._connections.get(key)
+            if connection is None:
+                return False
+            self._connections.pop(key, None)
+        logger.info(
+            "control disconnect requested device=%s/%s code=%s reason=%s",
+            device_type, device_id, code, reason or "-",
+        )
+        await self._fail_pending(key, DeviceOffline(reason or "控制面主动断开设备连接"))
+        try:
+            await connection.websocket.close(code=code)
+        except Exception:  # pragma: no cover - 对端已断开 / 假 WS 不接受关闭
+            logger.debug("close control websocket failed device=%s/%s", device_type, device_id)
+        return True
+
+    def request_disconnect(
+        self,
+        device_type: str,
+        device_id: str,
+        *,
+        code: int = CLOSE_CODE_REVOKED,
+        reason: str = "",
+    ) -> bool:
+        """线程安全版 ``disconnect``：给同步 HTTP 路由（线程池）用。
+
+        不等待结果（注销响应不能被断连失败拖住）；协程被投递回控制连接所在的 loop。
+        连接不存在 / loop 未就绪时返回 False，调用方无需区分。
+        """
+        if (device_type, device_id) not in self._connections:
+            return False
+        loop = self._loop
+        if loop is None or loop.is_closed() or not loop.is_running():
+            return False
+        try:
+            future = asyncio.run_coroutine_threadsafe(
+                self.disconnect(device_type, device_id, code=code, reason=reason), loop
+            )
+        except RuntimeError:  # pragma: no cover - loop 正在关闭
+            logger.warning("schedule control disconnect failed device=%s/%s", device_type, device_id)
+            return False
+        future.add_done_callback(_log_disconnect_result)
+        return True
 
     def connection(self, device_type: str, device_id: str) -> DeviceConnection | None:
         return self._connections.get((device_type, device_id))
@@ -241,6 +313,15 @@ class ControlHub:
         connection.cache.remember(envelope.message_id, response.wire())
         await asyncio.to_thread(self._store_response, connection, envelope, response)
         await self._send(connection, response)
+        # P1-1（纵深防御）：设备已被注销 → NACK 告诉它身份失效，并立刻断开这条连接。
+        # 注销时的主动断连是主路径；这里是兜底（并发重连 / 断连投递失败时第一条心跳即断）。
+        if (
+            response.type is EnvelopeType.NACK
+            and str(response.payload.get("error_code") or "") in REVOKED_ERROR_CODES
+        ):
+            await self.disconnect(
+                connection.device_type, connection.device_id, reason="设备已注销/凭证失效"
+            )
 
     def _resolve_pending(self, connection: DeviceConnection, envelope: Envelope) -> None:
         acked = envelope.payload.get("acked_message_id")
@@ -374,6 +455,14 @@ class ControlHub:
             logger.warning("store control message failed id=%s", envelope.message_id)
         finally:
             db.close()
+
+
+def _log_disconnect_result(future: Any) -> None:
+    """``request_disconnect`` 的后台断连结果：失败只记日志，不影响注销响应。"""
+    try:
+        future.result()
+    except Exception:  # pragma: no cover - 断连失败不阻断注销
+        logger.warning("control disconnect failed", exc_info=True)
 
 
 async def wait_for_idle(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import uuid
 from datetime import datetime, timezone
@@ -61,6 +62,8 @@ from shared.protocols import enrollment as enrollment_protocol
 from shared.protocols.roles import SCOPE_RUNTIME, Permission
 
 router = APIRouter(tags=["fleet"])
+
+logger = logging.getLogger("flashagent.console.api.fleet")
 
 
 def utc_now() -> str:
@@ -1067,7 +1070,18 @@ def revoke_runtime(runtime_id: str, request: Request, db: DbSession, principal: 
         },
         detail={"revoked_credentials": len(credentials), "revoked_enrollment_tokens": len(tokens)},
     )
-    return ok(request, _runtime_dict(runtime, db))
+    payload = _runtime_dict(runtime, db)
+    # P1-1（v1.2 W4-R2）：注销是终态 + 控制通道随注销失效。
+    # 先显式提交（依赖层还会再 commit 一次，幂等）：断连收尾里的 ``mark_device_offline``
+    # 用独立会话读库，必须能看到已提交的 ``revoked``，否则会把状态写回 offline。
+    db.commit()
+    hub = getattr(request.app.state, "hub", None)
+    if hub is not None:
+        try:
+            hub.request_disconnect("runtime", runtime_id, reason="Runtime 已注销")
+        except Exception:  # pragma: no cover - 断连失败不能让注销 500
+            logger.warning("revoke control disconnect failed runtime=%s", runtime_id)
+    return ok(request, payload)
 
 
 #: D1（v1.1.1）：允许**物理删除**的 Runtime 状态 —— 只有「待注册」与「已注销」。
