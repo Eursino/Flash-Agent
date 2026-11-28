@@ -105,12 +105,14 @@ def _handle_hello(
     now = rfc3339(utc_now())
 
     if device_type == "runtime":
-        # BE3：HELLO 也是写 ``status`` 的入口 —— 行锁 + 终态闸，注销与在途 HELLO
-        # 交错时同样不可能把 ``revoked`` 写回 online（与心跳/回执同口径）。
-        runtime = revocation_guard.lock_runtime_for_write(db, device_id)
+        # BE7：HELLO 也是写 ``status`` 的入口 —— 条件 UPDATE 触锁 + 终态闸，注销与在途
+        # HELLO 交错时同样不可能把 ``revoked`` 写回 online（与心跳/回执同口径）。
+        runtime = revocation_guard.guard_runtime_write(db, device_id)
         prior_status = runtime.status
         prior_version = runtime.runtime_version
-        runtime.status = "online"
+        # status 本体用条件 UPDATE 落库（``SET status='online' WHERE id=? AND status<>'revoked'``），
+        # 仍在上面取得的 R 行写锁内 ⇒ rowcount 必为 1，且绝不覆盖已提交的 revoked。
+        revocation_guard.guard_runtime_status(db, device_id, status="online", now=now)
         runtime.protocol_version = protocol[:32]
         runtime.runtime_version = version
         runtime.capabilities_json = json.dumps(capabilities, ensure_ascii=False)
@@ -147,11 +149,12 @@ def _handle_hello(
     else:
         from console.db.models import Node
 
-        # BE3：Node HELLO 同口径（行锁 + ``NODE_REVOKED`` 终态闸）。
-        node = revocation_guard.lock_node_for_write(db, device_id)
+        # BE7：Node HELLO 同口径（条件 UPDATE 触锁 + ``NODE_REVOKED`` 终态闸）。
+        node = revocation_guard.guard_node_write(db, device_id)
         node_prior_status = node.status
         node_prior_version = node.version
-        node.status = "online"
+        # status 本体用条件 UPDATE 落库（仍在上面取得的 N 行写锁内）。
+        revocation_guard.guard_node_status(db, device_id, status="online", now=now)
         node.protocol_version = protocol[:32]
         node.version = version
         node.capabilities_json = json.dumps(capabilities, ensure_ascii=False)

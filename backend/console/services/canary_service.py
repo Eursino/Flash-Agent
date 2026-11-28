@@ -42,7 +42,7 @@ from console.db.models import (
     RuntimeGroup,
     RuntimeGroupMember,
 )
-from console.services import config_service, readiness_service
+from console.services import config_service, readiness_service, revocation_guard
 from console.services.audit_service import record_audit
 
 ACTIVE_CANARY_STATUSES = frozenset({"pending", "pilot_applied", "expanding"})
@@ -179,7 +179,12 @@ def batch_publish(
     db: Session, group: RuntimeGroup, version: ConfigVersion, *, require_ready: bool = True
 ) -> dict[str, Any]:
     results: list[dict[str, Any]] = []
-    for runtime in members(db, group.id):
+    member_rows = members(db, group.id)
+    # 锁序（v1.2 W4-R2-FIX-BE7）：本事务逐台写 A/R，属多 R 写路径 ⇒ 第一次写之前按
+    # ``runtime_id`` 升序取全成员 R 行**写锁**（条件 UPDATE，与 publish_version 同一全序）。
+    # 不预锁就是「按成员顺序逐台取 R」，与发布的 id 升序相反 ⇒ R↔R 死锁环。
+    revocation_guard.guard_runtime_rows(db, [runtime.id for runtime in member_rows])
+    for runtime in member_rows:
         entry: dict[str, Any] = {
             "runtime_id": runtime.id,
             "runtime_name": runtime.name,
@@ -746,6 +751,11 @@ def create_canary(
     member_rows = members(db, group.id)
     if not member_rows:
         raise ApiError(409, "GROUP_EMPTY", "分组没有 Runtime，无法灰度")
+    # 锁序（v1.2 W4-R2-FIX-BE7）：本事务会给**全部成员**写 A/R（非试点 hold_desired +
+    # 试点 set_desired），属多 R 写路径 ⇒ 第一次写之前按 ``runtime_id`` 升序取全成员 R
+    # 行**写锁**（条件 UPDATE）。只靠 ``hold_desired`` 逐台取锁，顺序就是成员顺序，
+    # 与发布的 id 升序反向 ⇒ 与 publish_version 互为 R↔R 死锁环。
+    revocation_guard.guard_runtime_rows(db, [runtime.id for runtime in member_rows])
     member_map = {runtime.id: runtime for runtime in member_rows}
     if pilot_runtime_id:
         if pilot_runtime_id not in member_map:
@@ -930,6 +940,11 @@ def _expand_next_batch(
     batch = remaining[:batch_size]
     if not batch:
         return "exhausted"
+    # 锁序（v1.2 W4-R2-FIX-BE7）：扩容要给本批成员逐台写 A/R，属多 R 写路径 ⇒ 在
+    # **任何写之前**按 ``runtime_id`` 升序取本批 R 行**写锁**（条件 UPDATE）。``batch``
+    # 来自 ``members_json``（历史上按 name 序落库），不预锁就仍是 name 序 ⇒ 与发布的
+    # id 升序互为 R↔R 死锁环。
+    revocation_guard.guard_runtime_rows(db, list(batch))
     canary.status = "expanding"
     canary.phase = "expand"
     seq = _append_batch(canary, phase="expand", runtime_ids=batch, advance_key=advance_key)

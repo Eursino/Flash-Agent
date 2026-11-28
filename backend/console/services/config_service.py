@@ -772,6 +772,13 @@ def publish_version(
         )
     # MAJOR-N1：先算「本次发布会影响谁」（模板范围 + 三级继承优先级），再判灰度冲突。
     targets = _publish_targets(db, version)
+    # 锁序（v1.2 W4-R2-FIX-BE7）：本事务会写 A（回执账本）/ V（status）/ R（desired），
+    # flush 发射顺序是 A→V→R，与回执的 R→A/V 反向 ⇒ 两边成环（P4/P9/P10/P11 探针）。
+    # 修复：**写任何 A/V 之前**先按 runtime_id 升序取完全部目标 R 行**写锁**（条件
+    # UPDATE，不是 ``SELECT ... FOR UPDATE``）—— 全仓统一不变量「写 A/V/N 之前先持 R
+    # 写锁」。普通 UPDATE 取的是 ``FOR NO KEY UPDATE``，与子表外键检查的
+    # ``FOR KEY SHARE`` 兼容，所以多 R 排序不再像 FOR UPDATE 那样与批量插子行成环。
+    revocation_guard.guard_runtime_rows(db, [runtime.id for runtime in targets])
     if enforce_canary_guard:
         from console.services import canary_service  # 延迟导入：canary_service → config_service
         canary_service.guard_publish_targets(
@@ -1874,7 +1881,11 @@ def ensure_runtime_desired(db: Session, runtime_id: str) -> ConfigVersion | None
 def set_desired(
     db: Session, runtime_id: str, version_id: str
 ) -> tuple[Runtime, ConfigVersion, ConfigAssignment]:
-    runtime = db.get(Runtime, runtime_id)
+    # 锁序（BE7）：本事务写 A（``assignment``）+ R（``runtime.desired_version_id``），
+    # flush 顺序是 A→R，与回执的 R→A 反向 ⇒ 成环。先取 R 行写锁，统一为「R 第一」。
+    # 已在同一事务里持锁的调用方（``publish_version`` / ``rollback_runtime`` / 灰度预锁）
+    # 重复取锁是同事务内的无操作。
+    runtime = revocation_guard.guard_runtime_row(db, runtime_id)
     if runtime is None:
         raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
     version = db.get(ConfigVersion, version_id)
@@ -1911,7 +1922,8 @@ def hold_desired(db: Session, runtime_id: str) -> tuple[str | None, str | None]:
     退回目标只取 ``applied_version_id``：不从 ``last_good`` 猜，也不复制别的成员的
     指针；没有已应用版本就置空（等灰度批次显式下发），绝不假装已应用。
     """
-    runtime = db.get(Runtime, runtime_id)
+    # 锁序（BE7）：同 ``set_desired`` —— 本事务写 A + R，先取 R 行写锁（R 第一）。
+    runtime = revocation_guard.guard_runtime_row(db, runtime_id)
     if runtime is None:
         raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
     prior = runtime.desired_version_id
@@ -1941,15 +1953,19 @@ def require_config_receipt_runtime(db: Session, runtime_id: str) -> Runtime:
     BE2 只做了 check-then-write（先读 ``status`` 再写），R1 审查 MINOR-1 用探针
     确定性复现了 **TOCTOU**：注销 commit 落在「读」与「本回执 commit」之间时，
     回执的 ``UPDATE`` 仍会把 ``revoked`` 覆盖成 ``online``/``degraded``。
-    BE3 起改为 :func:`console.services.revocation_guard.lock_device_for_write`：
-    ``SELECT ... FOR UPDATE`` 行锁持有到本事务 commit —— 注销要么先提交（闸读到
-    revoked → 403，零写入），要么阻塞到本回执提交后由注销覆盖终态，回执无法覆盖它。
+
+    BE3 用 ``SELECT ... FOR UPDATE`` 收口；BE7（人类裁决 B）改为
+    :func:`console.services.revocation_guard.guard_runtime_write` —— **条件 UPDATE 触锁**
+    （``UPDATE ... SET status=status WHERE id=? AND status<>'revoked'``）持有到本事务
+    commit：注销要么先提交（``rowcount=0`` → 403，零写入），要么阻塞到本回执提交后由
+    注销覆盖终态，回执无法覆盖它。锁强度是 ``FOR NO KEY UPDATE``（不是 ``FOR UPDATE``）
+    ⇒ 与子表外键的 ``FOR KEY SHARE`` 兼容，结构上不再与批量插子行成环。
 
     闸放在**服务层**而不是逐个 handler：写入入口（含未来新增）都绕不过去，
     且抛错发生在任何赋值 / ``db.add`` / ``flush`` 之前，事务回滚后零写入。
     错误码与 HELLO / 心跳同口径（403 ``RUNTIME_REVOKED``）。
     """
-    return revocation_guard.lock_runtime_for_write(db, runtime_id)
+    return revocation_guard.guard_runtime_write(db, runtime_id)
 
 
 def mark_applying(db: Session, runtime_id: str, version_id: str) -> ConfigVersion | None:
@@ -1994,7 +2010,10 @@ def mark_applied(
     # 现在按**最近一次心跳上报的 components** 复算：组件仍异常就保持 degraded，
     # 收敛 online 只由心跳负责；组件健康的 degraded（例如配置应用失败导致的）可以收敛。
     if runtime.status != "degraded" or not components_unhealthy(runtime.health_components_json):
-        runtime.status = "online"
+        # BE7：status 的落库语句本身是条件 UPDATE（rowcount 判定）；此处仍在
+        # ``require_config_receipt_runtime`` 取得的 R 行写锁内，因此 rowcount 必为 1，
+        # 且不会把已注销的行写回 online。
+        revocation_guard.guard_runtime_status(db, runtime_id, status="online", now=now)
     runtime.applied_version_id = version.id
     # M-06：last_good 是**独立指针** —— 「上一个经过健康观察确认良好的版本」。
     # 应用新版本**绝不**直接改写 last_good，否则回滚会回到刚应用坏的版本（实测缺陷）。
@@ -2301,7 +2320,7 @@ def mark_failed(
 ) -> ConfigVersion | None:
     # MINOR-1：终态闸必须先于任何写库（旧实现先把 assignment 置 failed 再读 runtime，
     # 即便补了 status 判断也会留下「revoked 设备的回执改写了对账账本」的脏写）。
-    runtime = require_config_receipt_runtime(db, runtime_id)
+    require_config_receipt_runtime(db, runtime_id)
     version = db.get(ConfigVersion, version_id)
     if version is None:
         return None
@@ -2319,10 +2338,9 @@ def mark_failed(
     assignment.last_reconciled_at = now
     assignment.updated_at = now
     db.add(assignment)
-    # 闸已在函数入口保证 runtime 存在且非 revoked，此处不会再被取消引用。
-    runtime.status = "degraded"
-    runtime.updated_at = now
-    db.add(runtime)
+    # 闸已在函数入口保证 runtime 存在且非 revoked；status 用**条件 UPDATE** 落库（BE7）：
+    # 与心跳/HELLO 同口径的单语句原子写，不再靠 SELECT ... FOR UPDATE 预锁。
+    revocation_guard.guard_runtime_status(db, runtime_id, status="degraded", now=now)
     db.flush()
     # M-05：单台失败不直接决定版本终态，交给聚合（部分失败 ⇒ failed）。
     _refresh_version_status(db, version)
@@ -2497,13 +2515,13 @@ def rollback_runtime(
 ) -> dict[str, Any]:
     """回滚到 last_good（或显式指定的已发布版本）。
 
-    锁序（BE4 MINOR-1）：本函数会写 ``fa_config_versions``（``mark_rolled_back`` /
-    ``_refresh_version_status``）与 ``fa_runtimes``（``set_desired``），因此**先取 R 行锁**
-    再动 V —— 与回执 / 心跳 / HELLO 的 **R→V** 同向。BE3 的行锁把回执改成 R→V 后，回滚
-    仍是 V→R，两者确定性成环（``40P01 deadlock_detected``）；此处统一后环消失。
-    只需行锁、不需要 ``revoked`` 闸：回滚本身不写 ``status``，注销后的清理/回滚语义不变。
+    锁序（BE4 起统一，BE7 沿用）：本函数会写 ``fa_config_versions``（``mark_rolled_back`` /
+    ``_refresh_version_status``）、``fa_config_assignments`` 与 ``fa_runtimes``
+    （``set_desired``），因此**先取 R 行写锁**再动 V/A —— 与回执 / 心跳 / HELLO 的
+    「R 第一」同向（否则 V→R 与回执的 R→V 确定性成环，``40P01``）。
+    只需行写锁、不需要 ``revoked`` 闸：回滚本身不写 ``status``，注销后的清理/回滚语义不变。
     """
-    runtime = revocation_guard.lock_runtime_row(db, runtime_id)
+    runtime = revocation_guard.guard_runtime_row(db, runtime_id)
     if runtime is None:
         raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
     current = runtime.desired_version_id

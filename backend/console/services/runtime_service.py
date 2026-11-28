@@ -292,13 +292,17 @@ def record_heartbeat(
     if device_type == "runtime":
         from console.services import config_service
 
-        runtime = revocation_guard.lock_runtime_for_write(db, device_id)
-        # BE3：``revoked`` 终态闸改为**行锁**（``SELECT ... FOR UPDATE`` 持有到 commit）。
-        # P1-1 的 read-then-write 有 TOCTOU：注销 commit 落在「读 status」与「心跳
-        # commit」之间时，心跳仍能把 ``revoked`` 写回 online/degraded。加锁后注销要么
-        # 先提交（此处 403 ``RUNTIME_REVOKED``、零写入），要么阻塞到本次心跳提交后由
-        # 注销覆盖终态 —— 心跳永远不可能覆盖 ``revoked``。
-        runtime.status = status
+        # BE7：status 的落库语句本身就是**条件 UPDATE**
+        # （``SET status=?, updated_at=? WHERE id=? AND status<>'revoked'``）——
+        # rowcount=0 → 403 ``RUNTIME_REVOKED``，单语句原子，锁（``FOR NO KEY UPDATE``）
+        # 随 UPDATE 取得并持有到 commit。P1-1 的 read-then-write 窗口因此关闭：
+        # 注销要么先提交（本心跳 403、零写入），要么阻塞到本次心跳提交后覆盖终态
+        # ——心跳永远不可能把 ``revoked`` 写回 online/degraded。
+        # 不再 ``SELECT ... FOR UPDATE`` 预锁：那把锁与子表外键的 ``FOR KEY SHARE``
+        # 冲突，正是 BE3–BE6 死锁环的根因（见 ``revocation_guard`` 模块 docstring）。
+        runtime = revocation_guard.guard_runtime_status(
+            db, device_id, status=status, now=now
+        )
         runtime.last_seen_at = now
         runtime.updated_at = now
         if isinstance(components, dict):
@@ -353,10 +357,8 @@ def record_heartbeat(
             reconcile_status=assignment.reconcile_status,
         )
 
-    node = revocation_guard.lock_node_for_write(db, device_id)
-    # BE3：Node 心跳同口径 —— 行锁把 ``revoked`` 终态做成不变量（P1-1 read-then-write
-    # 在注销 commit 与心跳 commit 交错时仍可覆盖 revoked）。
-    node.status = status
+    # BE7：Node 心跳同口径 —— 条件 UPDATE 写 status（``NODE_REVOKED`` 闸 + 单语句原子）。
+    node = revocation_guard.guard_node_status(db, device_id, status=status, now=now)
     node.last_seen_at = now
     node.updated_at = now
     if payload.get("version"):

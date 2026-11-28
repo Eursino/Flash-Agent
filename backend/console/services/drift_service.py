@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
 from console.db.models import ConfigAssignment, Runtime
-from console.services import config_service
+from console.services import config_service, revocation_guard
 
 
 def _assignment(db: Session, runtime_id: str) -> ConfigAssignment | None:
@@ -85,7 +85,11 @@ def scan(db: Session, *, include_in_sync: bool = False) -> dict[str, Any]:
 def correct(
     db: Session, runtime_id: str, *, action: str, target_version_id: str | None = None
 ) -> dict[str, Any]:
-    runtime = db.get(Runtime, runtime_id)
+    # 锁序（v1.2 W4-R2-FIX-BE7，沿用 BE5 口径）：本函数写 A（对账账本）与 R（desired /
+    # applied 指针），flush 顺序是 A→R，与回执的 R→A 反向 ⇒ 成环。先取 R 行**写锁**
+    # （条件 UPDATE，不是 SELECT ... FOR UPDATE），顺带把「读 status → 判 revoked → 写库」
+    # 收成锁下读取。
+    runtime = revocation_guard.guard_runtime_row(db, runtime_id)
     if runtime is None:
         raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
     if runtime.status == "revoked":
