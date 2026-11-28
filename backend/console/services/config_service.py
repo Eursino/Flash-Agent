@@ -1925,7 +1925,29 @@ def hold_desired(db: Session, runtime_id: str) -> tuple[str | None, str | None]:
     return target, prior
 
 
+def require_config_receipt_runtime(db: Session, runtime_id: str) -> Runtime:
+    """配置回执写库前的**终态闸**：``revoked`` Runtime 不接受任何配置回执。
+
+    MINOR-1（v1.2 W4-R2 审查 R1）：``CONFIG_PREPARED`` / ``CONFIG_APPLIED`` /
+    ``CONFIG_FAILED`` 在 P1-1 修复后仍能把软注销的 Runtime 写回 ``online``
+    （``mark_applied``）或 ``degraded``（``mark_failed``）——与「心跳复活 revoked」
+    同类，等于从配置回执这扇门把注销撤掉。
+
+    闸放在**服务层**而不是逐个 handler：写入入口（含未来新增）都绕不过去，
+    且抛错发生在任何赋值 / ``db.add`` / ``flush`` 之前，事务回滚后零写入。
+    错误码与 HELLO / 心跳同口径（403 ``RUNTIME_REVOKED``）。
+    """
+    runtime = db.get(Runtime, runtime_id)
+    if runtime is None:
+        raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
+    if runtime.status == "revoked":
+        raise ApiError(403, "RUNTIME_REVOKED", "Runtime 已注销，拒绝配置回执写库")
+    return runtime
+
+
 def mark_applying(db: Session, runtime_id: str, version_id: str) -> ConfigVersion | None:
+    # 先过终态闸，再读版本（revoked 优先于版本是否存在，且闸前无任何写操作）。
+    require_config_receipt_runtime(db, runtime_id)
     version = db.get(ConfigVersion, version_id)
     if version is None:
         return None
@@ -1951,9 +1973,7 @@ def mark_applied(
     change_class: str | None = None,
     applied_body_value: dict[str, Any] | None = None,
 ) -> ConfigVersion:
-    runtime = db.get(Runtime, runtime_id)
-    if runtime is None:
-        raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
+    runtime = require_config_receipt_runtime(db, runtime_id)
     version = db.get(ConfigVersion, version_id)
     if version is None:
         raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
@@ -2272,6 +2292,9 @@ def promote_last_good(
 def mark_failed(
     db: Session, runtime_id: str, version_id: str, *, error_code: str, message: str = ""
 ) -> ConfigVersion | None:
+    # MINOR-1：终态闸必须先于任何写库（旧实现先把 assignment 置 failed 再读 runtime，
+    # 即便补了 status 判断也会留下「revoked 设备的回执改写了对账账本」的脏写）。
+    runtime = require_config_receipt_runtime(db, runtime_id)
     version = db.get(ConfigVersion, version_id)
     if version is None:
         return None
@@ -2289,11 +2312,10 @@ def mark_failed(
     assignment.last_reconciled_at = now
     assignment.updated_at = now
     db.add(assignment)
-    runtime = db.get(Runtime, runtime_id)
-    if runtime is not None:
-        runtime.status = "degraded"
-        runtime.updated_at = now
-        db.add(runtime)
+    # 闸已在函数入口保证 runtime 存在且非 revoked，此处不会再被取消引用。
+    runtime.status = "degraded"
+    runtime.updated_at = now
+    db.add(runtime)
     db.flush()
     # M-05：单台失败不直接决定版本终态，交给聚合（部分失败 ⇒ failed）。
     _refresh_version_status(db, version)
