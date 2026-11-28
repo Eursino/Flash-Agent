@@ -402,7 +402,12 @@ describe('C. W2-10 4MAJOR 修复证伪', () => {
 
   it('C2 MAJOR-2 容量满保留自动供给表单（非旧 Node 降级）+ 待供给目标不计入受管数（excludeRuntimeId）', async () => {
     const nodeA = nodes.find((n) => n.id === 'node-a')!
-    // 场景一：受管数=上限 且目标不在受管列表 → 容量已满；能力齐备 → 保留表单 + 分级 warning
+    const dev01 = runtimes.find((r) => r.id === 'rt-dev-01')!
+    // W4-FIX P3-1（镜像 45eb61d ensure_capacity）：受管数事实源 = 活跃 Runtime 行
+    // （同 Node、非 revoked、排除待供给目标），不再读 NodeOut.runtime_count/runtime_ids
+    // （全量行含已注销/历史 → P3-1「6/5/3」漂移）。
+    // 场景一：dev-01 移入 node-a → 活跃受管 3/3 满；能力齐备 → 保留表单 + 分级 warning
+    dev01.node_id = 'node-a'
     nodeA.runtime_ids = ['rt-fin-01', 'rt-fin-02', 'rt-dev-01']
     await mountAt(RuntimeProvisionView, '/runtimes/rt-dev-02/provision', FULL_PERMS)
     await flush(20)
@@ -412,10 +417,11 @@ describe('C. W2-10 4MAJOR 修复证伪', () => {
     expect(q('[data-test="provision-submit"]'), '容量满不得隐藏自动供给表单（服务端最终裁决）').toBeTruthy()
     expect(q('[data-test="provision-degraded"]'), '容量满不是旧 Node，不得走 manual-only 降级').toBeNull()
     expect(q('[data-test="provision-node-hint"]')!.textContent).toContain('存在约束')
-    // 场景二：目标已计入受管数（runtime_count=3 含 rt-dev-02）→ 排除后 used=2 < 3 → 支持
-    // （镜像 backend ensure_capacity(exclude_runtime_id)；无排除时此处误报容量满）
+    // 场景二：dev-01 移回 node-b → 活跃行 = fin-01/fin-02（目标行 rt-dev-02 在 node-a 但被排除）
+    // → used=2 < 3 → 支持（镜像 backend ensure_capacity(exclude_runtime_id)；无排除时此处误报容量满）
     app?.unmount()
     host?.remove()
+    dev01.node_id = 'node-b'
     nodeA.runtime_ids = ['rt-fin-01', 'rt-fin-02', 'rt-dev-02']
     await mountAt(RuntimeProvisionView, '/runtimes/rt-dev-02/provision', FULL_PERMS)
     await flush(20)
