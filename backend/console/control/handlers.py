@@ -19,6 +19,7 @@ from console.services import (
     node_telemetry_service,
     operation_service,
     provisioning_fallback,
+    revocation_guard,
     runtime_service,
     secret_injection,
     telemetry_service,
@@ -104,11 +105,9 @@ def _handle_hello(
     now = rfc3339(utc_now())
 
     if device_type == "runtime":
-        runtime = db.get(Runtime, device_id)
-        if runtime is None:
-            raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
-        if runtime.status == "revoked":
-            raise ApiError(403, "RUNTIME_REVOKED", "Runtime 已注销")
+        # BE3：HELLO 也是写 ``status`` 的入口 —— 行锁 + 终态闸，注销与在途 HELLO
+        # 交错时同样不可能把 ``revoked`` 写回 online（与心跳/回执同口径）。
+        runtime = revocation_guard.lock_runtime_for_write(db, device_id)
         prior_status = runtime.status
         prior_version = runtime.runtime_version
         runtime.status = "online"
@@ -148,11 +147,8 @@ def _handle_hello(
     else:
         from console.db.models import Node
 
-        node = db.get(Node, device_id)
-        if node is None:
-            raise ApiError(404, "NODE_NOT_FOUND", "Node 不存在")
-        if node.status == "revoked":
-            raise ApiError(403, "NODE_REVOKED", "Node 已注销")
+        # BE3：Node HELLO 同口径（行锁 + ``NODE_REVOKED`` 终态闸）。
+        node = revocation_guard.lock_node_for_write(db, device_id)
         node_prior_status = node.status
         node_prior_version = node.version
         node.status = "online"

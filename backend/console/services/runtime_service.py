@@ -27,6 +27,7 @@ from console.db.models import (
     Runtime,
     RuntimeGroupMember,
 )
+from console.services import revocation_guard
 from shared.protocols.provisioning import normalize_capabilities
 from shared.protocols.roles import SCOPE_RUNTIME, SCOPE_RUNTIME_GROUP
 
@@ -291,14 +292,12 @@ def record_heartbeat(
     if device_type == "runtime":
         from console.services import config_service
 
-        runtime = db.get(Runtime, device_id)
-        if runtime is None:
-            raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
-        if runtime.status == "revoked":
-            # P1-1（v1.2 W4-R2）：``revoked`` 是终态 —— 心跳绝不能把它写回
-            # online/degraded，否则注销被 "复活"（depprovision 409 / purge 拒绝 /
-            # 容量无法释放）。与 HELLO 同口径：403 ``RUNTIME_REVOKED``。
-            raise ApiError(403, "RUNTIME_REVOKED", "Runtime 已注销，拒绝心跳写库")
+        runtime = revocation_guard.lock_runtime_for_write(db, device_id)
+        # BE3：``revoked`` 终态闸改为**行锁**（``SELECT ... FOR UPDATE`` 持有到 commit）。
+        # P1-1 的 read-then-write 有 TOCTOU：注销 commit 落在「读 status」与「心跳
+        # commit」之间时，心跳仍能把 ``revoked`` 写回 online/degraded。加锁后注销要么
+        # 先提交（此处 403 ``RUNTIME_REVOKED``、零写入），要么阻塞到本次心跳提交后由
+        # 注销覆盖终态 —— 心跳永远不可能覆盖 ``revoked``。
         runtime.status = status
         runtime.last_seen_at = now
         runtime.updated_at = now
@@ -354,12 +353,9 @@ def record_heartbeat(
             reconcile_status=assignment.reconcile_status,
         )
 
-    node = db.get(Node, device_id)
-    if node is None:
-        raise ApiError(404, "NODE_NOT_FOUND", "Node 不存在")
-    if node.status == "revoked":
-        # P1-1 同口径（Node）：注销是终态，心跳不得复活。与 HELLO 403 一致。
-        raise ApiError(403, "NODE_REVOKED", "Node 已注销，拒绝心跳写库")
+    node = revocation_guard.lock_node_for_write(db, device_id)
+    # BE3：Node 心跳同口径 —— 行锁把 ``revoked`` 终态做成不变量（P1-1 read-then-write
+    # 在注销 commit 与心跳 commit 交错时仍可覆盖 revoked）。
     node.status = status
     node.last_seen_at = now
     node.updated_at = now
@@ -390,11 +386,13 @@ def mark_device_offline(db: Session, *, device_type: str, device_id: str) -> Non
     """控制连接断开：状态置 offline；正在应用的分配标记 unknown（待重连对账）。"""
     now = _rfc3339(utc_now())
     if device_type == "runtime":
-        runtime = db.get(Runtime, device_id)
-        if runtime is not None and runtime.status != "revoked":
-            runtime.status = "offline"
-            runtime.updated_at = now
-            db.add(runtime)
+        # BE3：条件 UPDATE（rowcount 判定）替代 read-then-write —— 注销 commit 与本
+        # 收尾交错时，注销先行则 rowcount=0（忽略本次 offline 写，终态保持 revoked）；
+        # 本事务先行则由随后提交的注销覆盖，终态仍是 revoked。行已物理删除时同样
+        # rowcount=0，保持既有「静默跳过」语义。
+        revocation_guard.update_device_status_if_not_revoked(
+            db, device_type="runtime", device_id=device_id, status="offline", now=now
+        )
         from console.services import config_service
 
         assignment = config_service.ensure_assignment(db, device_id)
@@ -403,9 +401,7 @@ def mark_device_offline(db: Session, *, device_type: str, device_id: str) -> Non
             assignment.updated_at = now
             db.add(assignment)
     else:
-        node = db.get(Node, device_id)
-        if node is not None and node.status != "revoked":
-            node.status = "offline"
-            node.updated_at = now
-            db.add(node)
+        revocation_guard.update_device_status_if_not_revoked(
+            db, device_type="node", device_id=device_id, status="offline", now=now
+        )
     db.flush()

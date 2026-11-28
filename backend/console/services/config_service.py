@@ -30,7 +30,12 @@ from console.db.models import (
     Runtime,
     RuntimeGroupMember,
 )
-from console.services import profile_inline_service, provider_health, secret_injection
+from console.services import (
+    profile_inline_service,
+    provider_health,
+    revocation_guard,
+    secret_injection,
+)
 from shared.protocols import config_merge
 from shared.protocols.config_schema import (
     CONFIG_SCHEMA_VERSION,
@@ -1926,23 +1931,25 @@ def hold_desired(db: Session, runtime_id: str) -> tuple[str | None, str | None]:
 
 
 def require_config_receipt_runtime(db: Session, runtime_id: str) -> Runtime:
-    """配置回执写库前的**终态闸**：``revoked`` Runtime 不接受任何配置回执。
+    """配置回执写库前的**原子终态闸**：``revoked`` Runtime 不接受任何配置回执。
 
     MINOR-1（v1.2 W4-R2 审查 R1）：``CONFIG_PREPARED`` / ``CONFIG_APPLIED`` /
     ``CONFIG_FAILED`` 在 P1-1 修复后仍能把软注销的 Runtime 写回 ``online``
     （``mark_applied``）或 ``degraded``（``mark_failed``）——与「心跳复活 revoked」
     同类，等于从配置回执这扇门把注销撤掉。
 
+    BE2 只做了 check-then-write（先读 ``status`` 再写），R1 审查 MINOR-1 用探针
+    确定性复现了 **TOCTOU**：注销 commit 落在「读」与「本回执 commit」之间时，
+    回执的 ``UPDATE`` 仍会把 ``revoked`` 覆盖成 ``online``/``degraded``。
+    BE3 起改为 :func:`console.services.revocation_guard.lock_device_for_write`：
+    ``SELECT ... FOR UPDATE`` 行锁持有到本事务 commit —— 注销要么先提交（闸读到
+    revoked → 403，零写入），要么阻塞到本回执提交后由注销覆盖终态，回执无法覆盖它。
+
     闸放在**服务层**而不是逐个 handler：写入入口（含未来新增）都绕不过去，
     且抛错发生在任何赋值 / ``db.add`` / ``flush`` 之前，事务回滚后零写入。
     错误码与 HELLO / 心跳同口径（403 ``RUNTIME_REVOKED``）。
     """
-    runtime = db.get(Runtime, runtime_id)
-    if runtime is None:
-        raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
-    if runtime.status == "revoked":
-        raise ApiError(403, "RUNTIME_REVOKED", "Runtime 已注销，拒绝配置回执写库")
-    return runtime
+    return revocation_guard.lock_runtime_for_write(db, runtime_id)
 
 
 def mark_applying(db: Session, runtime_id: str, version_id: str) -> ConfigVersion | None:
