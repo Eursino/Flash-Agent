@@ -14,10 +14,41 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-CONTRACT_PATHS = [
-    ROOT / "docs/contracts/openapi.json",          # 仓库副本
-    ROOT.parents[1] / "docs/contracts/openapi.json",  # 项目级副本（前端依赖）
-]
+
+
+def _main_repo_root() -> Path:
+    """仓库**主**工作树根（本仓库支持 ``git worktree``：worktree 里 ``ROOT`` 只是子目录）。
+
+    v1.2 W4-FIX：契约「项目级副本」的定位此前写成 ``ROOT.parents[1]``，在
+    ``<repo>/.worktrees/<task>`` 布局下会指向主仓库自己的 ``docs/contracts/``
+    ——那是**另一个 checkout 的 HEAD**，不是项目级契约，于是 worktree 里跑全量矩阵
+    会假红（主仓库停在旧提交时更是必然红）。这里按 ``.git`` 文件里的 ``gitdir``
+    还原主工作树根，再取它的项目根。
+    """
+    dot_git = ROOT / ".git"
+    if dot_git.is_dir():
+        return ROOT
+    if dot_git.is_file():
+        text = dot_git.read_text(encoding="utf-8").strip()
+        if text.startswith("gitdir:"):
+            git_dir = Path(text.split(":", 1)[1].strip())
+            if not git_dir.is_absolute():
+                git_dir = (ROOT / git_dir).resolve()
+            # <main>/.git/worktrees/<task> → 主工作树根 = parents[2]
+            if git_dir.parent.name == "worktrees":
+                return git_dir.parents[2]
+    return ROOT
+
+
+def _contract_paths() -> list[Path]:
+    paths = [ROOT / "docs/contracts/openapi.json"]  # 仓库副本（当前 checkout）
+    project_copy = _main_repo_root().parents[1] / "docs/contracts/openapi.json"
+    if project_copy not in paths:
+        paths.append(project_copy)  # 项目级副本（前端依赖）
+    return paths
+
+
+CONTRACT_PATHS = _contract_paths()
 
 
 def _app_spec() -> dict:
