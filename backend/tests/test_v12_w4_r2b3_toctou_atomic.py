@@ -104,6 +104,9 @@ def _interleave_with_revoke(app, monkeypatch, call, runtime_id: str) -> tuple[bo
 # ---------------------------------------------------------------------------
 async def test_config_applied_vs_concurrent_revoke_keeps_terminal(app, monkeypatch) -> None:
     runtime_id, version_id, sha = await b2.prepare_online_runtime(app)
+    # 让回执对 status 是**真实变更**（offline → online）：SQLAlchemy 只 UPDATE 变更列，
+    # 若回执前后都是 online，基线也不会把 status 写进 UPDATE，量不到覆盖。
+    r2.set_status(app, runtime_id, "offline")
     blocked, receipt_error = _interleave_with_revoke(
         app,
         monkeypatch,
@@ -150,7 +153,9 @@ async def test_heartbeat_vs_concurrent_revoke_keeps_terminal(app, monkeypatch) -
             db,
             device_type="runtime",
             device_id=runtime_id,
-            payload={"status": "online", "components": {"provider": "ok"}},
+            # 心跳同样要制造**真实 status 变更**（online → degraded），否则基线不写
+            # status 列，测到的只是「注销没被行锁挡住」而不是「终态被覆盖」。
+            payload={"status": "degraded", "components": {"provider": "ok"}},
         ),
         runtime_id,
     )

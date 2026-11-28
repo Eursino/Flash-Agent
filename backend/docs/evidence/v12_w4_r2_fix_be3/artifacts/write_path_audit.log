@@ -1,0 +1,57 @@
+== 终态闸调用点（BE3 行锁 / 条件 UPDATE） ==
+console/control/handlers.py:110:        runtime = revocation_guard.lock_runtime_for_write(db, device_id)
+console/control/handlers.py:151:        node = revocation_guard.lock_node_for_write(db, device_id)
+console/services/config_service.py:1933:def require_config_receipt_runtime(db: Session, runtime_id: str) -> Runtime:
+console/services/config_service.py:1944:    BE3 起改为 :func:`console.services.revocation_guard.lock_device_for_write`：
+console/services/config_service.py:1952:    return revocation_guard.lock_runtime_for_write(db, runtime_id)
+console/services/config_service.py:1957:    require_config_receipt_runtime(db, runtime_id)
+console/services/config_service.py:1983:    runtime = require_config_receipt_runtime(db, runtime_id)
+console/services/config_service.py:2304:    runtime = require_config_receipt_runtime(db, runtime_id)
+console/services/runtime_service.py:295:        runtime = revocation_guard.lock_runtime_for_write(db, device_id)
+console/services/runtime_service.py:356:    node = revocation_guard.lock_node_for_write(db, device_id)
+console/services/runtime_service.py:393:        revocation_guard.update_device_status_if_not_revoked(
+console/services/runtime_service.py:404:        revocation_guard.update_device_status_if_not_revoked(
+
+== 写 runtime.status / node.status 的服务层路径 ==
+console/services/backup_service.py:67:        record.status = "failed"
+console/services/backup_service.py:74:    record.status = "succeeded"
+console/services/backup_service.py:124:    record.status = "restored"
+console/services/canary_service.py:835:    canary.status = "stopped"
+console/services/canary_service.py:933:    canary.status = "expanding"
+console/services/canary_service.py:1276:        canary.status = "succeeded"
+console/services/canary_service.py:1331:        canary.status = "pending"
+console/services/canary_service.py:1363:        canary.status = "pilot_applied"
+console/services/canary_service.py:1440:    canary.status = "stopped"
+console/services/config_service.py:653:        version.status = "validated"
+console/services/config_service.py:832:    version.status = "published"
+console/services/config_service.py:1997:        runtime.status = "online"
+console/services/config_service.py:2323:    runtime.status = "degraded"
+console/services/confirmation_service.py:364:    row.status = "confirmed"
+console/services/confirmation_service.py:496:    row.status = "consumed"
+console/services/resource_service.py:294:    artifact.status = "published"
+console/services/runtime_service.py:153:    record.status = "rotating"
+console/services/skill_service.py:895:    row.status = "published"
+console/control/handlers.py:113:        runtime.status = "online"
+console/control/handlers.py:154:        node.status = "online"
+console/control/plane.py:246:                runtime.status = "offline"
+console/control/plane.py:252:                runtime.status = "offline"
+console/control/plane.py:258:                node.status = "offline"
+console/control/plane.py:710:                        run.status = "queued"
+console/api/routes/enroll.py:63:    runtime.status = "online"
+console/api/routes/enroll.py:127:    node.status = "online"
+console/api/routes/fleet.py:1036:    runtime.status = "revoked"
+console/api/routes/fleet.py:1048:        credential.status = "revoked"
+
+== 仍为 read-then-write 的同类窗口（本卡范围外，见 README §6） ==
+console/api/routes/enroll.py:61:    if runtime.status == "revoked":
+console/api/routes/enroll.py:113:    if node.status == "revoked":
+console/api/routes/fleet.py:1434:    if runtime.status == "revoked":
+console/api/routes/ops.py:281:    if runtime.status == "revoked":
+console/api/routes/resources.py:908:        .filter(Runtime.status.in_(["online", "degraded"]))
+console/control/plane.py:244:        for runtime in db.query(Runtime).filter(Runtime.status.in_(["online", "degraded"])).all():
+console/control/plane.py:255:        for node in db.query(Node).filter(Node.status.in_(["online", "degraded"])).all():
+console/control/plane.py:380:            Runtime.status.in_(["online", "degraded"])
+console/services/canary_service.py:188:        if runtime.status == "revoked":
+console/services/drift_service.py:91:    if runtime.status == "revoked":
+console/services/readiness_service.py:55:    if runtime.status == "revoked":
+console/services/runtime_service.py:198:    elif runtime.status == "revoked":
