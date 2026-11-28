@@ -388,6 +388,9 @@ describe('W4-FIX-FE manual_fallback MSW 镜像对齐 backend 45eb61d', () => {
 
   it('M3 deprovision 普通失败：真实 teardown 命令（默认保留卷）+ 逐字文案', () => {
     const fb = manualFallback('rt-dev-02', 'deprovision', 'DEPROVISION_FAILED', '清理失败')
+    // MAJOR-1 守卫（R1 t_0b028f7e）：后端 endpoint=MANUAL_FALLBACK_ENDPOINT 恒定，
+    // deprovision 分支只改 command/message；契约无 /deprovision 路径（真实为 :deprovision 动作式）
+    expect(fb.endpoint, 'deprovision 亦须 enrollment endpoint（逐字镜像 45eb61d）').toBe(EP)
     expect(fb.command).toBe(runtimeTeardownCommand('rt-dev-02'))
     expect(fb.command).toBe('docker rm -f fa-runtime-rtdev02')
     expect(fb.message).toBe(

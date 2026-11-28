@@ -142,7 +142,7 @@ export function forcePurgeGate(roles: readonly string[]): GateFailure | null {
 /** W4-FIX 镜像对齐：逐字镜像 backend 45eb61d shared/protocols/provisioning.py::manual_fallback。
  *  - provision：endpoint=/runtimes/{id}/enrollment，command="" 刻意（message 引导去
  *    enrollment 取 docker run 命令，MAJOR-3 不渲染空命令框）；
- *  - deprovision：endpoint=/runtimes/{id}/deprovision，command=runtime_teardown_command
+ *  - deprovision：endpoint 同为 /runtimes/{id}/enrollment（MANUAL_FALLBACK_ENDPOINT 恒定），command=runtime_teardown_command
  *    （默认保留卷；删卷需显式卷名）——复用 utils 同源派生，不再由调用方传命令字符串；
  *  - code 空/纯空白 → NODE_PROVISION_UNSUPPORTED（后端 (error_code or "").strip() or …）；
  *  - reason = str(detail).strip()[:300]，空 reason 回退 code；
@@ -155,9 +155,9 @@ export function manualFallback(
   opts?: { removeVolumes?: boolean; volumeNames?: string[] | null },
 ): Record<string, unknown> {
   const isProvision = operationType === 'provision'
-  const endpoint = isProvision
-    ? `/api/v1/runtimes/${runtimeId || '{runtime_id}'}/enrollment`
-    : `/api/v1/runtimes/${runtimeId || '{runtime_id}'}/deprovision`
+  // 后端 endpoint=MANUAL_FALLBACK_ENDPOINT 恒定（两种 operation_type 均 /enrollment；
+  // deprovision 分支只改 command/message）；契约无 /deprovision 路径（真实为 :deprovision 动作式）
+  const endpoint = `/api/v1/runtimes/${runtimeId || '{runtime_id}'}/enrollment`
   const resolvedCode = code.trim() || 'NODE_PROVISION_UNSUPPORTED'
   const oldNode = resolvedCode === 'NODE_PROVISION_UNSUPPORTED'
   const reason = detail.trim().slice(0, 300)
