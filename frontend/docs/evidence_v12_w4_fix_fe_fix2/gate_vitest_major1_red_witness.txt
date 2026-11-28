@@ -1,0 +1,35 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/w4FixFe.test.ts -t M3
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend
+
+(node:4002) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/w4FixFe.test.ts (17 tests | 1 failed | 16 skipped) 40ms
+     × M3 deprovision 普通失败：真实 teardown 命令（默认保留卷）+ 逐字文案 22ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/w4FixFe.test.ts > W4-FIX-FE manual_fallback MSW 镜像对齐 backend 45eb61d > M3 deprovision 普通失败：真实 teardown 命令（默认保留卷）+ 逐字文案
+AssertionError: deprovision 亦须 enrollment endpoint（逐字镜像 45eb61d）: expected '/api/v1/runtimes/rt-dev-02/deprovision' to be '/api/v1/runtimes/rt-dev-02/enrollment' // Object.is equality
+
+Expected: "/api/v1/runtimes/rt-dev-02/enrollment"
+Received: "/api/v1/runtimes/rt-dev-02/deprovision"
+
+ ❯ tests/w4FixFe.test.ts:393:77
+    391|     // MAJOR-1 守卫（R1 t_0b028f7e）：后端 endpoint=MANUAL_FALLBACK_ENDPOINT …
+    392|     // deprovision 分支只改 command/message；契约无 /deprovision 路径（真实为 :depro…
+    393|     expect(fb.endpoint, 'deprovision 亦须 enrollment endpoint（逐字镜像 45eb6…
+       |                                                                             ^
+    394|     expect(fb.command).toBe(runtimeTeardownCommand('rt-dev-02'))
+    395|     expect(fb.command).toBe('docker rm -f fa-runtime-rtdev02')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 16 skipped (17)
+   Start at  05:41:28
+   Duration  8.23s (transform 1.92s, setup 0ms, import 6.31s, tests 40ms, environment 1.52s)
+
+rc=1
