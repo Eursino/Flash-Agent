@@ -18,6 +18,8 @@ import {
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import JobProgressPanel from '@/components/JobProgressPanel.vue'
+import ManualCommandPanel from '@/components/ManualCommandPanel.vue'
+import { parseManualFallback } from '@/utils/provisioning'
 import type { Operation, OperationStatus, OperationType, Page, RuntimeInfo } from '@/api/types'
 
 const route = useRoute()
@@ -67,6 +69,9 @@ const resultSummary = computed(() => {
   const s = op.value?.result?.summary
   return typeof s === 'string' ? s : ''
 })
+/** W4-FIX P2-1：失败/被拒终态 result.manual_fallback → 人工出口面板（可复制）；
+ *  command="" 时 ManualCommandPanel 只给 message 引导（MAJOR-3 同源）。 */
+const detailFallback = computed(() => parseManualFallback(op.value?.result))
 
 function openDetail(id: string): void {
   detailId.value = id
@@ -192,6 +197,16 @@ onMounted(async () => {
               {{ healthyAfter ? '通过' : '未通过' }}
             </el-tag>
           </p>
+          <!-- W4-FIX P2-1：失败终态人工出口（镜像 backend result_json.manual_fallback） -->
+          <div v-if="detailFallback" data-test="op-manual-fallback">
+            <el-divider content-position="left">人工出口</el-divider>
+            <ManualCommandPanel
+              :command="detailFallback.command"
+              :message="detailFallback.message"
+              :endpoint="detailFallback.endpoint"
+              test-id="op-fallback"
+            />
+          </div>
         </template>
       </template>
     </el-dialog>

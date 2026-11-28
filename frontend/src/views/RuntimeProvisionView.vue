@@ -32,6 +32,7 @@ import {
   CAPABILITY_CONTAINER_PROVISION,
   PROVISION_PHASE_LABELS,
   PROVISION_PHASE_ORDER,
+  activeManagedCount,
   nodeProvisionSupport,
   parseManualFallback,
   provisionIntent,
@@ -42,7 +43,7 @@ import StatusTag from '@/components/StatusTag.vue'
 import ManualCommandPanel from '@/components/ManualCommandPanel.vue'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import { deviceStatusDisplay, operationDisplay } from '@/utils/stateMachine'
-import type { DeploymentCommand, NodeInfo, Operation, RuntimeInfo } from '@/api/types'
+import type { DeploymentCommand, ManualFallback, NodeInfo, Operation, RuntimeInfo } from '@/api/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -53,6 +54,8 @@ const canWrite = auth.hasPermission('runtimes:write')
 // --- 数据加载 ---------------------------------------------------------------
 const runtime = ref<RuntimeInfo | null>(null)
 const nodes = ref<NodeInfo[]>([])
+/** W4-FIX P3-1：活跃受管计数的事实源 = Runtime 行列表（非 NodeOut.runtime_count） */
+const allRuntimes = ref<RuntimeInfo[]>([])
 const loading = ref(false)
 const loadError = ref<string | null>(null)
 const loadErrorCode = ref<string | null>(null)
@@ -62,12 +65,14 @@ async function load(): Promise<void> {
   loadError.value = null
   loadErrorCode.value = null
   try {
-    const [rt, nodePage] = await Promise.all([
+    const [rt, nodePage, rtRows] = await Promise.all([
       runtimesApi.get(runtimeId.value),
       nodesApi.listAll(),
+      runtimesApi.listAll(),
     ])
     runtime.value = rt
     nodes.value = nodePage
+    allRuntimes.value = rtRows
     selectedNodeId.value = rt.node_id ?? ''
     // MAJOR-1：缺能力降级 → 签发后端真实人工部署命令（enrollment deployment.command）
     manualEnrollment.value = null
@@ -85,15 +90,17 @@ const selectedNodeId = ref('')
 const boundNode = computed(() => nodes.value.find((n) => n.id === runtime.value?.node_id) ?? null)
 const selectedNode = computed(() => nodes.value.find((n) => n.id === selectedNodeId.value) ?? null)
 
+/** W4-FIX P3-1（镜像 45eb61d managed_runtime_count）：活跃受管 = 同 Node 非 revoked
+ *  Runtime 行，排除待供给目标自身。不再读 NodeOut.runtime_count（全量行含已注销/历史）。 */
 function managedOf(node: NodeInfo): number {
-  return node.runtime_count ?? 0
+  return activeManagedCount(allRuntimes.value, node.id, runtimeId.value)
 }
 // 容量上限单一事实源 = utils/provisioning.nodeCapacity（MAJOR-2：不读契约外 runtime_slots）
 const selectedSupport = computed(() =>
-  selectedNode.value ? nodeProvisionSupport(selectedNode.value, undefined, runtimeId.value) : null,
+  selectedNode.value ? nodeProvisionSupport(selectedNode.value, managedOf(selectedNode.value)) : null,
 )
 const boundSupport = computed(() =>
-  boundNode.value ? nodeProvisionSupport(boundNode.value, undefined, runtimeId.value) : null,
+  boundNode.value ? nodeProvisionSupport(boundNode.value, managedOf(boundNode.value)) : null,
 )
 /** MAJOR-2：仅「缺 container_provision 能力」才降级为纯人工部署（隐藏自动表单）。
  *  容量/状态/TLS 约束不在此列 —— 用独立 warning 提示且保留自动供给表单，由服务端最终裁决。 */
@@ -154,6 +161,9 @@ const failed = computed(() =>
   op.value !== null && ['failed', 'timed_out', 'unknown', 'reconcile_required'].includes(op.value.status),
 )
 const manualFallback = computed(() => parseManualFallback(op.value?.result))
+/** W4-FIX P2-1：受理前被拒（容量 409 等）的 details.manual_fallback 人工出口
+ *  （与终态 result.manual_fallback 同形状；容量预检先于确认闸，无 op 可跟踪）。 */
+const submitFallback = ref<ManualFallback | null>(null)
 
 async function submit(): Promise<void> {
   if (!runtime.value || submitting.value) return
@@ -165,6 +175,7 @@ async function submit(): Promise<void> {
   if (image.value.trim()) body.image = image.value.trim()
   if (timeoutSeconds.value != null) body.timeout_seconds = timeoutSeconds.value
   submitting.value = true
+  submitFallback.value = null
   try {
     const created = await hr.run(
       {
@@ -183,7 +194,13 @@ async function submit(): Promise<void> {
     opId.value = created.id
     ElMessage.success('provisioning 任务已创建')
   } catch (e) {
-    if (!isConfirmationCancelled(e)) ElMessage.error(errorMessage(e))
+    if (!isConfirmationCancelled(e)) {
+      ElMessage.error(errorMessage(e))
+      // W4-FIX P2-1：被拒响应携带 details.manual_fallback（如容量 409）→ 渲染人工出口
+      if (e instanceof ApiError) {
+        submitFallback.value = parseManualFallback(e.details as Record<string, unknown> | null)
+      }
+    }
   } finally {
     submitting.value = false
   }
@@ -347,6 +364,19 @@ onMounted(load)
             data-test="provision-success"
           />
         </template>
+
+        <!-- W4-FIX P2-1：受理前被拒（容量 409 等）的 details.manual_fallback 人工出口。
+             独立于 op 时间线（被拒时无 op 可跟踪）；command="" 时 ManualCommandPanel
+             只给 message 引导（MAJOR-3 同源）。 -->
+        <div v-if="submitFallback" class="prov-manual" data-test="provision-reject-fallback">
+          <p>人工出口（本次下发被服务端拒绝，未创建容器操作）：</p>
+          <ManualCommandPanel
+            :command="submitFallback.command"
+            :message="submitFallback.message"
+            :endpoint="submitFallback.endpoint"
+            test-id="provision-reject-fallback"
+          />
+        </div>
       </template>
     </PageState>
 

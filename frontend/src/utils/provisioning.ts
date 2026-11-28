@@ -84,7 +84,7 @@ export interface NodeProvisionSupport {
   supported: boolean
   /** 不可用/降级原因（逐条展示给操作人；空 = 完全就绪） */
   reasons: string[]
-  /** 容量提示：已用/上限（runtime_count 为服务端派生统计） */
+  /** 容量提示：已用/上限（活跃受管口径：同 Node 非 revoked Runtime 行，排除待供给目标） */
   used: number
   capacity: number
 }
@@ -99,17 +99,39 @@ export function nodeCapacity(_node: NodeInfo): number {
 }
 
 /**
+ * [WIRE] 镜像 backend 45eb61d provision_service.managed_runtime_count（P2-2a）：
+ * 同 Node 且 status != revoked 的 Runtime 行数，排除待供给目标自身。
+ * **活跃受管口径的单一事实源**：NodeOut.runtime_count/runtime_ids 是服务端全量行
+ * 派生统计（含已注销/历史），只作展示参考，不得用于容量判定（P3-1「6/5/3」漂移根因）。
+ * GET /runtimes 列表即此 population（后端 list_runtimes 默认排除 revoked，前端再显式
+ * 过滤一次兜底旧 mock/缓存数据）。
+ */
+export function activeManagedCount(
+  rows: ReadonlyArray<{ id?: string | null; node_id?: string | null; status?: string | null }>,
+  nodeId: string,
+  excludeRuntimeId?: string | null,
+): number {
+  return rows.filter(
+    (r) =>
+      r.node_id === nodeId &&
+      r.status !== 'revoked' &&
+      (!excludeRuntimeId || r.id !== excludeRuntimeId),
+  ).length
+}
+
+/**
  * 评估 Node 是否可承接 provisioning。镜像 provision_service.ensure_node_ready
  * 的判定顺序：状态就绪 → 能力位 → Docker TLS（OBS-N1）→ 容量。
  * degraded 状态本身可下发（READY_NODE_STATUSES 含 degraded），但 docker_tls
  * 降级（degraded=true / state != ok 且已配置）时容器动作 fail-closed，需提示。
  */
-export function nodeProvisionSupport(node: NodeInfo, capacity = DEFAULT_NODE_CAPACITY, excludeRuntimeId?: string): NodeProvisionSupport {
+export function nodeProvisionSupport(node: NodeInfo, managedCount: number, capacity = DEFAULT_NODE_CAPACITY): NodeProvisionSupport {
   const reasons: string[] = []
   const caps = node.capabilities ?? []
-  // 镜像 backend ensure_capacity(exclude_runtime_id)：待供给的目标 Runtime 不计入受管数
-  const excluded = excludeRuntimeId && (node.runtime_ids ?? []).includes(excludeRuntimeId) ? 1 : 0
-  const used = Math.max(0, (node.runtime_count ?? 0) - excluded)
+  // W4-FIX P3-1（镜像 45eb61d ensure_capacity）：managedCount 由调用方以
+  // activeManagedCount（活跃 Runtime 行，非 revoked，排除待供给目标）计算传入；
+  // 不再读 NodeOut.runtime_count/runtime_ids（全量行含已注销/历史 → 口径漂移）。
+  const used = Math.max(0, managedCount)
   if (!READY_NODE_STATUSES.includes(node.status)) {
     reasons.push(`Node 状态为 ${node.status}，仅 online/degraded 可下发`)
   }

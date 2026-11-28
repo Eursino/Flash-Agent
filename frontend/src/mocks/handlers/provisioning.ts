@@ -33,6 +33,7 @@ import { scheduleOperationPushes } from '../jobs'
 import {
   containerStateFor,
   managedRuntimeCount,
+  manualFallback,
   nodeCapacity,
   nodeGateForDeprovision,
   nodeGateForProvision,
@@ -130,11 +131,19 @@ export const provisioningHandlers = [
     const capacity = nodeCapacity(node!)
     const managed = managedRuntimeCount(node!.id, rt.id)
     if (managed >= capacity) {
+      // W4-FIX P2-1：镜像 backend ensure_capacity —— 容量 409 的 details 携带结构化
+      // manual_fallback（provision 引导，command=""），供前端渲染人工出口而非只 toast。
+      const reason = `Node 受管 Runtime 已达上限 ${managed}/${capacity}`
       return deny(
         409,
         'PROVISION_CAPACITY_EXCEEDED',
-        `Node 受管 Runtime 已达上限 ${managed}/${capacity}：请换 Node 或先 deprovision 旧 Runtime`,
-        { node_id: node!.id, managed_runtimes: managed, max_runtimes: capacity },
+        `${reason}：请换 Node 或先 deprovision 旧 Runtime`,
+        {
+          node_id: node!.id,
+          managed_runtimes: managed,
+          max_runtimes: capacity,
+          manual_fallback: manualFallback(rt.id, 'provision', 'PROVISION_CAPACITY_EXCEEDED', reason),
+        },
       )
     }
 

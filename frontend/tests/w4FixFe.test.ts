@@ -35,6 +35,7 @@ import { operationsApi } from '@/api/modules/operations'
 import { runtimesApi } from '@/api/modules/runtimes'
 import { confirmationsApi } from '@/api/modules/confirmations'
 import { ApiError } from '@/api/client'
+import type { Permission } from '@/utils/permissions'
 // 命名空间导入：activeManagedCount 为修复新增导出，基线不存在时仅该用例红（不炸整文件加载）
 import * as provisioningUtils from '@/utils/provisioning'
 import { manualFallback, managedRuntimeCount } from '@/mocks/provisioningState'
@@ -58,7 +59,7 @@ const server = setupServer(
   ...confirmationHandlers,
 )
 
-const FULL_PERMS = ['*:*']
+const FULL_PERMS: Permission[] = ['runtimes:read', 'runtimes:operate', 'runtimes:write', 'nodes:read', 'nodes:write', 'audit:read']
 
 // 快照/还原（镜像 provisioningF1 夹具）：restoreSnapshot 以克隆替换数组元素，
 // 测试体内必须重新 find 引用，不得跨 beforeEach 持有旧对象。
@@ -221,7 +222,7 @@ describe('W4-FIX-FE P3-1 容量提示活跃受管口径（镜像 45eb61d ensure_
       const hint = q('[data-test="provision-node-hint"]')
       expect(hint, 'Node 提示应渲染').toBeTruthy()
       // 活跃口径：node-a 上非 revoked = rt-fin-01/rt-fin-02（目标 rt-dev-02 排除）= 2 < 3
-      expect(hint!.textContent, '容量提示必须按活跃受管口径（基线读 runtime_count → 5/3 容量已满）').toContain('受管 Runtimes 2')
+      expect(hint!.textContent, '容量提示必须按活跃受管口径（基线读 runtime_count → 5/3 容量已满）').toContain('受管 Runtime 2')
       expect(hint!.textContent, '后端 ensure_capacity 已放行（2<3），UI 不得显示容量已满').not.toContain('容量已满')
       expect((q('[data-test="provision-submit"]') as HTMLButtonElement).disabled, '活跃口径未满 → 可提交').toBe(false)
     } finally {
@@ -261,7 +262,7 @@ describe('W4-FIX-FE P3-1 容量提示活跃受管口径（镜像 45eb61d ensure_
       await mountAt(RuntimeProvisionView, '/runtimes/rt-dev-02/provision')
       await flush(20)
       const hint = q('[data-test="provision-node-hint"]')!
-      expect(hint.textContent, '注销后活跃受管=2，后端已放行（基线仍读 runtime_count=4 → 3/3 容量已满）').toContain('受管 Runtimes 2')
+      expect(hint.textContent, '注销后活跃受管=2，后端已放行（基线仍读 runtime_count=4 → 3/3 容量已满）').toContain('受管 Runtime 2')
       expect(hint.textContent).not.toContain('容量已满')
       expect((q('[data-test="provision-submit"]') as HTMLButtonElement).disabled).toBe(false)
     } finally {
@@ -524,12 +525,12 @@ describe('W4-FIX-FE P2-1 人工出口渲染面板', () => {
       let cmd: HTMLElement | null = null
       for (let i = 0; i < 40 && !cmd; i++) {
         await flush(4)
-        cmd = document.body.querySelector('[data-test="job-fallback-command"]')
+        cmd = document.body.querySelector('[data-test="op-fallback-command"]')
         if (!cmd) await sleep(50)
       }
       expect(cmd, '失败终态 result.manual_fallback 必须渲染人工出口面板（基线操作中心不渲染）').toBeTruthy()
       expect(cmd!.textContent).toContain('docker rm -f fa-runtime-rtfin01')
-      const copyBtn = document.body.querySelector('[data-test="job-fallback-copy"]') as HTMLElement | null
+      const copyBtn = document.body.querySelector('[data-test="op-fallback-copy"]') as HTMLElement | null
       expect(copyBtn, 'deprovision 命令非空 → 复制按钮出现').toBeTruthy()
       copyBtn!.click()
       await flush(10)
@@ -544,10 +545,14 @@ describe('W4-FIX-FE P2-1 人工出口渲染面板', () => {
     const dev01 = runtimes.find((r) => r.id === 'rt-dev-01')!
     const originalNodeId = dev01.node_id
     try {
-      dev01.node_id = 'node-a' // 活跃 3/3（排除目标）→ 服务端容量闸 409
+      // TOCTOU：挂载时 dev-01 仍在 node-b → UI 活跃口径 2/3 放行（P3-1 对齐后预检通过）
       await mountAt(RuntimeProvisionView, '/runtimes/rt-dev-02/provision')
       await flush(20)
-      q('[data-test="provision-submit"]')!.click()
+      const btn = q('[data-test="provision-submit"]') as HTMLButtonElement
+      expect(btn.disabled, 'UI 预检 2/3 应放行').toBe(false)
+      // 提交前服务端状态变化（并发注册把 dev-01 迁到 node-a）→ 后端 ensure_capacity 3/3 → 409
+      dev01.node_id = 'node-a'
+      btn.click()
       // 容量预检先于确认闸（镜像 ensure_capacity 在 enforce 之前）→ 直接 409，
       // 不弹二次确认；视图必须从 ApiError.details.manual_fallback 渲染人工出口
       let guidance: HTMLElement | null = null
@@ -556,7 +561,7 @@ describe('W4-FIX-FE P2-1 人工出口渲染面板', () => {
         guidance = q('[data-test="provision-reject-fallback-guidance"]')
         if (!guidance) await sleep(50)
       }
-      expect(guidance, '容量 409 的 details.manual_fallback 必须渲染引导面板（基线只 toast）').toBeTruthy()
+      expect(guidance, `容量 409 面板缺失 | toast=${document.body.querySelector('.el-message')?.textContent ?? 'none'} | mismatch=${!!q('[data-test="provision-node-mismatch"]')} | hint=${q('[data-test="provision-node-hint"]')?.textContent?.slice(0, 60)} | btn=${(q('[data-test="provision-submit"]') as HTMLButtonElement | null)?.outerHTML?.slice(0, 160)}`).toBeTruthy()
       expect(guidance!.textContent).toContain('自动 provisioning 失败（Node 受管 Runtime 已达上限 3/3）')
       expect(guidance!.textContent).toContain('/api/v1/runtimes/rt-dev-02/enrollment')
       expect(q('[data-test="provision-reject-fallback-command"]'), 'command="" 不得渲染空命令框（MAJOR-3）').toBeNull()

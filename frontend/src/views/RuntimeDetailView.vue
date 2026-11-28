@@ -1024,7 +1024,13 @@ onMounted(async () => {
             </el-table-column>
             <el-table-column label="错误" min-width="200">
               <template #default="{ row }">
-                <span v-if="row.error_code" class="fa-mono">{{ row.error_code }} {{ row.error_message ?? '' }}</span>
+                <!-- W4-FIX P3-2：error_code 与 error_message 独立可空——仅有 message 的
+                     失败行（如镜像拉取超时）也必须展示，不得因 code 空而落「—」 -->
+                <span
+                  v-if="row.error_code || row.error_message"
+                  class="fa-mono"
+                  data-test="recent-op-error"
+                >{{ [row.error_code, row.error_message].filter(Boolean).join(' ') }}</span>
                 <span v-else>—</span>
               </template>
             </el-table-column>

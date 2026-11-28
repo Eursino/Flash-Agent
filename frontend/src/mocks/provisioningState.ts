@@ -139,29 +139,46 @@ export function forcePurgeGate(roles: readonly string[]): GateFailure | null {
   return null
 }
 
-/** [WIRE] shared/protocols/provisioning.py manual_fallback()：人工回退出口。
- *  endpoint 恒为注册令牌端点 MANUAL_FALLBACK_ENDPOINT（/api/v1/runtimes/{id}/enrollment）；
- *  provision 刻意 command=""（message 引导去 enrollment 取 docker run 命令），
- *  deprovision 给 teardown 命令（默认保留数据卷）。 */
+/** W4-FIX 镜像对齐：逐字镜像 backend 45eb61d shared/protocols/provisioning.py::manual_fallback。
+ *  - provision：endpoint=/runtimes/{id}/enrollment，command="" 刻意（message 引导去
+ *    enrollment 取 docker run 命令，MAJOR-3 不渲染空命令框）；
+ *  - deprovision：endpoint=/runtimes/{id}/deprovision，command=runtime_teardown_command
+ *    （默认保留卷；删卷需显式卷名）——复用 utils 同源派生，不再由调用方传命令字符串；
+ *  - code 空/纯空白 → NODE_PROVISION_UNSUPPORTED（后端 (error_code or "").strip() or …）；
+ *  - reason = str(detail).strip()[:300]，空 reason 回退 code；
+ *  - runtime_id 空 → endpoint 保留 {runtime_id} 模板占位（后端同行为）。 */
 export function manualFallback(
-  runtimeId: string,
+  runtimeId: string | null | undefined,
   operationType: 'provision' | 'deprovision',
   code: string,
-  message: string,
-  command: string,
+  detail: string,
+  opts?: { removeVolumes?: boolean; volumeNames?: string[] | null },
 ): Record<string, unknown> {
-  const endpoint = `/api/v1/runtimes/${runtimeId}/enrollment`
-  const guidance = operationType === 'deprovision'
-    ? '请在目标主机执行人工清理命令（默认保留数据卷）'
-    : `请改用人工部署命令（POST ${endpoint} 获取 docker run 命令），Runtime 注册流不受影响`
-  return {
-    code,
-    operation_type: operationType,
-    endpoint,
-    message: `${message}；${guidance}`,
-    // backend provision 分支 command="" 刻意；deprovision 才给可执行 teardown
-    command: operationType === 'provision' ? '' : command,
-  }
+  const isProvision = operationType === 'provision'
+  const endpoint = isProvision
+    ? `/api/v1/runtimes/${runtimeId || '{runtime_id}'}/enrollment`
+    : `/api/v1/runtimes/${runtimeId || '{runtime_id}'}/deprovision`
+  const resolvedCode = code.trim() || 'NODE_PROVISION_UNSUPPORTED'
+  const oldNode = resolvedCode === 'NODE_PROVISION_UNSUPPORTED'
+  const reason = detail.trim().slice(0, 300)
+  const prefix = reason || resolvedCode
+  const command = isProvision
+    ? ''
+    : runtimeId
+      ? runtimeTeardownCommand(runtimeId, {
+          removeVolumes: opts?.removeVolumes === true,
+          volumeNames: opts?.volumeNames ?? undefined,
+        })
+      : ''
+  // 旧 Node（code==NODE_PROVISION_UNSUPPORTED）专门文案，不拼 detail（后端 old_node 分支）
+  const message = isProvision
+    ? oldNode
+      ? `Node 未声明 container_provision 能力（旧 Node），无法自动 provisioning：请改用人工部署命令（POST ${endpoint} 获取 docker run 命令），Runtime 注册流不受影响`
+      : `自动 provisioning 失败（${prefix}）：可在 Console 重试 provisioning，或改用人工部署命令（POST ${endpoint} 获取 docker run 命令），Runtime 注册流不受影响`
+    : oldNode
+      ? 'Node 未声明 container_provision 能力（旧 Node），无法自动 deprovision：请在目标主机执行人工清理命令（默认保留数据卷）'
+      : `自动 deprovision 失败（${prefix}）：请在目标主机执行人工清理命令（默认保留数据卷；删卷需显式 remove_volumes=true 并二次确认）`
+  return { operation_type: operationType, endpoint, code: resolvedCode, message, command }
 }
 
 export { nodes }

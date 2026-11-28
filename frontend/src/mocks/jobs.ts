@@ -12,7 +12,6 @@ import type {
 import { nowIso, runtimes } from './db'
 import {
   runtimeContainerName,
-  runtimeTeardownCommand,
   runtimeVolumeNames,
 } from '@/utils/provisioning'
 import { manualFallback } from './provisioningState'
@@ -255,7 +254,7 @@ function finalizeProvisionOperation(op: Operation, computed: OperationComputed):
       // 失败时本次容器已删除、卷保留（设计 §5.1）；人工出口给清理/重建命令
       // MAJOR-3：镜像 backend manual_fallback —— provision 失败刻意 command=""，
       // message 引导去 POST /runtimes/{id}/enrollment 取 docker run 命令（不渲染空命令框）。
-      manual_fallback: manualFallback(runtimeId, 'provision', errorCode, summary, ''),
+      manual_fallback: manualFallback(runtimeId, 'provision', errorCode, summary),
       per_runtime: perRuntime.map((p) => ({ ...p, error_code: errorCode })),
     }
     return
@@ -287,13 +286,12 @@ function finalizeProvisionOperation(op: Operation, computed: OperationComputed):
   op.result = {
     summary,
     healthy_after: simulate === 'unknown' ? null : false,
-    manual_fallback: manualFallback(
-      runtimeId,
-      'deprovision',
-      errorCode,
-      summary,
-      runtimeTeardownCommand(runtimeId, { removeVolumes, volumeNames }),
-    ),
+    // W4-FIX 镜像对齐：teardown 命令由 manualFallback 内部按后端同源规则派生
+    // （默认保留卷；删卷需显式卷名），不再在此重复传命令字符串
+    manual_fallback: manualFallback(runtimeId, 'deprovision', errorCode, summary, {
+      removeVolumes,
+      volumeNames,
+    }),
     per_runtime: perRuntime.map((p) => ({ ...p, error_code: errorCode })),
   }
 }
