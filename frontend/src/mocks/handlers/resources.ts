@@ -443,7 +443,32 @@ export const resourceHandlers = [
   // --- Runtimes ---------------------------------------------------------------
   http.get(`${API}/runtimes`, guarded('runtimes:read', async ({ requestId }, { request }) => {
     const url = new URL(request.url)
-    const status = url.searchParams.get('status')
+    // P2-1（t_9307e9af）镜像 fleet.py：status 可重复/逗号分隔（OR，_multi_values），
+    // 小写化 + 白名单校验（非法 400 INVALID_FILTER_VALUE，details.field=status）。
+    const statusValues: string[] = []
+    const statusSeen = new Set<string>()
+    for (const item of url.searchParams.getAll('status')) {
+      for (const part of item.split(',')) {
+        const p = part.trim().toLowerCase()
+        if (!p || statusSeen.has(p)) continue
+        statusSeen.add(p)
+        statusValues.push(p)
+      }
+    }
+    const RUNTIME_STATUSES = ['pending', 'online', 'degraded', 'offline', 'revoked']
+    for (const value of statusValues) {
+      if (!RUNTIME_STATUSES.includes(value)) {
+        return fail(400, 'INVALID_FILTER_VALUE', `未知的 Runtime 状态：${value}`, {
+          field: 'status', allowed: RUNTIME_STATUSES,
+        })
+      }
+    }
+    // include_revoked=true 与 status 含 revoked 是两条独立查看通道（互不依赖，total 同口径）；
+    // 默认（两者皆无）排除 revoked —— v1.1.1 D1 / FIX-BE-D1b「软删除终态不进列表」。
+    const includeRevoked = ['true', '1', 'yes', 'on'].includes(
+      (url.searchParams.get('include_revoked') ?? '').toLowerCase(),
+    )
+    const showRevoked = includeRevoked || statusValues.includes('revoked')
     const groupId = url.searchParams.get('group_id')
     const nodeId = url.searchParams.get('node_id')
     const keyword = url.searchParams.get('keyword')?.toLowerCase()
@@ -467,7 +492,8 @@ export const resourceHandlers = [
     const tagKeys = tagNorm.tags.map((t) => t.toLowerCase())
     const page = paginate(runtimes, url, {
       filter: (r) =>
-        (!status || r.status === status) &&
+        (showRevoked || r.status !== 'revoked') &&
+        (statusValues.length === 0 || statusValues.includes(r.status)) &&
         (!groupId || (r.group_ids ?? []).includes(groupId)) &&
         (!nodeId || r.node_id === nodeId) &&
         (!keyword || r.name.toLowerCase().includes(keyword) || r.id.toLowerCase().includes(keyword)) &&

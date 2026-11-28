@@ -18,10 +18,18 @@ import type {
 } from '../types'
 
 export const runtimesApi = {
-  /** GET /runtimes 仅支持 page/page_size；status/node_id/keyword 为前端内存过滤（M-04） */
+  /** GET /runtimes：page/page_size 分页；status/node_id/keyword 常规为前端内存过滤（M-04）。
+   *  P2-1（t_9307e9af）：status / include_revoked 必须真正上送 —— fleet.py 以
+   *  ?status=revoked 或 ?include_revoked=true 作为查看 revoked 的两条独立通道
+   *  （两者互不依赖，total 同口径）；默认（不带参数）后端隐藏 revoked（FIX-BE-D1b）。 */
   list: (query: RuntimeQuery = {}) => {
-    const { page, page_size } = query
-    return apiList<RuntimeInfo>('/runtimes', { page, page_size })
+    const { page, page_size, status, include_revoked } = query
+    return apiList<RuntimeInfo>('/runtimes', {
+      page,
+      page_size,
+      ...(status ? { status } : {}),
+      ...(include_revoked !== undefined ? { include_revoked } : {}),
+    })
   },
   /** 全量 Runtime（B-12：下拉/引用数据，按契约上限 100 逐页取完） */
   listAll: () => apiListAll<RuntimeInfo>('/runtimes'),

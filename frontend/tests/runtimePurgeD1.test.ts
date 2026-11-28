@@ -13,9 +13,15 @@
  *     全状态可见自相矛盾），pending/revoked 无真正的物理删除入口。
  *
  * 修复（人类方向修正，lead 2026-11-27）：软删除保留——列表「删除」统一调 DELETE 软注销，
- * 成功后即时刷新；revoked 行不再展示（后端 GET /runtimes 默认排除 revoked，FIX-BE-D1b；
- * 前端 filteredItems 兜底过滤 status=revoked，旧后端过渡期亦不显示）；状态筛选去掉「已注销」
- * 选项。:purge 物理删除端点非主删除入口——仅保留 API 封装 + Mock 镜像对齐 109 paths 契约。
+ * 成功后即时刷新；revoked 行默认不展示（后端 GET /runtimes 默认排除 revoked，FIX-BE-D1b；
+ * 前端 filteredItems 兜底过滤 status=revoked，旧后端过渡期亦不显示）。
+ * :purge 物理删除端点非主删除入口——仅保留 API 封装 + Mock 镜像对齐 109 paths 契约。
+ *
+ * P2-1 后续修正（v1.2 W4-R2，t_9307e9af）：「状态筛选去掉已注销选项」被推翻——
+ * 恢复「已注销」选项（选中时服务端 status=revoked 拉取），revoked 行提供「清理容器/物理删除」
+ * 入口进详情执行，形成注销→清理→删除闭环；默认口径（不筛选）仍不出 revoked 死行。
+ * C1/C3 守卫口径收窄到表格行（页头说明文案含「已注销」字样）；C2 文案断言同步新确认文案；
+ * C4 反转为「提供已注销选项」。可达性全量用例见 tests/runtimeRevokedReach.test.ts。
  *
  * 证伪协议：B1-B8（契约镜像）与 C1-C4（视图）在基线 25b96e8 隔离 worktree 红→修复绿；
  * A 段与 C5-C7 为基线即绿的防回归守卫。
@@ -335,7 +341,9 @@ describe('C. RuntimeListView：D1 revoked 不再展示 + 删除=DELETE 软注销
 
   it('C1 revoked 行不渲染（兜底过滤）；pending/online 行有「删除」；无「移除/注销」分流按钮', () => {
     expect(host.textContent).not.toContain('已注销机')
-    expect(host.textContent, '列表不得再出现「已注销」状态行').not.toContain('已注销')
+    // P2-1（t_9307e9af）后页头说明文案含「已注销」字样，守卫口径收窄到表格行
+    const rowsText = [...host.querySelectorAll('.el-table__row')].map((r) => r.textContent ?? '').join('|')
+    expect(rowsText, '默认列表不得再出现「已注销」状态行').not.toContain('已注销')
     expect(host.querySelectorAll('.el-table__row')).toHaveLength(2)
     const pending = rowByName('待注册机')
     expect(pending.textContent).toContain('待注册')
@@ -354,7 +362,9 @@ describe('C. RuntimeListView：D1 revoked 不再展示 + 删除=DELETE 软注销
     await flush()
     const box = document.body.querySelector('.el-message-box')
     expect(box!.textContent).toContain('将被注销')
-    expect(box!.textContent).toContain('不再在列表中展示')
+    // P2-1（t_9307e9af）文案升级：默认列表不再展示 + 引导「已注销」筛选/清理入口
+    expect(box!.textContent).toContain('默认列表不再展示')
+    expect(box!.textContent).toContain('已注销')
     await clickMessageBoxButton('删除')
     expect(removeSpy).toHaveBeenCalledTimes(1)
     expect(removeSpy.mock.calls[0][0]).toBe('rt-dev-02')
@@ -374,17 +384,20 @@ describe('C. RuntimeListView：D1 revoked 不再展示 + 删除=DELETE 软注销
     expect(removeSpy).toHaveBeenCalledTimes(1)
     expect(removeSpy.mock.calls[0][0]).toBe('rt-fin-01')
     expect(purgeSpy).not.toHaveBeenCalled()
-    expect(host.textContent, 'revoked 行必须即时移出列表').not.toContain('在线机')
-    expect(host.textContent).not.toContain('已注销')
+    const rowsText = [...host.querySelectorAll('.el-table__row')].map((r) => r.textContent ?? '').join('|')
+    expect(rowsText, 'revoked 行必须即时移出列表').not.toContain('在线机')
+    expect(rowsText).not.toContain('已注销')
   })
 
-  it('C4 状态筛选下拉不再提供「已注销」选项（保留待注册/在线等）', async () => {
+  it('C4 状态筛选下拉提供「已注销」选项（P2-1 t_9307e9af 推翻 D1 旧限制；保留待注册/在线等）', async () => {
+    // D1 原口径为「不提供已注销选项」；P2-1 要求软注销后可经筛选进入详情清理容器/物理删除，
+    // 故恢复该选项（选中时服务端 status=revoked 拉取，见 runtimeRevokedReach.test.ts B1-B4）。
     const select = host.querySelector('.el-select') as HTMLElement
     select.click()
     await flush()
     const options = [...document.body.querySelectorAll('.el-select-dropdown__item')].map((o) => o.textContent?.trim() ?? '')
     expect(options.length, '状态下拉应展开').toBeGreaterThan(0)
-    expect(options).not.toContain('已注销')
+    expect(options).toContain('已注销')
     expect(options).toContain('待注册')
     expect(options).toContain('在线')
   })

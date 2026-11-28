@@ -4,6 +4,10 @@
  * 契约对齐（M-04/B-04/M-06）：
  * - GET /runtimes 的 keyword/status/group 为**当前页本地过滤**，
  *   排序为当前页本地排序，UI 明示「当前页」。
+ * - P2-1（v1.2 W4-R2，t_9307e9af）例外：状态筛选「已注销」为**服务端过滤**
+ *   （?status=revoked，fleet.py 筛选即查看意图）——软注销后由此进入详情执行
+ *   「清理容器 / 物理删除」（设计 01_node_provisioning.md:288 先软注销再 deprovision）。
+ *   默认口径不变：不带参数后端隐藏 revoked（FIX-BE-D1b）+ 前端兜底过滤（D1）。
  * - CM-006 / R6-P3-1：?tag= 为**服务端 AND 过滤**（重复键，跨页交集，大小写不敏感），
  *   由详情页标签点击或标签列点击进入；RuntimeOut 含 tags/model。
  * - 重启负载 OperationCreate{operation_type,params}；写操作 Idempotency-Key（B-10）。
@@ -60,11 +64,18 @@ const routeTags = computed<string[]>(() => {
   )
 })
 
+/** P2-1（t_9307e9af）：仅选中「已注销」时上送服务端 status=revoked（fleet.py 筛选即
+ *  查看意图，与 include_revoked=true 互不依赖、total 同口径）；其余状态仍为当前页
+ *  本地过滤（M-04），默认口径不上送 status/include_revoked（后端默认隐藏 revoked）。 */
+const serverStatusQuery = computed(() =>
+  filters.status === 'revoked' ? { status: 'revoked' as const } : {},
+)
+
 const list = useAsyncData<Page<RuntimeInfo>>(
   () =>
     routeTags.value.length > 0
-      ? runtimeTagsApi.listByTags(routeTags.value, { page: page.value, page_size: pageSize.value })
-      : runtimesApi.list({ page: page.value, page_size: pageSize.value }),
+      ? runtimeTagsApi.listByTags(routeTags.value, { page: page.value, page_size: pageSize.value, ...serverStatusQuery.value })
+      : runtimesApi.list({ page: page.value, page_size: pageSize.value, ...serverStatusQuery.value }),
   (p) => p.items.length === 0,
 )
 // 标签筛选变化（详情页跳入/增删筛选芯片）→ 回第 1 页重拉（服务端过滤）
@@ -73,6 +84,17 @@ watch(
   () => {
     page.value = 1
     void list.reload()
+  },
+)
+// P2-1：跨越「已注销」边界（选中/取消/清空）→ 服务端口径变化 → 回第 1 页重拉；
+// 其余状态之间切换仍为当前页本地过滤（M-04），不触发请求。
+watch(
+  () => filters.status,
+  (next, prev) => {
+    if ((next === 'revoked') !== (prev === 'revoked')) {
+      page.value = 1
+      void list.reload()
+    }
   },
 )
 
@@ -95,11 +117,15 @@ function clearTagFilter(tag: string): void {
 const groups = ref<RuntimeGroup[]>([])
 const selection = ref<RuntimeInfo[]>([])
 
-/** 当前页本地过滤 + 排序（后端不支持服务端过滤/排序） */
+/** 当前页本地过滤 + 排序（keyword/group/非 revoked 状态，M-04） */
 const filteredItems = computed(() => {
-  // D1（v1.1.1）：已注销 Runtime 不再展示——后端 GET /runtimes 默认排除 revoked（FIX-BE-D1b）；
-  // 前端兜底过滤，旧后端过渡期仍返回 revoked 行时也保证列表不显示
-  let items = (list.data.value?.items ?? []).filter((r) => r.status !== 'revoked')
+  // D1（v1.1.1）：默认口径已注销 Runtime 不再展示——后端 GET /runtimes 默认排除 revoked
+  // （FIX-BE-D1b）；前端兜底过滤，旧后端过渡期仍返回 revoked 行时也保证列表不显示。
+  // P2-1（t_9307e9af）：显式选中「已注销」筛选时不再剔除——服务端已按 status=revoked
+  // 过滤（筛选即查看意图），这些行正是清理容器/物理删除的入口对象。
+  const viewingRevoked = filters.status === 'revoked'
+  let items = list.data.value?.items ?? []
+  if (!viewingRevoked) items = items.filter((r) => r.status !== 'revoked')
   const kw = filters.keyword.trim().toLowerCase()
   if (kw) items = items.filter((r) => r.name.toLowerCase().includes(kw) || r.id.toLowerCase().includes(kw))
   if (filters.status) items = items.filter((r) => r.status === filters.status)
@@ -116,10 +142,10 @@ const filteredItems = computed(() => {
   return items
 })
 
-/** D1：状态筛选不提供「已注销」选项（revoked 行不在列表展示，筛选无意义） */
-const statusFilterOptions = computed(() =>
-  Object.fromEntries(Object.entries(DEVICE_STATUS_DISPLAY).filter(([s]) => s !== 'revoked')),
-)
+/** P2-1（t_9307e9af）推翻 D1 旧限制：状态筛选恢复「已注销」选项——选中时以服务端
+ *  status=revoked 拉列表（见 serverStatusQuery），软注销后可由此进入详情清理容器/物理删除。
+ *  默认口径（未选中）仍不出 revoked 死行，D1 语义不变。 */
+const statusFilterOptions = computed(() => DEVICE_STATUS_DISPLAY)
 
 onMounted(async () => {
   await list.reload()
@@ -231,14 +257,17 @@ async function onConfirm(payload: { reason: string; grace_period_seconds: number
 
 /** D1（v1.1.1，人类方向修正）：删除入口统一走 DELETE 软注销（status→revoked + 撤销凭证/
  *  未消费注册令牌），成功后即时刷新列表——revoked 行由后端 GET /runtimes 默认排除
- *  （FIX-BE-D1b）+ filteredItems 前端兜底过滤，该行随即从列表消失。
- *  物理删除端点 :purge 非主删除入口（runtimesApi.purge 仅保留契约镜像封装，UI 不使用）。
+ *  （FIX-BE-D1b）+ filteredItems 前端兜底过滤，该行随即从默认列表消失。
+ *  P2-1（t_9307e9af）：注销不是终点——确认文案如实告知默认列表不再展示，并引导经
+ *  状态筛选「已注销」进入详情执行清理容器（:deprovision）/物理删除（:purge），
+ *  形成「注销 → 清理 → 删除」可达闭环（设计 01_node_provisioning.md:288）。
+ *  物理删除端点 :purge 非主删除入口（列表「删除」仍为软注销）。
  *  修复前：DELETE 实为软注销但确认文案声称「删除后不可恢复」，revoked 行永远滞留列表
  *  显示「已注销」且无后续动作——人类看到的「无法删除、恒显示已注销」。 */
 async function removeRuntime(row: RuntimeInfo): Promise<void> {
   try {
     await ElMessageBox.confirm(
-      `确认删除 Runtime「${row.name}」？删除后该 Runtime 将被注销（凭证与未消费的注册令牌同时作废），并不再在列表中展示。`,
+      `确认删除 Runtime「${row.name}」？删除后该 Runtime 将被注销（凭证与未消费的注册令牌同时作废），默认列表不再展示；可通过状态筛选「已注销」查看，并进入详情执行清理容器 / 物理删除。`,
       '删除 Runtime',
       { type: 'warning', confirmButtonText: '删除', confirmButtonClass: 'el-button--danger' },
     )
@@ -260,7 +289,7 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
     <div class="fa-page-header">
       <div>
         <h2 class="fa-page-title">Runtime 列表</h2>
-        <p class="fa-page-desc">共 {{ list.data.value?.total ?? 0 }} 个 Runtime · 关键字/状态/分组筛选与排序作用于当前页；标签筛选为服务端交集（CM-006）</p>
+        <p class="fa-page-desc">共 {{ list.data.value?.total ?? 0 }} 个 Runtime · 关键字/状态/分组筛选与排序作用于当前页（「已注销」为服务端过滤）；标签筛选为服务端交集（CM-006）</p>
       </div>
       <div class="rt-actions">
         <el-button
@@ -316,7 +345,7 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
         :loading="list.loading.value"
         :error="list.error.value"
         :empty="list.isEmpty.value"
-        empty-text="暂无 Runtime，点击右上角注册"
+        :empty-text="filters.status === 'revoked' ? '暂无已注销的 Runtime' : '暂无 Runtime，点击右上角注册'"
         @retry="list.reload()"
       >
         <el-table
@@ -427,10 +456,35 @@ async function removeRuntime(row: RuntimeInfo): Promise<void> {
               >
                 重建
               </el-button>
-              <!-- D1（v1.1.1）：删除 = DELETE 软注销；成功后行即时移出列表
-                   （后端 GET /runtimes 默认排除 revoked + 前端兜底过滤） -->
+              <!-- P2-1（t_9307e9af）：revoked 行清理入口 → 详情页执行 :deprovision / :purge
+                   （详情页已有完整确认/幂等/人工出口机制；权限闸门与详情页同口径：
+                   清理容器=runtimes:write，物理删除=write+system_admin）。
+                   P1-1 修复后 revoked 为终态（不被心跳写回 online），行可稳定展示。 -->
               <el-button
-                v-if="auth.hasPermission('runtimes:write')"
+                v-if="auth.hasPermission('runtimes:write') && row.status === 'revoked'"
+                link
+                type="warning"
+                size="small"
+                data-test="runtime-deprovision-entry"
+                @click="router.push(`/runtimes/${row.id}`)"
+              >
+                清理容器
+              </el-button>
+              <el-button
+                v-if="auth.hasPermission('runtimes:write') && auth.hasRole('system_admin') && row.status === 'revoked'"
+                link
+                type="danger"
+                size="small"
+                data-test="runtime-purge-entry"
+                @click="router.push(`/runtimes/${row.id}`)"
+              >
+                物理删除
+              </el-button>
+              <!-- D1（v1.1.1）：删除 = DELETE 软注销；成功后行即时移出默认列表
+                   （后端 GET /runtimes 默认排除 revoked + 前端兜底过滤）。
+                   P2-1：revoked 行不再显示软注销入口（已是终态），改走上方清理入口。 -->
+              <el-button
+                v-if="auth.hasPermission('runtimes:write') && row.status !== 'revoked'"
                 link
                 type="danger"
                 size="small"

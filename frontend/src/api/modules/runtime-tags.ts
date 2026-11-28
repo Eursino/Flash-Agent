@@ -17,6 +17,7 @@ import { apiDelete, apiGet, apiList, apiListAll, apiPut } from '../client'
 import type {
   PageQuery,
   RuntimeInfo,
+  RuntimeQuery,
   RuntimeTagSummary,
   RuntimeTags,
   RuntimeTagsUpdate,
@@ -169,10 +170,14 @@ export const runtimeTagsApi = {
   /**
    * 服务端标签 AND 过滤：多标签 = 交集（大小写不敏感）；
    * 非法字符集由后端 400 INVALID_TAG 拒绝（R6 D5）。
+   * P2-1（t_9307e9af）：status/include_revoked 与标签筛选可并存（fleet.py 同一条
+   * GET /runtimes 查询路径）；选中「已注销」时以 status=revoked 上送（查看意图）。
    */
-  listByTags: (tags: string[], query?: PageQuery): Promise<import('../types').Page<RuntimeInfo>> =>
+  listByTags: (tags: string[], query?: RuntimeQuery): Promise<import('../types').Page<RuntimeInfo>> =>
     apiList<RuntimeInfo>(`/runtimes?${tagFilterQuery(tags)}`, {
       page: query?.page ?? 1,
       page_size: query?.page_size ?? 20,
+      ...(query?.status ? { status: query.status } : {}),
+      ...(query?.include_revoked !== undefined ? { include_revoked: query.include_revoked } : {}),
     }),
 }

@@ -147,7 +147,10 @@ export type RuntimePurgeResult = S['RuntimePurgeOut']
  * 非法字符集 400 INVALID_TAG），由 runtimeTagsApi.listByTags 以重复键发送。
  */
 export interface RuntimeQuery extends PageQuery {
-  status?: DeviceStatus
+  /** 状态筛选（DeviceStatus 值）；fleet.py::_multi_values 支持逗号分隔多值（OR）。含 revoked 即查看意图 */
+  status?: DeviceStatus | (string & Record<never, never>)
+  /** P2-1（t_9307e9af）：true 时列表包含 revoked（默认隐藏，FIX-BE-D1b）；与 status=revoked 互不依赖 */
+  include_revoked?: boolean
   node_id?: string
   keyword?: string
   /** 服务端标签 AND 过滤（多值 = 交集） */
