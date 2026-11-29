@@ -1,0 +1,10 @@
+== provider_only ==
+  raw_sha  049208026b2b3f21a812e0198bbac19583f9510a69fba181197098c17deaaadc MATCH_RAW
+  norm_sha 90f444bef944e0e63f91b57e5f19a9300dc2b6291f51c2fd33c2d44f632fc3dd MATCH_NORM
+  normalized_provider {"base_url": "https://mock.local/v1", "context_window": 1048576, "max_tokens": 393216, "model": "mock-small"}
+  canonical_raw {"provider":{"base_url":"https://mock.local/v1","context_window":"1M","max_tokens":"384K","model":"mock-small"}}
+== schema+provider ==
+  raw_sha  fa7f6f15bfb28ef1c2a9efa1a8ab7a6331d12a17c271cd52b4be118094536950 
+  norm_sha a2ae5d50aa2428c21e578fa5a343b05bd0a23ee086347ca947633caf2928227e 
+  normalized_provider {"base_url": "https://mock.local/v1", "context_window": 1048576, "max_tokens": 393216, "model": "mock-small"}
+  canonical_raw {"provider":{"base_url":"https://mock.local/v1","context_window":"1M","max_tokens":"384K","model":"mock-small"},"schema_version":"1.0"}

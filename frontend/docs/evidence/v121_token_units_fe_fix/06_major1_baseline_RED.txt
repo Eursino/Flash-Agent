@@ -1,0 +1,75 @@
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t_0d08403f
+
+(node:19408) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/configMockWriteNormalize.test.ts (4 tests | 3 failed) 300ms
+     × create_template：K/M 字符串落库恒 int（384K→393216、1M→1048576） 44ms
+     × create_version：落库 int + body_sha256/etag = 归一后口径 90f444（与真实后端逐字节一致，非 049208） 61ms
+     × update_version：PATCH "262k" → int 268288 + sha/etag 按归一后重算（If-Match 乐观锁） 64ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/configMockWriteNormalize.test.ts > MAJOR-1：config mock 写入归一 ≡ 真实后端（证伪 红→绿） > create_template：K/M 字符串落库恒 int（384K→393216、1M→1048576）
+AssertionError: expected '384K' to be 393216 // Object.is equality
+
+- Expected:
+393216
+
++ Received:
+"384K"
+
+ ❯ tests/configMockWriteNormalize.test.ts:65:42
+     63|   it('create_template：K/M 字符串落库恒 int（384K→393216、1M→1048576）', async (…
+     64|     const tpl = await mkTemplate('major1-create-tpl')
+     65|     expect(tpl.body.provider.max_tokens).toBe(393216)
+       |                                          ^
+     66|     expect(tpl.body.provider.context_window).toBe(1048576)
+     67|     expect(typeof tpl.body.provider.max_tokens).toBe('number')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  tests/configMockWriteNormalize.test.ts > MAJOR-1：config mock 写入归一 ≡ 真实后端（证伪 红→绿） > create_version：落库 int + body_sha256/etag = 归一后口径 90f444（与真实后端逐字节一致，非 049208）
+AssertionError: expected '384K' to be 393216 // Object.is equality
+
+- Expected:
+393216
+
++ Received:
+"384K"
+
+ ❯ tests/configMockWriteNormalize.test.ts:77:42
+     75|     })
+     76|     // 落库恒 int（绝非 "384K"/"1M" 字符串）
+     77|     expect(ver.body.provider.max_tokens).toBe(393216)
+       |                                          ^
+     78|     expect(ver.body.provider.context_window).toBe(1048576)
+     79|     expect(typeof ver.body.provider.max_tokens).toBe('number')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  tests/configMockWriteNormalize.test.ts > MAJOR-1：config mock 写入归一 ≡ 真实后端（证伪 红→绿） > update_version：PATCH "262k" → int 268288 + sha/etag 按归一后重算（If-Match 乐观锁）
+AssertionError: expected '262k' to be 268288 // Object.is equality
+
+- Expected:
+268288
+
++ Received:
+"262k"
+
+ ❯ tests/configMockWriteNormalize.test.ts:96:46
+     94|       `/config-versions/${ver.id}`, { body: patchedBody }, { ifMatch: …
+     95|     )
+     96|     expect(updated.body.provider.max_tokens).toBe(268288)
+       |                                              ^
+     97|     expect(typeof updated.body.provider.max_tokens).toBe('number')
+     98|     expect(updated.body.provider.context_window).toBe(1048576)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 1 passed (4)
+   Start at  12:22:49
+   Duration  2.11s (transform 611ms, setup 0ms, import 1.00s, tests 300ms, environment 557ms)
+

@@ -1,0 +1,84 @@
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t_0d08403f
+
+(node:3659) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | tests/providerBuildInputNormalize.test.ts > MINOR-2：ProviderView.buildInput 客户端归一承重（变异 m6 杀手） > K/M 字符串 → buildInput().options 归一为 int（1M→1048576、384K→393216）
+[Vue Router warn]: No match found for location with path "/config-publish"
+
+stderr | tests/providerBuildInputNormalize.test.ts > MINOR-2：ProviderView.buildInput 客户端归一承重（变异 m6 杀手） > 小写 k 与首尾空白容忍（262k→268288、" 262K "→268288）
+[Vue Router warn]: No match found for location with path "/config-publish"
+
+stderr | tests/providerBuildInputNormalize.test.ts > MINOR-2：ProviderView.buildInput 客户端归一承重（变异 m6 杀手） > 纯整数字符串也归一为 number（"32768"→32768、"4096"→4096）
+[Vue Router warn]: No match found for location with path "/config-publish"
+
+ ❯ tests/providerBuildInputNormalize.test.ts (3 tests | 3 failed) 494ms
+     × K/M 字符串 → buildInput().options 归一为 int（1M→1048576、384K→393216） 316ms
+     × 小写 k 与首尾空白容忍（262k→268288、" 262K "→268288） 95ms
+     × 纯整数字符串也归一为 number（"32768"→32768、"4096"→4096） 81ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/providerBuildInputNormalize.test.ts > MINOR-2：ProviderView.buildInput 客户端归一承重（变异 m6 杀手） > K/M 字符串 → buildInput().options 归一为 int（1M→1048576、384K→393216）
+AssertionError: expected '1M' to be 1048576 // Object.is equality
+
+- Expected:
+1048576
+
++ Received:
+"1M"
+
+ ❯ tests/providerBuildInputNormalize.test.ts:85:51
+     83|     const input = st.buildInput() as ProviderPresetInput | null
+     84|     expect(input).not.toBeNull()
+     85|     expect(input!.options!.context_window_tokens).toBe(1048576)
+       |                                                   ^
+     86|     expect(input!.options!.max_tokens).toBe(393216)
+     87|     // 类型承重：必须是 number（m6 移除归一后留 string → 红）
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  tests/providerBuildInputNormalize.test.ts > MINOR-2：ProviderView.buildInput 客户端归一承重（变异 m6 杀手） > 小写 k 与首尾空白容忍（262k→268288、" 262K "→268288）
+AssertionError: expected '262k' to be 268288 // Object.is equality
+
+- Expected:
+268288
+
++ Received:
+"262k"
+
+ ❯ tests/providerBuildInputNormalize.test.ts:101:51
+     99|     const input = st.buildInput() as ProviderPresetInput | null
+    100|     expect(input).not.toBeNull()
+    101|     expect(input!.options!.context_window_tokens).toBe(268288)
+       |                                                   ^
+    102|     expect(input!.options!.max_tokens).toBe(268288)
+    103|     expect(typeof input!.options!.max_tokens).toBe('number')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  tests/providerBuildInputNormalize.test.ts > MINOR-2：ProviderView.buildInput 客户端归一承重（变异 m6 杀手） > 纯整数字符串也归一为 number（"32768"→32768、"4096"→4096）
+AssertionError: expected '32768' to be 32768 // Object.is equality
+
+- Expected:
+32768
+
++ Received:
+"32768"
+
+ ❯ tests/providerBuildInputNormalize.test.ts:115:51
+    113|     const input = st.buildInput() as ProviderPresetInput | null
+    114|     expect(input).not.toBeNull()
+    115|     expect(input!.options!.context_window_tokens).toBe(32768)
+       |                                                   ^
+    116|     expect(input!.options!.max_tokens).toBe(4096)
+    117|     expect(typeof input!.options!.context_window_tokens).toBe('number')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed (3)
+   Start at  12:25:50
+   Duration  3.32s (transform 766ms, setup 0ms, import 2.07s, tests 494ms, environment 550ms)
+

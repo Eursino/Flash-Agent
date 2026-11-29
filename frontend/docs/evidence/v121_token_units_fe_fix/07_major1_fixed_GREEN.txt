@@ -1,0 +1,11 @@
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t_0d08403f
+
+(node:20267) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ Test Files  1 passed (1)
+      Tests  4 passed (4)
+   Start at  12:23:00
+   Duration  2.03s (transform 602ms, setup 0ms, import 998ms, tests 300ms, environment 528ms)
+

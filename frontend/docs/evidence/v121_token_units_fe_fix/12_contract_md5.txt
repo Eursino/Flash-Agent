@@ -1,0 +1,7 @@
+# 契约 md5 对账（t_0d08403f，分支 v1.2.1/token-units-fe-fix HEAD 8a41ab4）
+## openapi.json（须保持 ad6389f0…，未动）
+ad6389f01102c6aff2325af87625f476  tests/contract-snapshot/openapi.json
+## config_schema.py（MINOR-1 刷新至后端 83b0db0 单源 978e6bfd…）
+978e6bfd8ebf0211880e9e04da56b364  tests/contract-snapshot/config_schema.py
+## 后端单源参照（.worktrees/t_9bd98757 @ 83b0db0）
+978e6bfd8ebf0211880e9e04da56b364  /opt/data/projects/flash-agent/backend/flash-agent-backend/.worktrees/t_9bd98757/shared/protocols/config_schema.py
