@@ -1,0 +1,74 @@
+diff --git a/tests/fixtures/be_golden_token_units_m1.json b/tests/fixtures/be_golden_token_units_m1.json
+index 9561ced..6ce9bf9 100644
+--- a/tests/fixtures/be_golden_token_units_m1.json
++++ b/tests/fixtures/be_golden_token_units_m1.json
+@@ -1,5 +1,5 @@
+ {
+- "backend_commit": "83b0db0",
++ "backend_commit": "bd6bc94",
+  "parse": [
+   {
+    "input": 1024,
+@@ -272,7 +272,7 @@
+    "input": 0,
+    "valid": false,
+    "errors": [
+-    "provider/max_tokens: 0 is less than the minimum of 1"
++    "provider/max_tokens: 0 低于下限 1"
+    ]
+   },
+   {
+@@ -280,7 +280,7 @@
+    "input": -1,
+    "valid": false,
+    "errors": [
+-    "provider/max_tokens: -1 is less than the minimum of 1"
++    "provider/max_tokens: -1 低于下限 1"
+    ]
+   },
+   {
+@@ -300,7 +300,7 @@
+    "input": 393217,
+    "valid": false,
+    "errors": [
+-    "provider/max_tokens: 393217 is greater than the maximum of 393216"
++    "provider/max_tokens: 393217 超过上限 384K（393216）"
+    ]
+   },
+   {
+@@ -314,7 +314,7 @@
+    "input": "1M",
+    "valid": false,
+    "errors": [
+-    "provider/max_tokens: 1048576 is greater than the maximum of 393216"
++    "provider/max_tokens: 1048576 超过上限 384K（393216）"
+    ]
+   },
+   {
+@@ -418,7 +418,7 @@
+    "input": 9007199254740992,
+    "valid": false,
+    "errors": [
+-    "provider/max_tokens: 9007199254740992 is greater than the maximum of 393216"
++    "provider/max_tokens: 9007199254740992 超过上限 384K（393216）"
+    ]
+   },
+   {
+@@ -444,7 +444,7 @@
+    "input": 1048577,
+    "valid": false,
+    "errors": [
+-    "provider/context_window: 1048577 is greater than the maximum of 1048576"
++    "provider/context_window: 1048577 超过上限 1M（1048576）"
+    ]
+   },
+   {
+@@ -472,7 +472,7 @@
+    "input": 0,
+    "valid": false,
+    "errors": [
+-    "provider/context_window: 0 is less than the minimum of 1024"
++    "provider/context_window: 0 低于下限 1K（1024）"
+    ]
+   },
+   {

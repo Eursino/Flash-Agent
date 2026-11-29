@@ -1,0 +1,159 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/v13RetireDeleteFe.test.ts tests/configVersionDelete.test.ts
+
+ RUN  v4.1.12 /opt/data/profiles/frontend_dev/cache/scratch/v13fe/baseline-wt
+
+(node:32121) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:32120) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/v13RetireDeleteFe.test.ts (20 tests | 8 failed) 3297ms
+     × B3 直发：publish 出参 distribution_mode=direct + 「影响 1 个 Runtime」 42ms
+     × B3 灰度门控：活跃灰度目标版本再下发 → mode=canary + 「待灰度批次下发」（试点已确认，其余待推进） 13ms
+     × A1 版本行「退役」入口：published 可退役 → 二次确认 → POST retire → 成功提示 504ms
+     × A1 受保护退役：409 VERSION_RETIRE_PROTECTED → blockers/guidance 对话框如实展示 272ms
+     × A2 模板删除置灰：被版本引用 → 删除按钮 disabled；删尽版本后可删 194ms
+     × B1 证伪：二次确认 promise 悬挂（用户未操作）期间，主「确认发布」必须可用（不得 loading） 253ms
+     × B2 单成员灰度 pilot 全员 applied → 显式「试点已完成，可推进」，保留人工推进 315ms
+     × B3 发布成功文案消费后端 affected_summary（灰度场景「待灰度批次下发」，不再自己数 ids） 288ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 8 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/v13RetireDeleteFe.test.ts > WIRE v1.3 A：retire 端点 + 删除口径（镜像后端 bd6bc94） > B3 直发：publish 出参 distribution_mode=direct + 「影响 1 个 Runtime」
+AssertionError: expected undefined to be 'direct' // Object.is equality
+
+- Expected:
+"direct"
+
++ Received:
+undefined
+
+ ❯ tests/v13RetireDeleteFe.test.ts:180:35
+    178|     v.status = 'validated'
+    179|     const out = await apiPostWire(`/config-versions/${v.id}/publish`) …
+    180|     expect(out.distribution_mode).toBe('direct')
+       |                                   ^
+    181|     expect(out.confirmed_runtime_count).toBe(1)
+    182|     expect(out.pending_runtime_count).toBe(0)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/8]⎯
+
+ FAIL  tests/v13RetireDeleteFe.test.ts > WIRE v1.3 A：retire 端点 + 删除口径（镜像后端 bd6bc94） > B3 灰度门控：活跃灰度目标版本再下发 → mode=canary + 「待灰度批次下发」（试点已确认，其余待推进）
+AssertionError: expected undefined to be 'canary' // Object.is equality
+
+- Expected:
+"canary"
+
++ Received:
+undefined
+
+ ❯ tests/v13RetireDeleteFe.test.ts:205:37
+    203|       } as never)
+    204|       const out = await apiPostWire(`/config-versions/${v.id}/publish`…
+    205|       expect(out.distribution_mode).toBe('canary')
+       |                                     ^
+    206|       expect(out.confirmed_runtime_count).toBe(1)
+    207|       expect(out.pending_runtime_count).toBe(1)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/8]⎯
+
+ FAIL  tests/v13RetireDeleteFe.test.ts > VIEW v1.3 A：退役入口 + 受保护展示 + 模板删除置灰 > A1 版本行「退役」入口：published 可退役 → 二次确认 → POST retire → 成功提示
+AssertionError: expected null not to be null
+ ❯ tests/v13RetireDeleteFe.test.ts:305:21
+    303|     await mountView([ver('published')])
+    304|     const btn = buttonByText('退役')
+    305|     expect(btn).not.toBeNull()
+       |                     ^
+    306|     btn!.click()
+    307|     await flush()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/8]⎯
+
+ FAIL  tests/v13RetireDeleteFe.test.ts > VIEW v1.3 A：退役入口 + 受保护展示 + 模板删除置灰 > A1 受保护退役：409 VERSION_RETIRE_PROTECTED → blockers/guidance 对话框如实展示
+TypeError: Cannot read properties of null (reading 'click')
+ ❯ tests/v13RetireDeleteFe.test.ts:324:22
+    322|     } as never, ''))
+    323|     await mountView([ver('published')])
+    324|     buttonByText('退役')!.click()
+       |                      ^
+    325|     await flush()
+    326|     const msg = document.querySelector('[data-test="version-retire-pro…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/8]⎯
+
+ FAIL  tests/v13RetireDeleteFe.test.ts > VIEW v1.3 A：退役入口 + 受保护展示 + 模板删除置灰 > A2 模板删除置灰：被版本引用 → 删除按钮 disabled；删尽版本后可删
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/v13RetireDeleteFe.test.ts:346:36
+    344|     const tplDeleteBtn = buttonByText('删除')
+    345|     expect(tplDeleteBtn).not.toBeNull()
+    346|     expect(tplDeleteBtn!.disabled).toBe(true)
+       |                                    ^
+    347|     cleanup()
+    348|     // 无版本引用 → 可删
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/8]⎯
+
+ FAIL  tests/v13RetireDeleteFe.test.ts > VIEW v1.3 B1/B2/B3 体验 > B1 证伪：二次确认 promise 悬挂（用户未操作）期间，主「确认发布」必须可用（不得 loading）
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/v13RetireDeleteFe.test.ts:382:26
+    380|     await flush()
+    381|     const btn = publishConfirmBtn()
+    382|     expect(btn.disabled).toBe(false)
+       |                          ^
+    383|     expect(btn.classList.contains('is-loading')).toBe(false)
+    384|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/8]⎯
+
+ FAIL  tests/v13RetireDeleteFe.test.ts > VIEW v1.3 B1/B2/B3 体验 > B2 单成员灰度 pilot 全员 applied → 显式「试点已完成，可推进」，保留人工推进
+AssertionError: expected '配置版本与发布草稿 → 校验 → 发布（作用域目标 + 差异预览 + 变更…' to contain '试点已完成，可推进'
+
+Expected: "试点已完成，可推进"
+Received: "配置版本与发布草稿 → 校验 → 发布（作用域目标 + 差异预览 + 变更分类预估）→ 灰度 / 回滚（CFG-005/006，UI-08/13）配置回滚新建配置版本按模板筛选按状态筛选（当前页）刷新状态筛选为当前页内存过滤（后端列表仅支持模板 / 分页）配置模板（1）—— 配置版本必须基于模板创建新建模板名称作用域schema_version更新时间操作模板A分组：组一1.02026-11-29 00:00:00编辑新建版本删除版本模板作用域状态变更说明创建人创建时间操作v1模板A分组：组一已发布v13admin2026-11-29 00:00:00对比 灰度 回滚删除共 1 条20条/页 1 灰度发布 v1阶段pilot状态in_progress已应用1 / 1试点rt-1Runtime结果原因rt-1applied关闭刷新状态推进下一阶段模板A草稿已校验已发布应用中已应用应用失败已回滚已停用10条/页20条/页30条/页40条/页50条/页100条/页灰度已创建（pilot 阶段）"
+
+ ❯ tests/v13RetireDeleteFe.test.ts:437:39
+    435|     buttonByText('创建灰度')!.click()
+    436|     await flush()
+    437|     expect(document.body.textContent).toContain('试点已完成，可推进')
+       |                                       ^
+    438|     // 不自动推进：推进按钮仍在且可点（人工确认保留）
+    439|     const advance = buttonByText('推进下一阶段')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/8]⎯
+
+ FAIL  tests/v13RetireDeleteFe.test.ts > VIEW v1.3 B1/B2/B3 体验 > B3 发布成功文案消费后端 affected_summary（灰度场景「待灰度批次下发」，不再自己数 ids）
+AssertionError: expected '发布成功，影响 1 个 Runtime' to contain '待灰度批次下发'
+
+Expected: "待灰度批次下发"
+Received: "发布成功，影响 1 个 Runtime"
+
+ ❯ tests/v13RetireDeleteFe.test.ts:456:19
+    454|     await flush()
+    455|     const texts = messageTexts().join('|')
+    456|     expect(texts).toContain('待灰度批次下发')
+       |                   ^
+    457|     expect(texts).not.toContain('影响 1 个 Runtime')
+    458|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/8]⎯
+
+
+ Test Files  1 failed | 1 passed (2)
+      Tests  8 failed | 23 passed (31)
+   Start at  18:09:00
+   Duration  7.14s (transform 1.96s, setup 0ms, import 3.92s, tests 3.52s, environment 1.09s)
+
