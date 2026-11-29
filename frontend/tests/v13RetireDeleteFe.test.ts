@@ -1,0 +1,461 @@
+// @vitest-environment jsdom
+/**
+ * v1.3 FE-RETIRE-DELETE —— A 退役/删除入口 + B1/B2/B3/B4 证伪与承重套件。
+ *
+ * 镜像后端 e4f664a（契约 md5 3065c9a90c35c4e2525263a0f52d3fda）：
+ *  - WIRE（MSW 真实 fetch）：retire 端点守卫/文案、删除文案 v1.3 口径、CANARY_HISTORY 废除、
+ *    B3 发布下发口径（direct/canary）—— 与后端 tests/test_v13_retire_delete.py 同场景。
+ *  - VIEW（jsdom createApp harness，同 configPublishDef017）：退役入口/受保护对话框、
+ *    B1 二次确认期间主按钮可用性（悬挂 promise 证伪）、B2 试点完成提示、B3 成功文案、模板删除置灰。
+ *  - UNIT：B4 humanizeTokenLimit 与后端 providers.humanize_token_limit 逐字同源。
+ *
+ * 基线 c3d112f 上本套件预期红（retire 无端点/无入口、B1 悬挂期 loading、B2/B3/B4 缺口）。
+ */
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
+import { createApp, nextTick, type App } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
+import { createRouter, createMemoryHistory, type Router } from 'vue-router'
+import ElementPlus, { ElMessageBox } from 'element-plus'
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
+import * as ElementPlusIconsVue from '@element-plus/icons-vue'
+import { setupServer } from 'msw/node'
+import ConfigPublishView from '@/views/ConfigPublishView.vue'
+import { handlers } from '@/mocks/handlers'
+import {
+  DEMO_PASSWORD, initDb, configTemplates, configVersions, canaries, runtimes,
+} from '@/mocks/db'
+import { configApi } from '@/api/modules/config'
+import { runtimesApi } from '@/api/modules/runtimes'
+import { providersApi } from '@/api/modules/providers'
+import { profilesApi } from '@/api/modules/profiles'
+import { ApiError } from '@/api/client'
+import { useAuthStore } from '@/stores/auth'
+import { isDeletableVersion } from '@/utils/stateMachine'
+import { validateConfigBody, validateContextWindow, validateMaxTokens } from '@/utils/validation'
+import * as configSchemaUtils from '@/utils/configSchema'
+import type { ConfigTemplate, ConfigVersion, PublishResult } from '@/api/types'
+
+// 基线尚无 humanizeTokenLimit —— 命名空间取，缺失时 B4 用例逐条红而非整文件 import 炸
+const humanizeTokenLimit = (configSchemaUtils as Record<string, unknown>).humanizeTokenLimit as (n: number) => string
+
+// ---------------------------------------------------------------------------
+// WIRE：mock handlers ↔ 后端 e4f664a 同源（MSW node，真实 fetch）
+// ---------------------------------------------------------------------------
+const server = setupServer(...handlers)
+
+async function apiPostWire(path: string, body?: unknown): Promise<Record<string, unknown>> {
+  const res = await fetch(`/api/v1${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const json = await res.json() as Record<string, unknown>
+  if (res.status >= 400) throw new ApiError(res.status, json.error as never, '')
+  return (json.data ?? {}) as Record<string, unknown>
+}
+async function apiDeleteWire(path: string): Promise<{ status: number; error?: { code: string; message: string; details?: Record<string, unknown> } }> {
+  const res = await fetch(`/api/v1${path}`, { method: 'DELETE' })
+  if (res.status === 204) return { status: 204 }
+  const json = await res.json() as { error: { code: string; message: string; details?: Record<string, unknown> } }
+  return { status: res.status, error: json.error }
+}
+
+const V13_BODY = { schema_version: '1.0', runner: { mode: 'direct', max_model_calls: 1, max_tool_calls: 0 } }
+
+/** 建模板+草稿版本（真实 API 链），返回版本 db 对象（可直接摆状态） */
+async function seedTemplateVersion(scopeType: 'runtime' | 'runtime_group', scopeId: string): Promise<ConfigVersion> {
+  const tpl = await apiPostWire('/config-templates', {
+    name: `v13-${scopeType}-${scopeId}`, scope_type: scopeType, scope_id: scopeId, body: V13_BODY,
+  })
+  const ver = await apiPostWire('/config-versions', {
+    template_id: tpl.id as string, body: V13_BODY, change_summary: 'v13-wire',
+  })
+  return configVersions.find((v) => v.id === ver.id)!
+}
+
+describe('WIRE v1.3 A：retire 端点 + 删除口径（镜像后端 e4f664a）', () => {
+  beforeAll(async () => {
+    await initDb()
+    server.listen({ onUnhandledRequest: 'error' })
+    setActivePinia(createPinia())
+  })
+  afterAll(() => server.close())
+  beforeEach(async () => {
+    await initDb()
+    configVersions.length = 0
+    configTemplates.length = 0
+    canaries.length = 0
+    server.resetHandlers()
+    await apiPostWire('/auth/login', { username: 'admin', password: DEMO_PASSWORD })
+  })
+  afterEach(() => server.resetHandlers())
+
+  it('A1 全旅程：published（无引用）→ retire 200 retired → 删除 204 → 模板删除 204', async () => {
+    const rt = runtimes[0]
+    const v = await seedTemplateVersion('runtime', rt.id)
+    v.status = 'published'
+    const retired = await apiPostWire(`/config-versions/${v.id}/retire`)
+    expect(retired.status).toBe('retired')
+    expect(configVersions.find((x) => x.id === v.id)!.status).toBe('retired')
+    expect((await apiDeleteWire(`/config-versions/${v.id}`)).status).toBe(204)
+    expect((await apiDeleteWire(`/config-templates/${v.template_id}`)).status).toBe(204)
+  })
+
+  it('A1 状态门槛：draft 退役 → 409 VERSION_STATE_INVALID（草稿请直接删除）', async () => {
+    const v = await seedTemplateVersion('runtime', runtimes[0].id)
+    const res = await fetch(`/api/v1/config-versions/${v.id}/retire`, { method: 'POST' })
+    expect(res.status).toBe(409)
+    const body = await res.json() as { error: { code: string; message: string } }
+    expect(body.error.code).toBe('VERSION_STATE_INVALID')
+    expect(body.error.message).toContain('配置版本状态不允许 draft → retired')
+    expect(body.error.message).toContain('草稿请直接删除')
+  })
+
+  it('A1 重复退役：retired → retired 409 VERSION_STATE_INVALID（不静默成功）', async () => {
+    const v = await seedTemplateVersion('runtime', runtimes[0].id)
+    v.status = 'published'
+    await apiPostWire(`/config-versions/${v.id}/retire`)
+    const res = await fetch(`/api/v1/config-versions/${v.id}/retire`, { method: 'POST' })
+    expect(res.status).toBe(409)
+    const body = await res.json() as { error: { code: string; message: string } }
+    expect(body.error.code).toBe('VERSION_STATE_INVALID')
+    expect(body.error.message).toContain('retired → retired')
+  })
+
+  it('A1 受保护：Runtime desired 引用 → 409 VERSION_RETIRE_PROTECTED + blockers/guidance 逐字', async () => {
+    const rt = runtimes[0]
+    const v = await seedTemplateVersion('runtime', rt.id)
+    v.status = 'published'
+    rt.desired_version_id = v.id
+    try {
+      const res = await fetch(`/api/v1/config-versions/${v.id}/retire`, { method: 'POST' })
+      expect(res.status).toBe(409)
+      const body = await res.json() as { error: { code: string; message: string; details: { blockers: Array<{ code: string; message: string; guidance: string }>; guidance: string[] } } }
+      expect(body.error.code).toBe('VERSION_RETIRE_PROTECTED')
+      expect(body.error.message).toBe(`配置版本 v${v.version_no} 不能退役：该版本仍被 Runtime 的 desired/applied/last_good 引用`)
+      expect(body.error.details.blockers[0].code).toBe('RUNTIME_REFERENCED')
+      expect(body.error.details.blockers[0].guidance).toBe('先把这些 Runtime 切到其他版本（发布/回滚）并确认应用完成，再继续')
+      expect(body.error.details.guidance).toContain('先把这些 Runtime 切到其他版本（发布/回滚）并确认应用完成，再继续')
+    } finally {
+      rt.desired_version_id = null
+    }
+  })
+
+  it('A2 删除文案 v1.3：published 直删 → VERSION_STATUS_PROTECTED「不能直接删除」+ guidance 指向 retire', async () => {
+    const v = await seedTemplateVersion('runtime', runtimes[0].id)
+    v.status = 'published'
+    const res = await apiDeleteWire(`/config-versions/${v.id}`)
+    expect(res.status).toBe(409)
+    expect(res.error!.code).toBe('VERSION_DELETE_PROTECTED')
+    const blockers = res.error!.details!.blockers as Array<{ code: string; message: string; guidance: string }>
+    const statusBlocker = blockers.find((b) => b.code === 'VERSION_STATUS_PROTECTED')!
+    expect(statusBlocker.message).toBe('版本当前状态为 published，已进入发布/下发链，不能直接删除（审计与回滚依赖该版本）')
+    expect(statusBlocker.guidance).toBe('先退役（POST /config-versions/{id}/retire）停用该版本，再删除')
+  })
+
+  it('A2 CANARY_HISTORY 废除：retired + 终态灰度历史 → 可删；灰度 FK SET NULL + version_no 快照保留', async () => {
+    const v = await seedTemplateVersion('runtime', runtimes[0].id)
+    v.status = 'retired'
+    canaries.push({
+      id: 'can-v13-hist', group_id: 'grp-x', config_version_id: v.id, config_version_no: v.version_no,
+      pilot_runtime_id: runtimes[0].id, batch_size: 1, phase: 'done', status: 'succeeded',
+      member_count: 1, applied_count: 1, results: {}, created_by: 'admin',
+      created_at: '2026-11-29T00:00:00Z', updated_at: '2026-11-29T00:00:00Z',
+    } as never)
+    expect((await apiDeleteWire(`/config-versions/${v.id}`)).status).toBe(204)
+    const c = canaries.find((x) => x.id === 'can-v13-hist')!
+    expect(c.config_version_id).toBeNull()
+    expect(c.config_version_no).toBe(v.version_no)
+  })
+
+  it('B3 直发：publish 出参 distribution_mode=direct + 「影响 1 个 Runtime」', async () => {
+    const v = await seedTemplateVersion('runtime', runtimes[0].id)
+    v.status = 'validated'
+    const out = await apiPostWire(`/config-versions/${v.id}/publish`) as unknown as PublishResult
+    expect(out.distribution_mode).toBe('direct')
+    expect(out.confirmed_runtime_count).toBe(1)
+    expect(out.pending_runtime_count).toBe(0)
+    expect(out.affected_summary).toBe('发布成功，影响 1 个 Runtime')
+    expect(out.affected_summary).not.toContain('灰度')
+  })
+
+  it('B3 灰度门控：活跃灰度目标版本再下发 → mode=canary + 「待灰度批次下发」（试点已确认，其余待推进）', async () => {
+    // 分组作用域 2 台 Runtime；活跃灰度只确认了试点 1 台（_publish_distribution_summary 防御路径，
+    // 与后端 group-publish 场景 configs.py:410 版本发布出参同口径）
+    const rtA = runtimes[0]
+    const rtB = { ...rtA, id: 'rt-v13-b', name: 'v13-b', desired_version_id: null, applied_version_id: null, last_good_version_id: null }
+    runtimes.push(rtB as never)
+    rtA.group_ids = ['grp-v13']
+    ;(rtB as { group_ids?: string[] }).group_ids = ['grp-v13']
+    try {
+      const v = await seedTemplateVersion('runtime_group', 'grp-v13')
+      v.status = 'validated'
+      canaries.push({
+        id: 'can-v13-active', group_id: 'grp-v13', config_version_id: v.id, config_version_no: v.version_no,
+        pilot_runtime_id: rtA.id, batch_size: 1, phase: 'pilot', status: 'in_progress',
+        member_count: 2, applied_count: 1, results: { [rtA.id]: { status: 'applied' } }, created_by: 'admin',
+        created_at: '2026-11-29T00:00:00Z', updated_at: '2026-11-29T00:00:00Z',
+      } as never)
+      const out = await apiPostWire(`/config-versions/${v.id}/publish`) as unknown as PublishResult
+      expect(out.distribution_mode).toBe('canary')
+      expect(out.confirmed_runtime_count).toBe(1)
+      expect(out.pending_runtime_count).toBe(1)
+      expect(out.affected_summary).toBe('发布成功，该配置走灰度下发：已确认下发 1 个 Runtime，其余 1 个待灰度批次下发（不是未生效，是等灰度推进）')
+      expect(out.affected_summary).not.toContain('影响 2 个 Runtime')
+    } finally {
+      runtimes.splice(runtimes.indexOf(rtB as never), 1)
+      rtA.group_ids = (rtA.group_ids ?? []).filter((g) => g !== 'grp-v13')
+    }
+  })
+})
+
+// ---------------------------------------------------------------------------
+// VIEW：createApp harness（同 configPublishDef017.test.ts）
+// ---------------------------------------------------------------------------
+class ResizeObserverStub { observe() {} unobserve() {} disconnect() {} }
+vi.stubGlobal('ResizeObserver', ResizeObserverStub)
+
+const TS = '2026-11-29T00:00:00Z'
+function tpl(): ConfigTemplate {
+  return {
+    id: 'tpl-a', name: '模板A', scope_type: 'runtime', scope_id: 'rt-1',
+    body: V13_BODY, schema_version: '1.0', created_by: 'admin', created_at: TS, updated_at: TS,
+  } as unknown as ConfigTemplate
+}
+function ver(status: string, extra: Partial<ConfigVersion> = {}): ConfigVersion {
+  return {
+    id: 'cv-1', template_id: 'tpl-a', version_no: 1, status,
+    body: V13_BODY, body_sha256: 'a'.repeat(64), change_summary: 'v13', created_by: 'admin',
+    created_at: TS, updated_at: TS, ...extra,
+  } as unknown as ConfigVersion
+}
+const RUNTIME_ROW = {
+  id: 'rt-1', name: '运行时一', status: 'online', group_ids: ['grp-1'],
+  desired_version_id: null, applied_version_id: null, last_good_version_id: null,
+}
+
+let app: App<Element> | null = null
+let host: HTMLDivElement
+let router: Router
+
+async function flush(): Promise<void> {
+  for (let i = 0; i < 3; i++) {
+    await nextTick()
+    await new Promise((r) => setTimeout(r, 0))
+  }
+  await nextTick()
+}
+function page<T>(items: T[]) {
+  return { items, total: items.length, page: 1, page_size: 100, request_id: 'req-v13' }
+}
+async function mountView(rows: ConfigVersion[], tplRow: ConfigTemplate = tpl()): Promise<void> {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  useAuthStore().permissions = ['configs:read', 'configs:write', 'configs:publish', 'runtimes:read', 'runtimes:operate']
+  router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/config-publish', name: 'config-publish', component: { render: () => null } }],
+  })
+  await router.push('/config-publish')
+  await router.isReady()
+  vi.spyOn(configApi.templates, 'list').mockImplementation(async () => page([tplRow]))
+  vi.spyOn(configApi.versions, 'list').mockImplementation(async () => page([...rows]))
+  vi.spyOn(runtimesApi, 'listAll').mockResolvedValue([{ ...RUNTIME_ROW }] as never)
+  vi.spyOn(runtimesApi.groups, 'list').mockImplementation(async () => page([{ id: 'grp-1', name: '组一', member_count: 1, member_ids: ['rt-1'], created_at: TS }]))
+  vi.spyOn(providersApi, 'list').mockImplementation(async () => page([]))
+  vi.spyOn(profilesApi, 'list').mockImplementation(async () => page([]))
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  app = createApp(ConfigPublishView)
+  app.use(pinia)
+  app.use(router)
+  app.use(ElementPlus, { locale: zhCn })
+  for (const [name, component] of Object.entries(ElementPlusIconsVue)) app.component(name, component)
+  app.mount(host)
+  await flush()
+}
+function cleanup(): void {
+  app?.unmount()
+  app = null
+  document.body.innerHTML = ''
+}
+/** 行内/对话框按钮按可见文本精确匹配（EP 按钮文本即内容） */
+function buttonByText(text: string): HTMLButtonElement | null {
+  const btns = [...document.querySelectorAll('button')]
+  return (btns.find((b) => b.textContent?.trim() === text) ?? null) as HTMLButtonElement | null
+}
+function messageTexts(): string[] {
+  return [...document.querySelectorAll('.el-message')].map((m) => m.textContent ?? '')
+}
+
+describe('VIEW v1.3 A：退役入口 + 受保护展示 + 模板删除置灰', () => {
+  beforeEach(() => { vi.restoreAllMocks(); document.body.innerHTML = '' })
+  afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+  it('A1 版本行「退役」入口：published 可退役 → 二次确认 → POST retire → 成功提示', async () => {
+    const confirmSpy = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    const retireSpy = vi.spyOn(configApi.versions, 'retire').mockResolvedValue(ver('retired'))
+    await mountView([ver('published')])
+    const btn = buttonByText('退役')
+    expect(btn).not.toBeNull()
+    btn!.click()
+    await flush()
+    expect(confirmSpy).toHaveBeenCalled()
+    expect(retireSpy).toHaveBeenCalledWith('cv-1')
+    expect(messageTexts().join('|')).toContain('已退役')
+  })
+
+  it('A1 受保护退役：409 VERSION_RETIRE_PROTECTED → blockers/guidance 对话框如实展示', async () => {
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    vi.spyOn(configApi.versions, 'retire').mockRejectedValue(new ApiError(409, {
+      code: 'VERSION_RETIRE_PROTECTED',
+      message: '配置版本 v1 不能退役：该版本仍被 Runtime 的 desired/applied/last_good 引用',
+      details: {
+        blockers: [{ code: 'RUNTIME_REFERENCED', runtime_ids: ['rt-1'], runtime_count: 1, message: '该版本仍被 Runtime 的 desired/applied/last_good 引用', guidance: '先把这些 Runtime 切到其他版本（发布/回滚）并确认应用完成，再继续' }],
+        guidance: ['先把这些 Runtime 切到其他版本（发布/回滚）并确认应用完成，再继续'],
+      },
+    } as never, ''))
+    await mountView([ver('published')])
+    buttonByText('退役')!.click()
+    await flush()
+    const msg = document.querySelector('[data-test="version-retire-protected-message"]')
+    expect(msg).not.toBeNull()
+    expect(msg!.textContent).toContain('不能退役')
+    expect(document.body.textContent).toContain('先把这些 Runtime 切到其他版本（发布/回滚）并确认应用完成，再继续')
+  })
+
+  it('A1 状态门槛：draft/validated/retired 不显示退役按钮（草稿直接删；retired 已退役）', async () => {
+    for (const status of ['draft', 'validated', 'retired']) {
+      await mountView([ver(status)])
+      expect(buttonByText('退役')).toBeNull()
+      cleanup()
+    }
+    // retired 可删（D10 入口承接）
+    expect(isDeletableVersion('retired')).toBe(true)
+  })
+
+  it('A2 模板删除置灰：被版本引用 → 删除按钮 disabled；删尽版本后可删', async () => {
+    await mountView([ver('draft')])
+    const tplDeleteBtn = buttonByText('删除')
+    expect(tplDeleteBtn).not.toBeNull()
+    expect(tplDeleteBtn!.disabled).toBe(true)
+    cleanup()
+    // 无版本引用 → 可删
+    await mountView([])
+    const btn2 = buttonByText('删除')
+    expect(btn2).not.toBeNull()
+    expect(btn2!.disabled).toBe(false)
+  })
+})
+
+describe('VIEW v1.3 B1/B2/B3 体验', () => {
+  beforeEach(() => { vi.restoreAllMocks(); document.body.innerHTML = '' })
+  afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+  async function openPublishDialog(): Promise<void> {
+    buttonByText('发布')!.click()
+    await flush()
+  }
+  function publishConfirmBtn(): HTMLButtonElement {
+    return document.querySelector('[data-test="publish-confirm"]') as HTMLButtonElement
+  }
+  const PRIVILEGED_409 = new ApiError(409, {
+    code: 'SKILL_PRIVILEGED_ACK_REQUIRED',
+    message: '配置挂载了 privileged 技能，需二次确认',
+    details: { skills: [{ slug: 'danger-skill', version: 1, risk_level: 'privileged' }] },
+  } as never, '')
+
+  it('B1 证伪：二次确认 promise 悬挂（用户未操作）期间，主「确认发布」必须可用（不得 loading）', async () => {
+    vi.spyOn(configApi.versions, 'publish').mockRejectedValue(PRIVILEGED_409)
+    // 悬挂 promise：模拟确认窗口打开后用户长时间未操作 —— 主按钮不得被锁死
+    vi.spyOn(ElMessageBox, 'confirm').mockImplementation(() => new Promise(() => {}) as never)
+    await mountView([ver('validated')])
+    await openPublishDialog()
+    publishConfirmBtn().click()
+    await flush()
+    const btn = publishConfirmBtn()
+    expect(btn.disabled).toBe(false)
+    expect(btn.classList.contains('is-loading')).toBe(false)
+  })
+
+  it('B1 回归：二次确认取消后主「确认发布」可用，无需重开窗口', async () => {
+    const publishSpy = vi.spyOn(configApi.versions, 'publish').mockRejectedValue(PRIVILEGED_409)
+    vi.spyOn(ElMessageBox, 'confirm').mockRejectedValue('cancel' as never)
+    await mountView([ver('validated')])
+    await openPublishDialog()
+    publishConfirmBtn().click()
+    await flush()
+    const btn = publishConfirmBtn()
+    expect(btn.disabled).toBe(false)
+    expect(btn.classList.contains('is-loading')).toBe(false)
+    // 直接再点一次即可重新发起（无需重开窗口）
+    publishSpy.mockClear()
+    btn.click()
+    await flush()
+    expect(publishSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('B2 单成员灰度 pilot 全员 applied → 显式「试点已完成，可推进」，保留人工推进', async () => {
+    vi.spyOn(runtimesApi.groups, 'canary').mockResolvedValue({
+      id: 'can-1', group_id: 'grp-1', config_version_id: 'cv-1', config_version_no: 1,
+      pilot_runtime_id: 'rt-1', batch_size: 1, phase: 'pilot', status: 'in_progress',
+      member_count: 1, applied_count: 1, results: { 'rt-1': { status: 'applied' } },
+      created_by: 'admin', created_at: TS, updated_at: TS,
+    } as never)
+    const groupTpl = { ...tpl(), scope_type: 'runtime_group', scope_id: 'grp-1' } as ConfigTemplate
+    await mountView([ver('published')], groupTpl)
+    buttonByText('灰度')!.click()
+    await flush()
+    buttonByText('创建灰度')!.click()
+    await flush()
+    expect(document.body.textContent).toContain('试点已完成，可推进')
+    // 不自动推进：推进按钮仍在且可点（人工确认保留）
+    const advance = buttonByText('推进下一阶段')
+    expect(advance).not.toBeNull()
+    expect(advance!.disabled).toBe(false)
+  })
+
+  it('B3 发布成功文案消费后端 affected_summary（灰度场景「待灰度批次下发」，不再自己数 ids）', async () => {
+    vi.spyOn(configApi.versions, 'publish').mockResolvedValue({
+      affected_runtime_ids: ['rt-1'], version: ver('published'),
+      distribution_mode: 'canary',
+      affected_summary: '发布成功，该配置走灰度下发：已确认下发 0 个 Runtime，其余 1 个待灰度批次下发（不是未生效，是等灰度推进）',
+      confirmed_runtime_count: 0, pending_runtime_count: 1,
+    } as unknown as PublishResult)
+    await mountView([ver('validated')])
+    await openPublishDialog()
+    publishConfirmBtn().click()
+    await flush()
+    const texts = messageTexts().join('|')
+    expect(texts).toContain('待灰度批次下发')
+    expect(texts).not.toContain('影响 1 个 Runtime')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// UNIT：B4 humanize 与后端 providers.humanize_token_limit 逐字同源
+// ---------------------------------------------------------------------------
+describe('UNIT v1.3 B4：超上限文案人性化（保留精确整数）', () => {
+  it('humanizeTokenLimit：整 M/整 K 带括号精确值；非整倍原样十进制', () => {
+    expect(humanizeTokenLimit(393216)).toBe('384K（393216）')
+    expect(humanizeTokenLimit(2048)).toBe('2K（2048）')
+    expect(humanizeTokenLimit(1048576)).toBe('1M（1048576）')
+    expect(humanizeTokenLimit(393728)).toBe('393728')
+    expect(humanizeTokenLimit(1024)).toBe('1K（1024）')
+  })
+
+  it('schema 越界：384.5K → 「393728 超过上限 384K（393216）」（镜像 iter_schema_errors 中文双写）', () => {
+    const body = { schema_version: '1.0', runner: { mode: 'direct', max_model_calls: 1, max_tool_calls: 0 }, llm: { max_tokens: '384.5K' } }
+    const issues = validateConfigBody(body)
+    const hit = issues.find((i) => i.message.includes('超过上限'))
+    expect(hit).toBeTruthy()
+    expect(hit!.message).toBe('393728 超过上限 384K（393216）')
+  })
+
+  it('Provider 选项范围：Context Window / 最大输出 Token 边界人性化（与后端 resource_service 同源）', () => {
+    const cw = validateContextWindow(4000000)
+    expect(cw).toBe('Context Window 必须在 2K（2048）~1M（1048576）')
+    const mt = validateMaxTokens(1024)
+    expect(mt).toBe('最大输出 Token 必须在 2K（2048）~384K（393216）')
+  })
+})

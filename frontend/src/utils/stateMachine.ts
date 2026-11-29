@@ -87,9 +87,23 @@ export function isDeletableVersion(status: string): boolean {
 }
 
 /** D10：受保护态（published 系生命周期）删除按钮置灰提示——镜像后端
- * VERSION_STATUS_PROTECTED 的 message/guidance 口径（审计与回滚依赖该版本）。 */
+ * VERSION_STATUS_PROTECTED 的 message/guidance 口径（审计与回滚依赖该版本）。
+ * v1.3 方案甲：出路改为「先退役再删除」（POST /config-versions/{id}/retire），
+ * 逐字同源后端 version_delete_blockers 的 guidance。 */
 export function versionDeleteProtectedHint(status: string): string {
-  return `当前状态「${configVersionDisplay(status).label}」已进入发布/下发链，不能删除（审计与回滚依赖该版本）。如要停用请发布新版本覆盖；历史版本作为审计对象保留。`
+  return `当前状态「${configVersionDisplay(status).label}」已进入发布/下发链，不能直接删除（审计与回滚依赖该版本）。先退役（POST /config-versions/{id}/retire）停用该版本，再删除。`
+}
+
+/** v1.3 A：可退役状态 —— 逐字镜像后端 VERSION_LIFECYCLE_TRANSITIONS 中目标集含
+ * 'retired' 的五个状态（published/applying/applied/failed/rolled_back）。
+ * draft/validated 未进入发布链直接删除即可（后端 409 VERSION_STATE_INVALID 引导），
+ * retired 为终态（重复退役 409）。 */
+export const RETIRABLE_VERSION_STATUSES: readonly string[] = [
+  'published', 'applying', 'applied', 'failed', 'rolled_back',
+]
+
+export function isRetirableVersion(status: string): boolean {
+  return RETIRABLE_VERSION_STATUSES.includes(status)
 }
 
 // --- 配置应用对账（desired/applied，§7.6 applying/applied/failed/rolled_back） ---

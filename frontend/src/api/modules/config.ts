@@ -77,6 +77,13 @@ export const configApi = {
      * 受保护版本 → 409 VERSION_DELETE_PROTECTED，details.blockers/guidance 与后端
      * config_service.version_delete_blockers 同源（已发布/应用中/灰度目标/Runtime 引用）。 */
     remove: (id: string) => apiDelete<void>(`/config-versions/${id}`),
+    /** v1.3 A（方案甲）：退役版本 POST /config-versions/{id}/retire → ConfigVersionOut（status=retired）。
+     * 只有已进入发布链的版本（published/applying/applied/failed/rolled_back）可退役；
+     * draft/validated 直接删除、retired 重复退役 → 409 VERSION_STATE_INVALID（草稿引导文案）。
+     * 活跃灰度目标 / Runtime desired·applied·last_good 引用 → 409 VERSION_RETIRE_PROTECTED
+     * （details.blockers/guidance 与 config_service.version_retire_blockers 同源）。
+     * 不触碰 Runtime 三引用指针；退役后版本落入可删态（D10）。 */
+    retire: (id: string) => apiPost<ConfigVersion>(`/config-versions/${id}/retire`),
     /** [NOT_IMPLEMENTED] 无独立 :preview；发布前差异请用 apply dry_run 或 config:diff */
     preview: async (_id: string, _body: unknown): Promise<never> => {
       throw new CapabilityUnavailableError('发布预览 :preview（改用 config:diff）')

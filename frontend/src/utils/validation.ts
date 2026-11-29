@@ -30,6 +30,7 @@ import {
   TokenUnitError,
   contextWindowTokensRange,
   maxTokensRange,
+  humanizeTokenLimit,
 } from './configSchema'
 
 export const LIMITS = {
@@ -152,7 +153,8 @@ export function validateContextWindow(v: unknown): string | null {
   }
   const [min, max] = contextWindowTokensRange()
   if (!inRange(n, min, max))
-    return `Context Window 必须在 ${min}~${max} 之间`
+    // v1.3 B4：逐字镜像后端 resource_service._token_limit —— 人类口径 + 精确值双写，无「之间」
+    return `Context Window 必须在 ${humanizeTokenLimit(min)}~${humanizeTokenLimit(max)}`
   return null
 }
 
@@ -176,7 +178,8 @@ export function validateMaxTokens(v: unknown): string | null {
   }
   const [min, max] = maxTokensRange()
   if (!inRange(n, min, max))
-    return `最大输出 Token 必须在 ${min}~${max} 之间`
+    // v1.3 B4：同 validateContextWindow（后端 _token_limit 同源，输出下限 1 原样十进制）
+    return `最大输出 Token 必须在 ${humanizeTokenLimit(min)}~${humanizeTokenLimit(max)}`
   return null
 }
 

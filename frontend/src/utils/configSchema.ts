@@ -223,6 +223,33 @@ export function maxTokensRange(): [number, number] { return [MIN_OUTPUT_TOKENS, 
 export function contextWindowTokensRange(): [number, number] { return [CONTEXT_WINDOW_TOKENS_MIN, maxInputTokens()] }
 /** 镜像 runtime_context_window_range()：(1024, 输入上限)（配置体口径） */
 export function runtimeContextWindowRange(): [number, number] { return [RUNTIME_CONTEXT_WINDOW_MIN, maxInputTokens()] }
+
+/** v1.3 B4：逐字镜像后端 providers.humanize_token_limit —— token 数的「人类口径 + 精确值」
+ * 双写：393216 → 384K（393216）。能被 1M 整除 → <n>M（<int>）；能被 1K 整除 → <n>K（<int>）；
+ * 其余（含 <1024）直接十进制整数，不编造单位。**只用于展示**（校验文案），范围判定永远
+ * 比较 int，这里绝不参与任何比较，也不改变落库值（存储/回传恒为精确整数）。 */
+export function humanizeTokenLimit(value: number): string {
+  const count = Math.trunc(value)
+  for (const [factor, suffix] of [[TOKEN_UNIT_FACTORS.m, 'M'], [TOKEN_UNIT_FACTORS.k, 'K']] as const) {
+    if (count >= factor && count % factor === 0) return `${count / factor}${suffix}（${count}）`
+  }
+  return String(count)
+}
+
+/** v1.3 B4：token 单位两路径（provider.context_window / provider.max_tokens）的
+ * minimum/maximum 越界文案改中文双写（镜像后端 iter_schema_errors）：
+ * `393728 超过上限 384K（393216）` —— 既有英文只有精确整数，运维得自己拿计算器换算。
+ * 精确值（instance / 边界）一个都不省：人类口径只加在前后，替换不了整数。
+ * 其余路径保持英文逐字（golden 同源）。 */
+function tokenBoundMessage(path: (string | number)[], instance: unknown, kw: 'minimum' | 'maximum', bound: number): string {
+  const isTokenUnitPath = path.length === 2 && path[0] === 'provider'
+    && (TOKEN_UNIT_FIELDS as readonly string[]).includes(String(path[1]))
+  if (isTokenUnitPath) {
+    const relation = kw === 'maximum' ? '超过上限' : '低于下限'
+    return `${pyRepr(instance)} ${relation} ${humanizeTokenLimit(bound)}`
+  }
+  return `${pyRepr(instance)} is ${kw === 'minimum' ? 'less than the minimum' : 'greater than the maximum'} of ${bound}`
+}
 /** 测试专用：模拟后端 env 覆盖（每次校验现取）。返回恢复函数；生产代码不得调用。 */
 export function overrideTokenBounds(bounds: { output?: number; input?: number }): () => void {
   const prev = { ...tokenBoundsState }
@@ -820,10 +847,10 @@ function walk(schema: ConfigSchemaNode, instance: unknown, path: (string | numbe
   // BigInt 与 number 字面量的 < / > 比较为 JS 原生精确比较（无精度损失）。
   if (typeof instance === 'number' || typeof instance === 'bigint') {
     if (schema.minimum !== undefined && instance < schema.minimum) {
-      out.push({ path, msg: `${pyRepr(instance)} is less than the minimum of ${schema.minimum}` })
+      out.push({ path, msg: tokenBoundMessage(path, instance, 'minimum', schema.minimum) })
     }
     if (schema.maximum !== undefined && instance > schema.maximum) {
-      out.push({ path, msg: `${pyRepr(instance)} is greater than the maximum of ${schema.maximum}` })
+      out.push({ path, msg: tokenBoundMessage(path, instance, 'maximum', schema.maximum) })
     }
   }
   if (typeof instance === 'string') {
