@@ -202,11 +202,15 @@ describe('M-1 证伪：非法输入拒 + fail-closed（t_9bd98757 修复口径�
       provider_kind: 'openai_compatible', secret_ref_id: null,
       options: { context_window_tokens: 32768, max_tokens: 1024, timeout_ms: 60000, temperature: 0.2, stream: true, enable_thinking: false, reasoning_effort: 'none', extra_params: {} },
     }
-    const ok = { ...base, options: { ...base.options, context_window_tokens: '1M', max_tokens: '384K' } }
+    const opts = (cw: number | string, mt: number | string): ProviderPresetInput['options'] => ({
+      context_window_tokens: cw, max_tokens: mt, timeout_ms: 60000, temperature: 0.2,
+      stream: true, enable_thinking: false, reasoning_effort: 'none', extra_params: {},
+    })
+    const ok = { ...base, options: opts('1M', '384K') }
     expect(validateProviderForm(ok)).toEqual({})
-    const inverted = { ...base, options: { ...base.options, context_window_tokens: '262k', max_tokens: '300k' } }
+    const inverted = { ...base, options: opts('262k', '300k') }
     expect(validateProviderForm(inverted).max_tokens).toBe('最大输出 Token 不能大于 Context Window')
-    const badUnit = { ...base, options: { ...base.options, context_window_tokens: '1M', max_tokens: '1G' } }
+    const badUnit = { ...base, options: opts('1M', '1G') }
     expect(validateProviderForm(badUnit).max_tokens).toBe(`'1G' ${INVALID_MSG}`)
   })
 

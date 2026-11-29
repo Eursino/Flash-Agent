@@ -304,10 +304,9 @@ function buildInput(): ProviderPresetInput | null {
   if (Object.keys(errors).length > 0) return null
   // v1.2.1 客户端归一：K/M 单位字符串 → int 后再提交（与后端 normalize_token_units 同口径，
   // K=1024/M=1048576；校验已通过，此处 parse 不会抛错），落库恒为 int
-  input.options = {
-    ...input.options,
-    context_window_tokens: parseT...ns),
-    max_tokens: parseT...ns),
+  if (input.options) {
+    input.options.context_window_tokens = parseTokenLimit(input.options.context_window_tokens)
+    input.options.max_tokens = parseTokenLimit(input.options.max_tokens)
   }
   return input
 }
