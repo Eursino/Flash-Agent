@@ -374,6 +374,11 @@ export function defaultRuntimeConfig(): Record<string, unknown> {
 
 // --- python repr 镜像（错误消息内嵌值格式） ---------------------------------
 
+/** t_0d08403f MINOR-3：Python str.isprintable() 的否集——Unicode「Other」（Cc/Cf/Cs/Co/Cn）
+ * 与「Separator」（Zl/Zp/Zs），ASCII 空格（U+0020）除外（它属 Zs 但可打印）。
+ * 用于 repr 转义判定，与后端逐字一致（U+3000 全角空格 / U+200B 零宽 / U+00A0 不间断空格等）。 */
+const NON_PRINTABLE_RE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Zs}]/u
+
 function pyReprString(s: string): string {
   // python repr：含 ' 且不含 " → 双引号包裹；否则单引号包裹并转义
   const quote = s.includes("'") && !s.includes('"') ? '"' : "'"
@@ -385,11 +390,15 @@ function pyReprString(s: string): string {
     else if (ch === '\r') out += '\\r'
     else if (ch === '\t') out += '\\t'
     else {
-      // R1 MINOR-2：C0 控制字符（\t\n\r 除外）/DEL/C1 与 Python repr 一致走 \xNN 转义，
-      // 避免错误文案携带不可见控制字符（backend d13db76 repr 实测口径）。
+      // R1 MINOR-2 + t_0d08403f MINOR-3：不可打印字符与 Python repr 一致转义——
+      // C0（\t\n\r 除外）/DEL/C1 及其余 <0x100 不可打印位（如 U+00A0）走 \xNN；
+      // 其余 BMP 不可打印（U+3000/U+200B/U+2028…）走 \uNNNN；非 BMP（U+E0001…）走 \UNNNNNNNN。
+      // 避免错误文案携带不可见字符，且与后端 _safe_repr 逐字一致（BE repr 探针实证）。
       const code = ch.codePointAt(0)!
-      if (code < 0x20 || code === 0x7f || (code >= 0x80 && code <= 0x9f)) {
-        out += `\\x${code.toString(16).padStart(2, '0')}`
+      if (code !== 0x20 && NON_PRINTABLE_RE.test(ch)) {
+        if (code < 0x100) out += `\\x${code.toString(16).padStart(2, '0')}`
+        else if (code < 0x10000) out += `\\u${code.toString(16).padStart(4, '0')}`
+        else out += `\\U${code.toString(16).padStart(8, '0')}`
       } else {
         out += ch
       }

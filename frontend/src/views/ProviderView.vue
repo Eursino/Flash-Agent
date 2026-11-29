@@ -124,14 +124,16 @@ const maxTokensHint = computed(() => {
 })
 
 // v1.2.1 即时校验：非法单位/超上限在输入时即给中文提示（文案与后端同源），不必等保存
+// t_0d08403f MINOR-4：空值也给提示（「不能为空」，由 validateContextWindow/validateMaxTokens
+// 调用侧区分）——不再 `v.trim() ? … : null` 静默放过空输入。
 watch(() => form.context_window_tokens, (v) => {
   if (!dialogVisible.value) return
-  const err = v.trim() ? validateContextWindow(v) : null
+  const err = validateContextWindow(v)
   formErrors.value = { ...formErrors.value, context_window_tokens: err ?? '' }
 })
 watch(() => form.max_tokens, (v) => {
   if (!dialogVisible.value) return
-  const err = v.trim() ? validateMaxTokens(v) : null
+  const err = validateMaxTokens(v)
   formErrors.value = { ...formErrors.value, max_tokens: err ?? '' }
 })
 

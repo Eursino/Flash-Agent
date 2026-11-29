@@ -37,7 +37,7 @@ import type {
 } from '@/api/types'
 import { classifyConfigChange } from '@/utils/configChange'
 import { channelsSectionForRuntime } from '@/utils/channelContract'
-import { canonicalJsonString, validateConfigBody } from '@/utils/configSchema'
+import { canonicalJsonString, normalizeTokenUnits, validateConfigBody } from '@/utils/configSchema'
 import { skillBindings, skills as mockSkills, skillVersions, configSkillSnapshots, configPrivilegedAcks } from '../skillDb'
 import { privilegedAckDigest } from '@/utils/profileInline'
 import { flatDiffChanges } from '@/utils/diff'
@@ -61,6 +61,19 @@ import {
   uuid,
 } from '../db'
 import { advanceOperation, scheduleOperationPushes } from '../jobs'
+
+/** t_0d08403f MAJOR-1：写入路径 token 单位归一（镜像 config_service 五个写入点
+ * create_template/update_template/create_version/update_version/publish 的
+ * `body, _unit_errors = normalize_token_units(body)`）。
+ *
+ * 落库恒 int：可解析的 K/M 单位串先换算成整数 tokens 再存储/算 body_sha256，演示态与
+ * 生产态存储口径与 sha 逐字节一致（"384K" → 393216，sha 90f444… 而非未归一的 049208…）。
+ * 归一错误**忽略**（与真实后端写入路径一致：非法值由 validate 端点 / 保存前校验拦截，
+ * 写入路径只把可解析单位串落 int，不可解析的原样保留——绝不在此抛错变 500）。
+ * 复用 configSchema 归一内核（与后端 normalize_token_units 同源，golden 实证）。 */
+function normalizeWriteBody(body: ConfigBody): ConfigBody {
+  return normalizeTokenUnits(body).normalized as ConfigBody
+}
 
 export function latestPublished(templateId: string): ConfigVersion | undefined {
   return configVersions
@@ -471,7 +484,8 @@ export const configHandlers = [
       scope_type: scopeType,
       scope_id: scopeId,
       schema_version: '1.0',
-      body: body.body as ConfigBody,
+      // MAJOR-1：落库前归一（镜像 config_service.create_template :355），落库恒 int
+      body: normalizeWriteBody(body.body as ConfigBody),
       created_by: ctx.user.id,
       created_at: nowIso(),
       updated_at: nowIso(),
@@ -549,8 +563,10 @@ export const configHandlers = [
     const changed: string[] = []
     if (newName !== tpl.name) { tpl.name = newName; changed.push('name') }
     if (scopeChanged) { tpl.scope_type = newScopeType; tpl.scope_id = newScopeId; changed.push('scope') }
-    if (newBody !== null && canonicalJsonString(newBody) !== canonicalJsonString(tpl.body)) {
-      tpl.body = newBody
+    // MAJOR-1：归一后再比对/落库（镜像 config_service.update_template :421），落库恒 int
+    const normalizedNewBody = newBody === null ? null : normalizeWriteBody(newBody)
+    if (normalizedNewBody !== null && canonicalJsonString(normalizedNewBody) !== canonicalJsonString(tpl.body)) {
+      tpl.body = normalizedNewBody
       tpl.schema_version = '1.0'
       changed.push('body')
     }
@@ -615,7 +631,9 @@ export const configHandlers = [
     if (!tpl) return fail(404, 'TEMPLATE_NOT_FOUND', '配置模板不存在')
     // 真实 create_version 不做 body schema 校验（校验在 :validate 显式触发）
     const versionNo = configVersions.filter((v) => v.template_id === tpl.id).reduce((m, v) => Math.max(m, v.version_no), 0) + 1
-    const bodySha = await sha256Hex(canonicalJsonString(body.body))
+    // MAJOR-1：落库前归一（镜像 config_service.create_version :571），sha 按归一后口径
+    const writeBody = normalizeWriteBody(body.body)
+    const bodySha = await sha256Hex(canonicalJsonString(writeBody))
     const version: ConfigVersion = {
       id: nextId('cv'),
       template_id: tpl.id,
@@ -623,7 +641,7 @@ export const configHandlers = [
       status: 'draft',
       apply_status: '',
       schema_version: '1.0',
-      body: body.body,
+      body: writeBody,
       body_sha256: bodySha,
       change_summary: (body.change_summary ?? '').slice(0, 500),
       created_by: ctx.user.id,
@@ -653,8 +671,10 @@ export const configHandlers = [
       return fail(400, 'EMPTY_PATCH', 'PATCH 至少要包含 body 或 change_summary 之一')
     if (body.body !== undefined && body.body !== null) {
       if (typeof body.body !== 'object' || Array.isArray(body.body)) return fail(400, 'INVALID_BODY', 'body 必须是对象')
-      v.body = body.body as ConfigBody
-      v.body_sha256 = await sha256Hex(canonicalJsonString(body.body))
+      // MAJOR-1：落库前归一（镜像 config_service.update_version :701），sha/etag 按归一后口径
+      const writeBody = normalizeWriteBody(body.body as ConfigBody)
+      v.body = writeBody
+      v.body_sha256 = await sha256Hex(canonicalJsonString(writeBody))
       v.schema_version = '1.0'
       v.etag = v.body_sha256
     }
@@ -795,10 +815,13 @@ export const configHandlers = [
         })
     }
     if (inlineRes.inlined) {
-      const recheck = validateConfigBody(inlineRes.body, true)
+      // MAJOR-1：发布落库前再归一一次（镜像 config_service.publish :835——存量版本/边缘
+      // 写入的字符串也不会进线上配置）；归一后再过 schema，sha256/etag 按归一后口径刷新
+      const normalizedInline = normalizeWriteBody(inlineRes.body as ConfigBody)
+      const recheck = validateConfigBody(normalizedInline, true)
       if (!recheck.valid)
         return fail(400, 'CONFIG_INVALID', 'Profile 内联后配置 body 校验失败', { errors: recheck.errors.slice(0, 20) })
-      v.body = inlineRes.body
+      v.body = normalizedInline
       v.body_sha256 = await sha256Hex(canonicalJsonString(v.body))
       v.etag = v.body_sha256
     }

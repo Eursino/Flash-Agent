@@ -140,6 +140,9 @@ export function validateModelId(modelId: string): string | null {
 /** v1.2.1：接受整数或带 K/M 单位的字符串（不分大小写），客户端归一为 int 后判范围；
  * 非法单位文案与后端 parse_token_limit 同源；范围每次现取（env 默认=契约 maximum） */
 export function validateContextWindow(v: unknown): string | null {
+  // t_0d08403f MINOR-4：空值走「必填」文案（与其余必填字段一致），不再落到
+  // parseTokenLimit 的「'' 不是合法的 token 数」——清空输入框即时提示「不能为空」。
+  if (typeof v === 'string' && !v.trim()) return 'Context Window 不能为空'
   let n: number
   try {
     n = parseTokenLimit(v)
@@ -162,6 +165,8 @@ export function validateTimeoutMs(v: number): string | null {
 
 /** v1.2.1：同 validateContextWindow —— 整数或 K/M 单位字符串，归一为 int 后判范围 */
 export function validateMaxTokens(v: unknown): string | null {
+  // t_0d08403f MINOR-4：空值走「必填」文案（同 validateContextWindow）
+  if (typeof v === 'string' && !v.trim()) return '最大输出 Token 不能为空'
   let n: number
   try {
     n = parseTokenLimit(v)

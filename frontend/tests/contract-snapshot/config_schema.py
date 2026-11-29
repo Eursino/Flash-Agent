@@ -14,6 +14,7 @@ from jsonschema import Draft202012Validator
 from shared.protocols.providers import (
     DEFAULT_MAX_INPUT_TOKENS,
     DEFAULT_MAX_OUTPUT_TOKENS,
+    MAX_TOKENS_DEFAULT,
     MIN_OUTPUT_TOKENS,
     RUNTIME_CONTEXT_WINDOW_MIN,
     TOKEN_UNIT_PATTERN,
@@ -21,6 +22,7 @@ from shared.protocols.providers import (
     max_input_tokens,
     max_output_tokens,
     parse_token_limit,
+    token_value_error_message,
 )
 
 CONFIG_SCHEMA_VERSION = "1.0"
@@ -420,20 +422,36 @@ def _is_token_unit_path(path: Any) -> bool:
     return len(parts) == 2 and parts[0] == "provider" and parts[1] in _TOKEN_UNIT_FIELDS
 
 
+def _token_field_error(field: str, value: Any) -> str | None:
+    """``provider/<field>`` 的非法取值错误（唯一文案来源，``None`` = 合法）。
+
+    MAJOR-1（t_9bd98757）：解析器保证只抛 :class:`TokenUnitError`，这里再兜一层
+    ``ValueError`` / ``OverflowError`` —— 校验路径**任何**解析异常都必须是「一条可读的
+    校验错误」，绝不允许穿透成 500（Console）或启动崩溃（Runtime）。
+    """
+    try:
+        parse_token_limit(value)
+    except TokenUnitError as exc:
+        return f"provider/{field}: {exc}"
+    except (ValueError, OverflowError):  # pragma: no cover - parse_token_limit 已收敛
+        return f"provider/{field}: {token_value_error_message(value)}"
+    return None
+
+
 def token_unit_errors(body: Any) -> list[str]:
     """``provider.context_window`` / ``provider.max_tokens`` 的非法取值错误（单一文案来源）。
 
     JSON Schema 只能表达「整数，或匹配 ``TOKEN_UNIT_PATTERN`` 的字符串」，说不清
     「K=1024 / M=1048576」「1G 不支持」；schema 的 pattern 错误又是英文正则串，运维看不懂。
-    因此 schema 仍保留 pattern（契约/前端类型要用），但这**两条路径**的 pattern 错误由本函数
-    的中文文案取代（``schema_errors`` 丢弃对应 pattern 错误，避免一处错误两种说法）。
+    因此 schema 仍保留 pattern（契约/前端类型要用），但 ``pattern`` / ``type`` 两类错误由
+    本函数的中文文案取代（``iter_schema_errors`` 丢弃它们，避免一处错误两种说法 ——
+    MINOR-2：``true`` / ``null`` / 数组同时出现英文类型错误与中文单位错误）。
     """
     errors: list[str] = []
     for field, value in _provider_token_items(body):
-        try:
-            parse_token_limit(value)
-        except TokenUnitError as exc:
-            errors.append(f"provider/{field}: {exc}")
+        message = _token_field_error(field, value)
+        if message is not None:
+            errors.append(message)
     return errors
 
 
@@ -455,6 +473,8 @@ def normalize_token_units(body: Any) -> tuple[Any, list[str]]:
             provider[field] = parse_token_limit(value)
         except TokenUnitError as exc:
             errors.append(f"provider/{field}: {exc}")
+        except (ValueError, OverflowError):  # pragma: no cover - parse_token_limit 已收敛
+            errors.append(f"provider/{field}: {token_value_error_message(value)}")
     return normalized, errors
 
 
@@ -516,12 +536,17 @@ def critical_config_errors(body: Any) -> list[str]:
 def iter_schema_errors(schema: dict[str, Any], body: Any):
     """遍历契约 Schema 错误，产出 ``(路径元组, 文案)``。
 
-    t_f9c88ee8：``provider.context_window`` / ``provider.max_tokens`` 的 pattern 错误
-    被丢弃 —— 这两条路径的非法取值由 :func:`token_unit_errors` 用中文单一文案报告
-    （schema 的 pattern 文案是英文正则串，运维看不懂；同时避免一处错误两种说法）。
+    t_f9c88ee8 / t_9bd98757：``provider.context_window`` / ``provider.max_tokens`` 的
+    ``pattern`` **与 ``type``** 错误被丢弃 —— 这两条路径的非法取值由
+    :func:`token_unit_errors` 用中文单一文案报告：
+
+    - ``pattern`` 的文案是英文正则串，运维看不懂；
+    - ``type``（``true`` / ``null`` / 数组 / 对象）会同时产生「英文类型错误 + 中文单位错误」
+      两条说法（MINOR-2），统一只报中文那一条；
+    - ``minimum`` / ``maximum`` 保留（范围由归一的 int 与 env 上限判定，中文没有替代文案）。
     """
     for error in Draft202012Validator(schema).iter_errors(body):
-        if error.validator == "pattern" and _is_token_unit_path(error.absolute_path):
+        if _is_token_unit_path(error.absolute_path) and error.validator in {"pattern", "type"}:
             continue
         yield tuple(error.absolute_path), error.message
 
@@ -694,7 +719,9 @@ def default_runtime_config() -> dict[str, Any]:
             "base_url": "http://mock-llm:8090/v1",
             "model": "mock-small",
             "temperature": 0.2,
-            "max_tokens": 1024,
+            # t_9bd98757（MINOR-3）：env 把上限收得比默认值还小时，默认值跟着收紧 ——
+            # 否则「新建模板」拿到的默认 body 一出生就不合规（自相矛盾的 400）。
+            "max_tokens": min(MAX_TOKENS_DEFAULT, max_output_tokens()),
         },
         "tools": {"allowed": [], "denied": [], "max_tools_per_request": 16},
     }
