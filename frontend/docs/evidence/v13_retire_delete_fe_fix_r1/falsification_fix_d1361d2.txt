@@ -1,0 +1,15 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/v13RetireDeleteFe.test.ts tests/configVersionDelete.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t_d7910fb5
+
+(node:17950) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:17949) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ Test Files  2 passed (2)
+      Tests  49 passed (49)
+   Start at  18:57:43
+   Duration  10.45s (transform 1.93s, setup 0ms, import 3.83s, tests 6.89s, environment 1.10s)
+

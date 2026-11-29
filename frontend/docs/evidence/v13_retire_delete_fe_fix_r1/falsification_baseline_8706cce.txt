@@ -1,0 +1,210 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/v13RetireDeleteFe.test.ts tests/configVersionDelete.test.ts --reporter=default
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t_d7910fb5_baseline
+
+(node:9983) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:9982) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/configVersionDelete.test.ts (14 tests | 3 failed) 249ms
+     ✓ CONTRACT_ROUTES 含 DELETE /api/v1/config-versions/{version_id}（与后端 c16d9bc 同步） 3ms
+     ✓ cv-d10-draft 删除 → 204，列表不再含该版本 29ms
+     ✓ cv-d10-validated 删除 → 204，列表不再含该版本 16ms
+     ✓ cv-d10-retired 删除 → 204，列表不再含该版本 15ms
+     ✓ published → VERSION_STATUS_PROTECTED（审计与回滚依赖该版本） 12ms
+     ✓ applied（published+apply_status）且被 Runtime applied 引用 → 双 blocker（状态保护 + RUNTIME_REFERENCED） 9ms
+     ✓ draft 但为活跃灰度目标 → CANARY_ACTIVE（证伪：可删态 ≠ 一定能删） 9ms
+     ✓ validated 且仅被历史灰度引用 → v1.3 方案甲可删（CANARY_HISTORY 守卫废除） 7ms
+     ✓ retired 但被 Runtime last_good 引用 → RUNTIME_REFERENCED（证伪：retired ≠ 一定能删） 8ms
+     ✓ 不存在的版本 → 404 VERSION_NOT_FOUND 8ms
+     ✓ viewer（无 configs:write）→ 403，版本不受影响 17ms
+     × 删除路径：CANARY_ACTIVE message 逐字「该版本是活跃灰度的目标版本」（不再自数灰度条数） 11ms
+     × retire 路径：活跃灰度目标的 published 版本 → 409 VERSION_RETIRE_PROTECTED + 文案逐字 8ms
+     × retire blocker 顺序镜像后端 version_retire_blockers：先 Runtime 引用，后活跃灰度 11ms
+ ❯ tests/v13RetireDeleteFe.test.ts (35 tests | 7 failed) 6256ms
+     ✓ A1 全旅程：published（无引用）→ retire 200 retired → 删除 204 → 模板删除 204 69ms
+     ✓ A1 状态门槛：draft 退役 → 409 VERSION_STATE_INVALID（草稿请直接删除） 15ms
+     ✓ A1 重复退役：retired → retired 409 VERSION_STATE_INVALID（不静默成功） 17ms
+     ✓ A1 受保护：Runtime desired 引用 → 409 VERSION_RETIRE_PROTECTED + blockers/guidance 逐字 13ms
+     ✓ A2 删除文案 v1.3：published 直删 → VERSION_STATUS_PROTECTED「不能直接删除」+ guidance 指向 retire 12ms
+     ✓ A2 CANARY_HISTORY 废除：retired + 终态灰度历史 → 可删；灰度 FK SET NULL + version_no 快照保留 11ms
+     ✓ B3 直发：publish 出参 distribution_mode=direct + 「影响 1 个 Runtime」 25ms
+     ✓ B3 灰度门控：活跃灰度目标版本再下发 → mode=canary + 「待灰度批次下发」（试点已确认，其余待推进） 12ms
+     ✓ A1 版本行「退役」入口：published 可退役 → 二次确认 → POST retire → 成功提示  541ms
+     ✓ A1 受保护退役：409 VERSION_RETIRE_PROTECTED → blockers/guidance 对话框如实展示 298ms
+     ✓ A1 状态门槛：draft/validated/retired 不显示退役按钮（草稿直接删；retired 已退役）  607ms
+     ✓ A2 模板删除置灰：被版本引用 → 删除按钮 disabled；删尽版本后可删  384ms
+     ✓ B1 证伪：二次确认 promise 悬挂（用户未操作）期间，主「确认发布」必须可用（不得 loading） 232ms
+     ✓ B1 回归：二次确认取消后主「确认发布」可用，无需重开窗口 238ms
+     ✓ B1 回归：确认 privileged → 带 acknowledge_privileged_skills=true 重发，完成后主按钮复位 234ms
+     ✓ B2 单成员灰度 pilot 全员 applied → 显式「试点已完成，可推进」，保留人工推进  303ms
+     ✓ B3 发布成功文案消费后端 affected_summary（灰度场景「待灰度批次下发」，不再自己数 ids） 241ms
+     × INFO-1：affected_summary 缺失 → 兜底中性「发布成功」（不得自数 ids 误报影响面，canary 场景其余待灰度） 229ms
+     ✓ humanizeTokenLimit：整 M/整 K 带括号精确值；非整倍原样十进制 0ms
+     ✓ schema 越界：384.5K → 「393728 超过上限 384K（393216）」（镜像 iter_schema_errors 中文双写） 2ms
+     ✓ Provider 选项范围：Context Window / 最大输出 Token 边界人性化（与后端 resource_service 同源） 0ms
+     × MAJOR-1 证伪：按模板A筛选时，模板B/C（被引用）删除仍置灰 + tooltip 版本清单 280ms
+     × MAJOR-1 证伪：total > 当前页（25 版本 / page_size 上限 20）—— 第 2 页的模板C引用仍置灰 435ms
+     × MAJOR-1 fail-safe：全量引用加载失败 → 所有模板删除置灰 + 安全文案（宁误置灰不误放行） 180ms
+     ✓ MAJOR-1 回归：删尽最后一个版本后模板转为可删（全量引用随写操作同步刷新，无需 F5） 196ms
+     × MINOR-2 证伪：published 版本被 Runtime desired_version_id 引用 → 退役置灰 + tooltip 与后端 blocker 逐字同源 183ms
+     × MINOR-2 证伪：published 版本被 Runtime applied_version_id 引用 → 退役置灰 + tooltip 与后端 blocker 逐字同源 194ms
+     × MINOR-2 证伪：published 版本被 Runtime last_good_version_id 引用 → 退役置灰 + tooltip 与后端 blocker 逐字同源 180ms
+     ✓ MINOR-2 边界：无 Runtime 引用的 published 版本 → 退役可点（活跃灰度无批量端点，409 对话框兜底） 189ms
+     ✓ 等价：后端可退役集 === RETIRABLE_VERSION_STATUSES === isRetirableVersion 为 true 的状态集 1ms
+     ✓ 视图消费：applied 状态版本行显示退役入口（isRetirableVersion 单一事实源） 190ms
+     ✓ 视图消费：applying 状态版本行显示退役入口（isRetirableVersion 单一事实源） 180ms
+     ✓ 视图消费：failed 状态版本行显示退役入口（isRetirableVersion 单一事实源） 181ms
+     ✓ 视图消费：published 状态版本行显示退役入口（isRetirableVersion 单一事实源） 186ms
+     ✓ 视图消费：rolled_back 状态版本行显示退役入口（isRetirableVersion 单一事实源） 173ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 10 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/configVersionDelete.test.ts > v1.3 MINOR-4：CANARY_ACTIVE 文案与 retire blocker 顺序镜像后端 bd6bc94 > 删除路径：CANARY_ACTIVE message 逐字「该版本是活跃灰度的目标版本」（不再自数灰度条数）
+AssertionError: expected '该版本是 1 个进行中灰度的目标版本，灰度收敛依赖该版本' to be '该版本是活跃灰度的目标版本' // Object.is equality
+
+Expected: "该版本是活跃灰度的目标版本"
+Received: "该版本是 1 个进行中灰度的目标版本，灰度收敛依赖该版本"
+
+ ❯ tests/configVersionDelete.test.ts:204:28
+    202|     const d = err.details as { blockers: Array<{ code: string; message…
+    203|     const canary = d.blockers.find((b) => b.code === 'CANARY_ACTIVE')!
+    204|     expect(canary.message).toBe('该版本是活跃灰度的目标版本')
+       |                            ^
+    205|     expect(canary.guidance).toBe('先在灰度页推进完成或取消该灰度，再继续')
+    206|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/10]⎯
+
+ FAIL  tests/configVersionDelete.test.ts > v1.3 MINOR-4：CANARY_ACTIVE 文案与 retire blocker 顺序镜像后端 bd6bc94 > retire 路径：活跃灰度目标的 published 版本 → 409 VERSION_RETIRE_PROTECTED + 文案逐字
+AssertionError: expected '该版本是 1 个进行中灰度的目标版本，灰度收敛依赖该版本' to be '该版本是活跃灰度的目标版本' // Object.is equality
+
+Expected: "该版本是活跃灰度的目标版本"
+Received: "该版本是 1 个进行中灰度的目标版本，灰度收敛依赖该版本"
+
+ ❯ tests/configVersionDelete.test.ts:218:35
+    216|     const d = err!.details as { blockers: Array<{ code: string; messag…
+    217|     expect(d.blockers[0].code).toBe('CANARY_ACTIVE')
+    218|     expect(d.blockers[0].message).toBe('该版本是活跃灰度的目标版本')
+       |                                   ^
+    219|     expect(d.blockers[0].guidance).toBe('先在灰度页推进完成或取消该灰度，再继续')
+    220|     expect(err!.message).toContain('该版本是活跃灰度的目标版本')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/10]⎯
+
+ FAIL  tests/configVersionDelete.test.ts > v1.3 MINOR-4：CANARY_ACTIVE 文案与 retire blocker 顺序镜像后端 bd6bc94 > retire blocker 顺序镜像后端 version_retire_blockers：先 Runtime 引用，后活跃灰度
+AssertionError: expected [ 'CANARY_ACTIVE', …(1) ] to deeply equal [ 'RUNTIME_REFERENCED', …(1) ]
+
+- Expected
++ Received
+
+  [
+-   "RUNTIME_REFERENCED",
+    "CANARY_ACTIVE",
++   "RUNTIME_REFERENCED",
+  ]
+
+ ❯ tests/configVersionDelete.test.ts:236:43
+    234|     expect(err!.code).toBe('VERSION_RETIRE_PROTECTED')
+    235|     const d = err!.details as { blockers: Array<{ code: string; messag…
+    236|     expect(d.blockers.map((b) => b.code)).toEqual(['RUNTIME_REFERENCED…
+       |                                           ^
+    237|     // 首 blocker 文案 = 后端 _version_runtime_reference_blocker.message 逐字
+    238|     expect(err!.message).toContain('该版本仍被 Runtime 的 desired/applied/la…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/10]⎯
+
+ FAIL  tests/v13RetireDeleteFe.test.ts > VIEW v1.3 B1/B2/B3 体验 > INFO-1：affected_summary 缺失 → 兜底中性「发布成功」（不得自数 ids 误报影响面，canary 场景其余待灰度）
+AssertionError: expected '发布成功，影响 1 个 Runtime' not to contain '影响 1 个 Runtime'
+
+Expected: "影响 1 个 Runtime"
+Received: "发布成功，影响 1 个 Runtime"
+
+ ❯ tests/v13RetireDeleteFe.test.ts:471:23
+    469|     const texts = messageTexts().join('|')
+    470|     expect(texts).toContain('发布成功')
+    471|     expect(texts).not.toContain('影响 1 个 Runtime')
+       |                       ^
+    472|   })
+    473| })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/10]⎯
+
+ FAIL  tests/v13RetireDeleteFe.test.ts > VIEW v1.3 MAJOR-1 修复：模板删除置灰全量版本引用（不受当前页/筛选限制） > MAJOR-1 证伪：按模板A筛选时，模板B/C（被引用）删除仍置灰 + tooltip 版本清单
+AssertionError: 模板B 被版本引用 → 必须置灰（不受筛选影响）: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/v13RetireDeleteFe.test.ts:610:61
+    608|       const btn = tplRowDelete(name)
+    609|       expect(btn, `${name} 删除按钮应存在`).not.toBeNull()
+    610|       expect(btn!.disabled, `${name} 被版本引用 → 必须置灰（不受筛选影响）`).toBe(true)
+       |                                                             ^
+    611|       expect(btn!.getAttribute('data-test')).toBe('template-delete-pro…
+    612|       const tips = await tooltipTexts(btn!)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/10]⎯
+
+ FAIL  tests/v13RetireDeleteFe.test.ts > VIEW v1.3 MAJOR-1 修复：模板删除置灰全量版本引用（不受当前页/筛选限制） > MAJOR-1 证伪：total > 当前页（25 版本 / page_size 上限 20）—— 第 2 页的模板C引用仍置灰
+AssertionError: 第 2 页的引用必须被聚合到: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/v13RetireDeleteFe.test.ts:629:45
+    627|     await mountViewServer({ templates: TPLS, versions: many, listImpl:…
+    628|     const btn = tplRowDelete('模板C')
+    629|     expect(btn!.disabled, '第 2 页的引用必须被聚合到').toBe(true)
+       |                                             ^
+    630|     expect(btn!.getAttribute('data-test')).toBe('template-delete-prote…
+    631|     // 全量聚合必须翻过当前页：page_size=100 的请求被服务端 cap 到 20 → 至少 2 页
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/10]⎯
+
+ FAIL  tests/v13RetireDeleteFe.test.ts > VIEW v1.3 MAJOR-1 修复：模板删除置灰全量版本引用（不受当前页/筛选限制） > MAJOR-1 fail-safe：全量引用加载失败 → 所有模板删除置灰 + 安全文案（宁误置灰不误放行）
+AssertionError: 模板A 引用未知 → 必须置灰: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/v13RetireDeleteFe.test.ts:643:52
+    641|     for (const name of ['模板A', '模板B', '模板C']) {
+    642|       const btn = tplRowDelete(name)
+    643|       expect(btn!.disabled, `${name} 引用未知 → 必须置灰`).toBe(true)
+       |                                                    ^
+    644|       const tips = await tooltipTexts(btn!)
+    645|       expect(tips.some((t) => t.includes('版本引用加载失败')), `${name} 应有 fai…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/10]⎯
+
+ FAIL  tests/v13RetireDeleteFe.test.ts > VIEW v1.3 MINOR-2 修复：退役已知 Runtime 引用前置置灰 > MINOR-2 证伪：published 版本被 Runtime desired_version_id 引用 → 退役置灰 + tooltip 与后端 blocker 逐字同源
+ FAIL  tests/v13RetireDeleteFe.test.ts > VIEW v1.3 MINOR-2 修复：退役已知 Runtime 引用前置置灰 > MINOR-2 证伪：published 版本被 Runtime applied_version_id 引用 → 退役置灰 + tooltip 与后端 blocker 逐字同源
+ FAIL  tests/v13RetireDeleteFe.test.ts > VIEW v1.3 MINOR-2 修复：退役已知 Runtime 引用前置置灰 > MINOR-2 证伪：published 版本被 Runtime last_good_version_id 引用 → 退役置灰 + tooltip 与后端 blocker 逐字同源
+AssertionError: 已知 Runtime 引用 → 退役应前置置灰: expected null not to be null
+ ❯ tests/v13RetireDeleteFe.test.ts:682:48
+    680|     })
+    681|     const btn = document.querySelector('[data-test="version-retire-pro…
+    682|     expect(btn, '已知 Runtime 引用 → 退役应前置置灰').not.toBeNull()
+       |                                                ^
+    683|     expect(btn.disabled).toBe(true)
+    684|     const tips = await tooltipTexts(btn)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/10]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  10 failed | 39 passed (49)
+   Start at  18:53:53
+   Duration  10.05s (transform 1.95s, setup 0ms, import 3.84s, tests 6.51s, environment 1.08s)
+

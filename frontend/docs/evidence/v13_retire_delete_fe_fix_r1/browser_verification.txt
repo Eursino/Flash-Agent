@@ -1,0 +1,28 @@
+真实浏览器复验（MAJOR-1 / MINOR-2）— t_d7910fb5
+环境：vite dev @ http://localhost:5185（worktree .worktrees/t_d7910fb5，分支 v1.3/retire-delete-fe-fix，HEAD d1361d2）
+模式：VITE_USE_MOCK=true（MSW controlled），admin 登录（演示口令来自 .env.example，不落盘）
+mock 种子：5 模板 / 9 版本（与 R1 复现口径一致）
+
+[1] 无筛选态：模板删除置灰 5/5
+  财务组模板 / 研发组模板 / 客服组模板 / 公司默认配置 / finance-assistant-01 覆盖
+  → 全部 data-test=template-delete-protected，disabled=true ✅
+
+[2] MAJOR-1 证伪（核心）：按「财务组模板」筛选态
+  版本列表只剩财务组模板 4 条（v4 草稿 / v3 已校验 / v2 已应用 / v1 已发布）——筛选真实生效。
+  其它 4 个被引用模板删除按钮：
+    研发组模板 / 客服组模板 / 公司默认配置 / finance-assistant-01 覆盖
+    → 全部 template-delete-protected，disabled=true ✅（R1 基线此处 4/4 误显示可删 ❌ → 修复后 4/4 正确置灰）
+  hover 研发组模板删除按钮，tooltip 逐字：
+    「模板「研发组模板」仍被 1 个配置版本引用（v1（已应用））；版本是配置审计链，不允许删除。如需停用请改用其他模板并停止发布」
+    → 全量版本清单不受当前页/筛选限制 ✅（需求 §A.4）
+  截图：browser_filtered_all_protected.png / browser_tooltip_fullrefs.png
+
+[3] MINOR-2 浏览器验证：退役前置置灰
+  财务组模板 v2（已应用·生效中，被 Runtime 引用）→ data-test=version-retire-protected，disabled=true ✅
+  财务组模板 v1（已发布，无 Runtime 引用）→ data-test=version-retire，disabled=false ✅（活跃灰度由后端 409 对话框兜底）
+
+[4] 清除筛选（select clear 图标）→ 版本列表恢复 9 条，模板删除仍 5/5 置灰 ✅
+  截图：browser_nofilter_all_protected.png
+
+结论：MAJOR-1 浏览器复验通过（筛选态其它被引用模板正确置灰 + tooltip 全量版本清单）；MINOR-2 前置置灰生效。
+后端 409 TEMPLATE_IN_USE / VERSION_RETIRE_PROTECTED 兜底一致性由 WIRE 用例覆盖（tests/configVersionDelete.test.ts + v13RetireDeleteFe.test.ts，49/49 绿）。
