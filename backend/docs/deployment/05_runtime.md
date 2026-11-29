@@ -68,7 +68,17 @@ docker build -f deploy/Dockerfile.runtime -t flash-agent-runtime:0.1.0 .
 | `FA_MOCK_MCP_URL` / `FA_MCP_URL` | 否 | 空 | MCP **完整 JSON-RPC 端点**（含 `/mcp`；前者优先）。语义与升级注意见 §2.4 |
 | `FA_PROVIDER_BASE_URL` / `FA_PROVIDER_MODEL` / `FA_PROVIDER_API_KEY` | 否 | 空 | **仅本地兜底**；正常应由控制面下发配置（§6） |
 | `FA_EFFECT_LEDGER_MAX_ENTRIES` | `2000` | 副作用账本内存上限 |
+| `FA_CONFIG_MAX_INPUT_TOKENS` | `1048576` | `provider.context_window`（输入窗口）上限；**必须与 Console 同值**（t_f9c88ee8） |
+| `FA_CONFIG_MAX_OUTPUT_TOKENS` | `393216` | `provider.max_tokens`（输出上限）上限；**必须与 Console 同值**（t_f9c88ee8） |
 | `FA_ALLOW_INSECURE_INTERNAL` | 空 | **仅本地开发**：`1` 时允许无口令访问管理口。生产禁止 |
+
+> **token 上限必须两端一致**：Runtime 在启动期/热应用时用同一份契约 Schema
+> （`shared.protocols.config_schema`）复核下发的配置，上限同样读
+> `FA_CONFIG_MAX_INPUT_TOKENS` / `FA_CONFIG_MAX_OUTPUT_TOKENS`。只把 Console 调大、
+> Runtime 仍用默认值 → Console validate 放行的配置在 Runtime 侧校验失败（fail-closed，
+> 配置应用被拒）。两个值都写进 Console 与 Runtime 的容器环境（compose 的 `x-env` 共享段）。
+> 配置里的 `context_window` / `max_tokens` 也接受 `262k` / `384K` / `1M` 写法
+> （K=1024、M=1048576），Console 落库前已归一成 int，Runtime 只会看到 int。
 
 ### 2.4 MCP 端点语义（`FA_MOCK_MCP_URL` / `FA_MCP_URL` / `fa_mcp_servers.endpoint`）
 
