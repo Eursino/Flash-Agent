@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serial
 from shared.protocols.providers import (
     CONTEXT_WINDOW_TOKENS_DEFAULT,
     CONTEXT_WINDOW_TOKENS_RANGE,
+    MAX_TOKENS_RANGE,
     TIMEOUT_MS_DEFAULT,
     TIMEOUT_MS_RANGE,
     VENDORS,
@@ -862,7 +863,12 @@ PROVIDER_OPTIONS_JSON_SCHEMA: dict[str, Any] = {
             "default": TIMEOUT_MS_DEFAULT,
             "description": "上游请求超时（毫秒），1000~600000",
         },
-        "max_tokens": {"type": "integer", "minimum": 1, "maximum": 131072, "default": 1024},
+        "max_tokens": {
+            "type": "integer",
+            "minimum": MAX_TOKENS_RANGE[0],
+            "maximum": MAX_TOKENS_RANGE[1],
+            "default": 1024,
+        },
         "temperature": {"type": "number", "minimum": 0, "maximum": 2, "default": 0.2},
         "stream": {"type": "boolean", "default": True},
         "enable_thinking": {"type": "boolean"},

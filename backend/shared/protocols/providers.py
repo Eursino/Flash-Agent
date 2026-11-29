@@ -187,6 +187,13 @@ CONTEXT_WINDOW_TOKENS_DEFAULT = 32768
 #: 超时 1s~10min（毫秒）
 TIMEOUT_MS_RANGE: tuple[int, int] = (1000, 600000)
 TIMEOUT_MS_DEFAULT = 120000
+#: 输出 token 上限 1~131072（t_c2b54645）——**单一来源**：Console 的 Provider 选项
+#: JSON Schema、服务端范围校验与发布前 validate 用的契约 Schema
+#: （``shared.protocols.config_schema``）都引用本常量。历史教训：三处各写一个字面量
+#: 时 drifted 成 131072 / 131072 / 32768，人类配 131072 会被 API/UI 放行、发布前
+#: validate 拦下（「provider/max_tokens: 131072 is greater than the maximum of 32768」）。
+MAX_TOKENS_RANGE: tuple[int, int] = (1, 131072)
+MAX_TOKENS_DEFAULT = 1024
 
 _ALIAS_TO_MS = frozenset({OPTION_TIMEOUT_MS})
 

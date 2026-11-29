@@ -55,7 +55,10 @@ from shared.protocols.skill_artifacts import (
 from shared.protocols.providers import (
     CONTEXT_WINDOW_TOKENS_DEFAULT,
     CONTEXT_WINDOW_TOKENS_RANGE,
+    MAX_TOKENS_DEFAULT,
+    MAX_TOKENS_RANGE,
     OPTION_CONTEXT_WINDOW_TOKENS,
+    OPTION_MAX_TOKENS,
     OPTION_TIMEOUT_MS,
     PROVIDER_OPTION_FIELDS,
     TIMEOUT_MS_DEFAULT,
@@ -427,7 +430,8 @@ def validate_provider_options(
         cleaned[key] = parsed
 
     _range(OPTION_TIMEOUT_MS, int, *TIMEOUT_MS_RANGE, TIMEOUT_MS_DEFAULT)
-    _range("max_tokens", int, 1, 131072, 1024)
+    # t_c2b54645：上限与发布前 validate 的契约 Schema 同源（MAX_TOKENS_RANGE）。
+    _range(OPTION_MAX_TOKENS, int, *MAX_TOKENS_RANGE, MAX_TOKENS_DEFAULT)
     _range("temperature", float, 0.0, 2.0, 0.2)
     # CR-002：2048~1048576（1M）
     _range(

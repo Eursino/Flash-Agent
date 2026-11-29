@@ -11,6 +11,8 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
+from shared.protocols.providers import MAX_TOKENS_RANGE
+
 CONFIG_SCHEMA_VERSION = "1.0"
 
 EXECUTION_MODES = ("direct", "fast_tool", "complex")
@@ -230,7 +232,13 @@ RUNTIME_CONFIG_SCHEMA: dict[str, Any] = {
                 "model": {"type": "string", "minLength": 1, "maxLength": 200},
                 "api_key_ref": {"type": "string", "maxLength": 128},
                 "temperature": {"type": "number", "minimum": 0, "maximum": 2},
-                "max_tokens": {"type": "integer", "minimum": 1, "maximum": 32768},
+                # t_c2b54645：上限与 Console 的 Provider 选项同源（MAX_TOKENS_RANGE），
+                # 不再各写一个字面量 —— 否则 API 放行 131072、发布前 validate 拦 32768。
+                "max_tokens": {
+                    "type": "integer",
+                    "minimum": MAX_TOKENS_RANGE[0],
+                    "maximum": MAX_TOKENS_RANGE[1],
+                },
                 # FR-009：不支持时 UI 必须显示"不支持"，不能假装生效
                 "enable_thinking": {"type": "boolean"},
                 "reasoning_effort": {"type": "string", "enum": ["none", "low", "medium", "high"]},

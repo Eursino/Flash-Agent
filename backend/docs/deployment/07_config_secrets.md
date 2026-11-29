@@ -47,7 +47,7 @@ config-template（模板，绑定 scope）
     "base_url": "http://mock-llm:8090/v1",
     "model": "mock-small",
     "temperature": 0.2,                // 0..2
-    "max_tokens": 1024,                // 1..32768
+    "max_tokens": 1024,                // 1..131072（与 Provider 选项/发布前 validate 同源）
     "vendor": "openai_compatible",     // llama_cpp | vllm | strata | openai_compatible | generic
     "context_window": 32768,           // 1024..1048576
     "stream": true,
