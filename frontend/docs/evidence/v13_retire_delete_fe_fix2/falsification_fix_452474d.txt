@@ -1,0 +1,4 @@
+# 修复：452474d（v1.3/retire-delete-fe-fix2）
+ Test Files  2 passed (2)
+      Tests  65 passed (65)
+rc=0

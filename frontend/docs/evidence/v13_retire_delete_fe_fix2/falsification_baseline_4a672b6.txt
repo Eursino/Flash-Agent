@@ -1,0 +1,28 @@
+# 证伪基线：4a672b6（detached worktree t_5b3b5688_base），测试文件拷贝自修复分支 452474d
+ ❯ tests/configPublishDef017.test.ts (23 tests | 1 failed) 7453ms
+     × 删除遇 409 TEMPLATE_IN_USE → 引用版本清单对话框如实展示（R2 MINOR-1：后端 message/guidance 逐字消费） 507ms
+ ❯ tests/v13RetireDeleteFe.test.ts (42 tests | 6 failed) 7872ms
+     × R2 MINOR-1 WIRE：删模板 409 message === 后端逐字（退役→删除→删尽后删模板，v1.2 旧口径废除） 19ms
+     × R2 MINOR-1 WIRE：details.guidance === 后端逐字 + versions/versions_count 同源清单 12ms
+     × MINOR-1 证伪：对话框逐字渲染后端 message + details.guidance（v1.2 硬编码旧口径废除） 208ms
+     × MINOR-1 兜底：details.guidance 缺失 → 内置兜底文案（逐字镜像后端 guidance） 192ms
+     × MINOR-1 tooltip 结论句：v1.3「退役→删除→删尽后删模板」路径（保留引用数+清单） 247ms
+     × MINOR-3 证伪：首屏聚合加载中 → tooltip「加载中」而非「加载失败」，置灰方向不变 199ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 7 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  tests/configPublishDef017.test.ts > A. 模板管理 UI（ConfigPublishView 视图级） > 删除遇 409 TEMPLATE_IN_USE → 引用版本清单对话框如实展示（R2 MINOR-1：后端 message/guidance 逐字消费）
+ ❯ tests/configPublishDef017.test.ts:362:33
+ FAIL  tests/v13RetireDeleteFe.test.ts > WIRE v1.3 A：retire 端点 + 删除口径（镜像后端 bd6bc94） > R2 MINOR-1 WIRE：删模板 409 message === 后端逐字（退役→删除→删尽后删模板，v1.2 旧口径废除）
+ ❯ tests/v13RetireDeleteFe.test.ts:225:32
+ FAIL  tests/v13RetireDeleteFe.test.ts > WIRE v1.3 A：retire 端点 + 删除口径（镜像后端 bd6bc94） > R2 MINOR-1 WIRE：details.guidance === 后端逐字 + versions/versions_count 同源清单
+ ❯ tests/v13RetireDeleteFe.test.ts:235:24
+ FAIL  tests/v13RetireDeleteFe.test.ts > VIEW R2 MINOR-1：模板 409 对话框渲染后端 message/guidance（逐字同源） > MINOR-1 证伪：对话框逐字渲染后端 message + details.guidance（v1.2 硬编码旧口径废除）
+ ❯ tests/v13RetireDeleteFe.test.ts:801:18
+ FAIL  tests/v13RetireDeleteFe.test.ts > VIEW R2 MINOR-1：模板 409 对话框渲染后端 message/guidance（逐字同源） > MINOR-1 兜底：details.guidance 缺失 → 内置兜底文案（逐字镜像后端 guidance）
+ ❯ tests/v13RetireDeleteFe.test.ts:815:18
+ FAIL  tests/v13RetireDeleteFe.test.ts > VIEW R2 MINOR-1：模板 409 对话框渲染后端 message/guidance（逐字同源） > MINOR-1 tooltip 结论句：v1.3「退役→删除→删尽后删模板」路径（保留引用数+清单）
+ ❯ tests/v13RetireDeleteFe.test.ts:826:18
+ FAIL  tests/v13RetireDeleteFe.test.ts > VIEW R2 MINOR-3：全量聚合 loading/error/ready 三态（加载中不误报失败） > MINOR-3 证伪：首屏聚合加载中 → tooltip「加载中」而非「加载失败」，置灰方向不变
+ ❯ tests/v13RetireDeleteFe.test.ts:844:45
+ Test Files  2 failed (2)
+      Tests  7 failed | 58 passed (65)
+rc=0

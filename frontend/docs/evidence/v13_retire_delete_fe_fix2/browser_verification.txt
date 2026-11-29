@@ -1,0 +1,45 @@
+# FE-RETIRE-DELETE-FIX2 真实浏览器复验记录（R2 MINOR-2 截图重拍）
+
+- 日期：2026-11-29（UTC）
+- 分支：v1.3/retire-delete-fe-fix2 @ 452474d（基线 4a672b6）
+- 环境：Vite dev http://localhost:5194（VITE_USE_MOCK=true，MSW 内存 mock），真实 Chromium（browser harness / CDP），视口 1600x1000
+- 登录：admin（Mock 演示模式，口令取自仓内 .env 的 VITE_DEMO_PASSWORD，不落盘）
+- 背景：R2 指出前卡 3 张截图 md5 全部 = a840a06dfe196a1f06de0fd473b8f2d3（字节相同，失效）。本卡全部重拍，6 张 md5 各异（见 screenshot_md5.txt），且每张经 vision 逐张核验画面内容与场景一致。
+
+## 场景注入方法（如实记录）
+- 应用 HTTP 走 axios/XHR，MSW 在 XHR 层拦截。loading/fail-safe 两场景通过浏览器运行时包装
+  XMLHttpRequest.prototype.open/send 实现（不改任何源码）：
+  - delay 模式：URL 含 config-versions 且 page_size=100 的请求延迟 6s 发出（首屏聚合挂起）。
+  - fail 模式：同匹配请求不发往 MSW，直接派发 error 事件（axios 网络错误 → 聚合 catch → fail-safe）。
+  - 场景切换经 SPA 路由离开/返回配置发布中心触发组件重新挂载（首屏 fullVersionRefs=null），
+    避免整页 reload 重置 MSW 会话。
+- 409 对话框场景为**真实 MSW 后端 409**（非注入响应）：先经 mock API 新建无引用模板
+  「FIX2-409演示模板」（tpl-mx28t3p12），视图刷新后其删除按钮可点；随后经 mock API 在他方
+  新建引用版本 cv-mx28tjrt4（v1 草稿，不触发视图刷新）→ 点击删除 → 二次确认 → MSW 真实返回
+  409 TEMPLATE_IN_USE（message/guidance 为本卡更新后的后端 bd6bc94 逐字镜像）。
+- 翻页场景：经 mock API 为该模板批量新建 104 个草稿版本（合计 105），视图刷新后聚合
+  page_size=100 翻页取全量；版本表筛选该模板、100条/页、翻到第 2 页（v5..v1，原始引用 v1 在第 2 页）。
+
+## 场景与 DOM 断言（全部真实读取）
+1. b_fix2_filtered_tooltip.png — 模板筛选=财务组模板，5/5 模板删除置灰（data-test=template-delete-protected, disabled=true）；
+   hover 研发组模板删除 → tooltip 逐字：「模板「研发组模板」仍被 1 个配置版本引用（v1（已应用））；先退役可退役的版本，再逐个删除，版本删尽后即可删除本模板」。
+2. b_fix2_loading_hint.png — 首屏聚合挂起（delay 6s），5/5 置灰；tooltip 逐字：「版本引用加载中，为安全起见暂时禁止删除（加载完成后自动更新）」；画面无任何「加载失败」字样（R2 MINOR-3 修复点）。
+3. b_fix2_ready_auto_update.png — 同一会话等待聚合完成后自动更新为已知态 tooltip（仍被 1 个配置版本引用…新口径结论句），无需手动刷新。
+4. b_fix2_failsafe_greyed.png — fail 模式首屏，聚合请求失败，5/5 置灰；tooltip 逐字：「版本引用加载失败，为安全起见禁止删除（请刷新重试；权威判定仍为后端 409 TEMPLATE_IN_USE）」（fail-safe 保留）。
+5. b_fix2_409_dialog_guidance.png — 真实 MSW 409 对话框：标题「模板不可删除（409 TEMPLATE_IN_USE）」；
+   data-test=template-inuse-message 逐字 = 后端 message；data-test=template-inuse-guidance 逐字 = 后端 guidance；
+   引用表 cv-mx28tjrt4 / v1 / 草稿；断言 message verbatim=True、guidance verbatim=True、旧口径（配置审计链/改用其他模板/不允许删除）absent=True。
+6. b_fix2_paging_page2_protected.png — 共 105 条、100条/页、第 2 页激活（v5..v1）；FIX2 模板删除置灰；
+   tooltip 逐字含「仍被 105 个配置版本引用（v105（草稿）…v98（草稿） 等共 105 个版本）」——全量聚合跨页判定成立（第 2 页引用不遗漏）。
+
+## 截图 md5（各异，且均 ≠ 失效值 a840a06dfe196a1f06de0fd473b8f2d3）
+3c15295706e1c49786bdd89edcfbe237  b_fix2_409_dialog_guidance.png   (243041 B)
+6f8834c197353f1120a8e89d0c70ff60  b_fix2_failsafe_greyed.png       (233501 B)
+e907aaad50f7f7a80118aa8977e55eb4  b_fix2_filtered_tooltip.png      (441910 B)
+051dfde53a73fb8f848a828033cafd2f  b_fix2_loading_hint.png          (138086 B)
+859431de6edca3741f6e3c36c8c693c0  b_fix2_paging_page2_protected.png (508008 B)
+afe76293e9b15bbecf3298b43a389ca1  b_fix2_ready_auto_update.png     (232402 B)
+
+## 清理
+- 复验结束后 Vite dev（5194）进程终止；MSW 数据为内存态，随页面/进程销毁，无持久化污染。
+- 演示模板/版本仅存在于该浏览器会话的 MSW 内存库，不入任何仓库文件。
