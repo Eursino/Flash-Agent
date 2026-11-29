@@ -67,6 +67,7 @@ from shared.protocols.providers import (
     capabilities_matrix,
     context_window_tokens_range,
     detect_vendor,
+    humanize_token_limit,
     max_tokens_range,
     normalize_vendor,
     parse_token_limit,
@@ -446,7 +447,11 @@ def validate_provider_options(
             raise ApiError(400, "INVALID_PROVIDER_OPTION", f"{key} 类型非法：{exc}") from exc
         low, high = bounds
         if not (low <= parsed <= high):
-            raise ApiError(400, "INVALID_PROVIDER_OPTION", f"{key} 必须在 {low}~{high}")
+            # v1.3 B4：文案双写人类口径（``1~384K（393216）``），判定仍用精确 int。
+            raise ApiError(
+                400, "INVALID_PROVIDER_OPTION",
+                f"{key} 必须在 {humanize_token_limit(low)}~{humanize_token_limit(high)}",
+            )
         # 单位字符串在落库前已归一为 int（存储恒为 int，读路径不再需要解析）
         cleaned[key] = parsed
 

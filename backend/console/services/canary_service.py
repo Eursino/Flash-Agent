@@ -214,6 +214,18 @@ def batch_publish(
         "skipped": sum(1 for r in results if r["status"] == "skipped"),
         "failed": sum(1 for r in results if r["status"] == "failed"),
     }
+    # v1.3 B3：分组发布的下发口径。活跃灰度期间控制面按批次收敛下发，``desired_set``
+    # 不等于「已下发到设备」；另外「一台都没下发」时旧的「影响 0 个 Runtime」会被误读成
+    # 「配置没生效」，这里改成逐项原因的如实文案（results 里仍有逐台详情）。
+    desired_ids = [r["runtime_id"] for r in results if r["status"] == "desired_set"]
+    delivery = config_service.publish_delivery(db, version, desired_ids)
+    affected_summary = delivery["summary"]
+    if delivery["mode"] == "direct" and not desired_ids:
+        affected_summary = (
+            f"本次发布未下发到任何 Runtime（未就绪 {summary['blocked']} 台 / "
+            f"已撤销 {summary['skipped']} 台 / 失败 {summary['failed']} 台），"
+            "见 results 逐台原因"
+        )
     return {
         "group_id": group.id,
         "config_version_id": version.id,
@@ -221,6 +233,11 @@ def batch_publish(
         "results": results,
         "summary": summary,
         "completed": summary["failed"] == 0 and summary["blocked"] == 0,
+        # v1.3 B3：下发口径（direct=直发 / canary=灰度批次收敛）+ 同源文案
+        "distribution_mode": delivery["mode"],
+        "affected_summary": affected_summary,
+        "confirmed_runtime_count": delivery["confirmed_runtime_count"],
+        "pending_runtime_count": delivery["pending_runtime_count"],
     }
 
 
@@ -791,6 +808,8 @@ def create_canary(
         id=str(uuid.uuid4()),
         group_id=group.id,
         config_version_id=version.id,
+        # v1.3 方案甲：版本号快照 —— 版本退役删除后，终态流水仍能说明「灰度的是第几版」。
+        config_version_no=version.version_no,
         status="pending",
         phase="pilot",
         pilot_runtime_id=pilot.id,
@@ -1472,7 +1491,13 @@ def abort(
 def canary_payload(db: Session, canary: CanaryRelease) -> dict[str, Any]:
     results = _load(canary.results_json, {})
     members_list = _load(canary.members_json, [])
-    version = db.get(ConfigVersion, canary.config_version_id)
+    # v1.3 方案甲：退役删除后的历史灰度 ``config_version_id`` 为 NULL（外键 SET NULL），
+    # ``config_version_no`` 快照仍在 —— 流水照常可读，不再抛/不再假装版本还在。
+    version = (
+        db.get(ConfigVersion, canary.config_version_id)
+        if canary.config_version_id
+        else None
+    )
     terminal = canary.status in TERMINAL_CANARY_STATUSES
     if terminal:
         # BUG-002：终态计数使用完成时刻快照（results_json），不再拿成员当前
@@ -1511,6 +1536,12 @@ def canary_payload(db: Session, canary: CanaryRelease) -> dict[str, Any]:
         "id": canary.id,
         "group_id": canary.group_id,
         "config_version_id": canary.config_version_id,
+        # v1.3 方案甲：版本号快照（版本被删后仍可展示「灰度的是哪一版」）。
+        "config_version_no": (
+            canary.config_version_no
+            if canary.config_version_no is not None
+            else (version.version_no if version is not None else None)
+        ),
         "status": canary.status,
         "phase": canary.phase,
         "pilot_runtime_id": canary.pilot_runtime_id,

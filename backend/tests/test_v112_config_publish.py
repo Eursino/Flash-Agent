@@ -6,7 +6,8 @@ D10（配置版本可删除）—— 走真实 HTTP 链路 ``DELETE /api/v1/conf
   ``config.version.delete`` 审计（``before`` = 版本摘要哈希、``after`` = 显式「已不存在」）；
 * 受保护版本一律 ``409 VERSION_DELETE_PROTECTED``，``details.blockers`` 逐条给出
   code + 指引，且**版本一行都没动**：已发布/已应用、活跃灰度目标、被 Runtime
-  desired/applied/last_good 引用、被灰度流水引用（append-only 审计链 + 外键 RESTRICT）。
+  desired/applied/last_good 引用。v1.3 方案甲起「被历史灰度流水引用」不再是 blocker
+  （外键改 SET NULL + 版本号快照，见 ``tests/test_v13_retire_delete.py``）。
 
 D11（单成员灰度无法完成）—— 根因是「扩容队列为空 = 没有下一批可发」时完成判定会被跳过：
 ``_expand_next_batch`` 去掉 pilot 后单成员组 ``queue=[]→batch=[]``，若在此处直接返回、
@@ -245,8 +246,15 @@ def test_active_canary_target_version_delete_protected(client, admin_headers):
     assert "CANARY_ACTIVE" in codes
 
 
-def test_version_with_canary_history_delete_protected(client, admin_headers):
-    """历史灰度流水是 append-only 审计链（外键 RESTRICT）—— 删除要提前给明确错误码。"""
+def test_version_with_canary_history_is_no_longer_locked_by_history(client, admin_headers):
+    """v1.3 方案甲：**历史灰度（终态）不再阻塞**版本退役/删除。
+
+    基线（D10）把「被任何灰度流水引用」列为删除 blocker，理由是外键 RESTRICT；方案甲把
+    外键改成 SET NULL + 版本号快照（迁移 0018），因此这里必须**没有** ``CANARY_HISTORY``
+    blocker。版本此刻仍在发布链上（published）且被成员 desired 引用：保护来自这两条，
+    而不是灰度历史。完整「退役 → 删除 → 历史流水保留」链路由
+    ``tests/test_v13_retire_delete.py`` 走真实链路覆盖。
+    """
     app = client.app
     runtime_id, version_id, canary_id = single_member_canary(
         client, admin_headers, app, "d10-history"
@@ -260,8 +268,10 @@ def test_version_with_canary_history_delete_protected(client, admin_headers):
     error = response.json()["error"]
     assert error["code"] == "VERSION_DELETE_PROTECTED"
     codes = {b["code"] for b in error["details"]["blockers"]}
-    assert "CANARY_HISTORY" in codes
+    assert "CANARY_HISTORY" not in codes, "历史灰度不得再锁死版本实体（v1.3 方案甲）"
     assert "CANARY_ACTIVE" not in codes
+    # 保护来自「已进入发布链」与成员的 desired 引用（可退役说明里指向 retire 端点）
+    assert "VERSION_STATUS_PROTECTED" in codes
     with app.state.session_factory() as db:
         assert db.get(ConfigVersion, version_id) is not None
 

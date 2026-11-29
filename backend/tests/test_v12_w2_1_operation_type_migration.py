@@ -54,12 +54,14 @@ def _frozen_statements(revision_file: str) -> list[str]:
 # ------------------------------------------------------------------ 静态
 
 
-def test_single_head_is_0017() -> None:
+def test_single_head_is_0018() -> None:
     from tests.conftest import alembic_config
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(alembic_config("postgresql+psycopg://unused@localhost/x"))
-    assert script.get_heads() == [REVISION]
+    # v1.3 方案甲（t_b89ab7c1）把 head 从 0017 推进到 0018（灰度流水版本引用 SET NULL +
+    # 版本号快照）；0017 的断言（约束按定义匹配、SQLite 重建）在本文件其余用例里保持不变。
+    assert script.get_heads() == ["0018_canary_version_snapshot"]
 
 
 def test_pg_branch_drops_by_definition_and_adds_both_types() -> None:

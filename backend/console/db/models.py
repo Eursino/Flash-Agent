@@ -767,6 +767,11 @@ class CanaryRelease(Base):
       前端重试/双击不会建出第二条灰度；
     - ``phase`` 语义不变；``status`` 仍只有 pending/pilot_applied/expanding/succeeded/
       stopped/failed（人工取消也用 ``stopped`` + ``stop_reason=ABORTED``，不新增枚举）。
+
+    0018 追加（v1.3 方案甲）：
+    - ``config_version_id`` 改为**可空 + SET NULL**：终态灰度流水保留，但版本实体退役后
+      可物理删除，不再被历史流水「锁死」；
+    - ``config_version_no``：目标版本号快照（版本删掉后流水仍能说明灰度的是第几版）。
     """
 
     __tablename__ = "fa_canary_releases"
@@ -775,9 +780,13 @@ class CanaryRelease(Base):
     group_id: Mapped[str] = mapped_column(
         Text, ForeignKey("fa_runtime_groups.id", ondelete="RESTRICT"), nullable=False
     )
-    config_version_id: Mapped[str] = mapped_column(
-        Text, ForeignKey("fa_config_versions.id", ondelete="RESTRICT"), nullable=False
+    config_version_id: Mapped[str | None] = mapped_column(
+        # v1.3 方案甲：历史灰度（终态）保留审计流水，但不再锁死版本实体 —— 版本退役后
+        # 可物理删除，本列由外键 SET NULL 置空（``config_version_no`` 快照留「当时第几版」）。
+        Text, ForeignKey("fa_config_versions.id", ondelete="SET NULL"), nullable=True
     )
+    #: v1.3 方案甲：灰度目标版本号的**不可变快照**（版本被删后流水仍能说明灰度的是哪一版）。
+    config_version_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
     phase: Mapped[str] = mapped_column(Text, nullable=False, server_default="pilot")
     pilot_runtime_id: Mapped[str | None] = mapped_column(

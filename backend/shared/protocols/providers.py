@@ -325,6 +325,26 @@ def token_limits_snapshot() -> dict[str, Any]:
     return snapshot
 
 
+def humanize_token_limit(value: int) -> str:
+    """token 数的「人类口径 + 精确值」双写：``393216`` → ``384K（393216）``（v1.3 B4）。
+
+    **只用于展示**（校验文案 / 契约描述）：范围判定永远比较 ``int``，这里绝不参与任何
+    比较，也不改变落库值（存储/回传恒为精确整数）。
+
+    - 能被 1M 整除 → ``<n>M（<int>）``；能被 1K 整除 → ``<n>K（<int>）``；
+    - 其余（含 <1024 的值）直接给出十进制整数 —— 不编造单位（``1536`` 不是「1.5K」的
+      契约写法，``"1.5K"`` 换算后虽合法，文案只复述用户能直接用的精确值）。
+    """
+    count = int(value)
+    for factor, suffix in (
+        (TOKEN_UNIT_FACTORS["m"], "M"),
+        (TOKEN_UNIT_FACTORS["k"], "K"),
+    ):
+        if count >= factor and count % factor == 0:
+            return f"{count // factor}{suffix}（{count}）"
+    return str(count)
+
+
 def max_tokens_range() -> tuple[int, int]:
     """输出 token 的闭区间 ``(1, max_output_tokens())``（每次调用现取 env）。"""
     return (MIN_OUTPUT_TOKENS, max_output_tokens())

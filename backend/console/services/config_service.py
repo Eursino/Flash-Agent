@@ -916,6 +916,59 @@ def publish_version(
     return version, affected
 
 
+def publish_delivery(
+    db: Session, version: ConfigVersion, affected: list[str]
+) -> dict[str, Any]:
+    """本次发布的**下发口径**（v1.3 B3）：灰度收敛 vs 直发。
+
+    ``affected`` 是 ``publish_version`` 把 desired 扇出的 Runtime 集合，**不等于**
+    实际下发面：活跃灰度期间控制面按 ``canary_service.dispatch_confinement`` 把下发收敛到
+    「试点 + 已确认批次」，未确认成员要等 ``advance``。所以同一份 affected 在灰度场景
+    下不能对外说「影响 N 个 Runtime」（v1.2.1 验收观察项 B3：分组发布走灰度时
+    「影响 0 个 Runtime」被误读成「什么都没发生」）。
+
+    返回机器可读口径 + 后端同源文案（前端不再自己数 ``affected_runtime_ids.length``）：
+
+    - ``mode=direct``：无活跃灰度以该版本为目标 → 文案「影响 N 个 Runtime」；
+    - ``mode=canary``：有活跃灰度 → 文案区分「已确认下发」与「待灰度下发」两段。
+    """
+    # 延迟导入：canary_service → config_service（与 version_delete_blockers 同一理由）
+    from console.db.models import CanaryRelease
+    from console.services import canary_service
+
+    active = db.scalars(
+        select(CanaryRelease).where(
+            CanaryRelease.config_version_id == version.id,
+            CanaryRelease.status.in_(canary_service.ACTIVE_CANARY_STATUSES),
+        )
+    ).all()
+    written = list(dict.fromkeys(affected))
+    if not active:
+        return {
+            "mode": "direct",
+            "canary_ids": [],
+            "canary_statuses": [],
+            "confirmed_runtime_count": len(written),
+            "pending_runtime_count": 0,
+            "summary": f"发布成功，影响 {len(written)} 个 Runtime",
+        }
+    confirmed: set[str] = set()
+    for canary in active:
+        confirmed |= canary_service.targeted_runtime_ids(canary) & set(written)
+    pending = len(written) - len(confirmed)
+    return {
+        "mode": "canary",
+        "canary_ids": [canary.id for canary in active],
+        "canary_statuses": sorted({canary.status for canary in active}),
+        "confirmed_runtime_count": len(confirmed),
+        "pending_runtime_count": pending,
+        "summary": (
+            f"发布成功，该配置走灰度下发：已确认下发 {len(confirmed)} 个 Runtime，"
+            f"其余 {pending} 个待灰度批次下发（不是未生效，是等灰度推进）"
+        ),
+    }
+
+
 def _publish_targets(db: Session, version: ConfigVersion) -> list[Runtime]:
     """本次发布会把 desired 指向该版本的 Runtime 集合（发布影响面）。
 
@@ -1013,14 +1066,18 @@ def version_payload(version: ConfigVersion, *, include_body: bool = True) -> dic
 
 #: 版本生命周期（需求 §7.6）：draft → validated → published → applying → applied/failed
 #: → rolled_back。基线 status CHECK 只覆盖前三个，发布后的状态落在 apply_status。
+#: v1.3（方案甲）追加退役出口：**已进入发布链的版本**（published/applying/applied/
+#: failed/rolled_back）→ ``retired``，由 ``retire_version`` 在守卫通过后驱动；``retired``
+#: 是终态（不可再发布/应用），也是 D10 的可删态。
 VERSION_LIFECYCLE_TRANSITIONS: dict[str, set[str]] = {
     "draft": {"validated"},
     "validated": {"published"},
-    "published": {"applying"},
-    "applying": {"applied", "failed"},
-    "applied": {"rolled_back"},
-    "failed": {"rolled_back", "applying"},
-    "rolled_back": {"applying"},
+    "published": {"applying", "retired"},
+    "applying": {"applied", "failed", "retired"},
+    "applied": {"rolled_back", "retired"},
+    "failed": {"rolled_back", "applying", "retired"},
+    "rolled_back": {"applying", "retired"},
+    "retired": set(),
 }
 
 
@@ -1080,13 +1137,14 @@ def version_delete_blockers(db: Session, version: ConfigVersion) -> list[dict[st
     逐项保护（每条 blocker 都带 ``code`` + 人话 + ``guidance`` 指引）：
 
     - ``published`` / ``applying`` / ``applied``（含 ``rolled_back`` 等 published 派生态）：
-      版本已是审计与回滚锚点，删除会让历史与回滚目标悬空；
+      版本仍是下发/回滚锚点 —— **v1.3 方案甲**解除的是「凡发布过就永远删不掉」：先
+      ``retire_version`` 停用（守卫通过后状态转 ``retired``），再走本端点物理删除；
     - **活跃灰度**（pending/pilot_applied/expanding）的目标版本：灰度推进还要用它；
     - **被 Runtime / 配置分配记录引用**（desired / applied / last_good）：删掉会把引用
-      置空（外键 SET NULL），等于悄悄丢掉下发目标或回滚锚点 —— 与「被 Runtime desired/
-      applied 引用的版本不可删除」同口径（last_good 一并纳入，理由同样是回滚锚点）；
-    - **被任何灰度记录引用**（含已 stopped/succeeded）：灰度流水是 append-only 审计链，
-      且外键是 RESTRICT —— 允许删除会直接抛数据库错误，这里提前给出明确错误码。
+      置空（外键 SET NULL），等于悄悄丢掉下发目标或回滚锚点；
+    - ~~被任何灰度记录引用（含已 stopped/succeeded）~~ —— **v1.3 方案甲解除**：历史灰度
+      是终态审计流水，保留记录（``config_version_id`` 由外键 SET NULL 置空 +
+      ``config_version_no`` 快照留痕），不再因此锁死版本实体。
     """
     blockers: list[dict[str, Any]] = []
     lifecycle = version_lifecycle(version)
@@ -1098,38 +1156,28 @@ def version_delete_blockers(db: Session, version: ConfigVersion) -> list[dict[st
             "code": "VERSION_STATUS_PROTECTED",
             "status": lifecycle,
             "message": (
-                f"版本当前状态为 {lifecycle}，已进入发布/下发链，不能删除"
+                f"版本当前状态为 {lifecycle}，已进入发布/下发链，不能直接删除"
                 "（审计与回滚依赖该版本）"
             ),
-            "guidance": "如要停用请发布新版本覆盖；历史版本作为审计对象保留",
+            "guidance": "先退役（POST /config-versions/{id}/retire）停用该版本，再删除",
         })
+    for blocker in (
+        _version_active_canary_blocker(db, version),
+        _version_runtime_reference_blocker(db, version),
+    ):
+        if blocker is not None:
+            blockers.append(blocker)
+    return blockers
 
-    # 灰度引用（活跃目标 / 历史流水）：延迟导入避免 canary_service → config_service 循环
-    from console.db.models import CanaryRelease
-    from console.services.canary_service import ACTIVE_CANARY_STATUSES
 
-    canaries = db.scalars(
-        select(CanaryRelease).where(CanaryRelease.config_version_id == version.id)
-    ).all()
-    active = [c for c in canaries if c.status in ACTIVE_CANARY_STATUSES]
-    if active:
-        blockers.append({
-            "code": "CANARY_ACTIVE",
-            "canary_ids": [c.id for c in active][:20],
-            "canary_statuses": sorted({c.status for c in active}),
-            "message": "该版本是活跃灰度的目标版本，不能删除",
-            "guidance": "先在灰度页推进完成或取消该灰度，再删除版本",
-        })
-    historical = [c for c in canaries if c.status not in ACTIVE_CANARY_STATUSES]
-    if historical:
-        blockers.append({
-            "code": "CANARY_HISTORY",
-            "canary_ids": [c.id for c in historical][:20],
-            "canary_count": len(historical),
-            "message": "该版本被历史灰度记录引用（灰度流水是审计链），不能删除",
-            "guidance": "保留该版本作为灰度审计对象；如需清理请新建版本并停用本模板",
-        })
+def _version_runtime_reference_blocker(
+    db: Session, version: ConfigVersion
+) -> dict[str, Any] | None:
+    """仍被 Runtime / 配置分配记录的 desired/applied/**last_good** 引用 → 一条 blocker。
 
+    last_good 是**回滚锚点**，与 desired/applied 同权保护（方案甲明确：退役/删除可以
+    解除「版本实体不可删」，但不松动回滚锚点）。
+    """
     referenced = db.scalars(
         select(Runtime.id).where(
             or_(
@@ -1149,15 +1197,112 @@ def version_delete_blockers(db: Session, version: ConfigVersion) -> list[dict[st
         )
     ).all()
     runtime_ids = sorted({*referenced, *assignment_refs})
-    if runtime_ids:
-        blockers.append({
-            "code": "RUNTIME_REFERENCED",
-            "runtime_ids": runtime_ids[:20],
-            "runtime_count": len(runtime_ids),
-            "message": "该版本仍被 Runtime 的 desired/applied/last_good 引用，不能删除",
-            "guidance": "先把这些 Runtime 切到其他版本（发布/回滚）并确认应用完成，再删除",
-        })
+    if not runtime_ids:
+        return None
+    return {
+        "code": "RUNTIME_REFERENCED",
+        "runtime_ids": runtime_ids[:20],
+        "runtime_count": len(runtime_ids),
+        "message": "该版本仍被 Runtime 的 desired/applied/last_good 引用",
+        "guidance": "先把这些 Runtime 切到其他版本（发布/回滚）并确认应用完成，再继续",
+    }
+
+
+def _version_active_canary_blocker(
+    db: Session, version: ConfigVersion
+) -> dict[str, Any] | None:
+    """活跃灰度（pending/pilot_applied/expanding）以它为目标 → 一条 blocker。
+
+    **历史灰度（终态）不再产生 blocker**（方案甲 A3）：终态流水保留审计记录，但不再
+    锁死版本实体 —— 版本删除时外键 ``ON DELETE SET NULL`` 把历史行的
+    ``config_version_id`` 置空，``config_version_no`` 快照仍留下「当时灰度的是第几版」。
+    """
+    # 延迟导入避免 canary_service → config_service 循环
+    from console.db.models import CanaryRelease
+    from console.services.canary_service import ACTIVE_CANARY_STATUSES
+
+    active = [
+        canary
+        for canary in db.scalars(
+            select(CanaryRelease).where(CanaryRelease.config_version_id == version.id)
+        ).all()
+        if canary.status in ACTIVE_CANARY_STATUSES
+    ]
+    if not active:
+        return None
+    return {
+        "code": "CANARY_ACTIVE",
+        "canary_ids": [canary.id for canary in active][:20],
+        "canary_statuses": sorted({canary.status for canary in active}),
+        "message": "该版本是活跃灰度的目标版本",
+        "guidance": "先在灰度页推进完成或取消该灰度，再继续",
+    }
+
+
+def version_retire_blockers(db: Session, version: ConfigVersion) -> list[dict[str, Any]]:
+    """可退役判定 —— 退役端点的**唯一权威**（错误 ``details`` 与前端置灰原因同源）。
+
+    可退役（v1.3 方案甲）：``published`` / ``applying`` / ``applied`` / ``failed`` /
+    ``rolled_back``（状态门槛由 :data:`VERSION_LIFECYCLE_TRANSITIONS` 兜住，不在这里
+    重复判）。逐项保护（每条 blocker 带 ``code`` + 人话 + ``guidance``）：
+
+    - **被 Runtime / 配置分配记录引用**（desired / applied / **last_good**）：退役是
+      「停用并归档」的前置动作，还挂在设备上的版本退役会让 desired/回滚目标悬空；
+    - **活跃灰度**（pending/pilot_applied/expanding）的目标版本：灰度推进还要用它。
+
+    历史灰度（终态）**不阻塞**（方案甲：流水保留审计，不锁死实体）。与 D10 删除保护
+    同源风格：同样的 ``code`` 集合 + 逐条 ``guidance``，前端一套置灰逻辑两处复用。
+    """
+    blockers: list[dict[str, Any]] = []
+    for blocker in (
+        _version_runtime_reference_blocker(db, version),
+        _version_active_canary_blocker(db, version),
+    ):
+        if blocker is not None:
+            blockers.append(blocker)
     return blockers
+
+
+def retire_version(db: Session, version_id: str) -> dict[str, Any]:
+    """把**已停用**的已发布版本转为 ``retired``（v1.3 方案甲 A1/A2）。
+
+    返回退役前的审计摘要（路由据此写 ``config.version.retire``：``before`` = 摘要，
+    ``after`` = 显式「不再生效」）。状态门槛走 :func:`transition_version`：``draft`` /
+    ``validated`` 从未进入发布链（直接删即可），``retired`` 已退役（重复退役 = 409
+    ``VERSION_STATE_INVALID``，不静默成功 —— 否则审计里会出现两次退役痕迹）。
+    """
+    version = db.get(ConfigVersion, version_id)
+    if version is None:
+        raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
+    lifecycle = version_lifecycle(version)
+    if "retired" not in VERSION_LIFECYCLE_TRANSITIONS.get(lifecycle, set()):
+        raise ApiError(
+            409,
+            "VERSION_STATE_INVALID",
+            f"配置版本状态不允许 {lifecycle} → retired"
+            "（只有已进入发布链的版本需要退役；草稿请直接删除）",
+            details={"version_id": version.id, "status": lifecycle},
+        )
+    blockers = version_retire_blockers(db, version)
+    if blockers:
+        raise ApiError(
+            409,
+            "VERSION_RETIRE_PROTECTED",
+            f"配置版本 v{version.version_no} 不能退役：{blockers[0]['message']}",
+            details={
+                "version_id": version.id,
+                "template_id": version.template_id,
+                "version_no": version.version_no,
+                "status": lifecycle,
+                "blockers": blockers,
+                "guidance": [item["guidance"] for item in blockers],
+            },
+        )
+    snapshot = version_snapshot(version)
+    transition_version(version, "retired")
+    db.add(version)
+    db.flush()
+    return snapshot
 
 
 def delete_version(db: Session, version_id: str) -> dict[str, Any]:

@@ -398,6 +398,12 @@ class ValidationOut(BaseModel):
 class PublishOut(BaseModel):
     version: ConfigVersionOut
     affected_runtime_ids: list[str]
+    # v1.3 B3：下发口径（灰度门控发布的 affected 是 desired 扇出面，不是实际下发面）。
+    # ``mode=canary`` 时前端显示 affected_summary（「待灰度下发」），不再自己数 ids。
+    distribution_mode: str = "direct"
+    affected_summary: str = ""
+    confirmed_runtime_count: int = 0
+    pending_runtime_count: int = 0
 
 
 class DiffOut(BaseModel):
@@ -863,7 +869,7 @@ PROVIDER_OPTIONS_JSON_SCHEMA: dict[str, Any] = {
             "default": CONTEXT_WINDOW_TOKENS_DEFAULT,
             "description": (
                 "上下文窗口（输入 tokens）：整数，或带 K/M 单位的字符串"
-                "（如 262k、1M）。下限 2048；上限默认 1048576（1M），"
+                "（如 262k、1M）。下限 2048；上限默认 1M（1048576），"
                 "可由 env FA_CONFIG_MAX_INPUT_TOKENS 调整。"
             ),
             "examples": [32768, "262k", "1M"],
@@ -883,7 +889,7 @@ PROVIDER_OPTIONS_JSON_SCHEMA: dict[str, Any] = {
             "default": 1024,
             "description": (
                 "输出 token 上限：整数，或带 K/M 单位的字符串（如 262k、384K、1M）。"
-                "上限默认 393216（384K），可由 env FA_CONFIG_MAX_OUTPUT_TOKENS 调整。"
+                "上限默认 384K（393216），可由 env FA_CONFIG_MAX_OUTPUT_TOKENS 调整。"
             ),
             "examples": [1024, "262k", "384K"],
         },
@@ -1328,7 +1334,9 @@ class CanaryCreate(BaseModel):
 class CanaryOut(BaseModel):
     id: str
     group_id: str
-    config_version_id: str
+    #: v1.3 方案甲：版本退役删除后历史灰度仍可读 —— 外键 SET NULL，靠 config_version_no 快照。
+    config_version_id: str | None = None
+    config_version_no: int | None = None
     status: str
     phase: str
     pilot_runtime_id: str | None = None

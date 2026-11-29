@@ -3,14 +3,14 @@
   "provenance": {
     "source_branch": "v1.1/w4-6",
     "frozen_from_commit": "ab559ab",
-    "description": "W4-6 SQLite 退役前（ab559ab）的 0001–0014 迁移链 verbatim 冻结：逐 revision 抓取其 SQLite 分支真正执行的语句，供 scripts/migrate_sqlite_to_pg.py --upgrade-source 升级源库副本。v1.2 W1-4 追加 0015_audit_runtime_id（SQLite 退役后 alembic 只产出 PG DDL；该 revision 仅用方言无关 API，按其 SQLite 等价语句追加）；v1.2 OBS-N1 追加 0016_node_docker_tls（fa_nodes.docker_tls_json 可空列）；v1.2 W2-1 追加 0017_operation_type_provision（fa_operations.operation_type CHECK 增 provision/deprovision，SQLite 侧为 12 步表重建；合入 main 时 N1 已占 0016，故由本目录内 0016 顺延为 0017）。",
+    "description": "W4-6 SQLite 退役前（ab559ab）的 0001–0014 迁移链 verbatim 冻结：逐 revision 抓取其 SQLite 分支真正执行的语句，供 scripts/migrate_sqlite_to_pg.py --upgrade-source 升级源库副本。v1.2 W1-4 追加 0015_audit_runtime_id（SQLite 退役后 alembic 只产出 PG DDL；该 revision 仅用方言无关 API，按其 SQLite 等价语句追加）；v1.2 OBS-N1 追加 0016_node_docker_tls（fa_nodes.docker_tls_json 可空列）；v1.2 W2-1 追加 0017_operation_type_provision（fa_operations.operation_type CHECK 增 provision/deprovision，SQLite 侧为 12 步表重建；合入 main 时 N1 已占 0016，故由本目录内 0016 顺延为 0017）。；v1.3 方案甲（t_b89ab7c1）追加 0018_canary_version_snapshot：fa_canary_releases.config_version_id 改可空 + ON DELETE SET NULL 并新增 config_version_no 快照列（历史灰度流水不再锁死版本实体）。",
     "generator": "scratch/gen_frozen_sqlite.py（一次性，不入库）"
   },
   "baseline": {
     "v1_0_ddl": "docs/sqlite_legacy/v1_0_baseline.sql",
     "description": "v1.0.0 development baseline（25 表，归档自 docs/FlashAgent_Console_SQLite_schema_v1.sql）"
   },
-  "head_revision": "0017_operation_type_provision",
+  "head_revision": "0018_canary_version_snapshot",
   "revisions": [
     {
       "revision": "0001_initial",
@@ -130,6 +130,13 @@
       "file": "ddl/0017_operation_type_provision.sql",
       "statements": 7,
       "sha256": "1688aef731302faa077148194552bebf51a49afd075a8f5a19d9e11f660b5c8a"
+    },
+    {
+      "revision": "0018_canary_version_snapshot",
+      "down_revision": "0017_operation_type_provision",
+      "file": "ddl/0018_canary_version_snapshot.sql",
+      "statements": 8,
+      "sha256": "b5305fa1ef0ccf0ac132c0695bad4ea2c0b8d13e995f6873830c14c467f7dd7f"
     }
   ]
 }

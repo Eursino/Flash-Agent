@@ -16,6 +16,7 @@ from console.api.schemas import (
     ConfigReconcileOut,
     ConfigRollbackOut,
     ConfigRollbackRequest,
+    ConfigVersionOut,
     DataEnvelope,
     DiffOut,
     EffectiveConfigOut,
@@ -343,6 +344,48 @@ def rollback_config(
             warnings=rollback_warnings,
         ).model_dump(),
     )
+
+
+# ---------------------------------------------------------------------------
+# v1.3 方案甲：配置版本退役（published/applying/applied/failed/rolled_back → retired）
+# ---------------------------------------------------------------------------
+@router.post("/config-versions/{version_id}/retire", response_model=DataEnvelope[ConfigVersionOut],
+             summary="退役已停用的配置版本（转 retired，之后可删除）")
+def retire_config_version(
+    version_id: str, request: Request, db: DbSession, principal: PrincipalDep
+):
+    """把已停用的已发布版本转为 ``retired``（v1.3 方案甲 A1/A2）。
+
+    可退役条件（全满足）：无 Runtime/配置分配的 ``desired`` / ``applied`` / ``last_good``
+    引用；无活跃灰度（pending/pilot_applied/expanding）以它为目标。不满足 →
+    ``409 VERSION_RETIRE_PROTECTED`` + 逐条 blockers/guidance（与删除保护同源）。
+
+    历史灰度**不再**阻止退役（方案甲：终态流水保留审计，不锁死版本实体）。
+    ``retired`` 是 D10 可删态：随后 ``DELETE /config-versions/{id}`` 物理删除，
+    删尽版本后模板也能删。权限与 scope 口径同删除：``configs:write`` + 模板所在 scope。
+    """
+    # 复用配置路由的 scope 守卫：退役与删除/模板删除是同一套 RBAC/scope 口径。
+    from console.api.routes.configs import _require_template_scope
+
+    principal.require(Permission.CONFIGS_WRITE)
+    version = db.get(ConfigVersion, version_id)
+    if version is None:
+        raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
+    template = db.get(ConfigTemplate, version.template_id)
+    if template is None:
+        raise ApiError(404, "TEMPLATE_NOT_FOUND", "配置模板不存在")
+    _require_template_scope(db, principal, template, Permission.CONFIGS_WRITE)
+    before = config_service.version_snapshot(version)
+    config_service.retire_version(db, version_id)
+    record_audit(
+        db, action="config.version.retire", target_type="config_version",
+        target_id=version_id, outcome="success", actor_id=principal.user_id,
+        request_id=request_id(request) or None, ip_address=client_ip(request) or None,
+        before=before,
+        # SEC-005：退役 = 版本不再生效（实体保留）→ after 用显式「不再生效」快照。
+        after=NO_POST_VALUE,
+    )
+    return ok(request, config_service.version_payload(version))
 
 
 # ---------------------------------------------------------------------------

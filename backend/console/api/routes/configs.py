@@ -391,18 +391,25 @@ def publish_version(
         publisher_id=principal.user_id,
         acknowledge_privileged_skills=acknowledge,
     )
+    publish_delivery = config_service.publish_delivery(db, published, affected)
     record_audit(
         db, action="config.version.publish", target_type="config_version", target_id=version_id,
         outcome="success", actor_id=principal.user_id,
         request_id=request_id(request) or None, ip_address=client_ip(request) or None,
         before={"status": "validated"},
         after={"status": published.status, "affected_runtime_ids": affected,
+               # v1.3 B3：灰度门控下 affected 只是 desired 扇出面，审计必须记下发口径
+               "distribution_mode": publish_delivery["mode"],
                # SEC-005：确认行为是发布的一部分，成功审计如实记录（未确认时为 False）。
                "acknowledge_privileged_skills": acknowledge},
     )
     return ok(request, PublishOut(
         version=ConfigVersionOut(**config_service.version_payload(published)),
         affected_runtime_ids=affected,
+        distribution_mode=publish_delivery["mode"],
+        affected_summary=publish_delivery["summary"],
+        confirmed_runtime_count=publish_delivery["confirmed_runtime_count"],
+        pending_runtime_count=publish_delivery["pending_runtime_count"],
     ).model_dump())
 
 
