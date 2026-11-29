@@ -44,6 +44,7 @@ import {
   coerceTokenLimit,
   CONTEXT_WINDOW_TOKENS_MIN,
   CONTEXT_WINDOW_TOKENS_DEFAULT,
+  jsonStringifyExact,
   MAX_TOKENS_DEFAULT,
   MIN_OUTPUT_TOKENS,
   maxInputTokens,
@@ -117,7 +118,8 @@ const MOCK_DISCOVERED_MODELS: DiscoveredModel[] = [
 
 /** 配置 body 为自由 dict（仅 runner/provider/tools 为约定段），引用检查以序列化包含判断（mock 启发式）。 */
 function bodyReferences(body: ConfigBody, id: string): boolean {
-  return JSON.stringify(body).includes(id)
+  // MINOR-2（t_5743161e）：jsonStringifyExact —— body 可能含 >2^53 精确 BigInt 整数
+  return jsonStringifyExact(body).includes(id)
 }
 
 // --- DEF-016：密钥配置引用（镜像后端 secret_service.secret_referrers / list_referrers） ---

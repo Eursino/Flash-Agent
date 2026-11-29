@@ -37,7 +37,7 @@ import type {
 } from '@/api/types'
 import { classifyConfigChange } from '@/utils/configChange'
 import { channelsSectionForRuntime } from '@/utils/channelContract'
-import { canonicalJsonString, normalizeTokenUnits, validateConfigBody } from '@/utils/configSchema'
+import { canonicalJsonString, jsonStringifyExact, normalizeTokenUnits, validateConfigBody } from '@/utils/configSchema'
 import { skillBindings, skills as mockSkills, skillVersions, configSkillSnapshots, configPrivilegedAcks } from '../skillDb'
 import { privilegedAckDigest } from '@/utils/profileInline'
 import { flatDiffChanges } from '@/utils/diff'
@@ -814,10 +814,14 @@ export const configHandlers = [
           skills: privilegedSkills.map((s) => ({ skill_id: s.skill_id, slug: s.slug, version: s.version, version_id: s.version_id, risk_level: s.risk_level })),
         })
     }
-    if (inlineRes.inlined) {
-      // MAJOR-1：发布落库前再归一一次（镜像 config_service.publish :835——存量版本/边缘
-      // 写入的字符串也不会进线上配置）；归一后再过 schema，sha256/etag 按归一后口径刷新
-      const normalizedInline = normalizeWriteBody(inlineRes.body as ConfigBody)
+    // MINOR-1（t_5743161e）：归一前置、与 create/update 同源（normalizeWriteBody），
+    // **不被 inlined 门控** —— 镜像 config_service.publish :833-834
+    // `inlined, _unit_errors = normalize_token_units(inlined)` 无条件执行（存量版本/边缘
+    // 写入的字符串单位也不会进线上配置）。仅当「相对落库原 body 值发生变化」（镜像 :836
+    // `if inlined != body:`，body=版本落库原值；内联改写 profile 段或归一改写单位都算变化）
+    // 才重新过 schema + 写回 + 刷新 sha256/etag；值未变保留原 sha（后端同源）。
+    const normalizedInline = normalizeWriteBody(inlineRes.body as ConfigBody)
+    if (canonicalJsonString(normalizedInline) !== canonicalJsonString(v.body)) {
       const recheck = validateConfigBody(normalizedInline, true)
       if (!recheck.valid)
         return fail(400, 'CONFIG_INVALID', 'Profile 内联后配置 body 校验失败', { errors: recheck.errors.slice(0, 20) })
@@ -1045,7 +1049,9 @@ export const configHandlers = [
     return ok({ items, total: items.length }, requestId)
   })),
   http.get(`${API}/config-export`, guarded('configs:read', async ({ requestId }) => {
-    return ok({ format: 'json', content: JSON.stringify(configVersions, null, 2) }, requestId)
+    // MINOR-2（t_5743161e）：jsonStringifyExact —— 版本 body 可能含 >2^53 精确 BigInt
+    // 整数（归一内核中间态），导出 JSON 须为精确整数字面量（镜像后端 json.dumps）。
+    return ok({ format: 'json', content: jsonStringifyExact(configVersions, 2) }, requestId)
   })),
   http.post(`${API}/config-import`, guarded('configs:write', async (ctx) => {
     auditSuccess(ctx, 'config.import', 'config_version', 'bulk', {})

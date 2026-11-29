@@ -2,6 +2,7 @@
  * Diff 纯逻辑：Markdown/文本行级 LCS diff + JSON 结构化 diff。
  * 供 UI-08（版本 Compare）与 UI-04/UI-13（desired/applied 差异）复用。
  */
+import { jsonStringifyExact } from '@/utils/configSchema'
 
 export interface DiffLine {
   type: 'same' | 'added' | 'removed'
@@ -139,7 +140,9 @@ function walk(oldVal: unknown, newVal: unknown, path: string, out: JsonDiffEntry
     }
     return
   }
-  if (JSON.stringify(oldVal) === JSON.stringify(newVal)) {
+  // MINOR-2（t_5743161e）：jsonStringifyExact —— >2^53 精确 BigInt 整数按精确字面量
+  // 比较（JSON.stringify 遇 BigInt 抛 TypeError；舍入比较会把不同精确值误判 unchanged）
+  if (jsonStringifyExact(oldVal) === jsonStringifyExact(newVal)) {
     out.push({ path, type: 'unchanged', oldValue: oldVal, newValue: newVal })
   } else {
     out.push({ path, type: 'changed', oldValue: oldVal, newValue: newVal })
@@ -214,6 +217,9 @@ export function entriesFromFlatChanges(changes: unknown): JsonDiffEntry[] {
 export function formatDiffValue(v: unknown): string {
   if (v === undefined) return '—'
   if (v === null) return 'null'
-  if (typeof v === 'object') return JSON.stringify(v)
+  // MINOR-2（t_5743161e）：added/removed 子树可能含 >2^53 精确 BigInt（草稿体），
+  // jsonStringifyExact 输出精确整数字面量（JSON.stringify 遇 BigInt 抛 TypeError）；
+  // BigInt 叶子走 String(v) 天然精确。无 BigInt 时与 JSON.stringify 逐字节一致。
+  if (typeof v === 'object') return jsonStringifyExact(v)
   return String(v)
 }

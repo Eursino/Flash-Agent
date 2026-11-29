@@ -32,8 +32,10 @@
  * 已知边界（与 python 的固有差异，不影响契约消息 parity）：
  * JSON.parse 丢失 int/float 字面量区别（3.0 → 3），python 对 integer 字段拒绝 3.0，
  * 本镜像按解析后的值判定；极端大数的 repr 科学计数法阈值亦可能不同。
- * token 纯整数/单位换算 >2^53 时 JS number 有精度损失（BigInt 内核判定/文案同源，
- * 仅 parseTokenLimit 的 number 返回值展示可能不同；精确对拍用 parseTokenLimitBigInt）。
+ * token 纯整数/单位换算 >2^53：parseTokenLimit 的 number 出口（buildInput options 预览，
+ * 上限 ≤1M）仍有 JS number 精度损失；normalizeTokenUnits 归一中间态已 BigInt 全程无损
+ * （t_5743161e MINOR-2），经 jsonStringifyExact 序列化为精确整数字面量，与后端
+ * canonical_json/body_sha256 同源；精确对拍用 parseTokenLimitBigInt。
  * uniqueItems 按 JS 严格相等（python 1==True 视为重复的边界不镜像；本 schema 列表
  * 元素为 string/integer，不受影响）。IDN 转换用 WHATWG URL（IDNA2008/UTS46），
  * python 用 IDNA2003 codec —— 个别字符（如 ß）punycode 结果可能不同；后端发布期
@@ -411,6 +413,8 @@ function pyReprString(s: string): string {
 export function pyRepr(v: unknown): string {
   if (v === null || v === undefined) return 'None'
   if (typeof v === 'boolean') return v ? 'True' : 'False'
+  // MINOR-2（t_5743161e）：BigInt → 精确十进制（镜像 Python int repr，>2^53 无损）
+  if (typeof v === 'bigint') return v.toString()
   if (typeof v === 'number') return String(v)
   if (typeof v === 'string') return pyReprString(v)
   if (Array.isArray(v)) return `[${v.map(pyRepr).join(', ')}]`
@@ -502,6 +506,15 @@ function decimalStr(coef: bigint, exp: number): string {
 }
 
 /**
+ * MINOR-2（t_5743161e）：Number.MAX_SAFE_INTEGER 的 BigInt 形式及其相反数。
+ * normalizeTokenUnits 输出边界：|v| 在此范围内 → number（无损往返）；超出 → 保留
+ * BigInt（精确中间态，镜像 Python int）。用 BigInt('...') 构造而非字面量（vitest
+ * esbuild 转换对 BigInt 字面量有兼容问题，见 frontend-code-development 技能）。
+ */
+const MAX_SAFE_INTEGER_BIGINT = BigInt('9007199254740991')
+const MAX_SAFE_INTEGER_BIGINT_NEG = BigInt('-9007199254740991')
+
+/**
  * 逐字镜像 parse_token_limit（含 t_9bd98757 MAJOR-1/MINOR-1 口径）：把「整数或带 K/M
  * 单位的字符串」解析成精确整数（K=1024 / M=1048576，不分大小写）。
  * - 只接受 **ASCII 数字**（全角１００ / ² / 阿拉伯-印度数字一律拒绝，与契约 pattern 一致）；
@@ -577,6 +590,13 @@ function syncTokenBounds(): void {
  * 字符串解析成 int。返回 { normalized, errors }，**不原地改入参**：可解析的一律换 int
  * （存储恒 int），不可解析的保留原值并给 `provider/<field>: ...` 错误（能不能用由
  * 调用方按校验结果判定）。无 token 字段时原样返回（不复制）。
+ *
+ * MINOR-2（t_5743161e）：中间计算 BigInt 全程（parseTokenLimitBigInt），>2^53 的
+ * 18 位精确值在归一中间态无损 —— 镜像 Python int 任意精度。输出边界仅当
+ * |v| ≤ Number.MAX_SAFE_INTEGER 时转回 number（保证无损往返）；超出则保留 BigInt，
+ * 由 jsonStringifyExact / canonicalJsonString 序列化为精确整数字面量（json.dumps 同源），
+ * schema 校验（typeOk/walk）与 pyRepr 同样按整数对待。即使随后被范围守卫拒绝，
+ * 错误文案携带的也是精确值（111111111111111111 而非 111111111111111100）。
  */
 export function normalizeTokenUnits(body: unknown): { normalized: unknown; errors: string[] } {
   if (!isPlainObject(body)) return { normalized: body, errors: [] }
@@ -588,7 +608,11 @@ export function normalizeTokenUnits(body: unknown): { normalized: unknown; error
   const errors: string[] = []
   for (const field of items) {
     try {
-      newProvider[field] = parseTokenLimit(provider[field])
+      const parsed = parseTokenLimitBigInt(provider[field])
+      newProvider[field] =
+        parsed >= MAX_SAFE_INTEGER_BIGINT_NEG && parsed <= MAX_SAFE_INTEGER_BIGINT
+          ? Number(parsed)
+          : parsed
     } catch (e) {
       if (e instanceof TokenUnitError) errors.push(`provider/${field}: ${e.message}`)
       // 镜像 t_9bd98757 兜底：解析器若出意外异常，仍收敛为同一条中文错误（fail-closed）
@@ -729,9 +753,11 @@ function typeOkOne(v: unknown, type: SchemaTypeName): boolean {
     case 'array': return Array.isArray(v)
     case 'string': return typeof v === 'string'
     case 'boolean': return typeof v === 'boolean'
-    // python jsonschema：integer 排除 bool；JS boolean 独立类型，天然排除
-    case 'integer': return typeof v === 'number' && Number.isInteger(v)
-    case 'number': return typeof v === 'number'
+    // python jsonschema：integer 排除 bool；JS boolean 独立类型，天然排除。
+    // MINOR-2（t_5743161e）：BigInt 是归一内核的精确整数形态（>2^53），按 integer/number
+    // 对待（镜像 Python int 通过 jsonschema integer/number 判定），范围比较原生支持。
+    case 'integer': return (typeof v === 'number' && Number.isInteger(v)) || typeof v === 'bigint'
+    case 'number': return typeof v === 'number' || typeof v === 'bigint'
   }
 }
 
@@ -787,7 +813,9 @@ function walk(schema: ConfigSchemaNode, instance: unknown, path: (string | numbe
   if (schema.enum && !schema.enum.includes(instance)) {
     out.push({ path, msg: `${pyRepr(instance)} is not one of ${pyRepr(schema.enum)}` })
   }
-  if (typeof instance === 'number') {
+  // MINOR-2（t_5743161e）：BigInt（归一内核 >2^53 精确整数）与 number 同走数值分支；
+  // BigInt 与 number 字面量的 < / > 比较为 JS 原生精确比较（无精度损失）。
+  if (typeof instance === 'number' || typeof instance === 'bigint') {
     if (schema.minimum !== undefined && instance < schema.minimum) {
       out.push({ path, msg: `${pyRepr(instance)} is less than the minimum of ${schema.minimum}` })
     }
@@ -894,8 +922,28 @@ function sortDeep(v: unknown): unknown {
   return v
 }
 
+/**
+ * MINOR-2（t_5743161e）：BigInt 安全的 JSON 序列化（镜像 Python json.dumps —— int
+ * 序列化为精确整数字面量，无精度损失）。JSON.stringify 遇 BigInt 抛 TypeError；
+ * 这里先用「每次调用唯一的标记字符串」经 replacer 代入，序列化后再把标记（连同引号）
+ * 还原为精确整数字面量。无 BigInt 的 body 输出与 JSON.stringify 逐字节一致。
+ * 标记带递增序号 + 随机后缀：业务字符串无法与标记碰撞，且最终输出不含标记 →
+ * 序列化结果确定（canonical 性质不变）。
+ */
+let bigintMarkerSeq = 0
+export function jsonStringifyExact(value: unknown, space?: number): string {
+  const tag = `__bigint_${bigintMarkerSeq++}_${Math.random().toString(36).slice(2)}__`
+  const json = JSON.stringify(
+    value,
+    (_key, v) => (typeof v === 'bigint' ? `${tag}${v.toString()}` : v),
+    space,
+  )
+  if (json === undefined) return undefined as unknown as string
+  return json.replace(new RegExp(`"${tag}(-?\\d+)"`, 'g'), '$1')
+}
+
 export function canonicalJsonString(body: unknown): string {
-  return JSON.stringify(sortDeep(body))
+  return jsonStringifyExact(sortDeep(body))
 }
 
 // --- UI 引导：body 键说明（配置发布中心 schema 面板单一来源） ------------------

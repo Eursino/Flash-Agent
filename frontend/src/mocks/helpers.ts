@@ -4,12 +4,28 @@
 import { HttpResponse, type HttpResponseResolver } from 'msw'
 import type { ApiErrorBody, Page, User } from '@/api/types'
 import { hasPermission, type Permission } from '@/utils/permissions'
+import { jsonStringifyExact } from '@/utils/configSchema'
 import { appendAudit, nowIso, publicUser, sessions, users, uuid, type MockUser } from './db'
 
 export const API = '/api/v1'
 
+/**
+ * MINOR-2（t_5743161e）：BigInt 安全的 JSON 响应。逐字镜像 MSW HttpResponse.json 的
+ * 序列化/头逻辑（Content-Type 默认 application/json、Content-Length 按 UTF-8 字节数），
+ * 唯一差异：JSON.stringify → jsonStringifyExact —— 归一内核 >2^53 的精确 BigInt 整数
+ * 序列化为精确整数字面量（镜像后端 json.dumps），而非抛 TypeError / 舍入。
+ * 无 BigInt 的响应与 HttpResponse.json 逐字节一致。
+ */
+function jsonResponse(body: unknown, init?: ResponseInit): Response {
+  const text = jsonStringifyExact(body)
+  const headers = new Headers(init?.headers)
+  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  if (!headers.has('Content-Length')) headers.set('Content-Length', new Blob([text]).size.toString())
+  return new HttpResponse(text, { ...init, headers })
+}
+
 export function ok<T>(data: T, requestId = uuid(), init?: ResponseInit): Response {
-  return HttpResponse.json({ data, request_id: requestId }, init)
+  return jsonResponse({ data, request_id: requestId }, init)
 }
 
 /**
@@ -22,7 +38,7 @@ export function ok<T>(data: T, requestId = uuid(), init?: ResponseInit): Respons
  * 所有列表页静默为空（apiList 读顶层 items 读不到）。
  */
 export function okPage<T>(page: Page<T>, requestId = uuid(), init?: ResponseInit): Response {
-  return HttpResponse.json({ ...page, request_id: requestId }, init)
+  return jsonResponse({ ...page, request_id: requestId }, init)
 }
 
 export function fail(
@@ -32,7 +48,7 @@ export function fail(
   details?: Record<string, unknown>,
 ): Response {
   const body: ApiErrorBody = { code, message, ...(details ? { details } : {}) }
-  return HttpResponse.json({ error: body, request_id: uuid() }, { status })
+  return jsonResponse({ error: body, request_id: uuid() }, { status })
 }
 
 export interface AuthContext {
