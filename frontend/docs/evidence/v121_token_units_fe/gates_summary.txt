@@ -1,0 +1,46 @@
+# v1.2.1 TOKEN-UNITS-FE 收尾（t_9e1df41d）四门禁 + 对拍证据
+# 分支 v1.2.1/token-units-fe（worktree .worktrees/t_c7952cbc；未 push，main 8efd660 未动）
+# 运行时间 2026-11-29 11:20~11:25 UTC；门禁复跑树 = 30e0a4d（019ea1f WIP 落盘 → cfd1955 M-1 对齐+golden → 30e0a4d 收尾修正）
+
+## 四门禁（最终提交树复跑）
+vitest   exit=0  Test Files 54 passed (54) / Tests 1010 passed (1010)   [基线 904 → +106 新增 golden/证伪/mock 用例]
+vue-tsc  exit=0  0 errors（vue-tsc --noEmit）
+build    exit=0  vue-tsc --noEmit && vite build ✓ built in 14.48s（chunk>500kB 提示为既有信息性警告，与基线一致）
+eslint   exit=0  0 errors / 8 warnings（既有 ProfileEditorView.vue 4 + RuntimeDetailView.vue 4，vue/multiline-html-element-content-newline，与基线一致）
+
+## 三护栏（单独复跑）
+tests/apiClient.test.ts（M-03 契约漂移护栏）
+tests/channelContract.test.ts（DEF-009 逐键 + MINOR-04 MAX_CHANNELS 同源）
+tests/configPublishRefreshRefs.test.ts（刷新双向护栏）
+合计 exit=0，3 files / 39 tests passed（guardrails.txt）
+
+## 契约 md5（保持 ad6389f0，逐字节一致）
+ad6389f01102c6aff2325af87625f476  tests/contract-snapshot/openapi.json（FE）
+ad6389f01102c6aff2325af87625f476  backend .worktrees/t_f9c88ee8/docs/contracts/openapi.json（BE 真源）
+
+## FE≡BE golden 对拍（tests/tokenUnitsGolden.test.ts，106/106）
+golden 来源：真实后端 t_9bd98757 @ 83b0db0（M-1/MINOR 修复已提交，工作区干净）
+探针 be_golden_probe3.py → tests/fixtures/be_golden_token_units_m1.json（随卡提交）
+段规模：parse 48 / validate_partial 31 / normalize 9 / defaults 5；unexpected_exceptions=[]
+- parse：BigInt 逐值（含 >2^53：'9007199254740991k'→9223372036854774784 精确）+ 中文文案逐字
+- validate_partial：pattern/type 英文错抑制后单条中文（MINOR-2），errors 逐字 deep-equal
+- normalize：归一结果 + 错误列表 + 不原地改入参（JSON 快照前后一致）
+- defaults：env 收紧（512/1/4096/1024→2048 钳制）默认值跟随（MINOR-3）
+关键对拍值：1M→1048576 / 262k→268288 / 384K→393216 / 1.5M→1572864 / ' 262k '→268288 / 0→0 / -1024→-1024
+非法拒（M-1 口径）：²/１２３/١٢٣/１２３k → 「不是合法的 token 数」；
+'9223372036854775807'(19位)/'9007199254740992k'/4301位串 → 「超出可表示范围」（repr 截断 64 字符）；
+1G/abc/-1k/空/空白 → 非法文案；fail-closed：normalizeTokenUnits/coerceTokenLimit 对 17 种恶劣输入零异常
+
+## 证伪（单位输入/非法拒）
+- 单位输入接受：表单 '1M'/'384K' 通过；mock 落库 '262k'→268288 int、'1M'→1048576 int（MSW 端到端）
+- 归一后大小比较：'300k'(307200) > '262k'(268288) → 「最大输出 Token 不能大于 Context Window」
+- 非法拒：mock POST /provider-presets '1G'/'²'/'9007199254740992k' → 422 VALIDATION_ERROR + 单条中文（details.max_tokens）
+- env 收紧：output=512 时 600 拒（maximum of 512）、默认 max_tokens=512
+
+## 陈旧断言更新（上限 393216 = 384K）
+tests/validation.test.ts：131072/131073 → 393216/393217（含 LIMITS.MAX_TOKENS_MAX 断言）
+tests/configSchemaValidation.test.ts：32769/32768 → 393217/393216
+
+## 原始输出
+vitest_full.txt / vue_tsc.txt / build.txt / eslint.txt / guardrails.txt
+be_golden_probe3.py（探针副本，指向后端 t_9bd98757 @ 83b0db0）
