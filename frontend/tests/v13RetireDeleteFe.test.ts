@@ -34,7 +34,7 @@ import { providersApi } from '@/api/modules/providers'
 import { profilesApi } from '@/api/modules/profiles'
 import { ApiError } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
-import { isDeletableVersion } from '@/utils/stateMachine'
+import { isDeletableVersion, isRetirableVersion, RETIRABLE_VERSION_STATUSES } from '@/utils/stateMachine'
 import { validateContextWindow, validateMaxTokens } from '@/utils/validation'
 import { validateConfigBody } from '@/utils/configSchema'
 import * as configSchemaUtils from '@/utils/configSchema'
@@ -456,6 +456,20 @@ describe('VIEW v1.3 B1/B2/B3 体验', () => {
     expect(texts).toContain('待灰度批次下发')
     expect(texts).not.toContain('影响 1 个 Runtime')
   })
+
+  it('INFO-1：affected_summary 缺失 → 兜底中性「发布成功」（不得自数 ids 误报影响面，canary 场景其余待灰度）', async () => {
+    vi.spyOn(configApi.versions, 'publish').mockResolvedValue({
+      affected_runtime_ids: ['rt-1'], version: ver('published'),
+      distribution_mode: 'canary',
+    } as unknown as PublishResult)
+    await mountView([ver('validated')])
+    await openPublishDialog()
+    publishConfirmBtn().click()
+    await flush()
+    const texts = messageTexts().join('|')
+    expect(texts).toContain('发布成功')
+    expect(texts).not.toContain('影响 1 个 Runtime')
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -483,5 +497,239 @@ describe('UNIT v1.3 B4：超上限文案人性化（保留精确整数）', () =
     expect(cw).toBe('Context Window 必须在 2K（2048）~1M（1048576）')
     const mt = validateMaxTokens(400000)
     expect(mt).toBe('最大输出 Token 必须在 1~384K（393216）')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// VIEW：MAJOR-1 修复（t_d7910fb5）—— 模板删除置灰基于全量版本引用，
+// 不受当前页 / 模板筛选限制（需求 §A.4；审查 r1 实测筛选态 4/4 误显示可删）。
+// harness 与 mountView 的差异：versions.list 走「服务端行为」镜像 ——
+// 尊重 template_id 筛选 + 分页（page_size 上限可配），复现真实列表口径。
+// ---------------------------------------------------------------------------
+type ListParams = { page?: number; page_size?: number; template_id?: string }
+type VersionPage = { items: ConfigVersion[]; total: number; page: number; page_size: number; request_id: string }
+/** 服务端 GET /config-versions 行为镜像：template_id 筛选 + 分页（cap = 服务端 page_size 上限） */
+function serverVersionsList(all: ConfigVersion[], cap = 100): (params?: ListParams) => Promise<VersionPage> {
+  return async (params?: ListParams) => {
+    const filtered = params?.template_id ? all.filter((v) => v.template_id === params.template_id) : [...all]
+    const ps = Math.min(params?.page_size ?? 20, cap)
+    const p = params?.page ?? 1
+    return { items: filtered.slice((p - 1) * ps, p * ps), total: filtered.length, page: p, page_size: ps, request_id: 'req-v13' }
+  }
+}
+function tplOf(id: string, name: string): ConfigTemplate {
+  return { ...tpl(), id, name } as ConfigTemplate
+}
+function verOf(id: string, templateId: string, versionNo: number, status: string): ConfigVersion {
+  return ver(status, { id, template_id: templateId, version_no: versionNo })
+}
+async function mountViewServer(opts: {
+  templates: ConfigTemplate[]
+  versions: ConfigVersion[]
+  runtimes?: Array<Record<string, unknown>>
+  listImpl?: (params?: ListParams) => Promise<VersionPage>
+}): Promise<void> {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  useAuthStore().permissions = ['configs:read', 'configs:write', 'configs:publish', 'runtimes:read', 'runtimes:operate']
+  router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/config-publish', name: 'config-publish', component: { render: () => null } }],
+  })
+  await router.push('/config-publish')
+  await router.isReady()
+  vi.spyOn(configApi.templates, 'list').mockImplementation(async () => page([...opts.templates]))
+  vi.spyOn(configApi.versions, 'list').mockImplementation((opts.listImpl ?? serverVersionsList(opts.versions)) as never)
+  vi.spyOn(runtimesApi, 'listAll').mockResolvedValue((opts.runtimes ?? [{ ...RUNTIME_ROW }]) as never)
+  vi.spyOn(runtimesApi.groups, 'list').mockImplementation(async () => page([{ id: 'grp-1', name: '组1', description: '', member_count: 1, member_ids: ['rt-1'], created_at: TS }]))
+  vi.spyOn(providersApi, 'list').mockImplementation(async () => page([]))
+  vi.spyOn(profilesApi, 'list').mockImplementation(async () => page([]))
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  app = createApp(ConfigPublishView)
+  app.use(pinia)
+  app.use(router)
+  app.use(ElementPlus, { locale: zhCn })
+  for (const [name, component] of Object.entries(ElementPlusIconsVue)) app.component(name, component)
+  app.mount(host)
+  await flush()
+}
+/** 模板行的删除按钮（按模板名定位；版本行无 template-delete* hook，不会误匹配） */
+function tplRowDelete(tplName: string): HTMLButtonElement | null {
+  const rows = [...document.querySelectorAll('.el-table__row')]
+  for (const r of rows) {
+    if (!r.textContent?.includes(tplName)) continue
+    const btn = r.querySelector('[data-test="template-delete-protected"], [data-test="template-delete"]') as HTMLButtonElement | null
+    if (btn) return btn
+  }
+  return null
+}
+/** hover 触发 el-tooltip，返回当前所有 popper 文本（EP tooltip 挂 body） */
+async function tooltipTexts(trigger: HTMLElement): Promise<string[]> {
+  const span = (trigger.closest('span') ?? trigger) as HTMLElement
+  span.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }))
+  await flush()
+  return [...document.querySelectorAll('.el-popper')].map((p) => p.textContent ?? '')
+}
+/** 真实用户路径：模板筛选 el-select → mousedown 打开 → 点选目标模板（同 configPublishDef017）。
+ *  优先 data-test hook；基线无 hook 时按 placeholder 定位（保证基线证伪走真实筛选交互）。 */
+async function pickTemplateFilter(label: string): Promise<void> {
+  let wrapper = document.querySelector('[data-test="template-filter"] .el-select__wrapper') as HTMLElement | null
+  if (!wrapper) {
+    wrapper = ([...document.querySelectorAll('.el-select__wrapper')] as HTMLElement[])
+      .find((w) => w.textContent?.includes('按模板筛选')) ?? null
+  }
+  expect(wrapper, '模板筛选 select 应存在').toBeTruthy()
+  wrapper!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+  await flush()
+  const items = [...document.querySelectorAll('.el-select-dropdown__item')] as HTMLElement[]
+  const target = items.find((el) => el.textContent?.trim() === label)
+  expect(target, `筛选选项「${label}」应可见（候选：${items.map((i) => i.textContent?.trim()).join('|')}）`).toBeTruthy()
+  target!.click()
+  await flush()
+}
+
+describe('VIEW v1.3 MAJOR-1 修复：模板删除置灰全量版本引用（不受当前页/筛选限制）', () => {
+  beforeEach(() => { vi.restoreAllMocks(); document.body.innerHTML = '' })
+  afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+  const TPLS = [tplOf('tpl-a', '模板A'), tplOf('tpl-b', '模板B'), tplOf('tpl-c', '模板C')]
+  const VERS = [
+    verOf('cv-a1', 'tpl-a', 1, 'draft'),
+    verOf('cv-b1', 'tpl-b', 1, 'published'),
+    verOf('cv-c1', 'tpl-c', 1, 'published'),
+  ]
+
+  it('MAJOR-1 证伪：按模板A筛选时，模板B/C（被引用）删除仍置灰 + tooltip 版本清单', async () => {
+    await mountViewServer({ templates: TPLS, versions: VERS })
+    await pickTemplateFilter('模板A')
+    // 筛选后版本列表只剩模板A的版本（服务端 template_id 过滤）；B/C 的置灰不得跟着消失
+    for (const name of ['模板B', '模板C']) {
+      const btn = tplRowDelete(name)
+      expect(btn, `${name} 删除按钮应存在`).not.toBeNull()
+      expect(btn!.disabled, `${name} 被版本引用 → 必须置灰（不受筛选影响）`).toBe(true)
+      expect(btn!.getAttribute('data-test')).toBe('template-delete-protected')
+      const tips = await tooltipTexts(btn!)
+      expect(
+        tips.some((t) => t.includes('1 个配置版本引用') && t.includes('v1（已发布）')),
+        `${name} tooltip 应含全量版本清单（现有：${tips.join('|')}）`,
+      ).toBe(true)
+    }
+    // 被筛选的模板A自身同样置灰（引用判定与筛选无关）
+    expect(tplRowDelete('模板A')!.disabled).toBe(true)
+  })
+
+  it('MAJOR-1 证伪：total > 当前页（25 版本 / page_size 上限 20）—— 第 2 页的模板C引用仍置灰', async () => {
+    const many: ConfigVersion[] = []
+    for (let i = 1; i <= 24; i++) many.push(verOf(`cv-a${i}`, 'tpl-a', i, 'draft'))
+    many.push(verOf('cv-c1', 'tpl-c', 1, 'published')) // 第 25 条，落在第 2 页
+    const listSpy = vi.fn(serverVersionsList(many, 20))
+    await mountViewServer({ templates: TPLS, versions: many, listImpl: listSpy })
+    const btn = tplRowDelete('模板C')
+    expect(btn!.disabled, '第 2 页的引用必须被聚合到').toBe(true)
+    expect(btn!.getAttribute('data-test')).toBe('template-delete-protected')
+    // 全量聚合必须翻过当前页：page_size=100 的请求被服务端 cap 到 20 → 至少 2 页
+    const refCalls = listSpy.mock.calls.filter((c) => (c[0]?.page_size ?? 0) >= 100)
+    expect(refCalls.length, '全量引用加载应分页拉取（≥2 页）').toBeGreaterThanOrEqual(2)
+  })
+
+  it('MAJOR-1 fail-safe：全量引用加载失败 → 所有模板删除置灰 + 安全文案（宁误置灰不误放行）', async () => {
+    await mountViewServer({
+      templates: TPLS, versions: VERS,
+      listImpl: async () => { throw new ApiError(500, { code: 'INTERNAL', message: '服务端错误' } as never, '') },
+    })
+    for (const name of ['模板A', '模板B', '模板C']) {
+      const btn = tplRowDelete(name)
+      expect(btn!.disabled, `${name} 引用未知 → 必须置灰`).toBe(true)
+      const tips = await tooltipTexts(btn!)
+      expect(tips.some((t) => t.includes('版本引用加载失败')), `${name} 应有 fail-safe tooltip`).toBe(true)
+    }
+  })
+
+  it('MAJOR-1 回归：删尽最后一个版本后模板转为可删（全量引用随写操作同步刷新，无需 F5）', async () => {
+    const versions = [verOf('cv-b1', 'tpl-b', 1, 'draft')]
+    vi.spyOn(configApi.versions, 'remove').mockImplementation(async (id: string) => {
+      const i = versions.findIndex((v) => v.id === id)
+      if (i >= 0) versions.splice(i, 1)
+    })
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    await mountViewServer({ templates: [tplOf('tpl-b', '模板B')], versions })
+    expect(tplRowDelete('模板B')!.disabled).toBe(true)
+    const vDel = document.querySelector('[data-test="version-delete"]') as HTMLButtonElement
+    expect(vDel).not.toBeNull()
+    vDel.click()
+    await flush()
+    const btn = tplRowDelete('模板B')
+    expect(btn!.disabled, '删尽后应可删').toBe(false)
+    expect(btn!.getAttribute('data-test')).toBe('template-delete')
+  })
+})
+
+describe('VIEW v1.3 MINOR-2 修复：退役已知 Runtime 引用前置置灰', () => {
+  beforeEach(() => { vi.restoreAllMocks(); document.body.innerHTML = '' })
+  afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+  it.each([
+    ['desired_version_id'],
+    ['applied_version_id'],
+    ['last_good_version_id'],
+  ])('MINOR-2 证伪：published 版本被 Runtime %s 引用 → 退役置灰 + tooltip 与后端 blocker 逐字同源', async (field) => {
+    await mountViewServer({
+      templates: [tpl()], versions: [ver('published')],
+      runtimes: [{ ...RUNTIME_ROW, id: 'rt-sup-01', name: '客服Runtime', [field]: 'cv-1' }],
+    })
+    const btn = document.querySelector('[data-test="version-retire-protected"]') as HTMLButtonElement
+    expect(btn, '已知 Runtime 引用 → 退役应前置置灰').not.toBeNull()
+    expect(btn.disabled).toBe(true)
+    const tips = await tooltipTexts(btn)
+    const t = tips.join('|')
+    expect(t).toContain('该版本仍被 Runtime 的 desired/applied/last_good 引用')
+    expect(t).toContain('先把这些 Runtime 切到其他版本（发布/回滚）并确认应用完成，再继续')
+    expect(t).toContain('rt-sup-01')
+    expect(document.querySelector('[data-test="version-retire"]')).toBeNull()
+  })
+
+  it('MINOR-2 边界：无 Runtime 引用的 published 版本 → 退役可点（活跃灰度无批量端点，409 对话框兜底）', async () => {
+    await mountViewServer({ templates: [tpl()], versions: [ver('published')], runtimes: [{ ...RUNTIME_ROW }] })
+    const btn = document.querySelector('[data-test="version-retire"]') as HTMLButtonElement
+    expect(btn).not.toBeNull()
+    expect(btn.disabled).toBe(false)
+    expect(document.querySelector('[data-test="version-retire-protected"]')).toBeNull()
+  })
+})
+
+describe('UNIT v1.3 MINOR-3：可退役状态单一事实源（与后端 VERSION_LIFECYCLE_TRANSITIONS 逐字等价）', () => {
+  beforeEach(() => { vi.restoreAllMocks(); document.body.innerHTML = '' })
+  afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+  // 后端 v1.3/retire-delete-fix@bd6bc94 console/services/config_service.py::VERSION_LIFECYCLE_TRANSITIONS 逐字
+  const BE_VERSION_LIFECYCLE_TRANSITIONS: Record<string, readonly string[]> = {
+    draft: ['validated'],
+    validated: ['published'],
+    published: ['applying', 'retired'],
+    applying: ['applied', 'failed', 'retired'],
+    applied: ['rolled_back', 'retired'],
+    failed: ['rolled_back', 'applying', 'retired'],
+    rolled_back: ['applying', 'retired'],
+    retired: [],
+  }
+  const beRetirable = Object.entries(BE_VERSION_LIFECYCLE_TRANSITIONS)
+    .filter(([, targets]) => targets.includes('retired'))
+    .map(([s]) => s)
+    .sort()
+
+  it('等价：后端可退役集 === RETIRABLE_VERSION_STATUSES === isRetirableVersion 为 true 的状态集', () => {
+    expect(beRetirable).toEqual(['applied', 'applying', 'failed', 'published', 'rolled_back'])
+    expect([...RETIRABLE_VERSION_STATUSES].sort()).toEqual(beRetirable)
+    const all = ['draft', 'validated', 'published', 'applying', 'applied', 'failed', 'rolled_back', 'retired']
+    expect(all.filter((s) => isRetirableVersion(s)).sort()).toEqual(beRetirable)
+  })
+
+  it.each(beRetirable)('视图消费：%s 状态版本行显示退役入口（isRetirableVersion 单一事实源）', async (status) => {
+    await mountViewServer({ templates: [tpl()], versions: [ver(status)] })
+    expect(
+      document.querySelector('[data-test="version-retire"], [data-test="version-retire-protected"]'),
+      `${status} 应显示退役入口`,
+    ).not.toBeNull()
   })
 })

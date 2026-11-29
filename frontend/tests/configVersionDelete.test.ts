@@ -185,3 +185,56 @@ describe('D10 权限（configs:write）', () => {
     expect(configVersions.some((v) => v.id === 'cv-d10-published')).toBe(true)
   })
 })
+
+// ---------------------------------------------------------------------------
+// v1.3 MINOR-4（t_d7910fb5）：CANARY_ACTIVE 文案 / retire blocker 顺序与后端
+// v1.3/retire-delete-fix@bd6bc94（_version_active_canary_blocker /
+// _version_runtime_reference_blocker / version_retire_blockers）逐字同源。
+// ---------------------------------------------------------------------------
+describe('v1.3 MINOR-4：CANARY_ACTIVE 文案与 retire blocker 顺序镜像后端 bd6bc94', () => {
+  beforeAll(async () => {
+    initDb()
+    await apiPost('/auth/login', { username: 'admin', password: DEMO_PASSWORD })
+  })
+
+  it('删除路径：CANARY_ACTIVE message 逐字「该版本是活跃灰度的目标版本」（不再自数灰度条数）', async () => {
+    const err = await expectProtected('cv-d10-canary-active')
+    const d = err.details as { blockers: Array<{ code: string; message: string; guidance: string }> }
+    const canary = d.blockers.find((b) => b.code === 'CANARY_ACTIVE')!
+    expect(canary.message).toBe('该版本是活跃灰度的目标版本')
+    expect(canary.guidance).toBe('先在灰度页推进完成或取消该灰度，再继续')
+  })
+
+  it('retire 路径：活跃灰度目标的 published 版本 → 409 VERSION_RETIRE_PROTECTED + 文案逐字', async () => {
+    await seedVersion('cv-d10-retire-canary', 'published')
+    seedCanary('cn-d10-retire-canary', 'cv-d10-retire-canary', 'in_progress', 'pilot')
+    let err: ApiError | null = null
+    try { await apiPost('/config-versions/cv-d10-retire-canary/retire') } catch (e) { err = e as ApiError }
+    expect(err, '活跃灰度目标应拒退役').not.toBeNull()
+    expect(err!.status).toBe(409)
+    expect(err!.code).toBe('VERSION_RETIRE_PROTECTED')
+    const d = err!.details as { blockers: Array<{ code: string; message: string; guidance: string }> }
+    expect(d.blockers[0].code).toBe('CANARY_ACTIVE')
+    expect(d.blockers[0].message).toBe('该版本是活跃灰度的目标版本')
+    expect(d.blockers[0].guidance).toBe('先在灰度页推进完成或取消该灰度，再继续')
+    expect(err!.message).toContain('该版本是活跃灰度的目标版本')
+  })
+
+  it('retire blocker 顺序镜像后端 version_retire_blockers：先 Runtime 引用，后活跃灰度', async () => {
+    await seedVersion('cv-d10-retire-both', 'published')
+    seedCanary('cn-d10-retire-both', 'cv-d10-retire-both', 'in_progress', 'pilot')
+    const base = runtimes[0]
+    runtimes.push({
+      ...base, id: 'rt-d10-both', name: 'D10 双引用', group_ids: [],
+      desired_version_id: 'cv-d10-retire-both', applied_version_id: null, last_good_version_id: null,
+    })
+    let err: ApiError | null = null
+    try { await apiPost('/config-versions/cv-d10-retire-both/retire') } catch (e) { err = e as ApiError }
+    expect(err).not.toBeNull()
+    expect(err!.code).toBe('VERSION_RETIRE_PROTECTED')
+    const d = err!.details as { blockers: Array<{ code: string; message: string }> }
+    expect(d.blockers.map((b) => b.code)).toEqual(['RUNTIME_REFERENCED', 'CANARY_ACTIVE'])
+    // 首 blocker 文案 = 后端 _version_runtime_reference_blocker.message 逐字
+    expect(err!.message).toContain('该版本仍被 Runtime 的 desired/applied/last_good 引用')
+  })
+})
