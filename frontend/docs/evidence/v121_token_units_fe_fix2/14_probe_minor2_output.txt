@@ -1,0 +1,21 @@
+== big_create ==
+  raw_sha       584c1366232052cb07da9a6ce40c883d5c4885c9484246af094aacb7e93e774a
+  norm_sha      16b16c53497b6e5158580d98e1bee30e89086f399959f577780e56c1cb619186
+  canonical_norm {"provider":{"base_url":"https://mock.local/v1","context_window":999999999999999999,"max_tokens":111111111111111111,"model":"mock-small"}}
+  errors        []
+  py_types      {'base_url': 'str', 'model': 'str', 'max_tokens': 'int', 'context_window': 'int'}
+== big_patch ==
+  raw_sha       67cf82da23c55ce1b29a926635dc74ca448b7b3f9f48791f32acda6ae6290d07
+  norm_sha      e8f60e2edaa53163a25cc986d6417ef619a08ea762b8de022dd95d1790ec6654
+  canonical_norm {"provider":{"base_url":"https://mock.local/v1","context_window":1048576,"max_tokens":999999999999999999,"model":"mock-small"}}
+  errors        []
+  py_types      {'base_url': 'str', 'model': 'str', 'max_tokens': 'int', 'context_window': 'int'}
+== rounded (基线 FE Number 中间态口径) ==
+  rounded_sha   5559629e4591d78fe464ce9cb202f2f961ac477d184e589785ae03afd41f95c5
+  canonical     {"provider":{"base_url":"https://mock.local/v1","context_window":1000000000000000000,"max_tokens":111111111111111100,"model":"mock-small"}}
+== schema errors on normalized big body (range 文案地面真值) ==
+  err    provider/max_tokens : 111111111111111111 is greater than the maximum of 393216
+  err    provider/context_window : 999999999999999999 is greater than the maximum of 1048576
+== publish normalize (384K/1M) ==
+  raw_sha  049208026b2b3f21a812e0198bbac19583f9510a69fba181197098c17deaaadc
+  norm_sha 90f444bef944e0e63f91b57e5f19a9300dc2b6291f51c2fd33c2d44f632fc3dd

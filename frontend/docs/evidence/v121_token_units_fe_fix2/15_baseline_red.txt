@@ -1,0 +1,183 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/tokenUnitsMinorFix2Baseline.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t5743_baseline
+
+(node:29680) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/tokenUnitsMinorFix2Baseline.test.ts (11 tests | 10 failed) 456ms
+     × publish：非内联存量字符串单位版本 → 落库恒 int + sha/etag=90f444（基线：inlined=false 跳过归一 → 红） 110ms
+     × publish：存量 18 位字符串版本 → 400 CONFIG_INVALID 且错误文案携带精确数字（MINOR-1+2 联合证伪） 75ms
+     × normalizeTokenUnits：18 位精确值 → BigInt 无损（基线 Number → 111111111111111100 红） 4ms
+     × normalizeTokenUnits：MAX_SAFE 边界 → number 无损往返；2^53 → BigInt 精确 1ms
+     × validateConfigBody：>2^53 被范围守卫拒绝，错误文案携带精确值（即使被拒中间态无损） 2ms
+     × canonicalJsonString：BigInt → 精确整数字面量（json.dumps 同源；基线 JSON.stringify 抛 TypeError 红） 4ms
+     × diffJson：两个不同 >2^53 精确值判 changed（基线 JSON.stringify 抛 TypeError / 舍入误判 unchanged 红） 1ms
+     × formatDiffValue：BigInt 叶子/含 BigInt 子树精确展示（DiffViewer 承重；基线 JSON.stringify 抛 TypeError 红） 1ms
+     × create_version：18 位 body 落库 sha == BE 探针 16b16c…（绝非舍入 555962…） 32ms
+     × update_version：PATCH 18 位值 → sha == BE 探针 e8f60e…（If-Match 乐观锁） 47ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 10 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/tokenUnitsMinorFix2Baseline.test.ts > MINOR-1：publish 归一前置 ≡ 真实后端（不被 inlined 门控；证伪 红→绿） > publish：非内联存量字符串单位版本 → 落库恒 int + sha/etag=90f444（基线：inlined=false 跳过归一 → 红）
+AssertionError: expected '384K' to be 393216 // Object.is equality
+
+- Expected:
+393216
+
++ Received:
+"384K"
+
+ ❯ tests/tokenUnitsMinorFix2Baseline.test.ts:104:50
+    102|     const out = await apiPost<PublishOut>(`/config-versions/${ver.id}/…
+    103|     // 归一无条件执行（与 create/update 同源 normalizeWriteBody）：384K→393216、1M→1…
+    104|     expect(out.version.body.provider.max_tokens).toBe(393216)
+       |                                                  ^
+    105|     expect(out.version.body.provider.context_window).toBe(1048576)
+    106|     expect(typeof out.version.body.provider.max_tokens).toBe('number')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/10]⎯
+
+ FAIL  tests/tokenUnitsMinorFix2Baseline.test.ts > MINOR-1：publish 归一前置 ≡ 真实后端（不被 inlined 门控；证伪 红→绿） > publish：存量 18 位字符串版本 → 400 CONFIG_INVALID 且错误文案携带精确数字（MINOR-1+2 联合证伪）
+AssertionError: expected null not to be null
+ ❯ tests/tokenUnitsMinorFix2Baseline.test.ts:144:21
+    142|       err = e as ApiError
+    143|     }
+    144|     expect(err).not.toBeNull()
+       |                     ^
+    145|     expect(err!.status).toBe(400)
+    146|     expect(err!.code).toBe('CONFIG_INVALID')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/10]⎯
+
+ FAIL  tests/tokenUnitsMinorFix2Baseline.test.ts > MINOR-2：归一内核 BigInt 全程 —— >2^53 精确值中间态无损（证伪 红→绿） > normalizeTokenUnits：18 位精确值 → BigInt 无损（基线 Number → 111111111111111100 红）
+AssertionError: expected 'number' to be 'bigint' // Object.is equality
+
+Expected: "bigint"
+Received: "number"
+
+ ❯ tests/tokenUnitsMinorFix2Baseline.test.ts:161:33
+    159|     expect(errors).toEqual([])
+    160|     const p = (normalized as ProviderBody).provider
+    161|     expect(typeof p.max_tokens).toBe('bigint')
+       |                                 ^
+    162|     expect(p.max_tokens).toBe(BigInt('111111111111111111'))
+    163|     expect(typeof p.context_window).toBe('bigint')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/10]⎯
+
+ FAIL  tests/tokenUnitsMinorFix2Baseline.test.ts > MINOR-2：归一内核 BigInt 全程 —— >2^53 精确值中间态无损（证伪 红→绿） > normalizeTokenUnits：MAX_SAFE 边界 → number 无损往返；2^53 → BigInt 精确
+AssertionError: expected 'number' to be 'bigint' // Object.is equality
+
+Expected: "bigint"
+Received: "number"
+
+ ❯ tests/tokenUnitsMinorFix2Baseline.test.ts:176:34
+    174|     const over = normalizeTokenUnits({ provider: { max_tokens: '900719…
+    175|     const op = (over.normalized as ProviderBody).provider
+    176|     expect(typeof op.max_tokens).toBe('bigint')
+       |                                  ^
+    177|     expect(op.max_tokens).toBe(BigInt('9007199254740992'))
+    178|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/10]⎯
+
+ FAIL  tests/tokenUnitsMinorFix2Baseline.test.ts > MINOR-2：归一内核 BigInt 全程 —— >2^53 精确值中间态无损（证伪 红→绿） > validateConfigBody：>2^53 被范围守卫拒绝，错误文案携带精确值（即使被拒中间态无损）
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/tokenUnitsMinorFix2Baseline.test.ts:186:105
+    184|     // BigInt 按 integer 对待（typeOk 同源）→ 命中的是范围错误而非类型错误；
+    185|     // pyRepr(BigInt) 精确十进制（基线：111111111111111100 红）
+    186|     expect(outcome.errors.some((m) => m.includes('111111111111111111 i…
+       |                                                                                                         ^
+    187|     expect(outcome.errors.some((m) => m.includes('999999999999999999 i…
+    188|     expect(outcome.errors.some((m) => m.includes('is not of type'))).t…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/10]⎯
+
+ FAIL  tests/tokenUnitsMinorFix2Baseline.test.ts > MINOR-2：归一内核 BigInt 全程 —— >2^53 精确值中间态无损（证伪 红→绿） > canonicalJsonString：BigInt → 精确整数字面量（json.dumps 同源；基线 JSON.stringify 抛 TypeError 红）
+TypeError: Do not know how to serialize a BigInt
+ ❯ Module.canonicalJsonString src/utils/configSchema.ts:898:15
+    896|
+    897| export function canonicalJsonString(body: unknown): string {
+    898|   return JSON.stringify(sortDeep(body))
+       |               ^
+    899| }
+    900|
+ ❯ tests/tokenUnitsMinorFix2Baseline.test.ts:193:12
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/10]⎯
+
+ FAIL  tests/tokenUnitsMinorFix2Baseline.test.ts > MINOR-2：归一内核 BigInt 全程 —— >2^53 精确值中间态无损（证伪 红→绿） > diffJson：两个不同 >2^53 精确值判 changed（基线 JSON.stringify 抛 TypeError / 舍入误判 unchanged 红）
+TypeError: Do not know how to serialize a BigInt
+ ❯ walk src/utils/diff.ts:142:12
+    140|     return
+    141|   }
+    142|   if (JSON.stringify(oldVal) === JSON.stringify(newVal)) {
+       |            ^
+    143|     out.push({ path, type: 'unchanged', oldValue: oldVal, newValue: ne…
+    144|   } else {
+ ❯ walk src/utils/diff.ts:128:12
+ ❯ walk src/utils/diff.ts:128:12
+ ❯ Module.diffJson src/utils/diff.ts:117:3
+ ❯ tests/tokenUnitsMinorFix2Baseline.test.ts:202:21
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/10]⎯
+
+ FAIL  tests/tokenUnitsMinorFix2Baseline.test.ts > MINOR-2：归一内核 BigInt 全程 —— >2^53 精确值中间态无损（证伪 红→绿） > formatDiffValue：BigInt 叶子/含 BigInt 子树精确展示（DiffViewer 承重；基线 JSON.stringify 抛 TypeError 红）
+TypeError: Do not know how to serialize a BigInt
+ ❯ Module.formatDiffValue src/utils/diff.ts:217:42
+    215|   if (v === undefined) return '—'
+    216|   if (v === null) return 'null'
+    217|   if (typeof v === 'object') return JSON.stringify(v)
+       |                                          ^
+    218|   return String(v)
+    219| }
+ ❯ tests/tokenUnitsMinorFix2Baseline.test.ts:213:12
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/10]⎯
+
+ FAIL  tests/tokenUnitsMinorFix2Baseline.test.ts > MINOR-2 端到端：mock↔真实后端 sha 对拍（18 位精确值；证伪 红→绿） > create_version：18 位 body 落库 sha == BE 探针 16b16c…（绝非舍入 555962…）
+AssertionError: expected '5559629e4591d78fe464ce9cb202f2f961ac4…' to be '16b16c53497b6e5158580d98e1bee30e89086…' // Object.is equality
+
+Expected: "16b16c53497b6e5158580d98e1bee30e89086f399959f577780e56c1cb619186"
+Received: "5559629e4591d78fe464ce9cb202f2f961ac477d184e589785ae03afd41f95c5"
+
+ ❯ tests/tokenUnitsMinorFix2Baseline.test.ts:240:29
+    238|     })
+    239|     // 权威断言：sha = 真实后端 83b0db0 精确 int 归一后 canonical_json+sha256
+    240|     expect(ver.body_sha256).toBe(SHA_BIG_CREATE)
+       |                             ^
+    241|     expect(ver.body_sha256).not.toBe(SHA_BIG_ROUNDED)
+    242|     expect(ver.etag).toBe(SHA_BIG_CREATE)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/10]⎯
+
+ FAIL  tests/tokenUnitsMinorFix2Baseline.test.ts > MINOR-2 端到端：mock↔真实后端 sha 对拍（18 位精确值；证伪 红→绿） > update_version：PATCH 18 位值 → sha == BE 探针 e8f60e…（If-Match 乐观锁）
+AssertionError: expected 'abfaf5c72df6a943b22f8f0ab0d5329cf0fdc…' to be 'e8f60e2edaa53163a25cc986d6417ef619a08…' // Object.is equality
+
+Expected: "e8f60e2edaa53163a25cc986d6417ef619a08ea762b8de022dd95d1790ec6654"
+Received: "abfaf5c72df6a943b22f8f0ab0d5329cf0fdc52c4835ecb98775b5fee450f15e"
+
+ ❯ tests/tokenUnitsMinorFix2Baseline.test.ts:265:33
+    263|       `/config-versions/${ver.id}`, { body: PATCH_BIG_BODY }, { ifMatc…
+    264|     )
+    265|     expect(updated.body_sha256).toBe(SHA_BIG_PATCH)
+       |                                 ^
+    266|     expect(updated.etag).toBe(SHA_BIG_PATCH)
+    267|     const { normalized } = normalizeTokenUnits(PATCH_BIG_BODY)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/10]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  10 failed | 1 passed (11)
+   Start at  13:10:56
+   Duration  2.22s (transform 620ms, setup 0ms, import 1.02s, tests 456ms, environment 545ms)
+
