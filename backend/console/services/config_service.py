@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import Engine, func, or_, select
+from sqlalchemy import Engine, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -514,6 +514,12 @@ def delete_template(db: Session, template_id: str) -> dict[str, Any]:
 
     引用清单与守卫**同源**（同一个 ``template_versions()``），UI 据此显示「不可删」
     与明细，不会出现「列表说可删、删除却 409」的分歧。
+
+    v1.3 方案甲起文案指向**退役 → 删除 → 删模板**路径（审查 R1 MINOR-2）：旧文案
+    「版本是配置审计链，不允许删除 / 改用其他模板」在方案甲下已不成立 —— 已进入发布链
+    的版本可以先退役（``POST /config-versions/{id}/retire``）再删除（``DELETE
+    /config-versions/{id}``），删尽后模板即可删除。``details.versions`` 已有版本清单，
+    前端可直接复用。
     """
     template = get_template(db, template_id)
     versions = template_versions(db, template_id)
@@ -521,8 +527,9 @@ def delete_template(db: Session, template_id: str) -> dict[str, Any]:
         raise ApiError(
             409,
             "TEMPLATE_IN_USE",
-            "模板仍被配置版本引用，不能删除（版本是配置审计链，不允许删除）；"
-            "如需停用请改用其他模板并停止发布",
+            "模板仍被配置版本引用，不能删除：先把可退役的版本退役"
+            "（POST /config-versions/{id}/retire），再删除这些版本"
+            "（DELETE /config-versions/{id}），版本删尽后即可删除本模板",
             details={
                 "template_id": template_id,
                 "versions": [
@@ -530,6 +537,10 @@ def delete_template(db: Session, template_id: str) -> dict[str, Any]:
                     for v in versions
                 ],
                 "versions_count": len(versions),
+                "guidance": (
+                    "先退役可退役的版本（POST /config-versions/{id}/retire），"
+                    "再逐个删除（DELETE /config-versions/{id}），版本删尽后即可删除模板"
+                ),
             },
         )
     snapshot = template_snapshot(template)
@@ -927,45 +938,66 @@ def publish_delivery(
     下不能对外说「影响 N 个 Runtime」（v1.2.1 验收观察项 B3：分组发布走灰度时
     「影响 0 个 Runtime」被误读成「什么都没发生」）。
 
-    返回机器可读口径 + 后端同源文案（前端不再自己数 ``affected_runtime_ids.length``）：
+    **按目标 Runtime 逐台判定，不按版本级查活跃灰度**（v1.3 审查 R1 MINOR-4）：
+    ``dispatch_confinement`` 是控制面下发的唯一收敛表（成员 ∈ 已确认批次才放行）。
+    只按 ``config_version_id`` 查活跃灰度会把**别的组**的灰度算进来 —— A 组对 v2 有活跃
+    灰度、对 **B 组**直发 v2 时，B 组既不是灰度成员、也不受批次门控，却会被误标
+    「已确认下发 0 个 / 待灰度批次下发」（零状态影响，但文案把「已下发」说成「待下发」）。
+    逐台判定后：灰度成员且未确认 → 待灰度下发；其余 → 直发。
 
-    - ``mode=direct``：无活跃灰度以该版本为目标 → 文案「影响 N 个 Runtime」；
-    - ``mode=canary``：有活跃灰度 → 文案区分「已确认下发」与「待灰度下发」两段。
+    返回机器可读口径 + 后端同源文案（前端不再自己数 ``affected_runtime_ids.length``）：
+    ``mode=direct``（无目标被灰度门控）/ ``mode=canary``（至少一台待灰度推进）。
     """
-    # 延迟导入：canary_service → config_service（与 version_delete_blockers 同一理由）
-    from console.db.models import CanaryRelease
     from console.services import canary_service
 
-    active = db.scalars(
-        select(CanaryRelease).where(
-            CanaryRelease.config_version_id == version.id,
-            CanaryRelease.status.in_(canary_service.ACTIVE_CANARY_STATUSES),
-        )
-    ).all()
     written = list(dict.fromkeys(affected))
-    if not active:
+    targets = set(written)
+    pending: set[str] = set()
+    canary_confirmed: set[str] = set()
+    canary_ids: list[str] = []
+    canary_statuses: set[str] = set()
+    for entry in canary_service.dispatch_confinement(db):
+        members = set(entry["members"]) & targets
+        if not members:
+            continue
+        allowed = set(entry["allowed"]) & members
+        blocked = members - allowed
+        canary_confirmed |= allowed
+        if not blocked:
+            continue
+        pending |= blocked
+        canary_ids.append(entry["canary_id"])
+        canary_statuses.add(entry["status"])
+    approved = len(targets - pending)
+    if not pending:
         return {
             "mode": "direct",
             "canary_ids": [],
             "canary_statuses": [],
-            "confirmed_runtime_count": len(written),
+            "confirmed_runtime_count": approved,
             "pending_runtime_count": 0,
-            "summary": f"发布成功，影响 {len(written)} 个 Runtime",
+            "summary": f"发布成功，影响 {approved} 个 Runtime",
         }
-    confirmed: set[str] = set()
-    for canary in active:
-        confirmed |= canary_service.targeted_runtime_ids(canary) & set(written)
-    pending = len(written) - len(confirmed)
+    direct = targets - pending - canary_confirmed
+    tail = (
+        f"其余 {len(pending)} 个待灰度批次下发（不是未生效，是等灰度推进）"
+    )
+    if not direct:
+        head = (
+            f"发布成功，该配置走灰度下发：已确认下发 {len(canary_confirmed)} 个 Runtime，"
+        )
+    else:
+        head = (
+            f"发布成功，影响 {approved} 个 Runtime（直发 {len(direct)} 个 / "
+            f"灰度已确认 {len(canary_confirmed)} 个）；"
+        )
     return {
         "mode": "canary",
-        "canary_ids": [canary.id for canary in active],
-        "canary_statuses": sorted({canary.status for canary in active}),
-        "confirmed_runtime_count": len(confirmed),
-        "pending_runtime_count": pending,
-        "summary": (
-            f"发布成功，该配置走灰度下发：已确认下发 {len(confirmed)} 个 Runtime，"
-            f"其余 {pending} 个待灰度批次下发（不是未生效，是等灰度推进）"
-        ),
+        "canary_ids": sorted(set(canary_ids)),
+        "canary_statuses": sorted(canary_statuses),
+        "confirmed_runtime_count": approved,
+        "pending_runtime_count": len(pending),
+        "summary": head + tail,
     }
 
 
@@ -1239,6 +1271,77 @@ def _version_active_canary_blocker(
     }
 
 
+def _reload_version(db: Session, version_id: str) -> ConfigVersion | None:
+    """锁下重读版本行（``populate_existing`` 丢弃身份映射里可能陈旧的列）。"""
+    return db.execute(
+        select(ConfigVersion)
+        .where(ConfigVersion.id == version_id)
+        .execution_options(populate_existing=True)
+    ).scalar_one_or_none()
+
+
+def _lock_config_version(
+    db: Session, version_id: str, *, status: str
+) -> ConfigVersion | None:
+    """**版本行写锁**（条件 UPDATE 触锁 ⇒ ``FOR NO KEY UPDATE``）+ 锁下重读。
+
+    与 ``revocation_guard`` 同一原语，理由相同（v1.2 W4-R2-FIX-BE7 结构消环）：普通
+    ``UPDATE`` 取的 ``FOR NO KEY UPDATE`` 与子表外键检查的 ``FOR KEY SHARE`` **兼容**，
+    所以「给版本行加写锁」不会与「批量插引用子行」互为等待边；``SELECT ... FOR UPDATE``
+    会（全仓结构性门禁禁止，见 ``test_no_select_for_update_in_console``）。
+
+    锁序：本函数只在 ``retire_version`` 用，持锁事务**不取任何 Runtime 行锁**（守卫是只读
+    SELECT，不加锁），因此不引入「R ↔ V」的新环。``rowcount == 0`` ⇒ 行不存在或
+    ``status`` 不匹配（返回 ``None``，调用方按 404 / 409 区分）。
+    """
+    result = db.execute(
+        update(ConfigVersion)
+        .where(ConfigVersion.id == version_id, ConfigVersion.status == status)
+        .values(status=ConfigVersion.status)
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount == 0:
+        return None
+    return _reload_version(db, version_id)
+
+
+#: 同一事务内「版本下发闸」的记忆键（``Session.info``）——一次事务只取一次版本行写锁。
+_DESIRED_VERSION_GATES = "_config_version_desired_gates"
+
+
+def _gate_desired_version(db: Session, version_id: str) -> ConfigVersion | None:
+    """下发前的**版本状态闸**（条件 UPDATE 触锁 ⇒ ``FOR NO KEY UPDATE``）。
+
+    ``set_desired`` 只写 Runtime / 分配记录，**不写版本行**，所以「先读 ``version.status``
+    再写 desired」是 check-then-act：退役守卫读完引用、提交之前，一次并发下发可以把
+    ``desired`` 指回刚退役的版本（v1.3 审查 R1 MINOR-3，退役侧哨兵因此与这里配对使用）。
+
+    这条 ``UPDATE ... SET status = status WHERE id=? AND status='published'`` 让
+    **下发与退役在同一条版本行锁上串行**：
+
+    - 退役先提交 ⇒ ``rowcount == 0``（状态已不是 published）→ 409 ``VERSION_NOT_PUBLISHED``，
+      零写入（异常在任何赋值之前抛出，事务回滚）；
+    - 下发先持有锁 ⇒ 退役的条件 UPDATE 等待本事务提交，待续后**锁下重读**引用即可看见
+      这次下发 → 409 ``VERSION_RETIRE_PROTECTED``。
+
+    同一事务里对同一版本的多次下发（``publish_version`` 扇出 N 台）只取一次锁
+    （``Session.info`` 记忆），不放大锁足迹。
+    """
+    gated: set[str] = db.info.setdefault(_DESIRED_VERSION_GATES, set())
+    if version_id in gated:
+        return db.get(ConfigVersion, version_id)
+    result = db.execute(
+        update(ConfigVersion)
+        .where(ConfigVersion.id == version_id, ConfigVersion.status == "published")
+        .values(status=ConfigVersion.status)
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount == 0:
+        return _reload_version(db, version_id)
+    gated.add(version_id)
+    return _reload_version(db, version_id)
+
+
 def version_retire_blockers(db: Session, version: ConfigVersion) -> list[dict[str, Any]]:
     """可退役判定 —— 退役端点的**唯一权威**（错误 ``details`` 与前端置灰原因同源）。
 
@@ -1270,19 +1373,39 @@ def retire_version(db: Session, version_id: str) -> dict[str, Any]:
     ``after`` = 显式「不再生效」）。状态门槛走 :func:`transition_version`：``draft`` /
     ``validated`` 从未进入发布链（直接删即可），``retired`` 已退役（重复退役 = 409
     ``VERSION_STATE_INVALID``，不静默成功 —— 否则审计里会出现两次退役痕迹）。
+
+    **守卫与写入原子化**（v1.3 审查 R1 MINOR-3）：首行先对版本行取**写锁**（条件 UPDATE
+    ⇒ ``FOR NO KEY UPDATE``，状态门槛与取锁是同一条语句），**锁下重读**引用/活跃灰度，
+    再写 ``status``。因此「守卫读完引用 → 别人下发 → 提交退役」的 TOCTOU 窗口不存在：
+
+    - 并发下发已提交 ⇒ 锁下重读必然看见该引用 → 409 ``VERSION_RETIRE_PROTECTED``；
+    - 并发下发尚未提交/刚提交 ⇒ ``set_desired`` 的版本闸与本锁互斥，它要么在本事务
+      提交后看到 ``retired`` 而 409 ``VERSION_NOT_PUBLISHED``，要么先提交而被本守卫看见。
+
+    守卫只读（``SELECT`` 不加锁）+ 本路径不取 Runtime 行锁 ⇒ 不新增锁序环
+    （R ↔ V 方向仍只有「R 先于 V」这一个方向，见 ``revocation_guard``）。
     """
     version = db.get(ConfigVersion, version_id)
     if version is None:
         raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
-    lifecycle = version_lifecycle(version)
-    if "retired" not in VERSION_LIFECYCLE_TRANSITIONS.get(lifecycle, set()):
+    # 状态门槛 + 版本行写锁（一条语句）：非 ``published`` 行（draft/validated/retired）
+    # rowcount=0 ⇒ 下面的 409 与基线口径一致。
+    locked = _lock_config_version(db, version_id, status="published")
+    if locked is None:
+        fresh = _reload_version(db, version_id)
+        if fresh is None:
+            raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
+        lifecycle = version_lifecycle(fresh)
         raise ApiError(
             409,
             "VERSION_STATE_INVALID",
             f"配置版本状态不允许 {lifecycle} → retired"
             "（只有已进入发布链的版本需要退役；草稿请直接删除）",
-            details={"version_id": version.id, "status": lifecycle},
+            details={"version_id": fresh.id, "status": lifecycle},
         )
+    version = locked
+    lifecycle = version_lifecycle(version)
+    # 锁下重读引用：语句在本事务内新开快照（READ COMMITTED），并发已提交的下发可见。
     blockers = version_retire_blockers(db, version)
     if blockers:
         raise ApiError(
@@ -2056,7 +2179,9 @@ def set_desired(
     runtime = revocation_guard.guard_runtime_row(db, runtime_id)
     if runtime is None:
         raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
-    version = db.get(ConfigVersion, version_id)
+    # 版本闸（v1.3 审查 R1 MINOR-3）：下发与退役在**同一条版本行锁**上串行 ——
+    # 单读 ``version.status`` 是 check-then-act，并发退役会让 desired 指回 retired 版本。
+    version = _gate_desired_version(db, version_id)
     if version is None:
         raise ApiError(404, "VERSION_NOT_FOUND", "配置版本不存在")
     if version.status != "published":

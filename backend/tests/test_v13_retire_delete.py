@@ -406,6 +406,111 @@ def test_group_publish_without_targets_says_nothing_delivered(client, admin_head
 
 
 # ---------------------------------------------------------------------------
+# 审查 R1 MINOR-2/MINOR-4 修复的证伪（v1.3 BE-RETIRE-DELETE-FIX）
+# ---------------------------------------------------------------------------
+def test_cross_group_direct_publish_is_not_mislabelled_as_canary(client, admin_headers):
+    """B 组直发 v2 时，A 组对 v2 的活跃灰度**不得**把 B 组标成「待灰度下发」（MINOR-4）。
+
+    基线：``publish_delivery`` 按**版本**全局查活跃灰度 ⇒ B 组（1 台，非灰度成员）
+    返回 ``mode='canary'`` / ``confirmed=0`` / ``pending=1`` /「待灰度批次下发」——
+    但 B 组的 desired 本事务里已经置好、不受 A 组批次门控。修复后按目标 Runtime 逐台
+    判定：B 组无灰度成员 ⇒ ``mode='direct'`` /「影响 1 个 Runtime」。
+    """
+    app = client.app
+    a_runtime = make_runtime(app, "v13-m4-a")
+    b_runtime = make_runtime(app, "v13-m4-b")
+    group_a = make_group(client, admin_headers, "v13-m4-group-a", [a_runtime])
+    group_b = make_group(client, admin_headers, "v13-m4-group-b", [b_runtime])
+    template_id, body = make_template(client, admin_headers, "v13-m4-tpl", max_model_calls=1)
+    v1, _ = publish(client, admin_headers, template_id, body, summary="v13-m4-v1")
+    for runtime_id in (a_runtime, b_runtime):
+        report_applied(app, runtime_id, v1)
+    v2, _ = publish(
+        client, admin_headers, template_id,
+        {**body, "runner": {**body["runner"], "max_model_calls": 2}},
+        summary="v13-m4-v2",
+    )
+    canary = create_canary(client, admin_headers, group_a, v2, a_runtime, key="v13-m4-canary")
+    assert canary.status_code == 201, canary.text
+
+    published = client.post(
+        f"/api/v1/runtime-groups/{group_b}/publish",
+        json={"config_version_id": v2, "require_ready": True},
+        headers={**admin_headers, "Idempotency-Key": "v13-m4-group-b"},
+    )
+    assert published.status_code == 200, published.text
+    payload = published.json()["data"]
+    print("PROBE M4", {
+        "desired_set": payload["summary"]["desired_set"],
+        "mode": payload["distribution_mode"],
+        "confirmed": payload["confirmed_runtime_count"],
+        "pending": payload["pending_runtime_count"],
+        "summary": payload["affected_summary"],
+    })
+    assert payload["summary"]["desired_set"] == 1
+    assert payload["distribution_mode"] == "direct", payload["affected_summary"]
+    assert payload["confirmed_runtime_count"] == 1
+    assert payload["pending_runtime_count"] == 0
+    assert "影响 1 个 Runtime" in payload["affected_summary"]
+    assert "灰度" not in payload["affected_summary"]
+
+
+def test_template_in_use_points_to_retire_then_delete_path(client, admin_headers):
+    """``TEMPLATE_IN_USE`` 文案指向「退役 → 删除 → 删模板」（MINOR-2）。
+
+    基线文案「版本是配置审计链，不允许删除；如需停用请改用其他模板并停止发布」在方案甲下
+    已不成立（存在可退役→删除的路径），会把人挡在错误方向。
+    """
+    app = client.app
+    make_runtime(app, "v13-m2-rt")
+    template_id, body = make_template(client, admin_headers, "v13-m2-tpl", max_model_calls=1)
+    publish(client, admin_headers, template_id, body, summary="v13-m2-v1")
+
+    blocked = client.delete(f"/api/v1/config-templates/{template_id}", headers=admin_headers)
+    assert blocked.status_code == 409, blocked.text
+    error = blocked.json()["error"]
+    message = error["message"]
+    guidance = error["details"].get("guidance", "")
+    print("PROBE M2", {"message": message, "guidance": guidance})
+    assert error["code"] == "TEMPLATE_IN_USE"
+    assert "退役" in message and "retire" in message, message
+    assert "不允许删除" not in message, message
+    assert "改用其他模板" not in message, message
+    assert "退役" in guidance and "retire" in guidance, guidance
+    assert error["details"]["versions"], error["details"]
+
+
+def test_delete_version_contract_describes_plan_a_history_canary(client):
+    """``DELETE /config-versions/{id}`` 的契约描述与方案甲一致（MINOR-1）。
+
+    基线：docstring（⇒ OpenAPI description，⇒ 两份契约副本）仍写「被任何灰度流水引用的
+    版本」受保护 —— 与实现（历史终态灰度不再阻塞，``ON DELETE SET NULL`` 留痕）漂移。
+    """
+    from pathlib import Path
+
+    path = "/api/v1/config-versions/{version_id}"
+    live = client.app.openapi()["paths"][path]["delete"]["description"]
+    repo_copy_path = Path(__file__).resolve().parents[1] / "docs/contracts/openapi.json"
+    repo_copy = json.loads(repo_copy_path.read_text(encoding="utf-8"))
+    repo_desc = repo_copy["paths"][path]["delete"]["description"]
+    project_copy = Path("/opt/data/projects/flash-agent/docs/contracts/openapi.json")
+    project_desc = (
+        json.loads(project_copy.read_text(encoding="utf-8"))["paths"][path]["delete"]["description"]
+        if project_copy.exists()
+        else live
+    )
+    print("PROBE M1", {
+        "live_mentions_any_history": "被任何灰度流水引用" in live,
+        "live_mentions_plan_a": "方案甲" in live,
+    })
+    for desc in (live, repo_desc, project_desc):
+        assert "被任何灰度流水引用" not in desc, desc
+        assert "方案甲" in desc, desc
+        assert "ON DELETE SET NULL" in desc, desc
+        assert "retire" in desc, desc
+
+
+# ---------------------------------------------------------------------------
 # B4 —— 超上限文案人性化（保留精确整数）
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize(

@@ -199,6 +199,9 @@ def delete_template(template_id: str, request: Request, db: DbSession, principal
     """删除模板（DEF-017）。被 ``config_versions`` 引用 → ``409 TEMPLATE_IN_USE`` + 版本清单。
 
     引用清单与守卫同源（``config_service.template_versions``），UI 可如实显示「不可删」。
+    ``409`` 的 ``message``/``details.guidance`` 指向 v1.3 方案甲的解除路径：先退役可退役
+    版本（``POST /config-versions/{id}/retire``）→ 删除这些版本（``DELETE
+    /config-versions/{id}``）→ 版本删尽后删除模板。
     """
     principal.require(Permission.CONFIGS_WRITE)
     template = config_service.get_template(db, template_id)

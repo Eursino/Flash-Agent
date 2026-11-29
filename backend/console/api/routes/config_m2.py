@@ -399,8 +399,14 @@ def delete_config_version(
     """删除可删态配置版本；受保护版本 → ``409 VERSION_DELETE_PROTECTED`` + 逐条指引。
 
     可删：``draft`` / ``validated`` / ``retired``。**保护**：``published`` / ``applying`` /
-    ``applied``（含 published 派生的 ``rolled_back``）、活跃灰度目标版本、被 Runtime
-    的 desired/applied/last_good（或配置分配记录）引用的版本、被任何灰度流水引用的版本。
+    ``applied``（含 published 派生的 ``rolled_back``）、活跃灰度目标版本、被 Runtime 的
+    desired/applied/last_good（或配置分配记录）引用的版本。
+
+    **历史灰度（终态 succeeded/stopped/failed）不保护**（v1.3 **方案甲**）：灰度流水保留为
+    审计记录，删除版本时 ``config_version_id`` 由外键 ``ON DELETE SET NULL`` 置空、
+    ``config_version_no`` 快照留痕 —— 历史灰度不锁死版本实体。已进入发布链的版本走
+    「先退役（``POST /config-versions/{id}/retire``）→ 再删除」；删尽版本后模板即可删除
+    （``TEMPLATE_IN_USE`` 解除）。
 
     「能不能删」的权威判定在 ``config_service.version_delete_blockers``（与错误 ``details``
     同源）；删除写 ``config.version.delete`` 审计（``before`` = 版本摘要，``after`` =
