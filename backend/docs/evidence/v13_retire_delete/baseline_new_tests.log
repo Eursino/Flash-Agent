@@ -1,0 +1,22 @@
+
+==================================== ERRORS ====================================
+_______________ ERROR collecting tests/test_v13_retire_delete.py _______________
+ImportError while importing test module '/opt/data/projects/flash-agent/.worktrees/t_b89ab7c1_before/tests/test_v13_retire_delete.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.13/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_v13_retire_delete.py:44: in <module>
+    from shared.protocols.providers import humanize_token_limit
+E   ImportError: cannot import name 'humanize_token_limit' from 'shared.protocols.providers' (/opt/data/projects/flash-agent/.worktrees/t_b89ab7c1_before/shared/protocols/providers.py)
+=============================== warnings summary ===============================
+../../backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+ERROR tests/test_v13_retire_delete.py
+!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+1 warning, 1 error in 0.84s
