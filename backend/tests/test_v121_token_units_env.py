@@ -52,10 +52,18 @@ MIB = 1024 * 1024
 
 
 @pytest.fixture(autouse=True)
-def _default_token_env(monkeypatch: pytest.MonkeyPatch):
-    """默认口径：两个 env 覆盖都清掉（宿主机若设了别的上限，结论会被带偏）。"""
+def _default_token_env(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    """默认口径：两个 env 覆盖都清掉（宿主机若设了别的上限，结论会被带偏）。
+
+    t_9bd98757：providers 现在还会现读 ``.env``（``FA_CONFIG_ENV_FILE``），这里指向一个
+    不存在的文件，保证用例只依赖显式 setenv 的值。
+    """
+    from shared.protocols.env_source import ENV_FILE_VAR, reset_env_file_cache
+
     monkeypatch.delenv(ENV_MAX_INPUT_TOKENS, raising=False)
     monkeypatch.delenv(ENV_MAX_OUTPUT_TOKENS, raising=False)
+    monkeypatch.setenv(ENV_FILE_VAR, str(tmp_path / "no-such.env"))
+    reset_env_file_cache()
     sync_token_bounds()
 
 

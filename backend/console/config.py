@@ -64,6 +64,13 @@ class Settings(BaseSettings):
     provider_api_key: str = ""
     # CR-003：模型发现代理的默认上游超时（毫秒，可被请求级 timeout_ms 覆盖）
     provider_discovery_timeout_ms: int = 5000
+    # t_9bd98757（MAJOR-2）：token 上限的 env —— `providers` 读取的实际来源是
+    # ``shared.protocols.env_source``（进程环境变量 → .env → 默认值，每次现取），
+    # 这里保留原始文本只是为了让 ``Settings()`` / 部署文档 / 启动日志能看见同一个值。
+    # 故意用 ``str`` 而不是 ``int``：env 写错（``384K`` / ``abc``）时应当**告警并回落默认
+    # 上限**（providers 的 fail-safe），而不是让 pydantic 校验把 Console 起不来。
+    config_max_input_tokens: str | None = None
+    config_max_output_tokens: str | None = None
     # 注册向导的**部署命令**（R6-P3-2）：命令由 Console 构造（shared/protocols/enrollment.py），
     # 前端只负责展示与复制，不再自己拼（否则前后端命令口径必然漂移）。
     # ``deployment_console_url`` 是**目标主机**要连的 Console 地址：容器化部署默认走 compose

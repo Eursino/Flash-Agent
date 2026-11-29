@@ -16,11 +16,12 @@ Console 保存 Provider Preset 与 Runtime 组装请求都用本模块，避免�
 from __future__ import annotations
 
 import logging
-import os
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any
+
+from shared.protocols.env_source import env_value_source, read_env_value
 
 logger = logging.getLogger(__name__)
 
@@ -217,40 +218,111 @@ TOKEN_UNIT_FACTORS: dict[str, int] = {"k": 1024, "m": 1048576}
 #: ``provider.context_window`` / ``provider.max_tokens`` 接受「整数或带 K/M 单位的字符串」。
 #: 纯数字字符串（``"262144"``）同样接受（前端表单常按字符串提交）；负号/其他单位一律拒绝。
 TOKEN_UNIT_PATTERN: str = r"^[0-9]+(\.[0-9]+)?[kKmM]$"
+#: token 数可表示范围（int64）。超过它的「数字」不是配置错误就是攻击载荷：直接拒，
+#: 绝不让它进入 ``int()`` / ``repr()``（CPython 对超 4300 位整数串的转换会抛 ValueError，
+#: 一条畸形输入就能把写接口打成 500 或让启动校验崩溃 —— 见 MAJOR-1）。
+MAX_TOKEN_VALUE = 2**63 - 1
+#: 纯数字字符串的位数上限（int64 最多 19 位，18 位以内绝不会溢出转换上限）。
+_MAX_DECIMAL_DIGITS = 18
 
 
 class TokenUnitError(ValueError):
     """``1G`` / ``abc`` / ``-1k`` 这类非法 token 数（映射为校验错误 / 400）。"""
 
 
-def _positive_env_int(name: str, default: int) -> int:
-    """读 env 里的正整数上限；缺失 → 默认值，非法（非整数 / ≤0）→ 告警后回落默认值。
+#: 同一条 env 写错只告警一次（避免每次校验都刷日志）。
+_WARNED_ENV: set[tuple[str, str]] = set()
+
+
+def _warn_env_once(kind: str, name: str, raw: str, message: str, *args: Any) -> None:
+    key = (kind, f"{name}={raw}")
+    if key in _WARNED_ENV:
+        return
+    _WARNED_ENV.add(key)
+    logger.warning(message, *args)
+
+
+def _positive_env_int(name: str, default: int, *, minimum: int) -> int:
+    """读 env 里的正整数上限；缺失 → 默认值，非法 → 告警后回落默认值，低于下限 → 钳制。
+
+    ``minimum`` 是该字段的**固定下限**（输出 1 / 输入窗口 2048）：env 写得更小时，若原样
+    采信会让「下限 > 上限」的区间倒置，把整条 Provider 选项链路锁死（MINOR-3）。这里按下
+    限钳制并告警，区间永远合法。
 
     回落而不是抛错：这两个值是**上限**，回落默认值是收紧方向的 fail-safe，不会让
     线上出现「配置被放行到任意大」；同时一条 WARNING 让部署方看见 env 写错了。
     """
-    raw = (os.environ.get(name) or "").strip()
+    raw = (read_env_value(name) or "").strip()
     if not raw:
         return default
-    try:
-        value = int(raw, 10)
-    except (TypeError, ValueError):
-        logger.warning("%s=%r 不是整数，回落到默认上限 %s", name, raw, default)
+    # 只认纯 ASCII 十进制（``"²"`` / 全角 / 千分位 / 正负号一律回落默认）：
+    # ``int()`` 对这些输入要么静默接受非契约写法，要么在有超长数字串时抛 ValueError。
+    if not (raw.isascii() and raw.isdigit()) or len(raw) > _MAX_DECIMAL_DIGITS:
+        _warn_env_once(
+            "syntax", name, raw,
+            "%s=%r 不是 1~%s 范围内的十进制整数，回落到默认上限 %s",
+            name, raw, MAX_TOKEN_VALUE, default,
+        )
         return default
+    value = int(raw, 10)
     if value <= 0:
-        logger.warning("%s=%r 不是正整数，回落到默认上限 %s", name, raw, default)
+        _warn_env_once(
+            "syntax", name, raw, "%s=%r 不是正整数，回落到默认上限 %s", name, raw, default
+        )
         return default
+    if value < minimum:
+        _warn_env_once(
+            "below-min", name, raw,
+            "%s=%s 低于该字段固定下限 %s，按 %s 处理（否则会出现「下限 > 上限」的倒置区间）",
+            name, value, minimum, minimum,
+        )
+        return minimum
     return value
 
 
 def max_input_tokens() -> int:
-    """``provider.context_window`` 的上限（env ``FA_CONFIG_MAX_INPUT_TOKENS``，默认 1M）。"""
-    return _positive_env_int(ENV_MAX_INPUT_TOKENS, DEFAULT_MAX_INPUT_TOKENS)
+    """``provider.context_window`` 的上限（env ``FA_CONFIG_MAX_INPUT_TOKENS``，默认 1M）。
+
+    读取顺序：进程环境变量 → ``.env``（``FA_CONFIG_ENV_FILE``，默认 ``./.env``）→ 默认值；
+    **每次调用现取**，所以改 ``.env`` 后下一条请求就按新上限判（见 ``env_source``）。
+    """
+    return _positive_env_int(
+        ENV_MAX_INPUT_TOKENS, DEFAULT_MAX_INPUT_TOKENS, minimum=CONTEXT_WINDOW_TOKENS_MIN
+    )
 
 
 def max_output_tokens() -> int:
     """``provider.max_tokens`` 的上限（env ``FA_CONFIG_MAX_OUTPUT_TOKENS``，默认 384K）。"""
-    return _positive_env_int(ENV_MAX_OUTPUT_TOKENS, DEFAULT_MAX_OUTPUT_TOKENS)
+    return _positive_env_int(
+        ENV_MAX_OUTPUT_TOKENS, DEFAULT_MAX_OUTPUT_TOKENS, minimum=MIN_OUTPUT_TOKENS
+    )
+
+
+def token_limits_snapshot() -> dict[str, Any]:
+    """当前生效的 token 上限 + 来源（Console 启动日志用，便于确认 ``.env`` 有没有接上）。"""
+    snapshot: dict[str, Any] = {}
+    for key, name, value, default in (
+        (
+            "input",
+            ENV_MAX_INPUT_TOKENS,
+            max_input_tokens(),
+            DEFAULT_MAX_INPUT_TOKENS,
+        ),
+        (
+            "output",
+            ENV_MAX_OUTPUT_TOKENS,
+            max_output_tokens(),
+            DEFAULT_MAX_OUTPUT_TOKENS,
+        ),
+    ):
+        snapshot[key] = {
+            "env": name,
+            "source": env_value_source(name) or "default",
+            "raw": (read_env_value(name) or "").strip() or None,
+            "value": value,
+            "default": default,
+        }
+    return snapshot
 
 
 def max_tokens_range() -> tuple[int, int]:
@@ -268,11 +340,46 @@ def runtime_context_window_range() -> tuple[int, int]:
     return (RUNTIME_CONTEXT_WINDOW_MIN, max_input_tokens())
 
 
+def _truncate(text: str, limit: int = 64) -> str:
+    return text if len(text) <= limit else f"{text[: limit - 3]}..."
+
+
+def _safe_repr(value: Any) -> str:
+    """错误文案里的取值展示：绝不让 ``repr()`` 自己抛异常（超长整数会抛 ValueError）。"""
+    try:
+        return _truncate(repr(value))
+    except (ValueError, RuntimeError, MemoryError):  # pragma: no cover - 防御性
+        return f"<{type(value).__name__} 超出可打印范围>"
+
+
 def _reject_token_value(value: Any) -> TokenUnitError:
     return TokenUnitError(
-        f"{value!r} 不是合法的 token 数：请写整数或带 K/M 单位的字符串"
+        f"{_safe_repr(value)} 不是合法的 token 数：请写整数或带 K/M 单位的字符串"
         "（如 262144、262k、384K、1M；K=1024，M=1048576）"
     )
+
+
+def _reject_too_large(value: Any) -> TokenUnitError:
+    return TokenUnitError(
+        f"{_safe_repr(value)} 超出 token 数可表示范围（最大 {MAX_TOKEN_VALUE}）："
+        "请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M）"
+    )
+
+
+def token_value_error_message(value: Any) -> str:
+    """「非法 token 数」的中文文案（不含 ``provider/<field>`` 前缀）。
+
+    公开 ``_reject_token_value`` 的文本，供兜底分支（解析器自身出意外的极端情况）复用
+    同一句话，避免用户看到两种说法。
+    """
+    return str(_reject_token_value(value))
+
+
+def _bounded(value: int, original: Any) -> int:
+    """只兜「量级超出 int64」：0 / 负数**原样放行**，交给调用方的 ``minimum`` 给可读文案。"""
+    if abs(value) > MAX_TOKEN_VALUE:
+        raise _reject_too_large(original)
+    return value
 
 
 def parse_token_limit(value: Any) -> int:
@@ -280,38 +387,50 @@ def parse_token_limit(value: Any) -> int:
 
     - ``int``（非 bool）原样返回；整数值的 ``float`` 也接受（JSON 里 ``1048576.0``）；
     - ``"262k"`` → 268288、``"384K"`` → 393216、``"1M"`` → 1048576、``"1.5M"`` → 1572864；
-    - 纯数字字符串（``"262144"``）→ 262144；
+    - 纯数字字符串（``"262144"``）→ 262144；只接受 **ASCII 数字**（全角 ``１００`` /
+      ``²`` / 阿拉伯-印度数字一律拒绝，与契约 ``pattern`` 一致）；
     - 其余（``"1G"`` / ``"abc"`` / ``"-1k"`` / 空串 / 非数字）→ :class:`TokenUnitError`。
+
+    **绝不抛 ``ValueError`` / ``OverflowError``**：任何畸形输入（Unicode 数字、>4300 位
+    数字串、换算后超出 int64 的值）都收敛成 :class:`TokenUnitError`（一条中文校验错误 →
+    4xx），否则调用方（三个写接口 + Runtime 启动校验）会变成 500 / 启动崩溃（MAJOR-1）。
 
     本函数**不做范围校验**（下限/上限由调用方的 schema/range 判定，错误文案保持同源）。
     """
     if isinstance(value, bool):
         raise _reject_token_value(value)
     if isinstance(value, int):
-        return value
+        return _bounded(value, value)
     if isinstance(value, float):
         if value.is_integer():
-            return int(value)
+            return _bounded(int(value), value)
         raise _reject_token_value(value)
     if not isinstance(value, str):
         raise _reject_token_value(value)
     text = value.strip()
     if not text:
         raise _reject_token_value(value)
-    if text.isdigit():
+    if text.isascii() and text.isdigit():
+        if len(text) > _MAX_DECIMAL_DIGITS:
+            raise _reject_too_large(value)
         return int(text)
     if not re.fullmatch(TOKEN_UNIT_PATTERN, text):
         raise _reject_token_value(value)
     factor = TOKEN_UNIT_FACTORS[text[-1].lower()]
     try:
         scaled = Decimal(text[:-1]) * factor
-    except InvalidOperation as exc:  # pragma: no cover - 正则已保证是数字
+    except (InvalidOperation, ValueError) as exc:  # pragma: no cover - 正则已保证是数字
         raise _reject_token_value(value) from exc
     if scaled != scaled.to_integral_value():
         raise TokenUnitError(
-            f"{value!r} 换算后不是整数 tokens（{scaled}）：请改用整数或更小的单位"
+            f"{_safe_repr(value)} 换算后不是整数 tokens（{_truncate(str(scaled))}）："
+            "请改用整数或更小的单位"
         )
-    return int(scaled)
+    try:
+        parsed = int(scaled)
+    except (ValueError, OverflowError) as exc:  # pragma: no cover - 防御性
+        raise _reject_token_value(value) from exc
+    return _bounded(parsed, value)
 
 
 def coerce_token_limit(value: Any, default: int) -> int:
@@ -320,7 +439,8 @@ def coerce_token_limit(value: Any, default: int) -> int:
         return default
     try:
         return parse_token_limit(value)
-    except TokenUnitError:
+    except (TokenUnitError, ValueError, OverflowError):
+        # TokenUnitError 是 ValueError 子类；这里显式列全，读取路径宁可回落默认也绝不抛。
         return default
 
 

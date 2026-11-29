@@ -70,13 +70,24 @@ docker build -f deploy/Dockerfile.runtime -t flash-agent-runtime:0.1.0 .
 | `FA_EFFECT_LEDGER_MAX_ENTRIES` | `2000` | 副作用账本内存上限 |
 | `FA_CONFIG_MAX_INPUT_TOKENS` | `1048576` | `provider.context_window`（输入窗口）上限；**必须与 Console 同值**（t_f9c88ee8） |
 | `FA_CONFIG_MAX_OUTPUT_TOKENS` | `393216` | `provider.max_tokens`（输出上限）上限；**必须与 Console 同值**（t_f9c88ee8） |
+| `FA_CONFIG_ENV_FILE` | `.env` | token 上限的 `.env` 路径（相对 cwd）；进程环境变量优先，其次该文件（t_9bd98757） |
 | `FA_ALLOW_INSECURE_INTERNAL` | 空 | **仅本地开发**：`1` 时允许无口令访问管理口。生产禁止 |
 
 > **token 上限必须两端一致**：Runtime 在启动期/热应用时用同一份契约 Schema
 > （`shared.protocols.config_schema`）复核下发的配置，上限同样读
 > `FA_CONFIG_MAX_INPUT_TOKENS` / `FA_CONFIG_MAX_OUTPUT_TOKENS`。只把 Console 调大、
 > Runtime 仍用默认值 → Console validate 放行的配置在 Runtime 侧校验失败（fail-closed，
-> 配置应用被拒）。两个值都写进 Console 与 Runtime 的容器环境（compose 的 `x-env` 共享段）。
+> 配置应用被拒）。
+>
+> **接线（t_9bd98757）**：compose 拓扑里两个变量由 `deploy/docker-compose.yml` 的
+> `x-config-token-env` 共享段同时注入 `console` / `runtime` / `node` 三个服务
+> （取值来自 `deploy/.env`，未设置时用上表默认值）。**改 `deploy/.env` 后执行
+> `docker compose up -d` 重建容器才生效**（容器环境只在创建时注入，运行中的进程不会重读宿主
+> 文件）。bare-metal（宿主机 cwd 有 `.env`、直接跑 `uvicorn`）不需要重启：providers 每次
+> 校验都现取「进程环境变量 → `.env` → 默认值」，改完下一请求就按新上限判
+> （`shared/protocols/env_source.py`；Console 启动日志会打印 `token_limits input=… output=…`
+> 与来源 `env` / `env_file` / `default`）。
+>
 > 配置里的 `context_window` / `max_tokens` 也接受 `262k` / `384K` / `1M` 写法
 > （K=1024、M=1048576），Console 落库前已归一成 int，Runtime 只会看到 int。
 

@@ -139,16 +139,30 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/provider-preset
 - **非法取值**（`"1G"` / `"abc"` / `"-1k"` / 空串 / `true`）→ 校验失败，文案
   `provider/max_tokens: '1G' 不是合法的 token 数：请写整数或带 K/M 单位的字符串…`；
   Provider Preset 接口对应 `400 INVALID_PROVIDER_OPTION`。
-- **上限跟着 env 走**（改完 `.env` 下一请求即生效，无需重导契约）：
+- **上限跟着 env 走**（两种部署形态都有明确时效，t_9bd98757）：
 
 | env | 作用 | 默认 |
 |---|---|---|
 | `FA_CONFIG_MAX_INPUT_TOKENS` | `provider.context_window`（输入窗口）上限 | `1048576`（1M） |
 | `FA_CONFIG_MAX_OUTPUT_TOKENS` | `provider.max_tokens`（输出上限）上限 | `393216`（384K） |
+| `FA_CONFIG_ENV_FILE` | 读上限用的 `.env` 路径（默认 `./.env`） | `.env` |
 
   例：`FA_CONFIG_MAX_OUTPUT_TOKENS=524288` 时 `500K` 接受、`1M` 被拒（validate 与
-  Provider Preset API 同一条判定）。env 写成非正整数（`abc` / `0`）→ 打 WARNING 并**回落
-  默认值**（上限只会收紧、不会被放大）。
+  Provider Preset API 同一条判定）。
+
+  读取顺序是「进程环境变量 → `FA_CONFIG_ENV_FILE` 指向的 `.env` → 默认值」，**每次校验都
+  现取**（`shared/protocols/env_source.py`）。因此：
+
+  - **bare-metal / 直接跑 uvicorn**（宿主机 cwd 有 `.env`）：改完 `.env` **下一请求即生效**，
+    不需要重启；
+  - **compose 拓扑**：`.env` 只在容器创建时以插值方式注入环境变量（
+    `deploy/docker-compose.yml` 的 `x-config-token-env`），改完需 `docker compose up -d`
+    重建容器；运行中的容器不会重读宿主文件；
+  - 容器内显式注入的环境变量**永远优先**于镜像里的 `.env` 文件（不会被文件覆盖）。
+
+  env 写成非 ASCII 十进制整数（`abc` / `0` / `384K` / `²`）→ 打 WARNING 并**回落默认值**
+  （上限只会收紧、不会被放大）；低于该字段固定下限（输入 2048 / 输出 1）→ WARNING 并按
+  下限钳制，区间不会倒置。
 
 实测响应（`options` 会被规范化并补全能力矩阵）：
 

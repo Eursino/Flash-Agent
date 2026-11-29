@@ -39,6 +39,7 @@ from console.db.base import create_db_engine, create_session_factory
 from console.db.dialect import get_profile
 from console.security.ratelimit import LoginRateLimiter
 from shared.logging_setup import configure_logging
+from shared.protocols.providers import token_limits_snapshot
 from shared.protocols.urls import redact_url
 
 logger = logging.getLogger("flashagent.console")
@@ -84,6 +85,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             startup["storage_profile"],
             startup["schema_version"],
             startup["write_gate"],
+        )
+        # t_9bd98757（MAJOR-2）：把**实际生效**的 token 上限与来源打出来 —— 运维能直接
+        # 看出 .env / 环境变量到底有没有接上（source=env / env_file / default）。
+        limits = token_limits_snapshot()
+        logger.info(
+            "token_limits input=%s(%s) output=%s(%s)",
+            limits["input"]["value"],
+            limits["input"]["source"],
+            limits["output"]["value"],
+            limits["output"]["source"],
         )
         if settings.control_enabled:
             await plane.start()

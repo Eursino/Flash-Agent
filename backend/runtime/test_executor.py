@@ -12,8 +12,6 @@ import json
 import time
 from typing import Any, Callable
 
-from jsonschema import Draft202012Validator
-
 from runtime.config_store import RuntimeStateStore
 from runtime.case_runner import run_preset_case
 from runtime.comparison import Comparison, compare_engines
@@ -35,7 +33,7 @@ from runtime.tool_runtime import (
 )
 from runtime.tool_selector import ToolSelector
 from runtime.types import ExecutionMode, RunRequest, ToolCall, ToolResult, ToolSpec
-from shared.protocols.config_schema import RUNTIME_CONFIG_SCHEMA
+from shared.protocols.config_schema import config_errors
 from shared.protocols.providers import coerce_token_limit
 from shared.protocols.runner_policy import RUNNER_POLICY_FIELDS, visible_tools_limit
 from shared.protocols.tests import TestLevel
@@ -157,11 +155,12 @@ class RuntimeTestExecutor:
         if not config:
             errors.append("没有已应用的配置（last_good 为空）")
         else:
-            validator = Draft202012Validator(RUNTIME_CONFIG_SCHEMA)
-            errors.extend(
-                f"{'/'.join(str(p) for p in error.absolute_path) or '<root>'}: {error.message}"
-                for error in validator.iter_errors(config)
-            )
+            # t_9bd98757（MINOR-5）：与 Console 下发前的判定**同一个入口** ——
+            # ``config_schema.config_errors``（关键字段 + 契约 Schema + 单位文案 + http 语义；
+            # 内部先 ``sync_token_bounds()`` 现取 env 上限、再把 K/M 单位字符串归一成 int）。
+            # 原来直接 ``Draft202012Validator``：字符串完全跳过 maximum（``999M`` 0 错误）、
+            # 非法单位报英文正则文案 —— 与 Console 的结论分叉。
+            errors.extend(config_errors(config))
             if not (config.get("provider") or {}).get("base_url"):
                 errors.append("provider.base_url 未配置")
         summary = self.store.config_summary()

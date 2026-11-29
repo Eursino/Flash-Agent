@@ -12,6 +12,18 @@ x-common-security: &common-security
   cap_drop:
     - ALL
 
+# t_9bd98757（MAJOR-2）：token 上限（Console 校验 / Runtime 启动期与热应用复核共用）。
+#
+# - 值来自 deploy/.env（`${...}` 插值），默认与代码里的 `DEFAULT_MAX_*` 一致；
+# - **Console 与 Runtime 必须同值**：只把 Console 调大 → Runtime 用默认值复核下发的配置
+#   会失败（fail-closed，配置应用被拒）；
+# - 改 deploy/.env 后需要 `docker compose up -d` 重建容器（容器环境只在创建时注入）；
+#   bare-metal（宿主机 cwd 有 .env、直接跑 uvicorn）则**下一请求即生效** —— providers 每次
+#   现取 env 并现读 .env（见 shared/protocols/env_source.py）。
+x-config-token-env: &config-token-env
+  FA_CONFIG_MAX_INPUT_TOKENS: ${FA_CONFIG_MAX_INPUT_TOKENS:-1048576}
+  FA_CONFIG_MAX_OUTPUT_TOKENS: ${FA_CONFIG_MAX_OUTPUT_TOKENS:-393216}
+
 services:
   # PostgreSQL 16 + pgvector（唯一数据库服务）
   # - 镜像与部署文档一致：pgvector/pgvector:pg16（PG 16 + vector 扩展预编译）
@@ -67,6 +79,7 @@ services:
     # D4（v1.1.1）：宿主重启 / 容器异常退出后自动拉起
     restart: unless-stopped
     environment:
+      <<: *config-token-env
       FA_ENV: development
       FA_LOG_LEVEL: INFO
       # PG 唯一引擎：URL 由 FA_PG_* 拼出（compose 不支持嵌套插值）。
@@ -173,6 +186,7 @@ services:
       com.flashagent.node_id: ${FA_NODE_ID:-node-dev-1}
       com.flashagent.runtime_id: ${FA_RUNTIME_ID:-runtime-dev-1}
     environment:
+      <<: *config-token-env
       FA_RUNTIME_ID: ${FA_RUNTIME_ID:-runtime-dev-1}
       FA_RUNTIME_CONFIG_DIR: /data
       FA_RUNTIME_WORKSPACE: /workspace
@@ -206,6 +220,7 @@ services:
     # D4（v1.1.1）：宿主重启 / 容器异常退出后自动拉起
     restart: unless-stopped
     environment:
+      <<: *config-token-env
       FA_NODE_ID: ${FA_NODE_ID:-node-dev-1}
       FA_NODE_RUNTIME_CONTAINER: flash-agent-runtime
       FA_NODE_RUNTIME_HEALTH_URL: http://runtime:8080/health

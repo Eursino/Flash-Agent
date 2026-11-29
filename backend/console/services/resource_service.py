@@ -450,15 +450,27 @@ def validate_provider_options(
         # 单位字符串在落库前已归一为 int（存储恒为 int，读路径不再需要解析）
         cleaned[key] = parsed
 
+    def _token_default(default: int, bounds: tuple[int, int]) -> int:
+        """env 把上限收得比内置默认值还小时，默认值跟着收紧。
+
+        MINOR-3（t_9bd98757）：否则 ``FA_CONFIG_MAX_OUTPUT_TOKENS=512`` 时「不填
+        max_tokens」的请求会用 1024 去撞 512 的上限，得到「必须在 1~512」的 400 ——
+        默认值本身不合规，整条 wizard 被锁死。下限一侧由 ``_positive_env_int`` 钳制，
+        区间不会倒置。
+        """
+        return max(bounds[0], min(default, bounds[1]))
+
     _range(OPTION_TIMEOUT_MS, int, *TIMEOUT_MS_RANGE, TIMEOUT_MS_DEFAULT)
     # t_f9c88ee8：上限与发布前 validate 的契约 Schema 同源，且由 env 配置 + 接受 K/M 单位。
-    _token_limit(OPTION_MAX_TOKENS, max_tokens_range(), MAX_TOKENS_DEFAULT)
+    output_bounds = max_tokens_range()
+    _token_limit(OPTION_MAX_TOKENS, output_bounds, _token_default(MAX_TOKENS_DEFAULT, output_bounds))
     _range("temperature", float, 0.0, 2.0, 0.2)
     # CR-002：下限 2048；上限默认 1M（env FA_CONFIG_MAX_INPUT_TOKENS 可调）
+    input_bounds = context_window_tokens_range()
     _token_limit(
         OPTION_CONTEXT_WINDOW_TOKENS,
-        context_window_tokens_range(),
-        CONTEXT_WINDOW_TOKENS_DEFAULT,
+        input_bounds,
+        _token_default(CONTEXT_WINDOW_TOKENS_DEFAULT, input_bounds),
     )
     cleaned["stream"] = bool(options.get("stream", True))
     if "enable_thinking" in options and options["enable_thinking"] is not None:
