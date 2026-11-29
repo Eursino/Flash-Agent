@@ -1,0 +1,12 @@
+runtime provider keys = 12, console option keys = 9
+shared keys (7): ['enable_thinking', 'extra_params', 'max_tokens', 'reasoning_effort', 'stream', 'temperature', 'vendor']
+SAME enable_thinking          runtime(min,max)=(None, None) console(min,max)=(None, None)
+SAME extra_params             runtime(min,max)=(None, None) console(min,max)=(None, None)
+SAME max_tokens               runtime(min,max)=(1, 131072) console(min,max)=(1, 131072)
+SAME reasoning_effort         runtime(min,max)=(None, None) console(min,max)=(None, None)
+SAME stream                   runtime(min,max)=(None, None) console(min,max)=(None, None)
+SAME temperature              runtime(min,max)=(0, 2) console(min,max)=(0, 2)
+SAME vendor                   runtime(min,max)=(None, None) console(min,max)=(None, None)
+only in runtime schema: ['api_key_ref', 'base_url', 'context_window', 'model', 'vision']
+only in console options: ['context_window_tokens', 'timeout_ms']
+mismatched shared keys = 0

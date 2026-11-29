@@ -1,0 +1,1 @@
+postgres_matrix.xml: tests=2376 failures=0 errors=0 skipped=8 testcases_seen=2376
