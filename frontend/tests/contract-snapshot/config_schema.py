@@ -19,6 +19,7 @@ from shared.protocols.providers import (
     RUNTIME_CONTEXT_WINDOW_MIN,
     TOKEN_UNIT_PATTERN,
     TokenUnitError,
+    humanize_token_limit,
     max_input_tokens,
     max_output_tokens,
     parse_token_limit,
@@ -543,10 +544,18 @@ def iter_schema_errors(schema: dict[str, Any], body: Any):
     - ``pattern`` 的文案是英文正则串，运维看不懂；
     - ``type``（``true`` / ``null`` / 数组 / 对象）会同时产生「英文类型错误 + 中文单位错误」
       两条说法（MINOR-2），统一只报中文那一条；
-    - ``minimum`` / ``maximum`` 保留（范围由归一的 int 与 env 上限判定，中文没有替代文案）。
+    - ``minimum`` / ``maximum`` 保留判定，但文案改中文双写（v1.3 B4）：``384.5K`` 换算后
+      393728 超上限时报 ``393728 超过上限 384K（393216）`` —— 既有英文 ``is greater than
+      the maximum of`` 只有精确整数，运维得自己拿计算器换算。
     """
     for error in Draft202012Validator(schema).iter_errors(body):
         if _is_token_unit_path(error.absolute_path) and error.validator in {"pattern", "type"}:
+            continue
+        if _is_token_unit_path(error.absolute_path) and error.validator in {"maximum", "minimum"}:
+            # 精确值（``error.instance`` / 边界）一个都不省：人类口径只加在前后，替换不了整数。
+            bound = humanize_token_limit(int(error.validator_value))
+            relation = "超过上限" if error.validator == "maximum" else "低于下限"
+            yield tuple(error.absolute_path), f"{error.instance} {relation} {bound}"
             continue
         yield tuple(error.absolute_path), error.message
 

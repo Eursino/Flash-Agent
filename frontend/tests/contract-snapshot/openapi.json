@@ -460,8 +460,26 @@
             "type": "array"
           },
           "config_version_id": {
-            "title": "Config Version Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Version Id"
+          },
+          "config_version_no": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Version No"
           },
           "created_at": {
             "title": "Created At",
@@ -570,7 +588,6 @@
         "required": [
           "id",
           "group_id",
-          "config_version_id",
           "status",
           "phase",
           "created_at",
@@ -6269,7 +6286,7 @@
             "properties": {
               "context_window_tokens": {
                 "default": 32768,
-                "description": "上下文窗口（输入 tokens）：整数，或带 K/M 单位的字符串（如 262k、1M）。下限 2048；上限默认 1048576（1M），可由 env FA_CONFIG_MAX_INPUT_TOKENS 调整。",
+                "description": "上下文窗口（输入 tokens）：整数，或带 K/M 单位的字符串（如 262k、1M）。下限 2048；上限默认 1M（1048576），可由 env FA_CONFIG_MAX_INPUT_TOKENS 调整。",
                 "examples": [
                   32768,
                   "262k",
@@ -6292,7 +6309,7 @@
               },
               "max_tokens": {
                 "default": 1024,
-                "description": "输出 token 上限：整数，或带 K/M 单位的字符串（如 262k、384K、1M）。上限默认 393216（384K），可由 env FA_CONFIG_MAX_OUTPUT_TOKENS 调整。",
+                "description": "输出 token 上限：整数，或带 K/M 单位的字符串（如 262k、384K、1M）。上限默认 384K（393216），可由 env FA_CONFIG_MAX_OUTPUT_TOKENS 调整。",
                 "examples": [
                   1024,
                   "262k",
@@ -6508,7 +6525,7 @@
             "properties": {
               "context_window_tokens": {
                 "default": 32768,
-                "description": "上下文窗口（输入 tokens）：整数，或带 K/M 单位的字符串（如 262k、1M）。下限 2048；上限默认 1048576（1M），可由 env FA_CONFIG_MAX_INPUT_TOKENS 调整。",
+                "description": "上下文窗口（输入 tokens）：整数，或带 K/M 单位的字符串（如 262k、1M）。下限 2048；上限默认 1M（1048576），可由 env FA_CONFIG_MAX_INPUT_TOKENS 调整。",
                 "examples": [
                   32768,
                   "262k",
@@ -6531,7 +6548,7 @@
               },
               "max_tokens": {
                 "default": 1024,
-                "description": "输出 token 上限：整数，或带 K/M 单位的字符串（如 262k、384K、1M）。上限默认 393216（384K），可由 env FA_CONFIG_MAX_OUTPUT_TOKENS 调整。",
+                "description": "输出 token 上限：整数，或带 K/M 单位的字符串（如 262k、384K、1M）。上限默认 384K（393216），可由 env FA_CONFIG_MAX_OUTPUT_TOKENS 调整。",
                 "examples": [
                   1024,
                   "262k",
@@ -6682,6 +6699,26 @@
             },
             "title": "Affected Runtime Ids",
             "type": "array"
+          },
+          "affected_summary": {
+            "default": "",
+            "title": "Affected Summary",
+            "type": "string"
+          },
+          "confirmed_runtime_count": {
+            "default": 0,
+            "title": "Confirmed Runtime Count",
+            "type": "integer"
+          },
+          "distribution_mode": {
+            "default": "direct",
+            "title": "Distribution Mode",
+            "type": "string"
+          },
+          "pending_runtime_count": {
+            "default": 0,
+            "title": "Pending Runtime Count",
+            "type": "integer"
           },
           "version": {
             "$ref": "#/components/schemas/ConfigVersionOut"
@@ -11848,6 +11885,49 @@
           }
         },
         "summary": "发布配置版本（runtime_admin）",
+        "tags": [
+          "config"
+        ]
+      }
+    },
+    "/api/v1/config-versions/{version_id}/retire": {
+      "post": {
+        "description": "把已停用的已发布版本转为 ``retired``（v1.3 方案甲 A1/A2）。\n\n可退役条件（全满足）：无 Runtime/配置分配的 ``desired`` / ``applied`` / ``last_good``\n引用；无活跃灰度（pending/pilot_applied/expanding）以它为目标。不满足 →\n``409 VERSION_RETIRE_PROTECTED`` + 逐条 blockers/guidance（与删除保护同源）。\n\n历史灰度**不再**阻止退役（方案甲：终态流水保留审计，不锁死版本实体）。\n``retired`` 是 D10 可删态：随后 ``DELETE /config-versions/{id}`` 物理删除，\n删尽版本后模板也能删。权限与 scope 口径同删除：``configs:write`` + 模板所在 scope。",
+        "operationId": "retire_config_version_api_v1_config_versions__version_id__retire_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope_ConfigVersionOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "退役已停用的配置版本（转 retired，之后可删除）",
         "tags": [
           "config"
         ]

@@ -592,6 +592,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/config-versions/{version_id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 退役已停用的配置版本（转 retired，之后可删除）
+         * @description 把已停用的已发布版本转为 ``retired``（v1.3 方案甲 A1/A2）。
+         *
+         *     可退役条件（全满足）：无 Runtime/配置分配的 ``desired`` / ``applied`` / ``last_good``
+         *     引用；无活跃灰度（pending/pilot_applied/expanding）以它为目标。不满足 →
+         *     ``409 VERSION_RETIRE_PROTECTED`` + 逐条 blockers/guidance（与删除保护同源）。
+         *
+         *     历史灰度**不再**阻止退役（方案甲：终态流水保留审计，不锁死版本实体）。
+         *     ``retired`` 是 D10 可删态：随后 ``DELETE /config-versions/{id}`` 物理删除，
+         *     删尽版本后模板也能删。权限与 scope 口径同删除：``configs:write`` + 模板所在 scope。
+         */
+        post: operations["retire_config_version_api_v1_config_versions__version_id__retire_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config-versions/{version_id}/validate": {
         parameters: {
             query?: never;
@@ -2339,7 +2367,9 @@ export interface components {
                 [key: string]: unknown;
             }[];
             /** Config Version Id */
-            config_version_id: string;
+            config_version_id?: string | null;
+            /** Config Version No */
+            config_version_no?: number | null;
             /** Created At */
             created_at: string;
             /** Created By */
@@ -4516,7 +4546,7 @@ export interface components {
              */
             options?: {
                 /**
-                 * @description 上下文窗口（输入 tokens）：整数，或带 K/M 单位的字符串（如 262k、1M）。下限 2048；上限默认 1048576（1M），可由 env FA_CONFIG_MAX_INPUT_TOKENS 调整。
+                 * @description 上下文窗口（输入 tokens）：整数，或带 K/M 单位的字符串（如 262k、1M）。下限 2048；上限默认 1M（1048576），可由 env FA_CONFIG_MAX_INPUT_TOKENS 调整。
                  * @default 32768
                  * @example 32768
                  * @example 262k
@@ -4527,7 +4557,7 @@ export interface components {
                 /** @description PV-004 白名单额外透传参数；受管字段一律拒绝 */
                 extra_params?: Record<string, never>;
                 /**
-                 * @description 输出 token 上限：整数，或带 K/M 单位的字符串（如 262k、384K、1M）。上限默认 393216（384K），可由 env FA_CONFIG_MAX_OUTPUT_TOKENS 调整。
+                 * @description 输出 token 上限：整数，或带 K/M 单位的字符串（如 262k、384K、1M）。上限默认 384K（393216），可由 env FA_CONFIG_MAX_OUTPUT_TOKENS 调整。
                  * @default 1024
                  * @example 1024
                  * @example 262k
@@ -4610,7 +4640,7 @@ export interface components {
              */
             options?: {
                 /**
-                 * @description 上下文窗口（输入 tokens）：整数，或带 K/M 单位的字符串（如 262k、1M）。下限 2048；上限默认 1048576（1M），可由 env FA_CONFIG_MAX_INPUT_TOKENS 调整。
+                 * @description 上下文窗口（输入 tokens）：整数，或带 K/M 单位的字符串（如 262k、1M）。下限 2048；上限默认 1M（1048576），可由 env FA_CONFIG_MAX_INPUT_TOKENS 调整。
                  * @default 32768
                  * @example 32768
                  * @example 262k
@@ -4621,7 +4651,7 @@ export interface components {
                 /** @description PV-004 白名单额外透传参数；受管字段一律拒绝 */
                 extra_params?: Record<string, never>;
                 /**
-                 * @description 输出 token 上限：整数，或带 K/M 单位的字符串（如 262k、384K、1M）。上限默认 393216（384K），可由 env FA_CONFIG_MAX_OUTPUT_TOKENS 调整。
+                 * @description 输出 token 上限：整数，或带 K/M 单位的字符串（如 262k、384K、1M）。上限默认 384K（393216），可由 env FA_CONFIG_MAX_OUTPUT_TOKENS 调整。
                  * @default 1024
                  * @example 1024
                  * @example 262k
@@ -4679,6 +4709,26 @@ export interface components {
         PublishOut: {
             /** Affected Runtime Ids */
             affected_runtime_ids: string[];
+            /**
+             * Affected Summary
+             * @default
+             */
+            affected_summary: string;
+            /**
+             * Confirmed Runtime Count
+             * @default 0
+             */
+            confirmed_runtime_count: number;
+            /**
+             * Distribution Mode
+             * @default direct
+             */
+            distribution_mode: string;
+            /**
+             * Pending Runtime Count
+             * @default 0
+             */
+            pending_runtime_count: number;
             version: components["schemas"]["ConfigVersionOut"];
         };
         /** RunnerPolicyDraftOut */
@@ -6924,6 +6974,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataEnvelope_PublishOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    retire_config_version_api_v1_config_versions__version_id__retire_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataEnvelope_ConfigVersionOut_"];
                 };
             };
             /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
