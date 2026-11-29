@@ -43,7 +43,7 @@ export const configApi = {
     update: (id: string, body: PatchConfigTemplateRequest) =>
       apiPatch<ConfigTemplate>(`/config-templates/${id}`, body),
     /** DEF-017：删除模板。被任意 config_versions 引用 → 409 TEMPLATE_IN_USE
-     * （details.versions 为引用清单；版本是审计链，不可删除）。成功 204。 */
+     * （details.versions 为引用清单 + guidance 处置指引；v1.3：先退役→删除→删尽后可删模板）。成功 204。 */
     remove: (id: string) => apiDelete<void>(`/config-templates/${id}`),
   },
   versions: {

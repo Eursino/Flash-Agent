@@ -212,6 +212,30 @@ describe('WIRE v1.3 A：retire 端点 + 删除口径（镜像后端 bd6bc94）',
       rtA.group_ids = (rtA.group_ids ?? []).filter((g) => g !== 'grp-v13')
     }
   })
+
+  // R2 MINOR-1（t_5b3b5688）：模板删除 409 message/guidance 与后端 bd6bc94 delete_template 逐字同源
+  const BE_TEMPLATE_INUSE_MESSAGE = '模板仍被配置版本引用，不能删除：先把可退役的版本退役（POST /config-versions/{id}/retire），再删除这些版本（DELETE /config-versions/{id}），版本删尽后即可删除本模板'
+  const BE_TEMPLATE_INUSE_GUIDANCE = '先退役可退役的版本（POST /config-versions/{id}/retire），再逐个删除（DELETE /config-versions/{id}），版本删尽后即可删除模板'
+
+  it('R2 MINOR-1 WIRE：删模板 409 message === 后端逐字（退役→删除→删尽后删模板，v1.2 旧口径废除）', async () => {
+    const v = await seedTemplateVersion('runtime', runtimes[0].id)
+    const res = await apiDeleteWire(`/config-templates/${v.template_id}`)
+    expect(res.status).toBe(409)
+    expect(res.error!.code).toBe('TEMPLATE_IN_USE')
+    expect(res.error!.message).toBe(BE_TEMPLATE_INUSE_MESSAGE)
+    expect(res.error!.message).not.toContain('配置审计链')
+    expect(res.error!.message).not.toContain('改用其他模板')
+  })
+
+  it('R2 MINOR-1 WIRE：details.guidance === 后端逐字 + versions/versions_count 同源清单', async () => {
+    const v = await seedTemplateVersion('runtime', runtimes[0].id)
+    const res = await apiDeleteWire(`/config-templates/${v.template_id}`)
+    expect(res.status).toBe(409)
+    const d = res.error!.details!
+    expect(d.guidance).toBe(BE_TEMPLATE_INUSE_GUIDANCE)
+    expect(d.versions_count).toBe(1)
+    expect((d.versions as Array<{ version_id: string }>)[0].version_id).toBe(v.id)
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -528,6 +552,8 @@ async function mountViewServer(opts: {
   versions: ConfigVersion[]
   runtimes?: Array<Record<string, unknown>>
   listImpl?: (params?: ListParams) => Promise<VersionPage>
+  /** R2 MINOR-3：挂起/拒绝全量聚合请求（page_size>=100），模拟首屏 loading / 聚合失败 */
+  aggGate?: Promise<unknown>
 }): Promise<void> {
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -539,7 +565,11 @@ async function mountViewServer(opts: {
   await router.push('/config-publish')
   await router.isReady()
   vi.spyOn(configApi.templates, 'list').mockImplementation(async () => page([...opts.templates]))
-  vi.spyOn(configApi.versions, 'list').mockImplementation((opts.listImpl ?? serverVersionsList(opts.versions)) as never)
+  const baseVersionsList = opts.listImpl ?? serverVersionsList(opts.versions)
+  vi.spyOn(configApi.versions, 'list').mockImplementation((async (params?: ListParams) => {
+    if (opts.aggGate && (params?.page_size ?? 0) >= 100) await opts.aggGate
+    return baseVersionsList(params)
+  }) as never)
   vi.spyOn(runtimesApi, 'listAll').mockResolvedValue((opts.runtimes ?? [{ ...RUNTIME_ROW }]) as never)
   vi.spyOn(runtimesApi.groups, 'list').mockImplementation(async () => page([{ id: 'grp-1', name: '组1', description: '', member_count: 1, member_ids: ['rt-1'], created_at: TS }]))
   vi.spyOn(providersApi, 'list').mockImplementation(async () => page([]))
@@ -731,5 +761,105 @@ describe('UNIT v1.3 MINOR-3：可退役状态单一事实源（与后端 VERSION
       document.querySelector('[data-test="version-retire"], [data-test="version-retire-protected"]'),
       `${status} 应显示退役入口`,
     ).not.toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// R2 残留 MINOR 修复（t_5b3b5688）：
+// MINOR-1 模板 409 对话框消费后端 message/guidance（逐字同源，不再硬编码 v1.2 旧口径）；
+// MINOR-3 全量聚合 loading/error/ready 三态 —— 首屏加载中不误报「加载失败」。
+// ---------------------------------------------------------------------------
+describe('VIEW R2 MINOR-1：模板 409 对话框渲染后端 message/guidance（逐字同源）', () => {
+  beforeEach(() => { vi.restoreAllMocks(); document.body.innerHTML = '' })
+  afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+  const BE_MESSAGE = '模板仍被配置版本引用，不能删除：先把可退役的版本退役（POST /config-versions/{id}/retire），再删除这些版本（DELETE /config-versions/{id}），版本删尽后即可删除本模板'
+  const BE_GUIDANCE = '先退役可退役的版本（POST /config-versions/{id}/retire），再逐个删除（DELETE /config-versions/{id}），版本删尽后即可删除模板'
+
+  /** 无本地引用 → 删除可点；remove 注入后端 409（真实用户路径：确认 → 409 对话框） */
+  async function mountAndTrigger409(details: Record<string, unknown>): Promise<HTMLElement> {
+    await mountViewServer({ templates: [tpl()], versions: [] })
+    vi.spyOn(configApi.templates, 'remove').mockRejectedValue(new ApiError(409, {
+      code: 'TEMPLATE_IN_USE', message: BE_MESSAGE, details,
+    } as never, ''))
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    const btn = document.querySelector('[data-test="template-delete"]') as HTMLButtonElement
+    expect(btn, '无引用时删除应可点').not.toBeNull()
+    btn.click()
+    await flush()
+    const dialog = [...document.querySelectorAll('.el-dialog')].find((d) => d.textContent?.includes('TEMPLATE_IN_USE'))
+    expect(dialog, '409 引用清单对话框应出现').toBeTruthy()
+    return dialog as HTMLElement
+  }
+
+  it('MINOR-1 证伪：对话框逐字渲染后端 message + details.guidance（v1.2 硬编码旧口径废除）', async () => {
+    const dialog = await mountAndTrigger409({
+      template_id: 'tpl-a', versions_count: 1, guidance: BE_GUIDANCE,
+      versions: [{ version_id: 'cv-x', version_no: 3, status: 'published' }],
+    })
+    const text = dialog.textContent ?? ''
+    expect(text).toContain(BE_MESSAGE)
+    expect(text).toContain(BE_GUIDANCE)
+    expect(text).toContain('cv-x')
+    expect(text).not.toContain('配置审计链')
+    expect(text).not.toContain('改用其他模板')
+    expect(text).not.toContain('不允许删除')
+  })
+
+  it('MINOR-1 兜底：details.guidance 缺失 → 内置兜底文案（逐字镜像后端 guidance）', async () => {
+    const dialog = await mountAndTrigger409({
+      template_id: 'tpl-a', versions_count: 1,
+      versions: [{ version_id: 'cv-x', version_no: 3, status: 'published' }],
+    })
+    const text = dialog.textContent ?? ''
+    expect(text).toContain(BE_MESSAGE)
+    expect(text).toContain(BE_GUIDANCE) // 兜底 === 后端 guidance 逐字
+    expect(text).not.toContain('配置审计链')
+  })
+
+  it('MINOR-1 tooltip 结论句：v1.3「退役→删除→删尽后删模板」路径（保留引用数+清单）', async () => {
+    await mountViewServer({ templates: [tpl()], versions: [ver('published')] })
+    const btn = tplRowDelete('模板A')
+    expect(btn!.disabled).toBe(true)
+    const tips = (await tooltipTexts(btn!)).join('|')
+    expect(tips).toContain('1 个配置版本引用')
+    expect(tips).toContain('先退役可退役的版本，再逐个删除，版本删尽后即可删除本模板')
+    expect(tips).not.toContain('配置审计链')
+    expect(tips).not.toContain('改用其他模板')
+  })
+})
+
+describe('VIEW R2 MINOR-3：全量聚合 loading/error/ready 三态（加载中不误报失败）', () => {
+  beforeEach(() => { vi.restoreAllMocks(); document.body.innerHTML = '' })
+  afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+  it('MINOR-3 证伪：首屏聚合加载中 → tooltip「加载中」而非「加载失败」，置灰方向不变', async () => {
+    let openGate!: () => void
+    const gate = new Promise<void>((r) => { openGate = r })
+    await mountViewServer({ templates: [tpl()], versions: [], aggGate: gate })
+    const btn = tplRowDelete('模板A')
+    expect(btn, '加载中删除按钮应存在').not.toBeNull()
+    expect(btn!.disabled, '加载中引用未知 → fail-safe 置灰方向不变').toBe(true)
+    const tips = (await tooltipTexts(btn!)).join('|')
+    expect(tips, `加载中应显示加载中文案（现有：${tips}）`).toContain('版本引用加载中')
+    expect(tips).not.toContain('加载失败')
+    // 聚合完成（无引用）→ 自动转可删，无需 F5
+    openGate()
+    await flush()
+    const after = tplRowDelete('模板A')
+    expect(after!.disabled, '加载完成且无引用 → 应可删').toBe(false)
+    expect(after!.getAttribute('data-test')).toBe('template-delete')
+  })
+
+  it('MINOR-3 证伪：聚合真失败 → 仍 fail-safe 置灰 + 「加载失败」文案（与加载中可区分）', async () => {
+    await mountViewServer({
+      templates: [tpl()], versions: [],
+      aggGate: Promise.reject(new ApiError(500, { code: 'INTERNAL', message: '服务端错误' } as never, '')),
+    })
+    const btn = tplRowDelete('模板A')
+    expect(btn!.disabled, '聚合失败 → fail-safe 置灰保留').toBe(true)
+    const tips = (await tooltipTexts(btn!)).join('|')
+    expect(tips).toContain('版本引用加载失败')
+    expect(tips).not.toContain('版本引用加载中')
   })
 })

@@ -338,7 +338,7 @@ describe('A. 模板管理 UI（ConfigPublishView 视图级）', () => {
     expect(messageTexts().join('|')).toContain('模板已删除')
   })
 
-  it('删除遇 409 TEMPLATE_IN_USE → 引用版本清单对话框如实展示（版本是审计链不可删）', async () => {
+  it('删除遇 409 TEMPLATE_IN_USE → 引用版本清单对话框如实展示（R2 MINOR-1：后端 message/guidance 逐字消费）', async () => {
     vi.spyOn(configApi.templates, 'remove').mockRejectedValue(new ApiError(409, {
       code: 'TEMPLATE_IN_USE', message: '模板仍被配置版本引用，不可删除',
       details: { versions: [{ version_id: 'ver-1', version_no: 1, status: 'draft' }] },
@@ -358,7 +358,11 @@ describe('A. 模板管理 UI（ConfigPublishView 视图级）', () => {
     expect(dialog!.textContent).toContain('ver-1')
     expect(dialog!.textContent).toContain('v1')
     expect(dialog!.textContent).toContain('草稿')
-    expect(dialog!.textContent).toContain('配置审计链')
+    // R2 MINOR-1：渲染后端 message 逐字（不再硬编码 v1.2「配置审计链」旧口径）
+    expect(dialog!.textContent).toContain('模板仍被配置版本引用，不可删除')
+    // 该 mock 未带 details.guidance → 兜底文案（逐字镜像后端 bd6bc94 guidance）
+    expect(dialog!.textContent).toContain('版本删尽后即可删除模板')
+    expect(dialog!.textContent).not.toContain('配置审计链')
   })
 })
 

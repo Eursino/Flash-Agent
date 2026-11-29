@@ -260,14 +260,17 @@ async function createFromTpl(t: ConfigTemplate): Promise<void> {
   fillCreateJson()
 }
 
-// 删除引用保护（409 TEMPLATE_IN_USE）：如实展示引用版本清单
+// 删除引用保护（409 TEMPLATE_IN_USE）：如实展示后端 message/guidance + 引用版本清单
+// R2 MINOR-1：message/guidance 与后端逐字同源（bd6bc94 delete_template），不再硬编码 v1.2 旧口径
 const inUseVisible = ref(false)
-const inUseInfo = ref<{ name: string; versions: Array<{ version_id: string; version_no: number; status: string }> } | null>(null)
+const inUseInfo = ref<{ name: string; message: string; guidance: string; versions: Array<{ version_id: string; version_no: number; status: string }> } | null>(null)
+/** 后端 details.guidance 缺失时的兜底 —— 逐字镜像 bd6bc94 delete_template details.guidance */
+const TEMPLATE_INUSE_GUIDANCE_FALLBACK = '先退役可退役的版本（POST /config-versions/{id}/retire），再逐个删除（DELETE /config-versions/{id}），版本删尽后即可删除模板'
 
 async function removeTpl(t: ConfigTemplate): Promise<void> {
   try {
     await ElMessageBox.confirm(
-      `确定删除模板「${t.name}」？被配置版本引用的模板不可删除（版本是配置审计链）。`,
+      `确定删除模板「${t.name}」？被配置版本引用的模板不可删除：先退役可退役的版本，再删除这些版本，版本删尽后即可删除本模板。`,
       '删除模板',
       { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
     )
@@ -280,8 +283,9 @@ async function removeTpl(t: ConfigTemplate): Promise<void> {
     await list.reload()
   } catch (e) {
     if (e instanceof ApiError && e.code === 'TEMPLATE_IN_USE') {
-      const d = (e.details ?? {}) as { versions?: Array<{ version_id: string; version_no: number; status: string }> }
-      inUseInfo.value = { name: t.name, versions: d.versions ?? [] }
+      const d = (e.details ?? {}) as { versions?: Array<{ version_id: string; version_no: number; status: string }>; guidance?: string }
+      // R2 MINOR-1：渲染后端返回的 message/guidance（逐字同源），缺失 guidance 才回退内置文案
+      inUseInfo.value = { name: t.name, message: e.message, guidance: d.guidance ?? '', versions: d.versions ?? [] }
       inUseVisible.value = true
       return
     }
@@ -373,10 +377,13 @@ async function retireVersion(v: ConfigVersion): Promise<void> {
 /** v1.3 MAJOR-1 修复：模板删除置灰基于「该模板的全量版本引用」，与版本列表的
  * 当前页（page_size=20）/模板筛选/状态筛选完全解耦。列表 API 仅支持
  * page/page_size/template_id —— 分页全量拉取 GET /config-versions（page_size=100，
- * 循环至 total）后按 template_id 本地聚合。null = 未加载/加载失败 → fail-safe
- * 置灰（宁可误置灰不可误放行；权威判定仍为后端 409 TEMPLATE_IN_USE 兜底）。 */
+ * 循环至 total）后按 template_id 本地聚合。null = 未知（加载中/加载失败）→ fail-safe
+ * 置灰（宁可误置灰不可误放行；权威判定仍为后端 409 TEMPLATE_IN_USE 兜底）。
+ * R2 MINOR-3：loading/error/ready 三态区分 —— 加载中不得误报「加载失败」。 */
 const fullVersionRefs = ref<ConfigVersion[] | null>(null)
+const templateRefsState = ref<'loading' | 'error' | 'ready'>('loading')
 async function loadTemplateVersionRefs(): Promise<void> {
+  templateRefsState.value = 'loading'
   try {
     const out: ConfigVersion[] = []
     let pageNo = 1
@@ -388,8 +395,10 @@ async function loadTemplateVersionRefs(): Promise<void> {
       pageNo += 1
     }
     fullVersionRefs.value = out
+    templateRefsState.value = 'ready'
   } catch {
     fullVersionRefs.value = null
+    templateRefsState.value = 'error'
   }
 }
 /** 版本写操作后统一刷新：当前页列表 + 全量模板版本引用（模板删除置灰口径不得滞后） */
@@ -406,13 +415,18 @@ function templateRefsKnown(): boolean {
 }
 /** v1.3 A / MAJOR-1：模板删除保护 tooltip —— 全量版本清单（需求 §A.4「被引用置灰+
  * 版本清单」；镜像后端 409 TEMPLATE_IN_USE 口径）；清单过长展示前 8 条 + 总数；
- * 加载失败 → fail-safe 文案 */
+ * R2 MINOR-1：结论句改 v1.3「退役→删除→删尽后删模板」路径（后端 bd6bc94 同源）；
+ * R2 MINOR-3：加载中 → 加载中文案（不误报失败）；加载失败 → fail-safe 文案 */
 function templateDeleteProtectedHint(t: ConfigTemplate): string {
-  if (!templateRefsKnown()) return '版本引用加载失败，为安全起见禁止删除（请刷新重试；权威判定仍为后端 409 TEMPLATE_IN_USE）'
+  if (!templateRefsKnown()) {
+    return templateRefsState.value === 'error'
+      ? '版本引用加载失败，为安全起见禁止删除（请刷新重试；权威判定仍为后端 409 TEMPLATE_IN_USE）'
+      : '版本引用加载中，为安全起见暂时禁止删除（加载完成后自动更新）'
+  }
   const refs = templateVersionRefs(t.id)
   const shown = refs.slice(0, 8).map((v) => `v${v.version_no}（${configVersionDisplay(v.status).label}）`).join('、')
   const more = refs.length > 8 ? ` 等共 ${refs.length} 个版本` : ''
-  return `模板「${t.name}」仍被 ${refs.length} 个配置版本引用（${shown}${more}）；版本是配置审计链，不允许删除。如需停用请改用其他模板并停止发布`
+  return `模板「${t.name}」仍被 ${refs.length} 个配置版本引用（${shown}${more}）；先退役可退役的版本，再逐个删除，版本删尽后即可删除本模板`
 }
 
 /** v1.3 MINOR-2 修复：退役的已知保护前置置灰 —— Runtime desired/applied/last_good
@@ -1496,14 +1510,18 @@ onMounted(async () => {
       </template>
     </el-dialog>
 
-    <!-- DEF-017：409 TEMPLATE_IN_USE 引用清单（如实展示，版本是审计链不可删） -->
+    <!-- DEF-017 / R2 MINOR-1：409 TEMPLATE_IN_USE —— 后端 message/guidance 逐字展示 + 引用清单（退役→删除→删尽后删模板） -->
     <el-dialog v-model="inUseVisible" title="模板不可删除（409 TEMPLATE_IN_USE）" width="680px">
       <el-alert
         type="warning"
         :closable="false"
-        :title="`模板「${inUseInfo?.name ?? ''}」仍被配置版本引用，不能删除（版本是配置审计链，不允许删除）；如需停用请改用其他模板并停止发布。`"
+        :title="inUseInfo?.message ?? ''"
         style="margin-bottom: 12px"
+        data-test="template-inuse-message"
       />
+      <p class="fa-muted" style="margin: 0 0 12px" data-test="template-inuse-guidance">
+        {{ inUseInfo?.guidance || TEMPLATE_INUSE_GUIDANCE_FALLBACK }}
+      </p>
       <el-table :data="inUseInfo?.versions ?? []" size="small" border>
         <el-table-column prop="version_id" label="版本 ID" min-width="220" />
         <el-table-column label="版本号" width="90">

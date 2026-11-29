@@ -658,10 +658,12 @@ export const configHandlers = [
       return scopeForbidden(tpl.scope_type as ScopeType, tpl.scope_id)
     const versions = templateVersions(tpl.id)
     if (versions.length) {
-      return fail(409, 'TEMPLATE_IN_USE', '模板仍被配置版本引用，不能删除（版本是配置审计链，不允许删除）；如需停用请改用其他模板并停止发布', {
+      // R2 MINOR-1：message/guidance 逐字镜像后端 bd6bc94 delete_template（v1.3 退役→删除→删尽后删模板路径）
+      return fail(409, 'TEMPLATE_IN_USE', '模板仍被配置版本引用，不能删除：先把可退役的版本退役（POST /config-versions/{id}/retire），再删除这些版本（DELETE /config-versions/{id}），版本删尽后即可删除本模板', {
         template_id: tpl.id,
         versions: versions.map((v) => ({ version_id: v.id, version_no: v.version_no, status: v.status })),
         versions_count: versions.length,
+        guidance: '先退役可退役的版本（POST /config-versions/{id}/retire），再逐个删除（DELETE /config-versions/{id}），版本删尽后即可删除模板',
       })
     }
     configTemplates.splice(idx, 1)
