@@ -522,9 +522,12 @@ const MAX_SAFE_INTEGER_BIGINT_NEG = BigInt('-9007199254740991')
  * - 其余（1G / abc / -1k / 空串 / 非数字）→ TokenUnitError（单条中文文案）。
  * **绝不抛 TokenUnitError 之外的异常**（fail-closed）；**不做范围校验**（下限/上限由
  * 调用方的 schema/range 判定，错误文案保持同源）。
+ * MINOR-3（t_a27c4c9f）：已归一 BigInt（Python int 镜像）再解析恒等返回 —— 归一幂等，
+ * 对已归一 body 二次归一零额外错误（镜像后端 `isinstance(value, int) → _bounded(value, value)`）。
  */
 function parseTokenLimitCore(value: unknown): bigint {
   if (typeof value === 'boolean') throw rejectTokenValue(value)
+  if (typeof value === 'bigint') return boundedTokenValue(value, value)
   if (typeof value === 'number') {
     // 整数值的 float 也接受（JSON 里 1048576.0 → JS 1048576）；NaN/Infinity 拒绝
     if (Number.isInteger(value)) return boundedTokenValue(BigInt(value), value)
