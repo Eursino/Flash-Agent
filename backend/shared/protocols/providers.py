@@ -15,8 +15,14 @@ Console 保存 Provider Preset 与 Runtime 组装请求都用本模块，避免�
 
 from __future__ import annotations
 
+import logging
+import os
+import re
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 STATUS_VERIFIED = "verified"
 STATUS_UNVERIFIED = "unverified"
@@ -181,19 +187,142 @@ OPTION_ALIASES: dict[str, str] = {
     "timeout_seconds": OPTION_TIMEOUT_MS,
 }
 
-#: CR-002：上下文窗口 2048~1048576（1M）
-CONTEXT_WINDOW_TOKENS_RANGE: tuple[int, int] = (2048, 1048576)
+#: CR-002：上下文窗口下限 2048（Console Provider 选项口径）
+CONTEXT_WINDOW_TOKENS_MIN = 2048
 CONTEXT_WINDOW_TOKENS_DEFAULT = 32768
+#: 生效配置（``shared.protocols.config_schema``）里 ``provider.context_window`` 的下限。
+#: 历史口径比 Console 选项松（1024 vs 2048），本卡不动下限以免放宽/收紧既有配置。
+RUNTIME_CONTEXT_WINDOW_MIN = 1024
 #: 超时 1s~10min（毫秒）
 TIMEOUT_MS_RANGE: tuple[int, int] = (1000, 600000)
 TIMEOUT_MS_DEFAULT = 120000
-#: 输出 token 上限 1~131072（t_c2b54645）——**单一来源**：Console 的 Provider 选项
-#: JSON Schema、服务端范围校验与发布前 validate 用的契约 Schema
-#: （``shared.protocols.config_schema``）都引用本常量。历史教训：三处各写一个字面量
-#: 时 drifted 成 131072 / 131072 / 32768，人类配 131072 会被 API/UI 放行、发布前
-#: validate 拦下（「provider/max_tokens: 131072 is greater than the maximum of 32768」）。
-MAX_TOKENS_RANGE: tuple[int, int] = (1, 131072)
+
+# --------------------------------------------------------------------------- t_f9c88ee8
+#: token 上限（人类批准）：**输入/输出上限都由 env 覆盖**，默认输入 1M、输出 384K。
+#:
+#: 单一来源不变量：Console 的 Provider 选项 JSON Schema、服务端范围校验、发布前
+#: validate 与 Runtime 启动期/热应用用的契约 Schema（``shared.protocols.config_schema``）
+#: 都从这里读；**上限必须在每次读取时现取环境变量**，不能在 import 期固化成常量 ——
+#: 否则「改 .env 立即生效」做不到（进程内改了 os.environ 也看不到）。
+ENV_MAX_INPUT_TOKENS = "FA_CONFIG_MAX_INPUT_TOKENS"
+ENV_MAX_OUTPUT_TOKENS = "FA_CONFIG_MAX_OUTPUT_TOKENS"
+DEFAULT_MAX_INPUT_TOKENS = 1048576  # 1M（二进制 1024*1024）
+DEFAULT_MAX_OUTPUT_TOKENS = 393216  # 384K（384*1024）
+#: 输出 token 下限（旧 ``MAX_TOKENS_RANGE`` 的下限语义，1 = 至少生成 1 个 token）。
+MIN_OUTPUT_TOKENS = 1
 MAX_TOKENS_DEFAULT = 1024
+
+#: 单位口径（二进制，与人类 384K=393216、1M=1048576 一致）；不分大小写。
+TOKEN_UNIT_FACTORS: dict[str, int] = {"k": 1024, "m": 1048576}
+#: ``provider.context_window`` / ``provider.max_tokens`` 接受「整数或带 K/M 单位的字符串」。
+#: 纯数字字符串（``"262144"``）同样接受（前端表单常按字符串提交）；负号/其他单位一律拒绝。
+TOKEN_UNIT_PATTERN: str = r"^[0-9]+(\.[0-9]+)?[kKmM]$"
+
+
+class TokenUnitError(ValueError):
+    """``1G`` / ``abc`` / ``-1k`` 这类非法 token 数（映射为校验错误 / 400）。"""
+
+
+def _positive_env_int(name: str, default: int) -> int:
+    """读 env 里的正整数上限；缺失 → 默认值，非法（非整数 / ≤0）→ 告警后回落默认值。
+
+    回落而不是抛错：这两个值是**上限**，回落默认值是收紧方向的 fail-safe，不会让
+    线上出现「配置被放行到任意大」；同时一条 WARNING 让部署方看见 env 写错了。
+    """
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw, 10)
+    except (TypeError, ValueError):
+        logger.warning("%s=%r 不是整数，回落到默认上限 %s", name, raw, default)
+        return default
+    if value <= 0:
+        logger.warning("%s=%r 不是正整数，回落到默认上限 %s", name, raw, default)
+        return default
+    return value
+
+
+def max_input_tokens() -> int:
+    """``provider.context_window`` 的上限（env ``FA_CONFIG_MAX_INPUT_TOKENS``，默认 1M）。"""
+    return _positive_env_int(ENV_MAX_INPUT_TOKENS, DEFAULT_MAX_INPUT_TOKENS)
+
+
+def max_output_tokens() -> int:
+    """``provider.max_tokens`` 的上限（env ``FA_CONFIG_MAX_OUTPUT_TOKENS``，默认 384K）。"""
+    return _positive_env_int(ENV_MAX_OUTPUT_TOKENS, DEFAULT_MAX_OUTPUT_TOKENS)
+
+
+def max_tokens_range() -> tuple[int, int]:
+    """输出 token 的闭区间 ``(1, max_output_tokens())``（每次调用现取 env）。"""
+    return (MIN_OUTPUT_TOKENS, max_output_tokens())
+
+
+def context_window_tokens_range() -> tuple[int, int]:
+    """Console Provider 选项 ``context_window_tokens`` 的闭区间 ``(2048, max_input_tokens())``。"""
+    return (CONTEXT_WINDOW_TOKENS_MIN, max_input_tokens())
+
+
+def runtime_context_window_range() -> tuple[int, int]:
+    """生效配置 ``provider.context_window`` 的闭区间 ``(1024, max_input_tokens())``。"""
+    return (RUNTIME_CONTEXT_WINDOW_MIN, max_input_tokens())
+
+
+def _reject_token_value(value: Any) -> TokenUnitError:
+    return TokenUnitError(
+        f"{value!r} 不是合法的 token 数：请写整数或带 K/M 单位的字符串"
+        "（如 262144、262k、384K、1M；K=1024，M=1048576）"
+    )
+
+
+def parse_token_limit(value: Any) -> int:
+    """把「整数或带 K/M 单位的字符串」解析成 int（K=1024 / M=1048576，不分大小写）。
+
+    - ``int``（非 bool）原样返回；整数值的 ``float`` 也接受（JSON 里 ``1048576.0``）；
+    - ``"262k"`` → 268288、``"384K"`` → 393216、``"1M"`` → 1048576、``"1.5M"`` → 1572864；
+    - 纯数字字符串（``"262144"``）→ 262144；
+    - 其余（``"1G"`` / ``"abc"`` / ``"-1k"`` / 空串 / 非数字）→ :class:`TokenUnitError`。
+
+    本函数**不做范围校验**（下限/上限由调用方的 schema/range 判定，错误文案保持同源）。
+    """
+    if isinstance(value, bool):
+        raise _reject_token_value(value)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if value.is_integer():
+            return int(value)
+        raise _reject_token_value(value)
+    if not isinstance(value, str):
+        raise _reject_token_value(value)
+    text = value.strip()
+    if not text:
+        raise _reject_token_value(value)
+    if text.isdigit():
+        return int(text)
+    if not re.fullmatch(TOKEN_UNIT_PATTERN, text):
+        raise _reject_token_value(value)
+    factor = TOKEN_UNIT_FACTORS[text[-1].lower()]
+    try:
+        scaled = Decimal(text[:-1]) * factor
+    except InvalidOperation as exc:  # pragma: no cover - 正则已保证是数字
+        raise _reject_token_value(value) from exc
+    if scaled != scaled.to_integral_value():
+        raise TokenUnitError(
+            f"{value!r} 换算后不是整数 tokens（{scaled}）：请改用整数或更小的单位"
+        )
+    return int(scaled)
+
+
+def coerce_token_limit(value: Any, default: int) -> int:
+    """读取路径的容错解析：解析不出来就用 ``default``（Runtime 侧读配置用）。"""
+    if value is None:
+        return default
+    try:
+        return parse_token_limit(value)
+    except TokenUnitError:
+        return default
+
 
 _ALIAS_TO_MS = frozenset({OPTION_TIMEOUT_MS})
 

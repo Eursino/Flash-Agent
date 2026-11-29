@@ -54,9 +54,7 @@ from shared.protocols.skill_artifacts import (
 )
 from shared.protocols.providers import (
     CONTEXT_WINDOW_TOKENS_DEFAULT,
-    CONTEXT_WINDOW_TOKENS_RANGE,
     MAX_TOKENS_DEFAULT,
-    MAX_TOKENS_RANGE,
     OPTION_CONTEXT_WINDOW_TOKENS,
     OPTION_MAX_TOKENS,
     OPTION_TIMEOUT_MS,
@@ -64,10 +62,14 @@ from shared.protocols.providers import (
     TIMEOUT_MS_DEFAULT,
     TIMEOUT_MS_RANGE,
     ProviderSpecError,
+    TokenUnitError,
     canonicalize_provider_options,
     capabilities_matrix,
+    context_window_tokens_range,
     detect_vendor,
+    max_tokens_range,
     normalize_vendor,
+    parse_token_limit,
     validate_extra_params,
 )
 
@@ -429,13 +431,33 @@ def validate_provider_options(
             raise ApiError(400, "INVALID_PROVIDER_OPTION", f"{key} 必须在 {low}~{high}")
         cleaned[key] = parsed
 
+    def _token_limit(key: str, bounds: tuple[int, int], default: int) -> None:
+        """token 上限字段：接受整数或带 K/M 单位的字符串（K=1024 / M=1048576，不分大小写）。
+
+        ``bounds`` 由调用方在**每次请求**现取（``max_tokens_range()`` /
+        ``context_window_tokens_range()``），所以改 .env 的
+        ``FA_CONFIG_MAX_OUTPUT_TOKENS`` / ``FA_CONFIG_MAX_INPUT_TOKENS`` 后下一条请求
+        立刻按新上限判 —— 与发布前 validate 的契约 Schema 同源（``sync_token_bounds``）。
+        """
+        value = options.get(key, default)
+        try:
+            parsed = parse_token_limit(value)
+        except TokenUnitError as exc:
+            raise ApiError(400, "INVALID_PROVIDER_OPTION", f"{key} 类型非法：{exc}") from exc
+        low, high = bounds
+        if not (low <= parsed <= high):
+            raise ApiError(400, "INVALID_PROVIDER_OPTION", f"{key} 必须在 {low}~{high}")
+        # 单位字符串在落库前已归一为 int（存储恒为 int，读路径不再需要解析）
+        cleaned[key] = parsed
+
     _range(OPTION_TIMEOUT_MS, int, *TIMEOUT_MS_RANGE, TIMEOUT_MS_DEFAULT)
-    # t_c2b54645：上限与发布前 validate 的契约 Schema 同源（MAX_TOKENS_RANGE）。
-    _range(OPTION_MAX_TOKENS, int, *MAX_TOKENS_RANGE, MAX_TOKENS_DEFAULT)
+    # t_f9c88ee8：上限与发布前 validate 的契约 Schema 同源，且由 env 配置 + 接受 K/M 单位。
+    _token_limit(OPTION_MAX_TOKENS, max_tokens_range(), MAX_TOKENS_DEFAULT)
     _range("temperature", float, 0.0, 2.0, 0.2)
-    # CR-002：2048~1048576（1M）
-    _range(
-        OPTION_CONTEXT_WINDOW_TOKENS, int, *CONTEXT_WINDOW_TOKENS_RANGE,
+    # CR-002：下限 2048；上限默认 1M（env FA_CONFIG_MAX_INPUT_TOKENS 可调）
+    _token_limit(
+        OPTION_CONTEXT_WINDOW_TOKENS,
+        context_window_tokens_range(),
         CONTEXT_WINDOW_TOKENS_DEFAULT,
     )
     cleaned["stream"] = bool(options.get("stream", True))

@@ -1,4 +1,4 @@
-"""v1.2.1 FIX-MAXTOKENS：``provider.max_tokens`` 上限对齐 131072。
+"""v1.2.1 FIX-MAXTOKENS：``provider.max_tokens`` 上限单一来源 + env 可配置。
 
 人类实测反馈（配置模板时 Console 报错）::
 
@@ -10,15 +10,16 @@
 用的 ``shared/protocols/config_schema.py`` 只允许 1~32768
 → API/UI 放行的配置在 ``POST /config-versions/{id}/validate`` 被拦，配置永远发不出去。
 
-本文件锁三件事（基线红 → 修复绿）：
+t_f9c88ee8 在此基础上把上限改成 **env 可配置**（``FA_CONFIG_MAX_OUTPUT_TOKENS``，
+默认 393216 = 384K），本文件锁四件事（基线红 → 修复绿）：
 
-1. ``max_tokens=131072`` 在**发布前 validate** 必须通过：单层模板校验
+1. 默认上限 393216 在**发布前 validate** 必须通过：单层模板校验
    （``validate_config_body(partial=True)``）、完整配置口径（``config_errors``），
    以及真实 HTTP 链路（模板 → 版本 → validate → publish）；
-2. 边界 ``131073`` 仍被拒（``maximum`` 承重，不是把上限删掉）；``1`` / ``32768`` 仍接受
-   （不放宽下限、不回退旧语义）；
-3. **三处上限同源**：契约 Schema = Provider 选项 JSON Schema = ``MAX_TOKENS_RANGE``，
-   并把同一个值在 ``POST /provider-presets`` 上真实往返一次，挡住下次再漂移。
+2. 边界 ``393217`` 仍被拒（``maximum`` 承重，不是把上限删掉）；``1`` / ``1024`` /
+   ``32768`` / ``131072``（旧上限，人类实测值）仍接受；
+3. **上限同源**：契约 Schema = Provider 选项 JSON Schema = ``max_output_tokens()``；
+4. 把同一个值在 ``POST /provider-presets`` 上真实往返一次，挡住下次再漂移。
 """
 
 from __future__ import annotations
@@ -34,11 +35,22 @@ from shared.protocols.config_schema import (
     RUNTIME_CONFIG_SCHEMA,
     config_errors,
     default_runtime_config,
+    sync_token_bounds,
 )
 from console.services.config_service import validate_config_body
 
-#: 人类实测反馈里被拦下的那一个值（Console 侧上限，本卡对齐目标）。
-CEILING = 131072
+#: 默认输出上限（env 未覆盖时；t_f9c88ee8 起为 393216 = 384K）。
+CEILING = provider_protocols.DEFAULT_MAX_OUTPUT_TOKENS
+#: 人类实测反馈里被拦下的那一个值（旧上限，仍必须是合法值）。
+LEGACY_CEILING = 131072
+
+
+@pytest.fixture(autouse=True)
+def _default_token_env(monkeypatch: pytest.MonkeyPatch):
+    """本文件断言**默认**口径：显式清掉两个 env 覆盖，避免宿主环境影响结论。"""
+    monkeypatch.delenv(provider_protocols.ENV_MAX_INPUT_TOKENS, raising=False)
+    monkeypatch.delenv(provider_protocols.ENV_MAX_OUTPUT_TOKENS, raising=False)
+    sync_token_bounds()
 
 
 @pytest.fixture()
@@ -67,22 +79,22 @@ def _full_config(max_tokens: int) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# 1) 发布前 validate：131072 必须通过（基线红）
+# 1) 发布前 validate：默认上限 393216 必须通过
 # ---------------------------------------------------------------------------
-def test_partial_validate_accepts_131072():
-    """单层模板校验（模板/版本草稿口径）不得拦 131072。"""
+def test_partial_validate_accepts_ceiling():
+    """单层模板校验（模板/版本草稿口径）不得拦默认上限 393216。"""
     outcome = validate_config_body(_provider_only(CEILING), partial=True)
     assert outcome.valid is True, outcome.errors
     assert outcome.errors == []
 
 
-def test_full_config_errors_accepts_131072():
-    """完整配置口径（Runtime 启动期/热应用同源判定）同样不得拦 131072。"""
+def test_full_config_errors_accepts_ceiling():
+    """完整配置口径（Runtime 启动期/热应用同源判定）同样不得拦 393216。"""
     errors = config_errors(_full_config(CEILING))
     assert errors == [], errors
 
 
-def test_http_validate_and_publish_accept_131072(client, admin_headers):
+def test_http_validate_and_publish_accept_ceiling(client, admin_headers):
     """真实产品链路：模板 → 版本 → validate → publish，全程不得因 max_tokens 被拦。"""
     name = f"max-tokens-ceiling-{uuid.uuid4().hex[:8]}"
     template = client.post(
@@ -98,7 +110,7 @@ def test_http_validate_and_publish_accept_131072(client, admin_headers):
         json={
             "template_id": template_id,
             "body": _full_config(CEILING),
-            "change_summary": "max_tokens=131072 不再被发布前 validate 拦截",
+            "change_summary": "max_tokens=393216 不被发布前 validate 拦截",
         },
         headers=admin_headers,
     )
@@ -121,10 +133,10 @@ def test_http_validate_and_publish_accept_131072(client, admin_headers):
 
 
 # ---------------------------------------------------------------------------
-# 2) 边界承重：131073 仍拒；1 / 32768 仍接受
+# 2) 边界承重：393217 仍拒；1 / 1024 / 32768 / 131072 仍接受
 # ---------------------------------------------------------------------------
-def test_partial_validate_rejects_131073():
-    """上限只对齐不取消：131073 必须仍被 ``maximum`` 拦下（同一条错误文案契约）。"""
+def test_partial_validate_rejects_ceiling_plus_one():
+    """上限只对齐不取消：默认上限 +1 必须仍被 ``maximum`` 拦下（同一条错误文案契约）。"""
     outcome = validate_config_body(_provider_only(CEILING + 1), partial=True)
     assert outcome.valid is False, outcome.errors
     assert any(
@@ -133,7 +145,7 @@ def test_partial_validate_rejects_131073():
     ), outcome.errors
 
 
-def test_http_validate_rejects_131073(client, admin_headers):
+def test_http_validate_rejects_ceiling_plus_one(client, admin_headers):
     """HTTP 侧同样是「校验不通过」而不是 500：越界返回 valid=False + 可读错误。"""
     name = f"max-tokens-overflow-{uuid.uuid4().hex[:8]}"
     template = client.post(
@@ -165,9 +177,9 @@ def test_http_validate_rejects_131073(client, admin_headers):
     assert any("provider/max_tokens" in text for text in data["errors"]), data["errors"]
 
 
-@pytest.mark.parametrize("value", [1, 1024, 32768, CEILING])
+@pytest.mark.parametrize("value", [1, 1024, 32768, LEGACY_CEILING])
 def test_accepts_inclusive_range_around_ceiling(value):
-    """闭区间两端与旧上限都仍被接受（对齐不是把别人的合法配置打红）。"""
+    """闭区间两端与历史上限都仍被接受（对齐不是把别人的合法配置打红）。"""
     outcome = validate_config_body(_provider_only(value), partial=True)
     assert outcome.valid is True, outcome.errors
 
@@ -180,20 +192,19 @@ def test_rejects_below_minimum():
 
 
 # ---------------------------------------------------------------------------
-# 3) 三处上限同源（防再次漂移）+ Console 侧真实往返
+# 3) 上限同源（防再次漂移）+ Console 侧真实往返
 # ---------------------------------------------------------------------------
 def test_max_tokens_ceiling_single_source():
-    """契约 Schema / Provider 选项 JSON Schema / 共享常量三处上限必须一致。"""
+    """契约 Schema / Provider 选项 JSON Schema / 共享函数三处上限必须一致。"""
+    sync_token_bounds()
     contract = RUNTIME_CONFIG_SCHEMA["properties"]["provider"]["properties"]["max_tokens"]
     option_schema = PROVIDER_OPTIONS_JSON_SCHEMA["properties"]["max_tokens"]
-    low, high = provider_protocols.MAX_TOKENS_RANGE
 
-    assert high == CEILING
-    assert low == 1
-    assert contract["minimum"] == low
-    assert contract["maximum"] == high
-    assert option_schema["minimum"] == low
-    assert option_schema["maximum"] == high
+    assert CEILING == 393216
+    assert contract["minimum"] == provider_protocols.MIN_OUTPUT_TOKENS == 1
+    assert contract["maximum"] == provider_protocols.max_output_tokens() == CEILING
+    assert option_schema["minimum"] == 1
+    assert option_schema["maximum"] == CEILING
 
 
 @pytest.fixture()

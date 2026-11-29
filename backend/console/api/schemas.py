@@ -8,10 +8,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serial
 
 from shared.protocols.providers import (
     CONTEXT_WINDOW_TOKENS_DEFAULT,
-    CONTEXT_WINDOW_TOKENS_RANGE,
-    MAX_TOKENS_RANGE,
+    CONTEXT_WINDOW_TOKENS_MIN,
+    DEFAULT_MAX_INPUT_TOKENS,
+    DEFAULT_MAX_OUTPUT_TOKENS,
+    MIN_OUTPUT_TOKENS,
     TIMEOUT_MS_DEFAULT,
     TIMEOUT_MS_RANGE,
+    TOKEN_UNIT_PATTERN,
     VENDORS,
 )
 
@@ -850,11 +853,20 @@ PROVIDER_OPTIONS_JSON_SCHEMA: dict[str, Any] = {
             "description": "供应商；省略则按 base_url/model_id 自动推断",
         },
         "context_window_tokens": {
-            "type": "integer",
-            "minimum": CONTEXT_WINDOW_TOKENS_RANGE[0],
-            "maximum": CONTEXT_WINDOW_TOKENS_RANGE[1],
+            # t_f9c88ee8：接受「整数或带 K/M 单位的字符串」（K=1024 / M=1048576，不分大小写）。
+            # 契约里写**默认**上限（1048576），实际上限由 env FA_CONFIG_MAX_INPUT_TOKENS
+            # 在服务端每次校验时现取 —— 契约是静态文档，不能把某台机器的 env 固化进去。
+            "type": ["integer", "string"],
+            "pattern": TOKEN_UNIT_PATTERN,
+            "minimum": CONTEXT_WINDOW_TOKENS_MIN,
+            "maximum": DEFAULT_MAX_INPUT_TOKENS,
             "default": CONTEXT_WINDOW_TOKENS_DEFAULT,
-            "description": "上下文窗口（tokens），2048~1048576（CR-002 上限 1M）",
+            "description": (
+                "上下文窗口（输入 tokens）：整数，或带 K/M 单位的字符串"
+                "（如 262k、1M）。下限 2048；上限默认 1048576（1M），"
+                "可由 env FA_CONFIG_MAX_INPUT_TOKENS 调整。"
+            ),
+            "examples": [32768, "262k", "1M"],
         },
         "timeout_ms": {
             "type": "integer",
@@ -864,10 +876,16 @@ PROVIDER_OPTIONS_JSON_SCHEMA: dict[str, Any] = {
             "description": "上游请求超时（毫秒），1000~600000",
         },
         "max_tokens": {
-            "type": "integer",
-            "minimum": MAX_TOKENS_RANGE[0],
-            "maximum": MAX_TOKENS_RANGE[1],
+            "type": ["integer", "string"],
+            "pattern": TOKEN_UNIT_PATTERN,
+            "minimum": MIN_OUTPUT_TOKENS,
+            "maximum": DEFAULT_MAX_OUTPUT_TOKENS,
             "default": 1024,
+            "description": (
+                "输出 token 上限：整数，或带 K/M 单位的字符串（如 262k、384K、1M）。"
+                "上限默认 393216（384K），可由 env FA_CONFIG_MAX_OUTPUT_TOKENS 调整。"
+            ),
+            "examples": [1024, "262k", "384K"],
         },
         "temperature": {"type": "number", "minimum": 0, "maximum": 2, "default": 0.2},
         "stream": {"type": "boolean", "default": True},

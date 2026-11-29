@@ -36,6 +36,7 @@ from runtime.tool_runtime import (
 from runtime.tool_selector import ToolSelector
 from runtime.types import ExecutionMode, RunRequest, ToolCall, ToolResult, ToolSpec
 from shared.protocols.config_schema import RUNTIME_CONFIG_SCHEMA
+from shared.protocols.providers import coerce_token_limit
 from shared.protocols.runner_policy import RUNNER_POLICY_FIELDS, visible_tools_limit
 from shared.protocols.tests import TestLevel
 
@@ -350,7 +351,7 @@ class RuntimeTestExecutor:
             max_tool_rounds=runner_conf.get("max_tool_rounds"),
             max_recovery_calls=runner_conf.get("max_recovery_calls", 0),
             temperature=float((config.get("provider") or {}).get("temperature", 0.2)),
-            max_tokens=int((config.get("provider") or {}).get("max_tokens", 1024)),
+            max_tokens=coerce_token_limit((config.get("provider") or {}).get("max_tokens"), 1024),
             timeout_seconds=timeout,
             session_key=str(request.get("test_session_id") or ""),
             metadata={"test": True},

@@ -47,9 +47,9 @@ config-template（模板，绑定 scope）
     "base_url": "http://mock-llm:8090/v1",
     "model": "mock-small",
     "temperature": 0.2,                // 0..2
-    "max_tokens": 1024,                // 1..131072（与 Provider 选项/发布前 validate 同源）
+    "max_tokens": 1024,                // 1..上限（默认 393216=384K，env FA_CONFIG_MAX_OUTPUT_TOKENS 可调）；可写 262k / 384K / 1M
     "vendor": "openai_compatible",     // llama_cpp | vllm | strata | openai_compatible | generic
-    "context_window": 32768,           // 1024..1048576
+    "context_window": 32768,           // 1024..上限（默认 1048576=1M，env FA_CONFIG_MAX_INPUT_TOKENS 可调）；可写 262k / 1M
     "stream": true,
     "enable_thinking": false,          // 不支持时 UI 必须显示"不支持"
     "reasoning_effort": "none",        // none | low | medium | high
@@ -109,9 +109,9 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/provider-preset
 
 | 字段 | 范围 | 默认 |
 |---|---|---|
-| `context_window_tokens` | 2048~1048576（CR-002：上限 1M） | 32768 |
+| `context_window_tokens` | 2048~上限（默认 1048576 = 1M，env `FA_CONFIG_MAX_INPUT_TOKENS` 可调） | 32768 |
 | `timeout_ms` | 1000~600000（毫秒） | 120000 |
-| `max_tokens` | 1~131072 | 1024 |
+| `max_tokens` | 1~上限（默认 393216 = 384K，env `FA_CONFIG_MAX_OUTPUT_TOKENS` 可调） | 1024 |
 | `temperature` | 0~2 | 0.2 |
 | `stream` / `enable_thinking` | bool | `true` / 未设置 |
 | `reasoning_effort` | none/low/medium/high | 未设置 |
@@ -120,6 +120,35 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/provider-preset
 
 历史字段名 `context_window` / `timeout_seconds` 仍可作为**入参**被接受并归一
 （秒→毫秒），但响应里只出现规范名；两者取值冲突会 400 拒绝。
+
+#### K/M 单位输入（t_f9c88ee8，人类批准）
+
+`context_window_tokens` / `max_tokens`（生效配置里是 `context_window` / `max_tokens`）
+接受**整数或带 K/M 单位的字符串**（不分大小写），减少「多写/少写一个 0」的输入错误：
+
+| 写法 | 解析结果 | 说明 |
+|---|---|---|
+| `1048576` / `"1048576"` | 1048576 | 整数（或纯数字字符串） |
+| `"1M"` / `"1m"` | 1048576 | **M = 1024 × 1024**（二进制，非 1000 进制） |
+| `"262k"` | 268288 | **K = 1024** |
+| `"384K"` | 393216 | 等于默认输出上限 384K |
+| `"1.5M"` | 1572864 | 小数可以，换算结果必须仍是整数 |
+
+- **存储恒为 int**：Console 在创建模板/版本、编辑草稿、发布时把单位字符串归一成 int 后
+  才落库（`body` 与 `body_sha256` 都按归一后的值算），读回/下发给 Runtime 的永远是 int。
+- **非法取值**（`"1G"` / `"abc"` / `"-1k"` / 空串 / `true`）→ 校验失败，文案
+  `provider/max_tokens: '1G' 不是合法的 token 数：请写整数或带 K/M 单位的字符串…`；
+  Provider Preset 接口对应 `400 INVALID_PROVIDER_OPTION`。
+- **上限跟着 env 走**（改完 `.env` 下一请求即生效，无需重导契约）：
+
+| env | 作用 | 默认 |
+|---|---|---|
+| `FA_CONFIG_MAX_INPUT_TOKENS` | `provider.context_window`（输入窗口）上限 | `1048576`（1M） |
+| `FA_CONFIG_MAX_OUTPUT_TOKENS` | `provider.max_tokens`（输出上限）上限 | `393216`（384K） |
+
+  例：`FA_CONFIG_MAX_OUTPUT_TOKENS=524288` 时 `500K` 接受、`1M` 被拒（validate 与
+  Provider Preset API 同一条判定）。env 写成非正整数（`abc` / `0`）→ 打 WARNING 并**回落
+  默认值**（上限只会收紧、不会被放大）。
 
 实测响应（`options` 会被规范化并补全能力矩阵）：
 

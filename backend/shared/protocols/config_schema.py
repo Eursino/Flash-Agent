@@ -11,7 +11,17 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
-from shared.protocols.providers import MAX_TOKENS_RANGE
+from shared.protocols.providers import (
+    DEFAULT_MAX_INPUT_TOKENS,
+    DEFAULT_MAX_OUTPUT_TOKENS,
+    MIN_OUTPUT_TOKENS,
+    RUNTIME_CONTEXT_WINDOW_MIN,
+    TOKEN_UNIT_PATTERN,
+    TokenUnitError,
+    max_input_tokens,
+    max_output_tokens,
+    parse_token_limit,
+)
 
 CONFIG_SCHEMA_VERSION = "1.0"
 
@@ -232,12 +242,22 @@ RUNTIME_CONFIG_SCHEMA: dict[str, Any] = {
                 "model": {"type": "string", "minLength": 1, "maxLength": 200},
                 "api_key_ref": {"type": "string", "maxLength": 128},
                 "temperature": {"type": "number", "minimum": 0, "maximum": 2},
-                # t_c2b54645：上限与 Console 的 Provider 选项同源（MAX_TOKENS_RANGE），
-                # 不再各写一个字面量 —— 否则 API 放行 131072、发布前 validate 拦 32768。
+                # t_f9c88ee8：上限与 Console 的 Provider 选项 / 服务端范围校验同源，且可由
+                # env（FA_CONFIG_MAX_OUTPUT_TOKENS，默认 393216 = 384K）配置 —— 见
+                # ``shared.protocols.providers.max_output_tokens``；``sync_token_bounds()``
+                # 在每次校验前把最新 env 值刷进本节点的 maximum（改 env 立即生效）。
+                # 值接受「整数或带 K/M 单位的字符串」，校验前由 ``normalize_token_units``
+                # 归一成 int（存储恒为 int）。
                 "max_tokens": {
-                    "type": "integer",
-                    "minimum": MAX_TOKENS_RANGE[0],
-                    "maximum": MAX_TOKENS_RANGE[1],
+                    "type": ["integer", "string"],
+                    "pattern": TOKEN_UNIT_PATTERN,
+                    "minimum": MIN_OUTPUT_TOKENS,
+                    "maximum": DEFAULT_MAX_OUTPUT_TOKENS,
+                    "description": (
+                        "输出 token 上限：整数，或带 K/M 单位的字符串"
+                        "（如 262k、384K、1M；K=1024，M=1048576）"
+                    ),
+                    "examples": [1024, "262k", "384K"],
                 },
                 # FR-009：不支持时 UI 必须显示"不支持"，不能假装生效
                 "enable_thinking": {"type": "boolean"},
@@ -247,7 +267,19 @@ RUNTIME_CONFIG_SCHEMA: dict[str, Any] = {
                     "type": "string",
                     "enum": ["llama_cpp", "vllm", "strata", "openai_compatible", "generic"],
                 },
-                "context_window": {"type": "integer", "minimum": 1024, "maximum": 1048576},
+                # t_f9c88ee8：输入窗口上限同样由 env（FA_CONFIG_MAX_INPUT_TOKENS，默认
+                # 1048576 = 1M）配置，并接受 K/M 单位字符串（见 ``max_tokens`` 注释）。
+                "context_window": {
+                    "type": ["integer", "string"],
+                    "pattern": TOKEN_UNIT_PATTERN,
+                    "minimum": RUNTIME_CONTEXT_WINDOW_MIN,
+                    "maximum": DEFAULT_MAX_INPUT_TOKENS,
+                    "description": (
+                        "上下文窗口（输入 tokens）上限：整数，或带 K/M 单位的字符串"
+                        "（如 262k、1M；K=1024，M=1048576）"
+                    ),
+                    "examples": [32768, "262k", "1M"],
+                },
                 "stream": {"type": "boolean"},
                 "extra_params": {"type": "object"},
                 # t_fd917460：视觉（多模态）能力声明 —— 企微入站图片走这里决定
@@ -354,6 +386,78 @@ def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+# --------------------------------------------------------------------------- t_f9c88ee8
+#: ``provider`` 里接受「整数或 K/M 单位字符串」的两个字段（输入窗口 / 输出上限）。
+_TOKEN_UNIT_FIELDS: tuple[str, ...] = ("context_window", "max_tokens")
+
+
+def sync_token_bounds() -> None:
+    """把 env 里最新的 token 上限刷进契约 Schema（「改 .env 立即生效」的落点）。
+
+    上限来自 ``FA_CONFIG_MAX_INPUT_TOKENS`` / ``FA_CONFIG_MAX_OUTPUT_TOKENS``（默认
+    1M / 384K）。**不能在 import 期固化成常量**：那样同进程里改了 ``os.environ``
+    （运维改 .env 后重启/热更，或测试里 monkeypatch）下一次 validate 仍按旧上限判。
+    字典原地改，所有持有 ``RUNTIME_CONFIG_SCHEMA`` 引用的调用方（Console validate、
+    Runtime 启动期/热应用、test_executor）看到的是同一份。
+    """
+    properties = RUNTIME_CONFIG_SCHEMA["properties"]["provider"]["properties"]
+    properties["max_tokens"]["maximum"] = max_output_tokens()
+    properties["context_window"]["maximum"] = max_input_tokens()
+
+
+def _provider_token_items(body: Any) -> list[tuple[str, Any]]:
+    """取出 ``provider.{context_window,max_tokens}`` 里**实际出现**的字段。"""
+    if not isinstance(body, dict):
+        return []
+    provider = body.get("provider")
+    if not isinstance(provider, dict):
+        return []
+    return [(field, provider[field]) for field in _TOKEN_UNIT_FIELDS if field in provider]
+
+
+def _is_token_unit_path(path: Any) -> bool:
+    parts = tuple(str(part) for part in path)
+    return len(parts) == 2 and parts[0] == "provider" and parts[1] in _TOKEN_UNIT_FIELDS
+
+
+def token_unit_errors(body: Any) -> list[str]:
+    """``provider.context_window`` / ``provider.max_tokens`` 的非法取值错误（单一文案来源）。
+
+    JSON Schema 只能表达「整数，或匹配 ``TOKEN_UNIT_PATTERN`` 的字符串」，说不清
+    「K=1024 / M=1048576」「1G 不支持」；schema 的 pattern 错误又是英文正则串，运维看不懂。
+    因此 schema 仍保留 pattern（契约/前端类型要用），但这**两条路径**的 pattern 错误由本函数
+    的中文文案取代（``schema_errors`` 丢弃对应 pattern 错误，避免一处错误两种说法）。
+    """
+    errors: list[str] = []
+    for field, value in _provider_token_items(body):
+        try:
+            parse_token_limit(value)
+        except TokenUnitError as exc:
+            errors.append(f"provider/{field}: {exc}")
+    return errors
+
+
+def normalize_token_units(body: Any) -> tuple[Any, list[str]]:
+    """把 ``provider.context_window`` / ``max_tokens`` 的 K/M 单位字符串解析成 int。
+
+    返回 ``(归一化后的 body, 错误清单)``，**不原地改入参**：可解析的值一律换成 int
+    （存储恒为 int），不可解析的保留原值并给出 ``provider/<field>: ...`` 错误 —— 能不能
+    用仍由调用方按校验结果判定（草稿允许存非法值，validate/publish 必须拦下）。
+    """
+    items = _provider_token_items(body)
+    if not items:
+        return body, []
+    provider = dict(body["provider"])
+    normalized = {**body, "provider": provider}
+    errors: list[str] = []
+    for field, value in items:
+        try:
+            provider[field] = parse_token_limit(value)
+        except TokenUnitError as exc:
+            errors.append(f"provider/{field}: {exc}")
+    return normalized, errors
+
+
 def critical_config_errors(body: Any) -> list[str]:
     """关键字段清单（RT-001 的单一实现，Console 与 Runtime 共用同一口径）。
 
@@ -409,14 +513,32 @@ def critical_config_errors(body: Any) -> list[str]:
     return errors
 
 
+def iter_schema_errors(schema: dict[str, Any], body: Any):
+    """遍历契约 Schema 错误，产出 ``(路径元组, 文案)``。
+
+    t_f9c88ee8：``provider.context_window`` / ``provider.max_tokens`` 的 pattern 错误
+    被丢弃 —— 这两条路径的非法取值由 :func:`token_unit_errors` 用中文单一文案报告
+    （schema 的 pattern 文案是英文正则串，运维看不懂；同时避免一处错误两种说法）。
+    """
+    for error in Draft202012Validator(schema).iter_errors(body):
+        if error.validator == "pattern" and _is_token_unit_path(error.absolute_path):
+            continue
+        yield tuple(error.absolute_path), error.message
+
+
 def schema_errors(body: Any) -> list[str]:
     """契约 Schema 的其余错误（关键字段之外的类型/枚举/上限）。"""
     if not isinstance(body, dict):
         return ["<root>: 配置体不是对象"]
-    return [
-        f"{'/'.join(str(part) for part in error.absolute_path) or '<root>'}: {error.message}"
-        for error in Draft202012Validator(RUNTIME_CONFIG_SCHEMA).iter_errors(body)
-    ]
+    # t_f9c88ee8：校验前现取 env 上限 + 把 K/M 单位字符串归一成 int，范围判定才有意义
+    # （字符串的 ``minimum/maximum`` 在 JSON Schema 里不生效）。
+    sync_token_bounds()
+    normalized, _unit_errors = normalize_token_units(body)
+    messages: list[str] = []
+    for path, message in iter_schema_errors(RUNTIME_CONFIG_SCHEMA, normalized):
+        text = "/".join(str(part) for part in path) or "<root>"
+        messages.append(f"{text}: {message}")
+    return messages
 
 
 #: 主机名标签：字母/数字/``-``/``_``（现实里存在带下划线的主机名，运行期匹配也不拒绝）。
@@ -546,6 +668,7 @@ def config_errors(body: Any) -> list[str]:
     for item in [
         *critical_config_errors(body),
         *schema_errors(body),
+        *token_unit_errors(body),
         *http_request_config_errors(body),
     ]:
         if item not in merged:

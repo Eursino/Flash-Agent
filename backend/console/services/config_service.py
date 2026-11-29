@@ -10,7 +10,6 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from jsonschema import Draft202012Validator
 from sqlalchemy import Engine, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -44,6 +43,10 @@ from shared.protocols.config_schema import (
     config_errors,
     default_runtime_config,
     http_request_config_errors,
+    iter_schema_errors,
+    normalize_token_units,
+    sync_token_bounds,
+    token_unit_errors,
 )
 from shared.protocols.roles import SCOPE_RUNTIME, SCOPE_RUNTIME_GROUP, VALID_SCOPE_TYPES
 from shared.protocols.runner_policy import POLICY_TEMPLATE_NAME, mode_ceiling
@@ -235,12 +238,21 @@ def validate_config_body(body: dict[str, Any], *, partial: bool = True) -> Valid
             valid=not errors, errors=errors,
             issues=[ValidationIssue(code=CONFIG_SCHEMA_INVALID, message=text) for text in errors],
         )
+    # t_f9c88ee8：K/M 单位字符串先归一成 int（范围判定/存储都按 int 口径），
+    # 上限在每次校验前从 env 现取（FA_CONFIG_MAX_INPUT_TOKENS /
+    # FA_CONFIG_MAX_OUTPUT_TOKENS，默认 1M / 384K）。
+    sync_token_bounds()
+    normalized, unit_errors = normalize_token_units(body)
     schema = _partial_schema(RUNTIME_CONFIG_SCHEMA)
-    validator = Draft202012Validator(schema)
     errors = [
-        f"{'/'.join(str(part) for part in error.absolute_path) or '<root>'}: {error.message}"
-        for error in sorted(validator.iter_errors(body), key=lambda e: list(e.absolute_path))
+        f"{'/'.join(str(part) for part in path) or '<root>'}: {message}"
+        for path, message in sorted(
+            iter_schema_errors(schema, normalized),
+            key=lambda item: [str(part) for part in item[0]],
+        )
     ]
+    # 非法单位（1G / abc / -1k）与 schema 校验同源文案（provider/<field>: ...）
+    errors.extend(unit_errors)
     # v1.2 F2（W1-3）：主机名语义（只允许 ``*.`` 前缀通配/标签规则/归一后重复）JSON
     # Schema 表达不了，单层模板校验也要拦 —— 否则非法主机名能发布成功，Runtime 每次
     # 调用才失败（错误码退化成 HTTP_INVALID_URL，运维看不见是配置写错）。
@@ -334,6 +346,8 @@ def create_template(
     if scope_type != "global" and not scope_id:
         raise ApiError(400, "INVALID_SCOPE", "非全局模板必须指定 scope_id")
     _assert_name_scope_free(db, name=name, scope_type=scope_type, scope_id=scope_id)
+    # t_f9c88ee8：token 上限字段的 K/M 单位字符串在落库前归一为 int（存储恒为 int）
+    body, _unit_errors = normalize_token_units(body)
     now = utc_now()
     template = ConfigTemplate(
         id=str(uuid.uuid4()),
@@ -481,7 +495,9 @@ def update_template(
         template.scope_id = new_scope_id
         changed.append("scope")
     if body is not None:
-        canonical = canonical_json(body)
+        # t_f9c88ee8：模板 body 落库前把 K/M 单位字符串归一为 int（存储恒为 int）
+        normalized_body, _unit_errors = normalize_token_units(body)
+        canonical = canonical_json(normalized_body)
         if canonical != canonical_stored(template.body_json):
             template.body_json = canonical
             template.schema_version = CONFIG_SCHEMA_VERSION
@@ -541,6 +557,9 @@ def create_version(
         )
         or 0
     ) + 1
+    # t_f9c88ee8：单位字符串（262k/384K…）在落库前归一为 int —— 存储与 body_sha256
+    # 都按归一后的 body 计算，读路径/发布/runtime 只会看到 int。
+    body, _unit_errors = normalize_token_units(body)
     version = ConfigVersion(
         id=str(uuid.uuid4()),
         template_id=template_id,
@@ -603,8 +622,10 @@ def update_version(
     if body is not None:
         if not isinstance(body, dict):
             raise ApiError(400, "INVALID_BODY", "body 必须是对象")
-        version.body_json = canonical_json(body)
-        version.body_sha256 = body_sha256(body)
+        # t_f9c88ee8：草稿编辑同样落 int（单位字符串不留在库里）
+        normalized_body, _unit_errors = normalize_token_units(body)
+        version.body_json = canonical_json(normalized_body)
+        version.body_sha256 = body_sha256(normalized_body)
         version.schema_version = CONFIG_SCHEMA_VERSION
     if change_summary is not None:
         version.change_summary = change_summary[:500]
@@ -810,6 +831,8 @@ def publish_version(
             },
         )
     inlined = resolution.body
+    # t_f9c88ee8：发布落库前再归一一次（存量版本/边缘写入的字符串也不会进线上配置）
+    inlined, _unit_errors = normalize_token_units(inlined)
     if inlined != body:
         # 落库的是「真正会下发的 body」：sha256/etag 同步刷新，Runtime 回传的校验值才对得上。
         outcome = validate_config_body(inlined)

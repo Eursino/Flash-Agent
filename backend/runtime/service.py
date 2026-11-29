@@ -105,7 +105,11 @@ from runtime.types import ExecutionMode, ModelCallRequest, RunRequest, StopReaso
 from shared.logging_setup import configure_logging
 from shared.protocols.config_schema import HTTP_TOOL_CAPABILITY
 from shared.protocols.internal_auth import check_internal_token
-from shared.protocols.providers import VISION_MODE_DELEGATED, resolve_vision_route
+from shared.protocols.providers import (
+    VISION_MODE_DELEGATED,
+    coerce_token_limit,
+    resolve_vision_route,
+)
 from shared.protocols.runner_policy import visible_tools_limit
 from shared.protocols.tool_audit import TOOL_AUDIT_CAPABILITY
 
@@ -1322,9 +1326,11 @@ def create_app(
                 history = drop_trailing_duplicate_user_instruction(history, messages[-1])
                 messages = history + messages[-1:]
         # Context Budget 16K/32K（ME-006）
+        # t_f9c88ee8：配置里允许「整数或带 K/M 单位的字符串」，读取侧统一容错成 int
+        # （Console 落库已归一，这里兜住历史数据/手工写入的字符串）。
         window = (
             payload.context_window
-            or int(provider_conf.get("context_window") or 32768)
+            or coerce_token_limit(provider_conf.get("context_window"), 32768)
         )
         budget = ContextBudget.for_window(window)
         # 人类指令 t_e8b3677c 第 3 点：Profile 拼装结果随 ExecuteRequest 下发为 system 消息。
@@ -1555,7 +1561,7 @@ def create_app(
             max_tool_rounds=payload.max_tool_rounds or runner_conf.get("max_tool_rounds"),
             max_recovery_calls=runner_conf.get("max_recovery_calls", 0),
             temperature=float(provider_conf.get("temperature", 0.2)),
-            max_tokens=int(provider_conf.get("max_tokens", 1024)),
+            max_tokens=coerce_token_limit(provider_conf.get("max_tokens"), 1024),
             session_key=payload.session_key,
             timeout_seconds=payload.timeout_seconds,
             approved_tool_calls=list(approved_calls),
