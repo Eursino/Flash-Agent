@@ -189,12 +189,12 @@ describe('validateProviderForm（整体）', () => {
     const errors = validateProviderForm(input)
     expect(errors.max_tokens).toBeTruthy()
   })
-  it('max_tokens 契约上限 131072（BUG-001 契约对齐）', () => {
+  it('max_tokens 契约上限 393216（v1.2.1 TOKEN-UNITS：384K，BUG-001 契约对齐）', () => {
     const ok = providerInput()
-    ok.options = { ...BASE_OPTIONS, context_window_tokens: 1048576, max_tokens: 131072 }
+    ok.options = { ...BASE_OPTIONS, context_window_tokens: 1048576, max_tokens: 393216 }
     expect(validateProviderForm(ok)).toEqual({})
     const bad = providerInput()
-    bad.options = { ...BASE_OPTIONS, context_window_tokens: 1048576, max_tokens: 131073 }
+    bad.options = { ...BASE_OPTIONS, context_window_tokens: 1048576, max_tokens: 393217 }
     expect(validateProviderForm(bad).max_tokens).toBeTruthy()
   })
   it('无密钥 Provider 合法（CR-001：secret_ref_id 留空）', () => {
@@ -471,7 +471,7 @@ describe('LIMITS 与需求 §6.4 对齐', () => {
     expect(LIMITS.MAX_VISIBLE_TOOLS_MAX).toBe(50)
     expect(LIMITS.CONTEXT_WINDOW_MIN).toBe(2048)
     expect(LIMITS.CONTEXT_WINDOW_MAX).toBe(1048576)
-    expect(LIMITS.MAX_TOKENS_MAX).toBe(131072)
+    expect(LIMITS.MAX_TOKENS_MAX).toBe(393216)
     expect(LIMITS.SECRET_MAX).toBe(8192)
     expect(LIMITS.RUNTIME_NAME_MAX).toBe(100)
     expect(LIMITS.MODEL_ID_MAX).toBe(200)

@@ -73,7 +73,7 @@ const GOLDEN: Array<{ name: string; body: unknown; errors: string[] }> = [
   { name: 'timeout_seconds 上限', body: { runner: { timeout_seconds: 601 } }, errors: ['runner/timeout_seconds: 601 is greater than the maximum of 600'] },
   { name: 'max_tools_per_request 上限', body: { tools: { max_tools_per_request: 33 } }, errors: ['tools/max_tools_per_request: 33 is greater than the maximum of 32'] },
   { name: 'context_window 上限', body: { provider: { context_window: 1048577 } }, errors: ['provider/context_window: 1048577 is greater than the maximum of 1048576'] },
-  { name: 'max_tokens 上限', body: { provider: { max_tokens: 32769 } }, errors: ['provider/max_tokens: 32769 is greater than the maximum of 32768'] },
+  { name: 'max_tokens 上限', body: { provider: { max_tokens: 393217 } }, errors: ['provider/max_tokens: 393217 is greater than the maximum of 393216'] },
   { name: "python repr 双引号分支（含 '）", body: { runner: { mode: "it's" } }, errors: ["runner/mode: \"it's\" is not one of ['direct', 'fast_tool', 'complex']"] },
 ]
 

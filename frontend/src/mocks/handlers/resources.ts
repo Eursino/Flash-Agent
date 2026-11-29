@@ -40,7 +40,15 @@ import {
   validateSecretName,
   validateSecretValue,
 } from '@/utils/validation'
-import { coerceTokenLimit } from '@/utils/configSchema'
+import {
+  coerceTokenLimit,
+  CONTEXT_WINDOW_TOKENS_MIN,
+  CONTEXT_WINDOW_TOKENS_DEFAULT,
+  MAX_TOKENS_DEFAULT,
+  MIN_OUTPUT_TOKENS,
+  maxInputTokens,
+  maxOutputTokens,
+} from '@/utils/configSchema'
 import {
   assertBotIdAvailable,
   assertChannelLimit,
@@ -361,10 +369,18 @@ function validateApproveBody(raw: unknown): { approvalId: string; approved: bool
 // （存储恒为 int，读路径不再需要解析）；范围/非法文案已由 validateProviderForm 同源把关。
 function normalizePresetTokenOptions(options: Record<string, unknown>): Record<string, unknown> {
   const out = { ...options }
+  // t_9bd98757（MINOR-3）：env 收紧上限低于内置默认值时，默认值同步收紧
+  // （镜像 _token_default = max(bounds[0], min(default, bounds[1]))）
   if ('context_window_tokens' in out)
-    out.context_window_tokens = coerceTokenLimit(out.context_window_tokens, 32768)
+    out.context_window_tokens = coerceTokenLimit(
+      out.context_window_tokens,
+      Math.max(CONTEXT_WINDOW_TOKENS_MIN, Math.min(CONTEXT_WINDOW_TOKENS_DEFAULT, maxInputTokens())),
+    )
   if ('max_tokens' in out)
-    out.max_tokens = coerceTokenLimit(out.max_tokens, 1024)
+    out.max_tokens = coerceTokenLimit(
+      out.max_tokens,
+      Math.max(MIN_OUTPUT_TOKENS, Math.min(MAX_TOKENS_DEFAULT, maxOutputTokens())),
+    )
   return out
 }
 

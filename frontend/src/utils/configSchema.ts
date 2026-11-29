@@ -25,15 +25,15 @@
  *   后端可经 env FA_CONFIG_MAX_OUTPUT_TOKENS / FA_CONFIG_MAX_INPUT_TOKENS 调整；前端无 env，
  *   默认值与契约 maximum 同源，测试可经 overrideTokenBounds 模拟 env 覆盖。
  *   parseTokenLimit 逐字镜像 providers.py::parse_token_limit（含 Decimal 28 位有效数字
- *   舍入与 str() 形态），非法单位中文文案与后端同源；这两条路径的 schema pattern 英文
- *   错误被丢弃（镜像 iter_schema_errors），由 normalizeTokenUnits 的中文错误取代。
+ *   舍入与 str() 形态、t_9bd98757 MAJOR-1 的 ASCII-only/18 位/int64 量级守卫），
+ *   非法单位中文文案与后端同源；这两条路径的 schema pattern/type 英文错误被丢弃
+ *   （镜像 iter_schema_errors），由 normalizeTokenUnits 的中文错误取代。
  *
  * 已知边界（与 python 的固有差异，不影响契约消息 parity）：
  * JSON.parse 丢失 int/float 字面量区别（3.0 → 3），python 对 integer 字段拒绝 3.0，
  * 本镜像按解析后的值判定；极端大数的 repr 科学计数法阈值亦可能不同。
- * token 纯整数/单位换算 >2^53 时 JS number 有精度损失（接受/拒绝判定同源，仅越界
- * 文案里的数值展示可能不同）；python str.isdigit 接受 Unicode 数字（如 ²）而 int() 会
- * 抛错的病态输入，前端按正则干净拒绝（fail-safe 方向差异）。
+ * token 纯整数/单位换算 >2^53 时 JS number 有精度损失（BigInt 内核判定/文案同源，
+ * 仅 parseTokenLimit 的 number 返回值展示可能不同；精确对拍用 parseTokenLimitBigInt）。
  * uniqueItems 按 JS 严格相等（python 1==True 视为重复的边界不镜像；本 schema 列表
  * 元素为 string/integer，不受影响）。IDN 转换用 WHATWG URL（IDNA2008/UTS46），
  * python 用 IDNA2003 codec —— 个别字符（如 ß）punycode 结果可能不同；后端发布期
@@ -201,6 +201,13 @@ export const CONTEXT_WINDOW_TOKENS_MIN = 2048
 export const MIN_OUTPUT_TOKENS = 1
 /** 镜像 _TOKEN_UNIT_FIELDS（config_schema.py：顺序 context_window → max_tokens） */
 export const TOKEN_UNIT_FIELDS = ['context_window', 'max_tokens'] as const
+/** 镜像 MAX_TOKEN_VALUE = 2**63 - 1（int64 量级上限；超出 → 「超出可表示范围」，t_9bd98757 MAJOR-1） */
+export const MAX_TOKEN_VALUE = BigInt('9223372036854775807')
+/** 镜像 _MAX_DECIMAL_DIGITS = 18（纯数字串超过 18 位直接判超量级，不走 int() 防超长串异常） */
+export const MAX_DECIMAL_DIGITS = 18
+/** 镜像 MAX_TOKENS_DEFAULT / CONTEXT_WINDOW_TOKENS_DEFAULT（preset options 内置默认值） */
+export const MAX_TOKENS_DEFAULT = 1024
+export const CONTEXT_WINDOW_TOKENS_DEFAULT = 32768
 
 // 后端上限每次读取现取 env；前端无 env，用可覆盖状态模拟（默认=契约 maximum）。
 let tokenBoundsState = { output: DEFAULT_MAX_OUTPUT_TOKENS, input: DEFAULT_MAX_INPUT_TOKENS }
@@ -358,7 +365,8 @@ export function defaultRuntimeConfig(): Record<string, unknown> {
       base_url: 'http://mock-llm:8090/v1',
       model: 'mock-small',
       temperature: 0.2,
-      max_tokens: 1024,
+      // t_9bd98757（MINOR-3）：env 收紧上限低于默认值时，默认值同步收紧
+      max_tokens: Math.min(MAX_TOKENS_DEFAULT, maxOutputTokens()),
     },
     tools: { allowed: [], denied: [], max_tools_per_request: 16 },
   }
@@ -414,10 +422,39 @@ export class TokenUnitError extends Error {
   }
 }
 
+/** 镜像 _truncate(text, limit=64)：超长截断为 limit-3 字符 + '...'（错误文案防爆） */
+function truncateMessage(text: string, limit = 64): string {
+  return text.length <= limit ? text : `${text.slice(0, limit - 3)}...`
+}
+
+/** 镜像 _safe_repr：错误文案里的取值展示截断 64 字符（超长数字串/大数不会撑爆文案） */
+function safePyRepr(value: unknown): string {
+  return truncateMessage(pyRepr(value))
+}
+
 function rejectTokenValue(value: unknown): TokenUnitError {
   return new TokenUnitError(
-    `${pyRepr(value)} 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M；K=1024，M=1048576）`,
+    `${safePyRepr(value)} 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M；K=1024，M=1048576）`,
   )
+}
+
+/** 镜像 _reject_too_large：量级超出 int64（MAX_TOKEN_VALUE），t_9bd98757 MAJOR-1 */
+function rejectTooLarge(value: unknown): TokenUnitError {
+  return new TokenUnitError(
+    `${safePyRepr(value)} 超出 token 数可表示范围（最大 ${MAX_TOKEN_VALUE}）：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M）`,
+  )
+}
+
+/** 镜像 token_value_error_message：「非法 token 数」中文文案（兜底分支复用同一句话） */
+export function tokenValueErrorMessage(value: unknown): string {
+  return rejectTokenValue(value).message
+}
+
+/** 镜像 _bounded：只兜「量级超出 int64」；0/负数原样放行（调用方 minimum 给可读文案） */
+function boundedTokenValue(parsed: bigint, original: unknown): bigint {
+  const abs = parsed < 0n ? -parsed : parsed
+  if (abs > MAX_TOKEN_VALUE) throw rejectTooLarge(original)
+  return parsed
 }
 
 /** BigInt 精确换算 + 28 位有效数字舍入（镜像 Python Decimal 默认上下文 prec=28
@@ -456,43 +493,65 @@ function decimalStr(coef: bigint, exp: number): string {
 }
 
 /**
- * 逐字镜像 parse_token_limit：把「整数或带 K/M 单位的字符串」解析成 int
- * （K=1024 / M=1048576，不分大小写）。纯数字字符串同样接受；负号/其他单位拒绝。
- * **不做范围校验**（下限/上限由调用方的 schema/range 判定，错误文案保持同源）。
- * 已知边界：>2^53 的返回值有 JS number 精度损失（判定同源，展示可能不同）。
+ * 逐字镜像 parse_token_limit（含 t_9bd98757 MAJOR-1/MINOR-1 口径）：把「整数或带 K/M
+ * 单位的字符串」解析成精确整数（K=1024 / M=1048576，不分大小写）。
+ * - 只接受 **ASCII 数字**（全角１００ / ² / 阿拉伯-印度数字一律拒绝，与契约 pattern 一致）；
+ * - 纯数字串 >18 位、或换算后量级超出 int64（MAX_TOKEN_VALUE）→「超出可表示范围」；
+ * - 其余（1G / abc / -1k / 空串 / 非数字）→ TokenUnitError（单条中文文案）。
+ * **绝不抛 TokenUnitError 之外的异常**（fail-closed）；**不做范围校验**（下限/上限由
+ * 调用方的 schema/range 判定，错误文案保持同源）。
  */
-export function parseTokenLimit(value: unknown): number {
+function parseTokenLimitCore(value: unknown): bigint {
   if (typeof value === 'boolean') throw rejectTokenValue(value)
   if (typeof value === 'number') {
     // 整数值的 float 也接受（JSON 里 1048576.0 → JS 1048576）；NaN/Infinity 拒绝
-    if (Number.isInteger(value)) return value
+    if (Number.isInteger(value)) return boundedTokenValue(BigInt(value), value)
     throw rejectTokenValue(value)
   }
   if (typeof value !== 'string') throw rejectTokenValue(value)
   const text = value.trim()
   if (!text) throw rejectTokenValue(value)
-  if (/^[0-9]+$/.test(text)) return Number(BigInt(text))
+  // 只认纯 ASCII 十进制（镜像 text.isascii() and text.isdigit()）：
+  // ² / 全角 / 千分位 / 正负号一律落到下方拒绝分支
+  if (/^[0-9]+$/.test(text)) {
+    if (text.length > MAX_DECIMAL_DIGITS) throw rejectTooLarge(value)
+    return BigInt(text)
+  }
   if (!TOKEN_UNIT_PATTERN.test(text)) throw rejectTokenValue(value)
   const factor = TOKEN_UNIT_FACTORS[text[text.length - 1].toLowerCase()]
   const { coef, exp } = scaleTokenDecimal(text.slice(0, -1), factor)
   const denom = exp < 0 ? 10n ** BigInt(-exp) : 1n
   if (coef % denom !== 0n) {
     throw new TokenUnitError(
-      `${pyRepr(value)} 换算后不是整数 tokens（${decimalStr(coef, exp)}）：请改用整数或更小的单位`,
+      `${safePyRepr(value)} 换算后不是整数 tokens（${truncateMessage(decimalStr(coef, exp))}）：请改用整数或更小的单位`,
     )
   }
   const scaled = exp >= 0 ? coef * 10n ** BigInt(exp) : coef / denom
-  return Number(scaled)
+  return boundedTokenValue(scaled, value)
 }
 
-/** 镜像 coerce_token_limit：读取路径容错解析，解析不出来用 default */
+/** BigInt 精确解析（FE≡BE 逐值对拍探针用；判定/文案与 parseTokenLimit 完全同源） */
+export function parseTokenLimitBigInt(value: unknown): bigint {
+  return parseTokenLimitCore(value)
+}
+
+/**
+ * 镜像 parse_token_limit 的 int 返回。已知边界：>2^53 的返回值有 JS number 精度损失
+ * （与 JSON.parse 接收后端 JSON 的舍入一致）；判定与错误文案不受影响（BigInt 内核）。
+ */
+export function parseTokenLimit(value: unknown): number {
+  return Number(parseTokenLimitCore(value))
+}
+
+/** 镜像 coerce_token_limit：读取路径容错解析，解析不出来用 default（宁可回落也绝不抛） */
 export function coerceTokenLimit(value: unknown, fallback: number): number {
   if (value === null || value === undefined) return fallback
   try {
     return parseTokenLimit(value)
-  } catch (e) {
-    if (e instanceof TokenUnitError) return fallback
-    throw e
+  } catch {
+    // parse 已收敛为 TokenUnitError；此处兜底捕获一切异常（镜像后端显式列全
+    // TokenUnitError/ValueError/OverflowError 的 fail-closed 语义）
+    return fallback
   }
 }
 
@@ -523,7 +582,8 @@ export function normalizeTokenUnits(body: unknown): { normalized: unknown; error
       newProvider[field] = parseTokenLimit(provider[field])
     } catch (e) {
       if (e instanceof TokenUnitError) errors.push(`provider/${field}: ${e.message}`)
-      else throw e
+      // 镜像 t_9bd98757 兜底：解析器若出意外异常，仍收敛为同一条中文错误（fail-closed）
+      else errors.push(`provider/${field}: ${tokenValueErrorMessage(provider[field])}`)
     }
   }
   return { normalized: { ...body, provider: newProvider }, errors }
@@ -687,9 +747,16 @@ function comparePaths(a: (string | number)[], b: (string | number)[]): number {
 function walk(schema: ConfigSchemaNode, instance: unknown, path: (string | number)[], partial: boolean, out: PathError[]): void {
   // 关键字求值顺序镜像后端 schema dict 键序：type → additionalProperties → required → properties/items
   if (schema.type !== undefined && !typeOk(instance, schema.type)) {
-    // type 数组的文案镜像 jsonschema：'x' is not of type 'integer', 'string'
-    const typeText = Array.isArray(schema.type) ? schema.type.join("', '") : schema.type
-    out.push({ path, msg: `${pyRepr(instance)} is not of type '${typeText}'` })
+    // v1.2.1 镜像 iter_schema_errors（t_9bd98757 MINOR-2）：token 两路径的 type 英文
+    // 错误同样丢弃（true/null/数组否则「英文类型错 + 中文单位错」双重文案），
+    // 由 normalizeTokenUnits 统一给一条中文错误
+    const isTokenUnitPath = path.length === 2 && path[0] === 'provider'
+      && (TOKEN_UNIT_FIELDS as readonly string[]).includes(String(path[1]))
+    if (!isTokenUnitPath) {
+      // type 数组的文案镜像 jsonschema：'x' is not of type 'integer', 'string'
+      const typeText = Array.isArray(schema.type) ? schema.type.join("', '") : schema.type
+      out.push({ path, msg: `${pyRepr(instance)} is not of type '${typeText}'` })
+    }
   }
   if (schema.additionalProperties === false && isPlainObject(instance)) {
     const props = schema.properties ?? {}
