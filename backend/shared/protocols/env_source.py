@@ -27,12 +27,15 @@ Runtime 共用，Runtime 侧根本没有 ``Settings``）。于是运维按文档
   避免密钥里带 ``#`` 被截断）；
 - 成对的首尾引号剥离（``'...'`` / ``"..."``），不处理转义序列；
 - 文件不存在 / 不是普通文件 / 读不出来 → 视作**没有该键**（fail-safe：调用方回落默认值，
-  绝不因为一个坏文件让服务起不来）；
+  绝不因为一个坏文件让服务起不来）；``FA_CONFIG_ENV_FILE`` 写成展开不了的 ``~用户``
+  （``expanduser`` 抛 ``RuntimeError``）同样回落默认路径并告警一次，不向上抛
+  （审查 R2 MINOR-N1）；
 - 键名只接受 ``[A-Za-z_][A-Za-z0-9_]*``（其它行忽略），值不做任何求值。
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import stat
@@ -45,16 +48,35 @@ DEFAULT_ENV_FILE = ".env"
 
 _KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
+logger = logging.getLogger(__name__)
+
+#: 同一个展开不了的 ``FA_CONFIG_ENV_FILE`` 只告警一次（它在每次读取的请求路径上）。
+_WARNED_UNEXPANDABLE: set[str] = set()
+
 #: ``.env`` 解析缓存：``路径 → ((mtime_ns, size, inode), {key: value})``。
 _CACHE: dict[str, tuple[tuple[int, int, int], dict[str, str]]] = {}
 
 
 def env_file_path() -> Path | None:
-    """当前生效的 ``.env`` 路径（``FA_CONFIG_ENV_FILE`` 优先，默认 ``./.env``）。"""
+    """当前生效的 ``.env`` 路径（``FA_CONFIG_ENV_FILE`` 优先，默认 ``./.env``）。
+
+    ``~用户`` 写错时 ``Path.expanduser()`` 抛 ``RuntimeError``（用户不存在 / 容器内
+    拿不到 ``HOME``）。这里**回落默认路径并告警一次**，与「坏 ``.env`` 绝不让服务起
+    不来」同一 fail-safe 口径（审查 R2 MINOR-N1）；进程 env 仍然优先，不受影响。
+    """
     raw = (os.environ.get(ENV_FILE_VAR) or "").strip()
-    if raw:
+    if not raw:
+        return Path(DEFAULT_ENV_FILE)
+    try:
         return Path(raw).expanduser()
-    return Path(DEFAULT_ENV_FILE)
+    except RuntimeError:
+        if raw not in _WARNED_UNEXPANDABLE:
+            _WARNED_UNEXPANDABLE.add(raw)
+            logger.warning(
+                "%s=%r 无法展开 ~ 用户（用户不存在或进程没有 HOME），回落到默认 %r",
+                ENV_FILE_VAR, raw, DEFAULT_ENV_FILE,
+            )
+        return Path(DEFAULT_ENV_FILE)
 
 
 def parse_env_text(text: str) -> dict[str, str]:

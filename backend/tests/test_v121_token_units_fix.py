@@ -47,7 +47,9 @@ from shared.protocols.config_schema import (
     sync_token_bounds,
 )
 from shared.protocols.env_source import (
+    DEFAULT_ENV_FILE,
     ENV_FILE_VAR,
+    env_file_path,
     parse_env_text,
     read_env_value,
     reset_env_file_cache,
@@ -435,6 +437,78 @@ def test_missing_env_file_falls_back_to_defaults(tmp_path: Path, monkeypatch: py
     assert max_input_tokens() == DEFAULT_MAX_INPUT_TOKENS
     assert max_output_tokens() == DEFAULT_MAX_OUTPUT_TOKENS
     assert provider_protocols.token_limits_snapshot()["output"]["source"] == "default"
+
+
+# ---------------------------------------------------------------------------
+# R2 MINOR-N1：``FA_CONFIG_ENV_FILE`` 写成展开不了的 ``~用户`` → 不许 500 / 启动失败
+# ---------------------------------------------------------------------------
+#: 肯定不存在的用户（审查 R2 探针用的 ``~unknownuser`` 同理）。
+UNKNOWN_HOME = "~fa-no-such-user-9f3a/deploy/.env"
+
+
+def test_unexpandable_env_file_path_falls_back_to_default(monkeypatch: pytest.MonkeyPatch):
+    """``~未知用户`` → ``expanduser`` 抛 ``RuntimeError``；修复后回落默认 + 一条 WARNING。
+
+    基线 a24a663：``Path(UNKNOWN_HOME).expanduser()`` 直接抛，且沿
+    ``read_env_value → max_output_tokens`` 上抛（审查实测 500 / 启动失败）。
+    """
+    from shared.protocols import env_source as env_source_module
+
+    # 前置：这确实是会引起 RuntimeError 的写法（不是悄悄等价于字面路径）
+    with pytest.raises(RuntimeError):
+        Path(UNKNOWN_HOME).expanduser()
+
+    monkeypatch.setenv(ENV_FILE_VAR, UNKNOWN_HOME)
+    monkeypatch.delenv(ENV_MAX_OUTPUT_TOKENS, raising=False)
+    reset_env_file_cache()
+
+    with patch.object(env_source_module.logger, "warning") as warn:
+        assert env_file_path() == Path(DEFAULT_ENV_FILE)
+        # 同一坏值不重复刷日志（这条路径在每次请求的读取链上）
+        assert env_file_path() == Path(DEFAULT_ENV_FILE)
+    assert warn.call_count == 1
+    assert warn.call_args.args[2] == UNKNOWN_HOME
+
+    # 上限回落默认值：不抛、来源记为 default（进程 env 未配置）
+    assert max_output_tokens() == DEFAULT_MAX_OUTPUT_TOKENS
+    assert provider_protocols.token_limits_snapshot()["output"]["source"] == "default"
+
+    # 进程 env 仍然优先：坏路径不影响显式注入的上限
+    monkeypatch.setenv(ENV_MAX_OUTPUT_TOKENS, "262144")
+    assert max_output_tokens() == 262144
+    assert provider_protocols.token_limits_snapshot()["output"]["source"] == "env"
+
+
+def test_unexpandable_env_file_path_does_not_break_startup(
+    settings, monkeypatch: pytest.MonkeyPatch
+):
+    """``create_app`` 的 lifespan 会打 ``token_limits_snapshot()`` —— 坏路径不许让 Console 起不来。"""
+    from console.main import create_app
+
+    monkeypatch.setenv(ENV_FILE_VAR, UNKNOWN_HOME)
+    monkeypatch.delenv(ENV_MAX_OUTPUT_TOKENS, raising=False)
+    reset_env_file_cache()
+
+    app = create_app(settings)
+    # 进入 lifespan（基线在这一步抛 RuntimeError: Could not determine home directory）
+    with TestClient(app, base_url="http://testserver") as started:
+        assert started.get("/health").status_code == 200
+
+
+def test_unexpandable_env_file_path_keeps_preset_write_201(
+    client, admin_headers, monkeypatch: pytest.MonkeyPatch
+):
+    """请求期校验链路同样不许 500：``FA_CONFIG_ENV_FILE`` 坏掉时 Preset 写入仍是 201。"""
+    monkeypatch.setenv(ENV_FILE_VAR, UNKNOWN_HOME)
+    monkeypatch.delenv(ENV_MAX_OUTPUT_TOKENS, raising=False)
+    reset_env_file_cache()
+
+    created = client.post(
+        "/api/v1/provider-presets",
+        json=_preset_body({"max_tokens": 4096}),
+        headers=admin_headers,
+    )
+    assert created.status_code == 201, (created.status_code, created.text)
 
 
 @pytest.mark.parametrize(
