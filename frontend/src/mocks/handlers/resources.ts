@@ -40,6 +40,7 @@ import {
   validateSecretName,
   validateSecretValue,
 } from '@/utils/validation'
+import { coerceTokenLimit } from '@/utils/configSchema'
 import {
   assertBotIdAvailable,
   assertChannelLimit,
@@ -354,6 +355,17 @@ function validateApproveBody(raw: unknown): { approvalId: string; approved: bool
   }
   if (fields.length) return fail(400, 'VALIDATION_ERROR', '请求参数校验失败', { fields: fields.slice(0, 20) })
   return { approvalId, approved: approved as boolean, timeoutSeconds }
+}
+
+// v1.2.1 镜像后端 resource_service._token_limit：token 单位字符串在落库前归一为 int
+// （存储恒为 int，读路径不再需要解析）；范围/非法文案已由 validateProviderForm 同源把关。
+function normalizePresetTokenOptions(options: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...options }
+  if ('context_window_tokens' in out)
+    out.context_window_tokens = coerceTokenLimit(out.context_window_tokens, 32768)
+  if ('max_tokens' in out)
+    out.max_tokens = coerceTokenLimit(out.max_tokens, 1024)
+  return out
 }
 
 export const resourceHandlers = [
@@ -1059,7 +1071,7 @@ export const resourceHandlers = [
       provider_kind: body.provider_kind,
       base_url: body.base_url,
       model_id: body.model_id,
-      options: body.options ?? {},
+      options: normalizePresetTokenOptions(body.options ?? {}),
       capabilities: {},
       secret_ref_id: body.secret_ref_id ?? null,
       secret_configured: Boolean(body.secret_ref_id),
@@ -1198,6 +1210,8 @@ export const resourceHandlers = [
     const errors = validateProviderForm(merged as ProviderPresetInput)
     if (Object.keys(errors).length > 0)
       return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
+    // v1.2.1：单位字符串落库前归一为 int（镜像后端 _token_limit，存储恒为 int）
+    merged.options = normalizePresetTokenOptions(merged.options)
     Object.assign(p, merged, {
       secret_configured: Boolean(p.secret_ref_id),
       updated_at: nowIso(),

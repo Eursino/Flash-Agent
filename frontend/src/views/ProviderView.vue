@@ -18,7 +18,13 @@ import { secretsApi } from '@/api/modules/secrets'
 import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
-import { LIMITS, num, str, validateProviderForm } from '@/utils/validation'
+import { LIMITS, num, str, validateProviderForm, validateContextWindow, validateMaxTokens } from '@/utils/validation'
+import {
+  parseTokenLimit,
+  coerceTokenLimit,
+  contextWindowTokensRange,
+  maxTokensRange,
+} from '@/utils/configSchema'
 import PageState from '@/components/PageState.vue'
 import type {
   DiscoveredModel,
@@ -69,6 +75,12 @@ function optNum(v: unknown, d: number): number {
   const n = num(v)
   return Number.isNaN(n) ? d : n
 }
+/** v1.2.1：token 字段回显 —— int → 十进制文本；历史行的单位字符串原样保留（保存时归一） */
+function optTokenText(v: unknown, d: number): string {
+  if (typeof v === 'number' && Number.isFinite(v)) return String(v)
+  if (typeof v === 'string' && v.trim()) return v
+  return String(d)
+}
 function optBool(v: unknown, d: boolean): boolean {
   return typeof v === 'boolean' ? v : d
 }
@@ -88,9 +100,10 @@ const form = reactive({
   model_id: '',
   provider_kind: 'openai_compatible' as ProviderKind,
   secret_ref_id: '',
-  context_window_tokens: 32768,
+  // v1.2.1：token 字段为文本输入（接受整数或 K/M 单位字符串），提交前客户端归一为 int
+  context_window_tokens: '32768',
   timeout_ms: 120000,
-  max_tokens: 4096,
+  max_tokens: '4096',
   temperature: 0.7,
   stream: true,
   enable_thinking: false,
@@ -100,11 +113,33 @@ const form = reactive({
 /** vuejs/language-tools#6322 规避：URL 不入模板静态属性 */
 const PROVIDER_BASE_URL_PLACEHOLDER = 'https://…/v1（开发期使用 Mock 端点）'
 
+// v1.2.1：上限提示读契约 maximum（默认 393216/1048576，与后端 env 口径同源，每次现取）
+const contextWindowHint = computed(() => {
+  const [min, max] = contextWindowTokensRange()
+  return `${min.toLocaleString()} ~ ${max.toLocaleString()} tokens`
+})
+const maxTokensHint = computed(() => {
+  const [min, max] = maxTokensRange()
+  return `${min.toLocaleString()} ~ ${max.toLocaleString()}`
+})
+
+// v1.2.1 即时校验：非法单位/超上限在输入时即给中文提示（文案与后端同源），不必等保存
+watch(() => form.context_window_tokens, (v) => {
+  if (!dialogVisible.value) return
+  const err = v.trim() ? validateContextWindow(v) : null
+  formErrors.value = { ...formErrors.value, context_window_tokens: err ?? '' }
+})
+watch(() => form.max_tokens, (v) => {
+  if (!dialogVisible.value) return
+  const err = v.trim() ? validateMaxTokens(v) : null
+  formErrors.value = { ...formErrors.value, max_tokens: err ?? '' }
+})
+
 function openCreate(): void {
   editing.value = null
   Object.assign(form, {
     name: '', base_url: '', model_id: '', provider_kind: 'openai_compatible', secret_ref_id: '',
-    context_window_tokens: 32768, timeout_ms: 120000, max_tokens: 4096, temperature: 0.7,
+    context_window_tokens: '32768', timeout_ms: 120000, max_tokens: '4096', temperature: 0.7,
     stream: true, enable_thinking: false, reasoning_effort: 'none', extra_params: '',
   })
   formErrors.value = {}
@@ -122,9 +157,9 @@ function openEdit(row: ProviderPreset): void {
     model_id: row.model_id,
     provider_kind: row.provider_kind === 'custom_adapter' ? 'custom_adapter' : 'openai_compatible',
     secret_ref_id: row.secret_ref_id ?? '',
-    context_window_tokens: optNum(o.context_window_tokens, 32768),
+    context_window_tokens: optTokenText(o.context_window_tokens, 32768),
     timeout_ms: optNum(o.timeout_ms, 120000),
-    max_tokens: optNum(o.max_tokens, 4096),
+    max_tokens: optTokenText(o.max_tokens, 4096),
     temperature: optNum(o.temperature, 0.7),
     stream: optBool(o.stream, true),
     enable_thinking: optBool(o.enable_thinking, false),
@@ -266,7 +301,15 @@ function buildInput(): ProviderPresetInput | null {
   }
   const errors = validateProviderForm(input)
   formErrors.value = errors
-  return Object.keys(errors).length === 0 ? input : null
+  if (Object.keys(errors).length > 0) return null
+  // v1.2.1 客户端归一：K/M 单位字符串 → int 后再提交（与后端 normalize_token_units 同口径，
+  // K=1024/M=1048576；校验已通过，此处 parse 不会抛错），落库恒为 int
+  input.options = {
+    ...input.options,
+    context_window_tokens: parseT...ns),
+    max_tokens: parseT...ns),
+  }
+  return input
 }
 
 async function save(): Promise<void> {
@@ -368,7 +411,7 @@ async function remove(row: ProviderPreset): Promise<void> {
           <template #default="{ row }"><span class="fa-mono">{{ row.base_url }}</span></template>
         </el-table-column>
         <el-table-column label="上下文窗口" width="110">
-          <template #default="{ row }">{{ optNum(row.options.context_window_tokens, 0).toLocaleString() }}</template>
+          <template #default="{ row }">{{ coerceTokenLimit(row.options.context_window_tokens, 0).toLocaleString() }}</template>
         </el-table-column>
         <el-table-column label="API Key" width="130">
           <template #default="{ row }">
@@ -465,16 +508,26 @@ async function remove(row: ProviderPreset): Promise<void> {
           <div class="fa-muted">密钥在「Secret 管理」页写入；此处仅引用，不回显明文。无密钥的本地模型可留空（不选择 Secret）</div>
         </el-form-item>
         <el-form-item label="上下文窗口" :error="formErrors.context_window_tokens">
-          <el-input-number v-model="form.context_window_tokens" :min="2048" :max="1048576" :step="1024" />
-          <span class="fa-muted" style="margin-left: 8px">2,048 ~ 1,048,576 tokens</span>
+          <el-input
+            v-model="form.context_window_tokens"
+            placeholder="如 1M / 262k"
+            style="width: 220px"
+            data-test="provider-context-window-input"
+          />
+          <div class="fa-muted" style="width: 100%">整数或带 K/M 单位（不分大小写，K=1024、M=1048576）；范围 {{ contextWindowHint }}</div>
         </el-form-item>
         <el-form-item label="请求超时" :error="formErrors.timeout_ms">
           <el-input-number v-model="form.timeout_ms" :min="1000" :max="600000" :step="1000" />
           <span class="fa-muted" style="margin-left: 8px">毫秒（1,000 ~ 600,000）</span>
         </el-form-item>
         <el-form-item label="最大输出 tokens" :error="formErrors.max_tokens">
-          <el-input-number v-model="form.max_tokens" :min="1" :max="131072" />
-          <span class="fa-muted" style="margin-left: 8px">1 ~ 131,072</span>
+          <el-input
+            v-model="form.max_tokens"
+            placeholder="如 384K / 262k"
+            style="width: 220px"
+            data-test="provider-max-tokens-input"
+          />
+          <div class="fa-muted" style="width: 100%">整数或带 K/M 单位（不分大小写，K=1024、M=1048576）；范围 {{ maxTokensHint }}</div>
         </el-form-item>
         <el-form-item label="Temperature" :error="formErrors.temperature">
           <el-input-number v-model="form.temperature" :min="0" :max="2" :step="0.1" :precision="2" />
