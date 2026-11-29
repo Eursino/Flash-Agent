@@ -193,6 +193,114 @@ def test_no_deadlock_retire_vs_set_desired(app) -> None:
     assert res["deadlocks"] == [], f"退役 × 下发成环：{res}"
 
 
+# ---------------------------------------------------------------------------
+# MINOR-5（v1.3 R2）：闸记忆键 = **事务**生命周期，不是 Session 生命周期
+# ---------------------------------------------------------------------------
+def test_same_session_cross_transaction_regates_after_retire(app) -> None:
+    """同 Session 跨事务 + 持有版本对象 ⇒ 必须**重新取锁**，不得凭陈旧记忆放行。
+
+    基线（``Session.info`` 上一把平铺 set）：第二次 ``set_desired`` 命中记忆 ⇒ 跳过
+    版本行锁，``db.get`` 返回身份映射里陈旧的 ``status='published'`` ⇒ 下发成功指向
+    已退役版本（红）。修复（按最内层事务实例记忆）：commit 后事务对象换代 ⇒ 记忆作废
+    ⇒ 重新条件 UPDATE，``rowcount=0`` ⇒ 409 ``VERSION_NOT_PUBLISHED``（绿）。
+    """
+    version_id = _published_unreferenced_version(app)
+    runtime_id = _seed_runtime(app, f"m5-{uuid.uuid4().hex[:6]}")
+
+    db = app.state.session_factory()
+    try:
+        # 事务 1：下发成功，并把 version 对象留在身份映射里（expire_on_commit=False）。
+        _, held, _ = config_service.set_desired(db, runtime_id, version_id)
+        assert held.status == "published"
+        db.commit()
+
+        # 另两个独立事务：清引用 → 退役。
+        with app.state.session_factory() as other:
+            config_service.hold_desired(other, runtime_id)
+            other.commit()
+        with app.state.session_factory() as other:
+            config_service.retire_version(other, version_id)
+            other.commit()
+
+        # 前提：手上的对象仍是陈旧的 published（身份映射不刷新）。
+        assert db.get(ConfigVersion, version_id) is held
+        assert held.status == "published", "身份映射里的版本对象已被刷新，用例前提不成立"
+
+        # 事务 2（同 Session）：跨事务不得复用闸记忆 ⇒ 重新取锁 ⇒ 409。
+        with pytest.raises(ApiError) as excinfo:
+            config_service.set_desired(db, runtime_id, version_id)
+        assert excinfo.value.code == "VERSION_NOT_PUBLISHED", excinfo.value.code
+        db.rollback()
+    finally:
+        db.close()
+
+    state = _state(app, version_id, runtime_id)
+    print("PROBE MINOR-5", state)
+    assert state["version_status"] == "retired"
+    assert state["runtime_desired"] != version_id, f"下发指向了已退役版本：{state}"
+
+
+def test_same_transaction_fanout_takes_version_lock_once(app) -> None:
+    """现网单事务口径不回归：同一事务内 N 台下发只发**一条**版本行取锁 UPDATE。"""
+    from sqlalchemy import event
+
+    version_id = _published_unreferenced_version(app)
+    first = _seed_runtime(app, f"m5f1-{uuid.uuid4().hex[:6]}")
+    second = _seed_runtime(app, f"m5f2-{uuid.uuid4().hex[:6]}")
+
+    statements: list[str] = []
+
+    def _record(conn, cursor, statement, parameters, context, executemany):  # noqa: ANN001
+        if "UPDATE fa_config_versions" in statement:
+            statements.append(statement)
+
+    event.listen(app.state.engine, "before_cursor_execute", _record)
+    try:
+        with app.state.session_factory() as db:
+            config_service.set_desired(db, first, version_id)
+            config_service.set_desired(db, second, version_id)
+            db.commit()
+    finally:
+        event.remove(app.state.engine, "before_cursor_execute", _record)
+
+    print("PROBE MINOR-5 fan-out", statements)
+    assert len(statements) == 1, f"同一事务内取锁次数应为 1（记忆复用）：{statements}"
+    state_first = _state(app, version_id, first)
+    state_second = _state(app, version_id, second)
+    assert state_first["runtime_desired"] == version_id, state_first
+    assert state_second["runtime_desired"] == version_id, state_second
+
+
+def test_rollback_invalidates_gate_memo(app) -> None:
+    """**回滚**同样作废记忆：回滚后的事务必须重新取锁（两条取锁 UPDATE）。"""
+    from sqlalchemy import event
+
+    version_id = _published_unreferenced_version(app)
+    runtime_id = _seed_runtime(app, f"m5r-{uuid.uuid4().hex[:6]}")
+
+    statements: list[str] = []
+
+    def _record(conn, cursor, statement, parameters, context, executemany):  # noqa: ANN001
+        if "UPDATE fa_config_versions" in statement:
+            statements.append(statement)
+
+    event.listen(app.state.engine, "before_cursor_execute", _record)
+    try:
+        with app.state.session_factory() as db:
+            config_service.set_desired(db, runtime_id, version_id)
+            db.rollback()  # 事务 1 结束 ⇒ 记忆作废
+            config_service.set_desired(db, runtime_id, version_id)  # 事务 2
+            db.commit()
+    finally:
+        event.remove(app.state.engine, "before_cursor_execute", _record)
+
+    print("PROBE MINOR-5 rollback", statements)
+    assert len(statements) == 2, f"回滚后必须重新取锁（应为 2 条）：{statements}"
+    state = _state(app, version_id, runtime_id)
+    assert state["runtime_desired"] == version_id, state
+    assert state["version_status"] == "published", state
+
+
 def test_retire_guard_rejects_committed_reference(app) -> None:
     """守卫基线口径不回归：已提交引用 → 409 + blocker 明细，版本一行未动。"""
     version_id = _published_unreferenced_version(app)

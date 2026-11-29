@@ -12,7 +12,7 @@ from typing import Any
 
 from sqlalchemy import Engine, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, SessionTransaction
 
 from console.api.errors import ApiError
 from console.db.base import (
@@ -1305,8 +1305,34 @@ def _lock_config_version(
     return _reload_version(db, version_id)
 
 
-#: 同一事务内「版本下发闸」的记忆键（``Session.info``）——一次事务只取一次版本行写锁。
+#: 「版本下发闸」的记忆键（``Session.info``）——值为 ``(事务对象, set[version_id])``。
+#: 键是**事务生命周期**：提交/回滚后 ``SessionTransaction`` 换代，记忆随之作废。
 _DESIRED_VERSION_GATES = "_config_version_desired_gates"
+
+
+def _desired_gate_memo(db: Session) -> tuple[SessionTransaction, set[str]] | None:
+    """取**当前事务**（最内层，含 savepoint）的闸记忆；未开事务时返回 ``None``。
+
+    记忆键必须是事务实例而不是「Session 上的一把平铺 set」：``Session.info`` 与
+    Session 同寿命，``commit()/rollback()`` 都不清空；一旦同一 Session 跨事务复用
+    且调用方持有陈旧 ``ConfigVersion`` 对象（``expire_on_commit=False``），平铺记忆
+    会让人命中身份映射里旧的 ``status='published'`` 而**跳过版本行锁**（v1.3 审查 R2
+    MINOR-5）。改用最内层事务对象做键后：
+
+    - 事务一提交/回滚，事务对象换代 ⇒ 旧记忆作废，下次必然重新取锁判定；
+    - savepoint 回滚会释放其内新取的行锁 ⇒ 最内层事务换代，同样作废记忆；
+    - 未开事务时手上不可能有行锁 ⇒ 返回 ``None``，调用方不得复用记忆。
+    """
+
+    transaction = db.get_nested_transaction() or db.get_transaction()
+    if transaction is None:
+        return None
+    memo = db.info.get(_DESIRED_VERSION_GATES)
+    if isinstance(memo, tuple) and len(memo) == 2 and memo[0] is transaction:
+        return transaction, memo[1]
+    gated: set[str] = set()
+    db.info[_DESIRED_VERSION_GATES] = (transaction, gated)
+    return transaction, gated
 
 
 def _gate_desired_version(db: Session, version_id: str) -> ConfigVersion | None:
@@ -1324,11 +1350,13 @@ def _gate_desired_version(db: Session, version_id: str) -> ConfigVersion | None:
     - 下发先持有锁 ⇒ 退役的条件 UPDATE 等待本事务提交，待续后**锁下重读**引用即可看见
       这次下发 → 409 ``VERSION_RETIRE_PROTECTED``。
 
-    同一事务里对同一版本的多次下发（``publish_version`` 扇出 N 台）只取一次锁
-    （``Session.info`` 记忆），不放大锁足迹。
+    同一**事务**里对同一版本的多次下发（``publish_version`` 扇出 N 台）只取一次锁
+    （:func:`_desired_gate_memo`，按事务实例记忆），不放大锁足迹；**跨事务不复用记忆**。
     """
-    gated: set[str] = db.info.setdefault(_DESIRED_VERSION_GATES, set())
-    if version_id in gated:
+
+    memo = _desired_gate_memo(db)
+    gated = memo[1] if memo is not None else None
+    if gated is not None and version_id in gated:
         return db.get(ConfigVersion, version_id)
     result = db.execute(
         update(ConfigVersion)
@@ -1338,7 +1366,11 @@ def _gate_desired_version(db: Session, version_id: str) -> ConfigVersion | None:
     )
     if result.rowcount == 0:
         return _reload_version(db, version_id)
-    gated.add(version_id)
+    if gated is None:  # 本条 UPDATE 之前未开事务 ⇒ 现在 autobegin 了，补挂记忆
+        memo = _desired_gate_memo(db)
+        gated = memo[1] if memo is not None else None
+    if gated is not None:
+        gated.add(version_id)
     return _reload_version(db, version_id)
 
 
