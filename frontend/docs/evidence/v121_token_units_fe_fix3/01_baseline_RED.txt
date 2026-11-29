@@ -1,0 +1,208 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/tokenUnitsMinorFix3.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t_a27c4c9f
+
+(node:3489) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/tokenUnitsMinorFix3.test.ts (19 tests | 9 failed) 553ms
+     × parseTokenLimitBigInt：已归一 BigInt 再解析恒等（小值/18位/MAX_SAFE/int64 上界；基线拒绝 BigInt → 红） 5ms
+     × parseTokenLimitBigInt：超 int64 的 BigInt → 「超出可表示范围」文案与后端逐字同源（基线误报「不是合法的 token 数」→ 红） 8ms
+     × parseTokenLimit/coerceTokenLimit：BigInt 走 int 路径（基线 Number 出口抛错 / coerce 回落 fallback → 红） 1ms
+     × normalizeTokenUnits：已 BigInt（>2^53） 态 n1≡n2≡n3 且各遍 errors=[]（基线 BigInt 态首遍即多 2 条 → 红） 4ms
+     × normalizeTokenUnits：已 BigInt（≤MAX_SAFE） 态 n1≡n2≡n3 且各遍 errors=[]（基线 BigInt 态首遍即多 2 条 → 红） 1ms
+     × validateConfigBody(partial=true)：已 BigInt body → 仅 2 条范围错误，与后端逐字同序（基线多 2 条单位文案 → 红） 2ms
+     × validateConfigBody(partial=false)：provider 段零「不是合法的 token 数」（config_errors 同口径；基线多 2 条 → 红） 1ms
+     × 二次校验恒等：字符串 body 首遍校验 ≡ 归一后 body 二遍校验（基线二遍多 2 条 → 红） 1ms
+     × create_version 18 位串 → 落库 BigInt + sha=16b16c；:validate 仅 2 条范围文案（基线 4 条 → 红） 102ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 9 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/tokenUnitsMinorFix3.test.ts > MINOR-3 内核：parseTokenLimitCore 接受已归一 BigInt（≡ 后端 int 原样返回；证伪 红→绿） > parseTokenLimitBigInt：已归一 BigInt 再解析恒等（小值/18位/MAX_SAFE/int64 上界；基线拒绝 BigInt → 红）
+TokenUnitError: 393216 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M；K=1024，M=1048576）
+ ❯ rejectTokenValue src/utils/configSchema.ts:449:10
+    447|
+    448| function rejectTokenValue(value: unknown): TokenUnitError {
+    449|   return new TokenUnitError(
+       |          ^
+    450|     `${safePyRepr(value)} 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262…
+    451|   )
+ ❯ parseTokenLimitCore src/utils/configSchema.ts:533:40
+ ❯ Module.parseTokenLimitBigInt src/utils/configSchema.ts:557:10
+ ❯ tests/tokenUnitsMinorFix3.test.ts:68:14
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/9]⎯
+
+ FAIL  tests/tokenUnitsMinorFix3.test.ts > MINOR-3 内核：parseTokenLimitCore 接受已归一 BigInt（≡ 后端 int 原样返回；证伪 红→绿） > parseTokenLimitBigInt：超 int64 的 BigInt → 「超出可表示范围」文案与后端逐字同源（基线误报「不是合法的 token 数」→ 红）
+AssertionError: expected '9223372036854775808 不是合法的 token 数：请写整…' to be '9223372036854775808 超出 token 数可表示范围（最…' // Object.is equality
+
+Expected: "9223372036854775808 超出 token 数可表示范围（最大 9223372036854775807）：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M）"
+Received: "9223372036854775808 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M；K=1024，M=1048576）"
+
+ ❯ tests/tokenUnitsMinorFix3.test.ts:81:26
+     79|     }
+     80|     expect(err).not.toBeNull()
+     81|     expect(err!.message).toBe(BE_I64_OVERFLOW_MSG)
+       |                          ^
+     82|   })
+     83|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/9]⎯
+
+ FAIL  tests/tokenUnitsMinorFix3.test.ts > MINOR-3 内核：parseTokenLimitCore 接受已归一 BigInt（≡ 后端 int 原样返回；证伪 红→绿） > parseTokenLimit/coerceTokenLimit：BigInt 走 int 路径（基线 Number 出口抛错 / coerce 回落 fallback → 红）
+TokenUnitError: 1048576 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M；K=1024，M=1048576）
+ ❯ rejectTokenValue src/utils/configSchema.ts:449:10
+    447|
+    448| function rejectTokenValue(value: unknown): TokenUnitError {
+    449|   return new TokenUnitError(
+       |          ^
+    450|     `${safePyRepr(value)} 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262…
+    451|   )
+ ❯ parseTokenLimitCore src/utils/configSchema.ts:533:40
+ ❯ Module.parseTokenLimit src/utils/configSchema.ts:565:17
+ ❯ tests/tokenUnitsMinorFix3.test.ts:85:12
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/9]⎯
+
+ FAIL  tests/tokenUnitsMinorFix3.test.ts > MINOR-3 归一幂等：四态二次/三次归一恒等 + 零额外文案（证伪 红→绿） > normalizeTokenUnits：已 BigInt（>2^53） 态 n1≡n2≡n3 且各遍 errors=[]（基线 BigInt 态首遍即多 2 条 → 红）
+AssertionError: expected [ …(2) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "provider/context_window: 999999999999999999 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M；K=1024，M=1048576）",
++   "provider/max_tokens: 111111111111111111 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M；K=1024，M=1048576）",
++ ]
+
+ ❯ tests/tokenUnitsMinorFix3.test.ts:126:23
+    124|     const n2 = normalizeTokenUnits(n1.normalized)
+    125|     const n3 = normalizeTokenUnits(n2.normalized)
+    126|     expect(n1.errors).toEqual([])
+       |                       ^
+    127|     expect(n2.errors).toEqual([])
+    128|     expect(n3.errors).toEqual([])
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/9]⎯
+
+ FAIL  tests/tokenUnitsMinorFix3.test.ts > MINOR-3 归一幂等：四态二次/三次归一恒等 + 零额外文案（证伪 红→绿） > normalizeTokenUnits：已 BigInt（≤MAX_SAFE） 态 n1≡n2≡n3 且各遍 errors=[]（基线 BigInt 态首遍即多 2 条 → 红）
+AssertionError: expected [ …(2) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "provider/context_window: 1048576 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M；K=1024，M=1048576）",
++   "provider/max_tokens: 393216 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M；K=1024，M=1048576）",
++ ]
+
+ ❯ tests/tokenUnitsMinorFix3.test.ts:126:23
+    124|     const n2 = normalizeTokenUnits(n1.normalized)
+    125|     const n3 = normalizeTokenUnits(n2.normalized)
+    126|     expect(n1.errors).toEqual([])
+       |                       ^
+    127|     expect(n2.errors).toEqual([])
+    128|     expect(n3.errors).toEqual([])
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/9]⎯
+
+ FAIL  tests/tokenUnitsMinorFix3.test.ts > MINOR-3 校验文案对拍：已归一 body 再校验 ≡ 后端 config_errors（证伪 红→绿） > validateConfigBody(partial=true)：已 BigInt body → 仅 2 条范围错误，与后端逐字同序（基线多 2 条单位文案 → 红）
+AssertionError: expected [ …(4) ] to deeply equal [ …(2) ]
+
+- Expected
++ Received
+
+  [
+    "provider/context_window: 999999999999999999 is greater than the maximum of 1048576",
+    "provider/max_tokens: 111111111111111111 is greater than the maximum of 393216",
++   "provider/context_window: 999999999999999999 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M；K=1024，M=1048576）",
++   "provider/max_tokens: 111111111111111111 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M；K=1024，M=1048576）",
+  ]
+
+ ❯ tests/tokenUnitsMinorFix3.test.ts:150:28
+    148|     const outcome = validateConfigBody(BIG_NORM_BODY, true)
+    149|     expect(outcome.valid).toBe(false)
+    150|     expect(outcome.errors).toEqual(BE_PARTIAL_ERRORS)
+       |                            ^
+    151|   })
+    152|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/9]⎯
+
+ FAIL  tests/tokenUnitsMinorFix3.test.ts > MINOR-3 校验文案对拍：已归一 body 再校验 ≡ 后端 config_errors（证伪 红→绿） > validateConfigBody(partial=false)：provider 段零「不是合法的 token 数」（config_errors 同口径；基线多 2 条 → 红）
+AssertionError: expected [ …(4) ] to deeply equal [ …(2) ]
+
+- Expected
++ Received
+
+  [
+    "provider/context_window: 999999999999999999 is greater than the maximum of 1048576",
+    "provider/max_tokens: 111111111111111111 is greater than the maximum of 393216",
++   "provider/context_window: 999999999999999999 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M；K=1024，M=1048576）",
++   "provider/max_tokens: 111111111111111111 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M；K=1024，M=1048576）",
+  ]
+
+ ❯ tests/tokenUnitsMinorFix3.test.ts:156:69
+    154|     const outcome = validateConfigBody(BIG_NORM_BODY, false)
+    155|     expect(outcome.valid).toBe(false)
+    156|     expect(outcome.errors.filter((m) => m.startsWith('provider/'))).to…
+       |                                                                     ^
+    157|     expect(outcome.errors.some((m) => m.includes('不是合法的 token 数'))).to…
+    158|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/9]⎯
+
+ FAIL  tests/tokenUnitsMinorFix3.test.ts > MINOR-3 校验文案对拍：已归一 body 再校验 ≡ 后端 config_errors（证伪 红→绿） > 二次校验恒等：字符串 body 首遍校验 ≡ 归一后 body 二遍校验（基线二遍多 2 条 → 红）
+AssertionError: expected [ …(4) ] to deeply equal [ …(2) ]
+
+- Expected
++ Received
+
+  [
+    "provider/context_window: 999999999999999999 is greater than the maximum of 1048576",
+    "provider/max_tokens: 111111111111111111 is greater than the maximum of 393216",
++   "provider/context_window: 999999999999999999 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M；K=1024，M=1048576）",
++   "provider/max_tokens: 111111111111111111 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M；K=1024，M=1048576）",
+  ]
+
+ ❯ tests/tokenUnitsMinorFix3.test.ts:164:27
+    162|     const second = validateConfigBody(normalizeTokenUnits(BIG_STR_BODY…
+    163|     expect(first.errors).toEqual(BE_PARTIAL_ERRORS)
+    164|     expect(second.errors).toEqual(first.errors)
+       |                           ^
+    165|     expect(second.valid).toBe(first.valid)
+    166|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/9]⎯
+
+ FAIL  tests/tokenUnitsMinorFix3.test.ts > MINOR-3 端到端：真实 configHandlers 四态 create/validate/publish/PATCH 幂等（证伪 红→绿） > create_version 18 位串 → 落库 BigInt + sha=16b16c；:validate 仅 2 条范围文案（基线 4 条 → 红）
+AssertionError: expected [ …(4) ] to deeply equal [ …(2) ]
+
+- Expected
++ Received
+
+  [
+    "provider/context_window: 999999999999999999 is greater than the maximum of 1048576",
+    "provider/max_tokens: 111111111111111111 is greater than the maximum of 393216",
++   "provider/context_window: 999999999999999999 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M；K=1024，M=1048576）",
++   "provider/max_tokens: 111111111111111111 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M；K=1024，M=1048576）",
+  ]
+
+ ❯ tests/tokenUnitsMinorFix3.test.ts:195:28
+    193|     const outcome = await apiPost<ValidateOut>(`/config-versions/${ver…
+    194|     expect(outcome.valid).toBe(false)
+    195|     expect(outcome.errors).toEqual(BE_PARTIAL_ERRORS)
+       |                            ^
+    196|     expect(outcome.errors.some((m) => m.includes('不是合法的 token 数'))).to…
+    197|     expect(row.status).toBe('draft') // 拒绝后状态不变
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/9]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  9 failed | 10 passed (19)
+   Start at  13:32:04
+   Duration  2.26s (transform 584ms, setup 0ms, import 974ms, tests 553ms, environment 537ms)
+

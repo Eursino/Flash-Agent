@@ -1,0 +1,5 @@
+# 契约护栏 md5（t_a27c4c9f，基线 d6a6bba 未动）
+ad6389f01102c6aff2325af87625f476  tests/contract-snapshot/openapi.json
+978e6bfd8ebf0211880e9e04da56b364  tests/contract-snapshot/config_schema.py
+# 后端 83b0db0 单源对照（独立 worktree）
+978e6bfd8ebf0211880e9e04da56b364  shared/protocols/config_schema.py

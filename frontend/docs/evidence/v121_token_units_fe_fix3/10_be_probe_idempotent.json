@@ -1,0 +1,151 @@
+{
+ "backend_ref": "83b0db0",
+ "env_bounds": {
+  "FA_CONFIG_MAX_INPUT_TOKENS": null,
+  "FA_CONFIG_MAX_OUTPUT_TOKENS": null
+ },
+ "idempotency": {
+  "INT_BIG": {
+   "errors_pass1": [],
+   "errors_pass2": [],
+   "errors_pass3": [],
+   "values_stable": true,
+   "input_untouched": true,
+   "normalized_max_tokens_type": "int",
+   "normalized_max_tokens": 111111111111111111,
+   "normalized_context_window": 999999999999999999
+  },
+  "INT_SMALL": {
+   "errors_pass1": [],
+   "errors_pass2": [],
+   "errors_pass3": [],
+   "values_stable": true,
+   "input_untouched": true,
+   "normalized_max_tokens_type": "int",
+   "normalized_max_tokens": 393216,
+   "normalized_context_window": 1048576
+  },
+  "STR_UNIT": {
+   "errors_pass1": [],
+   "errors_pass2": [],
+   "errors_pass3": [],
+   "values_stable": true,
+   "input_untouched": true,
+   "normalized_max_tokens_type": "int",
+   "normalized_max_tokens": 393216,
+   "normalized_context_window": 1048576
+  },
+  "STR_DIGIT": {
+   "errors_pass1": [],
+   "errors_pass2": [],
+   "errors_pass3": [],
+   "values_stable": true,
+   "input_untouched": true,
+   "normalized_max_tokens_type": "int",
+   "normalized_max_tokens": 262144,
+   "normalized_context_window": 1048576
+  },
+  "STR_BIG": {
+   "errors_pass1": [],
+   "errors_pass2": [],
+   "errors_pass3": [],
+   "values_stable": true,
+   "input_untouched": true,
+   "normalized_max_tokens_type": "int",
+   "normalized_max_tokens": 111111111111111111,
+   "normalized_context_window": 999999999999999999
+  }
+ },
+ "parse_int_semantics": {
+  "int_small": {
+   "input": 393216,
+   "output": 393216,
+   "identical": true
+  },
+  "int_big": {
+   "input": 111111111111111111,
+   "output": 111111111111111111,
+   "identical": true
+  },
+  "int_max_safe": {
+   "input": 9007199254740991,
+   "output": 9007199254740991,
+   "identical": true
+  },
+  "int_i64_max": {
+   "input": 9223372036854775807,
+   "output": 9223372036854775807,
+   "identical": true
+  },
+  "int_i64_overflow": {
+   "input": 9223372036854775808,
+   "error": "9223372036854775808 超出 token 数可表示范围（最大 9223372036854775807）：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M）"
+  },
+  "coerce_int": 111111111111111111,
+  "bool_reject": "True 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M；K=1024，M=1048576）"
+ },
+ "bounds_used": {
+  "max_tokens_maximum": 393216,
+  "context_window_maximum": 1048576
+ },
+ "real_validate_config_body_import": true,
+ "validate_partial_int_big": {
+  "valid": false,
+  "errors": [
+   "provider/context_window: 999999999999999999 is greater than the maximum of 1048576",
+   "provider/max_tokens: 111111111111111111 is greater than the maximum of 393216"
+  ]
+ },
+ "validate_partial_int_big_renormalized": {
+  "valid": false,
+  "errors": [
+   "provider/context_window: 999999999999999999 is greater than the maximum of 1048576",
+   "provider/max_tokens: 111111111111111111 is greater than the maximum of 393216"
+  ]
+ },
+ "config_errors_int_big": [
+  "schema_version: 缺失（配置必须声明契约版本）",
+  "runner: 缺失或不是对象（执行预算无从而知）",
+  "runner.mode: 缺失",
+  "runner.max_model_calls: 缺失",
+  "runner.max_tool_rounds: 缺失",
+  "<root>: 'schema_version' is a required property",
+  "<root>: 'runner' is a required property",
+  "provider/max_tokens: 111111111111111111 is greater than the maximum of 393216",
+  "provider/context_window: 999999999999999999 is greater than the maximum of 1048576"
+ ],
+ "config_errors_str_big_normalized": [
+  "schema_version: 缺失（配置必须声明契约版本）",
+  "runner: 缺失或不是对象（执行预算无从而知）",
+  "runner.mode: 缺失",
+  "runner.max_model_calls: 缺失",
+  "runner.max_tool_rounds: 缺失",
+  "<root>: 'schema_version' is a required property",
+  "<root>: 'runner' is a required property",
+  "provider/max_tokens: 111111111111111111 is greater than the maximum of 393216",
+  "provider/context_window: 999999999999999999 is greater than the maximum of 1048576"
+ ],
+ "sha": {
+  "STR_UNIT": {
+   "canonical": "{\"provider\":{\"base_url\":\"https://mock.local/v1\",\"context_window\":1048576,\"max_tokens\":393216,\"model\":\"mock-small\"}}",
+   "sha256": "90f444bef944e0e63f91b57e5f19a9300dc2b6291f51c2fd33c2d44f632fc3dd"
+  },
+  "STR_DIGIT": {
+   "canonical": "{\"provider\":{\"base_url\":\"https://mock.local/v1\",\"context_window\":1048576,\"max_tokens\":262144,\"model\":\"mock-small\"}}",
+   "sha256": "04576e7045ff0a94866aaa0e6fc2fcc8fc65276e534adc534493e5cb0d35a1b8"
+  },
+  "STR_BIG": {
+   "canonical": "{\"provider\":{\"base_url\":\"https://mock.local/v1\",\"context_window\":999999999999999999,\"max_tokens\":111111111111111111,\"model\":\"mock-small\"}}",
+   "sha256": "16b16c53497b6e5158580d98e1bee30e89086f399959f577780e56c1cb619186"
+  },
+  "INT_BIG": {
+   "canonical": "{\"provider\":{\"base_url\":\"https://mock.local/v1\",\"context_window\":999999999999999999,\"max_tokens\":111111111111111111,\"model\":\"mock-small\"}}",
+   "sha256": "16b16c53497b6e5158580d98e1bee30e89086f399959f577780e56c1cb619186"
+  },
+  "INT_SMALL": {
+   "canonical": "{\"provider\":{\"base_url\":\"https://mock.local/v1\",\"context_window\":1048576,\"max_tokens\":393216,\"model\":\"mock-small\"}}",
+   "sha256": "90f444bef944e0e63f91b57e5f19a9300dc2b6291f51c2fd33c2d44f632fc3dd"
+  }
+ },
+ "publish_no_change_int_big": true
+}
