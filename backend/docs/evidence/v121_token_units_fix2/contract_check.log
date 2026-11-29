@@ -1,0 +1,6 @@
+== 契约（两副本，期望 ad6389f01102c6aff2325af87625f476）
+ad6389f01102c6aff2325af87625f476  docs/contracts/openapi.json
+ad6389f01102c6aff2325af87625f476  /opt/data/projects/flash-agent/docs/contracts/openapi.json
+
+== openapi 契约相对基线 a24a663 的差异
+(空 = 未改契约)
