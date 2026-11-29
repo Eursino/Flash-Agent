@@ -151,7 +151,7 @@ def test_bug001_legacy_stored_options_read_as_canonical(client, admin_headers):
 
 
 # ---------------------------------------------------------------------------
-# CR-002：上下文窗口 2048~1048576
+# CR-002：上下文窗口 2K（2048）~1M（1048576）（v1.3 B4 文案双写人类口径）
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("value", [2048, 262144, 1048576])
 def test_cr002_context_window_bounds_accepted(client, admin_headers, value):
@@ -172,7 +172,7 @@ def test_cr002_context_window_out_of_range(client, admin_headers, value):
     assert response.status_code == 400, response.text
     error = response.json()["error"]
     assert error["code"] == "INVALID_PROVIDER_OPTION"
-    assert "2048~1048576" in error["message"]
+    assert "2K（2048）~1M（1048576）" in error["message"], error["message"]
 
 
 def test_cr002_timeout_ms_bounds(client, admin_headers):

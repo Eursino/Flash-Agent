@@ -43,7 +43,7 @@ def test_ready_reports_postgres_fields(client) -> None:
     database = ready.json()["database"]
     flat = json.dumps(database, ensure_ascii=False)
     assert "alembic_version" in flat
-    assert "0017_operation_type_provision" in flat
+    assert "0018_canary_version_snapshot" in flat
     # PG 没有 PRAGMA user_version / WAL 概念（字段形状兼容，值表达「不适用」）
     assert database.get("user_version") is None
 
@@ -149,7 +149,7 @@ def test_migration_roundtrip_in_isolated_schema(db_url: str, pg_schema: str) -> 
             tables = conn.exec_driver_sql(
                 "SELECT count(*) FROM pg_tables WHERE schemaname = %s", (pg_schema,)
             ).scalar()
-        assert head == "0017_operation_type_provision"
+        assert head == "0018_canary_version_snapshot"
         assert tables >= 30
 
         downgrade(db_url, "base")
@@ -163,7 +163,7 @@ def test_migration_roundtrip_in_isolated_schema(db_url: str, pg_schema: str) -> 
         upgrade(db_url, "head")
         with engine.connect() as conn:
             again = conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar()
-        assert again == "0017_operation_type_provision"
+        assert again == "0018_canary_version_snapshot"
     finally:
         engine.dispose()
 
