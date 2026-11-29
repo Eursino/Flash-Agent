@@ -118,8 +118,8 @@ describe('D10 受保护拒删（409 VERSION_DELETE_PROTECTED + blockers/guidance
     const d = err.details as { status: string; blockers: Array<{ code: string; message: string; guidance: string }>; guidance: string[] }
     expect(d.status).toBe('published')
     expect(d.blockers[0].code).toBe('VERSION_STATUS_PROTECTED')
-    expect(d.blockers[0].message).toContain('已进入发布/下发链，不能删除（审计与回滚依赖该版本）')
-    expect(d.blockers[0].guidance).toBe('如要停用请发布新版本覆盖；历史版本作为审计对象保留')
+    expect(d.blockers[0].message).toContain('已进入发布/下发链，不能直接删除（审计与回滚依赖该版本）')
+    expect(d.blockers[0].guidance).toBe('先退役（POST /config-versions/{id}/retire）停用该版本，再删除')
     expect(d.guidance.length).toBeGreaterThan(0)
     expect(err.message).toContain('配置版本 v')
   })
@@ -142,17 +142,15 @@ describe('D10 受保护拒删（409 VERSION_DELETE_PROTECTED + blockers/guidance
     expect(d.blockers.map((b) => b.code)).toEqual(['CANARY_ACTIVE'])
     expect(d.blockers[0].canary_ids).toEqual(['cn-d10-active'])
     expect(d.blockers[0].canary_statuses).toEqual(['in_progress'])
-    expect(d.blockers[0].guidance).toBe('先在灰度页推进完成或取消该灰度，再删除版本')
+    expect(d.blockers[0].guidance).toBe('先在灰度页推进完成或取消该灰度，再继续')
     // 版本仍在（拒删无副作用）
     expect(configVersions.some((v) => v.id === 'cv-d10-canary-active')).toBe(true)
   })
 
-  it('validated 但被历史灰度引用 → CANARY_HISTORY（灰度流水是审计链）', async () => {
-    const err = await expectProtected('cv-d10-canary-done')
-    const d = err.details as { blockers: Array<{ code: string; canary_count?: number; guidance: string }> }
-    expect(d.blockers.map((b) => b.code)).toEqual(['CANARY_HISTORY'])
-    expect(d.blockers[0].canary_count).toBe(1)
-    expect(d.blockers[0].guidance).toContain('保留该版本作为灰度审计对象')
+  it('validated 且仅被历史灰度引用 → v1.3 方案甲可删（CANARY_HISTORY 守卫废除）', async () => {
+    // 历史灰度（终态）不再阻塞删除（FK ON DELETE SET NULL + config_version_no 快照留痕，见 v13 A2）
+    await configApi.versions.remove('cv-d10-canary-done')
+    expect(configVersions.some((x) => x.id === 'cv-d10-canary-done')).toBe(false)
   })
 
   it('retired 但被 Runtime last_good 引用 → RUNTIME_REFERENCED（证伪：retired ≠ 一定能删）', async () => {

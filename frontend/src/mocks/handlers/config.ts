@@ -270,55 +270,66 @@ export function versionOut(v: ConfigVersion): ConfigVersion {
  *  - mock 灰度状态词表为 in_progress/succeeded/failed/stopped（后端 pending/pilot_applied/expanding + 终态），
  *    活跃判定 = 非终态（与 resources.ts 分组删除保护同口径）。 */
 const MOCK_DELETEABLE_STATUSES: readonly string[] = ['draft', 'validated', 'retired']
-const MOCK_PROTECTED_LIFECYCLES: readonly string[] = ['published', 'applying', 'applied']
 const MOCK_CANARY_TERMINAL_STATUSES: readonly string[] = ['succeeded', 'failed', 'stopped']
+/** v1.3：可退役态 = VERSION_LIFECYCLE_TRANSITIONS 含 retired 目标的五态（后端 config_service 同源） */
+const MOCK_RETIRABLE_STATUSES: readonly string[] = ['published', 'applying', 'applied', 'failed', 'rolled_back']
 
-function versionDeleteBlockers(v: ConfigVersion): Array<Record<string, unknown>> {
-  const blockers: Array<Record<string, unknown>> = []
-  const lifecycle = versionLifecycle(v)
-  if (!MOCK_DELETEABLE_STATUSES.includes(v.status) || MOCK_PROTECTED_LIFECYCLES.includes(lifecycle)) {
-    blockers.push({
-      code: 'VERSION_STATUS_PROTECTED',
-      status: lifecycle,
-      message: `版本当前状态为 ${lifecycle}，已进入发布/下发链，不能删除（审计与回滚依赖该版本）`,
-      guidance: '如要停用请发布新版本覆盖；历史版本作为审计对象保留',
-    })
+/** 活跃灰度守卫（delete/retire 共用；文案逐字镜像后端 _version_active_canary_blocker） */
+function versionActiveCanaryBlocker(v: ConfigVersion): Record<string, unknown> | null {
+  const active = canaries.filter((c) => c.config_version_id === v.id && !MOCK_CANARY_TERMINAL_STATUSES.includes(c.status))
+  if (!active.length) return null
+  return {
+    code: 'CANARY_ACTIVE',
+    canary_ids: active.map((c) => c.id).slice(0, 20),
+    canary_statuses: [...new Set(active.map((c) => c.status))].sort(),
+    message: `该版本是 ${active.length} 个进行中灰度的目标版本，灰度收敛依赖该版本`,
+    guidance: '先在灰度页推进完成或取消该灰度，再继续',
   }
-  const referencing = canaries.filter((c) => c.config_version_id === v.id)
-  const active = referencing.filter((c) => !MOCK_CANARY_TERMINAL_STATUSES.includes(c.status))
-  if (active.length) {
-    blockers.push({
-      code: 'CANARY_ACTIVE',
-      canary_ids: active.map((c) => c.id).slice(0, 20),
-      canary_statuses: [...new Set(active.map((c) => c.status))].sort(),
-      message: '该版本是活跃灰度的目标版本，不能删除',
-      guidance: '先在灰度页推进完成或取消该灰度，再删除版本',
-    })
-  }
-  const historical = referencing.filter((c) => MOCK_CANARY_TERMINAL_STATUSES.includes(c.status))
-  if (historical.length) {
-    blockers.push({
-      code: 'CANARY_HISTORY',
-      canary_ids: historical.map((c) => c.id).slice(0, 20),
-      canary_count: historical.length,
-      message: '该版本被历史灰度记录引用（灰度流水是审计链），不能删除',
-      guidance: '保留该版本作为灰度审计对象；如需清理请新建版本并停用本模板',
-    })
-  }
+}
+
+/** Runtime 引用守卫（delete/retire 共用；文案逐字镜像后端 _version_runtime_reference_blocker） */
+function versionRuntimeReferenceBlocker(v: ConfigVersion): Record<string, unknown> | null {
   const runtimeIds = [...new Set(
     runtimes
       .filter((r) => r.desired_version_id === v.id || r.applied_version_id === v.id || r.last_good_version_id === v.id)
       .map((r) => r.id),
   )].sort()
-  if (runtimeIds.length) {
+  if (!runtimeIds.length) return null
+  return {
+    code: 'RUNTIME_REFERENCED',
+    runtime_ids: runtimeIds.slice(0, 20),
+    runtime_count: runtimeIds.length,
+    message: '该版本仍被 Runtime 的 desired/applied/last_good 引用',
+    guidance: '先把这些 Runtime 切到其他版本（发布/回滚）并确认应用完成，再继续',
+  }
+}
+
+function versionDeleteBlockers(v: ConfigVersion): Array<Record<string, unknown>> {
+  const blockers: Array<Record<string, unknown>> = []
+  const lifecycle = versionLifecycle(v)
+  if (!MOCK_DELETEABLE_STATUSES.includes(v.status)) {
     blockers.push({
-      code: 'RUNTIME_REFERENCED',
-      runtime_ids: runtimeIds.slice(0, 20),
-      runtime_count: runtimeIds.length,
-      message: '该版本仍被 Runtime 的 desired/applied/last_good 引用，不能删除',
-      guidance: '先把这些 Runtime 切到其他版本（发布/回滚）并确认应用完成，再删除',
+      code: 'VERSION_STATUS_PROTECTED',
+      status: lifecycle,
+      message: `版本当前状态为 ${lifecycle}，已进入发布/下发链，不能直接删除（审计与回滚依赖该版本）`,
+      guidance: '先退役（POST /config-versions/{id}/retire）停用该版本，再删除',
     })
   }
+  const canary = versionActiveCanaryBlocker(v)
+  if (canary) blockers.push(canary)
+  // v1.3 方案甲：CANARY_HISTORY 守卫废除 —— 历史灰度经 FK ON DELETE SET NULL + config_version_no 快照留痕
+  const runtime = versionRuntimeReferenceBlocker(v)
+  if (runtime) blockers.push(runtime)
+  return blockers
+}
+
+/** v1.3：退役守卫 = 活跃灰度 + Runtime 引用（状态门槛在路由层判 VERSION_STATE_INVALID） */
+function versionRetireBlockers(v: ConfigVersion): Array<Record<string, unknown>> {
+  const blockers: Array<Record<string, unknown>> = []
+  const canary = versionActiveCanaryBlocker(v)
+  if (canary) blockers.push(canary)
+  const runtime = versionRuntimeReferenceBlocker(v)
+  if (runtime) blockers.push(runtime)
   return blockers
 }
 
@@ -717,6 +728,10 @@ export const configHandlers = [
         guidance: blockers.map((b) => b.guidance),
       })
     }
+    // v1.3 方案甲：历史灰度 FK ON DELETE SET NULL —— config_version_id 置 null，config_version_no 快照保留（审计可追溯）
+    for (const c of canaries) {
+      if (c.config_version_id === v.id) c.config_version_id = null
+    }
     const before = {
       version_id: v.id, template_id: v.template_id, version_no: v.version_no,
       status: versionLifecycle(v), apply_status: v.apply_status ?? '', body_sha256: v.body_sha256,
@@ -727,6 +742,35 @@ export const configHandlers = [
       after: { exists: false, note: '版本已删除，不再存在（SEC-005 显式快照）' },
     }, `v${v.version_no}`)
     return new Response(null, { status: 204 })
+  })),
+  // v1.3：退役版本（published/applying/applied/failed/rolled_back → retired）；守卫/文案镜像后端 retire_version
+  http.post(`${API}/config-versions/:id/retire`, guarded('configs:write', async (ctx, { params }) => {
+    const v = configVersions.find((x) => x.id === params.id)
+    if (!v) return fail(404, 'VERSION_NOT_FOUND', '配置版本不存在')
+    const tpl = configTemplates.find((t) => t.id === v.template_id)
+    if (!tpl) return fail(404, 'TEMPLATE_NOT_FOUND', '配置模板不存在')
+    if (!scopeWriteAllowed(ctx.user, tpl.scope_type as ScopeType, tpl.scope_id))
+      return scopeForbidden(tpl.scope_type as ScopeType, tpl.scope_id)
+    if (!MOCK_RETIRABLE_STATUSES.includes(v.status)) {
+      const extra = v.status === 'draft' || v.status === 'validated' ? '（只有已进入发布链的版本需要退役；草稿请直接删除）' : ''
+      return fail(409, 'VERSION_STATE_INVALID', `配置版本状态不允许 ${v.status} → retired${extra}`, {
+        version_id: v.id, status: v.status, target: 'retired',
+      })
+    }
+    const blockers = versionRetireBlockers(v)
+    if (blockers.length) {
+      return fail(409, 'VERSION_RETIRE_PROTECTED', `配置版本 v${v.version_no} 不能退役：${blockers[0].message}`, {
+        version_id: v.id, template_id: v.template_id, version_no: v.version_no,
+        status: versionLifecycle(v), blockers, guidance: blockers.map((b) => b.guidance),
+      })
+    }
+    const beforeStatus = v.status
+    v.status = 'retired'
+    v.apply_status = 'pending'
+    auditSuccess(ctx, 'config.version.retire', 'config_version', v.id, {
+      before: { status: beforeStatus }, after: { status: 'retired' },
+    }, `v${v.version_no}`)
+    return ok(versionOut(v), ctx.requestId)
   })),
   http.post(`${API}/config-versions/:id/validate`, guarded('configs:write', async (ctx, { params }) => {
     const v = configVersions.find((x) => x.id === params.id)

@@ -295,7 +295,6 @@ const deleteProtectedInfo = ref<{ version: ConfigVersion; message: string; detai
 const DELETE_BLOCKER_LABEL: Record<string, string> = {
   VERSION_STATUS_PROTECTED: '版本状态受保护',
   CANARY_ACTIVE: '活跃灰度目标',
-  CANARY_HISTORY: '灰度历史引用',
   RUNTIME_REFERENCED: 'Runtime 引用',
 }
 
@@ -314,6 +313,7 @@ async function removeVersion(v: ConfigVersion): Promise<void> {
     ElMessage.success(`版本 v${v.version_no} 已删除`)
     await list.reload()
   } catch (e) {
+    // D10：受保护版本 409 → 结构化展示 blockers + guidance（不吞错、不伪造成功）
     if (e instanceof ApiError && e.code === 'VERSION_DELETE_PROTECTED') {
       deleteProtectedInfo.value = {
         version: v,
@@ -327,6 +327,53 @@ async function removeVersion(v: ConfigVersion): Promise<void> {
   } finally {
     versionDeleting.value = false
   }
+}
+
+/** v1.3：可退役态（镜像 stateMachine.RETIRABLE_VERSION_STATUSES / 后端 VERSION_LIFECYCLE_TRANSITIONS） */
+const RETIRABLE_VERSION_STATUSES = ['published', 'applying', 'applied', 'failed', 'rolled_back']
+const retiring = ref(false)
+
+/** v1.3 A：退役版本（published/applying/applied/failed/rolled_back → retired）；退役后可删（D10） */
+async function retireVersion(v: ConfigVersion): Promise<void> {
+  if (retiring.value) return
+  try {
+    await ElMessageBox.confirm(
+      `确定退役配置版本 v${v.version_no}（${templateName(v)}）？退役后该版本停用、不可再发布，但仍可删除（审计保留）。`,
+      '退役配置版本',
+      { type: 'warning', confirmButtonText: '退役', cancelButtonText: '取消' },
+    )
+  } catch { return }
+  retiring.value = true
+  try {
+    await configApi.versions.retire(v.id)
+    ElMessage.success(`版本 v${v.version_no} 已退役，现在可以删除`)
+    await list.reload()
+  } catch (e) {
+    // 退役受保护 409 → 逐条 blockers + guidance（与删除保护同源展示口径）
+    if (e instanceof ApiError && e.code === 'VERSION_RETIRE_PROTECTED') {
+      const d = (e.details ?? {}) as ConfigVersionDeleteProtectedDetails
+      const lines = (d.blockers ?? [])
+        .map((b) => `· ${DELETE_BLOCKER_LABEL[b.code] ?? b.code}：${b.message}（${b.guidance}）`)
+        .join('\n')
+      void ElMessageBox.alert(`${e.message}\n${lines}`, '版本不可退役（409 VERSION_RETIRE_PROTECTED）', {
+        type: 'warning', confirmButtonText: '知道了',
+      })
+    } else {
+      ElMessage.error(errorMessage(e))
+    }
+  } finally {
+    retiring.value = false
+  }
+}
+
+/** v1.3 A：模板被版本引用 → 删除置灰（本地清单预判；权威判定在后端 409 TEMPLATE_IN_USE） */
+function templateVersionRefs(templateId: string): ConfigVersion[] {
+  return (list.data.value?.items ?? []).filter((v) => v.template_id === templateId)
+}
+
+/** v1.3 B3：发布结果文案消费后端 affected_summary（direct/canary 两分支同源），不再前端自数 */
+function publishSuccessText(r: PublishResult): string {
+  return r.affected_summary || `发布成功，影响 ${r.affected_runtime_ids.length} 个 Runtime`
 }
 
 // --- 创建草稿 ----------------------------------------------------------------

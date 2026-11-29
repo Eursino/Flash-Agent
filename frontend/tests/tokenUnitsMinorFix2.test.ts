@@ -145,7 +145,7 @@ describe('MINOR-1：publish 归一前置 ≡ 真实后端（不被 inlined 门�
     expect(err!.status).toBe(400)
     expect(err!.code).toBe('CONFIG_INVALID')
     const errors = (err!.details.errors ?? []) as string[]
-    expect(errors.some((m) => m.includes('111111111111111111 is greater than the maximum of'))).toBe(true)
+    expect(errors.some((m) => m.includes('111111111111111111 超过上限'))).toBe(true)
     // 拒绝后落库行未被污染（写操作前拒绝）
     const row = configVersions.find((v) => v.id === ver.id)!
     expect(row.status).toBe('validated')
@@ -183,8 +183,8 @@ describe('MINOR-2：归一内核 BigInt 全程 —— >2^53 精确值中间态�
     expect(outcome.valid).toBe(false)
     // BigInt 按 integer 对待（typeOk 同源）→ 命中的是范围错误而非类型错误；
     // pyRepr(BigInt) 精确十进制（基线：111111111111111100 红）
-    expect(outcome.errors.some((m) => m.includes('111111111111111111 is greater than the maximum of'))).toBe(true)
-    expect(outcome.errors.some((m) => m.includes('999999999999999999 is greater than the maximum of'))).toBe(true)
+    expect(outcome.errors.some((m) => m.includes('111111111111111111 超过上限'))).toBe(true)
+    expect(outcome.errors.some((m) => m.includes('999999999999999999 超过上限'))).toBe(true)
     expect(outcome.errors.some((m) => m.includes('is not of type'))).toBe(false)
   })
 

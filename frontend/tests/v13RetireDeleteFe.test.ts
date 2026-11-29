@@ -20,7 +20,9 @@ import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import { setupServer } from 'msw/node'
 import ConfigPublishView from '@/views/ConfigPublishView.vue'
-import { handlers } from '@/mocks/handlers'
+import { authHandlers } from '@/mocks/handlers/auth'
+import { configHandlers } from '@/mocks/handlers/config'
+import { resourceHandlers } from '@/mocks/handlers/resources'
 import {
   DEMO_PASSWORD, initDb, configTemplates, configVersions, canaries, runtimes,
 } from '@/mocks/db'
@@ -41,7 +43,7 @@ const humanizeTokenLimit = (configSchemaUtils as Record<string, unknown>).humani
 // ---------------------------------------------------------------------------
 // WIRE：mock handlers ↔ 后端 e4f664a 同源（MSW node，真实 fetch）
 // ---------------------------------------------------------------------------
-const server = setupServer(...handlers)
+const server = setupServer(...authHandlers, ...configHandlers, ...resourceHandlers)
 
 async function apiPostWire(path: string, body?: unknown): Promise<Record<string, unknown>> {
   const res = await fetch(`/api/v1${path}`, {

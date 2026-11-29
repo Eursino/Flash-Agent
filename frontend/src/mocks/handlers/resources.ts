@@ -1003,6 +1003,8 @@ export const resourceHandlers = [
       id: nextId('canary'),
       group_id: group.id,
       config_version_id: version.id,
+      // v1.3 方案甲：创建即落 version_no 快照（版本删除后 FK SET NULL，审计经快照追溯）
+      config_version_no: version.version_no,
       pilot_runtime_id: pilot.id,
       batch_size: body.batch_size ?? 1,
       phase: 'pilot',

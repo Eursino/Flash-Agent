@@ -343,6 +343,10 @@ describe('A. 模板管理 UI（ConfigPublishView 视图级）', () => {
       code: 'TEMPLATE_IN_USE', message: '模板仍被配置版本引用，不可删除',
       details: { versions: [{ version_id: 'ver-1', version_no: 1, status: 'draft' }] },
     }, 'req-inuse'))
+    // v1.3：被引用模板「删除」按钮本地置灰；本用例走「本地清单为空但后端仍拒删」的 409 兜底路径
+    vi.spyOn(configApi.versions, 'list').mockImplementation(async () => page([]))
+    await mountAt(ConfigPublishView, '/config-publish')
+    await flush()
     const row = [...host.querySelectorAll('.el-table__row')].find((r) => r.textContent?.includes('runtime-甲模板'))!
     ;([...row.querySelectorAll('button')] as HTMLElement[]).find((b) => b.textContent?.trim() === '删除')!.click()
     await flush()

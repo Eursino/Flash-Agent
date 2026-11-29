@@ -219,7 +219,7 @@ describe('M-1 证伪：非法输入拒 + fail-closed（t_9bd98757 修复口径�
     try {
       const r = validateConfigBody({ provider: { max_tokens: 600 } })
       expect(r.valid).toBe(false)
-      expect(r.errors).toEqual(['provider/max_tokens: 600 is greater than the maximum of 512'])
+      expect(r.errors).toEqual(['provider/max_tokens: 600 超过上限 512'])
       expect((defaultRuntimeConfig().provider as Record<string, unknown>).max_tokens).toBe(512)
     } finally {
       restore()
