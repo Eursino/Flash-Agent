@@ -4516,15 +4516,24 @@ export interface components {
              */
             options?: {
                 /**
-                 * @description 上下文窗口（tokens），2048~1048576（CR-002 上限 1M）
+                 * @description 上下文窗口（输入 tokens）：整数，或带 K/M 单位的字符串（如 262k、1M）。下限 2048；上限默认 1048576（1M），可由 env FA_CONFIG_MAX_INPUT_TOKENS 调整。
                  * @default 32768
+                 * @example 32768
+                 * @example 262k
+                 * @example 1M
                  */
-                context_window_tokens: number;
+                context_window_tokens: number | string;
                 enable_thinking?: boolean;
                 /** @description PV-004 白名单额外透传参数；受管字段一律拒绝 */
                 extra_params?: Record<string, never>;
-                /** @default 1024 */
-                max_tokens: number;
+                /**
+                 * @description 输出 token 上限：整数，或带 K/M 单位的字符串（如 262k、384K、1M）。上限默认 393216（384K），可由 env FA_CONFIG_MAX_OUTPUT_TOKENS 调整。
+                 * @default 1024
+                 * @example 1024
+                 * @example 262k
+                 * @example 384K
+                 */
+                max_tokens: number | string;
                 /** @enum {string} */
                 reasoning_effort?: "none" | "low" | "medium" | "high";
                 /** @default true */
@@ -4601,15 +4610,24 @@ export interface components {
              */
             options?: {
                 /**
-                 * @description 上下文窗口（tokens），2048~1048576（CR-002 上限 1M）
+                 * @description 上下文窗口（输入 tokens）：整数，或带 K/M 单位的字符串（如 262k、1M）。下限 2048；上限默认 1048576（1M），可由 env FA_CONFIG_MAX_INPUT_TOKENS 调整。
                  * @default 32768
+                 * @example 32768
+                 * @example 262k
+                 * @example 1M
                  */
-                context_window_tokens: number;
+                context_window_tokens: number | string;
                 enable_thinking?: boolean;
                 /** @description PV-004 白名单额外透传参数；受管字段一律拒绝 */
                 extra_params?: Record<string, never>;
-                /** @default 1024 */
-                max_tokens: number;
+                /**
+                 * @description 输出 token 上限：整数，或带 K/M 单位的字符串（如 262k、384K、1M）。上限默认 393216（384K），可由 env FA_CONFIG_MAX_OUTPUT_TOKENS 调整。
+                 * @default 1024
+                 * @example 1024
+                 * @example 262k
+                 * @example 384K
+                 */
+                max_tokens: number | string;
                 /** @enum {string} */
                 reasoning_effort?: "none" | "low" | "medium" | "high";
                 /** @default true */
