@@ -24,20 +24,28 @@ import {
   type RuntimeScopeRef,
 } from './channelContract'
 import { validateUrlPolicy } from './urlPolicy'
-import { pyRepr } from './configSchema'
+import {
+  pyRepr,
+  parseTokenLimit,
+  TokenUnitError,
+  contextWindowTokensRange,
+  maxTokensRange,
+} from './configSchema'
 
 export const LIMITS = {
   RUNTIME_NAME_MAX: 100,
   PROVIDER_NAME_MAX: 100,
   MODEL_ID_MAX: 200,
   CONTEXT_WINDOW_MIN: 2048,
-  /** CR-002：上限 262144 → 1048576（1M），与后端 ProviderPreset options 契约一致 */
+  /** CR-002：上限 262144 → 1048576（1M）；v1.2.1 起为 env 默认上限
+   * （FA_CONFIG_MAX_INPUT_TOKENS 可调），运行时判定走 contextWindowTokensRange() */
   CONTEXT_WINDOW_MAX: 1048576,
   TIMEOUT_MS_MIN: 1000,
   TIMEOUT_MS_MAX: 600000,
   MAX_TOKENS_MIN: 1,
-  /** 契约对齐：后端 options.max_tokens 上限 131072（原前端 262144 宽于契约） */
-  MAX_TOKENS_MAX: 131072,
+  /** v1.2.1 契约对齐：options.max_tokens 上限 131072 → 393216（384K，env 默认上限，
+   * FA_CONFIG_MAX_OUTPUT_TOKENS 可调），运行时判定走 maxTokensRange() */
+  MAX_TOKENS_MAX: 393216,
   TEMPERATURE_MIN: 0,
   TEMPERATURE_MAX: 2,
   MAX_MODEL_CALLS_MIN: 1,
@@ -129,10 +137,19 @@ export function validateModelId(modelId: string): string | null {
   return null
 }
 
-export function validateContextWindow(v: number): string | null {
-  if (!isInt(v)) return 'Context Window 必须是整数'
-  if (!inRange(v, LIMITS.CONTEXT_WINDOW_MIN, LIMITS.CONTEXT_WINDOW_MAX))
-    return `Context Window 必须在 ${LIMITS.CONTEXT_WINDOW_MIN}~${LIMITS.CONTEXT_WINDOW_MAX} 之间`
+/** v1.2.1：接受整数或带 K/M 单位的字符串（不分大小写），客户端归一为 int 后判范围；
+ * 非法单位文案与后端 parse_token_limit 同源；范围每次现取（env 默认=契约 maximum） */
+export function validateContextWindow(v: unknown): string | null {
+  let n: number
+  try {
+    n = parseTokenLimit(v)
+  } catch (e) {
+    if (e instanceof TokenUnitError) return e.message
+    throw e
+  }
+  const [min, max] = contextWindowTokensRange()
+  if (!inRange(n, min, max))
+    return `Context Window 必须在 ${min}~${max} 之间`
   return null
 }
 
@@ -143,10 +160,18 @@ export function validateTimeoutMs(v: number): string | null {
   return null
 }
 
-export function validateMaxTokens(v: number): string | null {
-  if (!isInt(v)) return '最大输出 Token 必须是整数'
-  if (!inRange(v, LIMITS.MAX_TOKENS_MIN, LIMITS.MAX_TOKENS_MAX))
-    return `最大输出 Token 必须在 ${LIMITS.MAX_TOKENS_MIN}~${LIMITS.MAX_TOKENS_MAX} 之间`
+/** v1.2.1：同 validateContextWindow —— 整数或 K/M 单位字符串，归一为 int 后判范围 */
+export function validateMaxTokens(v: unknown): string | null {
+  let n: number
+  try {
+    n = parseTokenLimit(v)
+  } catch (e) {
+    if (e instanceof TokenUnitError) return e.message
+    throw e
+  }
+  const [min, max] = maxTokensRange()
+  if (!inRange(n, min, max))
+    return `最大输出 Token 必须在 ${min}~${max} 之间`
   return null
 }
 
@@ -168,15 +193,16 @@ export function validateProviderForm(input: ProviderPresetInput): Record<string,
   if (modelErr) errors.model_id = modelErr
   // options 为契约一等字段（BUG-001），读取仍安全取值（历史行可能缺键/别名键）
   const opts: Record<string, unknown> = input.options ?? {}
-  const cw = num(opts.context_window_tokens)
-  const cwErr = validateContextWindow(cw)
+  // v1.2.1：token 字段接受整数或 K/M 单位字符串，校验器内部归一为 int（提交前同口径）
+  const cwRaw = opts.context_window_tokens
+  const cwErr = validateContextWindow(cwRaw)
   if (cwErr) errors.context_window_tokens = cwErr
   const toErr = validateTimeoutMs(num(opts.timeout_ms))
   if (toErr) errors.timeout_ms = toErr
-  const mt = num(opts.max_tokens)
-  const mtErr = validateMaxTokens(mt)
+  const mtRaw = opts.max_tokens
+  const mtErr = validateMaxTokens(mtRaw)
   if (mtErr) errors.max_tokens = mtErr
-  if (!mtErr && !cwErr && mt > cw)
+  if (!mtErr && !cwErr && parseTokenLimit(mtRaw) > parseTokenLimit(cwRaw))
     errors.max_tokens = '最大输出 Token 不能大于 Context Window'
   const tempErr = validateTemperature(num(opts.temperature))
   if (tempErr) errors.temperature = tempErr

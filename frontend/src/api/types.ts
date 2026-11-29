@@ -510,19 +510,21 @@ export interface ConfigBody {
     [key: string]: unknown
   }
   /** Provider 连接：base_url/model 必填（有效配置层）；api_key_ref 密钥引用 ID（string，不接受 null）；
-   * temperature 0~2；max_tokens 1~32768；enable_thinking bool；reasoning_effort none|low|medium|high；
-   * vendor 枚举；context_window 1024~1048576；stream bool；extra_params 对象。
+   * temperature 0~2；max_tokens 1~393216（env 默认上限）；enable_thinking bool；reasoning_effort none|low|medium|high；
+   * vendor 枚举；context_window 1024~1048576（env 默认上限）；stream bool；extra_params 对象。
+   * v1.2.1：max_tokens/context_window 接受整数或带 K/M 单位的字符串（不分大小写，
+   * K=1024/M=1048576，如 262k/384K/1M），保存时归一为 int（镜像后端 normalize_token_units）。
    * preset_ref 不是合法键（DEF-017 核实，additionalProperties:false 会拒绝）。 */
   provider?: {
     base_url?: string
     model?: string
     api_key_ref?: string
     temperature?: number
-    max_tokens?: number
+    max_tokens?: number | string
     enable_thinking?: boolean
     reasoning_effort?: 'none' | 'low' | 'medium' | 'high'
     vendor?: 'llama_cpp' | 'vllm' | 'strata' | 'openai_compatible' | 'generic'
-    context_window?: number
+    context_window?: number | string
     stream?: boolean
     extra_params?: Record<string, unknown>
     /** t_fd917460：视觉能力声明（enabled/max_images/max_bytes/provider|base_url+model/api_key_ref） */

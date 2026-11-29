@@ -19,10 +19,21 @@
  *   路径 `a/b/0`（根为 `<root>`），按 absolute_path 稳定排序。
  * - canonicalJsonString 镜像 config_service.canonical_json（sort_keys + 紧凑分隔符 +
  *   ensure_ascii=False），body_sha256/etag 同源。
+ * - v1.2.1 TOKEN-UNITS-FE（镜像后端 t_f9c88ee8 / 823f0be）：provider.context_window /
+ *   provider.max_tokens 接受「整数或带 K/M 单位的字符串」（不分大小写，K=1024 / M=1048576），
+ *   校验前归一成 int（存储恒 int）；上限默认 输出 393216（384K）/ 输入 1048576（1M），
+ *   后端可经 env FA_CONFIG_MAX_OUTPUT_TOKENS / FA_CONFIG_MAX_INPUT_TOKENS 调整；前端无 env，
+ *   默认值与契约 maximum 同源，测试可经 overrideTokenBounds 模拟 env 覆盖。
+ *   parseTokenLimit 逐字镜像 providers.py::parse_token_limit（含 Decimal 28 位有效数字
+ *   舍入与 str() 形态），非法单位中文文案与后端同源；这两条路径的 schema pattern 英文
+ *   错误被丢弃（镜像 iter_schema_errors），由 normalizeTokenUnits 的中文错误取代。
  *
  * 已知边界（与 python 的固有差异，不影响契约消息 parity）：
  * JSON.parse 丢失 int/float 字面量区别（3.0 → 3），python 对 integer 字段拒绝 3.0，
  * 本镜像按解析后的值判定；极端大数的 repr 科学计数法阈值亦可能不同。
+ * token 纯整数/单位换算 >2^53 时 JS number 有精度损失（接受/拒绝判定同源，仅越界
+ * 文案里的数值展示可能不同）；python str.isdigit 接受 Unicode 数字（如 ²）而 int() 会
+ * 抛错的病态输入，前端按正则干净拒绝（fail-safe 方向差异）。
  * uniqueItems 按 JS 严格相等（python 1==True 视为重复的边界不镜像；本 schema 列表
  * 元素为 string/integer，不受影响）。IDN 转换用 WHATWG URL（IDNA2008/UTS46），
  * python 用 IDNA2003 codec —— 个别字符（如 ß）punycode 结果可能不同；后端发布期
@@ -51,8 +62,11 @@ export const HTTP_REQUEST_REDIRECTS_MAX = 3
 export const HTTP_REQUEST_PER_RUN_MIN = 1
 export const HTTP_REQUEST_PER_RUN_MAX = 16
 
+export type SchemaTypeName = 'object' | 'array' | 'string' | 'integer' | 'number' | 'boolean'
+
 export interface ConfigSchemaNode {
-  type?: 'object' | 'array' | 'string' | 'integer' | 'number' | 'boolean'
+  /** v1.2.1：token 字段为 ['integer','string'] 联合（镜像后端 type 数组） */
+  type?: SchemaTypeName | SchemaTypeName[]
   const?: unknown
   enum?: unknown[]
   minimum?: number
@@ -169,6 +183,45 @@ export const HTTP_REQUEST_SCHEMA: ConfigSchemaNode = {
   },
 }
 
+// --- v1.2.1 token 单位口径（镜像 shared/protocols/providers.py 常量段） ------
+
+/** 镜像 TOKEN_UNIT_PATTERN（与 openapi 契约 pattern 逐字同源） */
+export const TOKEN_UNIT_PATTERN_SOURCE = '^[0-9]+(\\.[0-9]+)?[kKmM]$'
+export const TOKEN_UNIT_PATTERN = /^[0-9]+(\.[0-9]+)?[kKmM]$/
+/** 镜像 TOKEN_UNIT_FACTORS：二进制口径，不分大小写 */
+export const TOKEN_UNIT_FACTORS: Record<string, number> = { k: 1024, m: 1048576 }
+/** 镜像 DEFAULT_MAX_OUTPUT_TOKENS / DEFAULT_MAX_INPUT_TOKENS（env 缺省值=契约 maximum） */
+export const DEFAULT_MAX_OUTPUT_TOKENS = 393216 // 384K
+export const DEFAULT_MAX_INPUT_TOKENS = 1048576 // 1M
+/** 镜像 RUNTIME_CONTEXT_WINDOW_MIN（配置体 provider.context_window 下限，历史口径 1024） */
+export const RUNTIME_CONTEXT_WINDOW_MIN = 1024
+/** 镜像 CONTEXT_WINDOW_TOKENS_MIN（Console preset options.context_window_tokens 下限 2048） */
+export const CONTEXT_WINDOW_TOKENS_MIN = 2048
+/** 镜像 MIN_OUTPUT_TOKENS（输出至少 1 token） */
+export const MIN_OUTPUT_TOKENS = 1
+/** 镜像 _TOKEN_UNIT_FIELDS（config_schema.py：顺序 context_window → max_tokens） */
+export const TOKEN_UNIT_FIELDS = ['context_window', 'max_tokens'] as const
+
+// 后端上限每次读取现取 env；前端无 env，用可覆盖状态模拟（默认=契约 maximum）。
+let tokenBoundsState = { output: DEFAULT_MAX_OUTPUT_TOKENS, input: DEFAULT_MAX_INPUT_TOKENS }
+/** 镜像 max_output_tokens()：输出上限（env FA_CONFIG_MAX_OUTPUT_TOKENS，默认 384K） */
+export function maxOutputTokens(): number { return tokenBoundsState.output }
+/** 镜像 max_input_tokens()：输入上限（env FA_CONFIG_MAX_INPUT_TOKENS，默认 1M） */
+export function maxInputTokens(): number { return tokenBoundsState.input }
+/** 镜像 max_tokens_range()：(1, 输出上限) */
+export function maxTokensRange(): [number, number] { return [MIN_OUTPUT_TOKENS, maxOutputTokens()] }
+/** 镜像 context_window_tokens_range()：(2048, 输入上限)（Console options 口径） */
+export function contextWindowTokensRange(): [number, number] { return [CONTEXT_WINDOW_TOKENS_MIN, maxInputTokens()] }
+/** 镜像 runtime_context_window_range()：(1024, 输入上限)（配置体口径） */
+export function runtimeContextWindowRange(): [number, number] { return [RUNTIME_CONTEXT_WINDOW_MIN, maxInputTokens()] }
+/** 测试专用：模拟后端 env 覆盖（每次校验现取）。返回恢复函数；生产代码不得调用。 */
+export function overrideTokenBounds(bounds: { output?: number; input?: number }): () => void {
+  const prev = { ...tokenBoundsState }
+  if (bounds.output !== undefined) tokenBoundsState.output = bounds.output
+  if (bounds.input !== undefined) tokenBoundsState.input = bounds.input
+  return () => { tokenBoundsState = prev }
+}
+
 /** 逐键镜像 RUNTIME_CONFIG_SCHEMA（键序与后端一致，决定同路径错误的稳定排序） */
 export const RUNTIME_CONFIG_SCHEMA: ConfigSchemaNode = {
   type: 'object',
@@ -203,11 +256,12 @@ export const RUNTIME_CONFIG_SCHEMA: ConfigSchemaNode = {
         model: { type: 'string', minLength: 1, maxLength: 200 },
         api_key_ref: { type: 'string', maxLength: 128 },
         temperature: { type: 'number', minimum: 0, maximum: 2 },
-        max_tokens: { type: 'integer', minimum: 1, maximum: 32768 },
+        // v1.2.1：integer-or-string（K/M 单位）；maximum 每次校验前由 syncTokenBounds 现刷
+        max_tokens: { type: ['integer', 'string'], minimum: 1, maximum: DEFAULT_MAX_OUTPUT_TOKENS, pattern: TOKEN_UNIT_PATTERN_SOURCE },
         enable_thinking: { type: 'boolean' },
         reasoning_effort: { type: 'string', enum: ['none', 'low', 'medium', 'high'] },
         vendor: { type: 'string', enum: ['llama_cpp', 'vllm', 'strata', 'openai_compatible', 'generic'] },
-        context_window: { type: 'integer', minimum: 1024, maximum: 1048576 },
+        context_window: { type: ['integer', 'string'], minimum: RUNTIME_CONTEXT_WINDOW_MIN, maximum: DEFAULT_MAX_INPUT_TOKENS, pattern: TOKEN_UNIT_PATTERN_SOURCE },
         stream: { type: 'boolean' },
         extra_params: { type: 'object' },
         // t_fd917460：视觉（多模态）能力声明 —— 企微入站图片走这里决定
@@ -350,6 +404,131 @@ export function pyRepr(v: unknown): string {
   return String(v)
 }
 
+// --- v1.2.1 token 单位解析（逐字镜像 providers.py::parse_token_limit） -------
+
+/** 镜像 TokenUnitError（非法 token 数 → 校验错误 / 400，中文文案单一来源） */
+export class TokenUnitError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'TokenUnitError'
+  }
+}
+
+function rejectTokenValue(value: unknown): TokenUnitError {
+  return new TokenUnitError(
+    `${pyRepr(value)} 不是合法的 token 数：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M；K=1024，M=1048576）`,
+  )
+}
+
+/** BigInt 精确换算 + 28 位有效数字舍入（镜像 Python Decimal 默认上下文 prec=28
+ * ROUND_HALF_EVEN），返回 coef×10^exp。避免 JS 浮点误差误判「换算后不是整数」。 */
+function scaleTokenDecimal(digits: string, factor: number): { coef: bigint; exp: number } {
+  const dot = digits.indexOf('.')
+  const fracLen = dot === -1 ? 0 : digits.length - dot - 1
+  let coef = BigInt(digits.replace('.', '')) * BigInt(factor)
+  let exp = -fracLen
+  const s = coef.toString()
+  if (s.length > 28) {
+    const drop = s.length - 28
+    const kept = s.slice(0, 28)
+    const rest = s.slice(28)
+    const half = '5' + '0'.repeat(rest.length - 1)
+    let c = BigInt(kept)
+    if (rest > half || (rest === half && c % 2n === 1n)) c += 1n
+    coef = c
+    exp += drop
+  }
+  return { coef, exp }
+}
+
+/** 镜像 str(Decimal)：exp<=0 且 adjusted>=-6 用定点，否则科学计数（大写 E）。 */
+function decimalStr(coef: bigint, exp: number): string {
+  const digits = coef.toString()
+  const adjusted = digits.length - 1 + exp
+  if (exp <= 0 && adjusted >= -6) {
+    if (exp === 0) return digits
+    const point = digits.length + exp
+    if (point <= 0) return `0.${'0'.repeat(-point)}${digits}`
+    return `${digits.slice(0, point)}.${digits.slice(point)}`
+  }
+  const mantissa = digits.length === 1 ? digits : `${digits[0]}.${digits.slice(1)}`
+  return `${mantissa}E${adjusted >= 0 ? '+' : ''}${adjusted}`
+}
+
+/**
+ * 逐字镜像 parse_token_limit：把「整数或带 K/M 单位的字符串」解析成 int
+ * （K=1024 / M=1048576，不分大小写）。纯数字字符串同样接受；负号/其他单位拒绝。
+ * **不做范围校验**（下限/上限由调用方的 schema/range 判定，错误文案保持同源）。
+ * 已知边界：>2^53 的返回值有 JS number 精度损失（判定同源，展示可能不同）。
+ */
+export function parseTokenLimit(value: unknown): number {
+  if (typeof value === 'boolean') throw rejectTokenValue(value)
+  if (typeof value === 'number') {
+    // 整数值的 float 也接受（JSON 里 1048576.0 → JS 1048576）；NaN/Infinity 拒绝
+    if (Number.isInteger(value)) return value
+    throw rejectTokenValue(value)
+  }
+  if (typeof value !== 'string') throw rejectTokenValue(value)
+  const text = value.trim()
+  if (!text) throw rejectTokenValue(value)
+  if (/^[0-9]+$/.test(text)) return Number(BigInt(text))
+  if (!TOKEN_UNIT_PATTERN.test(text)) throw rejectTokenValue(value)
+  const factor = TOKEN_UNIT_FACTORS[text[text.length - 1].toLowerCase()]
+  const { coef, exp } = scaleTokenDecimal(text.slice(0, -1), factor)
+  const denom = exp < 0 ? 10n ** BigInt(-exp) : 1n
+  if (coef % denom !== 0n) {
+    throw new TokenUnitError(
+      `${pyRepr(value)} 换算后不是整数 tokens（${decimalStr(coef, exp)}）：请改用整数或更小的单位`,
+    )
+  }
+  const scaled = exp >= 0 ? coef * 10n ** BigInt(exp) : coef / denom
+  return Number(scaled)
+}
+
+/** 镜像 coerce_token_limit：读取路径容错解析，解析不出来用 default */
+export function coerceTokenLimit(value: unknown, fallback: number): number {
+  if (value === null || value === undefined) return fallback
+  try {
+    return parseTokenLimit(value)
+  } catch (e) {
+    if (e instanceof TokenUnitError) return fallback
+    throw e
+  }
+}
+
+/** 镜像 sync_token_bounds：校验前把最新上限刷进契约 Schema（原地改，所有引用方同源） */
+function syncTokenBounds(): void {
+  const provider = (RUNTIME_CONFIG_SCHEMA.properties as Record<string, ConfigSchemaNode>).provider
+  const props = provider.properties as Record<string, ConfigSchemaNode>
+  props.max_tokens.maximum = maxOutputTokens()
+  props.context_window.maximum = maxInputTokens()
+}
+
+/**
+ * 镜像 normalize_token_units：把 provider.context_window / max_tokens 的 K/M 单位
+ * 字符串解析成 int。返回 { normalized, errors }，**不原地改入参**：可解析的一律换 int
+ * （存储恒 int），不可解析的保留原值并给 `provider/<field>: ...` 错误（能不能用由
+ * 调用方按校验结果判定）。无 token 字段时原样返回（不复制）。
+ */
+export function normalizeTokenUnits(body: unknown): { normalized: unknown; errors: string[] } {
+  if (!isPlainObject(body)) return { normalized: body, errors: [] }
+  const provider = body.provider
+  if (!isPlainObject(provider)) return { normalized: body, errors: [] }
+  const items = TOKEN_UNIT_FIELDS.filter((f) => f in provider)
+  if (items.length === 0) return { normalized: body, errors: [] }
+  const newProvider: Record<string, unknown> = { ...provider }
+  const errors: string[] = []
+  for (const field of items) {
+    try {
+      newProvider[field] = parseTokenLimit(provider[field])
+    } catch (e) {
+      if (e instanceof TokenUnitError) errors.push(`provider/${field}: ${e.message}`)
+      else throw e
+    }
+  }
+  return { normalized: { ...body, provider: newProvider }, errors }
+}
+
 // --- v1.2 F2：主机名语义校验（逐字镜像 http_request_config_errors） -----------
 // JSON Schema 只能表达「字符串、长度 ≤253」，表达不了「允许 *.suffix 但不允许裸 * /
 // a*b / example.*」「标签不得以 - 起止」。留给运行期会退化成 HTTP_INVALID_URL，
@@ -475,7 +654,7 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
-function typeOk(v: unknown, type: NonNullable<ConfigSchemaNode['type']>): boolean {
+function typeOkOne(v: unknown, type: SchemaTypeName): boolean {
   switch (type) {
     case 'object': return isPlainObject(v)
     case 'array': return Array.isArray(v)
@@ -485,6 +664,12 @@ function typeOk(v: unknown, type: NonNullable<ConfigSchemaNode['type']>): boolea
     case 'integer': return typeof v === 'number' && Number.isInteger(v)
     case 'number': return typeof v === 'number'
   }
+}
+
+function typeOk(v: unknown, type: SchemaTypeName | SchemaTypeName[]): boolean {
+  // v1.2.1：type 数组（如 ['integer','string']）任一命中即通过（镜像 jsonschema）
+  if (Array.isArray(type)) return type.some((t) => typeOkOne(v, t))
+  return typeOkOne(v, type)
 }
 
 function comparePaths(a: (string | number)[], b: (string | number)[]): number {
@@ -502,7 +687,9 @@ function comparePaths(a: (string | number)[], b: (string | number)[]): number {
 function walk(schema: ConfigSchemaNode, instance: unknown, path: (string | number)[], partial: boolean, out: PathError[]): void {
   // 关键字求值顺序镜像后端 schema dict 键序：type → additionalProperties → required → properties/items
   if (schema.type !== undefined && !typeOk(instance, schema.type)) {
-    out.push({ path, msg: `${pyRepr(instance)} is not of type '${schema.type}'` })
+    // type 数组的文案镜像 jsonschema：'x' is not of type 'integer', 'string'
+    const typeText = Array.isArray(schema.type) ? schema.type.join("', '") : schema.type
+    out.push({ path, msg: `${pyRepr(instance)} is not of type '${typeText}'` })
   }
   if (schema.additionalProperties === false && isPlainObject(instance)) {
     const props = schema.properties ?? {}
@@ -540,7 +727,13 @@ function walk(schema: ConfigSchemaNode, instance: unknown, path: (string | numbe
       out.push({ path, msg: `${pyRepr(instance)} is too long` })
     }
     if (schema.pattern !== undefined && !new RegExp(schema.pattern).test(instance)) {
-      out.push({ path, msg: `${pyRepr(instance)} does not match ${pyRepr(schema.pattern)}` })
+      // v1.2.1 镜像 iter_schema_errors：provider.{context_window,max_tokens} 两条路径的
+      // pattern 英文正则错误被丢弃，由 normalizeTokenUnits 的中文文案取代（单一文案来源）
+      const isTokenUnitPath = path.length === 2 && path[0] === 'provider'
+        && (TOKEN_UNIT_FIELDS as readonly string[]).includes(String(path[1]))
+      if (!isTokenUnitPath) {
+        out.push({ path, msg: `${pyRepr(instance)} does not match ${pyRepr(schema.pattern)}` })
+      }
     }
   }
   if (Array.isArray(instance)) {
@@ -587,8 +780,12 @@ export interface ConfigValidationOutcome {
  * 错误格式 `path: message`（根路径 `<root>`）。
  */
 export function validateConfigBody(body: unknown, partial = true): ConfigValidationOutcome {
+  // v1.2.1（镜像 validate_config_body）：K/M 单位字符串先归一成 int（范围判定/存储都按
+  // int 口径），上限每次校验前现取（前端无 env，默认=契约 maximum，可 overrideTokenBounds）
+  syncTokenBounds()
+  const { normalized, errors: unitErrors } = normalizeTokenUnits(body)
   const out: PathError[] = []
-  walk(RUNTIME_CONFIG_SCHEMA, body, [], partial, out)
+  walk(RUNTIME_CONFIG_SCHEMA, normalized, [], partial, out)
   // 稳定排序（Array.prototype.sort 自 ES2019 起稳定）：同路径保持关键字求值顺序
   out.sort((a, b) => comparePaths(a.path, b.path))
   const schemaErrors = out.map((e) => `${e.path.map(String).join('/') || '<root>'}: ${e.msg}`)
@@ -596,10 +793,12 @@ export function validateConfigBody(body: unknown, partial = true): ConfigValidat
   const semanticErrors = httpRequestConfigErrors(body)
   let errors: string[]
   if (partial) {
-    errors = [...schemaErrors, ...semanticErrors]
+    // 镜像 partial 分支：schema 错误 → 非法单位中文错误 → 主机名语义错误
+    errors = [...schemaErrors, ...unitErrors, ...semanticErrors]
   } else {
+    // 镜像 config_errors：合并去重保序（token 中文错误与 schema_errors 内的同源去重）
     const merged: string[] = []
-    for (const item of [...schemaErrors, ...semanticErrors]) {
+    for (const item of [...schemaErrors, ...unitErrors, ...semanticErrors]) {
       if (!merged.includes(item)) merged.push(item)
     }
     errors = merged
@@ -648,7 +847,7 @@ export const CONFIG_BODY_GUIDE: ConfigBodyKeyDoc[] = [
   {
     key: 'provider',
     label: 'Provider 连接',
-    desc: 'base_url/model 必填（有效配置层）；api_key_ref 为密钥引用 ID（明文密钥永不进配置）；temperature 0~2；max_tokens 1~32768；enable_thinking bool；reasoning_effort none|low|medium|high；vendor llama_cpp|vllm|strata|openai_compatible|generic；context_window 1024~1048576；stream bool；extra_params 白名单对象；vision 视觉能力声明（见下方 vision 字段说明，未声明=不支持图片输入）。',
+    desc: 'base_url/model 必填（有效配置层）；api_key_ref 为密钥引用 ID（明文密钥永不进配置）；temperature 0~2；max_tokens 1~393216（默认上限，后端可经 env FA_CONFIG_MAX_OUTPUT_TOKENS 调整）；enable_thinking bool；reasoning_effort none|low|medium|high；vendor llama_cpp|vllm|strata|openai_compatible|generic；context_window 1024~1048576（默认上限，后端可经 env FA_CONFIG_MAX_INPUT_TOKENS 调整）；max_tokens/context_window 接受整数或带 K/M 单位的字符串（不分大小写，K=1024、M=1048576，如 262k、384K、1M），保存时归一为整数；stream bool；extra_params 白名单对象；vision 视觉能力声明（见下方 vision 字段说明，未声明=不支持图片输入）。',
     example: '"provider": { "base_url": "http://mock-llm:8090/v1", "model": "mock-small", "api_key_ref": "sec-xxx", "temperature": 0.2 }',
   },
   {
