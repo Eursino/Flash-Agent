@@ -1,0 +1,190 @@
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+INFO  [alembic.runtime.migration] Running upgrade 0017_operation_type_provision -> 0018_canary_version_snapshot, 0018 — 灰度流水的版本引用改为 SET NULL + 版本号快照（v1.3 方案甲）
+PROBE M3 {'reached': True, 'deadlocks': [], 'errors': {}, 'committed': {'second': True, 'first': True}} {'version_status': 'retired', 'runtime_desired': '91b90111-2719-4bc8-964d-4901c587f98f'}
+FINFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+INFO  [alembic.runtime.migration] Running upgrade 0017_operation_type_provision -> 0018_canary_version_snapshot, 0018 — 灰度流水的版本引用改为 SET NULL + 版本号快照（v1.3 方案甲）
+PARK after: UPDATE fa_runtimes SET desired_version_id=%(desired_version_id)s::VARCHAR, updated_at=%(updated_at)s::VARCHAR WHERE fa_runtimes.id = %(fa_runtimes_id)
+PROBE M3 {'reached': True, 'deadlocks': [], 'errors': {}, 'committed': {'second': True, 'first': True}} {'version_status': 'retired', 'runtime_desired': '3dc0a03c-2552-472b-9abe-85550f164681'}
+FINFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+INFO  [alembic.runtime.migration] Running upgrade 0017_operation_type_provision -> 0018_canary_version_snapshot, 0018 — 灰度流水的版本引用改为 SET NULL + 版本号快照（v1.3 方案甲）
+PROBE M3-lock {'reached': True, 'deadlocks': [], 'errors': {}, 'committed': {'second': True, 'first': True}}
+.INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+INFO  [alembic.runtime.migration] Running upgrade 0017_operation_type_provision -> 0018_canary_version_snapshot, 0018 — 灰度流水的版本引用改为 SET NULL + 版本号快照（v1.3 方案甲）
+.
+=================================== FAILURES ===================================
+______ test_concurrent_desired_after_guard_read_cannot_reference_retired _______
+
+app = <fastapi.applications.FastAPI object at 0x7f5b168a4c20>
+
+    def test_concurrent_desired_after_guard_read_cannot_reference_retired(app) -> None:
+        """退役停在「守卫读完引用」之后 → 并发下发提交 → 不得出现「已退役 + 被引用」。
+    
+        基线：两端都提交成功（红）。修复：下发被版本闸 409 ``VERSION_NOT_PUBLISHED``
+        （退役持有版本行锁直到提交），终态干净。
+        """
+        version_id = _published_unreferenced_version(app)
+        runtime_id = _seed_runtime(app, f"m3a-{uuid.uuid4().hex[:6]}")
+    
+        res = _run_pair(
+            app,
+            lambda db: config_service.retire_version(db, version_id),
+            lambda db: config_service.set_desired(db, runtime_id, version_id),
+            park=("hook", (config_service, "_version_runtime_reference_blocker", 1)),
+        )
+>       _assert_no_retired_reference(res, _state(app, version_id, runtime_id), version_id)
+
+tests/test_v13_retire_guard_atomic.py:150: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+res = {'reached': True, 'deadlocks': [], 'errors': {}, 'committed': {'second': True, 'first': True}}
+state = {'version_status': 'retired', 'runtime_desired': '91b90111-2719-4bc8-964d-4901c587f98f'}
+version_id = '91b90111-2719-4bc8-964d-4901c587f98f'
+
+    def _assert_no_retired_reference(res: dict, state: dict, version_id: str) -> None:
+        """不变式：退役成功 ⇔ 没有任何 Runtime 的 desired 还指向它。"""
+        print("PROBE M3", res, state)
+        assert res["reached"], f"停点没命中：{res}"
+        assert res["deadlocks"] == [], f"退役行锁引入新的死锁环：{res}"
+>       assert not (
+            state["version_status"] == "retired" and state["runtime_desired"] == version_id
+        ), (
+            "终态出现「已退役的版本仍被 desired 引用」——退役守卫是 check-then-act"
+            f"（{state}，errors={_error_texts(res)}）"
+        )
+E       AssertionError: 终态出现「已退役的版本仍被 desired 引用」——退役守卫是 check-then-act（{'version_status': 'retired', 'runtime_desired': '91b90111-2719-4bc8-964d-4901c587f98f'}，errors={}）
+E       assert not ('retired' == 'retired'
+E         
+E           retired and '91b90111-271...-4901c587f98f' == '91b90111-271...-4901c587f98f'
+E         
+E           91b90111-2719-4bc8-964d-4901c587f98f)
+
+tests/test_v13_retire_guard_atomic.py:127: AssertionError
+_____________ test_concurrent_desired_before_commit_blocks_retire ______________
+
+app = <fastapi.applications.FastAPI object at 0x7f5b166f1e50>
+
+    def test_concurrent_desired_before_commit_blocks_retire(app) -> None:
+        """下发已写 desired（未提交）时退役开始 → 退役必须 409 ``VERSION_RETIRE_PROTECTED``。
+    
+        基线：退役看不见未提交的引用，照常提交（红）。修复：退役等下发提交后**锁下重读**
+        看见引用 → 409，零写入。
+        """
+        version_id = _published_unreferenced_version(app)
+        runtime_id = _seed_runtime(app, f"m3b-{uuid.uuid4().hex[:6]}")
+    
+        res = _run_pair(
+            app,
+            lambda db: config_service.set_desired(db, runtime_id, version_id),
+            lambda db: config_service.retire_version(db, version_id),
+            park=("dml", ("fa_runtimes", 2)),
+        )
+>       _assert_no_retired_reference(res, _state(app, version_id, runtime_id), version_id)
+
+tests/test_v13_retire_guard_atomic.py:172: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+res = {'reached': True, 'deadlocks': [], 'errors': {}, 'committed': {'second': True, 'first': True}}
+state = {'version_status': 'retired', 'runtime_desired': '3dc0a03c-2552-472b-9abe-85550f164681'}
+version_id = '3dc0a03c-2552-472b-9abe-85550f164681'
+
+    def _assert_no_retired_reference(res: dict, state: dict, version_id: str) -> None:
+        """不变式：退役成功 ⇔ 没有任何 Runtime 的 desired 还指向它。"""
+        print("PROBE M3", res, state)
+        assert res["reached"], f"停点没命中：{res}"
+        assert res["deadlocks"] == [], f"退役行锁引入新的死锁环：{res}"
+>       assert not (
+            state["version_status"] == "retired" and state["runtime_desired"] == version_id
+        ), (
+            "终态出现「已退役的版本仍被 desired 引用」——退役守卫是 check-then-act"
+            f"（{state}，errors={_error_texts(res)}）"
+        )
+E       AssertionError: 终态出现「已退役的版本仍被 desired 引用」——退役守卫是 check-then-act（{'version_status': 'retired', 'runtime_desired': '3dc0a03c-2552-472b-9abe-85550f164681'}，errors={}）
+E       assert not ('retired' == 'retired'
+E         
+E           retired and '3dc0a03c-255...-85550f164681' == '3dc0a03c-255...-85550f164681'
+E         
+E           3dc0a03c-2552-472b-9abe-85550f164681)
+
+tests/test_v13_retire_guard_atomic.py:127: AssertionError
+=============================== warnings summary ===============================
+../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_v13_retire_guard_atomic.py::test_concurrent_desired_after_guard_read_cannot_reference_retired
+FAILED tests/test_v13_retire_guard_atomic.py::test_concurrent_desired_before_commit_blocks_retire
+2 failed, 2 passed, 1 warning in 8.45s
