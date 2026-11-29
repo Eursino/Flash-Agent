@@ -2,14 +2,16 @@
 /**
  * v1.3 FE-RETIRE-DELETE —— A 退役/删除入口 + B1/B2/B3/B4 证伪与承重套件。
  *
- * 镜像后端 e4f664a（契约 md5 3065c9a90c35c4e2525263a0f52d3fda）：
+ * 镜像后端 v1.3/retire-delete-fix@bd6bc94（契约 md5 9ac54d25cb1dde8aaa26be6beb2fe98d，
+ * 4MINOR 修复后仅 description/guidance 文案变，retire/publish 结构不变）：
  *  - WIRE（MSW 真实 fetch）：retire 端点守卫/文案、删除文案 v1.3 口径、CANARY_HISTORY 废除、
  *    B3 发布下发口径（direct/canary）—— 与后端 tests/test_v13_retire_delete.py 同场景。
  *  - VIEW（jsdom createApp harness，同 configPublishDef017）：退役入口/受保护对话框、
  *    B1 二次确认期间主按钮可用性（悬挂 promise 证伪）、B2 试点完成提示、B3 成功文案、模板删除置灰。
  *  - UNIT：B4 humanizeTokenLimit 与后端 providers.humanize_token_limit 逐字同源。
  *
- * 基线 c3d112f 上本套件预期红（retire 无端点/无入口、B1 悬挂期 loading、B2/B3/B4 缺口）。
+ * 基线 2303c15（CONT2 恢复锚点）上：WIRE retire/删除/B4 已入库绿；
+ * 视图接线（A1/A2）、B1 悬挂、B2 提示、B3 文案消费、WIRE publish 四字段预期红。
  */
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
@@ -33,7 +35,8 @@ import { profilesApi } from '@/api/modules/profiles'
 import { ApiError } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { isDeletableVersion } from '@/utils/stateMachine'
-import { validateConfigBody, validateContextWindow, validateMaxTokens } from '@/utils/validation'
+import { validateContextWindow, validateMaxTokens } from '@/utils/validation'
+import { validateConfigBody } from '@/utils/configSchema'
 import * as configSchemaUtils from '@/utils/configSchema'
 import type { ConfigTemplate, ConfigVersion, PublishResult } from '@/api/types'
 
@@ -41,7 +44,7 @@ import type { ConfigTemplate, ConfigVersion, PublishResult } from '@/api/types'
 const humanizeTokenLimit = (configSchemaUtils as Record<string, unknown>).humanizeTokenLimit as (n: number) => string
 
 // ---------------------------------------------------------------------------
-// WIRE：mock handlers ↔ 后端 e4f664a 同源（MSW node，真实 fetch）
+// WIRE：mock handlers ↔ 后端 v1.3/retire-delete-fix@bd6bc94 同源（MSW node，真实 fetch）
 // ---------------------------------------------------------------------------
 const server = setupServer(...authHandlers, ...configHandlers, ...resourceHandlers)
 
@@ -75,7 +78,7 @@ async function seedTemplateVersion(scopeType: 'runtime' | 'runtime_group', scope
   return configVersions.find((v) => v.id === ver.id)!
 }
 
-describe('WIRE v1.3 A：retire 端点 + 删除口径（镜像后端 e4f664a）', () => {
+describe('WIRE v1.3 A：retire 端点 + 删除口径（镜像后端 bd6bc94）', () => {
   beforeAll(async () => {
     await initDb()
     server.listen({ onUnhandledRequest: 'error' })
@@ -182,8 +185,8 @@ describe('WIRE v1.3 A：retire 端点 + 删除口径（镜像后端 e4f664a）',
   })
 
   it('B3 灰度门控：活跃灰度目标版本再下发 → mode=canary + 「待灰度批次下发」（试点已确认，其余待推进）', async () => {
-    // 分组作用域 2 台 Runtime；活跃灰度只确认了试点 1 台（_publish_distribution_summary 防御路径，
-    // 与后端 group-publish 场景 configs.py:410 版本发布出参同口径）
+    // 分组作用域 2 台 Runtime；活跃灰度只确认了试点 1 台（镜像后端
+    // test_group_publish_during_canary_reports_pending_canary_delivery：confirmed=1/pending=1）
     const rtA = runtimes[0]
     const rtB = { ...rtA, id: 'rt-v13-b', name: 'v13-b', desired_version_id: null, applied_version_id: null, last_good_version_id: null }
     runtimes.push(rtB as never)
@@ -194,7 +197,7 @@ describe('WIRE v1.3 A：retire 端点 + 删除口径（镜像后端 e4f664a）',
       v.status = 'validated'
       canaries.push({
         id: 'can-v13-active', group_id: 'grp-v13', config_version_id: v.id, config_version_no: v.version_no,
-        pilot_runtime_id: rtA.id, batch_size: 1, phase: 'pilot', status: 'in_progress',
+        pilot_runtime_id: rtA.id, members: [rtA.id, rtB.id], batch_size: 1, phase: 'pilot', status: 'in_progress',
         member_count: 2, applied_count: 1, results: { [rtA.id]: { status: 'applied' } }, created_by: 'admin',
         created_at: '2026-11-29T00:00:00Z', updated_at: '2026-11-29T00:00:00Z',
       } as never)
@@ -263,7 +266,7 @@ async function mountView(rows: ConfigVersion[], tplRow: ConfigTemplate = tpl()):
   vi.spyOn(configApi.templates, 'list').mockImplementation(async () => page([tplRow]))
   vi.spyOn(configApi.versions, 'list').mockImplementation(async () => page([...rows]))
   vi.spyOn(runtimesApi, 'listAll').mockResolvedValue([{ ...RUNTIME_ROW }] as never)
-  vi.spyOn(runtimesApi.groups, 'list').mockImplementation(async () => page([{ id: 'grp-1', name: '组一', member_count: 1, member_ids: ['rt-1'], created_at: TS }]))
+  vi.spyOn(runtimesApi.groups, 'list').mockImplementation(async () => page([{ id: 'grp-1', name: '组一', description: '', member_count: 1, member_ids: ['rt-1'], created_at: TS }]))
   vi.spyOn(providersApi, 'list').mockImplementation(async () => page([]))
   vi.spyOn(profilesApi, 'list').mockImplementation(async () => page([]))
   host = document.createElement('div')
@@ -397,6 +400,27 @@ describe('VIEW v1.3 B1/B2/B3 体验', () => {
     expect(publishSpy).toHaveBeenCalledTimes(1)
   })
 
+  it('B1 回归：确认 privileged → 带 acknowledge_privileged_skills=true 重发，完成后主按钮复位', async () => {
+    const publishSpy = vi.spyOn(configApi.versions, 'publish')
+      .mockRejectedValueOnce(PRIVILEGED_409)
+      .mockResolvedValue({
+        affected_runtime_ids: ['rt-1'], version: ver('published'),
+        distribution_mode: 'direct', affected_summary: '发布成功，影响 1 个 Runtime',
+        confirmed_runtime_count: 1, pending_runtime_count: 0,
+      } as unknown as PublishResult)
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    await mountView([ver('validated')])
+    await openPublishDialog()
+    publishConfirmBtn().click()
+    await flush()
+    expect(publishSpy).toHaveBeenCalledTimes(2)
+    expect(publishSpy).toHaveBeenNthCalledWith(2, 'cv-1', { acknowledge_privileged_skills: true })
+    const btn = publishConfirmBtn()
+    // B1 核心回归：publishing 已复位（不卡 loading）。成功后 disabled 来自基线既有
+    // !!publishResult 防重发守卫（2303c15 已入库），非 B1 锁死，属预期。
+    expect(btn.classList.contains('is-loading')).toBe(false)
+  })
+
   it('B2 单成员灰度 pilot 全员 applied → 显式「试点已完成，可推进」，保留人工推进', async () => {
     vi.spyOn(runtimesApi.groups, 'canary').mockResolvedValue({
       id: 'can-1', group_id: 'grp-1', config_version_id: 'cv-1', config_version_no: 1,
@@ -447,17 +471,17 @@ describe('UNIT v1.3 B4：超上限文案人性化（保留精确整数）', () =
   })
 
   it('schema 越界：384.5K → 「393728 超过上限 384K（393216）」（镜像 iter_schema_errors 中文双写）', () => {
-    const body = { schema_version: '1.0', runner: { mode: 'direct', max_model_calls: 1, max_tool_calls: 0 }, llm: { max_tokens: '384.5K' } }
-    const issues = validateConfigBody(body)
-    const hit = issues.find((i) => i.message.includes('超过上限'))
+    const body = { schema_version: '1.0', runner: { mode: 'direct', max_model_calls: 1, max_tool_calls: 0 }, provider: { max_tokens: '384.5K' } }
+    const out = validateConfigBody(body)
+    const hit = out.errors.find((m) => m.includes('超过上限'))
     expect(hit).toBeTruthy()
-    expect(hit!.message).toBe('393728 超过上限 384K（393216）')
+    expect(hit).toBe('provider/max_tokens: 393728 超过上限 384K（393216）')
   })
 
   it('Provider 选项范围：Context Window / 最大输出 Token 边界人性化（与后端 resource_service 同源）', () => {
     const cw = validateContextWindow(4000000)
     expect(cw).toBe('Context Window 必须在 2K（2048）~1M（1048576）')
-    const mt = validateMaxTokens(1024)
-    expect(mt).toBe('最大输出 Token 必须在 2K（2048）~384K（393216）')
+    const mt = validateMaxTokens(400000)
+    expect(mt).toBe('最大输出 Token 必须在 1~384K（393216）')
   })
 })

@@ -2,8 +2,10 @@
 /**
  * v1.2.1 TOKEN-UNITS-FE 收尾（t_9e1df41d）：FE≡BE golden 逐值对拍 + M-1 证伪。
  *
- * golden 来源：真实后端 t_9bd98757 @ 83b0db0（M-1/MINOR 修复后）探针
- * be_golden_probe3.py → tests/fixtures/be_golden_token_units_m1.json。
+ * golden 来源：真实后端 t_87e06ba9 @ bd6bc94（v1.3 4MINOR 修复后）探针
+ * be_golden_probe4.py → tests/fixtures/be_golden_token_units_m1.json。
+ * v1.3 承重同步：token 路径越界文案改中文双写（B4，iter_schema_errors 同源），
+ * 与 83b0db0 旧 golden 差异恰 7 处 validate_partial 文案，parse/normalize/defaults 零差异。
  * 对拍面（逐值、文案逐字）：
  *  1. parse_token_limit —— BigInt 精确值（>2^53 不丢精度）+ 单条中文文案；
  *  2. validate_config_body(partial=True) —— pattern/type 英文错抑制后单条中文（MINOR-2）；
@@ -76,9 +78,9 @@ function catchMessage(fn: () => unknown): string {
   throw new Error('expected TokenUnitError, got success')
 }
 
-describe('FE≡BE golden 对拍（后端 83b0db0，M-1 修复后）', () => {
+describe('FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后）', () => {
   it('golden 锚点：后端提交与用例规模', () => {
-    expect(golden.backend_commit).toBe('83b0db0')
+    expect(golden.backend_commit).toBe('bd6bc94')
     expect(golden.parse.length).toBe(48)
     expect(golden.validate_partial.length).toBe(31)
     expect(golden.normalize.length).toBe(9)

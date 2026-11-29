@@ -11437,7 +11437,7 @@
     },
     "/api/v1/config-templates/{template_id}": {
       "delete": {
-        "description": "删除模板（DEF-017）。被 ``config_versions`` 引用 → ``409 TEMPLATE_IN_USE`` + 版本清单。\n\n引用清单与守卫同源（``config_service.template_versions``），UI 可如实显示「不可删」。",
+        "description": "删除模板（DEF-017）。被 ``config_versions`` 引用 → ``409 TEMPLATE_IN_USE`` + 版本清单。\n\n引用清单与守卫同源（``config_service.template_versions``），UI 可如实显示「不可删」。\n``409`` 的 ``message``/``details.guidance`` 指向 v1.3 方案甲的解除路径：先退役可退役\n版本（``POST /config-versions/{id}/retire``）→ 删除这些版本（``DELETE\n/config-versions/{id}``）→ 版本删尽后删除模板。",
         "operationId": "delete_template_api_v1_config_templates__template_id__delete",
         "parameters": [
           {
@@ -11729,7 +11729,7 @@
     },
     "/api/v1/config-versions/{version_id}": {
       "delete": {
-        "description": "删除可删态配置版本；受保护版本 → ``409 VERSION_DELETE_PROTECTED`` + 逐条指引。\n\n可删：``draft`` / ``validated`` / ``retired``。**保护**：``published`` / ``applying`` /\n``applied``（含 published 派生的 ``rolled_back``）、活跃灰度目标版本、被 Runtime\n的 desired/applied/last_good（或配置分配记录）引用的版本、被任何灰度流水引用的版本。\n\n「能不能删」的权威判定在 ``config_service.version_delete_blockers``（与错误 ``details``\n同源）；删除写 ``config.version.delete`` 审计（``before`` = 版本摘要，``after`` =\n显式「已不存在」快照，SEC-005）。权限与 scope 口径同模板删除：``configs:write`` +\n模板所在 scope。",
+        "description": "删除可删态配置版本；受保护版本 → ``409 VERSION_DELETE_PROTECTED`` + 逐条指引。\n\n可删：``draft`` / ``validated`` / ``retired``。**保护**：``published`` / ``applying`` /\n``applied``（含 published 派生的 ``rolled_back``）、活跃灰度目标版本、被 Runtime 的\ndesired/applied/last_good（或配置分配记录）引用的版本。\n\n**历史灰度（终态 succeeded/stopped/failed）不保护**（v1.3 **方案甲**）：灰度流水保留为\n审计记录，删除版本时 ``config_version_id`` 由外键 ``ON DELETE SET NULL`` 置空、\n``config_version_no`` 快照留痕 —— 历史灰度不锁死版本实体。已进入发布链的版本走\n「先退役（``POST /config-versions/{id}/retire``）→ 再删除」；删尽版本后模板即可删除\n（``TEMPLATE_IN_USE`` 解除）。\n\n「能不能删」的权威判定在 ``config_service.version_delete_blockers``（与错误 ``details``\n同源）；删除写 ``config.version.delete`` 审计（``before`` = 版本摘要，``after`` =\n显式「已不存在」快照，SEC-005）。权限与 scope 口径同模板删除：``configs:write`` +\n模板所在 scope。",
         "operationId": "delete_config_version_api_v1_config_versions__version_id__delete",
         "parameters": [
           {

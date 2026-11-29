@@ -466,6 +466,62 @@ export function publishTargets(v: ConfigVersion): string[] {
   return runtimes.filter((r) => applies(r) && highestRank(r.id) <= publishRank).map((r) => r.id)
 }
 
+/**
+ * v1.3 B3：发布下发口径（镜像后端 config_service.publish_delivery @bd6bc94）。
+ * 逐台判定（R1 MINOR-4）：目标 Runtime 被活跃灰度圈定（members ∩ targets）且不在
+ * 「试点+已结算批次」已确认下发面 → 待灰度批次下发；绝不按版本级查活跃灰度
+ * （别组灰度不得误标本组直发）。已确认面=试点+非 running 批次的 dispatched/runtime_ids
+ * （mock advance 不落批次，已确认面即试点；终态集补集 ↔ 后端 ACTIVE_CANARY_STATUSES）。
+ * 四分支文案与后端逐字同源：direct / canary 无直发 / canary 混合。
+ */
+function mockPublishDelivery(targets: string[]): {
+  distribution_mode: 'direct' | 'canary'
+  affected_summary: string
+  confirmed_runtime_count: number
+  pending_runtime_count: number
+} {
+  const written = [...new Set(targets)]
+  const targetSet = new Set(written)
+  const pending = new Set<string>()
+  const canaryConfirmed = new Set<string>()
+  for (const c of canaries) {
+    if (MOCK_CANARY_TERMINAL_STATUSES.includes(c.status)) continue
+    const members = new Set((c.members ?? []).filter((id) => targetSet.has(id)))
+    if (members.size === 0) continue // 逐台判定：该灰度不圈定任何目标 → 不影响本次发布
+    const allowed = new Set<string>()
+    if (c.pilot_runtime_id) allowed.add(c.pilot_runtime_id)
+    for (const raw of c.batches ?? []) {
+      const b = raw as { status?: string; dispatched_runtime_ids?: string[]; runtime_ids?: string[] }
+      if (b.status === 'running') continue // 在途批次尚未确认下发
+      for (const rid of b.dispatched_runtime_ids ?? b.runtime_ids ?? []) allowed.add(rid)
+    }
+    for (const id of members) {
+      if (allowed.has(id)) canaryConfirmed.add(id)
+      else pending.add(id)
+    }
+  }
+  const approved = written.filter((id) => !pending.has(id)).length
+  if (pending.size === 0) {
+    return {
+      distribution_mode: 'direct',
+      affected_summary: `发布成功，影响 ${approved} 个 Runtime`,
+      confirmed_runtime_count: approved,
+      pending_runtime_count: 0,
+    }
+  }
+  const direct = written.filter((id) => !pending.has(id) && !canaryConfirmed.has(id)).length
+  const tail = `其余 ${pending.size} 个待灰度批次下发（不是未生效，是等灰度推进）`
+  const head = direct === 0
+    ? `发布成功，该配置走灰度下发：已确认下发 ${canaryConfirmed.size} 个 Runtime，`
+    : `发布成功，影响 ${approved} 个 Runtime（直发 ${direct} 个 / 灰度已确认 ${canaryConfirmed.size} 个）；`
+  return {
+    distribution_mode: 'canary',
+    affected_summary: head + tail,
+    confirmed_runtime_count: approved,
+    pending_runtime_count: pending.size,
+  }
+}
+
 export const configHandlers = [
   // --- 模板 -----------------------------------------------------------------
   http.get(`${API}/config-templates`, guarded('configs:read', async ({ requestId }, { request }) => {
@@ -898,7 +954,12 @@ export const configHandlers = [
         before: { status: 'validated' }, after: { status: 'published', affected_runtime_ids: targets },
       })
     }
-    const result: PublishResult = { affected_runtime_ids: targets, version: versionOut(v) }
+    const result: PublishResult = {
+      affected_runtime_ids: targets,
+      version: versionOut(v),
+      // v1.3 B3：下发口径四字段镜像后端 publish_delivery（逐台判定，非版本级）
+      ...mockPublishDelivery(targets),
+    }
     return ok(result, ctx.requestId)
   })),
 

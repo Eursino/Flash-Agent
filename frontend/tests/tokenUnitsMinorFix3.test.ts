@@ -48,8 +48,8 @@ const BIG_STR_BODY = { provider: { ...P, max_tokens: '111111111111111111', conte
 
 // BE 83b0db0 探针锁定（t_a27c4c9f_probe_be_idempotent.py，真函数实算）
 const BE_PARTIAL_ERRORS = [
-  'provider/context_window: 999999999999999999 is greater than the maximum of 1048576',
-  'provider/max_tokens: 111111111111111111 is greater than the maximum of 393216',
+  'provider/context_window: 999999999999999999 超过上限 1M（1048576）',
+  'provider/max_tokens: 111111111111111111 超过上限 384K（393216）',
 ]
 const BE_I64_OVERFLOW_MSG = '9223372036854775808 超出 token 数可表示范围（最大 9223372036854775807）：请写整数或带 K/M 单位的字符串（如 262144、262k、384K、1M）'
 const SHA_BIG = '16b16c53497b6e5158580d98e1bee30e89086f399959f577780e56c1cb619186'

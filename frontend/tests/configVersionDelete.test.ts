@@ -15,6 +15,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { setupServer } from 'msw/node'
 import { apiDelete, apiList, apiPost, ApiError } from '@/api/client'
+import { configApi } from '@/api/modules/config'
 import { authHandlers } from '@/mocks/handlers/auth'
 import { configHandlers } from '@/mocks/handlers/config'
 import { CONTRACT_ROUTES } from '@/api/generated/contract-routes'

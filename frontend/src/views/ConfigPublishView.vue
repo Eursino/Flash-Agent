@@ -292,6 +292,9 @@ async function removeTpl(t: ConfigTemplate): Promise<void> {
 const versionDeleting = ref(false)
 const deleteProtectedVisible = ref(false)
 const deleteProtectedInfo = ref<{ version: ConfigVersion; message: string; details: ConfigVersionDeleteProtectedDetails } | null>(null)
+/** v1.3 A：退役受保护 409 → blockers/guidance 对话框（与删除保护同源展示口径） */
+const retireProtectedVisible = ref(false)
+const retireProtectedInfo = ref<{ message: string; details: ConfigVersionDeleteProtectedDetails } | null>(null)
 const DELETE_BLOCKER_LABEL: Record<string, string> = {
   VERSION_STATUS_PROTECTED: '版本状态受保护',
   CANARY_ACTIVE: '活跃灰度目标',
@@ -349,15 +352,13 @@ async function retireVersion(v: ConfigVersion): Promise<void> {
     ElMessage.success(`版本 v${v.version_no} 已退役，现在可以删除`)
     await list.reload()
   } catch (e) {
-    // 退役受保护 409 → 逐条 blockers + guidance（与删除保护同源展示口径）
+    // 退役受保护 409 → 逐条 blockers + guidance 对话框（与删除保护同源展示口径）
     if (e instanceof ApiError && e.code === 'VERSION_RETIRE_PROTECTED') {
-      const d = (e.details ?? {}) as ConfigVersionDeleteProtectedDetails
-      const lines = (d.blockers ?? [])
-        .map((b) => `· ${DELETE_BLOCKER_LABEL[b.code] ?? b.code}：${b.message}（${b.guidance}）`)
-        .join('\n')
-      void ElMessageBox.alert(`${e.message}\n${lines}`, '版本不可退役（409 VERSION_RETIRE_PROTECTED）', {
-        type: 'warning', confirmButtonText: '知道了',
-      })
+      retireProtectedInfo.value = {
+        message: e.message,
+        details: (e.details ?? {}) as ConfigVersionDeleteProtectedDetails,
+      }
+      retireProtectedVisible.value = true
     } else {
       ElMessage.error(errorMessage(e))
     }
@@ -369,6 +370,12 @@ async function retireVersion(v: ConfigVersion): Promise<void> {
 /** v1.3 A：模板被版本引用 → 删除置灰（本地清单预判；权威判定在后端 409 TEMPLATE_IN_USE） */
 function templateVersionRefs(templateId: string): ConfigVersion[] {
   return (list.data.value?.items ?? []).filter((v) => v.template_id === templateId)
+}
+
+/** v1.3 A：模板删除保护 tooltip（镜像后端 409 TEMPLATE_IN_USE 文案；版本是审计链不可删） */
+function templateDeleteProtectedHint(t: ConfigTemplate): string {
+  const n = templateVersionRefs(t.id).length
+  return `模板「${t.name}」仍被 ${n} 个配置版本引用（版本是配置审计链，不允许删除）；如需停用请改用其他模板并停止发布`
 }
 
 /** v1.3 B3：发布结果文案消费后端 affected_summary（direct/canary 两分支同源），不再前端自数 */
@@ -714,12 +721,17 @@ async function submitPublish(): Promise<void> {
   publishing.value = true
   try {
     publishResult.value = await configApi.versions.publish(publishVersion.value.id)
-    ElMessage.success(`发布成功，影响 ${publishResult.value.affected_runtime_ids.length} 个 Runtime`)
+    // v1.3 B3：成功文案消费后端 publish_delivery 口径（affected_summary 优先），不再自己数 ids
+    ElMessage.success(publishSuccessText(publishResult.value))
     await list.reload()
   } catch (e) {
     // W2-6：privileged 技能二次确认（409 SKILL_PRIVILEGED_ACK_REQUIRED）——
     // 后端在任何写操作之前拒绝，确认后带 acknowledge_privileged_skills=true 安全重发
     if (e instanceof ApiError && e.code === 'SKILL_PRIVILEGED_ACK_REQUIRED') {
+      // v1.3 B1：进入二次确认等待前先复位 publishing —— MessageBox promise 悬挂
+      // （用户长时间未操作 / 单例被后续弹窗替换永不 settle）期间主按钮必须可用；
+      // 确认后再置位，ack 重发结束由 finally 统一复位。
+      publishing.value = false
       const d = (e.details ?? {}) as { skills?: Array<{ slug: string; version: number; risk_level: string }> }
       const lines = (d.skills ?? []).map((s) => `${s.slug} v${s.version}（${s.risk_level}）`).join('、')
       try {
@@ -729,9 +741,10 @@ async function submitPublish(): Promise<void> {
           { type: 'warning', confirmButtonText: '确认发布', cancelButtonText: '取消' },
         )
       } catch { return }
+      publishing.value = true
       try {
         publishResult.value = await configApi.versions.publish(publishVersion.value.id, { acknowledge_privileged_skills: true })
-        ElMessage.success(`发布成功，影响 ${publishResult.value.affected_runtime_ids.length} 个 Runtime`)
+        ElMessage.success(publishSuccessText(publishResult.value))
         await list.reload()
       } catch (e2) {
         ElMessage.error(errorMessage(e2))
@@ -767,6 +780,11 @@ const canaryMembers = computed(() =>
 )
 const CANARY_TERMINAL = new Set(['succeeded', 'failed', 'stopped'])
 const canaryTerminal = computed(() => !!canary.value && CANARY_TERMINAL.has(canary.value.status))
+/** v1.3 B2：pilot 阶段且已应用数==成员数（单成员组试点即整组）→ 显式提示可推进；推进仍由人工点击 */
+const canaryPilotDone = computed(() => {
+  const c = canary.value
+  return !!c && c.phase === 'pilot' && c.member_count > 0 && c.applied_count >= c.member_count
+})
 
 function openCanary(v: ConfigVersion): void {
   canaryVersion.value = v
@@ -946,7 +964,11 @@ onMounted(async () => {
           <template #default="{ row }">
             <el-button v-if="canEdit" link type="primary" @click="openTplEdit(row as ConfigTemplate)">编辑</el-button>
             <el-button v-if="canEdit" link type="primary" @click="createFromTpl(row as ConfigTemplate)">新建版本</el-button>
-            <el-button v-if="canEdit" link type="danger" @click="removeTpl(row as ConfigTemplate)">删除</el-button>
+            <!-- v1.3 A：模板有版本引用 → 删除置灰+tooltip（后端 409 TEMPLATE_IN_USE 同源）；无版本才可删 -->
+            <el-tooltip v-if="canEdit && templateVersionRefs((row as ConfigTemplate).id).length > 0" :content="templateDeleteProtectedHint(row as ConfigTemplate)" placement="top">
+              <span><el-button link type="danger" disabled data-test="template-delete-protected">删除</el-button></span>
+            </el-tooltip>
+            <el-button v-else-if="canEdit" link type="danger" data-test="template-delete" @click="removeTpl(row as ConfigTemplate)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -992,7 +1014,7 @@ onMounted(async () => {
         <el-table-column label="创建时间" width="170">
           <template #default="{ row }">{{ formatDateTime(row.created_at) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="320" fixed="right">
+        <el-table-column label="操作" width="380" fixed="right">
           <template #default="{ row }">
             <el-button v-if="canEdit && row.status === 'draft'" link type="primary" @click="openEdit((row as ConfigVersion))">编辑</el-button>
             <!-- BUG-R4-001：后端 validate 仅受理 draft/validated（DB status），其余生命周期态不可再校验 -->
@@ -1008,6 +1030,16 @@ onMounted(async () => {
 灰度
 </el-button>
             <el-button v-if="canPublish && isPublishedVersion(row.status)" link type="warning" @click="openRollback((row as ConfigVersion))">回滚</el-button>
+            <!-- v1.3 A（方案甲）：published 派生五态可退役；draft/validated 直接删除、retired 已退役隐藏。
+                 保护判定（活跃灰度/Runtime 引用）以后端 409 VERSION_RETIRE_PROTECTED 为准 → blockers/guidance 对话框 -->
+            <el-button
+              v-if="canEdit && RETIRABLE_VERSION_STATUSES.includes(row.status)"
+              link type="warning" :loading="retiring"
+              data-test="version-retire"
+              @click="retireVersion((row as ConfigVersion))"
+            >
+              退役
+            </el-button>
             <!-- D10：可删态（draft/validated/retired）显示删除 → 二次确认 → DELETE /config-versions/{id}；
                  受保护态置灰+提示（published 系审计链；灰度/Runtime 引用拒删以后端 409 为准） -->
             <el-button
@@ -1211,7 +1243,7 @@ onMounted(async () => {
         <el-alert
           type="success"
           :closable="false"
-          :title="`版本 v${publishResult.version.version_no} 已发布，影响 ${publishResult.affected_runtime_ids.length} 个 Runtime；实际下发经 reconcile 通道收敛，可在 Runtime 详情查看配置状态。`"
+          :title="`版本 v${publishResult.version.version_no} 已发布。${publishSuccessText(publishResult)}。实际下发经 reconcile 通道收敛，可在 Runtime 详情查看配置状态。`"
         />
         <template v-if="publishedProfile">
           <p style="margin: 12px 0 4px; font-weight: 600">Profile 内联（body.profile，发布期生成）</p>
@@ -1292,6 +1324,14 @@ onMounted(async () => {
           <el-descriptions-item label="试点">{{ canary.pilot_runtime_id ?? '自动' }}</el-descriptions-item>
           <el-descriptions-item v-if="canary.stop_reason" label="停止原因" :span="2">{{ canary.stop_reason }}</el-descriptions-item>
         </el-descriptions>
+        <!-- v1.3 B2：试点全员 applied（单成员组=整组）显式提示；推进仍由人工点击「推进下一阶段」 -->
+        <el-alert
+          v-if="canaryPilotDone"
+          type="success" :closable="false"
+          title="试点已完成，可推进"
+          data-test="canary-pilot-done"
+          style="margin-top: 12px"
+        />
         <el-table
           v-if="canary.results && Object.keys(canary.results).length"
           :data="Object.entries(canary.results).map(([rid, r]) => ({ rid, ...(r as Record<string, unknown>) }))"
@@ -1452,6 +1492,44 @@ onMounted(async () => {
       </template>
       <template #footer>
         <el-button type="primary" @click="deleteProtectedVisible = false">知道了</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- v1.3 A：409 VERSION_RETIRE_PROTECTED —— blockers/guidance 如实展示（与删除保护同源口径） -->
+    <el-dialog v-model="retireProtectedVisible" title="版本不可退役（409 VERSION_RETIRE_PROTECTED）" width="760px" destroy-on-close>
+      <template v-if="retireProtectedInfo">
+        <el-alert
+          type="warning"
+          :closable="false"
+          style="margin-bottom: 12px"
+          data-test="version-retire-protected-message"
+        >
+          <template #title>{{ retireProtectedInfo.message }}</template>
+        </el-alert>
+        <el-table :data="retireProtectedInfo.details.blockers ?? []" size="small" border style="margin-bottom: 12px">
+          <el-table-column label="保护原因" width="150">
+            <template #default="{ row }">
+              <el-tag type="danger" size="small">{{ DELETE_BLOCKER_LABEL[(row as ConfigVersionDeleteBlocker).code] ?? (row as ConfigVersionDeleteBlocker).code }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="说明" min-width="240">
+            <template #default="{ row }">
+              {{ (row as ConfigVersionDeleteBlocker).message }}
+              <div v-if="(row as ConfigVersionDeleteBlocker).runtime_ids?.length" class="fa-muted fa-mono" style="font-size: 12px">
+                Runtime：{{ (row as ConfigVersionDeleteBlocker).runtime_ids!.join('、') }}
+              </div>
+              <div v-if="(row as ConfigVersionDeleteBlocker).canary_ids?.length" class="fa-muted fa-mono" style="font-size: 12px">
+                灰度：{{ (row as ConfigVersionDeleteBlocker).canary_ids!.join('、') }}
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="处理指引" min-width="240">
+            <template #default="{ row }">{{ (row as ConfigVersionDeleteBlocker).guidance }}</template>
+          </el-table-column>
+        </el-table>
+      </template>
+      <template #footer>
+        <el-button type="primary" @click="retireProtectedVisible = false">知道了</el-button>
       </template>
     </el-dialog>
   </div>
