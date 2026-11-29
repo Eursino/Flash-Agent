@@ -117,6 +117,8 @@ PYTHONPATH=$PWD JUNIT_DIR=$PWD/docs/evidence/v13_retire_delete \
 - 契约的**项目级副本**（`/opt/data/projects/flash-agent/docs/contracts/openapi.json`）是并行卡的
   共享文件；本卡记录跑矩阵时的 md5，合入 main 后应再导出一次（前端据此生成类型）。
 - `docs/evidence/v13_retire_delete/postgres_matrix_attempt*.log` 保留为「为什么重跑」的留痕。
+- 基线 worktree `.worktrees/t_b89ab7c1_before` 已按卡要求清理（`git worktree remove --force`）；
+  需要复跑基线时用 `git worktree add <path> c4a670b` 重建即可。
 - `postgres_matrix_attempt1_7failed.*` 的失败头含 `db_url` fixture 值（带 PG 口令 —— pytest
   打印失败用例 traceback 的固有行为，不是工具回显），落证据前已用 `***REDACTED***` 替换；
   重扫 `credential_scan.log` 为 `real_value_hits=0 / verdict=CLEAN`。
