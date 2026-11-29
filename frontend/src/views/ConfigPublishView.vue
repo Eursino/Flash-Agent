@@ -25,7 +25,7 @@ import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
 import { copyText } from '@/utils/clipboard'
-import { CONFIG_VERSION_DISPLAY, configVersionDisplay, isPublishedVersion, isDeletableVersion, versionDeleteProtectedHint } from '@/utils/stateMachine'
+import { CONFIG_VERSION_DISPLAY, configVersionDisplay, isPublishedVersion, isDeletableVersion, isRetirableVersion, versionDeleteProtectedHint } from '@/utils/stateMachine'
 import { CHANGE_TYPE_LABELS, CHANGE_TYPE_DESCRIPTIONS, classifyConfigChange } from '@/utils/configChange'
 import { defaultRuntimeConfig } from '@/utils/configSchema'
 import { modeCeilingIssues } from '@/utils/validation'
@@ -111,6 +111,9 @@ async function loadRefs(): Promise<void> {
   try {
     groups.value = (await runtimesApi.groups.list()).items
   } catch { groups.value = [] }
+  // v1.3 MAJOR-1：全量模板版本引用（模板删除置灰依据）随引用一并加载，
+  // 与版本列表当前页/筛选解耦；失败 → null → fail-safe 置灰
+  await loadTemplateVersionRefs()
   refsLoading.value = false
 }
 
@@ -314,7 +317,7 @@ async function removeVersion(v: ConfigVersion): Promise<void> {
   try {
     await configApi.versions.remove(v.id)
     ElMessage.success(`版本 v${v.version_no} 已删除`)
-    await list.reload()
+    await reloadVersionData()
   } catch (e) {
     // D10：受保护版本 409 → 结构化展示 blockers + guidance（不吞错、不伪造成功）
     if (e instanceof ApiError && e.code === 'VERSION_DELETE_PROTECTED') {
@@ -332,8 +335,8 @@ async function removeVersion(v: ConfigVersion): Promise<void> {
   }
 }
 
-/** v1.3：可退役态（镜像 stateMachine.RETIRABLE_VERSION_STATUSES / 后端 VERSION_LIFECYCLE_TRANSITIONS） */
-const RETIRABLE_VERSION_STATUSES = ['published', 'applying', 'applied', 'failed', 'rolled_back']
+// MINOR-3 修复：可退役态判定统一引用 stateMachine.isRetirableVersion（单一事实源，
+// 逐字镜像后端 VERSION_LIFECYCLE_TRANSITIONS），不再在视图内维护第二份状态清单。
 const retiring = ref(false)
 
 /** v1.3 A：退役版本（published/applying/applied/failed/rolled_back → retired）；退役后可删（D10） */
@@ -350,7 +353,7 @@ async function retireVersion(v: ConfigVersion): Promise<void> {
   try {
     await configApi.versions.retire(v.id)
     ElMessage.success(`版本 v${v.version_no} 已退役，现在可以删除`)
-    await list.reload()
+    await reloadVersionData()
   } catch (e) {
     // 退役受保护 409 → 逐条 blockers + guidance 对话框（与删除保护同源展示口径）
     if (e instanceof ApiError && e.code === 'VERSION_RETIRE_PROTECTED') {
@@ -367,20 +370,69 @@ async function retireVersion(v: ConfigVersion): Promise<void> {
   }
 }
 
-/** v1.3 A：模板被版本引用 → 删除置灰（本地清单预判；权威判定在后端 409 TEMPLATE_IN_USE） */
+/** v1.3 MAJOR-1 修复：模板删除置灰基于「该模板的全量版本引用」，与版本列表的
+ * 当前页（page_size=20）/模板筛选/状态筛选完全解耦。列表 API 仅支持
+ * page/page_size/template_id —— 分页全量拉取 GET /config-versions（page_size=100，
+ * 循环至 total）后按 template_id 本地聚合。null = 未加载/加载失败 → fail-safe
+ * 置灰（宁可误置灰不可误放行；权威判定仍为后端 409 TEMPLATE_IN_USE 兜底）。 */
+const fullVersionRefs = ref<ConfigVersion[] | null>(null)
+async function loadTemplateVersionRefs(): Promise<void> {
+  try {
+    const out: ConfigVersion[] = []
+    let pageNo = 1
+    for (;;) {
+      const res = await configApi.versions.list({ page: pageNo, page_size: 100 })
+      out.push(...res.items)
+      // pageNo 上限：防御服务端 total 异常增长导致死循环（1000 页 × 100 = 10 万版本）
+      if (res.items.length === 0 || out.length >= res.total || pageNo >= 1000) break
+      pageNo += 1
+    }
+    fullVersionRefs.value = out
+  } catch {
+    fullVersionRefs.value = null
+  }
+}
+/** 版本写操作后统一刷新：当前页列表 + 全量模板版本引用（模板删除置灰口径不得滞后） */
+async function reloadVersionData(): Promise<void> {
+  await Promise.all([list.reload(), loadTemplateVersionRefs()])
+}
+/** 该模板的全量版本引用（不受当前页/筛选限制） */
 function templateVersionRefs(templateId: string): ConfigVersion[] {
-  return (list.data.value?.items ?? []).filter((v) => v.template_id === templateId)
+  return (fullVersionRefs.value ?? []).filter((v) => v.template_id === templateId)
 }
-
-/** v1.3 A：模板删除保护 tooltip（镜像后端 409 TEMPLATE_IN_USE 文案；版本是审计链不可删） */
+/** 全量引用是否已知（加载失败 → 未知 → fail-safe 置灰） */
+function templateRefsKnown(): boolean {
+  return fullVersionRefs.value !== null
+}
+/** v1.3 A / MAJOR-1：模板删除保护 tooltip —— 全量版本清单（需求 §A.4「被引用置灰+
+ * 版本清单」；镜像后端 409 TEMPLATE_IN_USE 口径）；清单过长展示前 8 条 + 总数；
+ * 加载失败 → fail-safe 文案 */
 function templateDeleteProtectedHint(t: ConfigTemplate): string {
-  const n = templateVersionRefs(t.id).length
-  return `模板「${t.name}」仍被 ${n} 个配置版本引用（版本是配置审计链，不允许删除）；如需停用请改用其他模板并停止发布`
+  if (!templateRefsKnown()) return '版本引用加载失败，为安全起见禁止删除（请刷新重试；权威判定仍为后端 409 TEMPLATE_IN_USE）'
+  const refs = templateVersionRefs(t.id)
+  const shown = refs.slice(0, 8).map((v) => `v${v.version_no}（${configVersionDisplay(v.status).label}）`).join('、')
+  const more = refs.length > 8 ? ` 等共 ${refs.length} 个版本` : ''
+  return `模板「${t.name}」仍被 ${refs.length} 个配置版本引用（${shown}${more}）；版本是配置审计链，不允许删除。如需停用请改用其他模板并停止发布`
 }
 
-/** v1.3 B3：发布结果文案消费后端 affected_summary（direct/canary 两分支同源），不再前端自数 */
+/** v1.3 MINOR-2 修复：退役的已知保护前置置灰 —— Runtime desired/applied/last_good
+ * 引用（与后端 _version_runtime_reference_blocker 同源；前端 loadRefs 已持有全量
+ * runtimes）。活跃灰度无批量查询端点（仅逐条 GET /canary/{id}）→ 不做前置置灰，
+ * 权威判定仍为后端 409 VERSION_RETIRE_PROTECTED 对话框（与 D10 删除保护同一模式）。 */
+function retireRuntimeRefs(v: ConfigVersion): RuntimeInfo[] {
+  return runtimes.value.filter((r) =>
+    r.desired_version_id === v.id || r.applied_version_id === v.id || r.last_good_version_id === v.id)
+}
+function retireProtectedHint(v: ConfigVersion): string {
+  const ids = retireRuntimeRefs(v).map((r) => r.id).join('、')
+  return `该版本仍被 Runtime 的 desired/applied/last_good 引用（${ids}）。先把这些 Runtime 切到其他版本（发布/回滚）并确认应用完成，再继续`
+}
+
+/** v1.3 B3：发布结果文案消费后端 affected_summary（direct/canary 两分支同源），不再前端自数。
+ * INFO-1：兜底改中性「发布成功」—— 旧分支自数 ids 在 canary 场景会误报「影响 N 个 Runtime」
+ * （canary 发布仅确认试点，其余待灰度批次下发）；affected_summary 缺失时不做影响面断言。 */
 function publishSuccessText(r: PublishResult): string {
-  return r.affected_summary || `发布成功，影响 ${r.affected_runtime_ids.length} 个 Runtime`
+  return r.affected_summary || '发布成功'
 }
 
 // --- 创建草稿 ----------------------------------------------------------------
@@ -484,7 +536,7 @@ async function submitCreate(): Promise<void> {
     })
     ElMessage.success(`草稿 v${created.version_no} 已创建`)
     createVisible.value = false
-    await list.reload()
+    await reloadVersionData()
   } catch (e) {
     ElMessage.error(errorMessage(e))
   } finally {
@@ -527,11 +579,11 @@ async function submitEdit(): Promise<void> {
     )
     ElMessage.success('草稿已保存')
     editVisible.value = false
-    await list.reload()
+    await reloadVersionData()
   } catch (e) {
     if (e instanceof ApiError && (e.code === 'ETAG_MISMATCH' || e.status === 409 || e.status === 428)) {
       ElMessage.error('版本已被他人修改或缺少 If-Match，请刷新后重试')
-      await list.reload()
+      await reloadVersionData()
       editVisible.value = false
     } else {
       ElMessage.error(errorMessage(e))
@@ -554,7 +606,7 @@ async function runValidate(v: ConfigVersion): Promise<void> {
   validating.value = true
   try {
     validateResult.value = await configApi.versions.validate(v.id)
-    await list.reload()
+    await reloadVersionData()
   } catch (e) {
     ElMessage.error(errorMessage(e))
     validateVisible.value = false
@@ -723,7 +775,7 @@ async function submitPublish(): Promise<void> {
     publishResult.value = await configApi.versions.publish(publishVersion.value.id)
     // v1.3 B3：成功文案消费后端 publish_delivery 口径（affected_summary 优先），不再自己数 ids
     ElMessage.success(publishSuccessText(publishResult.value))
-    await list.reload()
+    await reloadVersionData()
   } catch (e) {
     // W2-6：privileged 技能二次确认（409 SKILL_PRIVILEGED_ACK_REQUIRED）——
     // 后端在任何写操作之前拒绝，确认后带 acknowledge_privileged_skills=true 安全重发
@@ -745,7 +797,7 @@ async function submitPublish(): Promise<void> {
       try {
         publishResult.value = await configApi.versions.publish(publishVersion.value.id, { acknowledge_privileged_skills: true })
         ElMessage.success(publishSuccessText(publishResult.value))
-        await list.reload()
+        await reloadVersionData()
       } catch (e2) {
         ElMessage.error(errorMessage(e2))
       }
@@ -874,7 +926,7 @@ async function submitRollback(): Promise<void> {
     ElMessage.success('回滚 Job 已创建')
     rollbackJobId.value = op.operation_id
     rollbackWarnings.value = op.warnings ?? []
-    await list.reload()
+    await reloadVersionData()
   } catch (e) {
     ElMessage.error(errorMessage(e))
   } finally {
@@ -923,7 +975,7 @@ onMounted(async () => {
     </div>
 
     <div class="fa-toolbar">
-      <el-select v-model="templateFilter" clearable placeholder="按模板筛选" style="width: 240px">
+      <el-select v-model="templateFilter" data-test="template-filter" clearable placeholder="按模板筛选" style="width: 240px">
         <el-option v-for="t in visibleTemplates" :key="t.id" :label="t.name" :value="t.id" />
       </el-select>
       <el-select v-model="statusFilter" clearable placeholder="按状态筛选（当前页）" style="width: 200px">
@@ -964,8 +1016,9 @@ onMounted(async () => {
           <template #default="{ row }">
             <el-button v-if="canEdit" link type="primary" @click="openTplEdit(row as ConfigTemplate)">编辑</el-button>
             <el-button v-if="canEdit" link type="primary" @click="createFromTpl(row as ConfigTemplate)">新建版本</el-button>
-            <!-- v1.3 A：模板有版本引用 → 删除置灰+tooltip（后端 409 TEMPLATE_IN_USE 同源）；无版本才可删 -->
-            <el-tooltip v-if="canEdit && templateVersionRefs((row as ConfigTemplate).id).length > 0" :content="templateDeleteProtectedHint(row as ConfigTemplate)" placement="top">
+            <!-- v1.3 A / MAJOR-1：模板有全量版本引用 → 删除置灰+tooltip 版本清单（后端 409 TEMPLATE_IN_USE 同源）；
+                 引用加载失败（templateRefsKnown=false）→ fail-safe 置灰；删尽版本才可删 -->
+            <el-tooltip v-if="canEdit && (!templateRefsKnown() || templateVersionRefs((row as ConfigTemplate).id).length > 0)" :content="templateDeleteProtectedHint(row as ConfigTemplate)" placement="top">
               <span><el-button link type="danger" disabled data-test="template-delete-protected">删除</el-button></span>
             </el-tooltip>
             <el-button v-else-if="canEdit" link type="danger" data-test="template-delete" @click="removeTpl(row as ConfigTemplate)">删除</el-button>
@@ -1030,10 +1083,18 @@ onMounted(async () => {
 灰度
 </el-button>
             <el-button v-if="canPublish && isPublishedVersion(row.status)" link type="warning" @click="openRollback((row as ConfigVersion))">回滚</el-button>
-            <!-- v1.3 A（方案甲）：published 派生五态可退役；draft/validated 直接删除、retired 已退役隐藏。
-                 保护判定（活跃灰度/Runtime 引用）以后端 409 VERSION_RETIRE_PROTECTED 为准 → blockers/guidance 对话框 -->
+            <!-- v1.3 A（方案甲）：published 派生五态可退役（MINOR-3：判定统一引用 isRetirableVersion）；
+                 draft/validated 直接删除、retired 已退役隐藏。
+                 MINOR-2：已知 Runtime 引用（desired/applied/last_good）→ 前置置灰+tooltip（后端 blocker 同源）；
+                 活跃灰度无批量查询端点 → 不前置置灰，权威判定以后端 409 VERSION_RETIRE_PROTECTED → blockers/guidance 对话框 -->
+            <el-tooltip
+              v-if="canEdit && isRetirableVersion(row.status) && retireRuntimeRefs(row as ConfigVersion).length > 0"
+              :content="retireProtectedHint(row as ConfigVersion)" placement="top"
+            >
+              <span><el-button link type="warning" disabled data-test="version-retire-protected">退役</el-button></span>
+            </el-tooltip>
             <el-button
-              v-if="canEdit && RETIRABLE_VERSION_STATUSES.includes(row.status)"
+              v-else-if="canEdit && isRetirableVersion(row.status)"
               link type="warning" :loading="retiring"
               data-test="version-retire"
               @click="retireVersion((row as ConfigVersion))"

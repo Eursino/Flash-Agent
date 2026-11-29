@@ -282,7 +282,9 @@ function versionActiveCanaryBlocker(v: ConfigVersion): Record<string, unknown> |
     code: 'CANARY_ACTIVE',
     canary_ids: active.map((c) => c.id).slice(0, 20),
     canary_statuses: [...new Set(active.map((c) => c.status))].sort(),
-    message: `该版本是 ${active.length} 个进行中灰度的目标版本，灰度收敛依赖该版本`,
+    // MINOR-4：message 逐字镜像后端 _version_active_canary_blocker（旧文案自数
+    // 「N 个进行中灰度」与后端不一致，409 首条 message 展示口径漂移）
+    message: '该版本是活跃灰度的目标版本',
     guidance: '先在灰度页推进完成或取消该灰度，再继续',
   }
 }
@@ -323,13 +325,16 @@ function versionDeleteBlockers(v: ConfigVersion): Array<Record<string, unknown>>
   return blockers
 }
 
-/** v1.3：退役守卫 = 活跃灰度 + Runtime 引用（状态门槛在路由层判 VERSION_STATE_INVALID） */
+/** v1.3：退役守卫 = Runtime 引用 + 活跃灰度（状态门槛在路由层判 VERSION_STATE_INVALID）。
+ * MINOR-4 同源修正：blocker 顺序逐字镜像后端 version_retire_blockers（Runtime 先、
+ * 灰度后）—— 409 首条 message 展示与后端一致；delete 路径顺序（status→canary→runtime）
+ * 本就与后端 version_delete_blockers 一致，不动。 */
 function versionRetireBlockers(v: ConfigVersion): Array<Record<string, unknown>> {
   const blockers: Array<Record<string, unknown>> = []
-  const canary = versionActiveCanaryBlocker(v)
-  if (canary) blockers.push(canary)
   const runtime = versionRuntimeReferenceBlocker(v)
   if (runtime) blockers.push(runtime)
+  const canary = versionActiveCanaryBlocker(v)
+  if (canary) blockers.push(canary)
   return blockers
 }
 
