@@ -224,17 +224,40 @@ async def test_module_catalog_excludes_http_request_when_disabled() -> None:
 
 async def test_module_catalog_write_tool_follows_allow_write() -> None:
     """写工具要 ``tools.http_request.allow_write`` 严格 True 才下发，且标 privileged。"""
-    without_write = await build_channel_tool_payloads({"tools": {"http_request": {"enabled": True}}})
+    config = {"tools": {"http_request": {"enabled": True, "allow_write": True}}}
+    without_write = await build_channel_tool_payloads(
+        config, write_tools_enabled=False
+    )
     assert "http_request_write" not in _names(without_write), without_write
 
-    with_write = await build_channel_tool_payloads(
-        {"tools": {"http_request": {"enabled": True, "allow_write": True}}}
-    )
+    with_write = await build_channel_tool_payloads(config, write_tools_enabled=True)
     assert "http_request_write" in _names(with_write), with_write
     entry = next(item for item in with_write if item["name"] == "http_request_write")
     assert entry["read_only"] is False
     assert entry["risk_level"] == "privileged", "写工具必须落 privileged，审批闸门才咬得住"
     assert "body" in entry["parameters"]["properties"]
+
+
+async def test_write_tool_gate_default_is_fail_closed() -> None:
+    """MINOR-1：省略 ``write_tools_enabled`` 时默认 **不下发写工具**（fail-closed）。
+
+    旧默认 ``True`` 与 ``/v1/execute`` 的 ``payload.write_enabled: bool = False`` 反向，
+    未来新调用方省略该参数、且管理员已开 ``allow_write=true`` 时，会让目录下发写工具、
+    执行端剔除。现在默认与执行端同向：不显式声明写面可达 = 写面不可达。
+    """
+    config = {"tools": {"http_request": {"enabled": True, "allow_write": True}}}
+
+    catalog = await build_channel_tool_payloads(config)  # 不传 write_tools_enabled
+    assert "http_request_write" not in _names(catalog), catalog
+    assert "http_request" in _names(catalog), "读工具不受默认值影响"
+
+    specs = http_tool_specs(config)  # 不传 write_tools_enabled
+    assert {spec.name for spec in specs} == {"http_request"}
+
+    # 显式 True 才放行（与执行端 write_enabled=True 对齐）
+    assert "http_request_write" in _names(
+        await build_channel_tool_payloads(config, write_tools_enabled=True)
+    )
 
 
 async def test_write_tool_gate_matches_execution_set() -> None:
@@ -268,12 +291,18 @@ async def test_env_write_switch_cannot_bypass_allow_write(monkeypatch: pytest.Mo
 async def test_http_tools_respect_allowed_and_denied() -> None:
     """``tools.allowed``/``tools.denied`` 对 HTTP 工具同样生效（未授权不进 Schema）。"""
     config = {"tools": {"http_request": {"enabled": True, "allow_write": True}}}
-    only_local = await build_channel_tool_payloads({**config, "tools": {
-        **config["tools"], "allowed": ["local_exec"]}})
+    only_local = await build_channel_tool_payloads(
+        {**config, "tools": {
+            **config["tools"], "allowed": ["local_exec"]}},
+        write_tools_enabled=True,
+    )
     assert _names(only_local) == set(), only_local
 
-    denied_read = await build_channel_tool_payloads({**config, "tools": {
-        **config["tools"], "denied": ["http_request"]}})
+    denied_read = await build_channel_tool_payloads(
+        {**config, "tools": {
+            **config["tools"], "denied": ["http_request"]}},
+        write_tools_enabled=True,
+    )
     assert _names(denied_read) == {"http_request_write"}, denied_read
 
 
@@ -404,8 +433,8 @@ async def test_caller_http_specs_cannot_bypass_gate() -> None:
 def test_module_level_no_registry_dependency() -> None:
     """目录构造不读全局注册表：``http_tool_specs`` 纯粹由配置决定（同源、无副作用）。"""
     enabled = {"tools": {"http_request": {"enabled": True, "allow_write": True}}}
-    first = http_tool_specs(enabled)
-    second = http_tool_specs(enabled)
+    first = http_tool_specs(enabled, write_tools_enabled=True)
+    second = http_tool_specs(enabled, write_tools_enabled=True)
     assert [spec.name for spec in first] == ["http_request", "http_request_write"]
     # 每次调用都是**新建**工具实例（HttpCallBudget 随实例创建 → 每 run 重置）
     assert first[0] is not second[0]

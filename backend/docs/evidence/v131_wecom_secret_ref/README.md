@@ -22,7 +22,7 @@
 | 契约 | `shared/protocols/channel_schema.py` | 企微 settings 新增 `bot_secret_ref`（string，maxLength 128，`secret_reference=true`，默认 `""`）；`secret_env` 保留 |
 | Runtime 配置 | `runtime/channels/wecom.py` | `WeComConfig.bot_secret_ref` + `from_settings` 读取 |
 | Runtime 凭据 | `runtime/channels/manager.py` | `_resolve_secret` 优先 `bot_secret_ref` → `runtime.secret_ref.resolve_api_key(ref, store.secret_values())`；fail-closed（`SECRET_REF_UNRESOLVED:<ref>`，**绝不**回落 secret_env）；仅无 ref 时回落 `secret_env` |
-| Runtime 动态生效 | `runtime/channels/manager.py` | 通道差量指纹并入**凭据指纹**（sha256 截断、不可逆）：同 settings 下密钥轮换/缺失→命中都会 `_stop`+`_start` 重建长连接；同凭据幂等不重建 |
+| Runtime 动态生效 | `runtime/channels/manager.py` | 通道差量指纹并入**凭据指纹**（sha256 截断、不可逆）：同 settings 下密钥轮换/缺失→命中都会 `_stop`+`_start` 重建长连接；同凭据幂等不重建。**注意传播面（审查 MINOR-1）**：「新值到达」以 `CONFIG_FETCH` 为准 —— Console 点「轮换」本身不产生下发，需发布/下发一次配置；本行描述的是**值已变化后** Runtime 的行为 |
 | Console 注入 | `console/services/secret_injection.py` | `collect_channel_secret_refs()` + `collect_runtime_secret_refs()`（provider ∪ channel）；`runtime_secret_values`/`unresolved_refs` 改用全集 → CONFIG_FETCH `secrets` map 同口径注入 |
 | Console 校验 | `console/services/config_service.py` | `secret_ref_issues` 增 channel ref：不存在→`SECRET_REF_NOT_FOUND`、解不开→`SECRET_REF_DECRYPT_FAILED`（消息以 `bot_secret_ref:` 开头，含 ref 不含明文） |
 | Console 写入 | `console/services/resource_service.py` | 通道 create/update 时 `bot_secret_ref` 必须指向真实密钥，否则 400 `SECRET_REF_NOT_FOUND`（引用可填名称或 id） |

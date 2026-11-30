@@ -51,7 +51,7 @@ logger = logging.getLogger("flashagent.runtime.channel_tools")
 def http_tool_specs(
     config: dict[str, Any] | None,
     *,
-    write_tools_enabled: bool = True,
+    write_tools_enabled: bool = False,
 ) -> list[ToolSpec]:
     """独立 HTTP 工具的 Schema 视图 —— 与执行集**同一构建口径/同一开关过滤**。
 
@@ -103,7 +103,7 @@ async def build_channel_tool_payloads(
     *,
     timeout_seconds: float = 30.0,
     extra_specs: "list[Any] | None" = None,
-    write_tools_enabled: bool = True,
+    write_tools_enabled: bool = False,
 ) -> list[dict[str, Any]]:
     """发现 MCP 工具并按配置筛选后返回可下发 Schema（失败 → 空列表，绝不抛给通道）。
 
@@ -120,8 +120,20 @@ async def build_channel_tool_payloads(
     独立 HTTP 工具（``http_request``/``http_request_write``）**在本模块内**用
     :func:`http_tool_specs` 构造 —— 与执行集同一 ``build_http_tools`` + 同一开关过滤，
     不再依赖调用方把它们塞进 ``extra_specs``（W4-R3 的下发缺口：通道目录缺
-    ``http_request``，LLM 在企微里只见 ``local_exec``）。同名条目按「先到先得」去重，
-    调用方显式传入的定义优先（与服务端权威 spec 次序一致）。
+    ``http_request``，LLM 在企微里只见 ``local_exec``）。
+
+    同名去重口径（审查 MINOR-2 纠正：旧 docstring 写成「调用方优先」，与实现相反）：
+
+    - MCP 发现到的工具最先入列，同名内置条目一律丢弃（``seen`` 先到先得，与执行端
+      「MCP 优先」一致）；
+    - 独立 HTTP 工具由本模块**权威构造**：调用方 ``extra_specs`` 里的同名条目被丢弃，
+      调用方的定义永远覆盖不了模块内置 spec；
+    - 其余内置工具按「全局注册表 → 调用方 ``extra_specs``」次序入列，注册表优先，
+      调用方只补注册表没有的名字。
+
+    ``write_tools_enabled`` 默认 ``False``（fail-closed，与 ``/v1/execute`` 的
+    ``write_enabled=False`` 同向）：省略该参数的新调用方拿不到写工具，不会出现
+    「目录下发写工具、执行端剔除」的分叉。
     """
     url = resolve_mcp_url()
     payloads: list[dict[str, Any]] = []

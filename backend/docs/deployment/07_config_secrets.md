@@ -345,6 +345,14 @@ curl -s -b /tmp/fa.cookies -X POST \
 回执/日志/快照只出现引用名，绝不出现明文。参考名写错在写入/发布侧就报
 `400/409 SECRET_REF_NOT_FOUND`（引用可填名称或 id）。
 
+> **轮换的传播面（v1.3.1 审查 MINOR-1，运维必读）**：密钥只在 `CONFIG_FETCH` 时注入
+> （Runtime 侧写 0600 `secrets.json`），而下发只在 `desired_version_id != applied_version_id`
+> 时发生。所以**在 Console 点「轮换」本身不会把新值推给正在运行的 Runtime**，
+> `drift_service.correct(action="reapply")` 把 desired 置回同一版本也**不会**开单。
+> 轮换 bot secret 之后必须**发布/下发一次配置**（`publish` 或新建一个版本，body 可以完全
+> 相同）才会产生 `CONFIG_DESIRED → CONFIG_FETCH → 新值`；否则 Runtime 会一直用旧值重连失败
+> （通道进 `reconnecting`，`last_error` 可见），直到下次发布。详见 §5.4。
+
 ### 4.2 正确创建示例（实测 201）
 
 单 Runtime 部署可省略 `runtime_id`（自动归属唯一 Runtime）；多 Runtime 必须显式指定，
@@ -567,6 +575,12 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/secrets:rekey \
 
 主密钥轮换的完整步骤见 `02_console.md` §3.3。
 
+> **⚠️ 轮换「即时生效」的实现边界（v1.3.1 审查 MINOR-1）**：`rotate` 只改库内密文，
+> **不触碰任何 Runtime 指针**，也不产生下发 —— 运行中的 Runtime 不会重新取到新值。
+> 让新值真正生效需要在轮换后**发布/下发一次配置**（`publish` 新版本，或任何把
+> `desired_version_id` 推进的发布动作）；仅 `reapply` 同版本不产生 `CONFIG_DESIRED`。
+> 企微 bot secret 的运维口径见 §4.1 的「轮换的传播面」。
+
 ### 5.5 绑定关系（secret-bindings）
 
 `secret_ref_id` 是"资源引用密钥"，另有显式的绑定表用于更细的用途绑定：
@@ -578,6 +592,12 @@ curl -s -X POST http://127.0.0.1:18000/api/v1/secret-bindings \
 ```
 
 删除密钥前必须先解绑（否则 `409 SECRET_IN_USE`）。
+
+> v1.3.1（审查 MINOR-2）：删除守卫与「引用清单」同源（`GET /api/v1/secrets/{id}/referrers`），
+> 除 FK 列（provider/mcp/channel 的 `secret_ref_id`）外**还扫通道 `settings.bot_secret_ref`**
+> —— 正被企微通道引用的密钥会显示为 `channel` 引用，删除返回 `409 SECRET_IN_USE`。
+> 此前这种非 FK 引用既不显示也不拦，删掉后该 Runtime 的整份 `CONFIG_FETCH` 会变成
+> `409 CONFIG_INVALID`（连无关修复一起卡住）。要删先改通道设置里的引用或删除通道。
 
 ### 5.6 `api_key_ref` 已接线（DEF-PV001-01 修复后，统一口径）
 

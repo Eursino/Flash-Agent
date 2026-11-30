@@ -28,6 +28,11 @@ MAX_SECRET_LENGTH = 8192
 #: 保证同一份数据每次返回同样顺序（UI diff / 测试断言都稳定）。
 _REFERRER_TYPE_ORDER = {"provider": 0, "mcp": 1, "channel": 2}
 
+#: Channel ``settings_json`` 里承载 SecretRef 的键（v1.3.1 方案乙：企微 BotSecret）。
+#: 与 ``console.services.secret_injection._CHANNEL_REF_KEYS`` 同一份语义：新增通道级
+#: SecretRef 时必须两边同时登记，否则「删除守卫」会漏掉新引用形态。
+_CHANNEL_SETTINGS_REF_KEYS = ("bot_secret_ref",)
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -140,6 +145,12 @@ def secret_referrers(db: Session, secret_id: str) -> list[dict[str, str]]:
     这些 FK 都是 ``ondelete="SET NULL"``：删除密钥会**静默解绑**，Provider 此后的
     ``discover-models`` 会降级成 ``auth_mode=none``，需要鉴权的上游直接 401。
     所以删除前显式检查，不做静默降级。
+
+    v1.3.1（审查 MINOR-2）：**除 FK 列外还要扫 ``channels[].settings`` 里的 SecretRef**
+    （企微 ``bot_secret_ref``）。它不是 FK —— 引用名写在 ``settings_json`` 里，
+    ``secret_ref_issues()`` 在 CONFIG_FETCH/发布前按名解析，删掉密钥后该 Runtime 的
+    **整份**配置会变成 ``409 CONFIG_INVALID``（连无关修复一起卡住）。此前查询报
+    「无引用」、删除也放行，正是本函数 docstring 承诺的同源口径被打破的地方。
     """
     references: list[dict[str, str]] = []
     for model, resource_type in (
@@ -154,6 +165,47 @@ def secret_referrers(db: Session, secret_id: str) -> list[dict[str, str]]:
             {"resource_type": resource_type, "resource_id": resource_id, "name": name}
             for resource_id, name in rows
         )
+    secret = db.get(Secret, secret_id)
+    if secret is not None:
+        seen = {(item["resource_type"], item["resource_id"]) for item in references}
+        for item in _channel_settings_referrers(db, secret):
+            key = (item["resource_type"], item["resource_id"])
+            if key in seen:
+                continue
+            seen.add(key)
+            references.append(item)
+    return references
+
+
+def _channel_settings_referrers(db: Session, secret: Secret) -> list[dict[str, str]]:
+    """扫 ``channels[].settings`` 里的 SecretRef（``bot_secret_ref``）→ 引用清单。
+
+    引用可写**密钥名称**或**密钥 id**（与 ``secret_injection.find_secret_by_ref``
+    同口径），所以两种写法都算命中。通道行数有上限（``MAX_CHANNELS``），全表扫的成本
+    与 List Channels 同量级。
+
+    只扫**活通道行**：生效配置里的 ``channels`` 段由 ``channels_section()`` 按 Runtime
+    归属从通道行现拼（模板/版本 body 里残留的通道段会被整体覆盖或剔除），所以
+    「删了这个密钥会不会把 CONFIG_FETCH 变成 409」的判定源就是这里。
+    """
+    import json  # 局部导入：避免与服务层其它模块的导入环互相牵制
+
+    references: list[dict[str, str]] = []
+    rows = db.execute(select(Channel.id, Channel.name, Channel.settings_json)).all()
+    for channel_id, name, settings_json in rows:
+        try:
+            settings = json.loads(settings_json or "{}")
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(settings, dict):
+            continue
+        for key in _CHANNEL_SETTINGS_REF_KEYS:
+            ref = str(settings.get(key) or "").strip()
+            if ref and ref in (secret.name, secret.id):
+                references.append(
+                    {"resource_type": "channel", "resource_id": channel_id, "name": name}
+                )
+                break
     return references
 
 

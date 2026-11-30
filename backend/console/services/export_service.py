@@ -35,7 +35,12 @@ from console.db.models import (
     ProviderPreset,
     Secret,
 )
-from console.services import config_service, resource_service, skill_backfill_service
+from console.services import (
+    config_service,
+    resource_service,
+    secret_injection,
+    skill_backfill_service,
+)
 
 EXPORT_SCHEMA_VERSION = "1.0"
 REDACTED = "***REDACTED***"
@@ -144,6 +149,29 @@ def _no_plaintext_secret(entry: dict[str, Any]) -> None:
                 400, "IMPORT_CONTAINS_PLAINTEXT_SECRET",
                 f"导入包包含明文字段 {key!r}；密钥必须通过 SecretRef 管理",
             )
+
+
+def _resolve_channel_settings_secret_refs(
+    db: Session, settings: dict[str, Any], *, channel_name: str
+) -> tuple[dict[str, Any], list[str]]:
+    """导入侧对 ``settings.bot_secret_ref`` 的**宽松口径**（审查 MINOR-3）。
+
+    导出包只带**引用名**（永不带明文/密文），目标环境（灾备、换环境）通常还没建齐密钥。
+    写入侧 ``validate_channel_secret_refs()`` 对缺密钥是硬 400，会让整包导入失败 ——
+    而同一导入流程里通道级 ``secret_ref`` 早已是「warning + 置空」（``_resolve_secret``）。
+    这里把两种引用拉齐：缺密钥 → 记 warning 并清空该字段，通道本身照常导入，之后在
+    Console → 密钥管理建好密钥、重新选择即可（写入侧仍保持严格，不能拿宽松当默认）。
+    """
+    cleaned = dict(settings or {})
+    notes: list[str] = []
+    ref = str(cleaned.get("bot_secret_ref") or "").strip()
+    if ref and secret_injection.find_secret_by_ref(db, ref) is None:
+        cleaned["bot_secret_ref"] = ""
+        notes.append(
+            f"Channel「{channel_name}」的 bot_secret_ref「{ref}」在目标环境不存在："
+            "已置空后导入（请在 密钥管理 创建该密钥，再在通道设置里重新选择）"
+        )
+    return cleaned, notes
 
 
 def import_bundle(
@@ -264,9 +292,15 @@ def import_bundle(
             continue
         secret_id, notes = _resolve_secret(db, entry.get("secret_ref"))
         warnings.extend(notes)
+        # v1.3.1（审查 MINOR-3）：settings 里的 bot_secret_ref 与通道级 secret_ref 同口径
+        # —— 目标环境缺密钥时置空 + warning，不让整包导入被硬 400 顶回去。
+        channel_settings, ref_notes = _resolve_channel_settings_secret_refs(
+            db, entry.get("settings") or {}, channel_name=name
+        )
+        warnings.extend(ref_notes)
         channel = resource_service.create_channel(
             db, name=name, channel_type=str(entry.get("channel_type") or "other"),
-            settings=entry.get("settings") or {}, secret_ref_id=secret_id,
+            settings=channel_settings, secret_ref_id=secret_id,
         )
         created["channels"].append(channel.name)
 
