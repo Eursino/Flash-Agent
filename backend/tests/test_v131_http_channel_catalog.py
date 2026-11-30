@@ -389,6 +389,18 @@ async def test_per_app_config_isolation(llm, tmp_path) -> None:
     assert "http_request" in _llm_tools()
 
 
+async def test_caller_http_specs_cannot_bypass_gate() -> None:
+    """调用方自带一份**未过开关**的 HTTP spec 不能把写工具塞回目录（闸门不可绕过）。"""
+    from runtime.http_tool import build_http_tools
+
+    unfiltered = [tool.to_spec() for tool in build_http_tools(config_provider=lambda: {})]
+    config = {"tools": {"http_request": {"enabled": True, "allow_write": True}}}
+    payloads = await build_channel_tool_payloads(
+        config, extra_specs=unfiltered, write_tools_enabled=False
+    )
+    assert _names(payloads) == {"http_request"}, payloads
+
+
 def test_module_level_no_registry_dependency() -> None:
     """目录构造不读全局注册表：``http_tool_specs`` 纯粹由配置决定（同源、无副作用）。"""
     enabled = {"tools": {"http_request": {"enabled": True, "allow_write": True}}}
