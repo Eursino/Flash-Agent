@@ -45,6 +45,7 @@ from runtime.confirmations import (
 )
 from runtime.dry_run import DRY_RUN_FLAG, DryRunToolExecutor, summarize_tool_results
 
+from runtime.channel_audit import ChannelDecisionAuditClient
 from runtime.channel_tools import build_channel_tool_payloads
 from runtime.channels.manager import ChannelManager
 from runtime.channels.runner_result import ChannelRunContext, ChannelRunResult
@@ -658,11 +659,25 @@ def create_app(
     # DEF-008：通道运行时管理器 —— 随生效配置实例化企微长连接，并承接出站/审批动作。
     # MINOR-06：能力声明必须与实际装配一致；未装配时（``enable_channels=False``）
     # 不再声明 ``wecom_ws``/``channels``，Console readiness 的缺失检查才有意义。
+    # v1.3.1 AUDIT-FIX P2-1：企微卡片/文本决策必须落 Console 审计（此前只留本地
+    # JSONL，Console ``/audit-events`` 0 行）。审计出口指向按设备凭据上报的
+    # ``ChannelDecisionAuditClient``；未接控制面（本地/单测）时不装配，决策照常。
+    channel_audit_client = (
+        ChannelDecisionAuditClient(
+            console_url=lambda: control_client.config.console_url if control_client else "",
+            credential=lambda: (getattr(control_client, "credential", None) or ""),
+            runtime_id=_runtime_id,
+            state_dir=root,
+        )
+        if control_client is not None
+        else None
+    )
     channel_manager = (
         ChannelManager(
             runtime_id=_runtime_id(),
             store=runtime_store,
             state_dir=os.path.join(root, "channels"),
+            audit_sink=channel_audit_client.record if channel_audit_client else None,
         )
         if enable_channels
         else None

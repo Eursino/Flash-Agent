@@ -409,9 +409,13 @@ approval_id=<uuid>
   （升级后开箱可用；生产建议显式配置，便于把「能触发」和「能审批」分开）；
 - 防重放：终态（已批准/已拒绝/已执行）再次回复 → 「已处理过」，绝不重复执行；超过
   `approval_ttl_seconds`（默认 900，60~86400）的指令一律拒绝；
-- 审计：审批项落 `decided_by`（映射到的 Console 用户名）+ `decided_via=wecom_command` +
-  `decided_actor`（企微 userid）+ `decision_msg_id`，`GET /api/v1/channels/{id}/approvals`
-  可直接核验「谁在企微批了什么」（Console UI 审批仍走 `fa_audit_events` 的 `channel.approve`）。
+- 审计：审批项落 `decided_by`（映射到的 Console 用户名）+ `decided_via=wecom_command|wecom_card` +
+  `decided_actor`（企微 userid）+ `decision_msg_id`，执行成功再落 `executed_at`，
+  `GET /api/v1/channels/{id}/approvals` 可直接核验「谁在企微批了什么、何时执行」；
+  **企微决策同时写 Console `fa_audit_events` 的 `channel.approve`**（卡片/文本/四眼自批
+  拒绝都留痕，detail 带 `source=wecom_card|wecom_command` / `decided_by` / `approval_id` /
+  决策结果），与 Console UI 决策**同源同格式同窗口**（`GET /api/v1/audit-events?action=channel.approve`）。
+  Console UI 决策同样落 `decided_via=console` + `executed_at`（v1.3.1 AUDIT-FIX P2-1/P3-2）。
 
 ```bash
 # 通道上登记审批人（企微 userid=Console 用户名）

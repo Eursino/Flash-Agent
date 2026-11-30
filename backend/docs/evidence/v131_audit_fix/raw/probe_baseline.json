@@ -1,0 +1,17 @@
+{
+  "audit_sink_supported": false,
+  "console_route_present": false,
+  "console_decision": {
+    "status": "executed",
+    "decided_via": null,
+    "executed": true,
+    "executed_at_field_present": false,
+    "executed_at": null
+  },
+  "card_decision_audit": {
+    "decision_status": "approval_executed",
+    "decided": true,
+    "audit_events": 0,
+    "sample": null
+  }
+}

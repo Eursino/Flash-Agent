@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import json
 import logging
 import os
@@ -143,6 +144,26 @@ _APPROVAL_COMMAND_STATUSES = {
     "in_progress": "approval_in_progress",
     "not_found": "approval_not_found",
     "no_runner": "approval_no_runner",
+}
+
+#: 决策审计口径（v1.3.1 AUDIT-FIX P2-1）：``HandleResult.status`` → ``fa_audit_events.outcome``。
+#: 与 Console 侧 ``channel_approve`` 的 success/failure/denied 同词表：
+#: - ``success``：决策落地（执行成功 / 拒绝生效 / 挂起续审）；
+#: - ``failure``：已批准但执行失败 / runner 不可用（可重试）；
+#: - ``denied``：**没有产生决策**（非审批人 / 四眼自批拒绝 / 已处理 / 过期 / 不存在）。
+_DECISION_AUDIT_OUTCOMES = {
+    "approval_executed": "success",
+    "approval_rejected": "success",
+    "approval_pending_more": "success",
+    "approval_failed": "failure",
+    "approval_no_runner": "failure",
+    "approval_denied": "denied",
+    "approval_self_forbidden": "denied",
+    "approval_already_decided": "denied",
+    "approval_already_executed": "denied",
+    "approval_in_progress": "denied",
+    "approval_expired": "denied",
+    "approval_not_found": "denied",
 }
 
 
@@ -983,6 +1004,9 @@ class ApprovalStore:
             "card_sent_at": None,
             "card_updated_at": None,
             "executed": False,
+            # v1.3.1 AUDIT-FIX P3-2：**执行时间**（真实执行完成时刻；未执行/被拒绝为
+            # null）。落库后 Console 列表直接展示，不再靠前端推断。
+            "executed_at": None,
             # MINOR-03：执行前先原子 claim，避免两个并发 approve 在 await runner()
             # 期间都通过 ``executed=False`` 检查而重复执行业务写。
             "claimed": False,
@@ -1109,7 +1133,14 @@ class ApprovalStore:
             if isinstance(item.get("card_tasks"), dict) and item.get("card_tasks")
         ]
 
-    def decide(self, approval_id: str, *, approved: bool, decided_by: str) -> dict[str, Any]:
+    def decide(
+        self,
+        approval_id: str,
+        *,
+        approved: bool,
+        decided_by: str,
+        decided_via: str = "console",
+    ) -> dict[str, Any]:
         item = self._items.get(approval_id)
         if item is None:
             raise KeyError(approval_id)
@@ -1121,6 +1152,11 @@ class ApprovalStore:
             # （Console 会话用户，或企微路径随后由 ``record_decision_source`` 按
             # ``approvers`` 映射复核并改写成显式登记与否）。
             item["decided_by_verified"] = True
+            # v1.3.1 AUDIT-FIX P3-2：来源**落库**（不再留 null 让 UI 推断）：
+            # Console 命令路径 = ``console``；企微卡片/文本路径由调用方传
+            # ``wecom_card`` / ``wecom_command``（``record_decision_source`` 仍会
+            # 补 actor/msg_id/verified，但 decided_via 在首次决策就已是真值）。
+            item["decided_via"] = decided_via
             self._persist()
         return item
 
@@ -1157,6 +1193,9 @@ class ApprovalStore:
     def mark_executed(self, approval_id: str, result: dict[str, Any]) -> None:
         item = self._items[approval_id]
         item["executed"] = True
+        # v1.3.1 AUDIT-FIX P3-2：执行时间落库（Console 列表/审计按它展示「何时执行」，
+        # 不再用 decided_at / 前端推断替代）。重试成功时以最近一次成功为准。
+        item["executed_at"] = utc_now()
         # 执行成功即清除失败标记：``failed`` 只描述「最近一次执行尝试失败」。
         item["failed"] = False
         item["failed_at"] = None
@@ -1451,6 +1490,8 @@ def approval_payload(
         "id": str(item.get("id") or ""),
         "status": approval_state(item),
         "executed": bool(item.get("executed")),
+        # v1.3.1 AUDIT-FIX P3-2：真实执行时间（未执行/被拒绝为 null）。
+        "executed_at": item.get("executed_at"),
         "user_id": str(item.get("user_id") or ""),
         "chat_type": str(item.get("chat_type") or "single"),
         "chat_id": str(item.get("chat_id") or ""),
@@ -1643,6 +1684,9 @@ ApprovalRunnerCallback = Callable[
     Awaitable[ChannelRunResult | str] | ChannelRunResult | str,
 ]
 
+#: 决策审计出口（v1.3.1 AUDIT-FIX P2-1）：收一条白名单事件，同步/异步均可。
+AuditSink = Callable[[dict[str, Any]], Awaitable[Any] | Any]
+
 
 @dataclass(slots=True)
 class HandleResult:
@@ -1679,10 +1723,15 @@ class WeComChannel:
         state_dir: str | Path | None = None,
         media: MediaIngestor | None = None,
         media_root: str | Path | None = None,
+        audit_sink: AuditSink | None = None,
     ) -> None:
         self.config = config
         self.store = store
         self.runner = runner
+        #: v1.3.1 AUDIT-FIX P2-1：决策审计出口（Runtime 装配时指向
+        #: ``runtime.channel_audit.ChannelDecisionAuditClient.record``）。未装配时
+        #: 决策照常执行，本地 ``self.log`` 仍是留档载体。
+        self.audit_sink = audit_sink
         #: 带上下文的 runner（AUD-002/003）：符号为 ``(session_key, text, context)``。
         #: 装配后由 Runtime 的工具链 + 风险级审批决定是否挂起；未装配时退回关键词兜底。
         self.approval_runner = approval_runner
@@ -2035,6 +2084,83 @@ class WeComChannel:
         *,
         source: str = "wecom_command",
     ) -> HandleResult | None:
+        """决策入口（企微文本 / 原生卡片共用）+ **决策审计**（v1.3.1 AUDIT-FIX P2-1）。
+
+        状态机本身在 :meth:`_decide_approval_command`；本方法只做一件事：无论决策
+        成功、执行失败还是被拒绝（非审批人/四眼自批/已处理/过期），都把
+        「谁、从哪条路径、对哪张审批单做了什么、结果如何」写进 Console
+        ``fa_audit_events``（``action=channel.approve``，与 Console 内决策审计同源）。
+        审计是旁路：写失败只告警，绝不改变决策结果。
+        """
+        result = await self._decide_approval_command(
+            message, session_key, trace_id, command, source=source
+        )
+        await self._emit_decision_audit(
+            message=message, command=command, source=source, result=result
+        )
+        return result
+
+    async def _emit_decision_audit(
+        self,
+        *,
+        message: InboundMessage,
+        command: tuple[bool, str],
+        source: str,
+        result: HandleResult | None,
+    ) -> None:
+        """把一次决策尝试写进决策审计（成功 / 失败 / 拒绝均一条）。
+
+        ``result is None`` 表示这不是一条可判定的审批指令（业务数字回落 agent），
+        没有发生任何决策，不写审计（避免把普通对话刷进合规记录）。
+        """
+        if result is None or self.audit_sink is None:
+            return
+        approved, approval_id = command
+        item = self.approvals.get(approval_id) or {}
+        status = str(result.status or "")
+        resolved, _ = resolve_approver(
+            self.config.approvers, self.config.allowed_users, message.user_id
+        )
+        event = {
+            "ts": utc_now(),
+            "channel_name": self.config.name or self.config.bot_id,
+            "approval_id": approval_id,
+            "approved": approved,
+            "decision": "approved" if approved else "rejected",
+            "status": status,
+            "outcome": _DECISION_AUDIT_OUTCOMES.get(status, "failure"),
+            "source": source,
+            "decided_by": str(item.get("decided_by") or resolved or ""),
+            "decided_actor": str(item.get("decided_actor") or message.user_id or ""),
+            "decided_by_verified": (
+                item.get("decided_by_verified")
+                if item.get("decided_by_verified") is not None
+                else approver_identity_verified(self.config.approvers, message.user_id)
+            ),
+            "msg_id": str(message.msg_id or ""),
+            "executed": bool(item.get("executed")),
+            "executed_at": str(item.get("executed_at") or ""),
+            "error_code": str(result.reason or ""),
+        }
+        try:
+            pending = self.audit_sink(event)
+            if inspect.isawaitable(pending):
+                await pending
+        except Exception as exc:  # noqa: BLE001 - 审计旁路不得改变决策结果
+            logger.warning(
+                "channel decision audit failed approval=%s source=%s error=%s",
+                approval_id, source, type(exc).__name__,
+            )
+
+    async def _decide_approval_command(
+        self,
+        message: InboundMessage,
+        session_key: str,
+        trace_id: str,
+        command: tuple[bool, str],
+        *,
+        source: str = "wecom_command",
+    ) -> HandleResult | None:
         """企微入站文本审批指令（v1.1.1 FIX-F3P0）：校验 → 落库 → 执行 → 如实回执。
 
         与 Console 审批**同一个决策函数** ``self.approve()``：
@@ -2173,7 +2299,9 @@ class WeComChannel:
             "channel approval command approval=%s action=%s actor=%s decided_by=%s retry=%s",
             approval_id, action, message.user_id, decided_by, state == "failed",
         )
-        result = await self.approve(approval_id, approved=approved, decided_by=decided_by)
+        result = await self.approve(
+            approval_id, approved=approved, decided_by=decided_by, decided_via=source
+        )
         status = str(result.get("status") or "")
         if made_decision and status in {
             "executed", "rejected", "pending_more", "failed",
@@ -2525,7 +2653,14 @@ class WeComChannel:
         approved: bool,
         decided_by: str,
         runner: RunnerCallback | None = None,
+        decided_via: str = "console",
     ) -> dict[str, Any]:
+        """批准/拒绝一条审批。
+
+        ``decided_via``（v1.3.1 AUDIT-FIX P3-2）落库**决策来源**：Console 命令路径
+        保持默认 ``console``；企微卡片/文本路径由 ``_decide_approval_command`` 传入
+        ``wecom_card`` / ``wecom_command``（前端据此展示真实来源，不再推断）。
+        """
         try:
             current = self.approvals.get(approval_id)
             if current is None:
@@ -2540,7 +2675,9 @@ class WeComChannel:
                         "item": approval_payload(
                             current, ttl_seconds=self.approvals.ttl_seconds),
                         "replayed": True}
-            item = self.approvals.decide(approval_id, approved=False, decided_by=decided_by)
+            item = self.approvals.decide(
+                approval_id, approved=False, decided_by=decided_by, decided_via=decided_via
+            )
             # BUG-R4-002：拒绝必须与批准对称地投递回执。旧实现直接 return，用户被
             # 拒绝后收不到任何说明；这里给出「审批已拒绝 + 任务摘要」并按同一
             # ``max_segment_chars`` 规则分段（由 manager.approve 投递）。
@@ -2550,7 +2687,9 @@ class WeComChannel:
                     "reply": notice,
                     "segments": chunk_message(
                         notice, max_chars=self.config.max_segment_chars)}
-        item = self.approvals.decide(approval_id, approved=True, decided_by=decided_by)
+        item = self.approvals.decide(
+            approval_id, approved=True, decided_by=decided_by, decided_via=decided_via
+        )
         # MINOR-03：执行权必须原子领取；领取失败说明另一个并发/先前调用已执行或正在执行。
         if not self.approvals.claim(approval_id):
             if item.get("status") != "approved":
