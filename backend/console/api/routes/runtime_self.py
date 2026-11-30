@@ -1,4 +1,4 @@
-"""Runtime 自服务端点：Provider SecretRef 取值（DEF-PV001-01）。
+"""Runtime 自服务端点：Provider SecretRef 取值（DEF-PV001-01）+ 决策审计上报（P2-1）。
 
 背景：``provider.api_key_ref`` 是 Console 密钥管理里的 SecretRef 名（非明文，配置体
 Schema 也禁止明文）。Runtime 无主密钥，无法自行解密；此前的 V1 只是「占位字段」，
@@ -32,8 +32,14 @@ from sqlalchemy.orm import Session
 from console.api.deps import DbSession, client_ip, request_id
 from console.api.errors import ApiError
 from console.db.models import ConfigVersion, Runtime
-from console.services import runtime_service, secret_injection, secret_service
+from console.services import (
+    channel_audit_service,
+    runtime_service,
+    secret_injection,
+    secret_service,
+)
 from console.services.audit_service import NO_POST_VALUE, NO_PRIOR_VALUE, record_audit
+from shared.protocols.channel_audit import MAX_EVENTS_PER_BATCH
 
 logger = logging.getLogger("flashagent.console.api.runtime_self")
 
@@ -209,3 +215,53 @@ def resolve_provider_secrets(
             "Pragma": "no-cache",
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# 通道决策审计（v1.3.1 AUDIT-FIX P2-1）
+#
+# 为什么需要本端点：真实企微卡片/文本决策发生在 **Runtime 进程内**（Console 不参与
+# 状态机），此前只留 Runtime 本地 JSONL，Console ``/audit-events`` 的
+# ``channel.approve`` 审计窗口对企微决策是 **0 行** —— 合规主记录缺失「谁在企微
+# 批准/拒绝了什么」。Runtime 决策完成后按设备凭据上报，Console 落同一张
+# ``fa_audit_events``（action/target_type 与 Console 决策审计同源），审计面一条时间线。
+# ---------------------------------------------------------------------------
+
+class ChannelDecisionAuditIn(BaseModel):
+    events: list[dict[str, Any]] = Field(
+        default_factory=list, max_length=MAX_EVENTS_PER_BATCH
+    )
+
+
+@router.post(
+    "/runtimes/self/channel-decisions:audit",
+    summary="Runtime 上报通道决策审计（设备凭据；落 fa_audit_events 的 channel.approve）",
+)
+def ingest_channel_decision_audit(
+    request: Request,
+    payload: ChannelDecisionAuditIn,
+    db: DbSession,
+    credential: str | None = Header(default=None, alias=CREDENTIAL_HEADER),
+):
+    """落库 Runtime 侧的审批决策审计（成功 / 失败 / 拒绝均留痕）。
+
+    鉴权与 ``provider-secrets:resolve`` 同一口径（设备凭据，device_type=runtime）；
+    结构非法的事件只计数跳过（``invalid``），不拒绝整批 —— 审计是旁路，不能把一次
+    合法决策因为一条脏事件变成失败。``runtime_id`` 一律取连接身份。
+    """
+    if not credential:
+        raise ApiError(401, "DEVICE_CREDENTIAL_REQUIRED", "缺少设备凭据")
+    runtime_id = runtime_service.authenticate_device(db, credential, device_type="runtime")
+    result = channel_audit_service.ingest_events(
+        db, runtime_id=runtime_id, events=payload.events
+    )
+    db.commit()
+    if result["created"] or result["invalid"]:
+        logger.info(
+            "channel decision audit ingested runtime=%s created=%s duplicate=%s invalid=%s",
+            runtime_id, result["created"], result["duplicate"], result["invalid"],
+        )
+    return {
+        "data": {"runtime_id": runtime_id, **result},
+        "request_id": request_id(request),
+    }

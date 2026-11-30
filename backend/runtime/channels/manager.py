@@ -142,6 +142,7 @@ class ChannelManager:
         transport_factory_factory: Callable[[WeComConfig, str | None], Any] | None = None,
         outbound_factory: Callable[[WeComConfig, str | None], Any] | None = None,
         environ: dict[str, str] | None = None,
+        audit_sink: Callable[[dict[str, Any]], Any] | None = None,
     ) -> None:
         self.runtime_id = runtime_id
         self.store = store
@@ -149,6 +150,9 @@ class ChannelManager:
         self._runner = runner
         #: 带上下文的 runner（AUD-002/003：工具链 + 风险级审批）。
         self._approval_runner = approval_runner
+        #: v1.3.1 AUDIT-FIX P2-1：通道决策审计出口（透传给每个 WeComChannel；
+        #: Runtime 未装配时决策照常执行、只留本地日志）。
+        self._audit_sink = audit_sink
         self._transport_factory_factory = (
             transport_factory_factory or self._default_transport_factory
         )
@@ -264,6 +268,7 @@ class ChannelManager:
             cfg, store=self.store, runner=self._runner,
             approval_runner=self._approval_runner, state_dir=state_dir,
             media=media,
+            audit_sink=self._audit_sink,
         )
         record = ChannelRuntime(config=cfg, fingerprint=fingerprint, channel=channel)
         self.channels[name] = record

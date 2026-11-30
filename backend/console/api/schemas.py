@@ -1148,7 +1148,11 @@ class ChannelApprovalOut(BaseModel):
     expires_at: str | None = None
     decided_at: str | None = None
     decided_by: str | None = None
-    #: 决策来源：``wecom_command``（企微文本指令）或空（Console UI / 历史数据）。
+    #: v1.3.1 AUDIT-FIX P3-2：真实执行完成时间（未执行/被拒绝为 null）；来源标签与
+    #: 「何时执行」都由 Runtime 落库字段直接驱动，不再由前端推断。
+    executed_at: str | None = None
+    #: 决策来源：``console``（Console UI）/ ``wecom_command``（企微文本指令）/
+    #: ``wecom_card``（企微原生卡片点击）；仅历史数据可能为空。
     decided_via: str | None = None
     #: 企微决策者的原始 userid（审计用；``decided_by`` 是它映射到的 Console 用户名）。
     decided_actor: str | None = None
