@@ -324,6 +324,36 @@ def secret_ref_issues(db: Session, body: dict[str, Any] | None) -> list[Validati
                 details={"ref": name, "reason": "decrypt_failed"},
             )
         )
+    # v1.3.1 方案乙：Channel settings 里的 SecretRef（企微 bot_secret_ref）与 provider
+    # 同口径校验 —— 写了引用但不存在的密钥，必须在发布/下发前暴露，而不是等 Runtime
+    # 长连接 fail-closed（SECRET_REF_UNRESOLVED）才发现「配了不生效」。
+    channel_resolution = secret_injection.resolve_secret_refs_detailed(
+        db, secret_injection.collect_channel_secret_refs(body)
+    )
+    for name in channel_resolution.missing:
+        issues.append(
+            ValidationIssue(
+                code=SECRET_REF_NOT_FOUND,
+                message=(
+                    f"bot_secret_ref: 密钥引用 {name} 不存在（请在 Console → 密钥管理先创建该密钥；"
+                    "引用可填密钥名称或密钥 id）"
+                ),
+                details={"ref": name, "reason": "not_found", "field": "bot_secret_ref"},
+            )
+        )
+    for name in channel_resolution.undecryptable:
+        issues.append(
+            ValidationIssue(
+                code=SECRET_REF_DECRYPT_FAILED,
+                message=(
+                    f"bot_secret_ref: 密钥引用 {name} 存在但无法解密（密文与当前 "
+                    "FA_MASTER_KEY / FA_MASTER_KEY_VERSION 不一致：核对部署密钥后重建或轮换该密钥）"
+                ),
+                details={
+                    "ref": name, "reason": "decrypt_failed", "field": "bot_secret_ref",
+                },
+            )
+        )
     return issues
 
 

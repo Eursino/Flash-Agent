@@ -10384,6 +10384,7 @@
                 "approval_ttl_seconds": 900,
                 "approvers": [],
                 "bot_id": "",
+                "bot_secret_ref": "",
                 "dedupe_ttl_seconds": 300,
                 "heartbeat_seconds": 15.0,
                 "long_connection_url": "wss://openws.work.weixin.qq.com",
@@ -10406,6 +10407,7 @@
                 "approval_ttl_seconds": 900,
                 "approvers": [],
                 "bot_id": "",
+                "bot_secret_ref": "",
                 "dedupe_ttl_seconds": 300,
                 "heartbeat_seconds": 15.0,
                 "long_connection_url": "",
@@ -10562,6 +10564,22 @@
                       "title": "机器人 ID"
                     }
                   },
+                  "type": "string"
+                },
+                "bot_secret_ref": {
+                  "default": "",
+                  "description": "BotSecret 的 SecretRef 名（密钥管理里的名称或 id，Console 下发时动态注入）；留空则回落 secret_env（兼容旧配置）",
+                  "max_length": 128,
+                  "schema": {
+                    "default": "",
+                    "description": "BotSecret 的 SecretRef 名（密钥管理里的名称或 id，Console 下发时动态注入）；留空则回落 secret_env（兼容旧配置）",
+                    "maxLength": 128,
+                    "type": "string",
+                    "x-labels": {
+                      "title": "机器人密钥引用"
+                    }
+                  },
+                  "secret_reference": true,
                   "type": "string"
                 },
                 "dedupe_ttl_seconds": {

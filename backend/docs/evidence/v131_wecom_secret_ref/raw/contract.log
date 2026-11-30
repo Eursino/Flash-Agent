@@ -1,0 +1,8 @@
+== openapi 契约（仓库副本 + 项目级副本，export 输出 112 paths）
+5ef05f3b4c8754ff8b73ceb9e9dcf3af  docs/contracts/openapi.json
+5ef05f3b4c8754ff8b73ceb9e9dcf3af  /opt/data/projects/flash-agent/docs/contracts/openapi.json
+
+== 部署指南 07 三副本（后端仓库 / 项目 docs / 前端 docs）
+c55ffdcef07cf8889a371f31ffdf8276  docs/deployment/07_config_secrets.md
+c55ffdcef07cf8889a371f31ffdf8276  /opt/data/projects/flash-agent/docs/deployment/07_config_secrets.md
+c55ffdcef07cf8889a371f31ffdf8276  /opt/data/projects/flash-agent/frontend/flash-agent-frontend/docs/deployment/07_config_secrets.md

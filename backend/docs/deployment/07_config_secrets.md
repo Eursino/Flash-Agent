@@ -305,7 +305,7 @@ curl -s -b /tmp/fa.cookies -X POST \
 
 | channel_type | 允许的 settings 键 |
 |---|---|
-| `wecom` | `bot_id`、`long_connection_url`、`outbound_url`、`secret_env`、`allowed_users`、`allowed_groups`、`require_mention`、`ack_message`、`max_segment_chars`、`write_approval_required`、`approvers`、`approval_ttl_seconds`、`require_four_eyes`、`approval_card_enabled`、`approval_card_business_write`、`dedupe_ttl_seconds`、`reconnect_max_seconds`、`heartbeat_seconds`（`app_id`/`agent_id` 为兼容旧配置的 deprecated 键，长连接模式不消费） |
+| `wecom` | `bot_id`、`long_connection_url`、`outbound_url`、`bot_secret_ref`、`secret_env`、`allowed_users`、`allowed_groups`、`require_mention`、`ack_message`、`max_segment_chars`、`write_approval_required`、`approvers`、`approval_ttl_seconds`、`dedupe_ttl_seconds`、`reconnect_max_seconds`、`heartbeat_seconds`（`app_id`/`agent_id` 为兼容旧配置的 deprecated 键，长连接模式不消费） |
 | `web` | `allowed_users`、`require_mention`、`ack_message`、`max_segment_chars` |
 | `cli` | `ack_message`、`max_segment_chars` |
 | `other` | `allowed_users`、`require_mention`、`ack_message`、`max_segment_chars` |
@@ -330,7 +330,20 @@ curl -s -b /tmp/fa.cookies -X POST \
 **端点 scheme 不符 / URL 内嵌凭据 / 指向链路本地或云元数据地址** → 400 `INVALID_URL`，
 消息首段即出错的设置键名（如 `long_connection_url`、`outbound_url`）。
 
-留空 = 该 Runtime 不做长连接（仅出站）；`bot_id` + `secret_env` 配齐后才会真正订阅。
+留空 = 该 Runtime 不做长连接（仅出站）；凭据解析顺序（v1.3.1 方案乙，人类裁决）：
+
+1. `settings.bot_secret_ref` **优先**：填 Console「密钥管理」里保存 bot secret 的密钥名称
+   或密钥 id。Console 在 `CONFIG_FETCH` 应答的 `secrets` map 里注入明文（与
+   `provider.api_key_ref` 同口径），Runtime 落 0600 `secrets.json` 后动态解析 ——
+   **新增通道/轮换密钥不需要改容器 env、重启容器，也不需要动 node provisioning 的
+   `ENV_KEYS` 白名单**（那是「节点上自动建的容器拿不到 `FA_WECOM_*`」的根因）；
+2. `secret_env`（旧配置兼容）：**没有** `bot_secret_ref` 时才读容器环境变量
+   （默认 `FA_WECOM_BOT_SECRET`）；旧部署可继续用。
+
+写了 `bot_secret_ref` 就 fail-closed：解析不到即 `credential_missing`
+（`last_error=SECRET_REF_UNRESOLVED:<ref>`），**绝不**回落 `secret_env`/别的密钥；
+回执/日志/快照只出现引用名，绝不出现明文。参考名写错在写入/发布侧就报
+`400/409 SECRET_REF_NOT_FOUND`（引用可填名称或 id）。
 
 ### 4.2 正确创建示例（实测 201）
 
@@ -348,6 +361,7 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/channels \
     "settings":{
       "bot_id":"<企微智能机器人 BotID>",
       "long_connection_url":"wss://openws.work.weixin.qq.com",
+      "bot_secret_ref":"<密钥管理里的 bot secret 名称或 id>",
       "secret_env":"FA_WECOM_BOT_SECRET",
       "allowed_users":["zhangsan"],
       "require_mention":true,
@@ -363,7 +377,7 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/channels \
 {"id":"b62d8263-...","name":"wecom-test","channel_type":"wecom","runtime_id":"<runtime_id>",
  "settings":{"allowed_users":["zhangsan"],"require_mention":true,"write_approval_required":true,
              "bot_id":"<…>","long_connection_url":"wss://openws.work.weixin.qq.com",
-             "secret_env":"FA_WECOM_BOT_SECRET"},
+             "bot_secret_ref":"<密钥名称或 id>","secret_env":"FA_WECOM_BOT_SECRET"},
  "secret_ref_id":"c0c544ec-...","secret_configured":true}
 ```
 

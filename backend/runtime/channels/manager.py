@@ -11,8 +11,11 @@
 - **入站链路**：帧 → ``WeComChannel.handle`` → runner（FlashRunner）→ 分段回复 → 回执；
 - **出站**：``outbound_url`` 存在则 HTTP POST，否则复用长连接回帧；
 - **写审批**：``write_approval_required`` 时挂起，``approve()`` 通过后只执行一次；
-- **凭据**：BotSecret 只从 ``secret_env`` 指定的环境变量读取（SecretRef 注入点），
-  进程内只保留内存引用，日志只出现「引用名」，绝不打印明文。
+- **凭据**：BotSecret 优先按 ``bot_secret_ref`` 解析（SecretRef 名 → Console 在
+  ``CONFIG_FETCH`` 应答里注入、Runtime 落 0600 ``secrets.json`` 的明文；与 provider
+  ``api_key_ref`` 同口径），没有 ref 时才回落 ``secret_env`` 指定的容器环境变量（旧配置
+  兼容）；写了 ref 解析失败即 fail-closed（``credential_missing``），**绝不**改用别的
+  密钥。进程内只保留内存引用，日志/快照只出现「引用名」，绝不打印明文。
 
 所有状态都可通过 :meth:`ChannelManager.snapshot` 观测（``/ready``、``/v1/channels``、
 控制面 ``CHANNEL_COMMAND`` 共用）。
@@ -52,6 +55,7 @@ from runtime.channels.wecom_protocol import (
     markdown_body,
 )
 from runtime.config_store import RuntimeStateStore
+from runtime.secret_ref import SecretRefError, resolve_api_key
 from runtime.session_journal import record_approval_outcome
 
 logger = logging.getLogger("flashagent.runtime.channels")
@@ -79,6 +83,21 @@ def utc_now() -> str:
 def _settings_fingerprint(settings: dict[str, Any]) -> str:
     payload = json.dumps(settings, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def _credential_fingerprint(secret: str | None, error: str | None) -> str:
+    """凭据状态指纹（只用于「密钥变了就重建连接」判定）。
+
+    v1.3.1 方案乙：bot secret 由 CONFIG_FETCH 动态注入，配置体（settings）本身不会变。
+    如果只按 settings 做差量，轮换密钥后 Runtime 仍抱着旧连接/旧值 —— 「改密钥即时
+    生效」就是空话。因此把**解析结果**（有值/缺失及值本身）并入指纹：
+
+    - 只做一次 sha256 截断，不可逆；指纹本身不进日志/快照，明文永不外泄；
+    - 缺失→命中、命中→轮换、轮换→缺失都会改变指纹 → 触发 ``_stop`` + ``_start``；
+    - 同样的 settings + 同样的凭据保持同一指纹 → 幂等收敛不重建连接。
+    """
+    material = f"secret:{secret}" if secret else f"error:{error or 'none'}"
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()[:16]
 
 
 @dataclass(slots=True)
@@ -189,7 +208,26 @@ class ChannelManager:
             record.channel.approval_runner = approval_runner
 
     def _resolve_secret(self, config: WeComConfig) -> tuple[str | None, str | None]:
-        """按 ``secret_env`` 读取 BotSecret；返回 ``(secret, error)``，绝不回显明文。"""
+        """解析 BotSecret；返回 ``(secret, error)``，绝不回显明文。
+
+        v1.3.1 方案乙（人类裁决）的解析顺序：
+
+        1. ``bot_secret_ref`` **优先**：SecretRef 名 → Console 在 ``CONFIG_FETCH`` 应答
+           里注入（与 ``provider.api_key_ref`` 同口径）、Runtime 落 0600 ``secrets.json``
+           的明文。写了 ref 就**必须**解析成功（fail-closed）——**绝不**回落
+           ``secret_env``/别的密钥，否则「切 ref 失败」会静默用旧容器 env，运维以为
+           轮换已生效；
+        2. ``secret_env``（旧配置兼容）：只有**没有 ref** 时才读容器环境变量。
+
+        错误码只含引用名/变量名（``SECRET_REF_UNRESOLVED:<ref>`` /
+        ``SECRET_ENV_MISSING:<env>``）；明文不进日志、遥测、回执与快照。
+        """
+        ref = (config.bot_secret_ref or "").strip()
+        if ref:
+            try:
+                return resolve_api_key(ref, self.store.secret_values() if self.store else {}), None
+            except SecretRefError as exc:
+                return None, f"{exc.code}:{ref}"
         name = (config.secret_env or "").strip()
         if not name:
             return None, None
@@ -239,9 +277,13 @@ class ChannelManager:
                 if name not in wanted:
                     await self._stop(name, reason="removed_from_config")
 
-            # 2) 新增或重建变更的通道
+            # 2) 新增或重建变更的通道（settings 或**解析后的凭据**变化都重建）
             for name, settings in wanted.items():
-                fingerprint = _settings_fingerprint(settings)
+                cfg = WeComConfig.from_settings(settings, runtime_id=self.runtime_id, name=name)
+                secret, error = self._resolve_secret(cfg)
+                fingerprint = (
+                    f"{_settings_fingerprint(settings)}:{_credential_fingerprint(secret, error)}"
+                )
                 existing = self.channels.get(name)
                 if existing is not None and existing.fingerprint == fingerprint:
                     continue
@@ -279,7 +321,8 @@ class ChannelManager:
             record.last_error = error
             logger.warning(
                 "channel %s credential missing secret_env=%s secret_ref=%s",
-                name, cfg.secret_env, cfg.secret_ref_name or "-",
+                name, cfg.secret_env or "-",
+                cfg.bot_secret_ref or cfg.secret_ref_name or "-",
             )
             return
         record.credential = secret
@@ -294,7 +337,7 @@ class ChannelManager:
             record.last_error = "SECRET_REQUIRED_FOR_REAL_GATEWAY"
             logger.warning(
                 "channel %s targets official gateway without secret_env=%s secret_ref=%s",
-                name, cfg.secret_env or "-", cfg.secret_ref_name or "-",
+                name, cfg.secret_env or "-", cfg.bot_secret_ref or cfg.secret_ref_name or "-",
             )
             return
 
@@ -474,6 +517,7 @@ class ChannelManager:
             "credential": "configured" if record.credential else
                           ("missing" if record.status == STATUS_CREDENTIAL_MISSING else "none"),
             "secret_ref_name": record.config.secret_ref_name,
+            "bot_secret_ref": record.config.bot_secret_ref,
             "last_error": record.last_error,
             "started_at": record.started_at,
             "connected_since": record.connected_since,
@@ -548,6 +592,7 @@ class ChannelManager:
             "long_connection_url": cfg.long_connection_url,
             "outbound_url": cfg.outbound_url,
             "secret_env": cfg.secret_env,
+            "bot_secret_ref": cfg.bot_secret_ref,
             "secret_ref_name": cfg.secret_ref_name,
         }
 
