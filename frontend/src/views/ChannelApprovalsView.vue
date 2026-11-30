@@ -31,6 +31,18 @@ import {
   type ApprovalInboxItem,
 } from '@/utils/approvalInbox'
 import ApprovalDecisionDialog from '@/components/ApprovalDecisionDialog.vue'
+import WecomConnectionBanner from '@/components/WecomConnectionBanner.vue'
+import { useWecomConnection } from '@/composables/useWecomConnection'
+import {
+  CARD_STATE_LABELS,
+  CARD_STATE_TAG_TYPES,
+  CARD_STATUS_LINES,
+  DEFAULT_APPROVAL_TTL_SECONDS,
+  approvalTtlWindow,
+  decisionActorLabel,
+  decisionViaLabel,
+} from '@/utils/wecomConnection'
+import type { ApprovalCardState } from '@/api/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -40,6 +52,23 @@ const channelId = String(route.params.id ?? '')
 const channel = ref<Channel | null>(null)
 /** 通道加载失败（404 等）→ 页面级错误，不再请求审批列表 */
 const channelError = ref<{ code: string; message: string } | null>(null)
+
+/** v1.3.1 F3 P1：企微长连接运行态（仅 wecom 通道请求 /status；其他通道不臆造状态）。
+ *  offline/kicked → 醒目横幅「企微离线，卡片点击可能丢失」（取证约束4），重连刷新即恢复。 */
+const conn = useWecomConnection(() =>
+  channel.value?.channel_type === 'wecom' ? channelId : null)
+const wecomOffline = computed(() => conn.attention.value?.alert === true)
+/** 卡片时效 TTL：通道 settings.approval_ttl_seconds（契约默认 900） */
+const ttlSeconds = computed(() => {
+  const v = Number(channel.value?.settings?.approval_ttl_seconds)
+  return Number.isFinite(v) && v > 0 ? v : DEFAULT_APPROVAL_TTL_SECONDS
+})
+function cardState(row: ChannelApproval): ApprovalCardState | null {
+  return (row.card_state as ApprovalCardState | undefined) ?? null
+}
+function ttlText(row: ChannelApproval): string {
+  return approvalTtlWindow(row, ttlSeconds.value)
+}
 
 const loading = ref(false)
 const rows = ref<ChannelApproval[]>([])
@@ -170,7 +199,10 @@ function backToChannels(): void {
 }
 
 onMounted(() => {
-  void loadChannel().then(() => load())
+  void loadChannel().then(() => {
+    void load()
+    void conn.refresh()
+  })
 })
 </script>
 
@@ -193,7 +225,7 @@ onMounted(() => {
         <el-button data-test="back-btn" @click="backToChannels">
           <el-icon style="margin-right: 4px"><Back /></el-icon>返回通道列表
         </el-button>
-        <el-button data-test="refresh-btn" :loading="loading" @click="void load()">
+        <el-button data-test="refresh-btn" :loading="loading" @click="void load(); void conn.refresh()">
           <el-icon style="margin-right: 4px"><Refresh /></el-icon>刷新
         </el-button>
       </div>
@@ -213,6 +245,12 @@ onMounted(() => {
     </el-alert>
 
     <template v-else>
+      <!-- v1.3.1 F3 P1：企微离线/被踢醒目标识（取证约束4：离线期间卡片点击不补投） -->
+      <WecomConnectionBanner
+        v-if="channel?.channel_type === 'wecom'"
+        :channel-id="channelId"
+      />
+
       <!-- 权限不足降级：只读提示（服务端仍是权威，approve 会 403） -->
       <el-alert
         v-if="!canDecide"
@@ -303,13 +341,66 @@ onMounted(() => {
               </el-tooltip>
             </template>
           </el-table-column>
+          <!-- v1.3.1 F3 P1：决策来源（wecom_card / wecom_command / Console）+ 决策人 userid -->
+          <el-table-column label="决策来源" min-width="150">
+            <template #default="{ row }">
+              <div :data-test="`via-${(row as ChannelApproval).id}`">
+                {{ decisionViaLabel((row as ChannelApproval).decided_via) }}
+              </div>
+              <div
+                v-if="(row as ChannelApproval).decided_via"
+                class="fa-muted fa-mono"
+                :data-test="`actor-${(row as ChannelApproval).id}`"
+              >
+                {{ decisionActorLabel(row as ChannelApproval) }}
+              </div>
+            </template>
+          </el-table-column>
+          <!-- v1.3.1 F3 P1：卡片运行态（9 态；四眼自批拒绝 self_forbidden 醒目 danger） -->
+          <el-table-column label="卡片状态" width="120">
+            <template #default="{ row }">
+              <el-tooltip
+                v-if="cardState(row as ChannelApproval)"
+                :content="CARD_STATUS_LINES[cardState(row as ChannelApproval)!]"
+                placement="top"
+              >
+                <el-tag
+                  size="small"
+                  :type="CARD_STATE_TAG_TYPES[cardState(row as ChannelApproval)!]"
+                  :data-test="`card-${(row as ChannelApproval).id}`"
+                >
+                  {{ CARD_STATE_LABELS[cardState(row as ChannelApproval)!] }}
+                </el-tag>
+              </el-tooltip>
+              <span v-else class="fa-muted">—</span>
+            </template>
+          </el-table-column>
+          <!-- v1.3.1 F3 P1：卡片时效（镜像 build_approval_card 窗口文案）+ 离线不可点提示 -->
+          <el-table-column label="卡片时效" width="150">
+            <template #default="{ row }">
+              <template v-if="(row as ChannelApproval).status === 'pending'">
+                <div :data-test="`ttl-${(row as ChannelApproval).id}`">
+                  {{ ttlText(row as ChannelApproval) }}
+                </div>
+                <div
+                  v-if="wecomOffline"
+                  class="fa-muted"
+                  style="color: var(--el-color-danger)"
+                  data-test="offline-card-hint"
+                >
+                  企微离线，卡片点击可能丢失；请在此决策
+                </div>
+              </template>
+              <span v-else class="fa-muted">—</span>
+            </template>
+          </el-table-column>
           <el-table-column label="提交时间" width="160">
             <template #default="{ row }">{{ formatTime((row as ChannelApproval).created_at) }}</template>
           </el-table-column>
           <el-table-column label="决策人 / 时间" min-width="160">
             <template #default="{ row }">
               <template v-if="(row as ChannelApproval).decided_at">
-                <div>{{ (row as ChannelApproval).decided_by || '—' }}</div>
+                <div>{{ decisionActorLabel(row as ChannelApproval) }}</div>
                 <div class="fa-muted">{{ formatTime((row as ChannelApproval).decided_at) }}</div>
               </template>
               <span v-else class="fa-muted">—</span>
@@ -362,6 +453,7 @@ onMounted(() => {
       <!-- D8 审批决策框：详情 + 选同意/拒绝 + 确认（替代预设立场双按钮） -->
       <ApprovalDecisionDialog
         :item="decisionItem"
+        :offline="wecomOffline"
         @close="decisionItem = null"
         @decided="onDecided"
         @stale="onStale"

@@ -30,8 +30,23 @@ import {
   type ApprovalDecisionPayload,
   type ApprovalInboxItem,
 } from '@/utils/approvalInbox'
+import type { ApprovalCardState } from '@/api/types'
+import {
+  CARD_STATE_LABELS,
+  CARD_STATE_TAG_TYPES,
+  CARD_STATUS_LINES,
+  WECOM_OFFLINE_TITLE,
+  approvalTtlWindow,
+  cardStatusLine,
+  decisionActorLabel,
+  decisionViaLabel,
+} from '@/utils/wecomConnection'
 
-const props = defineProps<{ item: ApprovalInboxItem | null }>()
+const props = withDefaults(defineProps<{
+  item: ApprovalInboxItem | null
+  /** v1.3.1 F3 P1：企微长连接离线/被踢（父视图 /status 消费）→ 卡片点击可能丢失提示 */
+  offline?: boolean
+}>(), { offline: false })
 const emit = defineEmits<{
   close: []
   decided: [payload: ApprovalDecisionPayload]
@@ -62,6 +77,15 @@ const rejectHint = computed(() => {
     return '确认单无服务端拒绝接口：拒绝=不批准，凭据到期自动失效'
   }
   return '仅待审批（pending）可拒绝；已决策/终态不可翻转（再拒绝将被服务端 409 拒绝）'
+})
+
+/** v1.3.1 F3 P1：通道审批的卡片运行态消费面（决策来源/卡片状态/时效/四眼） */
+const channelCardState = computed<ApprovalCardState | null>(() =>
+  (props.item?.approval?.card_state as ApprovalCardState | undefined) ?? null)
+const channelTtlText = computed(() => {
+  const a = props.item?.approval
+  if (!a) return ''
+  return approvalTtlWindow(a)
 })
 
 async function submit(): Promise<void> {
@@ -144,6 +168,28 @@ async function submit(): Promise<void> {
     @update:model-value="(v: boolean) => { if (!v) emit('close') }"
   >
     <div v-if="item" data-test="approval-decision-dialog">
+      <!-- v1.3.1 F3 P1：企微离线 → 卡片点击可能丢失（取证约束4），请在 Console 决策 -->
+      <el-alert
+        v-if="item.source === 'channel' && offline"
+        data-test="decision-offline-hint"
+        type="error"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 12px"
+        :title="WECOM_OFFLINE_TITLE"
+        description="离线期间的卡片点击不会补投；请在本决策框（Console）完成审批。"
+      />
+      <!-- v1.3.1 F3 P1：四眼自批拒绝态（SELF_APPROVAL_FORBIDDEN）——决策未落库，仍待审批 -->
+      <el-alert
+        v-if="item.source === 'channel' && channelCardState === 'self_forbidden'"
+        data-test="decision-four-eyes"
+        type="warning"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 12px"
+        title="四眼原则：发起人不能审批自己发起的任务"
+        :description="`${CARD_STATUS_LINES.self_forbidden}该审批单仍为待审批，需由其他审批人决策。`"
+      />
       <el-alert
         type="info"
         :closable="false"
@@ -184,6 +230,39 @@ async function submit(): Promise<void> {
           <span class="fa-mono">{{ item.actor }}</span>
         </el-descriptions-item>
         <el-descriptions-item label="提交时间">{{ formatDateTime(item.createdAt) }}</el-descriptions-item>
+        <template v-if="item.source === 'channel' && item.approval">
+          <!-- v1.3.1 F3 P1：决策来源（wecom_card / wecom_command / Console）+ 决策人 userid -->
+          <el-descriptions-item label="决策来源">
+            <span data-test="decision-via">{{ decisionViaLabel(item.approval.decided_via) }}</span>
+            <span
+              v-if="item.approval.decided_via"
+              class="fa-muted fa-mono"
+              style="margin-left: 8px"
+              data-test="decision-actor"
+            >
+              {{ decisionActorLabel(item.approval) }}
+            </span>
+          </el-descriptions-item>
+          <el-descriptions-item v-if="channelCardState" label="卡片状态">
+            <el-tag
+              size="small"
+              :type="CARD_STATE_TAG_TYPES[channelCardState]"
+              data-test="decision-card-state"
+            >
+              {{ CARD_STATE_LABELS[channelCardState] }}
+            </el-tag>
+            <div class="fa-muted" data-test="decision-card-line">
+              {{ cardStatusLine(channelCardState, item.approval.decided_actor ?? '') }}
+            </div>
+          </el-descriptions-item>
+          <el-descriptions-item v-if="item.approval.status === 'pending'" label="卡片时效">
+            <span data-test="decision-ttl">{{ channelTtlText }}</span>
+            <span class="fa-muted" style="margin-left: 8px">
+              过期后卡片点击不执行；Console 审批不受卡片时效限制。
+            </span>
+          </el-descriptions-item>
+          <el-descriptions-item v-if="item.reason" label="原因">{{ item.reason }}</el-descriptions-item>
+        </template>
         <template v-if="item.source === 'confirmation'">
           <el-descriptions-item label="原因">{{ item.reason || '—' }}</el-descriptions-item>
           <el-descriptions-item label="凭据有效期至">{{ formatDateTime(item.expiresAt) }}</el-descriptions-item>

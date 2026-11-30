@@ -179,8 +179,9 @@ export function fromChannelApproval(
     statusTag: CHANNEL_STATUS_TAGS[status] ?? 'info',
     createdAt: a.created_at ?? '',
     decidedBy: a.decided_by ?? null,
-    reason: '',
-    expiresAt: null,
+    // v1.3.1 F3 P1：approval_reason / expires_at 为契约运行期字段（卡片时效与原因展示）
+    reason: a.approval_reason ?? '',
+    expiresAt: a.expires_at ?? null,
     // 可批准：pending（首次）/ approved（领取执行）/ failed（失败重试，MAJOR-01）
     actionable: status === 'pending' || status === 'approved' || status === 'failed',
     // 可拒绝：仅 pending（终态再拒绝 → 409 ALREADY_DECIDED）
