@@ -1810,6 +1810,10 @@ def create_app(
                     },
                 )
             ],
+            # 写面可达性与执行集**同一判定**（``/v1/execute`` 的 ``write_enabled``）：
+            # 环境总开关（运维显式授权）或通道自带审批状态机。写工具默认不下发，
+            # 避免「模型看得见、执行端却先剔除」的下发/执行口径分叉。
+            write_tools_enabled=write_tools_allowed() or write_approval_required,
         )
         if (
             not tool_payloads
