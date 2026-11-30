@@ -231,17 +231,23 @@ async function submit(): Promise<void> {
         </el-descriptions-item>
         <el-descriptions-item label="提交时间">{{ formatDateTime(item.createdAt) }}</el-descriptions-item>
         <template v-if="item.source === 'channel' && item.approval">
-          <!-- v1.3.1 F3 P1：决策来源（wecom_card / wecom_command / Console）+ 决策人 userid -->
+          <!-- v1.3.1 F3 P1：决策来源（wecom_card / wecom_command / Console）+ 决策人 userid。
+               v1.3.1 fe-align（P3-2）：来源据落库真值展示；userid 仅企微来源展示 -->
           <el-descriptions-item label="决策来源">
             <span data-test="decision-via">{{ decisionViaLabel(item.approval.decided_via, item.approval.decided_at) }}</span>
             <span
-              v-if="item.approval.decided_via"
+              v-if="item.approval.decided_via === 'wecom_card' || item.approval.decided_via === 'wecom_command'"
               class="fa-muted fa-mono"
               style="margin-left: 8px"
               data-test="decision-actor"
             >
               {{ decisionActorLabel(item.approval) }}
             </span>
+          </el-descriptions-item>
+          <!-- v1.3.1 fe-align（契约 394b7223… +executed_at）：执行时间据真实落库值
+               展示；未执行/拒绝/失败（executed_at=null）展示「—」 -->
+          <el-descriptions-item label="执行时间">
+            <span data-test="decision-executed-at">{{ item.approval.executed_at ? formatDateTime(item.approval.executed_at) : '—' }}</span>
           </el-descriptions-item>
           <el-descriptions-item v-if="channelCardState" label="卡片状态">
             <el-tag

@@ -104,6 +104,15 @@ const WECOM_KEYS: Record<string, ChannelSettingSpec> = {
     description: 'BotSecret 所在环境变量名（SecretRef 注入点）；留空表示不注入凭据（仅限 Mock）',
     max_length: 64, length_error: 'secret_env 过长', secret: true,
   },
+  // v1.3.1 fe-align（t_02cb8669，方案乙配套）：BotSecret SecretRef 引用名，逐字镜像
+  // 契约 394b7223… wecom.keys.bot_secret_ref（string/''/max_length 128/secret_reference）。
+  // 密钥本体存 Console 密钥库，注册/轮换零容器操作；留空回落 secret_env（兼容旧配置）。
+  // 无 length_error → coerce 缺省文案「bot_secret_ref 过长」（与后端一致）。
+  bot_secret_ref: {
+    type: 'string', default: '',
+    description: 'BotSecret 的 SecretRef 名（密钥管理里的名称或 id，Console 下发时动态注入）；留空则回落 secret_env（兼容旧配置）',
+    max_length: 128, secret: true, labels: { title: '机器人密钥引用' },
+  },
   allowed_users: {
     type: 'string_list', default: [],
     description: '允许触发的用户白名单；**留空 = 不限制用户（允许所有人入站）**，一旦登记用户则**仅白名单内用户**可触发（v1.1.1 FIX-D9 人类裁决 2026-11-27，覆盖 AUD-004 的 fail-closed 默认：不再回执「通道未配置允许用户」）',

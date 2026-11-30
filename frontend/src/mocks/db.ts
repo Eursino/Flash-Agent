@@ -489,6 +489,9 @@ export const channels: Channel[] = [
       bot_id: 'mock-bot-finance', app_id: '', agent_id: '',
       long_connection_url: 'ws://mock-wecom:8091/ws', outbound_url: '',
       secret_env: 'FA_WECOM_BOT_SECRET',
+      // v1.3.1 fe-align（方案乙）：BotSecret SecretRef 引用名（密钥库 sec-wecom
+      // 的名称 wecom-bot-secret）；密钥本体存密钥库，注册/轮换零容器操作
+      bot_secret_ref: 'wecom-bot-secret',
       allowed_users: ['zhang.san', 'li.si'], allowed_groups: ['finance-group-01'],
       require_mention: true, ack_message: '收到，正在为您查询…', max_segment_chars: 1200,
       write_approval_required: true, dedupe_ttl_seconds: 300, reconnect_max_seconds: 30, heartbeat_seconds: 15,
@@ -517,6 +520,8 @@ export const channels: Channel[] = [
       bot_id: 'mock-bot-support', app_id: '', agent_id: '',
       long_connection_url: 'ws://mock-wecom:8092/ws', outbound_url: '',
       secret_env: 'FA_WECOM_SUPPORT_SECRET',
+      // v1.3.1 fe-align：bot_secret_ref 留空 → 回落 secret_env（兼容旧配置形态）
+      bot_secret_ref: '',
       allowed_users: [], allowed_groups: [],
       require_mention: false, ack_message: '', max_segment_chars: 1200,
       write_approval_required: true, dedupe_ttl_seconds: 300, reconnect_max_seconds: 30, heartbeat_seconds: 15,
@@ -555,9 +560,13 @@ export interface MockChannelApproval {
   /** v1.3.1 F3 P1（t_25c04358）：决策来源 + 卡片展示字段，镜像 approval_payload。
    *  expires_at=null → approvalOut 按 created_at+通道 TTL 现算（MINOR-1 镜像）。 */
   expires_at: string | null
-  decided_via: 'wecom_command' | 'wecom_card' | null
+  /** v1.3.1 fe-align（P3-2）：Console 决策也真实落库 'console'（不再恒 null） */
+  decided_via: 'wecom_command' | 'wecom_card' | 'console' | null
   decided_actor: string | null
   decided_by_verified: boolean
+  /** v1.3.1 fe-align（契约 394b7223… +executed_at）：执行成功落库时间；
+   *  未执行/拒绝/失败恒 null（镜像 ChannelApprovalOut.executed_at string|null） */
+  executed_at: string | null
   card_state: ApprovalCardState | null
   card_sent_at: string | null
   card_updated_at: string | null
@@ -579,6 +588,7 @@ const mkApproval = (
   text, msg_id: `msg-${id}`, session_key: `wecom:${channelId}:finance-group-01`,
   created_at: minutesAgo(ageMin), decided_at: null, decided_by: null, result: null,
   expires_at: null, decided_via: null, decided_actor: null, decided_by_verified: false,
+  executed_at: null,
   card_state: null, card_sent_at: null, card_updated_at: null, card_recipients: [],
   approval_reason: '', risk_level: '', pending_tool_calls: [], executed_tool_calls: [],
   ...extra,
@@ -603,13 +613,18 @@ export const channelApprovals: MockChannelApproval[] = [
     // 非显式登记 → decided_by_verified=false（MINOR-3 镜像）
     decided_by: 'zhang.san', decided_via: 'wecom_command', decided_actor: 'zhang.san',
     decided_by_verified: false,
+    // v1.3.1 fe-align：执行成功落库 executed_at（决策后 1 分钟执行完成）
+    executed_at: minutesAgo(24 * 60 - 4),
     card_state: 'approved', card_sent_at: minutesAgo(24 * 60), card_updated_at: minutesAgo(24 * 60 - 5),
     card_recipients: ['li.si', 'zhang.san'],
     result: { status: 'executed', reply: '已将季度报表发送到管理群。', segments: ['已将季度报表发送到管理群。'] },
   }),
   mkApproval('apr-wecom-004', 'chan-wecom', '修改供应商付款账户信息', 24 * 30, {
     status: 'rejected', decided_at: minutesAgo(24 * 30 - 8), decided_by: 'admin',
-    // Console 决策：decided_by 取登录用户名，显式登记 → verified=true；无企微来源
+    // Console 决策：decided_by 取登录用户名，显式登记 → verified=true；无企微来源。
+    // v1.3.1 fe-align（P3-2）：Console 决策真实落库 decided_via='console'；
+    // 拒绝路径不执行 → executed_at 恒 null。
+    decided_via: 'console',
     decided_by_verified: true,
     card_state: 'rejected', card_sent_at: minutesAgo(24 * 30), card_updated_at: minutesAgo(24 * 30 - 8),
     card_recipients: ['li.si', 'zhang.san'],
@@ -630,6 +645,8 @@ export const channelApprovals: MockChannelApproval[] = [
     status: 'approved', executed: true, decided_at: minutesAgo(295),
     decided_by: 'li.si', decided_via: 'wecom_card', decided_actor: 'li.si',
     decided_by_verified: false,
+    // v1.3.1 fe-align：卡片批准执行成功 → executed_at 落库（决策后 1 分钟）
+    executed_at: minutesAgo(294),
     card_state: 'approved', card_sent_at: minutesAgo(300), card_updated_at: minutesAgo(295),
     card_recipients: ['li.si', 'zhang.san'],
     approval_reason: '财务共享盘写入（business_write）', risk_level: 'business_write',
@@ -694,6 +711,8 @@ export function approvalOut(item: MockChannelApproval): ChannelApproval {
     decided_via: item.decided_via,
     decided_actor: item.decided_actor,
     decided_by_verified: item.decided_by_verified,
+    // v1.3.1 fe-align（契约 394b7223…）：执行时间真实落库值对外输出
+    executed_at: item.executed_at,
     card_state: item.card_state,
     card_sent_at: item.card_sent_at,
     card_updated_at: item.card_updated_at,

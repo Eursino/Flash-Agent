@@ -778,6 +778,17 @@
             "title": "Executed",
             "type": "boolean"
           },
+          "executed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed At"
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -1203,6 +1214,21 @@
           "channel_type"
         ],
         "title": "ChannelCreate",
+        "type": "object"
+      },
+      "ChannelDecisionAuditIn": {
+        "properties": {
+          "events": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 32,
+            "title": "Events",
+            "type": "array"
+          }
+        },
+        "title": "ChannelDecisionAuditIn",
         "type": "object"
       },
       "ChannelOut": {
@@ -10358,6 +10384,7 @@
                 "approval_ttl_seconds": 900,
                 "approvers": [],
                 "bot_id": "",
+                "bot_secret_ref": "",
                 "dedupe_ttl_seconds": 300,
                 "heartbeat_seconds": 15.0,
                 "long_connection_url": "wss://openws.work.weixin.qq.com",
@@ -10380,6 +10407,7 @@
                 "approval_ttl_seconds": 900,
                 "approvers": [],
                 "bot_id": "",
+                "bot_secret_ref": "",
                 "dedupe_ttl_seconds": 300,
                 "heartbeat_seconds": 15.0,
                 "long_connection_url": "",
@@ -10536,6 +10564,22 @@
                       "title": "机器人 ID"
                     }
                   },
+                  "type": "string"
+                },
+                "bot_secret_ref": {
+                  "default": "",
+                  "description": "BotSecret 的 SecretRef 名（密钥管理里的名称或 id，Console 下发时动态注入）；留空则回落 secret_env（兼容旧配置）",
+                  "max_length": 128,
+                  "schema": {
+                    "default": "",
+                    "description": "BotSecret 的 SecretRef 名（密钥管理里的名称或 id，Console 下发时动态注入）；留空则回落 secret_env（兼容旧配置）",
+                    "maxLength": 128,
+                    "type": "string",
+                    "x-labels": {
+                      "title": "机器人密钥引用"
+                    }
+                  },
+                  "secret_reference": true,
                   "type": "string"
                 },
                 "dedupe_ttl_seconds": {
@@ -15060,6 +15104,64 @@
         "summary": "预登记 Runtime",
         "tags": [
           "fleet"
+        ]
+      }
+    },
+    "/api/v1/runtimes/self/channel-decisions:audit": {
+      "post": {
+        "description": "落库 Runtime 侧的审批决策审计（成功 / 失败 / 拒绝均留痕）。\n\n鉴权与 ``provider-secrets:resolve`` 同一口径（设备凭据，device_type=runtime）；\n结构非法的事件只计数跳过（``invalid``），不拒绝整批 —— 审计是旁路，不能把一次\n合法决策因为一条脏事件变成失败。``runtime_id`` 一律取连接身份。",
+        "operationId": "ingest_channel_decision_audit_api_v1_runtimes_self_channel_decisions_audit_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Device-Credential",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Credential"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelDecisionAuditIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）"
+          }
+        },
+        "summary": "Runtime 上报通道决策审计（设备凭据；落 fa_audit_events 的 channel.approve）",
+        "tags": [
+          "runtime-self"
         ]
       }
     },

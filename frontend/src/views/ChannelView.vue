@@ -428,7 +428,7 @@ function openApprovals(row: Channel): void {
       >
         <!-- 达上限禁用新建：外层 span 保证 disabled 按钮仍可触发 tooltip -->
         <span>
-          <el-button type="primary" :disabled="limitReached" @click="openCreate">
+          <el-button type="primary" data-test="channel-create-btn" :disabled="limitReached" @click="openCreate">
             <el-icon style="margin-right: 4px"><Plus /></el-icon>新建 Channel
           </el-button>
         </span>
@@ -594,7 +594,7 @@ function openApprovals(row: Channel): void {
         </el-table-column>
         <el-table-column label="操作" width="180" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openEdit(row as Channel)">编辑</el-button>
+            <el-button link type="primary" :data-test="`edit-btn-${(row as Channel).id}`" @click="openEdit(row as Channel)">编辑</el-button>
             <!-- DEF-015：写审批入口（pending 列表 + 批准/拒绝） -->
             <el-button link type="warning" data-test="approvals-btn" @click="openApprovals(row as Channel)">审批</el-button>
             <el-button link type="danger" @click="remove(row as Channel)">删除</el-button>
@@ -625,10 +625,10 @@ function openApprovals(row: Channel): void {
     >
       <el-form label-width="130px">
         <el-form-item label="名称" required :error="formErrors.name">
-          <el-input v-model="form.name" placeholder="如 wecom-finance" maxlength="128" />
+          <el-input v-model="form.name" data-test="channel-name-input" placeholder="如 wecom-finance" maxlength="128" />
         </el-form-item>
         <el-form-item label="类型" required>
-          <el-select v-model="form.channel_type" style="width: 200px" @change="onTypeChange">
+          <el-select v-model="form.channel_type" data-test="channel-type-select" style="width: 200px" @change="onTypeChange">
             <el-option label="企业微信（wecom）" value="wecom" />
             <el-option label="Web（web）" value="web" />
             <el-option label="CLI（cli）" value="cli" />
@@ -683,11 +683,39 @@ function openApprovals(row: Channel): void {
 
         <!-- wecom：长连接身份与端点（契约键 bot_id/secret_env/long_connection_url/outbound_url） -->
         <el-form-item v-if="hasKey('bot_id')" label="Bot ID" required :error="formErrors.bot_id">
-          <el-input v-model="settings.bot_id" placeholder="企微智能机器人 Bot ID" maxlength="128" class="fa-mono" />
+          <el-input v-model="settings.bot_id" data-test="channel-bot-id-input" placeholder="企微智能机器人 Bot ID" maxlength="128" class="fa-mono" />
         </el-form-item>
         <el-form-item v-if="hasKey('secret_env')" label="密钥环境变量" :error="formErrors.secret_env">
           <el-input v-model="settings.secret_env" placeholder="FA_WECOM_BOT_SECRET" maxlength="64" class="fa-mono" />
           <div class="fa-muted">Runtime 侧读取 Bot Secret 的环境变量名（仅引用，不存明文）。</div>
+        </el-form-item>
+        <!-- v1.3.1 fe-align（t_02cb8669，方案乙配套，契约 394b7223… +bot_secret_ref）：
+             BotSecret SecretRef 引用名 —— 密钥本体存 Console 密钥库，注册/轮换零容器操作；
+             留空回落 secret_env（兼容旧配置）。只存引用名，页面不接触明文（SEC-004）。
+             选项来自密钥库（可输入新引用名：allow-create），与旧 secret_env 并列保留。 -->
+        <el-form-item
+          v-if="hasKey('bot_secret_ref')"
+          label="机器人密钥引用（SecretRef）"
+          :error="formErrors.bot_secret_ref"
+        >
+          <el-select
+            v-model="settings.bot_secret_ref"
+            data-test="bot-secret-ref-select"
+            filterable
+            allow-create
+            default-first-option
+            clearable
+            placeholder="选择已有密钥引用，或输入新引用名"
+            style="width: 100%"
+          >
+            <el-option v-for="s in secrets" :key="s.id" :label="s.name" :value="s.name" />
+          </el-select>
+          <div class="fa-muted" data-test="bot-secret-ref-hint">
+            密钥存密钥库：选择已有密钥引用或输入新引用名（SecretRef），Runtime 注册/轮换时由 Console 动态注入，零容器操作；留空则回落 secret_env 环境变量（兼容旧配置）。
+          </div>
+          <div v-if="formErrors.bot_secret_ref" data-test="bot-secret-ref-error" style="color: var(--fa-danger); font-size: 12px; line-height: 1.4; margin-top: 2px">
+            {{ formErrors.bot_secret_ref }}
+          </div>
         </el-form-item>
         <el-form-item v-if="hasKey('long_connection_url')" label="长连接地址" :error="formErrors.long_connection_url">
           <el-input v-model="settings.long_connection_url" placeholder="wss://openws.work.weixin.qq.com（默认官方网关）" maxlength="500" class="fa-mono" />
@@ -758,7 +786,7 @@ function openApprovals(row: Channel): void {
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submit">保存</el-button>
+        <el-button type="primary" data-test="channel-submit-btn" :loading="submitting" @click="submit">保存</el-button>
       </template>
     </el-dialog>
   </div>

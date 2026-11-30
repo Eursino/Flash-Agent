@@ -7,13 +7,26 @@
  * contract.ts 在编译期断言该表与 openapi.d.ts 的 keyof paths 完全一致，
  * 运行期（dev/test）对每个 API 请求做 path/method 校验，漂移即报错。
  */
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..')
-const spec = JSON.parse(readFileSync(resolve(root, '../../docs/contracts/openapi.json'), 'utf8'))
+// 契约真源候选（t_02cb8669 worktree 支持）：
+//  1) 仓内副本 docs/contracts/openapi.json（独立 worktree / 单仓 checkout）
+//  2) monorepo 根 ../../docs/contracts/openapi.json（主仓布局）
+// 两份副本必须与后端真源 md5 一致（tests/feAlignContract.test.ts 三方对账）。
+const candidates = [
+  resolve(root, 'docs/contracts/openapi.json'),
+  resolve(root, '../../docs/contracts/openapi.json'),
+]
+const source = candidates.find((p) => existsSync(p))
+if (!source) {
+  console.error(`contract source not found; tried:\n  ${candidates.join('\n  ')}`)
+  process.exit(1)
+}
+const spec = JSON.parse(readFileSync(source, 'utf8'))
 
 const METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options']
 const routes = []

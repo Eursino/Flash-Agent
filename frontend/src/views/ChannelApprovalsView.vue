@@ -356,14 +356,17 @@ onMounted(() => {
             </template>
           </el-table-column>
           <!-- v1.3.1 F3 P1：决策来源（wecom_card / wecom_command / Console）+ 决策人 userid。
-               R1 MINOR-3：空态按 decided_at 门控 —— 未决策展示「—」，不误标 Console 审批 -->
+               R1 MINOR-3：空态按 decided_at 门控 —— 未决策展示「—」，不误标 Console 审批。
+               v1.3.1 fe-align（P3-2）：来源标签据后端落库真值展示（含 console）；
+               userid 行仅企微来源（wecom_card/wecom_command）展示，Console 决策人
+               在「决策人 / 时间」列以登录名展示 -->
           <el-table-column label="决策来源" min-width="110">
             <template #default="{ row }">
               <div :data-test="`via-${(row as ChannelApproval).id}`">
                 {{ decisionViaLabel((row as ChannelApproval).decided_via, (row as ChannelApproval).decided_at) }}
               </div>
               <div
-                v-if="(row as ChannelApproval).decided_via"
+                v-if="(row as ChannelApproval).decided_via === 'wecom_card' || (row as ChannelApproval).decided_via === 'wecom_command'"
                 class="fa-muted fa-mono"
                 :data-test="`actor-${(row as ChannelApproval).id}`"
               >
@@ -420,6 +423,15 @@ onMounted(() => {
               <template v-if="(row as ChannelApproval).decided_at">
                 <div>{{ decisionActorLabel(row as ChannelApproval) }}</div>
                 <div class="fa-muted time-split">{{ formatTimeSplit((row as ChannelApproval).decided_at) }}</div>
+                <!-- v1.3.1 fe-align（契约 394b7223… +executed_at）：执行时间据后端
+                     真实落库值展示；未执行/拒绝/失败（executed_at=null）不渲染本行 -->
+                <div
+                  v-if="(row as ChannelApproval).executed_at"
+                  class="fa-muted time-split"
+                  :data-test="`executed-at-${(row as ChannelApproval).id}`"
+                >
+                  执行 {{ formatTimeSplit((row as ChannelApproval).executed_at) }}
+                </div>
               </template>
               <span v-else class="fa-muted">—</span>
             </template>

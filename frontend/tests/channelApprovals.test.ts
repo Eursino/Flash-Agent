@@ -85,13 +85,13 @@ describe('GET /channels/:id/approvals（真实 handlers × 真实 client）', ()
       'apr-wecom-007', 'apr-wecom-006', 'apr-wecom-005', 'apr-wecom-004',
       'apr-wecom-003', 'apr-wecom-002', 'apr-wecom-001',
     ])
-    // wire 字段集逐字镜像 approval_payload（v1.3.1 F3 P1：+decided_*/card_*/AUD 字段）：
-    // 内部标记不对外暴露
+    // wire 字段集逐字镜像 approval_payload（v1.3.1 F3 P1：+decided_*/card_*/AUD 字段；
+    // v1.3.1 fe-align 契约 394b7223…：+executed_at）：内部标记不对外暴露
     const wireKeys = Object.keys(res.items[0]).sort()
     expect(wireKeys).toEqual([
       'approval_reason', 'card_recipients', 'card_sent_at', 'card_state', 'card_updated_at',
       'chat_id', 'chat_type', 'created_at', 'decided_actor', 'decided_at', 'decided_by',
-      'decided_by_verified', 'decided_via', 'executed', 'executed_tool_calls', 'expires_at',
+      'decided_by_verified', 'decided_via', 'executed', 'executed_at', 'executed_tool_calls', 'expires_at',
       'id', 'msg_id', 'pending_tool_calls', 'result', 'risk_level', 'session_key',
       'status', 'text', 'tool_calls', 'user_id',
     ].sort())
@@ -109,7 +109,8 @@ describe('GET /channels/:id/approvals（真实 handlers × 真实 client）', ()
     expect(byId['apr-wecom-006'].decided_via).toBe('wecom_card')
     expect(byId['apr-wecom-006'].decided_actor).toBe('li.si')
     expect(byId['apr-wecom-003'].decided_via).toBe('wecom_command')
-    expect(byId['apr-wecom-004'].decided_via).toBeNull() // Console 决策
+    // v1.3.1 fe-align（P3-2）：Console 决策真实落库 decided_via='console'（不再 null 推断）
+    expect(byId['apr-wecom-004'].decided_via).toBe('console')
     // 四眼自批拒绝态：决策不落库（仍 pending），卡片刷新为 self_forbidden
     expect(byId['apr-wecom-007'].status).toBe('pending')
     expect(byId['apr-wecom-007'].card_state).toBe('self_forbidden')

@@ -326,6 +326,8 @@ export interface ChannelSettings {
   long_connection_url?: string
   outbound_url?: string
   secret_env?: string
+  /** BotSecret SecretRef 引用名（v1.3.1 fe-align 方案乙）；留空回落 secret_env */
+  bot_secret_ref?: string
   allowed_users?: string[]
   allowed_groups?: string[]
   require_mention?: boolean
@@ -373,9 +375,11 @@ export type ChannelApproval = S['ChannelApprovalOut'] & {
   tool_calls?: string[]
 }
 
-/** 决策来源（decided_via）：wecom_command=P0 文本指令 / wecom_card=F3 P1 原生卡片；
- *  null = Console 决策（decide() 不写 decided_via，仅企微路径 record_decision_source 留痕）。 */
-export type ApprovalDecisionVia = 'wecom_command' | 'wecom_card'
+/**
+ * 决策来源（v1.3.1 fe-align：P3-2 起后端对 Console 决策也真实落库
+ * decided_via='console'；历史 null 仍按「已决策=Console」兼容展示）。
+ */
+export type ApprovalDecisionVia = 'wecom_command' | 'wecom_card' | 'console'
 
 /** 卡片展示状态全集（逐字镜像 runtime/channels/wecom.py CARD_TITLES 键） */
 export type ApprovalCardState =

@@ -1773,6 +1773,9 @@ export const resourceHandlers = [
         item.status = 'rejected'
         item.decided_at = nowIso()
         item.decided_by = decidedBy
+        // v1.3.1 fe-align（P3-2）：Console 拒绝也真实落库 decided_via='console'；
+        // 拒绝路径不执行 → executed_at 保持 null
+        item.decided_via = 'console'
         statusValue = 'rejected'
       }
     } else {
@@ -1781,6 +1784,9 @@ export const resourceHandlers = [
         item.status = 'approved'
         item.decided_at = nowIso()
         item.decided_by = decidedBy
+        // v1.3.1 fe-align（P3-2）：Console 批准决策真实落库 decided_via='console'
+        // （与 decided_by 同语义：仅 decide 生效时改写决策元数据，重试不覆盖历史来源）
+        item.decided_via = 'console'
       }
       // claim：executed/claimed/非 approved 一律领取失败
       if (item.executed || item.claimed || item.status !== 'approved') {
@@ -1793,6 +1799,8 @@ export const resourceHandlers = [
         item.executed = true
         item.failed = false
         item.failed_error = null
+        // v1.3.1 fe-align（契约 394b7223…）：mark_executed 真实落库 executed_at
+        item.executed_at = nowIso()
         item.result = { status: 'executed', reply, segments: [reply] }
         statusValue = 'executed'
         // manager.approve 执行成功后经 send 投递（delivery 镜像投递结果）

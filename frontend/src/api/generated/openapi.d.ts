@@ -1387,6 +1387,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runtimes/self/channel-decisions:audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Runtime 上报通道决策审计（设备凭据；落 fa_audit_events 的 channel.approve）
+         * @description 落库 Runtime 侧的审批决策审计（成功 / 失败 / 拒绝均留痕）。
+         *
+         *     鉴权与 ``provider-secrets:resolve`` 同一口径（设备凭据，device_type=runtime）；
+         *     结构非法的事件只计数跳过（``invalid``），不拒绝整批 —— 审计是旁路，不能把一次
+         *     合法决策因为一条脏事件变成失败。``runtime_id`` 一律取连接身份。
+         */
+        post: operations["ingest_channel_decision_audit_api_v1_runtimes_self_channel_decisions_audit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runtimes/self/provider-secrets:resolve": {
         parameters: {
             query?: never;
@@ -2484,6 +2508,8 @@ export interface components {
              * @default false
              */
             executed: boolean;
+            /** Executed At */
+            executed_at?: string | null;
             /** Expires At */
             expires_at?: string | null;
             /** Id */
@@ -2665,6 +2691,13 @@ export interface components {
             settings?: {
                 [key: string]: unknown;
             };
+        };
+        /** ChannelDecisionAuditIn */
+        ChannelDecisionAuditIn: {
+            /** Events */
+            events?: {
+                [key: string]: unknown;
+            }[];
         };
         /** ChannelOut */
         ChannelOut: {
@@ -8863,6 +8896,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataEnvelope_RuntimeOut_"];
+                };
+            };
+            /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ingest_channel_decision_audit_api_v1_runtimes_self_channel_decisions_audit_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Device-Credential"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelDecisionAuditIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422） */

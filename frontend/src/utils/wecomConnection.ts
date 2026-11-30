@@ -94,14 +94,17 @@ export function connectionStatusLabel(status: string | null | undefined): string
 export const DECISION_VIA_LABELS: Record<string, string> = {
   wecom_card: '企微卡片审批',
   wecom_command: '企微文本指令',
+  // v1.3.1 fe-align（P3-2）：Console 决策真实落库 decided_via='console'，
+  // 来源标签据真实值展示（不再仅靠 decided_at 推断）。
+  console: 'Console 审批',
 }
 
 /**
  * 决策来源展示名（镜像 DECISION_VIA_LABELS）。
- * R1 MINOR-3：空态按「是否已决策」门控 —— BE 仅在决策落库时写 decided_via
- * （record_decision_source），未决策（pending/expired，decided_at=null）的
- * decided_via 恒 null，此时不得误标「Console 审批」，展示「—」；
- * 已决策而 via 为空 = Console 审批（后端 decide() 不写 decided_via）；
+ * R1 MINOR-3：空态按「是否已决策」门控 —— 未决策（pending/expired，
+ * decided_at=null）的 decided_via 恒 null，不得误标「Console 审批」，展示「—」。
+ * v1.3.1 fe-align（P3-2）：后端对 Console 决策也落库 decided_via='console'，
+ * 优先按真实值展示；历史数据 via=null 且已决策时仍兼容推断为 Console 审批。
  * 未知值原样透传（不伪装成已知来源）。
  */
 export function decisionViaLabel(
