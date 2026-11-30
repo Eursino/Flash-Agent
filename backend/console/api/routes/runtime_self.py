@@ -75,7 +75,11 @@ def _effective_config_body(db: Session, runtime: Runtime) -> dict[str, Any]:
 
 
 def _referenced_secret_refs(body: dict[str, Any]) -> set[str]:
-    """生效配置里出现的全部 SecretRef 名（主 Provider / 视觉 / 具名 Provider）。"""
+    """生效配置里出现的全部 SecretRef 名（Provider + Channel settings）。
+
+    v1.3.1 方案乙：企微通道的 ``settings.bot_secret_ref`` 与 provider ``api_key_ref``
+    共用「只放行生效配置引用过的引用名」这条边界 —— Runtime 不能借端点探测别的密钥。
+    """
     refs: set[str] = set()
     provider = body.get("provider") or {}
     if isinstance(provider, dict):
@@ -92,6 +96,10 @@ def _referenced_secret_refs(body: dict[str, Any]) -> set[str]:
             name = str(entry.get("api_key_ref") or "").strip()[:MAX_REF_LEN]
             if name:
                 refs.add(name)
+    refs.update(
+        name[:MAX_REF_LEN]
+        for name in secret_injection.collect_channel_secret_refs(body)
+    )
     return refs
 
 

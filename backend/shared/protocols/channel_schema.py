@@ -171,6 +171,19 @@ _WECOM: dict[str, SettingSpec] = {
         "BotSecret 所在环境变量名（SecretRef 注入点）；留空表示不注入凭据（仅限 Mock）",
         max_length=64, length_error="secret_env 过长", secret=True,
     ),
+    # v1.3.1 方案乙（WECOM-SECRET-REF）：BotSecret 的 **SecretRef 名**（密钥管理里
+    # 保存 bot secret 的密钥名称/ id）。Runtime 优先解析它：Console 在 CONFIG_FETCH
+    # 应答里按引用注入明文（与 provider.api_key_ref 同口径），Runtime 落 0600
+    # secrets.json 后动态取值 —— 新增通道/轮换密钥不需要改容器 env、重启容器，也不
+    # 需要动 provisioning 的 ENV_KEYS 白名单（node 自动建容器拿不到 FA_WECOM_* 的根因）。
+    # 留空时回落 ``secret_env``（旧部署兼容）。
+    "bot_secret_ref": SettingSpec(
+        "string", "",
+        "BotSecret 的 SecretRef 名（密钥管理里的名称或 id，Console 下发时动态注入）；"
+        "留空则回落 secret_env（兼容旧配置）",
+        max_length=128, length_error="bot_secret_ref 过长", secret=True,
+        labels={"title": "机器人密钥引用"},
+    ),
     "allowed_users": SettingSpec(
         "string_list", [],
         "允许触发的用户白名单；**留空 = 不限制用户（允许所有人入站）**，一旦登记用户则"

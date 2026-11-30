@@ -661,6 +661,10 @@ class WeComConfig:
     outbound_url: str = ""
     #: BotSecret 所在环境变量名（SecretRef 注入点）；空表示不注入凭据（仅 Mock 允许）
     secret_env: str = ""
+    #: BotSecret 的 SecretRef 名（v1.3.1 方案乙）：非空时**优先**于 ``secret_env``，
+    #: 由 Console 在 CONFIG_FETCH 应答里注入、Runtime 从 0600 ``secrets.json`` 解析；
+    #: 解析失败 fail-closed（绝不回落容器 env/别的密钥）。只含引用名，绝不含明文。
+    bot_secret_ref: str = ""
     #: SecretRef 名称（仅用于日志/可观测，绝不含明文）
     secret_ref_name: str = ""
 
@@ -698,6 +702,7 @@ class WeComConfig:
             long_connection_url=str(settings.get("long_connection_url") or ""),
             outbound_url=str(settings.get("outbound_url") or ""),
             secret_env=str(settings.get("secret_env") or ""),
+            bot_secret_ref=str(settings.get("bot_secret_ref") or ""),
             secret_ref_name=str(settings.get("secret_ref_name") or ""),
         )
 

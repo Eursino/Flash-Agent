@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
 from console.db.base import lock_critical_section
+from console.services import secret_injection
 from console.db.models import (
     Channel,
     McpServer,
@@ -876,6 +877,23 @@ def validate_channel_settings(channel_type: str, settings: dict[str, Any] | None
         raise ApiError(400, exc.code, exc.message) from exc
 
 
+def validate_channel_secret_refs(db: Session, settings: dict[str, Any] | None) -> None:
+    """校验 Channel settings 里的 SecretRef 指向真实密钥（v1.3.1 方案乙）。
+
+    与 provider ``api_key_ref`` 同口径：引用名写错在**写入侧**就 400，而不是等
+    CONFIG_FETCH/长连接才发现「配了不生效」。引用可填密钥名称或密钥 id。
+    """
+    ref = str((settings or {}).get("bot_secret_ref") or "").strip()
+    if not ref:
+        return
+    if secret_injection.find_secret_by_ref(db, ref) is None:
+        raise ApiError(
+            400, "SECRET_REF_NOT_FOUND",
+            f"bot_secret_ref: 密钥引用 {ref} 不存在（请在 Console → 密钥管理先创建该密钥；"
+            "引用可填密钥名称或密钥 id）",
+        )
+
+
 def channel_settings_schema() -> dict[str, Any]:
     """前端对齐用的设置契约（类型 / 默认值 / 范围 / 未知键行为）。"""
     return channel_settings_contract()
@@ -903,6 +921,7 @@ def create_channel(
             f"通道数量已达上限 {MAX_CHANNELS}（与生效配置 channels.maxItems 同源）",
         )
     cleaned = validate_channel_settings(channel_type, settings)
+    validate_channel_secret_refs(db, cleaned)
     scope = _resolve_channel_runtime_scope(db, runtime_id)
     _assert_bot_id_available(db, channel_type=channel_type, settings=cleaned)
     now = utc_now()
@@ -923,6 +942,7 @@ def update_channel(db: Session, channel: Channel, **changes: Any) -> Channel:
     channel_type = changes.get("channel_type", channel.channel_type)
     settings = changes.get("settings", json_load(channel.settings_json, {}))
     cleaned = validate_channel_settings(channel_type, settings)
+    validate_channel_secret_refs(db, cleaned)
     name = changes.get("name", channel.name)
     if name != channel.name:
         clash = db.scalar(select(Channel).where(Channel.name == name, Channel.id != channel.id))

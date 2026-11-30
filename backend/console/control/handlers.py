@@ -27,7 +27,7 @@ from console.services import (
     test_service,
     tool_audit_service,
 )
-from console.services.audit_service import record_audit
+from console.services.audit_service import NO_PRIOR_VALUE, record_audit
 from shared.protocols import provisioning as provisioning_protocol
 from shared.protocols.envelope import (
     Envelope,
@@ -263,7 +263,27 @@ def _handle_config_fetch(
     effective = config_service.effective_config(db, device_id)
     # MAJOR-M2：SecretRef 解析结果随下发一次交付（引用名 → 明文，独立字段，不进 body）。
     # 配置体/版本快照/导出永远只有引用；Runtime 落 0600 状态文件后按引用取用。
+    # v1.3.1 方案乙：Channel ``bot_secret_ref`` 与 Provider ``api_key_ref`` 同一份 map。
     injected_secrets = secret_injection.runtime_secret_values(db, effective)
+    # SEC-005 同口径：解析动作写审计，只记引用名/来源（明文永不落审计）。
+    for ref in sorted(injected_secrets):
+        secret = secret_injection.find_secret_by_ref(db, ref)
+        record_audit(
+            db,
+            action="secret.inject",
+            target_type="secret",
+            target_id=secret.id if secret is not None else ref,
+            outcome="success",
+            actor_type="runtime",
+            runtime_id=runtime.id,
+            before=NO_PRIOR_VALUE,
+            after={"ref": ref, "source": "config_fetch", "runtime_id": runtime.id},
+            detail={
+                "ref": ref,
+                "source": "config_fetch",
+                "key_version": secret.key_version if secret is not None else "",
+            },
+        )
     return _ack(
         envelope, device_type=device_type, device_id=device_id,
         result={

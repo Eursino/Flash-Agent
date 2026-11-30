@@ -226,7 +226,7 @@ def test_channel_settings_contract_covers_adapter_fields():
         # v1.3.1 F3 P1 FIX（MINOR-1）：四眼/自批防护（默认关闭，D9）
         "require_four_eyes",
         "reconnect_max_seconds", "heartbeat_seconds", "long_connection_url",
-        "outbound_url", "secret_env",
+        "outbound_url", "secret_env", "bot_secret_ref",
     }
     wecom = CHANNEL_SETTINGS["wecom"]
     missing = adapter_keys - set(wecom)

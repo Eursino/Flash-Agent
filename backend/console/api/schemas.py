@@ -1085,6 +1085,8 @@ class ChannelRuntimeState(BaseModel):
     recent_reconnect_delays: list[float] = Field(default_factory=list)
     credential: str = "none"
     secret_ref_name: str = ""
+    #: v1.3.1 方案乙：BotSecret 的 SecretRef 名（只含引用名，绝不含明文）
+    bot_secret_ref: str = ""
     last_error: str | None = None
     started_at: str | None = None
     connected_since: str | None = None

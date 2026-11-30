@@ -37,6 +37,8 @@ logger = logging.getLogger("flashagent.console.secret_injection")
 
 #: 配置体中出现的 SecretRef 字段位置（新增用途时在这里登记，不要散落各处）。
 _PROVIDER_REF_KEYS = ("api_key_ref",)
+#: Channel settings 里承载 SecretRef 的键（v1.3.1 方案乙：企微 BotSecret 走动态注入）。
+_CHANNEL_REF_KEYS = ("bot_secret_ref",)
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,7 +68,7 @@ def _refs_in_mapping(mapping: Any) -> list[str]:
 
 
 def collect_api_key_refs(body: dict[str, Any] | None) -> list[str]:
-    """配置体里所有 SecretRef 引用（去重、保持稳定顺序）。"""
+    """配置体里所有 Provider SecretRef 引用（去重、保持稳定顺序）。"""
     if not isinstance(body, dict):
         return []
     refs: list[str] = []
@@ -77,6 +79,37 @@ def collect_api_key_refs(body: dict[str, Any] | None) -> list[str]:
     for entry in body.get("providers") or []:
         refs.extend(_refs_in_mapping(entry))
     return sorted({ref for ref in refs if ref})
+
+
+def collect_channel_secret_refs(body: dict[str, Any] | None) -> list[str]:
+    """Channel settings 里的 SecretRef 名（v1.3.1：企微 ``bot_secret_ref``）。
+
+    只扫 ``channels[].settings``（不是通道行上的 ``secret_ref_id`` 绑定），且返回的是
+    **引用名**——配置体/版本快照/导出里永远不出现明文。引用可填密钥名称或密钥 id
+    （与 provider ``api_key_ref`` 同口径，解析见 :func:`find_secret_by_ref`）。
+    """
+    if not isinstance(body, dict):
+        return []
+    refs: list[str] = []
+    for entry in body.get("channels") or []:
+        if not isinstance(entry, dict):
+            continue
+        settings = entry.get("settings")
+        if not isinstance(settings, dict):
+            continue
+        refs.extend(
+            str(settings.get(key) or "").strip() for key in _CHANNEL_REF_KEYS
+        )
+    return sorted({ref for ref in refs if ref})
+
+
+def collect_runtime_secret_refs(body: dict[str, Any] | None) -> list[str]:
+    """一份生效配置里 Runtime 需要解析的**全部** SecretRef（Provider + Channel）。
+
+    ``CONFIG_FETCH`` 注入与配置校验都必须用这个全集，否则「通道写了 ref 但没注入」
+    会让 Runtime 只能 ``SECRET_REF_UNRESOLVED``（配了不生效）。
+    """
+    return sorted(set(collect_api_key_refs(body)) | set(collect_channel_secret_refs(body)))
 
 
 def find_secret_by_ref(db: Session, ref: str) -> Secret | None:
@@ -133,8 +166,12 @@ def resolve_secret_refs(db: Session, refs: list[str]) -> tuple[dict[str, str], l
 
 
 def runtime_secret_values(db: Session, body: dict[str, Any] | None) -> dict[str, str]:
-    """CONFIG_FETCH 下发的注入值（只含能成功解析的引用）。"""
-    refs = collect_api_key_refs(body)
+    """CONFIG_FETCH 下发的注入值（只含能成功解析的引用）。
+
+    v1.3.1 方案乙：Provider ``api_key_ref`` 与 Channel ``bot_secret_ref`` 共用这一份
+    ``secrets`` map（引用名 → 明文），Runtime 落 0600 ``secrets.json`` 后按引用取用。
+    """
+    refs = collect_runtime_secret_refs(body)
     resolution = resolve_secret_refs_detailed(db, refs)
     if resolution.unresolved:
         logger.warning("secret refs unresolved refs=%s", ",".join(resolution.unresolved))
@@ -147,13 +184,15 @@ def runtime_secret_values(db: Session, body: dict[str, Any] | None) -> dict[str,
 
 def unresolved_refs(db: Session, body: dict[str, Any] | None) -> list[str]:
     """校验期用：无法解析的引用（调用方把它变成可读的 400/422）。"""
-    refs = collect_api_key_refs(body)
+    refs = collect_runtime_secret_refs(body)
     return resolve_secret_refs_detailed(db, refs).unresolved
 
 
 __all__ = [
     "SecretResolution",
     "collect_api_key_refs",
+    "collect_channel_secret_refs",
+    "collect_runtime_secret_refs",
     "find_secret_by_ref",
     "resolve_secret_refs",
     "resolve_secret_refs_detailed",
