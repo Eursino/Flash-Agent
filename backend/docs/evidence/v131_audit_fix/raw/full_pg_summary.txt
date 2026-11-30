@@ -1,0 +1,2 @@
+# 全量 PG 矩阵（tests/，PG 隔离 schema，2026-11-30）
+tests=2566 failures=0 errors=0 skipped=8 passed=2558
