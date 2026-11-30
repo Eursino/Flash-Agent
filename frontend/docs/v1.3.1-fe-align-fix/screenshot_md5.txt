@@ -1,0 +1,3 @@
+22c28e663199862438f614ebf39ee135  shot-1-bot-secret-ref-validation.png
+3f610ca7190ffe694b32b4ccc73f732f  shot-2-workbench-decider-visible.png
+d4104025eac3b4ea3b2e0a553439e330  shot-3-executed-at-readonly.png

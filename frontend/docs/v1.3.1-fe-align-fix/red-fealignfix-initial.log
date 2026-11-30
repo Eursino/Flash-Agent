@@ -1,0 +1,389 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/feAlignFix.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t_84b0d9fa
+
+(node:3588) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | tests/feAlignFix.test.ts > FIX-M1 bot_secret_ref 存在性校验（R1 MINOR-1） > UI：allow-create 键入不存在引用 → 字段级错误拦截，不发 PATCH；引导文案明示先建密钥
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-legacy-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-03/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+
+stderr | tests/feAlignFix.test.ts > FIX-M3 bot_secret_ref 错误文案单次渲染（R1 MINOR-3） > 超长拦截错误全 DOM 只渲染一次（基线 :error + 自定义 div 双重渲染 ×2）
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-legacy-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-03/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+
+ ❯ tests/feAlignFix.test.ts (12 tests | 11 failed) 4321ms
+     × mock 写入侧镜像后端：PATCH 不存在引用 → 400 SECRET_REF_NOT_FOUND（文案逐字） 118ms
+     × mock 写入侧镜像后端：POST 新建携带不存在引用 → 400 SECRET_REF_NOT_FOUND 30ms
+     × 存在性判定同后端 find_secret_by_ref：名称或 id 命中均放行 88ms
+     × 单元：validateChannelForm 携带密钥库时校验存在性（名称/id 命中放行，未命中字段级错误） 6ms
+     × UI：allow-create 键入不存在引用 → 字段级错误拦截，不发 PATCH；引导文案明示先建密钥 1084ms
+     × 超长拦截错误全 DOM 只渲染一次（基线 :error + 自定义 div 双重渲染 ×2） 829ms
+     × 无 fixed=right 悬浮列 + 列宽总和 ≤1115（1440 容器），决策人列完整可见 513ms
+     × 源码护栏：工作台模板不得再声明 fixed 列（防回归） 17ms
+     × 审批列表：executed 行「详情」→ 决策框展示执行时间，只读无决策区 402ms
+     × 工作台：executed 行「详情」→ 决策框展示执行时间（正向分支入口可达） 572ms
+     × 决策框 readonly  prop：执行时间可见、决策区/确认隐藏；非只读态决策区仍在 73ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 11 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/feAlignFix.test.ts > FIX-M1 bot_secret_ref 存在性校验（R1 MINOR-1） > mock 写入侧镜像后端：PATCH 不存在引用 → 400 SECRET_REF_NOT_FOUND（文案逐字）
+AssertionError: 不存在引用应被写入侧 400 拒绝（基线放行 200）: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ tests/feAlignFix.test.ts:196:48
+    194|       err = e as ApiError
+    195|     }
+    196|     expect(err, '不存在引用应被写入侧 400 拒绝（基线放行 200）').toBeTruthy()
+       |                                                ^
+    197|     expect(err!.status).toBe(400)
+    198|     expect(err!.code).toBe('SECRET_REF_NOT_FOUND')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/11]⎯
+
+ FAIL  tests/feAlignFix.test.ts > FIX-M1 bot_secret_ref 存在性校验（R1 MINOR-1） > mock 写入侧镜像后端：POST 新建携带不存在引用 → 400 SECRET_REF_NOT_FOUND
+AssertionError: expected 'CHANNEL_RUNTIME_REQUIRED' to be 'SECRET_REF_NOT_FOUND' // Object.is equality
+
+Expected: "SECRET_REF_NOT_FOUND"
+Received: "CHANNEL_RUNTIME_REQUIRED"
+
+ ❯ tests/feAlignFix.test.ts:215:23
+    213|     expect(err, '新建携带不存在引用应 400（基线放行 200）').toBeTruthy()
+    214|     expect(err!.status).toBe(400)
+    215|     expect(err!.code).toBe('SECRET_REF_NOT_FOUND')
+       |                       ^
+    216|     expect(err!.message).toBe(REF_NOT_FOUND_MSG('no-such-secret-ref'))
+    217|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/11]⎯
+
+ FAIL  tests/feAlignFix.test.ts > FIX-M1 bot_secret_ref 存在性校验（R1 MINOR-1） > 存在性判定同后端 find_secret_by_ref：名称或 id 命中均放行
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/feAlignFix.test.ts:237:77
+    235|     expect(cleared.status).toBe(200)
+    236|     const after = ((await http.get('/channels/chan-wecom')).data as { …
+    237|     expect('bot_secret_ref' in (after.settings as Record<string, unkno…
+       |                                                                             ^
+    238|   })
+    239|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/11]⎯
+
+ FAIL  tests/feAlignFix.test.ts > FIX-M1 bot_secret_ref 存在性校验（R1 MINOR-1） > 单元：validateChannelForm 携带密钥库时校验存在性（名称/id 命中放行，未命中字段级错误）
+AssertionError: 不存在引用应产生字段级错误: expected undefined to be 'bot_secret_ref: 密钥引用 no-such-ref 不存在（…' // Object.is equality
+
+- Expected:
+"bot_secret_ref: 密钥引用 no-such-ref 不存在（请在 Console → 密钥管理先创建该密钥；引用可填密钥名称或密钥 id）"
+
++ Received:
+undefined
+
+ ❯ tests/feAlignFix.test.ts:248:49
+    246|     // 未命中 → 字段级错误（文案同后端）
+    247|     const bad = validateChannelForm('c', { ...base, bot_secret_ref: 'n…
+    248|     expect(bad.bot_secret_ref, '不存在引用应产生字段级错误').toBe(REF_NOT_FOUND_MSG…
+       |                                                 ^
+    249|     // 名称/id 命中 → 放行
+    250|     expect(validateChannelForm('c', { ...base, bot_secret_ref: 'wecom-…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/11]⎯
+
+ FAIL  tests/feAlignFix.test.ts > FIX-M1 bot_secret_ref 存在性校验（R1 MINOR-1） > UI：allow-create 键入不存在引用 → 字段级错误拦截，不发 PATCH；引导文案明示先建密钥
+AssertionError: 引导文案应明示引用须已存在/先在密钥库创建: expected '机器人密钥引用（SecretRef）wecom-bot-secret 密钥…' to contain '先在密钥库创建'
+
+Expected: "先在密钥库创建"
+Received: "机器人密钥引用（SecretRef）wecom-bot-secret 密钥存密钥库：选择已有密钥引用或输入新引用名（SecretRef），Runtime 注册/轮换时由 Console 动态注入，零容器操作；留空则回落 secret_env 环境变量（兼容旧配置）。 "
+
+ ❯ tests/feAlignFix.test.ts:265:43
+    263|     // 引导文案：新引用名需先在密钥库创建（基线文案只说「可直接输入新引用名」）
+    264|     const hint = q('bot-secret-ref-select')!.closest('.el-form-item')!…
+    265|     expect(hint, '引导文案应明示引用须已存在/先在密钥库创建').toContain('先在密钥库创建')
+       |                                           ^
+    266|     const unknownRef = 'no-such-secret-ref'
+    267|     const input = q('bot-secret-ref-select')!.querySelector('input') a…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/11]⎯
+
+ FAIL  tests/feAlignFix.test.ts > FIX-M3 bot_secret_ref 错误文案单次渲染（R1 MINOR-3） > 超长拦截错误全 DOM 只渲染一次（基线 :error + 自定义 div 双重渲染 ×2）
+AssertionError: the given combination of arguments (undefined and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+ ❯ tests/feAlignFix.test.ts:342:73
+    340|     // 且错误挂在字段所属 el-form-item 内（字段级归属不漂移）
+    341|     const formItem = q('bot-secret-ref-select')!.closest('.el-form-ite…
+    342|     expect(formItem.querySelector('.el-form-item__error')?.textContent…
+       |                                                                         ^
+    343|   })
+    344| })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/11]⎯
+
+ FAIL  tests/feAlignFix.test.ts > FIX-M4 工作台决策人列不被固定操作列遮挡（R1 MINOR-4） > 无 fixed=right 悬浮列 + 列宽总和 ≤1115（1440 容器），决策人列完整可见
+AssertionError: 不应存在 fixed=right 悬浮列（覆盖决策人列）: expected 1 to be +0 // Object.is equality
+
+- Expected
++ Received
+
+- 0
++ 1
+
+ ❯ tests/feAlignFix.test.ts:358:39
+    356|     // fixed=right 悬浮覆盖是决策人列遮挡根因：不得再有右固定列
+    357|     expect(table.querySelectorAll('th.el-table-fixed-column--right').l…
+    358|       '不应存在 fixed=right 悬浮列（覆盖决策人列）').toBe(0)
+       |                                       ^
+    359|     // colgroup 逐列实宽总和不得超出 1440 视宽容器 ~1115px（基线声明合计 1210）
+    360|     const cols = [...table.querySelector('colgroup')!.querySelectorAll…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/11]⎯
+
+ FAIL  tests/feAlignFix.test.ts > FIX-M4 工作台决策人列不被固定操作列遮挡（R1 MINOR-4） > 源码护栏：工作台模板不得再声明 fixed 列（防回归）
+AssertionError: 工作台表格不得声明 fixed 列（悬浮覆盖根因）: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/feAlignFix.test.ts:373:64
+    371|   it('源码护栏：工作台模板不得再声明 fixed 列（防回归）', () => {
+    372|     const src = readFileSync(resolve(process.cwd(), 'src/views/Approva…
+    373|     expect(/fixed\s*=/.test(src), '工作台表格不得声明 fixed 列（悬浮覆盖根因）').toBe(fa…
+       |                                                                ^
+    374|   })
+    375| })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/11]⎯
+
+ FAIL  tests/feAlignFix.test.ts > FIX-M5 终态行只读详情入口 → executed_at 正向分支可达（R1 MINOR-5） > 审批列表：executed 行「详情」→ 决策框展示执行时间，只读无决策区
+AssertionError: executed 终态行应有只读「详情」入口（基线仅「终态」文本）: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ tests/feAlignFix.test.ts:386:54
+    384|     await chooseOption('status-filter', '全部状态')
+    385|     const btn = q('detail-btn-apr-wecom-003')
+    386|     expect(btn, 'executed 终态行应有只读「详情」入口（基线仅「终态」文本）').toBeTruthy()
+       |                                                      ^
+    387|     btn!.click()
+    388|     await flush()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/11]⎯
+
+ FAIL  tests/feAlignFix.test.ts > FIX-M5 终态行只读详情入口 → executed_at 正向分支可达（R1 MINOR-5） > 工作台：executed 行「详情」→ 决策框展示执行时间（正向分支入口可达）
+AssertionError: 工作台 executed 行应有只读「详情」入口: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ tests/feAlignFix.test.ts:399:45
+    397|     await chooseOption('inbox-status-filter', '全部状态')
+    398|     const btn = q('inbox-detail-apr-wecom-003')
+    399|     expect(btn, '工作台 executed 行应有只读「详情」入口').toBeTruthy()
+       |                                             ^
+    400|     btn!.click()
+    401|     await flush()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/11]⎯
+
+ FAIL  tests/feAlignFix.test.ts > FIX-M5 终态行只读详情入口 → executed_at 正向分支可达（R1 MINOR-5） > 决策框 readonly  prop：执行时间可见、决策区/确认隐藏；非只读态决策区仍在
+AssertionError: expected <div class="el-radio-group" …(4)>…(2)</div> to be null
+
+- Expected:
+null
+
++ Received:
+<div
+  aria-label="radio-group"
+  class="el-radio-group"
+  data-test="decision-group"
+  id="el-id-5361-372"
+  role="radiogroup"
+>
+  
+  <label
+    class="el-radio"
+    data-test="decision-approve"
+  >
+    <span
+      class="el-radio__input"
+    >
+      <input
+        class="el-radio__original"
+        name="el-id-5361-370"
+        tabindex="0"
+        type="radio"
+        value="approve"
+      />
+      <span
+        class="el-radio__inner"
+      />
+    </span>
+    <span
+      class="el-radio__label"
+    >
+      
+      同意（批准执行）
+      
+    </span>
+  </label>
+  
+  <label
+    class="el-radio is-disabled el-tooltip__trigger"
+    data-test="decision-reject"
+  >
+    <span
+      class="el-radio__input is-disabled"
+    >
+      <input
+        class="el-radio__original"
+        disabled=""
+        name="el-id-5361-370"
+        type="radio"
+        value="reject"
+      />
+      <span
+        class="el-radio__inner"
+      />
+    </span>
+    <span
+      class="el-radio__label"
+    >
+      
+       拒绝（不批准） 
+      
+    </span>
+  </label>
+  <!--teleport start-->
+  <!--teleport end-->
+  
+  
+</div>
+
+ ❯ tests/feAlignFix.test.ts:412:33
+    410|     await mountDialog({ item, readonly: true })
+    411|     expect(q('decision-executed-at')?.textContent).toContain('2026')
+    412|     expect(q('decision-group')).toBeNull()
+       |                                 ^
+    413|     expect(q('decision-submit')).toBeNull()
+    414|     app!.unmount(); app = null; host.remove(); document.body.innerHTML…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/11]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  11 failed | 1 passed (12)
+   Start at  13:00:59
+   Duration  8.25s (transform 1.63s, setup 0ms, import 3.16s, tests 4.32s, environment 553ms)
+

@@ -27,7 +27,7 @@
 
 ## 4. 证伪测试（红→绿）
 `tests/feAlignContract.test.ts` 18 用例（ALIGN-1..5：契约镜像/类型/通道 UI 旅程/来源与执行时间展示/配置旅程）。
-- 基线 53515c7 红见证：**17 failed | 1 passed**（scratch/fe_align_red.log）
+- 基线 53515c7 红见证：**16 failed | 2 passed**（R1 MINOR-2 订正：原自报 17F/1P 不准确；审查独立复跑与收尾卡 t_bbaaf0ae 重测均为 16F/2P，见 `docs/v1.3.1-fe-align-fix/red-fealign-baseline535-remeasure.log`。第二条基线即绿用例为 ALIGN-4 工作台来源列——旧断言经 legacy `decisionViaLabel(null, decided_at)` 推断同样输出「Console 审批」而不承重，已在修复批 646ef5f 加强为 003/006 企微真值判别断言）
 - 实现后：**18 passed (18)**
 - 测试基建教训：EP 关闭下拉残留 DOM（jsdom popper 不展开），全局 querySelectorAll 串台 → 用 `input[aria-controls]→listbox` 精确归属；el-input data-test 落内层 input（inputOf 助手）。
 

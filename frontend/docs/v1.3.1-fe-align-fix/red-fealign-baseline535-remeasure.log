@@ -1,0 +1,458 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/feAlignContract.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t_bbaaf0ae_base535
+
+(node:8367) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | tests/feAlignContract.test.ts > ALIGN-5 bot_secret_ref 配置旅程（密钥库选择 + 引导 + 超长拦截） > 编辑 chan-wecom：bot_secret_ref 回显密钥库名 + 引导文案（回落 secret_env 兼容）
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-legacy-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-03/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+
+stderr | tests/feAlignContract.test.ts > ALIGN-5 bot_secret_ref 配置旅程（密钥库选择 + 引导 + 超长拦截） > 新建企微通道：从密钥库选择 → POST settings.bot_secret_ref 线级真值 + 回读
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-legacy-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-03/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+
+stderr | tests/feAlignContract.test.ts > ALIGN-5 bot_secret_ref 配置旅程（密钥库选择 + 引导 + 超长拦截） > bot_secret_ref 超长（>128）→ 字段级错误拦截提交（不发 POST）
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-legacy-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-03/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+
+ ❯ tests/feAlignContract.test.ts (18 tests | 16 failed) 2885ms
+     × 快照 md5 = 394b7223… 且与项目真源逐字节一致 73ms
+     × 113 paths + channel-decisions:audit 内部端点入 CONTRACT_ROUTES 18ms
+     × ChannelApprovalOut.executed_at（string|null，可选） 12ms
+     × wecom settings 契约含 bot_secret_ref（secret_reference / max_length 128 / 空默认） 11ms
+     × WECOM_KEYS.bot_secret_ref 逐字镜像契约（经 specAsDict 序列化对账） 12ms
+     × normalizeChannelSettings：bot_secret_ref 透传 / 超长报错 / 未知键仍拒绝 8ms
+     × 运行期/创建期默认层均含 bot_secret_ref 空串（留空回落 secret_env） 6ms
+     × DECISION_VIA_LABELS 含 console；未决策「—」；历史空 via 回落保留 13ms
+     × mock 种子真值：004 via=console；003/006 executed_at 真值；未执行项 null 6ms
+     × 线级 approval_payload 含 executed_at（wire 键集同源） 32ms
+     × Console approve/reject 旅程：落 decided_via=console + 执行时间（真实 MSW） 24ms
+     × 审批列表全状态历史：执行时间行（003/006）+ Console 来源（004）不显企微 userid 826ms
+     × 决策框：执行时间行 + 来源真值（003 企微文本指令 / 004 Console 审批） 67ms
+     × 编辑 chan-wecom：bot_secret_ref 回显密钥库名 + 引导文案（回落 secret_env 兼容） 362ms
+     × 新建企微通道：从密钥库选择 → POST settings.bot_secret_ref 线级真值 + 回读 349ms
+     × bot_secret_ref 超长（>128）→ 字段级错误拦截提交（不发 POST） 341ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 16 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/feAlignContract.test.ts > ALIGN-1 契约同步（md5 394b7223 / 113 paths / audit 端点 / executed_at） > 快照 md5 = 394b7223… 且与项目真源逐字节一致
+AssertionError: 测试快照应为后端最新契约: expected '69798ce300af010d79151a426721ba30' to be '394b7223ab45934833013528900f40e2' // Object.is equality
+
+Expected: "394b7223ab45934833013528900f40e2"
+Received: "69798ce300af010d79151a426721ba30"
+
+ ❯ tests/feAlignContract.test.ts:206:48
+    204| describe('ALIGN-1 契约同步（md5 394b7223 / 113 paths / audit 端点 / executed_…
+    205|   it('快照 md5 = 394b7223… 且与项目真源逐字节一致', () => {
+    206|     expect(md5(SNAPSHOT_PATH), '测试快照应为后端最新契约').toBe(TARGET_MD5)
+       |                                                ^
+    207|     const source = SOURCE_CANDIDATES.find((p) => existsSync(p))
+    208|     expect(source, '应能定位项目契约真源 docs/contracts/openapi.json').toBeTruth…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/16]⎯
+
+ FAIL  tests/feAlignContract.test.ts > ALIGN-1 契约同步（md5 394b7223 / 113 paths / audit 端点 / executed_at） > 113 paths + channel-decisions:audit 内部端点入 CONTRACT_ROUTES
+AssertionError: expected 112 to be 113 // Object.is equality
+
+- Expected
++ Received
+
+- 113
++ 112
+
+ ❯ tests/feAlignContract.test.ts:214:44
+    212|   it('113 paths + channel-decisions:audit 内部端点入 CONTRACT_ROUTES', () =…
+    213|     const spec = contractJson(SNAPSHOT_PATH)
+    214|     expect(Object.keys(spec.paths).length).toBe(113)
+       |                                            ^
+    215|     const methods = ['get', 'post', 'put', 'patch', 'delete', 'head', …
+    216|     const expected = Object.values(spec.paths as Record<string, Record…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/16]⎯
+
+ FAIL  tests/feAlignContract.test.ts > ALIGN-1 契约同步（md5 394b7223 / 113 paths / audit 端点 / executed_at） > ChannelApprovalOut.executed_at（string|null，可选）
+AssertionError: 契约应含 executed_at: expected undefined to be truthy
+
+- Expected:
+true
+
++ Received:
+undefined
+
+ ❯ tests/feAlignContract.test.ts:227:38
+    225|     const spec = contractJson(SNAPSHOT_PATH)
+    226|     const prop = spec.components.schemas.ChannelApprovalOut.properties…
+    227|     expect(prop, '契约应含 executed_at').toBeTruthy()
+       |                                      ^
+    228|     expect(prop.anyOf.map((s: any) => s.type).sort()).toEqual(['null',…
+    229|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/16]⎯
+
+ FAIL  tests/feAlignContract.test.ts > ALIGN-1 契约同步（md5 394b7223 / 113 paths / audit 端点 / executed_at） > wecom settings 契约含 bot_secret_ref（secret_reference / max_length 128 / 空默认）
+AssertionError: 契约应含 bot_secret_ref: expected undefined to be truthy
+
+- Expected:
+true
+
++ Received:
+undefined
+
+ ❯ tests/feAlignContract.test.ts:234:40
+    232|     const ext = settingsExt(contractJson(SNAPSHOT_PATH))
+    233|     const key = ext.channel_types.wecom.keys.bot_secret_ref
+    234|     expect(key, '契约应含 bot_secret_ref').toBeTruthy()
+       |                                        ^
+    235|     expect(key.type).toBe('string')
+    236|     expect(key.default).toBe('')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/16]⎯
+
+ FAIL  tests/feAlignContract.test.ts > ALIGN-2 FE 契约镜像（bot_secret_ref + 漂移护栏 + normalize） > WECOM_KEYS.bot_secret_ref 逐字镜像契约（经 specAsDict 序列化对账）
+AssertionError: FE 镜像应含 bot_secret_ref: expected undefined to be truthy
+
+- Expected:
+true
+
++ Received:
+undefined
+
+ ❯ tests/feAlignContract.test.ts:253:66
+    251|     const ext = settingsExt(contractJson(SNAPSHOT_PATH))
+    252|     const mirror = (channelSettingsSchemaPayload() as any).channel_typ…
+    253|     expect(mirror.keys.bot_secret_ref, 'FE 镜像应含 bot_secret_ref').toBeT…
+       |                                                                  ^
+    254|     expect(mirror.keys.bot_secret_ref).toEqual(ext.channel_types.wecom…
+    255|     expect(CHANNEL_SETTINGS_CONTRACT.wecom.bot_secret_ref.max_length).…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/16]⎯
+
+ FAIL  tests/feAlignContract.test.ts > ALIGN-2 FE 契约镜像（bot_secret_ref + 漂移护栏 + normalize） > normalizeChannelSettings：bot_secret_ref 透传 / 超长报错 / 未知键仍拒绝
+Error: 未知设置: ['bot_secret_ref']
+ ❯ invalidSetting src/utils/channelContract.ts:230:9
+    228|
+    229| function invalidSetting(message: string): never {
+    230|   throw new ChannelSettingError('INVALID_CHANNEL_SETTING', message)
+       |         ^
+    231| }
+    232|
+ ❯ normalizeChannelSettings src/utils/channelContract.ts:397:27
+ ❯ tests/feAlignContract.test.ts:264:16
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/16]⎯
+
+ FAIL  tests/feAlignContract.test.ts > ALIGN-2 FE 契约镜像（bot_secret_ref + 漂移护栏 + normalize） > 运行期/创建期默认层均含 bot_secret_ref 空串（留空回落 secret_env）
+AssertionError: expected undefined to be '' // Object.is equality
+
+- Expected:
+""
+
++ Received:
+undefined
+
+ ❯ tests/feAlignContract.test.ts:281:53
+    279|
+    280|   it('运行期/创建期默认层均含 bot_secret_ref 空串（留空回落 secret_env）', () => {
+    281|     expect(channelDefaults('wecom').bot_secret_ref).toBe('')
+       |                                                     ^
+    282|     expect(channelCreationDefaults('wecom').bot_secret_ref).toBe('')
+    283|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/16]⎯
+
+ FAIL  tests/feAlignContract.test.ts > ALIGN-3 决策来源真值（decided_via=console / executed_at） > DECISION_VIA_LABELS 含 console；未决策「—」；历史空 via 回落保留
+AssertionError: expected undefined to be 'Console 审批' // Object.is equality
+
+- Expected:
+"Console 审批"
+
++ Received:
+undefined
+
+ ❯ tests/feAlignContract.test.ts:292:41
+    290| describe('ALIGN-3 决策来源真值（decided_via=console / executed_at）', () => {
+    291|   it('DECISION_VIA_LABELS 含 console；未决策「—」；历史空 via 回落保留', () => {
+    292|     expect(DECISION_VIA_LABELS.console).toBe('Console 审批')
+       |                                         ^
+    293|     expect(decisionViaLabel('console', '2026-11-30T09:00:00Z')).toBe('…
+    294|     expect(decisionViaLabel(null, null)).toBe('—')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/16]⎯
+
+ FAIL  tests/feAlignContract.test.ts > ALIGN-3 决策来源真值（decided_via=console / executed_at） > mock 种子真值：004 via=console；003/006 executed_at 真值；未执行项 null
+AssertionError: Console 拒绝应落 decided_via=console: expected null to be 'console' // Object.is equality
+
+- Expected:
+"console"
+
++ Received:
+null
+
+ ❯ tests/feAlignContract.test.ts:303:83
+    301|   it('mock 种子真值：004 via=console；003/006 executed_at 真值；未执行项 null', () …
+    302|     const byId = Object.fromEntries(channelApprovals.map((a) => [a.id,…
+    303|     expect(byId['apr-wecom-004'].decided_via, 'Console 拒绝应落 decided_vi…
+       |                                                                                   ^
+    304|     expect(byId['apr-wecom-003'].executed_at, '已执行项应有执行时间').toBeTruthy…
+    305|     expect(byId['apr-wecom-006'].executed_at, '已执行项应有执行时间').toBeTruthy…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/16]⎯
+
+ FAIL  tests/feAlignContract.test.ts > ALIGN-3 决策来源真值（decided_via=console / executed_at） > 线级 approval_payload 含 executed_at（wire 键集同源）
+AssertionError: 每个审批项 wire 应含 executed_at: expected [ 'id', 'status', 'executed', …(23) ] to include 'executed_at'
+ ❯ tests/feAlignContract.test.ts:316:62
+    314|     expect(items.length).toBeGreaterThan(0)
+    315|     for (const item of items) {
+    316|       expect(Object.keys(item), '每个审批项 wire 应含 executed_at').toContain…
+       |                                                              ^
+    317|     }
+    318|     const byId = Object.fromEntries(items.map((a) => [a.id as string, …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/16]⎯
+
+ FAIL  tests/feAlignContract.test.ts > ALIGN-3 决策来源真值（decided_via=console / executed_at） > Console approve/reject 旅程：落 decided_via=console + 执行时间（真实 MSW）
+AssertionError: Console 批准应落来源真值: expected null to be 'console' // Object.is equality
+
+- Expected:
+"console"
+
++ Received:
+null
+
+ ❯ tests/feAlignContract.test.ts:329:62
+    327|     })
+    328|     expect(approve.status).toBe('executed')
+    329|     expect(approve.approval.decided_via, 'Console 批准应落来源真值').toBe('con…
+       |                                                              ^
+    330|     expect(approve.approval.executed_at, '执行成功应落执行时间').toBeTruthy()
+    331|     expect(approve.approval.decided_by).toBe('admin')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/16]⎯
+
+ FAIL  tests/feAlignContract.test.ts > ALIGN-4 展示：执行时间 + 来源真值（列表/决策框/工作台） > 审批列表全状态历史：执行时间行（003/006）+ Console 来源（004）不显企微 userid
+AssertionError: 已执行项应展示执行时间: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ tests/feAlignContract.test.ts:352:32
+    350|     const ex3 = q('executed-at-apr-wecom-003')
+    351|     const ex6 = q('executed-at-apr-wecom-006')
+    352|     expect(ex3, '已执行项应展示执行时间').toBeTruthy()
+       |                                ^
+    353|     expect(ex6, '已执行项应展示执行时间').toBeTruthy()
+    354|     expect(ex3!.textContent).toContain('2026')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/16]⎯
+
+ FAIL  tests/feAlignContract.test.ts > ALIGN-4 展示：执行时间 + 来源真值（列表/决策框/工作台） > 决策框：执行时间行 + 来源真值（003 企微文本指令 / 004 Console 审批）
+AssertionError: 决策框应有执行时间行: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ tests/feAlignContract.test.ts:391:32
+    389|       else expect(q('decision-actor')).toBeNull()
+    390|       const ex = q('decision-executed-at')
+    391|       expect(ex, '决策框应有执行时间行').toBeTruthy()
+       |                                ^
+    392|       if (hasExecuted) expect(ex!.textContent).toContain('2026')
+    393|       else expect(ex!.textContent!.trim()).toBe('—')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/16]⎯
+
+ FAIL  tests/feAlignContract.test.ts > ALIGN-5 bot_secret_ref 配置旅程（密钥库选择 + 引导 + 超长拦截） > 编辑 chan-wecom：bot_secret_ref 回显密钥库名 + 引导文案（回落 secret_env 兼容）
+AssertionError: 通道行应有编辑入口: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ tests/feAlignContract.test.ts:433:34
+    431|     await mountView(ChannelView, ADMIN_PERMS, '/channels')
+    432|     const editBtn = q('edit-btn-chan-wecom')
+    433|     expect(editBtn, '通道行应有编辑入口').toBeTruthy()
+       |                                  ^
+    434|     editBtn!.click()
+    435|     await flush()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/16]⎯
+
+ FAIL  tests/feAlignContract.test.ts > ALIGN-5 bot_secret_ref 配置旅程（密钥库选择 + 引导 + 超长拦截） > 新建企微通道：从密钥库选择 → POST settings.bot_secret_ref 线级真值 + 回读
+TypeError: Cannot read properties of null (reading 'click')
+ ❯ tests/feAlignContract.test.ts:448:27
+    446|     const posts = captureChannelPosts()
+    447|     await mountView(ChannelView, ADMIN_PERMS, '/channels')
+    448|     q('channel-create-btn')!.click()
+       |                           ^
+    449|     await flush()
+    450|     setInput(inputOf('channel-name-input'), 'wecom-align-e2e')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/16]⎯
+
+ FAIL  tests/feAlignContract.test.ts > ALIGN-5 bot_secret_ref 配置旅程（密钥库选择 + 引导 + 超长拦截） > bot_secret_ref 超长（>128）→ 字段级错误拦截提交（不发 POST）
+TypeError: Cannot read properties of null (reading 'click')
+ ❯ tests/feAlignContract.test.ts:473:28
+    471|     const posts = captureChannelPosts()
+    472|     await mountView(ChannelView, ADMIN_PERMS, '/channels')
+    473|     q('edit-btn-chan-wecom')!.click()
+       |                            ^
+    474|     await flush()
+    475|     const longValue = 'k'.repeat(129)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[16/16]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  16 failed | 2 passed (18)
+   Start at  13:22:08
+   Duration  6.99s (transform 1.66s, setup 0ms, import 3.32s, tests 2.88s, environment 566ms)
+
