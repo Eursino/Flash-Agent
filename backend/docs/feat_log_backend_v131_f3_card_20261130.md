@@ -48,6 +48,6 @@
 
 - 变异 8/8 全红（出站/回调/幂等/5s/先持久化/离线刷新/加密 userid/flag 回退）。
 - 定向回归 163 passed / 1 skipped / 0 failed；本卡 23 passed。
-- 全量 PG 矩阵：（待填）
-- 契约双副本 md5 `40bd4a63f1bcee155199c01321a83589`；凭据扫描 0 命中。
+- 全量 PG 矩阵：**2528 passed / 8 skipped / 0 failed / 0 errors**（2536 收集，22:06；log `docs/evidence/v131_f3_card/pg_matrix.log`）。
+- 契约双副本 md5 `40bd4a63f1bcee155199c01321a83589`（重导四份一致，112 paths）；凭据扫描 14 文件 0 命中。
 - 未 push、未改 main；宿主机未起临时容器/长连接进程（Mock 全部是测试内 uvicorn 线程，已回收）。

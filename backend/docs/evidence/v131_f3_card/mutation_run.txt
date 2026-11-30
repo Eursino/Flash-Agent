@@ -1,0 +1,10 @@
+BASELINE rc=0 23 passed, 1 warning in 2.27s
+M1 卡片出站被摘除: rc=1 1 failed, 1 warning in 1.33s
+M2 回调事件被忽略: rc=1 1 failed, 1 warning in 1.32s
+M3 msgid 幂等被摘除: rc=1 1 failed, 1 warning in 1.28s
+M4 5s 回帧预算被放宽（先决策后回帧）: rc=1 1 failed, 1 warning in 1.48s
+M5 先持久化后决策被摘除: rc=1 1 failed, 1 warning in 1.28s
+M6 重连刷新被摘除: rc=1 1 failed, 1 warning in 1.30s
+M7 加密 userid fail-closed 被摘除: rc=1 1 failed, 1 warning in 1.29s
+M8 feature flag 回退被摘除（两层 gate 同摘）: rc=1 1 failed, 1 warning in 1.29s
+MUTATION_RESULT ALL_RED_AS_EXPECTED

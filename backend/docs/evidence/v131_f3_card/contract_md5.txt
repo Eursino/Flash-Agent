@@ -1,0 +1,5 @@
+committed repo copy:  40bd4a63f1bcee155199c01321a83589  docs/contracts/openapi.json
+project-level copy:   40bd4a63f1bcee155199c01321a83589  /opt/data/projects/flash-agent/docs/contracts/openapi.json
+re-export (repo):     40bd4a63f1bcee155199c01321a83589  /opt/data/profiles/backend_dev/cache/scratch/openapi_reexport_repo.json
+re-export (project):  40bd4a63f1bcee155199c01321a83589  /opt/data/profiles/backend_dev/cache/scratch/openapi_reexport.json
+paths: 112
