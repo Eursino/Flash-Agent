@@ -266,8 +266,10 @@ onMounted(() => {
         :empty-text="statusFilter === 'pending' ? '暂无待办审批' : '暂无审批记录'"
         @retry="load()"
       >
+        <!-- R1 MINOR-4（t_84b0d9fa，既存缺陷）：取消 fixed=right 操作列（悬浮覆盖「决策人」列根因），
+             列宽压缩至声明合计 976 ≤1115（1440 视宽容器），与 f3-card-fe-fix 审批列表同口径。 -->
         <el-table :data="pagedItems" border stripe size="small" data-test="inbox-table">
-          <el-table-column label="来源" width="150">
+          <el-table-column label="来源" width="120">
             <template #default="{ row }">
               <el-tag
                 size="small"
@@ -290,20 +292,20 @@ onMounted(() => {
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="操作" min-width="220" show-overflow-tooltip>
+          <el-table-column label="操作" min-width="160" show-overflow-tooltip>
             <template #default="{ row }">{{ (row as ApprovalInboxItem).title }}</template>
           </el-table-column>
-          <el-table-column label="目标" min-width="180" show-overflow-tooltip>
+          <el-table-column label="目标" min-width="150" show-overflow-tooltip>
             <template #default="{ row }">
               <span class="fa-mono">{{ (row as ApprovalInboxItem).targetLabel }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="发起人 / 用户" width="130">
+          <el-table-column label="发起人 / 用户" width="110">
             <template #default="{ row }">
               <span class="fa-mono">{{ (row as ApprovalInboxItem).actor }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="状态" width="140">
+          <el-table-column label="状态" width="120">
             <template #default="{ row }">
               <el-tooltip
                 :disabled="!((row as ApprovalInboxItem).source === 'confirmation' && (row as ApprovalInboxItem).expiresAt)"
@@ -331,10 +333,10 @@ onMounted(() => {
               </el-tooltip>
             </template>
           </el-table-column>
-          <el-table-column label="提交时间" width="170">
+          <el-table-column label="提交时间" width="150">
             <template #default="{ row }">{{ formatDateTime((row as ApprovalInboxItem).createdAt) }}</template>
           </el-table-column>
-          <el-table-column label="决策人" width="130">
+          <el-table-column label="决策人" width="110">
             <template #default="{ row }">
               <!-- v1.3.1 F3 P1：企微决策展示真实 userid（decided_actor），Console 决策展示登录名 -->
               <span

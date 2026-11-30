@@ -46,7 +46,10 @@ const props = withDefaults(defineProps<{
   item: ApprovalInboxItem | null
   /** v1.3.1 F3 P1：企微长连接离线/被踢（父视图 /status 消费）→ 卡片点击可能丢失提示 */
   offline?: boolean
-}>(), { offline: false })
+  /** R1 MINOR-5（t_84b0d9fa）：只读详情态 —— 终态行「详情」入口复用本框展示
+   *  executed_at 等落库真值；不渲染决策区/确认按钮，不提供任何写路径。 */
+  readonly?: boolean
+}>(), { offline: false, readonly: false })
 const emit = defineEmits<{
   close: []
   decided: [payload: ApprovalDecisionPayload]
@@ -162,7 +165,7 @@ async function submit(): Promise<void> {
 <template>
   <el-dialog
     :model-value="item !== null"
-    title="审批决策"
+    :title="readonly ? '审批详情（只读）' : '审批决策'"
     width="640px"
     :close-on-click-modal="false"
     @update:model-value="(v: boolean) => { if (!v) emit('close') }"
@@ -191,10 +194,18 @@ async function submit(): Promise<void> {
         :description="`${CARD_STATUS_LINES.self_forbidden}该审批单仍为待审批，需由其他审批人决策。`"
       />
       <el-alert
+        v-if="!readonly"
         type="info"
         :closable="false"
         style="margin-bottom: 12px"
         title="请核对审批详情后选择「同意 / 拒绝」并确认。参数值与凭据明文永不展示（防泄漏）。"
+      />
+      <el-alert
+        v-else
+        type="info"
+        :closable="false"
+        style="margin-bottom: 12px"
+        title="只读详情：该审批已终态，不可再决策。以下为落库真值（含执行时间）。参数值与凭据明文永不展示。"
       />
       <el-descriptions :column="1" border size="small">
         <el-descriptions-item label="来源">
@@ -278,7 +289,8 @@ async function submit(): Promise<void> {
         </template>
       </el-descriptions>
 
-      <div style="margin-top: 16px">
+      <!-- R1 MINOR-5：只读详情态不渲染决策区（无任何写路径） -->
+      <div v-if="!readonly" style="margin-top: 16px">
         <div class="fa-muted" style="margin-bottom: 8px">决策（必选，不预设立场）</div>
         <el-radio-group v-model="decision" data-test="decision-group">
           <el-radio value="approve" data-test="decision-approve">{{ approveLabel }}</el-radio>
@@ -307,8 +319,9 @@ async function submit(): Promise<void> {
       </div>
     </div>
     <template #footer>
-      <el-button data-test="decision-cancel" @click="emit('close')">取消</el-button>
+      <el-button data-test="decision-cancel" @click="emit('close')">{{ readonly ? '关闭' : '取消' }}</el-button>
       <el-button
+        v-if="!readonly"
         type="primary"
         data-test="decision-submit"
         :disabled="decision === undefined || item === null"

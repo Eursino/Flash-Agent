@@ -398,7 +398,7 @@ describe('ALIGN-4 展示：执行时间 + 来源真值（列表/决策框/工作
     }
   })
 
-  it('统一工作台：来源列消费种子真值（004 → Console 审批）', async () => {
+  it('统一工作台：来源列消费种子真值（004 Console；003/006 企微真值判别推断）', async () => {
     await mountView(ApprovalWorkbenchView, ADMIN_PERMS, '/approvals')
     await flush(20)
     // 工作台默认「待办（pending）」：历史决策（004 rejected）需切「全部状态」
@@ -407,6 +407,12 @@ describe('ALIGN-4 展示：执行时间 + 来源真值（列表/决策框/工作
     const via = q('inbox-via-apr-wecom-004')
     expect(via, '工作台应展示通道审批来源').toBeTruthy()
     expect(via!.textContent!.trim()).toBe('Console 审批')
+    // R1 MINOR-2 判别力加强：003/006 为 wecom 真值行 ——「有 decided_at → Console 审批」
+    // 的 legacy 推断无法产出企微标签，断言真值透传即可判别推断回归。
+    expect(q('inbox-via-apr-wecom-003')?.textContent?.trim(),
+      '003 应展示企微文本指令真值（推断会误标 Console 审批）').toBe('企微文本指令')
+    expect(q('inbox-via-apr-wecom-006')?.textContent?.trim(),
+      '006 应展示企微卡片审批真值（推断会误标 Console 审批）').toBe('企微卡片审批')
   })
 })
 
@@ -484,8 +490,12 @@ describe('ALIGN-5 bot_secret_ref 配置旅程（密钥库选择 + 引导 + 超�
     await flush()
     q('channel-submit-btn')!.click()
     await flush(20)
+    // EP 2.14.8 错误展示经 refDebounced(validateState, 100) —— 需真实等待 >100ms
+    await new Promise((r) => setTimeout(r, 160))
     expect(posts.bodies().length, '超长应被前端拦截，不发 POST').toBe(0)
-    const err = q('bot-secret-ref-error')
+    // R1 MINOR-3 修净后错误仅经 el-form-item :error 渲染一次（自定义 div 已移除）
+    const formItem = q('bot-secret-ref-select')!.closest('.el-form-item')!
+    const err = formItem.querySelector('.el-form-item__error')
     expect(err, '应展示字段级错误').toBeTruthy()
     expect(err!.textContent).toContain('过长')
   })

@@ -56,6 +56,8 @@ const rows = ref<Channel[]>([])
 const total = ref(0)
 const query = reactive({ page: 1, page_size: 20 })
 const secrets = ref<SecretMeta[]>([])
+/** R1 MINOR-1：密钥库是否加载成功 —— 仅加载成功才做提交前存在性校验（失败不阻塞保存，写入侧兜底） */
+const secretsLoaded = ref(false)
 const runtimes = ref<RuntimeInfo[]>([])
 
 /** MAJOR-03：总数达到上限 → 提示 + 禁用新建（服务端仍会 400 兜底） */
@@ -172,6 +174,7 @@ function connTagType(id: string): 'success' | 'danger' | 'warning' | 'info' {
 async function loadSecrets(): Promise<void> {
   try {
     secrets.value = await secretsApi.listAll()
+    secretsLoaded.value = true
   } catch {
     /* 密钥列表失败不阻塞通道管理；表单内下拉为空仍可不绑定 */
   }
@@ -321,6 +324,8 @@ async function submit(): Promise<void> {
     payloadSettings,
     form.channel_type,
     runtimeChanged ? { runtimeId: selectedRuntime, runtimes: runtimes.value } : undefined,
+    // R1 MINOR-1：密钥库加载成功时做 bot_secret_ref 提交前存在性校验（名称或 id）
+    secretsLoaded.value ? secrets.value : undefined,
   )
   if (Object.keys(formErrors.value).length > 0) return
   submitting.value = true
@@ -692,7 +697,9 @@ function openApprovals(row: Channel): void {
         <!-- v1.3.1 fe-align（t_02cb8669，方案乙配套，契约 394b7223… +bot_secret_ref）：
              BotSecret SecretRef 引用名 —— 密钥本体存 Console 密钥库，注册/轮换零容器操作；
              留空回落 secret_env（兼容旧配置）。只存引用名，页面不接触明文（SEC-004）。
-             选项来自密钥库（可输入新引用名：allow-create），与旧 secret_env 并列保留。 -->
+             选项来自密钥库（allow-create 仅便于粘贴名称/id）；R1 MINOR-1（t_84b0d9fa）：
+             引用必须已存在于密钥库（名称或 id），提交前存在性校验 + 写入侧 400 兜底。
+             R1 MINOR-3：字段错误仅经 el-form-item :error 渲染一次（移除重复自定义 div）。 -->
         <el-form-item
           v-if="hasKey('bot_secret_ref')"
           label="机器人密钥引用（SecretRef）"
@@ -705,16 +712,13 @@ function openApprovals(row: Channel): void {
             allow-create
             default-first-option
             clearable
-            placeholder="选择已有密钥引用，或输入新引用名"
+            placeholder="选择已有密钥引用（名称或 ID，须已存在于密钥库）"
             style="width: 100%"
           >
             <el-option v-for="s in secrets" :key="s.id" :label="s.name" :value="s.name" />
           </el-select>
           <div class="fa-muted" data-test="bot-secret-ref-hint">
-            密钥存密钥库：选择已有密钥引用或输入新引用名（SecretRef），Runtime 注册/轮换时由 Console 动态注入，零容器操作；留空则回落 secret_env 环境变量（兼容旧配置）。
-          </div>
-          <div v-if="formErrors.bot_secret_ref" data-test="bot-secret-ref-error" style="color: var(--fa-danger); font-size: 12px; line-height: 1.4; margin-top: 2px">
-            {{ formErrors.bot_secret_ref }}
+            密钥存密钥库：引用必须已在 Console → 密钥管理中存在（可填密钥名称或 ID），新引用名需先在密钥库创建；Runtime 注册/轮换时由 Console 动态注入，零容器操作；留空则回落 secret_env 环境变量（兼容旧配置）。
           </div>
         </el-form-item>
         <el-form-item v-if="hasKey('long_connection_url')" label="长连接地址" :error="formErrors.long_connection_url">

@@ -562,12 +562,19 @@ const CHANNEL_NAME_MAX = 128
  * MAJOR-02：传入 runtimeScope 时同步校验归属（resolveChannelRuntimeScope），
  * 多 Runtime 未显式选择 → CHANNEL_RUNTIME_REQUIRED、显式 id 不存在 → RUNTIME_NOT_FOUND，
  * 错误回填到 runtime_id 字段，避免提交后才报 400/404。
+ *
+ * R1 MINOR-1（t_84b0d9fa）：传入 secretLibrary（已加载的密钥库元数据）时，
+ * 对 bot_secret_ref 做提交前存在性校验 —— 镜像后端 validate_channel_secret_refs
+ * （resource_service.py:880 @602775a）：strip 后为空跳过；否则按 find_secret_by_ref
+ * 同口径（名称或 id 命中）放行，未命中 400 SECRET_REF_NOT_FOUND 文案逐字回填字段。
+ * 未传密钥库（列表加载失败等）不做判定，写入侧（后端/mock）仍兜底。
  */
 export function validateChannelForm(
   name: string,
   settings: ChannelSettings,
   channelType: ChannelType = 'wecom',
   runtimeScope?: { runtimeId: string | null; runtimes: readonly RuntimeScopeRef[] },
+  secretLibrary?: readonly { id: string; name: string }[],
 ): Record<string, string> {
   const errors: Record<string, string> = {}
   const trimmedName = name.trim()
@@ -604,6 +611,15 @@ export function validateChannelForm(
   }
   if (channelType === 'wecom' && !str(settings.bot_id).trim()) {
     errors.bot_id = '企业微信 Bot ID 不能为空'
+  }
+  // R1 MINOR-1：bot_secret_ref 存在性（镜像后端 validate_channel_secret_refs）。
+  // 时序同后端：归一化（长度/类型）先于存在性 —— 已有字段错误时不覆盖。
+  if (secretLibrary && 'bot_secret_ref' in settings && !errors.bot_secret_ref) {
+    const ref = str(settings.bot_secret_ref).trim()
+    if (ref && !secretLibrary.some((s) => s.name === ref || s.id === ref)) {
+      errors.bot_secret_ref =
+        `bot_secret_ref: 密钥引用 ${ref} 不存在（请在 Console → 密钥管理先创建该密钥；引用可填密钥名称或密钥 id）`
+    }
   }
   return errors
 }

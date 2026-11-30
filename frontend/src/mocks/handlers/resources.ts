@@ -387,6 +387,23 @@ function normalizePresetTokenOptions(options: Record<string, unknown>): Record<s
   return out
 }
 
+/**
+ * R1 MINOR-1（t_84b0d9fa）：镜像后端 validate_channel_secret_refs
+ * （resource_service.py:880 @602775a）—— settings 里的 bot_secret_ref（strip 后非空）
+ * 按 find_secret_by_ref 同口径（名称或 id）解析密钥库；未命中 → 400 SECRET_REF_NOT_FOUND，
+ * message 逐字同源。留空/剥键不校验（回落 secret_env）。create/update 均在 settings
+ * 归一化之后调用（与后端时序一致）。
+ */
+function validateChannelSecretRefs(settings: Record<string, unknown>): Response | null {
+  const ref = String(settings.bot_secret_ref ?? '').trim()
+  if (!ref) return null
+  if (!secrets.some((s) => s.name === ref || s.id === ref)) {
+    return fail(400, 'SECRET_REF_NOT_FOUND',
+      `bot_secret_ref: 密钥引用 ${ref} 不存在（请在 Console → 密钥管理先创建该密钥；引用可填密钥名称或密钥 id）`)
+  }
+  return null
+}
+
 export const resourceHandlers = [
   // --- Nodes -----------------------------------------------------------------
   http.get(`${API}/nodes`, guarded('nodes:read', async ({ requestId }, { request }) => {
@@ -1579,6 +1596,9 @@ export const resourceHandlers = [
       if (e instanceof ChannelSettingError) return fail(400, e.code, e.message)
       throw e
     }
+    // R1 MINOR-1：bot_secret_ref 存在性（镜像后端 create_channel：归一化之后、密钥/归属校验之前）
+    const secretRefError = validateChannelSecretRefs(cleaned)
+    if (secretRefError) return secretRefError
     const secretRefId = body.secret_ref_id ?? null
     if (secretRefId && !secrets.some((s) => s.id === secretRefId))
       return fail(400, 'SECRET_NOT_FOUND', 'secret_ref_id 指向的密钥不存在')
@@ -1623,6 +1643,9 @@ export const resourceHandlers = [
       if (e instanceof ChannelSettingError) return fail(400, e.code, e.message)
       throw e
     }
+    // R1 MINOR-1：bot_secret_ref 存在性（镜像后端 update_channel：归一化之后、改名查重之前）
+    const secretRefError = validateChannelSecretRefs(cleaned)
+    if (secretRefError) return secretRefError
     // 镜像 update_channel（MINOR-02）：改名时查重 → 409 CHANNEL_NAME_TAKEN
     //（顺序与后端一致：settings 归一化之后、归属解析之前；未改名不查重）
     const nextName = body.name ?? c.name
