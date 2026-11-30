@@ -1,66 +1,86 @@
 <script setup lang="ts">
 /**
- * v1.3.1 F3 P1（t_25c04358）：企微长连接断开醒目标识（取证约束4）。
- *
- * card_attention=offline/kicked → error 级横幅「企微离线，卡片点击可能丢失」
- * （文案逐字镜像 utils/wecomConnection）；重连恢复后刷新即消失。
- * 状态端点失败（503 Runtime 离线等）→ warning 明示「状态未知」，不臆造卡片告警。
- * ok/disabled/outbound_only 不弹横幅（通道页以标签展示）。
+ * v1.3.1 F3 P1（取证约束4）：企微长连接断开醒目标识 —— 纯展示组件。
+ * R1 MINOR-4：状态端点单一数据源 —— 本组件不再自持 useWecomConnection
+ * （此前与审批页各自的 composable 在挂载/刷新时各发一次
+ * GET /channels/{id}/status，同一端点被消费两次）。
+ * 现由页面唯一持有 composable，经 props 下发 attention/error，
+ * 「刷新连接状态/重试」按钮 emit('refresh') 交回页面同一实例执行。
+ * alert=true（offline/kicked）→ 页面级 error 横幅；请求失败 → 可重试提示。
  */
-import { onMounted, watch } from 'vue'
-import { useWecomConnection } from '@/composables/useWecomConnection'
+import type { CardAttentionInfo } from '@/utils/wecomConnection'
 
-const props = defineProps<{ channelId: string | null }>()
-const { state, attention, error, errorCode, loading, refresh } =
-  useWecomConnection(() => props.channelId)
+defineProps<{
+  /** 页面 useWecomConnection 派生的卡片可用性（null = 未取到状态） */
+  attention: CardAttentionInfo | null
+  /** 状态请求错误文案（null = 无错误） */
+  error: string | null
+  errorCode: string | null
+  loading: boolean
+}>()
 
-onMounted(() => { void refresh() })
-watch(() => props.channelId, () => { void refresh() })
+const emit = defineEmits<{ refresh: [] }>()
 
-defineExpose({ refresh, state, attention })
+/** 刷新交回页面唯一 composable 执行（单一数据源，避免重复消费端点）。 */
+function refresh(): void {
+  emit('refresh')
+}
+
+defineExpose({ refresh })
 </script>
 
 <template>
-  <div v-if="channelId" data-test="wecom-connection-banner">
+  <div data-test="wecom-connection-banner">
     <el-alert
       v-if="attention?.alert"
-      data-test="wecom-offline-alert"
       type="error"
       :closable="false"
       show-icon
-      style="margin-bottom: 12px"
-      :title="attention.label"
+      class="conn-banner"
+      data-test="wecom-offline-alert"
     >
-      <p style="margin: 0">{{ attention.detail }}</p>
-      <el-button
-        size="small"
-        style="margin-top: 8px"
-        :loading="loading"
-        data-test="wecom-connection-refresh"
-        @click="void refresh()"
-      >
-        刷新连接状态
-      </el-button>
+      <template #title>{{ attention.label }}</template>
+      <div class="conn-banner-body">
+        <span>{{ attention.detail }}</span>
+        <el-button
+          size="small"
+          type="primary"
+          plain
+          :loading="loading"
+          data-test="wecom-connection-refresh"
+          @click="refresh"
+        >
+          刷新连接状态
+        </el-button>
+      </div>
     </el-alert>
     <el-alert
       v-else-if="error"
-      data-test="wecom-status-error"
       type="warning"
       :closable="false"
       show-icon
-      style="margin-bottom: 12px"
-      :title="`[${errorCode}] ${error}`"
+      class="conn-banner"
+      data-test="wecom-status-error"
     >
-      <p style="margin: 0">无法获取企微长连接状态（Runtime 可能离线），卡片点击可用性未知；请优先使用 Console 审批。</p>
-      <el-button
-        size="small"
-        style="margin-top: 8px"
-        :loading="loading"
-        data-test="wecom-connection-refresh"
-        @click="void refresh()"
-      >
-        重试
-      </el-button>
+      <template #title>{{ errorCode ? `[${errorCode}] ` : '' }}{{ error }}</template>
+      <div class="conn-banner-body">
+        <span>连接状态暂不可用，卡片时效与离线提示可能不准确。</span>
+        <el-button size="small" :loading="loading" data-test="wecom-status-retry" @click="refresh">
+          重试
+        </el-button>
+      </div>
     </el-alert>
   </div>
 </template>
+
+<style scoped lang="scss">
+.conn-banner {
+  margin-bottom: 12px;
+}
+.conn-banner-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+</style>

@@ -411,7 +411,8 @@ export interface WecomApprovalCardStats {
 export interface WecomConnectionState {
   name?: string
   channel_type?: string
-  /** 连接状态机：connected / disconnected / reconnecting / kicked / auth_failed … */
+  /** 连接状态机（R1 MINOR-2：逐字镜像 BE manager.py:64-72 的 8 个 STATUS_*）：
+   *  disabled / idle / connecting / connected / reconnecting / credential_missing / error / kicked */
   status?: string
   connected: boolean
   subscribed: boolean

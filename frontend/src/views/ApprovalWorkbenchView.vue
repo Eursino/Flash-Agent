@@ -286,7 +286,7 @@ onMounted(() => {
                 style="font-size: 12px"
                 :data-test="`inbox-via-${(row as ApprovalInboxItem).id}`"
               >
-                {{ decisionViaLabel((row as ApprovalInboxItem).approval!.decided_via) }}
+                {{ decisionViaLabel((row as ApprovalInboxItem).approval!.decided_via, (row as ApprovalInboxItem).approval!.decided_at) }}
               </div>
             </template>
           </el-table-column>

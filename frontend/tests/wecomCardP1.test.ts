@@ -240,7 +240,7 @@ describe('F3-2 四眼自批拒绝态（SELF_APPROVAL_FORBIDDEN）', () => {
 
 describe('F3-3 长连接断开醒目标识（取证约束4）+ 重连恢复', () => {
   it('审批页：offline → 醒目横幅「企微离线，卡片点击可能丢失」+ 离线不可点提示 + 决策框提示', async () => {
-    setConnection('disconnected', false)
+    setConnection('reconnecting', false)
     await mountView(ChannelApprovalsView, ADMIN_PERMS, APPROVALS_PATH)
     const alert = q('wecom-offline-alert')
     expect(alert, '离线横幅应可见').toBeTruthy()
@@ -257,7 +257,7 @@ describe('F3-3 长连接断开醒目标识（取证约束4）+ 重连恢复', ()
   })
 
   it('重连恢复：connected 后刷新 → 横幅与离线提示消失', async () => {
-    setConnection('disconnected', false)
+    setConnection('reconnecting', false)
     await mountView(ChannelApprovalsView, ADMIN_PERMS, APPROVALS_PATH)
     expect(q('wecom-offline-alert'), '离线态横幅应先可见').toBeTruthy()
     setConnection('connected', true)
@@ -276,7 +276,7 @@ describe('F3-3 长连接断开醒目标识（取证约束4）+ 重连恢复', ()
   })
 
   it('通道页：offline → 页面级横幅 + 行内 danger 连接标签；重连刷新恢复', async () => {
-    setConnection('disconnected', false)
+    setConnection('reconnecting', false)
     await mountView(ChannelView, ADMIN_PERMS, '/channels')
     const banner = q('channels-offline-banner')
     expect(banner, '通道页离线横幅应可见').toBeTruthy()

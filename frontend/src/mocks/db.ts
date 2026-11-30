@@ -643,7 +643,9 @@ export const channelApprovals: MockChannelApproval[] = [
   mkApproval('apr-wecom-007', 'chan-wecom', '调整供应商授信额度上限', 10, {
     user_id: 'zhang.san',
     decided_at: null, decided_by: null,
-    decided_via: 'wecom_card', decided_actor: 'zhang.san', decided_by_verified: false,
+    // R1 INFO-2 对齐 BE：四眼拒绝在 record_decision_source 之前 return，
+    // pending 单的 decided_via/decided_actor 保持 null（不预写来源）。
+    decided_via: null, decided_actor: null, decided_by_verified: false,
     card_state: 'self_forbidden', card_sent_at: minutesAgo(10), card_updated_at: minutesAgo(8),
     card_recipients: ['li.si', 'zhang.san'],
     approval_reason: '授信额度变更（privileged）', risk_level: 'privileged',
@@ -740,8 +742,10 @@ export const wecomConnections: Record<string, MockWecomConnection> = {
     card_pending_events: 0, card_events: 5, card_sent: 5, card_send_failures: 0,
     card_decisions: 3, card_denied: 0, card_refreshes: 1,
   },
+  // R1 MINOR-2：BE 状态机只有 8 个 STATUS_*（manager.py:64-72），无 disconnected；
+  // 断线等待重连的真实 token 是 reconnecting（配 last_error 说明断因）。
   'chan-wecom-offline': {
-    status: 'disconnected', connected: false, subscribed: false,
+    status: 'reconnecting', connected: false, subscribed: false,
     reconnects: 6, heartbeats: 0, last_error: '长连接已断开，等待重连', connected_since: null,
     card_pending_events: 0, card_events: 0, card_sent: 0, card_send_failures: 0,
     card_decisions: 0, card_denied: 0, card_refreshes: 0,
@@ -761,7 +765,9 @@ export function deriveCardAttention(channel: Channel, conn: MockWecomConnection)
  *  连接活着时 connecting/reconnecting 归正 connected 并清 last_error）。 */
 export function wecomChannelSnapshot(channel: Channel): Record<string, unknown> {
   const conn: MockWecomConnection = wecomConnections[channel.id] ?? {
-    status: 'disconnected', connected: false, subscribed: false,
+    // R1 MINOR-2：兜底镜像 BE record 初始态 STATUS_IDLE（manager.py:93），
+    // 不再使用 BE 不产出的 disconnected token。
+    status: 'idle', connected: false, subscribed: false,
     reconnects: 0, heartbeats: 0, last_error: null, connected_since: null,
     card_pending_events: 0, card_events: 0, card_sent: 0, card_send_failures: 0,
     card_decisions: 0, card_denied: 0, card_refreshes: 0,

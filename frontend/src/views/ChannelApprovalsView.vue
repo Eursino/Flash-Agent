@@ -88,8 +88,6 @@ const canDecide = computed(() =>
 
 /** D8 决策框：当前打开的审批项（null=关闭）；请求期间其余行按钮禁用 */
 const decisionItem = ref<ApprovalInboxItem | null>(null)
-/** v1.3.1 F3 P1：横幅组件自带 /status 消费面，页面刷新需联动刷新（重连恢复） */
-const bannerRef = ref<InstanceType<typeof WecomConnectionBanner> | null>(null)
 const decidingId = computed(() => decisionItem.value?.id ?? null)
 
 function openDecision(row: ChannelApproval): void {
@@ -196,6 +194,11 @@ function formatTime(iso: string | null | undefined): string {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('zh-CN', { hour12: false })
 }
 
+/** R1 MINOR-1：日期/时刻拆两行（pre-line 渲染），窄列不再截断时间戳。 */
+function formatTimeSplit(iso: string | null | undefined): string {
+  return formatTime(iso).replace(' ', '\n')
+}
+
 function backToChannels(): void {
   void router.push({ name: 'channels' })
 }
@@ -227,7 +230,7 @@ onMounted(() => {
         <el-button data-test="back-btn" @click="backToChannels">
           <el-icon style="margin-right: 4px"><Back /></el-icon>返回通道列表
         </el-button>
-        <el-button data-test="refresh-btn" :loading="loading" @click="void load(); void conn.refresh(); bannerRef?.refresh()">
+        <el-button data-test="refresh-btn" :loading="loading" @click="void load(); void conn.refresh()">
           <el-icon style="margin-right: 4px"><Refresh /></el-icon>刷新
         </el-button>
       </div>
@@ -247,11 +250,16 @@ onMounted(() => {
     </el-alert>
 
     <template v-else>
-      <!-- v1.3.1 F3 P1：企微离线/被踢醒目标识（取证约束4：离线期间卡片点击不补投） -->
+      <!-- v1.3.1 F3 P1（取证约束4）：企微离线/被踢醒目标识。
+           R1 MINOR-4：单一数据源 —— 状态由本页唯一 conn 经 props 下发，
+           横幅「刷新/重试」emit 回同一实例，挂载/刷新各只消费一次 /status。 -->
       <WecomConnectionBanner
         v-if="channel?.channel_type === 'wecom'"
-        ref="bannerRef"
-        :channel-id="channelId"
+        :attention="conn.attention.value"
+        :error="conn.error.value"
+        :error-code="conn.errorCode.value"
+        :loading="conn.loading.value"
+        @refresh="void conn.refresh()"
       />
 
       <!-- 权限不足降级：只读提示（服务端仍是权威，approve 会 403） -->
@@ -304,18 +312,21 @@ onMounted(() => {
           </span>
         </div>
 
+        <!-- R1 MINOR-1：列宽压缩至总和 ≤1136（1440 视宽容器实测），取消 fixed 操作列
+             （固定列悬浮覆盖「卡片时效」是截断根因）；时效列 min-width + 自然换行完整可读；
+             时间戳拆两行。1280 视宽下时效/提交时间仍完整可见，余列 el-table 原生横滚承接。 -->
         <el-table v-loading="loading" :data="rows" stripe data-test="approval-table">
-          <el-table-column label="审批 ID" min-width="150" show-overflow-tooltip>
+          <el-table-column label="审批 ID" min-width="120" show-overflow-tooltip>
             <template #default="{ row }">
               <span class="fa-mono">{{ (row as ChannelApproval).id }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="用户" min-width="110" show-overflow-tooltip>
+          <el-table-column label="用户" min-width="90" show-overflow-tooltip>
             <template #default="{ row }">
               <span class="fa-mono">{{ (row as ChannelApproval).user_id }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="会话" min-width="140" show-overflow-tooltip>
+          <el-table-column label="会话" min-width="104" show-overflow-tooltip>
             <template #default="{ row }">
               <span class="fa-mono">{{ (row as ChannelApproval).chat_id || (row as ChannelApproval).user_id }}</span>
               <el-tag size="small" type="info" effect="plain" style="margin-left: 6px">
@@ -323,10 +334,10 @@ onMounted(() => {
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="写任务内容" min-width="200" show-overflow-tooltip>
+          <el-table-column label="写任务内容" min-width="120" show-overflow-tooltip>
             <template #default="{ row }">{{ (row as ChannelApproval).text }}</template>
           </el-table-column>
-          <el-table-column label="状态" width="110">
+          <el-table-column label="状态" width="90">
             <template #default="{ row }">
               <!-- failed_error 后端不对外暴露；failed 语义=最近执行失败已释放领取权，可重试 -->
               <el-tooltip
@@ -344,11 +355,12 @@ onMounted(() => {
               </el-tooltip>
             </template>
           </el-table-column>
-          <!-- v1.3.1 F3 P1：决策来源（wecom_card / wecom_command / Console）+ 决策人 userid -->
-          <el-table-column label="决策来源" min-width="150">
+          <!-- v1.3.1 F3 P1：决策来源（wecom_card / wecom_command / Console）+ 决策人 userid。
+               R1 MINOR-3：空态按 decided_at 门控 —— 未决策展示「—」，不误标 Console 审批 -->
+          <el-table-column label="决策来源" min-width="110">
             <template #default="{ row }">
               <div :data-test="`via-${(row as ChannelApproval).id}`">
-                {{ decisionViaLabel((row as ChannelApproval).decided_via) }}
+                {{ decisionViaLabel((row as ChannelApproval).decided_via, (row as ChannelApproval).decided_at) }}
               </div>
               <div
                 v-if="(row as ChannelApproval).decided_via"
@@ -360,7 +372,7 @@ onMounted(() => {
             </template>
           </el-table-column>
           <!-- v1.3.1 F3 P1：卡片运行态（9 态；四眼自批拒绝 self_forbidden 醒目 danger） -->
-          <el-table-column label="卡片状态" width="120">
+          <el-table-column label="卡片状态" width="92">
             <template #default="{ row }">
               <el-tooltip
                 v-if="cardState(row as ChannelApproval)"
@@ -378,11 +390,12 @@ onMounted(() => {
               <span v-else class="fa-muted">—</span>
             </template>
           </el-table-column>
-          <!-- v1.3.1 F3 P1：卡片时效（镜像 build_approval_card 窗口文案）+ 离线不可点提示 -->
-          <el-table-column label="卡片时效" width="150">
+          <!-- v1.3.1 F3 P1：卡片时效（镜像 build_approval_card 窗口文案）+ 离线不可点提示。
+               R1 MINOR-1：min-width 承接剩余宽度，窗口文案 keep-all 整词换行，离线提示自然换行 -->
+          <el-table-column label="卡片时效" min-width="128">
             <template #default="{ row }">
               <template v-if="(row as ChannelApproval).status === 'pending'">
-                <div :data-test="`ttl-${(row as ChannelApproval).id}`">
+                <div class="ttl-window" :data-test="`ttl-${(row as ChannelApproval).id}`">
                   {{ ttlText(row as ChannelApproval) }}
                 </div>
                 <div
@@ -397,19 +410,21 @@ onMounted(() => {
               <span v-else class="fa-muted">—</span>
             </template>
           </el-table-column>
-          <el-table-column label="提交时间" width="160">
-            <template #default="{ row }">{{ formatTime((row as ChannelApproval).created_at) }}</template>
+          <el-table-column label="提交时间" width="100">
+            <template #default="{ row }">
+              <span class="time-split">{{ formatTimeSplit((row as ChannelApproval).created_at) }}</span>
+            </template>
           </el-table-column>
-          <el-table-column label="决策人 / 时间" min-width="160">
+          <el-table-column label="决策人 / 时间" min-width="104">
             <template #default="{ row }">
               <template v-if="(row as ChannelApproval).decided_at">
                 <div>{{ decisionActorLabel(row as ChannelApproval) }}</div>
-                <div class="fa-muted">{{ formatTime((row as ChannelApproval).decided_at) }}</div>
+                <div class="fa-muted time-split">{{ formatTimeSplit((row as ChannelApproval).decided_at) }}</div>
               </template>
               <span v-else class="fa-muted">—</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="90" fixed="right">
+          <el-table-column label="操作" width="76">
             <template #default="{ row }">
               <!-- D8：不再预设立场摆「批准/拒绝」双按钮 —— 点「审批」弹决策框选同意/拒绝 -->
               <template v-if="canApprove(row as ChannelApproval) || canReject(row as ChannelApproval)">
@@ -465,3 +480,15 @@ onMounted(() => {
     </template>
   </div>
 </template>
+
+<style scoped lang="scss">
+/* R1 MINOR-1：时间戳两行渲染（日期/时刻），窄列不截断 */
+.time-split {
+  white-space: pre-line;
+}
+/* 时效窗口文案整词换行（「约 15 分钟内有效」不拆散数字与量词）；
+   离线提示为纯 CJK，沿用 .cell 默认 break-all 自然换行 */
+.ttl-window {
+  word-break: keep-all;
+}
+</style>

@@ -233,7 +233,7 @@ async function submit(): Promise<void> {
         <template v-if="item.source === 'channel' && item.approval">
           <!-- v1.3.1 F3 P1：决策来源（wecom_card / wecom_command / Console）+ 决策人 userid -->
           <el-descriptions-item label="决策来源">
-            <span data-test="decision-via">{{ decisionViaLabel(item.approval.decided_via) }}</span>
+            <span data-test="decision-via">{{ decisionViaLabel(item.approval.decided_via, item.approval.decided_at) }}</span>
             <span
               v-if="item.approval.decided_via"
               class="fa-muted fa-mono"

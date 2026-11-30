@@ -96,9 +96,19 @@ export const DECISION_VIA_LABELS: Record<string, string> = {
   wecom_command: '企微文本指令',
 }
 
-/** null/空 = Console 决策（后端 decide() 不写 decided_via）；未知值原样透传 */
-export function decisionViaLabel(via: string | null | undefined): string {
-  if (!via) return 'Console 审批'
+/**
+ * 决策来源展示名（镜像 DECISION_VIA_LABELS）。
+ * R1 MINOR-3：空态按「是否已决策」门控 —— BE 仅在决策落库时写 decided_via
+ * （record_decision_source），未决策（pending/expired，decided_at=null）的
+ * decided_via 恒 null，此时不得误标「Console 审批」，展示「—」；
+ * 已决策而 via 为空 = Console 审批（后端 decide() 不写 decided_via）；
+ * 未知值原样透传（不伪装成已知来源）。
+ */
+export function decisionViaLabel(
+  via: string | null | undefined,
+  decidedAt?: string | null,
+): string {
+  if (!via) return decidedAt ? 'Console 审批' : '—'
   return DECISION_VIA_LABELS[via] ?? via
 }
 
