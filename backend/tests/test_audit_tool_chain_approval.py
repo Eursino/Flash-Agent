@@ -427,6 +427,8 @@ def test_approval_payload_exposes_risk_level_and_pending_tools():
         "expires_at", "decided_via", "decided_actor", "decided_by_verified",
         # v1.3.1 F3 P1：原生卡片的投递/刷新状态（Console 可见）
         "card_state", "card_sent_at", "card_updated_at", "card_recipients",
+        # v1.3.1 AUDIT-FIX P3-2：真实执行时间（未执行/被拒绝为 null）
+        "executed_at",
     }
     # 无待审批工具的旧审批项：新字段为空/空列表，不破坏既有语义
     legacy = approval_payload({"id": "a-2", "status": "pending", "executed": False})
