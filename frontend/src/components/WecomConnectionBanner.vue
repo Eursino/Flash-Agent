@@ -30,8 +30,8 @@ defineExpose({ refresh, state, attention })
       show-icon
       style="margin-bottom: 12px"
       :title="attention.label"
-      :description="attention.detail"
     >
+      <p style="margin: 0">{{ attention.detail }}</p>
       <el-button
         size="small"
         style="margin-top: 8px"
@@ -50,8 +50,8 @@ defineExpose({ refresh, state, attention })
       show-icon
       style="margin-bottom: 12px"
       :title="`[${errorCode}] ${error}`"
-      description="无法获取企微长连接状态（Runtime 可能离线），卡片点击可用性未知；请优先使用 Console 审批。"
     >
+      <p style="margin: 0">无法获取企微长连接状态（Runtime 可能离线），卡片点击可用性未知；请优先使用 Console 审批。</p>
       <el-button
         size="small"
         style="margin-top: 8px"

@@ -27,8 +27,13 @@ import { channelsApi } from '@/api/modules/channels'
 import { secretsApi } from '@/api/modules/secrets'
 import { runtimesApi } from '@/api/modules/runtimes'
 import { ApiError } from '@/api/client'
-import type { Channel, ChannelInput, ChannelSettings, RuntimeInfo, SecretMeta } from '@/api/types'
+import type { Channel, ChannelInput, ChannelSettings, RuntimeInfo, SecretMeta, WecomConnectionState } from '@/api/types'
 import { num, str, strArr, validateChannelForm } from '@/utils/validation'
+import {
+  WECOM_OFFLINE_DETAIL,
+  cardAttentionInfo,
+  connectionStatusLabel,
+} from '@/utils/wecomConnection'
 import {
   CHANNEL_SETTINGS_CONTRACT,
   CHANNEL_TYPES,
@@ -110,11 +115,58 @@ async function load(): Promise<void> {
     const page = await channelsApi.list({ page: query.page, page_size: query.page_size })
     rows.value = page.items
     total.value = page.total
+    void loadConnections()
   } catch (e) {
     ElMessage.error(e instanceof ApiError ? `[${e.code}] ${e.message}` : 'Channel 列表加载失败')
   } finally {
     loading.value = false
   }
+}
+
+/**
+ * v1.3.1 F3 P1（t_25c04358）：企微长连接运行态（GET /channels/{id}/status）。
+ * B-09 更新：ChannelOut 仍无 connection_status，但 v1.3.1 起 wecom 通道可经
+ * /status 端点取 manager._describe 快照（connected/card_attention…）；
+ * 非 wecom 通道无此端点语义，保持 secret_configured 推导。
+ * 端点失败（503 Runtime 离线等）→ 该通道状态「未知」，不臆造在线/离线。
+ */
+const connectionStates = ref<Record<string, WecomConnectionState | null>>({})
+const connectionErrors = ref<Record<string, string>>({})
+const connectionsLoading = ref(false)
+async function loadConnections(): Promise<void> {
+  const wecomRows = rows.value.filter((r) => r.channel_type === 'wecom')
+  if (!wecomRows.length) {
+    connectionStates.value = {}
+    connectionErrors.value = {}
+    return
+  }
+  connectionsLoading.value = true
+  const states: Record<string, WecomConnectionState | null> = {}
+  const errors: Record<string, string> = {}
+  await Promise.all(wecomRows.map(async (r) => {
+    try {
+      const res = await channelsApi.status(r.id)
+      states[r.id] = (res.channel ?? null) as WecomConnectionState | null
+    } catch (e) {
+      states[r.id] = null
+      errors[r.id] = e instanceof ApiError ? `[${e.code}] ${e.message}` : '通道运行态加载失败'
+    }
+  }))
+  connectionStates.value = states
+  connectionErrors.value = errors
+  connectionsLoading.value = false
+}
+/** 离线/被踢的企微通道（取证约束4：卡片点击不补投，页面级醒目标识） */
+const offlineWecomChannels = computed(() =>
+  rows.value.filter((r) =>
+    r.channel_type === 'wecom' && cardAttentionInfo(connectionStates.value[r.id] ?? null)?.alert))
+function connTagType(id: string): 'success' | 'danger' | 'warning' | 'info' {
+  const s = connectionStates.value[id]
+  if (!s) return 'info'
+  const att = cardAttentionInfo(s)
+  if (att?.alert) return 'danger'
+  if (s.connected) return 'success'
+  return 'warning'
 }
 
 async function loadSecrets(): Promise<void> {
@@ -393,6 +445,28 @@ function openApprovals(row: Channel): void {
       description="后端对超限创建返回 400 CHANNEL_LIMIT_EXCEEDED；如需新增，请先删除不再使用的通道。"
     />
 
+    <!-- v1.3.1 F3 P1：企微长连接断开醒目标识（取证约束4），重连后刷新即恢复 -->
+    <el-alert
+      v-if="offlineWecomChannels.length"
+      data-test="channels-offline-banner"
+      type="error"
+      :closable="false"
+      show-icon
+      style="margin-bottom: 12px"
+      :title="`企微离线，卡片点击可能丢失（${offlineWecomChannels.map((c) => c.name).join('、')}）`"
+    >
+      <p style="margin: 0">{{ WECOM_OFFLINE_DETAIL }}</p>
+      <el-button
+        size="small"
+        style="margin-top: 8px"
+        :loading="connectionsLoading"
+        data-test="channels-connection-refresh"
+        @click="void loadConnections()"
+      >
+        刷新连接状态
+      </el-button>
+    </el-alert>
+
     <div class="fa-card">
       <el-table v-loading="loading" :data="rows" stripe>
         <el-table-column prop="name" label="名称" min-width="140" show-overflow-tooltip />
@@ -481,12 +555,38 @@ function openApprovals(row: Channel): void {
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="连接状态" width="110">
+        <el-table-column label="连接状态" width="150">
           <template #default="{ row }">
-            <!-- B-09：契约无 connection_status，由 secret_configured 推导 -->
+            <!-- B-09：ChannelOut 无 connection_status，密钥配置态由 secret_configured 推导 -->
             <el-tag size="small" :type="(row as Channel).secret_configured ? 'success' : 'info'" effect="plain">
               {{ (row as Channel).secret_configured ? '已配置密钥' : '未配置密钥' }}
             </el-tag>
+            <!-- v1.3.1 F3 P1：wecom 长连接运行态（/status 端点；离线/被踢 danger 醒目） -->
+            <template v-if="(row as Channel).channel_type === 'wecom'">
+              <el-tooltip
+                v-if="connectionStates[(row as Channel).id]"
+                :content="cardAttentionInfo(connectionStates[(row as Channel).id])?.detail ?? ''"
+                placement="top"
+              >
+                <el-tag
+                  size="small"
+                  style="margin-top: 4px"
+                  :type="connTagType((row as Channel).id)"
+                  :data-test="`conn-${(row as Channel).id}`"
+                >
+                  {{ connectionStatusLabel(connectionStates[(row as Channel).id]?.status) }}
+                </el-tag>
+              </el-tooltip>
+              <el-tooltip
+                v-else
+                :content="connectionErrors[(row as Channel).id] || '通道运行态加载中'"
+                placement="top"
+              >
+                <el-tag size="small" style="margin-top: 4px" type="info" effect="plain" :data-test="`conn-${(row as Channel).id}`">
+                  长连接未知
+                </el-tag>
+              </el-tooltip>
+            </template>
           </template>
         </el-table-column>
         <el-table-column label="更新时间" width="160">

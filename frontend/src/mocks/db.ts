@@ -708,7 +708,7 @@ export function approvalOut(item: MockChannelApproval): ChannelApproval {
 }
 
 // ---------------------------------------------------------------------------
-// v1.3.1 F3 P1（t_5d371058）：企微长连接运行态镜像
+// v1.3.1 F3 P1（t_25c04358）：企微长连接运行态镜像
 // 源：runtime/channels/manager.py _describe / _card_state / _card_attention /
 //     _effective_status（MINOR-07）。Console GET /channels/{id}/status 经
 //     Runtime action='state' 取 manager.state(name) → _describe(record)。

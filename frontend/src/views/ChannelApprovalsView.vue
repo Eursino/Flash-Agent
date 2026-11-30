@@ -88,6 +88,8 @@ const canDecide = computed(() =>
 
 /** D8 决策框：当前打开的审批项（null=关闭）；请求期间其余行按钮禁用 */
 const decisionItem = ref<ApprovalInboxItem | null>(null)
+/** v1.3.1 F3 P1：横幅组件自带 /status 消费面，页面刷新需联动刷新（重连恢复） */
+const bannerRef = ref<InstanceType<typeof WecomConnectionBanner> | null>(null)
 const decidingId = computed(() => decisionItem.value?.id ?? null)
 
 function openDecision(row: ChannelApproval): void {
@@ -225,7 +227,7 @@ onMounted(() => {
         <el-button data-test="back-btn" @click="backToChannels">
           <el-icon style="margin-right: 4px"><Back /></el-icon>返回通道列表
         </el-button>
-        <el-button data-test="refresh-btn" :loading="loading" @click="void load(); void conn.refresh()">
+        <el-button data-test="refresh-btn" :loading="loading" @click="void load(); void conn.refresh(); bannerRef?.refresh()">
           <el-icon style="margin-right: 4px"><Refresh /></el-icon>刷新
         </el-button>
       </div>
@@ -248,6 +250,7 @@ onMounted(() => {
       <!-- v1.3.1 F3 P1：企微离线/被踢醒目标识（取证约束4：离线期间卡片点击不补投） -->
       <WecomConnectionBanner
         v-if="channel?.channel_type === 'wecom'"
+        ref="bannerRef"
         :channel-id="channelId"
       />
 
