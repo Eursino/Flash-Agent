@@ -1,0 +1,135 @@
+F.FFFF......FF                                                           [100%]
+=================================== FAILURES ===================================
+____________ test_module_catalog_includes_http_request_when_enabled ____________
+
+    async def test_module_catalog_includes_http_request_when_enabled() -> None:
+        """``build_channel_tool_payloads`` 不依赖任何 ``extra_specs`` 也要带 ``http_request``。"""
+        payloads = await build_channel_tool_payloads({"tools": {"http_request": {"enabled": True}}})
+        names = _names(payloads)
+>       assert "http_request" in names, payloads
+E       AssertionError: []
+E       assert 'http_request' in set()
+
+tests/test_v131_http_channel_catalog.py:208: AssertionError
+______________ test_module_catalog_write_tool_follows_allow_write ______________
+
+    async def test_module_catalog_write_tool_follows_allow_write() -> None:
+        """写工具要 ``tools.http_request.allow_write`` 严格 True 才下发，且标 privileged。"""
+        without_write = await build_channel_tool_payloads({"tools": {"http_request": {"enabled": True}}})
+        assert "http_request_write" not in _names(without_write), without_write
+    
+        with_write = await build_channel_tool_payloads(
+            {"tools": {"http_request": {"enabled": True, "allow_write": True}}}
+        )
+>       assert "http_request_write" in _names(with_write), with_write
+E       AssertionError: []
+E       assert 'http_request_write' in set()
+E        +  where set() = _names([])
+
+tests/test_v131_http_channel_catalog.py:233: AssertionError
+__________________ test_write_tool_gate_matches_execution_set __________________
+
+    async def test_write_tool_gate_matches_execution_set() -> None:
+        """写面不可达（通道关闭审批 + 无 ``FA_ALLOW_WRITE_TOOLS``）→ 写工具**不下发**。
+    
+        与 ``/v1/execute`` 的 ``write_enabled``（``write_tools_allowed() or 调用方声明``）
+        同一判定：执行端会把它从 Schema 剔除，目录就不该先让模型看见。
+        """
+        config = {"tools": {"http_request": {"enabled": True, "allow_write": True}}}
+    
+        gate_open = await build_channel_tool_payloads(config, write_tools_enabled=True)
+>       assert "http_request_write" in _names(gate_open), gate_open
+E       AssertionError: []
+E       assert 'http_request_write' in set()
+E        +  where set() = _names([])
+
+tests/test_v131_http_channel_catalog.py:249: AssertionError
+_______________ test_env_write_switch_cannot_bypass_allow_write ________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f0dfaaf5f40>
+
+    async def test_env_write_switch_cannot_bypass_allow_write(monkeypatch: pytest.MonkeyPatch) -> None:
+        """``FA_ALLOW_WRITE_TOOLS=1`` 不能替配置里的 ``allow_write=false`` 开路（三重闸门）。"""
+        monkeypatch.setenv("FA_ALLOW_WRITE_TOOLS", "1")
+        config = {"tools": {"http_request": {"enabled": True}}}  # allow_write 缺省 false
+        payloads = await build_channel_tool_payloads(config, write_tools_enabled=True)
+        assert "http_request_write" not in _names(payloads), payloads
+    
+        specs = http_tool_specs(config, write_tools_enabled=True)
+>       assert {spec.name for spec in specs} == {"http_request"}
+E       AssertionError: assert set() == {'http_request'}
+E         
+E         Extra items in the right set:
+E         'http_request'
+E         Use -v to get more diff
+
+tests/test_v131_http_channel_catalog.py:265: AssertionError
+__________________ test_http_tools_respect_allowed_and_denied __________________
+
+    async def test_http_tools_respect_allowed_and_denied() -> None:
+        """``tools.allowed``/``tools.denied`` 对 HTTP 工具同样生效（未授权不进 Schema）。"""
+        config = {"tools": {"http_request": {"enabled": True, "allow_write": True}}}
+        only_local = await build_channel_tool_payloads({**config, "tools": {
+            **config["tools"], "allowed": ["local_exec"]}})
+        assert _names(only_local) == set(), only_local
+    
+        denied_read = await build_channel_tool_payloads({**config, "tools": {
+            **config["tools"], "denied": ["http_request"]}})
+>       assert _names(denied_read) == {"http_request_write"}, denied_read
+E       AssertionError: []
+E       assert set() == {'http_request_write'}
+E         
+E         Extra items in the right set:
+E         'http_request_write'
+E         Use -v to get more diff
+
+tests/test_v131_http_channel_catalog.py:277: AssertionError
+__________________ test_caller_http_specs_cannot_bypass_gate ___________________
+
+    async def test_caller_http_specs_cannot_bypass_gate() -> None:
+        """调用方自带一份**未过开关**的 HTTP spec 不能把写工具塞回目录（闸门不可绕过）。"""
+        from runtime.http_tool import build_http_tools
+    
+        unfiltered = [tool.to_spec() for tool in build_http_tools(config_provider=lambda: {})]
+        config = {"tools": {"http_request": {"enabled": True, "allow_write": True}}}
+        payloads = await build_channel_tool_payloads(
+            config, extra_specs=unfiltered, write_tools_enabled=False
+        )
+>       assert _names(payloads) == {"http_request"}, payloads
+E       AssertionError: []
+E       assert set() == {'http_request'}
+E         
+E         Extra items in the right set:
+E         'http_request'
+E         Use -v to get more diff
+
+tests/test_v131_http_channel_catalog.py:401: AssertionError
+___________________ test_module_level_no_registry_dependency ___________________
+
+    def test_module_level_no_registry_dependency() -> None:
+        """目录构造不读全局注册表：``http_tool_specs`` 纯粹由配置决定（同源、无副作用）。"""
+        enabled = {"tools": {"http_request": {"enabled": True, "allow_write": True}}}
+        first = http_tool_specs(enabled)
+        second = http_tool_specs(enabled)
+>       assert [spec.name for spec in first] == ["http_request", "http_request_write"]
+E       AssertionError: assert [] == ['http_reques...equest_write']
+E         
+E         Right contains 2 more items, first extra item: 'http_request'
+E         Use -v to get more diff
+
+tests/test_v131_http_channel_catalog.py:409: AssertionError
+=============================== warnings summary ===============================
+../../backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_v131_http_channel_catalog.py::test_module_catalog_includes_http_request_when_enabled
+FAILED tests/test_v131_http_channel_catalog.py::test_module_catalog_write_tool_follows_allow_write
+FAILED tests/test_v131_http_channel_catalog.py::test_write_tool_gate_matches_execution_set
+FAILED tests/test_v131_http_channel_catalog.py::test_env_write_switch_cannot_bypass_allow_write
+FAILED tests/test_v131_http_channel_catalog.py::test_http_tools_respect_allowed_and_denied
+FAILED tests/test_v131_http_channel_catalog.py::test_caller_http_specs_cannot_bypass_gate
+FAILED tests/test_v131_http_channel_catalog.py::test_module_level_no_registry_dependency
+7 failed, 7 passed, 1 warning in 1.80s
