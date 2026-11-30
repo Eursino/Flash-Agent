@@ -1,0 +1,8 @@
+# 基线证伪（RED）：8c3bc32 detached worktree + 软链 node_modules，同一 tests/wecomCardP1.test.ts
+# 运行：npx vitest run tests/wecomCardP1.test.ts（2026-11-30 06:30Z）
+# 结果：Test Files 1 failed (1) / Tests 10 skipped (10)
+# 根因：SyntaxError: "undefined" is not valid JSON @ tests/wecomCardP1.test.ts:133
+#       —— 基线 src/mocks/db.ts 无 wecomConnections 导出（长连接运行态镜像为本卡新增），
+#       且基线视图无 via-/card-/ttl-/wecom-offline-alert/channels-offline-banner 等选择器。
+# 修复分支（e590529）同文件：10 passed (10)。RED→GREEN 证伪成立。
+# 临时 worktree .worktrees/f3fe-base 已用后即清（git worktree remove --force）。

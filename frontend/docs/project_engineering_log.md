@@ -27,3 +27,15 @@
 - 收尾门禁（本卡实跑，最终树）：vitest 702 passed (702)（37 文件，rc=0）——上轮 701/702 唯一失败 configPublishDef017（SCHEMA_HELP 派生后标题/示例断言未对齐）已修并复验全绿；vue-tsc --noEmit rc=0；vite build rc=0（12.57s）；eslint rc=0（收尾修 3 处：PY_WHITESPACE no-control-regex 按仓库惯例加豁免注释×1、enrollmentCommand 模板字符串多余 \" 转义×2，语义不变）
 - 证据归档：docs/evidence/r6_fe_2/（vitest_full/vue_tsc/vite_build/eslint 日志 .txt + contract_check.txt + enrollment-deployment.golden.json/python-whitespace.json 探针 golden，原 tests/fixtures 未跟踪件移入）
 - 范围遵守：收尾卡仅门禁验证+日志+检查点，未重做主体；禁 push/禁改 main 遵守
+
+## 2026-11-30 · v1.3.1 F3-P1-FE（t_25c04358）审批中心卡片来源展示 + 长连接断开标识
+
+- 分支 `v1.3.1/f3-card-fe`（worktree `.worktrees/t_5d371058`，基线 main 8c3bc32 未动）：5cb673a（检查点1：契约+类型+文案+mock 同源）→ 570f590（检查点2：审批中心/决策框 UI）→ e590529（检查点3：通道页/工作台接线 + 10 证伪用例）
+- 契约同步：真源 `.worktrees/t_a034411f/docs/contracts/openapi.json`（后端 v1.3.1/f3-card-fix @ 79e1dcb）整文件复制受控快照，md5 三方严格相等 **69798ce300af010d79151a426721ba30**（112 paths）；`npm run generate:api-types` / `generate:contract` 重生成（生成物零手改；card_* 经 ChannelApprovalOut extra="allow" 索引签名承载，FE 交叉类型显式化）；唯一契约增量 require_four_eyes 文案逐字镜像（护栏 channelContract 证伪自撰文案后按契约打印修正）
+- 审批中心（ChannelApprovalsView）：决策来源列（wecom_card 企微卡片审批 / wecom_command 企微文本指令 / Console 审批）+ 决策人 userid（decided_actor）+ 卡片状态 9 态标签（含四眼自批拒绝 self_forbidden danger「四眼拒绝」，审批单保持待审批）+ 卡片时效列（pyRound 银行家舍入窗口文案「约 N 分钟内有效 / 已过期」，离线附「企微离线，卡片点击可能丢失；请在此决策」）；全状态历史可查（与 P0 wecom_command 并列）
+- 长连接断开醒目标识（取证约束4：离线期间卡片点击不补投）：新增 useWecomConnection composable + WecomConnectionBanner（GET /channels/{id}/status → card_attention 五态消费；offline/kicked error 级横幅，重连刷新即恢复；端点失败 warning「状态未知」不臆造告警）；审批页横幅 + 决策框 decision-offline-hint；通道页（ChannelView）页面级横幅 + 行内连接状态 danger/success 标签（B-09 更新：wecom 走 /status 运行态，非 wecom 保持 secret_configured 推导）；统一 inbox（ApprovalWorkbenchView）来源/卡片态/决策人 userid 接线
+- mock 同源：approvalOut 26 对外键（AUD/MAJOR-1 五键 map 克隆 + card_recipients 排序）；新增种子 apr-wecom-006（wecom_card executed，li.si）/ apr-wecom-007（四眼自批拒绝，zhang.san，decided_at=null 仍 pending）；chan-wecom settings 补 approval_card_enabled/business_write/require_four_eyes；wecomConnections 运行态镜像 manager._describe/_card_attention/_effective_status（MINOR-07）；新增 GET /channels/:id/status handler（channels:read 403 / 404 CHANNEL_NOT_FOUND / 503 CHANNEL_RUNTIME_OFFLINE / 504 CHANNEL_COMMAND_TIMEOUT，data 含 channel+channels 镜像 runtime/service.py state 动作）
+- 证伪（tests/wecomCardP1.test.ts，10 用例，不 import F3 新增模块）：基线 8c3bc32 detached worktree RED（1 file failed / 10 skipped，wecomConnections 导出缺失）→ 修复分支 10/10 GREEN；覆盖卡片来源/四眼自批态/离线横幅/重连恢复/kicked 变体/通道页横幅/时效文案/在线不臆造告警
+- 门禁（最终树实跑，证据 docs/evidence/v131_f3_fe/）：**vitest 61 文件 1115 passed (1115)**（基线 1105 + 新增 10，rc=0）；vue-tsc --noEmit + vite build rc=0（14.63s）；eslint 0 errors / 8 warnings（全部为 ProfileEditorView/RuntimeDetailView 既有告警，本卡未触碰，按规范不顺手改）
+- EP pitfall 记录：el-alert 默认插槽会吞掉 :description —— 横幅详情改为插槽内显式 <p> 渲染（证伪用例「不会补投」断言红→绿发现）
+- 纪律：检查点 commit×3；只 add 本卡路径；未 push、main 未动；基线证伪临时 worktree 用后即清
