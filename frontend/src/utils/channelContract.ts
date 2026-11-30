@@ -135,6 +135,25 @@ const WECOM_KEYS: Record<string, ChannelSettingSpec> = {
     minimum: 60, maximum: 86400,
     type_error: 'approval_ttl_seconds 必须是整数', range_error: 'approval_ttl_seconds 必须在 60~86400',
   },
+  // v1.3.1 F3 P1（t_25c04358）：企微原生按钮审批卡片开关。逐字镜像后端契约
+  // x-channel-settings-contract.channel_types.wecom（快照 md5 69798ce3…）；
+  // 创建期默认层与运行期 default 相同（true/false），无需 creation_default 覆盖。
+  approval_card_enabled: {
+    type: 'boolean', default: true,
+    description: '审批挂起时是否向审批人发送企微原生按钮卡片（v1.3.1 F3 P1，U1–U4 真机取证后启用）。关闭后回退 v1.1.1 文本指令审批（P0 保留作兜底），审批链路不受影响',
+    labels: { title: '原生审批卡片' },
+  },
+  approval_card_business_write: {
+    type: 'boolean', default: false,
+    description: '是否也把 business_write 风险级的审批挂起推成原生卡片（默认只推 privileged；文本指令审批两者都覆盖）',
+    labels: { title: '业务写也推卡片' },
+  },
+  // v1.3.1 F3 P1 修复轮（t_a034411f MINOR-01）：四眼原则开关，逐字镜像契约新增键。
+  require_four_eyes: {
+    type: 'boolean', default: false,
+    description: '四眼原则（设计 D9，默认关闭）：开启后**发起人不能审批自己发起的任务**。卡片点击与文本指令共用同一判定，自批一律拒绝（SELF_APPROVAL_FORBIDDEN，审批单保持待审批）。默认关闭是因为单人小团队开启后无人可批；v1.3.1 F3 P1 FIX 起真正生效（此前 fix_log 声称复用但代码未实现）',
+    labels: { title: '四眼（禁止自批）' },
+  },
   dedupe_ttl_seconds: {
     type: 'integer', default: 300, description: 'msg_id 去重窗口（秒），断线补发不重复响应（WC-002）',
     minimum: 30, maximum: 86400,

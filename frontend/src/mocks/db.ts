@@ -6,6 +6,7 @@
  * 所有时间为 UTC ISO 字符串。展示用关联名（node_name 等）由 handler 即时 join，不入库。
  */
 import type {
+  ApprovalCardState,
   AuditEvent,
   AuthMe,
   Backup,
@@ -32,6 +33,7 @@ import type {
   SecretMeta,
   TestRun,
   User,
+  WecomCardAttention,
 } from '@/api/types'
 import { expandPermissions } from '@/utils/permissions'
 import { canonicalJsonString, defaultRuntimeConfig } from '@/utils/configSchema'
@@ -490,6 +492,10 @@ export const channels: Channel[] = [
       allowed_users: ['zhang.san', 'li.si'], allowed_groups: ['finance-group-01'],
       require_mention: true, ack_message: '收到，正在为您查询…', max_segment_chars: 1200,
       write_approval_required: true, dedupe_ttl_seconds: 300, reconnect_max_seconds: 30, heartbeat_seconds: 15,
+      // v1.3.1 F3 P1：原生卡片默认开启（契约 default=true）；四眼原则显式开启
+      // （契约 default=false，本通道演示 SELF_APPROVAL_FORBIDDEN 自批拒绝态）
+      approval_card_enabled: true, approval_card_business_write: false,
+      require_four_eyes: true,
     },
     secret_configured: true, secret_ref_id: 'sec-wecom',
     // MAJOR-02：显式归属 rt-fin-01（wecom 长连接由该 Runtime 建连）
@@ -546,6 +552,21 @@ export interface MockChannelApproval {
   decided_at: string | null
   decided_by: string | null
   result: Record<string, unknown> | null
+  /** v1.3.1 F3 P1（t_25c04358）：决策来源 + 卡片展示字段，镜像 approval_payload。
+   *  expires_at=null → approvalOut 按 created_at+通道 TTL 现算（MINOR-1 镜像）。 */
+  expires_at: string | null
+  decided_via: 'wecom_command' | 'wecom_card' | null
+  decided_actor: string | null
+  decided_by_verified: boolean
+  card_state: ApprovalCardState | null
+  card_sent_at: string | null
+  card_updated_at: string | null
+  card_recipients: string[]
+  /** AUD-001/003 + MAJOR-1：审批原因/风险级/待执行与已执行调用（approval_payload 同源） */
+  approval_reason: string
+  risk_level: string
+  pending_tool_calls: Record<string, unknown>[]
+  executed_tool_calls: Record<string, unknown>[]
 }
 
 const mkApproval = (
@@ -557,26 +578,79 @@ const mkApproval = (
   user_id: 'zhang.san', chat_id: 'finance-group-01', chat_type: 'group',
   text, msg_id: `msg-${id}`, session_key: `wecom:${channelId}:finance-group-01`,
   created_at: minutesAgo(ageMin), decided_at: null, decided_by: null, result: null,
+  expires_at: null, decided_via: null, decided_actor: null, decided_by_verified: false,
+  card_state: null, card_sent_at: null, card_updated_at: null, card_recipients: [],
+  approval_reason: '', risk_level: '', pending_tool_calls: [], executed_tool_calls: [],
   ...extra,
 })
 
 export const channelApprovals: MockChannelApproval[] = [
-  // chan-wecom（rt-fin-01 online）：五态种子，最新在前由 handler reverse 保证
-  mkApproval('apr-wecom-001', 'chan-wecom', '帮我把本月报销汇总提交给财务共享中心', 42),
-  mkApproval('apr-wecom-002', 'chan-wecom', '删除测试发票记录 INV-2026-0001', 95),
+  // chan-wecom（rt-fin-01 online）：五态种子，最新在前由 handler reverse 保证。
+  // v1.3.1 F3 P1（t_25c04358）：001 为「活卡片」（3 分钟前创建，TTL 900s → 剩余约 12 分钟），
+  // 002 为过期卡片镜像（expires_at 已过 → card_state=expired，重连刷新语义）。
+  mkApproval('apr-wecom-001', 'chan-wecom', '帮我把本月报销汇总提交给财务共享中心', 3, {
+    card_state: 'pending', card_sent_at: minutesAgo(3),
+    card_recipients: ['li.si', 'zhang.san'],
+  }),
+  mkApproval('apr-wecom-002', 'chan-wecom', '删除测试发票记录 INV-2026-0001', 95, {
+    expires_at: minutesAgo(80), card_state: 'expired',
+    card_sent_at: minutesAgo(95), card_updated_at: minutesAgo(80),
+    card_recipients: ['li.si', 'zhang.san'],
+  }),
   mkApproval('apr-wecom-003', 'chan-wecom', '把季度报表发送到管理群', 24 * 60, {
-    status: 'approved', executed: true, decided_at: minutesAgo(24 * 60 - 5), decided_by: 'admin',
+    status: 'approved', executed: true, decided_at: minutesAgo(24 * 60 - 5),
+    // wecom_command 路径：decided_by 为配置字符串（approvers/allowed_users 回落），
+    // 非显式登记 → decided_by_verified=false（MINOR-3 镜像）
+    decided_by: 'zhang.san', decided_via: 'wecom_command', decided_actor: 'zhang.san',
+    decided_by_verified: false,
+    card_state: 'approved', card_sent_at: minutesAgo(24 * 60), card_updated_at: minutesAgo(24 * 60 - 5),
+    card_recipients: ['li.si', 'zhang.san'],
     result: { status: 'executed', reply: '已将季度报表发送到管理群。', segments: ['已将季度报表发送到管理群。'] },
   }),
   mkApproval('apr-wecom-004', 'chan-wecom', '修改供应商付款账户信息', 24 * 30, {
     status: 'rejected', decided_at: minutesAgo(24 * 30 - 8), decided_by: 'admin',
+    // Console 决策：decided_by 取登录用户名，显式登记 → verified=true；无企微来源
+    decided_by_verified: true,
+    card_state: 'rejected', card_sent_at: minutesAgo(24 * 30), card_updated_at: minutesAgo(24 * 30 - 8),
+    card_recipients: ['li.si', 'zhang.san'],
   }),
   // MAJOR-01 修复语义镜像：执行失败项 claimed 已释放、failed=true，可再次批准重试
   mkApproval('apr-wecom-005', 'chan-wecom', '批量导出本月发票明细到共享盘', 180, {
     status: 'approved', failed: true, failed_error: 'runner_TimeoutError',
-    decided_at: minutesAgo(175), decided_by: 'admin',
+    decided_at: minutesAgo(175),
+    // wecom_card 路径：卡片按钮点击决策（actor 为企微 userid，大小写敏感，取证 U3）
+    decided_by: 'li.si', decided_via: 'wecom_card', decided_actor: 'li.si',
+    decided_by_verified: false,
+    card_state: 'failed', card_sent_at: minutesAgo(180), card_updated_at: minutesAgo(175),
+    card_recipients: ['li.si', 'zhang.san'],
   }),
-  // chan-wecom-offline（rt-sup-02 offline）：列表/批准均应 503
+  // v1.3.1 F3 P1（t_25c04358）：wecom_card 成功路径 —— 卡片按钮「同意」→ 执行成功。
+  // 与 003（wecom_command）并列，全状态历史可查决策来源。
+  mkApproval('apr-wecom-006', 'chan-wecom', '把上月对账单归档到财务共享盘', 300, {
+    status: 'approved', executed: true, decided_at: minutesAgo(295),
+    decided_by: 'li.si', decided_via: 'wecom_card', decided_actor: 'li.si',
+    decided_by_verified: false,
+    card_state: 'approved', card_sent_at: minutesAgo(300), card_updated_at: minutesAgo(295),
+    card_recipients: ['li.si', 'zhang.san'],
+    approval_reason: '财务共享盘写入（business_write）', risk_level: 'business_write',
+    pending_tool_calls: [{ name: 'fs.archive', arguments: { target: 'finance-share' } }],
+    executed_tool_calls: [{ name: 'fs.archive', call_id: 'call-006', arguments: { target: 'finance-share' } }],
+    result: { status: 'executed', reply: '已归档上月对账单。', segments: ['已归档上月对账单。'] },
+  }),
+  // v1.3.1 F3 P1（t_25c04358）：四眼自批拒绝态（require_four_eyes=true）。
+  // 发起人 zhang.san 点击自己任务的「同意」→ SELF_APPROVAL_FORBIDDEN：
+  // 决策不落库（仍 pending 可被他人批准），卡片刷新为 self_forbidden 态。
+  mkApproval('apr-wecom-007', 'chan-wecom', '调整供应商授信额度上限', 10, {
+    user_id: 'zhang.san',
+    decided_at: null, decided_by: null,
+    decided_via: 'wecom_card', decided_actor: 'zhang.san', decided_by_verified: false,
+    card_state: 'self_forbidden', card_sent_at: minutesAgo(10), card_updated_at: minutesAgo(8),
+    card_recipients: ['li.si', 'zhang.san'],
+    approval_reason: '授信额度变更（privileged）', risk_level: 'privileged',
+    pending_tool_calls: [{ name: 'credit.limit.update', arguments: { vendor: 'V-001' } }],
+  }),
+  // chan-wecom-offline（rt-sup-02 offline）：列表/批准均应 503；
+  // allowed_users 空（fail-closed）→ 无卡片收件人，卡片从未发出（card_state=null）
   mkApproval('apr-offline-001', 'chan-wecom-offline', '更新客户工单状态为已解决', 60, {
     user_id: 'wang.wu', chat_id: 'support-group-01', chat_type: 'group',
     session_key: 'wecom:chan-wecom-offline:support-group-01',
@@ -588,6 +662,14 @@ export function approvalDerivedStatus(item: MockChannelApproval): ChannelApprova
   if (item.executed) return 'executed'
   if (item.failed) return 'failed'
   return item.status
+}
+
+/** 镜像 MINOR-1：无 expires_at 的历史项按 created_at + 通道 TTL 现算
+ * （settings 缺键取契约默认 900s，与运行期合并语义一致）。 */
+export function approvalExpiresAt(item: MockChannelApproval): string {
+  const ch = channels.find((c) => c.id === item.channel_id)
+  const ttl = Number(ch?.settings.approval_ttl_seconds ?? 900)
+  return new Date(Date.parse(item.created_at) + ttl * 1000).toISOString()
 }
 
 /** 对外审批项（镜像 approval_payload：不暴露 claimed/failed_error 内部标记）。 */
@@ -604,9 +686,123 @@ export function approvalOut(item: MockChannelApproval): ChannelApproval {
     msg_id: item.msg_id,
     session_key: item.session_key,
     created_at: item.created_at,
+    expires_at: item.expires_at ?? approvalExpiresAt(item),
     decided_at: item.decided_at,
     decided_by: item.decided_by,
+    decided_via: item.decided_via,
+    decided_actor: item.decided_actor,
+    decided_by_verified: item.decided_by_verified,
+    card_state: item.card_state,
+    card_sent_at: item.card_sent_at,
+    card_updated_at: item.card_updated_at,
+    // 镜像 approval_payload：收件人排序输出
+    card_recipients: [...item.card_recipients].sort(),
     result: item.result,
+    // AUD-001/003 + MAJOR-1：批准后可核验「到底执行了什么」
+    approval_reason: item.approval_reason,
+    risk_level: item.risk_level,
+    pending_tool_calls: item.pending_tool_calls.map((t) => ({ ...t })),
+    executed_tool_calls: item.executed_tool_calls.map((t) => ({ ...t })),
+    tool_calls: item.pending_tool_calls.map((t) => String(t.name ?? '')),
+  }
+}
+
+// ---------------------------------------------------------------------------
+// v1.3.1 F3 P1（t_5d371058）：企微长连接运行态镜像
+// 源：runtime/channels/manager.py _describe / _card_state / _card_attention /
+//     _effective_status（MINOR-07）。Console GET /channels/{id}/status 经
+//     Runtime action='state' 取 manager.state(name) → _describe(record)。
+// ---------------------------------------------------------------------------
+
+/** 长连接运行态内部存储形态；对外快照由 wecomChannelSnapshot 组装。 */
+export interface MockWecomConnection {
+  status: string
+  connected: boolean
+  subscribed: boolean
+  reconnects: number
+  heartbeats: number
+  last_error: string | null
+  connected_since: string | null
+  /** 卡片台账计数（镜像 manager._card_state 的 channel.card_* 计数） */
+  card_pending_events: number
+  card_events: number
+  card_sent: number
+  card_send_failures: number
+  card_decisions: number
+  card_denied: number
+  card_refreshes: number
+}
+
+export const wecomConnections: Record<string, MockWecomConnection> = {
+  'chan-wecom': {
+    status: 'connected', connected: true, subscribed: true,
+    reconnects: 0, heartbeats: 2880, last_error: null, connected_since: hoursAgo(24 * 10),
+    card_pending_events: 0, card_events: 5, card_sent: 5, card_send_failures: 0,
+    card_decisions: 3, card_denied: 0, card_refreshes: 1,
+  },
+  'chan-wecom-offline': {
+    status: 'disconnected', connected: false, subscribed: false,
+    reconnects: 6, heartbeats: 0, last_error: '长连接已断开，等待重连', connected_since: null,
+    card_pending_events: 0, card_events: 0, card_sent: 0, card_send_failures: 0,
+    card_decisions: 0, card_denied: 0, card_refreshes: 0,
+  },
+}
+
+/** 镜像 manager._card_attention 判定顺序：disabled > kicked > outbound_only > offline > ok。 */
+export function deriveCardAttention(channel: Channel, conn: MockWecomConnection): WecomCardAttention {
+  if (channel.settings.approval_card_enabled === false) return 'disabled'
+  if (conn.status === 'kicked') return 'kicked'
+  if (!channel.settings.long_connection_url) return 'outbound_only'
+  if (!conn.connected) return 'offline'
+  return 'ok'
+}
+
+/** 镜像 manager._describe（wecom 消费面子集）+ _effective_status（MINOR-07：
+ *  连接活着时 connecting/reconnecting 归正 connected 并清 last_error）。 */
+export function wecomChannelSnapshot(channel: Channel): Record<string, unknown> {
+  const conn: MockWecomConnection = wecomConnections[channel.id] ?? {
+    status: 'disconnected', connected: false, subscribed: false,
+    reconnects: 0, heartbeats: 0, last_error: null, connected_since: null,
+    card_pending_events: 0, card_events: 0, card_sent: 0, card_send_failures: 0,
+    card_decisions: 0, card_denied: 0, card_refreshes: 0,
+  }
+  const s = channel.settings
+  const attention = deriveCardAttention(channel, conn)
+  let status = conn.status
+  let lastError = conn.last_error
+  if (conn.connected && (status === 'connecting' || status === 'reconnecting')) {
+    status = 'connected'
+    lastError = null
+  }
+  return {
+    name: channel.name,
+    channel_type: 'wecom',
+    bot_id: s.bot_id ?? '',
+    status,
+    connected: conn.connected,
+    protocol: 'wecom_aibot_ws',
+    subscribed: conn.subscribed,
+    long_connection: Boolean(s.long_connection_url),
+    outbound: s.outbound_url ? 'http' : (s.long_connection_url ? 'ws' : 'none'),
+    heartbeat_seconds: s.heartbeat_seconds ?? 15,
+    reconnect_max_seconds: s.reconnect_max_seconds ?? 30,
+    reconnects: conn.reconnects,
+    heartbeats: conn.heartbeats,
+    approval_card: {
+      enabled: s.approval_card_enabled !== false,
+      business_write: s.approval_card_business_write === true,
+      attention,
+      pending_events: conn.card_pending_events,
+      events: conn.card_events,
+      sent: conn.card_sent,
+      send_failures: conn.card_send_failures,
+      decisions: conn.card_decisions,
+      denied: conn.card_denied,
+      refreshes: conn.card_refreshes,
+    },
+    card_attention: attention,
+    last_error: lastError,
+    connected_since: conn.connected_since,
   }
 }
 

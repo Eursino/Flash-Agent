@@ -7,6 +7,7 @@ import type {
   ChannelApproveRequest,
   ChannelApproveResult,
   ChannelInput,
+  ChannelStatusResult,
   PageQuery,
 } from '../types'
 import type { RequestOptions } from '../client'
@@ -21,6 +22,14 @@ export interface ApprovalListQuery extends PageQuery {
 export const channelsApi = {
   list: (query: PageQuery = {}) => apiList<Channel>('/channels', { ...query }),
   get: (id: string) => apiGet<Channel>(`/channels/${id}`),
+  /**
+   * 通道运行态（长连接/心跳/重连/去重计数 + F3 P1 原生卡片可观测）。
+   * GET /channels/{id}/status → DataEnvelope_ChannelCommandOut_，action='state'
+   * 时 data.channel 为 manager._describe 快照（connected/subscribed/card_attention…）。
+   * 需要 channels:read；Runtime 离线 → 503 CHANNEL_RUNTIME_OFFLINE。
+   */
+  status: (id: string, query: { runtime_id?: string } = {}, opts?: RequestOptions) =>
+    apiGet<ChannelStatusResult>(`/channels/${id}/status`, { ...query }, opts),
   create: (body: ChannelInput) => apiPost<Channel>('/channels', body),
   update: (id: string, body: Partial<ChannelInput>, opts?: RequestOptions) =>
     apiPatch<Channel>(`/channels/${id}`, body, opts),

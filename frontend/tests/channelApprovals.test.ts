@@ -77,18 +77,23 @@ describe('GET /channels/:id/approvals（真实 handlers × 真实 client）', ()
     // wire 层原始信封含 request_id（http 直读，不经 apiGet 的 data 解包）
     const raw = (await http.get(`/channels/${CH}/approvals`)).data as Record<string, unknown>
     expect(Object.keys(raw).sort()).toEqual(['items', 'page', 'page_size', 'request_id', 'total'].sort())
-    expect(res.total).toBe(5)
+    expect(res.total).toBe(7)
     expect(res.page).toBe(1)
     expect(res.page_size).toBe(50)
-    // reverse：种子数组 [001..005] → [005,004,003,002,001]
+    // reverse：种子数组 [001..007] → [007,006,005,004,003,002,001]
     expect(res.items.map((a) => a.id)).toEqual([
-      'apr-wecom-005', 'apr-wecom-004', 'apr-wecom-003', 'apr-wecom-002', 'apr-wecom-001',
+      'apr-wecom-007', 'apr-wecom-006', 'apr-wecom-005', 'apr-wecom-004',
+      'apr-wecom-003', 'apr-wecom-002', 'apr-wecom-001',
     ])
-    // wire 字段集逐字镜像 approval_payload：内部标记不对外暴露
+    // wire 字段集逐字镜像 approval_payload（v1.3.1 F3 P1：+decided_*/card_*/AUD 字段）：
+    // 内部标记不对外暴露
     const wireKeys = Object.keys(res.items[0]).sort()
     expect(wireKeys).toEqual([
-      'chat_id', 'chat_type', 'created_at', 'decided_at', 'decided_by', 'executed',
-      'id', 'msg_id', 'result', 'session_key', 'status', 'text', 'user_id',
+      'approval_reason', 'card_recipients', 'card_sent_at', 'card_state', 'card_updated_at',
+      'chat_id', 'chat_type', 'created_at', 'decided_actor', 'decided_at', 'decided_by',
+      'decided_by_verified', 'decided_via', 'executed', 'executed_tool_calls', 'expires_at',
+      'id', 'msg_id', 'pending_tool_calls', 'result', 'risk_level', 'session_key',
+      'status', 'text', 'tool_calls', 'user_id',
     ].sort())
     expect(res.items[0]).not.toHaveProperty('claimed')
     expect(res.items[0]).not.toHaveProperty('failed_error')
@@ -99,6 +104,17 @@ describe('GET /channels/:id/approvals（真实 handlers × 真实 client）', ()
     expect(byId['apr-wecom-003'].status).toBe('executed')
     expect(byId['apr-wecom-004'].status).toBe('rejected')
     expect(byId['apr-wecom-005'].status).toBe('failed')
+    // v1.3.1 F3 P1：决策来源全状态历史（wecom_card 与 wecom_command 并列）
+    expect(byId['apr-wecom-006'].status).toBe('executed')
+    expect(byId['apr-wecom-006'].decided_via).toBe('wecom_card')
+    expect(byId['apr-wecom-006'].decided_actor).toBe('li.si')
+    expect(byId['apr-wecom-003'].decided_via).toBe('wecom_command')
+    expect(byId['apr-wecom-004'].decided_via).toBeNull() // Console 决策
+    // 四眼自批拒绝态：决策不落库（仍 pending），卡片刷新为 self_forbidden
+    expect(byId['apr-wecom-007'].status).toBe('pending')
+    expect(byId['apr-wecom-007'].card_state).toBe('self_forbidden')
+    expect(byId['apr-wecom-007'].decided_at).toBeNull()
+    expect(byId['apr-wecom-007'].decided_by).toBeNull()
     // 任务列表必备四字段
     const p = byId['apr-wecom-001']
     expect(p.user_id).toBe('zhang.san')
@@ -109,9 +125,9 @@ describe('GET /channels/:id/approvals（真实 handlers × 真实 client）', ()
 
   it('五态派生过滤', async () => {
     const pending = await channelsApi.approvals(CH, { status: 'pending' })
-    expect(pending.items.map((a) => a.id)).toEqual(['apr-wecom-002', 'apr-wecom-001'])
+    expect(pending.items.map((a) => a.id)).toEqual(['apr-wecom-007', 'apr-wecom-002', 'apr-wecom-001'])
     const executed = await channelsApi.approvals(CH, { status: 'executed' })
-    expect(executed.items.map((a) => a.id)).toEqual(['apr-wecom-003'])
+    expect(executed.items.map((a) => a.id)).toEqual(['apr-wecom-006', 'apr-wecom-003'])
     const rejected = await channelsApi.approvals(CH, { status: 'rejected' })
     expect(rejected.items.map((a) => a.id)).toEqual(['apr-wecom-004'])
     const failed = await channelsApi.approvals(CH, { status: 'failed' })
@@ -122,12 +138,14 @@ describe('GET /channels/:id/approvals（真实 handlers × 真实 client）', ()
 
   it('分页窗口（先过滤后分页，total 为过滤后总数）', async () => {
     const p1 = await channelsApi.approvals(CH, { page: 1, page_size: 2 })
-    expect(p1.items.map((a) => a.id)).toEqual(['apr-wecom-005', 'apr-wecom-004'])
-    expect(p1.total).toBe(5)
+    expect(p1.items.map((a) => a.id)).toEqual(['apr-wecom-007', 'apr-wecom-006'])
+    expect(p1.total).toBe(7)
     const p3 = await channelsApi.approvals(CH, { page: 3, page_size: 2 })
-    expect(p3.items.map((a) => a.id)).toEqual(['apr-wecom-001'])
+    expect(p3.items.map((a) => a.id)).toEqual(['apr-wecom-003', 'apr-wecom-002'])
     const p4 = await channelsApi.approvals(CH, { page: 4, page_size: 2 })
-    expect(p4.items).toEqual([])
+    expect(p4.items.map((a) => a.id)).toEqual(['apr-wecom-001'])
+    const p5 = await channelsApi.approvals(CH, { page: 5, page_size: 2 })
+    expect(p5.items).toEqual([])
   })
 
   it('未知通道 → 404 CHANNEL_NOT_FOUND', async () => {
@@ -166,7 +184,7 @@ describe('GET /channels/:id/approvals（真实 handlers × 真实 client）', ()
   it('权限降级：viewer 可读（channels:read）；tester 无 channels:read → 403 文案逐字', async () => {
     await login('viewer')
     const res = await channelsApi.approvals(CH, { status: 'pending' })
-    expect(res.items.length).toBe(2)
+    expect(res.items.length).toBe(3)
     await login('tester')
     const err = await expectApiError(channelsApi.approvals(CH), 403, 'FORBIDDEN')
     expect(err.message).toBe('缺少权限: channels:read')

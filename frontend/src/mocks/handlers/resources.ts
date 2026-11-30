@@ -97,6 +97,7 @@ import {
   sha256Hex,
   tests,
   uuid,
+  wecomChannelSnapshot,
 } from '../db'
 
 /** CR-003 模拟上游模型目录：形状镜像 Mock LLM GET /v1/models 的 data 条目
@@ -1667,6 +1668,33 @@ export const resourceHandlers = [
     channels.splice(idx, 1)
     auditSuccess(ctx, 'channel.delete', 'channel', c.id, {}, c.name)
     return ok({ ok: true }, ctx.requestId)
+  })),
+
+  // --- v1.3.1 F3 P1（t_25c04358）：通道运行态（长连接/心跳/卡片链路） --------------
+  // 镜像 console/api/routes/resources.py channel_status：channels:read（scope 即可）；
+  // action='state' → Runtime _channel_command → manager.state(name)（_describe）+
+  // manager.snapshot()。非 wecom 通道无长连接记录 → {"name","status":"not_found"}；
+  // Runtime 解析/离线语义与 approvals/approve 同一 _dispatch_channel_command 路径。
+  http.get(`${API}/channels/:id/status`, guarded(null, async ({ user, requestId }, { params, request }) => {
+    if (!hasPermission(user, 'channels:read'))
+      return fail(403, 'FORBIDDEN', '缺少权限: channels:read')
+    const c = channels.find((x) => x.id === params.id)
+    if (!c) return fail(404, 'CHANNEL_NOT_FOUND', 'Channel 不存在')
+    const url = new URL(request.url)
+    const target = resolveApprovalRuntime(c, url.searchParams.get('runtime_id'))
+    if (target instanceof Response) return target
+    const offline = approvalOfflineGuard(target)
+    if (offline) return offline
+    const state = c.channel_type === 'wecom'
+      ? wecomChannelSnapshot(c)
+      : { name: c.name, status: 'not_found' }
+    const snapshot = channels
+      .filter((x) => x.channel_type === 'wecom')
+      .map((x) => wecomChannelSnapshot(x))
+    return ok({
+      ok: true, action: 'state', channel_name: c.name, runtime_id: target.id,
+      channel: state, channels: snapshot,
+    }, requestId)
   })),
 
   // --- DEF-015 写审批控制面（WC-006）：列表 + 批准/拒绝 ------------------------------

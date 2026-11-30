@@ -349,11 +349,89 @@ export interface ChannelSettings {
 /**
  * [WIRE] 审批项（ChannelApprovalOut）。status 为 Runtime 派生状态：
  * executed 优先于 failed，failed 优先于存储状态（approved）——直接按 status 判定终态。
+ *
+ * v1.3.1 F3 P1（t_25c04358）：card_* 为 Runtime 运行期字段，契约经
+ * additionalProperties: true 承载（schema 未声明），此处显式类型化供控制面消费。
+ * decided_via/decided_actor/decided_by_verified/expires_at 已在 schema 声明（P0/MINOR）。
  */
-export type ChannelApproval = S['ChannelApprovalOut']
+export type ChannelApproval = S['ChannelApprovalOut'] & {
+  /** 卡片展示状态（镜像后端 CARD_TITLES 键集；未发卡片的项为 null/pending） */
+  card_state?: ApprovalCardState | null
+  /** 首次发卡时间（未发卡 = null） */
+  card_sent_at?: string | null
+  /** 最近一次卡片刷新时间 */
+  card_updated_at?: string | null
+  /** 卡片收件人企微 userid（已排序去重，镜像 approval_payload） */
+  card_recipients?: string[]
+  /** AUD-001/003：审批原因/风险级/待执行调用（「批准 = 真实工具调用」可核验） */
+  approval_reason?: string
+  risk_level?: string
+  pending_tool_calls?: Record<string, unknown>[]
+  /** MAJOR-1：已真实执行过的调用（含 call_id），事后可核验授权范围 */
+  executed_tool_calls?: Record<string, unknown>[]
+  /** pending_tool_calls 的工具名投影（镜像 approval_payload.tool_calls） */
+  tool_calls?: string[]
+}
+
+/** 决策来源（decided_via）：wecom_command=P0 文本指令 / wecom_card=F3 P1 原生卡片；
+ *  null = Console 决策（decide() 不写 decided_via，仅企微路径 record_decision_source 留痕）。 */
+export type ApprovalDecisionVia = 'wecom_command' | 'wecom_card'
+
+/** 卡片展示状态全集（逐字镜像 runtime/channels/wecom.py CARD_TITLES 键） */
+export type ApprovalCardState =
+  | 'pending' | 'processing' | 'approved' | 'rejected'
+  | 'expired' | 'decided' | 'denied' | 'self_forbidden' | 'failed'
 
 /** 审批派生状态全集（与 GET approvals 的 status Query pattern 同源） */
 export type ApprovalStatus = ChannelApproval['status']
+
+// ---------------------------------------------------------------------------
+// 通道运行态（F3 P1）[WIRE] GET /channels/{id}/status → DataEnvelope_ChannelCommandOut_
+// 权威源：runtime/channels/manager.py _describe/_card_attention/_card_state
+// ---------------------------------------------------------------------------
+
+/** 卡片可达性告警（镜像 _card_attention 返回值；offline/kicked 时 Console 必须醒目提示） */
+export type WecomCardAttention = 'ok' | 'offline' | 'kicked' | 'disabled' | 'outbound_only'
+
+/** 原生审批卡片可观测计数（镜像 _card_state） */
+export interface WecomApprovalCardStats {
+  enabled: boolean
+  business_write: boolean
+  attention: WecomCardAttention
+  pending_events: number
+  events: number
+  sent: number
+  send_failures: number
+  decisions: number
+  denied: number
+  refreshes: number
+}
+
+/** data.channel（manager._describe 的 FE 消费面；其余计数键经索引签名透传） */
+export interface WecomConnectionState {
+  name?: string
+  channel_type?: string
+  /** 连接状态机：connected / disconnected / reconnecting / kicked / auth_failed … */
+  status?: string
+  connected: boolean
+  subscribed: boolean
+  /** 是否配置了长连接网关（false = 仅出站模式） */
+  long_connection: boolean
+  reconnects?: number
+  heartbeats?: number
+  card_attention: WecomCardAttention
+  approval_card?: WecomApprovalCardStats
+  last_error?: string | null
+  connected_since?: string | null
+  [key: string]: unknown
+}
+
+/** GET /channels/{id}/status 解包后的 data（action='state' 时 channel 为长连接运行态；
+ *  channels 为 manager.snapshot() 全量快照，镜像 runtime/service.py _channel_command）。 */
+export type ChannelStatusResult = S['ChannelCommandOut'] & {
+  channel?: WecomConnectionState | null
+  channels?: WecomConnectionState[]
+}
 
 /**
  * [WIRE] 批准/拒绝请求（ChannelApproveRequest）。
