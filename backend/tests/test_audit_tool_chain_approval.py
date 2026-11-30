@@ -425,6 +425,8 @@ def test_approval_payload_exposes_risk_level_and_pending_tools():
         # v1.1.1 FIX-F3P0：企微文本审批的审计面（指令有效期 / 决策来源 / 企微操作者）
         # v1.1.1 FIX-F3P0-fix（R1 MINOR-3）：decided_by 的可核验性标记
         "expires_at", "decided_via", "decided_actor", "decided_by_verified",
+        # v1.3.1 F3 P1：原生卡片的投递/刷新状态（Console 可见）
+        "card_state", "card_sent_at", "card_updated_at", "card_recipients",
     }
     # 无待审批工具的旧审批项：新字段为空/空列表，不破坏既有语义
     legacy = approval_payload({"id": "a-2", "status": "pending", "executed": False})
