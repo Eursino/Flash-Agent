@@ -1,0 +1,4 @@
+6ce636045e9f9523068e95a1fddfadb4  docs/v1.3.1-fe-align/shot-1-channel-bot-secret-ref.png
+3bb294122adf0c38a076a94d2ab4e61b  docs/v1.3.1-fe-align/shot-2-approvals-executed-at-via.png
+ba8e07ace4c0129408f6e50855e6f074  docs/v1.3.1-fe-align/shot-3-decision-dialog-pending-nullsafe.png
+efe47f87ef39a50d8ffad7fd167d247d  docs/v1.3.1-fe-align/shot-4-after-console-decide-executed.png

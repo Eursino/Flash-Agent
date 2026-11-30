@@ -1,0 +1,3 @@
+394b7223ab45934833013528900f40e2  docs/contracts/openapi.json
+394b7223ab45934833013528900f40e2  tests/contract-snapshot/openapi.json
+394b7223ab45934833013528900f40e2  /opt/data/projects/flash-agent/docs/contracts/openapi.json
