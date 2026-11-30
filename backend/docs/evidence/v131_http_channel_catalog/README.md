@@ -48,16 +48,26 @@
 
 ## 3. 证伪（基线红 → 修复绿，真实执行）
 
-基线 = `79e1dcb` + 只把 `http_tool_specs` 降级成 `return []`（复刻修复前行为，否则新函数
+基线替身 = `79e1dcb` + 把 `http_tool_specs` 降级成 `return []`（复刻修复前行为，否则新函数
 不存在会让整文件 collection ERROR，而不是逐条红）。
+
+> **口径修正（审查 R1 MINOR-3）**：为了让用例能跑，该基线替身**还补了
+> `write_tools_enabled` 形参**。因此 `baseline_cases_79e1dcb.log` 的 6 红里，有 **2 条是
+> 签名错**（`TypeError: build_channel_tool_payloads() got an unexpected keyword argument
+> 'write_tools_enabled'`，基线根本没有该参数），**不是行为红**：
+> `test_write_tool_gate_matches_execution_set`、`test_env_write_switch_cannot_bypass_allow_write`。
+> 按「新 API 形状 + 旧构造」（既不构造模块级 HTTP spec、也忽略写面闸门、且保留调用方同名
+> HTTP spec）做**行为化基线**实测 **7 红**，多出 `test_caller_http_specs_cannot_bypass_gate`
+> ——审查方 R1 独立复跑同结论（本卡的修复方向与「红→绿」结论不受影响，只是红数口径要写准）。
 
 ```
 python -m pytest -o addopts="" tests/test_v131_http_channel_catalog.py
-基线 79e1dcb : tests=13 failures=6  passed=7      (baseline_cases_79e1dcb.log)
+基线 79e1dcb : tests=13 failures=6  passed=7      (baseline_cases_79e1dcb.log；含 2 条签名错)
+行为化基线   : tests=14 failures=7  passed=7      （新 API 形状 + 旧构造，审查方复跑）
 修复 b1b127f : tests=14 failures=0  passed=14     (fixed_cases.log)
 ```
 
-基线 6 红（逐条）：
+基线 6 红（逐条，含上述 2 条签名错）：
 
 | 用例 | 基线现象 |
 |---|---|
