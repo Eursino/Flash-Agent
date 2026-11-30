@@ -10353,6 +10353,8 @@
                 "allowed_groups": [],
                 "allowed_users": [],
                 "app_id": "",
+                "approval_card_business_write": false,
+                "approval_card_enabled": true,
                 "approval_ttl_seconds": 900,
                 "approvers": [],
                 "bot_id": "",
@@ -10372,6 +10374,8 @@
                 "allowed_groups": [],
                 "allowed_users": [],
                 "app_id": "",
+                "approval_card_business_write": false,
+                "approval_card_enabled": true,
                 "approval_ttl_seconds": 900,
                 "approvers": [],
                 "bot_id": "",
@@ -10459,6 +10463,32 @@
                     "type": "string"
                   },
                   "type": "string"
+                },
+                "approval_card_business_write": {
+                  "default": false,
+                  "description": "是否也把 business_write 风险级的审批挂起推成原生卡片（默认只推 privileged；文本指令审批两者都覆盖）",
+                  "schema": {
+                    "default": false,
+                    "description": "是否也把 business_write 风险级的审批挂起推成原生卡片（默认只推 privileged；文本指令审批两者都覆盖）",
+                    "type": "boolean",
+                    "x-labels": {
+                      "title": "业务写也推卡片"
+                    }
+                  },
+                  "type": "boolean"
+                },
+                "approval_card_enabled": {
+                  "default": true,
+                  "description": "审批挂起时是否向审批人发送企微原生按钮卡片（v1.3.1 F3 P1，U1–U4 真机取证后启用）。关闭后回退 v1.1.1 文本指令审批（P0 保留作兜底），审批链路不受影响",
+                  "schema": {
+                    "default": true,
+                    "description": "审批挂起时是否向审批人发送企微原生按钮卡片（v1.3.1 F3 P1，U1–U4 真机取证后启用）。关闭后回退 v1.1.1 文本指令审批（P0 保留作兜底），审批链路不受影响",
+                    "type": "boolean",
+                    "x-labels": {
+                      "title": "原生审批卡片"
+                    }
+                  },
+                  "type": "boolean"
                 },
                 "approval_ttl_seconds": {
                   "default": 900,

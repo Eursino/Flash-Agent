@@ -305,7 +305,7 @@ curl -s -b /tmp/fa.cookies -X POST \
 
 | channel_type | 允许的 settings 键 |
 |---|---|
-| `wecom` | `bot_id`、`long_connection_url`、`outbound_url`、`secret_env`、`allowed_users`、`allowed_groups`、`require_mention`、`ack_message`、`max_segment_chars`、`write_approval_required`、`approvers`、`approval_ttl_seconds`、`dedupe_ttl_seconds`、`reconnect_max_seconds`、`heartbeat_seconds`（`app_id`/`agent_id` 为兼容旧配置的 deprecated 键，长连接模式不消费） |
+| `wecom` | `bot_id`、`long_connection_url`、`outbound_url`、`secret_env`、`allowed_users`、`allowed_groups`、`require_mention`、`ack_message`、`max_segment_chars`、`write_approval_required`、`approvers`、`approval_ttl_seconds`、`approval_card_enabled`、`approval_card_business_write`、`dedupe_ttl_seconds`、`reconnect_max_seconds`、`heartbeat_seconds`（`app_id`/`agent_id` 为兼容旧配置的 deprecated 键，长连接模式不消费） |
 | `web` | `allowed_users`、`require_mention`、`ack_message`、`max_segment_chars` |
 | `cli` | `ack_message`、`max_segment_chars` |
 | `other` | `allowed_users`、`require_mention`、`ack_message`、`max_segment_chars` |
@@ -423,6 +423,44 @@ curl -s -b /tmp/fa.cookies -X PUT http://127.0.0.1:18000/api/v1/channels/<channe
 > 边界（v1.1.1 最小修复）：企微文本审批在 Runtime 内完成决策与留痕，**不经过 Console RBAC**；
 > 「Runtime → Console 统一决策端点（设备凭据 + `channels:write` + 四眼）」、「企微原生审批卡片」
 > 与「过期派生状态」按 v1.2 F3 设计（`docs/design/v1.2/03_wecom_approval_card.md` §4/§6.4）落地。
+
+### 4.5 企微原生审批卡片（v1.3.1 F3 P1，U1–U4 真机取证后）
+
+审批挂起时，Runtime 在文本回执之外向**审批人**（`approvers`，留空回落 `allowed_users`）发送
+`button_interaction` 模板卡片（`aibot_send_msg` + `msgtype=template_card`）：
+
+- 一卡一单：单审批人 `task_id = approval_id`；多审批人时第 2 人起为 `<approval_id>-<n>`，
+  映射落审批项 `card_tasks`（同 bot `task_id` 不可重复，真机约束）。
+- 卡片只含：任务摘要（≤200 字）、风险级、工具名、**参数 sha256 前 8 位**、有效期窗口；
+  **不含参数值/令牌**（D13）。
+- 点击回调：`aibot_event_callback` / `eventtype=template_card_event`，字段
+  `body.event.template_card_event.{card_type,event_key,task_id}` + `body.from.userid`；
+  `event_key` = `approve`/`reject`，与文本指令共用 `WeComChannel.approve()` 决策入口
+  （`decided_via=wecom_card`，`decided_actor=企微 userid`）。
+- 5 秒回帧：回 `aibot_respond_update_msg` + 事件原 `req_id` + `response_type=update_template_card`
+  + **同类型完整卡片**（`task_id` 与事件一致；退化成 text_notice 会 40058）。审批执行可能超过
+  5 秒：3.5 秒预算内完成则回最终状态卡，超时先回「处理中」，完成后用 `aibot_send_msg` 补发
+  最终状态卡。
+- 幂等：事件先落 `wecom_card_events.json`（`msgid` 唯一）再决策；同一事件重放只回状态卡；
+  不同 `msgid` 的重复点击由审批状态机返回 `already_decided`，**不会重复执行**。
+- 离线：长连接断开时 Console `GET /api/v1/channels/{id}/status` 的 `card_attention=offline`
+  （`approval_card.attention` 同值）为醒目告警；重连后按 `approval_id` 状态刷新卡片
+  （已过期/已执行/已拒绝），离线期间的点击不补投（真机 §5.5）。
+- 开关：`approval_card_enabled=false` 回退 P0 文本指令审批；默认只推 `privileged`，
+  `approval_card_business_write=true` 时 `business_write` 也推卡。
+
+**部署 checklist（约束5，明文 userid 前置条件）**：智能机器人**必须由企业超级管理员创建**，
+否则事件里的 `from.userid` 是加密 userid，`approvers` 映射会全部 miss（fail-closed 全拒）。
+上线前用测试企业点一次卡片，确认 `from.userid` 为**明文**（≤64 字符、与通讯录 userid 一致）；
+若为加密长串，Runtime 会回「身份无法识别（加密 userid）」并拒绝决策 —— 此时改用 Console 审批，
+或按官方 `path/101521` 接入加密 userid 转换（P1 未实现）。
+
+```bash
+# 开启/关闭原生卡片（默认开启）
+curl -s -b /tmp/fa.cookies -X PUT http://127.0.0.1:18000/api/v1/channels/<channel_id> \
+  -H 'Content-Type: application/json' -H 'Origin: http://localhost:5173' -H "X-CSRF-Token: $CSRF" \
+  -d '{"settings":{"approval_card_enabled":true,"approval_card_business_write":false}}'
+```
 
 
 ---

@@ -90,6 +90,14 @@ class MockWeComServer:
     def push(self, **payload: Any) -> dict[str, Any]:
         return httpx.post(f"{self.http}/__mock/push", json=payload, timeout=5).json()
 
+    def push_event(self, **payload: Any) -> dict[str, Any]:
+        """注入 ``template_card_event`` 卡片按钮点击（v1.3.1 F3 P1）。"""
+        return httpx.post(f"{self.http}/__mock/push_event", json=payload, timeout=5).json()
+
+    def card_updates_for(self, task_id: str) -> list[dict[str, Any]]:
+        return [item for item in self.state()["card_updates"]
+                if item.get("task_id") == task_id]
+
     def drop(self) -> None:
         httpx.post(f"{self.http}/__mock/drop", timeout=5)
 
@@ -213,6 +221,8 @@ def test_channel_settings_contract_covers_adapter_fields():
         "max_segment_chars", "write_approval_required", "dedupe_ttl_seconds",
         # v1.1.1 FIX-F3P0：企微文本指令审批（授权名单 + 指令有效期）
         "approvers", "approval_ttl_seconds",
+        # v1.3.1 F3 P1：原生审批卡片（开关 + 业务写是否也推卡）
+        "approval_card_enabled", "approval_card_business_write",
         "reconnect_max_seconds", "heartbeat_seconds", "long_connection_url",
         "outbound_url", "secret_env",
     }

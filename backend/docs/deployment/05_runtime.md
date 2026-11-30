@@ -119,6 +119,27 @@ docker build -f deploy/Dockerfile.runtime -t flash-agent-runtime:0.1.0 .
 > 另外：URL 内嵌 `user:pass@` 在 Console 创建期即被拒绝（`400 INVALID_URL`）；任何
 > 502 / 审计 / 日志出口的 URL 都会脱敏（userinfo 抹除、查询串折成 `?…`）。
 
+### 2.5 企微原生审批卡片协议面（v1.3.1 F3 P1）
+
+Runtime 长连接（`wss://openws.work.weixin.qq.com`）除 `aibot_msg_callback` 外，新增消费
+`aibot_event_callback` 的 `template_card_event`（真机取证 `docs/f3_u1_probe_report.md`）：
+
+| 方向 | 帧 | 要点 |
+|---|---|---|
+| 出站 | `aibot_send_msg` + `msgtype=template_card` | `card_type=button_interaction`，`button_list`（同意 key=`approve`/拒绝 key=`reject`），`task_id=approval_id`（一卡一单，同 bot 不可重复） |
+| 入站 | `aibot_event_callback` + `eventtype=template_card_event` | `body.event.template_card_event.{card_type,event_key,task_id}`、`body.from.userid`、`body.msgid`（每次点击唯一，平台不去重） |
+| 回帧 | `aibot_respond_update_msg` + 事件原 `headers.req_id` | `body.response_type=update_template_card` + **同类型完整卡片**（同 `task_id`）；必须 5 秒内，退化成 text_notice → `40058` |
+| 补发 | `aibot_send_msg` + `msgtype=template_card` | 审批执行超过 5 秒预算时，先回「处理中」，决策完成后用新消息补发最终状态卡 |
+
+- 事件**先落** `$FA_RUNTIME_DATA_DIR/channels/<name>/wecom_card_events.json`（`msgid` 唯一）
+  再决策：企微不 ACK 不重投（真机 §5.3），本地台账是「失败不丢」的唯一保障。
+- 身份：`from.userid` 明文依赖「bot 由企业超管创建」；加密 userid → fail-closed 拒绝决策
+  （见 07 章 4.5 部署 checklist）。
+- 可观测：`GET /api/v1/channels/{id}/status` 返回 `card_attention`（`ok/offline/kicked/disabled`）
+  与 `approval_card.{sent,send_failures,decisions,denied,refreshes,pending_events}`；
+  长连接断开时 `card_attention=offline`。
+- 重连后按审批单状态刷新卡片（已过期/已执行/已拒绝），避免「看着还能点、其实已处理」。
+
 ---
 
 ## 3. 一次性 Token 注册全流程

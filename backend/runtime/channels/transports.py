@@ -26,6 +26,7 @@ from urllib.parse import urlparse
 
 from runtime.channels.wecom_protocol import (
     CMD_EVENT_CALLBACK,
+    CMD_RESPOND_UPDATE,
     DEFAULT_BOT_WS_URL,
     MAX_MISSED_PONGS,
     OFFICIAL_GATEWAY_HOST,
@@ -47,6 +48,7 @@ from runtime.channels.wecom_protocol import (
     respond_frame,
     send_msg_frame,
     subscribe_frame,
+    update_msg_body_error,
 )
 
 logger = logging.getLogger("flashagent.runtime.channels.transport")
@@ -269,6 +271,24 @@ class WeComBotTransport:
     async def respond(self, req_id: str, body: dict[str, Any]) -> dict[str, Any]:
         """用**原回调 req_id** 回 ``aibot_respond_msg`` 并等待服务端 ack。"""
         return await self._send_and_wait(respond_frame(req_id, body))
+
+    async def respond_update(self, req_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """回 ``aibot_respond_update_msg``（模板卡片点击事件 5 秒内的回帧/更新卡片）。
+
+        U4 约束：``response_type=update_template_card`` + 与原卡同类型的完整
+        ``button_interaction`` 卡片体；本地先按同一判定面校验，避免把注定 40058 的
+        更新体发出去（更新失败只影响展示，不影响审批结果，但会占用 5 秒窗口）。
+        """
+        if not req_id:
+            raise RespondError("更新卡片必须携带原事件 req_id", code="CARD_UPDATE_REQ_ID_REQUIRED")
+        body_error = update_msg_body_error(body)
+        if body_error is not None:
+            raise ProtocolError(
+                f"更新卡片体非法: {body_error}", code="CARD_UPDATE_BODY_INVALID"
+            )
+        return await self._send_and_wait(
+            {"cmd": CMD_RESPOND_UPDATE, "headers": {"req_id": req_id}, "body": body}
+        )
 
     async def send_message(self, chatid: str, body: dict[str, Any]) -> dict[str, Any]:
         """主动发送（``aibot_send_msg``，不需要回调 req_id）。"""

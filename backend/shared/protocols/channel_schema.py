@@ -216,6 +216,18 @@ _WECOM: dict[str, SettingSpec] = {
         minimum=60, maximum=86400, type_error="approval_ttl_seconds 必须是整数",
         range_error="approval_ttl_seconds 必须在 60~86400",
     ),
+    "approval_card_enabled": SettingSpec(
+        "boolean", True,
+        "审批挂起时是否向审批人发送企微原生按钮卡片（v1.3.1 F3 P1，U1–U4 真机取证后"
+        "启用）。关闭后回退 v1.1.1 文本指令审批（P0 保留作兜底），审批链路不受影响",
+        labels={"title": "原生审批卡片"},
+    ),
+    "approval_card_business_write": SettingSpec(
+        "boolean", False,
+        "是否也把 business_write 风险级的审批挂起推成原生卡片（默认只推 privileged；"
+        "文本指令审批两者都覆盖）",
+        labels={"title": "业务写也推卡片"},
+    ),
     "dedupe_ttl_seconds": SettingSpec(
         "integer", 300, "msg_id 去重窗口（秒），断线补发不重复响应（WC-002）",
         minimum=30, maximum=86400, type_error="dedupe_ttl_seconds 必须是整数",

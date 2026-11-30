@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -56,6 +57,11 @@ from runtime.channels.runner_result import (
 from runtime.channels.wecom_protocol import (
     AuthenticationError,
     Callback,
+    CARD_ACTIONS,
+    CARD_ACTION_APPROVE,
+    CARD_ACTION_REJECT,
+    CARD_TYPE_BUTTON_INTERACTION,
+    CardAction,
     HeartbeatTimeout,
     MEDIA_MSG_TYPES,
     ProtocolError,
@@ -65,7 +71,10 @@ from runtime.channels.wecom_protocol import (
     extract_text,
     mentions_bot,
     message_type,
+    parse_card_action,
     stream_body,
+    template_card_body,
+    update_template_card_body,
 )
 from shared.protocols.channel_schema import apply_channel_defaults
 
@@ -317,6 +326,226 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+# ---------------------------------------------------------------------------
+# v1.3.1 F3 P1：企微原生审批卡片（U1–U4 真机取证后的实现层）
+#
+# 约束来源 docs/f3_u1_probe_report.md §7：
+#   1) 事件必须 5 秒内回帧（回帧 = 更新卡片）；
+#   2) 平台对重复点击完全不去重 → 业务侧 msgid/approval_id 一次性消费；
+#   3) 更新体必须是同类型完整 button_interaction 卡（text_notice 兜底 40058）；
+#   4) 不 ACK 不会重投 → 事件先落「待处理事件」台账再决策；
+#   5) 离线期间点击会丢 → 卡片带时效 + 断线可观测 + 重连按 approval_id 刷新；
+#   6) from.userid 明文依赖超管创建 → 加密 userid fail-closed。
+# ---------------------------------------------------------------------------
+
+#: 事件回帧预算（秒）。官方窗口 5 秒；留 1.5 秒余量给落盘/回帧网络开销。
+CARD_ACK_BUDGET_SECONDS = 3.5
+#: 单次审批最多给多少个企微审批人各发一张卡（task_id 逐个唯一）。
+CARD_MAX_RECIPIENTS = 20
+#: 卡片「参数摘要」里最多列出的工具数。
+CARD_MAX_TOOLS = 5
+
+#: 卡片状态 → 标题（更新卡片时只改标题/副标题，按钮与 task_id 保持同类型）。
+CARD_TITLES = {
+    "pending": "FlashAgent 高危操作待审批",
+    "processing": "FlashAgent 审批处理中",
+    "approved": "FlashAgent 审批已同意",
+    "rejected": "FlashAgent 审批已拒绝",
+    "expired": "FlashAgent 审批已过期",
+    "decided": "FlashAgent 审批已处理",
+    "denied": "FlashAgent 审批未执行",
+    "failed": "FlashAgent 审批执行失败",
+}
+#: 卡片状态 → 副标题（人可见的最终口径）。
+CARD_STATUS_LINES = {
+    "pending": "请点击下方「同意」或「拒绝」按钮；本卡片在有效期内可用。",
+    "processing": "已收到你的点击，正在处理，请稍候…",
+    "approved": "已同意，审批通过（任务已/正在执行）。",
+    "rejected": "已拒绝，本次写操作不会执行。",
+    "expired": "已过期，本次点击未执行；请让发起人重新发起任务。",
+    "decided": "该审批单已被处理（重复点击不会重复执行）。",
+    "denied": "你不在本通道审批人名单内（或身份无法识别），本次点击未执行。",
+    "failed": "审批已通过，但本次执行失败（可再次点击「同意」重试）。",
+}
+
+
+def tool_argument_digest(tool: dict[str, Any]) -> str:
+    """工具参数的 ``sha256`` 摘要（前 8 位）。
+
+    卡片**绝不展示参数值**（可能含令牌/命令）；只给「工具名 + 参数指纹」，人类可据此
+    核对「批准的是哪一次调用」，同时不把敏感值写进企微消息历史（D13）。
+    """
+    arguments = tool.get("arguments")
+    payload = json.dumps(arguments, ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:8]
+
+
+def card_eligible(item: dict[str, Any], config: "WeComConfig") -> bool:
+    """该审批项是否应推原生卡片（feature flag + 风险级门控）。
+
+    - flag 关闭 → 一律不推（回退 P0 文本指令审批，审批链路不变）；
+    - 默认只推 ``privileged``（D12）；``approval_card_business_write=true`` 时
+      ``business_write`` 也推；
+    - 无工具调用的关键词兜底审批（``approval_reason=keyword_fallback``）不推卡
+      —— 卡片的价值是「批准具体调用」，没有调用就没有可批准的内容。
+    """
+    if not config.approval_card_enabled:
+        return False
+    if not (item.get("pending_tool_calls") or []):
+        return False
+    risk = normalize_risk_level(item.get("risk_level"))
+    if risk == "privileged":
+        return True
+    return bool(config.approval_card_business_write and risk == "business_write")
+
+
+def looks_like_encrypted_userid(user_id: str) -> bool:
+    """判断 ``from.userid`` 是否像**加密 userid**（约束5）。
+
+    官方语义：智能机器人创建者**不是**企业超管时，事件里的 ``from.userid`` 是加密
+    userid（需走 ``path/101521`` 转换），而明文 userid 最长 64 字符。这里只做形态
+    提示（长且 base64 字符集），**授权判定永远以 approvers 映射为准**：映射表里没有
+    就是 ``NOT_APPROVER``（fail-closed），这个判断只用于给出「加密 userid」的明确
+    错误文案，避免运维把「全拒」误诊为配置笔误。
+    """
+    text = str(user_id or "").strip()
+    if len(text) <= 64:
+        return False
+    return re.fullmatch(r"[A-Za-z0-9_\-+/=]+", text) is not None
+
+
+def card_recipients(config: "WeComConfig") -> list[str]:
+    """卡片收件人（企微 userid 列表）：``approvers`` 优先，留空回落 ``allowed_users``。
+
+    与 P0 文本指令审批的授权口径**同源**（``resolve_approver``）：卡片只发给有审批权
+    的人；两者都空时不发卡（企微内无人可批，审批只能在 Console 完成）。
+    """
+    mapping = approver_mapping(config.approvers)
+    candidates = list(mapping) if mapping else [
+        str(user).strip() for user in (config.allowed_users or []) if str(user).strip()
+    ]
+    seen: set[str] = set()
+    result: list[str] = []
+    for user_id in candidates:
+        if user_id in seen:
+            continue
+        seen.add(user_id)
+        result.append(user_id)
+    return result[:CARD_MAX_RECIPIENTS]
+
+
+def approval_card_task_id(approval_id: str, index: int) -> str:
+    """第 N 个收件人的 ``task_id``。
+
+    真机约束：``task_id`` 同 bot **不可重复**，因此多审批人时不能都用 ``approval_id``。
+    第一个收件人用 ``approval_id``（单审批人部署 = 字面要求），后续用
+    ``<approval_id>-<n>``；映射关系落在审批项 ``card_tasks`` 上（事件按 task_id 反查）。
+    """
+    return approval_id if index <= 0 else f"{approval_id}-{index + 1}"
+
+
+def build_approval_card(
+    item: dict[str, Any],
+    *,
+    task_id: str,
+    ttl_seconds: int | float,
+    state: str = "pending",
+    actor: str = "",
+    note: str = "",
+) -> dict[str, Any]:
+    """构造 ``button_interaction`` 审批卡片体（无敏感信息，带时效文案）。
+
+    卡片可见内容：任务摘要（用户自己发的原文，≤200 字符）、风险级、工具名、
+    **参数 sha256 摘要**、有效窗口；按钮 ``key`` 只有 ``approve``/``reject``，
+    ``task_id`` 承载审批单定位。令牌/参数值/凭据一律不进卡片（D13）。
+    """
+    approval_id = str(item.get("id") or "")
+    summary = " ".join(str(item.get("text") or "").split())[:200]
+    pending = list(item.get("pending_tool_calls") or [])
+    risk = normalize_risk_level(item.get("risk_level")) if item.get("risk_level") else "business_write"
+    names = list(dict.fromkeys(str(tool.get("name") or "tool") for tool in pending))
+    tool_text = "、".join(names[:CARD_MAX_TOOLS]) or "（无工具调用）"
+    if len(names) > CARD_MAX_TOOLS:
+        tool_text += f" 等 {len(names)} 个"
+    digests = [
+        f"{str(tool.get('name') or 'tool')}:sha256:{tool_argument_digest(tool)}"
+        for tool in pending[:CARD_MAX_TOOLS]
+    ]
+    ttl = int(ttl_seconds or DEFAULT_APPROVAL_TTL_SECONDS)
+    remaining = approval_remaining_seconds(item, ttl)
+    if remaining is None:
+        window = f"约 {max(1, int(round(ttl / 60)))} 分钟内有效"
+    elif remaining <= 0:
+        window = "已过期"
+    else:
+        window = f"约 {max(1, int(round(remaining / 60)))} 分钟内有效"
+    status_line = CARD_STATUS_LINES.get(state, CARD_STATUS_LINES["pending"])
+    if actor:
+        status_line = f"{status_line}（操作人：{actor}）"
+    if note:
+        status_line = f"{status_line}\n{note}"
+    card = {
+        "card_type": CARD_TYPE_BUTTON_INTERACTION,
+        "source": {"desc": "FlashAgent", "desc_color": 0},
+        "main_title": {
+            "title": CARD_TITLES.get(state, CARD_TITLES["pending"]),
+            "desc": f"任务：{summary or '（无内容）'}",
+        },
+        "sub_title_text": status_line,
+        "horizontal_content_list": [
+            {"keyname": "单号", "value": approval_id[:8] or task_id[:8]},
+            {"keyname": "风险级", "value": risk},
+            {"keyname": "待执行工具", "value": tool_text},
+            {"keyname": "参数摘要", "value": "；".join(digests) or "无"},
+            {"keyname": "时效", "value": window},
+        ],
+        "button_list": [
+            {"text": "同意", "style": 1, "key": CARD_ACTION_APPROVE},
+            {"text": "拒绝", "style": 2, "key": CARD_ACTION_REJECT},
+        ],
+        "task_id": task_id,
+    }
+    if state != "pending" and note:
+        card["horizontal_content_list"].append({"keyname": "处理说明", "value": note[:80]})
+    return card
+
+
+#: 文本指令/Console 决策后的 ``HandleResult.status`` 集合：命中的话卡片要同步到
+#: 最终展示状态（否则用户在企微看到一张「还能点」的卡）。
+CARD_DECISION_RESULT_STATUSES = frozenset({
+    "approval_executed", "approval_rejected", "approval_failed",
+    "approval_pending_more", "approval_already_decided",
+    "approval_already_executed", "approval_expired",
+})
+
+
+def card_state_for_result(status: str) -> str:
+    """``WeComChannel.approve`` 的机器状态 → 卡片展示状态。"""
+    mapping = {
+        "executed": "approved",
+        "rejected": "rejected",
+        "pending_more": "approved",
+        "failed": "failed",
+        "already_decided": "decided",
+        "already_executed": "approved",
+        "in_progress": "processing",
+        "not_found": "decided",
+        "no_runner": "failed",
+        "approval_executed": "approved",
+        "approval_rejected": "rejected",
+        "approval_pending_more": "approved",
+        "approval_failed": "failed",
+        "approval_already_decided": "decided",
+        "approval_already_executed": "approved",
+        "approval_in_progress": "processing",
+        "approval_not_found": "decided",
+        "approval_expired": "expired",
+        "approval_denied": "denied",
+        "approval_no_runner": "failed",
+    }
+    return mapping.get(str(status or ""), "decided")
+
+
 def _atomic_write(path: Path, payload: dict[str, Any]) -> None:
     import tempfile
 
@@ -349,6 +578,10 @@ class WeComConfig:
     approvers: list[str] = field(default_factory=list)
     #: 企微文本审批指令的有效期（秒）：超期指令一律拒绝（防重放/防陈旧授权）。
     approval_ttl_seconds: int = DEFAULT_APPROVAL_TTL_SECONDS
+    #: v1.3.1 F3 P1：审批挂起时是否向审批人发送企微原生按钮卡片。
+    approval_card_enabled: bool = True
+    #: 是否也把 ``business_write`` 风险级推成卡片（默认只推 ``privileged``）。
+    approval_card_business_write: bool = False
     dedupe_ttl_seconds: int = 300
     reconnect_max_seconds: float = 30.0
     heartbeat_seconds: float = 15.0
@@ -382,6 +615,10 @@ class WeComConfig:
             ],
             approval_ttl_seconds=int(
                 settings.get("approval_ttl_seconds") or DEFAULT_APPROVAL_TTL_SECONDS
+            ),
+            approval_card_enabled=bool(settings.get("approval_card_enabled", True)),
+            approval_card_business_write=bool(
+                settings.get("approval_card_business_write", False)
             ),
             dedupe_ttl_seconds=int(settings.get("dedupe_ttl_seconds", 300)),
             reconnect_max_seconds=float(settings.get("reconnect_max_seconds", 30)),
@@ -494,6 +731,113 @@ class DedupeStore:
             _atomic_write(self.path, {"seen": self._seen})
 
 
+class CardEventStore:
+    """模板卡片事件台账（v1.3.1 F3 P1：先持久化后决策 + 一次性消费）。
+
+    真机约束（U4，``docs/f3_u1_probe_report.md`` §5.3/§5.4）：
+
+    - 企微对重复点击**完全不去重**，不 ACK 也不重投 —— 事件丢了没有任何平台兜底；
+    - 因此收到事件后**第一件事**是落盘（本台账），再做校验/决策；
+    - ``msgid`` 是平台每次点击生成的唯一标志，作为幂等键：同一帧被重放/进程重启后
+      再次处理时，``record()`` 返回 ``(entry, False)``，调用方只更新卡片不再决策。
+
+    运行时不接 PG（无数据库凭据），台账是与 ``ApprovalStore`` 同口径的**原子 JSON**
+    （``_atomic_write`` + fsync + rename），单写者进程内串行；唯一性由 ``msgid`` 键
+    保证。决策失败时保留 ``status=pending`` + ``error``，「无自动重投、失败不丢」。
+    """
+
+    #: 台账上限（超出丢弃最旧的**已处理**条目；pending 条目永不丢弃）。
+    MAX_ITEMS = 500
+
+    def __init__(self, path: str | Path | None, *, max_items: int | None = None) -> None:
+        self.path = Path(path) if path else None
+        self.max_items = int(max_items or self.MAX_ITEMS)
+        self._items: dict[str, dict[str, Any]] = {}
+        if self.path is not None:
+            try:
+                payload = json.loads(self.path.read_text(encoding="utf-8"))
+                self._items = {
+                    str(key): dict(value)
+                    for key, value in (payload.get("events") or {}).items()
+                    if isinstance(value, dict)
+                }
+            except (OSError, ValueError, AttributeError):
+                self._items = {}
+
+    def _persist(self) -> None:
+        if self.path is not None:
+            _atomic_write(self.path, {"events": self._items})
+
+    def _prune(self) -> None:
+        if len(self._items) <= self.max_items:
+            return
+        done = [
+            key for key, value in self._items.items()
+            if str(value.get("status") or "") not in {"pending", "processing"}
+        ]
+        overflow = len(self._items) - self.max_items
+        for key in done[:overflow]:
+            self._items.pop(key, None)
+
+    def record(self, event: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
+        """持久化一条事件（**决策之前**调用）；返回 ``(entry, created)``。"""
+        key = str(event.get("msgid") or "").strip()
+        if not key:
+            raise ValueError("卡片事件缺少 msgid，无法做幂等消费")
+        existing = self._items.get(key)
+        if existing is not None:
+            existing["duplicates"] = int(existing.get("duplicates") or 0) + 1
+            existing["last_seen_at"] = utc_now()
+            self._persist()
+            return dict(existing), False
+        entry = {**dict(event), "msgid": key, "status": "pending",
+                 "attempts": 0, "recorded_at": utc_now(), "duplicates": 0}
+        self._items[key] = entry
+        self._prune()
+        self._persist()
+        return dict(entry), True
+
+    def mark(
+        self,
+        msgid: str,
+        *,
+        status: str,
+        approval_id: str = "",
+        outcome: str = "",
+        error: str = "",
+    ) -> dict[str, Any] | None:
+        entry = self._items.get(str(msgid or "").strip())
+        if entry is None:
+            return None
+        entry["status"] = status
+        entry["attempts"] = int(entry.get("attempts") or 0) + 1
+        entry["processed_at"] = utc_now()
+        if approval_id:
+            entry["approval_id"] = approval_id
+        if outcome:
+            entry["outcome"] = outcome
+        if error:
+            entry["error"] = error
+        self._persist()
+        return dict(entry)
+
+    def get(self, msgid: str) -> dict[str, Any] | None:
+        entry = self._items.get(str(msgid or "").strip())
+        return dict(entry) if entry is not None else None
+
+    def pending(self) -> list[dict[str, Any]]:
+        return [
+            dict(entry) for entry in self._items.values()
+            if str(entry.get("status") or "") in {"pending", "processing"}
+        ]
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def pending_count(self) -> int:
+        return len(self.pending())
+
+
 class ApprovalStore:
     """写任务审批（WC-006）：挂起 → 批准/拒绝 → 最多执行一次。"""
 
@@ -557,6 +901,12 @@ class ApprovalStore:
             # v1.1.1 FIX-F3P0：决策来源（Console UI / 企微文本指令），供审计与回执核验。
             "decided_via": None,
             "decision_msg_id": None,
+            # v1.3.1 F3 P1：原生卡片投递台账（task_id → 收件人）。一卡一单时
+            # task_id 就是 approval_id；多审批人时逐个派生（approval_card_task_id）。
+            "card_tasks": {},
+            "card_state": None,
+            "card_sent_at": None,
+            "card_updated_at": None,
             "executed": False,
             # MINOR-03：执行前先原子 claim，避免两个并发 approve 在 await runner()
             # 期间都通过 ``executed=False`` 检查而重复执行业务写。
@@ -583,6 +933,63 @@ class ApprovalStore:
     def snapshot(self) -> list[dict[str, Any]]:
         """全部审批项（按创建顺序），供控制面列表查询（DEF-015）。"""
         return [dict(item) for item in self._items.values()]
+
+    # ---------------------------------------------------------- 原生卡片台账
+    def get_by_task_id(self, task_id: str) -> dict[str, Any] | None:
+        """按卡片 ``task_id`` 反查审批项（事件 → 审批单的唯一映射）。
+
+        单审批人部署 ``task_id = approval_id``（直接命中）；多审批人时派生
+        ``<approval_id>-<n>`` 登记在 ``card_tasks`` 上。映射**只信我方发送时落盘
+        的值**，不解析字符串（避免 ``approval_id-x`` 被伪造事件猜出）。
+        """
+        key = str(task_id or "").strip()
+        if not key:
+            return None
+        item = self._items.get(key)
+        if item is not None:
+            return item
+        for candidate in self._items.values():
+            tasks = candidate.get("card_tasks")
+            if isinstance(tasks, dict) and key in tasks:
+                return candidate
+        return None
+
+    def note_card(
+        self,
+        approval_id: str,
+        *,
+        tasks: Mapping[str, Mapping[str, Any]],
+        state: str = "pending",
+    ) -> dict[str, Any]:
+        """登记已投递的卡片（task_id → {userid, chat_id, sent_at, state}）。"""
+        item = self._items.get(approval_id)
+        if item is None:
+            raise KeyError(approval_id)
+        merged = dict(item.get("card_tasks") or {})
+        for task_id, entry in tasks.items():
+            merged[str(task_id)] = dict(entry)
+        item["card_tasks"] = merged
+        item["card_state"] = state
+        item["card_sent_at"] = item.get("card_sent_at") or utc_now()
+        self._persist()
+        return item
+
+    def set_card_state(self, approval_id: str, state: str) -> dict[str, Any] | None:
+        """更新卡片展示状态（决策/刷新后调用；不改变审批状态机）。"""
+        item = self._items.get(approval_id)
+        if item is None:
+            return None
+        item["card_state"] = state
+        item["card_updated_at"] = utc_now()
+        self._persist()
+        return item
+
+    def cards(self) -> list[dict[str, Any]]:
+        """所有已发过卡片的审批项（重连刷新用）。"""
+        return [
+            dict(item) for item in self._items.values()
+            if isinstance(item.get("card_tasks"), dict) and item.get("card_tasks")
+        ]
 
     def decide(self, approval_id: str, *, approved: bool, decided_by: str) -> dict[str, Any]:
         item = self._items.get(approval_id)
@@ -943,6 +1350,15 @@ def approval_payload(
         # MINOR-3（security）：``decided_by`` 是否来自显式 ``userid=username`` 映射；
         # False = 配置字符串/回落白名单里的用户名，未经 Console 账号存在性核验。
         "decided_by_verified": item.get("decided_by_verified"),
+        # v1.3.1 F3 P1：原生卡片投递/刷新状态（Console 可见「决策来源」与卡片时效）。
+        "card_state": item.get("card_state"),
+        "card_sent_at": item.get("card_sent_at"),
+        "card_updated_at": item.get("card_updated_at"),
+        "card_recipients": sorted(
+            str(entry.get("userid") or "")
+            for entry in (item.get("card_tasks") or {}).values()
+            if isinstance(entry, dict) and entry.get("userid")
+        ),
         "result": item.get("result"),
         # AUD-001/003：审批项必须能看出「批准后到底会执行什么」，否则控制面只能看到
         # 一句自然语言任务描述，无法核验「批准 = 真实工具调用」。
@@ -1161,6 +1577,16 @@ class WeComChannel:
             base / "wecom_approvals.json" if base else None,
             ttl_seconds=config.approval_ttl_seconds,
         )
+        # v1.3.1 F3 P1：卡片点击事件台账（先持久化后决策；msgid 一次性消费）。
+        self.card_events = CardEventStore(
+            base / "wecom_card_events.json" if base else None
+        )
+        #: 卡片投递/决策计数（Console 通道状态可观测）。
+        self.cards_sent = 0
+        self.card_send_failures = 0
+        self.card_decisions = 0
+        self.card_decision_denied = 0
+        self.card_refreshes = 0
         # 入站媒体（图片/文件/语音/视频）：下载 → AES 解密 → 工作区落盘。
         # 未注入 media 且未给 media_root 时不做下载（只保留占位符 + 如实回执），
         # 绝不静默丢消息。
@@ -1488,6 +1914,8 @@ class WeComChannel:
         session_key: str,
         trace_id: str,
         command: tuple[bool, str],
+        *,
+        source: str = "wecom_command",
     ) -> HandleResult | None:
         """企微入站文本审批指令（v1.1.1 FIX-F3P0）：校验 → 落库 → 执行 → 如实回执。
 
@@ -1607,7 +2035,7 @@ class WeComChannel:
             # 审计：谁在企微批准了什么（来源 + 企微 userid + 触发消息），随审批项落盘。
             self.approvals.record_decision_source(
                 approval_id,
-                source="wecom_command",
+                source=source,
                 actor=message.user_id,
                 msg_id=message.msg_id,
                 verified=verified,
@@ -1620,6 +2048,9 @@ class WeComChannel:
             "event": "approval_command", "msg_id": message.msg_id,
             "user_id": message.user_id, "trace_id": trace_id, "at": utc_now(),
             "approval_id": approval_id, "approved": approved, "result": status or "unknown",
+            # v1.3.1 F3 P1：``wecom_card``（原生卡片点击）与 ``wecom_command``（文本）
+            # 共用本决策入口，审计可区分来源。
+            "source": source,
             # R1 MAJOR-1：failed 重试单独可见（同一审批单第 N 次尝试），便于运维核对
             # 「失败 → 重试 → 成功」的完整时间线。
             "retry": state == "failed",
@@ -1632,6 +2063,229 @@ class WeComChannel:
             _APPROVAL_COMMAND_STATUSES.get(status, f"approval_{status or 'unknown'}"),
             reply, trace_id, session_key, approval_id, status.upper() or "UNKNOWN",
         )
+
+    # ------------------------------------------------------------------
+    # v1.3.1 F3 P1：原生审批卡片（出站构造 / 事件处理 / 重连刷新）
+    # ------------------------------------------------------------------
+    def render_approval_card(
+        self,
+        item: Mapping[str, Any],
+        *,
+        task_id: str,
+        state: str = "pending",
+        actor: str = "",
+        note: str = "",
+    ) -> dict[str, Any]:
+        """构造卡片体（出站与更新共用；``task_id`` 必须与事件/原卡一致）。"""
+        return build_approval_card(
+            dict(item),
+            task_id=task_id,
+            ttl_seconds=self.config.approval_ttl_seconds,
+            state=state,
+            actor=actor,
+            note=note,
+        )
+
+    def render_card_for_task(
+        self, task_id: str, *, state: str = "decided", actor: str = "", note: str = ""
+    ) -> dict[str, Any]:
+        """按 ``task_id``（事件带回）渲染卡片；审批项已不存在时也给一张同类型状态卡。"""
+        item = self.approvals.get_by_task_id(task_id) or {}
+        return self.render_approval_card(
+            item, task_id=task_id, state=state, actor=actor, note=note
+        )
+
+    def card_display_state(self, item: Mapping[str, Any]) -> str:
+        """审批项当前应展示的卡片状态（重连刷新用）。
+
+        待审批项按 TTL 派生 ``expired``（离线期间点不了、重连后卡片必须显示已过期）；
+        已决策项按 ``approval_state`` 派生；``failed`` 可重试仍显示失败 + 可再点同意。
+        """
+        state = approval_state(dict(item))
+        if state == "pending":
+            if approval_is_expired(dict(item), self.config.approval_ttl_seconds):
+                return "expired"
+            current = str(item.get("card_state") or "")
+            if current in {"pending", "processing", "approved", "failed", "expired"}:
+                # pending_more 已展示过「已同意下一批待审批」时不强行翻回 pending。
+                return current
+            return "pending"
+        return {
+            "approved": "approved",
+            "executed": "approved",
+            "rejected": "rejected",
+            "failed": "failed",
+        }.get(state, "decided")
+
+    async def handle_card_action(self, action: CardAction) -> dict[str, Any]:
+        """处理一次卡片按钮点击：**先持久化事件**，再走 P0 同一决策入口。
+
+        返回 ``{status, reason, approval_id, state, actor, card}``；``card`` 是可直接
+        作为 ``aibot_respond_update_msg`` 卡片体回帧的 ``button_interaction`` 卡片。
+
+        幂等（约束2）：同一 ``msgid`` 只消费一次 —— 重复帧只回状态卡，不重复决策；
+        不同 ``msgid`` 的重复点击由审批状态机兜底（``already_decided``）。
+        身份（约束5）：授权仍以 ``approvers`` 映射为准（fail-closed）；加密 userid 给
+        明确错误，避免运维把「全拒」误诊成配置笔误。
+        """
+        event = {
+            "msgid": action.msg_id,
+            "req_id": action.req_id,
+            "task_id": action.task_id,
+            "event_key": action.event_key,
+            "userid": action.user_id,
+            "card_type": action.card_type,
+            "chat_type": action.chat_type,
+            "chat_id": action.chat_id,
+            "received_at": utc_now(),
+        }
+        try:
+            entry, created = self.card_events.record(event)
+        except ValueError:
+            # 无 msgid 的事件无法做幂等消费：不决策（宁可让人再点一次，也不重复执行）。
+            return {
+                "status": "invalid_event", "reason": "CARD_EVENT_NO_MSGID",
+                "approval_id": "", "state": "decided", "actor": action.user_id,
+                "card": self.render_card_for_task(action.task_id, state="decided"),
+                "decided": False,
+            }
+        item = self.approvals.get_by_task_id(action.task_id)
+        approval_id = str((item or {}).get("id") or "")
+        task_id = action.task_id
+        base = {
+            "msgid": action.msg_id, "task_id": task_id,
+            "approval_id": approval_id, "actor": action.user_id,
+        }
+        if not created:
+            # 约束2：同一事件（msgid）只消费一次；只回卡片状态，不再决策。
+            state = self.card_display_state(item) if item else "decided"
+            self.log.append({
+                "event": "approval_card_duplicate", "msg_id": action.msg_id,
+                "user_id": action.user_id, "at": utc_now(), "task_id": task_id,
+                "approval_id": approval_id,
+            })
+            return {
+                **base, "status": "duplicate", "reason": "DUPLICATE_EVENT",
+                "state": state, "decided": False,
+                "card": self.render_card_for_task(
+                    task_id, state=state, actor=action.user_id,
+                    note="同一事件已处理，未重复决策。",
+                ),
+            }
+        if action.event_key not in CARD_ACTIONS:
+            self.card_events.mark(
+                action.msg_id, status="denied", approval_id=approval_id,
+                outcome="UNKNOWN_CARD_ACTION",
+            )
+            state = self.card_display_state(item) if item else "decided"
+            return {
+                **base, "status": "unknown_action", "reason": "UNKNOWN_CARD_ACTION",
+                "state": state, "decided": False,
+                "card": self.render_card_for_task(
+                    task_id, state=state, actor=action.user_id,
+                    note="按钮动作无法识别，未执行任何审批。",
+                ),
+            }
+        if item is None:
+            self.card_events.mark(
+                action.msg_id, status="denied", outcome="APPROVAL_NOT_FOUND"
+            )
+            self.log.append({
+                "event": "approval_card_denied", "msg_id": action.msg_id,
+                "user_id": action.user_id, "at": utc_now(), "task_id": task_id,
+                "reason": "APPROVAL_NOT_FOUND",
+            })
+            return {
+                **base, "status": "approval_not_found", "reason": "APPROVAL_NOT_FOUND",
+                "state": "decided", "decided": False,
+                "card": self.render_card_for_task(
+                    task_id, state="decided", actor=action.user_id,
+                    note="未找到该审批单（可能已清理或不属于本通道）。",
+                ),
+            }
+        mapping = approver_mapping(self.config.approvers)
+        if (
+            mapping
+            and action.user_id not in mapping
+            and looks_like_encrypted_userid(action.user_id)
+        ):
+            # 约束5：bot 非超管创建时 from.userid 是加密值 → 映射必然 miss。
+            # fail-closed（不决策），并给出可运维定位的明确错误。
+            self.card_decision_denied += 1
+            self.card_events.mark(
+                action.msg_id, status="denied", approval_id=approval_id,
+                outcome="WECOM_USERID_ENCRYPTED",
+            )
+            self.log.append({
+                "event": "approval_card_denied", "msg_id": action.msg_id,
+                "user_id": action.user_id, "at": utc_now(), "task_id": task_id,
+                "approval_id": approval_id, "reason": "WECOM_USERID_ENCRYPTED",
+            })
+            logger.warning(
+                "approval card denied encrypted userid approval=%s userid_len=%d",
+                approval_id, len(action.user_id),
+            )
+            return {
+                **base, "status": "approval_denied", "reason": "WECOM_USERID_ENCRYPTED",
+                "state": "denied", "decided": False,
+                "card": self.render_card_for_task(
+                    task_id, state="denied", actor=action.user_id,
+                    note="企微返回的是加密 userid（bot 非超管创建），无法映射审批人；"
+                         "请改用 Console 审批或按部署 checklist 启用明文 userid。",
+                ),
+            }
+        approved = action.event_key == CARD_ACTION_APPROVE
+        action_label = "批准" if approved else "拒绝"
+        message = InboundMessage(
+            msg_id=action.msg_id,
+            user_id=action.user_id,
+            chat_type=action.chat_type or "single",
+            chat_id=action.chat_id or action.user_id,
+            text="",
+            msg_type="event",
+        )
+        session_key = message.session_key(self.config.runtime_id)
+        trace_id = f"wecom-card-{uuid.uuid4().hex[:12]}"
+        try:
+            handled = await self._handle_approval_command(
+                message, session_key, trace_id, (approved, approval_id),
+                source="wecom_card",
+            )
+        except BaseException as exc:  # noqa: BLE001 - 事件台账留 pending，失败不丢
+            self.card_events.mark(
+                action.msg_id, status="pending", approval_id=approval_id,
+                outcome="DECISION_FAILED", error=f"{type(exc).__name__}",
+            )
+            self.log.append({
+                "event": "approval_card_decision_failed", "msg_id": action.msg_id,
+                "user_id": action.user_id, "at": utc_now(), "task_id": task_id,
+                "approval_id": approval_id, "error": type(exc).__name__,
+            })
+            raise
+        status_value = handled.status if handled is not None else "approval_unknown"
+        reason = handled.reason if handled is not None else ""
+        state = card_state_for_result(status_value)
+        decided = handled is not None and state in {"approved", "rejected", "failed"}
+        if state in {"approved", "rejected", "expired", "failed", "decided"}:
+            # 展示状态落盘（不参与状态机）；拒绝/过期/已处理都让卡片同步到最终口径。
+            if state != "decided" or approval_state(item) != "pending":
+                self.approvals.set_card_state(approval_id, state)
+        self.card_decisions += 1
+        self.card_events.mark(
+            action.msg_id, status="processed", approval_id=approval_id,
+            outcome=status_value,
+        )
+        logger.info(
+            "approval card action approval=%s action=%s actor=%s result=%s",
+            approval_id, action_label, action.user_id, status_value,
+        )
+        return {
+            **base, "status": status_value, "reason": reason,
+            "state": state, "decided": decided,
+            "card": self.render_card_for_task(
+                task_id, state=state, actor=action.user_id,
+            ),
+        }
 
     def _log_approval_denial(
         self,
@@ -2026,6 +2680,8 @@ class LongConnectionTransport(Protocol):
 
     async def respond(self, req_id: str, body: dict[str, Any]) -> dict[str, Any]: ...
 
+    async def respond_update(self, req_id: str, body: dict[str, Any]) -> dict[str, Any]: ...
+
     async def send_message(self, chatid: str, body: dict[str, Any]) -> dict[str, Any]: ...
 
     async def close(self) -> None: ...
@@ -2065,6 +2721,15 @@ class WeComLongConnection:
         self.respond_failures = 0
         self.last_respond_error: str | None = None
         self.last_result: HandleResult | None = None
+        #: v1.3.1 F3 P1：原生卡片投递/回帧/刷新计数（Console 可观测）。
+        self.cards_sent = 0
+        self.card_send_failures = 0
+        self.card_responses = 0
+        self.card_response_failures = 0
+        self.card_followups = 0
+        self.card_refreshes = 0
+        #: 超时后异步补发的最终状态卡任务（连接关闭时不强杀，失败只记日志）。
+        self._followup_tasks: set[asyncio.Task[None]] = set()
         #: 当前存活传输（出站发送复用同一条长连接；断开时置空）
         self.transport: LongConnectionTransport | None = None
 
@@ -2085,6 +2750,19 @@ class WeComLongConnection:
         # MINOR-07：连接（含订阅鉴权）成功即清除上一轮遗留错误，避免 /status 长期
         # 显示已经恢复的陈旧 last_error。
         self.last_error = None
+        # v1.3.1 F3 P1 约束4：重连成功后按 approval_id 状态刷新卡片。
+        # 离线期间点击会丢（真机取证：无任何补投），但卡片仍可点；因此重连后必须让
+        # 「已过期 / 已在 Console 处理 / 已执行」的卡片显示最终状态，避免用户对着
+        # 一张「看着还能点、其实已处理」的卡反复点击。
+        try:
+            await self._refresh_approval_cards(transport)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - 刷新失败只影响展示，不影响链路
+            logger.warning(
+                "approval card refresh on reconnect failed error=%s",
+                type(exc).__name__,
+            )
         frames = 0
         try:
             while max_frames is None or frames < max_frames:
@@ -2114,6 +2792,11 @@ class WeComLongConnection:
                         self.kicked = True
                         self.last_error = "disconnected_by_new_connection"
                         break
+                    if callback.event_type == "template_card_event":
+                        # v1.3.1 F3 P1：卡片按钮点击 → 5 秒内回帧更新卡片 + 决策。
+                        await self._handle_card_event(transport, callback)
+                        frames += 1
+                        continue
                     continue
                 message = inbound_from_callback(callback)
                 result = await self.channel.handle(message)
@@ -2123,6 +2806,23 @@ class WeComLongConnection:
                 outcome = await self._respond(transport, callback.req_id, result.segments)
                 if outcome == "link_down":
                     break
+                # v1.3.1 F3 P1：审批挂起 → 向审批人发原生按钮卡片（flag/风险级门控）。
+                # 卡片只是**额外的**审批入口；文本回执（P0）已经发出，卡片失败不影响审批。
+                if result.status == "approval_required" and result.approval_id:
+                    await self._send_approval_cards(transport, result.approval_id)
+                # 文本指令决策后：同一审批单的卡片立即同步到最终状态（否则企微里
+                # 留着一张「看着还能点」的卡；U4 实测重复点击会产生新事件）。
+                if (
+                    result.approval_id
+                    and result.status in CARD_DECISION_RESULT_STATUSES
+                ):
+                    try:
+                        await self.refresh_approval_card(result.approval_id)
+                    except Exception as exc:  # noqa: BLE001 - 展示同步失败不影响审批
+                        logger.warning(
+                            "approval card sync after text decision failed approval=%s error=%s",
+                            result.approval_id, type(exc).__name__,
+                        )
                 self.processed += 1
                 frames += 1
         except asyncio.CancelledError:
@@ -2134,6 +2834,247 @@ class WeComLongConnection:
             self.transport = None
             await transport.close()
         return frames
+
+    # ------------------------------------------------------------------
+    # v1.3.1 F3 P1：原生审批卡片的出站 / 回帧 / 刷新
+    # ------------------------------------------------------------------
+    async def _send_approval_cards(
+        self, transport: LongConnectionTransport, approval_id: str
+    ) -> int:
+        """审批挂起时向审批人各发一张 ``button_interaction`` 卡片。
+
+        ``task_id`` 同 bot 不可重复：单审批人 = ``approval_id``（真机约束字面要求），
+        多审批人逐个派生并落 ``card_tasks`` 台账。卡片失败只记日志/计数，不影响审批
+        （P0 文本回执已发出，仍可在 Console 审批）。
+        """
+        channel = self.channel
+        if not channel.config.approval_card_enabled:
+            return 0
+        item = channel.approvals.get(approval_id)
+        if item is None or not card_eligible(item, channel.config):
+            return 0
+        recipients = card_recipients(channel.config)
+        if not recipients:
+            logger.warning(
+                "approval card skipped approval=%s reason=no_approver "
+                "(approvers 与 allowed_users 均空：企微内无人可批)", approval_id,
+            )
+            channel.log.append({
+                "event": "approval_card_skipped", "approval_id": approval_id,
+                "reason": "NO_APPROVER", "at": utc_now(),
+            })
+            return 0
+        tasks: dict[str, dict[str, Any]] = {}
+        for index, userid in enumerate(recipients):
+            task_id = approval_card_task_id(approval_id, index)
+            card = channel.render_approval_card(item, task_id=task_id, state="pending")
+            try:
+                await transport.send_message(userid, template_card_body(card))
+            except Exception as exc:  # noqa: BLE001 - 卡片失败不影响审批
+                self.card_send_failures += 1
+                channel.card_send_failures += 1
+                logger.warning(
+                    "approval card send failed approval=%s target=%s error=%s",
+                    approval_id, userid, type(exc).__name__,
+                )
+                channel.log.append({
+                    "event": "approval_card_send_failed", "approval_id": approval_id,
+                    "target": userid, "error": type(exc).__name__, "at": utc_now(),
+                })
+                continue
+            tasks[task_id] = {
+                "userid": userid, "chat_id": userid,
+                "sent_at": utc_now(), "state": "pending",
+            }
+            self.cards_sent += 1
+            channel.cards_sent += 1
+        if tasks:
+            channel.approvals.note_card(approval_id, tasks=tasks)
+            channel.log.append({
+                "event": "approval_card_sent", "approval_id": approval_id,
+                "cards": len(tasks), "task_ids": sorted(tasks), "at": utc_now(),
+            })
+            logger.info(
+                "approval card sent approval=%s cards=%d risk=%s",
+                approval_id, len(tasks), item.get("risk_level") or "",
+            )
+        return len(tasks)
+
+    async def _handle_card_event(
+        self, transport: LongConnectionTransport, callback: Callback
+    ) -> str:
+        """``template_card_event``：5 秒内回帧更新卡片 + 走 P0 决策入口。
+
+        5 秒窗口（约束1）与「决策要执行工具」天然冲突：审批执行可能远超 5 秒。这里
+        先用 :data:`CARD_ACK_BUDGET_SECONDS` 等决策；**在预算内完成** → 回帧直接是
+        最终状态卡；**超预算** → 立即回帧「处理中」保住 5 秒窗口，决策完成后用
+        ``aibot_send_msg`` 补发最终状态卡（更新帧已用掉，不能二次回同一 req_id）。
+        """
+        action = parse_card_action(callback)
+        if action is None:
+            logger.warning("approval card event malformed req_id=%s", callback.req_id)
+            return "ignored"
+        started = time.monotonic()
+        decision = asyncio.create_task(self.channel.handle_card_action(action))
+        done, _pending = await asyncio.wait(
+            {decision}, timeout=CARD_ACK_BUDGET_SECONDS
+        )
+        if done:
+            try:
+                outcome = decision.result()
+            except Exception as exc:  # noqa: BLE001 - 回帧必须给出可读状态
+                logger.warning(
+                    "approval card decision failed task=%s error=%s",
+                    action.task_id, type(exc).__name__,
+                )
+                outcome = {
+                    "status": "error", "state": "failed", "approval_id": "",
+                    "decided": False,
+                    "card": self.channel.render_card_for_task(
+                        action.task_id, state="failed", actor=action.user_id,
+                        note="处理失败，请到 Console 审批页核对（事件已落盘未丢失）。",
+                    ),
+                }
+        else:
+            outcome = {
+                "status": "processing", "state": "processing", "approval_id": "",
+                "decided": False,
+                "card": self.channel.render_card_for_task(
+                    action.task_id, state="processing", actor=action.user_id,
+                ),
+            }
+        try:
+            await transport.respond_update(
+                callback.req_id, update_template_card_body(outcome["card"])
+            )
+            self.card_responses += 1
+        except Exception as exc:  # noqa: BLE001 - 回帧失败只影响展示
+            self.card_response_failures += 1
+            self.last_error = f"CARD_UPDATE_FAILED: {type(exc).__name__}"
+            logger.warning(
+                "approval card update rejected task=%s error=%s (审批结果不受影响)",
+                action.task_id, type(exc).__name__,
+            )
+        if not done:
+            task = asyncio.create_task(self._finish_card_followup(decision, action))
+            self._followup_tasks.add(task)
+            task.add_done_callback(self._followup_tasks.discard)
+        elapsed = time.monotonic() - started
+        self.channel.log.append({
+            "event": "approval_card_event", "msg_id": action.msg_id,
+            "task_id": action.task_id, "user_id": action.user_id,
+            "status": outcome.get("status"), "state": outcome.get("state"),
+            "ack_ms": int(elapsed * 1000),
+            # 约束1 的可观测判定面：回帧是否落在官方 5 秒窗口内。
+            "ack_within_5s": elapsed <= 5.0,
+            "at": utc_now(),
+        })
+        return "card"
+
+    async def _finish_card_followup(
+        self, decision: "asyncio.Task[dict[str, Any]]", action: CardAction
+    ) -> None:
+        """超预算后补发最终状态卡（``aibot_send_msg``，新消息而不是更新帧）。"""
+        try:
+            outcome = await decision
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "approval card followup failed task=%s error=%s",
+                action.task_id, type(exc).__name__,
+            )
+            outcome = {
+                "card": self.channel.render_card_for_task(
+                    action.task_id, state="failed", actor=action.user_id,
+                    note="处理失败，请到 Console 审批页核对（事件已落盘未丢失）。",
+                )
+            }
+        transport = self.transport
+        if transport is None or not getattr(transport, "connected", False):
+            return
+        target = action.chat_id or action.user_id
+        try:
+            await transport.send_message(target, template_card_body(outcome["card"]))
+            self.card_followups += 1
+        except Exception as exc:  # noqa: BLE001
+            self.card_send_failures += 1
+            logger.warning(
+                "approval card followup send failed task=%s error=%s",
+                action.task_id, type(exc).__name__,
+            )
+
+    async def _refresh_approval_cards(
+        self, transport: LongConnectionTransport
+    ) -> int:
+        """重连后按 ``approval_id`` 状态刷新卡片（约束4：已过期/已处理）。
+
+        只发**状态发生变化**的卡（``card_state`` 与派生状态不一致），避免每次重连都
+        把历史卡片重发一遍。
+        """
+        channel = self.channel
+        if not channel.config.approval_card_enabled:
+            return 0
+        refreshed = 0
+        for item in channel.approvals.cards():
+            refreshed += await self._refresh_one_approval_card(transport, item)
+        if refreshed:
+            logger.info("approval cards refreshed on reconnect count=%d", refreshed)
+        return refreshed
+
+    async def refresh_approval_card(self, approval_id: str) -> int:
+        """把单条审批的卡片同步到当前状态（Console/文本指令决策后立即调用）。"""
+        channel = self.channel
+        if not channel.config.approval_card_enabled:
+            return 0
+        transport = self.transport
+        if transport is None or not getattr(transport, "connected", False):
+            return 0
+        item = channel.approvals.get(str(approval_id or ""))
+        if item is None:
+            return 0
+        return await self._refresh_one_approval_card(transport, item)
+
+    async def _refresh_one_approval_card(
+        self, transport: LongConnectionTransport, item: dict[str, Any]
+    ) -> int:
+        channel = self.channel
+        approval_id = str(item.get("id") or "")
+        desired = channel.card_display_state(item)
+        current = str(item.get("card_state") or "")
+        if desired == current or desired in {"pending", "processing"}:
+            return 0
+        tasks = item.get("card_tasks") or {}
+        if not tasks:
+            return 0
+        sent = False
+        for task_id, entry in tasks.items():
+            userid = str((entry or {}).get("userid") or "")
+            if not userid:
+                continue
+            card = channel.render_approval_card(
+                item, task_id=str(task_id), state=desired,
+                note="连接恢复后按审批状态刷新（离线期间的点击可能已丢失）"
+                if desired == "expired" else "",
+            )
+            try:
+                await transport.send_message(userid, template_card_body(card))
+                sent = True
+            except Exception as exc:  # noqa: BLE001
+                self.card_send_failures += 1
+                channel.card_send_failures += 1
+                logger.warning(
+                    "approval card refresh send failed approval=%s target=%s error=%s",
+                    approval_id, userid, type(exc).__name__,
+                )
+        if not sent:
+            return 0
+        channel.approvals.set_card_state(approval_id, desired)
+        channel.card_refreshes += 1
+        self.card_refreshes += 1
+        channel.log.append({
+            "event": "approval_card_refreshed", "approval_id": approval_id,
+            "state": desired, "cards": len(tasks), "at": utc_now(),
+        })
+        return 1
 
     async def _respond(
         self, transport: LongConnectionTransport, req_id: str, segments: list[str]

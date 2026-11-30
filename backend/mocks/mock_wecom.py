@@ -35,9 +35,11 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 
 from runtime.channels.wecom_protocol import (
+    ERRCODE_INVALID_CARD_UPDATE,
     ERRCODE_INVALID_MESSAGE_TYPE,
     reply_body_error,
     send_body_error,
+    update_msg_body_error,
 )
 
 app = FastAPI(title="Mock WeCom AI Bot Gateway (aibot long connection)", version="0.2.0")
@@ -73,6 +75,9 @@ def reset_state() -> None:
     state.heartbeats = 0
     state.replies = []
     state.pending = {}
+    #: v1.3.1 F3 P1：卡片事件注入的 req_id 台账 + ``aibot_respond_update_msg`` 记账。
+    state.pending_events = {}
+    state.card_updates = []
     state.outbound = []
     state.dropped = 0
     state.kicks = 0
@@ -114,6 +119,8 @@ def state_snapshot() -> dict:
         "heartbeats": state.heartbeats,
         "replies": list(state.replies),
         "pending": dict(state.pending),
+        "pending_events": dict(state.pending_events),
+        "card_updates": list(state.card_updates),
         "outbound": list(state.outbound),
         "dropped": state.dropped,
         "kicks": state.kicks,
@@ -270,6 +277,57 @@ async def push(payload: dict[str, Any]) -> dict:
             "req_id": req_ids[0] if req_ids else ""}
 
 
+@app.post("/__mock/push_event")
+async def push_event(payload: dict[str, Any]) -> dict:
+    """注入一条 ``aibot_event_callback`` 的 ``template_card_event``（v1.3.1 F3 P1）。
+
+    镜像 U1 真机取证的真实帧结构（字段嵌套在 ``body.event.template_card_event``）：
+    ``push_event(task_id=..., event_key="approve", user_id="ZhuJun")`` 即可模拟人类
+    点击卡片按钮。``duplicate=N`` 用**不同 req_id、同一 msgid** 重投，用于幂等证伪。
+    ``msgid`` 平台每次点击都不同（U4）：重复点击请不传 msgid 或显式给不同值。
+    """
+    state = _state()
+    task_id = str(payload.get("task_id") or "")
+    event_key = str(payload.get("event_key") or "approve")
+    user_id = str(payload.get("user_id") or "zhangsan")
+    msgid = str(payload.get("msg_id") or f"mockcard-{uuid.uuid4().hex[:12]}")
+    chat_type = str(payload.get("chat_type") or "single")
+    body: dict[str, Any] = {
+        "msgid": msgid,
+        "aibotid": state.bot_id or "mock-bot",
+        "chattype": chat_type,
+        "from": {"userid": user_id},
+        "msgtype": "event",
+        "create_time": int(time.time()),
+        "event": {
+            "eventtype": "template_card_event",
+            "template_card_event": {
+                "card_type": "button_interaction",
+                "event_key": event_key,
+                "task_id": task_id,
+            },
+        },
+    }
+    if chat_type == "group":
+        body["chatid"] = str(payload.get("chat_id") or "mock-group")
+    duplicates = 1 + max(0, int(payload.get("duplicate") or 0))
+    req_ids: list[str] = []
+    for _ in range(duplicates):
+        req_id = f"aibot_event_{uuid.uuid4().hex[:16]}"
+        state.pending_events[req_id] = {
+            "msgid": msgid, "task_id": task_id, "event_key": event_key,
+            "userid": user_id,
+        }
+        req_ids.append(req_id)
+        await _deliver({
+            "cmd": "aibot_event_callback",
+            "headers": {"req_id": req_id},
+            "body": body,
+        })
+    return {"pushed": duplicates, "msgid": msgid, "task_id": task_id,
+            "req_id": req_ids[0] if req_ids else "", "req_ids": req_ids}
+
+
 @app.post("/__mock/drop")
 async def drop() -> dict:
     """强制断开所有连接（验证断线重连/补发去重）。"""
@@ -420,6 +478,56 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         "errcode": 0,
                         "errmsg": "ok",
                     })
+                continue
+
+            if cmd == "aibot_respond_update_msg":
+                # v1.3.1 F3 P1：镜像 U4 真机的卡片更新语义。
+                pending_event = state.pending_events.get(req_id)
+                if pending_event is None:
+                    state.rejected.append({"cmd": cmd, "req_id": req_id,
+                                           "reason": "unknown_event_req_id"})
+                    await conn.send({
+                        "cmd": "aibot_respond_update_msg",
+                        "headers": {"req_id": req_id},
+                        "errcode": 40003,
+                        "errmsg": "unknown req_id (must echo card event req_id)",
+                    })
+                    continue
+                body_error = update_msg_body_error(body)
+                card = body.get("template_card") if isinstance(body, dict) else None
+                task_id = str((card or {}).get("task_id") or "")
+                if body_error is None and task_id != pending_event.get("task_id"):
+                    # U4 反例：更新体 task_id 与事件不一致 → 40058。
+                    body_error = "task_id_mismatch"
+                if body_error is not None:
+                    state.rejected.append({"cmd": cmd, "req_id": req_id,
+                                           "reason": body_error})
+                    await conn.send({
+                        "cmd": "aibot_respond_update_msg",
+                        "headers": {"req_id": req_id},
+                        "errcode": ERRCODE_INVALID_CARD_UPDATE,
+                        "errmsg": f"invalid template card update ({body_error})",
+                    })
+                    continue
+                title = (card.get("main_title") or {}) if isinstance(card, dict) else {}
+                state.card_updates.append({
+                    "req_id": req_id,
+                    "task_id": task_id,
+                    "msgid": pending_event.get("msgid"),
+                    "userid": pending_event.get("userid"),
+                    "card_type": card.get("card_type") if isinstance(card, dict) else None,
+                    "title": title.get("title"),
+                    "sub_title_text": card.get("sub_title_text") if isinstance(card, dict) else None,
+                    "card": card,
+                    "bot_id": conn.bot_id,
+                    "received_at": int(time.time()),
+                })
+                await conn.send({
+                    "cmd": "aibot_respond_update_msg",
+                    "headers": {"req_id": req_id},
+                    "errcode": 0,
+                    "errmsg": "ok",
+                })
                 continue
 
             if cmd == "aibot_respond_msg":

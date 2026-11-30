@@ -396,6 +396,38 @@ class ChannelManager:
             record.last_error = None
         return record.status
 
+    def _card_attention(self, record: ChannelRuntime) -> str:
+        """卡片可达性告警：``ok`` / ``offline`` / ``kicked`` / ``disabled``。
+
+        约束4（离线）：长连接断开时 Console 侧必须醒目提示 —— 卡片仍可点，但事件
+        只推给活动长连接，离线期间的点击不会补投（真机取证 §5.5）。
+        """
+        if not record.config.approval_card_enabled:
+            return "disabled"
+        if record.status == STATUS_KICKED:
+            return "kicked"
+        if not record.config.long_connection_url:
+            return "outbound_only"
+        connection = record.connection
+        if connection is None or not connection.connected:
+            return "offline"
+        return "ok"
+
+    def _card_state(self, record: ChannelRuntime) -> dict[str, Any]:
+        channel = record.channel
+        return {
+            "enabled": bool(record.config.approval_card_enabled),
+            "business_write": bool(record.config.approval_card_business_write),
+            "attention": self._card_attention(record),
+            "pending_events": channel.card_events.pending_count(),
+            "events": channel.card_events.count(),
+            "sent": channel.cards_sent,
+            "send_failures": channel.card_send_failures,
+            "decisions": channel.card_decisions,
+            "denied": channel.card_decision_denied,
+            "refreshes": channel.card_refreshes,
+        }
+
     def _describe(self, record: ChannelRuntime) -> dict[str, Any]:
         connection = record.connection
         status = self._effective_status(record)
@@ -420,6 +452,11 @@ class ChannelManager:
             "heartbeats": connection.heartbeats if connection else 0,
             "inbound_handled": record.inbound_handled,
             "outbound_sent": record.outbound_sent,
+            # v1.3.1 F3 P1：原生审批卡片可观测面。``attention`` = offline/kicked 时
+            # Console 必须醒目提示「卡片不可达、离线点击会丢」（约束4）—— 用户对着
+            # 一张点不动的卡等待，比明确告知更糟。
+            "approval_card": self._card_state(record),
+            "card_attention": self._card_attention(record),
             # 入站媒体可观测（WC-002 / t_fd917460）：按消息类型分类计数 + 落盘/失败数。
             "inbound_types": dict(record.channel.type_counts),
             "media_ingested": record.channel.media_ingested,
@@ -495,6 +532,10 @@ class ChannelManager:
             "ack_message": cfg.ack_message,
             "max_segment_chars": cfg.max_segment_chars,
             "write_approval_required": cfg.write_approval_required,
+            "approvers": cfg.approvers,
+            "approval_ttl_seconds": cfg.approval_ttl_seconds,
+            "approval_card_enabled": cfg.approval_card_enabled,
+            "approval_card_business_write": cfg.approval_card_business_write,
             "dedupe_ttl_seconds": cfg.dedupe_ttl_seconds,
             "reconnect_max_seconds": cfg.reconnect_max_seconds,
             "heartbeat_seconds": cfg.heartbeat_seconds,
@@ -669,6 +710,19 @@ class ChannelManager:
                 self.store, before, status=status, reply=str(result.get("reply") or "")
             )
             result["session_journal"] = journal
+        # v1.3.1 F3 P1：Console 决策后立即刷新同一审批单的企微卡片。
+        # 卡片更新失败只影响展示，不影响审批结果（设计 §5 双通道一致性）。
+        connection = record.connection
+        if connection is not None and status in {
+            "executed", "failed", "rejected", "pending_more",
+        }:
+            try:
+                await connection.refresh_approval_card(approval_id)
+            except Exception as exc:  # noqa: BLE001 - 展示同步不影响审批
+                logger.warning(
+                    "approval card sync after console decision failed approval=%s error=%s",
+                    approval_id, type(exc).__name__,
+                )
         ok = status in {"executed", "rejected", "already_executed", "already_decided", "in_progress",
                         "pending_more"}
         response: dict[str, Any] = {"ok": ok, "result": result}

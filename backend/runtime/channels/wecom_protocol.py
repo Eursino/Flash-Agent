@@ -63,9 +63,23 @@ CMD_SUBSCRIBE = "aibot_subscribe"
 CMD_MSG_CALLBACK = "aibot_msg_callback"
 CMD_EVENT_CALLBACK = "aibot_event_callback"
 CMD_RESPOND = "aibot_respond_msg"
+CMD_RESPOND_UPDATE = "aibot_respond_update_msg"
 CMD_RESPOND_WELCOME = "aibot_respond_welcome_msg"
 CMD_SEND = "aibot_send_msg"
 CMD_PING = "ping"
+
+#: v1.3.1 F3 P1（U1 真机取证）：模板卡片按钮点击事件。
+EVENT_TEMPLATE_CARD = "template_card_event"
+#: 卡片类型：内联按钮交互卡（U2：无需后台登记 ``template_id``）。
+CARD_TYPE_BUTTON_INTERACTION = "button_interaction"
+#: ``aibot_respond_update_msg`` 的唯一合法 ``response_type``（U4 取证）。
+RESPONSE_TYPE_UPDATE_TEMPLATE_CARD = "update_template_card"
+#: 卡片按钮 ``event_key`` → 决策（与 P0 文本指令同一决策入口）。
+CARD_ACTION_APPROVE = "approve"
+CARD_ACTION_REJECT = "reject"
+CARD_ACTIONS = frozenset({CARD_ACTION_APPROVE, CARD_ACTION_REJECT})
+#: 企微错误码：更新卡片体与原卡不匹配（U4 反例：text_notice 兜底体 → 40058）。
+ERRCODE_INVALID_CARD_UPDATE = 40058
 
 #: ``aibot_respond_msg``（消息回包）允许的 ``msgtype``。**没有 text**：官方把 text
 #: 只给欢迎语（``aibot_respond_welcome_msg``）用，回 text 会被网关 40008 拒收。
@@ -222,6 +236,80 @@ def markdown_body(content: str) -> dict[str, Any]:
     return {"msgtype": "markdown", "markdown": {"content": content}}
 
 
+def template_card_body(card: dict[str, Any]) -> dict[str, Any]:
+    """主动发送体（``aibot_send_msg``）：``msgtype=template_card``。
+
+    U2 真机取证：``button_interaction`` 卡片**不需要**管理后台登记 ``template_id``，
+    只需 ``card_type/button_list/task_id``（task_id 同 bot 不可重复）。
+    """
+    return {"msgtype": "template_card", "template_card": dict(card)}
+
+
+def update_template_card_body(card: dict[str, Any]) -> dict[str, Any]:
+    """回包体（``aibot_respond_update_msg``）：更新事件对应的那张卡片。
+
+    U4 反例证伪：更新体必须是**与原卡同类型的完整 ``button_interaction`` 卡片**且
+    ``task_id`` 与事件一致；退化成 ``text_notice`` 会被网关 40058 拒收，用户点完
+    看不到任何变化。调用方必须传事件回调里原样带回的 ``task_id``。
+    """
+    if not isinstance(card, dict) or not card:
+        raise ProtocolError("更新卡片体必须是非空对象", code="CARD_BODY_INVALID")
+    return {
+        "response_type": RESPONSE_TYPE_UPDATE_TEMPLATE_CARD,
+        "template_card": dict(card),
+    }
+
+
+def template_card_error(card: Any) -> str | None:
+    """校验 ``button_interaction`` 卡片体的最小必需字段（返回错误原因，``None``=合法）。
+
+    依据官方文档 ``path/101032`` + U2 真机取证：``card_type`` 必须是
+    ``button_interaction``，``main_title.title`` 非空，``button_list`` 非空且每项有
+    ``text/style/key``，``task_id`` 为 1~128B 的 ``[A-Za-z0-9_\\-@]``。
+    协议层只校验结构（真实网关 40008 的判定面），不做业务解释。
+    """
+    if not isinstance(card, dict):
+        return "card_not_object"
+    if str(card.get("card_type") or "") != CARD_TYPE_BUTTON_INTERACTION:
+        return "invalid_card_type"
+    title = card.get("main_title")
+    if not isinstance(title, dict) or not str(title.get("title") or "").strip():
+        return "missing_main_title"
+    buttons = card.get("button_list")
+    if not isinstance(buttons, list) or not buttons:
+        return "missing_button_list"
+    for button in buttons:
+        if not isinstance(button, dict):
+            return "invalid_button"
+        if not str(button.get("text") or "").strip():
+            return "missing_button_text"
+        if not str(button.get("key") or "").strip():
+            return "missing_button_key"
+        if not isinstance(button.get("style"), int):
+            return "missing_button_style"
+    task_id = str(card.get("task_id") or "")
+    if not task_id or len(task_id.encode("utf-8")) > 128:
+        return "missing_task_id"
+    return None
+
+
+def update_msg_body_error(body: Any) -> str | None:
+    """校验 ``aibot_respond_update_msg`` 的 body（返回错误原因，``None``=合法）。
+
+    U4 真机约束：``response_type=update_template_card`` + 完整同类型卡片体；Mock 与
+    Runtime 共用本判定面，避免「手搓更新体 → 40058」再次漏网。
+    """
+    if not isinstance(body, dict):
+        return "update_body_not_object"
+    if str(body.get("response_type") or "") != RESPONSE_TYPE_UPDATE_TEMPLATE_CARD:
+        return "invalid_response_type"
+    card = body.get("template_card")
+    card_error = template_card_error(card)
+    if card_error is not None:
+        return card_error
+    return None
+
+
 def reply_body_error(body: dict[str, Any]) -> str | None:
     """校验回包/发送体是否落在官方协议允许的形态内（返回错误原因，``None`` = 合法）。
 
@@ -326,6 +414,63 @@ def parse_callback(raw: dict[str, Any]) -> Callback | None:
     if not isinstance(body, dict):
         raise CallbackError("回调帧缺少 body")
     return Callback(cmd=cmd, req_id=req_id, body=body, raw=raw)
+
+
+@dataclass(slots=True)
+class CardAction:
+    """模板卡片按钮点击事件（U1 真机取证结构）。
+
+    ``body.event.template_card_event.{card_type,event_key,task_id}`` +
+    ``body.from.userid`` + ``body.msgid``。``task_id`` 由我方发送时指定
+    （= ``approval_id``），平台原样带回，因此「点击即定位审批单」不需要额外映射表。
+    """
+
+    card_type: str
+    event_key: str
+    task_id: str
+    user_id: str
+    msg_id: str
+    chat_type: str = "single"
+    chat_id: str = ""
+    req_id: str = ""
+
+
+def parse_card_action(callback: Callback) -> CardAction | None:
+    """解析 ``template_card_event`` 回调；非卡片事件/缺字段一律返回 ``None``。
+
+    U1 纠偏：字段**嵌套在** ``body.event.template_card_event`` 下（不是 ``body.task_id``
+    / ``body.button_key``）。未知 ``event_key`` 不产生决策（返回 action 由调用方判定），
+    但解析层只保证结构完整 —— 未知 key 也返回对象，让调用方能回帧更新卡片告诉用户
+    「按钮无效」，而不是静默丢弃一次点击。
+    """
+    if not callback.is_event or callback.event_type != EVENT_TEMPLATE_CARD:
+        return None
+    event = callback.body.get("event")
+    detail = event.get("template_card_event") if isinstance(event, dict) else None
+    if not isinstance(detail, dict):
+        return None
+    from_info = callback.body.get("from")
+    user_id = str((from_info or {}).get("userid") or "") if isinstance(from_info, dict) else ""
+    if not user_id:
+        user_id = str(callback.body.get("from_userid") or "")
+    task_id = str(detail.get("task_id") or "")
+    event_key = str(detail.get("event_key") or "")
+    if not task_id or not event_key:
+        return None
+    card_type = str(detail.get("card_type") or "")
+    msg_id = str(callback.body.get("msgid") or callback.req_id or "")
+    chat_type = str(callback.body.get("chattype") or "single")
+    chat_id = str(callback.body.get("chatid") or (user_id if chat_type == "single" else ""))
+    return CardAction(
+        card_type=card_type,
+        event_key=event_key,
+        task_id=task_id,
+        user_id=user_id or "unknown",
+        msg_id=msg_id,
+        chat_type=chat_type,
+        chat_id=chat_id,
+        req_id=callback.req_id,
+    )
 
 
 def extract_text(body: dict[str, Any]) -> str:
