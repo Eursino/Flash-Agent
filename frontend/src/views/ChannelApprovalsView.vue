@@ -95,6 +95,14 @@ function openDecision(row: ChannelApproval): void {
   decisionItem.value = fromChannelApproval(row, channel.value)
 }
 
+/** R1 MINOR-5（t_84b0d9fa）：终态行只读详情入口 —— executed_at 正向分支可达。
+ *  复用决策框 readonly 态，仅展示落库真值，无任何写路径。 */
+const detailItem = ref<ApprovalInboxItem | null>(null)
+function openDetail(row: ChannelApproval): void {
+  if (!channel.value) return
+  detailItem.value = fromChannelApproval(row, channel.value)
+}
+
 /** D8 成功回执：原位更新该行并保留可见 —— 不再自动 reload（pending 过滤会吞掉已决策记录）。
  *  明确的结果反馈（已执行/已拒绝/幂等重放）由决策框按后端 message 提示；历史切「全部状态」。 */
 function onDecided(payload: ApprovalDecisionPayload): void {
@@ -455,6 +463,17 @@ onMounted(() => {
                   </span>
                 </el-tooltip>
               </template>
+              <!-- R1 MINOR-5（t_84b0d9fa）：executed/rejected 终态行补只读「详情」入口
+                   → 决策框 executed_at 正向分支可达（无写路径） -->
+              <el-button
+                v-else-if="(row as ChannelApproval).status === 'executed' || (row as ChannelApproval).status === 'rejected'"
+                link
+                type="primary"
+                :data-test="`detail-btn-${(row as ChannelApproval).id}`"
+                @click="openDetail(row as ChannelApproval)"
+              >
+                详情
+              </el-button>
               <span v-else class="fa-muted">终态</span>
             </template>
           </el-table-column>
@@ -488,6 +507,13 @@ onMounted(() => {
         @decided="onDecided"
         @stale="onStale"
         @failed="onFailed"
+      />
+
+      <!-- R1 MINOR-5：终态行只读详情框（executed_at 正向分支可达；无写路径） -->
+      <ApprovalDecisionDialog
+        :item="detailItem"
+        readonly
+        @close="detailItem = null"
       />
     </template>
   </div>

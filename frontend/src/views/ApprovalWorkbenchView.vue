@@ -155,6 +155,13 @@ function openDecision(item: ApprovalInboxItem): void {
   decisionItem.value = item
 }
 
+/** R1 MINOR-5（t_84b0d9fa）：终态行只读详情入口 —— executed_at 正向分支可达。
+ *  复用决策框 readonly 态，仅展示落库真值，无任何写路径。 */
+const detailItem = ref<ApprovalInboxItem | null>(null)
+function openDetail(item: ApprovalInboxItem): void {
+  detailItem.value = item
+}
+
 /** 成功回执：原位更新记录并保留可见（不再 reload 致 pending 过滤吞掉已决策行） */
 function onDecided(payload: ApprovalDecisionPayload): void {
   const idx = items.value.findIndex(
@@ -266,7 +273,7 @@ onMounted(() => {
         :empty-text="statusFilter === 'pending' ? '暂无待办审批' : '暂无审批记录'"
         @retry="load()"
       >
-        <!-- R1 MINOR-4（t_84b0d9fa，既存缺陷）：取消 fixed=right 操作列（悬浮覆盖「决策人」列根因），
+        <!-- R1 MINOR-4（t_84b0d9fa，既存缺陷）：取消右侧固定操作列（悬浮覆盖「决策人」列根因），
              列宽压缩至声明合计 976 ≤1115（1440 视宽容器），与 f3-card-fe-fix 审批列表同口径。 -->
         <el-table :data="pagedItems" border stripe size="small" data-test="inbox-table">
           <el-table-column label="来源" width="120">
@@ -351,7 +358,9 @@ onMounted(() => {
               <span v-else class="fa-muted">—</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="90" fixed="right">
+          <!-- R1 MINOR-4：取消右侧固定列（悬浮覆盖决策人列根因）；
+               R1 MINOR-5：终态行补只读「详情」入口 → executed_at 正向分支可达 -->
+          <el-table-column label="操作" width="76">
             <template #default="{ row }">
               <template v-if="(row as ApprovalInboxItem).actionable">
                 <el-tooltip
@@ -372,11 +381,17 @@ onMounted(() => {
                   </span>
                 </el-tooltip>
               </template>
-              <span v-else class="fa-muted">
-                {{ (row as ApprovalInboxItem).source === 'channel'
-                  && ((row as ApprovalInboxItem).status === 'executed' || (row as ApprovalInboxItem).status === 'rejected')
-                  ? '终态' : '—' }}
-              </span>
+              <el-button
+                v-else-if="(row as ApprovalInboxItem).source === 'channel'
+                  && ((row as ApprovalInboxItem).status === 'executed' || (row as ApprovalInboxItem).status === 'rejected')"
+                link
+                type="primary"
+                :data-test="`inbox-detail-${(row as ApprovalInboxItem).id}`"
+                @click="openDetail(row as ApprovalInboxItem)"
+              >
+                详情
+              </el-button>
+              <span v-else class="fa-muted">—</span>
             </template>
           </el-table-column>
         </el-table>
@@ -397,6 +412,13 @@ onMounted(() => {
       @decided="onDecided"
       @stale="onStale"
       @failed="onFailed"
+    />
+
+    <!-- R1 MINOR-5：终态行只读详情框（executed_at 正向分支可达；无写路径） -->
+    <ApprovalDecisionDialog
+      :item="detailItem"
+      readonly
+      @close="detailItem = null"
     />
   </div>
 </template>

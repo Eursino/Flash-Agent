@@ -299,7 +299,8 @@ describe('FIX-M2 工作台来源真值判别力（R1 MINOR-2）', () => {
     seed004.decided_actor = 'li.si'
     seed004.decided_by = 'admin'
     const seed006 = channelApprovals.find((a) => a.id === 'apr-wecom-006')!
-    seed006.decided_via = 'mystery_channel'
+    // 故意种契约外未知值（类型放宽写入）：验证 UI 原样透传、不推断不吞值
+    ;(seed006 as unknown as { decided_via: string | null }).decided_via = 'mystery_channel'
     try {
       await mountView(ApprovalWorkbenchView, ADMIN_PERMS, '/approvals')
       await chooseOption('inbox-status-filter', '全部状态')
