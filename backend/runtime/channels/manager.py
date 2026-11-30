@@ -534,6 +534,7 @@ class ChannelManager:
             "write_approval_required": cfg.write_approval_required,
             "approvers": cfg.approvers,
             "approval_ttl_seconds": cfg.approval_ttl_seconds,
+            "require_four_eyes": cfg.require_four_eyes,
             "approval_card_enabled": cfg.approval_card_enabled,
             "approval_card_business_write": cfg.approval_card_business_write,
             "dedupe_ttl_seconds": cfg.dedupe_ttl_seconds,

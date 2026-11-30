@@ -489,7 +489,15 @@ async def test_reconnect_refreshes_expired_card(tmp_path):
     assert transport.messages, "重连后必须刷新已过期卡片"
     _chatid, body = transport.messages[-1]
     card = body["template_card"]
-    assert card["task_id"] == item["id"]
+    # MINOR-3：刷新是 aibot_send_msg 新消息，task_id 必须派生新值（同 bot 不可重复），
+    # 且登记进 card_tasks 后事件仍能反查回同一审批单。
+    assert card["task_id"] != item["id"]
+    assert card["task_id"].startswith(item["id"])
+    item_now = channel.approvals.get(item["id"])
+    assert item_now is not None
+    assert card["task_id"] in item_now["card_tasks"]
+    refreshed = channel.approvals.get_by_task_id(card["task_id"])
+    assert refreshed is not None and refreshed["id"] == item["id"]
     assert "已过期" in card["main_title"]["title"]
     assert channel.approvals.get(item["id"])["card_state"] == "expired"
     assert channel.card_refreshes == 1

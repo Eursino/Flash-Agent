@@ -253,6 +253,25 @@ def approver_identity_verified(
     return False
 
 
+def self_approval_forbidden(
+    item: Mapping[str, Any], decided_by: str, approvers: Iterable[str] | None
+) -> bool:
+    """四眼原则（D9）：审批人是否就是**发起人**（同一映射账号）。
+
+    发起人身份取审批项落盘的 ``user_id``（企微 userid，P0 ``ApprovalStore.create``
+    写入）；两边都先经 ``approvers`` 映射成 Console 账号再比较，避免
+    「企微 userid = 发起人」「Console 用户名 = 审批人」两种口径对不上。
+
+    只在 ``require_four_eyes`` 开启时由调用方使用（D9：默认关闭 —— 单人小团队
+    默认开启会导致无人能审批）；这里是**纯判定**，不做授权放宽。
+    """
+    initiator = str(item.get("user_id") or "").strip()
+    if not initiator or not str(decided_by or "").strip():
+        return False
+    initiator_account = approver_mapping(approvers).get(initiator, initiator)
+    return initiator_account == str(decided_by).strip()
+
+
 def _looks_like_business_number(approval_id: str) -> bool:
     """单号形如业务数字（``20241127`` / ``12345678``）而不是审批单号（MINOR-5）。
 
@@ -354,6 +373,7 @@ CARD_TITLES = {
     "expired": "FlashAgent 审批已过期",
     "decided": "FlashAgent 审批已处理",
     "denied": "FlashAgent 审批未执行",
+    "self_forbidden": "FlashAgent 审批未执行（四眼）",
     "failed": "FlashAgent 审批执行失败",
 }
 #: 卡片状态 → 副标题（人可见的最终口径）。
@@ -365,6 +385,7 @@ CARD_STATUS_LINES = {
     "expired": "已过期，本次点击未执行；请让发起人重新发起任务。",
     "decided": "该审批单已被处理（重复点击不会重复执行）。",
     "denied": "你不在本通道审批人名单内（或身份无法识别），本次点击未执行。",
+    "self_forbidden": "四眼原则：发起人不能审批自己发起的任务，本次点击未执行。",
     "failed": "审批已通过，但本次执行失败（可再次点击「同意」重试）。",
 }
 
@@ -442,6 +463,20 @@ def approval_card_task_id(approval_id: str, index: int) -> str:
     ``<approval_id>-<n>``；映射关系落在审批项 ``card_tasks`` 上（事件按 task_id 反查）。
     """
     return approval_id if index <= 0 else f"{approval_id}-{index + 1}"
+
+
+def card_followup_task_id(base_task_id: str, seq: int) -> str:
+    """刷新/补发用的**派生新** ``task_id``（MINOR-3）。
+
+    真机约束：``task_id`` 同 bot **不可重复**。而重连刷新与「超 5 秒预算补发」都是
+    ``aibot_send_msg``（**新消息**，不是更新帧），沿用原 ``task_id`` 会在真机被拒
+    （展示静默失败）。因此每次新消息都派生一个全新 id，并登记进审批项 ``card_tasks``
+    —— 事件按 task_id 反查（``get_by_task_id``）仍然命中同一审批单。
+
+    ``seq`` 由 :meth:`ApprovalStore.allocate_card_task` 单调分配并随审批项落盘，
+    进程重启后继续递增（不会与历史 id 撞车）。
+    """
+    return f"{base_task_id}#r{seq}"
 
 
 def build_approval_card(
@@ -541,12 +576,44 @@ def card_state_for_result(status: str) -> str:
         "approval_not_found": "decided",
         "approval_expired": "expired",
         "approval_denied": "denied",
+        "approval_self_forbidden": "self_forbidden",
         "approval_no_runner": "failed",
     }
     return mapping.get(str(status or ""), "decided")
 
 
+def _fsync_directory(directory: Path) -> None:
+    """``rename`` 之后 fsync 父目录（MINOR-4：目录项落盘才叫持久化）。
+
+    ``fsync(file)`` 只保证**文件内容**不撕裂；``os.replace`` 改的是目录项，断电时
+    目录项可能还没落盘，重启后会回退到**旧文件**（丢最新事件/审批状态）。因此原子写
+    必须在 rename 后 fsync 父目录。个别文件系统不支持对目录 fsync：只告警不中断写
+    （总不能因为 fsync 不支持就让审批状态写不进去）。
+    """
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    try:
+        dir_fd = os.open(str(directory), flags)
+    except OSError as exc:  # pragma: no cover - 平台/文件系统边界
+        logger.warning(
+            "directory fsync open failed path=%s error=%s", directory, type(exc).__name__
+        )
+        return
+    try:
+        os.fsync(dir_fd)
+    except OSError as exc:  # pragma: no cover - 平台/文件系统边界
+        logger.warning(
+            "directory fsync failed path=%s error=%s", directory, type(exc).__name__
+        )
+    finally:
+        os.close(dir_fd)
+
+
 def _atomic_write(path: Path, payload: dict[str, Any]) -> None:
+    """原子写 JSON：临时文件 → fsync(file) → rename → fsync(dir)。
+
+    台账/审批项靠本函数实现「先持久化后决策」，断电也不能回退到旧版本
+    （MINOR-4：rename 之后补目录 fsync）。
+    """
     import tempfile
 
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -560,6 +627,7 @@ def _atomic_write(path: Path, payload: dict[str, Any]) -> None:
     finally:
         if os.path.exists(tmp_name):
             os.unlink(tmp_name)
+    _fsync_directory(path.parent)
 
 
 @dataclass(slots=True)
@@ -578,6 +646,9 @@ class WeComConfig:
     approvers: list[str] = field(default_factory=list)
     #: 企微文本审批指令的有效期（秒）：超期指令一律拒绝（防重放/防陈旧授权）。
     approval_ttl_seconds: int = DEFAULT_APPROVAL_TTL_SECONDS
+    #: 四眼原则（设计 D9，默认关闭）：开启后**发起人不能审批自己发起的任务**
+    #: （卡片点击与文本指令共用同一判定，拒绝原因 ``SELF_APPROVAL_FORBIDDEN``）。
+    require_four_eyes: bool = False
     #: v1.3.1 F3 P1：审批挂起时是否向审批人发送企微原生按钮卡片。
     approval_card_enabled: bool = True
     #: 是否也把 ``business_write`` 风险级推成卡片（默认只推 ``privileged``）。
@@ -616,6 +687,7 @@ class WeComConfig:
             approval_ttl_seconds=int(
                 settings.get("approval_ttl_seconds") or DEFAULT_APPROVAL_TTL_SECONDS
             ),
+            require_four_eyes=bool(settings.get("require_four_eyes", False)),
             approval_card_enabled=bool(settings.get("approval_card_enabled", True)),
             approval_card_business_write=bool(
                 settings.get("approval_card_business_write", False)
@@ -904,6 +976,9 @@ class ApprovalStore:
             # v1.3.1 F3 P1：原生卡片投递台账（task_id → 收件人）。一卡一单时
             # task_id 就是 approval_id；多审批人时逐个派生（approval_card_task_id）。
             "card_tasks": {},
+            # MINOR-3：刷新/补发用**新 task_id**（同 bot 不可重复）。seq 随审批项
+            # 落盘单调递增，进程重启后继续（事件按 task_id 反查仍命中本单）。
+            "card_task_seq": 0,
             "card_state": None,
             "card_sent_at": None,
             "card_updated_at": None,
@@ -973,6 +1048,49 @@ class ApprovalStore:
         item["card_sent_at"] = item.get("card_sent_at") or utc_now()
         self._persist()
         return item
+
+    def allocate_card_task(
+        self,
+        approval_id: str,
+        *,
+        base_task_id: str,
+        userid: str,
+        chat_id: str = "",
+        state: str = "pending",
+    ) -> str | None:
+        """为一次**新消息**（刷新/补发）派生并登记一个全新 ``task_id``（MINOR-3）。
+
+        真机约束：``task_id`` 同 bot 不可重复。刷新/补发走 ``aibot_send_msg``（新消息），
+        沿用原 id 会在真机被拒；这里按审批项单调 ``card_task_seq`` 派生
+        ``<base>#r<seq>``，并**先登记再发送** —— 事件按 task_id 反查（``get_by_task_id``）
+        仍命中同一审批单，登记项以 ``derived_from`` 标记（不参与后续刷新的根卡遍历）。
+
+        返回 ``None`` 表示审批项已不存在（调用方沿用原 id，展示侧不阻塞审批）。
+        """
+        item = self._items.get(approval_id)
+        if item is None:
+            return None
+        tasks = dict(item.get("card_tasks") or {})
+        seq = int(item.get("card_task_seq") or 0)
+        new_task_id = ""
+        while True:
+            seq += 1
+            candidate = card_followup_task_id(base_task_id, seq)
+            if candidate not in tasks:
+                new_task_id = candidate
+                break
+        item["card_task_seq"] = seq
+        tasks[new_task_id] = {
+            "userid": userid,
+            "chat_id": chat_id or userid,
+            "sent_at": utc_now(),
+            "state": state,
+            "derived_from": base_task_id,
+            "seq": seq,
+        }
+        item["card_tasks"] = tasks
+        self._persist()
+        return new_task_id
 
     def set_card_state(self, approval_id: str, state: str) -> dict[str, Any] | None:
         """更新卡片展示状态（决策/刷新后调用；不改变审批状态机）。"""
@@ -1981,6 +2099,34 @@ class WeComChannel:
                 deny_reason or "NOT_APPROVER",
             )
 
+        # 四眼（设计 D9 / MINOR-1）：开启后**发起人不能审批自己发起的任务**。
+        # 卡片点击与文本指令共用本入口，因此两条路径都继承这条判定；默认关闭
+        # （单人团队默认开启会导致无人能审批），开关是 Channel 设置
+        # ``require_four_eyes``（契约键，见 shared/protocols/channel_schema.py）。
+        if self.config.require_four_eyes and self_approval_forbidden(
+            item, decided_by, self.config.approvers
+        ):
+            logger.warning(
+                "channel approval command denied self-approval approval=%s actor=%s "
+                "source=%s",
+                approval_id, message.user_id, source,
+            )
+            if source == "wecom_card":
+                self.card_decision_denied += 1
+            reply = (
+                f"{APPROVAL_COMMAND_DENIED_PREFIX}：四眼原则已开启，发起人不能审批自己"
+                f"发起的任务（审批单 {approval_id} 保持待审批状态）。请由其他审批人处理，"
+                "或到 Console 审批页由其他有权限的账号审批。"
+            )
+            self._log_approval_denial(
+                approval_id, message, trace_id, "SELF_APPROVAL_FORBIDDEN",
+                approved=approved, state=approval_state(item),
+            )
+            return self._approval_command_result(
+                "approval_self_forbidden", reply, trace_id, session_key, approval_id,
+                "SELF_APPROVAL_FORBIDDEN",
+            )
+
         state = approval_state(item)
         # R1 MAJOR-1：``failed`` 是「上次执行失败、已释放领取权」的**可重试态**
         # （release() 文档/Console 502 文案/本通道回执都这么承诺），必须放行；
@@ -2983,17 +3129,37 @@ class WeComLongConnection:
                 action.task_id, type(exc).__name__,
             )
             outcome = {
+                "state": "failed",
                 "card": self.channel.render_card_for_task(
                     action.task_id, state="failed", actor=action.user_id,
                     note="处理失败，请到 Console 审批页核对（事件已落盘未丢失）。",
-                )
+                ),
             }
         transport = self.transport
         if transport is None or not getattr(transport, "connected", False):
             return
+        # MINOR-3：补发是**新消息**（``aibot_send_msg``，不是更新帧），不能复用原卡
+        # 的 task_id（同 bot 不可重复，真机会拒绝）。按审批项派生新 id 并重新渲染，
+        # 登记进 ``card_tasks`` 后事件按 task_id 反查仍命中同一审批单。
+        state = str(outcome.get("state") or "decided")
+        card = outcome.get("card") or {}
+        item = self.channel.approvals.get_by_task_id(action.task_id) or {}
+        approval_id = str(item.get("id") or "")
+        if approval_id:
+            new_task_id = self.channel.approvals.allocate_card_task(
+                approval_id,
+                base_task_id=str(card.get("task_id") or action.task_id),
+                userid=action.user_id,
+                chat_id=action.chat_id or action.user_id,
+                state=state,
+            )
+            if new_task_id:
+                card = self.channel.render_card_for_task(
+                    new_task_id, state=state, actor=action.user_id,
+                )
         target = action.chat_id or action.user_id
         try:
-            await transport.send_message(target, template_card_body(outcome["card"]))
+            await transport.send_message(target, template_card_body(card))
             self.card_followups += 1
         except Exception as exc:  # noqa: BLE001
             self.card_send_failures += 1
@@ -3043,15 +3209,30 @@ class WeComLongConnection:
         if desired == current or desired in {"pending", "processing"}:
             return 0
         tasks = item.get("card_tasks") or {}
-        if not tasks:
+        # 只对**根卡**（初始投递）派生新 task_id：刷新是 ``aibot_send_msg`` 新消息，
+        # 同一 bot 复用 task_id 会被真机拒绝（MINOR-3）。派生卡登记为
+        # ``derived_from``，不参与后续刷新的遍历（否则每刷一次卡片数翻倍）。
+        roots = [
+            (str(task_id), entry or {})
+            for task_id, entry in tasks.items()
+            if not (entry or {}).get("derived_from")
+        ]
+        if not roots:
             return 0
         sent = False
-        for task_id, entry in tasks.items():
+        for base_task_id, entry in roots:
             userid = str((entry or {}).get("userid") or "")
             if not userid:
                 continue
+            new_task_id = channel.approvals.allocate_card_task(
+                approval_id,
+                base_task_id=base_task_id,
+                userid=userid,
+                chat_id=str(entry.get("chat_id") or ""),
+                state=desired,
+            ) or base_task_id
             card = channel.render_approval_card(
-                item, task_id=str(task_id), state=desired,
+                item, task_id=new_task_id, state=desired,
                 note="连接恢复后按审批状态刷新（离线期间的点击可能已丢失）"
                 if desired == "expired" else "",
             )

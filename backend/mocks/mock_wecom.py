@@ -78,6 +78,9 @@ def reset_state() -> None:
     #: v1.3.1 F3 P1：卡片事件注入的 req_id 台账 + ``aibot_respond_update_msg`` 记账。
     state.pending_events = {}
     state.card_updates = []
+    #: MINOR-3：已用过的卡片 ``task_id``（同 bot 不可重复；刷新/补发必须派生新 id）。
+    #: 键 = task_id，值 = 首次投递的 bot_id / req_id / chatid（用于证伪与排查）。
+    state.card_task_ids = {}
     state.outbound = []
     state.dropped = 0
     state.kicks = 0
@@ -121,6 +124,7 @@ def state_snapshot() -> dict:
         "pending": dict(state.pending),
         "pending_events": dict(state.pending_events),
         "card_updates": list(state.card_updates),
+        "card_task_ids": dict(state.card_task_ids),
         "outbound": list(state.outbound),
         "dropped": state.dropped,
         "kicks": state.kicks,
@@ -600,6 +604,29 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         "errmsg": f"invalid message type ({send_error})",
                     })
                     continue
+                # MINOR-3：``task_id`` 同 bot **不可重复**（官方 path/101032；真机
+                # U1–U4 未覆盖「同 task_id 二次 send_msg」这一组，旧 Mock 也不校验）。
+                # 这里按真机语义证伪：新卡片消息复用已投递过的 task_id → 40058。
+                card = body.get("template_card")
+                task_id = str((card or {}).get("task_id") or "") if isinstance(card, dict) else ""
+                if task_id:
+                    previous = state.card_task_ids.get(task_id)
+                    if previous is not None and previous.get("bot_id") == conn.bot_id:
+                        state.rejected.append({
+                            "cmd": cmd, "req_id": req_id,
+                            "reason": "duplicate_task_id", "task_id": task_id,
+                        })
+                        await conn.send({
+                            "cmd": "aibot_send_msg",
+                            "headers": {"req_id": req_id},
+                            "errcode": ERRCODE_INVALID_CARD_UPDATE,
+                            "errmsg": f"duplicate task_id ({task_id})",
+                        })
+                        continue
+                    state.card_task_ids[task_id] = {
+                        "bot_id": conn.bot_id, "req_id": req_id,
+                        "chatid": body.get("chatid"), "received_at": int(time.time()),
+                    }
                 state.outbound.append({
                     "gateway": "ws",
                     "req_id": req_id,

@@ -305,7 +305,7 @@ curl -s -b /tmp/fa.cookies -X POST \
 
 | channel_type | 允许的 settings 键 |
 |---|---|
-| `wecom` | `bot_id`、`long_connection_url`、`outbound_url`、`secret_env`、`allowed_users`、`allowed_groups`、`require_mention`、`ack_message`、`max_segment_chars`、`write_approval_required`、`approvers`、`approval_ttl_seconds`、`approval_card_enabled`、`approval_card_business_write`、`dedupe_ttl_seconds`、`reconnect_max_seconds`、`heartbeat_seconds`（`app_id`/`agent_id` 为兼容旧配置的 deprecated 键，长连接模式不消费） |
+| `wecom` | `bot_id`、`long_connection_url`、`outbound_url`、`secret_env`、`allowed_users`、`allowed_groups`、`require_mention`、`ack_message`、`max_segment_chars`、`write_approval_required`、`approvers`、`approval_ttl_seconds`、`require_four_eyes`、`approval_card_enabled`、`approval_card_business_write`、`dedupe_ttl_seconds`、`reconnect_max_seconds`、`heartbeat_seconds`（`app_id`/`agent_id` 为兼容旧配置的 deprecated 键，长连接模式不消费） |
 | `web` | `allowed_users`、`require_mention`、`ack_message`、`max_segment_chars` |
 | `cli` | `ack_message`、`max_segment_chars` |
 | `other` | `allowed_users`、`require_mention`、`ack_message`、`max_segment_chars` |
@@ -421,8 +421,10 @@ curl -s -b /tmp/fa.cookies -X PUT http://127.0.0.1:18000/api/v1/channels/<channe
 ```
 
 > 边界（v1.1.1 最小修复）：企微文本审批在 Runtime 内完成决策与留痕，**不经过 Console RBAC**；
-> 「Runtime → Console 统一决策端点（设备凭据 + `channels:write` + 四眼）」、「企微原生审批卡片」
-> 与「过期派生状态」按 v1.2 F3 设计（`docs/design/v1.2/03_wecom_approval_card.md` §4/§6.4）落地。
+> 「Runtime → Console 统一决策端点（设备凭据 + `channels:write`）」与「过期派生状态」按 v1.2 F3
+> 设计（`docs/design/v1.2/03_wecom_approval_card.md` §4/§6.4）落地。**Runtime 侧四眼**已由
+> `require_four_eyes` 落地（见 §4.5，卡片/文本共用）；Console 侧 RBAC 四眼是另一套
+> （`confirmation_service`），两者不互相替代。
 
 ### 4.5 企微原生审批卡片（v1.3.1 F3 P1，U1–U4 真机取证后）
 
@@ -430,7 +432,9 @@ curl -s -b /tmp/fa.cookies -X PUT http://127.0.0.1:18000/api/v1/channels/<channe
 `button_interaction` 模板卡片（`aibot_send_msg` + `msgtype=template_card`）：
 
 - 一卡一单：单审批人 `task_id = approval_id`；多审批人时第 2 人起为 `<approval_id>-<n>`，
-  映射落审批项 `card_tasks`（同 bot `task_id` 不可重复，真机约束）。
+  映射落审批项 `card_tasks`（同 bot `task_id` 不可重复，真机约束）。**刷新/补发是
+  `aibot_send_msg` 新消息**，必须派生新 `task_id`（`<原 task_id>#r<n>`，序号随审批项
+  `card_task_seq` 单调落盘），否则真机会按「同 bot 不可重复」静默拒发。
 - 卡片只含：任务摘要（≤200 字）、风险级、工具名、**参数 sha256 前 8 位**、有效期窗口；
   **不含参数值/令牌**（D13）。
 - 点击回调：`aibot_event_callback` / `eventtype=template_card_event`，字段
@@ -446,6 +450,11 @@ curl -s -b /tmp/fa.cookies -X PUT http://127.0.0.1:18000/api/v1/channels/<channe
 - 离线：长连接断开时 Console `GET /api/v1/channels/{id}/status` 的 `card_attention=offline`
   （`approval_card.attention` 同值）为醒目告警；重连后按 `approval_id` 状态刷新卡片
   （已过期/已执行/已拒绝），离线期间的点击不补投（真机 §5.5）。
+- 四眼（`require_four_eyes`，默认 `false`）：开启后**发起人不能审批自己发起的任务** ——
+  卡片点击与文本指令共用同一判定，自批回执「四眼原则已开启…」且审批单保持 `pending`
+  （拒绝原因 `SELF_APPROVAL_FORBIDDEN`）。发起人身份取审批项 `user_id`（企微 userid），
+  先经 `approvers` 映射成 Console 账号再与 `decided_by` 比较。默认关闭（设计 D9：
+  单人小团队开启后无人可批）；V1.3.1 F3 P1 FIX 起真正生效。
 - 开关：`approval_card_enabled=false` 回退 P0 文本指令审批；默认只推 `privileged`，
   `approval_card_business_write=true` 时 `business_write` 也推卡。
 

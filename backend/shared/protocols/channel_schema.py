@@ -216,6 +216,14 @@ _WECOM: dict[str, SettingSpec] = {
         minimum=60, maximum=86400, type_error="approval_ttl_seconds 必须是整数",
         range_error="approval_ttl_seconds 必须在 60~86400",
     ),
+    "require_four_eyes": SettingSpec(
+        "boolean", False,
+        "四眼原则（设计 D9，默认关闭）：开启后**发起人不能审批自己发起的任务**。"
+        "卡片点击与文本指令共用同一判定，自批一律拒绝（SELF_APPROVAL_FORBIDDEN，"
+        "审批单保持待审批）。默认关闭是因为单人小团队开启后无人可批；"
+        "v1.3.1 F3 P1 FIX 起真正生效（此前 fix_log 声称复用但代码未实现）",
+        labels={"title": "四眼（禁止自批）"},
+    ),
     "approval_card_enabled": SettingSpec(
         "boolean", True,
         "审批挂起时是否向审批人发送企微原生按钮卡片（v1.3.1 F3 P1，U1–U4 真机取证后"

@@ -129,9 +129,9 @@ Runtime 长连接（`wss://openws.work.weixin.qq.com`）除 `aibot_msg_callback`
 | 出站 | `aibot_send_msg` + `msgtype=template_card` | `card_type=button_interaction`，`button_list`（同意 key=`approve`/拒绝 key=`reject`），`task_id=approval_id`（一卡一单，同 bot 不可重复） |
 | 入站 | `aibot_event_callback` + `eventtype=template_card_event` | `body.event.template_card_event.{card_type,event_key,task_id}`、`body.from.userid`、`body.msgid`（每次点击唯一，平台不去重） |
 | 回帧 | `aibot_respond_update_msg` + 事件原 `headers.req_id` | `body.response_type=update_template_card` + **同类型完整卡片**（同 `task_id`）；必须 5 秒内，退化成 text_notice → `40058` |
-| 补发 | `aibot_send_msg` + `msgtype=template_card` | 审批执行超过 5 秒预算时，先回「处理中」，决策完成后用新消息补发最终状态卡 |
+| 补发 | `aibot_send_msg` + `msgtype=template_card` | 审批执行超过 5 秒预算时，先回「处理中」，决策完成后用新消息补发最终状态卡；**新消息必须是新 `task_id`**（`<原 task_id>#r<n>`，同 bot 不可重复），登记进审批项 `card_tasks` 供事件反查 |
 
-- 事件**先落** `$FA_RUNTIME_DATA_DIR/channels/<name>/wecom_card_events.json`（`msgid` 唯一）
+- 事件**先落** `$FA_RUNTIME_STATE_DIR/channels/<name>/wecom_card_events.json`（`msgid` 唯一）
   再决策：企微不 ACK 不重投（真机 §5.3），本地台账是「失败不丢」的唯一保障。
 - 身份：`from.userid` 明文依赖「bot 由企业超管创建」；加密 userid → fail-closed 拒绝决策
   （见 07 章 4.5 部署 checklist）。
