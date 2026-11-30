@@ -1,0 +1,6 @@
+# v1.3.1 F3 P1 FIX 契约 md5（t_a034411f）
+# 变更：新增 Channel 设置键 require_four_eyes（schema/default/description/x-labels）
+# 重导命令：PYTHONPATH=. python scripts/export_openapi.py --output /opt/data/projects/flash-agent/docs/contracts/openapi.json --repo-output docs/contracts/openapi.json
+69798ce300af010d79151a426721ba30  docs/contracts/openapi.json (repo 副本，112 paths)
+69798ce300af010d79151a426721ba30  /opt/data/projects/flash-agent/docs/contracts/openapi.json (项目级副本，前端对齐，112 paths)
+# 上一版（dc08f02）md5 = 40bd4a63f1bcee155199c01321a83589（112 paths）；本卡仅 +require_four_eyes，无路径增删

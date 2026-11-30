@@ -41,7 +41,11 @@
 
 1. 出站 `button_interaction` 卡，`task_id=approval_id`（多人时 `<approval_id>-<n>`）——
    `test_pending_approval_sends_card_to_approver`、`test_multi_recipient_task_ids_are_unique`。
-2. 入站 `template_card_event` 决策复用 P0 入口（approvers / 四眼 / TTL / 审计 `source=wecom_card`）——
+2. 入站 `template_card_event` 决策复用 P0 入口（approvers 白名单 / TTL / 审计 `source=wecom_card`）——
+   **四眼（自批防护）在本次收尾时并未实现**（P0 就未做；`require_four_eyes` 当时是未知键，卡片
+   决策与文本指令都放行自批）。本条原写法把「四眼」列进已复用能力，属口径失真；已由
+   `t_a034411f`（v1.3.1/f3-card-fix）真正落地并证伪自批被拒，见
+   `docs/fix_log_backend_v131_f3_card_fix_20261130.md`。锚点：
    `test_card_approve_executes_once_via_p0_engine`、`test_card_reject_does_not_execute`。
 3. 5s 回帧：3.5s 预算内回最终卡，超时先回「处理中」再补发——
    `test_slow_decision_acks_processing_within_budget`。

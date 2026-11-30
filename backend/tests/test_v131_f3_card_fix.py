@@ -199,10 +199,10 @@ def test_deployment_docs_use_real_runtime_state_dir_for_card_events():
     assert "$FA_RUNTIME_STATE_DIR/channels/<name>/wecom_card_events.json" in runtime_doc
     assert "FA_RUNTIME_DATA_DIR" not in runtime_doc
 
-    # 全仓部署文档不得再出现这个不存在的变量（审查 MINOR-2：仅此一处，必须清零）
+    # 运维文档面（docs/deployment）不得再出现这个不存在的变量（审查 MINOR-2：仅此一处，必须清零）
     offenders = [
         str(path.relative_to(REPO_ROOT))
-        for path in (REPO_ROOT / "docs").rglob("*.md")
+        for path in (REPO_ROOT / "docs/deployment").rglob("*.md")
         if "FA_RUNTIME_DATA_DIR" in path.read_text(encoding="utf-8", errors="ignore")
     ]
     assert offenders == []

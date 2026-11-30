@@ -10364,6 +10364,7 @@
                 "max_segment_chars": 1200,
                 "outbound_url": "",
                 "reconnect_max_seconds": 30.0,
+                "require_four_eyes": false,
                 "require_mention": true,
                 "secret_env": "FA_WECOM_BOT_SECRET",
                 "write_approval_required": true
@@ -10385,6 +10386,7 @@
                 "max_segment_chars": 1200,
                 "outbound_url": "",
                 "reconnect_max_seconds": 30.0,
+                "require_four_eyes": false,
                 "require_mention": true,
                 "secret_env": "FA_WECOM_BOT_SECRET",
                 "write_approval_required": true
@@ -10631,6 +10633,19 @@
                     "type": "number"
                   },
                   "type": "number"
+                },
+                "require_four_eyes": {
+                  "default": false,
+                  "description": "四眼原则（设计 D9，默认关闭）：开启后**发起人不能审批自己发起的任务**。卡片点击与文本指令共用同一判定，自批一律拒绝（SELF_APPROVAL_FORBIDDEN，审批单保持待审批）。默认关闭是因为单人小团队开启后无人可批；v1.3.1 F3 P1 FIX 起真正生效（此前 fix_log 声称复用但代码未实现）",
+                  "schema": {
+                    "default": false,
+                    "description": "四眼原则（设计 D9，默认关闭）：开启后**发起人不能审批自己发起的任务**。卡片点击与文本指令共用同一判定，自批一律拒绝（SELF_APPROVAL_FORBIDDEN，审批单保持待审批）。默认关闭是因为单人小团队开启后无人可批；v1.3.1 F3 P1 FIX 起真正生效（此前 fix_log 声称复用但代码未实现）",
+                    "type": "boolean",
+                    "x-labels": {
+                      "title": "四眼（禁止自批）"
+                    }
+                  },
+                  "type": "boolean"
                 },
                 "require_mention": {
                   "default": true,

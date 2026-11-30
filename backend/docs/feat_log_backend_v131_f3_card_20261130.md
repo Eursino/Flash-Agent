@@ -12,6 +12,8 @@
    凭据重放）。P1 若另开 Console 通路，就会出现两套状态机/两处审计。P1 因此把卡片事件也送进
    `_handle_approval_command(..., source="wecom_card")`：授权名单、TTL、终态幂等、执行与凭据
    完全同源，只多一个 `decided_via=wecom_card` 的来源标记。Console RBAC/四眼仍需独立卡（需 Console DB）。
+   **Runtime 侧四眼**（`require_four_eyes`，发起人不可自批）由 `t_a034411f`（v1.3.1/f3-card-fix）
+   落实，见 `docs/fix_log_backend_v131_f3_card_fix_20261130.md`；本句原意仅指 Console 侧 RBAC 四眼。
 2. **待处理事件不落 PG、不开迁移 0019**。Runtime 进程没有 Console DB 连接（PG 只在 Console），
    审批项本身也落在 Runtime 本地 JSON。强行加 0019 会引入「Runtime 直连 Console DB」的新安全面。
    实现用与 `ApprovalStore` 同口径的原子 JSON 台账 `wecom_card_events.json`：`msgid` 唯一键、
