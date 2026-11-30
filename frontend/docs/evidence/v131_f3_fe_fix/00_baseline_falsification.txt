@@ -1,0 +1,201 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/f3CardFeFix.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t_917f0edb_base
+
+(node:26816) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | tests/f3CardFeFix.test.ts > FIX-2 mock 连接状态 token 对齐 BE 真实状态集（R1 MINOR-2） > 通道页行内连接标签消费种子态：展示「重连中」，不露 disconnected 原词
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-legacy-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-03/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+
+ ❯ tests/f3CardFeFix.test.ts (8 tests | 8 failed) 2671ms
+     × 列宽总和 ≤1136（1440 容器）且无 fixed 悬浮覆盖列；时效列 min-width ≥128 942ms
+     × mock 种子/兜底快照/线级 /status 均只产出 BE 真实 token（无 disconnected） 10ms
+     × 通道页行内连接标签消费种子态：展示「重连中」，不露 disconnected 原词 434ms
+     × decisionViaLabel 按 decided_at 门控：未决策「—」/ 已决策空 via = Console 审批 27ms
+     × 审批页：pending 行（001/002/007）来源为「—」；已决策行来源不变 300ms
+     × 决策框与统一 inbox 同源：pending 项来源「—」 357ms
+     × 挂载与页面刷新各只消费一次 GET /channels/chan-wecom/status 301ms
+     × 离线横幅「刷新连接状态」走同一实例：+1 且重连后横幅消失 281ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 8 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/f3CardFeFix.test.ts > FIX-1 审批表横向溢出截断时效列（R1 MINOR-1） > 列宽总和 ≤1136（1440 容器）且无 fixed 悬浮覆盖列；时效列 min-width ≥128
+AssertionError: 列宽总和 1540px 应 ≤1136px（1440 视宽容器），否则横向溢出: expected 1540 to be less than or equal to 1136
+ ❯ tests/f3CardFeFix.test.ts:168:62
+    166|     const widths = cols.map((c) => Number(c.getAttribute('width') ?? (…
+    167|     const sum = widths.reduce((a, b) => a + b, 0)
+    168|     expect(sum, `列宽总和 ${sum}px 应 ≤1136px（1440 视宽容器），否则横向溢出`).toBeLessT…
+       |                                                              ^
+    169|     // fixed 操作列悬浮覆盖是时效列截断根因：不得再有右固定列
+    170|     expect(table.querySelectorAll('th.el-table-fixed-column--right').l…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/8]⎯
+
+ FAIL  tests/f3CardFeFix.test.ts > FIX-2 mock 连接状态 token 对齐 BE 真实状态集（R1 MINOR-2） > mock 种子/兜底快照/线级 /status 均只产出 BE 真实 token（无 disconnected）
+AssertionError: 通道 chan-wecom-offline 的 mock status=disconnected 越界: expected [ 'disabled', 'idle', …(6) ] to include 'disconnected'
+ ❯ tests/f3CardFeFix.test.ts:193:76
+    191|   it('mock 种子/兜底快照/线级 /status 均只产出 BE 真实 token（无 disconnected）', async…
+    192|     for (const [id, conn] of Object.entries(wecomConnections)) {
+    193|       expect(BE_STATUS_TOKENS, `通道 ${id} 的 mock status=${conn.status} …
+       |                                                                            ^
+    194|     }
+    195|     // 兜底快照（无连接记录的 wecom 通道）同样不得越界
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/8]⎯
+
+ FAIL  tests/f3CardFeFix.test.ts > FIX-2 mock 连接状态 token 对齐 BE 真实状态集（R1 MINOR-2） > 通道页行内连接标签消费种子态：展示「重连中」，不露 disconnected 原词
+AssertionError: expected 'disconnected' to be '重连中' // Object.is equality
+
+Expected: "重连中"
+Received: "disconnected"
+
+ ❯ tests/f3CardFeFix.test.ts:219:38
+    217|     const tag = q('conn-chan-wecom')
+    218|     expect(tag, '通道行内连接标签应可见').toBeTruthy()
+    219|     expect(tag!.textContent?.trim()).toBe('重连中')
+       |                                      ^
+    220|     expect(host.textContent).not.toContain('disconnected')
+    221|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/8]⎯
+
+ FAIL  tests/f3CardFeFix.test.ts > FIX-3 pending 来源标签空态语义（R1 MINOR-3） > decisionViaLabel 按 decided_at 门控：未决策「—」/ 已决策空 via = Console 审批
+AssertionError: expected 'Console 审批' to be '—' // Object.is equality
+
+Expected: "—"
+Received: "Console 审批"
+
+ ❯ tests/f3CardFeFix.test.ts:226:42
+    224| describe('FIX-3 pending 来源标签空态语义（R1 MINOR-3）', () => {
+    225|   it('decisionViaLabel 按 decided_at 门控：未决策「—」/ 已决策空 via = Console 审批',…
+    226|     expect(decisionViaLabel(null, null)).toBe('—')
+       |                                          ^
+    227|     expect(decisionViaLabel(undefined, null)).toBe('—')
+    228|     expect(decisionViaLabel(null, '2026-11-30T06:00:00Z')).toBe('Conso…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/8]⎯
+
+ FAIL  tests/f3CardFeFix.test.ts > FIX-3 pending 来源标签空态语义（R1 MINOR-3） > 审批页：pending 行（001/002/007）来源为「—」；已决策行来源不变
+AssertionError: expected 'Console 审批' to be '—' // Object.is equality
+
+Expected: "—"
+Received: "Console 审批"
+
+ ❯ tests/f3CardFeFix.test.ts:237:57
+    235|     await mountView(ChannelApprovalsView, ADMIN_PERMS, APPROVALS_PATH)
+    236|     // 默认 pending 过滤：001/002/007 均未决策 → 不得误标 Console 审批
+    237|     expect(q('via-apr-wecom-001')?.textContent?.trim()).toBe('—')
+       |                                                         ^
+    238|     expect(q('via-apr-wecom-002')?.textContent?.trim()).toBe('—')
+    239|     expect(q('via-apr-wecom-007')?.textContent?.trim()).toBe('—')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/8]⎯
+
+ FAIL  tests/f3CardFeFix.test.ts > FIX-3 pending 来源标签空态语义（R1 MINOR-3） > 决策框与统一 inbox 同源：pending 项来源「—」
+AssertionError: expected '企微卡片审批' to be '—' // Object.is equality
+
+Expected: "—"
+Received: "企微卡片审批"
+
+ ❯ tests/f3CardFeFix.test.ts:256:82
+    254|     await flush()
+    255|     const dlg = document.querySelector('[data-test="approval-decision-…
+    256|     expect(dlg.querySelector('[data-test="decision-via"]')?.textConten…
+       |                                                                                  ^
+    257|     app?.unmount(); app = null; host.remove(); document.body.innerHTML…
+    258|     // 统一 inbox：pending 通道审批项来源同样「—」
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/8]⎯
+
+ FAIL  tests/f3CardFeFix.test.ts > FIX-4 /status 单一数据源（R1 MINOR-4） > 挂载与页面刷新各只消费一次 GET /channels/chan-wecom/status
+AssertionError: 挂载应只请求一次 /status（页面+横幅各一次=2 为缺陷）: expected 2 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ tests/f3CardFeFix.test.ts:268:64
+    266|     const counter = countStatusRequests()
+    267|     await mountView(ChannelApprovalsView, ADMIN_PERMS, APPROVALS_PATH)
+    268|     expect(counter.hits(), '挂载应只请求一次 /status（页面+横幅各一次=2 为缺陷）').toBe(1)
+       |                                                                ^
+    269|     q('refresh-btn')!.click()
+    270|     await flush()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/8]⎯
+
+ FAIL  tests/f3CardFeFix.test.ts > FIX-4 /status 单一数据源（R1 MINOR-4） > 离线横幅「刷新连接状态」走同一实例：+1 且重连后横幅消失
+AssertionError: 离线态挂载也应只请求一次 /status: expected 2 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ tests/f3CardFeFix.test.ts:278:52
+    276|     const counter = countStatusRequests()
+    277|     await mountView(ChannelApprovalsView, ADMIN_PERMS, APPROVALS_PATH)
+    278|     expect(counter.hits(), '离线态挂载也应只请求一次 /status').toBe(1)
+       |                                                    ^
+    279|     expect(q('wecom-offline-alert'), '离线横幅应可见').toBeTruthy()
+    280|     // 横幅刷新按钮 → emit 回页面唯一 composable（+1，而非自持实例再发一次）
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/8]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  8 failed (8)
+   Start at  07:10:22
+   Duration  6.50s (transform 1.54s, setup 0ms, import 3.08s, tests 2.67s, environment 549ms)
+

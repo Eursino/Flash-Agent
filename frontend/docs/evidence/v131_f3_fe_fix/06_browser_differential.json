@@ -1,0 +1,24 @@
+{
+  "task": "t_917f0edb [v1.3.1][F3-P1-FE-FIX] 4 MINOR",
+  "method": "真实浏览器（Chrome via CDP）× 真实 MSW mock × 真实 Element Plus；请求计数走 performance.getEntriesByType('resource') 线级观测（非 spy）；截图为 viewport PNG（Page.captureScreenshot, captureBeyondViewport=false, Page.bringToFront）",
+  "auth": "REVIEW-ONLY mock 会话种子（临时注入两 worktree 的 src/mocks/db.ts，取证后 git checkout 还原，未提交）；cookie fa_session=review-only-t917f0edb；未在登录框输入任何口令；凭据真实值 0",
+  "servers": { "fixed": "vite dev :5199 (v1.3.1/f3-card-fe-fix @7e08520)", "baseline": "vite dev :5198 (detached @97a703d)" },
+  "fixed_tree": {
+    "viewport_1440": { "tableClientWidth": 1136, "scrollWidth": 1136, "colSum": 1134, "overflow": false, "fixedRightColumns": 0, "shot": "01_approvals_1440_all_columns.png" },
+    "viewport_1280": { "tableClientWidth": 961, "scrollWidth": 1134, "colSum": 1134, "ttl_column_range_px": [726, 854], "created_column_range_px": [854, 954], "ttl_and_created_visible_without_scroll": true, "note": "时效/提交时间列完整可见；仅决策人/操作列需原生横滚", "shot": "02_approvals_1280_ttl_visible.png" },
+    "pending_via_labels": { "apr-wecom-007": "—", "apr-wecom-002": "—", "apr-wecom-001": "—", "shot": "03_approvals_pending_via_dash.png" },
+    "decision_dialog_pending_via": { "value": "—", "shot": "06_decision_dialog_pending_via_dash.png" },
+    "status_requests_online": { "after_mount": 1, "after_page_refresh_click": 2, "delta_per_refresh": 1 },
+    "status_requests_offline_variant": { "after_mount": 1, "after_banner_refresh_click": 2, "delta_per_refresh": 1, "banner": "present", "offline_card_hint": "present", "shot": "04_approvals_offline_banner_single_source.png" },
+    "channels_connection_tag_offline_variant": { "value": "重连中", "shot": "05_channels_reconnecting_tag.png" },
+    "ttl_001_dom_text": "约 12 分钟内有效"
+  },
+  "baseline_tree_97a703d": {
+    "viewport_1440": { "tableClientWidth": 1136, "scrollWidth": 1540, "colSum": 1540, "overflow": true, "fixedRightColumns": 1, "defect": "横向溢出 404px + fixed 操作列悬浮遮挡卡片时效列（视觉核验：时效文案被裁、提交时间/决策人列不可见）", "shot": "b01_baseline_1440_overflow_ttl_truncated.png" },
+    "pending_via_labels": { "apr-wecom-007": "企微卡片审批", "apr-wecom-002": "Console 审批", "apr-wecom-001": "Console 审批", "defect": "pending 未决策误标来源（007 预写来源 + 001/002 空 via 误标 Console）", "shot": "b02_baseline_pending_console_mislabel.png" },
+    "status_requests_online": { "after_mount": 2, "defect": "页面 composable + Banner 内部 composable 双实例各请求一次" },
+    "status_requests_offline_variant": { "after_mount": 2, "shot": "b04_baseline_offline_banner_double_request.png" },
+    "channels_connection_tag_offline_variant": { "value": "disconnected", "defect": "BE 不产出的越界 token 裸显（无中文标签）", "shot": "b05_baseline_channels_disconnected_raw.png" }
+  },
+  "visual_verification": "vision_analyze 逐张核验：修复 1440 全 11 列无截断/无横滚/时效完整可读；修复 1280 时效+提交时间完整可见、001 时效为换行非省略号（region 放大核验）；基线 1440 固定列遮挡时效+提交时间/决策人列不可见+pending 误标 Console 三项缺陷确认"
+}
