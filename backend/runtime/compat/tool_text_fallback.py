@@ -40,8 +40,9 @@ Runtime 事件循环卡死并绕过 ``asyncio.timeout``。实现方式：
 
 - 开/闭标签各自用**有界**正则一次扫出（属性窗口 ``_MAX_ATTR_CHARS``），再用单调指针
   ``_pair_matches()`` 复现「非贪婪、左到右、不重叠」的配对语义（O(N)）；
-- 加上输入规模硬上限 ``MAX_PARSE_BYTES``：超限即 ``content_too_large_for_parse``
-  fail-closed（不解析、不执行、走「未解析工具意图」）。
+- 加上输入规模硬上限 ``MAX_PARSE_BYTES``：**闸位在示例屏蔽/配对解析之前**（P2-1 v1.3.4），
+  超限即 ``content_too_large_for_parse`` fail-closed（不屏蔽、不解析、不执行、走
+  「未解析工具意图」）；只保留一次线性结构检测，避免把超长纯文本答复误判成工具意图。
 
 **识别收紧（R2 / MINOR-1）**：裸字样（正文里出现 ``DSML`` 这个词、``<local_exec.log>``、
 ``<tool_call> 标签`` 之类的说明）**不再**算工具调用意图，必须出现**完整调用结构**
@@ -206,6 +207,18 @@ def parse_text_tool_calls(content: str | None) -> TextToolParseResult:
     result = TextToolParseResult()
     if not raw:
         return result
+    # P2-1（v1.3.4）：**规模闸前置**。超 ``MAX_PARSE_BYTES`` 的 content 一律 fail-closed，
+    # 绝不进入示例屏蔽 / 配对解析 —— 旧实现的闸位在示例屏蔽之后，病态「示例围栏洪水」
+    # （1.15MB）可在闸前阻塞 10s+（同步调用会卡死 Runtime worker）。
+    # 这里只做一次**线性**结构检测，避免把「超长纯文本答复」误判成工具意图（否则长答复
+    # 会被 fail-closed 拦下）；检测本身 O(N)，不建配对、不抹示例。
+    if len(raw.encode("utf-8")) > MAX_PARSE_BYTES:
+        oversized_forms = _detect_forms(raw) or _detect_loose_forms(raw)
+        if oversized_forms:
+            result.detected = True
+            result.forms = oversized_forms
+            result.error = "content_too_large_for_parse"
+        return result
     forms = _detect_forms(raw)
     if not forms:
         # R3 / MINOR-R1：非规范 DSML / tool_call 拼写 + 调用负载 → 弱结构。
@@ -233,10 +246,8 @@ def parse_text_tool_calls(content: str | None) -> TextToolParseResult:
         return result
     result.forms = real_forms
 
-    # MAJOR-1 第二道闸：病态超长 content 快速 fail-closed（不解析、不执行）。
-    if len(raw.encode("utf-8")) > MAX_PARSE_BYTES:
-        result.error = "content_too_large_for_parse"
-        return result
+    # MAJOR-1 第二道闸已在函数入口前置（P2-1 v1.3.4）：超 MAX_PARSE_BYTES 的病态
+    # content 在示例屏蔽之前就 fail-closed，不会走到这里。
 
     calls: list[ToolCall] = []
     errors: list[str] = []
@@ -377,7 +388,11 @@ def _mask_examples(raw: str) -> str:
             # "示例：" / "示例格式如下：" 这类引出行：紧跟着的 1~2 行才是示例本体
             if stripped.rstrip().endswith(("：", ":")):
                 following = 0
-                for next_start, next_line in lines[index + 1:]:
+                # P2-1（v1.3.4）：按下标取紧随的 1~2 行，**绝不切片**。旧实现
+                # ``for next_start, next_line in lines[index + 1:]`` 每次复制剩余全部行，
+                # N 个「示例：」行 → O(N²)（255KB≈735ms、1.15MB≈10.8s）。
+                for next_index in range(index + 1, len(lines)):
+                    next_start, next_line = lines[next_index]
                     if not next_line.strip():
                         break
                     _blank(chars, next_start, next_start + len(next_line))

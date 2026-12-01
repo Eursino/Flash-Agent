@@ -1,0 +1,38 @@
+module=/opt/data/projects/flash-agent/backend/flash-agent-backend/.worktrees/t_4556b152-be/runtime/compat/tool_text_fallback.py MAX_PARSE_BYTES=262144
+=== A. 示例围栏洪水（报告 §6 P2-1 形态） ===
+  bytes=   32742     10.74ms detected=True examples_only=True error=None
+  bytes=   65535     20.73ms detected=True examples_only=True error=None
+  bytes=  131070     44.68ms detected=True examples_only=True error=None
+  bytes=  261120     84.43ms detected=True examples_only=True error=None
+  bytes=  287997      1.35ms detected=True examples_only=False error='content_too_large_for_parse'
+  bytes=  575994      2.68ms detected=True examples_only=False error='content_too_large_for_parse'
+  bytes= 1151988      4.84ms detected=True examples_only=False error='content_too_large_for_parse'
+  ratio 65535/32742 bytes: 1.93x  (线性≈2x，O(n²)≈4x)
+  ratio 131070/65535 bytes: 2.16x  (线性≈2x，O(n²)≈4x)
+  ratio 261120/131070 bytes: 1.89x  (线性≈2x，O(n²)≈4x)
+  ratio 287997/261120 bytes: 0.02x  (线性≈2x，O(n²)≈4x)
+=== B. 线性断言（255KB 仍走示例屏蔽） ===
+  bytes=   32742 best=   10.12ms examples_only=True error=None
+  bytes=   65535 best=   20.62ms examples_only=True error=None
+  bytes=  131070 best=   41.33ms examples_only=True error=None
+  bytes=  261120 best=   82.18ms examples_only=True error=None
+  翻倍 32768->65536 bytes 耗时 2.04x
+  翻倍 65536->131072 bytes 耗时 2.00x
+  翻倍 131072->261120 bytes 耗时 1.99x
+=== C. 超闸输入（规模闸前置，不进示例屏蔽/解析） ===
+  bytes=  287997     1.23ms detected=True error='content_too_large_for_parse' calls=0
+  bytes=  575994     2.43ms detected=True error='content_too_large_for_parse' calls=0
+  bytes= 1151988     5.66ms detected=True error='content_too_large_for_parse' calls=0
+=== D. 规模闸边界（MAX_PARSE_BYTES=262144） ===
+  255KB bytes= 261120    18.54ms detected=True ok=True error=None calls=1
+  256KB bytes= 262144    18.51ms detected=True ok=True error=None calls=1
+  257KB bytes= 263168     0.33ms detected=True ok=False error='content_too_large_for_parse' calls=0
+=== E. 正常示例/真实调用不回归 ===
+  documented_example     detected=True examples_only=True ok=False error=None
+  inline_backtick        detected=True examples_only=True ok=False error=None
+  unmarked_real_call     detected=True examples_only=False ok=True error=None
+  colloquial_real_call   detected=True examples_only=False ok=True error=None
+  english_example        detected=True examples_only=True ok=False error=None
+=== F. 超闸纯文本（无结构） detected=False error=None ===
+
+AFTER 结论：PASS（线性 + 规模闸前置 + 示例屏蔽不回归）

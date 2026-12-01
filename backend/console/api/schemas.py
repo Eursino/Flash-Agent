@@ -1163,6 +1163,18 @@ class ChannelApprovalOut(BaseModel):
     #: 账号存在性/active 核验，审计时不得当作真实账号。
     decided_by_verified: bool | None = None
     result: dict[str, Any] | None = None
+    #: P3-1（v1.3.4）：审批单的**权威风险级** —— Runtime 判定，取本单待执行调用的最高档
+    #: （``read_only`` / ``business_write`` / ``privileged``）。历史审批单 / 无工具的关键词
+    #: 兜底审批可能为空串；**空串不等于 business_write**，客户端不得把未知档降级展示。
+    risk_level: Literal["read_only", "business_write", "privileged", ""] = Field(
+        default="",
+        description="权威风险级（Runtime 判定；空串=无待执行调用/历史数据，不得降级为业务写）",
+    )
+    #: 待执行的工具调用（逐条含 ``risk_level``；即批准后按原样重放的授权范围）。
+    pending_tool_calls: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="待执行工具调用（call_id/name/arguments/risk_level），批准后按原样重放",
+    )
 
 
 class ChannelApproveRequest(BaseModel):

@@ -1204,12 +1204,48 @@ _APPROVE_ERROR_STATUS: dict[str, int] = {
 }
 
 
+#: 审批单风险级的三档顺序（P3-1）。
+_APPROVAL_RISK_ORDER = {"read_only": 0, "business_write": 1, "privileged": 2}
+
+
+def _approval_risk_level(item: dict[str, Any]) -> str:
+    """审批单的权威风险级（P3-1 v1.3.4）。
+
+    Runtime 的 ``approvals`` 动作已带 ``risk_level``（审批项落库值）；这里只是**兼容面**：
+    Console 可能先于 Runtime 升级，旧 Runtime 的审批项顶层没有该字段，但
+    ``pending_tool_calls[].risk_level`` 仍在。此时按待执行调用的最高档回填：
+
+    - 未知/缺失的工具风险级 → ``privileged``（**fail-closed，绝不降级成业务写**）；
+    - 没有任何待执行调用（关键词兜底审批）→ ``""``（不编造风险档）。
+
+    契约 ``ChannelApprovalOut.risk_level`` 是 Literal 三档 + 空串，这里归一后再交给
+    response_model，避免大小写/脏值把审批列表打成 500。
+    """
+    stored = str(item.get("risk_level") or "").strip().lower()
+    if stored in _APPROVAL_RISK_ORDER:
+        return stored
+    pending = [tool for tool in (item.get("pending_tool_calls") or []) if isinstance(tool, dict)]
+    if not pending and not stored:
+        return ""
+    worst = ""
+    for tool in pending:
+        level = str(tool.get("risk_level") or "").strip().lower()
+        if level not in _APPROVAL_RISK_ORDER:
+            level = "privileged"
+        if _APPROVAL_RISK_ORDER[level] > _APPROVAL_RISK_ORDER.get(worst, -1):
+            worst = level
+    return worst
+
+
 def _approval_items(result: dict[str, Any], status: str | None = None) -> list[dict[str, Any]]:
     """从 Runtime ``approvals`` 结果取出审批项（``items`` 优先，兼容旧的 ``pending``）。"""
     raw = result.get("items")
     if raw is None:
         raw = result.get("pending") or []
     items = [dict(item) for item in raw if isinstance(item, dict)]
+    # P3-1：风险级以 Runtime 判定为准；旧 Runtime 缺顶层字段时按待执行调用回填。
+    for item in items:
+        item["risk_level"] = _approval_risk_level(item)
     if status:
         items = [item for item in items if str(item.get("status") or "") == status]
     items.reverse()  # 最新在前：Console 先看待办
@@ -1322,6 +1358,10 @@ async def channel_approve(
 
     outcome = dict(command_result.get("result") or {})
     approval = outcome.get("item") if isinstance(outcome.get("item"), dict) else None
+    if isinstance(approval, dict):
+        # P3-1：决策响应里的审批项同样走权威风险级（旧 Runtime 缺顶层字段时按
+        # 待执行调用回填；脏值归一，避免 Literal 校验把响应打成 500）。
+        approval["risk_level"] = _approval_risk_level(approval)
     status_value = str(outcome.get("status") or "")
     http_status = _APPROVE_HTTP_STATUS.get(status_value)
     if http_status is None:

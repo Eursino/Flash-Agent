@@ -34,6 +34,8 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Iterable, Mapping, Protocol
 
 from runtime.approvals import (
+    RISK_BUSINESS_WRITE,
+    RISK_PRIVILEGED,
     CallFingerprintError,
     describe_risk,
     highest_risk,
@@ -435,7 +437,7 @@ def card_eligible(item: dict[str, Any], config: "WeComConfig") -> bool:
         return False
     if not (item.get("pending_tool_calls") or []):
         return False
-    risk = normalize_risk_level(item.get("risk_level"))
+    risk = approval_risk_level(item)
     if risk == "privileged":
         return True
     return bool(config.approval_card_business_write and risk == "business_write")
@@ -518,7 +520,7 @@ def build_approval_card(
     approval_id = str(item.get("id") or "")
     summary = " ".join(str(item.get("text") or "").split())[:200]
     pending = list(item.get("pending_tool_calls") or [])
-    risk = normalize_risk_level(item.get("risk_level")) if item.get("risk_level") else "business_write"
+    risk = approval_risk_level(item) or RISK_BUSINESS_WRITE
     names = list(dict.fromkeys(str(tool.get("name") or "tool") for tool in pending))
     tool_text = "、".join(names[:CARD_MAX_TOOLS]) or "（无工具调用）"
     if len(names) > CARD_MAX_TOOLS:
@@ -984,9 +986,7 @@ class ApprovalStore:
             # MAJOR-1：本次审批单**真实执行过**的调用（挂起续审时逐批累积），
             # 事后可从审批单核验「批准 A 之后到底执行了哪些工具」。
             "executed_tool_calls": [],
-            "risk_level": highest_risk(
-                str(tool.get("risk_level") or "") for tool in pending
-            ) if pending else "",
+            "risk_level": approval_risk_level({"pending_tool_calls": pending}) if pending else "",
             # 附件随审批项一起持久化：批准后的重放必须仍带附件上下文
             # （否则「带图写任务」批准后图片凭空消失，等于静默丢弃）。
             "attachments": [item.to_payload() for item in message.attachments],
@@ -1331,9 +1331,9 @@ class ApprovalStore:
                 continue  # 已执行过，不再要求批准第二次
             new_batch.append(dict(tool))
         item["pending_tool_calls"] = new_batch
-        item["risk_level"] = highest_risk(
-            str(tool.get("risk_level") or "") for tool in new_batch
-        ) if new_batch else ""
+        item["risk_level"] = (
+            approval_risk_level({"pending_tool_calls": new_batch}) if new_batch else ""
+        )
         item["approval_reason"] = item.get("approval_reason") or approval_reason
         # 重新挂起：等待下一个人工确认（清空上一轮决策/领取/失败标记）。
         item["status"] = "pending"
@@ -1474,6 +1474,30 @@ def approval_state(item: dict[str, Any]) -> str:
     return status if status in APPROVAL_STATES else "pending"
 
 
+def approval_risk_level(item: dict[str, Any]) -> str:
+    """审批单的**权威风险级**（P3-1 v1.3.4）：落库值优先，缺失时按待执行调用取最高档。
+
+    背景（v1.3.3 复测 P3-1）：审批弹窗把 privileged 调用显示成「业务写」，而 Runtime
+    日志对同一次调用标注 ``risk=privileged``。Runtime 判定本身是对的 —— 但历史审批单
+    / 早期工具项没有 ``risk_level`` 字段时，旧实现一律按 ``business_write`` 展示，
+    把高危**降级**了。这里统一口径：
+
+    - 有 ``risk_level``：原样归一（这就是 Runtime 的判定值，不再二次推断）；
+    - 缺该字段但有待执行调用：按 ``pending_tool_calls[].risk_level`` 取**最高**档；
+    - 工具项也没有风险级：``privileged``（**fail-closed，绝不降级成 business_write**）；
+    - 没有待执行调用（关键词兜底审批）：``""``，不编造风险档。
+    """
+    stored = str(item.get("risk_level") or "").strip()
+    if stored:
+        return normalize_risk_level(stored)
+    pending = [tool for tool in (item.get("pending_tool_calls") or []) if isinstance(tool, dict)]
+    if not pending:
+        return ""
+    return highest_risk(
+        str(tool.get("risk_level") or "").strip() or RISK_PRIVILEGED for tool in pending
+    )
+
+
 def approval_payload(
     item: dict[str, Any], *, ttl_seconds: int | float | None = None
 ) -> dict[str, Any]:
@@ -1527,7 +1551,9 @@ def approval_payload(
         # AUD-001/003：审批项必须能看出「批准后到底会执行什么」，否则控制面只能看到
         # 一句自然语言任务描述，无法核验「批准 = 真实工具调用」。
         "approval_reason": str(item.get("approval_reason") or ""),
-        "risk_level": str(item.get("risk_level") or ""),
+        # P3-1 v1.3.4：风险级走**权威解析**（落库值 → 待执行调用最高档 → fail-closed），
+        # 历史审批单缺字段也不得降级成 business_write。
+        "risk_level": approval_risk_level(item),
         "pending_tool_calls": [dict(tool) for tool in (item.get("pending_tool_calls") or [])],
         # MAJOR-1：已真实执行过的调用（含 call_id），审批单因此可事后核验授权范围。
         "executed_tool_calls": [
@@ -1578,7 +1604,14 @@ def approval_notice(item: dict[str, Any], *, command_ttl_seconds: int | None = N
     if pending:
         for tool in pending[:5]:
             name = str(tool.get("name") or "")
-            risk = normalize_risk_level(tool.get("risk_level"))
+            # P3-1 v1.3.4：单个工具缺 ``risk_level`` 时不得按 business_write 展示 ——
+            # 回落到审批单的权威风险档（没有就按 fail-closed 的 privileged）。
+            raw_risk = str(tool.get("risk_level") or "").strip()
+            risk = (
+                normalize_risk_level(raw_risk)
+                if raw_risk
+                else (approval_risk_level(item) or RISK_BUSINESS_WRITE)
+            )
             if tool.get("executed"):
                 # MAJOR-3：上一批已真实执行的调用 —— 如实标注「不会再执行」，
                 # 不让审批人以为批准后它会再跑一次（效果账本按 call_id 去重）。

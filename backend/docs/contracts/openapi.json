@@ -809,6 +809,15 @@
             "title": "Msg Id",
             "type": "string"
           },
+          "pending_tool_calls": {
+            "description": "待执行工具调用（call_id/name/arguments/risk_level），批准后按原样重放",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Pending Tool Calls",
+            "type": "array"
+          },
           "result": {
             "anyOf": [
               {
@@ -820,6 +829,18 @@
               }
             ],
             "title": "Result"
+          },
+          "risk_level": {
+            "default": "",
+            "description": "权威风险级（Runtime 判定；空串=无待执行调用/历史数据，不得降级为业务写）",
+            "enum": [
+              "read_only",
+              "business_write",
+              "privileged",
+              ""
+            ],
+            "title": "Risk Level",
+            "type": "string"
           },
           "session_key": {
             "default": "",

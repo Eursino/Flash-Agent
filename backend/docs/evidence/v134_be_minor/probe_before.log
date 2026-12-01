@@ -1,0 +1,14 @@
+module=/opt/data/projects/flash-agent/backend/flash-agent-backend/.worktrees/t_4556b152-be/docs/evidence/v134_be_minor/tool_text_fallback_before.py MAX_PARSE_BYTES=262144
+=== A. 示例围栏洪水（报告 §6 P2-1 形态） ===
+  bytes=   32742     16.89ms detected=True examples_only=True error=None
+  bytes=   65535     46.50ms detected=True examples_only=True error=None
+  bytes=  131070    151.75ms detected=True examples_only=True error=None
+  bytes=  261120    516.73ms detected=True examples_only=True error=None
+  bytes=  287997    619.61ms detected=True examples_only=True error=None
+  bytes=  575994   2311.06ms detected=True examples_only=True error=None
+  bytes= 1151988 >5000ms(TIMEOUT) detected=None examples_only=None error=None
+  ratio 65535/32742 bytes: 2.75x  (线性≈2x，O(n²)≈4x)
+  ratio 131070/65535 bytes: 3.26x  (线性≈2x，O(n²)≈4x)
+  ratio 261120/131070 bytes: 3.41x  (线性≈2x，O(n²)≈4x)
+  ratio 287997/261120 bytes: 1.20x  (线性≈2x，O(n²)≈4x)
+  BEFORE 结论：病态可复现（O(n²) + 规模闸未前置）

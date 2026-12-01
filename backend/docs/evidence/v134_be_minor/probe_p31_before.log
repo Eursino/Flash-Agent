@@ -1,0 +1,9 @@
+=== probe tag=before module=/opt/data/projects/flash-agent/.worktrees/t_82fad75c/runtime/channels/wecom.py ===
+  payload(legacy).risk_level       = ''
+  card.风险级                       = ['business_write']
+  notice 待执行工具行               = '待执行工具：local_exec（风险级 business_write：业务写（会改变业务数据）；仅限此调用）'
+  payload(stored privileged)       = 'privileged'
+  contract has risk_level          = False
+  contract has pending_tool_calls  = False
+  response_model privileged dump    = 'privileged'
+  BEFORE 结论：P3-1 可复现（降级 + 契约缺字段）
