@@ -184,7 +184,12 @@
   `unresolved_tool_intent`(原文保留)；示例 → `completed`(零执行)；思考冲突 → conflicts 如实上报。
   55 服未改配置/未重启容器，容器内临时目录已移入 `/data/.trash_r2/`。
 
-### 4.1 全量 PG 矩阵（待本文件末尾更新）
+### 4.1 全量 PG 矩阵
 
-见 `pg_full_r2.log` / `pg_full_r2.xml`（运行命令：`secret/pg.env` + `FA_TEST_DB_DIALECT=postgres`
-+ `FA_TEST_PG_URL`，`pytest -o addopts="" -q tests`）。
+- 环境：PG 16.16（`secret/pg.env`），`FA_TEST_DB_DIALECT=postgres` + `FA_TEST_PG_URL`，
+  `pytest -o addopts="" -q -p no:cacheprovider tests --junitxml=pg_full_r2.xml`
+- 结果：**`2630 passed, 8 skipped, 0 failed`（1381.90s / 23:01）**
+  - 基线同口径（3e395a1）为 `2609 passed, 8 skipped` → 本卡新增 21 条用例全部计入且全绿，
+    0 回落（本树 `0 failed`，无 flake 复跑需求）。
+  - 跳过 8 条为既有平台/环境类跳过（与基线同一批）。
+- 原始产物：`pg_full_r2.log`（第 1~24% 进度 + 汇总行）、`pg_full_r2.xml`（逐用例）。
