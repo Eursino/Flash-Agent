@@ -15,6 +15,7 @@ import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import Any, Protocol
 
 from runtime.approvals import (
@@ -29,6 +30,10 @@ from runtime.approvals import (
     tool_risk_level,
 )
 from runtime.budget import BudgetExhausted, StrictModelBudget
+from runtime.compat.tool_text_fallback import (
+    TextToolParseResult,
+    parse_text_tool_calls,
+)
 from runtime.modes import ModePolicy, resolve_policy
 from runtime.provider import ChatProvider, ProviderError
 from runtime.tool_selector import ToolSelector
@@ -46,6 +51,7 @@ from runtime.types import (
     ToolResult,
     ToolSpec,
 )
+from shared.protocols.providers import VENDOR_DEEPSEEK
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +61,10 @@ USER_MESSAGE_PROVIDER = "模型服务暂时不可用，本次执行未完成。"
 USER_MESSAGE_TIMEOUT = "本次执行超时，任务未完成。"
 USER_MESSAGE_EMPTY = "模型未返回有效内容，本次执行未完成。"
 USER_MESSAGE_APPROVAL = "该操作涉及业务写入，已挂起等待人工审批；批准后才会真正执行。"
+USER_MESSAGE_UNRESOLVED_TOOL = (
+    "模型把工具调用写成了文本（DSML/工具标签），但无法安全解析或当前配置不允许调用；"
+    "本次执行未完成，未执行任何工具。请检查工具是否已下发（runner.mode / tools.* 配置）。"
+)
 
 
 class ToolExecutor(Protocol):
@@ -214,6 +224,19 @@ class FlashRunner:
                 )
             assert response is not None
 
+            # P0（诊断 §9.1/§9.2）：模型把工具调用写成 content 文本时，先做兜底解析。
+            # 解析成功 → 走下面**同一条**审批/执行链路；解析失败 / 工具未知 / 当前阶段
+            # 禁止工具 → 显式「未解析工具意图」，绝不静默 COMPLETED。
+            response, parsed_intent, blocked = self._apply_text_tool_fallback(
+                request, policy, budget, trace, messages, tools_used, tool_results,
+                response, round_index,
+            )
+            self._log_response_diagnostics(
+                response, tool_schemas, tool_choice, parsed_intent
+            )
+            if blocked is not None:
+                return blocked
+
             if not response.tool_calls:
                 content = (response.content or "").strip()
                 if not content:
@@ -247,7 +270,13 @@ class FlashRunner:
             # 属于 business_write/privileged，就整批挂起、一个都不执行 —— 绝不出现
             # 「先写了一半再问人要授权」。待审批调用原样（call_id + 参数）带出去，
             # 批准后由 ``_replay_approved_calls`` 重放。
-            pending = self._pending_approvals(request, response.tool_calls)
+            pending = self._pending_approvals(
+                request,
+                response.tool_calls,
+                reasoning_content=(
+                    response.reasoning_content if self._reasoning_passback_enabled() else None
+                ),
+            )
             if pending:
                 return self._result(
                     request, policy, budget, trace,
@@ -271,7 +300,7 @@ class FlashRunner:
                 )
 
             trace.begin_tool_round()
-            messages.append(_assistant_tool_call_message(response))
+            messages.append(self._assistant_tool_call_message(response))
             for call in response.tool_calls:
                 result = await self._execute_tool(call)
                 tool_results.append(result)
@@ -301,6 +330,172 @@ class FlashRunner:
             return None, "none"
         return [spec.to_openai() for spec in specs], policy.tool_choice
 
+    # --- 文本工具调用兜底（诊断 §9.1/§9.2） ---
+    def _vendor_name(self) -> str:
+        """Provider 适配后的 vendor（只读诊断用；未知 = 空串）。"""
+        adapter = getattr(self.provider, "adapter", None)
+        return str(getattr(adapter, "vendor", "") or "").lower()
+
+    def _reasoning_passback_enabled(self) -> bool:
+        """是否需要在回传消息里回填 ``reasoning_content``（DeepSeek 思考模式）。"""
+        return self._vendor_name() == VENDOR_DEEPSEEK
+
+    def _text_tool_known(self, request: RunRequest, name: str) -> bool:
+        """文本解析出的工具名是否「已声明且已授权」。
+
+        只认**精确匹配**（不做别名/模糊匹配）：工具名必须出现在本轮可见 Schema 或服务端
+        权威风险注册表里，且通过 ``ToolSelector`` 的授权检查；否则 fail-closed。
+        """
+        declared = name in request.tool_risk_registry or any(
+            spec.name == name for spec in request.tool_specs
+        )
+        return declared and self.selector.is_allowed(name)
+
+    def _apply_text_tool_fallback(
+        self,
+        request: RunRequest,
+        policy: ModePolicy,
+        budget: StrictModelBudget,
+        trace: TraceRecorder,
+        messages: list[dict[str, Any]],
+        tools_used: list[str],
+        tool_results: list[ToolResult],
+        response: ModelCallResponse,
+        round_index: int,
+    ) -> tuple[ModelCallResponse, TextToolParseResult | None, RunResult | None]:
+        """``tool_calls`` 为空且 content 命中工具文本时的唯一兜底入口。
+
+        返回 ``(response, parsed_intent, blocked)``：
+
+        - 未命中工具文本 → 原样返回（``parsed_intent=None``）；
+        - 命中且安全解析 → 替换成结构化 ``tool_calls``，由调用方继续走**同一条**
+          审批/执行链路（本地 privileged 工具照样挂起审批）；
+        - 命中但无法安全解析 / 工具未知 / 当前阶段禁止工具 → ``blocked`` 为
+          ``UNRESOLVED_TOOL_INTENT`` 结果（**不执行、不猜参数、不报 COMPLETED**）。
+        """
+        if response.tool_calls or not response.content:
+            return response, None, None
+        parsed = parse_text_tool_calls(response.content)
+        if not parsed.detected:
+            return response, None, None
+        parsed_names = [call.name for call in parsed.calls]
+        logger.warning(
+            "text tool intent detected forms=%s parsed_tools=%s error=%s",
+            parsed.forms, parsed_names, parsed.error,
+        )
+        if parsed.error or not parsed.calls:
+            blocked = self._unresolved_tool_intent_result(
+                request, policy, budget, trace, messages, tools_used, tool_results,
+                response,
+                reason=f"parse_failed:{parsed.error or 'no_call'}",
+                parsed=parsed,
+            )
+            return response, parsed, blocked
+        if not policy.allow_tools or (
+            policy.forbid_tools_after_first_round and round_index >= 1
+        ):
+            blocked = self._unresolved_tool_intent_result(
+                request, policy, budget, trace, messages, tools_used, tool_results,
+                response,
+                reason="tools_forbidden_in_this_phase",
+                parsed=parsed,
+            )
+            return response, parsed, blocked
+        unknown = [
+            call for call in parsed.calls if not self._text_tool_known(request, call.name)
+        ]
+        if unknown:
+            rejected = [
+                ToolResult(
+                    call_id=call.id,
+                    name=call.name,
+                    content="工具未声明或未授权，已拒绝执行",
+                    is_error=True,
+                    error_code="TOOL_NOT_FOUND",
+                )
+                for call in unknown
+            ]
+            blocked = self._unresolved_tool_intent_result(
+                request, policy, budget, trace, messages, tools_used, tool_results,
+                response,
+                reason=f"unknown_tool:{[call.name for call in unknown]}",
+                parsed=parsed,
+                extra_tool_results=rejected,
+            )
+            return response, parsed, blocked
+        # 解析成功：清掉文本里的工具片段（保留可见说明），交给下面的审批/执行链路。
+        return replace(
+            response,
+            tool_calls=parsed.calls,
+            content=parsed.residual_content,
+        ), parsed, None
+
+    def _unresolved_tool_intent_result(
+        self,
+        request: RunRequest,
+        policy: ModePolicy,
+        budget: StrictModelBudget,
+        trace: TraceRecorder,
+        messages: list[dict[str, Any]],
+        tools_used: list[str],
+        tool_results: list[ToolResult],
+        response: ModelCallResponse,
+        *,
+        reason: str,
+        parsed: TextToolParseResult,
+        extra_tool_results: list[ToolResult] | None = None,
+    ) -> RunResult:
+        """显式「未解析工具意图」：保留原文 + 结构化原因，绝不报 COMPLETED。"""
+        detail = {
+            "reason": reason,
+            "forms": list(parsed.forms),
+            "parsed_tools": [call.name for call in parsed.calls],
+            "raw_content_bytes": len((response.content or "").encode("utf-8")),
+        }
+        logger.warning("unresolved tool intent: %s", detail)
+        return self._result(
+            request, policy, budget, trace,
+            state=TerminationState.INCOMPLETE,
+            stop_reason=StopReason.UNRESOLVED_TOOL_INTENT,
+            final_content=response.content,
+            messages=messages,
+            tools_used=tools_used,
+            tool_results=[*tool_results, *(extra_tool_results or [])],
+            error=f"UNRESOLVED_TOOL_INTENT: {reason}",
+            user_message=USER_MESSAGE_UNRESOLVED_TOOL,
+            metadata_extra={"text_tool_intent": detail},
+        )
+
+    def _log_response_diagnostics(
+        self,
+        response: ModelCallResponse,
+        tools: list[dict[str, Any]] | None,
+        tool_choice: str | dict | None,
+        parsed: TextToolParseResult | None,
+    ) -> None:
+        """每次模型响应记一行**不含密钥**的诊断（诊断 §9.4：5 分钟定位）。"""
+        logger.info(
+            "flash_runner response vendor=%s tools_count=%s tool_choice=%s "
+            "finish_reason=%s content_bytes=%s tool_calls=%s "
+            "text_tool_intent_detected=%s text_tool_calls_parsed=%s",
+            self._vendor_name() or "unknown",
+            len(tools or []),
+            tool_choice,
+            response.finish_reason,
+            len((response.content or "").encode("utf-8")),
+            len(response.tool_calls),
+            bool(parsed and parsed.detected),
+            len(parsed.calls) if parsed else 0,
+        )
+
+    def _assistant_tool_call_message(self, response: ModelCallResponse) -> dict[str, Any]:
+        return _assistant_tool_call_message(
+            response,
+            reasoning_content=(
+                response.reasoning_content if self._reasoning_passback_enabled() else None
+            ),
+        )
+
     async def _execute_tool(self, call: ToolCall, *, approved: bool = False) -> ToolResult:
         try:
             self.selector.guard(call.name)
@@ -320,7 +515,11 @@ class FlashRunner:
         return None
 
     def _pending_approvals(
-        self, request: RunRequest, calls: list[ToolCall]
+        self,
+        request: RunRequest,
+        calls: list[ToolCall],
+        *,
+        reasoning_content: str | None = None,
     ) -> list[dict[str, Any]]:
         """本批工具调用里需要「执行前人工审批」的调用（空 = 全部可直通）。
 
@@ -365,7 +564,14 @@ class FlashRunner:
             )
             if gate is None:
                 continue
-            pending.append(pending_tool_payload(call, gate, spec=spec))
+            pending.append(
+                pending_tool_payload(
+                    call,
+                    gate,
+                    spec=spec,
+                    reasoning_content=reasoning_content,
+                )
+            )
         return pending
 
     async def _replay_approved_calls(
@@ -442,7 +648,22 @@ class FlashRunner:
                 user_message=USER_MESSAGE_TOOL_BUDGET,
             )
         trace.begin_tool_round()
-        messages.append(_assistant_tool_calls_message(calls))
+        # DeepSeek 思考模式要求回填上一轮 assistant 的 reasoning_content（诊断 §8 风险项）。
+        # 待审批回执里透传了它（``pending_tool_payload`` 可选键），重放时原样带上；
+        # 其它 vendor / 旧回执缺省 → 不写该键，保持既有消息形状。
+        replay_reasoning = None
+        if self._reasoning_passback_enabled():
+            replay_reasoning = next(
+                (
+                    str(item.get("reasoning_content"))
+                    for item in request.approved_tool_calls
+                    if isinstance(item, dict) and item.get("reasoning_content")
+                ),
+                None,
+            )
+        messages.append(
+            _assistant_tool_calls_message(calls, reasoning_content=replay_reasoning)
+        )
         for call, approved_ref in zip(calls, approved_refs):
             # 人已批准：执行端不再重复挂起，但仍要过 selector 的**授权**校验。
             # MAJOR-N1：凭据**一次性消费** —— 无论这次重放成功、执行前失败（如 workdir 非法，
@@ -559,6 +780,7 @@ class FlashRunner:
         error: str | None = None,
         user_message: str = "",
         pending_tool_calls: list[dict[str, Any]] | None = None,
+        metadata_extra: dict[str, Any] | None = None,
     ) -> RunResult:
         metrics = trace.finish()
         try:
@@ -589,12 +811,15 @@ class FlashRunner:
                     "max_recovery_calls": policy.max_recovery_calls,
                 },
                 "session_key": request.session_key,
+                **dict(metadata_extra or {}),
             },
         )
 
 
-def _assistant_tool_call_message(response: ModelCallResponse) -> dict[str, Any]:
-    return {
+def _assistant_tool_call_message(
+    response: ModelCallResponse, *, reasoning_content: str | None = None
+) -> dict[str, Any]:
+    message: dict[str, Any] = {
         "role": "assistant",
         "content": response.content or "",
         "tool_calls": [
@@ -609,11 +834,17 @@ def _assistant_tool_call_message(response: ModelCallResponse) -> dict[str, Any]:
             for call in response.tool_calls
         ],
     }
+    if reasoning_content:
+        # DeepSeek 思考模式：上一轮 assistant 的 reasoning_content 必须原样回传。
+        message["reasoning_content"] = reasoning_content
+    return message
 
 
-def _assistant_tool_calls_message(calls: list[ToolCall]) -> dict[str, Any]:
+def _assistant_tool_calls_message(
+    calls: list[ToolCall], *, reasoning_content: str | None = None
+) -> dict[str, Any]:
     """审批重放用：把「人已批准的那批工具调用」还原成 assistant 轮（call_id 不变）。"""
-    return {
+    message: dict[str, Any] = {
         "role": "assistant",
         "content": "",
         "tool_calls": [
@@ -628,3 +859,6 @@ def _assistant_tool_calls_message(calls: list[ToolCall]) -> dict[str, Any]:
             for call in calls
         ],
     }
+    if reasoning_content:
+        message["reasoning_content"] = reasoning_content
+    return message

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
@@ -16,6 +17,8 @@ from typing import Any, Protocol
 import httpx
 
 from runtime.types import ModelCallRequest, ModelCallResponse, ToolCall, Usage
+
+logger = logging.getLogger(__name__)
 
 TokenCallback = Callable[[str], Awaitable[None] | None]
 
@@ -88,6 +91,7 @@ class OpenAICompatibleProvider:
             extra_params=extra_params,
         )
         self.last_adaptation: dict[str, Any] = {}
+        self.last_diagnostics: dict[str, Any] = {}
 
     def _http(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -104,6 +108,35 @@ class OpenAICompatibleProvider:
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         return headers
+
+    def _record_diagnostics(
+        self, request: ModelCallRequest, response: ModelCallResponse
+    ) -> None:
+        """记录一行**不含密钥**的响应诊断（诊断 §9.4）。
+
+        最大排障障碍是「日志无法回答这次请求到底带没带 tools」；这里固定记录
+        ``tools_count`` / ``tool_choice`` / ``finish_reason`` / ``content_bytes`` /
+        ``vendor`` / ``adapter.applied-unsupported``。**绝不记录消息与密钥内容**。
+        """
+        adaptation = self.last_adaptation or {}
+        diagnostics = {
+            "vendor": str(self.adapter.vendor),
+            "model": request.model or self.model,
+            "tools_count": len(request.tools or []),
+            "tool_choice": request.tool_choice,
+            "finish_reason": response.finish_reason,
+            "content_bytes": len((response.content or "").encode("utf-8")),
+            "reasoning_bytes": len((response.reasoning_content or "").encode("utf-8")),
+            "tool_calls": len(response.tool_calls),
+            "adapter.applied": list(adaptation.get("applied") or []),
+            "adapter.unsupported": [
+                str(item.get("parameter"))
+                for item in (adaptation.get("unsupported") or [])
+                if isinstance(item, dict)
+            ],
+        }
+        self.last_diagnostics = diagnostics
+        logger.info("provider response diagnostics %s", diagnostics)
 
     def _payload(self, request: ModelCallRequest) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -134,13 +167,17 @@ class OpenAICompatibleProvider:
         started = time.monotonic()
         try:
             if request.stream:
-                return await self._stream(url, request, started, on_token, on_reasoning)
+                response = await self._stream(url, request, started, on_token, on_reasoning)
+                self._record_diagnostics(request, response)
+                return response
             response = await self._http().post(
                 url, json=self._payload(request), headers=self._headers()
             )
             self._raise_for_status(response)
             data = response.json()
-            return self._parse_completion(data, started)
+            parsed = self._parse_completion(data, started)
+            self._record_diagnostics(request, parsed)
+            return parsed
         except httpx.TimeoutException as exc:
             raise ProviderError(f"Provider 超时: {exc}", kind="timeout") from exc
         except httpx.HTTPError as exc:

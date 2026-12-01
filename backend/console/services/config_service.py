@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -203,6 +204,100 @@ def version_mode_ceiling_warnings(version: "ConfigVersion | None") -> list[dict[
     except ValueError:
         return []
     return mode_ceiling_warnings(body if isinstance(body, dict) else None)
+
+
+# ---------------------------------------------------------------------------
+# 工具下发一致性告警（v1.3.2 FIX-DEEPSEEK-TOOLCALL P2，诊断 §9.5）
+# ---------------------------------------------------------------------------
+TOOL_NOT_DELIVERED = "TOOL_NOT_DELIVERED"
+TOOL_DISABLED_BUT_MENTIONED = "TOOL_DISABLED_BUT_MENTIONED"
+
+#: 生效配置/Profile 文本里可能出现的工具名（用于「教它调工具、配置又关掉」检测）。
+_MENTIONED_TOOL_RE = re.compile(r"\b(local_exec|http_request_write|http_request)\b")
+
+
+def tool_delivery_warnings(body: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """**下发期**告警：该配置下工具 Schema 是否根本不会下发（诊断 §9.5）。
+
+    触发条件（诊断 §7.2/§8）：``runner.mode=direct``（永不下发工具）或
+    ``tools.local_exec=false`` 且 HTTP 工具未启用。此时模型仍可能「想调工具」，只能
+    把调用写成 content 文本（DSML / ``<tool_call>``），旧版 runtime 会静默当最终答复。
+
+    只告警、不阻断（合法配置仍有单轮问答用途）；文案给出可操作的纠正方向。
+    """
+    conf: dict[str, Any] = body if isinstance(body, dict) else {}
+    runner_raw = conf.get("runner")
+    runner: dict[str, Any] = runner_raw if isinstance(runner_raw, dict) else {}
+    tools_raw = conf.get("tools")
+    tools: dict[str, Any] = tools_raw if isinstance(tools_raw, dict) else {}
+    mode = runner.get("mode")
+    warnings: list[dict[str, Any]] = []
+
+    http_raw = tools.get("http_request")
+    http_section: dict[str, Any] = http_raw if isinstance(http_raw, dict) else {}
+    http_enabled = bool(http_section.get("enabled"))
+    local_exec = tools.get("local_exec", True)
+
+    if mode == "direct":
+        warnings.append(
+            {
+                "code": TOOL_NOT_DELIVERED,
+                "field": "runner.mode",
+                "message": (
+                    "runner.mode=direct 永不下发工具 Schema：模型无法真实调用任何工具，"
+                    "只会把调用写成文本（DSML/工具标签），本次执行将判为未完成；"
+                    "需要工具时请改用 fast_tool / complex"
+                ),
+                "fix": "把 runner.mode 改为 fast_tool 或 complex",
+            }
+        )
+    elif local_exec is False and not http_enabled:
+        warnings.append(
+            {
+                "code": TOOL_NOT_DELIVERED,
+                "field": "tools",
+                "message": (
+                    "tools.local_exec=false 且 HTTP 工具未启用：通道工具目录可能为空，"
+                    "模型会把工具调用写成文本（DSML/工具标签），执行不会真实发生；"
+                    "请确认 tools.* 与 MCP 工具目录非空"
+                ),
+                "fix": "启用 tools.local_exec 或 tools.http_request.enabled，或接入 MCP 工具",
+            }
+        )
+
+    profile_text = json.dumps(conf.get("profile") or {}, ensure_ascii=False)
+    mentioned = sorted(set(_MENTIONED_TOOL_RE.findall(profile_text)))
+    disabled = []
+    if local_exec is False and "local_exec" in mentioned:
+        disabled.append("local_exec")
+    if not http_enabled:
+        disabled.extend(
+            name for name in ("http_request", "http_request_write") if name in mentioned
+        )
+    if disabled:
+        warnings.append(
+            {
+                "code": TOOL_DISABLED_BUT_MENTIONED,
+                "field": "profile",
+                "message": (
+                    f"Profile/Skill 文本提到 {sorted(set(disabled))}，但该配置未启用这些工具："
+                    "模型会被要求调用却无法真实执行（只会输出文本工具调用）"
+                ),
+                "fix": "启用对应 tools.* 开关，或从 Profile/Skill 文本移除这些工具名",
+            }
+        )
+    return warnings
+
+
+def version_tool_delivery_warnings(version: "ConfigVersion | None") -> list[dict[str, Any]]:
+    """``ConfigVersion`` body 的工具下发一致性告警（body 解析失败视为无告警）。"""
+    if version is None:
+        return []
+    try:
+        body = json.loads(version.body_json or "{}")
+    except ValueError:
+        return []
+    return tool_delivery_warnings(body if isinstance(body, dict) else None)
 
 
 @dataclass(slots=True)

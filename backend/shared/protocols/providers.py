@@ -32,6 +32,7 @@ STATUS_UNSUPPORTED = "unsupported"
 VENDOR_LLAMA_CPP = "llama_cpp"
 VENDOR_VLLM = "vllm"
 VENDOR_STRATA = "strata"
+VENDOR_DEEPSEEK = "deepseek"
 VENDOR_OPENAI = "openai_compatible"
 VENDOR_GENERIC = "generic"
 
@@ -39,6 +40,7 @@ VENDORS: tuple[str, ...] = (
     VENDOR_LLAMA_CPP,
     VENDOR_VLLM,
     VENDOR_STRATA,
+    VENDOR_DEEPSEEK,
     VENDOR_OPENAI,
     VENDOR_GENERIC,
 )
@@ -79,6 +81,15 @@ EXTRA_PARAM_WHITELIST: dict[str, frozenset[str]] = {
             "response_format", "logit_bias", "reasoning_effort",
         }
     ),
+    # DeepSeek 官方 /chat/completions 支持的透传键；**不含 chat_template_kwargs**
+    # （那是 llama.cpp/vLLM 的模板参数，DeepSeek 端点不认）。思考开关走
+    # ``reasoning_effort``（受管字段，见 ``adapt_thinking``），不在此白名单。
+    VENDOR_DEEPSEEK: frozenset(
+        {
+            "top_p", "presence_penalty", "frequency_penalty", "stop",
+            "response_format", "logprobs", "top_logprobs",
+        }
+    ),
     VENDOR_GENERIC: frozenset({"top_p", "seed", "chat_template_kwargs"}),
 }
 
@@ -92,7 +103,7 @@ _FREE_FORM_NESTED = frozenset({"guided_json", "guided_regex", "guided_choice"})
 
 _THINKING_KEY_VENDORS = frozenset({VENDOR_STRATA})
 _CHAT_TEMPLATE_VENDORS = frozenset({VENDOR_LLAMA_CPP, VENDOR_VLLM, VENDOR_GENERIC})
-_REASONING_EFFORT_VENDORS = frozenset({VENDOR_STRATA, VENDOR_OPENAI})
+_REASONING_EFFORT_VENDORS = frozenset({VENDOR_STRATA, VENDOR_DEEPSEEK, VENDOR_OPENAI})
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +142,22 @@ VENDOR_SPECS: dict[str, VendorSpec] = {
         extra_params=EXTRA_PARAM_WHITELIST[VENDOR_STRATA],
         notes="原生支持 enable_thinking / reasoning_effort",
     ),
+    # 一等供应商（诊断 §9.3）：DeepSeek 官方端点已实测「流式 + 工具调用」结构化返回；
+    # 关闭思考走 ``reasoning_effort=none``（官方端点 200 实测），没有顶层
+    # ``enable_thinking`` 开关 —— 配置语义不再按「通用端点」近似。
+    VENDOR_DEEPSEEK: VendorSpec(
+        vendor=VENDOR_DEEPSEEK,
+        label="DeepSeek",
+        streaming=STATUS_VERIFIED,
+        tool_calls=STATUS_VERIFIED,
+        thinking_disable=STATUS_VERIFIED,
+        reasoning_effort=STATUS_VERIFIED,
+        extra_params=EXTRA_PARAM_WHITELIST[VENDOR_DEEPSEEK],
+        notes=(
+            "DeepSeek 关闭思考走 reasoning_effort=none；无顶层 enable_thinking 开关，"
+            "不支持 chat_template_kwargs"
+        ),
+    ),
     VENDOR_OPENAI: VendorSpec(
         vendor=VENDOR_OPENAI,
         label="OpenAI 兼容通用端点",
@@ -151,6 +178,8 @@ _DETECT_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (VENDOR_LLAMA_CPP, ("llama.cpp", "llamacpp", "llama-cpp", "llama_cpp")),
     (VENDOR_VLLM, ("vllm", "v-llm")),
     (VENDOR_STRATA, ("strata",)),
+    # 必须排在 generic/openai_compatible 兜底之前（诊断 §9.3）
+    (VENDOR_DEEPSEEK, ("api.deepseek.com", "deepseek-")),
 )
 
 
@@ -594,6 +623,11 @@ def adapt_thinking(
         elif resolved in _CHAT_TEMPLATE_VENDORS:
             patch["chat_template_kwargs"] = {"enable_thinking": False}
             report["applied"].append("chat_template_kwargs.enable_thinking=false")
+        elif resolved == VENDOR_DEEPSEEK:
+            # 官方端点没有顶层 enable_thinking 开关；关闭思考的受支持写法是
+            # ``reasoning_effort=none``（真实端点实测 200）。不发送假的 enable_thinking。
+            patch["reasoning_effort"] = "none"
+            report["applied"].append("reasoning_effort=none(DeepSeek 关闭思考)")
         else:
             report["unsupported"].append(
                 {

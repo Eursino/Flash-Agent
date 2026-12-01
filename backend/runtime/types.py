@@ -34,6 +34,10 @@ class StopReason(str, Enum):
     #: 模型请求了「业务写/高危」工具：本次执行在调用 MCP **之前**挂起，等待人工审批
     #: （AUD-001/003：审批必须挡在真实副作用之前，而不是事后再补一个状态）。
     APPROVAL_REQUIRED = "approval_required"
+    #: 模型把工具调用写成 ``content`` 文本（DSML / ``<tool_call>`` / ``<local_exec>``）
+    #: 但无法安全解析、工具未声明/未授权，或当前阶段禁止工具 —— 本次执行**未完成**。
+    #: 绝不能把这种文本当最终答复报 ``COMPLETED``（诊断 §9.2：无回执也无卡片的帮凶）。
+    UNRESOLVED_TOOL_INTENT = "unresolved_tool_intent"
     PROVIDER_ERROR = "provider_error"
     TOOL_ERROR = "tool_error"
     CANCELLED = "cancelled"

@@ -131,6 +131,9 @@ def apply_config(
     # 运行期会被 clamp() 夹到硬上限。修复**不回溯存量**（已发布 body 是不可变快照），
     # 但 apply 必须当场告警：随响应返回 warnings + 落审计，提示一键纠正。
     warnings = config_service.version_mode_ceiling_warnings(version)
+    # v1.3.2 FIX-DEEPSEEK-TOOLCALL P2：通道工具目录为空 / tools 未启用却教它调工具
+    # 时，下发当场告警（防「tools 未下发」触发 DSML 文本工具调用）。
+    warnings += config_service.version_tool_delivery_warnings(version)
     if warnings:
         logger.warning(
             "config apply: version %s declares budget above runtime hard limits: %s",
@@ -273,7 +276,8 @@ def rollback_config(
                 target_version_no=_version_no(db, runtime.desired_version_id) or 0,
                 change_class=manifest.get("change_class", "hot_reload"),
                 replayed=True,
-                warnings=config_service.version_mode_ceiling_warnings(replay_target),
+                warnings=config_service.version_mode_ceiling_warnings(replay_target)
+                + config_service.version_tool_delivery_warnings(replay_target),
             ).model_dump(),
         )
     prior_rollback = {
@@ -283,6 +287,9 @@ def rollback_config(
     result = config_service.rollback_runtime(db, runtime_id, payload.target_version_id)
     # R6-BE-fix MINOR-3：回滚目标同样可能是存量的越界版本 —— 与 apply 同口径告警。
     rollback_warnings = config_service.version_mode_ceiling_warnings(
+        db.get(ConfigVersion, result["target_version_id"])
+    )
+    rollback_warnings += config_service.version_tool_delivery_warnings(
         db.get(ConfigVersion, result["target_version_id"])
     )
     if rollback_warnings:

@@ -486,13 +486,21 @@ class ToolApprovalPolicy:
 
 
 def pending_tool_payload(
-    call: Any, risk_level: str, *, spec: Any | None = None
+    call: Any,
+    risk_level: str,
+    *,
+    spec: Any | None = None,
+    reasoning_content: str | None = None,
 ) -> dict[str, Any]:
     """把一次待审批的工具调用固化成可持久化结构（批准后按原样重放）。
 
     ``id`` 必须保留：Runner 重放时用它把工具结果回填到同一段对话的
     ``tool_call_id`` 上，模型才能把「批准后真实写入的结果」当成工具输出继续作答
     （AUD-001 闭环的关键）。
+
+    ``reasoning_content``（可选）：DeepSeek 等思考模式要求把上一轮 assistant 的
+    ``reasoning_content`` 原样回传，否则重放轮可能 400。审批单只做**透传**
+    （不参与指纹/审批语义），空值不落键，避免污染既有回执契约。
     """
     name = getattr(call, "name", None) or (call.get("name") if isinstance(call, dict) else "") or ""
     call_id = getattr(call, "id", None) or (call.get("id") if isinstance(call, dict) else "") or ""
@@ -507,6 +515,8 @@ def pending_tool_payload(
     }
     if spec is not None:
         payload["description"] = str(getattr(spec, "description", "") or "")[:500]
+    if reasoning_content:
+        payload["reasoning_content"] = str(reasoning_content)
     return payload
 
 

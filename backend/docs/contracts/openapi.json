@@ -6381,6 +6381,7 @@
                   "llama_cpp",
                   "vllm",
                   "strata",
+                  "deepseek",
                   "openai_compatible",
                   "generic"
                 ],
@@ -6620,6 +6621,7 @@
                   "llama_cpp",
                   "vllm",
                   "strata",
+                  "deepseek",
                   "openai_compatible",
                   "generic"
                 ],
