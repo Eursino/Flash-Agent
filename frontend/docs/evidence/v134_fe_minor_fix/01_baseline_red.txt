@@ -1,0 +1,358 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/v134FeMinorFix.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t_33d987ed_base
+
+(node:9680) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/v134FeMinorFix.test.ts (20 tests | 19 failed) 2448ms
+     × FE 快照与 worktree 真源 md5 严格相等 = 42d6b6dfa492eb8512bd6fcdd460cb0d 33ms
+     × ChannelApprovalOut.risk_level enum 含空串 + pending_tool_calls 存在（113 paths） 15ms
+     × approvalInbox 应导出 channelRiskLevel（权威风险级判定） 9ms
+     × 三档映射：privileged=高危/danger、business_write=中危/warning、read_only=低危/info 8ms
+     × 空串（无待执行调用/历史数据）→ 未评级，不得当 business_write 展示 8ms
+     × stored 无效/缺失 → pending_tool_calls 最高档回填；工具项缺风险级 → privileged（fail-closed） 8ms
+     × fromChannelApproval：privileged 单显示 高危（privileged）/danger，不再硬编码业务写 7ms
+     × 历史数据（无 risk_level/pending_tool_calls 字段）→ 未评级，不臆造分级 7ms
+     × DOM 决策框：privileged 种子 apr-wecom-007 → 高危（privileged）/danger 207ms
+     × DOM 决策框：business_write 种子 apr-wecom-006 → 中危（business_write）/warning 101ms
+     × wecomConnection 应导出 cardStateDisplay / consoleDecidedCardState 6ms
+     × Console 已决策 + 卡片滞后 → 标注；企微自决/已回帧/未决策 → 原卡片态（不伪造回帧） 6ms
+     × DOM 全链路：Console 批准 apr-wecom-001 后卡片态列标注「Console 已决策」（通道页 + 工作台） 657ms
+     × stateMachine 应导出 isUnresolvedIntercept / testStatusDisplay 6ms
+     × 判定口径：finish_reason/stop_reason 命中；普通失败/成功/无 result 不命中 6ms
+     × 展示映射：unresolved → 未解析工具意图（已拦截）/warning；普通 failed 仍 失败/danger 6ms
+     × DOM 列表：unresolved 行显示警示标注而非红色「失败」；详情 alert 同口径 430ms
+     × DOM 防过度修正：普通失败仍红色「失败」/「测试失败」（列表 + 详情） 385ms
+     × 演示种子 test-seed-07（rt-fin-01 unresolved）列表即见拦截标注 453ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 19 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/v134FeMinorFix.test.ts > 契约同步：ChannelApprovalOut 权威风险级（md5 42d6b6df…） > FE 快照与 worktree 真源 md5 严格相等 = 42d6b6dfa492eb8512bd6fcdd460cb0d
+AssertionError: FE 快照 md5 应同步到后端 v1.3.4/be-minor-fix 契约: expected 'ca218ae74894f8341e0cb12b3715c01e' to be '42d6b6dfa492eb8512bd6fcdd460cb0d' // Object.is equality
+
+Expected: "42d6b6dfa492eb8512bd6fcdd460cb0d"
+Received: "ca218ae74894f8341e0cb12b3715c01e"
+
+ ❯ tests/v134FeMinorFix.test.ts:251:66
+    249|     const src = readFileSync(`${ROOT}/docs/contracts/openapi.json`)
+    250|     const md5 = (b: Buffer) => createHash('md5').update(b).digest('hex…
+    251|     expect(md5(snap), 'FE 快照 md5 应同步到后端 v1.3.4/be-minor-fix 契约').toBe(…
+       |                                                                  ^
+    252|     expect(md5(src), 'worktree docs/contracts 真源 md5 应一致').toBe(TARGET…
+    253|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/19]⎯
+
+ FAIL  tests/v134FeMinorFix.test.ts > 契约同步：ChannelApprovalOut 权威风险级（md5 42d6b6df…） > ChannelApprovalOut.risk_level enum 含空串 + pending_tool_calls 存在（113 paths）
+AssertionError: ChannelApprovalOut 应有 risk_level: expected undefined to be truthy
+
+- Expected:
+true
+
++ Received:
+undefined
+
+ ❯ tests/v134FeMinorFix.test.ts:259:54
+    257|     const schema = doc.components.schemas.ChannelApprovalOut
+    258|     const risk = schema.properties.risk_level
+    259|     expect(risk, 'ChannelApprovalOut 应有 risk_level').toBeTruthy()
+       |                                                      ^
+    260|     const values = risk.enum ?? risk.anyOf?.flatMap((x: { enum?: strin…
+    261|     expect(values).toEqual(expect.arrayContaining(['read_only', 'busin…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/19]⎯
+
+ FAIL  tests/v134FeMinorFix.test.ts > P3-1 风险级文案：按后端权威 risk_level 映射，不低估风险 > approvalInbox 应导出 channelRiskLevel（权威风险级判定）
+AssertionError: @/utils/approvalInbox 应导出 channelRiskLevel（v1.3.4 P3 显示语义修复）: expected undefined to be type of 'function'
+
+Expected: "function"
+Received: "undefined"
+
+ ❯ requireExport tests/v134FeMinorFix.test.ts:182:58
+    180|   const mod = await import(modPath) as Record<string, unknown>
+    181|   const fn = mod[name]
+    182|   expect(fn, `${modPath} 应导出 ${name}（v1.3.4 P3 显示语义修复）`).toBeTypeOf('f…
+       |                                                          ^
+    183|   return fn
+    184| }
+ ❯ tests/v134FeMinorFix.test.ts:271:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/19]⎯
+
+ FAIL  tests/v134FeMinorFix.test.ts > P3-1 风险级文案：按后端权威 risk_level 映射，不低估风险 > 三档映射：privileged=高危/danger、business_write=中危/warning、read_only=低危/info
+AssertionError: @/utils/approvalInbox 应导出 channelRiskLevel（v1.3.4 P3 显示语义修复）: expected undefined to be type of 'function'
+
+Expected: "function"
+Received: "undefined"
+
+ ❯ requireExport tests/v134FeMinorFix.test.ts:182:58
+    180|   const mod = await import(modPath) as Record<string, unknown>
+    181|   const fn = mod[name]
+    182|   expect(fn, `${modPath} 应导出 ${name}（v1.3.4 P3 显示语义修复）`).toBeTypeOf('f…
+       |                                                          ^
+    183|   return fn
+    184| }
+ ❯ tests/v134FeMinorFix.test.ts:274:30
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/19]⎯
+
+ FAIL  tests/v134FeMinorFix.test.ts > P3-1 风险级文案：按后端权威 risk_level 映射，不低估风险 > 空串（无待执行调用/历史数据）→ 未评级，不得当 business_write 展示
+AssertionError: @/utils/approvalInbox 应导出 channelRiskLevel（v1.3.4 P3 显示语义修复）: expected undefined to be type of 'function'
+
+Expected: "function"
+Received: "undefined"
+
+ ❯ requireExport tests/v134FeMinorFix.test.ts:182:58
+    180|   const mod = await import(modPath) as Record<string, unknown>
+    181|   const fn = mod[name]
+    182|   expect(fn, `${modPath} 应导出 ${name}（v1.3.4 P3 显示语义修复）`).toBeTypeOf('f…
+       |                                                          ^
+    183|   return fn
+    184| }
+ ❯ tests/v134FeMinorFix.test.ts:291:30
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/19]⎯
+
+ FAIL  tests/v134FeMinorFix.test.ts > P3-1 风险级文案：按后端权威 risk_level 映射，不低估风险 > stored 无效/缺失 → pending_tool_calls 最高档回填；工具项缺风险级 → privileged（fail-closed）
+AssertionError: @/utils/approvalInbox 应导出 channelRiskLevel（v1.3.4 P3 显示语义修复）: expected undefined to be type of 'function'
+
+Expected: "function"
+Received: "undefined"
+
+ ❯ requireExport tests/v134FeMinorFix.test.ts:182:58
+    180|   const mod = await import(modPath) as Record<string, unknown>
+    181|   const fn = mod[name]
+    182|   expect(fn, `${modPath} 应导出 ${name}（v1.3.4 P3 显示语义修复）`).toBeTypeOf('f…
+       |                                                          ^
+    183|   return fn
+    184| }
+ ❯ tests/v134FeMinorFix.test.ts:302:30
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/19]⎯
+
+ FAIL  tests/v134FeMinorFix.test.ts > P3-1 风险级文案：按后端权威 risk_level 映射，不低估风险 > fromChannelApproval：privileged 单显示 高危（privileged）/danger，不再硬编码业务写
+AssertionError: expected '业务写（需人工批准后由 Runtime 执行）' to be '高危（privileged）' // Object.is equality
+
+Expected: "高危（privileged）"
+Received: "业务写（需人工批准后由 Runtime 执行）"
+
+ ❯ tests/v134FeMinorFix.test.ts:320:28
+    318|   it('fromChannelApproval：privileged 单显示 高危（privileged）/danger，不再硬编码业务…
+    319|     const item = fromChannelApproval(mkApproval({ risk_level: 'privile…
+    320|     expect(item.riskLabel).toBe('高危（privileged）')
+       |                            ^
+    321|     expect(item.riskTag).toBe('danger')
+    322|     const bw = fromChannelApproval(mkApproval({ risk_level: 'business_…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/19]⎯
+
+ FAIL  tests/v134FeMinorFix.test.ts > P3-1 风险级文案：按后端权威 risk_level 映射，不低估风险 > 历史数据（无 risk_level/pending_tool_calls 字段）→ 未评级，不臆造分级
+AssertionError: expected '业务写（需人工批准后由 Runtime 执行）' to be '未评级（无待执行调用）' // Object.is equality
+
+Expected: "未评级（无待执行调用）"
+Received: "业务写（需人工批准后由 Runtime 执行）"
+
+ ❯ tests/v134FeMinorFix.test.ts:331:28
+    329|     delete (legacy as Record<string, unknown>).pending_tool_calls
+    330|     const item = fromChannelApproval(legacy, CHAN_WECOM)
+    331|     expect(item.riskLabel).toBe('未评级（无待执行调用）')
+       |                            ^
+    332|     expect(item.riskLabel).not.toContain('业务写')
+    333|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/19]⎯
+
+ FAIL  tests/v134FeMinorFix.test.ts > P3-1 风险级文案：按后端权威 risk_level 映射，不低估风险 > DOM 决策框：privileged 种子 apr-wecom-007 → 高危（privileged）/danger
+AssertionError: expected '业务写（需人工批准后由 Runtime 执行）' to be '高危（privileged）' // Object.is equality
+
+Expected: "高危（privileged）"
+Received: "业务写（需人工批准后由 Runtime 执行）"
+
+ ❯ tests/v134FeMinorFix.test.ts:350:38
+    348|     const tag = q('[data-test="decision-risk"]')
+    349|     expect(tag, '决策框应有风险级标签').toBeTruthy()
+    350|     expect(tag!.textContent!.trim()).toBe('高危（privileged）')
+       |                                      ^
+    351|     expect(tag!.className).toContain('el-tag--danger')
+    352|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/19]⎯
+
+ FAIL  tests/v134FeMinorFix.test.ts > P3-1 风险级文案：按后端权威 risk_level 映射，不低估风险 > DOM 决策框：business_write 种子 apr-wecom-006 → 中危（business_write）/warning
+AssertionError: expected '业务写（需人工批准后由 Runtime 执行）' to be '中危（business_write）' // Object.is equality
+
+Expected: "中危（business_write）"
+Received: "业务写（需人工批准后由 Runtime 执行）"
+
+ ❯ tests/v134FeMinorFix.test.ts:357:38
+    355|     await mountDialog(item)
+    356|     const tag = q('[data-test="decision-risk"]')
+    357|     expect(tag!.textContent!.trim()).toBe('中危（business_write）')
+       |                                      ^
+    358|     expect(tag!.className).toContain('el-tag--warning')
+    359|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/19]⎯
+
+ FAIL  tests/v134FeMinorFix.test.ts > P3-2 卡片态：Console 决策后不得仍显示「待点击」 > wecomConnection 应导出 cardStateDisplay / consoleDecidedCardState
+AssertionError: @/utils/wecomConnection 应导出 cardStateDisplay（v1.3.4 P3 显示语义修复）: expected undefined to be type of 'function'
+
+Expected: "function"
+Received: "undefined"
+
+ ❯ requireExport tests/v134FeMinorFix.test.ts:182:58
+    180|   const mod = await import(modPath) as Record<string, unknown>
+    181|   const fn = mod[name]
+    182|   expect(fn, `${modPath} 应导出 ${name}（v1.3.4 P3 显示语义修复）`).toBeTypeOf('f…
+       |                                                          ^
+    183|   return fn
+    184| }
+ ❯ tests/v134FeMinorFix.test.ts:367:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/19]⎯
+
+ FAIL  tests/v134FeMinorFix.test.ts > P3-2 卡片态：Console 决策后不得仍显示「待点击」 > Console 已决策 + 卡片滞后 → 标注；企微自决/已回帧/未决策 → 原卡片态（不伪造回帧）
+AssertionError: @/utils/wecomConnection 应导出 cardStateDisplay（v1.3.4 P3 显示语义修复）: expected undefined to be type of 'function'
+
+Expected: "function"
+Received: "undefined"
+
+ ❯ requireExport tests/v134FeMinorFix.test.ts:182:58
+    180|   const mod = await import(modPath) as Record<string, unknown>
+    181|   const fn = mod[name]
+    182|   expect(fn, `${modPath} 应导出 ${name}（v1.3.4 P3 显示语义修复）`).toBeTypeOf('f…
+       |                                                          ^
+    183|   return fn
+    184| }
+ ❯ tests/v134FeMinorFix.test.ts:371:30
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/19]⎯
+
+ FAIL  tests/v134FeMinorFix.test.ts > P3-2 卡片态：Console 决策后不得仍显示「待点击」 > DOM 全链路：Console 批准 apr-wecom-001 后卡片态列标注「Console 已决策」（通道页 + 工作台）
+AssertionError: Console 已决策后卡片态不得仍「待点击」: expected '待点击' to be 'Console 已决策' // Object.is equality
+
+Expected: "Console 已决策"
+Received: "待点击"
+
+ ❯ tests/v134FeMinorFix.test.ts:422:70
+    420|     await waitUntil(() => rowByText('帮我把本月报销汇总提交给财务共享中心')?.textContent…
+    421|     const cardAfter = q('[data-test="card-apr-wecom-001"]')!
+    422|     expect(cardAfter.textContent!.trim(), 'Console 已决策后卡片态不得仍「待点击」').t…
+       |                                                                      ^
+    423|     expect(cardAfter.textContent!.trim()).not.toBe('待点击')
+    424|     // tooltip 明示语义（hover 触发 popper）
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/19]⎯
+
+ FAIL  tests/v134FeMinorFix.test.ts > P3-4 unresolved 标注：警示色「未解析工具意图（已拦截）」 > stateMachine 应导出 isUnresolvedIntercept / testStatusDisplay
+AssertionError: @/utils/stateMachine 应导出 isUnresolvedIntercept（v1.3.4 P3 显示语义修复）: expected undefined to be type of 'function'
+
+Expected: "function"
+Received: "undefined"
+
+ ❯ requireExport tests/v134FeMinorFix.test.ts:182:58
+    180|   const mod = await import(modPath) as Record<string, unknown>
+    181|   const fn = mod[name]
+    182|   expect(fn, `${modPath} 应导出 ${name}（v1.3.4 P3 显示语义修复）`).toBeTypeOf('f…
+       |                                                          ^
+    183|   return fn
+    184| }
+ ❯ tests/v134FeMinorFix.test.ts:444:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/19]⎯
+
+ FAIL  tests/v134FeMinorFix.test.ts > P3-4 unresolved 标注：警示色「未解析工具意图（已拦截）」 > 判定口径：finish_reason/stop_reason 命中；普通失败/成功/无 result 不命中
+AssertionError: @/utils/stateMachine 应导出 isUnresolvedIntercept（v1.3.4 P3 显示语义修复）: expected undefined to be type of 'function'
+
+Expected: "function"
+Received: "undefined"
+
+ ❯ requireExport tests/v134FeMinorFix.test.ts:182:58
+    180|   const mod = await import(modPath) as Record<string, unknown>
+    181|   const fn = mod[name]
+    182|   expect(fn, `${modPath} 应导出 ${name}（v1.3.4 P3 显示语义修复）`).toBeTypeOf('f…
+       |                                                          ^
+    183|   return fn
+    184| }
+ ❯ tests/v134FeMinorFix.test.ts:448:26
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/19]⎯
+
+ FAIL  tests/v134FeMinorFix.test.ts > P3-4 unresolved 标注：警示色「未解析工具意图（已拦截）」 > 展示映射：unresolved → 未解析工具意图（已拦截）/warning；普通 failed 仍 失败/danger
+AssertionError: @/utils/stateMachine 应导出 testStatusDisplay（v1.3.4 P3 显示语义修复）: expected undefined to be type of 'function'
+
+Expected: "function"
+Received: "undefined"
+
+ ❯ requireExport tests/v134FeMinorFix.test.ts:182:58
+    180|   const mod = await import(modPath) as Record<string, unknown>
+    181|   const fn = mod[name]
+    182|   expect(fn, `${modPath} 应导出 ${name}（v1.3.4 P3 显示语义修复）`).toBeTypeOf('f…
+       |                                                          ^
+    183|   return fn
+    184| }
+ ❯ tests/v134FeMinorFix.test.ts:457:31
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[16/19]⎯
+
+ FAIL  tests/v134FeMinorFix.test.ts > P3-4 unresolved 标注：警示色「未解析工具意图（已拦截）」 > DOM 列表：unresolved 行显示警示标注而非红色「失败」；详情 alert 同口径
+AssertionError: unresolved 行应标注「未解析工具意图（已拦截）」: expected 'finance-assistant-02L4 Agent E2EFast …' to contain '未解析工具意图（已拦截）'
+
+Expected: "未解析工具意图（已拦截）"
+Received: "finance-assistant-02L4 Agent E2EFast Tool成功0 ms0 ms120.00 s失败2026-12-01 09:36:27详情"
+
+ ❯ tests/v134FeMinorFix.test.ts:476:62
+    474|     await waitUntil(() => host?.querySelector('tbody tr') != null, '测试…
+    475|     const row = host!.querySelector('tbody tr') as HTMLElement
+    476|     expect(row.textContent, 'unresolved 行应标注「未解析工具意图（已拦截）」').toContain…
+       |                                                              ^
+    477|     const statusTag = q('[data-test="test-status-test-seed-05"] .el-ta…
+    478|     expect(statusTag, '状态列应有可断言标签').toBeTruthy()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[17/19]⎯
+
+ FAIL  tests/v134FeMinorFix.test.ts > P3-4 unresolved 标注：警示色「未解析工具意图（已拦截）」 > DOM 防过度修正：普通失败仍红色「失败」/「测试失败」（列表 + 详情）
+AssertionError: 状态列应有可断言标签: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ tests/v134FeMinorFix.test.ts:502:37
+    500|     expect(row.textContent).not.toContain('未解析工具意图')
+    501|     const statusTag = q('[data-test="test-status-test-seed-05"] .el-ta…
+    502|     expect(statusTag, '状态列应有可断言标签').toBeTruthy()
+       |                                     ^
+    503|     expect(statusTag!.className).toContain('el-tag--danger')
+    504|     btnByText(row, '详情')!.click()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[18/19]⎯
+
+ FAIL  tests/v134FeMinorFix.test.ts > P3-4 unresolved 标注：警示色「未解析工具意图（已拦截）」 > 演示种子 test-seed-07（rt-fin-01 unresolved）列表即见拦截标注
+AssertionError: 应有 unresolved 演示种子 test-seed-07（L4 Agent E2E 非通过行）: expected undefined to be truthy
+
+- Expected:
+true
+
++ Received:
+undefined
+
+ ❯ tests/v134FeMinorFix.test.ts:518:71
+    516|     const row = Array.from(host!.querySelectorAll('tbody tr'))
+    517|       .find((tr) => tr.textContent?.includes('L4 Agent E2E') && !tr.te…
+    518|     expect(row, '应有 unresolved 演示种子 test-seed-07（L4 Agent E2E 非通过行）').…
+       |                                                                       ^
+    519|     expect(row!.textContent).toContain('未解析工具意图（已拦截）')
+    520|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[19/19]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  19 failed | 1 passed (20)
+   Start at  11:06:23
+   Duration  8.08s (transform 1.81s, setup 0ms, import 4.49s, tests 2.45s, environment 908ms)
+

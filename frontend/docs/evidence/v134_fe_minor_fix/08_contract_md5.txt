@@ -1,0 +1,11 @@
+# contract md5 reconciliation @ 2026-12-01T11:06:19Z
+## FE snapshot (worktree t_33d987ed @ 31b7d0d)
+42d6b6dfa492eb8512bd6fcdd460cb0d  /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t_33d987ed/tests/contract-snapshot/openapi.json
+## FE repo docs/contracts (worktree)
+42d6b6dfa492eb8512bd6fcdd460cb0d  /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t_33d987ed/docs/contracts/openapi.json
+## monorepo root docs/contracts
+42d6b6dfa492eb8512bd6fcdd460cb0d  /opt/data/projects/flash-agent/docs/contracts/openapi.json
+## backend branch v1.3.4/be-minor-fix @ 33d0040 (git show)
+42d6b6dfa492eb8512bd6fcdd460cb0d  -
+## paths count
+paths: 113

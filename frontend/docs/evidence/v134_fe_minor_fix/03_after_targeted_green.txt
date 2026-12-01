@@ -1,0 +1,13 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/v134FeMinorFix.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t_33d987ed
+
+(node:10496) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ Test Files  1 passed (1)
+      Tests  20 passed (20)
+   Start at  11:07:15
+   Duration  7.24s (transform 1.77s, setup 0ms, import 3.35s, tests 3.15s, environment 542ms)
+
