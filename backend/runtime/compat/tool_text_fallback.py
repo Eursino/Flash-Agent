@@ -49,8 +49,18 @@ Runtime 事件循环卡死并绕过 ``asyncio.timeout``。实现方式：
 或闭标签；``<local_exec>`` 后接子标签或闭标签）。
 
 **示例豁免（R2 / MINOR-2）**：被明确标注为文档示例的区域（行内反引号引用、
-``示例/例子/例如/e.g./example`` 等标记所在行、带标记的围栏代码块）不触发审批/执行，
+``示例/例子/e.g./example`` 等**明确**标记所在行、带标记的围栏代码块）不触发审批/执行，
 解析结果置 ``examples_only``。没有标注的标记仍按**真实调用**处理（保守 fail-closed）。
+
+**弱结构（R3 / MINOR-R1）**：R2 的收紧把``<dsml_tool_call>{json}``、``<tool-call>{json}``、
+``DSML 调用：{json}`` 这类**非规范拼写**的真调用也判成了普通答复（静默 COMPLETED）。
+现在多一档「弱结构」：非规范拼写标记 + 其后 512 字符内出现 ``"name"``/``name:``/JSON 花括号
+→ ``noncanonical_tool_markup``，归入「未解析工具意图」（保留原文、零执行）。裸字样（MINOR-1）
+没有负载特征，仍判普通答复 —— **不回退** MINOR-1。
+
+**口语化举例不吞调用（R3 / MINOR-R2）**：``比如``/``例如`` 只作为围栏代码块的语境标记，
+**不再**把该行及后 1~2 行整段抹掉（``"比如可以运行：\\n<local_exec>…"`` 是真调用 → 走审批）。
+明确标注的示例（``示例``/``不是真的``/``example`` + 行内反引号/围栏）才豁免。
 """
 
 from __future__ import annotations
@@ -123,8 +133,34 @@ _DSML_MARK_RE = re.compile(_DSML_TAG + r"(?:calls|invoke|parameter)\b", re.IGNOR
 _JSON_START_RE = re.compile(r"\s*[\[{]")
 _CHILD_START_RE = re.compile(r"\s*<[A-Za-z_][\w.-]*\s*>")
 
-# --- 示例判定（MINOR-2） ---------------------------------------------------
+# --- 弱结构（R3 / MINOR-R1：非规范 DSML 拼写 + 紧随的调用负载） -------------
+#: 非规范拼写形态：``<dsml_tool_call>`` / ``<dsml_call>`` / ``<tool-call>`` /
+#: ``<local_exec.call>`` ……。标签名含 ``dsml`` 或 ``tool[._-]?call`` 变体即算
+#: **弱结构**，属性窗口与 :data:`_MAX_ATTR_CHARS` 同界（线性）。
+_LOOSE_TAG_RE = re.compile(
+    r"<\s*/?\s*(?:\w*dsml\w*|tool[._-]?call\w*|local_exec[._-]?call\w*)[^>]{0,"
+    + str(_MAX_ATTR_CHARS)
+    + r"}>",
+    re.IGNORECASE,
+)
+#: 无标签的裸标记（``DSML 调用：{...}``）：词边界 ``dsml``。
+_LOOSE_DSML_TOKEN_RE = re.compile(r"\bdsml\b", re.IGNORECASE)
+#: 弱结构之后 :data:`_MAX_OPEN_WINDOW` 字符内必须出现的**调用负载**特征
+#: （``"name"`` 键 / ``name:`` / JSON 花括号）。裸字样没有这些才算普通答复。
+_LOOSE_STRUCTURE_RE = re.compile(r"\{|\"name\"|'name'|\bname\s*[:=]", re.IGNORECASE)
+
+# --- 示例判定（MINOR-2 / R3-MINOR-R2） -------------------------------------
 _FENCE_RE = re.compile(r"```")
+#: **明确**标注的示例标记（文档示例/不是真的要执行）——可以豁免整行及引出的示例体。
+_EXAMPLE_STRONG_MARKER_RE = re.compile(
+    r"(示例|例子|举例|示例格式|不是真的|不要真的|别真的|"
+    r"example|e\.g\.|for example|sample)",
+    re.IGNORECASE,
+)
+#: 口语化举例词（``比如`` / ``例如``）：**不**单独豁免上下文 —— 「比如可以运行：
+#: <local_exec>…」是真调用（R3 / MINOR-R2 残留：旧实现把该行与后 2 行整段抹掉 →
+#: 静默 COMPLETED）。它们只出现在 :data:`_EXAMPLE_MARKER_RE`（围栏代码块语境）里。
+#: 围栏代码块语境判定用（弱标记 + 围栏 = 展示块，仍按示例处理）。
 _EXAMPLE_MARKER_RE = re.compile(
     r"(示例|例子|举例|例如|比如|不是真的|不要真的|别真的|示例格式|"
     r"example|e\.g\.|for example|sample)",
@@ -157,8 +193,11 @@ def contains_tool_text(content: str | None) -> bool:
 
     MINOR-1：裸字样（``DSML`` 这个词、``<local_exec.log>``、``<tool_call> 标签``
     这类正文说明）不算 —— 必须存在开标签**之后的**调用结构。
+    R3 / MINOR-R1：非规范拼写 + 紧随的调用负载（弱结构）**算**（见
+    :func:`_detect_loose_forms`）。
     """
-    return bool(_detect_forms(content or ""))
+    text = content or ""
+    return bool(_detect_forms(text) or _detect_loose_forms(text))
 
 
 def parse_text_tool_calls(content: str | None) -> TextToolParseResult:
@@ -169,6 +208,19 @@ def parse_text_tool_calls(content: str | None) -> TextToolParseResult:
         return result
     forms = _detect_forms(raw)
     if not forms:
+        # R3 / MINOR-R1：非规范 DSML / tool_call 拼写 + 调用负载 → 弱结构。
+        # 归入「未解析工具意图」（保留原文、零执行），**不回退 MINOR-1**：裸字样仍不算。
+        loose = _detect_loose_forms(raw)
+        if not loose:
+            return result
+        result.detected = True
+        result.forms = loose
+        if not _detect_loose_forms(_mask_examples(raw)):
+            # 弱结构整段落在明确标注的示例区域（MINOR-2）—— 不是调用意向。
+            result.examples_only = True
+            return result
+        result.error = "noncanonical_tool_markup"
+        result.residual_content = raw.strip() or None
         return result
     result.detected = True
     result.forms = forms
@@ -229,6 +281,42 @@ def _detect_forms(text: str) -> list[str]:
     return forms
 
 
+def _detect_loose_forms(text: str) -> list[str]:
+    """弱结构：**非规范拼写**的调用标记 + 紧随的调用负载（R3 / MINOR-R1）。
+
+    基线（R1）把出现 ``dsml`` 字样的文本一律判未解析意图（过宽，MINOR-1 收紧）；
+    R2 收紧后``<dsml_tool_call>{json}`` 这种**真调用**又退化成普通答复（静默成功）。
+    这里放一档中间态：标记必须**同时**满足
+
+    - 形态：``<\\w*dsml\\w* …>`` / ``tool[._-]?call`` / ``local_exec[._-]?call`` 变体标签，
+      或裸 ``dsml`` 词（``DSML 调用：{…}``）；
+    - 负载：标记之后 :data:`_MAX_OPEN_WINDOW` 字符内出现 ``"name"`` / ``name:`` /
+      JSON 花括号 —— 裸字样、纯散文说明没有负载，仍按普通答复（MINOR-1 不回退）。
+
+    命中即 ``["dsml_loose"]``，由调用方归入「未解析工具意图」（保留原文、零执行）。
+
+    **线性**（MAJOR-1 性能不变量）：调用负载特征的位置只扫一遍，标记位置排序后单调
+    推进双指针 —— 不做「每个标记各扫一个 512 字符窗口」（40k 标记 × 512 字符 ≈ 秒级）。
+    """
+    if not text:
+        return []
+    loads = [match.start() for match in _LOOSE_STRUCTURE_RE.finditer(text)]
+    if not loads:
+        return []  # 连调用负载特征都没有（纯散文/病态复读）——一次线性扫描即返回
+    marker_ends = [match.end() for match in _LOOSE_TAG_RE.finditer(text)]
+    marker_ends += [match.end() for match in _LOOSE_DSML_TOKEN_RE.finditer(text)]
+    marker_ends.sort()
+    cursor = 0
+    for end in marker_ends:
+        while cursor < len(loads) and loads[cursor] < end:
+            cursor += 1
+        if cursor >= len(loads):
+            break
+        if loads[cursor] - end <= _MAX_OPEN_WINDOW:
+            return ["dsml_loose"]
+    return []
+
+
 def _open_has_structure(
     open_re: re.Pattern[str],
     text: str,
@@ -259,14 +347,18 @@ def _mask_examples(raw: str) -> str:
     只抹三类「有明确标注」的片段，其余标记仍按真实调用处理（保守 fail-closed）：
 
     1. 行内反引号引用（``系统支持 `<tool_call>…`` 这类文档说明）；
-    2. 含示例标记的行（``示例/例子/例如/比如/e.g./example`` …）；
-    3. 由示例标记引出的围栏代码块（``示例：`` + ```` ``` ````）。
+    2. 含**明确**示例标记的行（``示例/例子/举例/不是真的/e.g./example`` …）——以及该行
+       以 ``：`` 引出时紧跟的 1~2 行示例体。**口语化举例词**（``比如`` / ``例如``）不豁免
+       其所在行/后续行：``"比如可以运行：\\n<local_exec>…"`` 是**真实调用**，必须走审批
+       （R3 / MINOR-R2 残留：旧实现把它整段抹掉 → 静默 COMPLETED）；
+    3. 由示例标记引出的围栏代码块（``示例：`` / ``例如`` + ```` ``` ````）：围栏是「展示块」
+       的强结构标注，仍按示例处理。
     """
     if "`" not in raw and not _EXAMPLE_MARKER_RE.search(raw):
         return raw
     chars = list(raw)
 
-    # 1) 行内反引号 + 2) 含示例标记的整行（"示例：" 行还会带上下面的调用片段）
+    # 1) 行内反引号 + 2) 含**明确**示例标记的整行（"示例：" 行还会带上下面的示例体）
     lines: list[tuple[int, str]] = []
     offset = 0
     for line in raw.splitlines(keepends=True):
@@ -280,9 +372,9 @@ def _mask_examples(raw: str) -> str:
             ticks = [position for position, char in enumerate(line) if char == "`"]
             for left, right in zip(ticks[0::2], ticks[1::2]):
                 _blank(chars, start + left, start + right + 1)
-        if _EXAMPLE_MARKER_RE.search(line):
+        if _EXAMPLE_STRONG_MARKER_RE.search(line):
             _blank(chars, start, start + len(line))
-            # "示例：" / "例如可以这样写：" 这类引出行：紧跟着的 1~2 行才是示例本体
+            # "示例：" / "示例格式如下：" 这类引出行：紧跟着的 1~2 行才是示例本体
             if stripped.rstrip().endswith(("：", ":")):
                 following = 0
                 for next_start, next_line in lines[index + 1:]:
