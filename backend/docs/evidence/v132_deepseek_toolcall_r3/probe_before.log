@@ -29,11 +29,14 @@ text tool intent detected forms=['tool_call'] parsed_tools=['nonexistent_tool'] 
 unresolved tool intent: {'reason': "unknown_tool:['nonexistent_tool']", 'forms': ['tool_call'], 'parsed_tools': ['nonexistent_tool'], 'raw_content_bytes': 68}
 text tool intent detected forms=['dsml'] parsed_tools=['local_exec'] error=None
 unresolved tool intent: {'reason': 'tools_forbidden_in_this_phase', 'forms': ['dsml'], 'parsed_tools': ['local_exec'], 'raw_content_bytes': 173}
-text tool intent detected forms=['local_exec'] parsed_tools=['local_exec'] error=None
+text tool intent detected forms=['local_exec'] parsed_tools=[] error=local_exec_missing_arguments
+unresolved tool intent: {'reason': 'parse_failed:local_exec_missing_arguments', 'forms': ['local_exec'], 'parsed_tools': [], 'raw_content_bytes': 25}
 text tool intent detected forms=['tool_call'] parsed_tools=['search_docs'] error=None
+text tool intent detected forms=['tool_call'] parsed_tools=['search_docs'] error=None
+unresolved tool intent: {'reason': 'tools_forbidden_in_this_phase', 'forms': ['tool_call'], 'parsed_tools': ['search_docs'], 'raw_content_bytes': 71}
 RUN {"group": "SEC", "case": "SEC-1-text-call-needs-approval", "state": "incomplete", "stop_reason": "approval_required", "executed": [], "pending": ["local_exec"], "error": ""}
 RUN {"group": "SEC", "case": "SEC-2-approved-replay-once", "state": "incomplete", "stop_reason": "unresolved_tool_intent", "executed": ["local_exec:echo hi"], "pending": [], "error": "UNRESOLVED_TOOL_INTENT: tools_forbidden_in_this_phase"}
 RUN {"group": "SEC", "case": "SEC-3-unknown-tool", "state": "incomplete", "stop_reason": "unresolved_tool_intent", "executed": [], "pending": [], "error": "UNRESOLVED_TOOL_INTENT: unknown_tool:['nonexistent_tool']"}
 RUN {"group": "SEC", "case": "SEC-4-direct-mode-forbids-tools", "state": "incomplete", "stop_reason": "unresolved_tool_intent", "executed": [], "pending": [], "error": "UNRESOLVED_TOOL_INTENT: tools_forbidden_in_this_phase"}
-RUN {"group": "SEC", "case": "SEC-5-bad-arguments", "state": "incomplete", "stop_reason": "approval_required", "executed": [], "pending": ["local_exec"], "error": ""}
-RUN {"group": "SEC", "case": "SEC-6-read-tool-text-call-executes", "state": "incomplete", "stop_reason": "approval_required", "executed": [], "pending": ["search_docs"], "error": ""}
+RUN {"group": "SEC", "case": "SEC-5-parse-failure-fails-closed", "state": "incomplete", "stop_reason": "unresolved_tool_intent", "executed": [], "pending": [], "error": "UNRESOLVED_TOOL_INTENT: parse_failed:local_exec_missing_arguments"}
+RUN {"group": "SEC", "case": "SEC-6-readonly-text-call-not-gated", "state": "incomplete", "stop_reason": "unresolved_tool_intent", "executed": ["search_docs"], "pending": [], "error": "UNRESOLVED_TOOL_INTENT: tools_forbidden_in_this_phase"}
