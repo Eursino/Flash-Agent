@@ -1,0 +1,41 @@
+{
+  "case": "tools_delivered",
+  "code_label": "after",
+  "mode": "fast_tool",
+  "tool_specs": 1,
+  "vendor": "openai_compatible",
+  "vendor_patch": {
+    "reasoning_effort": "none"
+  },
+  "adapter_unsupported": [
+    "enable_thinking"
+  ],
+  "state": "incomplete",
+  "stop_reason": "approval_required",
+  "executed": [],
+  "pending": 1,
+  "pending_tools": [
+    "local_exec"
+  ],
+  "tools_used": [],
+  "final_has_dsml": false,
+  "final_head": "",
+  "error": null,
+  "text_tool_intent": null,
+  "diagnostics": {
+    "vendor": "openai_compatible",
+    "model": "deepseek-flash",
+    "tools_count": 1,
+    "tool_choice": "auto",
+    "finish_reason": "tool_calls",
+    "content_bytes": 0,
+    "reasoning_bytes": 0,
+    "tool_calls": 1,
+    "adapter.applied": [
+      "reasoning_effort=none"
+    ],
+    "adapter.unsupported": [
+      "enable_thinking"
+    ]
+  }
+}

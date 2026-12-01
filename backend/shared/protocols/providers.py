@@ -642,7 +642,12 @@ def adapt_thinking(
             raise ProviderSpecError("reasoning_effort 必须是 none/low/medium/high")
         if resolved in _REASONING_EFFORT_VENDORS:
             patch["reasoning_effort"] = effort
-            report["applied"].append(f"reasoning_effort={effort}")
+            # 关闭思考分支可能已用同值 reasoning_effort=none 生效：不重复记账。
+            if not any(
+                str(item).startswith(f"reasoning_effort={effort}")
+                for item in report["applied"]
+            ):
+                report["applied"].append(f"reasoning_effort={effort}")
         else:
             report["unsupported"].append(
                 {

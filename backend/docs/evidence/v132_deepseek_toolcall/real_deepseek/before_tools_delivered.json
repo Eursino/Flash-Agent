@@ -1,0 +1,26 @@
+{
+  "case": "tools_delivered",
+  "code_label": "before",
+  "mode": "fast_tool",
+  "tool_specs": 1,
+  "vendor": "openai_compatible",
+  "vendor_patch": {
+    "reasoning_effort": "none"
+  },
+  "adapter_unsupported": [
+    "enable_thinking"
+  ],
+  "state": "incomplete",
+  "stop_reason": "approval_required",
+  "executed": [],
+  "pending": 1,
+  "pending_tools": [
+    "local_exec"
+  ],
+  "tools_used": [],
+  "final_has_dsml": false,
+  "final_head": "",
+  "error": null,
+  "text_tool_intent": null,
+  "diagnostics": {}
+}

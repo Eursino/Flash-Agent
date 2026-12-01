@@ -1,0 +1,24 @@
+{
+  "case": "no_tools_dsml_direct",
+  "code_label": "before",
+  "mode": "direct",
+  "tool_specs": 1,
+  "vendor": "openai_compatible",
+  "vendor_patch": {
+    "reasoning_effort": "none"
+  },
+  "adapter_unsupported": [
+    "enable_thinking"
+  ],
+  "state": "completed",
+  "stop_reason": "completed",
+  "executed": [],
+  "pending": 0,
+  "pending_tools": [],
+  "tools_used": [],
+  "final_has_dsml": true,
+  "final_head": "\n\n<｜DSML｜calls>\n<｜DSML｜invoke name=\"local_exec\">\n<｜DSML｜parameter name=\"command\" string=\"true\">echo hello-diag</｜DSML｜parameter>\n</｜DSML｜invoke>\n</｜DSML｜calls>",
+  "error": null,
+  "text_tool_intent": null,
+  "diagnostics": {}
+}

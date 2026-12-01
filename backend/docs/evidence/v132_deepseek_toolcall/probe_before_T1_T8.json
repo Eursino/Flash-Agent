@@ -1,0 +1,58 @@
+{
+  "T2": {
+    "green": false,
+    "error": "ModuleNotFoundError: No module named 'runtime.compat.tool_text_fallback'"
+  },
+  "T3": {
+    "green": false,
+    "error": "ModuleNotFoundError: No module named 'runtime.compat.tool_text_fallback'"
+  },
+  "T4_direct": {
+    "state": "completed",
+    "stop_reason": "completed",
+    "final_has_dsml": true,
+    "executed": [],
+    "pending": 0,
+    "silent_completed": true
+  },
+  "T5_fast_tool_no_specs": {
+    "state": "completed",
+    "stop_reason": "completed",
+    "final_has_dsml": true,
+    "executed": [],
+    "pending": 0,
+    "silent_completed": true
+  },
+  "T6_fast_tool_text_local_exec": {
+    "state": "completed",
+    "stop_reason": "completed",
+    "final_has_dsml": true,
+    "executed": [],
+    "pending": 0,
+    "silent_completed": true
+  },
+  "T8_vendor": {
+    "detected": "openai_compatible",
+    "green": false,
+    "thinking_disable": "unsupported",
+    "patch": {
+      "reasoning_effort": "none"
+    },
+    "unsupported": [
+      "enable_thinking"
+    ]
+  },
+  "T1_sse_fixture": {
+    "green": true,
+    "tool_calls": [
+      "local_exec"
+    ],
+    "arguments": {
+      "command": "echo hello-diag"
+    },
+    "finish_reason": "tool_calls"
+  },
+  "T7_mutation": {
+    "green": "N/A-before（基线无文本审批路径：文本调用根本不会进入审批）"
+  }
+}

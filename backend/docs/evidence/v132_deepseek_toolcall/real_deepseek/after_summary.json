@@ -1,0 +1,132 @@
+[
+  {
+    "case": "tools_delivered",
+    "code_label": "after",
+    "mode": "fast_tool",
+    "tool_specs": 1,
+    "vendor": "openai_compatible",
+    "vendor_patch": {
+      "reasoning_effort": "none"
+    },
+    "adapter_unsupported": [
+      "enable_thinking"
+    ],
+    "state": "incomplete",
+    "stop_reason": "approval_required",
+    "executed": [],
+    "pending": 1,
+    "pending_tools": [
+      "local_exec"
+    ],
+    "tools_used": [],
+    "final_has_dsml": false,
+    "final_head": "",
+    "error": null,
+    "text_tool_intent": null,
+    "diagnostics": {
+      "vendor": "openai_compatible",
+      "model": "deepseek-flash",
+      "tools_count": 1,
+      "tool_choice": "auto",
+      "finish_reason": "tool_calls",
+      "content_bytes": 0,
+      "reasoning_bytes": 0,
+      "tool_calls": 1,
+      "adapter.applied": [
+        "reasoning_effort=none"
+      ],
+      "adapter.unsupported": [
+        "enable_thinking"
+      ]
+    }
+  },
+  {
+    "case": "no_tools_dsml",
+    "code_label": "after",
+    "mode": "fast_tool",
+    "tool_specs": 0,
+    "vendor": "openai_compatible",
+    "vendor_patch": {
+      "reasoning_effort": "none"
+    },
+    "adapter_unsupported": [
+      "enable_thinking"
+    ],
+    "state": "incomplete",
+    "stop_reason": "approval_required",
+    "executed": [],
+    "pending": 1,
+    "pending_tools": [
+      "local_exec"
+    ],
+    "tools_used": [],
+    "final_has_dsml": false,
+    "final_head": "",
+    "error": null,
+    "text_tool_intent": null,
+    "diagnostics": {
+      "vendor": "openai_compatible",
+      "model": "deepseek-flash",
+      "tools_count": 0,
+      "tool_choice": "none",
+      "finish_reason": "stop",
+      "content_bytes": 183,
+      "reasoning_bytes": 0,
+      "tool_calls": 0,
+      "adapter.applied": [
+        "reasoning_effort=none"
+      ],
+      "adapter.unsupported": [
+        "enable_thinking"
+      ]
+    }
+  },
+  {
+    "case": "no_tools_dsml_direct",
+    "code_label": "after",
+    "mode": "direct",
+    "tool_specs": 1,
+    "vendor": "openai_compatible",
+    "vendor_patch": {
+      "reasoning_effort": "none"
+    },
+    "adapter_unsupported": [
+      "enable_thinking"
+    ],
+    "state": "incomplete",
+    "stop_reason": "unresolved_tool_intent",
+    "executed": [],
+    "pending": 0,
+    "pending_tools": [],
+    "tools_used": [],
+    "final_has_dsml": true,
+    "final_head": "\n\n<｜DSML｜calls>\n<｜DSML｜invoke name=\"local_exec\">\n<｜DSML｜parameter name=\"command\" string=\"true\">echo hello-diag</｜DSML｜parameter>\n</｜DSML｜invoke>\n</｜DSML｜calls>",
+    "error": "UNRESOLVED_TOOL_INTENT: tools_forbidden_in_this_phase",
+    "text_tool_intent": {
+      "reason": "tools_forbidden_in_this_phase",
+      "forms": [
+        "dsml"
+      ],
+      "parsed_tools": [
+        "local_exec"
+      ],
+      "raw_content_bytes": 183
+    },
+    "diagnostics": {
+      "vendor": "openai_compatible",
+      "model": "deepseek-flash",
+      "tools_count": 0,
+      "tool_choice": "none",
+      "finish_reason": "stop",
+      "content_bytes": 183,
+      "reasoning_bytes": 0,
+      "tool_calls": 0,
+      "adapter.applied": [
+        "reasoning_effort=none"
+      ],
+      "adapter.unsupported": [
+        "enable_thinking"
+      ]
+    }
+  }
+]

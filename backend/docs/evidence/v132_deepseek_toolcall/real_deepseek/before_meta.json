@@ -1,0 +1,14 @@
+{
+  "label": "before",
+  "preset_name": "deepseek",
+  "base_url": "https://api.deepseek.com",
+  "model_id": "deepseek-flash",
+  "provider_kind": "openai_compatible",
+  "options_vendor": "openai_compatible",
+  "enable_thinking": false,
+  "reasoning_effort": "none",
+  "api_key_len": 35,
+  "secret_ref_id": "a4e76b50-a6d3-472b-986c-c7471777eacb",
+  "fallback_module_available": false,
+  "python": "3.13.18"
+}
