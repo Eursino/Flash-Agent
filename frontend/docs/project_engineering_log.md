@@ -39,3 +39,14 @@
 - 门禁（最终树实跑，证据 docs/evidence/v131_f3_fe/）：**vitest 61 文件 1115 passed (1115)**（基线 1105 + 新增 10，rc=0）；vue-tsc --noEmit + vite build rc=0（14.63s）；eslint 0 errors / 8 warnings（全部为 ProfileEditorView/RuntimeDetailView 既有告警，本卡未触碰，按规范不顺手改）
 - EP pitfall 记录：el-alert 默认插槽会吞掉 :description —— 横幅详情改为插槽内显式 <p> 渲染（证伪用例「不会补投」断言红→绿发现）
 - 纪律：检查点 commit×3；只 add 本卡路径；未 push、main 未动；基线证伪临时 worktree 用后即清
+
+## 2026-12-01 · v1.3.3 FE-CONTRACT-SYNC（t_1f199678）vendor 枚举 +deepseek 契约同步
+
+- 分支 `v1.3.3/fe-contract-sync`（独立 worktree `.worktrees/t_1f199678`，基线 main **3a1ac5f** 未动、未 push）：检查点 **91ec357**（契约同步 + FE 接线 + 测试，16 文件）→ 证据 commit（本日志 + 证据包，哈希见 git log）
+- 契约同步：权威源 monorepo `docs/contracts/openapi.json` == 后端 main@**f8b7aa3**（v1.3.2 deepseek 工具调用修复合入产物），整文件复制受控快照，md5 三方严格相等 **ca218ae74894f8341e0cb12b3715c01e**（113 paths / 150 routes，schema-only）。增量恰 2 处：`ProviderPresetCreate` / `ProviderPresetPatch` 的 `options.vendor` 枚举 +`deepseek`（序：strata 之后、openai_compatible 之前，逐字镜像 BE `VENDORS=('llama_cpp','vllm','strata','deepseek','openai_compatible','generic')`）；`tests/contract-snapshot/config_schema.py` 快照同批同步（+VENDORS import、硬编码 5 值→`list(VENDORS)`）；`generate:api-types` 重生成 openapi.d.ts（deepseek 0→2 处）、`generate:contract` 150 routes 无变化（生成物零手改）
+- FE 接线（8 处）：`configSchema.ts` VENDOR_ENUM + vendor 错误文案枚举列表（4 处）、`api/types.ts` vendor 联合 ×2、`profileInline.ts` deepseek 标签 'DeepSeek' + detect hints `['deepseek', ['api.deepseek.com', 'deepseek-']]`、`ConfigBodyEditor.vue` / `VisionRouteEditor.vue` / `MemorySessionView.vue` vendor 选项列表、`mocks/db.ts` 种子预设 DeepSeek-Chat（纯文本）（deepseek-chat，reasoning_effort none）
+- 测试：既有 4 文件期望同步（feAlignContract md5 锚点、configSchemaValidation vendor 枚举、profileInline、`golden_vision.json` 用 BE f8b7aa3 真函数探针重算——36/21/14 输入集仅 1 条目变化，保持无 EOF 换行）；新增 `tests/feContractSyncDeepseek.test.ts` **14 用例**（枚举序镜像 / normalize_vendor 对拍含 `DEEP-SEEK→generic`（BE 无别名表，期望以真函数探针为准）/ golden 错误串逐字 / 预设插入链路 / EP placeholder 定位）
+- 门禁（最终树实跑，证据 `docs/evidence/fe_contract_sync/`）：**vitest 65 文件 1167 passed (1167)**（基线 1153 + 新增 14，rc=0）；vue-tsc --noEmit rc=0；vite build rc=0（13.12s）；eslint **0 errors / 8 warnings**（全部基线既有 ProfileEditorView/RuntimeDetailView multiline 告警，按规范不顺手改；本卡新增 2 处 vue/one-component-per-file 已按仓库 `createApp(SFC, props)` 直传范式消除）
+- 浏览器抽查（MSW 演示登录，真实表单 DOM 事件驱动）：`/config-publish` 编辑草稿对话框 →「从资源插入」预设下拉含 **DeepSeek-Chat（纯文本）（deepseek-chat）**（4 预设），选中插入后 body 含 `"vendor": "deepseek"`；「新增 provider 行」vendor 下拉 6 值含 **deepseek**；3 张截图逐张 vision 核验 + md5 互异（screenshot_md5.txt）
+- 环境备注：worktree `.env` 仅本地未跟踪（演示口令，不入库，提交前运行时敏感值扫描 ALL CLEAN）；EP 2.14 真实浏览器下拉由 **click** 触发（select2.mjs onClick/toggleMenu，与 jsdom mousedown 口径不同）；headless rAF 停摆致 popper 卡在 enter-from（opacity 0 / scaleY 0）——截图前强制过渡终态，属环境现象非代码缺陷
+- 纪律：检查点 commit；只 add 本卡路径；禁 push/禁改 main 遵守；BE 探针 worktree（f8b7aa3 detached）用后即清；范围严格 schema-only（`mocks/handlers/resources.ts` vendor 推导未动）
