@@ -107,6 +107,9 @@ describe('profile_prompt 镜像（拼装 / 自述行 / 超限策略）', () => {
       .toContain('通用 OpenAI 兼容')
     expect(modelIdentityLine({ vendor: 'strata', model: 'm', baseUrl: '' })).toContain('endpoint 未配置')
     expect(modelIdentityLine({ vendor: 'strata', model: '', baseUrl: 'http://x' })).toBe('')
+    // t_1f199678（v1.3.3）：deepseek vendor 自述行（BE VENDOR_SPECS.deepseek.label = DeepSeek）
+    expect(modelIdentityLine({ vendor: 'deepseek', model: 'deepseek-chat', baseUrl: 'https://api.deepseek.com/v1' }))
+      .toBe('你当前使用 DeepSeek 的 deepseek-chat（endpoint https://api.deepseek.com/v1）；被问到用什么模型时如实回答这个标识。')
   })
 
   it('normalize_vendor / detect_vendor 镜像', () => {
@@ -119,6 +122,15 @@ describe('profile_prompt 镜像（拼装 / 自述行 / 超限策略）', () => {
     expect(detectVendor({ baseUrl: 'http://x/v1', model: 'm' })).toBe('openai_compatible')
     expect(detectVendor({ baseUrl: '', model: '' })).toBe('generic')
     expect(detectVendor({ hint: 'Strata', baseUrl: '', model: '' })).toBe('strata')
+    // t_1f199678（v1.3.3）：deepseek 归一/探测镜像（BE f8b7aa3 探针逐组对拍）
+    expect(normalizeVendor('DeepSeek')).toBe('deepseek')
+    // 连字符别名不成立：deep_seek 不在 VENDORS，两侧同归 generic（BE 探针对拍）
+    expect(normalizeVendor('DEEP-SEEK')).toBe('generic')
+    expect(detectVendor({ baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' })).toBe('deepseek')
+    expect(detectVendor({ baseUrl: 'http://localhost:8000/v1', model: 'deepseek-r1' })).toBe('deepseek')
+    expect(detectVendor({ baseUrl: 'https://api.openai.com/v1', model: 'deepseek-chat' })).toBe('deepseek')
+    expect(detectVendor({ hint: 'DeepSeek', baseUrl: '', model: '' })).toBe('deepseek')
+    expect(detectVendor({ baseUrl: 'https://api.deepseek.com/v1', model: 'm', hint: 'strata' })).toBe('strata')
   })
 
   it('发布期超限拒绝：PROFILE_PROMPT_TOO_LONG 文案/details 逐字（含自述行）', () => {

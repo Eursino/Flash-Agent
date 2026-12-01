@@ -360,9 +360,10 @@ export const providers: ProviderPreset[] = [
   },
   {
     // t_70312917：纯文本模型示例（deepseek）——无 vision 能力声明，挂到通道时如实提示「该模型不支持图片输入」
-    id: 'prov-deepseek', name: 'DeepSeek-Chat（纯文本）', provider_kind: 'openai_compatible', vendor: 'openai',
+    // t_1f199678：v1.3.3 vendor 枚举 +deepseek（BE f8b7aa3）——vendor 归一 deepseek，streaming/tool_calls 已验证
+    id: 'prov-deepseek', name: 'DeepSeek-Chat（纯文本）', provider_kind: 'openai_compatible', vendor: 'deepseek',
     base_url: 'http://127.0.0.1:9103/v1', model_id: 'deepseek-chat',
-    options: { timeout_ms: 60000, max_tokens: 4096, temperature: 0.3, context_window_tokens: 65536, stream: true, enable_thinking: false, reasoning_effort: 'none', extra_params: {} },
+    options: { timeout_ms: 60000, max_tokens: 4096, temperature: 0.3, context_window_tokens: 65536, stream: true, enable_thinking: false, reasoning_effort: 'none', vendor: 'deepseek', extra_params: {} },
     capabilities: { stream: true, tools: true }, secret_configured: false, secret_ref_id: null,
     created_at: hoursAgo(24 * 3), updated_at: hoursAgo(12),
   },

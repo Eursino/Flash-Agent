@@ -113,7 +113,7 @@ function onHttpToolPatch(section: Record<string, unknown>): void {
 const presets = ref<ProviderPreset[]>([])
 const presetId = ref('')
 const presetsLoading = ref(false)
-const VENDOR_ENUM = ['llama_cpp', 'vllm', 'strata', 'openai_compatible', 'generic']
+const VENDOR_ENUM = ['llama_cpp', 'vllm', 'strata', 'deepseek', 'openai_compatible', 'generic']
 const OPTION_KEYS = ['temperature', 'max_tokens', 'reasoning_effort', 'context_window', 'stream', 'extra_params'] as const
 
 async function loadResources(): Promise<void> {

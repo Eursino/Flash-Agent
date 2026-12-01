@@ -108,6 +108,7 @@ export const VENDOR_LABELS: Record<string, string> = {
   llama_cpp: 'llama.cpp (OpenAI 兼容)',
   vllm: 'vLLM (OpenAI 兼容)',
   strata: 'Strata',
+  deepseek: 'DeepSeek',
   openai_compatible: 'OpenAI 兼容通用端点',
   generic: '通用 OpenAI 兼容',
 }
@@ -116,6 +117,8 @@ const DETECT_HINTS: Array<[string, string[]]> = [
   ['llama_cpp', ['llama.cpp', 'llamacpp', 'llama-cpp', 'llama_cpp']],
   ['vllm', ['vllm', 'v-llm']],
   ['strata', ['strata']],
+  // 必须排在 generic/openai_compatible 兜底之前（镜像后端 _DETECT_HINTS，诊断 §9.3）
+  ['deepseek', ['api.deepseek.com', 'deepseek-']],
 ]
 
 /** normalize_vendor：strip/lower/`-`→`_`，未知归一 generic */

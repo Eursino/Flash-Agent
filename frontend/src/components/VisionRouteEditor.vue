@@ -39,7 +39,7 @@ interface ProviderRow {
   api_key_ref: string
 }
 
-const VENDOR_ENUM = ['llama_cpp', 'vllm', 'strata', 'openai_compatible', 'generic']
+const VENDOR_ENUM = ['llama_cpp', 'vllm', 'strata', 'deepseek', 'openai_compatible', 'generic']
 
 const enabled = ref(false)
 const kind = ref<RouteKind>('native')

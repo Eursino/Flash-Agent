@@ -4621,7 +4621,7 @@ export interface components {
                  * @description 供应商；省略则按 base_url/model_id 自动推断
                  * @enum {string}
                  */
-                vendor?: "llama_cpp" | "vllm" | "strata" | "openai_compatible" | "generic";
+                vendor?: "llama_cpp" | "vllm" | "strata" | "deepseek" | "openai_compatible" | "generic";
             } & {
                 [key: string]: unknown;
             };
@@ -4715,7 +4715,7 @@ export interface components {
                  * @description 供应商；省略则按 base_url/model_id 自动推断
                  * @enum {string}
                  */
-                vendor?: "llama_cpp" | "vllm" | "strata" | "openai_compatible" | "generic";
+                vendor?: "llama_cpp" | "vllm" | "strata" | "deepseek" | "openai_compatible" | "generic";
             } | {
                 [key: string]: unknown;
             } | null;

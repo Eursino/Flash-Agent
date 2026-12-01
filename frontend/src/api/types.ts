@@ -535,7 +535,7 @@ export interface ConfigProviderEntry {
   label?: string
   base_url: string
   model: string
-  vendor?: 'llama_cpp' | 'vllm' | 'strata' | 'openai_compatible' | 'generic'
+  vendor?: 'llama_cpp' | 'vllm' | 'strata' | 'deepseek' | 'openai_compatible' | 'generic'
   api_key_ref?: string
   [key: string]: unknown
 }
@@ -606,7 +606,7 @@ export interface ConfigBody {
     max_tokens?: number | string
     enable_thinking?: boolean
     reasoning_effort?: 'none' | 'low' | 'medium' | 'high'
-    vendor?: 'llama_cpp' | 'vllm' | 'strata' | 'openai_compatible' | 'generic'
+    vendor?: 'llama_cpp' | 'vllm' | 'strata' | 'deepseek' | 'openai_compatible' | 'generic'
     context_window?: number | string
     stream?: boolean
     extra_params?: Record<string, unknown>

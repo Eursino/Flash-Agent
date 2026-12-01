@@ -296,7 +296,7 @@ export const RUNTIME_CONFIG_SCHEMA: ConfigSchemaNode = {
         max_tokens: { type: ['integer', 'string'], minimum: 1, maximum: DEFAULT_MAX_OUTPUT_TOKENS, pattern: TOKEN_UNIT_PATTERN_SOURCE },
         enable_thinking: { type: 'boolean' },
         reasoning_effort: { type: 'string', enum: ['none', 'low', 'medium', 'high'] },
-        vendor: { type: 'string', enum: ['llama_cpp', 'vllm', 'strata', 'openai_compatible', 'generic'] },
+        vendor: { type: 'string', enum: ['llama_cpp', 'vllm', 'strata', 'deepseek', 'openai_compatible', 'generic'] },
         context_window: { type: ['integer', 'string'], minimum: RUNTIME_CONTEXT_WINDOW_MIN, maximum: DEFAULT_MAX_INPUT_TOKENS, pattern: TOKEN_UNIT_PATTERN_SOURCE },
         stream: { type: 'boolean' },
         extra_params: { type: 'object' },
@@ -333,7 +333,7 @@ export const RUNTIME_CONFIG_SCHEMA: ConfigSchemaNode = {
           label: { type: 'string', maxLength: 128 },
           base_url: { type: 'string', minLength: 1 },
           model: { type: 'string', minLength: 1, maxLength: 200 },
-          vendor: { type: 'string', enum: ['llama_cpp', 'vllm', 'strata', 'openai_compatible', 'generic'] },
+          vendor: { type: 'string', enum: ['llama_cpp', 'vllm', 'strata', 'deepseek', 'openai_compatible', 'generic'] },
           api_key_ref: { type: 'string', maxLength: 128 },
         },
       },
@@ -1001,7 +1001,7 @@ export const CONFIG_BODY_GUIDE: ConfigBodyKeyDoc[] = [
   {
     key: 'provider',
     label: 'Provider 连接',
-    desc: 'base_url/model 必填（有效配置层）；api_key_ref 为密钥引用 ID（明文密钥永不进配置）；temperature 0~2；max_tokens 1~393216（默认上限，后端可经 env FA_CONFIG_MAX_OUTPUT_TOKENS 调整）；enable_thinking bool；reasoning_effort none|low|medium|high；vendor llama_cpp|vllm|strata|openai_compatible|generic；context_window 1024~1048576（默认上限，后端可经 env FA_CONFIG_MAX_INPUT_TOKENS 调整）；max_tokens/context_window 接受整数或带 K/M 单位的字符串（不分大小写，K=1024、M=1048576，如 262k、384K、1M），保存时归一为整数；stream bool；extra_params 白名单对象；vision 视觉能力声明（见下方 vision 字段说明，未声明=不支持图片输入）。',
+    desc: 'base_url/model 必填（有效配置层）；api_key_ref 为密钥引用 ID（明文密钥永不进配置）；temperature 0~2；max_tokens 1~393216（默认上限，后端可经 env FA_CONFIG_MAX_OUTPUT_TOKENS 调整）；enable_thinking bool；reasoning_effort none|low|medium|high；vendor llama_cpp|vllm|strata|deepseek|openai_compatible|generic；context_window 1024~1048576（默认上限，后端可经 env FA_CONFIG_MAX_INPUT_TOKENS 调整）；max_tokens/context_window 接受整数或带 K/M 单位的字符串（不分大小写，K=1024、M=1048576，如 262k、384K、1M），保存时归一为整数；stream bool；extra_params 白名单对象；vision 视觉能力声明（见下方 vision 字段说明，未声明=不支持图片输入）。',
     example: '"provider": { "base_url": "http://mock-llm:8090/v1", "model": "mock-small", "api_key_ref": "sec-xxx", "temperature": 0.2 }',
   },
   {
@@ -1037,7 +1037,7 @@ export const CONFIG_BODY_GUIDE: ConfigBodyKeyDoc[] = [
   {
     key: 'providers',
     label: '具名 Provider 列表（双模型组合）',
-    desc: '可选数组（≤8 项），「主模型 + 视觉模型」双 provider 组合的绑定目标。每项必填 name（1~128）/base_url/model（1~200）；可选 label（≤128）/vendor（llama_cpp|vllm|strata|openai_compatible|generic）/api_key_ref（≤128，密钥引用，明文密钥永不进配置体）。provider.vision.provider 按 name 绑定这里的视觉 provider：看图走视觉模型，对话走主模型；绑定缺失时运行期 fail-closed 按不支持图片处理并给出原因。',
+    desc: '可选数组（≤8 项），「主模型 + 视觉模型」双 provider 组合的绑定目标。每项必填 name（1~128）/base_url/model（1~200）；可选 label（≤128）/vendor（llama_cpp|vllm|strata|deepseek|openai_compatible|generic）/api_key_ref（≤128，密钥引用，明文密钥永不进配置体）。provider.vision.provider 按 name 绑定这里的视觉 provider：看图走视觉模型，对话走主模型；绑定缺失时运行期 fail-closed 按不支持图片处理并给出原因。',
     example: '"providers": [{ "name": "vl", "label": "视觉模型", "base_url": "http://vl:8001/v1", "model": "qwen-vl-max", "api_key_ref": "sec-xxx" }]',
   },
 ]

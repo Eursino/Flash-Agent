@@ -195,7 +195,7 @@ async function save(): Promise<void> {
             // 契约裸 object 生成 Record<string, never> 过严：断言回实际值域（同 ProviderView）
             extra_params: (o.extra_params ?? {}) as Record<string, never>,
             ...(vendor === 'llama_cpp' || vendor === 'vllm' || vendor === 'strata' ||
-            vendor === 'openai_compatible' || vendor === 'generic'
+            vendor === 'deepseek' || vendor === 'openai_compatible' || vendor === 'generic'
               ? { vendor }
               : {}),
           },

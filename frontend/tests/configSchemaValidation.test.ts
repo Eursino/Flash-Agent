@@ -64,7 +64,7 @@ const GOLDEN: Array<{ name: string; body: unknown; errors: string[] }> = [
   { name: '多个未知顶层键合并提示', body: { aaa: 1, zzz: 2 }, errors: ["<root>: Additional properties are not allowed ('aaa', 'zzz' were unexpected)"] },
   { name: 'runner 未知键', body: { runner: { bogus: 1 } }, errors: ["runner: Additional properties are not allowed ('bogus' was unexpected)"] },
   { name: 'provider 多未知键', body: { provider: { aaa: 1, bogus: 2 } }, errors: ["provider: Additional properties are not allowed ('aaa', 'bogus' were unexpected)"] },
-  { name: 'vendor enum', body: { provider: { vendor: 'azure' } }, errors: ["provider/vendor: 'azure' is not one of ['llama_cpp', 'vllm', 'strata', 'openai_compatible', 'generic']"] },
+  { name: 'vendor enum', body: { provider: { vendor: 'azure' } }, errors: ["provider/vendor: 'azure' is not one of ['llama_cpp', 'vllm', 'strata', 'deepseek', 'openai_compatible', 'generic']"] },
   { name: 'temperature 字符串', body: { provider: { temperature: '0.5' } }, errors: ["provider/temperature: '0.5' is not of type 'number'"] },
   { name: 'stream 字符串', body: { provider: { stream: 'yes' } }, errors: ["provider/stream: 'yes' is not of type 'boolean'"] },
   { name: 'finalize 非 bool', body: { runner: { finalize_on_exhaustion: 1 } }, errors: ["runner/finalize_on_exhaustion: 1 is not of type 'boolean'"] },

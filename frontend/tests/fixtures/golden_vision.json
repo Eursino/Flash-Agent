@@ -570,7 +570,7 @@
    },
    "valid": false,
    "errors": [
-    "providers/0/vendor: 'bogus' is not one of ['llama_cpp', 'vllm', 'strata', 'openai_compatible', 'generic']"
+    "providers/0/vendor: 'bogus' is not one of ['llama_cpp', 'vllm', 'strata', 'deepseek', 'openai_compatible', 'generic']"
    ]
   },
   {

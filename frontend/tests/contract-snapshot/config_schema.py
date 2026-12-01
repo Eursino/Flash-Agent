@@ -18,6 +18,7 @@ from shared.protocols.providers import (
     MIN_OUTPUT_TOKENS,
     RUNTIME_CONTEXT_WINDOW_MIN,
     TOKEN_UNIT_PATTERN,
+    VENDORS,
     TokenUnitError,
     humanize_token_limit,
     max_input_tokens,
@@ -268,7 +269,8 @@ RUNTIME_CONFIG_SCHEMA: dict[str, Any] = {
                 # PV-001/003/004/005：供应商、上下文窗口、流式与白名单额外参数
                 "vendor": {
                     "type": "string",
-                    "enum": ["llama_cpp", "vllm", "strata", "openai_compatible", "generic"],
+                    # 单一来源：shared.protocols.providers.VENDORS（新增 vendor 不得漏改）
+                    "enum": list(VENDORS),
                 },
                 # t_f9c88ee8：输入窗口上限同样由 env（FA_CONFIG_MAX_INPUT_TOKENS，默认
                 # 1048576 = 1M）配置，并接受 K/M 单位字符串（见 ``max_tokens`` 注释）。
@@ -322,7 +324,7 @@ RUNTIME_CONFIG_SCHEMA: dict[str, Any] = {
                     "model": {"type": "string", "minLength": 1, "maxLength": 200},
                     "vendor": {
                         "type": "string",
-                        "enum": ["llama_cpp", "vllm", "strata", "openai_compatible", "generic"],
+                        "enum": list(VENDORS),
                     },
                     "api_key_ref": {"type": "string", "maxLength": 128},
                 },
