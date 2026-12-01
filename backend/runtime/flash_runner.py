@@ -368,16 +368,36 @@ class FlashRunner:
         返回 ``(response, parsed_intent, blocked)``：
 
         - 未命中工具文本 → 原样返回（``parsed_intent=None``）；
+        - 命中但全部位于「文档示例/代码引用」区域 → 原样返回（MINOR-2：示例不审批、
+          不执行），只记一条 WARN + 诊断；
         - 命中且安全解析 → 替换成结构化 ``tool_calls``，由调用方继续走**同一条**
           审批/执行链路（本地 privileged 工具照样挂起审批）；
+        - **混合态**（结构化 ``tool_calls`` 与真实文本调用同时出现）→ 合并到同一批
+          调用里一起过审批，绝不静默丢弃文本意图（MINOR-3）；文本意图未知/坏参数
+          时整轮按未解析处理（fail-closed）；
         - 命中但无法安全解析 / 工具未知 / 当前阶段禁止工具 → ``blocked`` 为
           ``UNRESOLVED_TOOL_INTENT`` 结果（**不执行、不猜参数、不报 COMPLETED**）。
         """
-        if response.tool_calls or not response.content:
+        if not response.content:
             return response, None, None
         parsed = parse_text_tool_calls(response.content)
         if not parsed.detected:
             return response, None, None
+        if parsed.examples_only:
+            # MINOR-2：明确标注的示例（文档/代码引用）不是调用意向 —— 不审批、不执行。
+            logger.warning(
+                "text tool markup is a documentation example (forms=%s, content_bytes=%s); "
+                "not parsed, no approval, no execution",
+                parsed.forms,
+                len((response.content or "").encode("utf-8")),
+            )
+            return response, parsed, None
+        if response.tool_calls:
+            # MINOR-3：结构化 tool_calls 与文本调用并存 —— 不静默丢弃文本意图。
+            return self._apply_mixed_text_intent(
+                request, policy, budget, trace, messages, tools_used, tool_results,
+                response, parsed,
+            )
         parsed_names = [call.name for call in parsed.calls]
         logger.warning(
             "text tool intent detected forms=%s parsed_tools=%s error=%s",
@@ -430,6 +450,61 @@ class FlashRunner:
             content=parsed.residual_content,
         ), parsed, None
 
+    def _apply_mixed_text_intent(
+        self,
+        request: RunRequest,
+        policy: ModePolicy,
+        budget: StrictModelBudget,
+        trace: TraceRecorder,
+        messages: list[dict[str, Any]],
+        tools_used: list[str],
+        tool_results: list[ToolResult],
+        response: ModelCallResponse,
+        parsed: TextToolParseResult,
+    ) -> tuple[ModelCallResponse, TextToolParseResult | None, RunResult | None]:
+        """结构化 ``tool_calls`` 与文本调用**同时出现**时的显式处理（MINOR-3）。
+
+        旧实现 ``if response.tool_calls: return`` 会把文本意图**静默丢弃**，run 仍报
+        COMPLETED —— 这正是本卡要消灭的「静默成功」在混合形态下的残留。现在的策略：
+
+        - 文本意图无法安全解析 / 工具未知 → 整轮 ``UNRESOLVED_TOOL_INTENT``
+          （fail-closed：宁可如实报未完成，也不假装只有结构化那部分）；
+        - 文本意图安全可解析 → **合并**到同一批调用，一起走同一条审批/执行链路，
+          并记 WARN + 诊断（``text_tool_intent_merged``）证明没有被丢弃。
+        """
+        structured_names = [call.name for call in response.tool_calls]
+        if parsed.error or not parsed.calls:
+            blocked = self._unresolved_tool_intent_result(
+                request, policy, budget, trace, messages, tools_used, tool_results,
+                response,
+                reason=f"mixed_parse_failed:{parsed.error or 'no_call'}",
+                parsed=parsed,
+            )
+            return response, parsed, blocked
+        unknown = [
+            call for call in parsed.calls if not self._text_tool_known(request, call.name)
+        ]
+        if unknown:
+            blocked = self._unresolved_tool_intent_result(
+                request, policy, budget, trace, messages, tools_used, tool_results,
+                response,
+                reason=f"mixed_unknown_tool:{[call.name for call in unknown]}",
+                parsed=parsed,
+            )
+            return response, parsed, blocked
+        logger.warning(
+            "mixed tool intent: structured=%s text=%s -> merged into one batch "
+            "(no silent drop)",
+            structured_names,
+            [call.name for call in parsed.calls],
+        )
+        merged = [*response.tool_calls, *parsed.calls]
+        return (
+            replace(response, tool_calls=merged, content=parsed.residual_content),
+            parsed,
+            None,
+        )
+
     def _unresolved_tool_intent_result(
         self,
         request: RunRequest,
@@ -474,10 +549,15 @@ class FlashRunner:
         parsed: TextToolParseResult | None,
     ) -> None:
         """每次模型响应记一行**不含密钥**的诊断（诊断 §9.4：5 分钟定位）。"""
+        text_calls = [
+            call.id for call in response.tool_calls
+            if str(call.id).startswith("call_text_")
+        ]
         logger.info(
             "flash_runner response vendor=%s tools_count=%s tool_choice=%s "
             "finish_reason=%s content_bytes=%s tool_calls=%s "
-            "text_tool_intent_detected=%s text_tool_calls_parsed=%s",
+            "text_tool_intent_detected=%s text_tool_calls_parsed=%s "
+            "text_tool_intent_examples_only=%s text_tool_intent_merged=%s",
             self._vendor_name() or "unknown",
             len(tools or []),
             tool_choice,
@@ -486,6 +566,8 @@ class FlashRunner:
             len(response.tool_calls),
             bool(parsed and parsed.detected),
             len(parsed.calls) if parsed else 0,
+            bool(parsed and parsed.examples_only),
+            bool(text_calls) and len(text_calls) < len(response.tool_calls),
         )
 
     def _assistant_tool_call_message(self, response: ModelCallResponse) -> dict[str, Any]:
@@ -570,6 +652,13 @@ class FlashRunner:
                     gate,
                     spec=spec,
                     reasoning_content=reasoning_content,
+                    # MINOR-2：文本来源的调用在审批单上标注，审批人可区分
+                    # 「模型原生 tool_calls」与「content 文本解析出来的调用」。
+                    source=(
+                        "text_fallback"
+                        if str(getattr(call, "id", "") or "").startswith("call_text_")
+                        else None
+                    ),
                 )
             )
         return pending

@@ -215,6 +215,65 @@ TOOL_DISABLED_BUT_MENTIONED = "TOOL_DISABLED_BUT_MENTIONED"
 #: 生效配置/Profile 文本里可能出现的工具名（用于「教它调工具、配置又关掉」检测）。
 _MENTIONED_TOOL_RE = re.compile(r"\b(local_exec|http_request_write|http_request)\b")
 
+#: R2 / MINOR-6：否定句（「不要使用 local_exec」「禁止调用 local_exec」）不是「教它调
+#: 工具」，报警只会变成噪声。命中工具名前 _NEGATION_WINDOW 个字符内出现否定词即跳过。
+_NEGATION_RE = re.compile(
+    r"(不要|不用|不需要|不启用|不使用|别|勿|禁止|避免|不得|不能|不应|无需|"
+    r"never|do not|don't|avoid|without|no need)",
+    re.IGNORECASE,
+)
+_NEGATION_WINDOW = 24
+
+
+def _instruction_texts(conf: dict[str, Any]) -> list[str]:
+    """配置里会被模型看到的**指令文本**（Profile 内联文档 + 技能组成文件 + 兼容形态）。
+
+    R2 / MINOR-6：旧实现只 ``json.dumps(body["profile"])``，技能正文（``kind=SKILL``
+    / ``skill_files``）虽在 profile 内，但一旦上层换成 ``body.skills`` / 草稿形态就漏扫。
+    这里显式列出全部指令载体，保证「技能教它调工具、配置又关掉」一定告警。
+    """
+    texts: list[str] = []
+
+    def _collect(value: Any) -> None:
+        if isinstance(value, str):
+            texts.append(value)
+        elif isinstance(value, dict):
+            for key in ("body", "content", "text"):
+                if isinstance(value.get(key), str):
+                    texts.append(value[key])
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                _collect(item)
+
+    profile = conf.get("profile")
+    if isinstance(profile, dict):
+        _collect(profile.get("documents"))
+        _collect(profile.get("skill_files"))
+        # 兼容更早/更简的形态：``profile.skills`` / ``profile.instructions``
+        for key in ("skills", "instructions", "system_prompt"):
+            _collect(profile.get(key))
+    # 兼容草稿形态：``body.skills`` / ``body.instructions``（不在 schema 里也不漏扫）
+    for key in ("skills", "instructions", "system_prompt"):
+        _collect(conf.get(key))
+    return texts
+
+
+def _mentioned_tools(texts: list[str]) -> list[str]:
+    """指令文本里**真的在教模型调用**的工具名（否定句不算，MINOR-6）。
+
+    否定判定只看**同一分句**（``。；;！!？?`` 换行为界）内的前文：否则「不要用搜索；
+    改用 http_request 取数」会把后半句的真实用法也一起吞掉。
+    """
+    mentioned: set[str] = set()
+    for text in texts:
+        for match in _MENTIONED_TOOL_RE.finditer(text):
+            window = text[max(0, match.start() - _NEGATION_WINDOW): match.start()]
+            clause = re.split(r"[。；;！!？?\n]", window)[-1]
+            if _NEGATION_RE.search(clause):
+                continue
+            mentioned.add(match.group(1))
+    return sorted(mentioned)
+
 
 def tool_delivery_warnings(body: dict[str, Any] | None) -> list[dict[str, Any]]:
     """**下发期**告警：该配置下工具 Schema 是否根本不会下发（诊断 §9.5）。
@@ -265,8 +324,7 @@ def tool_delivery_warnings(body: dict[str, Any] | None) -> list[dict[str, Any]]:
             }
         )
 
-    profile_text = json.dumps(conf.get("profile") or {}, ensure_ascii=False)
-    mentioned = sorted(set(_MENTIONED_TOOL_RE.findall(profile_text)))
+    mentioned = _mentioned_tools(_instruction_texts(conf))
     disabled = []
     if local_exec is False and "local_exec" in mentioned:
         disabled.append("local_exec")
@@ -278,7 +336,7 @@ def tool_delivery_warnings(body: dict[str, Any] | None) -> list[dict[str, Any]]:
         warnings.append(
             {
                 "code": TOOL_DISABLED_BUT_MENTIONED,
-                "field": "profile",
+                "field": "profile/skills",
                 "message": (
                     f"Profile/Skill 文本提到 {sorted(set(disabled))}，但该配置未启用这些工具："
                     "模型会被要求调用却无法真实执行（只会输出文本工具调用）"

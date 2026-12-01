@@ -48,7 +48,7 @@ config-template（模板，绑定 scope）
     "model": "mock-small",
     "temperature": 0.2,                // 0..2
     "max_tokens": 1024,                // 1..上限（默认 393216=384K，env FA_CONFIG_MAX_OUTPUT_TOKENS 可调）；可写 262k / 384K / 1M
-    "vendor": "openai_compatible",     // llama_cpp | vllm | strata | openai_compatible | generic
+    "vendor": "openai_compatible",     // llama_cpp | vllm | strata | deepseek | openai_compatible | generic
     "context_window": 32768,           // 1024..上限（默认 1048576=1M，env FA_CONFIG_MAX_INPUT_TOKENS 可调）；可写 262k / 1M
     "stream": true,
     "enable_thinking": false,          // 不支持时 UI 必须显示"不支持"
@@ -115,8 +115,14 @@ curl -s -b /tmp/fa.cookies -X POST http://127.0.0.1:18000/api/v1/provider-preset
 | `temperature` | 0~2 | 0.2 |
 | `stream` / `enable_thinking` | bool | `true` / 未设置 |
 | `reasoning_effort` | none/low/medium/high | 未设置 |
-| `vendor` | llama_cpp/vllm/strata/openai_compatible/generic | 按 base_url 推断 |
+| `vendor` | llama_cpp/vllm/strata/deepseek/openai_compatible/generic | 按 base_url 推断（`api.deepseek.com` 或模型名含 `deepseek-` → `deepseek`） |
 | `extra_params` | PV-004 白名单 | `{}` |
+
+**思考开关冲突（DeepSeek 等共用字段的 vendor）**：`enable_thinking=false` 与
+`reasoning_effort=high` 在 DeepSeek 上是**同一字段**（关闭思考 = `reasoning_effort=none`）。
+两者同时配置且取值矛盾时，Console/Runtime 按 `enable_thinking=false` 生效（显式关思考
+优先），并在适配报告 `conflicts[]`（诊断日志 `adapter.conflicts`）里如实列出被忽略的
+`reasoning_effort` —— 不会出现「回执说已关闭、实际思考仍开」的假生效。
 
 历史字段名 `context_window` / `timeout_seconds` 仍可作为**入参**被接受并归一
 （秒→毫秒），但响应里只出现规范名；两者取值冲突会 400 拒绝。

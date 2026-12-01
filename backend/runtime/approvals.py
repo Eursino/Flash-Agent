@@ -491,6 +491,7 @@ def pending_tool_payload(
     *,
     spec: Any | None = None,
     reasoning_content: str | None = None,
+    source: str | None = None,
 ) -> dict[str, Any]:
     """把一次待审批的工具调用固化成可持久化结构（批准后按原样重放）。
 
@@ -501,6 +502,11 @@ def pending_tool_payload(
     ``reasoning_content``（可选）：DeepSeek 等思考模式要求把上一轮 assistant 的
     ``reasoning_content`` 原样回传，否则重放轮可能 400。审批单只做**透传**
     （不参与指纹/审批语义），空值不落键，避免污染既有回执契约。
+
+    ``source``（可选，MINOR-2）：调用来自哪里 —— ``text_fallback`` 表示这是模型写在
+    ``content`` 文本里的调用、由兜底解析器认出来的。审批人看到后知道「这是文本解析
+    来的、不是模型原生 tool_calls」，避免把文档示例当成真实调用去批。它同样**不参与**
+    指纹与审批语义。
     """
     name = getattr(call, "name", None) or (call.get("name") if isinstance(call, dict) else "") or ""
     call_id = getattr(call, "id", None) or (call.get("id") if isinstance(call, dict) else "") or ""
@@ -517,6 +523,8 @@ def pending_tool_payload(
         payload["description"] = str(getattr(spec, "description", "") or "")[:500]
     if reasoning_content:
         payload["reasoning_content"] = str(reasoning_content)
+    if source:
+        payload["source"] = str(source)
     return payload
 
 

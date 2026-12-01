@@ -32,6 +32,25 @@
    ``{"function": {"name": …, "arguments": …}}``）。
 
 3. ``<local_exec><command>…</command></local_exec>``（子标签即参数名）。
+
+**性能不变量（R2 / MAJOR-1）**：本模块的全部匹配都是**线性**的，绝不允许出现
+``(.*?)+re.DOTALL`` 这类「每个起始位置向后扫到结尾」的回溯模式。旧实现在 N 个未闭合
+开标签上是 O(N²)（22KB → 410ms、88KB → >5s），而本函数是**同步**调用，会把整个
+Runtime 事件循环卡死并绕过 ``asyncio.timeout``。实现方式：
+
+- 开/闭标签各自用**有界**正则一次扫出（属性窗口 ``_MAX_ATTR_CHARS``），再用单调指针
+  ``_pair_matches()`` 复现「非贪婪、左到右、不重叠」的配对语义（O(N)）；
+- 加上输入规模硬上限 ``MAX_PARSE_BYTES``：超限即 ``content_too_large_for_parse``
+  fail-closed（不解析、不执行、走「未解析工具意图」）。
+
+**识别收紧（R2 / MINOR-1）**：裸字样（正文里出现 ``DSML`` 这个词、``<local_exec.log>``、
+``<tool_call> 标签`` 之类的说明）**不再**算工具调用意图，必须出现**完整调用结构**
+（DSML 标记 + ``calls>``/``invoke name=``/``parameter name=``；``<tool_call>`` 后接 JSON
+或闭标签；``<local_exec>`` 后接子标签或闭标签）。
+
+**示例豁免（R2 / MINOR-2）**：被明确标注为文档示例的区域（行内反引号引用、
+``示例/例子/例如/e.g./example`` 等标记所在行、带标记的围栏代码块）不触发审批/执行，
+解析结果置 ``examples_only``。没有标注的标记仍按**真实调用**处理（保守 fail-closed）。
 """
 
 from __future__ import annotations
@@ -50,64 +69,67 @@ __all__ = ["TextToolParseResult", "contains_tool_text", "parse_text_tool_calls"]
 #: 半角/全角竖线都视为 DSML 标记（DeepSeek 输出为全角 U+FF5C）。
 _PIPE = r"[|｜]"
 _DSML_TAG = r"<\s*" + _PIPE + r"\s*DSML\s*" + _PIPE + r"\s*"
-_DSML_CALLS_RE = re.compile(
-    _DSML_TAG + r"calls\s*>(.*?)<\s*/\s*" + _PIPE + r"\s*DSML\s*" + _PIPE + r"\s*calls\s*>",
-    re.DOTALL | re.IGNORECASE,
-)
+
+#: 标签属性允许的最大长度窗口（有界量词：无界量词在病态输入上会退化成 O(N²)）。
+_MAX_ATTR_CHARS = 300
+#: 「开标签之后必须存在的结构」的检测窗口（裸字样不算调用意图）。
+_MAX_OPEN_WINDOW = 512
+#: 示例判定的前文窗口（``示例：`` 之类标记出现在调用前多少字符内仍算示例）。
+_EXAMPLE_CONTEXT_CHARS = 200
+
+#: 单个文本里最多接受的调用数（防御异常 payload；正常模型一轮远小于此值）。
+MAX_TEXT_TOOL_CALLS = 16
+#: content 超过该字节数且**确实含调用结构**时不解析（fail-closed → 未解析工具意图）。
+#: 正常响应远小于此值（16 次调用 + 说明文本）；``max_tokens=131072`` 时模型复读标记串
+#: 才可能超限 —— 这种病态输入快速拒绝，绝不进入解析器（MAJOR-1 第二道闸）。
+MAX_PARSE_BYTES = 256 * 1024
+
+# --- DSML：开闭标签（全部有界，线性） --------------------------------------
 _DSML_CALLS_OPEN_RE = re.compile(_DSML_TAG + r"calls\s*>", re.IGNORECASE)
 _DSML_CALLS_CLOSE_RE = re.compile(
     r"<\s*/\s*" + _PIPE + r"\s*DSML\s*" + _PIPE + r"\s*calls\s*>", re.IGNORECASE
 )
-_DSML_INVOKE_RE = re.compile(
-    _DSML_TAG
-    + r"invoke\s+name\s*=\s*[\"']([^\"']*)[\"']\s*>(.*?)<\s*/\s*"
-    + _PIPE
-    + r"\s*DSML\s*"
-    + _PIPE
-    + r"\s*invoke\s*>",
-    re.DOTALL | re.IGNORECASE,
-)
 _DSML_INVOKE_OPEN_RE = re.compile(
-    _DSML_TAG + r"invoke\b[^>]*>", re.IGNORECASE
+    _DSML_TAG + r"invoke\s+name\s*=\s*[\"']([^\"']{0,200})[\"']\s*>", re.IGNORECASE
+)
+_DSML_INVOKE_OPEN_LOOSE_RE = re.compile(
+    _DSML_TAG + r"invoke\b[^>]{0," + str(_MAX_ATTR_CHARS) + r"}>", re.IGNORECASE
 )
 _DSML_INVOKE_CLOSE_RE = re.compile(
     r"<\s*/\s*" + _PIPE + r"\s*DSML\s*" + _PIPE + r"\s*invoke\s*>", re.IGNORECASE
 )
-_DSML_PARAM_RE = re.compile(
-    _DSML_TAG
-    + r"parameter\s+([^>]*?)>(.*?)<\s*/\s*"
-    + _PIPE
-    + r"\s*DSML\s*"
-    + _PIPE
-    + r"\s*parameter\s*>",
-    re.DOTALL | re.IGNORECASE,
+_DSML_PARAM_TAG_RE = re.compile(
+    _DSML_TAG + r"parameter\b([^>]{0," + str(_MAX_ATTR_CHARS) + r"})>", re.IGNORECASE
 )
-_DSML_PARAM_SELF_CLOSING_RE = re.compile(
-    _DSML_TAG + r"parameter\s+([^>]*?)/>", re.IGNORECASE
+_DSML_PARAM_CLOSE_RE = re.compile(
+    r"<\s*/\s*" + _PIPE + r"\s*DSML\s*" + _PIPE + r"\s*parameter\s*>", re.IGNORECASE
 )
-_DSML_PARAM_OPEN_RE = re.compile(_DSML_TAG + r"parameter\b[^>]*>", re.IGNORECASE)
 
-_TOOL_CALL_RE = re.compile(
-    r"<tool_call\s*>(.*?)</tool_call\s*>", re.DOTALL | re.IGNORECASE
-)
-_TOOL_CALL_OPEN_RE = re.compile(r"<tool_call\b[^>]*>", re.IGNORECASE)
+# --- <tool_call> / <local_exec> --------------------------------------------
+_TOOL_CALL_OPEN_RE = re.compile(r"<tool_call\s*>", re.IGNORECASE)
 _TOOL_CALL_CLOSE_RE = re.compile(r"</tool_call\s*>", re.IGNORECASE)
-
-_LOCAL_EXEC_RE = re.compile(
-    r"<local_exec\s*>(.*?)</local_exec\s*>", re.DOTALL | re.IGNORECASE
-)
-_LOCAL_EXEC_OPEN_RE = re.compile(r"<local_exec\b[^>]*>", re.IGNORECASE)
+_LOCAL_EXEC_OPEN_RE = re.compile(r"<local_exec\s*>", re.IGNORECASE)
 _LOCAL_EXEC_CLOSE_RE = re.compile(r"</local_exec\s*>", re.IGNORECASE)
 
-_CHILD_TAG_RE = re.compile(
-    r"<([A-Za-z_][\w.-]*)\s*>(.*?)</\1\s*>", re.DOTALL
-)
+#: ``<local_exec>`` 的子标签（开/闭）—— 线性扫描，不用 ``(.*?)</\1>`` 反向引用。
+_CHILD_OPEN_RE = re.compile(r"<([A-Za-z_][\w.-]*)\s*>")
+_CHILD_CLOSE_RE = re.compile(r"</([A-Za-z_][\w.-]*)\s*>")
 _ATTR_RE = re.compile(
     r"([A-Za-z_][\w-]*)\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s/>]+))"
 )
 
-#: 单个文本里最多接受的调用数（防御异常 payload；正常模型一轮远小于此值）。
-MAX_TEXT_TOOL_CALLS = 16
+# --- 检测（MINOR-1：必须是结构，不是裸字样） -------------------------------
+_DSML_MARK_RE = re.compile(_DSML_TAG + r"(?:calls|invoke|parameter)\b", re.IGNORECASE)
+_JSON_START_RE = re.compile(r"\s*[\[{]")
+_CHILD_START_RE = re.compile(r"\s*<[A-Za-z_][\w.-]*\s*>")
+
+# --- 示例判定（MINOR-2） ---------------------------------------------------
+_FENCE_RE = re.compile(r"```")
+_EXAMPLE_MARKER_RE = re.compile(
+    r"(示例|例子|举例|例如|比如|不是真的|不要真的|别真的|示例格式|"
+    r"example|e\.g\.|for example|sample)",
+    re.IGNORECASE,
+)
 
 
 @dataclass(slots=True)
@@ -122,6 +144,8 @@ class TextToolParseResult:
     error: str | None = None
     #: 命中的形态（诊断用）：``dsml`` / ``tool_call`` / ``local_exec``。
     forms: list[str] = field(default_factory=list)
+    #: 命中的标记**全部**位于「文档示例/代码引用」区域（MINOR-2）：不审批、不执行。
+    examples_only: bool = False
 
     @property
     def ok(self) -> bool:
@@ -129,39 +153,49 @@ class TextToolParseResult:
 
 
 def contains_tool_text(content: str | None) -> bool:
-    """``content`` 里是否出现任一已知工具调用文本标记（只做检测，不解析）。"""
-    text = content or ""
-    if not text:
-        return False
-    lowered = text.lower()
-    return (
-        "dsml" in lowered
-        or "<tool_call" in lowered
-        or "<local_exec" in lowered
-    )
+    """``content`` 里是否出现**完整调用结构**（只做检测，不解析）。
+
+    MINOR-1：裸字样（``DSML`` 这个词、``<local_exec.log>``、``<tool_call> 标签``
+    这类正文说明）不算 —— 必须存在开标签**之后的**调用结构。
+    """
+    return bool(_detect_forms(content or ""))
 
 
 def parse_text_tool_calls(content: str | None) -> TextToolParseResult:
     """解析 ``content`` 里的文本工具调用；**绝不抛异常**，失败即结构化 ``error``。"""
     raw = content or ""
     result = TextToolParseResult()
-    if not contains_tool_text(raw):
+    if not raw:
+        return result
+    forms = _detect_forms(raw)
+    if not forms:
         return result
     result.detected = True
+    result.forms = forms
+
+    # MINOR-2：先把「明确标注的文档示例」区域抹成等长空白（偏移不变），再看真实结构。
+    masked = _mask_examples(raw)
+    real_forms = _detect_forms(masked)
+    if not real_forms:
+        result.examples_only = True
+        return result
+    result.forms = real_forms
+
+    # MAJOR-1 第二道闸：病态超长 content 快速 fail-closed（不解析、不执行）。
+    if len(raw.encode("utf-8")) > MAX_PARSE_BYTES:
+        result.error = "content_too_large_for_parse"
+        return result
 
     calls: list[ToolCall] = []
     errors: list[str] = []
     spans: list[tuple[int, int]] = []
 
-    if "dsml" in raw.lower():
-        result.forms.append("dsml")
-        _parse_dsml(raw, calls, errors, spans)
-    if _TOOL_CALL_OPEN_RE.search(raw):
-        result.forms.append("tool_call")
-        _parse_tool_call_tags(raw, calls, errors, spans)
-    if _LOCAL_EXEC_OPEN_RE.search(raw):
-        result.forms.append("local_exec")
-        _parse_local_exec_tags(raw, calls, errors, spans)
+    if "dsml" in real_forms:
+        _parse_dsml(masked, calls, errors, spans)
+    if "tool_call" in real_forms:
+        _parse_tool_call_tags(masked, calls, errors, spans)
+    if "local_exec" in real_forms:
+        _parse_local_exec_tags(masked, calls, errors, spans)
 
     if len(calls) > MAX_TEXT_TOOL_CALLS:
         errors.append(f"too_many_calls:{len(calls)}")
@@ -179,58 +213,191 @@ def parse_text_tool_calls(content: str | None) -> TextToolParseResult:
 
 
 # ---------------------------------------------------------------------------
+# 检测 / 示例屏蔽（线性）
+# ---------------------------------------------------------------------------
+def _detect_forms(text: str) -> list[str]:
+    """识别**完整调用结构**所在的形态（无结构即空列表）。"""
+    if not text:
+        return []
+    forms: list[str] = []
+    if _DSML_MARK_RE.search(text):
+        forms.append("dsml")
+    if _open_has_structure(_TOOL_CALL_OPEN_RE, text, _TOOL_CALL_CLOSE_RE, _JSON_START_RE):
+        forms.append("tool_call")
+    if _open_has_structure(_LOCAL_EXEC_OPEN_RE, text, _LOCAL_EXEC_CLOSE_RE, _CHILD_START_RE):
+        forms.append("local_exec")
+    return forms
+
+
+def _open_has_structure(
+    open_re: re.Pattern[str],
+    text: str,
+    close_re: re.Pattern[str],
+    body_re: re.Pattern[str] | None = None,
+) -> bool:
+    """开标签之后（有限窗口内）是否真的跟着闭标签 / 结构体（JSON、子标签）。"""
+    for match in open_re.finditer(text):
+        window = text[match.end(): match.end() + _MAX_OPEN_WINDOW]
+        if close_re.search(window):
+            return True
+        if body_re is not None and body_re.match(window):
+            return True
+    return False
+
+
+def _blank(chars: list[str], start: int, end: int) -> None:
+    """把 ``[start, end)`` 抹成空格（保留换行，长度与偏移不变）。"""
+    limit = min(end, len(chars))
+    for index in range(max(0, start), limit):
+        if chars[index] != "\n":
+            chars[index] = " "
+
+
+def _mask_examples(raw: str) -> str:
+    """抹掉**明确标注的**文档示例/代码引用区域（MINOR-2），返回等长文本。
+
+    只抹三类「有明确标注」的片段，其余标记仍按真实调用处理（保守 fail-closed）：
+
+    1. 行内反引号引用（``系统支持 `<tool_call>…`` 这类文档说明）；
+    2. 含示例标记的行（``示例/例子/例如/比如/e.g./example`` …）；
+    3. 由示例标记引出的围栏代码块（``示例：`` + ```` ``` ````）。
+    """
+    if "`" not in raw and not _EXAMPLE_MARKER_RE.search(raw):
+        return raw
+    chars = list(raw)
+
+    # 1) 行内反引号 + 2) 含示例标记的整行（"示例：" 行还会带上下面的调用片段）
+    lines: list[tuple[int, str]] = []
+    offset = 0
+    for line in raw.splitlines(keepends=True):
+        lines.append((offset, line))
+        offset += len(line)
+    for index, (start, line) in enumerate(lines):
+        stripped = line.lstrip()
+        if stripped.startswith("```"):
+            continue  # 围栏行由第 3 步整体处理
+        if "`" in line:
+            ticks = [position for position, char in enumerate(line) if char == "`"]
+            for left, right in zip(ticks[0::2], ticks[1::2]):
+                _blank(chars, start + left, start + right + 1)
+        if _EXAMPLE_MARKER_RE.search(line):
+            _blank(chars, start, start + len(line))
+            # "示例：" / "例如可以这样写：" 这类引出行：紧跟着的 1~2 行才是示例本体
+            if stripped.rstrip().endswith(("：", ":")):
+                following = 0
+                for next_start, next_line in lines[index + 1:]:
+                    if not next_line.strip():
+                        break
+                    _blank(chars, next_start, next_start + len(next_line))
+                    following += 1
+                    if following >= 2:
+                        break
+
+    # 3) 由示例标记引出的围栏代码块
+    fences = [match.start() for match in _FENCE_RE.finditer(raw)]
+    for index in range(0, len(fences) - 1, 2):
+        fstart, fend = fences[index], fences[index + 1] + len("```")
+        context = raw[max(0, fstart - _EXAMPLE_CONTEXT_CHARS): fstart]
+        if _EXAMPLE_MARKER_RE.search(context):
+            _blank(chars, fstart, fend)
+    return "".join(chars)
+
+
+# ---------------------------------------------------------------------------
+# 线性配对（复现非贪婪 finditer 语义，无回溯）
+# ---------------------------------------------------------------------------
+def _pair_matches(
+    opens: list[re.Match[str]], closes: list[re.Match[str]]
+) -> list[tuple[re.Match[str], re.Match[str]]]:
+    """按「非贪婪、左到右、不重叠」语义配对开/闭标签（单调指针，O(N)）。
+
+    等价于旧实现 ``re.compile(open + r"(.*?)" + close, re.DOTALL).finditer`` 的配对结果，
+    但把「每个起始位置都向后扫全文」的 O(N²) 行为换成指针单调推进。``opens`` / ``closes``
+    必须已按出现位置排序（``finditer`` 天然如此）。
+    """
+    pairs: list[tuple[re.Match[str], re.Match[str]]] = []
+    open_index = 0
+    close_index = 0
+    cursor = 0
+    while open_index < len(opens):
+        open_match = opens[open_index]
+        if open_match.start() < cursor:
+            open_index += 1
+            continue
+        while close_index < len(closes) and closes[close_index].start() < open_match.end():
+            close_index += 1
+        if close_index >= len(closes):
+            break
+        close_match = closes[close_index]
+        pairs.append((open_match, close_match))
+        cursor = close_match.end()
+        open_index += 1
+        close_index += 1
+    return pairs
+
+
+# ---------------------------------------------------------------------------
 # DSML
 # ---------------------------------------------------------------------------
 def _parse_dsml(
-    raw: str,
+    text: str,
     calls: list[ToolCall],
     errors: list[str],
     spans: list[tuple[int, int]],
 ) -> None:
-    open_count = len(_DSML_CALLS_OPEN_RE.findall(raw))
-    close_count = len(_DSML_CALLS_CLOSE_RE.findall(raw))
-    blocks = list(_DSML_CALLS_RE.finditer(raw))
-    if open_count != close_count or open_count != len(blocks):
+    calls_open = list(_DSML_CALLS_OPEN_RE.finditer(text))
+    calls_close = list(_DSML_CALLS_CLOSE_RE.finditer(text))
+    blocks = _pair_matches(calls_open, calls_close)
+    if len(calls_open) != len(calls_close) or len(calls_open) != len(blocks):
         errors.append("dsml_unclosed_calls")
     # 有闭合块但外面还漂着孤立 invoke：同样是畸形输出
-    if not blocks and open_count == 0:
+    if not blocks and not calls_open:
         errors.append("dsml_missing_calls_block")
-    for block in blocks:
-        spans.append(block.span())
-        inner = block.group(1)
-        invoke_opens = len(_DSML_INVOKE_OPEN_RE.findall(inner))
-        invoke_closes = len(_DSML_INVOKE_CLOSE_RE.findall(inner))
-        invokes = list(_DSML_INVOKE_RE.finditer(inner))
-        if invoke_opens != invoke_closes or invoke_opens != len(invokes):
+    for open_match, close_match in blocks:
+        spans.append((open_match.start(), close_match.end()))
+        inner = text[open_match.end(): close_match.start()]
+        invoke_loose = list(_DSML_INVOKE_OPEN_LOOSE_RE.finditer(inner))
+        invoke_closes = list(_DSML_INVOKE_CLOSE_RE.finditer(inner))
+        invokes = _pair_matches(list(_DSML_INVOKE_OPEN_RE.finditer(inner)), invoke_closes)
+        if len(invoke_loose) != len(invoke_closes) or len(invoke_loose) != len(invokes):
             errors.append("dsml_unclosed_invoke")
         if not invokes:
             errors.append("dsml_missing_invoke")
-        for invoke in invokes:
-            name = (invoke.group(1) or "").strip()
-            body = invoke.group(2)
+        for invoke_open, invoke_close in invokes:
+            name = (invoke_open.group(1) or "").strip()
+            body = inner[invoke_open.end(): invoke_close.start()]
             if not name:
                 errors.append("dsml_invoke_without_name")
                 continue
             arguments: dict[str, Any] = {}
             param_ok = True
-            param_opens = len(_DSML_PARAM_OPEN_RE.findall(body))
-            params = list(_DSML_PARAM_RE.finditer(body))
-            self_closing = list(_DSML_PARAM_SELF_CLOSING_RE.finditer(body))
-            if param_opens != len(params) + len(self_closing):
+            param_tags = list(_DSML_PARAM_TAG_RE.finditer(body))
+            param_closes = list(_DSML_PARAM_CLOSE_RE.finditer(body))
+            self_closing: list[re.Match[str]] = []
+            paired_open: list[re.Match[str]] = []
+            for tag in param_tags:
+                if tag.group(0).rstrip().endswith("/>"):
+                    self_closing.append(tag)
+                else:
+                    paired_open.append(tag)
+            params = _pair_matches(paired_open, param_closes)
+            if len(param_tags) != len(params) + len(self_closing):
                 errors.append("dsml_unclosed_parameter")
                 param_ok = False
-            for param in params:
-                parsed = _dsml_parameter(param.group(1), param.group(2))
+            for param_open, param_close in params:
+                parsed = _dsml_parameter(
+                    param_open.group(1), body[param_open.end(): param_close.start()]
+                )
                 if parsed is None:
-                    errors.append(f"dsml_parameter_invalid:{_attr(param.group(1), 'name')}")
+                    errors.append(f"dsml_parameter_invalid:{_attr(param_open.group(1), 'name')}")
                     param_ok = False
                     continue
                 key, value = parsed
                 arguments[key] = value
-            for param in self_closing:
-                parsed = _dsml_parameter(param.group(1), "")
+            for tag in self_closing:
+                parsed = _dsml_parameter(tag.group(1), "")
                 if parsed is None:
-                    errors.append(f"dsml_parameter_invalid:{_attr(param.group(1), 'name')}")
+                    errors.append(f"dsml_parameter_invalid:{_attr(tag.group(1), 'name')}")
                     param_ok = False
                     continue
                 key, value = parsed
@@ -267,20 +434,20 @@ def _attr(attribute_text: str, wanted: str) -> str | None:
 # <tool_call>{json}</tool_call>
 # ---------------------------------------------------------------------------
 def _parse_tool_call_tags(
-    raw: str,
+    text: str,
     calls: list[ToolCall],
     errors: list[str],
     spans: list[tuple[int, int]],
 ) -> None:
-    opens = len(_TOOL_CALL_OPEN_RE.findall(raw))
-    closes = len(_TOOL_CALL_CLOSE_RE.findall(raw))
-    blocks = list(_TOOL_CALL_RE.finditer(raw))
-    if opens != closes or opens != len(blocks):
+    opens = list(_TOOL_CALL_OPEN_RE.finditer(text))
+    closes = list(_TOOL_CALL_CLOSE_RE.finditer(text))
+    blocks = _pair_matches(opens, closes)
+    if len(opens) != len(closes) or len(opens) != len(blocks):
         errors.append("tool_call_unclosed")
-    for block in blocks:
-        spans.append(block.span())
+    for open_match, close_match in blocks:
+        spans.append((open_match.start(), close_match.end()))
         try:
-            payload = json.loads(block.group(1).strip())
+            payload = json.loads(text[open_match.end(): close_match.start()].strip())
         except (ValueError, TypeError):
             errors.append("tool_call_json_invalid")
             continue
@@ -321,28 +488,60 @@ def _parse_tool_call_tags(
 # <local_exec><command>…</command></local_exec>
 # ---------------------------------------------------------------------------
 def _parse_local_exec_tags(
-    raw: str,
+    text: str,
     calls: list[ToolCall],
     errors: list[str],
     spans: list[tuple[int, int]],
 ) -> None:
-    opens = len(_LOCAL_EXEC_OPEN_RE.findall(raw))
-    closes = len(_LOCAL_EXEC_CLOSE_RE.findall(raw))
-    blocks = list(_LOCAL_EXEC_RE.finditer(raw))
-    if opens != closes or opens != len(blocks):
+    opens = list(_LOCAL_EXEC_OPEN_RE.finditer(text))
+    closes = list(_LOCAL_EXEC_CLOSE_RE.finditer(text))
+    blocks = _pair_matches(opens, closes)
+    if len(opens) != len(closes) or len(opens) != len(blocks):
         errors.append("local_exec_unclosed")
-    for block in blocks:
-        spans.append(block.span())
-        inner = block.group(1)
+    for open_match, close_match in blocks:
+        spans.append((open_match.start(), close_match.end()))
+        inner = text[open_match.end(): close_match.start()]
         arguments: dict[str, Any] = {}
-        for key, value in _CHILD_TAG_RE.findall(inner):
-            text = html.unescape(value or "").strip()
-            arguments[key] = _coerce_scalar(text)
+        for key, value in _iter_child_tags(inner):
+            arguments[key] = _coerce_scalar(html.unescape(value or "").strip())
         if not arguments:
             # 没有子标签就没有「明确的参数」——不猜命令，按无法安全解析处理。
             errors.append("local_exec_missing_arguments")
             continue
         calls.append(_make_call("local_exec", arguments, calls))
+
+
+def _iter_child_tags(body: str) -> list[tuple[str, str]]:
+    """``<name>value</name>`` 子标签（线性；替代 ``(.*?)</\\1>`` 反向引用）。
+
+    复现旧 ``_CHILD_TAG_RE.findall`` 的「开标签 → 之后最近同名闭标签、不重叠」语义：
+    按名维护闭标签指针 + 全局 cursor，指针只前进，故最坏 O(N)。
+    """
+    closers: dict[str, list[re.Match[str]]] = {}
+    for match in _CHILD_CLOSE_RE.finditer(body):
+        closers.setdefault(match.group(1), []).append(match)
+    pointers: dict[str, int] = {}
+    blocks: list[tuple[str, str]] = []
+    cursor = 0
+    for open_match in _CHILD_OPEN_RE.finditer(body):
+        if open_match.start() < cursor:
+            continue
+        name = open_match.group(1)
+        candidates = closers.get(name)
+        if not candidates:
+            continue
+        index = pointers.get(name, 0)
+        while index < len(candidates) and candidates[index].start() < open_match.end():
+            index += 1
+        if index >= len(candidates):
+            continue
+        close_match = candidates[index]
+        pointers[name] = index + 1
+        blocks.append(
+            (name, body[open_match.end(): close_match.start()])
+        )
+        cursor = close_match.end()
+    return blocks
 
 
 def _coerce_scalar(text: str) -> Any:

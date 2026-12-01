@@ -134,6 +134,13 @@ class OpenAICompatibleProvider:
                 for item in (adaptation.get("unsupported") or [])
                 if isinstance(item, dict)
             ],
+            # R2 / MINOR-4：同一字段互斥配置的显式冲突（如 DeepSeek
+            # enable_thinking=false 与 reasoning_effort=high），不再静默覆盖。
+            "adapter.conflicts": [
+                str(item.get("parameter"))
+                for item in (adaptation.get("conflicts") or [])
+                if isinstance(item, dict)
+            ],
         }
         self.last_diagnostics = diagnostics
         logger.info("provider response diagnostics %s", diagnostics)

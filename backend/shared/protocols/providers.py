@@ -614,7 +614,16 @@ def adapt_thinking(
     resolved = normalize_vendor(vendor)
     spec = VENDOR_SPECS[resolved]
     patch: dict[str, Any] = {}
-    report: dict[str, Any] = {"vendor": resolved, "applied": [], "unsupported": []}
+    report: dict[str, Any] = {
+        "vendor": resolved,
+        "applied": [],
+        "unsupported": [],
+        #: R2 / MINOR-4：同一字段上互斥的两项配置（"关闭思考" vs reasoning_effort）。
+        #: 旧实现「后写者赢」且回执仍宣称已关闭 —— 现在显式记录，绝不假生效。
+        "conflicts": [],
+    }
+    #: 本次是否由 ``enable_thinking=false`` 占用 ``reasoning_effort`` 这个字段。
+    thinking_disabled_via_effort = False
 
     if enable_thinking is False:
         if resolved in _THINKING_KEY_VENDORS:
@@ -627,6 +636,7 @@ def adapt_thinking(
             # 官方端点没有顶层 enable_thinking 开关；关闭思考的受支持写法是
             # ``reasoning_effort=none``（真实端点实测 200）。不发送假的 enable_thinking。
             patch["reasoning_effort"] = "none"
+            thinking_disabled_via_effort = True
             report["applied"].append("reasoning_effort=none(DeepSeek 关闭思考)")
         else:
             report["unsupported"].append(
@@ -641,13 +651,31 @@ def adapt_thinking(
         if effort not in {"none", "low", "medium", "high"}:
             raise ProviderSpecError("reasoning_effort 必须是 none/low/medium/high")
         if resolved in _REASONING_EFFORT_VENDORS:
-            patch["reasoning_effort"] = effort
-            # 关闭思考分支可能已用同值 reasoning_effort=none 生效：不重复记账。
-            if not any(
-                str(item).startswith(f"reasoning_effort={effort}")
-                for item in report["applied"]
-            ):
-                report["applied"].append(f"reasoning_effort={effort}")
+            if thinking_disabled_via_effort and effort != "none":
+                # MINOR-4：DeepSeek 把「关思考」与 reasoning_effort 压在同一字段上。
+                # ``reasoning_effort=high`` 会覆盖 ``none``（= 思考又被打开）却仍在回执里
+                # 宣称「已关闭」—— 显式冲突，按 ``enable_thinking=false`` 生效（用户显式
+                # 关了思考就别偷偷开回来），并把被忽略的取值如实报出。
+                report["conflicts"].append(
+                    {
+                        "parameter": "reasoning_effort",
+                        "requested": effort,
+                        "winner": "enable_thinking=false",
+                        "reason": (
+                            f"{spec.label} 的「关闭思考」与 reasoning_effort 共用同一字段："
+                            f"已按 enable_thinking=false 关闭思考，reasoning_effort="
+                            f"{effort} 被忽略（不会假生效）"
+                        ),
+                    }
+                )
+            else:
+                patch["reasoning_effort"] = effort
+                # 关闭思考分支可能已用同值 reasoning_effort=none 生效：不重复记账。
+                if not any(
+                    str(item).startswith(f"reasoning_effort={effort}")
+                    for item in report["applied"]
+                ):
+                    report["applied"].append(f"reasoning_effort={effort}")
         else:
             report["unsupported"].append(
                 {
