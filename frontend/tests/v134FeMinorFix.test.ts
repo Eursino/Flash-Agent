@@ -182,6 +182,8 @@ async function requireExport(modPath: string, name: string): Promise<unknown> {
   expect(fn, `${modPath} 应导出 ${name}（v1.3.4 P3 显示语义修复）`).toBeTypeOf('function')
   return fn
 }
+/** 故意注入的非法 stored 值（模拟后端脏数据，验证 fail-closed 回填；类型上强制透传） */
+const BOGUS_RISK = 'bogus' as unknown as ChannelApproval['risk_level']
 function mkApproval(over: Partial<ChannelApproval> = {}): ChannelApproval {
   return {
     id: 'apr-x', status: 'pending', executed: false,
@@ -216,6 +218,8 @@ function setTestResult(id: string, result: Record<string, unknown>): void {
   const t = tests.find((x) => x.id === id)
   expect(t, `测试种子 ${id} 应存在`).toBeTruthy()
   t!.result = result as TestRun['result']
+  // simulate=fail：mock computeTest 对终态种子仍按时间线重算 status，缺省会翻成 succeeded
+  t!.request = { ...t!.request, simulate: 'fail' }
 }
 
 beforeAll(async () => {
@@ -302,18 +306,18 @@ describe('P3-1 风险级文案：按后端权威 risk_level 映射，不低估�
     const channelRiskLevel = await requireExport('@/utils/approvalInbox', 'channelRiskLevel') as (a: ChannelApproval) => string
     // stored 无效 → 按待执行调用最高档
     expect(channelRiskLevel(mkApproval({
-      risk_level: 'bogus',
+      risk_level: BOGUS_RISK,
       pending_tool_calls: [{ name: 'a', risk_level: 'business_write' }, { name: 'b', risk_level: 'privileged' }],
     }))).toBe('privileged')
     expect(channelRiskLevel(mkApproval({
-      risk_level: 'bogus', pending_tool_calls: [{ name: 'a', risk_level: 'read_only' }],
+      risk_level: BOGUS_RISK, pending_tool_calls: [{ name: 'a', risk_level: 'read_only' }],
     }))).toBe('read_only')
     // stored 缺失 + 工具项缺风险级 → privileged（绝不降级成业务写）
     expect(channelRiskLevel(mkApproval({
       risk_level: '', pending_tool_calls: [{ name: 'credit.limit.update' }],
     }))).toBe('privileged')
     // 无 pending 且 stored 无效 → 空串（未评级）
-    expect(channelRiskLevel(mkApproval({ risk_level: 'bogus', pending_tool_calls: [] }))).toBe('')
+    expect(channelRiskLevel(mkApproval({ risk_level: BOGUS_RISK, pending_tool_calls: [] }))).toBe('')
   })
   it('fromChannelApproval：privileged 单显示 高危（privileged）/danger，不再硬编码业务写', () => {
     const item = fromChannelApproval(mkApproval({ risk_level: 'privileged' }), CHAN_WECOM)

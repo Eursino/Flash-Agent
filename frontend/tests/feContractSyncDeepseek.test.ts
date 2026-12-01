@@ -6,7 +6,7 @@
  * 下列断言在基线上按缺陷行为红（契约/镜像枚举仅 5 值无 deepseek、种子 vendor='openai'、
  * VENDOR_LABELS 无 deepseek、vendor 下拉无 deepseek 选项），同步分支 v1.3.3/fe-contract-sync 全绿。
  *
- * 契约增量 = BE main@f8b7aa3（DeepSeek 工具调用修复），md5 ca218ae74894f8341e0cb12b3715c01e：
+ * 契约增量 = BE main@f8b7aa3（DeepSeek 工具调用修复），md5 42d6b6dfa492eb8512bd6fcdd460cb0d：
  * 113 paths 不变，仅 schema 变更 2 处（ProviderPresetCreate / ProviderPresetPatch 的
  * options.vendor 枚举 +deepseek，插在 strata 之后、openai_compatible 之前）。
  * 本文件全部期望值经 BE f8b7aa3 真实函数探针对拍（VENDORS / validate_config_body /
@@ -51,7 +51,7 @@ afterAll(() => server.close())
 
 /** BE f8b7aa3 shared/protocols/providers.py::VENDORS（探针逐字） */
 const VENDORS = ['llama_cpp', 'vllm', 'strata', 'deepseek', 'openai_compatible', 'generic']
-const TARGET_MD5 = 'ca218ae74894f8341e0cb12b3715c01e'
+const TARGET_MD5 = '42d6b6dfa492eb8512bd6fcdd460cb0d'
 
 const SNAPSHOT_PATH = resolve(process.cwd(), 'tests/contract-snapshot/openapi.json')
 /** 项目真源候选：worktree 内副本 / 主仓布局 / worktree 布局的 monorepo 根 */
@@ -71,8 +71,8 @@ function contractJson(path: string): Record<string, any> {
 // SYNC-1 契约同步（fs 直读，三方 md5 对账 + schema-only 增量核实）
 // ---------------------------------------------------------------------------
 
-describe('SYNC-1 契约同步（md5 ca218ae7 / 113 paths / vendor 枚举 2 处 +deepseek）', () => {
-  it('快照 md5 = ca218ae7… 且与项目真源逐字节一致（三方对账）', () => {
+describe('SYNC-1 契约同步（md5 42d6b6df / 113 paths / vendor 枚举 2 处 +deepseek）', () => {
+  it('快照 md5 = 42d6b6df… 且与项目真源逐字节一致（三方对账）', () => {
     expect(md5(SNAPSHOT_PATH), '测试快照应为后端最新契约').toBe(TARGET_MD5)
     const source = SOURCE_CANDIDATES.find((p) => existsSync(p))
     expect(source, '应能定位项目契约真源 docs/contracts/openapi.json').toBeTruthy()

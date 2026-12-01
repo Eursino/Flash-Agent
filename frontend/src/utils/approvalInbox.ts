@@ -92,9 +92,9 @@ export interface ApprovalInboxItem {
   channelName: string | null
   /** 操作：确认单=动作中文名；通道=写任务内容 */
   title: string
-  /** 风险级文案（确认单=高风险四眼；通道=业务写需人工审批） */
+  /** 风险级文案（确认单=高风险四眼；通道=后端权威 risk_level 映射，v1.3.4 P3-1） */
   riskLabel: string
-  riskTag: 'danger' | 'warning'
+  riskTag: 'danger' | 'warning' | 'info'
   /** 参数键名摘要（永不含参数值） */
   paramKeys: readonly string[]
   targetLabel: string
@@ -124,6 +124,42 @@ export function effectiveConfirmationStatus(c: Confirmation): ConfirmationStatus
     return 'expired'
   }
   return c.status as ConfirmationStatus
+}
+
+// --- v1.3.4 P3-1：通道审批权威风险级（对齐后端 resources.py _approval_risk_level） ---
+/** 权威风险级 → 展示文案。空串=无待执行调用/历史数据，不得当 business_write 展示 */
+export const RISK_LEVEL_LABELS: Record<string, string> = {
+  privileged: '高危（privileged）',
+  business_write: '中危（business_write）',
+  read_only: '低危（read_only）',
+  '': '未评级（无待执行调用）',
+}
+export const RISK_LEVEL_TAGS: Record<string, 'danger' | 'warning' | 'info'> = {
+  privileged: 'danger',
+  business_write: 'warning',
+  read_only: 'info',
+  '': 'info',
+}
+const RISK_ORDER: Record<string, number> = { read_only: 0, business_write: 1, privileged: 2 }
+
+/**
+ * 权威风险级判定（逐字镜像后端 v1.3.4/be-minor-fix @33d0040）：
+ * stored risk_level 命中三档 → 原样；否则按 pending_tool_calls 最高档回填；
+ * 工具项风险级未知/缺失 → privileged（fail-closed，绝不降级成业务写）；
+ * 无 pending 且 stored 无效 → ""（未评级）。
+ */
+export function channelRiskLevel(a: ChannelApproval): string {
+  const stored = String(a.risk_level ?? '').trim().toLowerCase()
+  if (stored in RISK_ORDER) return stored
+  const pending = Array.isArray(a.pending_tool_calls) ? a.pending_tool_calls : []
+  if (pending.length === 0) return ''
+  let level = 'read_only'
+  for (const tool of pending) {
+    const r = String((tool as Record<string, unknown>)?.risk_level ?? '').trim().toLowerCase()
+    if (!(r in RISK_ORDER)) return 'privileged'
+    if (RISK_ORDER[r] > RISK_ORDER[level]) level = r
+  }
+  return level
 }
 
 export function fromConfirmation(c: Confirmation): ApprovalInboxItem {
@@ -162,14 +198,15 @@ export function fromChannelApproval(
   channel: { id: string; name: string },
 ): ApprovalInboxItem {
   const status = a.status as ApprovalStatus
+  const risk = channelRiskLevel(a)
   return {
     source: 'channel',
     id: a.id,
     channelId: channel.id,
     channelName: channel.name,
     title: a.text ?? '（无任务内容）',
-    riskLabel: '业务写（需人工批准后由 Runtime 执行）',
-    riskTag: 'warning',
+    riskLabel: RISK_LEVEL_LABELS[risk] ?? RISK_LEVEL_LABELS[''],
+    riskTag: RISK_LEVEL_TAGS[risk] ?? 'info',
     // 通道写审批无结构化参数：任务内容即 text；执行结果 result 明细不展示
     paramKeys: [],
     targetLabel: `通道：${channel.name}`,

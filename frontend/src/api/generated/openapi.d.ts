@@ -2519,10 +2519,24 @@ export interface components {
              * @default
              */
             msg_id: string;
+            /**
+             * Pending Tool Calls
+             * @description 待执行工具调用（call_id/name/arguments/risk_level），批准后按原样重放
+             */
+            pending_tool_calls?: {
+                [key: string]: unknown;
+            }[];
             /** Result */
             result?: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * Risk Level
+             * @description 权威风险级（Runtime 判定；空串=无待执行调用/历史数据，不得降级为业务写）
+             * @default
+             * @enum {string}
+             */
+            risk_level: "read_only" | "business_write" | "privileged" | "";
             /**
              * Session Key
              * @default

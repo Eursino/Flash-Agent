@@ -15,7 +15,7 @@ import { useAsyncData, errorMessage } from '@/composables/useAsyncData'
 import { useJobWatch } from '@/composables/useJobWatch'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime, formatDurationMs, formatNumber } from '@/utils/format'
-import { TEST_DISPLAY, TEST_LEVEL_LABELS, isTerminalTest } from '@/utils/stateMachine'
+import { TEST_DISPLAY, TEST_LEVEL_LABELS, isTerminalTest, isUnresolvedIntercept, testStatusDisplay, UNRESOLVED_FINISH_LABEL } from '@/utils/stateMachine'
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type {
@@ -37,6 +37,8 @@ const FINISH_LABELS: Record<string, string> = {
   complete: '正常完成', budget_exhausted: '预算耗尽', incomplete: '未完成',
   cancelled: '已取消', timeout: '超时', error: '错误',
   mcp_not_configured: 'MCP 未配置', mcp_error: 'MCP 错误',
+  // v1.3.4 P3-4：fail-closed 拦截的结束原因（非故障）
+  unresolved_tool_intent: UNRESOLVED_FINISH_LABEL,
 }
 
 // --- 列表（per-runtime，M-04） ------------------------------------------------
@@ -164,7 +166,7 @@ onMounted(async () => {
     </div>
 
     <div class="fa-toolbar">
-      <el-select v-model="runtimeFilter" clearable filterable placeholder="选择 Runtime（必选）" style="width: 220px">
+      <el-select v-model="runtimeFilter" clearable filterable placeholder="选择 Runtime（必选）" style="width: 220px" data-test="test-runtime-filter">
         <el-option v-for="r in runtimes" :key="r.id" :label="r.name" :value="r.id" />
       </el-select>
       <el-select v-model="levelFilter" clearable placeholder="按级别（当前页）" style="width: 170px">
@@ -190,35 +192,41 @@ onMounted(async () => {
         <el-table-column label="Runtime" min-width="130">
           <template #default="{ row }">{{ runtimeName(row.runtime_id) }}</template>
         </el-table-column>
-        <el-table-column label="级别" width="140">
+        <el-table-column label="级别" width="110">
           <template #default="{ row }">{{ TEST_LEVEL_LABELS[row.level as TestLevel] ?? row.level_label ?? row.level }}</template>
         </el-table-column>
-        <el-table-column label="模式" width="100">
+        <el-table-column label="模式" width="90">
           <template #default="{ row }">{{ MODE_LABELS[row.mode as RunnerMode] ?? row.mode }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="100">
-          <template #default="{ row }"><StatusTag :display="TEST_DISPLAY[row.status as TestStatus]" /></template>
+        <el-table-column label="状态" width="160">
+          <template #default="{ row }">
+            <span :data-test="`test-status-${(row as TestRun).id}`">
+              <StatusTag :display="testStatusDisplay(row as TestRun)" />
+            </span>
+          </template>
         </el-table-column>
-        <el-table-column label="TTFT" width="90">
+        <el-table-column label="TTFT" width="80">
           <template #default="{ row }">{{ formatDurationMs(row.metrics?.ttft_ms) }}</template>
         </el-table-column>
-        <el-table-column label="TTFV" width="90">
+        <el-table-column label="TTFV" width="80">
           <template #default="{ row }">{{ formatDurationMs(row.metrics?.ttfv_ms) }}</template>
         </el-table-column>
-        <el-table-column label="总耗时" width="90">
+        <el-table-column label="总耗时" width="80">
           <template #default="{ row }">{{ formatDurationMs(row.metrics?.total_ms) }}</template>
         </el-table-column>
-        <el-table-column label="结果" width="80">
+        <el-table-column label="结果" width="130">
           <template #default="{ row }">
-            <el-tag v-if="row.result?.passed === true" type="success" size="small">通过</el-tag>
-            <el-tag v-else-if="row.result?.passed === false" type="danger" size="small">失败</el-tag>
+            <el-tag v-if="(row as TestRun).result?.passed === true" type="success" size="small" :data-test="`test-verdict-${(row as TestRun).id}`">通过</el-tag>
+            <!-- v1.3.4 P3-4：unresolved_tool_intent 是 fail-closed 正确拦截 → 警示标注，非红色故障 -->
+            <el-tag v-else-if="isUnresolvedIntercept(row as TestRun)" type="warning" size="small" :data-test="`test-verdict-${(row as TestRun).id}`">已拦截</el-tag>
+            <el-tag v-else-if="(row as TestRun).result?.passed === false" type="danger" size="small" :data-test="`test-verdict-${(row as TestRun).id}`">失败</el-tag>
             <span v-else class="fa-muted">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="创建时间" width="170">
+        <el-table-column label="创建时间" width="150">
           <template #default="{ row }">{{ formatDateTime(row.created_at) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="130" fixed="right">
+        <el-table-column label="操作" width="110" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row.id)">详情</el-button>
             <el-tooltip content="后端能力未就绪：无测试取消端点" placement="top">
@@ -306,7 +314,7 @@ onMounted(async () => {
       <div v-if="!run" v-loading="true" style="min-height: 200px" />
       <template v-else>
         <div class="fa-toolbar">
-          <StatusTag :display="TEST_DISPLAY[run.status as TestStatus]" />
+          <span data-test="test-detail-status"><StatusTag :display="testStatusDisplay(run)" /></span>
           <el-tag type="info" size="small" effect="plain">隔离测试会话（TEST-001）</el-tag>
           <span class="fa-muted">{{ TEST_LEVEL_LABELS[run.level as TestLevel] ?? run.level }} · {{ MODE_LABELS[run.mode as RunnerMode] ?? run.mode }} · {{ runtimeName(run.runtime_id) }}</span>
           <el-tag v-if="testWatch.polling.value" type="info" size="small">轮询中（{{ testWatch.pollsUsed.value }}/150）</el-tag>
@@ -327,8 +335,9 @@ onMounted(async () => {
 
         <template v-if="runResult && runResult.passed != null">
           <el-alert
-            :type="runResult.passed ? 'success' : 'error'"
-            :title="`${runResult.passed ? '测试通过' : '测试失败'} · 结束原因：${FINISH_LABELS[runResult.finish_reason ?? ''] ?? runResult.finish_reason ?? '—'}`"
+            data-test="test-result"
+            :type="runResult.passed ? 'success' : isUnresolvedIntercept(run) ? 'warning' : 'error'"
+            :title="`${runResult.passed ? '测试通过' : isUnresolvedIntercept(run) ? '未解析工具意图（已拦截）' : '测试失败'} · 结束原因：${FINISH_LABELS[runResult.finish_reason ?? ''] ?? runResult.finish_reason ?? '—'}`"
             :closable="false"
             style="margin-bottom: 12px"
           />

@@ -183,6 +183,33 @@ export function cardStatusLine(state: ApprovalCardState | null | undefined, acto
   return actor ? `${line}（操作人：${actor}）` : line
 }
 
+// --- v1.3.4 P3-2：Console 已决策 + 卡片态滞后标注（不伪造通道回帧） ---------------
+/** Console 决策不回写企微卡片态（mock 通道无卡片更新回帧）→ 显式标注消除「待点击」误读 */
+export const CONSOLE_DECIDED_CARD_LABEL = 'Console 已决策'
+export const CONSOLE_DECIDED_CARD_LINE = 'Console 已决策（企微卡片态以通道回帧为准）'
+
+/** Console 已决策且卡片态仍滞后（pending/processing）。
+ *  via=null 但已决策的历史数据按 decisionViaLabel 同口径兼容推断为 Console。 */
+export function consoleDecidedCardState(a: ChannelApproval | null | undefined): boolean {
+  if (!a || !a.decided_at) return false
+  const via = a.decided_via ?? null
+  const isConsole = via === 'console' || via === null
+  return isConsole && (a.card_state === 'pending' || a.card_state === 'processing')
+}
+
+/** 卡片态列展示（label/tag/tooltip line）：Console 决策滞后 → 标注；其余原卡片态；
+ *  card_state=null（卡片从未发出）→ null（不臆造）。 */
+export function cardStateDisplay(
+  a: ChannelApproval | null | undefined,
+): { label: string; tag: 'primary' | 'success' | 'warning' | 'info' | 'danger'; line: string } | null {
+  const state = a?.card_state as ApprovalCardState | null | undefined
+  if (!a || !state) return null
+  if (consoleDecidedCardState(a)) {
+    return { label: CONSOLE_DECIDED_CARD_LABEL, tag: 'info', line: CONSOLE_DECIDED_CARD_LINE }
+  }
+  return { label: CARD_STATE_LABELS[state], tag: CARD_STATE_TAG_TYPES[state], line: CARD_STATUS_LINES[state] }
+}
+
 // ---------------------------------------------------------------------------
 // 卡片时效（逐字镜像 approval_expires_at / approval_remaining_seconds / window 文案）
 // ---------------------------------------------------------------------------

@@ -574,7 +574,7 @@ export interface MockChannelApproval {
   card_recipients: string[]
   /** AUD-001/003 + MAJOR-1：审批原因/风险级/待执行与已执行调用（approval_payload 同源） */
   approval_reason: string
-  risk_level: string
+  risk_level: '' | 'read_only' | 'business_write' | 'privileged'
   pending_tool_calls: Record<string, unknown>[]
   executed_tool_calls: Record<string, unknown>[]
 }
@@ -602,6 +602,9 @@ export const channelApprovals: MockChannelApproval[] = [
   mkApproval('apr-wecom-001', 'chan-wecom', '帮我把本月报销汇总提交给财务共享中心', 3, {
     card_state: 'pending', card_sent_at: minutesAgo(3),
     card_recipients: ['li.si', 'zhang.san'],
+    // v1.3.4 P3-1：权威风险级种子（镜像后端 _approval_risk_level；额度调整=privileged 高危）
+    risk_level: 'privileged',
+    pending_tool_calls: [{ tool: 'credit.limit.update', risk_level: 'privileged', args: { limit: 500000 } }],
   }),
   mkApproval('apr-wecom-002', 'chan-wecom', '删除测试发票记录 INV-2026-0001', 95, {
     expires_at: minutesAgo(80), card_state: 'expired',
@@ -1072,6 +1075,19 @@ function seedTests(): void {
     mk('test-seed-05', 'rt-fin-02', 'agent_e2e', 'failed', 90, 0, 0, 120000),
     mk('test-seed-06', 'rt-sup-01', 'release_smoke', 'succeeded', 60 * 26, 380, 450, 4200),
   )
+  // v1.3.4 P3-4 演示种子：unresolved_tool_intent（fail-closed 正确拦截；status 仍 failed，
+  // 镜像后端 _unresolved_tool_intent_result：state=incomplete + UNRESOLVED_TOOL_INTENT 错误）
+  const unresolved = mk('test-seed-07', 'rt-fin-01', 'agent_e2e', 'failed', 45, 0, 0, 8000)
+  // simulate=fail：computeTest 对终态种子仍按时间线重算 status，缺省会把 failed 翻成 succeeded
+  unresolved.request = { ...unresolved.request, simulate: 'fail' }
+  unresolved.result = {
+    ...unresolved.result!,
+    finish_reason: 'unresolved_tool_intent',
+    stop_reason: 'unresolved_tool_intent',
+    errors: ['UNRESOLVED_TOOL_INTENT: 无法解析为受支持的工具调用，已 fail-closed 拦截'],
+    summary: '',
+  }
+  tests.push(unresolved)
 }
 
 function seedAudit(): void {

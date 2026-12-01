@@ -243,7 +243,8 @@ describe('D8-2 通道写审批决策框（同意/拒绝 + 反馈保留 + 409）'
     // 决策框详情：来源 / 操作 / 风险级（通道审批无结构化参数）
     expect(dlg.textContent).toContain('通道写审批')
     expect(dlg.textContent).toContain('帮我把本月报销汇总提交给财务共享中心')
-    expect(dlg.textContent).toContain('业务写')
+    // v1.3.4 P3-1：种子 001 权威 risk_level=privileged → 高危（不再硬编码业务写）
+    expect(dlg.textContent).toContain('高危（privileged）')
     expect(dlg.textContent).toContain('无结构化参数')
     // 不预设立场：未选择前确认禁用
     expect(submitDecisionBtn().disabled).toBe(true)

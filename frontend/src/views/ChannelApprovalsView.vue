@@ -34,15 +34,12 @@ import ApprovalDecisionDialog from '@/components/ApprovalDecisionDialog.vue'
 import WecomConnectionBanner from '@/components/WecomConnectionBanner.vue'
 import { useWecomConnection } from '@/composables/useWecomConnection'
 import {
-  CARD_STATE_LABELS,
-  CARD_STATE_TAG_TYPES,
-  CARD_STATUS_LINES,
+  cardStateDisplay,
   DEFAULT_APPROVAL_TTL_SECONDS,
   approvalTtlWindow,
   decisionActorLabel,
   decisionViaLabel,
 } from '@/utils/wecomConnection'
-import type { ApprovalCardState } from '@/api/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -63,9 +60,6 @@ const ttlSeconds = computed(() => {
   const v = Number(channel.value?.settings?.approval_ttl_seconds)
   return Number.isFinite(v) && v > 0 ? v : DEFAULT_APPROVAL_TTL_SECONDS
 })
-function cardState(row: ChannelApproval): ApprovalCardState | null {
-  return (row.card_state as ApprovalCardState | undefined) ?? null
-}
 function ttlText(row: ChannelApproval): string {
   return approvalTtlWindow(row, ttlSeconds.value)
 }
@@ -386,16 +380,16 @@ onMounted(() => {
           <el-table-column label="卡片状态" width="92">
             <template #default="{ row }">
               <el-tooltip
-                v-if="cardState(row as ChannelApproval)"
-                :content="CARD_STATUS_LINES[cardState(row as ChannelApproval)!]"
+                v-if="cardStateDisplay(row as ChannelApproval)"
+                :content="cardStateDisplay(row as ChannelApproval)!.line"
                 placement="top"
               >
                 <el-tag
                   size="small"
-                  :type="CARD_STATE_TAG_TYPES[cardState(row as ChannelApproval)!]"
+                  :type="cardStateDisplay(row as ChannelApproval)!.tag"
                   :data-test="`card-${(row as ChannelApproval).id}`"
                 >
-                  {{ CARD_STATE_LABELS[cardState(row as ChannelApproval)!] }}
+                  {{ cardStateDisplay(row as ChannelApproval)!.label }}
                 </el-tag>
               </el-tooltip>
               <span v-else class="fa-muted">—</span>

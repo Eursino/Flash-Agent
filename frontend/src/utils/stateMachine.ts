@@ -221,6 +221,31 @@ export const TEST_DISPLAY: Record<TestStatus, StatusDisplay> = {
   cancelled: { label: '已取消', tag: 'info' },
 }
 
+// --- v1.3.4 P3-4：unresolved_tool_intent 是 fail-closed 正确拦截，非产品故障 ------
+/** 后端 StopReason.UNRESOLVED_TOOL_INTENT（runtime/types.py）：无法解析为受支持工具调用 → 拦截 */
+export const UNRESOLVED_TOOL_INTENT = 'unresolved_tool_intent'
+export const UNRESOLVED_FINISH_LABEL = '未解析工具意图（fail-closed 拦截）'
+export const UNRESOLVED_STATUS_DISPLAY: StatusDisplay = { label: '未解析工具意图（已拦截）', tag: 'warning' }
+
+type TestResultLike = { finish_reason?: string | null; stop_reason?: string | null } | null | undefined
+
+/** status 仍为 failed（不改后端判定），仅按 finish_reason/stop_reason 识别拦截语义 */
+export function isUnresolvedIntercept(
+  t: { status?: string | null; result?: TestResultLike } | null | undefined,
+): boolean {
+  if (!t || t.status !== 'failed') return false
+  return t.result?.finish_reason === UNRESOLVED_TOOL_INTENT
+    || t.result?.stop_reason === UNRESOLVED_TOOL_INTENT
+}
+
+/** 测试状态展示：unresolved 拦截 → 警示色标注；其余沿用 TEST_DISPLAY（普通失败仍红） */
+export function testStatusDisplay(
+  t: { status?: string | null; result?: TestResultLike } | null | undefined,
+): StatusDisplay {
+  if (isUnresolvedIntercept(t)) return UNRESOLVED_STATUS_DISPLAY
+  return TEST_DISPLAY[(t?.status ?? '') as TestStatus] ?? { label: String(t?.status ?? '未知'), tag: 'info' }
+}
+
 export const TEST_LEVEL_LABELS: Record<string, string> = {
   health: 'L1 健康检查',
   provider: 'L2 Provider',

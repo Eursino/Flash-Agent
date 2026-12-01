@@ -40,13 +40,10 @@ import {
 } from '@/utils/approvalInbox'
 import ApprovalDecisionDialog from '@/components/ApprovalDecisionDialog.vue'
 import {
-  CARD_STATE_LABELS,
-  CARD_STATE_TAG_TYPES,
-  CARD_STATUS_LINES,
+  cardStateDisplay,
   decisionActorLabel,
   decisionViaLabel,
 } from '@/utils/wecomConnection'
-import type { ApprovalCardState } from '@/api/types'
 import PageState from '@/components/PageState.vue'
 import type { ConfirmationAction } from '@/api/types'
 
@@ -325,17 +322,17 @@ onMounted(() => {
               </el-tooltip>
               <!-- v1.3.1 F3 P1：卡片运行态（四眼自批拒绝 self_forbidden 醒目 danger） -->
               <el-tooltip
-                v-if="(row as ApprovalInboxItem).source === 'channel' && (row as ApprovalInboxItem).approval?.card_state"
-                :content="CARD_STATUS_LINES[(row as ApprovalInboxItem).approval!.card_state as ApprovalCardState]"
+                v-if="(row as ApprovalInboxItem).source === 'channel' && cardStateDisplay((row as ApprovalInboxItem).approval)"
+                :content="cardStateDisplay((row as ApprovalInboxItem).approval)!.line"
                 placement="top"
               >
                 <el-tag
                   size="small"
                   style="margin-top: 4px"
-                  :type="CARD_STATE_TAG_TYPES[(row as ApprovalInboxItem).approval!.card_state as ApprovalCardState]"
+                  :type="cardStateDisplay((row as ApprovalInboxItem).approval)!.tag"
                   :data-test="`inbox-card-${(row as ApprovalInboxItem).id}`"
                 >
-                  {{ CARD_STATE_LABELS[(row as ApprovalInboxItem).approval!.card_state as ApprovalCardState] }}
+                  {{ cardStateDisplay((row as ApprovalInboxItem).approval)!.label }}
                 </el-tag>
               </el-tooltip>
             </template>

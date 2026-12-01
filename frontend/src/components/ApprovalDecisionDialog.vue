@@ -32,12 +32,13 @@ import {
 } from '@/utils/approvalInbox'
 import type { ApprovalCardState } from '@/api/types'
 import {
-  CARD_STATE_LABELS,
-  CARD_STATE_TAG_TYPES,
   CARD_STATUS_LINES,
+  CONSOLE_DECIDED_CARD_LINE,
   WECOM_OFFLINE_TITLE,
   approvalTtlWindow,
+  cardStateDisplay,
   cardStatusLine,
+  consoleDecidedCardState,
   decisionActorLabel,
   decisionViaLabel,
 } from '@/utils/wecomConnection'
@@ -85,6 +86,16 @@ const rejectHint = computed(() => {
 /** v1.3.1 F3 P1：通道审批的卡片运行态消费面（决策来源/卡片状态/时效/四眼） */
 const channelCardState = computed<ApprovalCardState | null>(() =>
   (props.item?.approval?.card_state as ApprovalCardState | undefined) ?? null)
+// v1.3.4 P3-2：Console 已决策 + 卡片态滞后 → 标注（企微卡片态以通道回帧为准，不伪造回帧）
+const channelCardDisplay = computed(() => {
+  const a = props.item?.approval
+  return a ? cardStateDisplay(a) : null
+})
+const channelCardLine = computed(() => {
+  const a = props.item?.approval
+  if (!a) return ''
+  return consoleDecidedCardState(a) ? CONSOLE_DECIDED_CARD_LINE : cardStatusLine(a.card_state, a.decided_actor ?? '')
+})
 const channelTtlText = computed(() => {
   const a = props.item?.approval
   if (!a) return ''
@@ -263,13 +274,13 @@ async function submit(): Promise<void> {
           <el-descriptions-item v-if="channelCardState" label="卡片状态">
             <el-tag
               size="small"
-              :type="CARD_STATE_TAG_TYPES[channelCardState]"
+              :type="channelCardDisplay?.tag ?? 'info'"
               data-test="decision-card-state"
             >
-              {{ CARD_STATE_LABELS[channelCardState] }}
+              {{ channelCardDisplay?.label ?? '' }}
             </el-tag>
             <div class="fa-muted" data-test="decision-card-line">
-              {{ cardStatusLine(channelCardState, item.approval.decided_actor ?? '') }}
+              {{ channelCardLine }}
             </div>
           </el-descriptions-item>
           <el-descriptions-item v-if="item.approval.status === 'pending'" label="卡片时效">
