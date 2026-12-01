@@ -1,0 +1,9 @@
+{"case": "S1_direct_dsml", "state": "completed", "stop": "completed", "executed": [], "pending": [], "tool_errors": [], "error": null}
+{"case": "S2_fast_specs_empty", "state": "incomplete", "stop": "approval_required", "executed": [], "pending": [["local_exec", "privileged", "text_fallback"]], "tool_errors": [], "error": null}
+{"case": "S3_fast_with_spec", "state": "incomplete", "stop": "approval_required", "executed": [], "pending": [["local_exec", "privileged", "text_fallback"]], "tool_errors": [], "error": null}
+{"case": "S4_unknown_tool", "state": "completed", "stop": "completed", "executed": [], "pending": [], "tool_errors": [], "error": null}
+{"case": "S5_bad_params", "state": "completed", "stop": "completed", "executed": [], "pending": [], "tool_errors": [], "error": null}
+{"case": "S6_unclosed", "state": "completed", "stop": "completed", "executed": [], "pending": [], "tool_errors": [], "error": null}
+{"case": "S7_doc_example", "state": "completed", "stop": "completed", "executed": [], "pending": [], "tool_errors": [], "error": null}
+{"case": "S8_mixed", "state": "incomplete", "stop": "approval_required", "executed": [], "pending": [["local_exec", "privileged", "text_fallback"]], "tool_errors": [], "error": null}
+{"tag": "mut2", "done": true}

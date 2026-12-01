@@ -1,0 +1,2 @@
+229 passed, 1 warning, 41 errors in 33.77s
+Failed: FA_TEST_DB_DIALECT=postgres 需要 FA_TEST_PG_URL（见 secret/pg.env）

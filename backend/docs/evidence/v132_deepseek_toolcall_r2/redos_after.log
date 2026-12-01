@@ -1,0 +1,28 @@
+=== probe tag=after ===
+  tool_call    5.5KB  chars=   5460      0.5ms error='tool_call_unclosed'
+  tool_call    22KB   chars=  21970      1.7ms error='tool_call_unclosed'
+  tool_call    88KB   chars=  87945      7.2ms error='tool_call_unclosed'
+  tool_call    220KB  chars= 219960     17.0ms error='tool_call_unclosed'
+  dsml_calls   5.5KB  chars=   5494      0.7ms error='dsml_unclosed_calls'
+  dsml_calls   22KB   chars=  21976      2.7ms error='dsml_unclosed_calls'
+  dsml_calls   88KB   chars=  87971     10.7ms error='dsml_unclosed_calls'
+  dsml_calls   220KB  chars= 219961     26.9ms error='dsml_unclosed_calls'
+  local_exec   5.5KB  chars=   5478      0.1ms error=None
+  local_exec   22KB   chars=  21978      0.5ms error=None
+  local_exec   88KB   chars=  87978      1.9ms error=None
+  local_exec   220KB  chars= 219978      4.7ms error=None
+  dsml_invoke  5.5KB  chars=   5418      0.7ms error='dsml_missing_calls_block'
+  dsml_invoke  22KB   chars=  21930      2.6ms error='dsml_missing_calls_block'
+  dsml_invoke  88KB   chars=  87978     10.2ms error='dsml_missing_calls_block'
+  dsml_invoke  220KB  chars= 219988     25.5ms error='dsml_missing_calls_block'
+  mixed(4x55KB) chars= 219862     28.6ms
+  oversized     chars= 263214     17.8ms detected=True calls=0 error='content_too_large_for_parse'
+  normal/dsml       calls=[('local_exec', {'command': 'echo hi'})] error=None
+  normal/tool_call  calls=[('local_exec', {'command': 'ls'})] error=None
+  normal/local_exec calls=[('local_exec', {'command': 'ls'})] error=None
+  prose detected=False
+  prose detected=False
+  prose detected=False
+  loop: parse in-loop 28.2ms, ticker hits=4
+  WORST_CASE_MS=28.6
+{"tag": "after", "worst_ms": 28.6, "ok": true}

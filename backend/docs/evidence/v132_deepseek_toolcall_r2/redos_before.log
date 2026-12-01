@@ -1,0 +1,19 @@
+=== probe tag=before ===
+  tool_call    5.5KB  chars=   5460      4.2ms error='tool_call_unclosed'
+  tool_call    22KB   chars=  21970     66.2ms error='tool_call_unclosed'
+  tool_call    88KB   chars=  87945   1051.2ms error='tool_call_unclosed'
+  tool_call    220KB  chars= 219960 >5000ms(TIMEOUT) error=None
+  dsml_calls   5.5KB  chars=   5494      4.8ms error='dsml_unclosed_calls'
+  dsml_calls   22KB   chars=  21976     73.8ms error='dsml_unclosed_calls'
+  dsml_calls   88KB   chars=  87971   1174.4ms error='dsml_unclosed_calls'
+  dsml_calls   220KB  chars= 219961 >5000ms(TIMEOUT) error=None
+  local_exec   5.5KB  chars=   5478      4.1ms error='local_exec_unclosed'
+  local_exec   22KB   chars=  21978     64.9ms error='local_exec_unclosed'
+  local_exec   88KB   chars=  87978   1029.8ms error='local_exec_unclosed'
+  local_exec   220KB  chars= 219978 >5000ms(TIMEOUT) error=None
+  dsml_invoke  5.5KB  chars=   5418      0.2ms error='dsml_missing_calls_block'
+  dsml_invoke  22KB   chars=  21930      0.6ms error='dsml_missing_calls_block'
+  dsml_invoke  88KB   chars=  87978      2.2ms error='dsml_missing_calls_block'
+  dsml_invoke  220KB  chars= 219988      5.5ms error='dsml_missing_calls_block'
+  mixed(4x55KB) chars= 219862 >5000ms(TIMEOUT)
+{"tag": "before", "worst_ms": Infinity, "ok": true}
