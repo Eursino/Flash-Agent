@@ -135,7 +135,7 @@ const WECOM_KEYS: Record<string, ChannelSettingSpec> = {
   write_approval_required: { type: 'boolean', default: true, description: '写类任务需人工审批后才执行（WC-006）' },
   approvers: {
     type: 'string_list', default: [],
-    description: '企微审批人映射，条目形如「企微 userid=Console 用户名」（v1.1.1 F3 P0：企微内「批准/拒绝 <approval_id>」文本指令的授权名单）。**留空 = 回落 allowed_users**：通道既有的入站用户白名单即审批人，保证升级后开箱可用；若 allowed_users 也留空（v1.1.1 FIX-D9 的开放入站态），则**企微内没有审批人**——开放入站不等于开放审批权，审批需在 Console 审批页完成。配置后只有名单内的企微用户能审批，其余用户回执「不在审批人名单内」且不落库。保存时校验条目格式，并要求 userid 同时出现在 allowed_users 内（R1 MINOR-3/4；allowed_users 留空时不做该交叉校验）',
+    description: '企微审批人映射，条目形如「企微 userid=Console 用户名」（v1.1.1 F3 P0：企微内「批准/拒绝 <approval_id>」文本指令的授权名单）。**留空 = 回落 allowed_users**：通道既有的入站用户白名单即审批人，保证升级后开箱可用；若 allowed_users 也留空则为**会话者模式**（v1.3.5 FIX-CONVERSATION-APPROVAL）：任何入站会话用户可审批，审批卡片发给本次会话发起者（不再因无人可批而静默不弹），四眼 require_four_eyes 若开启仍要求审批人≠发起者。配置后只有名单内的企微用户能审批，其余用户回执「不在审批人名单内」且不落库。保存时校验条目格式，并要求 userid 同时出现在 allowed_users 内（R1 MINOR-3/4；allowed_users 留空时不做该交叉校验）',
     max_items: 100, item_max_length: 160,
   },
   approval_ttl_seconds: {

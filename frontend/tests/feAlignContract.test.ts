@@ -8,7 +8,7 @@
  * 不打 API spy 替身；线级观测走 server.events / http 直读。
  *
  * 覆盖（卡面 5 项范围）：
- *  ALIGN-1 契约同步：快照 md5 42d6b6df…（113 paths，v1.3.3 vendor +deepseek）≡ 项目真源；
+ *  ALIGN-1 契约同步：快照 md5 9dd557e3…（113 paths，v1.3.5 conversation-approval @da61ce5）≡ 项目真源；
  *          channel-decisions:audit 端点入 CONTRACT_ROUTES；
  *          ChannelApprovalOut.executed_at（string|null）。
  *  ALIGN-2 FE 镜像 ≡ 契约：wecom bot_secret_ref（secret_reference/max_length 128/
@@ -156,7 +156,7 @@ function inputOf(testId: string): HTMLInputElement {
 
 const ADMIN_PERMS: Permission[] = ['audit:read', 'channels:read', 'channels:write']
 const APPROVALS_PATH = '/channels/chan-wecom/approvals'
-const TARGET_MD5 = '42d6b6dfa492eb8512bd6fcdd460cb0d'
+const TARGET_MD5 = '9dd557e32ef5cece35080c45bb331577' // v1.3.5/conversation-approval @da61ce5（t_8f643fc8 同步，原 42d6b6df）
 
 // initDb 幂等（不重置）：快照 + 原位恢复，保证每个用例从种子态出发
 let approvalsSnapshot: MockChannelApproval[] = []
@@ -201,8 +201,8 @@ function settingsExt(spec: Record<string, any>): Record<string, any> {
   return spec.paths['/api/v1/channels/settings-schema'].get['x-channel-settings-contract']
 }
 
-describe('ALIGN-1 契约同步（md5 42d6b6df / 113 paths / audit 端点 / executed_at）', () => {
-  it('快照 md5 = 42d6b6df… 且与项目真源逐字节一致', () => {
+describe('ALIGN-1 契约同步（md5 9dd557e3 / 113 paths / audit 端点 / executed_at）', () => {
+  it('快照 md5 = 9dd557e3… 且与项目真源逐字节一致', () => {
     expect(md5(SNAPSHOT_PATH), '测试快照应为后端最新契约').toBe(TARGET_MD5)
     const source = SOURCE_CANDIDATES.find((p) => existsSync(p))
     expect(source, '应能定位项目契约真源 docs/contracts/openapi.json').toBeTruthy()

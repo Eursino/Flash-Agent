@@ -16,7 +16,7 @@
  *  - P3-4：基线 unresolved_tool_intent（fail-closed 正确拦截）在测试列表/详情显示红色「失败」。
  *    修复后：警示色「未解析工具意图（已拦截）」+ 结束原因「未解析工具意图（fail-closed 拦截）」；
  *    普通失败仍红色「失败」（防过度修正）。不改后端 status 判定（仍 failed）。
- *  - 契约同步：快照 md5 钉 42d6b6dfa492eb8512bd6fcdd460cb0d（113 paths），
+ *  - 契约同步：快照 md5 钉 9dd557e32ef5cece35080c45bb331577（113 paths，v1.3.5 conversation-approval；原 42d6b6df），
  *    ChannelApprovalOut.risk_level enum 含 ""、pending_tool_calls 存在。
  *
  * 纪律：范围仅 P3-1/2/4 显示语义，不改闸门行为；种子快照还原防跨用例污染。
@@ -63,7 +63,7 @@ const server = setupServer(
 )
 
 const ROOT = resolve(process.cwd())
-const TARGET_MD5 = '42d6b6dfa492eb8512bd6fcdd460cb0d'
+const TARGET_MD5 = '9dd557e32ef5cece35080c45bb331577' // v1.3.5/conversation-approval @da61ce5（t_8f643fc8 同步，原 42d6b6df）
 const CHAN_WECOM = { id: 'chan-wecom', name: '企微财务通道' }
 const ADMIN_PERMS: Permission[] = [
   'audit:read', 'channels:read', 'channels:write', 'runtimes:read', 'tests:read', 'tests:write',
@@ -247,12 +247,12 @@ afterEach(async () => {
 // ---------------------------------------------------------------------------
 // 契约同步（P3-1 权威源）
 // ---------------------------------------------------------------------------
-describe('契约同步：ChannelApprovalOut 权威风险级（md5 42d6b6df…）', () => {
-  it('FE 快照与 worktree 真源 md5 严格相等 = 42d6b6dfa492eb8512bd6fcdd460cb0d', () => {
+describe('契约同步：ChannelApprovalOut 权威风险级（md5 9dd557e3…）', () => {
+  it('FE 快照与 worktree 真源 md5 严格相等 = 9dd557e32ef5cece35080c45bb331577', () => {
     const snap = readFileSync(`${ROOT}/tests/contract-snapshot/openapi.json`)
     const src = readFileSync(`${ROOT}/docs/contracts/openapi.json`)
     const md5 = (b: Buffer) => createHash('md5').update(b).digest('hex')
-    expect(md5(snap), 'FE 快照 md5 应同步到后端 v1.3.4/be-minor-fix 契约').toBe(TARGET_MD5)
+    expect(md5(snap), 'FE 快照 md5 应同步到后端 v1.3.5/conversation-approval 契约（da61ce5）').toBe(TARGET_MD5)
     expect(md5(src), 'worktree docs/contracts 真源 md5 应一致').toBe(TARGET_MD5)
   })
   it('ChannelApprovalOut.risk_level enum 含空串 + pending_tool_calls 存在（113 paths）', () => {

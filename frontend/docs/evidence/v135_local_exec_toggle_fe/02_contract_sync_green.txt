@@ -1,0 +1,188 @@
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t_8f643fc8
+
+ ✓ tests/channelContract.test.ts (18 tests) 34ms
+(node:22867) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:22870) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:22869) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:22868) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/feContractSyncDeepseek.test.ts (14 tests) 957ms
+     ✓ VisionRouteEditor 具名 Provider vendor 下拉含 deepseek（6 项 ≡ VENDORS 同序）  347ms
+     ✓ ConfigBodyEditor 从资源插入 DeepSeek 预设 → provider 段 vendor=deepseek（真实 MSW 旅程）  387ms
+stderr | tests/feAlignContract.test.ts > ALIGN-5 bot_secret_ref 配置旅程（密钥库选择 + 引导 + 超长拦截） > 编辑 chan-wecom：bot_secret_ref 回显密钥库名 + 引导文案（回落 secret_env 兼容）
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-legacy-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-03/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+
+stderr | tests/feAlignContract.test.ts > ALIGN-5 bot_secret_ref 配置旅程（密钥库选择 + 引导 + 超长拦截） > 新建企微通道：从密钥库选择 → POST settings.bot_secret_ref 线级真值 + 回读
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-legacy-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-03/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+
+ ✓ tests/v134FeMinorFix.test.ts (20 tests) 3139ms
+     ✓ DOM 全链路：Console 批准 apr-wecom-001 后卡片态列标注「Console 已决策」（通道页 + 工作台）  1322ms
+     ✓ DOM 列表：unresolved 行显示警示标注而非红色「失败」；详情 alert 同口径  450ms
+     ✓ DOM 防过度修正：普通失败仍红色「失败」/「测试失败」（列表 + 详情）  440ms
+     ✓ 演示种子 test-seed-07（rt-fin-01 unresolved）列表即见拦截标注  404ms
+ ✓ tests/channelWhitelistD9.test.ts (9 tests) 3448ms
+     ✓ ② 页面描述含新语义，不再出现「拒绝全部入站」误导  780ms
+     ✓ ② 编辑表单提示逐字：留空=允许所有人；添加用户=仅白名单内用户可访问  874ms
+     ✓ ② 列表 tooltip：空白名单通道展示「用户：允许所有人」（chan-wecom-offline）  378ms
+     ✓ ④ 非空白名单 tooltip 不变（守卫：zhang.san/li.si + finance-group-01）  390ms
+     ✓ ③ UI 编辑清空白名单：保存成功、PATCH 落库 []、tooltip 转「允许所有人」  858ms
+stderr | tests/feAlignContract.test.ts > ALIGN-5 bot_secret_ref 配置旅程（密钥库选择 + 引导 + 超长拦截） > bot_secret_ref 超长（>128）→ 字段级错误拦截提交（不发 POST）
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-legacy-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-03/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+
+ ✓ tests/feAlignContract.test.ts (18 tests) 4691ms
+     ✓ 审批列表全状态历史：执行时间行（003/006）+ Console 来源（004）不显企微 userid  851ms
+     ✓ 统一工作台：来源列消费种子真值（004 Console；003/006 企微真值判别推断）  754ms
+     ✓ 编辑 chan-wecom：bot_secret_ref 回显密钥库名 + 引导文案（回落 secret_env 兼容）  744ms
+     ✓ 新建企微通道：从密钥库选择 → POST settings.bot_secret_ref 线级真值 + 回读  983ms
+     ✓ bot_secret_ref 超长（>128）→ 字段级错误拦截提交（不发 POST）  941ms
+
+ Test Files  5 passed (5)
+      Tests  79 passed (79)
+   Start at  03:47:48
+   Duration  12.44s (transform 7.50s, setup 0ms, import 26.37s, tests 12.27s, environment 3.86s)
+
