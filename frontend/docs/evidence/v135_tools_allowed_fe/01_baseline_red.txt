@@ -1,0 +1,223 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/toolsAllowedDefault.test.ts --reporter=default
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t_59ee0cf4
+
+stderr | tests/toolsAllowedDefault.test.ts > C ConfigBodyEditor 集成路径不默认填 allowed:[] > C1 默认 body 经内嵌 HttpToolEditor 启用+写入（真实 onHttpToolPatch→mergeSection 路径）→ 无 allowed 键（基线红）
+[Vue warn]: Failed to resolve component: router-link
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <ConfigBodyEditor modelValue="{\n  \"schema_version\": \"1.0\",\n  \"runner\": {\n    \"engine\": \"flash\",\n    \"mode\": \"fast_tool\",\n    \"max_model_calls\": 2,\n    \"max_tool_rounds\": 1,\n    \"max_recovery_calls\": 0,\n    \"finalize_on_exhaustion\": false,\n    \"max_visible_tools\": 16,\n    \"timeout_seconds\": 60\n  },\n  \"provider\": {\n    \"base_url\": \"http://mock-llm:8090/v1\",\n    \"model\": \"mock-small\",\n    \"temperature\": 0.2,\n    \"max_tokens\": 1024\n  },\n  \"tools\": {\n    \"allowed\": [],\n    \"denied\": [],\n    \"max_tools_per_request\": 16\n  }\n}" onUpdate:modelValue=fn<onUpdate:modelValue> >
+
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+stderr | tests/toolsAllowedDefault.test.ts > C ConfigBodyEditor 集成路径不默认填 allowed:[] > C2 默认 body 插入 tools.http_request 示例（保留既有 tools 键路径）→ 无 allowed 键（基线红）
+[Vue warn]: Failed to resolve component: router-link
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <ConfigBodyEditor modelValue="{\n  \"schema_version\": \"1.0\",\n  \"runner\": {\n    \"engine\": \"flash\",\n    \"mode\": \"fast_tool\",\n    \"max_model_calls\": 2,\n    \"max_tool_rounds\": 1,\n    \"max_recovery_calls\": 0,\n    \"finalize_on_exhaustion\": false,\n    \"max_visible_tools\": 16,\n    \"timeout_seconds\": 60\n  },\n  \"provider\": {\n    \"base_url\": \"http://mock-llm:8090/v1\",\n    \"model\": \"mock-small\",\n    \"temperature\": 0.2,\n    \"max_tokens\": 1024\n  },\n  \"tools\": {\n    \"allowed\": [],\n    \"denied\": [],\n    \"max_tools_per_request\": 16\n  }\n}" onUpdate:modelValue=fn<onUpdate:modelValue> >
+
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+stderr | tests/toolsAllowedDefault.test.ts > C ConfigBodyEditor 集成路径不默认填 allowed:[] > C3 tools 段示例 allowed=["query_ticket"] 为显式白名单示例（非 []，保留）
+[Vue warn]: Failed to resolve component: router-link
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <ConfigBodyEditor modelValue="{\n  \"schema_version\": \"1.0\",\n  \"runner\": {\n    \"engine\": \"flash\",\n    \"mode\": \"fast_tool\",\n    \"max_model_calls\": 2,\n    \"max_tool_rounds\": 1,\n    \"max_recovery_calls\": 0,\n    \"finalize_on_exhaustion\": false,\n    \"max_visible_tools\": 16,\n    \"timeout_seconds\": 60\n  },\n  \"provider\": {\n    \"base_url\": \"http://mock-llm:8090/v1\",\n    \"model\": \"mock-small\",\n    \"temperature\": 0.2,\n    \"max_tokens\": 1024\n  },\n  \"tools\": {\n    \"allowed\": [],\n    \"denied\": [],\n    \"max_tools_per_request\": 16\n  }\n}" onUpdate:modelValue=fn<onUpdate:modelValue> >
+
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+ ❯ tests/toolsAllowedDefault.test.ts (11 tests | 7 failed) 1135ms
+     × A1 defaultRuntimeConfig() tools 省略 allowed 键；denied 保持 [] 24ms
+     ✓ A2 默认 body（无 allowed 键）仍通过完整 schema 校验 2ms
+     ✓ A3 三态写入合法性：缺键/[]/[names] 合法；null 被 schema 拒绝（不得写 null） 1ms
+     × B1 默认 body 启用 http_request → patch 无 allowed 键（基线红：allowed:[] 被保留） 166ms
+     × B2 存量显式 allowed=[] 原样保留（不静默迁移）+ 启用态全禁警示 119ms
+     × B3 白名单不含 http_request → 警示；含 http_request → 无警示 67ms
+     ✓ B4 缺键（不限制）→ 启用态无任何白名单警示 56ms
+     × C1 默认 body 经内嵌 HttpToolEditor 启用+写入（真实 onHttpToolPatch→mergeSection 路径）→ 无 allowed 键（基线红） 349ms
+     × C2 默认 body 插入 tools.http_request 示例（保留既有 tools 键路径）→ 无 allowed 键（基线红） 178ms
+     ✓ C3 tools 段示例 allowed=["query_ticket"] 为显式白名单示例（非 []，保留） 166ms
+     × D1 tools 段帮助文案点明：缺键=不限制 / 显式名字=白名单 / []=全部禁止（基线红） 3ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 7 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/toolsAllowedDefault.test.ts > A 默认值镜像（后端 cbb5c22：省略 allowed 键 = 不限制） > A1 defaultRuntimeConfig() tools 省略 allowed 键；denied 保持 []
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/toolsAllowedDefault.test.ts:93:32
+     91|     const tools = defaultRuntimeConfig().tools as Record<string, unkno…
+     92|     // 缺键 = 不限制（M-02 三态）；基线默认 allowed:[] = 全禁 → 本断言红
+     93|     expect('allowed' in tools).toBe(false)
+       |                                ^
+     94|     expect(tools.denied).toEqual([])
+     95|     expect(tools.max_tools_per_request).toBe(16)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/7]⎯
+
+ FAIL  tests/toolsAllowedDefault.test.ts > B HttpToolEditor 启用即可用（patch 不 reintroduce allowed:[]） > B1 默认 body 启用 http_request → patch 无 allowed 键（基线红：allowed:[] 被保留）
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/toolsAllowedDefault.test.ts:117:32
+    115|     const tools = await enableAndApply()
+    116|     expect((tools.http_request as Record<string, unknown>).enabled).to…
+    117|     expect('allowed' in tools).toBe(false)
+       |                                ^
+    118|     expect(tools.denied).toEqual([])
+    119|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/7]⎯
+
+ FAIL  tests/toolsAllowedDefault.test.ts > B HttpToolEditor 启用即可用（patch 不 reintroduce allowed:[]） > B2 存量显式 allowed=[] 原样保留（不静默迁移）+ 启用态全禁警示
+AssertionError: 缺少 allowed=[] 全禁警示: expected null not to be null
+ ❯ tests/toolsAllowedDefault.test.ts:131:44
+    129|     await flush()
+    130|     const warn = host.querySelector('[data-test="http-allowed-deny-all…
+    131|     expect(warn, '缺少 allowed=[] 全禁警示').not.toBeNull()
+       |                                            ^
+    132|     expect(warn!.textContent).toContain('全部禁止')
+    133|     expect(warn!.textContent).toContain('http_request')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/7]⎯
+
+ FAIL  tests/toolsAllowedDefault.test.ts > B HttpToolEditor 启用即可用（patch 不 reintroduce allowed:[]） > B3 白名单不含 http_request → 警示；含 http_request → 无警示
+AssertionError: 缺少白名单未含 http_request 警示: expected null not to be null
+ ❯ tests/toolsAllowedDefault.test.ts:148:49
+    146|     await flush()
+    147|     const warn = host.querySelector('[data-test="http-allowed-missing"…
+    148|     expect(warn, '缺少白名单未含 http_request 警示').not.toBeNull()
+       |                                                 ^
+    149|     expect(warn!.textContent).toContain('local_exec')
+    150|     app?.unmount(); app = null; host.remove()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/7]⎯
+
+ FAIL  tests/toolsAllowedDefault.test.ts > C ConfigBodyEditor 集成路径不默认填 allowed:[] > C1 默认 body 经内嵌 HttpToolEditor 启用+写入（真实 onHttpToolPatch→mergeSection 路径）→ 无 allowed 键（基线红）
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/toolsAllowedDefault.test.ts:217:32
+    215|     const tools = (JSON.parse(bodyText) as Record<string, unknown>).to…
+    216|     expect((tools.http_request as Record<string, unknown>).enabled).to…
+    217|     expect('allowed' in tools).toBe(false)
+       |                                ^
+    218|     expect(tools.denied).toEqual([])
+    219|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/7]⎯
+
+ FAIL  tests/toolsAllowedDefault.test.ts > C ConfigBodyEditor 集成路径不默认填 allowed:[] > C2 默认 body 插入 tools.http_request 示例（保留既有 tools 键路径）→ 无 allowed 键（基线红）
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/toolsAllowedDefault.test.ts:227:32
+    225|     await flush()
+    226|     const tools = (JSON.parse(bodyText) as Record<string, unknown>).to…
+    227|     expect('allowed' in tools).toBe(false)
+       |                                ^
+    228|     expect(tools.http_request).toBeTruthy()
+    229|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/7]⎯
+
+ FAIL  tests/toolsAllowedDefault.test.ts > D 白名单三态语义 UI 提示（CONFIG_BODY_GUIDE.tools.desc） > D1 tools 段帮助文案点明：缺键=不限制 / 显式名字=白名单 / []=全部禁止（基线红）
+AssertionError: expected 'allowed/denied 工具名数组（各 ≤64 项，项长 1~128…' to contain '不限制'
+
+Expected: "不限制"
+Received: "allowed/denied 工具名数组（各 ≤64 项，项长 1~128）；max_tools_per_request 0~32；local_exec 布尔开关（t_a7e0a397 后端放开：启用后 local_exec 进入工具目录，且每次调用都必须人工审批）；http_request 可选对象（v1.2 F2 Agent HTTP 工具，见下方 tools.http_request 字段说明，缺键=默认关闭）。"
+
+ ❯ tests/toolsAllowedDefault.test.ts:246:18
+    244|     expect(entry, 'CONFIG_BODY_GUIDE 缺少 tools 段').toBeTruthy()
+    245|     const desc = entry!.desc
+    246|     expect(desc).toContain('不限制')
+       |                  ^
+    247|     expect(desc).toContain('白名单')
+    248|     expect(desc).toContain('全部禁止')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/7]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  7 failed | 4 passed (11)
+   Start at  02:51:55
+   Duration  6.55s (transform 833ms, setup 0ms, import 3.86s, tests 1.14s, environment 1.33s)
+
