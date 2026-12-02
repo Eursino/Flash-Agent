@@ -7,6 +7,8 @@ docs/contracts/openapi.json 与前端类型。
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from jsonschema import Draft202012Validator
@@ -39,6 +41,75 @@ MAX_PROFILE_DOCUMENTS = 128
 
 #: 单个 profile 内联的**技能组成文件**（脚本等）条数上限（t_a7e0a397）。
 MAX_PROFILE_SKILL_FILES = 64
+
+#: 内置本地执行工具配置段（t_ad5ccbad，v1.3.5）。
+#:
+#: 形态一（旧写法，仍是合法契约）：``"local_exec": true/false`` —— 只表达启用/禁用，
+#: ``auto_approve`` 恒为 false（每次调用仍需人工审批）。
+#: 形态二（新写法）：``{"enabled": true, "auto_approve": false}``。
+#:
+#: ``auto_approve`` 的语义**只对 local_exec 生效**：为 true 且 ``enabled`` 不为 false 时，
+#: 该工具的调用跳过审批挂起直接执行（审计仍落盘并标注 ``auto_approved=true``）；
+#: 默认为 false = 现行审批流程不变。其它 privileged 工具（``http_request_write`` 等）
+#: 不受本开关影响。``default`` 只是给 Console/前端表单的注解，不作为运行时兜底。
+_LOCAL_EXEC_SCHEMA: dict[str, Any] = {
+    "anyOf": [
+        {"type": "boolean"},
+        {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "enabled": {"type": "boolean"},
+                "auto_approve": {"type": "boolean", "default": False},
+            },
+        },
+    ]
+}
+
+#: 旧布尔写法里被视为「关闭」的字符串（历史容错，与 t_a7e0a397 的读取口径一致）。
+_FALSE_LIKE_STRINGS = frozenset({"0", "false", "no", "off"})
+
+
+@dataclass(frozen=True)
+class LocalExecSettings:
+    """``tools.local_exec`` 的解析结果（Console 校验与 Runtime 执行共用同一口径）。"""
+
+    enabled: bool = True
+    auto_approve: bool = False
+
+
+def resolve_local_exec_settings(config: Mapping[str, Any] | None) -> LocalExecSettings:
+    """解析 ``tools.local_exec``：缺省 / 旧 boolean / 新对象三形态统一成一份设置。
+
+    fail-closed 口径：
+
+    - 缺键 / ``tools`` 非对象 → 启用、不免审批（历史默认）；
+    - 布尔 → 原样表达 ``enabled``，``auto_approve`` 恒 false；
+    - 字符串（历史脏数据）→ 只认 ``"false"/"0"/"no"/"off"`` 为关闭；
+    - 对象 → ``enabled`` 缺省 true，``auto_approve`` **只有严格布尔 True** 才算打开
+      （``"true"``/``1`` 一律按未声明，绝不因类型强转变成免审批）。
+    """
+    tools = (config or {}).get("tools") if isinstance(config, Mapping) else None
+    if not isinstance(tools, Mapping) or "local_exec" not in tools:
+        return LocalExecSettings()
+    value = tools.get("local_exec")
+    if isinstance(value, bool):
+        return LocalExecSettings(enabled=value, auto_approve=False)
+    if isinstance(value, str):
+        return LocalExecSettings(
+            enabled=value.strip().lower() not in _FALSE_LIKE_STRINGS, auto_approve=False
+        )
+    if isinstance(value, Mapping):
+        enabled = value.get("enabled", True)
+        if "enabled" in value and not isinstance(enabled, bool):
+            # 非布尔 ``enabled`` 是脏数据：按「未声明」= 启用（与历史实现一致），
+            # 但绝不让它和 auto_approve 组合成免审批（fail-closed）。
+            return LocalExecSettings(enabled=True, auto_approve=False)
+        auto_approve = value.get("auto_approve") is True
+        return LocalExecSettings(
+            enabled=enabled, auto_approve=auto_approve and enabled
+        )
+    return LocalExecSettings()
 
 #: ``body.profile``：Profile 绑定 runtime 并真实生效于对话的**内联载体**（人类指令
 #: t_e8b3677c 第 1 点）。
@@ -349,9 +420,12 @@ RUNTIME_CONFIG_SCHEMA: dict[str, Any] = {
                 },
                 "max_tools_per_request": {"type": "integer", "minimum": 0, "maximum": 32},
                 # t_a7e0a397：内置本地执行工具开关（默认启用；管理员可禁）。
-                # 启用时 local_exec 进入工具目录，且**每次调用都必须人工审批**
-                # （risk_level=privileged，不因通道关闭审批而直通）。
-                "local_exec": {"type": "boolean"},
+                # t_ad5ccbad（v1.3.5）：升级为对象 ``{enabled, auto_approve}``，
+                # 兼容旧 boolean 写法（true/false = enabled，auto_approve 恒 false）。
+                # ``auto_approve=true``（默认 false）时该工具调用免审批直接执行，
+                # 但审计仍落盘（``auto_approved=true`` 标记）；其它 privileged 工具
+                # （``http_request_write`` 等）不受影响。
+                "local_exec": _LOCAL_EXEC_SCHEMA,
                 # v1.2 F2：Agent HTTP 工具（可选对象；旧配置不带该键 = 默认关闭）。
                 # Console 只对声明 ``http_tool`` 能力的 Runtime 下发本段（能力门控
                 # 在 ``config_service.apply_runtime_sections``）。

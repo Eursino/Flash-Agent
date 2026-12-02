@@ -36,8 +36,9 @@ MAX_EVENTS_PER_BATCH = 32
 AUDIT_ACTION = "tool.http_request"
 AUDIT_TARGET_TYPE = "tool"
 
-#: 认的 HTTP 工具名（其余工具暂不产生 TOOL_AUDIT；白名单防伪造任意 action）。
-SUPPORTED_TOOLS: tuple[str, ...] = ("http_request", "http_request_write")
+#: 认的审计工具名（其余工具不产生 TOOL_AUDIT；白名单防伪造任意 action）。
+#: ``local_exec``（t_ad5ccbad）：命令 / workdir / 退出码 / 输出摘要，凭据脱敏。
+SUPPORTED_TOOLS: tuple[str, ...] = ("http_request", "http_request_write", "local_exec")
 
 RISK_LEVELS: frozenset[str] = frozenset({"read_only", "business_write", "privileged"})
 OUTCOMES: frozenset[str] = frozenset({"success", "failure"})
@@ -70,6 +71,13 @@ EVENT_FIELDS: tuple[str, ...] = (
     "outcome",
     "error_code",
     "blocked_reason",
+    # t_ad5ccbad：local_exec 专用字段（HTTP 事件恒为空/False，键集合保持统一）。
+    "command",
+    "workdir",
+    "exit_code",
+    "stdout_summary",
+    "stderr_summary",
+    "auto_approved",
 )
 
 _STRING_LIMITS: dict[str, int] = {
@@ -86,6 +94,10 @@ _STRING_LIMITS: dict[str, int] = {
     "outcome": 16,
     "error_code": 64,
     "blocked_reason": 200,
+    "command": 2000,
+    "workdir": 200,
+    "stdout_summary": 500,
+    "stderr_summary": 500,
 }
 
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
@@ -117,6 +129,34 @@ def fingerprint(value: Any) -> str:
     return f"sha256:{hashlib.sha256(value.encode('utf-8')).hexdigest()[:16]}"
 
 
+#: 命令行/输出摘要里的凭据形态（t_ad5ccbad）。审计是长期留存载体，命令与输出
+#: 都可能夹带 ``export API_KEY=...`` / ``Authorization: Bearer ...``——一律折成 ``***``。
+_BEARER_RE = re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]{6,}")
+_SECRET_KV_RE = re.compile(
+    r"(?i)("
+    r"(?:api[_-]?key|api[_-]?token|access[_-]?token|auth[_-]?token|refresh[_-]?token|"
+    r"token|secret|password|passwd|pwd|private[_-]?key|client[_-]?secret|authorization)"
+    r"\s*[:=]\s*)"
+    r"(\"[^\"]*\"|'[^']*'|(?:Bearer\s+)?[^\s,;]+)"
+)
+_SECRET_FLAG_RE = re.compile(
+    r"(?i)(--?(?:password|passwd|token|secret|api-key|apikey|auth-token)\s+)([^\s,;]+)"
+)
+
+
+def redact_secrets(value: Any) -> str:
+    """把文本里的凭据折成 ``***``，再顺带脱敏 URL（查询串/userinfo）。
+
+    只做「明显凭据形态」的替换（key=value / --flag value / Bearer），不猜业务语义：
+    宁可多遮一个普通值，也不让审计 JSONL 长期留存明文凭据。
+    """
+    text = str(value or "")
+    text = _BEARER_RE.sub("Bearer ***", text)
+    text = _SECRET_KV_RE.sub(lambda match: f"{match.group(1)}***", text)
+    text = _SECRET_FLAG_RE.sub(lambda match: f"{match.group(1)}***", text)
+    return redact_urls(text)
+
+
 def normalize_sensitive_headers(raw: Any) -> dict[str, str]:
     """把 ``{name: value}`` 收敛成 ``{name: sha256[:16]}``；**永不保留明文**。
 
@@ -144,6 +184,10 @@ def normalize_event(raw: Any) -> dict[str, Any] | None:
 
     失败条件（Console 跳过并计数，不 NACK 整批 —— 一条脏数据不该丢掉 31 条真审计）：
     非对象、``tool`` 不在 :data:`SUPPORTED_TOOLS`、``outcome`` 非法、``call_id`` 为空。
+
+    t_ad5ccbad：``local_exec`` 事件额外带 ``command`` / ``workdir`` / ``exit_code`` /
+    输出摘要 / ``auto_approved``；命令与摘要在这里**再脱敏一次**（两边同一份口径，
+    Console 不信任对端已脱敏）。
     """
     if not isinstance(raw, Mapping):
         return None
@@ -189,6 +233,11 @@ def normalize_event(raw: Any) -> dict[str, Any] | None:
                       maximum=1_000_000),
     }
 
+    raw_exit = raw.get("exit_code")
+    exit_code: int | None = None
+    if isinstance(raw_exit, (int, float)) and not isinstance(raw_exit, bool):
+        exit_code = max(-256, min(255, int(raw_exit)))
+
     event: dict[str, Any] = {
         "ts": ts,
         "runtime_id": _text(raw.get("runtime_id"), _STRING_LIMITS["runtime_id"]),
@@ -215,6 +264,16 @@ def normalize_event(raw: Any) -> dict[str, Any] | None:
             if outcome == "failure"
             else ""
         ),
+        "command": redact_secrets(_text(raw.get("command"), _STRING_LIMITS["command"])),
+        "workdir": redact_secrets(_text(raw.get("workdir"), _STRING_LIMITS["workdir"])),
+        "exit_code": exit_code,
+        "stdout_summary": redact_secrets(
+            _text(raw.get("stdout_summary"), _STRING_LIMITS["stdout_summary"])
+        ),
+        "stderr_summary": redact_secrets(
+            _text(raw.get("stderr_summary"), _STRING_LIMITS["stderr_summary"])
+        ),
+        "auto_approved": raw.get("auto_approved") is True,
     }
     # 键集合必须与白名单逐字段一致（防止后续维护往这里塞额外字段）。
     assert tuple(event) == EVENT_FIELDS

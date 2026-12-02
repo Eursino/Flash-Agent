@@ -231,6 +231,11 @@ class ToolApprovalPolicy:
 
     两者同时存在时以范围为准（scope 优先，更严格）。
 
+    ``auto_approve_tools``（t_ad5ccbad）：管理员在**生效配置**里显式打开免审批的工具
+    （当前仅 ``local_exec``，经 ``tools.local_exec.auto_approve=true`` 配置）。它只
+    放宽「执行前审批挂起」这一步，不改变风险级、不改变审计落盘、不改变其它 privileged
+    工具；集合由服务端从配置派生，请求体无法声明。
+
     凭据另有「一次性」语义（``consume_approved``）：重放后凭据立即失效，模型后续再发
     同一个 ``call_id``（同参或换参）都必须重新审批。``call_id`` 只是索引，凭据内容绑定
     「工具名 + 规范化参数」（``approval_digest`` / 审批单范围指纹二选一命中即算批准）。
@@ -246,9 +251,19 @@ class ToolApprovalPolicy:
         authorized_calls: Iterable[Mapping[str, Any]] | None = None,
         dry_run: bool = False,
         privileged_always: bool = True,
+        auto_approve_tools: Iterable[str] | None = None,
     ) -> None:
         self.write_authorized = bool(write_authorized)
         self.require_for = frozenset(normalize_risk_level(item) for item in require_for)
+        # t_ad5ccbad：**服务端配置派生**的免审批工具名集合（当前仅 ``local_exec``）。
+        # 只由 ``runtime.service._prepare`` 按生效配置 ``tools.local_exec.auto_approve``
+        # 构造；请求体没有任何字段能写入这里 —— 否则等于「调用方自证免审批」，
+        # 与 R1/R2 的 BLOCKER 同效。名称为空/非字符串一律丢弃（fail-closed）。
+        self.auto_approve_tools: frozenset[str] = frozenset(
+            str(item).strip()
+            for item in (auto_approve_tools or ())
+            if str(item or "").strip()
+        )
         # MAJOR-1（审批范围）：``authorized_calls`` = 审批单**明确列出**的那几次调用。
         # R3 MAJOR-N1（调和后唯一口径）：入参在这里立即规范化成 ``{name, call_id,
         # arguments}``，校验边界与执行边界看到的是同一份调用；无法规范化的一律不进
@@ -412,6 +427,11 @@ class ToolApprovalPolicy:
             bare_call_id = str(call_id or "").strip()
             call_arguments = arguments if arguments is not None else {}
             fingerprint = None
+        # t_ad5ccbad：管理员显式打开免审批开关的工具（仅 ``local_exec``）直接放行。
+        # 该集合只来自服务端生效配置，**不是**请求体声明；其它 privileged 工具
+        # （``http_request_write`` 等）不在此集合内，仍按原逻辑挂起。
+        if call_name and call_name in self.auto_approve_tools:
+            return None
         if self._holds_approval(
             call_id=bare_call_id,
             name=call_name,
@@ -481,6 +501,7 @@ class ToolApprovalPolicy:
             "consumed_call_ids": sorted(self.consumed_call_ids),
             "dry_run": self.dry_run,
             "scoped": self.scoped,
+            "auto_approve_tools": sorted(self.auto_approve_tools),
             "authorized_tools": [str(item.get("name") or "") for item in self.authorized_calls],
         }
 

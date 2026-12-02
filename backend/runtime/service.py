@@ -56,6 +56,7 @@ from runtime.local_exec import (
     DESCRIPTION as LOCAL_EXEC_DESCRIPTION,
     PARAMETERS as LOCAL_EXEC_PARAMETERS,
     TOOL_NAME as LOCAL_EXEC_TOOL_NAME,
+    local_exec_auto_approve,
     local_exec_enabled,
     make_local_exec_handler,
 )
@@ -722,13 +723,33 @@ def create_app(
         """
         tools = list(registered_tools(config))
         names = {tool.name for tool in tools}
-        if local_exec_tool.is_enabled(config) and local_exec_tool.name not in names:
-            tools.append(local_exec_tool)
-            names.add(local_exec_tool.name)
         audit_kwargs: dict[str, Any] = {}
         if audit_context is not None:
             audit_kwargs["audit_sink"] = tool_audit_writer.record
             audit_kwargs["audit_context"] = lambda: audit_context
+        if local_exec_tool.is_enabled(config) and local_exec_tool.name not in names:
+            if audit_kwargs:
+                # t_ad5ccbad：每次 run 新建一份带审计上下文的 local_exec —— 命令 /
+                # workdir / 退出码 / 输出摘要（脱敏）与 ``auto_approved`` 标记随
+                # 本次执行落 TOOL_AUDIT；免审批与否都不影响这条审计。
+                tools.append(
+                    LocalTool(
+                        name=LOCAL_EXEC_TOOL_NAME,
+                        handler=make_local_exec_handler(
+                            config_provider=runtime_store.effective_config,
+                            workspace_root_provider=runtime_store.workspace_root,
+                            **audit_kwargs,
+                        ),
+                        description=LOCAL_EXEC_DESCRIPTION,
+                        parameters=LOCAL_EXEC_PARAMETERS,
+                        read_only=False,
+                        risk_level=RISK_PRIVILEGED,
+                        enabled_for=local_exec_enabled,
+                    )
+                )
+            else:
+                tools.append(local_exec_tool)
+            names.add(local_exec_tool.name)
         for http_tool in build_http_tools(
             config_provider=runtime_store.effective_config, **audit_kwargs
         ):
@@ -1557,12 +1578,18 @@ def create_app(
             # 「计划中的调用」，让 Dry Run 失去意义。
             # R4：``authorized_calls`` 用**已规范化**的审批单条目（校验与执行同一口径）；
             # 一次性消费与「call_id 换参重新挂起」由策略层负责。
+            # t_ad5ccbad（v1.3.5）：管理员给 local_exec 显式打开 ``auto_approve`` 时，
+            # 该工具调用跳过审批挂起（仍走审计，落 ``auto_approved=true``）。集合只由
+            # **服务端生效配置**派生，请求体无法声明；其它 privileged 工具不在集合内。
             approval_policy=ToolApprovalPolicy(
                 write_authorized=bool(overall_write_authorization or payload.dry_run),
                 authorized_calls=(
                     [] if payload.dry_run else list(approved_calls)
                 ),
                 dry_run=bool(payload.dry_run),
+                auto_approve_tools=(
+                    {LOCAL_EXEC_TOOL_NAME} if local_exec_auto_approve(config) else set()
+                ),
             ),
         )
         run_request = RunRequest(

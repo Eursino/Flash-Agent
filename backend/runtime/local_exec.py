@@ -45,11 +45,14 @@ import signal
 import time
 from pathlib import Path
 from typing import Any, Callable
+from collections.abc import Mapping
 
 from runtime.approvals import RISK_PRIVILEGED
 from runtime.local_tools import LocalTool, register_local_tool
 from runtime.media_context import resolve_workspace_root
+from runtime.tool_audit import build_local_exec_event
 from runtime.types import ToolCall, ToolResult
+from shared.protocols.config_schema import resolve_local_exec_settings
 
 logger = logging.getLogger("flashagent.runtime.local_exec")
 
@@ -74,7 +77,8 @@ DESCRIPTION = (
     "在工作区（容器内 /workspace）里执行一条 shell 命令，用于运行技能脚本"
     "（例如 python3 scripts/run.py）。workdir 传工作区内的相对目录"
     "（例如 skills/report；省略或 \".\" = 工作区根；不接受绝对路径），"
-    "命令在容器内执行，不接触宿主机。高危操作：每次调用都需要人工审批，批准后才会执行；"
+    "命令在容器内执行，不接触宿主机。高危操作：默认每次调用都需要人工审批，批准后才会执行"
+    "（管理员可对 local_exec 打开免审批开关，此时直接执行但审计照常记录）；"
     "超时会强制终止整个进程组，输出有大小上限。"
 )
 
@@ -111,24 +115,24 @@ PARAMETERS: dict[str, Any] = {
 # 配置开关
 # ---------------------------------------------------------------------------
 def local_exec_enabled(config: dict[str, Any] | None) -> bool:
-    """``tools.local_exec`` 开关：缺省启用；显式 ``false`` → 管理员禁用。
+    """``tools.local_exec`` 开关：缺省启用；显式关闭 → 管理员禁用。
 
-    兼容历史上可能出现的对象形态 ``{"enabled": false}``（只认 ``enabled`` 键，
-    其余键忽略，不因此变成「不知道怎么读 → 假装启用」）。
+    兼容三种写法（解析口径在 :func:`shared.protocols.config_schema.resolve_local_exec_settings`，
+    Console 校验与 Runtime 执行共用）：缺键 / 旧 boolean / 新对象 ``{enabled, auto_approve}``。
     """
-    tools = (config or {}).get("tools")
-    if not isinstance(tools, dict) or "local_exec" not in tools:
-        return True
-    value = tools.get("local_exec")
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, dict):
-        if "enabled" not in value:
-            return True
-        return bool(value.get("enabled"))
-    if isinstance(value, str):
-        return value.strip().lower() not in {"0", "false", "no", "off"}
-    return True
+    return resolve_local_exec_settings(config).enabled
+
+
+def local_exec_auto_approve(config: dict[str, Any] | None) -> bool:
+    """免审批开关（t_ad5ccbad）：**仅** ``{enabled: true, auto_approve: true}`` 时为真。
+
+    - 旧 boolean / 缺键 → False（默认仍走人工审批）；
+    - ``auto_approve`` 只认严格布尔 ``True``（``"true"`` / ``1`` 一律视为未声明，
+      绝不因类型强转把高危工具变成免审批）；
+    - ``enabled`` 为关闭时恒 False（禁用就没必要讨论免审批）。
+    """
+    settings = resolve_local_exec_settings(config)
+    return bool(settings.enabled and settings.auto_approve)
 
 
 # ---------------------------------------------------------------------------
@@ -341,8 +345,15 @@ def make_local_exec_handler(
     config_provider: Callable[[], dict[str, Any] | None],
     workspace_root: str | Path | None = None,
     workspace_root_provider: Callable[[], str | Path | None] | None = None,
+    audit_sink: Callable[[dict[str, Any]], Any] | None = None,
+    audit_context: Callable[[], dict[str, Any] | None] | None = None,
 ) -> Callable[[dict[str, Any]], Any]:
-    """构造 ``local_exec`` 处理器（配置/工作区在**调用时**解析，支持运行期收敛）。"""
+    """构造 ``local_exec`` 处理器（配置/工作区在**调用时**解析，支持运行期收敛）。
+
+    ``audit_sink`` / ``audit_context``（t_ad5ccbad）：每次调用都上报一条 TOOL_AUDIT
+    事件（命令/workdir/退出码/输出摘要，凭据脱敏；``auto_approved`` 标记本次是否走了
+    免审批开关）。审计是旁路 —— 构造或投递失败只告警，绝不影响命令执行结果。
+    """
 
     def _root_path() -> Path:
         if workspace_root_provider is not None:
@@ -352,45 +363,84 @@ def make_local_exec_handler(
     async def handler(arguments: dict[str, Any], call: ToolCall | None = None) -> ToolResult:
         call_id = str(getattr(call, "id", "") or "")
         config = config_provider() or {}
-        if not local_exec_enabled(config):
-            return _result(
-                call_id,
-                {"ok": False, "error_code": "LOCAL_EXEC_DISABLED",
-                 "message": "管理员已禁用本地执行工具（tools.local_exec=false）"},
-                code="LOCAL_EXEC_DISABLED",
-            )
+        settings = resolve_local_exec_settings(config)
+        # 免审批标记在执行时按当前生效配置计算：配置运行期收敛后新调用立即跟随。
+        auto_approved = bool(settings.enabled and settings.auto_approve)
+        raw_arguments = arguments if isinstance(arguments, Mapping) else {}
+        audit_command = str(raw_arguments.get("command") or "")[:MAX_COMMAND_CHARS]
+        audit_workdir = str(raw_arguments.get("workdir") or "")[:200]
+
+        def _audit(
+            payload: dict[str, Any], *, command: str, workdir: str
+        ) -> None:
+            if audit_sink is None:
+                return
+            try:
+                context = audit_context() if audit_context is not None else None
+                audit_sink(
+                    build_local_exec_event(
+                        call_id=call_id,
+                        command=command,
+                        workdir=workdir,
+                        payload=payload,
+                        auto_approved=auto_approved,
+                        context=context,
+                    )
+                )
+            except Exception:  # noqa: BLE001 - 审计旁路，不影响工具结果
+                logger.warning(
+                    "local_exec 审计投递失败 call_id=%s", call_id, exc_info=True
+                )
+
+        if not settings.enabled:
+            payload = {
+                "ok": False,
+                "error_code": "LOCAL_EXEC_DISABLED",
+                "message": "管理员已禁用本地执行工具（tools.local_exec=false）",
+            }
+            _audit(payload, command=audit_command, workdir=audit_workdir)
+            return _result(call_id, payload, code="LOCAL_EXEC_DISABLED")
         try:
-            command = validate_command(arguments.get("command"))
+            command = validate_command(raw_arguments.get("command"))
             root = _root_path()
-            workdir, relative = resolve_workdir(root, arguments.get("workdir"))
-            timeout_seconds = resolve_timeout(arguments.get("timeout"))
+            workdir, relative = resolve_workdir(root, raw_arguments.get("workdir"))
+            timeout_seconds = resolve_timeout(raw_arguments.get("timeout"))
         except LocalExecError as exc:
-            return _result(call_id, {"ok": False, "error_code": exc.code,
-                                     "message": exc.message}, code=exc.code)
+            payload = {"ok": False, "error_code": exc.code, "message": exc.message}
+            _audit(payload, command=audit_command, workdir=audit_workdir)
+            return _result(call_id, payload, code=exc.code)
         outcome = await execute_local_command(
             command=command, workdir=workdir, relative_workdir=relative,
             root=root, timeout_seconds=timeout_seconds,
         )
         if not outcome.get("ok"):
+            payload = {
+                "ok": False,
+                "error_code": outcome.get("error_code"),
+                "message": outcome.get("message"),
+            }
+            _audit(payload, command=command, workdir=relative)
             return _result(
                 call_id,
-                {"ok": False, "error_code": outcome.get("error_code"),
-                 "message": outcome.get("message")},
+                payload,
                 code=str(outcome.get("error_code") or "LOCAL_EXEC_UNAVAILABLE"),
             )
         if outcome.get("timed_out"):
-            return _result(
-                call_id,
-                {"ok": False, "error_code": "LOCAL_EXEC_TIMEOUT",
-                 "message": f"命令超过 {timeout_seconds:.0f}s，已强制终止整个进程组（SIGKILL）",
-                 **outcome},
-                code="LOCAL_EXEC_TIMEOUT",
-            )
+            payload = {
+                "ok": False,
+                "error_code": "LOCAL_EXEC_TIMEOUT",
+                "message": f"命令超过 {timeout_seconds:.0f}s，已强制终止整个进程组（SIGKILL）",
+                **outcome,
+            }
+            _audit(payload, command=command, workdir=relative)
+            return _result(call_id, payload, code="LOCAL_EXEC_TIMEOUT")
         logger.info(
-            "local_exec exit=%s workdir=%s duration_ms=%s truncated=%s",
+            "local_exec exit=%s workdir=%s duration_ms=%s truncated=%s auto_approved=%s",
             outcome.get("exit_code"), relative, outcome.get("duration_ms"),
             outcome.get("stdout_truncated") or outcome.get("stderr_truncated"),
+            auto_approved,
         )
+        _audit(outcome, command=command, workdir=relative)
         return _result(call_id, outcome)
 
     return handler
@@ -401,6 +451,8 @@ def register_local_exec_tool(
     config_provider: Callable[[], dict[str, Any] | None],
     workspace_root: str | Path | None = None,
     workspace_root_provider: Callable[[], str | Path | None] | None = None,
+    audit_sink: Callable[[dict[str, Any]], Any] | None = None,
+    audit_context: Callable[[], dict[str, Any] | None] | None = None,
 ) -> LocalTool:
     """注册内置工具（覆盖同名注册，便于测试夹具重复调用）。"""
     return register_local_tool(
@@ -409,6 +461,8 @@ def register_local_exec_tool(
             config_provider=config_provider,
             workspace_root=workspace_root,
             workspace_root_provider=workspace_root_provider,
+            audit_sink=audit_sink,
+            audit_context=audit_context,
         ),
         description=DESCRIPTION,
         parameters=PARAMETERS,
@@ -426,6 +480,7 @@ __all__ = [
     "TOOL_NAME",
     "LocalExecError",
     "execute_local_command",
+    "local_exec_auto_approve",
     "local_exec_enabled",
     "make_local_exec_handler",
     "register_local_exec_tool",
