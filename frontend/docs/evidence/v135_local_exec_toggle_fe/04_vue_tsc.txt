@@ -1,0 +1,3 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vue-tsc' --noEmit
+vue-tsc rc=0

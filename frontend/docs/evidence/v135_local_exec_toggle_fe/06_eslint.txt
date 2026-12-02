@@ -1,0 +1,19 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'eslint' .
+
+/opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t_8f643fc8/src/views/ProfileEditorView.vue
+  591:18  warning  Expected 1 line break after opening tag (`<el-button>`), but no line breaks found    vue/multiline-html-element-content-newline
+  591:23  warning  Expected 1 line break before closing tag (`</el-button>`), but no line breaks found  vue/multiline-html-element-content-newline
+  647:22  warning  Expected 1 line break after opening tag (`<el-button>`), but no line breaks found    vue/multiline-html-element-content-newline
+  647:24  warning  Expected 1 line break before closing tag (`</el-button>`), but no line breaks found  vue/multiline-html-element-content-newline
+
+/opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t_8f643fc8/src/views/RuntimeDetailView.vue
+  822:18  warning  Expected 1 line break after opening tag (`<el-button>`), but no line breaks found    vue/multiline-html-element-content-newline
+  822:27  warning  Expected 1 line break before closing tag (`</el-button>`), but no line breaks found  vue/multiline-html-element-content-newline
+  829:18  warning  Expected 1 line break after opening tag (`<el-button>`), but no line breaks found    vue/multiline-html-element-content-newline
+  829:22  warning  Expected 1 line break before closing tag (`</el-button>`), but no line breaks found  vue/multiline-html-element-content-newline
+
+✖ 8 problems (0 errors, 8 warnings)
+  0 errors and 8 warnings potentially fixable with the `--fix` option.
+
+eslint rc=0
