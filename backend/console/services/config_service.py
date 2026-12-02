@@ -46,6 +46,7 @@ from shared.protocols.config_schema import (
     http_request_config_errors,
     iter_schema_errors,
     normalize_token_units,
+    resolve_local_exec_settings,
     sync_token_bounds,
     token_unit_errors,
 )
@@ -295,7 +296,10 @@ def tool_delivery_warnings(body: dict[str, Any] | None) -> list[dict[str, Any]]:
     http_raw = tools.get("http_request")
     http_section: dict[str, Any] = http_raw if isinstance(http_raw, dict) else {}
     http_enabled = bool(http_section.get("enabled"))
-    local_exec = tools.get("local_exec", True)
+    # t_ad5ccbad：local_exec 支持 ``{enabled, auto_approve}`` 对象写法，启用判定必须与
+    # Runtime 执行端同源（``resolve_local_exec_settings``），否则对象写法在这里会被
+    # 误当成「启用」而漏掉 TOOL_NOT_DELIVERED 告警。
+    local_exec_disabled = not resolve_local_exec_settings(conf).enabled
 
     if mode == "direct":
         warnings.append(
@@ -310,7 +314,7 @@ def tool_delivery_warnings(body: dict[str, Any] | None) -> list[dict[str, Any]]:
                 "fix": "把 runner.mode 改为 fast_tool 或 complex",
             }
         )
-    elif local_exec is False and not http_enabled:
+    elif local_exec_disabled and not http_enabled:
         warnings.append(
             {
                 "code": TOOL_NOT_DELIVERED,
@@ -326,7 +330,7 @@ def tool_delivery_warnings(body: dict[str, Any] | None) -> list[dict[str, Any]]:
 
     mentioned = _mentioned_tools(_instruction_texts(conf))
     disabled = []
-    if local_exec is False and "local_exec" in mentioned:
+    if local_exec_disabled and "local_exec" in mentioned:
         disabled.append("local_exec")
     if not http_enabled:
         disabled.extend(

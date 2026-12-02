@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import uuid
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -33,6 +34,9 @@ from runtime.http_policy import normalize_hostname, sensitive_header_fingerprint
 from shared.protocols.tool_audit import fingerprint, normalize_event
 
 logger = logging.getLogger("flashagent.runtime.tool_audit")
+
+#: 内置本地执行工具名（与 ``runtime.local_exec.TOOL_NAME`` 同值；不反向 import 成环）。
+LOCAL_EXEC_TOOL_NAME = "local_exec"
 
 #: 单个 JSONL 文件上限（§9.2：8 MiB 轮转）。
 MAX_AUDIT_FILE_BYTES = 8 * 1024 * 1024
@@ -145,6 +149,77 @@ def build_event(
     normalized = normalize_event(event)
     if normalized is None:  # pragma: no cover - 构造端字段恒定合法（防御性兜底）
         logger.warning("工具审计事件无法规范化 tool=%s call_id=%s", tool, call_id)
+        return event
+    return normalized
+
+
+def build_local_exec_event(
+    *,
+    call_id: str,
+    command: Any,
+    workdir: Any,
+    payload: Mapping[str, Any],
+    auto_approved: bool,
+    context: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """一次 ``local_exec`` 调用 → TOOL_AUDIT 事件（t_ad5ccbad）。
+
+    审计是免审批的**兜底留痕**：即使调用跳过了人工审批（``auto_approved=true``），
+    命令 / workdir / 退出码 / 输出摘要也必须落盘。事件统一过
+    ``shared.protocols.tool_audit.normalize_event``（字段白名单 + 凭据脱敏）。
+    """
+    ctx: dict[str, Any] = dict(context or {})
+    ok = bool(payload.get("ok"))
+    raw_exit = payload.get("exit_code")
+    exit_code = (
+        int(raw_exit)
+        if isinstance(raw_exit, (int, float)) and not isinstance(raw_exit, bool)
+        else None
+    )
+    succeeded = ok and (exit_code in (None, 0))
+    error_code = ""
+    if not ok:
+        error_code = str(payload.get("error_code") or "LOCAL_EXEC_FAILED")
+    elif exit_code not in (None, 0):
+        error_code = "LOCAL_EXEC_EXIT_NONZERO"
+    stdout = str(payload.get("stdout") or "")
+    stderr = str(payload.get("stderr") or "")
+    event: dict[str, Any] = {
+        "ts": ctx.get("ts") or "",
+        "runtime_id": str(ctx.get("runtime_id") or ""),
+        "session_key": str(ctx.get("session_key") or ""),
+        # 无 call_id（直接调用处理器）时给一个稳定可追溯的随机 id，避免事件被丢弃。
+        "call_id": str(call_id or "") or uuid.uuid4().hex,
+        "tool": LOCAL_EXEC_TOOL_NAME,
+        "risk_level": "privileged",
+        "approval_id": str(ctx.get("approval_id") or ""),
+        "method": "",
+        "url": "",
+        "host": "",
+        "port": 0,
+        "status": None,
+        "bytes_read": len(stdout.encode("utf-8", "replace"))
+        + len(stderr.encode("utf-8", "replace")),
+        "duration_ms": int(payload.get("duration_ms") or 0),
+        "redirects": 0,
+        "truncated": bool(
+            payload.get("stdout_truncated") or payload.get("stderr_truncated")
+        ),
+        "sensitive_headers": {},
+        "budget": {"sequence": None, "used": 0, "limit": 0},
+        "outcome": "success" if succeeded else "failure",
+        "error_code": error_code,
+        "blocked_reason": "",
+        "command": str(command or ""),
+        "workdir": str(workdir or ""),
+        "exit_code": exit_code,
+        "stdout_summary": stdout,
+        "stderr_summary": stderr,
+        "auto_approved": bool(auto_approved),
+    }
+    normalized = normalize_event(event)
+    if normalized is None:  # pragma: no cover - 构造端字段恒定合法（防御性兜底）
+        logger.warning("local_exec 审计事件无法规范化 call_id=%s", call_id)
         return event
     return normalized
 

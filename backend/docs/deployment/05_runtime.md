@@ -345,8 +345,9 @@ docker inspect fa-runtime-1 --format '{{range .Mounts}}{{.Source}} -> {{.Destina
 | 超时 | 默认 20s、上限 120s；超时对**整个进程组** SIGKILL（用 `setsid` 自建进程组的子进程可逃逸，容器即边界） |
 | 输出 | 每条流最多 64KB，超出截断并标记 |
 | 环境变量 | 只透传 PATH/LANG/TZ 等白名单变量，**不传** Provider 密钥等敏感 `FA_*`；`HOME` 指向 workdir。注意：这只覆盖**环境变量**，磁盘上同一份密钥仍可读（见上） |
-| 人工审批 | 风险级 `privileged`：**每一次工具调用**都在执行前挂起审批（审批粒度 = call_id；批准第 1 次不会让同一次执行里新发出的第 2 次调用免审）；拒绝则完全不执行。**通道关闭「写审批」也不能让它直通** |
-| 开关 | 生效配置 `tools.local_exec: false` → 工具不下发、执行端也拒绝（管理员禁用） |
+| 人工审批 | 风险级 `privileged`：**默认每一次工具调用**都在执行前挂起审批（审批粒度 = call_id；批准第 1 次不会让同一次执行里新发出的第 2 次调用免审）；拒绝则完全不执行。**通道关闭「写审批」也不能让它直通**。管理员显式打开免审批开关时例外（见下行） |
+| 免审批开关（v1.3.5） | `tools.local_exec.auto_approve=true` 且未禁用时，调用**跳过审批挂起直接执行**（审计照常落盘并标注 `auto_approved=true`）；默认 `false` = 每次调用仍人工审批。开关**只作用于 local_exec**，`http_request_write` 等其它 privileged 工具不受影响；容器隔离边界不变 |
+| 开关 | 生效配置 `tools.local_exec: false`（或对象写法 `{"enabled": false}`）→ 工具不下发、执行端也拒绝（管理员禁用）；旧 boolean 写法 `true/false` 继续兼容 |
 | 效果账本 | 属写工具，走非幂等效果账本：同一 `call_id` 不会重复执行 |
 
 **审批人/运维必须知道的结论**：批准一次 `local_exec` 等价于「允许在 Runtime 容器权限内

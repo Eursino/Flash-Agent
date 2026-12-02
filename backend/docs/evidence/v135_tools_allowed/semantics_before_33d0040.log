@@ -1,0 +1,79 @@
+.F.....FF                                                                [100%]
+=================================== FAILURES ===================================
+_______________ test_t2_default_config_is_unrestricted_and_valid _______________
+
+    def test_t2_default_config_is_unrestricted_and_valid() -> None:
+        """公司默认配置＝**不限制**工具，且仍是合法配置（不能被自己的 schema 拒）。"""
+        body = default_runtime_config()
+        tools = body["tools"]
+        # 关键断言：默认**不得**携带 ``allowed``（旧缺陷就是 ``allowed: []``）
+>       assert "allowed" not in tools or tools.get("allowed") is None, tools
+E       AssertionError: {'allowed': [], 'denied': [], 'max_tools_per_request': 16}
+E       assert ('allowed' not in {'allowed': [], 'denied': [], 'max_tools_per_request': 16} or [] is None)
+E        +  where [] = <built-in method get of dict object at 0x7f0878f466c0>('allowed')
+E        +    where <built-in method get of dict object at 0x7f0878f466c0> = {'allowed': [], 'denied': [], 'max_tools_per_request': 16}.get
+
+tests/test_v135_tools_allowed_default.py:240: AssertionError
+__________ test_t7_default_config_delivers_and_executes_http_request ___________
+
+llm = <tests.test_v135_tools_allowed_default._InProcessServer object at 0x7f0879170980>
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1565/test_t7_default_config_deliver0')
+
+    async def test_t7_default_config_delivers_and_executes_http_request(
+        llm: Any, tmp_path: Path
+    ) -> None:
+        """**修复 after**：默认配置（无 ``allowed``）+ ``http_request.enabled=true``。
+    
+        Schema 真实下发 ``http_request``（以及默认启用的 ``local_exec``），模型的结构化
+        tool_call 被**真实路由到执行器**：工具审计落盘（目标用环回地址，SSRF 闸门拦下不
+        出网 —— 这是执行过的证据，不是「假装成功」）。
+        """
+        app, root = _build_app(tmp_path, llm.url, http_enabled=True)
+        _call_tool("http_request", {"method": "GET", "url": "http://127.0.0.1:9/status?q=x"})
+        result = await _run_channel(app)
+    
+        delivered = _llm_tools()
+>       assert "http_request" in delivered, f"默认配置必须下发 http_request：{sorted(delivered)}"
+E       AssertionError: 默认配置必须下发 http_request：[]
+E       assert 'http_request' in set()
+
+tests/test_v135_tools_allowed_default.py:365: AssertionError
+_________ test_t7b_dsml_with_delivered_tools_is_not_silently_completed _________
+
+llm = <tests.test_v135_tools_allowed_default._InProcessServer object at 0x7f0879170980>
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1565/test_t7b_dsml_with_delivered_t0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f0878438600>
+
+    async def test_t7b_dsml_with_delivered_tools_is_not_silently_completed(
+        llm: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """对照：工具**已下发**时，模型仍写 DSML → 不被当最终答复（仍显式可判定）。
+    
+        这条与 T6 成对：同样是 DSML 原文，差别只在「工具有没有下发」。修复后工具下发，
+        DSML 里的 ``http_request`` 会被解析成结构化调用并走审批/执行链路，绝不再
+        「静默 COMPLETED」。
+        """
+        monkeypatch.setattr(mock_llm, "DEFAULT_ANSWER", DSML_TEXT)
+        app, root = _build_app(tmp_path, llm.url, http_enabled=True)
+        result = await _run_channel(app)
+    
+>       assert "http_request" in _llm_tools(), _llm_tools()
+E       AssertionError: set()
+E       assert 'http_request' in set()
+E        +  where set() = _llm_tools()
+
+tests/test_v135_tools_allowed_default.py:389: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  runtime.flash_runner:flash_runner.py:402 text tool intent detected forms=['dsml'] parsed_tools=['http_request'] error=None
+WARNING  runtime.flash_runner:flash_runner.py:530 unresolved tool intent: {'reason': "unknown_tool:['http_request']", 'forms': ['dsml'], 'parsed_tools': ['http_request'], 'raw_content_bytes': 189}
+=============================== warnings summary ===============================
+../../.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_v135_tools_allowed_default.py::test_t2_default_config_is_unrestricted_and_valid
+FAILED tests/test_v135_tools_allowed_default.py::test_t7_default_config_delivers_and_executes_http_request
+FAILED tests/test_v135_tools_allowed_default.py::test_t7b_dsml_with_delivered_tools_is_not_silently_completed
+3 failed, 6 passed, 1 warning in 1.30s

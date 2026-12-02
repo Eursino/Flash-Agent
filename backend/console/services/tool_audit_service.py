@@ -1,7 +1,7 @@
 """``TOOL_AUDIT`` 入站事件 → ``fa_audit_events``（v1.2 F2 · W1-4 / D6）。
 
-Runtime 每次 ``http_request`` / ``http_request_write`` 调用发一条脱敏事件；本模块是
-Console 侧唯一落库入口。三条硬口径：
+Runtime 每次 ``http_request`` / ``http_request_write`` / ``local_exec`` 调用发一条脱敏
+事件；本模块是 Console 侧唯一落库入口。三条硬口径：
 
 1. **不信任对端已脱敏**：字段/长度/指纹形态全部过
    :func:`shared.protocols.tool_audit.normalize_event`（白名单 + 现场哈希明文头值），

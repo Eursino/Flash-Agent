@@ -1,0 +1,12 @@
+== templates: 6 rows
+   allowed_empty(ALL_BANNED): 5
+   allowed_whitelist(1): 1
+   global template: name='company-default' shape=allowed_empty(ALL_BANNED)
+== versions: 248 rows
+   allowed_empty(ALL_BANNED): 181
+   allowed_missing(unrestricted): 1
+   allowed_whitelist(1): 33
+   allowed_whitelist(2): 11
+   allowed_whitelist(3): 14
+   allowed_whitelist(4): 5
+   allowed_whitelist(7): 3
