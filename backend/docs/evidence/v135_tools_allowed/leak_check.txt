@@ -1,0 +1,5 @@
+root=/opt/data/projects/flash-agent
+repo=/opt/data/projects/flash-agent/backend/flash-agent-backend/.worktrees/t_9208f9bd
+secret_values=6
+hits=0
+verdict=NONE

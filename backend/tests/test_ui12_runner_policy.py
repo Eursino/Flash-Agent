@@ -657,8 +657,8 @@ def _executor(tmp_path, *, max_visible_tools: int):
         {"mode": "fast_tool", "max_model_calls": 2, "max_tool_rounds": 1,
          "max_visible_tools": max_visible_tools}
     )
-    # 工具白名单：默认配置里 allowed=[] 表示「不授权任何工具」，本用例要验证可见上限，
-    # 必须先把该工具授权进来（可见上限只做「暴露多少个」，不做「能不能用」）。
+    # 工具白名单：可见上限只做「暴露多少个」，不做「能不能用」，所以先显式授权该工具
+    # （v1.3.5 起默认配置**不写** ``tools.allowed`` = 不限制；显式 ``[]`` 仍是全禁）。
     body["tools"]["allowed"] = ["search_docs"]
     store.apply_config(
         version_id="v1", version_no=1, sha256="sha-v1", body=body,
