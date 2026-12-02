@@ -116,8 +116,37 @@ RECONNECT_MAX_CAP_SECONDS: float = 30.0
 # ---------------------------------------------------------------------------
 
 #: 审批指令的两种动作词（大小写不敏感；斜杠前缀已归一）。
-_APPROVE_COMMAND_VERBS = frozenset({"批准", "同意", "通过", "approve"})
-_REJECT_COMMAND_VERBS = frozenset({"拒绝", "驳回", "reject", "deny"})
+#: v1.3.5 FIX-SKILL-WORKDIR-UX：「确认/确定」是真人最常用的批准词，旧词表没有它 →
+#: 回复「确认」被当作普通业务消息喂给 LLM（白烧一次调用且永远批不下来）。
+_APPROVE_COMMAND_VERBS = frozenset({"批准", "同意", "通过", "确认", "确定", "approve"})
+_REJECT_COMMAND_VERBS = frozenset({"拒绝", "驳回", "否决", "reject", "deny"})
+
+#: 裸动词允许的句末标点（「确认。」「批准！」等价于「确认」）。
+_BARE_COMMAND_TRAILING = "。．.!！?？"
+
+
+def parse_bare_approval_verb(text: str) -> bool | None:
+    """整句只有一个动作词（可带 ``/`` 前缀与句末标点）→ ``True/False``；否则 ``None``。
+
+    与 :func:`parse_approval_command` 分开：带单号的指令仍走严格语法；裸动词由通道层
+    结合「本通道 pending 数量」解析（唯一 pending 才命中，多 pending 要求单号，避免误批）。
+    纯业务话术（「确认一下地址」「批准这个方案」）不是裸动词，照常进 agent。
+    """
+    raw = str(text or "").strip()
+    if not raw:
+        return None
+    normalized = raw.replace("\u3000", " ").strip()
+    if normalized.startswith("/"):
+        normalized = normalized[1:].strip()
+    normalized = normalized.rstrip(_BARE_COMMAND_TRAILING).strip()
+    if not normalized:
+        return None
+    lowered = normalized.lower()
+    if lowered in _APPROVE_COMMAND_VERBS:
+        return True
+    if lowered in _REJECT_COMMAND_VERBS:
+        return False
+    return None
 
 #: 审批单号形态（UUID 或 6~64 位 id 串）。刻意**不含中文**：像「批准这个方案」这类
 #: 普通业务消息因此不会被误判成审批指令吞掉（仍然照常进 agent）。
@@ -229,28 +258,43 @@ def resolve_approver(
 ) -> tuple[str | None, str]:
     """判定企微发送者能否审批，返回 ``(decided_by, 拒绝原因)``。
 
-    权限口径（v1.1.1 最小实现，D7 全量落地留给 v1.2 F3 P1）：
+    权限口径（v1.3.5 FIX-CONVERSATION-APPROVAL：会话者模式）：
 
     1. 配置了 ``approvers`` → **只有名单内的企微 userid 能审批**，``decided_by`` 用映射到的
        Console 用户名（没写映射值时用 userid 本身）；名单外一律 ``NOT_APPROVER``。
     2. 未配置 ``approvers`` → **回落通道既有的 ``allowed_users``**（入站白名单即是本通道
-       被授权的用户集合，也是升级前的既有权限口径）。
-    3. 两者都没有 → ``NOT_APPROVER``（fail-closed）。
+       被授权的用户集合，也是升级前的既有权限口径）；名单外一律 ``NOT_APPROVER``。
+    3. 两者都没有 → **会话者模式**：任何入站会话用户都能审批（``decided_by`` = 该企微
+       userid）。人类裁决（v1.3.5）：「不要白名单权限设置，谁用企微会话谁就能审批」。
 
-    与 v1.1.1 FIX-D9 的交界（**集成分支明确口径**）：D9 把「``allowed_users`` 留空」从
-    fail-closed 改成**放行所有入站用户**，因此「空白名单」不再等于「没人能到这里」。但
-    **开放入站 ≠ 开放审批权**：``allowed_users`` 与 ``approvers`` 都为空时本函数仍返回
-    ``NOT_APPROVER`` —— 任何入站者都能触发任务，却没有人能替自己批准写操作，否则审批门
-    就形同虚设。此时企微内无人可批，审批只能在 Console 审批页完成；要让某人在企微内审批，
-    显式配置 ``approvers``（D9 开放白名单下保存侧不做 ∩ allowed_users 交叉校验）。
+    会话者模式与 v1.1.1 FIX-D9 同口径：D9 已把「``allowed_users`` 留空」改成**放行所有
+    入站用户**，此时「谁能触发任务」本就是「任何能跟 bot 对话的人」；再把「谁能审批」
+    fail-closed 成「没人」，只会让挂起的写操作永远停在 pending（v1.3.4 现网「卡片不弹、
+    文本审批被拒」的真因之一）。因此两者皆空时**审批权与会话权同宽**，不再有第二种
+    隐藏白名单。
+
+    安全边界仍然存在（不因本模式消失）：
+
+    - 有白名单（``approvers`` 或 ``allowed_users``）时口径不变，名单外一律拒绝；
+    - 审批单号是 ``uuid4``（6~64 位），未收到卡片/回执的人无从枚举；
+    - 审计照旧记录 ``decided_by``（企微 userid 或映射账号）与 ``decided_actor``；
+    - 四眼 ``require_four_eyes`` 若开启仍然生效（:func:`self_approval_forbidden`）：
+      **审批人 ≠ 发起人**。单用户部署开四眼时，会话者模式下属实无人可批 —— 这是四眼
+      的语义而不是缺陷，部署侧须二选一（关四眼，或用第二个企微账号审批）。
     """
     mapping = approver_mapping(approvers)
     if mapping:
         decided_by = mapping.get(user_id)
         return (decided_by, "") if decided_by else (None, "NOT_APPROVER")
     allowed = {str(user).strip() for user in (allowed_users or []) if str(user).strip()}
-    if user_id in allowed:
-        return user_id, ""
+    if allowed:
+        if user_id in allowed:
+            return user_id, ""
+        return None, "NOT_APPROVER"
+    # v1.3.5 FIX-CONVERSATION-APPROVAL：两者皆空 = 会话者模式（开放入站 = 开放审批）。
+    actor = str(user_id or "").strip()
+    if actor:
+        return actor, ""
     return None, "NOT_APPROVER"
 
 
@@ -424,6 +468,28 @@ def tool_argument_digest(tool: dict[str, Any]) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:8]
 
 
+def card_ineligible_reason(item: dict[str, Any], config: "WeComConfig") -> str | None:
+    """不推卡的**可观测原因码**；可以推卡时返回 ``None``。
+
+    三类（v1.3.5 FIX-SKILL-WORKDIR-UX，与 ``approval_card_enabled`` 一起落 ``channel.log``
+    与通道 status 的 ``last_card_skip_reason``，让「不弹」一眼可判）：
+
+    - ``flag_off``：``approval_card_enabled=false``；
+    - ``no_pending_tool_calls``：关键词兜底审批（没有可批准的具体调用）；
+    - ``risk_gated``：风险级不是 privileged 且 ``approval_card_business_write=false``。
+    """
+    if not config.approval_card_enabled:
+        return "flag_off"
+    if not (item.get("pending_tool_calls") or []):
+        return "no_pending_tool_calls"
+    risk = approval_risk_level(item)
+    if risk == "privileged":
+        return None
+    if config.approval_card_business_write and risk == "business_write":
+        return None
+    return "risk_gated"
+
+
 def card_eligible(item: dict[str, Any], config: "WeComConfig") -> bool:
     """该审批项是否应推原生卡片（feature flag + 风险级门控）。
 
@@ -433,14 +499,7 @@ def card_eligible(item: dict[str, Any], config: "WeComConfig") -> bool:
     - 无工具调用的关键词兜底审批（``approval_reason=keyword_fallback``）不推卡
       —— 卡片的价值是「批准具体调用」，没有调用就没有可批准的内容。
     """
-    if not config.approval_card_enabled:
-        return False
-    if not (item.get("pending_tool_calls") or []):
-        return False
-    risk = approval_risk_level(item)
-    if risk == "privileged":
-        return True
-    return bool(config.approval_card_business_write and risk == "business_write")
+    return card_ineligible_reason(item, config) is None
 
 
 def looks_like_encrypted_userid(user_id: str) -> bool:
@@ -458,16 +517,32 @@ def looks_like_encrypted_userid(user_id: str) -> bool:
     return re.fullmatch(r"[A-Za-z0-9_\-+/=]+", text) is not None
 
 
-def card_recipients(config: "WeComConfig") -> list[str]:
-    """卡片收件人（企微 userid 列表）：``approvers`` 优先，留空回落 ``allowed_users``。
+def card_recipients(config: "WeComConfig", *, session_user: str | None = None) -> list[str]:
+    """卡片收件人（企微 userid 列表）：``approvers`` → ``allowed_users`` → **会话发起者**。
 
     与 P0 文本指令审批的授权口径**同源**（``resolve_approver``）：卡片只发给有审批权
-    的人；两者都空时不发卡（企微内无人可批，审批只能在 Console 完成）。
+    的人。前两级（白名单）照旧；两者都空时进入**会话者模式**（v1.3.5
+    FIX-CONVERSATION-APPROVAL）：收件人 = 本次会话的发起者 ``session_user``（触发这批
+    工具调用的入站用户，由 ``ApprovalStore`` 把消息 ``user_id`` 落进审批项）。
+
+    修复的真因（``docs/diag_local_exec_issues_20261202.md``）：v1.3.4 现网
+    ``approvers`` 与 ``allowed_users`` 皆空 → 旧实现返回 ``[]`` → ``no_approver``
+    静默跳过 → 卡片永不弹出，人类只能看到文本回执。现在卡片发给发起者本人，
+    「谁发起、谁批准」在同一段企微会话里闭环；有白名单时仍严格按白名单（不回归）。
+
+    ``session_user`` 为空（历史审批项缺 ``user_id``）时返回 ``[]`` —— 没有收件人就
+    如实走 ``no_approver`` 可观测分支，绝不猜一个人发出去。
     """
     mapping = approver_mapping(config.approvers)
-    candidates = list(mapping) if mapping else [
-        str(user).strip() for user in (config.allowed_users or []) if str(user).strip()
-    ]
+    if mapping:
+        candidates = list(mapping)
+    else:
+        candidates = [
+            str(user).strip() for user in (config.allowed_users or []) if str(user).strip()
+        ]
+    if not candidates:
+        initiator = str(session_user or "").strip()
+        candidates = [initiator] if initiator else []
     seen: set[str] = set()
     result: list[str] = []
     for user_id in candidates:
@@ -665,7 +740,8 @@ class WeComConfig:
     max_segment_chars: int = 1200
     write_approval_required: bool = True
     #: 企微文本指令审批的授权名单（``wecom_userid=console_username``）；空 = 回落
-    #: ``allowed_users``（见 :func:`resolve_approver`）。
+    #: ``allowed_users``；两者皆空 = **会话者模式**（v1.3.5 FIX-CONVERSATION-APPROVAL：
+    #: 任何入站会话用户可审批，卡片发给会话发起者）。见 :func:`resolve_approver`。
     approvers: list[str] = field(default_factory=list)
     #: 企微文本审批指令的有效期（秒）：超期指令一律拒绝（防重放/防陈旧授权）。
     approval_ttl_seconds: int = DEFAULT_APPROVAL_TTL_SECONDS
@@ -1598,7 +1674,8 @@ def approval_notice(item: dict[str, Any], *, command_ttl_seconds: int | None = N
             minutes = max(1, int(round(seconds / 60)))
             window = f"{minutes} 分钟内有效"
         lines.append(
-            f"在企微回复「批准 {approval_id}」即执行，回复「拒绝 {approval_id}」即取消"
+            f"在企微回复「批准 {approval_id}」（也可用「同意/确认」）即执行，"
+            f"回复「拒绝 {approval_id}」即取消"
             f"（{window}；仅本通道审批人可用）。"
         )
     if pending:
@@ -1792,6 +1869,12 @@ class WeComChannel:
         self.card_decisions = 0
         self.card_decision_denied = 0
         self.card_refreshes = 0
+        #: v1.3.5 FIX-SKILL-WORKDIR-UX：最近一次**未发卡**的原因码
+        #: （``flag_off`` / ``risk_gated`` / ``no_pending_tool_calls`` / ``no_approver``）。
+        #: Console 通道 status 暴露该字段，值班人不用翻日志就能判断「为什么不弹」。
+        self.last_card_skip_reason: str | None = None
+        self.last_card_skip_at: str | None = None
+        self.last_card_skip_approval_id: str | None = None
         # 入站媒体（图片/文件/语音/视频）：下载 → AES 解密 → 工作区落盘。
         # 未注入 media 且未给 media_root 时不做下载（只保留占位符 + 如实回执），
         # 绝不静默丢消息。
@@ -1809,6 +1892,23 @@ class WeComChannel:
         #: 入站媒体统计：成功落盘数 / 失败数（``/v1/channels`` 快照会带出去）。
         self.media_ingested = 0
         self.media_failed = 0
+
+    def note_card_skip(self, approval_id: str, reason: str) -> None:
+        """记录一次「审批已挂起、但没有发卡」的原因（channel.log + 通道 status 可见）。
+
+        v1.3.5 FIX-SKILL-WORKDIR-UX：旧实现只有 ``NO_APPROVER`` 落日志，其余三类静默
+        早退 → 现网「卡片不弹」只能靠猜。现在 ``flag_off`` / ``risk_gated`` /
+        ``no_pending_tool_calls`` / ``no_approver`` 全部落日志，并暴露
+        ``last_card_skip_reason``（Console status 一眼可判）。
+        """
+        at = utc_now()
+        self.last_card_skip_reason = reason
+        self.last_card_skip_at = at
+        self.last_card_skip_approval_id = approval_id
+        self.log.append({
+            "event": "approval_card_skipped", "approval_id": approval_id,
+            "reason": reason, "at": at,
+        })
 
     # --- 校验 ---
     def _normalized_allowed_users(self) -> list[str]:
@@ -2021,6 +2121,17 @@ class WeComChannel:
         # 状态机（decide/claim/凭据重放），因此批复真的落库、agent 真的执行；而 LLM 从来
         # 不需要（也不可能正确）把一段文本理解成「人类的授权动作」。
         approval_command = parse_approval_command(text)
+        if approval_command is None:
+            # v1.3.5 FIX-SKILL-WORKDIR-UX：裸动词（「确认」「批准」不带单号）在
+            # **本通道唯一 pending** 时直接命中该审批；0 条/多条给出明确回执。
+            bare = parse_bare_approval_verb(text)
+            if bare is not None:
+                resolved = self._resolve_bare_approval_command(
+                    bare, message, session_key, trace_id
+                )
+                if isinstance(resolved, HandleResult):
+                    return resolved
+                approval_command = resolved
         if approval_command is not None:
             handled = await self._handle_approval_command(
                 message, session_key, trace_id, approval_command
@@ -2112,6 +2223,70 @@ class WeComChannel:
         )
         return HandleResult(status="replied", trace_id=trace_id, session_key=session_key,
                             segments=segments, reply=reply)
+
+    def _resolve_bare_approval_command(
+        self,
+        approved: bool,
+        message: InboundMessage,
+        session_key: str,
+        trace_id: str,
+    ) -> tuple[bool, str] | HandleResult:
+        """裸动词解析：唯一 pending 才命中（多 pending 要求单号，避免误批）。
+
+        - 恰好 1 条 pending → 返回 ``(approved, approval_id)``，仍走同一决策入口
+          （``resolve_approver`` + 四眼 + TTL + 原子 decide 全部照旧，不放松授权）；
+        - 0 条 → 明确回执「当前没有待审批」（**不再静默进 agent**）；
+        - 多条 → 回执列出单号让人选（不猜、不按时间自动批）。
+        """
+        action = "批准" if approved else "拒绝"
+        pending = self.approvals.pending()
+        if not pending:
+            reply = (
+                f"当前没有待审批的审批单（收到「{action}」）。"
+                "请先在对话或 Console 发起需要审批的任务。"
+            )
+            return self._bare_approval_result(
+                "approval_no_pending", reply, trace_id, session_key, "NO_PENDING_APPROVAL"
+            )
+        if len(pending) > 1:
+            lines = [
+                f"当前有 {len(pending)} 条待审批单，裸「{action}」不会执行（避免误批）。"
+                f"请回复「{action} <单号>」："
+            ]
+            for item in pending[:3]:
+                names = list(dict.fromkeys(
+                    str(tool.get("name") or "tool")
+                    for tool in (item.get("pending_tool_calls") or [])
+                ))
+                lines.append(f"- {item.get('id')}（{'、'.join(names) if names else '关键词兜底'}）")
+            if len(pending) > 3:
+                lines.append(f"- …另有 {len(pending) - 3} 条，请在 Console 审批页查看")
+            return self._bare_approval_result(
+                "approval_needs_id", "\n".join(lines), trace_id, session_key,
+                "APPROVAL_ID_REQUIRED",
+            )
+        item = pending[0]
+        approval_id = str(item.get("id") or "")
+        if not approval_id:
+            return self._bare_approval_result(
+                "approval_no_pending",
+                f"当前没有可执行的审批单（收到「{action}」）。",
+                trace_id, session_key, "NO_PENDING_APPROVAL",
+            )
+        logger.info(
+            "approval command bare verb resolved approval=%s action=%s actor=%s",
+            approval_id, action, message.user_id,
+        )
+        return (approved, approval_id)
+
+    def _bare_approval_result(
+        self, status: str, reply: str, trace_id: str, session_key: str, reason: str
+    ) -> HandleResult:
+        return HandleResult(
+            status=status, trace_id=trace_id, session_key=session_key,
+            segments=chunk_message(reply, max_chars=self.config.max_segment_chars),
+            reply=reply, reason=reason,
+        )
 
     async def _handle_approval_command(
         self,
@@ -2437,8 +2612,10 @@ class WeComChannel:
 
         幂等（约束2）：同一 ``msgid`` 只消费一次 —— 重复帧只回状态卡，不重复决策；
         不同 ``msgid`` 的重复点击由审批状态机兜底（``already_decided``）。
-        身份（约束5）：授权仍以 ``approvers`` 映射为准（fail-closed）；加密 userid 给
-        明确错误，避免运维把「全拒」误诊成配置笔误。
+        身份（约束5）：授权照旧走 :func:`resolve_approver`——有白名单按白名单
+        （fail-closed），两者皆空时为会话者模式（v1.3.5 FIX-CONVERSATION-APPROVAL：
+        入站会话用户可批，四眼仍生效）；加密 userid 给明确错误，避免运维把「全拒」
+        误诊成配置笔误。
         """
         event = {
             "msgid": action.msg_id,
@@ -3171,21 +3348,30 @@ class WeComLongConnection:
         （P0 文本回执已发出，仍可在 Console 审批）。
         """
         channel = self.channel
-        if not channel.config.approval_card_enabled:
-            return 0
         item = channel.approvals.get(approval_id)
-        if item is None or not card_eligible(item, channel.config):
+        if item is None:
             return 0
-        recipients = card_recipients(channel.config)
+        reason = card_ineligible_reason(item, channel.config)
+        if reason is not None:
+            # v1.3.5 FIX-SKILL-WORKDIR-UX：flag_off / risk_gated / no_pending_tool_calls
+            # 不再静默早退 —— 落 channel.log + status.last_card_skip_reason。
+            channel.note_card_skip(approval_id, reason)
+            logger.info(
+                "approval card skipped approval=%s reason=%s", approval_id, reason,
+            )
+            return 0
+        # v1.3.5 FIX-CONVERSATION-APPROVAL：白名单皆空时卡片发给**本次会话发起者**
+        # （审批项落盘的 ``user_id``），不再 no_approver 静默不弹。
+        recipients = card_recipients(
+            channel.config, session_user=str(item.get("user_id") or "")
+        )
         if not recipients:
+            channel.note_card_skip(approval_id, "no_approver")
             logger.warning(
                 "approval card skipped approval=%s reason=no_approver "
-                "(approvers 与 allowed_users 均空：企微内无人可批)", approval_id,
+                "(approvers/allowed_users 均空且审批项无发起者 user_id，无收件人)",
+                approval_id,
             )
-            channel.log.append({
-                "event": "approval_card_skipped", "approval_id": approval_id,
-                "reason": "NO_APPROVER", "at": utc_now(),
-            })
             return 0
         tasks: dict[str, dict[str, Any]] = {}
         for index, userid in enumerate(recipients):

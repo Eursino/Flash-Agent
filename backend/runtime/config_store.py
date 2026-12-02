@@ -249,9 +249,13 @@ class RuntimeStateStore:
         # 管理员禁用 local_exec 时如实告诉模型「脚本无法执行」（不虚构执行能力）。
         from runtime.local_exec import local_exec_enabled
 
+        # 先物化、再拼提示词：提示词里的「已落盘」目录必须来自真实落盘结果
+        # （v1.3.5 FIX-SKILL-WORKDIR-UX：旧顺序让提示词承诺了物化器从不创建的目录）。
+        sync = self._sync_workspace_skills(profile) or {}
         prompt = build_system_prompt(
             profile, provider=identity, truncate=True, skill_root=str(skill_root),
             exec_enabled=local_exec_enabled(body),
+            skill_dirs=sync.get("skills"), exec_skills=sync.get("exec_skills"),
         )
         # 发布期已拒绝超长；走到截断说明配置绕过了 Console（手工落盘/历史数据），如实告警。
         if TRUNCATION_MARKER in prompt:
@@ -261,7 +265,6 @@ class RuntimeStateStore:
                 self.applied_version_id(),
             )
         self._system_prompt = prompt
-        self._sync_workspace_skills(profile)
         return prompt
 
     # --- 技能制品落盘（t_a7e0a397）---
@@ -276,8 +279,12 @@ class RuntimeStateStore:
         """技能落盘目录（``<workspace>/skills``）。"""
         return self.workspace_root() / "skills"
 
-    def _sync_workspace_skills(self, profile: dict[str, Any] | None) -> None:
-        """把生效 profile 的技能文件物化到工作区（结果缓存供诊断，不阻断配置收敛）。"""
+    def _sync_workspace_skills(self, profile: dict[str, Any] | None) -> dict[str, Any]:
+        """把生效 profile 的技能文件物化到工作区（结果缓存供诊断，不阻断配置收敛）。
+
+        返回 ``SkillSyncResult.as_dict()``：调用方（提示词拼装）据此只对**真实落盘**的
+        技能目录宣称「已落盘」（v1.3.5 FIX-SKILL-WORKDIR-UX）。
+        """
         from runtime.skill_workspace import sync_skill_workspace
 
         try:
@@ -286,11 +293,13 @@ class RuntimeStateStore:
             logger.warning("技能落盘异常: %s: %s", type(exc).__name__, exc)
             self._skill_sync = {
                 "ok": False, "errors": [{"code": "SKILL_SYNC_CRASH", "detail": str(exc)}],
+                "skills": [], "exec_skills": [],
             }
-            return
+            return self._skill_sync
         self._skill_sync = result.as_dict()
         if not result.ok:
             logger.warning("技能落盘存在错误: %s", result.errors)
+        return self._skill_sync
 
     def last_skill_sync(self) -> dict[str, Any] | None:
         """最近一次技能落盘结果（诊断/证据用，不含敏感信息）。"""

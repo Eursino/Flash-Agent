@@ -474,6 +474,14 @@ class ChannelManager:
             "decisions": channel.card_decisions,
             "denied": channel.card_decision_denied,
             "refreshes": channel.card_refreshes,
+            # v1.3.5 FIX-SKILL-WORKDIR-UX：最近一次「审批挂起但没发卡」的原因
+            # （flag_off / risk_gated / no_pending_tool_calls / no_approver），
+            # 「卡片不弹」一眼可判，不用翻 channel.log。
+            "last_card_skip_reason": getattr(channel, "last_card_skip_reason", None),
+            "last_card_skip_at": getattr(channel, "last_card_skip_at", None),
+            "last_card_skip_approval_id": getattr(
+                channel, "last_card_skip_approval_id", None
+            ),
         }
 
     def _describe(self, record: ChannelRuntime) -> dict[str, Any]:

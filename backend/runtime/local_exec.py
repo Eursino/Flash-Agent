@@ -157,6 +157,42 @@ def _workspace_root(workspace_root: str | Path | None) -> Path:
     return root
 
 
+#: 错误提示里最多列出的工作区目录数（错误文本要短到模型/人一眼能读）。
+WORKDIR_ERROR_MAX_DIRS = 12
+
+
+def available_workdirs(root: Path, limit: int = WORKDIR_ERROR_MAX_DIRS) -> list[str]:
+    """工作区内**已存在**的相对目录（``LOCAL_EXEC_WORKDIR_INVALID`` 的可行动提示）。
+
+    只用于错误路径：隐藏目录/符号链接不列，最多 2 层、``limit`` 条，避免大工作区把
+    错误文本撑爆。目的（v1.3.5 FIX-SKILL-WORKDIR-UX）：人类批准一次审批后拿到的不是
+    一句「不存在或不是目录」，模型能一次改对 ``workdir``，不必再花一次审批重试。
+    """
+    found: list[str] = []
+
+    def walk(directory: Path, depth: int) -> None:
+        if len(found) >= limit:
+            return
+        try:
+            entries = sorted(directory.iterdir(), key=lambda entry: entry.name)
+        except OSError:
+            return
+        for entry in entries:
+            if len(found) >= limit:
+                return
+            try:
+                if entry.name.startswith(".") or entry.is_symlink() or not entry.is_dir():
+                    continue
+            except OSError:
+                continue
+            found.append(entry.relative_to(root).as_posix())
+            if depth < 2:
+                walk(entry, depth + 1)
+
+    walk(root, 0)
+    return found
+
+
 def resolve_workdir(root: Path, workdir: str | None) -> tuple[Path, str]:
     """把 ``workdir`` 解析成工作区内的绝对目录；返回 ``(绝对目录, 相对路径)``。
 
@@ -194,7 +230,15 @@ def resolve_workdir(root: Path, workdir: str | None) -> tuple[Path, str]:
     if resolved != root and root not in resolved.parents:
         raise LocalExecError("LOCAL_EXEC_WORKDIR_ESCAPE", "workdir 解析后越出工作区，已拒绝")
     if not resolved.is_dir():
-        raise LocalExecError("LOCAL_EXEC_WORKDIR_INVALID", f"workdir 不存在或不是目录: {raw}")
+        available = available_workdirs(root)
+        if available:
+            hint = "；当前工作区可用目录：" + "、".join(available)
+        else:
+            hint = "；当前工作区没有子目录"
+        raise LocalExecError(
+            "LOCAL_EXEC_WORKDIR_INVALID",
+            f"workdir 不存在或不是目录: {raw}{hint}；省略 workdir 表示工作区根目录",
+        )
     relative = "." if resolved == root else resolved.relative_to(root).as_posix()
     return resolved, relative
 
@@ -482,6 +526,7 @@ __all__ = [
     "PARAMETERS",
     "TOOL_NAME",
     "LocalExecError",
+    "available_workdirs",
     "execute_local_command",
     "local_exec_auto_approve",
     "local_exec_enabled",
