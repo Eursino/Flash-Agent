@@ -19,6 +19,7 @@ import { validateConfigBody, CONFIG_BODY_GUIDE } from '@/utils/configSchema'
 import { copyText } from '@/utils/clipboard'
 import VisionRouteEditor from '@/components/VisionRouteEditor.vue'
 import HttpToolEditor from '@/components/HttpToolEditor.vue'
+import LocalExecEditor from '@/components/LocalExecEditor.vue'
 import type { Profile, ProviderPreset } from '@/api/types'
 
 const props = withDefaults(defineProps<{ modelValue: string; rows?: number }>(), { rows: 14 })
@@ -106,6 +107,11 @@ function onVisionPatch(section: Record<string, unknown>): void {
 
 /** t_59fa6533（v1.2 F2）：HTTP 工具编辑器写回：tools 段合并 http_request（保留其余键） */
 function onHttpToolPatch(section: Record<string, unknown>): void {
+  mergeSection(section)
+}
+
+/** t_8f643fc8（v1.3.5）：local_exec 免审批开关写回：tools 段合并 local_exec（保留其余键） */
+function onLocalExecPatch(section: Record<string, unknown>): void {
   mergeSection(section)
 }
 
@@ -229,6 +235,7 @@ onMounted(() => { void loadResources() })
     <el-input v-model="json" type="textarea" :rows="rows" class="fa-mono" spellcheck="false" />
     <VisionRouteEditor :body="parsed.ok ? parsed.body : null" @patch="onVisionPatch" />
     <HttpToolEditor :body="parsed.ok ? parsed.body : null" @patch="onHttpToolPatch" />
+    <LocalExecEditor :body="parsed.ok ? parsed.body : null" @patch="onLocalExecPatch" />
     <el-alert
       v-if="parsed.error"
       type="error"

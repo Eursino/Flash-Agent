@@ -84,6 +84,10 @@ export interface ConfigSchemaNode {
   properties?: Record<string, ConfigSchemaNode>
   additionalProperties?: boolean
   items?: ConfigSchemaNode
+  /** v1.3.5（t_8f643fc8）：anyOf 联合分支（镜像后端 _LOCAL_EXEC_SCHEMA；失败单条文案） */
+  anyOf?: ConfigSchemaNode[]
+  /** schema 注解（镜像后端 default 键；仅供表单/文档，不参与校验与运行时兜底） */
+  default?: unknown
 }
 
 const STRING_TOOL_ITEM: ConfigSchemaNode = { type: 'string', minLength: 1, maxLength: 128 }
@@ -348,8 +352,25 @@ export const RUNTIME_CONFIG_SCHEMA: ConfigSchemaNode = {
         denied: { type: 'array', maxItems: 64, items: STRING_TOOL_ITEM },
         max_tools_per_request: { type: 'integer', minimum: 0, maximum: 32 },
         // t_a7e0a397：内置本地执行工具开关（默认启用；管理员可禁）。
-        // 启用时 local_exec 进入工具目录，且每次调用都必须人工审批（risk_level=privileged）。
-        local_exec: { type: 'boolean' },
+        // v1.3.5（t_8f643fc8，镜像后端 c69d126 _LOCAL_EXEC_SCHEMA）：boolean|object 联合。
+        // 形态一（旧写法，仍合法）：true/false —— 只表达启用/禁用，auto_approve 恒 false。
+        // 形态二（新写法）：{enabled, auto_approve}。auto_approve 只对 local_exec 生效：
+        // true 且 enabled 不为 false 时跳过审批挂起直接执行（审计仍落盘 auto_approved=true）；
+        // 默认 false = 每次调用人工审批。其它 privileged 工具不受影响。
+        // default 只是表单注解，不作为运行时兜底。
+        local_exec: {
+          anyOf: [
+            { type: 'boolean' },
+            {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                enabled: { type: 'boolean' },
+                auto_approve: { type: 'boolean', default: false },
+              },
+            },
+          ],
+        },
         // v1.2 F2：Agent HTTP 工具（可选对象；旧配置不带该键 = 默认关闭）。
         // Console 只对声明 http_tool 能力的 Runtime 下发本段（能力门控在后端）。
         http_request: HTTP_REQUEST_SCHEMA,
@@ -816,6 +837,20 @@ function comparePaths(a: (string | number)[], b: (string | number)[]): number {
 }
 
 function walk(schema: ConfigSchemaNode, instance: unknown, path: (string | number)[], partial: boolean, out: PathError[]): void {
+  // v1.3.5（t_8f643fc8）：anyOf 联合（镜像 jsonschema anyOf：任一分支零错误即通过；
+  // 全失败只产一条「is not valid under any of the given schemas」，不展开分支子错误）。
+  // 本镜像的 anyOf 节点（_LOCAL_EXEC_SCHEMA）只含 anyOf 关键字，评估后即返回。
+  if (schema.anyOf) {
+    const anyValid = schema.anyOf.some((branch) => {
+      const sub: PathError[] = []
+      walk(branch, instance, path, partial, sub)
+      return sub.length === 0
+    })
+    if (!anyValid) {
+      out.push({ path, msg: `${pyRepr(instance)} is not valid under any of the given schemas` })
+    }
+    return
+  }
   // 关键字求值顺序镜像后端 schema dict 键序：type → additionalProperties → required → properties/items
   if (schema.type !== undefined && !typeOk(instance, schema.type)) {
     // v1.2.1 镜像 iter_schema_errors（t_9bd98757 MINOR-2）：token 两路径的 type 英文
@@ -905,6 +940,47 @@ function walk(schema: ConfigSchemaNode, instance: unknown, path: (string | numbe
       if (key in instance) walk(sub, instance[key], [...path, key], partial, out)
     }
   }
+}
+
+/** v1.3.5（t_8f643fc8）：tools.local_exec 解析结果（镜像后端 LocalExecSettings）。 */
+export interface LocalExecSettings {
+  enabled: boolean
+  auto_approve: boolean
+}
+
+/** 旧布尔写法里被视为「关闭」的字符串（镜像后端 _FALSE_LIKE_STRINGS，历史容错）。 */
+const LOCAL_EXEC_FALSE_LIKE_STRINGS = new Set(['0', 'false', 'no', 'off'])
+
+/**
+ * 解析 tools.local_exec：缺省 / 旧 boolean / 新对象三形态统一成一份设置。
+ * 逐字镜像后端 shared/protocols/config_schema.py::resolve_local_exec_settings（c69d126）。
+ *
+ * fail-closed 口径：
+ * - 缺键 / tools 非对象 → 启用、不免审批（历史默认）；
+ * - 布尔 → 原样表达 enabled，auto_approve 恒 false；
+ * - 字符串（历史脏数据）→ 只认 "false"/"0"/"no"/"off"（strip+lower）为关闭；
+ * - 对象 → enabled 缺省 true；显式 enabled 非布尔 = 脏数据 → 回落默认（绝不组合成免审批）；
+ *   auto_approve 只有严格布尔 true 才算打开（"true"/1 一律按未声明），且仅 enabled=true 时生效。
+ */
+export function resolveLocalExecSettings(config: unknown): LocalExecSettings {
+  const fallback: LocalExecSettings = { enabled: true, auto_approve: false }
+  const tools = isPlainObject(config) ? config.tools : undefined
+  if (!isPlainObject(tools) || !('local_exec' in tools)) return fallback
+  const value = tools.local_exec
+  if (typeof value === 'boolean') return { enabled: value, auto_approve: false }
+  if (typeof value === 'string') {
+    return { enabled: !LOCAL_EXEC_FALSE_LIKE_STRINGS.has(value.trim().toLowerCase()), auto_approve: false }
+  }
+  if (isPlainObject(value)) {
+    const enabled = 'enabled' in value ? value.enabled : true
+    if ('enabled' in value && typeof enabled !== 'boolean') {
+      // 非布尔 enabled 是脏数据：按「未声明」= 启用，但绝不让它和 auto_approve 组合成免审批
+      return { enabled: true, auto_approve: false }
+    }
+    const autoApprove = value.auto_approve === true
+    return { enabled: enabled as boolean, auto_approve: autoApprove && (enabled as boolean) }
+  }
+  return fallback
 }
 
 export interface ConfigValidationOutcome {
@@ -1025,8 +1101,8 @@ export const CONFIG_BODY_GUIDE: ConfigBodyKeyDoc[] = [
   {
     key: 'tools',
     label: '工具策略',
-    desc: 'allowed 工具白名单三态（M-02，t_59ee0cf4）：省略 allowed 键（不写该字段）=不限制，允许所有已启用工具；显式填工具名=白名单，仅名单内工具可下发；只有明确要「全部禁止」才写 []（空白名单=全部禁止，启用任何工具都不会下发，勿误填）。denied 工具名数组（永远优先于 allowed）；allowed/denied 各 ≤64 项，项长 1~128；max_tools_per_request 0~32；local_exec 布尔开关（t_a7e0a397 后端放开：启用后 local_exec 进入工具目录，且每次调用都必须人工审批）；http_request 可选对象（v1.2 F2 Agent HTTP 工具，见下方 tools.http_request 字段说明，缺键=默认关闭）。',
-    example: '"tools": { "allowed": ["query_ticket"], "denied": [], "max_tools_per_request": 16, "local_exec": true, "http_request": { "enabled": true, "allowed_hosts": ["api.example.com"], "allowed_ports": [80, 443] } }',
+    desc: 'allowed 工具白名单三态（M-02，t_59ee0cf4）：省略 allowed 键（不写该字段）=不限制，允许所有已启用工具；显式填工具名=白名单，仅名单内工具可下发；只有明确要「全部禁止」才写 []（空白名单=全部禁止，启用任何工具都不会下发，勿误填）。denied 工具名数组（永远优先于 allowed）；allowed/denied 各 ≤64 项，项长 1~128；max_tools_per_request 0~32；local_exec 本地执行工具（v1.3.5 t_8f643fc8 升级 boolean|object 联合，镜像后端 c69d126）：旧写法 true/false 仍合法（只表达启用/禁用，每次调用必须人工审批）；新写法 { "enabled": true, "auto_approve": false }，auto_approve=true 且 enabled 不为 false 时免审批自动执行（审计仍落盘 auto_approved=true），默认 false=每次审批，仅建议受控环境开启；http_request 可选对象（v1.2 F2 Agent HTTP 工具，见下方 tools.http_request 字段说明，缺键=默认关闭）。',
+    example: '"tools": { "allowed": ["query_ticket"], "denied": [], "max_tools_per_request": 16, "local_exec": { "enabled": true, "auto_approve": false }, "http_request": { "enabled": true, "allowed_hosts": ["api.example.com"], "allowed_ports": [80, 443] } }',
   },
   {
     key: 'tools.http_request',

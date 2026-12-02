@@ -540,6 +540,17 @@ export interface ConfigProviderEntry {
   [key: string]: unknown
 }
 
+/** t_8f643fc8（v1.3.5 LOCAL-EXEC-TOGGLE-FE）：tools.local_exec 对象形态（镜像后端
+ * c69d126 _LOCAL_EXEC_SCHEMA 对象分支；additionalProperties:false，无必填键）。
+ * - enabled 缺省 true（历史默认启用）；显式非布尔=脏数据，runtime fail-closed 回落默认；
+ * - auto_approve 只对 local_exec 生效：严格布尔 true 且 enabled 不为 false 时跳过审批
+ *   挂起直接执行（审计仍落盘 auto_approved=true）；缺省 false=每次调用人工审批。
+ * 旧 boolean 写法仍合法（兼容），读取归一/回写对象见 utils/configSchema.ts::resolveLocalExecSettings。 */
+export interface LocalExecConfig {
+  enabled?: boolean
+  auto_approve?: boolean
+}
+
 /**
  * [WIRE] v1.2 F2：tools.http_request 配置段（逐键镜像 shared/protocols/config_schema.py
  * _HTTP_REQUEST_SCHEMA，additionalProperties:false）。可选对象，缺键=关闭（旧配置兼容）：
@@ -616,14 +627,17 @@ export interface ConfigBody {
   }
   /** t_fd917460：具名 Provider 列表（≤8 项），双 provider 组合的绑定目标；只出现 api_key_ref 引用 */
   providers?: ConfigProviderEntry[]
-  /** 工具白/黑名单（各 ≤64 项）与单请求工具上限 0~32；local_exec 本地执行开关（bool，
-   * t_a7e0a397 后端放开，启用后每次调用必须人工审批）；http_request v1.2 F2 Agent HTTP
+  /** 工具白/黑名单（各 ≤64 项）与单请求工具上限 0~32；local_exec 本地执行工具
+   * （v1.3.5 t_8f643fc8 升级 boolean|object 联合，镜像后端 c69d126 _LOCAL_EXEC_SCHEMA：
+   * 旧写法 true/false 仍合法=只表达启用/禁用，每次调用必须人工审批；新写法
+   * {enabled, auto_approve}，auto_approve=true 且 enabled 不为 false 时免审批自动执行，
+   * 默认 false=每次审批）；http_request v1.2 F2 Agent HTTP
    * 工具（可选对象，缺键=关闭；enabled/allow_write 默认 false，写工具三重闸门） */
   tools?: {
     allowed?: string[]
     denied?: string[]
     max_tools_per_request?: number
-    local_exec?: boolean
+    local_exec?: boolean | LocalExecConfig
     http_request?: HttpRequestConfig
     [key: string]: unknown
   }

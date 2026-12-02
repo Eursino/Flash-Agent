@@ -8,7 +8,7 @@
  * I2 = 旧 boolean true 配置打开面板 → 免审批默认关 + 审批提示（兼容归一）。
  * 证伪点（未修基线 aa5727b）：面板无 local-exec-* 开关（行为红）。
  */
-import { createApp, nextTick, type App } from 'vue'
+import { createApp, h, nextTick, ref, type App } from 'vue'
 import ElementPlus from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -31,6 +31,8 @@ const RISK_TEXT = '免审批后 runtime 可在容器内自主执行系统命令/
 let app: App<Element> | null = null
 let host: HTMLDivElement
 let bodyText: string
+/** 响应式 modelValue：模拟真实父级 v-model 回写（静态 props 不会随 emit 更新） */
+const modelRef = ref('')
 
 async function flush(): Promise<void> {
   for (let i = 0; i < 3; i++) {
@@ -44,9 +46,14 @@ function mountBodyEditor(initial: Record<string, unknown>): void {
   host = document.createElement('div')
   document.body.appendChild(host)
   bodyText = JSON.stringify(initial, null, 2)
-  app = createApp(ConfigBodyEditor, {
-    modelValue: bodyText,
-    'onUpdate:modelValue': (v: string) => { bodyText = v },
+  modelRef.value = bodyText
+  app = createApp({
+    render() {
+      return h(ConfigBodyEditor, {
+        modelValue: modelRef.value,
+        'onUpdate:modelValue': (v: string) => { modelRef.value = v; bodyText = v },
+      })
+    },
   })
   app.use(ElementPlus, { locale: zhCn })
   app.mount(host)
