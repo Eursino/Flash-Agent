@@ -1,0 +1,23 @@
+{
+  "postgres_matrix.xml": {
+    "tests": "2704",
+    "failures": "0",
+    "errors": "0",
+    "skipped": "8",
+    "time": "1512.468"
+  },
+  "directed_regression.xml": {
+    "tests": "335",
+    "failures": "0",
+    "errors": "0",
+    "skipped": "0",
+    "time": "204.394"
+  },
+  "new_tests.xml": {
+    "tests": "31",
+    "failures": "0",
+    "errors": "0",
+    "skipped": "0",
+    "time": "1.432"
+  }
+}

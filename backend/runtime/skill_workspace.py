@@ -1,9 +1,12 @@
 """技能文件物化到 Runtime 工作区（t_a7e0a397「技能写了却用不了」的落盘半边）。
 
 技能以前只是 ``system_prompt`` 里的一段文本；模型看到 SKILL.md 说「运行 scripts/x.py」
-却没有任何执行手段。本模块把配置版本里内联的 ``body.profile.skill_files`` **物化**成
-真实文件：``<workspace>/skills/<name>/scripts/x.py``，随后由内置工具 ``local_exec``
-（每次人工审批）执行。
+却没有任何执行手段。本模块把配置版本里内联的 ``body.profile.skill_files`` 与
+``body.profile.documents[kind=SKILL]`` **物化**成真实文件：
+``<workspace>/skills/<name>/scripts/x.py``、``<workspace>/skills/<name>/SKILL.md``，随后由
+内置工具 ``local_exec``（每次人工审批）执行。SKILL.md 也落盘（v1.3.5 FIX-SKILL-WORKDIR-UX）
+让「提示词承诺的目录」与磁盘一致：纯文档技能同样有 ``skills/<name>/``，模型传该 workdir
+不会报 ``LOCAL_EXEC_WORKDIR_INVALID``。
 
 安全边界（ME-003 / SEC-008）：
 
@@ -30,10 +33,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from shared.protocols.profile_prompt import document_sha256
+from shared.protocols.profile_prompt import document_sha256, prompt_documents
 from shared.protocols.skill_artifacts import (
     SKILL_DIR_NAME,
     SkillPathError,
+    is_skill_prompt_path,
     validate_skill_file_body,
     validate_skill_file_path,
 )
@@ -53,7 +57,10 @@ class SkillSyncResult:
     unchanged: list[str] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
     errors: list[dict[str, Any]] = field(default_factory=list)
+    #: 已落盘（目录真实存在）的技能名 —— 提示词只对这些名字宣称「已落盘」。
     skills: list[str] = field(default_factory=list)
+    #: 其中含**可执行文件**（非 SKILL.md）的技能名；``skills - exec_skills`` = 纯文档技能。
+    exec_skills: list[str] = field(default_factory=list)
     workspace: str = ""
 
     @property
@@ -65,6 +72,8 @@ class SkillSyncResult:
             "ok": self.ok,
             "workspace": self.workspace,
             "skills": list(self.skills),
+            "exec_skills": list(self.exec_skills),
+            "doc_only_skills": [name for name in self.skills if name not in set(self.exec_skills)],
             "written": list(self.written),
             "unchanged": list(self.unchanged),
             "removed": list(self.removed),
@@ -167,6 +176,38 @@ def sync_skill_workspace(
             continue
         desired[relative] = body
 
+    # 2) SKILL.md 文档也物化（v1.3.5 FIX-SKILL-WORKDIR-UX）。
+    #    纯文档技能（没有白名单脚本）以前在 ``skills/`` 下**没有目录**，而提示词却告诉
+    #    模型「已落盘」，模型传 ``workdir=skills/<name>`` 必然 WORKDIR_INVALID。
+    #    把内联文档写成 ``skills/<name>/SKILL.md``（同 sha 核验、同 manifest 管理）后，
+    #    「提示词承诺的目录」与「磁盘实际目录」由同一份数据生成，且模型可 cat 原文。
+    for document in prompt_documents(profile):
+        path = document.get("path")
+        if not is_skill_prompt_path(path):
+            continue
+        raw_body = document.get("body")
+        if not isinstance(raw_body, str) or not raw_body.strip():
+            continue  # 空文档不进 system_prompt（assemble_documents 同口径），也不落盘
+        try:
+            relative = validate_skill_file_path(path)
+            body = validate_skill_file_body(relative, raw_body)
+        except SkillPathError as exc:
+            result.errors.append(
+                {"code": "SKILL_DOC_INVALID", "path": str(path or ""), "detail": str(exc)}
+            )
+            continue
+        if relative in desired:
+            continue  # skill_files 已带同路径条目：以它为准（同一 sha 校验口径）
+        digest = document_sha256(body)
+        declared = str(document.get("sha256") or "")
+        if declared and declared != digest:
+            result.errors.append(
+                {"code": "SKILL_DOC_SHA_MISMATCH", "path": relative,
+                 "detail": f"声明 sha256={declared} 与内容 {digest} 不符，未落盘"}
+            )
+            continue
+        desired[relative] = body
+
     previous = _read_manifest(skills_dir)
     for relative in sorted(desired):
         try:
@@ -225,6 +266,11 @@ def sync_skill_workspace(
         result.errors.append({"code": "MANIFEST_WRITE_FAILED", "detail": str(exc)})
     _prune_empty_dirs(skills_dir)
     result.skills = sorted({path.split("/")[1] for path in desired if path.count("/") >= 2})
+    result.exec_skills = sorted({
+        path.split("/")[1]
+        for path in desired
+        if path.count("/") >= 2 and not is_skill_prompt_path(path)
+    })
     if result.errors:
         logger.warning("技能落盘部分失败: %s", result.errors)
     elif result.written or result.removed:

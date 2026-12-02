@@ -1,0 +1,35 @@
+{
+  "bare_confirm_parsed": true,
+  "bare_resolution": {
+    "approved": true,
+    "hits_unique_pending": true
+  },
+  "doc_only_skill_md_exists": true,
+  "flag_off_last_card_skip_reason": "flag_off",
+  "flag_off_skip_events": [
+    {
+      "approval_id": "a446ec2e-b8e2-4baa-8912-53c56199c0b5",
+      "at": "2026-12-02T02:46:49.716162Z",
+      "event": "approval_card_skipped",
+      "reason": "flag_off"
+    }
+  ],
+  "has_bare_verb_parser": true,
+  "hint": "技能文件已落盘到工作区：policy-qa（/opt/data/profiles/backend_dev/cache/scratch/probe_after/ws/skills/policy-qa/）。其中 policy-qa 仅含 SKILL.md 文档、没有可执行脚本：不要为它们设置 workdir 去执行脚本。",
+  "hint_claims_doc_only_persisted": true,
+  "hint_doc_only_marked_no_scripts": true,
+  "parse_confirm_id": [
+    true,
+    "12345678"
+  ],
+  "parse_veto_id": [
+    false,
+    "12345678"
+  ],
+  "sync_skills": [
+    "policy-qa"
+  ],
+  "workdir_error": "workdir 不存在或不是目录: skills/ghost；当前工作区可用目录：skills、skills/demo、skills/policy-qa；省略 workdir 表示工作区根目录",
+  "workdir_error_code": "LOCAL_EXEC_WORKDIR_INVALID",
+  "workdir_error_lists_dirs": true
+}

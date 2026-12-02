@@ -165,33 +165,69 @@ def skill_names(profile: dict[str, Any] | None) -> list[str]:
 
 
 def skill_workspace_hint(
-    profile: dict[str, Any] | None, skill_root: str, *, exec_enabled: bool = True
+    profile: dict[str, Any] | None,
+    skill_root: str,
+    *,
+    exec_enabled: bool = True,
+    materialized: Iterable[str] | None = None,
+    exec_skills: Iterable[str] | None = None,
 ) -> str:
     """技能目录路径提示（system_prompt 技能段后追加）。
 
     模型看到 SKILL.md 里的「运行 scripts/x.py」时，必须知道**真实落盘路径**与可用
-    的执行手段，否则写了技能也用不了（人类实测 t_a7e0a397）。只列出确实存在的技能名，
-    不虚构路径；``exec_enabled=False``（管理员禁用 local_exec）时如实说明脚本无法执行。
+    的执行手段，否则写了技能也用不了（人类实测 t_a7e0a397）。
+
+    提示词必须与物化结果对齐（v1.3.5 FIX-SKILL-WORKDIR-UX）：旧实现把**所有**技能都
+    宣称「已落盘」，而纯文档技能（没有白名单脚本）的目录从来不会创建，模型照着提示词
+    传 ``workdir=skills/<name>`` 必然报 ``LOCAL_EXEC_WORKDIR_INVALID``。
+
+    - ``materialized``：实际已落盘的技能名（Runtime 传 ``SkillSyncResult.skills``）；
+      ``None`` = 未知（Console 发布校验等无物化上下文的场景），按「全部技能」处理；
+    - ``exec_skills``：其中**含可执行文件**的技能名；``None`` 按 ``materialized`` 处理。
+    - ``exec_enabled=False``（管理员禁用 local_exec）时如实说明脚本无法执行。
     """
     names = skill_names(profile)
     if not names or not skill_root:
         return ""
     root = str(skill_root).rstrip("/")
-    listed = "、".join(f"{name}（{root}/{name}/）" for name in names)
-    if not exec_enabled:
-        return (
-            f"技能文件已落盘到工作区：{listed}。"
+    persisted = set(names if materialized is None else materialized)
+    executable = set(persisted if exec_skills is None else exec_skills)
+    included = [name for name in names if name in persisted]
+    missing = [name for name in names if name not in persisted]
+    exec_names = [name for name in included if name in executable]
+    doc_only = [name for name in included if name not in executable]
+
+    parts: list[str] = []
+    if included:
+        listed = "、".join(f"{name}（{root}/{name}/）" for name in included)
+        parts.append(f"技能文件已落盘到工作区：{listed}。")
+    if doc_only:
+        doc_listed = "、".join(doc_only)
+        parts.append(
+            f"其中 {doc_listed} 仅含 SKILL.md 文档、没有可执行脚本："
+            "不要为它们设置 workdir 去执行脚本。"
+        )
+    if missing:
+        missing_listed = "、".join(missing)
+        parts.append(
+            f"技能 {missing_listed} 未落盘（仅文档参考，没有工作区目录）："
+            "请勿把 ``workdir`` 指向 ``skills/"
+            f"{missing[0]}`` 这类不存在的目录。"
+        )
+    if exec_names and exec_enabled:
+        parts.append(
+            "SKILL 文档里提到的 ``scripts/…`` 等脚本请用 ``local_exec`` 工具运行；"
+            "``workdir`` 传该技能在**工作区内的相对目录**（例如 ``"
+            f"skills/{exec_names[0]}``；省略 ``workdir`` 表示工作区根目录，不要传绝对路径），"
+            "命令里用相对路径（例如 ``python3 scripts/run.py``）。"
+            "``local_exec`` 属于高危操作，每次执行都需要人工审批。"
+        )
+    elif exec_names and not exec_enabled:
+        parts.append(
             "注意：管理员已禁用本地执行工具 local_exec，脚本暂时无法执行；"
             "请基于 SKILL 文档的内容作答，不要声称已运行脚本。"
         )
-    return (
-        "技能文件已落盘到工作区："
-        f"{listed}。SKILL 文档里提到的 ``scripts/…`` 等脚本请用 ``local_exec`` 工具运行；"
-        "``workdir`` 传该技能在**工作区内的相对目录**（例如 ``"
-        f"skills/{names[0]}``；省略 ``workdir`` 表示工作区根目录，不要传绝对路径），"
-        "命令里用相对路径（例如 ``python3 scripts/run.py``）。"
-        "``local_exec`` 属于高危操作，每次执行都需要人工审批。"
-    )
+    return "".join(parts)
 
 
 def _order_key(document: dict[str, Any]) -> tuple[int, str]:
@@ -292,6 +328,8 @@ def build_system_prompt(
     truncate: bool = False,
     skill_root: str | None = None,
     exec_enabled: bool = True,
+    skill_dirs: Iterable[str] | None = None,
+    exec_skills: Iterable[str] | None = None,
 ) -> str:
     """拼装通道对话用的 ``system_prompt``。
 
@@ -300,12 +338,25 @@ def build_system_prompt(
     - ``skill_root``：技能落盘目录（Runtime 传真实工作区 ``<workspace>/skills``）；
       传入时在技能段后追加「技能目录路径提示」，让模型知道脚本的真实位置与执行方式
       （t_a7e0a397 技能可用性闭环）；
+    - ``skill_dirs`` / ``exec_skills``：本次**实际物化**的技能名与其中含可执行文件的技能名
+      （Runtime 传 ``SkillSyncResult`` 的对应字段）——提示词只对真实存在的目录宣称
+      「已落盘」，杜绝「提示词承诺、物化器从不创建」的 WORKDIR_INVALID（v1.3.5）；
     - ``truncate=False``（Console 发布校验）：超限抛 :class:`ProfilePromptTooLong`；
     - ``truncate=True``（Runtime 兜底）：按上限截断文档段，自述行保留。
     """
     provider = provider or {}
     documents_text = assemble_documents(profile)
-    hint = skill_workspace_hint(profile, skill_root, exec_enabled=exec_enabled) if skill_root else ""
+    hint = (
+        skill_workspace_hint(
+            profile,
+            skill_root,
+            exec_enabled=exec_enabled,
+            materialized=skill_dirs,
+            exec_skills=exec_skills,
+        )
+        if skill_root
+        else ""
+    )
     identity = model_identity_line(
         vendor=resolve_vendor(provider),
         model=str(provider.get("model") or ""),
