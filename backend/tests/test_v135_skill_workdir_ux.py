@@ -345,6 +345,10 @@ async def test_card_skip_is_logged_and_exposed_in_status(
         text="请执行", pending_tool_calls=calls,
         approval_reason="risk_level" if pending else "keyword_fallback",
     )
+    if expected == "no_approver":
+        # v1.3.5 FIX-CONVERSATION-APPROVAL：白名单皆空时卡片回落**会话发起者**
+        # （``item["user_id"]``）；只有审批项缺发起者（历史/脏数据）才真的无收件人。
+        item["user_id"] = ""
     transport = FakeTransport()
     connection = WeComLongConnection(channel, lambda: transport)
 

@@ -3,11 +3,10 @@
 两个分支各自绿，但**交集**没有任何用例覆盖：
 
 * D9 把 ``allowed_users`` 留空从 fail-closed 改成「放行所有入站用户」；
-  F3 P0 的 ``resolve_approver`` 在未配置 ``approvers`` 时**回落 allowed_users**，
-  并在文档里把「白名单为空 → 入站早被拒 → 走不到这里」当作安全前提。
-  合并后这个前提**不再成立**，因此必须显式锁住真正想要的口径：
-  **开放入站 ≠ 开放审批权** —— 两者都为空时任何人可触发任务但无人可批
-  （``NOT_APPROVER``，审批回到 Console），而配置了 ``approvers`` 后企微内审批照常可用。
+  F3 P0 的 ``resolve_approver`` 在未配置 ``approvers`` 时**回落 allowed_users**。
+  v1.3.5 FIX-CONVERSATION-APPROVAL 之后，两者皆空不再 fail-closed：进入**会话者模式**
+  —— 入站会话用户可审批（人类裁决：「谁用企微会话谁就能审批」）。本文件用
+  before/after 锁住这个口径切换，并保留「有 ``approvers`` 时名单外仍拒绝」的回归。
 * failed 可重试（R1 MAJOR-1）在开放白名单下同样必须成立。
 
 本文件断言的层：入口鉴权 → 审批指令路由 → 授权 → 落库 → 执行 → 审计留痕。
@@ -21,7 +20,6 @@ from typing import Any
 import pytest
 
 from runtime.channels.wecom import (
-    APPROVAL_COMMAND_DENIED_PREFIX,
     InboundMessage,
     WeComChannel,
     WeComConfig,
@@ -166,28 +164,71 @@ async def test_open_whitelist_still_accepts_multiple_users(tmp_path: Path) -> No
 
 
 # ---------------------------------------------------------------------------
-# 3. 交集口径：开放入站 ≠ 开放审批权（两者都为空 → fail-closed，审批留 Console）
+# 3. 会话者模式（v1.3.5 FIX-CONVERSATION-APPROVAL）：两者皆空 → 入站用户可审批
+#    before 用 v1.3.4 的 fail-closed 判定回放证伪；after 断言会话者本人可批并执行。
 # ---------------------------------------------------------------------------
+def _v134_resolve_approver(
+    approvers: Any, allowed_users: Any, user_id: str
+) -> tuple[str | None, str]:
+    """v1.3.4 旧判定（仅用于证伪 before）：两者皆空 → NOT_APPROVER。"""
+    mapping: dict[str, str] = {}
+    for entry in approvers or []:
+        value = str(entry).strip()
+        if not value:
+            continue
+        userid, _, username = value.partition("=")
+        if userid.strip():
+            mapping[userid.strip()] = username.strip() or userid.strip()
+    if mapping:
+        decided = mapping.get(user_id)
+        return (decided, "") if decided else (None, "NOT_APPROVER")
+    allowed = {str(user).strip() for user in (allowed_users or []) if str(user).strip()}
+    if user_id in allowed:
+        return user_id, ""
+    return None, "NOT_APPROVER"
+
+
 @pytest.mark.asyncio
-async def test_open_whitelist_without_approvers_denies_command(tmp_path: Path) -> None:
+async def test_before_fix_open_whitelist_denies_session_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """证伪 before：v1.3.4 口径下会话者自批被拒、审批停在 pending。"""
     runtime = ScriptedRuntime()
     channel = _channel(tmp_path, runtime, allowed_users=[], approvers=[])
-
     approval_id = await _suspend(channel, user_id="anyone", msg_id="d9f3p0-open-task")
+    monkeypatch.setattr(
+        "runtime.channels.wecom.resolve_approver", _v134_resolve_approver
+    )
+
     denied = await channel.handle(
         _msg(f"批准 {approval_id}", user_id="anyone", msg_id="d9f3p0-open-approve")
     )
 
     assert denied.status == "approval_denied", denied
     assert denied.reason == "NOT_APPROVER"
-    assert APPROVAL_COMMAND_DENIED_PREFIX in (denied.reply or "")
-    assert "Console" in (denied.reply or ""), "回执必须给出恢复路径（Console 审批页）"
-    # 指令既不进 LLM 也不改变审批状态
-    assert [call[0] for call in runtime.calls] == ["帮我用 local_exec 同步合同模板"]
-    assert runtime.executed == []
     item = channel.approvals.get(approval_id)
     assert item is not None
     assert item["status"] == "pending" and item["decided_via"] is None
+    assert runtime.executed == []
+
+
+@pytest.mark.asyncio
+async def test_conversation_mode_session_user_can_approve(tmp_path: Path) -> None:
+    """after：两者皆空 → 会话者本人批准即执行（不再要求配置白名单）。"""
+    runtime = ScriptedRuntime()
+    channel = _channel(tmp_path, runtime, allowed_users=[], approvers=[])
+    approval_id = await _suspend(channel, user_id="anyone", msg_id="d9f3p0-conv-task")
+
+    decided = await channel.handle(
+        _msg(f"批准 {approval_id}", user_id="anyone", msg_id="d9f3p0-conv-approve")
+    )
+
+    assert decided.status == "approval_executed", decided
+    assert runtime.executed == [PENDING_CALL]
+    item = channel.approvals.get(approval_id)
+    assert item is not None
+    assert item["status"] == "approved" and item["executed"] is True
+    assert item["decided_by"] == "anyone" and item["decided_actor"] == "anyone"
 
 
 @pytest.mark.asyncio

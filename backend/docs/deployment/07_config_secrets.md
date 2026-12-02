@@ -433,8 +433,12 @@ approval_id=<uuid>
 - 命中后直接走与 Console 完全相同的 `WeComChannel.approve()`（`ApprovalStore.decide` 落库 →
   原子 `claim` → 签审批凭据重放那批工具调用），**指令文本不再进 agent LLM**；
 - 授权：Channel 设置 `approvers: ["企微userid=Console用户名", …]`；名单外用户回执
-  「不在本通道审批人名单内」且审批保持 `pending`。**留空 = 回落 `allowed_users`**
-  （升级后开箱可用；生产建议显式配置，便于把「能触发」和「能审批」分开）；
+  「不在本通道审批人名单内」且审批保持 `pending`。**留空 = 回落 `allowed_users`**；
+- **会话者模式（v1.3.5 FIX-CONVERSATION-APPROVAL，人类裁决）**：`approvers` 与
+  `allowed_users` **都留空时不设权限**——任何入站会话用户都能审批，`decided_by` 记其企微
+  userid（「谁用企微会话谁就能审批」）。v1.3.4 在两者皆空时 fail-closed（`NOT_APPROVER`），
+  现网表现为「卡片不弹、文本审批也被拒」，只能去 Console 批；现在与 D9「空白名单放行入站」
+  同口径。**生产建议**：多人团队仍显式配置 `approvers`，把「能触发」和「能审批」分开；
 - 防重放：终态（已批准/已拒绝/已执行）再次回复 → 「已处理过」，绝不重复执行；超过
   `approval_ttl_seconds`（默认 900，60~86400）的指令一律拒绝；
 - 审计：审批项落 `decided_by`（映射到的 Console 用户名）+ `decided_via=wecom_command|wecom_card` +
@@ -460,7 +464,8 @@ curl -s -b /tmp/fa.cookies -X PUT http://127.0.0.1:18000/api/v1/channels/<channe
 
 ### 4.5 企微原生审批卡片（v1.3.1 F3 P1，U1–U4 真机取证后）
 
-审批挂起时，Runtime 在文本回执之外向**审批人**（`approvers`，留空回落 `allowed_users`）发送
+审批挂起时，Runtime 在文本回执之外向**审批人**（`approvers` → 留空回落 `allowed_users`
+→ 两者皆空时为**本次会话发起者**；v1.3.5 FIX-CONVERSATION-APPROVAL）发送
 `button_interaction` 模板卡片（`aibot_send_msg` + `msgtype=template_card`）：
 
 - 一卡一单：单审批人 `task_id = approval_id`；多审批人时第 2 人起为 `<approval_id>-<n>`，
@@ -487,6 +492,9 @@ curl -s -b /tmp/fa.cookies -X PUT http://127.0.0.1:18000/api/v1/channels/<channe
   （拒绝原因 `SELF_APPROVAL_FORBIDDEN`）。发起人身份取审批项 `user_id`（企微 userid），
   先经 `approvers` 映射成 Console 账号再与 `decided_by` 比较。默认关闭（设计 D9：
   单人小团队开启后无人可批）；V1.3.1 F3 P1 FIX 起真正生效。
+  **与会话者模式的关系**（v1.3.5）：四眼在无白名单时照旧生效——卡片发给发起者，但发起者
+  点不动，必须由**第二个企微会话用户**批准；单账号部署同时开四眼 = 确实无人可批，部署侧
+  须二选一（关四眼，或用第二个企微账号）。四眼不会因为「会话者模式」而被绕过。
 - 开关：`approval_card_enabled=false` 回退 P0 文本指令审批；默认只推 `privileged`，
   `approval_card_business_write=true` 时 `business_write` 也推卡。
 
