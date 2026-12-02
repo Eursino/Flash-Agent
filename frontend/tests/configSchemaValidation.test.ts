@@ -109,7 +109,8 @@ describe('partial 语义与合法 body', () => {
         max_recovery_calls: 0, finalize_on_exhaustion: false, max_visible_tools: 16, timeout_seconds: 60,
       },
       provider: { base_url: 'http://mock-llm:8090/v1', model: 'mock-small', temperature: 0.2, max_tokens: 1024 },
-      tools: { allowed: [], denied: [], max_tools_per_request: 16 },
+      // t_59ee0cf4（镜像后端 cbb5c22）：默认省略 allowed 键 = 不限制；denied 保持 []
+      tools: { denied: [], max_tools_per_request: 16 },
     })
   })
   it('合法覆盖片段（partial=true）：仅 provider 段', () => {

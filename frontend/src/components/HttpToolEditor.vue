@@ -4,7 +4,8 @@
  * 契约源 = backend main d13db76（shared/protocols/config_schema.py::_HTTP_REQUEST_SCHEMA /
  * http_request_config_errors + runtime/http_policy.py 硬上限与默认值）。
  * - 表单写入 body.tools.http_request（props 入 / emit 出，不直接改 props；tools 段其余
- *   键 allowed/denied/max_tools_per_request/local_exec 原样保留）；
+ *   键 allowed/denied/max_tools_per_request/local_exec 原样保留，不 reintroduce allowed:[]，
+ *   t_59ee0cf4：默认 body 已省略 allowed 键=不限制，启用即可用）；
  * - 默认关：enabled/allow_write 默认 false，缺键=关闭（旧配置兼容）；
  * - 写工具三重闸门：allow_write 严格 true + 环境 FA_ALLOW_WRITE_TOOLS=true + 每次调用
  *   人工审批（privileged）——开启 allow_write 需显式风险确认；
@@ -113,6 +114,23 @@ const semanticErrors = computed<string[]>(() =>
   httpRequestConfigErrors({ tools: { http_request: buildHttpRequest() } }),
 )
 
+/** t_59ee0cf4（v1.3.5 FIX-TOOLS-ALLOWED-FE）：tools.allowed 白名单三态警示（M-02 镜像后端）。
+ * 缺键/null = 不限制（无警示）；[] = 白名单空集 = 全部禁止（启用也不下发）；
+ * [names] 不含本工具 = 白名单外不下发。仅启用态提示，不改 body——存量显式配置原样保留，
+ * 由用户自行决定删键（不限制）或补白名单，组件不静默迁移语义。 */
+const allowedRaw = computed<unknown>(() => toolsSection(props.body).allowed)
+const allowedIsArray = computed(() => Array.isArray(allowedRaw.value))
+const allowedNames = computed<string[]>(() =>
+  allowedIsArray.value ? (allowedRaw.value as unknown[]).map((n) => String(n)) : [],
+)
+const denyAllWarning = computed(() => enabled.value && allowedIsArray.value && allowedNames.value.length === 0)
+const missingTools = computed<string[]>(() => {
+  if (!enabled.value || !allowedIsArray.value || allowedNames.value.length === 0) return []
+  const needed = allowWrite.value ? ['http_request', 'http_request_write'] : ['http_request']
+  return needed.filter((n) => !allowedNames.value.includes(n))
+})
+const unrestricted = computed(() => enabled.value && !allowedIsArray.value)
+
 /** 写工具开关：开启需显式风险确认（取消则回弹） */
 function onAllowWriteChange(val: string | number | boolean): void {
   if (val !== true) {
@@ -154,7 +172,9 @@ function removePort(i: number): void {
   allowedPorts.value.splice(i, 1)
 }
 
-/** 写入配置 body：tools 段合并 http_request（保留 allowed/denied/local_exec 等其余键） */
+/** 写入配置 body：tools 段合并 http_request（保留 allowed/denied/local_exec 等其余键）。
+ * t_59ee0cf4：spread 只保留既有键——默认 body 无 allowed 键时 patch 也不写 allowed:[]，
+ * 用户未显式设白名单则保持缺键（=不限制），启用即可用。 */
 function apply(): void {
   if (!props.body) {
     ElMessage.warning('当前 JSON 无法解析，请先修正后再写入')
@@ -187,6 +207,46 @@ function apply(): void {
           </span>
         </el-form-item>
         <template v-if="enabled">
+          <el-alert
+            v-if="denyAllWarning"
+            type="error"
+            :closable="false"
+            style="margin-bottom: 8px"
+            data-test="http-allowed-deny-all"
+          >
+            <template #title>白名单全部禁止警示：tools.allowed=[]</template>
+            <div>
+              当前配置 tools.allowed=[]（空白名单 = 全部禁止）：即使已启用 http_request，工具也<b>不会下发、不会执行</b>。
+              要「启用即可用」，请删除 allowed 键（= 不限制，允许所有已启用工具），或把 http_request 加入白名单；
+              只有明确要「全部禁止」时才保留 []。
+            </div>
+          </el-alert>
+          <el-alert
+            v-else-if="missingTools.length"
+            type="warning"
+            :closable="false"
+            style="margin-bottom: 8px"
+            data-test="http-allowed-missing"
+          >
+            <template #title>白名单未包含 {{ missingTools.join(' / ') }}</template>
+            <div>
+              当前 tools.allowed 白名单 [{{ allowedNames.join(', ') }}] 不含 {{ missingTools.join(' / ') }}：
+              白名单外的已启用工具不会下发。请把工具名加入 allowed，或删除 allowed 键（= 不限制）。
+            </div>
+          </el-alert>
+          <el-alert
+            v-else-if="unrestricted"
+            type="info"
+            :closable="false"
+            style="margin-bottom: 8px"
+            data-test="http-allowed-unrestricted"
+          >
+            <template #title>tools.allowed 未设置 = 不限制</template>
+            <div>
+              省略 allowed 键 = 允许所有已启用工具（启用即可用）；显式填工具名 = 白名单；
+              只有明确要「全部禁止」才写 []（勿误填）。
+            </div>
+          </el-alert>
           <el-form-item label="允许写工具">
             <el-switch
               :model-value="allowWrite"

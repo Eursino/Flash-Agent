@@ -15,8 +15,7 @@
  *  B. HttpToolEditor 启用即可用：默认 body 启用 http_request 后 emit patch 不 reintroduce
  *     allowed:[]（B1 基线红）；存量显式 allowed=[] 原样保留（不静默迁移）+ 全禁警示（B2）；
  *     白名单不含 http_request 时警示（B3）；缺键 = 不限制无警示（B4）。
- *  C. ConfigBodyEditor mergeSection/示例插入不默认填 allowed:[]（C1/C2 基线红）；
- *     tools 段示例的 allowed=["query_ticket"] 是显式白名单示例，保留（C3）。
+ *  C. ConfigBodyEditor 集成路径护栏见 tests/configBodyAllowedDefault.test.ts（每文件单组件）。
  *  D. 白名单三态语义 UI 提示文案（CONFIG_BODY_GUIDE.tools.desc，D1 基线红）。
  */
 import { createApp, nextTick, type App } from 'vue'
@@ -24,7 +23,6 @@ import ElementPlus from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import HttpToolEditor from '@/components/HttpToolEditor.vue'
-import ConfigBodyEditor from '@/components/ConfigBodyEditor.vue'
 import { CONFIG_BODY_GUIDE, defaultRuntimeConfig, validateConfigBody } from '@/utils/configSchema'
 
 vi.stubGlobal('matchMedia', vi.fn().mockImplementation((query: string) => ({
@@ -169,72 +167,6 @@ describe('B HttpToolEditor 启用即可用（patch 不 reintroduce allowed:[]）
     await flush()
     expect(host.querySelector('[data-test="http-allowed-deny-all"]')).toBeNull()
     expect(host.querySelector('[data-test="http-allowed-missing"]')).toBeNull()
-  })
-})
-
-describe('C ConfigBodyEditor 集成路径不默认填 allowed:[]', () => {
-  let bodyText: string
-  function mountBodyEditor(initial: Record<string, unknown>): void {
-    host = document.createElement('div')
-    document.body.appendChild(host)
-    bodyText = JSON.stringify(initial, null, 2)
-    app = createApp(ConfigBodyEditor, {
-      modelValue: bodyText,
-      'onUpdate:modelValue': (v: string) => { bodyText = v },
-    })
-    app.use(ElementPlus, { locale: zhCn })
-    app.mount(host)
-  }
-  function editorState(): {
-    insertExample: (s: Record<string, unknown>) => void
-    SCHEMA_HELP: Array<{ key: string; example: Record<string, unknown> }>
-  } {
-    const el = host.firstElementChild as HTMLElement & { __vueParentComponent?: { setupState: Record<string, unknown> } }
-    const state = el.__vueParentComponent?.setupState
-    expect(state, '无法读取 ConfigBodyEditor setupState').toBeTruthy()
-    return state as unknown as {
-      insertExample: (s: Record<string, unknown>) => void
-      SCHEMA_HELP: Array<{ key: string; example: Record<string, unknown> }>
-    }
-  }
-  function guideExample(key: string): Record<string, unknown> {
-    const h = editorState().SCHEMA_HELP.find((x) => x.key === key)
-    expect(h, `SCHEMA_HELP 缺少 ${key}`).toBeTruthy()
-    return h!.example
-  }
-
-  it('C1 默认 body 经内嵌 HttpToolEditor 启用+写入（真实 onHttpToolPatch→mergeSection 路径）→ 无 allowed 键（基线红）', async () => {
-    mountBodyEditor(defaultRuntimeConfig())
-    await flush()
-    const sw = host.querySelector('[data-test="http-enabled"]') as HTMLElement
-    expect(sw, 'ConfigBodyEditor 未内嵌 HttpToolEditor').not.toBeNull()
-    sw.click()
-    await flush()
-    ;(host.querySelector('[data-test="http-apply"]') as HTMLElement).click()
-    await flush()
-    const tools = (JSON.parse(bodyText) as Record<string, unknown>).tools as Record<string, unknown>
-    expect((tools.http_request as Record<string, unknown>).enabled).toBe(true)
-    expect('allowed' in tools).toBe(false)
-    expect(tools.denied).toEqual([])
-  })
-
-  it('C2 默认 body 插入 tools.http_request 示例（保留既有 tools 键路径）→ 无 allowed 键（基线红）', async () => {
-    mountBodyEditor(defaultRuntimeConfig())
-    await flush()
-    editorState().insertExample(guideExample('tools.http_request'))
-    await flush()
-    const tools = (JSON.parse(bodyText) as Record<string, unknown>).tools as Record<string, unknown>
-    expect('allowed' in tools).toBe(false)
-    expect(tools.http_request).toBeTruthy()
-  })
-
-  it('C3 tools 段示例 allowed=["query_ticket"] 为显式白名单示例（非 []，保留）', async () => {
-    mountBodyEditor(defaultRuntimeConfig())
-    await flush()
-    editorState().insertExample(guideExample('tools'))
-    await flush()
-    const tools = (JSON.parse(bodyText) as Record<string, unknown>).tools as Record<string, unknown>
-    expect(tools.allowed).toEqual(['query_ticket'])
   })
 })
 

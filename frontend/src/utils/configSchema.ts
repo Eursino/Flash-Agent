@@ -397,7 +397,13 @@ export function defaultRuntimeConfig(): Record<string, unknown> {
       // t_9bd98757（MINOR-3）：env 收紧上限低于默认值时，默认值同步收紧
       max_tokens: Math.min(MAX_TOKENS_DEFAULT, maxOutputTokens()),
     },
-    tools: { allowed: [], denied: [], max_tools_per_request: 16 },
+    // t_59ee0cf4（v1.3.5 FIX-TOOLS-ALLOWED-FE，镜像后端 cbb5c22 / 卡 t_9208f9bd）：
+    // 默认**省略 allowed 键** = 工具级不限制（M-02 三态：缺键/null=不限制；[]=白名单空集=全部禁用；
+    // [names]=仅白名单）。旧默认 allowed:[] 会让「启用 http_request/local_exec 但不动 allowed」的
+    // 配置一出生即全禁（工具 0 下发 → 模型写 DSML → unresolved_tool_intent）。
+    // 不得写 null：Console JSON Schema tools.allowed type=array，null 会被 config_errors 拒绝
+    // （后端证据 docs/evidence/v135_tools_allowed/null_allowed_probe.txt）。denied 保持 [] = 无禁止项。
+    tools: { denied: [], max_tools_per_request: 16 },
   }
 }
 
@@ -1019,7 +1025,7 @@ export const CONFIG_BODY_GUIDE: ConfigBodyKeyDoc[] = [
   {
     key: 'tools',
     label: '工具策略',
-    desc: 'allowed/denied 工具名数组（各 ≤64 项，项长 1~128）；max_tools_per_request 0~32；local_exec 布尔开关（t_a7e0a397 后端放开：启用后 local_exec 进入工具目录，且每次调用都必须人工审批）；http_request 可选对象（v1.2 F2 Agent HTTP 工具，见下方 tools.http_request 字段说明，缺键=默认关闭）。',
+    desc: 'allowed 工具白名单三态（M-02，t_59ee0cf4）：省略 allowed 键（不写该字段）=不限制，允许所有已启用工具；显式填工具名=白名单，仅名单内工具可下发；只有明确要「全部禁止」才写 []（空白名单=全部禁止，启用任何工具都不会下发，勿误填）。denied 工具名数组（永远优先于 allowed）；allowed/denied 各 ≤64 项，项长 1~128；max_tools_per_request 0~32；local_exec 布尔开关（t_a7e0a397 后端放开：启用后 local_exec 进入工具目录，且每次调用都必须人工审批）；http_request 可选对象（v1.2 F2 Agent HTTP 工具，见下方 tools.http_request 字段说明，缺键=默认关闭）。',
     example: '"tools": { "allowed": ["query_ticket"], "denied": [], "max_tools_per_request": 16, "local_exec": true, "http_request": { "enabled": true, "allowed_hosts": ["api.example.com"], "allowed_ports": [80, 443] } }',
   },
   {

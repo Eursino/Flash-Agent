@@ -1,0 +1,4 @@
+42d6b6dfa492eb8512bd6fcdd460cb0d  ./docs/contracts/openapi.json
+42d6b6dfa492eb8512bd6fcdd460cb0d  /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t_59ee0cf4/tests/contract-snapshot/openapi.json
+42d6b6dfa492eb8512bd6fcdd460cb0d  /opt/data/projects/flash-agent/frontend/flash-agent-frontend/docs/contracts/openapi.json
+paths=113
