@@ -1,0 +1,411 @@
+{
+ "backend_commit": "c69d126",
+ "cases": [
+  {
+   "value": true,
+   "partial_errors": [],
+   "partial_valid": true,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": false,
+   "partial_errors": [],
+   "partial_valid": true,
+   "resolved": {
+    "enabled": false,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": "true",
+   "partial_errors": [
+    "tools/local_exec: 'true' is not valid under any of the given schemas"
+   ],
+   "partial_valid": false,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": "false",
+   "partial_errors": [
+    "tools/local_exec: 'false' is not valid under any of the given schemas"
+   ],
+   "partial_valid": false,
+   "resolved": {
+    "enabled": false,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": "0",
+   "partial_errors": [
+    "tools/local_exec: '0' is not valid under any of the given schemas"
+   ],
+   "partial_valid": false,
+   "resolved": {
+    "enabled": false,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": "no",
+   "partial_errors": [
+    "tools/local_exec: 'no' is not valid under any of the given schemas"
+   ],
+   "partial_valid": false,
+   "resolved": {
+    "enabled": false,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": "off",
+   "partial_errors": [
+    "tools/local_exec: 'off' is not valid under any of the given schemas"
+   ],
+   "partial_valid": false,
+   "resolved": {
+    "enabled": false,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": "TRUE",
+   "partial_errors": [
+    "tools/local_exec: 'TRUE' is not valid under any of the given schemas"
+   ],
+   "partial_valid": false,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": " yes ",
+   "partial_errors": [
+    "tools/local_exec: ' yes ' is not valid under any of the given schemas"
+   ],
+   "partial_valid": false,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": "1",
+   "partial_errors": [
+    "tools/local_exec: '1' is not valid under any of the given schemas"
+   ],
+   "partial_valid": false,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": 1,
+   "partial_errors": [
+    "tools/local_exec: 1 is not valid under any of the given schemas"
+   ],
+   "partial_valid": false,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": 0,
+   "partial_errors": [
+    "tools/local_exec: 0 is not valid under any of the given schemas"
+   ],
+   "partial_valid": false,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": null,
+   "partial_errors": [
+    "tools/local_exec: None is not valid under any of the given schemas"
+   ],
+   "partial_valid": false,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": [],
+   "partial_errors": [
+    "tools/local_exec: [] is not valid under any of the given schemas"
+   ],
+   "partial_valid": false,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": [
+    true
+   ],
+   "partial_errors": [
+    "tools/local_exec: [True] is not valid under any of the given schemas"
+   ],
+   "partial_valid": false,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": {},
+   "partial_errors": [],
+   "partial_valid": true,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": {
+    "enabled": true
+   },
+   "partial_errors": [],
+   "partial_valid": true,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": {
+    "enabled": false
+   },
+   "partial_errors": [],
+   "partial_valid": true,
+   "resolved": {
+    "enabled": false,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": {
+    "enabled": true,
+    "auto_approve": true
+   },
+   "partial_errors": [],
+   "partial_valid": true,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": true
+   }
+  },
+  {
+   "value": {
+    "enabled": true,
+    "auto_approve": false
+   },
+   "partial_errors": [],
+   "partial_valid": true,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": {
+    "enabled": false,
+    "auto_approve": true
+   },
+   "partial_errors": [],
+   "partial_valid": true,
+   "resolved": {
+    "enabled": false,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": {
+    "auto_approve": true
+   },
+   "partial_errors": [],
+   "partial_valid": true,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": true
+   }
+  },
+  {
+   "value": {
+    "auto_approve": false
+   },
+   "partial_errors": [],
+   "partial_valid": true,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": {
+    "auto_approve": "true"
+   },
+   "partial_errors": [
+    "tools/local_exec: {'auto_approve': 'true'} is not valid under any of the given schemas"
+   ],
+   "partial_valid": false,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": {
+    "auto_approve": 1
+   },
+   "partial_errors": [
+    "tools/local_exec: {'auto_approve': 1} is not valid under any of the given schemas"
+   ],
+   "partial_valid": false,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": {
+    "enabled": "true",
+    "auto_approve": true
+   },
+   "partial_errors": [
+    "tools/local_exec: {'enabled': 'true', 'auto_approve': True} is not valid under any of the given schemas"
+   ],
+   "partial_valid": false,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": {
+    "enabled": null,
+    "auto_approve": true
+   },
+   "partial_errors": [
+    "tools/local_exec: {'enabled': None, 'auto_approve': True} is not valid under any of the given schemas"
+   ],
+   "partial_valid": false,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "value": {
+    "enabled": true,
+    "auto_approve": true,
+    "bogus": 1
+   },
+   "partial_errors": [
+    "tools/local_exec: {'enabled': True, 'auto_approve': True, 'bogus': 1} is not valid under any of the given schemas"
+   ],
+   "partial_valid": false,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": true
+   }
+  },
+  {
+   "value": {
+    "enabled": 1
+   },
+   "partial_errors": [
+    "tools/local_exec: {'enabled': 1} is not valid under any of the given schemas"
+   ],
+   "partial_valid": false,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  }
+ ],
+ "resolve_edge": [
+  {
+   "name": "missing_key",
+   "config": {
+    "tools": {}
+   },
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "name": "tools_not_object",
+   "config": {
+    "tools": "x"
+   },
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "name": "config_none",
+   "config": null,
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "name": "config_not_mapping",
+   "config": [
+    1
+   ],
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  },
+  {
+   "name": "no_tools_key",
+   "config": {},
+   "resolved": {
+    "enabled": true,
+    "auto_approve": false
+   }
+  }
+ ],
+ "full_body_object_form": {
+  "valid": true,
+  "errors": []
+ },
+ "local_exec_schema_node": {
+  "anyOf": [
+   {
+    "type": "boolean"
+   },
+   {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "enabled": {
+      "type": "boolean"
+     },
+     "auto_approve": {
+      "type": "boolean",
+      "default": false
+     }
+    }
+   }
+  ]
+ }
+}

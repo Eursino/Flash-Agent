@@ -1,0 +1,1393 @@
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/t_8f643fc8
+
+(node:20474) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20498) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20524) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20486) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20528) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20473) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20472) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20525) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20492) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20470) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20479) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20471) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20526) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20527) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20539) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | tests/fixFe2Followup.test.ts > MINOR-1 超限粘贴显式「已截断」提示（pasteGuard 指令） > cv-changelog：paste 3000 字 → warning「内容超出 2000 字上限，已截断至 2000 字，请确认尾部内容」
+[Vue Router warn]: No match found for location with path ""
+
+stderr | tests/feAlignFix.test.ts > FIX-M1 bot_secret_ref 存在性校验（R1 MINOR-1） > UI：allow-create 键入不存在引用 → 字段级错误拦截，不发 PATCH；引导文案明示先建密钥
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-legacy-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-03/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+
+stderr | tests/fixFe2Followup.test.ts > MINOR-1 超限粘贴显式「已截断」提示（pasteGuard 指令） > 详情页元数据 description：paste 1500 字 → warning 1000 字口径
+[Vue Router warn]: No match found for location with path ""
+
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+stderr | tests/fixFe2Followup.test.ts > MINOR-1 超限粘贴显式「已截断」提示（pasteGuard 指令） > SkillsView 创建 description：paste 1500 字 → warning 1000 字口径
+[Vue Router warn]: No match found for location with path ""
+
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+stderr | tests/f3CardFeFix.test.ts > FIX-2 mock 连接状态 token 对齐 BE 真实状态集（R1 MINOR-2） > 通道页行内连接标签消费种子态：展示「重连中」，不露 disconnected 原词
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-legacy-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-03/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+stderr | tests/fixFe2Followup.test.ts > MINOR-1 超限粘贴显式「已截断」提示（pasteGuard 指令） > SkillsView 编辑 description：paste 1500 字 → warning 1000 字口径
+[Vue Router warn]: No match found for location with path ""
+
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+stderr | tests/fixFe2Followup.test.ts > MINOR-1 超限粘贴显式「已截断」提示（pasteGuard 指令） > display_name 同口径：paste 200 字 → warning 128 字（复审 MINOR-1 位置含 display_name）
+[Vue Router warn]: No match found for location with path ""
+
+stderr | tests/feAlignContract.test.ts > ALIGN-5 bot_secret_ref 配置旅程（密钥库选择 + 引导 + 超长拦截） > 编辑 chan-wecom：bot_secret_ref 回显密钥库名 + 引导文案（回落 secret_env 兼容）
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-legacy-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-03/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+stderr | tests/fixFe2Followup.test.ts > MINOR-1 超限粘贴显式「已截断」提示（pasteGuard 指令） > 负向：未超限粘贴（100 字 ≤ 2000）不产生截断提示
+[Vue Router warn]: No match found for location with path ""
+
+stderr | tests/feAlignFix.test.ts > FIX-M3 bot_secret_ref 错误文案单次渲染（R1 MINOR-3） > 超长拦截错误全 DOM 只渲染一次（基线 :error + 自定义 div 双重渲染 ×2）
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-legacy-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-03/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+stderr | tests/fixFe2Followup.test.ts > MINOR-2 版本合计 2MB 守卫分支用例（补测；红证据=删分支变异） > md 250KB + 8×240KB 脚本（每个 <256KB）→ cv-size-error 含「版本总体积」且提交禁用
+[Vue Router warn]: No match found for location with path ""
+
+stderr | tests/feAlignContract.test.ts > ALIGN-5 bot_secret_ref 配置旅程（密钥库选择 + 引导 + 超长拦截） > 新建企微通道：从密钥库选择 → POST settings.bot_secret_ref 线级真值 + 回读
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-legacy-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-03/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+stderr | tests/fixJourneyFe.test.ts > B. P3-1 挂载 PUT 响应回填 + 序列守卫 > B1 GET 延迟时 PUT 响应即时回填 2 行 + toast 区分新增/总数 + 服务端回读一致
+ElementPlusError: [el-link] [API] The underline option (boolean) is about to be deprecated in version 3.0.0, please use 'always' | 'hover' | 'never' instead.
+For more detail, please visit: https://element-plus.org/en-US/component/link.html#underline
+
+    at debugWarn (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/utils/error.mjs:14:35)
+    at watch.immediate (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:6:12)
+    at callWithErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:200:19)
+    at callWithAsyncErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:207:17)
+    at baseWatchOptions.call (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:956:47)
+    at job (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1961:18)
+    at Object.watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1997:7)
+    at doWatch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:985:34)
+    at watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:917:10)
+    at useDeprecated (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:5:2)
+
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+stderr | tests/fixJourneyFe.test.ts > B. P3-1 挂载 PUT 响应回填 + 序列守卫 > B1 GET 延迟时 PUT 响应即时回填 2 行 + toast 区分新增/总数 + 服务端回读一致
+ElementPlusError: [el-link] [API] The underline option (boolean) is about to be deprecated in version 3.0.0, please use 'always' | 'hover' | 'never' instead.
+For more detail, please visit: https://element-plus.org/en-US/component/link.html#underline
+
+    at debugWarn (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/utils/error.mjs:14:35)
+    at watch.immediate (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:6:12)
+    at callWithErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:200:19)
+    at callWithAsyncErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:207:17)
+    at baseWatchOptions.call (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:956:47)
+    at job (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1961:18)
+    at Object.watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1997:7)
+    at doWatch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:985:34)
+    at watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:917:10)
+    at useDeprecated (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:5:2)
+
+stderr | tests/fixFe2Followup.test.ts > MINOR-3 大正文预览卡顿治理（按需 v-if + 300ms 防抖 + flush:post 汇总缓存） > 预览默认关闭：开关存在、MarkdownView 未渲染、关闭提示可见
+[Vue Router warn]: No match found for location with path ""
+
+ ✓ tests/channelWhitelistD9.test.ts (9 tests) 9030ms
+     ✓ ② 页面描述含新语义，不再出现「拒绝全部入站」误导  1968ms
+     ✓ ② 编辑表单提示逐字：留空=允许所有人；添加用户=仅白名单内用户可访问  2681ms
+     ✓ ② 列表 tooltip：空白名单通道展示「用户：允许所有人」（chan-wecom-offline）  1052ms
+     ✓ ④ 非空白名单 tooltip 不变（守卫：zhang.san/li.si + finance-group-01）  878ms
+     ✓ ③ UI 编辑清空白名单：保存成功、PATCH 落库 []、tooltip 转「允许所有人」  2154ms
+stderr | tests/fixFe2Followup.test.ts > MINOR-3 大正文预览卡顿治理（按需 v-if + 300ms 防抖 + flush:post 汇总缓存） > 开启预览：立即同步渲染当前正文（不等防抖）
+[Vue Router warn]: No match found for location with path ""
+
+ ✓ tests/f3CardFeFix.test.ts (8 tests) 9577ms
+     ✓ 列宽总和 ≤1136（1440 容器）且无 fixed 悬浮覆盖列；时效列 min-width ≥128  2615ms
+     ✓ 通道页行内连接标签消费种子态：展示「重连中」，不露 disconnected 原词  1731ms
+     ✓ 审批页：pending 行（001/002/007）来源为「—」；已决策行来源不变  1308ms
+     ✓ 决策框与统一 inbox 同源：pending 项来源「—」  2077ms
+     ✓ 挂载与页面刷新各只消费一次 GET /channels/chan-wecom/status  871ms
+     ✓ 离线横幅「刷新连接状态」走同一实例：+1 且重连后横幅消失  859ms
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+ ✓ tests/configPublishEmptyScope.test.ts (5 tests) 9723ms
+   ✓ E1. 预筛 0 模板 → 空态明示「该作用域暂无模板」+「先创建模板」引导（不静默回退全局）  1455ms
+   ✓ E2. 预筛 0 模板点「新建配置版本」→ 不打开版本对话框/不调 create，明示警告并打开模板创建（作用域已预选）  2065ms
+   ✓ E3. 引导闭环：预筛作用域建模板 → 再建版本下拉如实显示且仅可选该作用域模板 → payload 绑定新模板而非全局  3250ms
+   ✓ E4. 预筛有模板 → 版本下拉仅可选该作用域模板且选中项如实展示，提交绑定正确  1599ms
+   ✓ E5. 无预筛且全库 0 模板 → 空态引导「先创建模板」，打开模板创建（默认 runtime，无预选对象），不静默建版本  1350ms
+stderr | tests/wecomCardP1.test.ts > F3-3 长连接断开醒目标识（取证约束4）+ 重连恢复 > 通道页：offline → 页面级横幅 + 行内 danger 连接标签；重连刷新恢复
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-legacy-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-03/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+
+stderr | tests/feAlignContract.test.ts > ALIGN-5 bot_secret_ref 配置旅程（密钥库选择 + 引导 + 超长拦截） > bot_secret_ref 超长（>128）→ 字段级错误拦截提交（不发 POST）
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-sup-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-legacy-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-03/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-fin-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-02/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+[MSW] Error: intercepted a request without a matching request handler:
+
+  • GET /api/v1/runtimes/rt-dev-01/config:effective
+
+If you still wish to intercept this unhandled request, please create a request handler for it.
+Read more: https://mswjs.io/docs/http/intercepting-requests
+
+stderr | tests/fixFe2Followup.test.ts > MINOR-3 大正文预览卡顿治理（按需 v-if + 300ms 防抖 + flush:post 汇总缓存） > 开启期间连续输入走 300ms 防抖：flush 后仍是旧内容，≥300ms 后才更新
+[Vue Router warn]: No match found for location with path ""
+
+stderr | tests/fixJourneyFe.test.ts > B. P3-1 挂载 PUT 响应回填 + 序列守卫 > B2 在途旧 GET 延迟返回旧快照 → 序列守卫丢弃，列表不被打回 1 行
+ElementPlusError: [el-link] [API] The underline option (boolean) is about to be deprecated in version 3.0.0, please use 'always' | 'hover' | 'never' instead.
+For more detail, please visit: https://element-plus.org/en-US/component/link.html#underline
+
+    at debugWarn (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/utils/error.mjs:14:35)
+    at watch.immediate (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:6:12)
+    at callWithErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:200:19)
+    at callWithAsyncErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:207:17)
+    at baseWatchOptions.call (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:956:47)
+    at job (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1961:18)
+    at Object.watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1997:7)
+    at doWatch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:985:34)
+    at watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:917:10)
+    at useDeprecated (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:5:2)
+
+ ✓ tests/r4AppliedRecreate.test.ts (17 tests) 10220ms
+     ✓ recreate 操作：创建成功，时间线镜像 Node _recreate（draining/stopping/recreating/health_checking，无 pulling）  422ms
+     ✓ applied 版本状态列显示「已应用」，全页无「未知」回退  1514ms
+     ✓ applied 行操作列：对比/回滚可见，发布/校验/编辑不出现（派生态不可再校验/发布）  1330ms
+     ✓ 对比对话框双下拉为友好标签「新：vN（状态）」，不再裸 id  1249ms
+     ✓ 选择基于版本后出现「已载入 v2」提示；切换模板后提示与旧选择一并清除  1987ms
+     ✓ 在线 Runtime 行有「重建」按钮；点击打开「确认执行：容器重建」高风险对话框（含 grace 输入）  547ms
+     ✓ 填写原因后确认：载荷 operation_type=recreate + 白名单参数 + Idempotency-Key（审计同源）  807ms
+     ✓ 重启入口不回归：对话框为「确认执行：重启」，载荷 operation_type=restart  601ms
+     ✓ revoked Runtime 不在列表展示（D1 v1.1.1 兜底过滤，强于旧「无重建入口」门槛）  1079ms
+stderr | tests/fixJourneyFe.test.ts > B. P3-1 挂载 PUT 响应回填 + 序列守卫 > B2 在途旧 GET 延迟返回旧快照 → 序列守卫丢弃，列表不被打回 1 行
+ElementPlusError: [el-link] [API] The underline option (boolean) is about to be deprecated in version 3.0.0, please use 'always' | 'hover' | 'never' instead.
+For more detail, please visit: https://element-plus.org/en-US/component/link.html#underline
+
+    at debugWarn (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/utils/error.mjs:14:35)
+    at watch.immediate (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:6:12)
+    at callWithErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:200:19)
+    at callWithAsyncErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:207:17)
+    at baseWatchOptions.call (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:956:47)
+    at job (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1961:18)
+    at Object.watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1997:7)
+    at doWatch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:985:34)
+    at watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:917:10)
+    at useDeprecated (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:5:2)
+
+stderr | tests/fixFe2Followup.test.ts > MINOR-3 大正文预览卡顿治理（按需 v-if + 300ms 防抖 + flush:post 汇总缓存） > 关闭预览：MarkdownView 卸载（v-if），回到关闭提示
+[Vue Router warn]: No match found for location with path ""
+
+ ✓ tests/feAlignContract.test.ts (18 tests) 11800ms
+     ✓ 审批列表全状态历史：执行时间行（003/006）+ Console 来源（004）不显企微 userid  2127ms
+     ✓ 决策框：执行时间行 + 来源真值（003 企微文本指令 / 004 Console 审批）  494ms
+     ✓ 统一工作台：来源列消费种子真值（004 Console；003/006 企微真值判别推断）  2196ms
+     ✓ 编辑 chan-wecom：bot_secret_ref 回显密钥库名 + 引导文案（回落 secret_env 兼容）  1874ms
+     ✓ 新建企微通道：从密钥库选择 → POST settings.bot_secret_ref 线级真值 + 回读  2284ms
+     ✓ bot_secret_ref 超长（>128）→ 字段级错误拦截提交（不发 POST）  2366ms
+stderr | tests/fixFe2Followup.test.ts > MINOR-3 大正文预览卡顿治理（按需 v-if + 300ms 防抖 + flush:post 汇总缓存） > flush:post 汇总缓存口径不变：md 1KB + 脚本 2KB → 体积提示「版本合计 3.0 KB」
+[Vue Router warn]: No match found for location with path ""
+
+ ✓ tests/runtimeDetailView.test.ts (14 tests) 11325ms
+     ✓ 详情页展示种子标签（GET /runtimes/{id}/tags 权威来源）+ 编辑入口  1535ms
+     ✓ 无标签 Runtime 展示空态（不虚构）  949ms
+     ✓ viewer 只读：可见标签，无编辑入口、无删除叉  701ms
+     ✓ 添加标签保存后：面板展示 + 服务端回读一致  1137ms
+     ✓ 编辑态移除草稿标签后保存 = 删除（PUT 覆盖语义）  951ms
+     ✓ 取消编辑不落库  637ms
+     ✓ 非法字符集 bad/tag → 拒绝入草稿并展示后端同文案  719ms
+     ✓ 超 32 字符 → 拒绝  740ms
+     ✓ 空标签 → 拒绝  655ms
+     ✓ 大小写不敏感查重 → 拒绝重复  508ms
+     ✓ 点击 × → 确认删除 → 面板与服务端同步移除  576ms
+     ✓ 详情页点击标签 → 跳转 /runtimes?tag=生产  474ms
+     ✓ 列表页带 ?tag=生产&tag=金融 → 仅交集 rt-fin-01/02（服务端过滤，跨页）  698ms
+     ✓ 列表页标签列点击 → 追加服务端筛选（query 更新 + 重拉）  967ms
+(node:20674) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20681) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wecomCardP1.test.ts (10 tests) 12296ms
+     ✓ 全部状态历史：wecom_card / wecom_command / Console 三来源并列 + userid  2506ms
+     ✓ 决策框同源：卡片来源 + userid + 卡片状态行（006 直挂决策框）；pending 卡片时效（001）  1685ms
+     ✓ 007：四眼拒绝 danger 标签 + 审批单保持待审批（决策未落库）  1011ms
+     ✓ 统一 inbox：四眼拒绝卡片态标签可见  1143ms
+     ✓ 审批页：offline → 醒目横幅「企微离线，卡片点击可能丢失」+ 离线不可点提示 + 决策框提示  1089ms
+     ✓ 重连恢复：connected 后刷新 → 横幅与离线提示消失  1065ms
+     ✓ kicked 变体：被踢下线同样醒目标识  675ms
+     ✓ 通道页：offline → 页面级横幅 + 行内 danger 连接标签；重连刷新恢复  1050ms
+     ✓ 在线种子态：无离线横幅（不臆造告警）  817ms
+     ✓ 活卡片「约 N 分钟内有效」；过期卡片「已过期」  1223ms
+ ✓ tests/fixFe2Followup.test.ts (15 tests) 12513ms
+     ✓ cv-changelog：paste 3000 字 → warning「内容超出 2000 字上限，已截断至 2000 字，请确认尾部内容」  1519ms
+     ✓ 详情页元数据 description：paste 1500 字 → warning 1000 字口径  1010ms
+     ✓ SkillsView 创建 description：paste 1500 字 → warning 1000 字口径  1357ms
+     ✓ SkillsView 编辑 description：paste 1500 字 → warning 1000 字口径  1649ms
+     ✓ display_name 同口径：paste 200 字 → warning 128 字（复审 MINOR-1 位置含 display_name）  744ms
+     ✓ 负向：未超限粘贴（100 字 ≤ 2000）不产生截断提示  702ms
+     ✓ md 250KB + 8×240KB 脚本（每个 <256KB）→ cv-size-error 含「版本总体积」且提交禁用  1687ms
+     ✓ 预览默认关闭：开关存在、MarkdownView 未渲染、关闭提示可见  524ms
+     ✓ 开启预览：立即同步渲染当前正文（不等防抖）  655ms
+     ✓ 开启期间连续输入走 300ms 防抖：flush 后仍是旧内容，≥300ms 后才更新  1091ms
+     ✓ 关闭预览：MarkdownView 卸载（v-if），回到关闭提示  563ms
+     ✓ flush:post 汇总缓存口径不变：md 1KB + 脚本 2KB → 体积提示「版本合计 3.0 KB」  720ms
+(node:20689) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/runtimeRevokedReach.test.ts (19 tests) 12721ms
+     ✓ B1 状态筛选提供「已注销」选项（P2-1 推翻 D1 旧限制；保留待注册/在线等）  1490ms
+     ✓ B2 选「已注销」→ 服务端 status=revoked 拉取 + revoked 行渲染（不再被兜底过滤剔除）  942ms
+     ✓ B3 默认口径守卫：不带 status/include_revoked 拉取，revoked 行仍被剔除（D1 语义不破坏）  988ms
+     ✓ B4 从「已注销」切回「在线」→ 恢复默认口径拉取（不再上送 status=revoked）  1065ms
+     ✓ B5 revoked 行入口：清理容器 + 物理删除（超管）；无删除/重启/重建；点清理容器 → 详情页  965ms
+     ✓ B6 角色闸门：write 但非 system_admin → 仅清理容器，无物理删除（后端 PURGE_FORCE_FORBIDDEN 同口径）  1024ms
+     ✓ B7 深链 ?status=revoked + 只读权限：服务端拉取 + 行可见，但无任何写入口  1074ms
+     ✓ B8 标签筛选 + 已注销：listByTags 同样上送 status=revoked（服务端 AND 交集口径不变）  1104ms
+     ✓ B9 非 revoked 行不出现清理容器/物理删除入口（守卫）  533ms
+     ✓ B10 删除确认文案如实：默认列表不再展示 + 引导「已注销」筛选查看/清理  542ms
+     ✓ B11 标签模式默认口径守卫：listByTags 不上送 status/include_revoked  1048ms
+     ✓ C1 注销 → toast → 默认列表消失 → 已注销筛选行可见 → 清理容器入口进详情  1540ms
+ ✓ tests/feAlignFix.test.ts (12 tests) 12847ms
+     ✓ UI：allow-create 键入不存在引用 → 字段级错误拦截，不发 PATCH；引导文案明示先建密钥  3608ms
+     ✓ 非 console 真值（wecom_card）+ 未知值透传：不靠 decided_at 推断 Console 审批  1923ms
+     ✓ 超长拦截错误全 DOM 只渲染一次（基线 :error + 自定义 div 双重渲染 ×2）  2434ms
+     ✓ 无 fixed=right 悬浮列 + 列宽总和 ≤1115（1440 容器），决策人列完整可见  1324ms
+     ✓ 审批列表：executed 行「详情」→ 决策框展示执行时间，只读无决策区  1391ms
+     ✓ 工作台：executed 行「详情」→ 决策框展示执行时间（正向分支入口可达）  1474ms
+(node:20698) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20706) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20707) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20720) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20736) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20729) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20744) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/approvalInboxD8.test.ts (11 tests) 14810ms
+     ✓ 确认单 + 通道写审批聚合同一视图：按来源标注，agent 通道审批可见且可决策  2144ms
+     ✓ 默认 pending 只列待办；切「全部状态」可见 executed/rejected 历史  2432ms
+     ✓ 来源筛选「通道写审批」：确认单隐藏、通道审批保留  1464ms
+     ✓ 单通道离线（503）不阻塞 inbox：来源级明示，其余来源正常载入  1101ms
+     ✓ 同意：详情 → 选同意 → 确认 → 已执行反馈；记录原位保留不被 pending 过滤吞掉  1387ms
+     ✓ 拒绝：选拒绝 → 确认 → 已拒绝反馈；记录原位保留且终态不可翻转  1190ms
+     ✓ 409 已被他处决策：明示错误码并刷新同步（对外部已执行项再拒绝）  2271ms
+     ✓ 参数键名摘要可见、参数值永不渲染；批准后记录保留（已确认待执行）  848ms
+     ✓ 确认单拒绝=不批准（无服务端拒绝接口）：不改 API 状态，明示到期自动失效  675ms
+     ✓ 操作列仅「审批」单入口（无预设立场批准/拒绝双按钮）；决策后记录保留  685ms
+     ✓ 通道审批按钮禁用 + 提示；确认单审批不受影响  585ms
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+(node:20754) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+ ✓ tests/routerGuard.test.ts (14 tests) 4307ms
+     ✓ 未登录可访问 /login、/403、任意 404 路径  2723ms
+     ✓ viewer 可看概览/Runtime/指标（只读页全放行）  689ms
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+ ✓ tests/configPublishDef017.test.ts (23 tests) 19386ms
+     ✓ 列表展示全部模板，作用域文案解析为对象名称（全局/分组名/Runtime 名）  1419ms
+     ✓ 新建模板：runtime 作用域需选对象（revoked 不出现），创建 payload 逐字段正确并预选新模板  2323ms
+     ✓ 新建模板：global 作用域隐藏对象选择器，scope_id 提交空串  1838ms
+     ✓ 创建校验：名称为空 / 非全局未选对象 / body 非法 JSON → 均不发请求  1964ms
+     ✓ 编辑模板：PATCH 仅提交变更字段（只改名称 → patch 只含 name）  1549ms
+     ✓ 编辑模板：无任何变更 → 不调用 PATCH，提示「没有变更，未提交」（镜像后端 EMPTY_PATCH 前置拦截）  1696ms
+     ✓ 编辑改作用域遇 409 TEMPLATE_SCOPE_LOCKED → 逐字展示后端 message + 已发布版本清单  1407ms
+     ✓ 删除模板：确认后才调用 DELETE（取消不调用）  651ms
+     ✓ 删除遇 409 TEMPLATE_IN_USE → 引用版本清单对话框如实展示（R2 MINOR-1：后端 message/guidance 逐字消费）  1122ms
+     ✓ Profile 选择：明示发布期内联生效口径，插入 body.profile 引用（t_0977225d）  359ms
+     ✓ Runtime 详情配置 tab「去配置」→ 路由携带 scope_type=runtime&scope_id=当前 runtime  514ms
+     ✓ 配置发布中心带 query 挂载 → 预筛横幅 + 仅显示该作用域模板 + 新建模板预选作用域对象  1373ms
+     ✓ 清除预筛 → 恢复全量模板；空作用域提示新建  524ms
+     ✓ Runtime 详情配置 tab：真实扁平 changes → 渲染 4 条新增差异，不再误报「无差异」  823ms
+     ✓ changes 为空 dict（真无差异）→ 如实显示「无差异」  563ms
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+(node:20799) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+ ✓ tests/channelApprovalsFilter.test.ts (9 tests) 6282ms
+     ✓ 默认 pending：回显「待审批（pending）」且 wire 下发 status=pending  729ms
+     ✓ 选中「全部状态」：输入框如实显示标签（不回退「请选择」），wire 不下发 status，列表为全量  873ms
+     ✓ 选中「待审批（pending）」：回显标签、wire status=pending、列表过滤行为不变  487ms
+     ✓ 选中「已批准（approved）」：回显标签、wire status=approved、列表过滤行为不变  670ms
+     ✓ 选中「已拒绝（rejected）」：回显标签、wire status=rejected、列表过滤行为不变  703ms
+     ✓ 选中「已执行（executed）」：回显标签、wire status=executed、列表过滤行为不变  574ms
+     ✓ 选中「执行失败（failed）」：回显标签、wire status=failed、列表过滤行为不变  570ms
+     ✓ 全部状态 ↔ 单状态往返切换：query 映射始终正确（先 all 后 executed 再 all）  1031ms
+     ✓ 空态文案三分支：all→暂无审批记录 / 单状态→该状态下暂无审批记录 / pending→暂无待审批的写任务  639ms
+(node:20809) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/skillDetailView.test.ts (10 tests) 6709ms
+     ✓ 标题/slug 渲染；版本历史降序；默认选中最新版并渲染 SKILL.md 预览  641ms
+     ✓ 切换查看已发布 v1：正文随之切换  474ms
+     ✓ 版本间 Diff：默认旧=最新已发布、新=最新；本地计算渲染变更行  814ms
+     ✓ 普通技能：确认后发布成功，版本状态与提示如实更新  465ms
+     ✓ privileged 技能：风险确认文案；取消不发布；确认后发布  773ms
+     ✓ 基于选中版本预填；非法脚本后缀阻断；合法提交创建 v3 草稿  1196ms
+     ✓ usage：Profile 挂载计数与列表（跟随最新发布 → 解析 v1）  525ms
+     ✓ 依赖声明：已发布版本只读（无编辑入口），依赖行如实渲染  598ms
+     ✓ viewer 只读：无新建草稿/发布/编辑元数据入口，仍可查看  319ms
+     ✓ 元数据编辑：slug 输入禁用；保存后标题更新  869ms
+ ✓ tests/v13RetireDeleteFe.test.ts (42 tests) 21510ms
+     ✓ A1 版本行「退役」入口：published 可退役 → 二次确认 → POST retire → 成功提示  1272ms
+     ✓ A1 受保护退役：409 VERSION_RETIRE_PROTECTED → blockers/guidance 对话框如实展示  1028ms
+     ✓ A1 状态门槛：draft/validated/retired 不显示退役按钮（草稿直接删；retired 已退役）  2589ms
+     ✓ A2 模板删除置灰：被版本引用 → 删除按钮 disabled；删尽版本后可删  1266ms
+     ✓ B1 证伪：二次确认 promise 悬挂（用户未操作）期间，主「确认发布」必须可用（不得 loading）  657ms
+     ✓ B1 回归：二次确认取消后主「确认发布」可用，无需重开窗口  838ms
+     ✓ B1 回归：确认 privileged → 带 acknowledge_privileged_skills=true 重发，完成后主按钮复位  588ms
+     ✓ B2 单成员灰度 pilot 全员 applied → 显式「试点已完成，可推进」，保留人工推进  927ms
+     ✓ B3 发布成功文案消费后端 affected_summary（灰度场景「待灰度批次下发」，不再自己数 ids）  796ms
+     ✓ INFO-1：affected_summary 缺失 → 兜底中性「发布成功」（不得自数 ids 误报影响面，canary 场景其余待灰度）  726ms
+     ✓ MAJOR-1 证伪：按模板A筛选时，模板B/C（被引用）删除仍置灰 + tooltip 版本清单  866ms
+     ✓ MAJOR-1 证伪：total > 当前页（25 版本 / page_size 上限 20）—— 第 2 页的模板C引用仍置灰  839ms
+     ✓ MAJOR-1 fail-safe：全量引用加载失败 → 所有模板删除置灰 + 安全文案（宁误置灰不误放行）  579ms
+     ✓ MAJOR-1 回归：删尽最后一个版本后模板转为可删（全量引用随写操作同步刷新，无需 F5）  340ms
+     ✓ MINOR-2 证伪：published 版本被 Runtime desired_version_id 引用 → 退役置灰 + tooltip 与后端 blocker 逐字同源  481ms
+     ✓ MINOR-2 证伪：published 版本被 Runtime applied_version_id 引用 → 退役置灰 + tooltip 与后端 blocker 逐字同源  421ms
+     ✓ MINOR-2 证伪：published 版本被 Runtime last_good_version_id 引用 → 退役置灰 + tooltip 与后端 blocker 逐字同源  430ms
+     ✓ MINOR-2 边界：无 Runtime 引用的 published 版本 → 退役可点（活跃灰度无批量端点，409 对话框兜底）  407ms
+     ✓ 视图消费：applied 状态版本行显示退役入口（isRetirableVersion 单一事实源）  764ms
+     ✓ 视图消费：applying 状态版本行显示退役入口（isRetirableVersion 单一事实源）  441ms
+     ✓ 视图消费：failed 状态版本行显示退役入口（isRetirableVersion 单一事实源）  529ms
+     ✓ 视图消费：published 状态版本行显示退役入口（isRetirableVersion 单一事实源）  674ms
+     ✓ 视图消费：rolled_back 状态版本行显示退役入口（isRetirableVersion 单一事实源）  547ms
+     ✓ MINOR-1 证伪：对话框逐字渲染后端 message + details.guidance（v1.2 硬编码旧口径废除）  541ms
+     ✓ MINOR-1 兜底：details.guidance 缺失 → 内置兜底文案（逐字镜像后端 guidance）  578ms
+     ✓ MINOR-1 tooltip 结论句：v1.3「退役→删除→删尽后删模板」路径（保留引用数+清单）  510ms
+     ✓ MINOR-3 证伪：首屏聚合加载中 → tooltip「加载中」而非「加载失败」，置灰方向不变  638ms
+     ✓ MINOR-3 证伪：聚合真失败 → 仍 fail-safe 置灰 + 「加载失败」文案（与加载中可区分）  541ms
+stderr | tests/sec007ConfirmDialog.test.ts > RuntimeListView × SEC-007（真实 MSW 闸门） > recreate 全链路：原因门控 → SEC-007 弹窗 → Operation 真实落库 + consumed + 审计确认链
+[Vue Router warn]: No match found for location with path "/operations?job=op-mx5kzwljj"
+
+ ✓ tests/fixFe2SkillPaste.test.ts (10 tests) 6696ms
+     ✓ changelog 原生 maxlength=2000（对齐后端，旧 2048 夹缝消除）且有字数计数器  1167ms
+     ✓ changelog 字数计数器实时可见（截断/超限不再静默；真实浏览器粘贴由原生 maxlength=2000 截断，见取证 B）  572ms
+     ✓ 元数据编辑：description maxlength=1000（旧 1024 夹缝消除）+ display_name 128，均带计数器  794ms
+     ✓ skill_md 粘贴 60000 字 → 即时不裁剪、无 maxlength，提交后回读完整（回归保护）  968ms
+     ✓ skill_md 超单文件 256KB → 编辑期显式报错 + 禁用提交（不再提交后才 400，更不静默裁剪）  691ms
+     ✓ 脚本正文超单文件 256KB → 显式报错 + 保存被拦截（文件不入清单）  757ms
+     ✓ 创建对话框：name 64 / display_name 128 / description 1000，均带可见计数器  784ms
+     ✓ 编辑对话框：description maxlength=1000 + 计数器  868ms
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+ ✓ tests/v134FeMinorFix.test.ts (20 tests) 6988ms
+     ✓ DOM 全链路：Console 批准 apr-wecom-001 后卡片态列标注「Console 已决策」（通道页 + 工作台）  2988ms
+     ✓ DOM 列表：unresolved 行显示警示标注而非红色「失败」；详情 alert 同口径  1090ms
+     ✓ DOM 防过度修正：普通失败仍红色「失败」/「测试失败」（列表 + 详情）  1001ms
+     ✓ 演示种子 test-seed-07（rt-fin-01 unresolved）列表即见拦截标注  1092ms
+ ✓ tests/configVersionDeleteUi.test.ts (6 tests) 5908ms
+     ✓ 可删态（draft/validated/retired）显示可用删除；受保护态（published/applied）置灰  1379ms
+     ✓ 二次确认取消 → 不调用 DELETE，版本仍在  838ms
+     ✓ 二次确认确认 → DELETE 调用 + 成功提示 + 列表刷新（服务端真删）  1030ms
+     ✓ 409 VERSION_DELETE_PROTECTED → 弹窗如实展示 blockers/guidance（Runtime 引用清单），版本不删  913ms
+     ✓ 版本列表：仅 applied_version_id 真正引用的版本标「生效中」，其余 published 不标  888ms
+     ✓ Runtime 详情：概览 applied 徽标 + 生效配置面板 applied 行高亮/徽标 + 应用下拉「· 生效中」  855ms
+ ✓ tests/runtimePurgeD1.test.ts (17 tests) 6322ms
+     ✓ C1 revoked 行不渲染（兜底过滤）；pending/online 行有「删除」；无「移除/注销」分流按钮  1190ms
+     ✓ C2 pending「删除」→ 确认文案如实（注销+不再展示）→ DELETE（非 purge）→ 即时刷新行消失  776ms
+     ✓ C3 online「删除」→ DELETE → 旧后端仍返回 revoked 行时兜底过滤，行即时消失（不滞留「已注销」）  825ms
+     ✓ C4 状态筛选下拉提供「已注销」选项（P2-1 t_9307e9af 推翻 D1 旧限制；保留待注册/在线等）  555ms
+     ✓ C5 DELETE 失败（403）：后端 message 透传 ElMessage.error，行保留（守卫）  742ms
+     ✓ C6 确认框取消 → remove/purge 零调用（守卫）  635ms
+     ✓ C7 无 runtimes:write 权限：删除入口不可见（守卫）  1109ms
+ ✓ tests/skillsView.test.ts (7 tests) 5694ms
+     ✓ 4 个种子技能；最新/最新已发布/被引用计数列如实渲染  1211ms
+     ✓ 搜索命中 name/display_name/description；状态筛选 archived 只剩 legacy  755ms
+     ✓ slug 非法阻断提交；合法创建成功后跳转详情路由  1002ms
+     ✓ SKILL_IN_USE：后端 message 逐字 + Profile 挂载/技能依赖明细，技能未被删除  936ms
+     ✓ SKILL_PUBLISHED_IMMUTABLE：已发布版本清单 + 下架替代路径提示  618ms
+     ✓ 仅草稿且无引用的技能可物理删除；取消确认不发 DELETE  678ms
+     ✓ viewer 可读列表，但无新建/编辑/删除入口  449ms
+stderr | tests/sec007ConfirmDialog.test.ts > RuntimeListView × SEC-007（真实 MSW 闸门） > restart 回归：不弹 SEC-007 窗、Operation 直接落库、零确认记录
+[Vue Router warn]: No match found for location with path "/operations?job=op-mx5kzxj2n"
+
+ ✓ tests/sec007ConfirmDialog.test.ts (5 tests) 6677ms
+     ✓ 轮换全链路：无凭据 403 → 弹窗 → 确认后带凭据重放 → key_version 真实 +1 + consumed + 审计确认链  1925ms
+     ✓ 删除取消幂等：弹窗取消 → 原请求绝不重放（密钥仍在库、未发起确认、无删除审计）  596ms
+     ✓ rekey 全链路：弹窗确认 → 全库 key_version +1（target_id=all）  1246ms
+     ✓ recreate 全链路：原因门控 → SEC-007 弹窗 → Operation 真实落库 + consumed + 审计确认链  1762ms
+     ✓ restart 回归：不弹 SEC-007 窗、Operation 直接落库、零确认记录  1136ms
+ ✓ tests/fixJourneyFe.test.ts (22 tests) 23415ms
+     ✓ A1 正文面板：有文件但 body 全缺失 → 显式告警，不静默渲染空正文  936ms
+     ✓ A2 新建草稿：预填失败显式告警 + 手动粘贴兜底可创建草稿  1395ms
+     ✓ A3 附属脚本大小列：body 缺失显示「未返回」（不再对 undefined 取 length）  886ms
+     ✓ A4 正常链路：打开对话框预填选中 v2，切换 v1 立即重预填（原缺陷：切换不生效）  1144ms
+     ✓ A5 剥离态：切换 v1 仍 fail-closed（两个版本都无 body）  777ms
+     ✓ A6 部分恢复：仅 v2 被剥离时，切换 v1 恢复预填且告警自动消失（后端修复后检测自动失效）  771ms
+     ✓ A7 [MINOR-2] 含脚本技能剥离态：空 body 脚本行提交前拦截，补全后创建草稿不丢脚本  986ms
+     ✓ B1 GET 延迟时 PUT 响应即时回填 2 行 + toast 区分新增/总数 + 服务端回读一致  2521ms
+     ✓ B2 在途旧 GET 延迟返回旧快照 → 序列守卫丢弃，列表不被打回 1 行  2336ms
+     ✓ C1 取消确认：不发请求、发布状态不泄漏（按钮按文本定位，基线亦存在）  648ms
+     ✓ C3 [MINOR-5] 确认前双击：守卫先于确认置位，不得堆叠两个确认框  581ms
+     ✓ C2 在途连点两处入口 + 函数重入仅 1 个请求；响应即时回填（早于整表 GET）  2753ms
+     ✓ D1 面板渲染：可应用版本下拉含 global/所属分组/本 Runtime 作用域的 published 版本  1144ms
+     ✓ D2 DryRun：200 accepted=false 无副作用；preview sha256 为 64 位 hex（非 Promise 序列化 {}）  1316ms
+     ✓ D3 Apply：二次确认 → 202 受理 toast + desired 回填 + config_apply 操作创建  1552ms
+     ✓ D4 viewer 无 configs:publish：面板门禁提示，无 DryRun/Apply 入口  565ms
+     ✓ D6 [MAJOR-1] runtime_group 模板可应用：财务组 v1 经面板 DryRun+Apply 全链路（策略透传/切换清预览）  1869ms
+     ✓ D7 [MAJOR-1] 分组隔离：非成员组版本不得出现（rt-sup-01 仅 global+客服组）  869ms
+ ✓ tests/sec007AuditWorkbench.test.ts (4 tests) 5041ms
+     ✓ rotate 全链路后：secret.rotate 行显示确认人 usr-admin + 本人确认；无凭据事件显示 —  2660ms
+     ✓ admin 发起 → ops 工作台批准（空 body）→ admin 带凭据执行成功；token 永不渲染  1387ms
+     ✓ 自审拒绝：发起人本人在工作台批准自己的 pending → 错误提示，行保持待确认  944ms
+(node:20822) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20838) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20832) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20851) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20857) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20868) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20878) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/w4FixFe.test.ts (17 tests) 3472ms
+     ✓ P3-1a 已注销/历史行不计入容量：runtime_count=6（含 3 revoked）→ 提示「受管 Runtimes 2」而非「容量已满（5/3）」  806ms
+     ✓ P3-1b 注销后不再显示「容量已满」而后端已放行：3/3 满 → revoke 一行 → 重挂载提示 2/3 可提交  628ms
+     ✓ P3-2a 失败行仅有 error_message（error_code=null）→ 错误列展示消息而非「—」  710ms
+     ✓ R1 操作中心详情抽屉：deprovision 失败终态 → 面板出现 + 命令可复制（clipboard 收到真实命令）  714ms
+(node:20885) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20892) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20900) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/skillsContract.test.ts (28 tests) 1936ms
+     ✓ 64 个挂载受理；65 个 400 VALIDATION_ERROR（too_long，loc=body.skills，msg 含 64）  409ms
+ ✓ tests/channelApprovals.test.ts (18 tests) 1860ms
+(node:20922) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/sec007ConfirmationWire.test.ts (23 tests) 2588ms
+ ✓ tests/runnerPolicyContract.test.ts (19 tests) 1672ms
+ ✓ tests/profileInline.test.ts (20 tests) 1944ms
+     ✓ 引用 prof-finance：validate 通过 → publish 内联 manifest（真实 sha256，draft v2 不入选）  387ms
+ ✓ tests/secretReferrers.test.ts (11 tests) 1393ms
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+ ✓ tests/configPublishRefreshRefs.test.ts (3 tests) 3381ms
+     ✓ 核心证伪：灰度+回滚改变 applied 后点「刷新」，徽标从 v26 迁移到 v25（基线滞后→修复即时）  1220ms
+     ✓ 双向护栏：刷新同时重载版本列表与引用；连续刷新幂等（徽标不漂移）  952ms
+     ✓ 旅程补全：刷新后 SPA 导航 Runtime 详情（非 F5），概览徽标 + 生效面板高亮随 applied  1207ms
+ ✓ tests/secretsViewReferrers.test.ts (9 tests) 3552ms
+     ✓ 仅配置引用（无绑定）→ 引用明细 + 409 警示，绝不显示「可安全删除」（核心缺陷场景）  609ms
+     ✓ 绑定 + 配置引用并存 → 两张明细表都展示，引用数为合计  328ms
+     ✓ 旧误导文案「无绑定，可安全删除」不得再出现于任何展开行  560ms
+     ✓ referrers 查询失败 → 该密钥「未知」+ 错误提示；其余密钥不受影响  427ms
+     ✓ 绑定查询失败 → 全部密钥「未知」，即使配置引用为空也不显示可安全删除  351ms
+     ✓ 409 SECRET_IN_USE → el-message--error 逐字后端 message，密钥仍在列表  465ms
+     ✓ 删除成功 → 刷新列表与两类引用数据  324ms
+(node:20950) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20951) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/buildMeta.test.ts (5 tests) 737ms
+     ✓ commit 与 git rev-parse HEAD 逐字一致；短 hash 前 12 位；built_at 为注入时间 ISO  414ms
+stderr | tests/configBodyAllowedDefault.test.ts > C ConfigBodyEditor 集成路径不默认填 allowed:[] > C1 默认 body 经内嵌 HttpToolEditor 启用+写入（真实 onHttpToolPatch→mergeSection 路径）→ 无 allowed 键（基线红）
+[Vue warn]: Failed to resolve component: router-link
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <ConfigBodyEditor modelValue="{\n  \"schema_version\": \"1.0\",\n  \"runner\": {\n    \"engine\": \"flash\",\n    \"mode\": \"fast_tool\",\n    \"max_model_calls\": 2,\n    \"max_tool_rounds\": 1,\n    \"max_recovery_calls\": 0,\n    \"finalize_on_exhaustion\": false,\n    \"max_visible_tools\": 16,\n    \"timeout_seconds\": 60\n  },\n  \"provider\": {\n    \"base_url\": \"http://mock-llm:8090/v1\",\n    \"model\": \"mock-small\",\n    \"temperature\": 0.2,\n    \"max_tokens\": 1024\n  },\n  \"tools\": {\n    \"denied\": [],\n    \"max_tools_per_request\": 16\n  }\n}" onUpdate:modelValue=fn<onUpdate:modelValue> >
+
+ ✓ tests/tokenUnitsMinorFix3.test.ts (19 tests) 966ms
+ ✓ tests/configPublishValidateIssues.test.ts (2 tests) 1607ms
+     ✓ V1/V2：legacy 行 el-tag 展示 SKILL_LEGACY_BACKFILL_REQUIRED；无 issue 行不虚构错误码  1063ms
+     ✓ V3：legacy 行「复制回填命令」→ clipboard 写入 python scripts/backfill_skill_model.py  540ms
+(node:20964) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/fixFe2Clipboard.test.ts (9 tests) 1701ms
+     ✓ clipboard 不可用 → 复制 profile_id 经 execCommand 回退成功  600ms
+     ✓ clipboard 不可用 → 「复制回填命令」经 execCommand 回退成功  609ms
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+stderr | tests/profileEditorMounts.test.ts > ProfileEditorView —— MAJOR-1 挂载面板技能名跳转（SKILL-006） > J1/J2：技能名为 a[href=/skills/<id>] 链接，点击 → pathname==/skills/skill-invoice
+ElementPlusError: [el-link] [API] The underline option (boolean) is about to be deprecated in version 3.0.0, please use 'always' | 'hover' | 'never' instead.
+For more detail, please visit: https://element-plus.org/en-US/component/link.html#underline
+
+    at debugWarn (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/utils/error.mjs:14:35)
+    at watch.immediate (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:6:12)
+    at callWithErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:200:19)
+    at callWithAsyncErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:207:17)
+    at baseWatchOptions.call (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:956:47)
+    at job (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1961:18)
+    at Object.watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1997:7)
+    at doWatch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:985:34)
+    at watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:917:10)
+    at useDeprecated (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:5:2)
+
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+(node:20980) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | tests/configBodyAllowedDefault.test.ts > C ConfigBodyEditor 集成路径不默认填 allowed:[] > C2 默认 body 插入 tools.http_request 示例（保留既有 tools 键路径）→ 无 allowed 键（基线红）
+[Vue warn]: Failed to resolve component: router-link
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <ConfigBodyEditor modelValue="{\n  \"schema_version\": \"1.0\",\n  \"runner\": {\n    \"engine\": \"flash\",\n    \"mode\": \"fast_tool\",\n    \"max_model_calls\": 2,\n    \"max_tool_rounds\": 1,\n    \"max_recovery_calls\": 0,\n    \"finalize_on_exhaustion\": false,\n    \"max_visible_tools\": 16,\n    \"timeout_seconds\": 60\n  },\n  \"provider\": {\n    \"base_url\": \"http://mock-llm:8090/v1\",\n    \"model\": \"mock-small\",\n    \"temperature\": 0.2,\n    \"max_tokens\": 1024\n  },\n  \"tools\": {\n    \"denied\": [],\n    \"max_tools_per_request\": 16\n  }\n}" onUpdate:modelValue=fn<onUpdate:modelValue> >
+
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+stderr | tests/configBodyAllowedDefault.test.ts > C ConfigBodyEditor 集成路径不默认填 allowed:[] > C3 tools 段示例 allowed=["query_ticket"] 为显式白名单示例（非 []，保留）
+[Vue warn]: Failed to resolve component: router-link
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <ConfigBodyEditor modelValue="{\n  \"schema_version\": \"1.0\",\n  \"runner\": {\n    \"engine\": \"flash\",\n    \"mode\": \"fast_tool\",\n    \"max_model_calls\": 2,\n    \"max_tool_rounds\": 1,\n    \"max_recovery_calls\": 0,\n    \"finalize_on_exhaustion\": false,\n    \"max_visible_tools\": 16,\n    \"timeout_seconds\": 60\n  },\n  \"provider\": {\n    \"base_url\": \"http://mock-llm:8090/v1\",\n    \"model\": \"mock-small\",\n    \"temperature\": 0.2,\n    \"max_tokens\": 1024\n  },\n  \"tools\": {\n    \"denied\": [],\n    \"max_tools_per_request\": 16\n  }\n}" onUpdate:modelValue=fn<onUpdate:modelValue> >
+
+stderr | tests/profileEditorMounts.test.ts > ProfileEditorView —— MAJOR-1 挂载面板技能名跳转（SKILL-006） > J3：行级钩子 mount-row-<id> 与挂载对话框钩子 mount-dialog 存在（INFO-1）
+ElementPlusError: [el-link] [API] The underline option (boolean) is about to be deprecated in version 3.0.0, please use 'always' | 'hover' | 'never' instead.
+For more detail, please visit: https://element-plus.org/en-US/component/link.html#underline
+
+    at debugWarn (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/utils/error.mjs:14:35)
+    at watch.immediate (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:6:12)
+    at callWithErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:200:19)
+    at callWithAsyncErrorHandling (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:207:17)
+    at baseWatchOptions.call (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:956:47)
+    at job (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1961:18)
+    at Object.watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/reactivity/dist/reactivity.cjs.js:1997:7)
+    at doWatch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:985:34)
+    at watch (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:917:10)
+    at useDeprecated (file:///opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/element-plus/es/hooks/use-deprecated/index.mjs:5:2)
+
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+Error: Error: connect ECONNREFUSED 127.0.0.1:3000
+    at Object.dispatchError (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/xhr-utils.js:62:19)
+    at Request.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/xhr/XMLHttpRequest-impl.js:655:18)
+    at Request.emit (node:events:526:24)
+    at ClientRequest.<anonymous> (/opt/data/projects/flash-agent/frontend/flash-agent-frontend/node_modules/jsdom/lib/jsdom/living/helpers/http-request.js:127:14)
+    at ClientRequest.emit (node:events:514:20)
+    at emitErrorEvent (node:_http_client:115:11)
+    at Socket.socketErrorListener (node:_http_client:794:5)
+    at Socket.emit (node:events:514:20)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3) undefined
+ ✓ tests/configBodyAllowedDefault.test.ts (3 tests) 1514ms
+     ✓ C1 默认 body 经内嵌 HttpToolEditor 启用+写入（真实 onHttpToolPatch→mergeSection 路径）→ 无 allowed 键（基线红）  770ms
+     ✓ C2 默认 body 插入 tools.http_request 示例（保留既有 tools 键路径）→ 无 allowed 键（基线红）  395ms
+     ✓ C3 tools 段示例 allowed=["query_ticket"] 为显式白名单示例（非 []，保留）  346ms
+ ✓ tests/feContractSyncDeepseek.test.ts (14 tests) 1498ms
+     ✓ VisionRouteEditor 具名 Provider vendor 下拉含 deepseek（6 项 ≡ VENDORS 同序）  496ms
+     ✓ ConfigBodyEditor 从资源插入 DeepSeek 预设 → provider 段 vendor=deepseek（真实 MSW 旅程）  676ms
+ ✓ tests/profileEditorMounts.test.ts (2 tests) 2402ms
+     ✓ J1/J2：技能名为 a[href=/skills/<id>] 链接，点击 → pathname==/skills/skill-invoice  1366ms
+     ✓ J3：行级钩子 mount-row-<id> 与挂载对话框钩子 mount-dialog 存在（INFO-1）  893ms
+(node:21023) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/mockListEnvelope.test.ts (25 tests) 840ms
+(node:21043) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/provisioningF1.test.ts (19 tests) 30008ms
+     ✓ §8.2-3 未知 payload 键 → 400 PROVISION_PARAMS_INVALID（details.unknown 回显）  397ms
+     ✓ D8-1 provision 无凭据 → 403 CONFIRMATION_REQUIRED；确认后 201；幂等重放不消耗凭据  375ms
+     ✓ D8-2 purge 全旅程：provision→revoke→purge 409 容器闸→force 非超管 403→超管确认后删除+单独审计  7674ms
+     ✓ B1 旧 Node 向导 → 降级引导（NODE_PROVISION_UNSUPPORTED 文案 + 可复制人工部署命令，无提交入口）  651ms
+     ✓ B2 正常 Node 向导 → 容量/能力提示 + latest 镜像前端校验拦截  454ms
+     ✓ B3 Detail 三确认入口：pending 显示供给/清理容器；清理对话框默认保留数据卷（D8）  568ms
+     ✓ B4 List pending 行 → 供给入口（跳转 provisioning 向导）  1157ms
+     ✓ C1 MAJOR-1 人工部署命令同源：向导渲染 = enrollment 签发命令（非手写），labels/env/卷/chown 真实形状  316ms
+     ✓ C2 MAJOR-2 容量满保留自动供给表单（非旧 Node 降级）+ 待供给目标不计入受管数（excludeRuntimeId）  494ms
+     ✓ C3 MAJOR-3 provision 失败人工出口：command="" → message 引导 + endpoint，不渲染空命令框/复制按钮  1351ms
+     ✓ C4 MAJOR-4 deprovision 被拒 → 真实人工清理命令出口（details.manual_command 同源，D8 默认保留卷）  409ms
+     ✓ D3 端到端证伪：失败 op 经真实轮询/WS 后 UI 渲染 manual_fallback 引导 + endpoint（不回拨 created_at）  7501ms
+     ✓ D4 succeeded 路径 result 同样完整（真实计时，不回拨）：终态同帧带 container_name/volume_names 入 UI  7700ms
+ ✓ tests/channelWriteContract.test.ts (23 tests) 1013ms
+(node:21051) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/providerDiscovery.test.ts (19 tests) 834ms
+(node:21052) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/tokenUnitsMinorFix2.test.ts (12 tests) 814ms
+(node:21070) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/validation.test.ts (60 tests) 47ms
+ ✓ tests/configSchemaValidation.test.ts (59 tests) 38ms
+stderr | tests/jobWatch.test.ts > useJobWatch 基本编排 > 挂载即拉取一次；运行中每 2s 轮询
+[Vue warn]: onBeforeUnmount is called when there is no active component instance to be associated with. Lifecycle injection APIs can only be used during execution of setup(). If you are using async setup(), make sure to register lifecycle hooks before the first await statement.
+
+stderr | tests/jobWatch.test.ts > useJobWatch 基本编排 > 到达终态后停止轮询（成功/失败均停）
+[Vue warn]: onBeforeUnmount is called when there is no active component instance to be associated with. Lifecycle injection APIs can only be used during execution of setup(). If you are using async setup(), make sure to register lifecycle hooks before the first await statement.
+
+stderr | tests/jobWatch.test.ts > useJobWatch 基本编排 > 有界轮询：150 次后自动停止并给出可操作提示，不无限轮询
+[Vue warn]: onBeforeUnmount is called when there is no active component instance to be associated with. Lifecycle injection APIs can only be used during execution of setup(). If you are using async setup(), make sure to register lifecycle hooks before the first await statement.
+
+stderr | tests/jobWatch.test.ts > useJobWatch 基本编排 > stop() 立即停止并取消事件订阅
+[Vue warn]: onBeforeUnmount is called when there is no active component instance to be associated with. Lifecycle injection APIs can only be used during execution of setup(). If you are using async setup(), make sure to register lifecycle hooks before the first await statement.
+
+stderr | tests/jobWatch.test.ts > useJobWatch 基本编排 > 拉取失败时错误可见且轮询继续（不静默吞错）
+[Vue warn]: onBeforeUnmount is called when there is no active component instance to be associated with. Lifecycle injection APIs can only be used during execution of setup(). If you are using async setup(), make sure to register lifecycle hooks before the first await statement.
+
+stderr | tests/jobWatch.test.ts > 事件驱动刷新（WS 优先于轮询） > 匹配的进度事件触发即时刷新
+[Vue warn]: onBeforeUnmount is called when there is no active component instance to be associated with. Lifecycle injection APIs can only be used during execution of setup(). If you are using async setup(), make sure to register lifecycle hooks before the first await statement.
+
+stderr | tests/jobWatch.test.ts > 事件驱动刷新（WS 优先于轮询） > 不匹配的事件（类型/实体）不触发刷新
+[Vue warn]: onBeforeUnmount is called when there is no active component instance to be associated with. Lifecycle injection APIs can only be used during execution of setup(). If you are using async setup(), make sure to register lifecycle hooks before the first await statement.
+
+stderr | tests/jobWatch.test.ts > 事件驱动刷新（WS 优先于轮询） > 事件推送终态后停止轮询
+[Vue warn]: onBeforeUnmount is called when there is no active component instance to be associated with. Lifecycle injection APIs can only be used during execution of setup(). If you are using async setup(), make sure to register lifecycle hooks before the first await statement.
+
+stderr | tests/jobWatch.test.ts > Job 切换 > id 变化时重置计数与数据并重新观察
+[Vue warn]: onBeforeUnmount is called when there is no active component instance to be associated with. Lifecycle injection APIs can only be used during execution of setup(). If you are using async setup(), make sure to register lifecycle hooks before the first await statement.
+
+stderr | tests/jobWatch.test.ts > Job 切换 > id 置空时停止观察
+[Vue warn]: onBeforeUnmount is called when there is no active component instance to be associated with. Lifecycle injection APIs can only be used during execution of setup(). If you are using async setup(), make sure to register lifecycle hooks before the first await statement.
+
+stderr | tests/jobWatch.test.ts > useJobWatch — 终态 result 补拉（R2-MAJOR-1：不以 status 早退丢 result） > 终态但 result 未就绪 → 有界补拉至 result 完整再停轮询
+[Vue warn]: onBeforeUnmount is called when there is no active component instance to be associated with. Lifecycle injection APIs can only be used during execution of setup(). If you are using async setup(), make sure to register lifecycle hooks before the first await statement.
+
+stderr | tests/jobWatch.test.ts > useJobWatch — 终态 result 补拉（R2-MAJOR-1：不以 status 早退丢 result） > result 始终未就绪 → 补拉有界（不无限轮询），预算耗尽即停
+[Vue warn]: onBeforeUnmount is called when there is no active component instance to be associated with. Lifecycle injection APIs can only be used during execution of setup(). If you are using async setup(), make sure to register lifecycle hooks before the first await statement.
+
+stderr | tests/jobWatch.test.ts > useJobWatch — 终态 result 补拉（R2-MAJOR-1：不以 status 早退丢 result） > 终态且 result 已就绪 → 立即停止（不多余拉取）
+[Vue warn]: onBeforeUnmount is called when there is no active component instance to be associated with. Lifecycle injection APIs can only be used during execution of setup(). If you are using async setup(), make sure to register lifecycle hooks before the first await statement.
+
+ ✓ tests/jobWatch.test.ts (13 tests) 65ms
+ ✓ tests/configVersionDelete.test.ts (14 tests) 442ms
+ ✓ tests/httpToolConfig.test.ts (24 tests) 611ms
+(node:21105) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:21104) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/permissions.test.ts (23 tests) 32ms
+ ✓ tests/configMockWriteNormalize.test.ts (4 tests) 493ms
+(node:21122) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/channelContract.test.ts (18 tests) 59ms
+ ✓ tests/tokenUnitsGolden.test.ts (106 tests) 401ms
+ ✓ tests/visionContract.test.ts (78 tests) 33ms
+ ✓ tests/diff.test.ts (20 tests) 30ms
+ ✓ tests/sanitize.test.ts (12 tests) 126ms
+ ✓ tests/stateMachine.test.ts (22 tests) 32ms
+ ✓ tests/fixFe2SkillLimits.test.ts (2 tests) 9ms
+(node:21138) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/contractParams.test.ts (25 tests) 171ms
+ ✓ tests/toolsAllowedDefault.test.ts (8 tests) 777ms
+     ✓ B1 默认 body 启用 http_request → patch 无 allowed 键（基线红：allowed:[] 被保留）  338ms
+ ✓ tests/apiClient.test.ts (18 tests) 259ms
+ ✓ tests/configPolicyPrecedence.test.ts (4 tests) 113ms
+ ✓ tests/runtimeTags.test.ts (31 tests) 347ms
+ ✓ tests/tokenUnitsMinorFix.test.ts (12 tests) 12ms
+ ✓ tests/httpToolEditor.test.ts (5 tests) 600ms
+stderr | tests/providerBuildInputNormalize.test.ts > MINOR-2：ProviderView.buildInput 客户端归一承重（变异 m6 杀手） > K/M 字符串 → buildInput().options 归一为 int（1M→1048576、384K→393216）
+[Vue Router warn]: No match found for location with path "/config-publish"
+
+stderr | tests/providerBuildInputNormalize.test.ts > MINOR-2：ProviderView.buildInput 客户端归一承重（变异 m6 杀手） > 小写 k 与首尾空白容忍（262k→268288、" 262K "→268288）
+[Vue Router warn]: No match found for location with path "/config-publish"
+
+stderr | tests/providerBuildInputNormalize.test.ts > MINOR-2：ProviderView.buildInput 客户端归一承重（变异 m6 杀手） > 纯整数字符串也归一为 number（"32768"→32768、"4096"→4096）
+[Vue Router warn]: No match found for location with path "/config-publish"
+
+ ✓ tests/providerBuildInputNormalize.test.ts (3 tests) 495ms
+     ✓ K/M 字符串 → buildInput().options 归一为 int（1M→1048576、384K→393216）  302ms
+
+ Test Files  67 passed (67)
+      Tests  1188 passed (1188)
+   Start at  03:43:16
+   Duration  40.07s (transform 29.07s, setup 0ms, import 166.49s, tests 322.72s, environment 71.01s)
+

@@ -7,6 +7,8 @@
  *   ["tools: Additional properties are not allowed ('local_exec' was unexpected)"]
  * 修复（07a5803，已在 main@9fa5613）：tools.properties 增 local_exec:boolean，
  * 与后端 shared/protocols/config_schema.py 对齐（additionalProperties:false 不放宽）。
+ * v1.3.5（t_8f643fc8，后端 c69d126）：local_exec 升级 anyOf boolean|object{enabled,auto_approve}，
+ * 本文件类型护栏/快照标记/引导断言同步新契约；对象形态 golden 对拍见 localExecAutoApprove.test.ts。
  *
  * 本文件三层证伪：
  *  1. schema 单元：含 local_exec accept（修前 reject）；非法类型仍 reject；
@@ -74,12 +76,14 @@ describe('R6-P2-1 证伪：tools.local_exec schema 对齐', () => {
     expect(validateConfigBody({ tools: without })).toEqual({ valid: true, errors: [] })
   })
 
-  it('类型护栏：local_exec 非布尔仍 reject（与后端 jsonschema 同口径）', () => {
+  it('类型护栏：local_exec 非布尔/对象（anyOf）仍 reject（与后端 jsonschema 同口径）', () => {
+    // v1.3.5（t_8f643fc8）：local_exec 升级 anyOf boolean|object{enabled,auto_approve}，
+    // 错误文案镜像 jsonschema anyOf 口径（单条，路径 tools/local_exec）
     expect(validateConfigBody({ tools: { local_exec: 'true' } }).errors).toEqual([
-      "tools/local_exec: 'true' is not of type 'boolean'",
+      "tools/local_exec: 'true' is not valid under any of the given schemas",
     ])
     expect(validateConfigBody({ tools: { local_exec: 1 } }).errors).toEqual([
-      "tools/local_exec: 1 is not of type 'boolean'",
+      'tools/local_exec: 1 is not valid under any of the given schemas',
     ])
   })
 
@@ -95,11 +99,12 @@ describe('R6-P2-1 证伪：tools.local_exec schema 对齐', () => {
     expect(validateConfigBody(body, false)).toEqual({ valid: true, errors: [] })
   })
 
-  it('UI 引导同步：CONFIG_BODY_GUIDE.tools 文案与示例含 local_exec', () => {
+  it('UI 引导同步：CONFIG_BODY_GUIDE.tools 文案与示例含 local_exec（v1.3.5 对象形态）', () => {
     const help = CONFIG_BODY_GUIDE.find((h) => h.key === 'tools')
     expect(help).toBeDefined()
     expect(help!.desc).toContain('local_exec')
-    expect(help!.example).toContain('"local_exec": true')
+    expect(help!.desc).toContain('auto_approve')
+    expect(help!.example).toContain('"local_exec": { "enabled": true, "auto_approve": false }')
   })
 })
 
@@ -107,16 +112,17 @@ describe('R6-P2-1 契约镜像：前端 schema × 后端 config_schema.py 快照
   it('tools 属性键集逐字一致（allowed/denied/max_tools_per_request/local_exec/http_request）', () => {
     const py = readFileSync(resolve(__dirname, 'contract-snapshot/config_schema.py'), 'utf-8')
     // 后端 tools 块（至 channels 块为止）内 16 空格缩进的属性声明
-    // （http_request 为 _HTTP_REQUEST_SCHEMA 引用，非内联 {，一并计入）
+    // （http_request 为 _HTTP_REQUEST_SCHEMA 引用、local_exec 为 _LOCAL_EXEC_SCHEMA
+    //  引用（v1.3.5 t_8f643fc8 anyOf 升级），非内联 {，一并计入）
     const toolsBlock = py.slice(py.indexOf('"tools": {'), py.indexOf('"channels": {'))
-    const backendKeys = [...toolsBlock.matchAll(/^ {16}"(\w+)": (?:\{|_HTTP_REQUEST_SCHEMA)/gm)].map((m) => m[1]).sort()
+    const backendKeys = [...toolsBlock.matchAll(/^ {16}"(\w+)": (?:\{|_HTTP_REQUEST_SCHEMA|_LOCAL_EXEC_SCHEMA)/gm)].map((m) => m[1]).sort()
     const feKeys = Object.keys(
       (RUNTIME_CONFIG_SCHEMA.properties!.tools as { properties: Record<string, unknown> }).properties,
     ).sort()
     // t_59fa6533（v1.2 F2）：新增 http_request（backend main d13db76）
     expect(feKeys).toEqual(['allowed', 'denied', 'http_request', 'local_exec', 'max_tools_per_request'])
     expect(feKeys).toEqual(backendKeys)
-    expect(py).toContain('"local_exec": {"type": "boolean"}')
+    expect(py).toContain('"local_exec": _LOCAL_EXEC_SCHEMA')
   })
 
   it('canonical JSON 含 local_exec 的 body 可稳定序列化（发布 sha 链路）', () => {

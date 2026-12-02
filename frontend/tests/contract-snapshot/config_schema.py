@@ -40,6 +40,30 @@ MAX_PROFILE_DOCUMENTS = 128
 #: 单个 profile 内联的**技能组成文件**（脚本等）条数上限（t_a7e0a397）。
 MAX_PROFILE_SKILL_FILES = 64
 
+#: 内置本地执行工具配置段（t_ad5ccbad，v1.3.5）。
+#:
+#: 形态一（旧写法，仍是合法契约）：``"local_exec": true/false`` —— 只表达启用/禁用，
+#: ``auto_approve`` 恒为 false（每次调用仍需人工审批）。
+#: 形态二（新写法）：``{"enabled": true, "auto_approve": false}``。
+#:
+#: ``auto_approve`` 的语义**只对 local_exec 生效**：为 true 且 ``enabled`` 不为 false 时，
+#: 该工具的调用跳过审批挂起直接执行（审计仍落盘并标注 ``auto_approved=true``）；
+#: 默认为 false = 现行审批流程不变。其它 privileged 工具（``http_request_write`` 等）
+#: 不受本开关影响。``default`` 只是给 Console/前端表单的注解，不作为运行时兜底。
+_LOCAL_EXEC_SCHEMA: dict[str, Any] = {
+    "anyOf": [
+        {"type": "boolean"},
+        {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "enabled": {"type": "boolean"},
+                "auto_approve": {"type": "boolean", "default": False},
+            },
+        },
+    ]
+}
+
 #: ``body.profile``：Profile 绑定 runtime 并真实生效于对话的**内联载体**（人类指令
 #: t_e8b3677c 第 1 点）。
 #:
@@ -349,9 +373,12 @@ RUNTIME_CONFIG_SCHEMA: dict[str, Any] = {
                 },
                 "max_tools_per_request": {"type": "integer", "minimum": 0, "maximum": 32},
                 # t_a7e0a397：内置本地执行工具开关（默认启用；管理员可禁）。
-                # 启用时 local_exec 进入工具目录，且**每次调用都必须人工审批**
-                # （risk_level=privileged，不因通道关闭审批而直通）。
-                "local_exec": {"type": "boolean"},
+                # t_ad5ccbad（v1.3.5）：升级为对象 ``{enabled, auto_approve}``，
+                # 兼容旧 boolean 写法（true/false = enabled，auto_approve 恒 false）。
+                # ``auto_approve=true``（默认 false）时该工具调用免审批直接执行，
+                # 但审计仍落盘（``auto_approved=true`` 标记）；其它 privileged 工具
+                # （``http_request_write`` 等）不受影响。
+                "local_exec": _LOCAL_EXEC_SCHEMA,
                 # v1.2 F2：Agent HTTP 工具（可选对象；旧配置不带该键 = 默认关闭）。
                 # Console 只对声明 ``http_tool`` 能力的 Runtime 下发本段（能力门控
                 # 在 ``config_service.apply_runtime_sections``）。
