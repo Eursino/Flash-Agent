@@ -734,5 +734,16 @@ def default_runtime_config() -> dict[str, Any]:
             # 否则「新建模板」拿到的默认 body 一出生就不合规（自相矛盾的 400）。
             "max_tokens": min(MAX_TOKENS_DEFAULT, max_output_tokens()),
         },
-        "tools": {"allowed": [], "denied": [], "max_tools_per_request": 16},
+        # t_9208f9bd（v1.3.5）：默认**不写** ``tools.allowed``。
+        #
+        # M-02 的授权口径是三态（``runtime/tool_runtime.resolve_authorized_tools``）：
+        # 键缺失或 ``None`` = 不限制；``[]`` = 白名单空集 = **全部工具禁用**；
+        # ``[names]`` = 仅这些工具。旧默认把 ``allowed`` 写成 ``[]``，于是「启用
+        # http_request / local_exec」这种只改 ``enabled`` 不动 ``allowed`` 的新配置
+        # 一出生就被全禁：工具既不进模型 Schema 也不许执行 → 模型只能把调用写成
+        # DSML 文本 → 本轮判 UNRESOLVED_TOOL_INTENT（v1.3.3 诊断卡 t_a17488cd）。
+        #
+        # 默认配置的语义应当是「没有工具级限制」（管理员要收紧时显式写 ``allowed``），
+        # 因此这里省略该键；``denied`` 保持 ``[]``（= 没有禁止项，语义正确）。
+        "tools": {"denied": [], "max_tools_per_request": 16},
     }
