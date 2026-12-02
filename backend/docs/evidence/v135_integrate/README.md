@@ -4,10 +4,13 @@
 按「四修复并存」口径逐条复核了语义交叉点（详见 §2），新增**交集用例** 4 条并用 4 组变异
 证明其鉴别力（§3）；统一重导契约三副本一致（§4）；定向回归 168 passed / 0 failed。
 
-PG 全量矩阵：**第 1 轮 2726 passed / 8 skipped / 1 failed**，唯一红经三件套归因为**并发瞬时
-503**（非本卡回归，§6.1）；为取 0 failed 启动的第 2 轮在 ~39% 时 **PG 主机 192.168.112.55
-网络不可达**（`No route to host`，TCP/ICMP 均不通），成批 ERROR 后终止（§6.2）。
-**全量 0 failed 的重验仍待 PG 主机恢复后补跑**——本卡不把它写成绿。
+PG 全量矩阵：**第 1 轮（共享测试主机 192.168.112.55）2726 passed / 8 skipped / 1 failed**，
+唯一红经三件套归因为**并发瞬时 503**（非本卡回归，§6.1）；为取 0 failed 启动的第 2 轮在 ~39%
+时该主机**网络不可达**（`No route to host`），成批 ERROR 后终止（§6.2）。随后改用**本机临时
+PG16 容器**（`pgvector/pgvector:pg16`，已建 `vector` 扩展）跑**全量真矩阵**：
+**2727 passed / 8 skipped / 0 failed（1292.14s）**（§6.3）。三轮总数完全对齐
+（2735 = 2727 + 0 + 8），即第 1 轮唯一红在替代环境复跑为绿，确证其为环境抖动。
+**部署/发布前仍建议在共享测试主机恢复后补跑一轮以对齐既有基线**（本卡已标注为待补）。
 
 分支：`v1.3.5/integrate`（基 `33d0040` = `origin/main`，本地 `main` 仍 `602775a` 陈旧，
 未 push、未改 main，由 lead 核验后 FF 推送）。
@@ -103,8 +106,23 @@ python scripts/export_openapi.py --output ../../docs/contracts/openapi.json \
   （同期 `192.168.112.20` 正常，非本机网络问题）。
 - 该轮于 04:43 主动终止（继续跑只会产生成批环境红），日志留痕
   `pg_matrix_attempt2_host_unreachable.log`。
-- **状态：待 PG 主机恢复后重跑全量取 0 failed**；恢复后应同时重跑 §4 三副本导出
+- **状态：本轮未能取到共享测试主机的 0 failed**；改用本机 PG16 获得 0 failed（§6.3），
+  共享主机恢复后应补跑一轮对齐基线；恢复后还应重导一次契约三副本
   （项目级/前端副本在共享路径上，可能被并行卡覆盖）。
+
+### 6.3 替代环境（本机临时 PG16）：0 failed
+
+- 环境：`pgvector/pgvector:pg16`（PostgreSQL **16.16**）容器，容器名 `fa-int-pg-t_bc17fff0`，
+  走 docker bridge `172.17.0.6:5432`；`CREATE EXTENSION vector` 后启动预检通过
+  （共享主机故障期间的等效 PG16 引擎，非同一实例 —— 差异只在 max_connections 等服务器参数）。
+- 冒烟（`local_pg_smoke.log`）：`test_governance_api.py` + `test_sec005_audit_before_after.py`
+  全绿（含第 1 轮唯一红的同类用例）。
+- 全量：**`2727 passed, 8 skipped in 1292.14s (0:21:32)`，exit=0**；
+  JUnit `tests=2735 passed=2727 failures=0 errors=0 skipped=8`
+  （`pg_matrix_local_pg16.log` / `postgres_matrix_local_pg16.xml`）。
+- 与第 1 轮对账：总数同为 2735、skip 同为 8，唯一差异是 `test_drift_detection_and_correction`
+  由 failed → passed —— 正是 §6.1 归因的环境抖动在该轮未复现。
+- 用后即清：矩阵结束后 `docker rm -f fa-int-pg-t_bc17fff0`，删除 `var/local_pg.env`（含临时口令）。
 
 ## 7. 凭据零泄漏
 
