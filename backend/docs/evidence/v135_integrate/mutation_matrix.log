@@ -1,0 +1,16 @@
+[M1-revert-tools-allowed-default(默认写回 allowed=[])] 
+    FAILED tests/test_v135_integrate_intersections.py::test_intersection_auto_approve_runs_in_materialized_skill_dir
+    FAILED tests/test_v135_integrate_intersections.py::test_intersection_omitted_allowed_does_not_waive_write_gate
+    FAILED tests/test_v135_integrate_intersections.py::test_intersection_auto_approve_sends_no_session_card_runs_and_audits
+    FAILED tests/test_v135_integrate_intersections.py::test_intersection_session_approval_runs_in_materialized_skill_dir
+[M2-revert-local-exec-auto-approve(开关失效)] 
+    FAILED tests/test_v135_integrate_intersections.py::test_intersection_auto_approve_runs_in_materialized_skill_dir
+    FAILED tests/test_v135_integrate_intersections.py::test_intersection_auto_approve_sends_no_session_card_runs_and_audits
+[M3-revert-skill-materialization(SKILL.md 不落盘)] 
+    FAILED tests/test_v135_integrate_intersections.py::test_intersection_auto_approve_runs_in_materialized_skill_dir
+    FAILED tests/test_v135_integrate_intersections.py::test_intersection_auto_approve_sends_no_session_card_runs_and_audits
+    FAILED tests/test_v135_integrate_intersections.py::test_intersection_session_approval_runs_in_materialized_skill_dir
+[M4-revert-conversation-approval(空白名单无收件人)] 
+    FAILED tests/test_v135_integrate_intersections.py::test_intersection_session_approval_runs_in_materialized_skill_dir
+
+RESTORED_CLEAN=False
