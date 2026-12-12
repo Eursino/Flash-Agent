@@ -1,0 +1,2082 @@
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+ERROR [flashagent.console] unhandled error request_id=7307c57a428e465daad0c53dcf56e1cf path=/api/v1/config-versions
+  + Exception Group Traceback (most recent call last):
+  |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_utils.py", line 104, in create_collapsing_task_group
+  |     async with anyio.create_task_group() as tg:
+  |                ~~~~~~~~~~~~~~~~~~~~~~~^^
+  |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+  |     raise BaseExceptionGroup(
+  |         "unhandled errors in a TaskGroup", self._exceptions
+  |     ) from None
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    |     await self.app(scope, receive, _send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    |     await self.simple_response(scope, receive, send, request_headers=headers)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 54, in dispatch
+    |     response = await call_next(request)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 133, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    |     await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 2929, in app
+    |     await route.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1916, in handle
+    |     await self.original_router.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 3015, in handle
+    |     await included_router._handle_selected(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    |     await original_route.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1373, in handle
+    |     await effective_context.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 175, in app
+    |     await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 161, in app
+    |     response = await f(request)
+    |                ^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 762, in app
+    |     raw_response = await run_endpoint_function(
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     ...<3 lines>...
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 383, in run_endpoint_function
+    |     return await run_in_threadpool(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |         _run_sync_endpoint, function=dependant.call, arguments=values
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/concurrency.py", line 34, in run_in_threadpool
+    |     return await anyio.to_thread.run_sync(func)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/to_thread.py", line 65, in run_sync
+    |     return await get_async_backend().run_sync_in_worker_thread(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |         func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2779, in run_sync_in_worker_thread
+    |     return await future
+    |            ^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 1124, in run
+    |     result = context.run(func, *args)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_api.py", line 244, in _run_sync_endpoint
+    |     return function(**arguments)
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/routes/configs.py", line 262, in create_version
+    |     version = config_service.create_version(
+    |         db,
+    |     ...<3 lines>...
+    |         created_by=principal.user_id,
+    |     )
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/config_service.py", line 562, in create_version
+    |     body, _unit_errors = normalize_token_units(body)
+    |                          ~~~~~~~~~~~~~~~~~~~~~^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/config_schema.py", line 455, in normalize_token_units
+    |     provider[field] = parse_token_limit(value)
+    |                       ~~~~~~~~~~~~~~~~~^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/providers.py", line 302, in parse_token_limit
+    |     return int(text)
+    | ValueError: invalid literal for int() with base 10: '²'
+    +------------------------------------
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 54, in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 133, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 383, in run_endpoint_function
+    return await run_in_threadpool(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+        _run_sync_endpoint, function=dependant.call, arguments=values
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/concurrency.py", line 34, in run_in_threadpool
+    return await anyio.to_thread.run_sync(func)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/to_thread.py", line 65, in run_sync
+    return await get_async_backend().run_sync_in_worker_thread(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2779, in run_sync_in_worker_thread
+    return await future
+           ^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 1124, in run
+    result = context.run(func, *args)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_api.py", line 244, in _run_sync_endpoint
+    return function(**arguments)
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/routes/configs.py", line 262, in create_version
+    version = config_service.create_version(
+        db,
+    ...<3 lines>...
+        created_by=principal.user_id,
+    )
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/config_service.py", line 562, in create_version
+    body, _unit_errors = normalize_token_units(body)
+                         ~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/config_schema.py", line 455, in normalize_token_units
+    provider[field] = parse_token_limit(value)
+                      ~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/providers.py", line 302, in parse_token_limit
+    return int(text)
+ValueError: invalid literal for int() with base 10: '²'
+ERROR [flashagent.console] unhandled error request_id=24d4014e12304c8da514a231f5102daf path=/api/v1/config-templates
+  + Exception Group Traceback (most recent call last):
+  |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_utils.py", line 104, in create_collapsing_task_group
+  |     async with anyio.create_task_group() as tg:
+  |                ~~~~~~~~~~~~~~~~~~~~~~~^^
+  |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+  |     raise BaseExceptionGroup(
+  |         "unhandled errors in a TaskGroup", self._exceptions
+  |     ) from None
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    |     await self.app(scope, receive, _send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    |     await self.simple_response(scope, receive, send, request_headers=headers)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 54, in dispatch
+    |     response = await call_next(request)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 133, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    |     await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 2929, in app
+    |     await route.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1916, in handle
+    |     await self.original_router.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 3015, in handle
+    |     await included_router._handle_selected(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    |     await original_route.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1373, in handle
+    |     await effective_context.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 175, in app
+    |     await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 161, in app
+    |     response = await f(request)
+    |                ^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 762, in app
+    |     raw_response = await run_endpoint_function(
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     ...<3 lines>...
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 383, in run_endpoint_function
+    |     return await run_in_threadpool(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |         _run_sync_endpoint, function=dependant.call, arguments=values
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/concurrency.py", line 34, in run_in_threadpool
+    |     return await anyio.to_thread.run_sync(func)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/to_thread.py", line 65, in run_sync
+    |     return await get_async_backend().run_sync_in_worker_thread(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |         func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2779, in run_sync_in_worker_thread
+    |     return await future
+    |            ^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 1124, in run
+    |     result = context.run(func, *args)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_api.py", line 244, in _run_sync_endpoint
+    |     return function(**arguments)
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/routes/configs.py", line 118, in create_template
+    |     template = config_service.create_template(
+    |         db,
+    |     ...<4 lines>...
+    |         created_by=principal.user_id,
+    |     )
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/config_service.py", line 350, in create_template
+    |     body, _unit_errors = normalize_token_units(body)
+    |                          ~~~~~~~~~~~~~~~~~~~~~^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/config_schema.py", line 455, in normalize_token_units
+    |     provider[field] = parse_token_limit(value)
+    |                       ~~~~~~~~~~~~~~~~~^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/providers.py", line 302, in parse_token_limit
+    |     return int(text)
+    | ValueError: invalid literal for int() with base 10: '²'
+    +------------------------------------
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 54, in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 133, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 383, in run_endpoint_function
+    return await run_in_threadpool(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+        _run_sync_endpoint, function=dependant.call, arguments=values
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/concurrency.py", line 34, in run_in_threadpool
+    return await anyio.to_thread.run_sync(func)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/to_thread.py", line 65, in run_sync
+    return await get_async_backend().run_sync_in_worker_thread(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2779, in run_sync_in_worker_thread
+    return await future
+           ^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 1124, in run
+    result = context.run(func, *args)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_api.py", line 244, in _run_sync_endpoint
+    return function(**arguments)
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/routes/configs.py", line 118, in create_template
+    template = config_service.create_template(
+        db,
+    ...<4 lines>...
+        created_by=principal.user_id,
+    )
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/config_service.py", line 350, in create_template
+    body, _unit_errors = normalize_token_units(body)
+                         ~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/config_schema.py", line 455, in normalize_token_units
+    provider[field] = parse_token_limit(value)
+                      ~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/providers.py", line 302, in parse_token_limit
+    return int(text)
+ValueError: invalid literal for int() with base 10: '²'
+ERROR [flashagent.console] unhandled error request_id=5e1b41eedf304edbbf53aa2ca0ed785d path=/api/v1/provider-presets
+  + Exception Group Traceback (most recent call last):
+  |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_utils.py", line 104, in create_collapsing_task_group
+  |     async with anyio.create_task_group() as tg:
+  |                ~~~~~~~~~~~~~~~~~~~~~~~^^
+  |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+  |     raise BaseExceptionGroup(
+  |         "unhandled errors in a TaskGroup", self._exceptions
+  |     ) from None
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    |     await self.app(scope, receive, _send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    |     await self.simple_response(scope, receive, send, request_headers=headers)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 54, in dispatch
+    |     response = await call_next(request)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 133, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    |     await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 2929, in app
+    |     await route.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1916, in handle
+    |     await self.original_router.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 3015, in handle
+    |     await included_router._handle_selected(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    |     await original_route.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1373, in handle
+    |     await effective_context.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 175, in app
+    |     await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 161, in app
+    |     response = await f(request)
+    |                ^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 762, in app
+    |     raw_response = await run_endpoint_function(
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     ...<3 lines>...
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 383, in run_endpoint_function
+    |     return await run_in_threadpool(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |         _run_sync_endpoint, function=dependant.call, arguments=values
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/concurrency.py", line 34, in run_in_threadpool
+    |     return await anyio.to_thread.run_sync(func)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/to_thread.py", line 65, in run_sync
+    |     return await get_async_backend().run_sync_in_worker_thread(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |         func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2779, in run_sync_in_worker_thread
+    |     return await future
+    |            ^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 1124, in run
+    |     result = context.run(func, *args)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_api.py", line 244, in _run_sync_endpoint
+    |     return function(**arguments)
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/routes/resources.py", line 409, in create_provider_preset
+    |     preset = resource_service.create_provider_preset(
+    |         db, name=payload.name, base_url=payload.base_url, model_id=payload.model_id,
+    |         provider_kind=payload.provider_kind, options=payload.options,
+    |         secret_ref_id=payload.secret_ref_id,
+    |     )
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/resource_service.py", line 487, in create_provider_preset
+    |     cleaned = validate_provider_options(
+    |         db, base_url=base_url, model_id=model_id, provider_kind=provider_kind, options=options
+    |     )
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/resource_service.py", line 455, in validate_provider_options
+    |     _token_limit(OPTION_MAX_TOKENS, max_tokens_range(), MAX_TOKENS_DEFAULT)
+    |     ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/resource_service.py", line 444, in _token_limit
+    |     parsed = parse_token_limit(value)
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/providers.py", line 302, in parse_token_limit
+    |     return int(text)
+    | ValueError: invalid literal for int() with base 10: '²'
+    +------------------------------------
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 54, in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 133, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 383, in run_endpoint_function
+    return await run_in_threadpool(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+        _run_sync_endpoint, function=dependant.call, arguments=values
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/concurrency.py", line 34, in run_in_threadpool
+    return await anyio.to_thread.run_sync(func)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/to_thread.py", line 65, in run_sync
+    return await get_async_backend().run_sync_in_worker_thread(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2779, in run_sync_in_worker_thread
+    return await future
+           ^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 1124, in run
+    result = context.run(func, *args)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_api.py", line 244, in _run_sync_endpoint
+    return function(**arguments)
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/routes/resources.py", line 409, in create_provider_preset
+    preset = resource_service.create_provider_preset(
+        db, name=payload.name, base_url=payload.base_url, model_id=payload.model_id,
+        provider_kind=payload.provider_kind, options=payload.options,
+        secret_ref_id=payload.secret_ref_id,
+    )
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/resource_service.py", line 487, in create_provider_preset
+    cleaned = validate_provider_options(
+        db, base_url=base_url, model_id=model_id, provider_kind=provider_kind, options=options
+    )
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/resource_service.py", line 455, in validate_provider_options
+    _token_limit(OPTION_MAX_TOKENS, max_tokens_range(), MAX_TOKENS_DEFAULT)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/resource_service.py", line 444, in _token_limit
+    parsed = parse_token_limit(value)
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/providers.py", line 302, in parse_token_limit
+    return int(text)
+ValueError: invalid literal for int() with base 10: '²'
+ERROR [flashagent.console] unhandled error request_id=4918bc19940a4b11be88e59108b6e412 path=/api/v1/config-versions
+  + Exception Group Traceback (most recent call last):
+  |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_utils.py", line 104, in create_collapsing_task_group
+  |     async with anyio.create_task_group() as tg:
+  |                ~~~~~~~~~~~~~~~~~~~~~~~^^
+  |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+  |     raise BaseExceptionGroup(
+  |         "unhandled errors in a TaskGroup", self._exceptions
+  |     ) from None
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    |     await self.app(scope, receive, _send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    |     await self.simple_response(scope, receive, send, request_headers=headers)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 54, in dispatch
+    |     response = await call_next(request)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 133, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    |     await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 2929, in app
+    |     await route.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1916, in handle
+    |     await self.original_router.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 3015, in handle
+    |     await included_router._handle_selected(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    |     await original_route.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1373, in handle
+    |     await effective_context.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 175, in app
+    |     await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 161, in app
+    |     response = await f(request)
+    |                ^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 762, in app
+    |     raw_response = await run_endpoint_function(
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     ...<3 lines>...
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 383, in run_endpoint_function
+    |     return await run_in_threadpool(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |         _run_sync_endpoint, function=dependant.call, arguments=values
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/concurrency.py", line 34, in run_in_threadpool
+    |     return await anyio.to_thread.run_sync(func)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/to_thread.py", line 65, in run_sync
+    |     return await get_async_backend().run_sync_in_worker_thread(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |         func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2779, in run_sync_in_worker_thread
+    |     return await future
+    |            ^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 1124, in run
+    |     result = context.run(func, *args)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_api.py", line 244, in _run_sync_endpoint
+    |     return function(**arguments)
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/routes/configs.py", line 262, in create_version
+    |     version = config_service.create_version(
+    |         db,
+    |     ...<3 lines>...
+    |         created_by=principal.user_id,
+    |     )
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/config_service.py", line 562, in create_version
+    |     body, _unit_errors = normalize_token_units(body)
+    |                          ~~~~~~~~~~~~~~~~~~~~~^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/config_schema.py", line 455, in normalize_token_units
+    |     provider[field] = parse_token_limit(value)
+    |                       ~~~~~~~~~~~~~~~~~^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/providers.py", line 302, in parse_token_limit
+    |     return int(text)
+    | ValueError: invalid literal for int() with base 10: '1²'
+    +------------------------------------
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 54, in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 133, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 383, in run_endpoint_function
+    return await run_in_threadpool(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+        _run_sync_endpoint, function=dependant.call, arguments=values
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/concurrency.py", line 34, in run_in_threadpool
+    return await anyio.to_thread.run_sync(func)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/to_thread.py", line 65, in run_sync
+    return await get_async_backend().run_sync_in_worker_thread(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2779, in run_sync_in_worker_thread
+    return await future
+           ^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 1124, in run
+    result = context.run(func, *args)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_api.py", line 244, in _run_sync_endpoint
+    return function(**arguments)
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/routes/configs.py", line 262, in create_version
+    version = config_service.create_version(
+        db,
+    ...<3 lines>...
+        created_by=principal.user_id,
+    )
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/config_service.py", line 562, in create_version
+    body, _unit_errors = normalize_token_units(body)
+                         ~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/config_schema.py", line 455, in normalize_token_units
+    provider[field] = parse_token_limit(value)
+                      ~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/providers.py", line 302, in parse_token_limit
+    return int(text)
+ValueError: invalid literal for int() with base 10: '1²'
+ERROR [flashagent.console] unhandled error request_id=db01e5133ad24f2b88a9be799ee79919 path=/api/v1/config-templates
+  + Exception Group Traceback (most recent call last):
+  |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_utils.py", line 104, in create_collapsing_task_group
+  |     async with anyio.create_task_group() as tg:
+  |                ~~~~~~~~~~~~~~~~~~~~~~~^^
+  |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+  |     raise BaseExceptionGroup(
+  |         "unhandled errors in a TaskGroup", self._exceptions
+  |     ) from None
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    |     await self.app(scope, receive, _send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    |     await self.simple_response(scope, receive, send, request_headers=headers)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 54, in dispatch
+    |     response = await call_next(request)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 133, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    |     await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 2929, in app
+    |     await route.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1916, in handle
+    |     await self.original_router.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 3015, in handle
+    |     await included_router._handle_selected(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    |     await original_route.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1373, in handle
+    |     await effective_context.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 175, in app
+    |     await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 161, in app
+    |     response = await f(request)
+    |                ^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 762, in app
+    |     raw_response = await run_endpoint_function(
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     ...<3 lines>...
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 383, in run_endpoint_function
+    |     return await run_in_threadpool(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |         _run_sync_endpoint, function=dependant.call, arguments=values
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/concurrency.py", line 34, in run_in_threadpool
+    |     return await anyio.to_thread.run_sync(func)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/to_thread.py", line 65, in run_sync
+    |     return await get_async_backend().run_sync_in_worker_thread(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |         func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2779, in run_sync_in_worker_thread
+    |     return await future
+    |            ^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 1124, in run
+    |     result = context.run(func, *args)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_api.py", line 244, in _run_sync_endpoint
+    |     return function(**arguments)
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/routes/configs.py", line 118, in create_template
+    |     template = config_service.create_template(
+    |         db,
+    |     ...<4 lines>...
+    |         created_by=principal.user_id,
+    |     )
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/config_service.py", line 350, in create_template
+    |     body, _unit_errors = normalize_token_units(body)
+    |                          ~~~~~~~~~~~~~~~~~~~~~^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/config_schema.py", line 455, in normalize_token_units
+    |     provider[field] = parse_token_limit(value)
+    |                       ~~~~~~~~~~~~~~~~~^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/providers.py", line 302, in parse_token_limit
+    |     return int(text)
+    | ValueError: invalid literal for int() with base 10: '1²'
+    +------------------------------------
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 54, in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 133, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 383, in run_endpoint_function
+    return await run_in_threadpool(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+        _run_sync_endpoint, function=dependant.call, arguments=values
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/concurrency.py", line 34, in run_in_threadpool
+    return await anyio.to_thread.run_sync(func)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/to_thread.py", line 65, in run_sync
+    return await get_async_backend().run_sync_in_worker_thread(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2779, in run_sync_in_worker_thread
+    return await future
+           ^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 1124, in run
+    result = context.run(func, *args)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_api.py", line 244, in _run_sync_endpoint
+    return function(**arguments)
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/routes/configs.py", line 118, in create_template
+    template = config_service.create_template(
+        db,
+    ...<4 lines>...
+        created_by=principal.user_id,
+    )
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/config_service.py", line 350, in create_template
+    body, _unit_errors = normalize_token_units(body)
+                         ~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/config_schema.py", line 455, in normalize_token_units
+    provider[field] = parse_token_limit(value)
+                      ~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/providers.py", line 302, in parse_token_limit
+    return int(text)
+ValueError: invalid literal for int() with base 10: '1²'
+ERROR [flashagent.console] unhandled error request_id=86f79799ebd64018bef6c5e4699983fb path=/api/v1/provider-presets
+  + Exception Group Traceback (most recent call last):
+  |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_utils.py", line 104, in create_collapsing_task_group
+  |     async with anyio.create_task_group() as tg:
+  |                ~~~~~~~~~~~~~~~~~~~~~~~^^
+  |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+  |     raise BaseExceptionGroup(
+  |         "unhandled errors in a TaskGroup", self._exceptions
+  |     ) from None
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    |     await self.app(scope, receive, _send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    |     await self.simple_response(scope, receive, send, request_headers=headers)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 54, in dispatch
+    |     response = await call_next(request)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 133, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    |     await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 2929, in app
+    |     await route.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1916, in handle
+    |     await self.original_router.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 3015, in handle
+    |     await included_router._handle_selected(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    |     await original_route.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1373, in handle
+    |     await effective_context.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 175, in app
+    |     await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 161, in app
+    |     response = await f(request)
+    |                ^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 762, in app
+    |     raw_response = await run_endpoint_function(
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     ...<3 lines>...
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 383, in run_endpoint_function
+    |     return await run_in_threadpool(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |         _run_sync_endpoint, function=dependant.call, arguments=values
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/concurrency.py", line 34, in run_in_threadpool
+    |     return await anyio.to_thread.run_sync(func)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/to_thread.py", line 65, in run_sync
+    |     return await get_async_backend().run_sync_in_worker_thread(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |         func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2779, in run_sync_in_worker_thread
+    |     return await future
+    |            ^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 1124, in run
+    |     result = context.run(func, *args)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_api.py", line 244, in _run_sync_endpoint
+    |     return function(**arguments)
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/routes/resources.py", line 409, in create_provider_preset
+    |     preset = resource_service.create_provider_preset(
+    |         db, name=payload.name, base_url=payload.base_url, model_id=payload.model_id,
+    |         provider_kind=payload.provider_kind, options=payload.options,
+    |         secret_ref_id=payload.secret_ref_id,
+    |     )
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/resource_service.py", line 487, in create_provider_preset
+    |     cleaned = validate_provider_options(
+    |         db, base_url=base_url, model_id=model_id, provider_kind=provider_kind, options=options
+    |     )
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/resource_service.py", line 455, in validate_provider_options
+    |     _token_limit(OPTION_MAX_TOKENS, max_tokens_range(), MAX_TOKENS_DEFAULT)
+    |     ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/resource_service.py", line 444, in _token_limit
+    |     parsed = parse_token_limit(value)
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/providers.py", line 302, in parse_token_limit
+    |     return int(text)
+    | ValueError: invalid literal for int() with base 10: '1²'
+    +------------------------------------
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 54, in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 133, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 383, in run_endpoint_function
+    return await run_in_threadpool(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+        _run_sync_endpoint, function=dependant.call, arguments=values
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/concurrency.py", line 34, in run_in_threadpool
+    return await anyio.to_thread.run_sync(func)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/to_thread.py", line 65, in run_sync
+    return await get_async_backend().run_sync_in_worker_thread(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2779, in run_sync_in_worker_thread
+    return await future
+           ^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 1124, in run
+    result = context.run(func, *args)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_api.py", line 244, in _run_sync_endpoint
+    return function(**arguments)
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/routes/resources.py", line 409, in create_provider_preset
+    preset = resource_service.create_provider_preset(
+        db, name=payload.name, base_url=payload.base_url, model_id=payload.model_id,
+        provider_kind=payload.provider_kind, options=payload.options,
+        secret_ref_id=payload.secret_ref_id,
+    )
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/resource_service.py", line 487, in create_provider_preset
+    cleaned = validate_provider_options(
+        db, base_url=base_url, model_id=model_id, provider_kind=provider_kind, options=options
+    )
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/resource_service.py", line 455, in validate_provider_options
+    _token_limit(OPTION_MAX_TOKENS, max_tokens_range(), MAX_TOKENS_DEFAULT)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/resource_service.py", line 444, in _token_limit
+    parsed = parse_token_limit(value)
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/providers.py", line 302, in parse_token_limit
+    return int(text)
+ValueError: invalid literal for int() with base 10: '1²'
+ERROR [flashagent.console] unhandled error request_id=c184f8a2e04e4d1ba16515ec0d2aa3db path=/api/v1/config-versions
+  + Exception Group Traceback (most recent call last):
+  |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_utils.py", line 104, in create_collapsing_task_group
+  |     async with anyio.create_task_group() as tg:
+  |                ~~~~~~~~~~~~~~~~~~~~~~~^^
+  |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+  |     raise BaseExceptionGroup(
+  |         "unhandled errors in a TaskGroup", self._exceptions
+  |     ) from None
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    |     await self.app(scope, receive, _send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    |     await self.simple_response(scope, receive, send, request_headers=headers)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 54, in dispatch
+    |     response = await call_next(request)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 133, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    |     await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 2929, in app
+    |     await route.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1916, in handle
+    |     await self.original_router.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 3015, in handle
+    |     await included_router._handle_selected(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    |     await original_route.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1373, in handle
+    |     await effective_context.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 175, in app
+    |     await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 161, in app
+    |     response = await f(request)
+    |                ^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 762, in app
+    |     raw_response = await run_endpoint_function(
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     ...<3 lines>...
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 383, in run_endpoint_function
+    |     return await run_in_threadpool(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |         _run_sync_endpoint, function=dependant.call, arguments=values
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/concurrency.py", line 34, in run_in_threadpool
+    |     return await anyio.to_thread.run_sync(func)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/to_thread.py", line 65, in run_sync
+    |     return await get_async_backend().run_sync_in_worker_thread(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |         func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2779, in run_sync_in_worker_thread
+    |     return await future
+    |            ^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 1124, in run
+    |     result = context.run(func, *args)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_api.py", line 244, in _run_sync_endpoint
+    |     return function(**arguments)
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/routes/configs.py", line 262, in create_version
+    |     version = config_service.create_version(
+    |         db,
+    |     ...<3 lines>...
+    |         created_by=principal.user_id,
+    |     )
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/config_service.py", line 562, in create_version
+    |     body, _unit_errors = normalize_token_units(body)
+    |                          ~~~~~~~~~~~~~~~~~~~~~^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/config_schema.py", line 455, in normalize_token_units
+    |     provider[field] = parse_token_limit(value)
+    |                       ~~~~~~~~~~~~~~~~~^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/providers.py", line 302, in parse_token_limit
+    |     return int(text)
+    | ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 4301 digits; use sys.set_int_max_str_digits() to increase the limit
+    +------------------------------------
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 54, in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 133, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 383, in run_endpoint_function
+    return await run_in_threadpool(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+        _run_sync_endpoint, function=dependant.call, arguments=values
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/concurrency.py", line 34, in run_in_threadpool
+    return await anyio.to_thread.run_sync(func)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/to_thread.py", line 65, in run_sync
+    return await get_async_backend().run_sync_in_worker_thread(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2779, in run_sync_in_worker_thread
+    return await future
+           ^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 1124, in run
+    result = context.run(func, *args)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_api.py", line 244, in _run_sync_endpoint
+    return function(**arguments)
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/routes/configs.py", line 262, in create_version
+    version = config_service.create_version(
+        db,
+    ...<3 lines>...
+        created_by=principal.user_id,
+    )
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/config_service.py", line 562, in create_version
+    body, _unit_errors = normalize_token_units(body)
+                         ~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/config_schema.py", line 455, in normalize_token_units
+    provider[field] = parse_token_limit(value)
+                      ~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/providers.py", line 302, in parse_token_limit
+    return int(text)
+ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 4301 digits; use sys.set_int_max_str_digits() to increase the limit
+ERROR [flashagent.console] unhandled error request_id=5bdea105987247e197024c5c98b5e8f6 path=/api/v1/config-templates
+  + Exception Group Traceback (most recent call last):
+  |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_utils.py", line 104, in create_collapsing_task_group
+  |     async with anyio.create_task_group() as tg:
+  |                ~~~~~~~~~~~~~~~~~~~~~~~^^
+  |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+  |     raise BaseExceptionGroup(
+  |         "unhandled errors in a TaskGroup", self._exceptions
+  |     ) from None
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    |     await self.app(scope, receive, _send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    |     await self.simple_response(scope, receive, send, request_headers=headers)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 54, in dispatch
+    |     response = await call_next(request)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 133, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    |     await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 2929, in app
+    |     await route.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1916, in handle
+    |     await self.original_router.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 3015, in handle
+    |     await included_router._handle_selected(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    |     await original_route.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1373, in handle
+    |     await effective_context.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 175, in app
+    |     await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 161, in app
+    |     response = await f(request)
+    |                ^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 762, in app
+    |     raw_response = await run_endpoint_function(
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     ...<3 lines>...
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 383, in run_endpoint_function
+    |     return await run_in_threadpool(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |         _run_sync_endpoint, function=dependant.call, arguments=values
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/concurrency.py", line 34, in run_in_threadpool
+    |     return await anyio.to_thread.run_sync(func)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/to_thread.py", line 65, in run_sync
+    |     return await get_async_backend().run_sync_in_worker_thread(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |         func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2779, in run_sync_in_worker_thread
+    |     return await future
+    |            ^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 1124, in run
+    |     result = context.run(func, *args)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_api.py", line 244, in _run_sync_endpoint
+    |     return function(**arguments)
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/routes/configs.py", line 118, in create_template
+    |     template = config_service.create_template(
+    |         db,
+    |     ...<4 lines>...
+    |         created_by=principal.user_id,
+    |     )
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/config_service.py", line 350, in create_template
+    |     body, _unit_errors = normalize_token_units(body)
+    |                          ~~~~~~~~~~~~~~~~~~~~~^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/config_schema.py", line 455, in normalize_token_units
+    |     provider[field] = parse_token_limit(value)
+    |                       ~~~~~~~~~~~~~~~~~^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/providers.py", line 302, in parse_token_limit
+    |     return int(text)
+    | ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 4301 digits; use sys.set_int_max_str_digits() to increase the limit
+    +------------------------------------
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 54, in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 133, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 383, in run_endpoint_function
+    return await run_in_threadpool(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+        _run_sync_endpoint, function=dependant.call, arguments=values
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/concurrency.py", line 34, in run_in_threadpool
+    return await anyio.to_thread.run_sync(func)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/to_thread.py", line 65, in run_sync
+    return await get_async_backend().run_sync_in_worker_thread(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2779, in run_sync_in_worker_thread
+    return await future
+           ^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 1124, in run
+    result = context.run(func, *args)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_api.py", line 244, in _run_sync_endpoint
+    return function(**arguments)
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/routes/configs.py", line 118, in create_template
+    template = config_service.create_template(
+        db,
+    ...<4 lines>...
+        created_by=principal.user_id,
+    )
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/config_service.py", line 350, in create_template
+    body, _unit_errors = normalize_token_units(body)
+                         ~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/config_schema.py", line 455, in normalize_token_units
+    provider[field] = parse_token_limit(value)
+                      ~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/providers.py", line 302, in parse_token_limit
+    return int(text)
+ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 4301 digits; use sys.set_int_max_str_digits() to increase the limit
+ERROR [flashagent.console] unhandled error request_id=a63d6e322f6740ecb3d187353150158d path=/api/v1/provider-presets
+  + Exception Group Traceback (most recent call last):
+  |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_utils.py", line 104, in create_collapsing_task_group
+  |     async with anyio.create_task_group() as tg:
+  |                ~~~~~~~~~~~~~~~~~~~~~~~^^
+  |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+  |     raise BaseExceptionGroup(
+  |         "unhandled errors in a TaskGroup", self._exceptions
+  |     ) from None
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    |     await self.app(scope, receive, _send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    |     await self.simple_response(scope, receive, send, request_headers=headers)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 54, in dispatch
+    |     response = await call_next(request)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 133, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    |     await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 2929, in app
+    |     await route.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1916, in handle
+    |     await self.original_router.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 3015, in handle
+    |     await included_router._handle_selected(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    |     await original_route.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1373, in handle
+    |     await effective_context.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 175, in app
+    |     await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 161, in app
+    |     response = await f(request)
+    |                ^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 762, in app
+    |     raw_response = await run_endpoint_function(
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     ...<3 lines>...
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 383, in run_endpoint_function
+    |     return await run_in_threadpool(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |         _run_sync_endpoint, function=dependant.call, arguments=values
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/concurrency.py", line 34, in run_in_threadpool
+    |     return await anyio.to_thread.run_sync(func)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/to_thread.py", line 65, in run_sync
+    |     return await get_async_backend().run_sync_in_worker_thread(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |         func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2779, in run_sync_in_worker_thread
+    |     return await future
+    |            ^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 1124, in run
+    |     result = context.run(func, *args)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_api.py", line 244, in _run_sync_endpoint
+    |     return function(**arguments)
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/routes/resources.py", line 409, in create_provider_preset
+    |     preset = resource_service.create_provider_preset(
+    |         db, name=payload.name, base_url=payload.base_url, model_id=payload.model_id,
+    |         provider_kind=payload.provider_kind, options=payload.options,
+    |         secret_ref_id=payload.secret_ref_id,
+    |     )
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/resource_service.py", line 487, in create_provider_preset
+    |     cleaned = validate_provider_options(
+    |         db, base_url=base_url, model_id=model_id, provider_kind=provider_kind, options=options
+    |     )
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/resource_service.py", line 455, in validate_provider_options
+    |     _token_limit(OPTION_MAX_TOKENS, max_tokens_range(), MAX_TOKENS_DEFAULT)
+    |     ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/resource_service.py", line 444, in _token_limit
+    |     parsed = parse_token_limit(value)
+    |   File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/providers.py", line 302, in parse_token_limit
+    |     return int(text)
+    | ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 4301 digits; use sys.set_int_max_str_digits() to increase the limit
+    +------------------------------------
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 54, in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/middleware.py", line 133, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 383, in run_endpoint_function
+    return await run_in_threadpool(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+        _run_sync_endpoint, function=dependant.call, arguments=values
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/concurrency.py", line 34, in run_in_threadpool
+    return await anyio.to_thread.run_sync(func)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/to_thread.py", line 65, in run_sync
+    return await get_async_backend().run_sync_in_worker_thread(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2779, in run_sync_in_worker_thread
+    return await future
+           ^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 1124, in run
+    result = context.run(func, *args)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_api.py", line 244, in _run_sync_endpoint
+    return function(**arguments)
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/api/routes/resources.py", line 409, in create_provider_preset
+    preset = resource_service.create_provider_preset(
+        db, name=payload.name, base_url=payload.base_url, model_id=payload.model_id,
+        provider_kind=payload.provider_kind, options=payload.options,
+        secret_ref_id=payload.secret_ref_id,
+    )
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/resource_service.py", line 487, in create_provider_preset
+    cleaned = validate_provider_options(
+        db, base_url=base_url, model_id=model_id, provider_kind=provider_kind, options=options
+    )
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/resource_service.py", line 455, in validate_provider_options
+    _token_limit(OPTION_MAX_TOKENS, max_tokens_range(), MAX_TOKENS_DEFAULT)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/console/services/resource_service.py", line 444, in _token_limit
+    parsed = parse_token_limit(value)
+  File "/opt/data/profiles/backend_dev/cache/scratch/t_9bd98757/before/shared/protocols/providers.py", line 302, in parse_token_limit
+    return int(text)
+ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 4301 digits; use sys.set_int_max_str_digits() to increase the limit
+
+PROBE M1  (input, /config-versions, /config-templates, /provider-presets)
+PROBE M1  ('²', 500, 500, 500)
+PROBE M1  ('1²', 500, 500, 500)
+PROBE M1  ('9999…(4301 位)', 500, 500, 500)
+PROBE M1 500_count = 9
+.PROBE M1R ² config_errors -> RAISED ValueError: invalid literal for int() with base 10: '²'
+PROBE M1R ² schema_errors -> RAISED ValueError: invalid literal for int() with base 10: '²'
+PROBE M1R 1² config_errors -> RAISED ValueError: invalid literal for int() with base 10: '1²'
+PROBE M1R 1² schema_errors -> RAISED ValueError: invalid literal for int() with base 10: '1²'
+PROBE M1R 9999…(4301 位) config_errors -> RAISED ValueError: Exceeds the limit (4300 digits) for integer string conversio
+PROBE M1R 9999…(4301 位) schema_errors -> RAISED ValueError: Exceeds the limit (4300 digits) for integer string conversio
+.
+=============================== warnings summary ===============================
+../../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+2 passed, 1 warning in 3.30s

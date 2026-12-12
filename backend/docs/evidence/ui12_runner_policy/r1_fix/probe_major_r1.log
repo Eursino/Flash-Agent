@@ -1,0 +1,29 @@
+/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+PASS A01 策略版本体只含 runner 段（不复制 provider/tools/channels） :: ['runner']
+PASS A02 策略发布即生效（响应 effective_runner） :: {'mode': 'complex', 'max_model_calls': 6, 'max_tool_rounds': 4, 'max_visible_tools': 9, 'timeout_seconds': 120}
+PASS A03 发布后 provider 仍来自全局默认（mock-small） :: mock-small
+PASS A04 对照组 rt_free 跟随全局（C07 口径） :: ('mock-company-big', 20)
+PASS A05 [MAJOR-1 转绿] 已发布策略的 Runtime 也跟随全局 provider（原 C09 FAIL） :: mock-company-big
+PASS A06 [MAJOR-1 转绿] 已发布策略的 Runtime 也跟随全局 tools.allowed :: ['search_docs', 'create_ticket']
+PASS A07 策略段仍以 Runtime 策略为准（继承只作用于策略没覆盖的字段） :: {'engine': 'flash', 'finalize_on_exhaustion': False, 'max_model_calls': 6, 'max_recovery_calls': 0, 'max_tool_rounds': 4, 'max_visible_tools': 9, 'mode': 'complex', 'timeout_seconds': 120}
+PASS B01 runtime-config 先生效（fast_tool / 5） :: {'engine': 'flash', 'finalize_on_exhaustion': False, 'max_model_calls': 1, 'max_recovery_calls': 0, 'max_tool_rounds': 0, 'max_visible_tools': 5, 'mode': 'fast_tool', 'timeout_seconds': 30}
+PASS B02 [MAJOR-2 转绿] 同 scope 已有 runtime-config 时发布即生效（原 200 但静默不生效） :: {'mode': 'complex', 'max_model_calls': 5, 'max_tool_rounds': 3, 'max_visible_tools': 9, 'timeout_seconds': 120}
+PASS B03 config:effective 同源：策略段生效 :: {'engine': 'flash', 'finalize_on_exhaustion': False, 'max_model_calls': 5, 'max_recovery_calls': 0, 'max_tool_rounds': 3, 'max_visible_tools': 9, 'mode': 'complex', 'timeout_seconds': 120}
+PASS B04 runtime-config 的非策略段仍然生效（策略只对 runner 有权威） :: ['search_docs']
+PASS B05 字段来源如实指向 runner-policy 层（按模板身份绑定） :: {'scope_type': 'runtime', 'scope_id': '1df49a65-d924-4456-9440-2d23d1d1c257', 'name': 'runner-policy', 'version_id': '77ed5f27-6e81-49ed-a93b-9b776065282a', 'version_no': 1}
+PASS C01 [存量数据] 修复前发布的整份冻结体在解析期被裁到 runner 段 → provider 跟随全局 :: mock-company-legacy-follow
+PASS C02 [存量数据] 冻结体里的策略值仍然生效 :: {'engine': 'flash', 'finalize_on_exhaustion': False, 'max_model_calls': 2, 'max_recovery_calls': 0, 'max_tool_rounds': 1, 'max_visible_tools': 7, 'mode': 'fast_tool', 'timeout_seconds': 45}
+PASS D01 版本作用域与 Runtime 不符 → 409 RUNNER_POLICY_SHADOWED（不静默 200） :: RUNNER_POLICY_SHADOWED
+PASS D02 报错带 reason / 期望值 / 当前生效值 / 层序 :: version_not_applicable
+PASS D03 被拒绝的版本没被发布（仍是草稿，生效值未变） :: (None, 'fast_tool')
+
+17/17 checks passed

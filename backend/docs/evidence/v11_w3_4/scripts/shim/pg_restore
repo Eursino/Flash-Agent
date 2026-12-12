@@ -1,0 +1,27 @@
+#!/bin/sh
+# v1.1 W3-4 证据工具（**仅开发/测试环境**）：把 pg_restore 调用转发到测试服务器的
+# postgres 容器里执行（理由与 pg_dump 转发脚本相同，见同目录 pg_dump）。
+#
+# ``--list`` 只读 stdin 上的归档，不需要连库；实际恢复时 ``-U/-d`` 由容器内 unix
+# socket 完成（trust），口令不出本机。
+set -eu
+CTR="${FA_PG_CONTAINER:-flash-agent-postgres-postgres-1}"
+ROOT="${FA_TEST_SECRET_DIR:-/opt/data/projects/flash-agent/secret}"
+. "$ROOT/ssh.env"
+
+args=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --host|--port|-h|-p)
+            shift 2
+            ;;
+        *)
+            args="$args $1"
+            shift
+            ;;
+    esac
+done
+
+exec ssh -i "$FA_TEST_SSH_KEY" -p "$FA_TEST_SSH_PORT" \
+    -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no \
+    "$FA_TEST_SSH_USER@$FA_TEST_SSH_HOST" "docker exec -i $CTR pg_restore$args"

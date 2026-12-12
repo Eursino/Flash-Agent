@@ -1,0 +1,8 @@
+tests.test_c04_upgrade :: test_upgrade_api_creates_backup_and_injects_backup_id | PG 升级/回滚链路需要 pg_dump/pg_restore（FA_PG_DUMP_BIN/FA_PG_RESTORE_BIN）
+tests.test_console_api :: test_backup_endpoints | PG 矩阵无 pg_dump/pg_restore 客户端（可用 FA_PG_DUMP_BIN/FA_PG_RESTORE_BIN 配命令前缀，见 docs/evidence/v11_w3_5/README.md）
+tests.test_fs_guard :: test_f_type_read_is_unsigned | 64 位平台上 c_long/c_ulong 读数一致，无法复现符号位问题
+tests.test_operation_idempotency :: test_upgrade_replay_does_not_run_backup_twice | PG 升级/回滚链路需要 pg_dump/pg_restore（FA_PG_DUMP_BIN/FA_PG_RESTORE_BIN）
+tests.test_pg_backup :: test_pg_backup_restore_drill | pg 客户端工具不可用（FileNotFoundError）
+tests.test_pg_backup :: test_pg_restore_refuses_nonempty_target | pg 客户端工具不可用（FileNotFoundError）
+tests.test_pg_backup :: test_pg_backup_restore_drill_with_special_char_password | pg 客户端工具不可用（FileNotFoundError）
+tests.test_sec005_audit_before_after :: test_write_endpoints_record_before_after_hashes | PG 升级/回滚链路需要 pg_dump/pg_restore（FA_PG_DUMP_BIN/FA_PG_RESTORE_BIN）

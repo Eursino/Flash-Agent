@@ -1,0 +1,17 @@
+{
+  "bare_confirm_parsed": "<missing>",
+  "bare_resolution": "<missing (bare verbs not supported)>",
+  "doc_only_skill_md_exists": false,
+  "flag_off_last_card_skip_reason": "<missing>",
+  "flag_off_skip_events": [],
+  "has_bare_verb_parser": false,
+  "hint": "技能文件已落盘到工作区：policy-qa（/opt/data/profiles/backend_dev/cache/scratch/probe_before/ws/skills/policy-qa/）。SKILL 文档里提到的 ``scripts/…`` 等脚本请用 ``local_exec`` 工具运行；``workdir`` 传该技能在**工作区内的相对目录**（例如 ``skills/policy-qa``；省略 ``workdir`` 表示工作区根目录，不要传绝对路径），命令里用相对路径（例如 ``python3 scripts/run.py``）。``local_exec`` 属于高危操作，每次执行都需要人工审批。",
+  "hint_claims_doc_only_persisted": true,
+  "hint_doc_only_marked_no_scripts": false,
+  "parse_confirm_id": null,
+  "parse_veto_id": null,
+  "sync_skills": [],
+  "workdir_error": "workdir 不存在或不是目录: skills/ghost",
+  "workdir_error_code": "LOCAL_EXEC_WORKDIR_INVALID",
+  "workdir_error_lists_dirs": false
+}

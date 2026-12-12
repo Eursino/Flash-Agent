@@ -1,0 +1,41 @@
+...F.                                                                    [100%]
+=================================== FAILURES ===================================
+_____________________ test_referrers_requires_secrets_read _____________________
+
+client = <starlette.testclient.TestClient object at 0x7f20c6fb75c0>
+admin_headers = {'X-CSRF-Token': 'RgITUjwju5JAx0jgwEyUqfpxInVLyku_wdC4aVVLt1U', 'Origin': 'http://localhost:5173'}
+master_key = None
+
+    def test_referrers_requires_secrets_read(client, admin_headers, master_key):
+        secret = _create_secret(client, admin_headers)
+    
+        # 同一 client 只有一份会话：先以 admin 造数据，再登录 viewer（后登录覆盖 cookie）。
+        from tests.conftest import VIEWER_PASSWORD, auth_headers, login
+    
+        viewer_headers = auth_headers(login(client, "viewer", VIEWER_PASSWORD))
+        forbidden = client.get(REFERRERS_PATH.format(secret_id=secret["id"]),
+                               headers=viewer_headers)
+>       assert forbidden.status_code == 403, forbidden.text
+E       AssertionError: {"data":{"secret_id":"261d299d-7a7d-4146-b162-555a5e2d056e","references":[],"references_count":0},"request_id":"2a28c2964c0445319ac099a97e91b054"}
+E       assert 200 == 403
+E        +  where 200 = <Response [200 OK]>.status_code
+
+tests/test_def016_secret_referrers.py:155: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_def016_secret_referrers.py::test_referrers_requires_secrets_read
+1 failed, 4 passed, 1 warning in 8.42s

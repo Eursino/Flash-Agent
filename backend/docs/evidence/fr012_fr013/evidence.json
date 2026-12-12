@@ -1,0 +1,337 @@
+{
+  "requirement": [
+    "FR-012",
+    "FR-013"
+  ],
+  "generated_at": "2026-11-24T06:59:52Z",
+  "processes": {
+    "mock_llm": "uvicorn mocks.mock_llm:app",
+    "mock_mcp": "uvicorn mocks.mock_mcp:app",
+    "runtime": "uvicorn runtime.service:app"
+  },
+  "scenarios": {
+    "dry_run": {
+      "passed": true,
+      "elapsed_s": 0.24,
+      "evidence": {
+        "write_dry_run_summary": {
+          "mocked_write_calls": 1,
+          "real_read_calls": 0,
+          "mocked_tools": [
+            "create_ticket"
+          ],
+          "real_tools": [],
+          "side_effects": "suppressed"
+        },
+        "write_tool_results": [
+          {
+            "call_id": "call_20393263",
+            "name": "create_ticket",
+            "is_error": false,
+            "error_code": null,
+            "elapsed_ms": 0
+          }
+        ],
+        "business_writes_after_mocked_write": {
+          "create_attempts": 0,
+          "create_completed": 0,
+          "tickets": []
+        },
+        "read_dry_run_summary": {
+          "mocked_write_calls": 0,
+          "real_read_calls": 1,
+          "mocked_tools": [],
+          "real_tools": [
+            "search_docs"
+          ],
+          "side_effects": "suppressed"
+        },
+        "mcp_read_calls": 1,
+        "ledger_entries": {}
+      }
+    },
+    "compare": {
+      "passed": true,
+      "elapsed_s": 0.6,
+      "evidence": {
+        "dry_run": true,
+        "runs": [
+          {
+            "engine": "flash",
+            "available": true,
+            "succeeded": true,
+            "state": "completed",
+            "stop_reason": "completed",
+            "model_calls": 2,
+            "tool_rounds": 1,
+            "tool_exec_ms": 6,
+            "ttft_ms": 9,
+            "elapsed_ms": 40,
+            "tools_used": [
+              "search_docs"
+            ],
+            "final_content": {
+              "chars": 17,
+              "sha256_12": "9c1d93801ca3"
+            },
+            "approval_required": false,
+            "error": null,
+            "degraded_reason": null
+          },
+          {
+            "engine": "native",
+            "available": true,
+            "succeeded": false,
+            "state": null,
+            "stop_reason": null,
+            "model_calls": null,
+            "tool_rounds": null,
+            "tool_exec_ms": null,
+            "ttft_ms": null,
+            "elapsed_ms": 452,
+            "tools_used": [],
+            "final_content": {},
+            "approval_required": false,
+            "error": "AttributeError: 'NoneType' object has no attribute 'get_definitions'",
+            "degraded_reason": "native 执行异常：AttributeError: 'NoneType' object has no attribute 'get_definitions'"
+          }
+        ],
+        "differences": {
+          "native": {
+            "baseline": "flash",
+            "comparable": false,
+            "degraded_reason": "native 执行异常：AttributeError: 'NoneType' object has no attribute 'get_definitions'"
+          }
+        },
+        "degraded": [
+          {
+            "engine": "native",
+            "reason": "native 执行异常：AttributeError: 'NoneType' object has no attribute 'get_definitions'"
+          }
+        ],
+        "task": {
+          "mode": "fast_tool",
+          "tool_specs": 1,
+          "messages": 1,
+          "prompt_sha256_12": "4f1ec4fed2ee",
+          "session_key": ""
+        },
+        "business_writes": {
+          "create_attempts": 0,
+          "create_completed": 0,
+          "tickets": []
+        }
+      }
+    },
+    "success_replay": {
+      "passed": true,
+      "elapsed_s": 0.18,
+      "evidence": {
+        "first": {
+          "state": "completed",
+          "tool_results": [
+            {
+              "call_id": "call-evidence-replay",
+              "name": "create_ticket",
+              "is_error": false,
+              "error_code": null,
+              "elapsed_ms": 0
+            }
+          ]
+        },
+        "replay": {
+          "state": "completed",
+          "tool_results": [
+            {
+              "call_id": "call-evidence-replay",
+              "name": "create_ticket",
+              "is_error": false,
+              "error_code": null,
+              "elapsed_ms": 0
+            }
+          ]
+        },
+        "writes_after_first": {
+          "create_attempts": 1,
+          "create_completed": 1,
+          "tickets": [
+            {
+              "id": "T-02e3e1",
+              "title": "FR-012 证据",
+              "status": "open"
+            }
+          ]
+        },
+        "writes_after_replay": {
+          "create_attempts": 1,
+          "create_completed": 1,
+          "tickets": [
+            {
+              "id": "T-02e3e1",
+              "title": "FR-012 证据",
+              "status": "open"
+            }
+          ]
+        },
+        "ledger_entry": {
+          "error_code": null,
+          "is_error": false,
+          "key": "create_ticket:call-evidence-replay",
+          "result_content": "{\"ticket_id\": \"T-02e3e1\"}",
+          "status": "succeeded",
+          "tool": "create_ticket",
+          "updated_at": "2026-11-24T06:59:33.518855Z"
+        }
+      }
+    },
+    "timeout": {
+      "passed": true,
+      "elapsed_s": 5.1,
+      "evidence": {
+        "first_state": "timeout",
+        "first_tool_results": [],
+        "ledger_at_timeout": {
+          "error_code": "EFFECT_OUTCOME_UNKNOWN",
+          "is_error": true,
+          "key": "create_ticket:call-evidence-timeout",
+          "result_content": "写操作被取消，结果未知",
+          "status": "unknown",
+          "tool": "create_ticket",
+          "updated_at": "2026-11-24T06:59:35.667222Z"
+        },
+        "retry_result": {
+          "call_id": "call-evidence-timeout",
+          "name": "create_ticket",
+          "is_error": true,
+          "error_code": "EFFECT_OUTCOME_UNKNOWN",
+          "elapsed_ms": 0
+        },
+        "business_writes": {
+          "create_attempts": 1,
+          "create_completed": 1,
+          "tickets": [
+            {
+              "id": "T-27cc97",
+              "title": "FR-012 证据",
+              "status": "open"
+            }
+          ]
+        },
+        "ledger_final": {
+          "error_code": "EFFECT_OUTCOME_UNKNOWN",
+          "is_error": true,
+          "key": "create_ticket:call-evidence-timeout",
+          "result_content": "写操作被取消，结果未知",
+          "status": "unknown",
+          "tool": "create_ticket",
+          "updated_at": "2026-11-24T06:59:35.667222Z"
+        }
+      }
+    },
+    "cancel": {
+      "passed": true,
+      "elapsed_s": 4.11,
+      "evidence": {
+        "client_abort": "ReadTimeout",
+        "ledger_after_cancel": {
+          "error_code": null,
+          "is_error": false,
+          "key": "create_ticket:call-evidence-cancel",
+          "result_content": null,
+          "status": "started",
+          "tool": "create_ticket",
+          "updated_at": "2026-11-24T06:59:38.790388Z"
+        },
+        "retry_result": {
+          "call_id": "call-evidence-cancel",
+          "name": "create_ticket",
+          "is_error": true,
+          "error_code": "EFFECT_OUTCOME_UNKNOWN",
+          "elapsed_ms": 0
+        },
+        "business_writes": {
+          "create_attempts": 1,
+          "create_completed": 1,
+          "tickets": [
+            {
+              "id": "T-35a922",
+              "title": "FR-012 证据",
+              "status": "open"
+            }
+          ]
+        },
+        "ledger_final": {
+          "error_code": null,
+          "is_error": false,
+          "key": "create_ticket:call-evidence-cancel",
+          "result_content": "{\"ticket_id\": \"T-35a922\"}",
+          "status": "succeeded",
+          "tool": "create_ticket",
+          "updated_at": "2026-11-24T06:59:41.796282Z"
+        }
+      }
+    },
+    "crash": {
+      "passed": true,
+      "elapsed_s": 9.27,
+      "evidence": {
+        "ledger_before_kill": {
+          "error_code": null,
+          "is_error": false,
+          "key": "create_ticket:call-evidence-crash",
+          "result_content": null,
+          "status": "started",
+          "tool": "create_ticket",
+          "updated_at": "2026-11-24T06:59:42.871205Z"
+        },
+        "ledger_after_crash": {
+          "error_code": null,
+          "is_error": false,
+          "key": "create_ticket:call-evidence-crash",
+          "result_content": null,
+          "status": "started",
+          "tool": "create_ticket",
+          "updated_at": "2026-11-24T06:59:42.871205Z"
+        },
+        "writes_after_crash": {
+          "create_attempts": 1,
+          "create_completed": 1,
+          "tickets": [
+            {
+              "id": "T-f222e2",
+              "title": "FR-012 证据",
+              "status": "open"
+            }
+          ]
+        },
+        "retry_result": {
+          "call_id": "call-evidence-crash",
+          "name": "create_ticket",
+          "is_error": true,
+          "error_code": "EFFECT_OUTCOME_UNKNOWN",
+          "elapsed_ms": 0
+        },
+        "writes_final": {
+          "create_attempts": 1,
+          "create_completed": 1,
+          "tickets": [
+            {
+              "id": "T-f222e2",
+              "title": "FR-012 证据",
+              "status": "open"
+            }
+          ]
+        },
+        "ledger_final": {
+          "error_code": null,
+          "is_error": false,
+          "key": "create_ticket:call-evidence-crash",
+          "result_content": null,
+          "status": "started",
+          "tool": "create_ticket",
+          "updated_at": "2026-11-24T06:59:42.871205Z"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,31 @@
+== login
+== create runtime
+runtime=9f0f553e-1e43-47ce-b137-42f78dc08803
+== GET /runner-policy
+effective: {'mode': 'fast_tool', 'max_model_calls': 2, 'max_tool_rounds': 1, 'max_visible_tools': 16, 'timeout_seconds': 60}
+global_default: {'mode': 'fast_tool', 'max_model_calls': 2, 'max_tool_rounds': 1, 'max_visible_tools': 16, 'timeout_seconds': 60}
+presets: [('direct', {'mode': 'direct', 'max_model_calls': 1, 'max_tool_rounds': 0}), ('fast_tool', {'mode': 'fast_tool', 'max_model_calls': 2, 'max_tool_rounds': 1, 'max_recovery_calls': 0}), ('complex', {'mode': 'complex', 'max_model_calls': 6, 'max_tool_rounds': 4})]
+limits.max_model_calls: {'min': 1, 'max': 20} mode_limits.fast_tool: {'max_model_calls': 2, 'max_tool_rounds': 1, 'max_recovery_calls': 1}
+sources.mode: global draft: None
+== PUT draft (complex 6/4/12/90)
+draft_runner: {'mode': 'complex', 'max_model_calls': 6, 'max_tool_rounds': 4, 'max_visible_tools': 12, 'timeout_seconds': 90} effective: fast_tool
+version=821aca98-b913-4536-9e24-36ed4038c40a
+== PUT invalid (direct + tool_rounds=1) -> expect 400
+status=400 body={"error":{"code":"RUNNER_POLICY_INVALID","message":"runner 策略校验失败","details":{"issues":[{"field":"max_tool_rounds","code":"MODE_CEILING_EXCEEDED","message":"direct 模式下 max_tool_rounds 的硬上限是 0，当前 1；超出部分运行期会被夹到上限，下发会与实际执行不一致"},{"field":"max_tool_rounds","code":"DIRECT_REQUIRES_ZERO_TOOL_ROUNDS","message":"direct 模式不允许工具批次，max_tool_rounds 必须为 0（需求 §6.4）"}],"policy":{"mode":"direct","max_model_calls":1,"max_tool_rounds":1,"max_visible_tools":12,"timeout_seconds":90}}},"request_id":"aeedda6478e048d3b7a302b0be69f0d4"}
+== POST /runner-policy/test (candidate, isolated session)
+test: 82282da5-7f8e-4625-9331-f260651f1393 agent_e2e queued test:9f0f553e-1e43-47ce-b137-42f78dc08803:82282da5-7f8e-4625-9331-f260651f1393
+policy: {'mode': 'complex', 'max_model_calls': 6, 'max_tool_rounds': 4, 'max_visible_tools': 12, 'timeout_seconds': 90} timeout: 90
+== POST /runner-policy/publish
+publish: published affected: ['9f0f553e-1e43-47ce-b137-42f78dc08803']
+effective_runner: {'mode': 'complex', 'max_model_calls': 6, 'max_tool_rounds': 4, 'max_visible_tools': 12, 'timeout_seconds': 90}
+== GET config:effective (same source of truth)
+effective runner: {'engine': 'flash', 'finalize_on_exhaustion': False, 'max_model_calls': 6, 'max_recovery_calls': 0, 'max_tool_rounds': 4, 'max_visible_tools': 12, 'mode': 'complex', 'timeout_seconds': 90}
+== GET /runner-policy after publish
+effective: {'mode': 'complex', 'max_model_calls': 6, 'max_tool_rounds': 4, 'max_visible_tools': 12, 'timeout_seconds': 90}
+sources.mode: {'scope_type': 'runtime', 'scope_id': '9f0f553e-1e43-47ce-b137-42f78dc08803', 'name': 'runner-policy', 'version_id': '821aca98-b913-4536-9e24-36ed4038c40a', 'version_no': 1}
+published: 1 draft: None
+== audit rows
+runner.policy.draft [('success', 1)]
+runner.policy.test [('success', 1)]
+runner.policy.publish [('success', 1)]
+SMOKE OK

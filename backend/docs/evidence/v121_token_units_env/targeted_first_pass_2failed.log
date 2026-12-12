@@ -1,0 +1,83 @@
+................F...............................F......................  [100%]
+=================================== FAILURES ===================================
+______________ test_parse_token_limit_rejects_illegal_values[1M ] ______________
+
+raw = '1M '
+
+    @pytest.mark.parametrize("raw", ["1G", "abc", "-1k", "", "  ", "1.5", "1M ", "1mB", True, None, [1]])
+    def test_parse_token_limit_rejects_illegal_values(raw):
+>       with pytest.raises(TokenUnitError):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE TokenUnitError
+
+tests/test_v121_token_units_env.py:112: Failed
+_______________________ test_version_body_stored_as_int ________________________
+
+client = <starlette.testclient.TestClient object at 0x7f9ce7d4a490>
+admin_headers = {'X-CSRF-Token': 'VKygBTiripWV0w83wAPQwzbf7-5NWzqv5vPfUQpmnDE', 'Origin': 'http://localhost:5173'}
+
+    def test_version_body_stored_as_int(client, admin_headers):
+        name = f"token-units-version-{uuid.uuid4().hex[:8]}"
+        template = client.post(
+            "/api/v1/config-templates",
+            json={"name": name, "scope_type": "global", "scope_id": "", "body": _full_config()},
+            headers=admin_headers,
+        )
+        assert template.status_code == 201, template.text
+        template_id = template.json()["data"]["id"]
+    
+        version = client.post(
+            "/api/v1/config-versions",
+            json={
+                "template_id": template_id,
+                "body": _full_config(max_tokens="384K", context_window="512k"),
+                "change_summary": "单位字符串落库归一为 int",
+            },
+            headers=admin_headers,
+        )
+        assert version.status_code == 201, version.text
+        version_id = version.json()["data"]["id"]
+        # 创建响应本身就是归一后的 body
+        created_body = version.json()["data"]["body"]["provider"]
+        assert created_body["max_tokens"] == 393216
+        assert created_body["context_window"] == 524288
+    
+        listed = client.get(
+            f"/api/v1/config-versions?template_id={template_id}", headers=admin_headers
+        )
+        assert listed.status_code == 200, listed.text
+>       items = listed.json()["data"]["items"]
+                ^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'data'
+
+tests/test_v121_token_units_env.py:298: KeyError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+=============================== warnings summary ===============================
+../../.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_v121_token_units_env.py::test_parse_token_limit_rejects_illegal_values[1M ]
+FAILED tests/test_v121_token_units_env.py::test_version_body_stored_as_int - ...
+2 failed, 69 passed, 1 warning in 15.94s

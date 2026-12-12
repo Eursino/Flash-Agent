@@ -1,0 +1,108 @@
+{
+  "repo": "/opt/data/projects/flash-agent/.worktrees/review-w3-r3",
+  "password_placeholder": "<PASSWORD>",
+  "entrypoint_cases": [
+    {
+      "case": "entrypoint_pg",
+      "exit_code": 0,
+      "steps": [
+        "python scripts/migrate_and_bootstrap.py --database-url postgresql+psycopg://fa_probe:<PASSWORD>@db.internal.invalid:5432/flash_agent --admin-username admin --admin-password ",
+        "uvicorn console.main:app --host 0.0.0.0 --port 8000 --proxy-headers"
+      ],
+      "fsguard_invoked": false,
+      "migrate_invoked": true,
+      "uvicorn_invoked": true,
+      "traceback": false,
+      "credential_echo": false,
+      "stderr_first_line": ""
+    },
+    {
+      "case": "entrypoint_sqlite",
+      "exit_code": 0,
+      "steps": [
+        "python -m console.db.fsguard --database-url sqlite:////opt/data/profiles/backend_dev/cache/scratch/w37_probe_z8h260ir/console.db",
+        "python scripts/migrate_and_bootstrap.py --database-url sqlite:////opt/data/profiles/backend_dev/cache/scratch/w37_probe_z8h260ir/console.db --admin-username admin --admin-password ",
+        "uvicorn console.main:app --host 0.0.0.0 --port 8000 --proxy-headers"
+      ],
+      "fsguard_invoked": true,
+      "migrate_invoked": true,
+      "uvicorn_invoked": true,
+      "traceback": false,
+      "credential_echo": false,
+      "stderr_first_line": ""
+    },
+    {
+      "case": "entrypoint_empty",
+      "exit_code": 0,
+      "steps": [
+        "python scripts/migrate_and_bootstrap.py --database-url  --admin-username admin --admin-password ",
+        "uvicorn console.main:app --host 0.0.0.0 --port 8000 --proxy-headers"
+      ],
+      "fsguard_invoked": false,
+      "migrate_invoked": true,
+      "uvicorn_invoked": true,
+      "traceback": false,
+      "credential_echo": false,
+      "stderr_first_line": ""
+    },
+    {
+      "case": "entrypoint_unset",
+      "exit_code": 2,
+      "steps": [],
+      "fsguard_invoked": false,
+      "migrate_invoked": false,
+      "uvicorn_invoked": false,
+      "traceback": false,
+      "credential_echo": false,
+      "stderr_first_line": "/opt/data/projects/flash-agent/.worktrees/review-w3-r3/deploy/entrypoint-console.sh: 18: FA_DATABASE_URL: parameter not set"
+    },
+    {
+      "case": "entrypoint_unsupported",
+      "exit_code": 0,
+      "steps": [
+        "python scripts/migrate_and_bootstrap.py --database-url mysql://fa_probe:<PASSWORD>@db.internal.invalid:3306/flash_agent --admin-username admin --admin-password ",
+        "uvicorn console.main:app --host 0.0.0.0 --port 8000 --proxy-headers"
+      ],
+      "fsguard_invoked": false,
+      "migrate_invoked": true,
+      "uvicorn_invoked": true,
+      "traceback": false,
+      "credential_echo": false,
+      "stderr_first_line": ""
+    }
+  ],
+  "migrate_cases": [
+    {
+      "case": "migrate_empty",
+      "exit_code": 1,
+      "traceback": true,
+      "credential_echo": false,
+      "stderr_first_line": "[fsguard] SKIP 方言非 SQLite（热库存储守卫仅对 SQLite 生效）；PG 预检由启动期 profile.verify_startup fail-closed 承担",
+      "stderr_tail": "        \"Could not parse SQLAlchemy URL from given URL string\"\n    )\nsqlalchemy.exc.ArgumentError: Could not parse SQLAlchemy URL from given URL string"
+    },
+    {
+      "case": "migrate_blank",
+      "exit_code": 1,
+      "traceback": true,
+      "credential_echo": false,
+      "stderr_first_line": "[fsguard] SKIP 方言非 SQLite（热库存储守卫仅对 SQLite 生效）；PG 预检由启动期 profile.verify_startup fail-closed 承担",
+      "stderr_tail": "        \"Could not parse SQLAlchemy URL from given URL string\"\n    )\nsqlalchemy.exc.ArgumentError: Could not parse SQLAlchemy URL from given URL string"
+    },
+    {
+      "case": "migrate_unsupported",
+      "exit_code": 1,
+      "traceback": true,
+      "credential_echo": false,
+      "stderr_first_line": "[fsguard] SKIP 方言非 SQLite（热库存储守卫仅对 SQLite 生效）；PG 预检由启动期 profile.verify_startup fail-closed 承担",
+      "stderr_tail": "  File \"/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/dialects/mysql/mysqldb.py\", line 171, in import_dbapi\n    return __import__(\"MySQLdb\")\nModuleNotFoundError: No module named 'MySQLdb'"
+    },
+    {
+      "case": "migrate_unparsable",
+      "exit_code": 1,
+      "traceback": true,
+      "credential_echo": false,
+      "stderr_first_line": "[fsguard] SKIP 方言非 SQLite（热库存储守卫仅对 SQLite 生效）；PG 预检由启动期 profile.verify_startup fail-closed 承担",
+      "stderr_tail": "        \"Could not parse SQLAlchemy URL from given URL string\"\n    )\nsqlalchemy.exc.ArgumentError: Could not parse SQLAlchemy URL from given URL string"
+    }
+  ]
+}

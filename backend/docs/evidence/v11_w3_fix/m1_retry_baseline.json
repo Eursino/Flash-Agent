@@ -1,0 +1,10 @@
+{
+  "case": "m1_retry",
+  "label": "baseline",
+  "tree": "/opt/data/profiles/backend_dev/cache/scratch/w3fix/base",
+  "run_with_retry_production_call_sites": [],
+  "map_db_error_production_call_sites": [],
+  "classify_production_call_sites": [],
+  "behavior": "not_applicable",
+  "reason": "baseline 没有生产调用点：ingest_batch 内联拼 upsert，未接 run_with_retry"
+}

@@ -1,0 +1,49 @@
+{
+  "SkillFileOut": {
+    "description": "版本文件（``rel_path`` 相对技能根，不含 ``skills/<name>/`` 前缀）。",
+    "properties": {
+      "body": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Body"
+      },
+      "content_kind": {
+        "enum": [
+          "doc",
+          "script",
+          "asset"
+        ],
+        "title": "Content Kind",
+        "type": "string"
+      },
+      "rel_path": {
+        "title": "Rel Path",
+        "type": "string"
+      },
+      "sha256": {
+        "title": "Sha256",
+        "type": "string"
+      },
+      "size_bytes": {
+        "title": "Size Bytes",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "rel_path",
+      "sha256",
+      "size_bytes",
+      "content_kind"
+    ],
+    "title": "SkillFileOut",
+    "type": "object"
+  },
+  "paths_count": 108,
+  "source": "docs/contracts/openapi.json"
+}

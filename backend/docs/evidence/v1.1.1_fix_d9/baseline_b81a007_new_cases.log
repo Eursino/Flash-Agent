@@ -1,0 +1,168 @@
+FF.FFF.FF                                                                [100%]
+=================================== FAILURES ===================================
+________________ test_empty_whitelist_allows_every_inbound_user ________________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-955/test_empty_whitelist_allows_ev0')
+
+    async def test_empty_whitelist_allows_every_inbound_user(tmp_path) -> None:
+        runner = _Recorder()
+        channel = WeComChannel(_config(allowed_users=[]), runner=runner, state_dir=tmp_path)
+    
+        result = await channel.handle(_msg(msg_id="d9-allow-1", user_id="never-registered"))
+    
+>       assert result.status == "replied", result
+E       AssertionError: HandleResult(status='rejected', trace_id='wecom-a83fb68ac66a', session_key='rt-d9|wecom|never-registered|dm:never-registered', segments=['通道未配置允许用户，请联系管理员'], approval_id=None, reply='通道未配置允许用户，请联系管理员', reason='ALLOWED_USERS_UNCONFIGURED')
+E       assert 'rejected' == 'replied'
+E         
+E         - replied
+E         + rejected
+
+tests/test_fix_d9_open_whitelist.py:74: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  flashagent.runtime.channels.wecom:wecom.py:881 通道 d9-channel 未配置 allowed_users，入站消息按 fail-closed 拒绝（需求 §6.4 禁止默认任意用户）；请在通道配置中登记允许用户
+_________________ test_whitespace_entries_are_treated_as_empty _________________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-955/test_whitespace_entries_are_tr0')
+
+    async def test_whitespace_entries_are_treated_as_empty(tmp_path) -> None:
+        """只有空白字符的条目等于没登记用户 → 同样按「允许所有人」处理。"""
+        runner = _Recorder()
+        channel = WeComChannel(_config(allowed_users=["  ", "\t", ""]), runner=runner,
+                               state_dir=tmp_path)
+    
+        result = await channel.handle(_msg(msg_id="d9-white-1", user_id="never-registered"))
+    
+>       assert result.status == "replied"
+E       AssertionError: assert 'rejected' == 'replied'
+E         
+E         - replied
+E         + rejected
+
+tests/test_fix_d9_open_whitelist.py:90: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  flashagent.runtime.channels.wecom:wecom.py:881 通道 d9-channel 未配置 allowed_users，入站消息按 fail-closed 拒绝（需求 §6.4 禁止默认任意用户）；请在通道配置中登记允许用户
+______________ test_group_gates_are_orthogonal_to_open_whitelist _______________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-955/test_group_gates_are_orthogona0')
+
+    async def test_group_gates_are_orthogonal_to_open_whitelist(tmp_path) -> None:
+        runner = _Recorder()
+        channel = WeComChannel(
+            _config(allowed_users=[], allowed_groups=["group-ok"], require_mention=True),
+            runner=runner, state_dir=tmp_path,
+        )
+    
+        ok = await channel.handle(_msg(msg_id="d9-g1", chat_type="group",
+                                       chat_id="group-ok", mentions=True))
+>       assert ok.status == "replied"
+E       AssertionError: assert 'ignored' == 'replied'
+E         
+E         - replied
+E         + ignored
+
+tests/test_fix_d9_open_whitelist.py:125: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  flashagent.runtime.channels.wecom:wecom.py:881 通道 d9-channel 未配置 allowed_users，入站消息按 fail-closed 拒绝（需求 §6.4 禁止默认任意用户）；请在通道配置中登记允许用户
+____ test_contract_default_whitelist_is_empty_and_adapter_treats_it_as_open ____
+
+    def test_contract_default_whitelist_is_empty_and_adapter_treats_it_as_open() -> None:
+        settings = apply_channel_defaults("wecom", {"bot_id": "bot-d9"})
+        assert settings["allowed_users"] == [], "契约默认必须仍是空列表（不预填任何 userid）"
+    
+        config = WeComConfig.from_settings(settings, runtime_id="rt-d9")
+        channel = WeComChannel(config)
+        allowed, reason = channel._allowed(_msg(user_id="never-registered"))
+>       assert allowed is True and reason == "", (
+            "契约默认（allowed_users=[]）在 Runtime 侧必须是「放行」，不能是 fail-closed"
+        )
+E       AssertionError: 契约默认（allowed_users=[]）在 Runtime 侧必须是「放行」，不能是 fail-closed
+E       assert (False is True)
+
+tests/test_fix_d9_open_whitelist.py:148: AssertionError
+___________________ test_open_whitelist_warning_logged_once ____________________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-955/test_open_whitelist_warning_lo0')
+
+    async def test_open_whitelist_warning_logged_once(tmp_path) -> None:
+        runner = _Recorder()
+        channel = WeComChannel(_config(allowed_users=[]), runner=runner, state_dir=tmp_path)
+    
+        with patch.object(wecom_module.logger, "warning") as warning:
+            await channel.handle(_msg(msg_id="d9-warn-1", user_id="u1"))
+            await channel.handle(_msg(msg_id="d9-warn-2", user_id="u2"))
+    
+        assert warning.call_count == 1, "开放态告警只打一次（避免每条入站刷屏）"
+        template, channel_label = warning.call_args.args
+>       assert template == wecom_module.OPEN_WHITELIST_WARNING
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: module 'runtime.channels.wecom' has no attribute 'OPEN_WHITELIST_WARNING'
+
+tests/test_fix_d9_open_whitelist.py:166: AttributeError
+____________________ test_console_whitelist_policy_snapshot ____________________
+
+    def test_console_whitelist_policy_snapshot() -> None:
+        """Console 审计标注用的策略快照（留空 open_all / 非空 restricted）。"""
+>       from console.services.resource_service import channel_whitelist_policy
+E       ImportError: cannot import name 'channel_whitelist_policy' from 'console.services.resource_service' (/opt/data/profiles/backend_dev/cache/scratch/wt-d9-base/console/services/resource_service.py)
+
+tests/test_fix_d9_open_whitelist.py:184: ImportError
+______________ test_channel_audit_records_whitelist_policy_change ______________
+
+client = <starlette.testclient.TestClient object at 0x7f5a65da23c0>
+admin_headers = {'X-CSRF-Token': 'WJJfJcnCYPSe23RVVIix4xXJbdWwxJsta_YyiWFAnks', 'Origin': 'http://localhost:5173'}
+
+    def test_channel_audit_records_whitelist_policy_change(client, admin_headers) -> None:
+        created = client.post(
+            "/api/v1/channels",
+            json={
+                "name": "d9-open-audit", "channel_type": "wecom",
+                "settings": {"bot_id": "bot-d9-open-audit", "allowed_users": []},
+            },
+            headers=admin_headers,
+        )
+        assert created.status_code == 201, created.text
+        channel_id = created.json()["data"]["id"]
+    
+        create_events = client.get(
+            "/api/v1/audit-events?action=channel.create", headers=admin_headers
+        ).json()["items"]
+        create_row = next(e for e in create_events if e["target_id"] == channel_id)
+>       assert create_row["detail"]["whitelist_policy"] == {
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            "whitelist_policy": "open_all", "allowed_users_count": 0,
+        }, "创建时留空白名单必须在审计里标注为「对所有人开放」（覆盖 AUD-004 fail-closed）"
+E       KeyError: 'whitelist_policy'
+
+tests/test_fix_d9_open_whitelist.py:216: KeyError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+=============================== warnings summary ===============================
+../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_fix_d9_open_whitelist.py::test_empty_whitelist_allows_every_inbound_user
+FAILED tests/test_fix_d9_open_whitelist.py::test_whitespace_entries_are_treated_as_empty
+FAILED tests/test_fix_d9_open_whitelist.py::test_group_gates_are_orthogonal_to_open_whitelist
+FAILED tests/test_fix_d9_open_whitelist.py::test_contract_default_whitelist_is_empty_and_adapter_treats_it_as_open
+FAILED tests/test_fix_d9_open_whitelist.py::test_open_whitelist_warning_logged_once
+FAILED tests/test_fix_d9_open_whitelist.py::test_console_whitelist_policy_snapshot
+FAILED tests/test_fix_d9_open_whitelist.py::test_channel_audit_records_whitelist_policy_change
+7 failed, 2 passed, 1 warning in 3.17s

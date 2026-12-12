@@ -1,0 +1,170 @@
+FF.FF.                                                                   [100%]
+=================================== FAILURES ===================================
+____________ test_concurrent_first_hit_service_level_is_idempotent _____________
+
+app = <fastapi.applications.FastAPI object at 0x7f23ecf97250>
+
+    def test_concurrent_first_hit_service_level_is_idempotent(app) -> None:
+        """8 个并发首访者（各自一个会话，与线程池里的请求同形）全部成功且只建一份。"""
+        runtime_id = make_runtime(app)
+        workers = 8
+        barrier = threading.Barrier(workers)
+        results: list[dict] = [{} for _ in range(workers)]
+        errors: list[BaseException] = []
+    
+        def worker(index: int) -> None:
+            try:
+                with app.state.session_factory() as db:
+                    barrier.wait(timeout=15)
+                    detail = config_service.effective_config_detail(db, runtime_id)
+                    # 与 ``get_db`` 的请求收尾一致：成功才提交
+                    db.commit()
+                    results[index] = {"layer_count": len(detail["layers"]), "body": detail["body"]}
+            except BaseException as exc:  # noqa: BLE001 - 并发用例要看到**哪一个**线程炸
+                errors.append(exc)
+    
+        threads = [threading.Thread(target=worker, args=(index,)) for index in range(workers)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=60)
+    
+>       assert not errors, f"并发首访出现异常（应为 0）：{errors!r}"
+E       AssertionError: 并发首访出现异常（应为 0）：[IntegrityError('(sqlite3.IntegrityError) UNIQUE constraint failed: fa_config_templates.name, fa_config_templates.scope_type, fa_config_templates.scope_id'), IntegrityError('(sqlite3.IntegrityError) UNIQUE constraint failed: fa_config_templates.name, fa_config_templates.scope_type, fa_config_templates.scope_id'), IntegrityError('(sqlite3.IntegrityError) UNIQUE constraint failed: fa_config_templates.name, fa_config_templates.scope_type, fa_config_templates.scope_id'), IntegrityError('(sqlite3.IntegrityError) UNIQUE constraint failed: fa_config_templates.name, fa_config_templates.scope_type, fa_config_templates.scope_id'), IntegrityError('(sqlite3.IntegrityError) UNIQUE constraint failed: fa_config_templates.name, fa_config_templates.scope_type, fa_config_templates.scope_id'), IntegrityError('(sqlite3.IntegrityError) UNIQUE constraint failed: fa_config_templates.name, fa_config_templates.scope_type, fa_config_templates.scope_id'), IntegrityError('(sqlite3.IntegrityError) UNIQUE constraint failed: fa_config_templates.name, fa_config_templates.scope_type, fa_config_templates.scope_id')]
+E       assert not [IntegrityError('(sqlite3.IntegrityError) UNIQUE constraint failed: fa_config_templates.name, fa_config_templates.scop...NIQUE constraint failed: fa_config_templates.name, fa_config_templates.scope_type, fa_config_templates.scope_id'), ...]
+
+tests/test_def017_effective_first_hit_race.py:116: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+___________ test_concurrent_first_hit_http_mixed_effective_and_diff ____________
+
+client = <starlette.testclient.TestClient object at 0x7f23ec25a270>
+
+    def test_concurrent_first_hit_http_mixed_effective_and_diff(client) -> None:
+        """真实 HTTP 并发首访（模拟前端 onTabChange 的 diff + effective 同时发）。"""
+        from tests.conftest import ORIGIN
+    
+        app = client.app
+        runtime_id = make_runtime(app)
+        per_request = 30
+        effective_path = f"/api/v1/runtimes/{runtime_id}/config:effective"
+        diff_path = f"/api/v1/runtimes/{runtime_id}/config:diff"
+        login = client.post(
+            "/api/v1/auth/login",
+            json={"username": "admin", "password": "AdminPassw0rd!2026"},
+            headers={"Origin": ORIGIN},
+        )
+        assert login.status_code == 200, login.text
+    
+        for round_index in range(per_request):
+            if round_index > 0:
+                reset_to_first_visit(app)
+            paths = [diff_path, effective_path, effective_path, diff_path]
+            barrier = threading.Barrier(len(paths))
+            responses: list = [None] * len(paths)
+    
+            def worker(index: int, path: str) -> None:
+                barrier.wait(timeout=15)
+                responses[index] = client.get(path)
+    
+            threads = [
+                threading.Thread(target=worker, args=(index, path))
+                for index, path in enumerate(paths)
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=60)
+    
+            statuses = [response.status_code for response in responses if response is not None]
+            assert len(statuses) == len(paths), f"第 {round_index + 1} 轮有请求未返回"
+>           assert statuses == [200] * len(paths), (
+                f"第 {round_index + 1} 轮并发首访出现非 200："
+                f"{[(r.status_code, r.text[:200]) for r in responses]}"
+            )
+E           AssertionError: 第 1 轮并发首访出现非 200：[(500, '{"error":{"code":"INTERNAL_ERROR","message":"数据库错误","details":{}},"request_id":"15051cb16d8841e782736b559113ad44"}'), (500, '{"error":{"code":"INTERNAL_ERROR","message":"数据库错误","details":{}},"request_id":"08bf029616e641ddb0d6a1ec496b6b98"}'), (500, '{"error":{"code":"INTERNAL_ERROR","message":"数据库错误","details":{}},"request_id":"737f6cc6a1d94b10b19ae370be6c43e0"}'), (200, '{"data":{"left":"none","right":"ee015d8a-86df-4ad5-9096-e6fe7f6e14de","changes":{"provider":{"before":null,"after":{"base_url":"http://mock-llm:8090/v1","max_tokens":1024,"model":"mock-small","tempera')]
+E           assert [500, 500, 500, 200] == [200, 200, 200, 200]
+E             
+E             At index 0 diff: 500 != 200
+E             Use -v to get more diff
+
+tests/test_def017_effective_first_hit_race.py:165: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+______________ test_lazy_init_does_not_write_in_the_read_session _______________
+
+app = <fastapi.applications.FastAPI object at 0x7f23ea72e490>
+
+    def test_lazy_init_does_not_write_in_the_read_session(app) -> None:
+        """C-02 护栏：懒初始化走独立短写事务，GET 自己的会话保持只读。"""
+        runtime_id = make_runtime(app)
+        with app.state.session_factory() as db:
+            config_service.effective_config_detail(db, runtime_id)
+>           assert not db.info.get(db_base.WRITE_SEEN_KEY), (
+                "懒初始化仍在只读会话里写库（中途升级 DEFERRED 快照的写锁）"
+            )
+E           AssertionError: 懒初始化仍在只读会话里写库（中途升级 DEFERRED 快照的写锁）
+E           assert not True
+E            +  where True = <built-in method get of dict object at 0x7f23ebf0ee00>('fa_write_seen')
+E            +    where <built-in method get of dict object at 0x7f23ebf0ee00> = {'fa_write_gate': True, 'fa_write_gate_at': 177400.122398804, 'fa_write_seen': True}.get
+E            +      where {'fa_write_gate': True, 'fa_write_gate_at': 177400.122398804, 'fa_write_seen': True} = <sqlalchemy.orm.session.GatedSession object at 0x7f23ea72e5d0>.info
+E            +    and   'fa_write_seen' = db_base.WRITE_SEEN_KEY
+
+tests/test_def017_effective_first_hit_race.py:199: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+______________ test_lazy_init_inside_a_write_request_still_works _______________
+
+app = <fastapi.applications.FastAPI object at 0x7f23ebeea710>
+
+    def test_lazy_init_inside_a_write_request_still_works(app) -> None:
+        """写请求（已持写闸）路径：就地创建，不得因为新加的短写事务死锁。"""
+        runtime_id = make_runtime(app)
+        with db_base.session_scope(app.state.session_factory, write=True) as db:
+>           assert db_base.holds_write_gate(db)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+E           AttributeError: module 'console.db.base' has no attribute 'holds_write_gate'
+
+tests/test_def017_effective_first_hit_race.py:210: AttributeError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_def017_effective_first_hit_race.py::test_concurrent_first_hit_service_level_is_idempotent
+FAILED tests/test_def017_effective_first_hit_race.py::test_concurrent_first_hit_http_mixed_effective_and_diff
+FAILED tests/test_def017_effective_first_hit_race.py::test_lazy_init_does_not_write_in_the_read_session
+FAILED tests/test_def017_effective_first_hit_race.py::test_lazy_init_inside_a_write_request_still_works
+4 failed, 2 passed, 1 warning in 2.23s

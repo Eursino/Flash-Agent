@@ -1,0 +1,99 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+rootdir: /opt/data/projects/flash-agent/backend/flash-agent-backend
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 11 items / 10 deselected / 1 selected
+
+tests/test_def015_approval_control_api.py F                              [100%]
+
+=================================== FAILURES ===================================
+_________ test_approve_runner_failure_is_failed_in_list_and_retryable __________
+
+app = <fastapi.applications.FastAPI object at 0x7fe82318ee90>
+client = <starlette.testclient.TestClient object at 0x7fe823d1a900>
+admin_headers = {'X-CSRF-Token': 'J5LXz3dAslxeXNinDm84-wPFtOEZxiUoJz4kLR2vRek', 'Origin': 'http://localhost:5173'}
+
+    def test_approve_runner_failure_is_failed_in_list_and_retryable(app, client, admin_headers):
+        """runner 抛错 → 502 ``COMMAND_REJECTED`` + 审计失败 → 列表 ``failed`` → 再次批准执行成功。"""
+        _seed_channel(app)
+        hub = FakeHub([
+            # 真实 Runtime NACK（runner 抛错被 control_client 转 COMMAND_REJECTED，无 result）
+            {"ok": False, "error_code": "COMMAND_REJECTED",
+             "message": "通道命令执行失败: RuntimeError"},
+            # 列表：该项如实 failed（旧实现报 approved，再批准永远 409 in_progress）
+            _approvals_ack([FAILED_ITEM, PENDING]),
+            _approvals_ack([FAILED_ITEM, PENDING]),
+            # 重试 → 执行成功；第三次为幂等重放
+            _approve_ack("executed", EXECUTED, segments=["已创建"], reply="已创建"),
+            _approve_ack("already_executed", EXECUTED, replayed=True),
+        ])
+        original = app.state.hub
+        app.state.hub = hub
+        try:
+            failed = client.post(
+                f"/api/v1/channels/{CHANNEL_ID}/approve",
+                json={"approval_id": APPROVAL_ID, "approved": True},
+                headers=admin_headers,
+            )
+            assert failed.status_code == 502, failed.text
+            assert failed.json()["error"]["code"] == "COMMAND_REJECTED"
+    
+            listed = client.get(f"/api/v1/channels/{CHANNEL_ID}/approvals", headers=admin_headers)
+            assert listed.status_code == 200, listed.text
+            by_id = {item["id"]: item for item in listed.json()["items"]}
+            assert by_id[APPROVAL_ID]["status"] == "failed"
+            assert by_id[APPROVAL_ID]["executed"] is False
+            filtered = client.get(
+                f"/api/v1/channels/{CHANNEL_ID}/approvals?status=failed", headers=admin_headers
+            )
+            assert filtered.status_code == 200, filtered.text
+            assert [item["id"] for item in filtered.json()["items"]] == [APPROVAL_ID]
+    
+            retried = client.post(
+                f"/api/v1/channels/{CHANNEL_ID}/approve",
+                json={"approval_id": APPROVAL_ID, "approved": True},
+                headers=admin_headers,
+            )
+            assert retried.status_code == 200, retried.text
+            assert retried.json()["data"]["status"] == "executed"
+            assert retried.json()["data"]["executed"] is True
+    
+            replay = client.post(
+                f"/api/v1/channels/{CHANNEL_ID}/approve",
+                json={"approval_id": APPROVAL_ID, "approved": True},
+                headers=admin_headers,
+            )
+            assert replay.status_code == 200, replay.text
+            assert replay.json()["data"]["status"] == "already_executed"
+            assert len(hub.calls) == 5
+        finally:
+            app.state.hub = original
+    
+        # MINOR-01：未映射错误码（COMMAND_REJECTED）的失败也必须写审计
+        events = _audit_events(app)
+        failures = [event for event in events if event["outcome"] == "failure"]
+>       assert failures, "runner 失败必须留痕"
+E       AssertionError: runner 失败必须留痕
+E       assert []
+
+tests/test_def015_approval_control_api.py:432: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_def015_approval_control_api.py::test_approve_runner_failure_is_failed_in_list_and_retryable
+================= 1 failed, 10 deselected, 1 warning in 3.19s ==================

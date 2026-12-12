@@ -1,0 +1,12 @@
+# reviewer contract re-export check (2026-11-22)
+# export_openapi.py printed: wrote .../openapi_gen_repo.json (82 paths)
+
+== diff regenerated vs project-level copy (/opt/data/projects/flash-agent/docs/contracts/openapi.json) ==
+IDENTICAL (byte-for-byte)
+
+== diff regenerated vs in-repo copy (docs/contracts/openapi.json) ==
+IDENTICAL (byte-for-byte)
+
+== referrers path occurrences (project / repo) ==
+1
+1

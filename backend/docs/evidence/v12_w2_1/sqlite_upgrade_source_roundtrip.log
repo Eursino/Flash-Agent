@@ -1,0 +1,52 @@
+[info] upgrade-source：源库 /opt/data/profiles/backend_dev/cache/scratch/w21_sqlite_klxaanv8/console.db 表=25 integrity=ok（只读；以下只写副本）
+[PASS] upgrade-source:0001_initial statements=41
+[PASS] upgrade-source:0002_user_sessions statements=3
+[PASS] upgrade-source:0003_control_plane statements=9
+[PASS] upgrade-source:0004_m3_resources statements=7
+[PASS] upgrade-source:0005_artifact_status statements=5
+[PASS] upgrade-source:0006_channel_runtime_scope statements=4
+[PASS] upgrade-source:0007_confirmations statements=4
+[PASS] upgrade-source:0008_runtime_tags statements=3
+[PASS] upgrade-source:0009_runtime_tag_lower_index statements=2
+[PASS] upgrade-source:0010_config_apply_retry statements=4
+[PASS] upgrade-source:0011_canary_batches statements=5
+[PASS] upgrade-source:0012_skill_model statements=12
+[PASS] upgrade-source:0013_config_skill_ack statements=4
+[PASS] upgrade-source:0014_backup_metadata statements=4
+[PASS] upgrade-source:0015_audit_runtime_id statements=3
+[PASS] upgrade-source:0016_operation_type_provision statements=7
+[PASS] upgrade-source：16 个 revision 应用到副本 /opt/data/profiles/backend_dev/cache/scratch/w21_sqlite_klxaanv8/console.upgraded.db（head=0016_operation_type_provision，表=36，schema 与 PlannedSchema 一致）；原库 sha256 未变=True
+[info] 下一步：python scripts/migrate_sqlite_to_pg.py --source sqlite:////opt/data/profiles/backend_dev/cache/scratch/w21_sqlite_klxaanv8/console.upgraded.db --target postgresql+psycopg://... --dry-run
+[report] /opt/data/profiles/backend_dev/cache/scratch/w21_sqlite_klxaanv8/report.json
+[summary] ok=True exit=0 duration=0.432s mode=upgrade-source
+{
+ "exit_code": 0,
+ "applied": [
+  {
+   "revision": "0015_audit_runtime_id",
+   "statements": 3
+  },
+  {
+   "revision": "0016_operation_type_provision",
+   "statements": 7
+  }
+ ]
+}
+[PASS] upgrade-source exit 0 — 0
+[PASS] destination head = 0016 — 0016_operation_type_provision
+[PASS] 0016 applied with 7 statements — {'revision': '0016_operation_type_provision', 'statements': 7}
+[PASS] integrity ok — ok
+[PASS] foreign_key_violations = 0 — 0
+[PASS] user_version = 16 — 16
+[PASS] legacy row preserved — [('legacy-op', 'config_apply')]
+[PASS] indexes rebuilt — ['idx_operation_runtime', 'idx_operation_status', 'sqlite_autoindex_fa_operations_1', 'sqlite_autoindex_fa_operations_2']
+[PASS] upgraded: provision accepted
+[PASS] upgraded: deprovision accepted
+[PASS] upgraded: unknown type rejected
+[PASS] downgraded: legacy row preserved — [('legacy-op', 'config_apply')]
+[PASS] downgraded: provision rejected
+[PASS] downgraded: config_apply accepted
+[PASS] downgraded: indexes present — ['idx_operation_runtime', 'idx_operation_status', 'sqlite_autoindex_fa_operations_1', 'sqlite_autoindex_fa_operations_2']
+[PASS] re-upgraded: provision accepted
+[PASS] re-upgraded: all rows present — [('legacy-op', 'config_apply'), ('p-5', 'config_apply'), ('p-6', 'provision')]
+RESULT: 0 failures

@@ -1,0 +1,6 @@
+MUT {'id': 'm1', 'name': '卷默认保留被反转（默认 remove_volumes=True）', 'failed': 24, 'passed': 32, 'exit': 1, 'summary': '24 failed, 32 passed, 1 warning in 80.39s (0:01:20)', 'status': 'done'}
+MUT {'id': 'm2', 'name': 'remove_volumes=false 时给出卷名不再拒绝', 'failed': 1, 'passed': 55, 'exit': 1, 'summary': '1 failed, 55 passed, 1 warning in 77.80s (0:01:17)', 'status': 'done'}
+MUT {'id': 'm3', 'name': '卷归属校验失效（允许删别人的卷）', 'failed': 1, 'passed': 55, 'exit': 1, 'summary': '1 failed, 55 passed, 1 warning in 90.83s (0:01:30)', 'status': 'done'}
+MUT {'id': 'm4', 'name': '删卷不再要求二次确认', 'failed': 3, 'passed': 53, 'exit': 1, 'summary': '3 failed, 53 passed, 1 warning in 82.71s (0:01:22)', 'status': 'done'}
+MUT {'id': 'm5', 'name': '在线机器可直接 deprovision（先注销闸失效）', 'failed': 2, 'passed': 54, 'exit': 1, 'summary': '2 failed, 54 passed, 1 warning in 74.27s (0:01:14)', 'status': 'done'}
+job1=0

@@ -1,0 +1,20 @@
+{
+  "tool": "/opt/data/profiles/backend_dev/cache/scratch/w4_1h/baseline_564a14b/scripts/migrate_sqlite_to_pg.py",
+  "sidecars_before": {
+    "-wal": false,
+    "-shm": false
+  },
+  "integrity": "ok",
+  "read_mode": null,
+  "error": null,
+  "sidecars_after": {
+    "-wal": {
+      "exists": true,
+      "bytes": 0
+    },
+    "-shm": {
+      "exists": true,
+      "bytes": 32768
+    }
+  }
+}

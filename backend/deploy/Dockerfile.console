@@ -1,0 +1,68 @@
+# Console / Mock 服务镜像（同一镜像，不同 command）
+#
+# v1.1：数据库唯一引擎是 PostgreSQL。镜像**不再内置 SQLite 默认 URL** ——
+# FA_DATABASE_URL 必须由部署方注入（缺失/非 postgresql 时 entrypoint fail-closed
+# exit 2，见 deploy/entrypoint-console.sh），避免「默认值悄悄跑起一个 SQLite 库」。
+FROM python:3.13-slim AS base
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+# P3-4（v1.1 旅程缺陷）：构建版本 tag 注入镜像 —— Console 用它在注册向导的部署命令里
+# 拼出 `<repo>:<tag>`，必须与三件套镜像的实际 tag 同源（宿主没有 `latest`）。
+# 构建：``docker build --build-arg FA_BUILD_VERSION=$(git rev-parse --short HEAD) ...``
+ARG FA_BUILD_VERSION=""
+ENV FA_BUILD_VERSION=${FA_BUILD_VERSION}
+
+RUN groupadd --system --gid 10001 flashagent \
+ && useradd --system --uid 10001 --gid flashagent --create-home flashagent
+
+# pg_dump / pg_restore 与 PG 16 服务端同版本：Console 的在线备份/恢复（PG 分支）在进程内
+# 直接执行 pg_dump/pg_restore（console/db/backup.py），而 Debian 基座自带的发行版客户端
+# 可能是 15 —— pg_dump 对「服务端 major > 客户端 major」会直接拒绝（server version
+# mismatch）。因此从 PGDG 装 postgresql-client-${PG_MAJOR}；构建机需能访问
+# apt.postgresql.org（离线构建见 docs/deployment/01_prerequisites.md §4 增量镜像法，
+# 把客户端装进基座）。换服务端大版本：docker build --build-arg PG_MAJOR=17 ...
+ARG PG_MAJOR=16
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
+ && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+      | gpg --dearmor -o /usr/share/keyrings/postgresql.gpg \
+ && echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] http://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main" \
+      > /etc/apt/sources.list.d/pgdg.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends "postgresql-client-${PG_MAJOR}" \
+ && apt-get purge -y --auto-remove curl gnupg \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY alembic.ini pyproject.toml ./
+COPY console ./console
+COPY runtime ./runtime
+COPY shared ./shared
+COPY node ./node
+COPY mocks ./mocks
+COPY scripts ./scripts
+COPY deploy ./deploy
+
+RUN mkdir -p /data /workspace/backups \
+ && chmod +x deploy/entrypoint-console.sh \
+ && chown -R flashagent:flashagent /app /data /workspace
+
+USER flashagent:flashagent
+
+ENV FA_ENV=development \
+    FA_BACKUP_DIR=/data/backups \
+    FA_LOG_LEVEL=INFO
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
+    CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).status==200 else 1)"]
+
+CMD ["uvicorn", "console.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

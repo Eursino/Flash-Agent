@@ -1,0 +1,69 @@
+........................................................................ [  3%]
+........................................................................ [  7%]
+....................................s................................... [ 10%]
+...............................s........................................ [ 14%]
+........................................................................ [ 17%]
+........................................................................ [ 21%]
+........................................................................ [ 24%]
+........................................s............................... [ 28%]
+........................................................................ [ 31%]
+........................................................................ [ 35%]
+........................................................................ [ 38%]
+...............F...s.........................ss..s...................... [ 42%]
+........................................................................ [ 45%]
+........................................................................ [ 49%]
+............................................................s........... [ 52%]
+........................................................................ [ 56%]
+........................................................................ [ 59%]
+........................................................................ [ 63%]
+........................................................................ [ 66%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 77%]
+........................................................................ [ 80%]
+........................................................................ [ 84%]
+........................................................................ [ 87%]
+........................................................................ [ 91%]
+........................................................................ [ 94%]
+........................................................................ [ 98%]
+.......................................                                  [100%]
+=================================== FAILURES ===================================
+_ test_contract_matches_live_app_spec[/opt/data/projects/flash-agent/docs/contracts/openapi.json] _
+
+contract = PosixPath('/opt/data/projects/flash-agent/docs/contracts/openapi.json')
+
+    @pytest.mark.parametrize("contract", CONTRACT_PATHS, ids=lambda p: str(p))
+    def test_contract_matches_live_app_spec(contract: Path) -> None:
+        if not contract.exists():
+            pytest.skip(f"{contract} 不存在（仅本仓库内副本必测）")
+        spec = _app_spec()
+        exported = json.loads(contract.read_text(encoding="utf-8"))
+    
+        live_paths = set(spec.get("paths", {}))
+        exported_paths = set(exported.get("paths", {}))
+        assert live_paths == exported_paths, (
+            f"{contract} 与 app spec 的 paths 不一致："
+            f"仅契约有={sorted(exported_paths - live_paths)} "
+            f"仅 app 有={sorted(live_paths - exported_paths)}；"
+            f"改了路由请重跑 scripts/export_openapi.py"
+        )
+>       assert exported == spec, f"{contract} 与 app spec 内容不一致（components/info 等也有漂移）"
+E       AssertionError: /opt/data/projects/flash-agent/docs/contracts/openapi.json 与 app spec 内容不一致（components/info 等也有漂移）
+E       assert {'components'...uth']}}, ...}} == {'openapi': '...pOut'}, ...}}}
+E         
+E         Omitting 3 identical items, use -vv to show
+E         Differing items:
+E         {'components': {'schemas': {'ArtifactCreate': {'properties': {'body': {'maxLength': 262144, 'minLength': 1, 'title': '...', 'file_path', 'status', 'size_bytes', 'checksum', 'started_at', ...], 'title': 'BackupOut', 'type': 'object'}, ...}}} != {'components': {'schemas': {'ArtifactCreate': {'properties': {'kind': {'type': 'string', 'enum': [...], 'title': 'Kind..., 'required': ['id', 'file_path', 'status', 'size_bytes', 'checksum', 'started_at', ...], 'title': 'BackupOut'}, ...}}}
+E         Use -v to get more diff
+
+tests/test_openapi_contract_sync.py:51: AssertionError
+=============================== warnings summary ===============================
+../../backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_openapi_contract_sync.py::test_contract_matches_live_app_spec[/opt/data/projects/flash-agent/docs/contracts/openapi.json]
+1 failed, 2046 passed, 8 skipped, 1 warning in 1053.48s (0:17:33)
+EXIT=1

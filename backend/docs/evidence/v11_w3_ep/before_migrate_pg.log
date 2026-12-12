@@ -1,0 +1,2 @@
+[fsguard] ERROR Console 热库仅支持 SQLite（当前方言 'postgresql+psycopg'），存储守卫无法校验，拒绝启动（fail-closed）。文档：docs/deployment/02_console.md §4（SQLite 持久卷）/ docs/deployment/08_operations.md §2.5。
+before_migrate_exit=2

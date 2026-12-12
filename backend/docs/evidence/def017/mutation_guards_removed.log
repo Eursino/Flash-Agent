@@ -1,0 +1,77 @@
+............F...F.....                                                   [100%]
+=================================== FAILURES ===================================
+_________ test_patch_scope_locked_when_template_has_published_version __________
+
+client = <starlette.testclient.TestClient object at 0x7f699a3f88d0>
+admin_headers = {'X-CSRF-Token': 'O8QDZiG2zAvkImwqLsnJEa7L4TqHuCTrRt1rS7e_w3I', 'Origin': 'http://localhost:5173'}
+app = <fastapi.applications.FastAPI object at 0x7f6998b73390>
+
+    def test_patch_scope_locked_when_template_has_published_version(
+        client, admin_headers, app
+    ) -> None:
+        rt_old = _make_runtime(app, name="rt-locked-old")
+        rt_new = _make_runtime(app, name="rt-locked-new")
+        created = _create_template(client, admin_headers, name="tpl-locked",
+                                   scope_type="runtime", scope_id=rt_old)
+        version = _create_version(client, admin_headers, created["id"])
+        _publish(client, admin_headers, version["id"])
+    
+        response = client.patch(
+            f"/api/v1/config-templates/{created['id']}",
+            json={"scope_type": "runtime", "scope_id": rt_new},
+            headers=admin_headers,
+        )
+>       assert response.status_code == 409, response.text
+E       AssertionError: {"data":{"id":"6851acb4-f3d2-4a00-9f04-64663930a779","name":"tpl-locked","scope_type":"runtime","scope_id":"3464bc9f-436c-4094-9a65-5081794238db","schema_version":"1.0","body":{"schema_version":"1.0"},"created_by":"85658256-b1fc-4232-a8e9-9e9cf6dd1706","created_at":"2026-11-22T11:35:47.300735Z","updated_at":"2026-11-22T11:35:47.368122Z"},"request_id":"1b26a9ce748947ce8bbf42526047f792"}
+E       assert 200 == 409
+E        +  where 200 = <Response [200 OK]>.status_code
+
+tests/test_def017_template_crud.py:342: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+____________ test_delete_template_in_use_is_409_with_reference_list ____________
+
+client = <starlette.testclient.TestClient object at 0x7f699926bf00>
+admin_headers = {'X-CSRF-Token': 'ce2iuX4WW27xNsiCIHDxos6-Q84UrEm0PWF4Um-TONM', 'Origin': 'http://localhost:5173'}
+app = <fastapi.applications.FastAPI object at 0x7f699a6ea710>
+
+    def test_delete_template_in_use_is_409_with_reference_list(
+        client, admin_headers, app
+    ) -> None:
+        created = _create_template(client, admin_headers, name="tpl-used")
+        version = _create_version(client, admin_headers, created["id"])
+    
+        response = client.delete(f"/api/v1/config-templates/{created['id']}",
+                                 headers=admin_headers)
+>       assert response.status_code == 409, response.text
+E       AssertionError: {"error":{"code":"INTERNAL_ERROR","message":"数据库错误","details":{}},"request_id":"27fa086432234c9c9de5ff2c60edb1f3"}
+E       assert 500 == 409
+E        +  where 500 = <Response [500 Internal Server Error]>.status_code
+
+tests/test_def017_template_crud.py:436: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_def017_template_crud.py::test_patch_scope_locked_when_template_has_published_version
+FAILED tests/test_def017_template_crud.py::test_delete_template_in_use_is_409_with_reference_list
+2 failed, 20 passed, 1 warning in 14.79s

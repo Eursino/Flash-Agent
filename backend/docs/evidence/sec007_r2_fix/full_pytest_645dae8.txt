@@ -1,0 +1,3 @@
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+----------------- generated xml file: /tmp/sec007_rb_full.xml ------------------
+============ 987 passed, 2 skipped, 1 warning in 456.72s (0:07:36) =============

@@ -1,0 +1,5 @@
+totals = {'tests': 2310, 'failures': 0, 'errors': 0, 'skipped': 2}
+failed = 0
+skipped = 2
+  SKIPPED tests.test_fs_guard::test_f_type_read_is_unsigned :: 64 位平台上 c_long/c_ulong 读数一致，无法复现符号位问题
+  SKIPPED tests.test_openapi_contract_sync::test_contract_matches_live_app_spec[/opt/data/profiles/backend_dev/cache/docs/contracts/openapi.json] :: /opt/data/profiles/backend_dev/cache/docs/contracts/openapi.json 不存在（仅本仓库内副本必测）

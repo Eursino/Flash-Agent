@@ -1,0 +1,16 @@
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[missing provider.base_url-body0-provider.base_url]
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[missing runner section-body1-runner.mode]
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[non-integer max_model_calls-body2-runner.max_model_calls]
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[missing schema_version-body3-schema_version]
+FAILED tests/test_rt001_startup_schema.py::test_applied_invalid_falls_back_to_last_good
+FAILED tests/test_fr012_no_duplicate_write.py::test_successful_write_replays_without_second_business_write
+FAILED tests/test_fr012_no_duplicate_write.py::test_timeout_marks_unknown_and_never_writes_twice
+FAILED tests/test_fr012_no_duplicate_write.py::test_cancel_marks_unknown_and_never_writes_twice
+FAILED tests/test_fr012_no_duplicate_write.py::test_crash_mid_write_does_not_duplicate_on_restart
+FAILED tests/test_fr013_dry_run_compare.py::test_dry_run_mocks_writes_and_really_executes_reads
+FAILED tests/test_fr013_dry_run_compare.py::test_dry_run_is_not_an_approval_suspension
+FAILED tests/test_fr013_dry_run_compare.py::test_compare_executes_both_engines_or_degrades_honestly
+FAILED tests/test_fr013_dry_run_compare.py::test_compare_rejects_unknown_engine_at_api_boundary
+FAILED tests/test_bug_r3_001_provider_failure.py::test_end_to_end_provider_500_approval_failed_then_retry
+FAILED tests/test_bug_r3_001_provider_failure.py::test_legacy_duplicate_user_turn_is_merged_on_retry
+============= 15 failed, 54 passed, 1 warning, 18 errors in 32.59s =============

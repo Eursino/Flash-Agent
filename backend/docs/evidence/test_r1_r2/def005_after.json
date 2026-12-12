@@ -1,0 +1,67 @@
+{
+  "label": "after",
+  "scenario": "12 并发写 + 8s 后 10 路 Provider 突发 + /ready 0.5s 采样",
+  "duration_seconds": 25.49,
+  "workers": {
+    "test": 8,
+    "provider": 2,
+    "secret": 1,
+    "config": 1
+  },
+  "burst_width": 10,
+  "control_plane_enabled": true,
+  "total_requests": 1744,
+  "status_by_op": {
+    "burst-provider-create": {
+      "201": 10
+    },
+    "config-create": {
+      "201": 57
+    },
+    "config-publish": {
+      "200": 57
+    },
+    "config-validate": {
+      "200": 57
+    },
+    "provider-create": {
+      "201": 286
+    },
+    "provider-delete": {
+      "204": 286
+    },
+    "secret-create": {
+      "201": 90
+    },
+    "secret-delete": {
+      "204": 90
+    },
+    "test-create": {
+      "202": 811
+    }
+  },
+  "db_busy_503": 0,
+  "http_5xx": 0,
+  "client_timeouts": 0,
+  "log_hits": {},
+  "log_samples": [],
+  "failures": [],
+  "ready": {
+    "status_counts": {
+      "200": 49
+    },
+    "latency": {
+      "n": 49,
+      "p50_ms": 16.369,
+      "p95_ms": 31.1,
+      "max_ms": 128.925,
+      "mean_ms": 18.871
+    },
+    "busy_timeout_reported": [
+      "500"
+    ]
+  },
+  "post_stress_single_write_status": 201,
+  "pass": true,
+  "server_errors": []
+}

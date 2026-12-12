@@ -1,0 +1,5 @@
+# contract md5（repo copy / project copy）
+repo    de82bbc597920df3d67129c4f616de2c  /opt/data/projects/flash-agent/.worktrees/t_681a56bd/docs/contracts/openapi.json
+project de82bbc597920df3d67129c4f616de2c  /opt/data/projects/flash-agent/docs/contracts/openapi.json
+# paths count: 113
+# new path present: True

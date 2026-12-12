@@ -1,0 +1,18 @@
+baseline cases=900 failed=16
+after    cases=974 failed=0
+   passed  <- tests.test_bug_r3_001_provider_failure::test_legacy_duplicate_user_turn_is_merged_on_retry
+   passed  <- tests.test_fr012_no_duplicate_write::test_cancel_marks_unknown_and_never_writes_twice
+   passed  <- tests.test_fr012_no_duplicate_write::test_crash_mid_write_does_not_duplicate_on_restart
+   passed  <- tests.test_fr012_no_duplicate_write::test_successful_write_replays_without_second_business_write
+   passed  <- tests.test_fr012_no_duplicate_write::test_timeout_marks_unknown_and_never_writes_twice
+   passed  <- tests.test_fr013_dry_run_compare::test_compare_executes_both_engines_or_degrades_honestly
+   passed  <- tests.test_fr013_dry_run_compare::test_compare_rejects_unknown_engine_at_api_boundary
+   passed  <- tests.test_fr013_dry_run_compare::test_dry_run_is_not_an_approval_suspension
+   passed  <- tests.test_fr013_dry_run_compare::test_dry_run_mocks_writes_and_really_executes_reads
+   passed  <- tests.test_m08_m11_contract::test_operations_list_and_audit_dto
+   passed  <- tests.test_rt001_startup_schema::test_applied_invalid_falls_back_to_last_good
+   passed  <- tests.test_rt001_startup_schema::test_startup_refuses_to_serve_when_critical_fields_missing[missing provider.base_url-body0-provider.base_url]
+   passed  <- tests.test_rt001_startup_schema::test_startup_refuses_to_serve_when_critical_fields_missing[missing runner section-body1-runner.mode]
+   passed  <- tests.test_rt001_startup_schema::test_startup_refuses_to_serve_when_critical_fields_missing[missing schema_version-body3-schema_version]
+   passed  <- tests.test_rt001_startup_schema::test_startup_refuses_to_serve_when_critical_fields_missing[non-integer max_model_calls-body2-runner.max_model_calls]
+   passed  <- tests.test_wecom_runtime_wiring::test_console_channel_commands_dispatch_to_runtime

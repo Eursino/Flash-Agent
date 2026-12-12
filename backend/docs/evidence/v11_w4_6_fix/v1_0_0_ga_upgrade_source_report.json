@@ -1,0 +1,69 @@
+{
+  "tool": "migrate_sqlite_to_pg",
+  "version": "v1.1-w4-1",
+  "started_at": "2026-11-25T20:26:47Z",
+  "source_url": "sqlite:////opt/data/profiles/backend_dev/cache/scratch/drill_w46fix/sources/v1_0_0_ga_0011.db",
+  "target_url": "",
+  "mode": "upgrade-source",
+  "options": {
+    "resume": false,
+    "fresh": false,
+    "batch_size": 1000,
+    "allow_empty_json": false,
+    "no_schema": false,
+    "upgrade_source": true
+  },
+  "preflight": {
+    "checks": [],
+    "ok": false
+  },
+  "copy": {},
+  "sequences": [],
+  "verify": {},
+  "upgrade_source": {
+    "source": "/opt/data/profiles/backend_dev/cache/scratch/drill_w46fix/sources/v1_0_0_ga_0011.db",
+    "destination": "/opt/data/profiles/backend_dev/cache/scratch/drill_w46fix/sources/v1_0_0_ga.upgraded.db",
+    "source_head": "0011_canary_batches",
+    "revisions_planned": [
+      "0012_skill_model",
+      "0013_config_skill_ack",
+      "0014_backup_metadata"
+    ],
+    "revisions_applied": [
+      {
+        "revision": "0012_skill_model",
+        "statements": 12
+      },
+      {
+        "revision": "0013_config_skill_ack",
+        "statements": 4
+      },
+      {
+        "revision": "0014_backup_metadata",
+        "statements": 4
+      }
+    ],
+    "source_sha256": "4399f0850f55faa2152913edf1ef26cef900220f5100520324867756fcb739d2",
+    "source_sha256_after": "4399f0850f55faa2152913edf1ef26cef900220f5100520324867756fcb739d2",
+    "source_unchanged": true,
+    "destination_sha256": "18a422dc1fe485ce67ed5e1573305b1d832b037aff99616e3d94d2942abb10c3",
+    "destination_head": "0014_backup_metadata",
+    "integrity": "ok",
+    "foreign_key_violations": 0,
+    "tables": 36,
+    "next": "python scripts/migrate_sqlite_to_pg.py --source sqlite:////opt/data/profiles/backend_dev/cache/scratch/drill_w46fix/sources/v1_0_0_ga.upgraded.db --target postgresql+psycopg://... --dry-run"
+  },
+  "ok": true,
+  "code_head": "0014_backup_metadata",
+  "frozen_head": "0014_backup_metadata",
+  "source": {
+    "path": "/opt/data/profiles/backend_dev/cache/scratch/drill_w46fix/sources/v1_0_0_ga_0011.db",
+    "size_bytes": 499712,
+    "integrity": "ok",
+    "alembic_head": "0011_canary_batches",
+    "tables": 30
+  },
+  "finished_at": "2026-11-25T20:26:47Z",
+  "duration_s": 0.046,
+  "exit_code": 0
+}

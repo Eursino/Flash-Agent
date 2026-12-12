@@ -1,0 +1,25 @@
+{
+  "case": "m1_retry",
+  "label": "fix",
+  "tree": "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d",
+  "run_with_retry_production_call_sites": [
+    "console/services/telemetry_service.py:115"
+  ],
+  "map_db_error_production_call_sites": [
+    "console/db/errors.py:57",
+    "console/db/errors.py:60",
+    "console/db/errors.py:63"
+  ],
+  "classify_production_call_sites": [
+    "console/api/errors.py:72"
+  ],
+  "behavior": "retried_in_request_path",
+  "injected_sqlstate": "40001",
+  "attempts": 2,
+  "accepted": 1,
+  "rows_written": 1,
+  "sample_count": 4,
+  "retry_log_lines": [
+    "db retry attempt=1/3 error=OperationalError backoff=0.050s"
+  ]
+}

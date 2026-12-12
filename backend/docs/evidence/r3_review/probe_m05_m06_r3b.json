@@ -1,0 +1,89 @@
+{
+  "checks": [
+    {
+      "check": "A1 3/3 applied => applied",
+      "expected": "applied",
+      "actual": "applied",
+      "ok": true
+    },
+    {
+      "check": "A2 new 4th target applied => applied",
+      "expected": "applied",
+      "actual": "applied",
+      "ok": true
+    },
+    {
+      "check": "A3 5th target only applying => applying (not applied)",
+      "expected": "applying",
+      "actual": "applying",
+      "ok": true
+    },
+    {
+      "check": "B1 all targets failed => failed",
+      "expected": "failed",
+      "actual": "failed",
+      "ok": true
+    },
+    {
+      "check": "C0 all targets rolled back => rolled_back",
+      "expected": "rolled_back",
+      "actual": "rolled_back",
+      "ok": true
+    },
+    {
+      "check": "C1 rolled_back version terminal after late apply",
+      "expected": "rolled_back",
+      "actual": "rolled_back",
+      "ok": true
+    },
+    {
+      "check": "E1 first apply sets last_good=vg",
+      "expected": "9bf26c39-0e71-4375-993d-fa647e9eaa93",
+      "actual": "9bf26c39-0e71-4375-993d-fa647e9eaa93",
+      "ok": true
+    },
+    {
+      "check": "E2 apply bad vb: last_good stays vg",
+      "expected": "9bf26c39-0e71-4375-993d-fa647e9eaa93",
+      "actual": "9bf26c39-0e71-4375-993d-fa647e9eaa93",
+      "ok": true
+    },
+    {
+      "check": "E3 rollback target = vg",
+      "expected": "9bf26c39-0e71-4375-993d-fa647e9eaa93",
+      "actual": "9bf26c39-0e71-4375-993d-fa647e9eaa93",
+      "ok": true
+    },
+    {
+      "check": "E4 rollback keeps last_good=vg",
+      "expected": "9bf26c39-0e71-4375-993d-fa647e9eaa93",
+      "actual": "9bf26c39-0e71-4375-993d-fa647e9eaa93",
+      "ok": true
+    },
+    {
+      "check": "E5 late promote(vb) while applied=vg rejected",
+      "expected": null,
+      "actual": null,
+      "ok": true
+    },
+    {
+      "check": "E6 last_good unchanged after late promote",
+      "expected": "9bf26c39-0e71-4375-993d-fa647e9eaa93",
+      "actual": "9bf26c39-0e71-4375-993d-fa647e9eaa93",
+      "ok": true
+    },
+    {
+      "check": "E7 device-reported promote of unpublished version rejected",
+      "expected": null,
+      "actual": null,
+      "ok": true
+    }
+  ],
+  "result": {
+    "total": 13,
+    "failed": 0,
+    "verdict": "PASS",
+    "rolled_back_status": "rolled_back"
+  },
+  "rollback_status_seen": "rolled_back"
+}

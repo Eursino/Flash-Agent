@@ -1,0 +1,22 @@
+{
+  "inline_discover_status": 200,
+  "short_secret_status": 201,
+  "secret_ref_discover_status": 200,
+  "upstream_error_status": 502,
+  "upstream_echo_seen": "auth:Bearer inline-zzqx-9876",
+  "captured_records_total": 137,
+  "captured_records_during_requests": 93,
+  "samples": [
+    "DEBUG httpcore.http11 send_request_headers.started request=<Request [b'POST']>",
+    "DEBUG httpcore.http11 send_request_headers.complete",
+    "DEBUG httpcore.http11 send_request_body.started request=<Request [b'POST']>",
+    "DEBUG httpcore.http11 send_request_body.complete",
+    "DEBUG httpcore.http11 receive_response_headers.started request=<Request [b'POST']>",
+    "DEBUG httpcore.connection connect_tcp.started host='127.0.0.1' port=35136 local_address=None timeout=5.0 socket_options=None",
+    "DEBUG httpcore.connection connect_tcp.complete return_value=<httpcore._backends.sync.SyncStream object at 0x7fd397308440>",
+    "DEBUG httpcore.http11 send_request_headers.started request=<Request [b'GET']>"
+  ],
+  "log_contains_inline_key": false,
+  "log_contains_short_secret": false,
+  "log_contains_authorization_header": false
+}

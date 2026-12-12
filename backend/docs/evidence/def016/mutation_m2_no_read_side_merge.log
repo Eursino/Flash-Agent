@@ -1,0 +1,77 @@
+........F                                                                [100%]
+=================================== FAILURES ===================================
+______________ test_legacy_duplicate_user_turn_is_merged_on_retry ______________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-420/test_legacy_duplicate_user_tur0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f5c6166d490>
+
+    @pytest.mark.asyncio
+    async def test_legacy_duplicate_user_turn_is_merged_on_retry(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """存量会话（修复前落盘）里的重复 user 轮必须被合并，真实请求只带单份指令。
+    
+        这条覆盖「读取侧兜底」：即便会话文件里已经存在同一指令的残留 user 轮，
+        ``/v1/execute`` 发给模型的 ``messages`` 也只能有一份，否则模型可能在同一轮里
+        重复调用写工具（``EffectLedger`` 的 ``name:call.id`` 不跨调用去重）。
+        """
+        import httpx
+    
+        instruction = "新建一个测试任务：LEGACY-DUP"
+        monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", "test-internal-token")
+        mock_llm.app.state.requests = []
+        mock_llm.app.state.scenario_override = None
+        llm = _Server(mock_llm.app)
+        await llm.start()
+        try:
+            store = RuntimeStateStore(tmp_path / "runtime")
+            store.apply_config(
+                version_id="v-legacy-dup", version_no=1, sha256="0" * 64,
+                body={
+                    "provider": {
+                        "base_url": f"http://127.0.0.1:{llm.port}/v1",
+                        "model": "mock-small",
+                        "context_window": 32768,
+                    },
+                    "runner": {"engine": "flash", "max_model_calls": 1, "max_tool_rounds": 0},
+                },
+                change_class="minor",
+            )
+            session_key = "channel|ZhuJun|single|legacy-dup"
+            # 模拟修复前的落盘：失败尝试把 user 轮写进了会话（两轮同文）
+            store.append_session_turn(session_key, [
+                {"role": "user", "content": instruction},
+                {"role": "user", "content": instruction},
+            ])
+            app = create_runtime_app(store=store, client=None,
+                                     state_dir=str(tmp_path / "runtime"), enable_channels=False)
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://runtime") as client:
+                response = await client.post(
+                    "/v1/execute",
+                    json={"messages": [{"role": "user", "content": instruction}],
+                          "session_key": session_key, "mode": "fast_tool"},
+                    headers={"x-runtime-token": "test-internal-token"},
+                )
+            assert response.status_code == 200, response.text
+            assert response.json()["succeeded"] is True, response.text
+            assert len(mock_llm.app.state.requests) == 1
+            messages = _request_messages(mock_llm.app.state.requests[0])
+>           assert [m["role"] for m in messages] == ["user"], \
+                f"存量重复 user 轮必须被合并：{messages}"
+E               AssertionError: 存量重复 user 轮必须被合并：[{'role': 'user', 'content': '新建一个测试任务：LEGACY-DUP'}, {'role': 'user', 'content': '新建一个测试任务：LEGACY-DUP'}, {'role': 'user', 'content': '新建一个测试任务：LEGACY-DUP'}]
+E               assert ['user', 'user', 'user'] == ['user']
+E                 
+E                 Left contains 2 more items, first extra item: 'user'
+E                 Use -v to get more diff
+
+tests/test_bug_r3_001_provider_failure.py:442: AssertionError
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_bug_r3_001_provider_failure.py::test_legacy_duplicate_user_turn_is_merged_on_retry
+1 failed, 8 passed, 1 warning in 1.21s

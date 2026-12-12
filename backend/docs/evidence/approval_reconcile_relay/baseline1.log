@@ -1,0 +1,300 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+rootdir: /opt/data/profiles/backend_dev/cache/scratch/wt-baseline-f9f1a353
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 67 items
+
+tests/test_dryrun_b1_major_fixes.py ...........                          [ 16%]
+tests/test_dryrun_r2_minors.py ...............                           [ 38%]
+tests/test_vision_secret_ref.py .......F..                               [ 53%]
+tests/test_wecom_media_inbound.py ....F..........                        [ 76%]
+tests/test_db_schema.py .FF...........F                                  [ 98%]
+tests/test_console_api.py F                                              [100%]
+
+=================================== FAILURES ===================================
+____________ test_execute_fails_closed_when_provider_ref_unresolved ____________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-647/test_execute_fails_closed_when0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f0f0fd641a0>
+
+    async def test_execute_fails_closed_when_provider_ref_unresolved(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", "m2-token")
+        store = RuntimeStateStore(tmp_path / "runtime")
+        store.apply_config(
+            version_id="v-m2", version_no=1, sha256="a" * 64,
+            change_class="component_restart",
+            body={
+                "schema_version": "1.0",
+                "runner": {"mode": "fast_tool", "max_model_calls": 1, "max_tool_rounds": 0},
+                "provider": {
+                    "base_url": "https://main.example/v1",
+                    "model": "main-model",
+                    "api_key_ref": "main-secret",  # 未注入
+                },
+            },
+        )
+        app = create_runtime_app(store=store, state_dir=str(tmp_path / "runtime"),
+                                 enable_channels=False)
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://rt") as api:
+                response = await api.post(
+                    "/v1/execute",
+                    json={"messages": [{"role": "user", "content": "hi"}]},
+                    headers={"X-Runtime-Token": "m2-token"},
+                )
+>       assert response.status_code == 400, response.text
+E       AssertionError: {"state":"failed","stop_reason":"provider_error","final_content":null,"mode":"fast_tool","engine":"flash","succeeded":false,"trace":{"ttft_ms":null,"ttfv_ms":null,"first_visible_answer_ms":null,"total_ms":36,"model_calls":1,"tool_rounds":0,"tool_exec_ms":0,"prompt_tokens":0,"completion_tokens":0,"usage_estimated":false,"recovery_calls":0,"stream_segments":0},"budget":{"model_calls_used":1,"model_calls_limit":1,"tool_rounds_used":0,"tool_rounds_limit":0,"recovery_calls_used":0,"recovery_calls_limit":0},"tools_used":[],"tool_results":[],"error":"connection: Provider 连接失败: [Errno -2] Name or service not known","user_message":"模型服务暂时不可用，本次执行未完成。","metadata":{"policy":{"mode":"fast_tool","max_model_calls":1,"max_tool_rounds":0,"max_recovery_calls":0},"session_key":"","context":{"budget":{"total_tokens":32768,"system_prompt_tokens":2048,"tool_schema_tokens":4096,"tool_result_max_tokens":2048,"output_reserve":2048,"media_tokens":0,"media_token_capacity":4096,"history_tokens":24576,"compression_threshold":19660},"input_messages":1,"input_tools":1,"dropped_messages":0,"truncated_tool_results":0,"dropped_tools":0,"compressed":false,"tool_schema_tokens_used":290,"dropped_tool_names":[],"pinned_tools_kept":[],"history_tokens_used":5,"output_messages":1,"estimated_tokens":295,"within_budget":true},"vendor_adaptation":{"vendor":"openai_compatible","applied":[],"unsupported":[],"supported":true,"extra_params":[]},"media":{"mode":"disabled","injected_images":0,"context_lines":[],"errors":[],"receipt":"","vision_model":"","plan":{}}},"approval_required":false,"pending_tool_calls":[]}
+E       assert 200 == 400
+E        +  where 200 = <Response [200 OK]>.status_code
+
+tests/test_vision_secret_ref.py:203: AssertionError
+____________ test_dual_provider_vision_endpoint_gets_its_own_secret ____________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-647/test_dual_provider_vision_endp0')
+wecom = <tests.test_wecom_media_inbound._ThreadServer object at 0x7f0f0e086f50>
+llm = <tests.test_wecom_media_inbound._ThreadServer object at 0x7f0f0d9c4c50>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f0f0d99bd20>
+
+    async def test_dual_provider_vision_endpoint_gets_its_own_secret(
+        tmp_path: Path, wecom: _ThreadServer, llm: _ThreadServer, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """视觉端点收到 ``api_key_ref`` 解析出的密钥；主模型收到主密钥（不互相串）。"""
+        workspace = tmp_path / "workspace"
+        monkeypatch.setenv("FA_RUNTIME_WORKSPACE", str(workspace))
+        monkeypatch.setenv("FA_PROVIDER_API_KEY", "MAIN-KEY-AAA")
+        monkeypatch.delenv("FA_VISION_API_KEY", raising=False)
+        registered = wecom.register_media("photo-vk.png", PNG_BYTES, AES_KEY_B64)
+        body = _config(
+            ws_url=f"ws://127.0.0.1:{wecom.port}/ws",
+            provider={
+                "base_url": f"{llm.http}/v1",
+                "model": "mock-small",
+                "vision": {"enabled": True, "provider": "vision-1",
+                           "api_key_ref": "vision-secret"},
+            },
+            providers=[{"name": "vision-1", "base_url": f"{llm.http}/v1",
+                        "model": "vision-model", "api_key_ref": "vision-secret"}],
+            channels=[_channel_entry(f"ws://127.0.0.1:{wecom.port}/ws")],
+        )
+        store = RuntimeStateStore(tmp_path / "runtime")
+        # Console 侧 CONFIG_FETCH 注入的等价值（Runtime 0600 落盘）
+        store.save_secret_values({"vision-secret": "VISION-KEY-222"})
+        app, manager = await _runtime(store, body, tmp_path / "runtime")
+        try:
+            wecom.push(
+                msgtype="image", user_id="zhangsan", msg_id="m-img-vk",
+                content={"url": wecom.media_url(registered["name"]), "aeskey": AES_KEY_B64},
+            )
+            await _wait_for(lambda: wecom.replies_for("m-img-vk"), label="回包")
+    
+            vision_requests = [item for item in mock_llm.app.state.requests
+                               if item["body"].get("model") == "vision-model"]
+>           assert vision_requests, "视觉端点必须收到看图请求"
+E           AssertionError: 视觉端点必须收到看图请求
+E           assert []
+
+tests/test_wecom_media_inbound.py:431: AssertionError
+----------------------------- Captured stderr call -----------------------------
+WARNI [flashagent.runtime.service] vision credential rejected code=SECRET_REF_UNRESOLVED ref=vision-secret
+------------------------------ Captured log call -------------------------------
+WARNING  flashagent.runtime.service:service.py:351 vision credential rejected code=SECRET_REF_UNRESOLVED ref=vision-secret
+______________________ test_head_adds_user_sessions_table ______________________
+
+db_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-647/test_head_adds_user_sessions_t0/console.db')
+db_url = 'sqlite:////opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-647/test_head_adds_user_sessions_t0/console.db'
+
+    def test_head_adds_user_sessions_table(db_path: Path, db_url: str) -> None:
+        upgrade(db_url, "head")
+        tables = _tables(db_path)
+        assert len(tables) == 30
+        assert "fa_user_sessions" in tables
+        assert "fa_control_messages" in tables
+        assert "fa_canary_releases" in tables
+        # SEC-007：高风险操作二次确认凭据表
+        assert "fa_confirmations" in tables
+        # CM-006：Runtime 标签表
+        assert "fa_runtime_tags" in tables
+        with sqlite3.connect(db_path) as conn:
+            # 0006 通道归属、0007 二次确认、0008 Runtime 标签、0009 标签表达式索引、
+            # 0010 配置重试账本 + 组件健康、0011 灰度批次；head 的 user_version 随之 +1
+>           assert conn.execute("PRAGMA user_version").fetchone()[0] == 11
+E           assert 9 == 11
+
+tests/test_db_schema.py:85: AssertionError
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+___________________ test_migration_0011_adds_canary_batches ____________________
+
+db_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-647/test_migration_0011_adds_canar0/console.db')
+db_url = 'sqlite:////opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-647/test_migration_0011_adds_canar0/console.db'
+
+    def test_migration_0011_adds_canary_batches(db_path: Path, db_url: str) -> None:
+        """0011：batch_size / batches_json / idempotency_key + 幂等部分唯一索引。
+    
+        存量行回填 1 / [] / ''（不伪造历史批次、不伪造幂等键）。
+        """
+        upgrade(db_url, "0008_runtime_tags")
+        with sqlite3.connect(db_path) as conn:
+            conn.execute(
+                "INSERT INTO fa_canary_releases (id, group_id, config_version_id, status, phase,"
+                " members_json, results_json, created_at, updated_at) VALUES"
+                " ('c-1', 'g-1', 'v-1', 'pending', 'pilot', '[]', '{}',"
+                " '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+            )
+            conn.commit()
+        upgrade(db_url, "head")
+        with sqlite3.connect(db_path) as conn:
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(fa_canary_releases)")}
+            assert {"batch_size", "batches_json", "idempotency_key"} <= columns
+            assert conn.execute(
+                "SELECT batch_size, batches_json, idempotency_key"
+                " FROM fa_canary_releases WHERE id = 'c-1'"
+            ).fetchone() == (1, "[]", "")
+            indexes = {row[1] for row in conn.execute("PRAGMA index_list(fa_canary_releases)")}
+            assert "uq_canary_idempotency" in indexes
+>           assert conn.execute("PRAGMA user_version").fetchone()[0] == 11
+E           assert 9 == 11
+
+tests/test_db_schema.py:122: AssertionError
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+________________ test_migration_0009_expression_index_roundtrip ________________
+
+db_url = 'sqlite:////opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-647/test_migration_0009_expression0/console.db'
+
+    def test_migration_0009_expression_index_roundtrip(db_url: str) -> None:
+        """0009 只新增表达式索引：升级建索引、降级删索引，标签行不受影响。"""
+    
+        def index_names() -> set[str]:
+            engine = create_db_engine(db_url)
+            with engine.begin() as conn:
+                names = {
+                    row[0]
+                    for row in conn.exec_driver_sql(
+                        "SELECT name FROM sqlite_master WHERE type='index'"
+                    )
+                }
+            engine.dispose()
+            return names
+    
+        def user_version() -> int:
+            engine = create_db_engine(db_url)
+            with engine.begin() as conn:
+                value = conn.exec_driver_sql("PRAGMA user_version").scalar()
+            engine.dispose()
+            return int(value)
+    
+        upgrade(db_url, "head")
+        engine = create_db_engine(db_url)
+        with engine.begin() as conn:
+            index_sql = conn.exec_driver_sql(
+                "SELECT sql FROM sqlite_master WHERE type='index'"
+                " AND name='idx_runtime_tags_tag_lower'"
+            ).scalar()
+            assert index_sql is not None
+            assert "lower(tag)" in index_sql.replace(" ", "").lower()
+        engine.dispose()
+        # head 现为 0010（AUD-004/005 合并进来的配置重试账本，链接在 0009 之后）
+>       assert user_version() == 10
+E       assert 9 == 10
+E        +  where 9 = <function test_migration_0009_expression_index_roundtrip.<locals>.user_version at 0x7f0f05f16ca0>()
+
+tests/test_db_schema.py:432: AssertionError
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+______________________ test_ready_reports_wal_and_schema _______________________
+
+client = <starlette.testclient.TestClient object at 0x7f0f0fd817f0>
+
+    def test_ready_reports_wal_and_schema(client: TestClient) -> None:
+        ready = client.get("/ready")
+        assert ready.status_code == 200
+        database = ready.json()["database"]
+        assert database["journal_mode"].lower() == "wal"
+        assert database["foreign_keys"] == 1
+        # C-02 / DEF-005：驱动层忙等只是**后备**（跨进程竞争 + 防丢唤醒），单次忙等有上限
+        # （pysqlite 忙等不释放 GIL）；进程内排队由写闸串行化，预算见 write_gate_timeout_ms。
+        from console.db.base import sqlite_busy_timeout_ms, write_gate_timeout_ms
+    
+        assert database["busy_timeout"] == sqlite_busy_timeout_ms()
+        assert database["busy_timeout"] <= write_gate_timeout_ms()
+        assert database["busy_timeout_role"] == "backstop"
+        assert database["table_count"] == 30
+        # user_version 跟随 Alembic head：0001(1) → … → 0008 Runtime 标签(8) →
+        # 0009 标签表达式索引(9) → 0010 配置重试账本(10) → 0011 灰度批次(11)
+>       assert database["user_version"] == 11
+E       assert 9 == 11
+
+tests/test_console_api.py:312: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+=============================== warnings summary ===============================
+../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /opt/data/profiles/backend_dev/cache/scratch/logs-f9f1a353/baseline1.xml -
+=========================== short test summary info ============================
+FAILED tests/test_vision_secret_ref.py::test_execute_fails_closed_when_provider_ref_unresolved
+FAILED tests/test_wecom_media_inbound.py::test_dual_provider_vision_endpoint_gets_its_own_secret
+FAILED tests/test_db_schema.py::test_head_adds_user_sessions_table - assert 9...
+FAILED tests/test_db_schema.py::test_migration_0011_adds_canary_batches - ass...
+FAILED tests/test_db_schema.py::test_migration_0009_expression_index_roundtrip
+FAILED tests/test_console_api.py::test_ready_reports_wal_and_schema - assert ...
+=================== 6 failed, 61 passed, 1 warning in 18.26s ===================

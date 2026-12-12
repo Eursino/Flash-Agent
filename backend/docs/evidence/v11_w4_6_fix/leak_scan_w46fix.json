@@ -1,0 +1,88 @@
+{
+  "files": 44,
+  "real_secret_hits": [],
+  "pattern_hits": {
+    "pg_url_with_creds": 11,
+    "password_kw": 3
+  },
+  "bytes": 503989,
+  "pattern_details": [
+    {
+      "file": "/opt/data/profiles/backend_dev/cache/scratch/w4-6/scripts/migrate_sqlite_to_pg.py",
+      "rule": "pg_url_with_creds",
+      "kind": "placeholder"
+    },
+    {
+      "file": "/opt/data/profiles/backend_dev/cache/scratch/w4-6/tests/test_config_url_validation.py",
+      "rule": "pg_url_with_creds",
+      "kind": "test_fixture(fake)"
+    },
+    {
+      "file": "/opt/data/profiles/backend_dev/cache/scratch/w4-6/tests/test_config_url_validation.py",
+      "rule": "pg_url_with_creds",
+      "kind": "test_fixture(fake)"
+    },
+    {
+      "file": "/opt/data/profiles/backend_dev/cache/scratch/w4-6/tests/test_config_url_validation.py",
+      "rule": "pg_url_with_creds",
+      "kind": "test_fixture(fake)"
+    },
+    {
+      "file": "/opt/data/profiles/backend_dev/cache/scratch/w4-6/tests/test_migrate_sqlite_to_pg.py",
+      "rule": "pg_url_with_creds",
+      "kind": "test_fixture(fake)"
+    },
+    {
+      "file": "/opt/data/profiles/backend_dev/cache/scratch/w4-6/tests/test_migrate_sqlite_to_pg.py",
+      "rule": "pg_url_with_creds",
+      "kind": "test_fixture(fake)"
+    },
+    {
+      "file": "/opt/data/profiles/backend_dev/cache/scratch/w4-6/tests/test_migrate_sqlite_to_pg.py",
+      "rule": "pg_url_with_creds",
+      "kind": "test_fixture(fake)"
+    },
+    {
+      "file": "/opt/data/profiles/backend_dev/cache/scratch/w4-6/tests/test_pg_profile.py",
+      "rule": "pg_url_with_creds",
+      "kind": "test_fixture(fake)"
+    },
+    {
+      "file": "/opt/data/profiles/backend_dev/cache/scratch/w4-6/tests/test_pg_profile.py",
+      "rule": "pg_url_with_creds",
+      "kind": "test_fixture(fake)"
+    },
+    {
+      "file": "/opt/data/profiles/backend_dev/cache/scratch/w4-6/tests/test_pg_profile.py",
+      "rule": "pg_url_with_creds",
+      "kind": "test_fixture(fake)"
+    },
+    {
+      "file": "/opt/data/profiles/backend_dev/cache/scratch/w4-6/tests/test_pg_profile.py",
+      "rule": "password_kw",
+      "kind": "test_fixture(fake)"
+    },
+    {
+      "file": "/opt/data/profiles/backend_dev/cache/scratch/w4-6/tests/test_pg_profile.py",
+      "rule": "password_kw",
+      "kind": "test_fixture(fake)"
+    },
+    {
+      "file": "/opt/data/profiles/backend_dev/cache/scratch/w4-6/tests/test_pg_profile.py",
+      "rule": "password_kw",
+      "kind": "test_fixture(fake)"
+    },
+    {
+      "file": "/opt/data/profiles/backend_dev/cache/scratch/w4-6/docs/evidence/v11_w4_1/README.md",
+      "rule": "pg_url_with_creds",
+      "kind": "unclassified"
+    }
+  ],
+  "pattern_kind_counts": {
+    "redacted(***)": 0,
+    "test_fixture(fake)": 12,
+    "placeholder": 1,
+    "unclassified": 1
+  },
+  "secret_count_checked": 3
+}

@@ -1,0 +1,8 @@
+# 变异 m1：max_output_tokens() 恒返回默认（忽略 env）—— 期望被新用例杀死
+FAILED tests/test_v121_token_units_fix.py::test_env_below_fixed_floor_clamps_instead_of_inverting_range
+FAILED tests/test_v121_token_units_fix.py::test_preset_defaults_follow_tightened_env
+FAILED tests/test_v121_token_units_fix.py::test_env_ceiling_applies_without_manual_sync
+FAILED tests/test_v121_token_units_fix.py::test_env_ceiling_applies_to_full_config_validation
+FAILED tests/test_v121_token_units_fix.py::test_env_file_value_is_visible_without_restart
+FAILED tests/test_v121_token_units_fix.py::test_console_settings_see_the_same_dotenv
+6 failed, 42 passed, 1 warning in 11.41s

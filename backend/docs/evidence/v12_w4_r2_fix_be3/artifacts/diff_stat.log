@@ -1,0 +1,6 @@
+ console/control/handlers.py             |  16 ++-
+ console/services/config_service.py      |  23 ++--
+ console/services/revocation_guard.py    | 180 +++++++++++++++++++++++++++++++
+ console/services/runtime_service.py     |  44 ++++----
+ tests/test_v12_w4_r2b3_toctou_atomic.py | 184 ++++++++++++++++++++++++++++++++
+ 5 files changed, 405 insertions(+), 42 deletions(-)

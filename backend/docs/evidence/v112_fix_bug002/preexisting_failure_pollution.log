@@ -1,0 +1,38 @@
+# 预存在失败归因：test_acceptance_8_no_secret_leaks_into_result_or_logs
+# 现象：全量矩阵里该用例拿不到日志（logged=''），standalone / 整文件单独跑通过。
+# 根因：alembic env.py 的 fileConfig 默认 disable_existing_loggers=True，任何先跑过
+#       alembic upgrade 的用例会把已存在的 'flashagent.runtime.tools' logger 置 disabled；
+#       该用例的 log_records fixture 只加 handler/setLevel，不复位 disabled。
+# 结论：与 FIX-BUG002（canary_service 只读模型）无关，是 d13db76 基线的测试隔离问题。
+
+===== [A] 基线 d13db76：test_migration_dialects.py 先跑 → 该用例红 =====
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_v12_w11_http_tool.py::test_acceptance_8_no_secret_leaks_into_result_or_logs
+1 failed, 27 passed, 1 warning in 2.16s
+
+===== [B] 本卡提交 7f1f4a0：同样两文件 → 同样红（同一用例、同一断言） =====
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_v12_w11_http_tool.py::test_acceptance_8_no_secret_leaks_into_result_or_logs
+1 failed, 27 passed, 1 warning in 1.58s
+
+===== [C] 本卡提交 7f1f4a0：顺序反过来（该用例先跑）→ 全绿 =====
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+28 passed, 1 warning in 1.65s
+
+===== [D] 本卡提交：该用例 standalone → 通过 =====
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 passed, 1 warning in 0.23s
+
+===== [E] 同基线并行卡（v1.2/w2-1-migration，独立分支无 canary 改动）全量矩阵同样红 =====
+FAILED tests/test_v12_w11_http_tool.py::test_acceptance_8_no_secret_leaks_into_result_or_logs
+====== 1 failed, 1948 passed, 8 skipped, 1 warning in 1159.70s (0:19:19) =======
+MATRIX_EXIT=1

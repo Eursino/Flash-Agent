@@ -1,0 +1,10 @@
+# v1.2 W2-7 变异矩阵
+
+M1 KILLED 心跳不再上报 capabilities :: 1 failed, 41 passed, 1 warning in 8.48s
+M2 KILLED 旧 Node NACK 不再降级（classify_rejection 恒 None） :: 14 failed, 28 passed, 1 warning in 8.93s
+M3 KILLED 共享 schema 不再拒绝未知键 :: 10 failed, 32 passed, 1 warning in 8.71s
+M4 KILLED 控制面下发前不再校验段形状 :: 2 failed, 40 passed, 1 warning in 8.49s
+M5 KILLED Console 心跳不再落库 Node 能力 :: 1 failed, 41 passed, 1 warning in 8.66s
+M6 KILLED Node _precheck 不再做共享 schema 闸 :: 2 failed, 40 passed, 1 warning in 8.78s
+
+SURVIVORS: []

@@ -1,0 +1,272 @@
+# FlashAgent 开发环境（全 Mock，禁止接入真实外部模型/企微）
+#
+# v1.1 拓扑：PostgreSQL 16 + pgvector 是**唯一**数据库形态（SQLite 已退役）。
+# 存量 SQLite 库的导入走离线工具 scripts/migrate_sqlite_to_pg.py（见
+# docs/deployment/11_sqlite_to_pg_migration.md），compose 不再有 SQLite 默认值。
+
+name: flash-agent
+
+x-common-security: &common-security
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+# t_9bd98757（MAJOR-2）：token 上限（Console 校验 / Runtime 启动期与热应用复核共用）。
+#
+# - 值来自 deploy/.env（`${...}` 插值），默认与代码里的 `DEFAULT_MAX_*` 一致；
+# - **Console 与 Runtime 必须同值**：只把 Console 调大 → Runtime 用默认值复核下发的配置
+#   会失败（fail-closed，配置应用被拒）；
+# - 改 deploy/.env 后需要 `docker compose up -d` 重建容器（容器环境只在创建时注入）；
+#   bare-metal（宿主机 cwd 有 .env、直接跑 uvicorn）则**下一请求即生效** —— providers 每次
+#   现取 env 并现读 .env（见 shared/protocols/env_source.py）。
+x-config-token-env: &config-token-env
+  FA_CONFIG_MAX_INPUT_TOKENS: ${FA_CONFIG_MAX_INPUT_TOKENS:-1048576}
+  FA_CONFIG_MAX_OUTPUT_TOKENS: ${FA_CONFIG_MAX_OUTPUT_TOKENS:-393216}
+
+services:
+  # PostgreSQL 16 + pgvector（唯一数据库服务）
+  # - 镜像与部署文档一致：pgvector/pgvector:pg16（PG 16 + vector 扩展预编译）
+  # - 初始化脚本 deploy/postgres/initdb/01_extensions.sql 建 vector 扩展（Console 启动
+  #   预检 REQUIRED_EXTENSIONS=('vector',) 会 fail-closed，缺扩展容器直接起不来）
+  # - 数据在命名卷 postgres-data（本地盘）。**不要**把它落到 NFS/SMB：PG 依赖本地
+  #   fsync/文件锁语义，网络盘会带来数据损坏风险（与 v1.0 SQLite 硬约束同源）
+  # - 口令经 ${FA_PG_PASSWORD:?} 强制注入，绝不会以空口令启动
+  postgres:
+    image: ${FA_PG_IMAGE:-pgvector/pgvector:pg16}
+    # D4（v1.1.1）：宿主重启 / 容器异常退出后自动拉起（人工 `docker stop` 后不再拉起）
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    # 官方 postgres 镜像的 entrypoint 需要以 root 起步再降权到 postgres（chown/initdb），
+    # 因此只砍不必要的能力，保留最小集合；仍禁止提权（no-new-privileges）。
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    environment:
+      POSTGRES_USER: ${FA_PG_USER:-flashagent}
+      POSTGRES_PASSWORD: ${FA_PG_PASSWORD:?必须设置 FA_PG_PASSWORD（见 deploy/.env.example）}
+      POSTGRES_DB: ${FA_PG_DB:-flashagent}
+      # 与 Console 的 synchronous_commit=on 硬预检一致（PG 默认即 on，显式写死不依赖默认值）
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+    command: ["postgres", "-c", "synchronous_commit=on", "-c", "max_connections=100"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/initdb:/docker-entrypoint-initdb.d:ro
+    # 开发拓扑不发布端口：只允许 compose 内网（console）访问；需要本机 psql 时用
+    #   docker exec -it flash-agent-postgres-1 psql -U "$FA_PG_USER" -d "$FA_PG_DB"
+    expose:
+      - "5432"
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\" -h 127.0.0.1"]
+      interval: 10s
+      timeout: 4s
+      start_period: 20s
+      retries: 10
+
+  console:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.console
+    <<: *common-security
+    # D4（v1.1.1）：宿主重启 / 容器异常退出后自动拉起
+    restart: unless-stopped
+    environment:
+      <<: *config-token-env
+      FA_ENV: development
+      FA_LOG_LEVEL: INFO
+      # PG 唯一引擎：URL 由 FA_PG_* 拼出（compose 不支持嵌套插值）。
+      # 生产必须 sslmode=require（或 verify-ca/verify-full）；本开发拓扑走 compose 内网
+      # 明文 + FA_ALLOW_INSECURE_PG=1（启动期会打印 WARNING），生产务必置 0。
+      FA_DATABASE_URL: postgresql+psycopg://${FA_PG_USER:-flashagent}:${FA_PG_PASSWORD:?必须设置 FA_PG_PASSWORD（见 deploy/.env.example）}@postgres:5432/${FA_PG_DB:-flashagent}
+      FA_ALLOW_INSECURE_PG: ${FA_ALLOW_INSECURE_PG:-1}
+      FA_BACKUP_DIR: /data/backups
+      FA_SESSION_SECRET: ${FA_SESSION_SECRET:-dev-only-compose-secret-32-chars-min}
+      # N-07：主密钥必须由部署方注入（Secret 接口依赖它；缺失即 503 而非静默降级）。
+      FA_MASTER_KEY: ${FA_MASTER_KEY:?必须设置 FA_MASTER_KEY（见 .env.example）}
+      FA_MASTER_KEY_VERSION: ${FA_MASTER_KEY_VERSION:-1}
+      FA_COOKIE_SECURE: "false"
+      # D3（v1.1.1）：**必须由 deploy/.env 驱动**，不得写死 localhost —— 用
+      # http://<部署主机>[:端口] 打开 Console 时，浏览器发出的每个请求都带该 Origin，
+      # 白名单不含它就是 403 ORIGIN_NOT_ALLOWED（同源 POST 也会带 Origin）。
+      # 逗号分隔、含协议与端口、不带尾斜杠；下面默认值只覆盖本地开发拓扑。
+      # 例：FA_ALLOWED_ORIGINS=http://192.168.112.55,http://192.168.112.55:18000
+      FA_ALLOWED_ORIGINS: ${FA_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:8000}
+      FA_BOOTSTRAP_ADMIN_USERNAME: ${FA_BOOTSTRAP_ADMIN_USERNAME:-admin}
+      FA_BOOTSTRAP_ADMIN_PASSWORD: ${FA_BOOTSTRAP_ADMIN_PASSWORD:-}
+      FA_PROVIDER_BASE_URL: http://mock-llm:8090/v1
+      FA_PROVIDER_MODEL: mock-small
+    command: ["sh", "deploy/entrypoint-console.sh"]
+    ports:
+      - "${FA_CONSOLE_PORT:-18000}:8000"
+    volumes:
+      # 只放备份产物与运行期临时文件（PG 数据在 postgres-data 卷里）。
+      - console-data:/data
+    tmpfs:
+      - /tmp
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mock-llm:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3).status==200 else 1)"]
+      interval: 15s
+      timeout: 4s
+      start_period: 25s
+      retries: 5
+
+  mock-llm:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.console
+    <<: *common-security
+    # D4（v1.1.1）：依赖服务同样自动拉起（mock 仅开发/验收拓扑）
+    restart: unless-stopped
+    command: ["uvicorn", "mocks.mock_llm:app", "--host", "0.0.0.0", "--port", "8090"]
+    environment:
+      MOCK_LLM_DEFAULT_SCENARIO: text
+      MOCK_LLM_MODEL: mock-small
+    ports:
+      - "${FA_MOCK_LLM_PORT:-18090}:8090"
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=2).status==200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 5
+
+  mock-mcp:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.console
+    <<: *common-security
+    # D4（v1.1.1）：依赖服务同样自动拉起（mock 仅开发/验收拓扑）
+    restart: unless-stopped
+    command: ["uvicorn", "mocks.mock_mcp:app", "--host", "0.0.0.0", "--port", "8091"]
+    ports:
+      - "${FA_MOCK_MCP_PORT:-18091}:8091"
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8091/health', timeout=2).status==200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 5
+
+  runtime:
+    profiles: ["full"]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.runtime
+    <<: *common-security
+    # D4（v1.1.1）：宿主重启 / 容器异常退出后自动拉起
+    restart: unless-stopped
+    # 容器名必须与 node 服务的 FA_NODE_RUNTIME_CONTAINER 逐字相同：Node 走 Docker Engine
+    # API 按精确名 inspect（GET /containers/{name}/json，Docker 名称查找无前缀回退），
+    # 名字对不上就是 404 → 容器动作全部失败。compose v2 默认名是 <project>-<service>-1
+    # （即 flash-agent-runtime-1），因此这里显式固定；该值同时等于 node/ 代码默认值
+    # （SupervisorConfig.from_env 的 "flash-agent-runtime"）。
+    container_name: flash-agent-runtime
+    # C-02：归属 Label（与 05 章 docker run 的 --label 等价，缺任一即被 Node 拒绝）。
+    # runtime_id 必须等于 Console 注册的 Runtime id；此处与 environment.FA_RUNTIME_ID
+    # 同源（同一个 ${FA_RUNTIME_ID}），因此容器内 FA_RUNTIME_ID 与 Label 恒等。
+    labels:
+      com.flashagent.managed: "true"
+      com.flashagent.node_id: ${FA_NODE_ID:-node-dev-1}
+      com.flashagent.runtime_id: ${FA_RUNTIME_ID:-runtime-dev-1}
+    environment:
+      <<: *config-token-env
+      FA_RUNTIME_ID: ${FA_RUNTIME_ID:-runtime-dev-1}
+      FA_RUNTIME_CONFIG_DIR: /data
+      FA_RUNTIME_WORKSPACE: /workspace
+      FA_RUNNER_MODE: flash
+      # FIX-J3-P1：应用日志级别（info 起才看得见通道入站/收敛日志）。
+      FA_LOG_LEVEL: ${FA_LOG_LEVEL:-INFO}
+      FA_PROVIDER_BASE_URL: http://mock-llm:8090/v1
+      FA_PROVIDER_MODEL: mock-small
+      FA_ALLOW_WRITE_TOOLS: "0"
+      # B-03：管理口口令强制注入（未设置时 compose 直接报错，绝不启动一个无鉴权的 Runtime）
+      FA_RUNTIME_INTERNAL_TOKEN: ${FA_RUNTIME_INTERNAL_TOKEN:?必须设置 FA_RUNTIME_INTERNAL_TOKEN（见 .env.example）}
+    # B-03：管理口不发布到宿主 —— 只允许 compose 内网（console/node）访问
+    expose:
+      - "8080"
+    volumes:
+      - runtime-data:/data
+      - runtime-workspace:/workspace
+    tmpfs:
+      - /tmp
+    # 关键：不挂载 docker.sock
+    depends_on:
+      mock-llm:
+        condition: service_healthy
+
+  node:
+    profiles: ["full"]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.node
+    <<: *common-security
+    # D4（v1.1.1）：宿主重启 / 容器异常退出后自动拉起
+    restart: unless-stopped
+    environment:
+      <<: *config-token-env
+      FA_NODE_ID: ${FA_NODE_ID:-node-dev-1}
+      FA_NODE_RUNTIME_CONTAINER: flash-agent-runtime
+      FA_NODE_RUNTIME_HEALTH_URL: http://runtime:8080/health
+      # 可选强校验：HTTP 旁路（/actions/*）额外要求容器 Label 的 runtime_id 与之一致。
+      # 与 runtime 服务 Label 同源（同一个 ${FA_RUNTIME_ID}），因此两者恒等，不会误拒。
+      FA_NODE_RUNTIME_ID: ${FA_RUNTIME_ID:-runtime-dev-1}
+      # FIX-J3-P1：Node 应用日志（命令受理/拒绝的可追溯性）。
+      FA_LOG_LEVEL: ${FA_LOG_LEVEL:-INFO}
+      # 通过 Docker API over TLS 操作容器；禁止 docker.sock，也禁止明文 http://
+      FA_NODE_DOCKER_API: ${FA_NODE_DOCKER_API:-}
+      # Docker API 客户端证书（mTLS）：三个变量都是**容器内**路径，必须同时配置才启用。
+      # 不配时 /ready 会报 docker_tls.state=missing（degraded），容器动作 503 —— 不静默 healthy。
+      FA_NODE_DOCKER_TLS_CA: ${FA_NODE_DOCKER_TLS_CA:-}
+      FA_NODE_DOCKER_TLS_CERT: ${FA_NODE_DOCKER_TLS_CERT:-}
+      FA_NODE_DOCKER_TLS_KEY: ${FA_NODE_DOCKER_TLS_KEY:-}
+      # 可选：让容器内其它 Python TLS 客户端默认信任本 CA（Docker API 链路不依赖它）
+      SSL_CERT_FILE: ${SSL_CERT_FILE:-}
+      # B-03：动作口令强制注入；Node 会据此拒绝任何无口令请求
+      FA_NODE_ACTION_TOKEN: ${FA_NODE_ACTION_TOKEN:?必须设置 FA_NODE_ACTION_TOKEN（见 .env.example）}
+    depends_on:
+      runtime:
+        condition: service_started
+    command: ["uvicorn", "node.service:app", "--host", "0.0.0.0", "--port", "8092"]
+    # B-03：动作口不发布到宿主（仅 console 经内网/WSS 下发）
+    expose:
+      - "8092"
+    # mTLS 证书目录（宿主 → 容器只读）。宿主目录（FA_NODE_DOCKER_TLS_DIR，默认 ./docker-tls）
+    # 只放 ca.pem / client-cert.pem / client-key.pem —— 绝不要把 ca-key.pem 带进来。
+    # 三个 FA_NODE_DOCKER_TLS_* 变量应指向本挂载点下的文件，例如 /etc/docker/tls/ca.pem。
+    volumes:
+      - ${FA_NODE_DOCKER_TLS_DIR:-./docker-tls}:/etc/docker/tls:ro
+    tmpfs:
+      - /tmp
+    # 健康检查按 /ready 的 status 判定（而不是只看 HTTP 200）：TLS 材料配了但不可用时
+    # container 会显示 unhealthy，而不是"静默 healthy、动作全 503"。
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8092/ready', timeout=3)); raise SystemExit(0 if d.get('status')=='ok' else 1)"]
+      interval: 15s
+      timeout: 4s
+      start_period: 10s
+      retries: 3
+    # 无 docker.sock 挂载、无 privileged
+
+volumes:
+  # PG 数据（本地命名卷）。备份产物在 console-data，与库分离便于异地同步。
+  postgres-data:
+  console-data:
+  runtime-data:
+  runtime-workspace:

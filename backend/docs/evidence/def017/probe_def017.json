@@ -1,0 +1,318 @@
+{
+  "root": "/opt/data/projects/flash-agent/backend/flash-agent-backend",
+  "cases": {
+    "create_global": {
+      "status": 201,
+      "data": {
+        "id": "1eb965ad-814a-43da-9c7c-6e9b7f7a3d42",
+        "name": "probe-global",
+        "scope_type": "global",
+        "scope_id": "",
+        "schema_version": "1.0",
+        "body": {
+          "runner": {
+            "max_tool_rounds": 3
+          },
+          "schema_version": "1.0"
+        },
+        "created_by": "61c7bd00-1a3e-4224-9ee8-4db52c24ca67",
+        "created_at": "2026-11-22T11:39:56.970859Z",
+        "updated_at": "2026-11-22T11:39:56.970859Z"
+      }
+    },
+    "get_detail": {
+      "status": 200,
+      "data": {
+        "id": "1eb965ad-814a-43da-9c7c-6e9b7f7a3d42",
+        "name": "probe-global",
+        "scope_type": "global",
+        "scope_id": "",
+        "schema_version": "1.0",
+        "body": {
+          "runner": {
+            "max_tool_rounds": 3
+          },
+          "schema_version": "1.0"
+        },
+        "created_by": "61c7bd00-1a3e-4224-9ee8-4db52c24ca67",
+        "created_at": "2026-11-22T11:39:56.970859Z",
+        "updated_at": "2026-11-22T11:39:56.970859Z"
+      },
+      "has_body": {
+        "runner": {
+          "max_tool_rounds": 3
+        },
+        "schema_version": "1.0"
+      },
+      "scope": [
+        "global",
+        ""
+      ]
+    },
+    "get_unknown": {
+      "status": 404,
+      "error_code": "TEMPLATE_NOT_FOUND",
+      "error_message": "配置模板不存在",
+      "error_details": {}
+    },
+    "patch_name_body": {
+      "status": 200,
+      "data": {
+        "id": "1eb965ad-814a-43da-9c7c-6e9b7f7a3d42",
+        "name": "probe-global-renamed",
+        "scope_type": "global",
+        "scope_id": "",
+        "schema_version": "1.0",
+        "body": {
+          "runner": {
+            "max_model_calls": 9
+          },
+          "schema_version": "1.0"
+        },
+        "created_by": "61c7bd00-1a3e-4224-9ee8-4db52c24ca67",
+        "created_at": "2026-11-22T11:39:56.970859Z",
+        "updated_at": "2026-11-22T11:39:57.005075Z"
+      }
+    },
+    "get_after_patch": {
+      "status": 200,
+      "data": {
+        "id": "1eb965ad-814a-43da-9c7c-6e9b7f7a3d42",
+        "name": "probe-global-renamed",
+        "scope_type": "global",
+        "scope_id": "",
+        "schema_version": "1.0",
+        "body": {
+          "runner": {
+            "max_model_calls": 9
+          },
+          "schema_version": "1.0"
+        },
+        "created_by": "61c7bd00-1a3e-4224-9ee8-4db52c24ca67",
+        "created_at": "2026-11-22T11:39:56.970859Z",
+        "updated_at": "2026-11-22T11:39:57.005075Z"
+      }
+    },
+    "patch_noop": {
+      "status": 200,
+      "data": {
+        "id": "1eb965ad-814a-43da-9c7c-6e9b7f7a3d42",
+        "name": "probe-global-renamed",
+        "scope_type": "global",
+        "scope_id": "",
+        "schema_version": "1.0",
+        "body": {
+          "runner": {
+            "max_model_calls": 9
+          },
+          "schema_version": "1.0"
+        },
+        "created_by": "61c7bd00-1a3e-4224-9ee8-4db52c24ca67",
+        "created_at": "2026-11-22T11:39:56.970859Z",
+        "updated_at": "2026-11-22T11:39:57.005075Z"
+      },
+      "updated_at": {
+        "before": "2026-11-22T11:39:57.005075Z",
+        "after": "2026-11-22T11:39:57.005075Z"
+      }
+    },
+    "patch_empty": {
+      "status": 400,
+      "error_code": "EMPTY_PATCH",
+      "error_message": "PATCH 至少要包含 name / scope_type / scope_id / body 之一",
+      "error_details": {}
+    },
+    "patch_without_csrf": {
+      "status": 403,
+      "error_code": "CSRF_INVALID",
+      "error_message": "CSRF 校验失败",
+      "error_details": {}
+    },
+    "patch_unknown": {
+      "status": 404,
+      "error_code": "TEMPLATE_NOT_FOUND",
+      "error_message": "配置模板不存在",
+      "error_details": {}
+    },
+    "patch_invalid_scope": {
+      "status": 400,
+      "error_code": "INVALID_SCOPE",
+      "error_message": "非全局模板必须指定 scope_id",
+      "error_details": {}
+    },
+    "patch_scope_with_draft_only": {
+      "status": 200,
+      "data": {
+        "id": "3a34a18a-0bdd-4e04-a352-26a2232971fe",
+        "name": "probe-scope-draft",
+        "scope_type": "runtime",
+        "scope_id": "rt-probe-new",
+        "schema_version": "1.0",
+        "body": {
+          "schema_version": "1.0"
+        },
+        "created_by": "61c7bd00-1a3e-4224-9ee8-4db52c24ca67",
+        "created_at": "2026-11-22T11:39:57.077767Z",
+        "updated_at": "2026-11-22T11:39:57.108693Z"
+      },
+      "draft_version_id": "0b661ba4-a61b-48e8-861b-f12677a69d83"
+    },
+    "publish_after_scope_move": {
+      "status": 200,
+      "data": {
+        "version": {
+          "id": "3369e866-4499-49bc-9994-3a09d12501ec",
+          "template_id": "3a34a18a-0bdd-4e04-a352-26a2232971fe",
+          "version_no": 2,
+          "status": "published",
+          "schema_version": "1.0",
+          "body_sha256": "4cbd3e6dafc8be06c19e870151d92e2a711f4f07f1d84ee2c0265947c0bbd5d3",
+          "change_summary": "after move",
+          "created_by": "61c7bd00-1a3e-4224-9ee8-4db52c24ca67",
+          "created_at": "2026-11-22T11:39:57.122588Z",
+          "published_at": "2026-11-22T11:39:57.150361Z",
+          "apply_status": "",
+          "applied_at": null,
+          "rolled_back_at": null,
+          "etag": "4cbd3e6dafc8be06c19e870151d92e2a711f4f07f1d84ee2c0265947c0bbd5d3",
+          "body": {
+            "schema_version": "1.0"
+          }
+        },
+        "affected_runtime_ids": [
+          "rt-probe-new"
+        ]
+      },
+      "affected": [
+        "rt-probe-new"
+      ]
+    },
+    "patch_scope_locked": {
+      "status": 409,
+      "error_code": "TEMPLATE_SCOPE_LOCKED",
+      "error_message": "模板已有已发布版本，不能改作用域；请新建目标作用域的模板并发布新版本",
+      "error_details": {
+        "template_id": "84e24ac1-1c63-4db5-9f53-63c262bd6185",
+        "current_scope": {
+          "scope_type": "runtime",
+          "scope_id": "rt-a"
+        },
+        "requested_scope": {
+          "scope_type": "runtime",
+          "scope_id": "rt-b"
+        },
+        "published_versions": [
+          {
+            "version_id": "c3d7b04c-d86a-441f-9625-c412631b7896",
+            "version_no": 1,
+            "status": "published"
+          }
+        ],
+        "published_versions_count": 1
+      }
+    },
+    "patch_rename_after_publish_is_ok": {
+      "status": 200,
+      "data": {
+        "id": "84e24ac1-1c63-4db5-9f53-63c262bd6185",
+        "name": "probe-scope-locked-2",
+        "scope_type": "runtime",
+        "scope_id": "rt-a",
+        "schema_version": "1.0",
+        "body": {
+          "schema_version": "1.0"
+        },
+        "created_by": "61c7bd00-1a3e-4224-9ee8-4db52c24ca67",
+        "created_at": "2026-11-22T11:39:57.172395Z",
+        "updated_at": "2026-11-22T11:39:57.239082Z"
+      }
+    },
+    "delete_in_use": {
+      "status": 409,
+      "error_code": "TEMPLATE_IN_USE",
+      "error_message": "模板仍被配置版本引用，不能删除（版本是配置审计链，不允许删除）；如需停用请改用其他模板并停止发布",
+      "error_details": {
+        "template_id": "84e24ac1-1c63-4db5-9f53-63c262bd6185",
+        "versions": [
+          {
+            "version_id": "c3d7b04c-d86a-441f-9625-c412631b7896",
+            "version_no": 1,
+            "status": "published"
+          }
+        ],
+        "versions_count": 1
+      }
+    },
+    "delete_unknown": {
+      "status": 404,
+      "error_code": "TEMPLATE_NOT_FOUND",
+      "error_message": "配置模板不存在",
+      "error_details": {}
+    },
+    "delete_unused": {
+      "status": 204
+    },
+    "get_after_delete": {
+      "status": 404,
+      "error_code": "TEMPLATE_NOT_FOUND",
+      "error_message": "配置模板不存在",
+      "error_details": {}
+    },
+    "editor_patch_own_scope": {
+      "status": 200,
+      "data": {
+        "id": "de9e7ae0-a735-4cdc-b046-a6c6cf3d6340",
+        "name": "probe-group-a-2",
+        "scope_type": "runtime_group",
+        "scope_id": "g-a",
+        "schema_version": "1.0",
+        "body": {
+          "schema_version": "1.0"
+        },
+        "created_by": "61c7bd00-1a3e-4224-9ee8-4db52c24ca67",
+        "created_at": "2026-11-22T11:39:57.320025Z",
+        "updated_at": "2026-11-22T11:39:57.471479Z"
+      }
+    },
+    "editor_move_out_of_scope": {
+      "status": 403,
+      "error_code": "FORBIDDEN",
+      "error_message": "缺少权限 configs:write 或超出资源范围 [('runtime_group', 'g-b')]",
+      "error_details": {}
+    },
+    "editor_patch_other_scope": {
+      "status": 403,
+      "error_code": "FORBIDDEN",
+      "error_message": "缺少权限 configs:write 或超出资源范围 [('runtime_group', 'g-b')]",
+      "error_details": {}
+    },
+    "editor_delete_other_scope": {
+      "status": 403,
+      "error_code": "FORBIDDEN",
+      "error_message": "缺少权限 configs:write 或超出资源范围 [('runtime_group', 'g-b')]",
+      "error_details": {}
+    },
+    "editor_get_other_scope": {
+      "status": 403,
+      "error_code": "FORBIDDEN",
+      "error_message": "缺少权限 configs:read 或超出资源范围 [('runtime_group', 'g-b')]",
+      "error_details": {}
+    }
+  },
+  "login_status": 200,
+  "openapi": {
+    "total_paths": 83,
+    "template_item_methods": [
+      "delete",
+      "get",
+      "patch"
+    ],
+    "patch_request_schema": {
+      "$ref": "#/components/schemas/ConfigTemplatePatch"
+    },
+    "delete_responses": [
+      "204",
+      "400"
+    ]
+  }
+}

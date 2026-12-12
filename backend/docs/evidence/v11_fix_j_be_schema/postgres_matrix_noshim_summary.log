@@ -1,0 +1,13 @@
+file=docs/evidence/v11_fix_j_be_schema/noshim/postgres_matrix.xml
+tests=1483 failures=0 errors=0 skipped=8
+failed_cases=0
+skipped_cases=8
+SKIP tests.test_c04_upgrade::test_upgrade_api_creates_backup_and_injects_backup_id
+SKIP tests.test_console_api::test_backup_endpoints
+SKIP tests.test_fs_guard::test_f_type_read_is_unsigned
+SKIP tests.test_operation_idempotency::test_upgrade_replay_does_not_run_backup_twice
+SKIP tests.test_pg_backup::test_pg_backup_restore_drill
+SKIP tests.test_pg_backup::test_pg_backup_restore_drill_with_special_char_password
+SKIP tests.test_pg_backup::test_pg_restore_refuses_nonempty_target
+SKIP tests.test_sec005_audit_before_after::test_write_endpoints_record_before_after_hashes
+verdict=GREEN

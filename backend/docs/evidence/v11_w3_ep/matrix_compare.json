@@ -1,0 +1,65 @@
+{
+  "scope": "W3-ep 双矩阵无回归对账（基线 = v11_w3_fix @ 10b9026）",
+  "matrices": [
+    {
+      "matrix": "sqlite",
+      "baseline": {
+        "path": "docs/evidence/v11_w3_fix/sqlite_matrix.xml",
+        "tests": 1439,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 2,
+        "time": 598.864
+      },
+      "new": {
+        "path": "docs/evidence/v11_w3_ep/sqlite_matrix.xml",
+        "tests": 1445,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 2,
+        "time": 541.987
+      },
+      "added_cases": [
+        "tests.test_fsguard_cli_redaction::test_fsguard_cli_escape_hatch_does_not_leak_dsn_password[postgresql+psycopg]",
+        "tests.test_fsguard_cli_redaction::test_fsguard_cli_escape_hatch_does_not_leak_dsn_password[postgresql]",
+        "tests.test_fsguard_cli_redaction::test_fsguard_cli_guard_enabled_pg_dsn_fails_closed_without_leaking",
+        "tests.test_fsguard_cli_redaction::test_is_sqlite_url_matches_entrypoint_shell_prefix",
+        "tests.test_fsguard_cli_redaction::test_migrate_script_skips_fsguard_guard_on_pg_dsn",
+        "tests.test_fsguard_cli_redaction::test_migrate_script_still_guards_sqlite_dsn"
+      ],
+      "missing_vs_baseline": [],
+      "zero_failed": true,
+      "no_missing": true
+    },
+    {
+      "matrix": "postgres",
+      "baseline": {
+        "path": "docs/evidence/v11_w3_fix/postgres_matrix.xml",
+        "tests": 1298,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 6,
+        "time": 797.848
+      },
+      "new": {
+        "path": "docs/evidence/v11_w3_ep/postgres_matrix.xml",
+        "tests": 1304,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 6,
+        "time": 790.339
+      },
+      "added_cases": [
+        "tests.test_fsguard_cli_redaction::test_fsguard_cli_escape_hatch_does_not_leak_dsn_password[postgresql+psycopg]",
+        "tests.test_fsguard_cli_redaction::test_fsguard_cli_escape_hatch_does_not_leak_dsn_password[postgresql]",
+        "tests.test_fsguard_cli_redaction::test_fsguard_cli_guard_enabled_pg_dsn_fails_closed_without_leaking",
+        "tests.test_fsguard_cli_redaction::test_is_sqlite_url_matches_entrypoint_shell_prefix",
+        "tests.test_fsguard_cli_redaction::test_migrate_script_skips_fsguard_guard_on_pg_dsn",
+        "tests.test_fsguard_cli_redaction::test_migrate_script_still_guards_sqlite_dsn"
+      ],
+      "missing_vs_baseline": [],
+      "zero_failed": true,
+      "no_missing": true
+    }
+  ]
+}

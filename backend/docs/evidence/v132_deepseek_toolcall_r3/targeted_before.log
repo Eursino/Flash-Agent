@@ -1,0 +1,85 @@
+FF..FF..FF...........................................                    [100%]
+=================================== FAILURES ===================================
+______ test_minor_r1_noncanonical_dsml_variants_are_detected_fail_closed _______
+
+    def test_minor_r1_noncanonical_dsml_variants_are_detected_fail_closed() -> None:
+        for name, text in NONCANONICAL_CALLS.items():
+>           assert contains_tool_text(text) is True, name
+E           AssertionError: dsml_tool_call
+E           assert False is True
+E            +  where False = contains_tool_text('<dsml_tool_call>\n{"name": "local_exec", "arguments": {"command": "echo hi"}}\n</dsml_tool_call>')
+
+tests/test_v132_deepseek_toolcall_r3.py:108: AssertionError
+______ test_minor_r1_noncanonical_dsml_variants_do_not_silently_complete _______
+
+    async def test_minor_r1_noncanonical_dsml_variants_do_not_silently_complete() -> None:
+        for name, text in NONCANONICAL_CALLS.items():
+            result, executed = await _run_text(text)
+>           assert result.state is TerminationState.INCOMPLETE, name
+E           AssertionError: dsml_tool_call
+E           assert <TerminationState.COMPLETED: 'completed'> is <TerminationState.INCOMPLETE: 'incomplete'>
+E            +  where <TerminationState.COMPLETED: 'completed'> = RunResult(state=<TerminationState.COMPLETED: 'completed'>, stop_reason=<StopReason.COMPLETED: 'completed'>, final_cont...tool', 'max_model_calls': 2, 'max_tool_rounds': 1, 'max_recovery_calls': 0}, 'session_key': ''}, pending_tool_calls=[]).state
+E            +  and   <TerminationState.INCOMPLETE: 'incomplete'> = TerminationState.INCOMPLETE
+
+tests/test_v132_deepseek_toolcall_r3.py:121: AssertionError
+______________ test_minor_r1_payload_window_is_bounded_512_chars _______________
+
+    def test_minor_r1_payload_window_is_bounded_512_chars() -> None:
+        # 负载在窗口内 → 弱结构（fail-closed）
+        near = "<dsml_tool_call>\n" + "x" * 100 + "\n" + JSON_CALL
+>       assert parse_text_tool_calls(near).error == "noncanonical_tool_markup"
+E       assert None == 'noncanonical_tool_markup'
+E        +  where None = TextToolParseResult(detected=False, calls=[], residual_content=None, error=None, forms=[], examples_only=False).error
+E        +    where TextToolParseResult(detected=False, calls=[], residual_content=None, error=None, forms=[], examples_only=False) = parse_text_tool_calls('<dsml_tool_call>\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n{"name": "local_exec", "arguments": {"command": "echo hi"}}')
+
+tests/test_v132_deepseek_toolcall_r3.py:156: AssertionError
+_______ test_minor_r1_weak_structure_inside_documented_example_is_exempt _______
+
+    def test_minor_r1_weak_structure_inside_documented_example_is_exempt() -> None:
+        text = "示例：\n" + f"<dsml_tool_call>{JSON_CALL}</dsml_tool_call>"
+        result = parse_text_tool_calls(text)
+>       assert result.detected is True
+E       assert False is True
+E        +  where False = TextToolParseResult(detected=False, calls=[], residual_content=None, error=None, forms=[], examples_only=False).detected
+
+tests/test_v132_deepseek_toolcall_r3.py:166: AssertionError
+__________ test_minor_r2_colloquial_marker_does_not_swallow_real_call __________
+
+    def test_minor_r2_colloquial_marker_does_not_swallow_real_call() -> None:
+        for name, text in REAL_CALLS_WITH_COLLOQUIAL_CONTEXT.items():
+            result = parse_text_tool_calls(text)
+            assert result.detected is True, name
+>           assert result.examples_only is False, name
+E           AssertionError: biru_next_line
+E           assert True is False
+E            +  where True = TextToolParseResult(detected=True, calls=[], residual_content=None, error=None, forms=['local_exec'], examples_only=True).examples_only
+
+tests/test_v132_deepseek_toolcall_r3.py:207: AssertionError
+______ test_minor_r2_real_call_with_colloquial_context_requires_approval _______
+
+    async def test_minor_r2_real_call_with_colloquial_context_requires_approval() -> None:
+        for name, text in REAL_CALLS_WITH_COLLOQUIAL_CONTEXT.items():
+            result, executed = await _run_text(text)
+>           assert result.stop_reason is StopReason.APPROVAL_REQUIRED, name
+E           AssertionError: biru_next_line
+E           assert <StopReason.COMPLETED: 'completed'> is <StopReason.APPROVAL_REQUIRED: 'approval_required'>
+E            +  where <StopReason.COMPLETED: 'completed'> = RunResult(state=<TerminationState.COMPLETED: 'completed'>, stop_reason=<StopReason.COMPLETED: 'completed'>, final_cont...tool', 'max_model_calls': 2, 'max_tool_rounds': 1, 'max_recovery_calls': 0}, 'session_key': ''}, pending_tool_calls=[]).stop_reason
+E            +  and   <StopReason.APPROVAL_REQUIRED: 'approval_required'> = StopReason.APPROVAL_REQUIRED
+
+tests/test_v132_deepseek_toolcall_r3.py:215: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  runtime.flash_runner:flash_runner.py:388 text tool markup is a documentation example (forms=['local_exec'], content_bytes=73); not parsed, no approval, no execution
+=============================== warnings summary ===============================
+../../backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_v132_deepseek_toolcall_r3.py::test_minor_r1_noncanonical_dsml_variants_are_detected_fail_closed
+FAILED tests/test_v132_deepseek_toolcall_r3.py::test_minor_r1_noncanonical_dsml_variants_do_not_silently_complete
+FAILED tests/test_v132_deepseek_toolcall_r3.py::test_minor_r1_payload_window_is_bounded_512_chars
+FAILED tests/test_v132_deepseek_toolcall_r3.py::test_minor_r1_weak_structure_inside_documented_example_is_exempt
+FAILED tests/test_v132_deepseek_toolcall_r3.py::test_minor_r2_colloquial_marker_does_not_swallow_real_call
+FAILED tests/test_v132_deepseek_toolcall_r3.py::test_minor_r2_real_call_with_colloquial_context_requires_approval
+6 failed, 47 passed, 1 warning in 1.22s

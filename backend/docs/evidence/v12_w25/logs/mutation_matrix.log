@@ -1,0 +1,13 @@
+M1-whitelist-stripped: KILLED failed=1 errors=0
+M2-no-confirmation-gate: KILLED failed=30 errors=0
+M3-no-idempotent-replay: KILLED failed=3 errors=0
+M4-no-capacity-gate: KILLED failed=1 errors=0
+M5-no-capability-gate: KILLED failed=1 errors=0
+M6-token-persisted: KILLED failed=1 errors=0
+M7-drop-node-permission: KILLED failed=1 errors=0
+M8-wrong-labels: KILLED failed=3 errors=0
+M9-token-injected-wrong: KILLED failed=1 errors=0
+M10-audit-token-id-dropped: KILLED failed=1 errors=0
+M11-open-operation-gate-reversed: KILLED failed=15 errors=0
+M12-replay-not-before-gate: KILLED failed=2 errors=0
+SURVIVORS: []

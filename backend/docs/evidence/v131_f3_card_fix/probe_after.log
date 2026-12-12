@@ -1,0 +1,9 @@
+=== probe tree: /opt/data/projects/flash-agent/.worktrees/t_a034411f ===
+channel approval command denied self-approval approval=664c4097-2eeb-4b42-a0ea-204bb02d3605 actor=zhangsan source=wecom_card
+PASS MINOR-1 self-approval-denied: status=approval_self_forbidden approval=pending executed=False
+PASS MINOR-3 refresh-uses-new-task-id: sent=['84cc0bed-b84c-4a5d-ba8c-7cb99ca38b57#r1'] original=84cc0bed-b84c-4a5d-ba8c-7cb99ca38b57
+PASS MINOR-3 followup-uses-new-task-id: sent=['d65fef55-6859-4379-9a7a-db1b58a29710#r1'] original=d65fef55-6859-4379-9a7a-db1b58a29710
+PASS MINOR-3 mock-rejects-duplicate-task-id: second send rejected: 回包 ack 失败 errcode=40058 errmsg=duplicate task_id (dup-1)
+PASS MINOR-4 directory-fsync: fsync_kinds=[False, True]
+PASS MINOR-2 docs-ledger-path: bad_var=False real_path=True
+SUMMARY total=6 passed=6 failed=0

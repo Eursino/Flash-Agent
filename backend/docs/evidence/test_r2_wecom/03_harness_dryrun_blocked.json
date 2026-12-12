@@ -1,0 +1,45 @@
+{
+  "base": "http://192.168.112.55:18000",
+  "channel_id": "00000000-0000-0000-0000-000000000000",
+  "started_at": "2026-11-21T06:36:13Z",
+  "phases": [
+    {
+      "phase": "connect",
+      "pre": {
+        "http": 404,
+        "ok": false,
+        "status": null,
+        "connected": null,
+        "detail": {},
+        "raw": "{\"detail\":\"Not Found\"}"
+      },
+      "connect_http": 404,
+      "connect": {
+        "detail": "Not Found"
+      },
+      "verdict": "FAIL",
+      "reason": "{\"detail\":\"Not Found\"}"
+    }
+  ],
+  "verdict": "FAIL",
+  "trail": [
+    {
+      "path": "/api/v1/auth/login",
+      "status": 200,
+      "elapsed_s": 0.118,
+      "raw": "{\"data\":{\"user\":{\"id\":\"0a80bb3f07404ac2a99a4acf4ff8a59b\",\"username\":\"qa_tester\",\"display_name\":\"QA 测试账号\",\"status\":\"active\",\"roles\":[\"system_admin\"],\"grants\":[{\"role\":\"system_admin\",\"scope_type\":\"global\",\"scope_id\":\"\"}],\"permissions\":[\"audit:read\",\"backups:read\",\"backups:write\",\"channels:read\",\"channels:write\",\"configs:publish\",\"configs:read\",\"configs:write\",\"mcp:read\",\"mcp:write\",\"metrics:read\",\"nodes:read\",\"nodes:write\",\"profiles:read\",\"profiles:write\",\"providers:read\",\"providers:write\",\"runtimes:operate\",\"runtimes:read\",\"runtimes:write\",\"secrets:read\",\"secrets:write\",\"tests:read\",\"tests:write\",\"users:read\",\"users:write\"]},\"csrf_token\":\"***REDACTED***\",\"expires_at\":\"2026-11-21T14:36:15.867991Z\"},\"request_id\":\"0267b5ff1dae4e29a9102de466ae703d\"}"
+    },
+    {
+      "path": "/api/v1/channels/00000000-0000-0000-0000-000000000000/status",
+      "status": 404,
+      "elapsed_s": 0.005,
+      "raw": "{\"detail\":\"Not Found\"}"
+    },
+    {
+      "path": "/api/v1/channels/00000000-0000-0000-0000-000000000000/connect",
+      "status": 404,
+      "elapsed_s": 0.005,
+      "raw": "{\"detail\":\"Not Found\"}"
+    }
+  ]
+}

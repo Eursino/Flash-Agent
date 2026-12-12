@@ -1,0 +1,8 @@
+# 契约路径 diff（0e4e485 .. HEAD）：migrations/ console/api/ shared/protocols/
+diff_lines=0
+
+# 本卡全部 diff stat
+ console/services/config_service.py      |  11 +-
+ console/services/revocation_guard.py    |  66 ++++++-
+ tests/test_v12_w4_r2b3_toctou_atomic.py | 313 ++++++++++++++++++++++++++++++--
+ 3 files changed, 364 insertions(+), 26 deletions(-)

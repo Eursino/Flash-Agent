@@ -1,0 +1,54 @@
+{
+  "probe": "entrypoint-console.sh 方言分流（M-2）",
+  "entrypoint": "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d/deploy/entrypoint-console.sh",
+  "python": "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/bin/python",
+  "note": "python/uvicorn 为记录型 shim；仅 fsguard 真跑，迁移与 uvicorn 不执行",
+  "cases": [
+    {
+      "case": "pg",
+      "exit_code": 1,
+      "steps": [
+        "python -m console.db.fsguard --database-url postgresql+psycopg://flashagent_owner:<PASSWORD>@192.168.112.55:5432/flashagent?sslmode=disable"
+      ],
+      "step_exits": [
+        "1 python -m console.db.fsguard"
+      ],
+      "fsguard_invoked": true,
+      "migrate_invoked": false,
+      "uvicorn_invoked": false,
+      "stdout_tail": [
+        "[entrypoint] 检查热库存储类型（本地盘硬约束）...",
+        "[fsguard] 校验 URL=postgresql+psycopg://192.168.112.55:5432/flashagent?…"
+      ],
+      "stderr_tail": [
+        "[fsguard] ERROR Console 热库仅支持 SQLite（当前方言 'postgresql+psycopg'），存储守卫无法校验，拒绝启动（fail-closed）。文档：docs/deployment/02_console.md §4（SQLite 持久卷）/ docs/deployment/08_operations.md §2.5。"
+      ],
+      "credential_hits": 0
+    },
+    {
+      "case": "sqlite",
+      "exit_code": 0,
+      "steps": [
+        "python -m console.db.fsguard --database-url sqlite:////opt/data/profiles/backend_dev/cache/scratch/w3ep_probe_08w6kpo4/console.db",
+        "python scripts/migrate_and_bootstrap.py --database-url sqlite:////opt/data/profiles/backend_dev/cache/scratch/w3ep_probe_08w6kpo4/console.db --admin-username  --admin-password ",
+        "uvicorn console.main:app --host 0.0.0.0 --port 8000 --proxy-headers"
+      ],
+      "step_exits": [
+        "0 python -m console.db.fsguard",
+        "0 python scripts/migrate_and_bootstrap.py (shim)",
+        "0 uvicorn (shim)"
+      ],
+      "fsguard_invoked": true,
+      "migrate_invoked": true,
+      "uvicorn_invoked": true,
+      "stdout_tail": [
+        "[fsguard] 校验 URL=sqlite:////opt/data/profiles/backend_dev/cache/scratch/w3ep_probe_08w6kpo4/console.db",
+        "[fsguard] OK 热库路径=/opt/data/profiles/backend_dev/cache/scratch/w3ep_probe_08w6kpo4 文件系统=ext2/ext3/ext4 (f_type=0x0000ef53)",
+        "[entrypoint] 执行数据库迁移...",
+        "[entrypoint] 启动 Console API..."
+      ],
+      "stderr_tail": [],
+      "credential_hits": 0
+    }
+  ]
+}

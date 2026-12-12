@@ -1,0 +1,56 @@
+scripts/backup_restore_drill.py: first=92 path_insert=[41] -> OK
+      92: from console.db.backup import (
+      98: from console.db.base import create_db_engine, read_pragmas
+      112: from console.db.bootstrap import bootstrap
+scripts/compose_smoke.py: no project import
+scripts/evidence/test_feedback_round1_repro.py: first=59 path_insert=[23] -> OK
+      59: from console.config import Settings
+      60: from console.db.bootstrap import bootstrap
+      61: from console.main import create_app
+scripts/evidence/test_feedback_round1_upstream.py: first=74 path_insert=[19] -> OK
+      74: from console.config import Settings
+      75: from console.db.bootstrap import bootstrap
+      76: from console.main import create_app
+scripts/export_openapi.py: first=26 path_insert=[25] -> OK
+      26: from console.config import Settings
+      27: from console.main import create_app
+scripts/migrate_and_bootstrap.py: first=52 path_insert=[26] -> OK
+      52: from console.db.fsguard import StorageFilesystemError, assert_database_storage_local
+      66: from console.db.base import create_db_engine, create_session_factory
+      67: from console.db.bootstrap import bootstrap
+scripts/probes/probe_concurrency.py: first=95 path_insert=[32] -> OK
+      95: from console.config import Settings
+      96: from console.db.bootstrap import bootstrap
+      97: from console.db.base import create_db_engine, create_session_factory
+scripts/probes/probe_def003_def001.py: first=39 path_insert=[25] -> OK
+      39: from console.config import Settings
+      40: from console.main import create_app
+      56: from shared.protocols.config_schema import default_runtime_config
+scripts/probes/probe_def005_concurrency.py: first=56 path_insert=[36] -> OK
+      56: from console.db.bootstrap import bootstrap
+      57: from console.db.base import create_db_engine, create_session_factory
+      58: from console.db.models import Runtime
+scripts/probes/probe_def006_def004.py: first=40 path_insert=[26] -> OK
+      40: from console.config import Settings
+      41: from console.main import create_app
+      61: from console.db.models import Runtime
+scripts/probes/probe_fix_evidence.py: first=106 path_insert=[101] -> OK
+      106: from console.config import Settings
+      107: from console.db.bootstrap import bootstrap
+      108: from console.db.models import (Node, Role, Runtime, RuntimeGroup, RuntimeGroupMember,
+scripts/probes/probe_m05_m06_evidence.py: first=38 path_insert=[36] -> OK
+      38: from console.config import Settings  # noqa: E402
+      39: from console.db.base import create_db_engine, create_session_factory  # noqa: E402
+      40: from console.db.models import (  # noqa: E402
+scripts/probes/probe_review_r5_fixes.py: first=81 path_insert=[75] -> OK
+      81: from console.config import Settings
+      82: from console.db.bootstrap import bootstrap
+      83: from console.db.models import Role, User, UserRole
+scripts/probes/probe_write_gate_hol.py: first=90 path_insert=[46] -> OK
+      90: from console.config import Settings
+      91: from console.db.bootstrap import bootstrap
+      92: from console.main import create_app
+scripts/probes/probe_writegate_12w.py: first=141 path_insert=[43] -> OK
+      141: from console.config import Settings
+      142: from console.db.bootstrap import bootstrap
+      143: from console.main import create_app

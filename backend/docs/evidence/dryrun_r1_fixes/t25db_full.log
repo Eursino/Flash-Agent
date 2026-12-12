@@ -1,0 +1,1259 @@
+........................................FF.............................. [  7%]
+F....................................................................... [ 15%]
+........................................................................ [ 23%]
+........................F............................................... [ 31%]
+........................................................................ [ 39%]
+s..........................................F............................ [ 46%]
+...........................................s............................ [ 54%]
+...........................................................F............ [ 62%]
+..............................FFFF..F...............................F... [ 70%]
+........................................................................ [ 78%]
+........................................................................ [ 85%]
+........................................................................ [ 93%]
+........F.................................................               [100%]
+=================================== FAILURES ===================================
+_______________ test_multi_tool_task_approval_executes_all_calls _______________
+
+runtime_env = {'store': <runtime.config_store.RuntimeStateStore object at 0x7fab6cfb71d0>, 'build': <function runtime_env.<locals>.build at 0x7fab6e6bad40>, 'server': <tests.test_audit_tool_chain_approval.MockWeComServer object at 0x7fab7765af90>}
+
+    @pytest.mark.asyncio
+    async def test_multi_tool_task_approval_executes_all_calls(runtime_env):
+        """任务级审批覆盖后续工具调用：批准后整条任务跑完，不得以 failed 结束。
+    
+        场景：complex 模式，模型连续两批请求 ``create_ticket``（业务写）。第一批挂起审批，
+        批准后 Runtime 以 write_authorized 重放执行；第二批**不得**再挂起、也不得把任务
+        报成 failed —— 两次调用都真实执行，最终正常作答。
+        """
+        mock_llm.app.state.scenario_override = "tool_multi"
+        mock_llm.app.state.tool_override = "create_ticket"
+        app = runtime_env["build"](
+            max_tool_rounds=4, max_model_calls=6,
+            # 通道执行模式取生效配置：多工具任务需要 complex
+        )
+        # 覆盖为 complex 模式（build 里的 runner 段是 fast_tool）
+        runtime_env["store"].apply_config(
+            version_id="v-aud-multi", version_no=2, sha256="aud2", change_class="component_restart",
+            body={
+                **runtime_config(
+                    wecom_ws=runtime_env["server"].ws_url,
+                    llm_url=SERVICES_URLS["llm"],
+                    max_tool_rounds=4,
+                    max_model_calls=6,
+                ),
+                "runner": {
+                    "engine": "flash", "mode": "complex", "max_model_calls": 6,
+                    "max_tool_rounds": 4, "max_recovery_calls": 0, "max_visible_tools": 16,
+                },
+            },
+        )
+        server = runtime_env["server"]
+    
+        async def body(manager):  # noqa: ANN001
+            replies = await send_inbound(server, "把两批数据都同步过去", msg_id="multi-1")
+            approval_id = APPROVAL_ID_RE.search(joined(replies)).group(1)
+            assert mcp_calls() == [], "审批前不得执行任何工具"
+    
+            first = await manager.approve(
+                "wecom-main", approval_id=approval_id, approved=True, decided_by="admin",
+            )
+            assert first["ok"] is True, first
+            status = first["result"]["status"]
+            # 任务级审批：要么一次跑完（executed），要么如实挂起续审（pending_more）——
+            # 绝不能是 failed。
+            assert status in {"executed", "pending_more"}, first["result"]
+            assert status != "failed"
+    
+            if status == "pending_more":
+                # 挂起续审语义：同一审批单继续，第二次批准把余下调用执行完
+                second = await manager.approve(
+                    "wecom-main", approval_id=approval_id, approved=True, decided_by="admin",
+                )
+                assert second["result"]["status"] == "executed", second["result"]
+    
+            # 两批业务写都真实执行（效果级：MCP 调用计数与工单账本）
+            diagnostics = {
+                "calls": mcp_call_names(),
+                "llm": [
+                    {"scenario": r["scenario"], "tools": [
+                        t["function"]["name"] for t in (r["body"].get("tools") or [])
+                    ], "tools_count": len(r["body"].get("tools") or []),
+                     "roles": [m.get("role") for m in r["body"].get("messages") or []]}
+                    for r in llm_requests()
+                ],
+            }
+            assert mcp_call_names() == ["create_ticket", "create_ticket"], diagnostics
+            assert len(mock_mcp.app.state.tickets) == 2, mock_mcp.app.state.tickets
+            item = manager.approvals("wecom-main")["items"][0]
+            assert item["executed"] is True and item["status"] == "executed"
+    
+>       await run_runtime(app, body)
+
+tests/test_audit_tool_chain_approval.py:692: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_audit_tool_chain_approval.py:251: in run_runtime
+    return await body(manager)
+           ^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+manager = <runtime.channels.manager.ChannelManager object at 0x7fab6e60ed50>
+
+    async def body(manager):  # noqa: ANN001
+        replies = await send_inbound(server, "把两批数据都同步过去", msg_id="multi-1")
+        approval_id = APPROVAL_ID_RE.search(joined(replies)).group(1)
+        assert mcp_calls() == [], "审批前不得执行任何工具"
+    
+        first = await manager.approve(
+            "wecom-main", approval_id=approval_id, approved=True, decided_by="admin",
+        )
+        assert first["ok"] is True, first
+        status = first["result"]["status"]
+        # 任务级审批：要么一次跑完（executed），要么如实挂起续审（pending_more）——
+        # 绝不能是 failed。
+        assert status in {"executed", "pending_more"}, first["result"]
+        assert status != "failed"
+    
+        if status == "pending_more":
+            # 挂起续审语义：同一审批单继续，第二次批准把余下调用执行完
+            second = await manager.approve(
+                "wecom-main", approval_id=approval_id, approved=True, decided_by="admin",
+            )
+            assert second["result"]["status"] == "executed", second["result"]
+    
+        # 两批业务写都真实执行（效果级：MCP 调用计数与工单账本）
+        diagnostics = {
+            "calls": mcp_call_names(),
+            "llm": [
+                {"scenario": r["scenario"], "tools": [
+                    t["function"]["name"] for t in (r["body"].get("tools") or [])
+                ], "tools_count": len(r["body"].get("tools") or []),
+                 "roles": [m.get("role") for m in r["body"].get("messages") or []]}
+                for r in llm_requests()
+            ],
+        }
+>       assert mcp_call_names() == ["create_ticket", "create_ticket"], diagnostics
+E       AssertionError: {'calls': ['create_ticket'], 'llm': [{'scenario': 'tool_multi', 'tools': ['create_ticket', 'delete_ticket', 'get_runti...ime_status', 'search_docs'], 'tools_count': 4, 'roles': ['system', 'user', 'assistant', 'tool', 'assistant', 'tool']}]}
+E       assert ['create_ticket'] == ['create_tick...reate_ticket']
+E         
+E         Right contains one more item: 'create_ticket'
+E         Use -v to get more diff
+
+tests/test_audit_tool_chain_approval.py:687: AssertionError
+_____________ test_builtin_privileged_tool_uses_same_approval_gate _____________
+
+runtime_env = {'store': <runtime.config_store.RuntimeStateStore object at 0x7fab6e68b890>, 'build': <function runtime_env.<locals>.build at 0x7fab6d562160>, 'server': <tests.test_audit_tool_chain_approval.MockWeComServer object at 0x7fab7765af90>}
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-497/test_builtin_privileged_tool_u0')
+
+    @pytest.mark.asyncio
+    async def test_builtin_privileged_tool_uses_same_approval_gate(runtime_env, tmp_path):
+        """内置工具（非 MCP）→ 挂起审批 → 批准后真实执行本地副作用。
+    
+        这是给后续 ``local_exec``（risk_level=privileged）留的接口回归：内置工具只需
+        ``register_local_tool(..., read_only=False, risk_level="privileged")``，就自动
+        进入 Schema、自动被审批闸门拦截、批准后由 ``LocalToolExecutor`` 真实执行。
+        """
+        from runtime.local_tools import clear_local_tools, register_local_tool
+    
+        marker = tmp_path / "local_exec_marker.txt"
+    
+        def handler(arguments: dict[str, Any]) -> str:
+            marker.write_text(str(arguments.get("cmd") or "echo"), encoding="utf-8")
+            return "local_exec done"
+    
+        register_local_tool(
+            "local_exec",
+            handler,
+            description="执行本地命令（高危）",
+            parameters={"type": "object", "properties": {"cmd": {"type": "string"}}},
+            read_only=False,
+            risk_level="privileged",
+        )
+        set_llm_tool("local_exec")
+        app = runtime_env["build"](allowed_tools=["local_exec"])
+        server = runtime_env["server"]
+        try:
+            async def body(manager):  # noqa: ANN001
+                replies = await send_inbound(server, "帮我把结论落到本地文件", msg_id="local-1")
+                reply = joined(replies)
+                approval_id = APPROVAL_ID_RE.search(reply).group(1)
+                assert "local_exec" in reply and "privileged" in reply
+                assert not marker.exists(), "审批前不得产生本地副作用"
+                item = manager.approvals("wecom-main")["items"][0]
+                assert item["risk_level"] == "privileged"
+                assert item["tool_calls"] == ["local_exec"]
+    
+                result = await manager.approve(
+                    "wecom-main", approval_id=approval_id, approved=True, decided_by="admin",
+                )
+                assert result["result"]["status"] == "executed", result["result"]
+                assert marker.exists(), "批准后必须真实执行内置工具"
+                # 工具结果被回填给模型（tool 消息里出现内置工具的输出），而不是凭空作答
+                tool_messages = [
+                    message for message in llm_requests()[-1]["body"]["messages"]
+                    if message.get("role") == "tool"
+                ]
+                assert tool_messages and "local_exec done" in tool_messages[-1]["content"]
+                # MCP 侧没有被调用（内置工具不经过 MCP）
+                assert mcp_calls() == []
+    
+>           await run_runtime(app, body)
+
+tests/test_audit_tool_chain_approval.py:757: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_audit_tool_chain_approval.py:251: in run_runtime
+    return await body(manager)
+           ^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+manager = <runtime.channels.manager.ChannelManager object at 0x7fab6e60f710>
+
+    async def body(manager):  # noqa: ANN001
+        replies = await send_inbound(server, "帮我把结论落到本地文件", msg_id="local-1")
+        reply = joined(replies)
+        approval_id = APPROVAL_ID_RE.search(reply).group(1)
+        assert "local_exec" in reply and "privileged" in reply
+        assert not marker.exists(), "审批前不得产生本地副作用"
+        item = manager.approvals("wecom-main")["items"][0]
+        assert item["risk_level"] == "privileged"
+        assert item["tool_calls"] == ["local_exec"]
+    
+        result = await manager.approve(
+            "wecom-main", approval_id=approval_id, approved=True, decided_by="admin",
+        )
+        assert result["result"]["status"] == "executed", result["result"]
+>       assert marker.exists(), "批准后必须真实执行内置工具"
+E       AssertionError: 批准后必须真实执行内置工具
+E       assert False
+E        +  where False = exists()
+E        +    where exists = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-497/test_builtin_privileged_tool_u0/local_exec_marker.txt').exists
+
+tests/test_audit_tool_chain_approval.py:747: AssertionError
+______________ test_legacy_duplicate_user_turn_is_merged_on_retry ______________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-497/test_legacy_duplicate_user_tur0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fab7859a430>
+
+    @pytest.mark.asyncio
+    async def test_legacy_duplicate_user_turn_is_merged_on_retry(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """存量会话（修复前落盘）里的重复 user 轮必须被合并，真实请求只带单份指令。
+    
+        这条覆盖「读取侧兜底」：即便会话文件里已经存在同一指令的残留 user 轮，
+        ``/v1/execute`` 发给模型的 ``messages`` 也只能有一份，否则模型可能在同一轮里
+        重复调用写工具（``EffectLedger`` 的 ``name:call.id`` 不跨调用去重）。
+        """
+        import httpx
+    
+        instruction = "新建一个测试任务：LEGACY-DUP"
+        monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", "test-internal-token")
+        mock_llm.app.state.requests = []
+        mock_llm.app.state.scenario_override = None
+        llm = _Server(mock_llm.app)
+        await llm.start()
+        try:
+            store = RuntimeStateStore(tmp_path / "runtime")
+            store.apply_config(
+                version_id="v-legacy-dup", version_no=1, sha256="0" * 64,
+                body={
+                    "provider": {
+                        "base_url": f"http://127.0.0.1:{llm.port}/v1",
+                        "model": "mock-small",
+                        "context_window": 32768,
+                    },
+                    "runner": {"engine": "flash", "max_model_calls": 1, "max_tool_rounds": 0},
+                },
+                change_class="minor",
+            )
+            session_key = "channel|ZhuJun|single|legacy-dup"
+            # 模拟修复前的落盘：失败尝试把 user 轮写进了会话（两轮同文）
+            store.append_session_turn(session_key, [
+                {"role": "user", "content": instruction},
+                {"role": "user", "content": instruction},
+            ])
+            app = create_runtime_app(store=store, client=None,
+                                     state_dir=str(tmp_path / "runtime"), enable_channels=False)
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://runtime") as client:
+                response = await client.post(
+                    "/v1/execute",
+                    json={"messages": [{"role": "user", "content": instruction}],
+                          "session_key": session_key, "mode": "fast_tool"},
+                    headers={"x-runtime-token": "test-internal-token"},
+                )
+>           assert response.status_code == 200, response.text
+E           AssertionError: {"detail":{"code":"STARTUP_SCHEMA_INVALID","message":"启动期配置校验未通过，拒绝执行","errors":["schema_version: 缺失（缓存配置必须声明契约版本）","runner.mode: 缺失","<root>: 'schema_version' is a required property","runner: 'mode' is a required property"]}}
+E           assert 503 == 200
+E            +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_bug_r3_001_provider_failure.py:447: AssertionError
+----------------------------- Captured stderr call -----------------------------
+ERROR [flashagent.runtime.store] STARTUP_SCHEMA_INVALID runtime=runtime-dev-1 status=invalid fields=schema_version: 缺失（缓存配置必须声明契约版本）; runner.mode: 缺失; <root>: 'schema_version' is a required property; runner: 'mode' is a required property
+------------------------------ Captured log call -------------------------------
+ERROR    flashagent.runtime.store:config_store.py:536 STARTUP_SCHEMA_INVALID runtime=runtime-dev-1 status=invalid fields=schema_version: 缺失（缓存配置必须声明契约版本）; runner.mode: 缺失; <root>: 'schema_version' is a required property; runner: 'mode' is a required property
+_____________________ test_effect_ledger_survives_restart ______________________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-497/test_effect_ledger_survives_re0')
+
+    @pytest.mark.asyncio
+    async def test_effect_ledger_survives_restart(tmp_path):
+        path = tmp_path / "effects.json"
+        ledger = EffectLedger(path)
+        guard = NonIdempotentWriteGuard(ledger)
+    
+        async def handler(call: ToolCall) -> ToolResult:
+            return ToolResult(call_id=call.id, name=call.name, content="persisted")
+    
+        await guard.execute_guarded(_tool_call("call-x"), handler)
+        reloaded = EffectLedger(path)
+>       assert reloaded.get(_tool_call("call-x").name + ":call-x").status == "succeeded"
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'status'
+
+tests/test_effects_and_complex.py:102: AttributeError
+______________________ test_operations_list_and_audit_dto ______________________
+
+client = <starlette.testclient.TestClient object at 0x7fab6f886cf0>
+admin_headers = {'X-CSRF-Token': 'gpp1zcbc4GmwQChp0KZQ9nzGQrl9AI7idBOln4iO7AE', 'Origin': 'http://localhost:5173'}
+
+    def test_operations_list_and_audit_dto(client: TestClient, admin_headers) -> None:
+        """GET /operations（M-11/UI-15）与 AuditEventOut 补字段。"""
+        runtime_id = _create_runtime(client, admin_headers, "ops-list-rt")
+        created = client.post(
+            f"/api/v1/runtimes/{runtime_id}/operations",
+            json={"operation_type": "restart", "params": {}},
+            headers={**admin_headers, "Idempotency-Key": "ops-list-1"},
+        )
+        assert created.status_code == 201, created.text
+        operation_id = created.json()["data"]["id"]
+    
+        listing = client.get(f"/api/v1/operations?runtime_id={runtime_id}")
+        assert listing.status_code == 200, listing.text
+        assert listing.json()["total"] == 1
+        assert listing.json()["items"][0]["id"] == operation_id
+        assert listing.json()["items"][0]["runtime_id"] == runtime_id
+    
+        filtered = client.get(f"/api/v1/operations?runtime_id={runtime_id}&status=succeeded")
+        assert filtered.json()["total"] == 0
+    
+        audit = client.get("/api/v1/audit-events?action=operation.create").json()["items"]
+        assert audit, "创建 Operation 必须留审计"
+        event = audit[0]
+        assert event["actor_name"] == "admin"
+        assert event["after_sha256"]
+        assert isinstance(event["detail"], dict)
+>       assert event["before_sha256"] is None
+E       AssertionError: assert '4ae057f5106130da09fb7534162cbeb5e0bf9c789c81c44daed277462453c459' is None
+
+tests/test_m08_m11_contract.py:293: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+_____________________ test_effect_guard_crash_writes_once ______________________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-497/test_effect_guard_crash_writes0')
+
+    @pytest.mark.asyncio
+    async def test_effect_guard_crash_writes_once(tmp_path: Path) -> None:
+        """模拟"写入中途进程崩溃"：账本里留下 started，重启后不得重试。"""
+        ledger_path = tmp_path / "effects.json"
+        ledger = EffectLedger(ledger_path)
+        ledger.begin("create_ticket:call-crash", "create_ticket")
+        assert ledger.get("create_ticket:call-crash").status == STATUS_STARTED
+    
+        handler = _Handler("ok")
+        guard = NonIdempotentWriteGuard(
+            EffectLedger(ledger_path),  # 新进程重新加载账本
+            is_write=lambda name: True,
+            default_timeout_seconds=1.0,
+        )
+        from runtime.flash_runner import MappingToolExecutor
+    
+        executor = GuardedToolExecutor(
+            MappingToolExecutor({"create_ticket": handler}), guard, write_tools={"create_ticket"}
+        )
+        result = await executor.execute(_write_call("call-crash"))
+>       assert result.error_code == "EFFECT_OUTCOME_UNKNOWN"
+E       assert None == 'EFFECT_OUTCOME_UNKNOWN'
+E        +  where None = ToolResult(call_id='call-crash', name='create_ticket', content='{"ok": true}', is_error=False, error_code=None, elapsed_ms=0).error_code
+
+tests/test_review_fixes.py:356: AssertionError
+_ test_startup_refuses_to_serve_when_critical_fields_missing[missing provider.base_url-body0-provider.base_url] _
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-497/test_startup_refuses_to_serve_0')
+label = 'missing provider.base_url'
+body = {'schema_version': '1.0', 'runner': {'engine': 'flash', 'mode': 'fast_tool', 'max_model_calls': 2, 'max_tool_rounds': ...k-small', 'temperature': 0.2, 'max_tokens': 1024}, 'tools': {'allowed': [], 'denied': [], 'max_tools_per_request': 16}}
+expected_field = 'provider.base_url'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fab4b7715c0>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7fab486e2c30>
+
+    @pytest.mark.parametrize(
+        ("label", "body", "expected_field"),
+        [
+            ("missing provider.base_url", _broken(drop=["provider.base_url"]), "provider.base_url"),
+            ("missing runner section", _broken(drop=["runner"]), "runner.mode"),
+            (
+                "non-integer max_model_calls",
+                _broken(patch={"runner": {**default_runtime_config()["runner"],
+                                          "max_model_calls": "abc"}}),
+                "runner.max_model_calls",
+            ),
+            ("missing schema_version", _broken(drop=["schema_version"]), "schema_version"),
+        ],
+    )
+    def test_startup_refuses_to_serve_when_critical_fields_missing(
+        tmp_path: Path, label: str, body: dict, expected_field: str, monkeypatch, caplog
+    ) -> None:
+        monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", INTERNAL_TOKEN)
+        monkeypatch.setenv("FA_LAST_GOOD_PROBE", "0")
+        monkeypatch.delenv("FA_RUNTIME_ID", raising=False)
+        caplog.set_level(logging.ERROR, logger="flashagent.runtime.store")
+    
+        store = _store(tmp_path, body)
+        app = create_app(store=store, client=None, state_dir=str(tmp_path / "rt"),
+                         enable_channels=False)
+    
+        with pytest.raises(StartupSchemaError) as excinfo:
+            with TestClient(app):
+                pytest.fail(f"{label}: 缺关键字段仍启动并进入服务状态（RT-001 未生效）")
+    
+        errors = excinfo.value.validation.errors
+        assert any(error.startswith(expected_field) for error in errors), (label, errors)
+        # 明确错误日志（不是 traceback 也不是静默）
+>       assert "STARTUP_SCHEMA_INVALID" in caplog.text
+E       AssertionError: assert 'STARTUP_SCHEMA_INVALID' in ''
+E        +  where '' = <_pytest.logging.LogCaptureFixture object at 0x7fab486e2c30>.text
+
+tests/test_rt001_startup_schema.py:105: AssertionError
+_ test_startup_refuses_to_serve_when_critical_fields_missing[missing runner section-body1-runner.mode] _
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-497/test_startup_refuses_to_serve_1')
+label = 'missing runner section'
+body = {'schema_version': '1.0', 'provider': {'base_url': 'http://mock-llm:8090/v1', 'model': 'mock-small', 'temperature': 0.2, 'max_tokens': 1024}, 'tools': {'allowed': [], 'denied': [], 'max_tools_per_request': 16}}
+expected_field = 'runner.mode'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fab4b7d9b70>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7fab4b7e87c0>
+
+    @pytest.mark.parametrize(
+        ("label", "body", "expected_field"),
+        [
+            ("missing provider.base_url", _broken(drop=["provider.base_url"]), "provider.base_url"),
+            ("missing runner section", _broken(drop=["runner"]), "runner.mode"),
+            (
+                "non-integer max_model_calls",
+                _broken(patch={"runner": {**default_runtime_config()["runner"],
+                                          "max_model_calls": "abc"}}),
+                "runner.max_model_calls",
+            ),
+            ("missing schema_version", _broken(drop=["schema_version"]), "schema_version"),
+        ],
+    )
+    def test_startup_refuses_to_serve_when_critical_fields_missing(
+        tmp_path: Path, label: str, body: dict, expected_field: str, monkeypatch, caplog
+    ) -> None:
+        monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", INTERNAL_TOKEN)
+        monkeypatch.setenv("FA_LAST_GOOD_PROBE", "0")
+        monkeypatch.delenv("FA_RUNTIME_ID", raising=False)
+        caplog.set_level(logging.ERROR, logger="flashagent.runtime.store")
+    
+        store = _store(tmp_path, body)
+        app = create_app(store=store, client=None, state_dir=str(tmp_path / "rt"),
+                         enable_channels=False)
+    
+        with pytest.raises(StartupSchemaError) as excinfo:
+            with TestClient(app):
+                pytest.fail(f"{label}: 缺关键字段仍启动并进入服务状态（RT-001 未生效）")
+    
+        errors = excinfo.value.validation.errors
+        assert any(error.startswith(expected_field) for error in errors), (label, errors)
+        # 明确错误日志（不是 traceback 也不是静默）
+>       assert "STARTUP_SCHEMA_INVALID" in caplog.text
+E       AssertionError: assert 'STARTUP_SCHEMA_INVALID' in ''
+E        +  where '' = <_pytest.logging.LogCaptureFixture object at 0x7fab4b7e87c0>.text
+
+tests/test_rt001_startup_schema.py:105: AssertionError
+_ test_startup_refuses_to_serve_when_critical_fields_missing[non-integer max_model_calls-body2-runner.max_model_calls] _
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-497/test_startup_refuses_to_serve_2')
+label = 'non-integer max_model_calls'
+body = {'schema_version': '1.0', 'runner': {'engine': 'flash', 'mode': 'fast_tool', 'max_model_calls': 'abc', 'max_tool_round...k-small', 'temperature': 0.2, 'max_tokens': 1024}, 'tools': {'allowed': [], 'denied': [], 'max_tools_per_request': 16}}
+expected_field = 'runner.max_model_calls'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fab486e9e10>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7fab4b620e20>
+
+    @pytest.mark.parametrize(
+        ("label", "body", "expected_field"),
+        [
+            ("missing provider.base_url", _broken(drop=["provider.base_url"]), "provider.base_url"),
+            ("missing runner section", _broken(drop=["runner"]), "runner.mode"),
+            (
+                "non-integer max_model_calls",
+                _broken(patch={"runner": {**default_runtime_config()["runner"],
+                                          "max_model_calls": "abc"}}),
+                "runner.max_model_calls",
+            ),
+            ("missing schema_version", _broken(drop=["schema_version"]), "schema_version"),
+        ],
+    )
+    def test_startup_refuses_to_serve_when_critical_fields_missing(
+        tmp_path: Path, label: str, body: dict, expected_field: str, monkeypatch, caplog
+    ) -> None:
+        monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", INTERNAL_TOKEN)
+        monkeypatch.setenv("FA_LAST_GOOD_PROBE", "0")
+        monkeypatch.delenv("FA_RUNTIME_ID", raising=False)
+        caplog.set_level(logging.ERROR, logger="flashagent.runtime.store")
+    
+        store = _store(tmp_path, body)
+        app = create_app(store=store, client=None, state_dir=str(tmp_path / "rt"),
+                         enable_channels=False)
+    
+        with pytest.raises(StartupSchemaError) as excinfo:
+            with TestClient(app):
+                pytest.fail(f"{label}: 缺关键字段仍启动并进入服务状态（RT-001 未生效）")
+    
+        errors = excinfo.value.validation.errors
+        assert any(error.startswith(expected_field) for error in errors), (label, errors)
+        # 明确错误日志（不是 traceback 也不是静默）
+>       assert "STARTUP_SCHEMA_INVALID" in caplog.text
+E       AssertionError: assert 'STARTUP_SCHEMA_INVALID' in ''
+E        +  where '' = <_pytest.logging.LogCaptureFixture object at 0x7fab4b620e20>.text
+
+tests/test_rt001_startup_schema.py:105: AssertionError
+_ test_startup_refuses_to_serve_when_critical_fields_missing[missing schema_version-body3-schema_version] _
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-497/test_startup_refuses_to_serve_3')
+label = 'missing schema_version'
+body = {'runner': {'engine': 'flash', 'mode': 'fast_tool', 'max_model_calls': 2, 'max_tool_rounds': 1, ...}, 'provider': {'ba...k-small', 'temperature': 0.2, 'max_tokens': 1024}, 'tools': {'allowed': [], 'denied': [], 'max_tools_per_request': 16}}
+expected_field = 'schema_version'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fab486eb620>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7fab76db7350>
+
+    @pytest.mark.parametrize(
+        ("label", "body", "expected_field"),
+        [
+            ("missing provider.base_url", _broken(drop=["provider.base_url"]), "provider.base_url"),
+            ("missing runner section", _broken(drop=["runner"]), "runner.mode"),
+            (
+                "non-integer max_model_calls",
+                _broken(patch={"runner": {**default_runtime_config()["runner"],
+                                          "max_model_calls": "abc"}}),
+                "runner.max_model_calls",
+            ),
+            ("missing schema_version", _broken(drop=["schema_version"]), "schema_version"),
+        ],
+    )
+    def test_startup_refuses_to_serve_when_critical_fields_missing(
+        tmp_path: Path, label: str, body: dict, expected_field: str, monkeypatch, caplog
+    ) -> None:
+        monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", INTERNAL_TOKEN)
+        monkeypatch.setenv("FA_LAST_GOOD_PROBE", "0")
+        monkeypatch.delenv("FA_RUNTIME_ID", raising=False)
+        caplog.set_level(logging.ERROR, logger="flashagent.runtime.store")
+    
+        store = _store(tmp_path, body)
+        app = create_app(store=store, client=None, state_dir=str(tmp_path / "rt"),
+                         enable_channels=False)
+    
+        with pytest.raises(StartupSchemaError) as excinfo:
+            with TestClient(app):
+                pytest.fail(f"{label}: 缺关键字段仍启动并进入服务状态（RT-001 未生效）")
+    
+        errors = excinfo.value.validation.errors
+        assert any(error.startswith(expected_field) for error in errors), (label, errors)
+        # 明确错误日志（不是 traceback 也不是静默）
+>       assert "STARTUP_SCHEMA_INVALID" in caplog.text
+E       AssertionError: assert 'STARTUP_SCHEMA_INVALID' in ''
+E        +  where '' = <_pytest.logging.LogCaptureFixture object at 0x7fab76db7350>.text
+
+tests/test_rt001_startup_schema.py:105: AssertionError
+_________________ test_applied_invalid_falls_back_to_last_good _________________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-497/test_applied_invalid_falls_bac0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fab6f01cad0>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7fab76db4850>
+
+    def test_applied_invalid_falls_back_to_last_good(tmp_path: Path, monkeypatch, caplog) -> None:
+        monkeypatch.setenv("FA_RUNTIME_INTERNAL_TOKEN", INTERNAL_TOKEN)
+        monkeypatch.setenv("FA_LAST_GOOD_PROBE", "0")
+        monkeypatch.delenv("FA_RUNTIME_ID", raising=False)
+        caplog.set_level(logging.WARNING, logger="flashagent.runtime.store")
+    
+        store = _store(tmp_path, _broken(drop=["provider"]), valid_history=True)
+        app = create_app(store=store, client=None, state_dir=str(tmp_path / "rt"),
+                         enable_channels=False)
+        with TestClient(app) as api:
+            health = api.get("/health").json()
+            ready = api.get("/ready")
+            config = api.get("/v1/config").json()
+    
+        assert ready.status_code == 200, ready.text
+        validation = health["startup_validation"]
+        assert validation["ok"] is True
+        assert validation["status"] == "fallback_last_good"
+        assert validation["source"] == "last_good"
+        assert validation["version_id"] == "v-good"
+        assert validation["fallback_from_version_id"] == "v-bad"
+        # 生效配置真的是 last_good（不是坏版本）
+        assert config["config"]["provider"]["base_url"] == "http://mock-llm:8090/v1"
+        assert store.effective_config()["provider"]["model"] == "mock-small"
+        # 坏版本被标记 unhealthy，config.json 的 last_error 写明原因与回退目标
+        summary = config["summary"]
+        assert summary["unhealthy_version_id"] == "v-bad"
+        assert summary["last_error"]["code"] == "STARTUP_SCHEMA_INVALID"
+        assert summary["last_error"]["fallback_version_id"] == "v-good"
+>       assert "STARTUP_CONFIG_FALLBACK" in caplog.text
+E       AssertionError: assert 'STARTUP_CONFIG_FALLBACK' in ''
+E        +  where '' = <_pytest.logging.LogCaptureFixture object at 0x7fab76db4850>.text
+
+tests/test_rt001_startup_schema.py:212: AssertionError
+______________ test_real_nanobot_chain_runs_through_compat_layer _______________
+
+    @pytest.mark.skipif(not nanobot_available(), reason="需要安装锁定 Commit 的 nanobot")
+    async def test_real_nanobot_chain_runs_through_compat_layer() -> None:
+        """真实链路：本仓库兼容层调用上游 AgentRunner/AgentRunSpec（不 mock 上游）。
+    
+        这条用例是 FR-001「native 可真实回退」的正面证据：
+        - 上游 nanobot 解析到 site-packages（表示来自锁定 Commit 的安装，而非本仓库补丁）；
+        - `_build()` 产出的 runner/spec 是上游真实类型；
+        - 用脚本化 Provider 跑完一轮真实 AgentRunner.run()，回到 FlashAgent RunResult。
+        """
+        from nanobot.agent.runner import AgentRunSpec, AgentRunner
+        from nanobot.agent.tools.registry import ToolRegistry
+        from nanobot.llm_usage.types import LLMUsage
+        from nanobot.providers.base import LLMProvider, LLMResponse
+    
+        from runtime.compat.nanobot_adapter import NANOBOT_LOCKED_COMMIT, nanobot_version
+    
+        assert nanobot_version() == "0.4.1"  # 锁定 Commit 607de63f 的发布版本
+        import nanobot
+    
+        assert "site-packages" in nanobot.__file__, nanobot.__file__
+    
+        class ScriptedNanobotProvider(LLMProvider):
+            """实现上游 LLMProvider 抽象：一次脚本化回复，供真实 AgentRunner 消费。"""
+    
+            def __init__(self) -> None:
+                super().__init__(provider_name="flashagent-test")
+                self.calls: list[dict[str, Any]] = []
+    
+            async def chat(  # type: ignore[override]
+                self,
+                messages: list[dict[str, Any]],
+                tools: list[dict[str, Any]] | None = None,
+                model: str | None = None,
+                max_tokens: int = 4096,
+                temperature: float = 0.7,
+                reasoning_effort: str | None = None,
+                tool_choice: str | dict[str, Any] | None = None,
+            ) -> LLMResponse:
+                self.calls.append({"messages": messages, "model": model, "tools": tools})
+                return LLMResponse(
+                    content="真实 nanobot 链路回答",
+                    finish_reason="stop",
+                    usage=LLMUsage(
+                        input_tokens=7,
+                        output_tokens=5,
+                        total_tokens=12,
+                        reported_tokens=12,
+                        measured_output_tokens=5,
+                        timed_requests=1,
+                    ),
+                    ttft_ms=12,
+                )
+    
+            def get_default_model(self) -> str:
+                return "native-test"
+    
+        provider = ScriptedNanobotProvider()
+        adapter = NativeRunnerAdapter(
+            provider=provider, model="native-test", tool_registry=ToolRegistry()
+        )
+        runner, _spec_builder = adapter._build()
+        assert isinstance(runner, AgentRunner)
+    
+>       result = await adapter.run(
+            RunRequest(messages=[{"role": "user", "content": "你好"}], mode=ExecutionMode.DIRECT)
+        )
+
+tests/test_runtime_runner.py:564: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+runtime/compat/nanobot_adapter.py:199: in run
+    self._require_protected_tools(request)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <runtime.compat.nanobot_adapter.NativeRunnerAdapter object at 0x7fab6c1f7a50>
+request = RunRequest(messages=[{'role': 'user', 'content': '你好'}], mode=<ExecutionMode.DIRECT: 'direct'>, tool_specs=[], max_mod...s=1024, stream=True, timeout_seconds=60.0, session_key='', metadata={}, approved_tool_calls=[], write_authorized=False)
+
+    def _require_protected_tools(self, request: RunRequest) -> None:
+        """执行前闸门：没有受保护工具面就如实降级，不进入上游（避免 AttributeError）。
+    
+        上游 ``AgentRunSpec`` 要求 ``tools`` 是 ToolRegistry（无工具也要非空注册表），
+        所以「native 适配器未接 tool_executor」时它不是"无工具可跑"，而是结构不可用。
+        这里抛 ``RunnerUnavailable``：``/v1/compare`` 会如实报 ``available=false`` +
+        原因，``/v1/execute`` 会按既有策略回退 flash —— 两条路都不绕保护执行。
+        """
+        if self.tool_registry is None:
+            raise RunnerUnavailable(
+                "native 适配器未接入工具执行器（DryRun/效果账本保护），"
+                f"native 结构不可用（tools={len(request.tool_specs)}）"
+            )
+        if not self.tools_protected:
+>           raise RunnerUnavailable(
+                "native 工具注册表未经 DryRun/效果账本包装，拒绝执行"
+                "（不得绕开写保护：必须与 /v1/execute 共用同一份 tool_executor）"
+            )
+E           runtime.compat.nanobot_adapter.RunnerUnavailable: native 工具注册表未经 DryRun/效果账本包装，拒绝执行（不得绕开写保护：必须与 /v1/execute 共用同一份 tool_executor）
+
+runtime/compat/nanobot_adapter.py:147: RunnerUnavailable
+______________ test_console_channel_commands_dispatch_to_runtime _______________
+  + Exception Group Traceback (most recent call last):
+  |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_utils.py", line 104, in create_collapsing_task_group
+  |     async with anyio.create_task_group() as tg:
+  |                ~~~~~~~~~~~~~~~~~~~~~~~^^
+  |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+  |     raise BaseExceptionGroup(
+  |         "unhandled errors in a TaskGroup", self._exceptions
+  |     ) from None
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/opt/data/projects/flash-agent/backend/.worktrees/t_0a2250d0/tests/test_wecom_runtime_wiring.py", line 428, in test_console_channel_commands_dispatch_to_runtime
+    |     sent = client.post(
+    |         "/api/v1/channels/ch-cmd/send",
+    |         json={"text": "你好", "chat_type": "single", "user_id": "zhangsan"},
+    |         headers=admin_headers,
+    |     )
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_client.py", line 1144, in post
+    |     return self.request(
+    |            ~~~~~~~~~~~~^
+    |         "POST",
+    |         ^^^^^^^
+    |     ...<11 lines>...
+    |         extensions=extensions,
+    |         ^^^^^^^^^^^^^^^^^^^^^^
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/testclient.py", line 518, in request
+    |     return super().request(
+    |            ~~~~~~~~~~~~~~~^
+    |         method,
+    |         ^^^^^^^
+    |     ...<11 lines>...
+    |         extensions=extensions,
+    |         ^^^^^^^^^^^^^^^^^^^^^^
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_client.py", line 825, in request
+    |     return self.send(request, auth=auth, follow_redirects=follow_redirects)
+    |            ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_client.py", line 928, in send
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_client.py", line 922, in send
+    |     response.read()
+    |     ~~~~~~~~~~~~~^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_models.py", line 881, in read
+    |     self._content = b"".join(self.iter_bytes())
+    |                     ~~~~~~~~^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_models.py", line 897, in iter_bytes
+    |     for raw_bytes in self.iter_raw():
+    |                      ~~~~~~~~~~~~~^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_models.py", line 951, in iter_raw
+    |     for raw_stream_bytes in self.stream:
+    |                             ^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_client.py", line 153, in __iter__
+    |     for chunk in self._stream:
+    |                  ^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/testclient.py", line 384, in iter_body
+    |     exit_stack.close()
+    |     ~~~~~~~~~~~~~~~~^^
+    |   File "/usr/lib/python3.13/contextlib.py", line 627, in close
+    |     self.__exit__(None, None, None)
+    |     ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+    |   File "/usr/lib/python3.13/contextlib.py", line 619, in __exit__
+    |     raise exc
+    |   File "/usr/lib/python3.13/contextlib.py", line 604, in __exit__
+    |     if cb(*exc_details):
+    |        ~~^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/testclient.py", line 399, in close_app
+    |     raise exception
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/from_thread.py", line 272, in _call_func
+    |     retval = await retval_or_awaitable
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/testclient.py", line 366, in run_app
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/applications.py", line 1224, in __call__
+    |     await super().__call__(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/applications.py", line 96, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 186, in __call__
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    |     await self.app(scope, receive, _send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    |     await self.simple_response(scope, receive, send, request_headers=headers)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/.worktrees/t_0a2250d0/console/api/middleware.py", line 49, in dispatch
+    |     response = await call_next(request)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/.worktrees/t_0a2250d0/console/api/middleware.py", line 128, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    |     await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 2929, in app
+    |     await route.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1916, in handle
+    |     await self.original_router.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 3015, in handle
+    |     await included_router._handle_selected(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    |     await original_route.handle(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1373, in handle
+    |     await effective_context.app(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 175, in app
+    |     await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 161, in app
+    |     response = await f(request)
+    |                ^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 762, in app
+    |     raw_response = await run_endpoint_function(
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     ...<3 lines>...
+    |     )
+    |     ^
+    |   File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 381, in run_endpoint_function
+    |     return await dependant.call(**values)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/data/projects/flash-agent/backend/.worktrees/t_0a2250d0/console/api/routes/resources.py", line 943, in channel_send
+    |     before={"sent": False, "enabled": channel.enabled},
+    |                                       ^^^^^^^^^^^^^^^
+    | AttributeError: 'Channel' object has no attribute 'enabled'
+    +------------------------------------
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/opt/data/projects/flash-agent/backend/.worktrees/t_0a2250d0/tests/test_wecom_runtime_wiring.py", line 428, in test_console_channel_commands_dispatch_to_runtime
+    sent = client.post(
+        "/api/v1/channels/ch-cmd/send",
+        json={"text": "你好", "chat_type": "single", "user_id": "zhangsan"},
+        headers=admin_headers,
+    )
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_client.py", line 1144, in post
+    return self.request(
+           ~~~~~~~~~~~~^
+        "POST",
+        ^^^^^^^
+    ...<11 lines>...
+        extensions=extensions,
+        ^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/testclient.py", line 518, in request
+    return super().request(
+           ~~~~~~~~~~~~~~~^
+        method,
+        ^^^^^^^
+    ...<11 lines>...
+        extensions=extensions,
+        ^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_client.py", line 825, in request
+    return self.send(request, auth=auth, follow_redirects=follow_redirects)
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_client.py", line 928, in send
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_client.py", line 922, in send
+    response.read()
+    ~~~~~~~~~~~~~^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_models.py", line 881, in read
+    self._content = b"".join(self.iter_bytes())
+                    ~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_models.py", line 897, in iter_bytes
+    for raw_bytes in self.iter_raw():
+                     ~~~~~~~~~~~~~^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_models.py", line 951, in iter_raw
+    for raw_stream_bytes in self.stream:
+                            ^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_client.py", line 153, in __iter__
+    for chunk in self._stream:
+                 ^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/testclient.py", line 384, in iter_body
+    exit_stack.close()
+    ~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/contextlib.py", line 627, in close
+    self.__exit__(None, None, None)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/contextlib.py", line 619, in __exit__
+    raise exc
+  File "/usr/lib/python3.13/contextlib.py", line 604, in __exit__
+    if cb(*exc_details):
+       ~~^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/testclient.py", line 399, in close_app
+    raise exception
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/from_thread.py", line 272, in _call_func
+    retval = await retval_or_awaitable
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/testclient.py", line 366, in run_app
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/applications.py", line 1224, in __call__
+    await super().__call__(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/applications.py", line 96, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 186, in __call__
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 91, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/.worktrees/t_0a2250d0/console/api/middleware.py", line 49, in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/.worktrees/t_0a2250d0/console/api/middleware.py", line 128, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+    )
+    ^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py", line 381, in run_endpoint_function
+    return await dependant.call(**values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/.worktrees/t_0a2250d0/console/api/routes/resources.py", line 943, in channel_send
+    before={"sent": False, "enabled": channel.enabled},
+                                      ^^^^^^^^^^^^^^^
+AttributeError: 'Channel' object has no attribute 'enabled'
+
+The above exception was the direct cause of the following exception:
+
+app = <fastapi.applications.FastAPI object at 0x7fab6fa66490>
+client = <starlette.testclient.TestClient object at 0x7fab6f313240>
+admin_headers = {'X-CSRF-Token': 'HMnbE4FAYW3BDSf6l_FllLbtXfLAGDFQzq1xESd381s', 'Origin': 'http://localhost:5173'}
+
+    def test_console_channel_commands_dispatch_to_runtime(app, client, admin_headers):
+        """Console 的 send/connect/status 端点把命令经控制面下发，并回传 Runtime 真实结果。"""
+        from types import SimpleNamespace
+    
+        from console.db.models import Channel, Runtime
+    
+        factory = app.state.session_factory
+        now = "2026-11-21T00:00:00Z"
+        with factory() as session:
+            session.add(Runtime(id="rt-cmd", name="rt-cmd", status="online",
+                                runtime_version="0.1.0", protocol_version="1.0",
+                                capabilities_json=json.dumps(["fast_runner", "wecom_ws"]),
+                                created_at=now, updated_at=now))
+            session.commit()
+            session.add(Channel(id="ch-cmd", name="wecom-cmd", channel_type="wecom",
+                                runtime_id="rt-cmd",
+                                settings_json=json.dumps({"bot_id": "bot-1"}),
+                                created_at=now, updated_at=now))
+            session.commit()
+    
+        class FakeHub:
+            def __init__(self) -> None:
+                self.calls: list[dict[str, Any]] = []
+    
+            def is_online(self, device_type: str, device_id: str) -> bool:
+                return device_type == "runtime" and device_id == "rt-cmd"
+    
+            async def send_command(self, device_type, device_id, type_, payload, *,
+                                   correlation_id=None, ttl_seconds=None):
+                self.calls.append({"type": type_, "device": (device_type, device_id),
+                                   "payload": dict(payload), "correlation_id": correlation_id})
+                action = payload.get("action")
+                return SimpleNamespace(payload={"ok": True, "result": {
+                    "ok": True, "action": action,
+                    "channel": {"name": payload.get("channel"), "connected": True},
+                    "segments": 2 if action == "send" else 0,
+                    "delivery": {"sent": 2} if action == "send" else {},
+                }})
+    
+        hub = FakeHub()
+        original = app.state.hub
+        app.state.hub = hub
+        try:
+>           sent = client.post(
+                "/api/v1/channels/ch-cmd/send",
+                json={"text": "你好", "chat_type": "single", "user_id": "zhangsan"},
+                headers=admin_headers,
+            )
+
+tests/test_wecom_runtime_wiring.py:428: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_client.py:1144: in post
+    return self.request(
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/testclient.py:518: in request
+    return super().request(
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_client.py:825: in request
+    return self.send(request, auth=auth, follow_redirects=follow_redirects)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_client.py:928: in send
+    raise exc
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_client.py:922: in send
+    response.read()
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_models.py:881: in read
+    self._content = b"".join(self.iter_bytes())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_models.py:897: in iter_bytes
+    for raw_bytes in self.iter_raw():
+                     ^^^^^^^^^^^^^^^
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_models.py:951: in iter_raw
+    for raw_stream_bytes in self.stream:
+                            ^^^^^^^^^^^
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/httpx/_client.py:153: in __iter__
+    for chunk in self._stream:
+                 ^^^^^^^^^^^^
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/testclient.py:384: in iter_body
+    exit_stack.close()
+/usr/lib/python3.13/contextlib.py:627: in close
+    self.__exit__(None, None, None)
+/usr/lib/python3.13/contextlib.py:619: in __exit__
+    raise exc
+/usr/lib/python3.13/contextlib.py:604: in __exit__
+    if cb(*exc_details):
+       ^^^^^^^^^^^^^^^^
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/testclient.py:399: in close_app
+    raise exception
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/anyio/from_thread.py:272: in _call_func
+    retval = await retval_or_awaitable
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/testclient.py:366: in run_app
+    await self.app(scope, receive, send)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/applications.py:1224: in __call__
+    await super().__call__(scope, receive, send)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/applications.py:96: in __call__
+    await self.middleware_stack(scope, receive, send)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py:186: in __call__
+    raise exc
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/errors.py:164: in __call__
+    await self.app(scope, receive, _send)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/telemetry/_asgi.py:151: in __call__
+    await self.app(scope, receive, send)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/_body_limit.py:80: in __call__
+    await self.app(scope, receive, send)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py:91: in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/cors.py:149: in simple_response
+    await self.app(scope, receive, send)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py:203: in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+console/api/middleware.py:49: in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py:179: in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py:149: in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py:203: in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+console/api/middleware.py:128: in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py:179: in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py:149: in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py:63: in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py:53: in wrapped_app
+    raise exc
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py:42: in wrapped_app
+    await app(scope, receive, sender)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py:18: in __call__
+    await self.app(scope, receive, send)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/routing.py:683: in __call__
+    await self.middleware_stack(scope, receive, send)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py:2929: in app
+    await route.handle(scope, receive, send)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py:1916: in handle
+    await self.original_router.handle(scope, receive, send)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py:3015: in handle
+    await included_router._handle_selected(scope, receive, send)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py:1945: in _handle_selected
+    await original_route.handle(scope, receive, send)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py:1373: in handle
+    await effective_context.app(scope, receive, send)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py:175: in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py:53: in wrapped_app
+    raise exc
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py:42: in wrapped_app
+    await app(scope, receive, sender)
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py:161: in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py:762: in app
+    raw_response = await run_endpoint_function(
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/routing.py:381: in run_endpoint_function
+    return await dependant.call(**values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+channel_id = 'ch-cmd'
+request = <starlette.requests.Request object at 0x7fab484c8940>
+db = <sqlalchemy.orm.session.GatedSession object at 0x7fab6f831a30>
+principal = Principal(user_id='7b289e71-f8d0-4659-b581-6e30b16c5619', username='admin', display_name='系统管理员', status='active', rol...: 'system_admin'>}, grants=[RoleGrant(role=<RoleCode.SYSTEM_ADMIN: 'system_admin'>, scope_type='global', scope_id='')])
+payload = ChannelCommandRequest(text='你好', chat_type='single', chat_id=None, user_id='zhangsan', timeout_seconds=15.0)
+runtime_id = None
+
+    @router.post("/channels/{channel_id}/send", response_model=DataEnvelope[ChannelCommandOut],
+                 summary="通道出站发送（按 max_segment_chars 分段）")
+    async def channel_send(
+        channel_id: str, request: Request, db: DbSession, principal: PrincipalDep,
+        payload: ChannelCommandRequest,
+        runtime_id: str | None = Query(default=None),
+    ):
+        principal.require_global(Permission.CHANNELS_WRITE)
+        channel = db.get(Channel, channel_id)
+        if channel is None:
+            raise ApiError(404, "CHANNEL_NOT_FOUND", "Channel 不存在")
+        if not (payload.text or "").strip():
+            raise ApiError(400, "MESSAGE_TEXT_REQUIRED", "text 不能为空")
+        if payload.chat_type == "group" and not payload.chat_id:
+            raise ApiError(400, "CHAT_ID_REQUIRED", "群聊发送必须指定 chat_id")
+        if payload.chat_type == "single" and not payload.user_id:
+            raise ApiError(400, "USER_ID_REQUIRED", "私聊发送必须指定 user_id")
+        target, result = await _dispatch_channel_command(
+            request, db, channel, "send",
+            {
+                "text": payload.text,
+                "chat_type": payload.chat_type,
+                "chat_id": payload.chat_id,
+                "user_id": payload.user_id,
+            },
+            runtime_id=runtime_id, timeout_seconds=payload.timeout_seconds,
+        )
+        _audit(request, db, principal, "channel.send", "channel", channel.id,
+>              before={"sent": False, "enabled": channel.enabled},
+                                                 ^^^^^^^^^^^^^^^
+               after={"runtime_id": target, "segments": result.get("segments"),
+                      "chat_type": payload.chat_type})
+E       AttributeError: 'Channel' object has no attribute 'enabled'
+
+console/api/routes/resources.py:943: AttributeError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+=============================== warnings summary ===============================
+../../flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_audit_tool_chain_approval.py::test_multi_tool_task_approval_executes_all_calls
+FAILED tests/test_audit_tool_chain_approval.py::test_builtin_privileged_tool_uses_same_approval_gate
+FAILED tests/test_bug_r3_001_provider_failure.py::test_legacy_duplicate_user_turn_is_merged_on_retry
+FAILED tests/test_effects_and_complex.py::test_effect_ledger_survives_restart
+FAILED tests/test_m08_m11_contract.py::test_operations_list_and_audit_dto - A...
+FAILED tests/test_review_fixes.py::test_effect_guard_crash_writes_once - asse...
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[missing provider.base_url-body0-provider.base_url]
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[missing runner section-body1-runner.mode]
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[non-integer max_model_calls-body2-runner.max_model_calls]
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[missing schema_version-body3-schema_version]
+FAILED tests/test_rt001_startup_schema.py::test_applied_invalid_falls_back_to_last_good
+FAILED tests/test_runtime_runner.py::test_real_nanobot_chain_runs_through_compat_layer
+FAILED tests/test_wecom_runtime_wiring.py::test_console_channel_commands_dispatch_to_runtime
+13 failed, 907 passed, 2 skipped, 1 warning in 477.06s (0:07:57)
+EXIT=1

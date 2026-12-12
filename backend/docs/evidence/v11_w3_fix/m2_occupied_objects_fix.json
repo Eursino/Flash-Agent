@@ -1,0 +1,23 @@
+{
+  "case": "m2_occupied_objects",
+  "label": "fix",
+  "tree": "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d",
+  "baseline_query_is_public_only": "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name LIKE 'fa\\_%'",
+  "product_helper_present": true,
+  "baseline_nonempty_rows": 0,
+  "baseline_would_reject": false,
+  "fix_occupied": {
+    "表": [
+      "alembic_version",
+      "stranger_table"
+    ],
+    "序列": [
+      "stranger_seq"
+    ],
+    "枚举类型": [
+      "stranger_enum"
+    ]
+  },
+  "fix_would_reject": true,
+  "fix_reject_message": "目标库 'probe_target' 非空（已有 4 个对象：2 个表（alembic_version, stranger_table）、1 个序列（stranger_seq）、1 个枚举类型（stranger_enum））：拒绝覆盖（需先创建空库）"
+}

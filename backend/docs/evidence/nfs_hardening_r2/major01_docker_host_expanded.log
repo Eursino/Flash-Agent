@@ -1,0 +1,5 @@
+# A) 旧文档写法：宿主机先展开（宿主机 FA_DATABASE_URL 未设置 → 空串）
+$ docker exec fa-r2-check python -m console.db.fsguard --database-url "$FA_DATABASE_URL"
+[fsguard] 校验 URL=<空>
+[fsguard] ERROR FA_DATABASE_URL 为空，无法判定 Console 热库位置，拒绝启动（fail-closed）。常见原因：在宿主机上展开容器内变量（如 docker exec … "$FA_DATABASE_URL" 被宿主机展开为空串）。请传入容器内的真实 URL（sh -c 里展开，或直接写死路径）。文档：docs/deployment/02_console.md §4（SQLite 持久卷）/ docs/deployment/08_operations.md §2.5。
+EXIT=1

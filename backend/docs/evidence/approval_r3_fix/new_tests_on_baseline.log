@@ -1,0 +1,298 @@
+FFFF....FF.F                                                             [100%]
+=================================== FAILURES ===================================
+______________ test_args_alias_replay_executes_approved_arguments ______________
+
+services = {'llm': <tests.test_approval_alias_execution_r3.InProcessServer object at 0x7fd2dcdfa660>, 'mcp': <tests.test_approval_alias_execution_r3.InProcessServer object at 0x7fd2dcc7e490>}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fd2dc0b5350>
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-610/test_args_alias_replay_execute0')
+
+    async def test_args_alias_replay_executes_approved_arguments(
+        services, monkeypatch, tmp_path
+    ):
+        """3.5：``args`` 别名必须按**审批参数**执行，绝不允许空参数真实写。"""
+        monkeypatch.setenv("FA_MCP_URL", services["mcp"].url)
+        monkeypatch.delenv("FA_MOCK_MCP_URL", raising=False)
+        mock_llm.app.state.scenario_override = "tool"
+        mock_llm.app.state.tool_override = "create_ticket"
+        _store, app = _build_runtime(tmp_path, services, allowed=["create_ticket"])
+        base = {
+            "messages": [{"role": "user", "content": "建个工单"}],
+            "tools": [CREATE_TICKET],
+            "write_enabled": True,
+        }
+        headers = {"X-Runtime-Token": RUNTIME_TOKEN}
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://runtime"
+            ) as api:
+                pending = await _pending_calls(api, base, headers)
+                # 真实审批单形态：参数在 ``arguments`` 里（pending 由 pending_tool_payload 固化）
+                call = {"id": pending[0]["id"], "name": pending[0]["name"],
+                        "arguments": dict(pending[0]["arguments"])}
+                credential = issue_approval_credential(APPROVAL_ID, [call])
+                aliased = [{"id": call["id"], "name": call["name"], "args": dict(call["arguments"])}]
+                response = await api.post(
+                    "/v1/execute", json=_approved_body(base, aliased, credential), headers=headers
+                )
+                assert response.status_code == 200, response.text
+                # 效果断言：真实写恰好一次，且落库参数 == 审批参数（不是空标题）
+                assert _mcp_calls() == ["create_ticket"], _mcp_calls()
+>               assert _titles() == [str(call["arguments"]["title"])], _titles()
+E               AssertionError: ['']
+E               assert [''] == ['同步数据任务']
+E                 
+E                 At index 0 diff: '' != '同步数据任务'
+E                 Use -v to get more diff
+
+tests/test_approval_alias_execution_r3.py:210: AssertionError
+________________ test_tool_name_alias_replay_executes_normally _________________
+
+services = {'llm': <tests.test_approval_alias_execution_r3.InProcessServer object at 0x7fd2dcdfa660>, 'mcp': <tests.test_approval_alias_execution_r3.InProcessServer object at 0x7fd2dcc7e490>}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fd2dc0a0dd0>
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-610/test_tool_name_alias_replay_ex0')
+
+    async def test_tool_name_alias_replay_executes_normally(services, monkeypatch, tmp_path):
+        """3.6：``tool_name`` 别名不得 200 静默丢弃 —— 必须真的执行且参数一致。"""
+        monkeypatch.setenv("FA_MCP_URL", services["mcp"].url)
+        monkeypatch.delenv("FA_MOCK_MCP_URL", raising=False)
+        mock_llm.app.state.scenario_override = "tool"
+        mock_llm.app.state.tool_override = "create_ticket"
+        _store, app = _build_runtime(tmp_path, services, allowed=["create_ticket"])
+        base = {
+            "messages": [{"role": "user", "content": "建个工单"}],
+            "tools": [CREATE_TICKET],
+            "write_enabled": True,
+        }
+        headers = {"X-Runtime-Token": RUNTIME_TOKEN}
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://runtime"
+            ) as api:
+                await _pending_calls(api, base, headers)
+                call = {"call_id": "call-approved-2", "name": "create_ticket",
+                        "arguments": {"title": TITLE}}
+                credential = issue_approval_credential(APPROVAL_ID, [call])
+                aliased = [{"tool_call_id": call["call_id"], "tool_name": "create_ticket",
+                            "args": dict(call["arguments"])}]
+                response = await api.post(
+                    "/v1/execute", json=_approved_body(base, aliased, credential), headers=headers
+                )
+                assert response.status_code == 200, response.text
+>               assert _mcp_calls() == ["create_ticket"], _mcp_calls()
+E               AssertionError: []
+E               assert [] == ['create_ticket']
+E                 
+E                 Right contains one more item: 'create_ticket'
+E                 Use -v to get more diff
+
+tests/test_approval_alias_execution_r3.py:240: AssertionError
+_________________ test_tool_call_id_alias_replay_is_idempotent _________________
+
+services = {'llm': <tests.test_approval_alias_execution_r3.InProcessServer object at 0x7fd2dcdfa660>, 'mcp': <tests.test_approval_alias_execution_r3.InProcessServer object at 0x7fd2dcc7e490>}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fd2dc136cf0>
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-610/test_tool_call_id_alias_replay0')
+
+    async def test_tool_call_id_alias_replay_is_idempotent(services, monkeypatch, tmp_path):
+        """10.0 + 10.1：同一审批单 + 同一凭据，换 ``tool_call_id`` 别名不得产生第二次真实写。"""
+        monkeypatch.setenv("FA_MCP_URL", services["mcp"].url)
+        monkeypatch.delenv("FA_MOCK_MCP_URL", raising=False)
+        mock_llm.app.state.scenario_override = "tool"
+        mock_llm.app.state.tool_override = "create_ticket"
+        _store, app = _build_runtime(tmp_path, services, allowed=["create_ticket"])
+        base = {
+            "messages": [{"role": "user", "content": "建个工单"}],
+            "tools": [CREATE_TICKET],
+            "write_enabled": True,
+        }
+        headers = {"X-Runtime-Token": RUNTIME_TOKEN}
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://runtime"
+            ) as api:
+                pending = await _pending_calls(api, base, headers)
+                credential = issue_approval_credential(APPROVAL_ID, pending)
+                first = await api.post(
+                    "/v1/execute", json=_approved_body(base, pending, credential), headers=headers
+                )
+                assert first.status_code == 200, first.text
+                after_first = len(mock_mcp.app.state.tickets)
+                assert after_first == 1, _titles()
+                calls_after_first = list(_mcp_calls())
+    
+                # 10.0：原样重放（同凭据、同 call_id）→ 效果账本幂等
+                again = await api.post(
+                    "/v1/execute", json=_approved_body(base, pending, credential), headers=headers
+                )
+                assert again.status_code == 200
+                assert len(mock_mcp.app.state.tickets) == after_first, _titles()
+    
+                # 10.1：把 call_id 换成 tool_call_id 别名再重放一次 —— 不得第二次真实写
+                aliased = [{"tool_call_id": pending[0]["id"], "name": pending[0]["name"],
+                            "args": dict(pending[0]["arguments"])}]
+                second = await api.post(
+                    "/v1/execute", json=_approved_body(base, aliased, credential), headers=headers
+                )
+                assert second.status_code == 200, second.text
+>               assert len(mock_mcp.app.state.tickets) == after_first, _titles()
+E               AssertionError: ['同步数据任务', '']
+E               assert 2 == 1
+E                +  where 2 = len({'T-c1e4e0': {'id': 'T-c1e4e0', 'title': '同步数据任务', 'status': 'open'}, 'T-145a58': {'id': 'T-145a58', 'title': '', 'status': 'open'}})
+E                +    where {'T-c1e4e0': {'id': 'T-c1e4e0', 'title': '同步数据任务', 'status': 'open'}, 'T-145a58': {'id': 'T-145a58', 'title': '', 'status': 'open'}} = <starlette.datastructures.State object at 0x7fd2dde379d0>.tickets
+E                +      where <starlette.datastructures.State object at 0x7fd2dde379d0> = <fastapi.applications.FastAPI object at 0x7fd2dde37610>.state
+E                +        where <fastapi.applications.FastAPI object at 0x7fd2dde37610> = mock_mcp.app
+
+tests/test_approval_alias_execution_r3.py:285: AssertionError
+_______________ test_privileged_call_alias_replay_executes_once ________________
+
+services = {'llm': <tests.test_approval_alias_execution_r3.InProcessServer object at 0x7fd2dcdfa660>, 'mcp': <tests.test_approval_alias_execution_r3.InProcessServer object at 0x7fd2dcc7e490>}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fd2dc0bbe50>
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-610/test_privileged_call_alias_rep0')
+
+    async def test_privileged_call_alias_replay_executes_once(services, monkeypatch, tmp_path):
+        """10.2：privileged 内置工具的同一审批单重放（别名 id）不得执行两次。"""
+        monkeypatch.delenv("FA_MCP_URL", raising=False)
+        monkeypatch.delenv("FA_MOCK_MCP_URL", raising=False)
+        executed: list[dict[str, Any]] = []
+    
+        def handler(arguments: dict[str, Any]) -> dict[str, Any]:
+            executed.append(dict(arguments))
+            return {"ok": True}
+    
+        register_local_tool(
+            "local_exec", handler, description="高危本地执行", read_only=False,
+            risk_level="privileged",
+        )
+        mock_llm.app.state.scenario_override = "tool"
+        mock_llm.app.state.tool_override = "local_exec"
+        _store, app = _build_runtime(tmp_path, services, allowed=["local_exec"])
+        base = {
+            "messages": [{"role": "user", "content": "清理临时目录"}],
+            "tools": [{"name": "local_exec", "description": "高危", "read_only": False,
+                       "risk_level": "privileged"}],
+            "write_enabled": True,
+        }
+        headers = {"X-Runtime-Token": RUNTIME_TOKEN}
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://runtime"
+            ) as api:
+                first = await api.post("/v1/execute", json=base, headers=headers)
+                pending = first.json()["pending_tool_calls"]
+                assert [item["name"] for item in pending] == ["local_exec"], pending
+                assert executed == []
+                credential = issue_approval_credential(APPROVAL_ID, pending)
+                done = await api.post(
+                    "/v1/execute", json=_approved_body(base, pending, credential), headers=headers
+                )
+                assert done.status_code == 200, done.text
+                after_first = len(executed)
+                assert after_first == 1, executed
+    
+                aliased = [{"tool_call_id": pending[0]["id"], "name": pending[0]["name"],
+                            "arguments": dict(pending[0]["arguments"])}]
+                replay = await api.post(
+                    "/v1/execute", json=_approved_body(base, aliased, credential), headers=headers
+                )
+                assert replay.status_code == 200, replay.text
+>               assert len(executed) == after_first, executed
+E               AssertionError: [{}, {}]
+E               assert 2 == 1
+E                +  where 2 = len([{}, {}])
+
+tests/test_approval_alias_execution_r3.py:335: AssertionError
+____________ test_canonical_calls_fail_closed_on_untrusted_entries _____________
+
+    def test_canonical_calls_fail_closed_on_untrusted_entries():
+>       with pytest.raises(CallFingerprintError):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE CallFingerprintError
+
+tests/test_approval_alias_execution_r3.py:418: Failed
+__________ test_runner_replay_reads_canonical_arguments_not_raw_keys ___________
+
+    async def test_runner_replay_reads_canonical_arguments_not_raw_keys():
+        """执行端（绕过 ``/v1/execute`` 边界）也必须按规范形态取值。
+    
+        直接构造带**别名键**的 ``RunRequest.approved_tool_calls``（模拟其它内部调用方），
+        断言执行器拿到的是审批参数、``call_id`` 是审批单里的原值。
+        """
+        recorded: list[tuple[str, dict[str, Any], str]] = []
+    
+        def handler(arguments: dict[str, Any]) -> str:
+            recorded.append(("create_ticket", dict(arguments), "called"))
+            return '{"ticket_id": "T-1"}'
+    
+        runner = FlashRunner(
+            ScriptedProvider([
+                ModelCallResponse(content="完成", usage=Usage(prompt_tokens=1, completion_tokens=1))
+            ]),
+            tool_executor=MappingToolExecutor({"create_ticket": handler}),
+        )
+        request = RunRequest(
+            messages=[{"role": "user", "content": "建个工单"}],
+            mode=ExecutionMode.FAST_TOOL,
+            tool_specs=[],
+            max_model_calls=2,
+            max_tool_rounds=1,
+            approved_tool_calls=[
+                {"tool_call_id": "call-A", "tool_name": "create_ticket", "args": {"title": TITLE}}
+            ],
+        )
+        result = await runner.run(request)
+>       assert recorded == [("create_ticket", {"title": TITLE}, "called")], recorded
+E       AssertionError: []
+E       assert [] == [('create_tic...'}, 'called')]
+E         
+E         Right contains one more item: ('create_ticket', {'title': '审批通过的标题'}, 'called')
+E         Use -v to get more diff
+
+tests/test_approval_alias_execution_r3.py:455: AssertionError
+_____ test_runner_replay_refuses_uncanonicalizable_call_without_executing ______
+
+    async def test_runner_replay_refuses_uncanonicalizable_call_without_executing():
+        """执行端遇到无法规范化的已批准调用 → 不执行、如实报错（不静默丢弃/不空参执行）。"""
+        recorded: list[Any] = []
+    
+        def handler(arguments: dict[str, Any]) -> str:
+            recorded.append(dict(arguments))
+            return "{}"
+    
+        runner = FlashRunner(
+            ScriptedProvider([
+                ModelCallResponse(content="完成", usage=Usage(prompt_tokens=1, completion_tokens=1))
+            ]),
+            tool_executor=MappingToolExecutor({"create_ticket": handler}),
+        )
+        request = RunRequest(
+            messages=[{"role": "user", "content": "建个工单"}],
+            mode=ExecutionMode.FAST_TOOL,
+            tool_specs=[],
+            max_model_calls=2,
+            max_tool_rounds=1,
+            approved_tool_calls=[
+                {"id": "c1", "call_id": "c2", "name": "create_ticket", "arguments": {"title": TITLE}}
+            ],
+        )
+        result = await runner.run(request)
+>       assert recorded == []
+E       AssertionError: assert [{'title': '审批通过的标题'}] == []
+E         
+E         Left contains one more item: {'title': '审批通过的标题'}
+E         Use -v to get more diff
+
+tests/test_approval_alias_execution_r3.py:518: AssertionError
+=============================== warnings summary ===============================
+../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_approval_alias_execution_r3.py::test_args_alias_replay_executes_approved_arguments
+FAILED tests/test_approval_alias_execution_r3.py::test_tool_name_alias_replay_executes_normally
+FAILED tests/test_approval_alias_execution_r3.py::test_tool_call_id_alias_replay_is_idempotent
+FAILED tests/test_approval_alias_execution_r3.py::test_privileged_call_alias_replay_executes_once
+FAILED tests/test_approval_alias_execution_r3.py::test_canonical_calls_fail_closed_on_untrusted_entries
+FAILED tests/test_approval_alias_execution_r3.py::test_runner_replay_reads_canonical_arguments_not_raw_keys
+FAILED tests/test_approval_alias_execution_r3.py::test_runner_replay_refuses_uncanonicalizable_call_without_executing
+7 failed, 5 passed, 1 warning in 1.87s

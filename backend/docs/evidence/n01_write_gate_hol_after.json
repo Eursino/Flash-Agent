@@ -1,0 +1,56 @@
+{
+  "label": "after",
+  "hold_seconds": 2.0,
+  "health_baseline_ms": {
+    "n": 40,
+    "p50": 2.884,
+    "p95": 3.294,
+    "max": 7.917,
+    "min": 2.601
+  },
+  "health_during_write_ms": {
+    "n": 12,
+    "p50": 2.967,
+    "p95": 3.629,
+    "max": 3.791,
+    "min": 2.765
+  },
+  "health_after_write_ms": {
+    "n": 10,
+    "p50": 2.983,
+    "p95": 3.58,
+    "max": 3.58,
+    "min": 2.748
+  },
+  "authed_baseline_ms": {
+    "n": 5,
+    "p50": 14.059,
+    "p95": 74.188,
+    "max": 74.188,
+    "min": 13.756
+  },
+  "authed_during_write_ms": {
+    "n": 1,
+    "value": 258.158,
+    "status": 200
+  },
+  "health_during_status": [
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200
+  ],
+  "holder_error": null,
+  "baseline_p95_ms": 3.294,
+  "during_p95_ms": 3.629,
+  "p95_inflation_x": 1.1,
+  "verdict": "PASS"
+}

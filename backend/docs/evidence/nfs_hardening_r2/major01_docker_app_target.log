@@ -1,0 +1,5 @@
+# C) 修正写法 + 指向网络盘（模拟 /data 落在 nfs4：无法在容器内挂 NFS，改用宿主机进程取证见 major02_*）
+$ docker exec fa-r2-check sh -c 'python -m console.db.fsguard --database-url "sqlite:////app/console.db"'
+[fsguard] 校验 URL=sqlite:////app/console.db
+[fsguard] OK 热库路径=/app 文件系统=overlayfs (f_type=0x794c7630)
+EXIT=0

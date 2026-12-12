@@ -1,0 +1,124 @@
+{
+  "tool": "migrate_sqlite_to_pg",
+  "version": "v1.1-w4-1",
+  "started_at": "2026-11-25T20:26:45Z",
+  "source_url": "sqlite:////opt/data/profiles/backend_dev/cache/scratch/drill_w46fix/sources/v1_0_baseline.db",
+  "target_url": "",
+  "mode": "upgrade-source",
+  "options": {
+    "resume": false,
+    "fresh": false,
+    "batch_size": 1000,
+    "allow_empty_json": false,
+    "no_schema": false,
+    "upgrade_source": true
+  },
+  "preflight": {
+    "checks": [],
+    "ok": false
+  },
+  "copy": {},
+  "sequences": [],
+  "verify": {},
+  "upgrade_source": {
+    "source": "/opt/data/profiles/backend_dev/cache/scratch/drill_w46fix/sources/v1_0_baseline.db",
+    "destination": "/opt/data/profiles/backend_dev/cache/scratch/drill_w46fix/sources/v1_0_baseline.upgraded.db",
+    "source_head": null,
+    "revisions_planned": [
+      "0001_initial",
+      "0002_user_sessions",
+      "0003_control_plane",
+      "0004_m3_resources",
+      "0005_artifact_status",
+      "0006_channel_runtime_scope",
+      "0007_confirmations",
+      "0008_runtime_tags",
+      "0009_runtime_tag_lower_index",
+      "0010_config_apply_retry",
+      "0011_canary_batches",
+      "0012_skill_model",
+      "0013_config_skill_ack",
+      "0014_backup_metadata"
+    ],
+    "revisions_applied": [
+      {
+        "revision": "0001_initial",
+        "statements": 41
+      },
+      {
+        "revision": "0002_user_sessions",
+        "statements": 3
+      },
+      {
+        "revision": "0003_control_plane",
+        "statements": 9
+      },
+      {
+        "revision": "0004_m3_resources",
+        "statements": 7
+      },
+      {
+        "revision": "0005_artifact_status",
+        "statements": 5
+      },
+      {
+        "revision": "0006_channel_runtime_scope",
+        "statements": 4
+      },
+      {
+        "revision": "0007_confirmations",
+        "statements": 4
+      },
+      {
+        "revision": "0008_runtime_tags",
+        "statements": 3
+      },
+      {
+        "revision": "0009_runtime_tag_lower_index",
+        "statements": 2
+      },
+      {
+        "revision": "0010_config_apply_retry",
+        "statements": 4
+      },
+      {
+        "revision": "0011_canary_batches",
+        "statements": 5
+      },
+      {
+        "revision": "0012_skill_model",
+        "statements": 12
+      },
+      {
+        "revision": "0013_config_skill_ack",
+        "statements": 4
+      },
+      {
+        "revision": "0014_backup_metadata",
+        "statements": 4
+      }
+    ],
+    "source_sha256": "f6e3e41cf6a15bcf9c46631e9713b4e73f2807ea4ea33ad46cf40874e8b75df0",
+    "source_sha256_after": "f6e3e41cf6a15bcf9c46631e9713b4e73f2807ea4ea33ad46cf40874e8b75df0",
+    "source_unchanged": true,
+    "destination_sha256": "18a422dc1fe485ce67ed5e1573305b1d832b037aff99616e3d94d2942abb10c3",
+    "destination_head": "0014_backup_metadata",
+    "integrity": "ok",
+    "foreign_key_violations": 0,
+    "tables": 36,
+    "next": "python scripts/migrate_sqlite_to_pg.py --source sqlite:////opt/data/profiles/backend_dev/cache/scratch/drill_w46fix/sources/v1_0_baseline.upgraded.db --target postgresql+psycopg://... --dry-run"
+  },
+  "ok": true,
+  "code_head": "0014_backup_metadata",
+  "frozen_head": "0014_backup_metadata",
+  "source": {
+    "path": "/opt/data/profiles/backend_dev/cache/scratch/drill_w46fix/sources/v1_0_baseline.db",
+    "size_bytes": 376832,
+    "integrity": "ok",
+    "alembic_head": null,
+    "tables": 25
+  },
+  "finished_at": "2026-11-25T20:26:45Z",
+  "duration_s": 0.1,
+  "exit_code": 0
+}

@@ -1,0 +1,9 @@
+{"case": "S1_direct_dsml", "state": "incomplete", "stop": "unresolved_tool_intent", "executed": [], "pending": [], "tool_errors": [], "error": "UNRESOLVED_TOOL_INTENT: tools_forbidden_in_this_phase"}
+{"case": "S2_fast_specs_empty", "state": "incomplete", "stop": "approval_required", "executed": [], "pending": [["local_exec", "privileged", "text_fallback"]], "tool_errors": [], "error": null}
+{"case": "S3_fast_with_spec", "state": "incomplete", "stop": "approval_required", "executed": [], "pending": [["local_exec", "privileged", "text_fallback"]], "tool_errors": [], "error": null}
+{"case": "S4_unknown_tool", "state": "incomplete", "stop": "unresolved_tool_intent", "executed": [], "pending": [], "tool_errors": ["TOOL_NOT_FOUND"], "error": "UNRESOLVED_TOOL_INTENT: unknown_tool:['run_command']"}
+{"case": "S5_bad_params", "state": "incomplete", "stop": "unresolved_tool_intent", "executed": [], "pending": [], "tool_errors": [], "error": "UNRESOLVED_TOOL_INTENT: parse_failed:dsml_parameter_invalid:command"}
+{"case": "S6_unclosed", "state": "incomplete", "stop": "unresolved_tool_intent", "executed": [], "pending": [], "tool_errors": [], "error": "UNRESOLVED_TOOL_INTENT: parse_failed:tool_call_unclosed"}
+{"case": "S7_doc_example", "state": "completed", "stop": "completed", "executed": [], "pending": [], "tool_errors": [], "error": null}
+{"case": "S8_mixed", "state": "incomplete", "stop": "approval_required", "executed": [], "pending": [["local_exec", "privileged", "text_fallback"]], "tool_errors": [], "error": null}
+{"tag": "after", "done": true}

@@ -1,0 +1,4 @@
+# 旧实现复现 MAJOR-01：空 URL → SKIP + exit 0
+$ python fsguard_old.py --database-url ""
+[fsguard] SKIP  (in-memory-or-non-sqlite)
+EXIT=0

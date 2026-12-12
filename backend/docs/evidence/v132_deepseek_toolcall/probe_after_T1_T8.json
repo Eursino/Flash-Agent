@@ -1,0 +1,57 @@
+{
+  "T2": {
+    "green": true,
+    "calls": 1
+  },
+  "T3": {
+    "green": true,
+    "error": "dsml_parameter_invalid:command",
+    "calls": 0
+  },
+  "T4_direct": {
+    "state": "incomplete",
+    "stop_reason": "unresolved_tool_intent",
+    "final_has_dsml": true,
+    "executed": [],
+    "pending": 0,
+    "silent_completed": false
+  },
+  "T5_fast_tool_no_specs": {
+    "state": "incomplete",
+    "stop_reason": "approval_required",
+    "final_has_dsml": false,
+    "executed": [],
+    "pending": 1,
+    "silent_completed": false
+  },
+  "T6_fast_tool_text_local_exec": {
+    "state": "incomplete",
+    "stop_reason": "approval_required",
+    "final_has_dsml": false,
+    "executed": [],
+    "pending": 1,
+    "silent_completed": false
+  },
+  "T8_vendor": {
+    "detected": "deepseek",
+    "green": true,
+    "thinking_disable": "verified",
+    "patch": {
+      "reasoning_effort": "none"
+    },
+    "unsupported": []
+  },
+  "T1_sse_fixture": {
+    "green": true,
+    "tool_calls": [
+      "local_exec"
+    ],
+    "arguments": {
+      "command": "echo hello-diag"
+    },
+    "finish_reason": "tool_calls"
+  },
+  "T7_mutation": {
+    "green": "N/A-before（基线无文本审批路径：文本调用根本不会进入审批）"
+  }
+}

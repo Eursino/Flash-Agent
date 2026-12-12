@@ -1,0 +1,36 @@
+{
+  "label": "baseline-main-371c471",
+  "schema": "t_w43b2b854bc064",
+  "script": "scripts/migrate_and_bootstrap.py",
+  "elapsed_s": 1.03,
+  "exit_codes": [
+    1,
+    1
+  ],
+  "markers": {
+    "[migrate] 已取得迁移锁": 0,
+    "[migrate] 已释放迁移锁": 0,
+    "[migrate] 执行 alembic upgrade": 0,
+    "跳过 upgrade": 0,
+    "迁移完成：": 0,
+    "already exists": 0,
+    "DuplicateTable": 0,
+    "UndefinedTable": 0,
+    "invalid interpolation syntax": 4,
+    "Traceback": 2,
+    "MIGRATION_ERROR": 0,
+    "ERROR": 0
+  },
+  "stderr_tail": [
+    "[p0] nd/flash-agent-backend/.venv/lib/python3.13/site-packages/alembic/config.py\", line 354, in set_main_option\n    self.set_section_option(self.config_ini_section, name, value)\n    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/alembic/config.py\", line 387, in set_section_option\n    self.file_config.set(section, name, value)\n    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.13/configparser.py\", line 1240, in set\n    super().set(section, option, value)\n    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.13/configparser.py\", line 925, in set\n    value = self._interpolation.before_set(self, section, option,\n                                           value)\n  File \"/usr/lib/python3.13/configparser.py\", line 422, in before_set\n    raise ValueError(\"invalid interpolation syntax in %r at \"\n                     \"position %d\" % (value, tmp_value.find('%')))\nValueError: invalid interpolation syntax in 'postgresql+psycopg://flashagent_owner:***@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_w43b2b854bc064&sslmode=disable' at position 119",
+    "[p1] nd/flash-agent-backend/.venv/lib/python3.13/site-packages/alembic/config.py\", line 354, in set_main_option\n    self.set_section_option(self.config_ini_section, name, value)\n    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/alembic/config.py\", line 387, in set_section_option\n    self.file_config.set(section, name, value)\n    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.13/configparser.py\", line 1240, in set\n    super().set(section, option, value)\n    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.13/configparser.py\", line 925, in set\n    value = self._interpolation.before_set(self, section, option,\n                                           value)\n  File \"/usr/lib/python3.13/configparser.py\", line 422, in before_set\n    raise ValueError(\"invalid interpolation syntax in %r at \"\n                     \"position %d\" % (value, tmp_value.find('%')))\nValueError: invalid interpolation syntax in 'postgresql+psycopg://flashagent_owner:***@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_w43b2b854bc064&sslmode=disable' at position 119"
+  ],
+  "stdout_tail": [
+    "[p0] <empty>",
+    "[p1] <empty>"
+  ],
+  "fa_tables": 0,
+  "alembic_version": "<missing: ProgrammingError>",
+  "fa_roles": "<missing: InternalError>",
+  "admin_rows": "<missing: InternalError>"
+}

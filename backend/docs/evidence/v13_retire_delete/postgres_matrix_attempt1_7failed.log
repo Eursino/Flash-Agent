@@ -1,0 +1,489 @@
+== PostgreSQL 全量（-m 'not sqlite_only'，每用例独立 schema）
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+rootdir: /opt/data/projects/flash-agent/.worktrees/t_b89ab7c1
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 2503 items
+
+tests/test_alembic_url_escape.py ......                                  [  0%]
+tests/test_approval_alias_execution_r3.py ............                   [  0%]
+tests/test_approval_credential_canonical.py ............................ [  1%]
+......                                                                   [  2%]
+tests/test_approval_security_semantics.py .....                          [  2%]
+tests/test_aud004_005_review_r1_fixes.py ....                            [  2%]
+tests/test_aud006007_review_r2.py ..........................             [  3%]
+tests/test_aud006_mcp_discovery.py .................                     [  4%]
+tests/test_aud007_approval_session_journal.py ..........                 [  4%]
+tests/test_audit_aud004_005.py ..                                        [  4%]
+tests/test_audit_sqlite_coupling.py .........                            [  4%]
+tests/test_audit_tool_chain_approval.py .............                    [  5%]
+tests/test_auth_rbac.py .................                                [  6%]
+tests/test_bug_r3_001_provider_failure.py .........                      [  6%]
+tests/test_bug_r4_002_rejection_receipt.py .......                       [  6%]
+tests/test_c04_upgrade.py .........s...                                  [  7%]
+tests/test_cfg008_canary_rollout.py .................                    [  8%]
+tests/test_channels_scope_limits.py ..........                           [  8%]
+tests/test_cm003_cm006_runtime_filters.py ....                           [  8%]
+tests/test_cm003_r1_fixes.py ............                                [  9%]
+tests/test_config_center.py ......                                       [  9%]
+tests/test_config_url_validation.py .....                                [  9%]
+tests/test_console_api.py .........s..                                   [  9%]
+tests/test_context_budget.py ..........                                  [ 10%]
+tests/test_control_protocol.py .....                                     [ 10%]
+tests/test_def001_rollback_body.py ..                                    [ 10%]
+tests/test_def003_last_good_probe.py ....                                [ 10%]
+tests/test_def006_004_test_terminal.py ......                            [ 11%]
+tests/test_def006r_rollback_operation.py ....                            [ 11%]
+tests/test_def013_fleet_config_status.py ...                             [ 11%]
+tests/test_def014_wecom_reply_protocol.py ......                         [ 11%]
+tests/test_def015_approval_control_api.py ............                   [ 12%]
+tests/test_def016_secret_referrers.py .....                              [ 12%]
+tests/test_def017_effective_first_hit_race.py .....                      [ 12%]
+tests/test_def017_template_crud.py ......................                [ 13%]
+tests/test_def_pv001_provider_secret_ref.py ......................       [ 14%]
+tests/test_dryrun_b1_major_fixes.py ...........                          [ 14%]
+tests/test_dryrun_r2_minors.py .................                         [ 15%]
+tests/test_effects_and_complex.py .........                              [ 15%]
+tests/test_entrypoint_shell.py ..............                            [ 16%]
+tests/test_envelope.py .............                                     [ 16%]
+tests/test_fix_d9_open_whitelist.py .........                            [ 17%]
+tests/test_fix_j3_p1_channel_hot_reload.py ........                      [ 17%]
+tests/test_fix_j_be_p3_4_image_tag.py ......                             [ 17%]
+tests/test_fr012_no_duplicate_write.py ......                            [ 17%]
+tests/test_fr013_dry_run_compare.py .......                              [ 18%]
+tests/test_fr013_test_center.py .....                                    [ 18%]
+tests/test_fs_guard.py ................................................. [ 20%]
+..................................s...........                           [ 22%]
+tests/test_fsguard_cli_redaction.py ......                               [ 22%]
+tests/test_governance_api.py .......                                     [ 22%]
+tests/test_groups_canary.py ....                                         [ 22%]
+tests/test_info05_read_after_write.py .                                  [ 22%]
+tests/test_info06_noop_rollback.py ..                                    [ 23%]
+tests/test_info_compose_ownership_labels.py ........                     [ 23%]
+tests/test_local_exec_skill_workspace.py ...........                     [ 23%]
+tests/test_m08_m11_contract.py .........                                 [ 24%]
+tests/test_major_n2_risk_registry.py .........                           [ 24%]
+tests/test_media_budget.py ................                              [ 25%]
+tests/test_media_ssrf.py ............................                    [ 26%]
+tests/test_migrate_bootstrap_lock.py ............                        [ 26%]
+tests/test_migrate_sqlite_to_pg.py .........................             [ 27%]
+tests/test_migration_dialects.py F.........................F             [ 28%]
+tests/test_minor04_last_good_preflight.py ..                             [ 28%]
+tests/test_minor09_channel_atomic.py ..                                  [ 28%]
+tests/test_minor11_openapi_alignment.py ....                             [ 29%]
+tests/test_mocks.py .............                                        [ 29%]
+tests/test_n11_health_wiring.py ..........                               [ 30%]
+tests/test_node_backend_telemetry.py ..........                          [ 30%]
+tests/test_node_docker_tls.py .............                              [ 30%]
+tests/test_node_docker_tls_deploy.py ...........                         [ 31%]
+tests/test_node_security.py .........                                    [ 31%]
+tests/test_node_supervisor.py .....................                      [ 32%]
+tests/test_openapi_contract_sync.py ..                                   [ 32%]
+tests/test_operation_idempotency.py ...s.....                            [ 33%]
+tests/test_operation_jobs.py .........                                   [ 33%]
+tests/test_pg_backup.py ...........ssF.s.                                [ 34%]
+tests/test_pg_error_mapping.py .................                         [ 34%]
+tests/test_pg_matrix.py F..F.                                            [ 34%]
+tests/test_pg_only_runtime.py ........                                   [ 35%]
+tests/test_pg_profile.py ......................                          [ 36%]
+tests/test_profile_injection.py ....................                     [ 36%]
+tests/test_provider_discovery.py ........................                [ 37%]
+tests/test_r6_be_fix_profile_and_minors.py ...........                   [ 38%]
+tests/test_r6_be_p1_p2_hash_basis.py ....                                [ 38%]
+tests/test_r6_be_p3_enroll_and_ceiling.py ...........                    [ 38%]
+tests/test_resources_api.py ...............                              [ 39%]
+tests/test_review_r2_fixes.py ...........                                [ 39%]
+tests/test_review_r5_fixes.py ........................                   [ 40%]
+tests/test_rt001_sec005_r1_majors.py ........                            [ 41%]
+tests/test_rt001_startup_schema.py .............                         [ 41%]
+tests/test_runtime_runner.py ..........................                  [ 42%]
+tests/test_script_entrypoints.py .....                                   [ 43%]
+tests/test_sec005_audit_before_after.py .s..                             [ 43%]
+tests/test_sec007_confirmation_gate.py ........................          [ 44%]
+tests/test_sec007_r2_effective_risk.py .......                           [ 44%]
+tests/test_sec008_approval_call_binding.py ........                      [ 44%]
+tests/test_secrets_api.py .......                                        [ 45%]
+tests/test_skill_api.py .............................                    [ 46%]
+tests/test_skill_artifact_deprecation.py .........                       [ 46%]
+tests/test_skill_backfill.py ....................                        [ 47%]
+tests/test_skill_binding_inline.py ....................                  [ 48%]
+tests/test_skill_exec_b1_major_fixes.py ........                         [ 48%]
+tests/test_skill_mount_api.py .......................................... [ 50%]
+.                                                                        [ 50%]
+tests/test_skill_publish_integration.py ..............                   [ 50%]
+tests/test_skill_w1_fix_r1.py .........                                  [ 51%]
+tests/test_test_cases_reports.py ....................................... [ 52%]
+.........                                                                [ 53%]
+tests/test_test_feedback_round1.py .........FF............               [ 53%]
+tests/test_ui12_runner_policy.py .................................       [ 55%]
+tests/test_v111_d1_d2_fixes.py ..........                                [ 55%]
+tests/test_v111_d1b_list_excludes_revoked.py ......                      [ 55%]
+tests/test_v111_d3_d4_compose.py .......                                 [ 56%]
+tests/test_v111_f3_tool_fail.py ........                                 [ 56%]
+tests/test_v111_f3p0_fix_r1_failed_retry.py ....................         [ 57%]
+tests/test_v111_f3p0_wecom_text_approval.py ............................ [ 58%]
+....                                                                     [ 58%]
+tests/test_v111_integrate_d9_f3p0.py .......                             [ 58%]
+tests/test_v112_config_publish.py ..............                         [ 59%]
+tests/test_v112_fix_bug002_canary_counts.py .....                        [ 59%]
+tests/test_v121_max_tokens_ceiling.py .............                      [ 60%]
+tests/test_v121_token_units_env.py ..................................... [ 61%]
+....................                                                     [ 62%]
+tests/test_v121_token_units_fix.py ..................................... [ 63%]
+..............                                                           [ 64%]
+tests/test_v12_integrate_f1n1_intersection.py .........                  [ 64%]
+tests/test_v12_n1_node_docker_tls.py ........                            [ 65%]
+tests/test_v12_node_docker_capability.py ............................... [ 66%]
+...................................................................      [ 69%]
+tests/test_v12_node_provisioner.py ..................................... [ 70%]
+.............                                                            [ 71%]
+tests/test_v12_w11_http_policy.py ...................................... [ 72%]
+........................................................................ [ 75%]
+........                                                                 [ 75%]
+tests/test_v12_w11_http_tool.py ........................................ [ 77%]
+.................                                                        [ 78%]
+tests/test_v12_w12_http_write_budget.py ................................ [ 79%]
+.......                                                                  [ 79%]
+tests/test_v12_w13_http_config_gate.py ................................. [ 80%]
+........................................................................ [ 83%]
+                                                                         [ 83%]
+tests/test_v12_w14_tool_audit.py ....................................    [ 85%]
+tests/test_v12_w24_runtime_registry.py ................................. [ 86%]
+....                                                                     [ 86%]
+tests/test_v12_w25_console_provision.py ................................ [ 87%]
+.....                                                                    [ 88%]
+tests/test_v12_w26_deprovision_purge.py ................................ [ 89%]
+.........................                                                [ 90%]
+tests/test_v12_w27_protocol_payload.py ................................. [ 91%]
+.........                                                                [ 92%]
+tests/test_v12_w2_1_operation_type_migration.py ......                   [ 92%]
+tests/test_v12_w4_fix_be.py ............                                 [ 92%]
+tests/test_v12_w4_r2_revoked_heartbeat.py .....                          [ 93%]
+tests/test_v12_w4_r2b2_config_receipt_revoked.py .....                   [ 93%]
+tests/test_v12_w4_r2b3_toctou_atomic.py .........                        [ 93%]
+tests/test_v12_w4_r2b7_conditional_update.py ......................      [ 94%]
+tests/test_v13_retire_delete.py ...................                      [ 95%]
+tests/test_vendor_adapter.py ........                                    [ 95%]
+tests/test_vision_secret_ref.py ..........                               [ 95%]
+tests/test_wecom_channel.py ....................                         [ 96%]
+tests/test_wecom_creation_defaults.py ..............                     [ 97%]
+tests/test_wecom_media_inbound.py ...............                        [ 97%]
+tests/test_wecom_protocol.py .............                               [ 98%]
+tests/test_wecom_runtime_wiring.py ..................................... [ 99%]
+..                                                                       [100%]
+
+=================================== FAILURES ===================================
+_______________________________ test_single_head _______________________________
+
+    def test_single_head() -> None:
+        script = ScriptDirectory.from_config(
+            alembic_config("postgresql+psycopg://unused@localhost/unused")
+        )
+        heads = script.get_heads()
+        assert len(heads) == 1, f"迁移链必须单 head，实际 {heads}"
+>       assert heads == ["0017_operation_type_provision"]
+E       AssertionError: assert ['0018_canary...ion_snapshot'] == ['0017_operat...pe_provision']
+E         
+E         At index 0 diff: '0018_canary_version_snapshot' != '0017_operation_type_provision'
+E         Use -v to get more diff
+
+tests/test_migration_dialects.py:72: AssertionError
+_______________________ test_pg_fresh_install_roundtrip ________________________
+
+migration_db = 'postgresql+psycopg://flashagent_owner:***REDACTED***@192.168.112.55:5432/fa_mig_test_f21dacffdb23?sslmode=disable'
+
+    @pytest.mark.pg
+    def test_pg_fresh_install_roundtrip(migration_db: str) -> None:
+        pytest.importorskip("psycopg")
+        upgrade(migration_db, "head")
+        engine = create_engine(migration_db)
+    
+        try:
+            tables = _fa_tables(engine)
+            assert len(tables) == 36
+            assert "fa_user_sessions" in tables and "fa_skill_versions" in tables
+    
+            with engine.connect() as conn:
+                version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+>               assert version == "0017_operation_type_provision"
+E               AssertionError: assert '0018_canary_version_snapshot' == '0017_operati...ype_provision'
+E                 
+E                 - 0017_operation_type_provision
+E                 + 0018_canary_version_snapshot
+
+tests/test_migration_dialects.py:188: AssertionError
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+INFO  [alembic.runtime.migration] Running upgrade 0017_operation_type_provision -> 0018_canary_version_snapshot, 0018 — 灰度流水的版本引用改为 SET NULL + 版本号快照（v1.3 方案甲）
+_______________________ test_pg_capacity_and_ready_shape _______________________
+
+pg_databases = {'source_url': 'postgresql+psycopg://flashagent_owner:***REDACTED***@192.168.112.55:5432/fa_bk_src_67a94...vGQmvITy4LLvD0ULz@192.168.112.55:5432/fa_bk_busy_67a94a6bad?sslmode=disable', 'source_db': 'fa_bk_src_67a94a6bad', ...}
+
+    @pytest.mark.pg
+    def test_pg_capacity_and_ready_shape(pg_databases: dict[str, Any]) -> None:
+        upgrade(pg_databases["source_url"], "head")
+        engine = create_db_engine(pg_databases["source_url"])
+        profile = get_profile(engine)
+        try:
+            # 制造死元组，验证「表膨胀估算」不是恒 None 的空壳（PG16 上 relpages 在 pg_class）
+            with engine.begin() as conn:
+                for index in range(20):
+                    conn.exec_driver_sql(
+                        "INSERT INTO fa_users (id, username, password_hash, created_at, updated_at)"
+                        " VALUES (%s, %s, %s, %s, %s)",
+                        (f"bloat-{index}", f"bloat-{index}", "x" * 60,
+                         "2026-11-25T00:00:00Z", "2026-11-25T00:00:00Z"),
+                    )
+                # psycopg 的占位符解析把字面量 % 当参数标记，这里按「清空本用例新建的表」删除
+                conn.exec_driver_sql("DELETE FROM fa_users")
+    
+            capacity = profile.capacity(engine)
+            assert capacity is not None
+            assert capacity["database_bytes"] > 0
+            assert capacity["writable"] is True and capacity["guard"] == "warning-only"
+            assert set(capacity) >= {"bloat", "dead_tuple_ratio", "bloat_warning", "top_bloat_tables"}
+            assert capacity["bloat"] is not None, "膨胀估算不应静默降级为 null（relpages 在 pg_class）"
+            assert capacity["dead_tuple_ratio"] is not None
+            if capacity["dead_tuple_ratio"] > 0:
+                assert capacity["top_bloat_tables"], "有死元组时必须给出 top 表清单"
+                assert capacity["bloat"]["dead_tuples"] > 0
+    
+            health = profile.health(engine)
+            # v1.0 字段形状必须保留（前端/运维按字段存在性取值），PG 下值为 None
+            for key in (
+                "journal_mode",
+                "synchronous",
+                "foreign_keys",
+                "busy_timeout",
+                "busy_timeout_role",
+                "busy_timeout_expected",
+                "write_gate_timeout_ms",
+                "user_version",
+            ):
+                assert key in health and health[key] is None
+            assert health["storage_profile"] == "postgresql"
+            assert health["database_size"] > 0
+>           assert health["alembic_head"] == "0017_operation_type_provision"
+E           AssertionError: assert '0018_canary_version_snapshot' == '0017_operati...ype_provision'
+E             
+E             - 0017_operation_type_provision
+E             + 0018_canary_version_snapshot
+
+tests/test_pg_backup.py:410: AssertionError
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+INFO  [alembic.runtime.migration] Running upgrade 0017_operation_type_provision -> 0018_canary_version_snapshot, 0018 — 灰度流水的版本引用改为 SET NULL + 版本号快照（v1.3 方案甲）
+______________________ test_ready_reports_postgres_fields ______________________
+
+client = <starlette.testclient.TestClient object at 0x7fdeb7240e20>
+
+    def test_ready_reports_postgres_fields(client) -> None:
+        """``/ready`` 在 PG 下以 ``alembic_version`` 为版本事实源（设计 §5.3）。"""
+        ready = client.get("/ready")
+        assert ready.status_code == 200, ready.text
+        database = ready.json()["database"]
+        flat = json.dumps(database, ensure_ascii=False)
+        assert "alembic_version" in flat
+>       assert "0017_operation_type_provision" in flat
+E       assert '0017_operation_type_provision' in '{"journal_mode": null, "synchronous": null, "foreign_keys": null, "busy_timeout": null, "busy_timeout_role": null, "b...ent", "database_size": 123264023, "alembic_head": "0018_canary_version_snapshot", "version_source": "alembic_version"}'
+
+tests/test_pg_matrix.py:46: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+INFO  [alembic.runtime.migration] Running upgrade 0017_operation_type_provision -> 0018_canary_version_snapshot, 0018 — 灰度流水的版本引用改为 SET NULL + 版本号快照（v1.3 方案甲）
+_________________ test_migration_roundtrip_in_isolated_schema __________________
+
+db_url = 'postgresql+psycopg://flashagent_owner:***REDACTED***@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_04709338b889&sslmode=disable'
+pg_schema = 't_04709338b889'
+
+    def test_migration_roundtrip_in_isolated_schema(db_url: str, pg_schema: str) -> None:
+        """迁移往返：空 schema → head → base → head（PG 事务性 DDL）。"""
+        engine = create_db_engine(db_url)
+        try:
+            upgrade(db_url, "head")
+            with engine.connect() as conn:
+                head = conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar()
+                tables = conn.exec_driver_sql(
+                    "SELECT count(*) FROM pg_tables WHERE schemaname = %s", (pg_schema,)
+                ).scalar()
+>           assert head == "0017_operation_type_provision"
+E           AssertionError: assert '0018_canary_version_snapshot' == '0017_operati...ype_provision'
+E             
+E             - 0017_operation_type_provision
+E             + 0018_canary_version_snapshot
+
+tests/test_pg_matrix.py:152: AssertionError
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+INFO  [alembic.runtime.migration] Running upgrade 0017_operation_type_provision -> 0018_canary_version_snapshot, 0018 — 灰度流水的版本引用改为 SET NULL + 版本号快照（v1.3 方案甲）
+_________________ test_cr002_context_window_out_of_range[2047] _________________
+
+client = <starlette.testclient.TestClient object at 0x7fde7b9027a0>
+admin_headers = {'X-CSRF-Token': 'J8y8lsyjR8TMmQ45sVKNGfa4nbzW5qZWmyTn0ppyqSk', 'Origin': 'http://localhost:5173'}
+value = 2047
+
+    @pytest.mark.parametrize("value", [2047, 1048577])
+    def test_cr002_context_window_out_of_range(client, admin_headers, value):
+        body = _preset_body(name=f"ctx-bad-{value}", options={
+            "context_window_tokens": value, "timeout_ms": 5000,
+        })
+        response = client.post("/api/v1/provider-presets", json=body, headers=admin_headers)
+        assert response.status_code == 400, response.text
+        error = response.json()["error"]
+        assert error["code"] == "INVALID_PROVIDER_OPTION"
+>       assert "2048~1048576" in error["message"]
+E       AssertionError: assert '2048~1048576' in 'context_window_tokens 必须在 2K（2048）~1M（1048576）'
+
+tests/test_test_feedback_round1.py:175: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+INFO  [alembic.runtime.migration] Running upgrade 0017_operation_type_provision -> 0018_canary_version_snapshot, 0018 — 灰度流水的版本引用改为 SET NULL + 版本号快照（v1.3 方案甲）
+_______________ test_cr002_context_window_out_of_range[1048577] ________________
+
+client = <starlette.testclient.TestClient object at 0x7fde7b902580>
+admin_headers = {'X-CSRF-Token': 'iHE0pW7cF9CsU74VXgrkq5h7QT4SXKrK9Su6AWZn4V0', 'Origin': 'http://localhost:5173'}
+value = 1048577
+
+    @pytest.mark.parametrize("value", [2047, 1048577])
+    def test_cr002_context_window_out_of_range(client, admin_headers, value):
+        body = _preset_body(name=f"ctx-bad-{value}", options={
+            "context_window_tokens": value, "timeout_ms": 5000,
+        })
+        response = client.post("/api/v1/provider-presets", json=body, headers=admin_headers)
+        assert response.status_code == 400, response.text
+        error = response.json()["error"]
+        assert error["code"] == "INVALID_PROVIDER_OPTION"
+>       assert "2048~1048576" in error["message"]
+E       AssertionError: assert '2048~1048576' in 'context_window_tokens 必须在 2K（2048）~1M（1048576）'
+
+tests/test_test_feedback_round1.py:175: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+INFO  [alembic.runtime.migration] Running upgrade 0017_operation_type_provision -> 0018_canary_version_snapshot, 0018 — 灰度流水的版本引用改为 SET NULL + 版本号快照（v1.3 方案甲）
+=============================== warnings summary ===============================
+../../backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /opt/data/projects/flash-agent/.worktrees/t_b89ab7c1/docs/evidence/v13_retire_delete/postgres_matrix.xml -
+=========================== short test summary info ============================
+FAILED tests/test_migration_dialects.py::test_single_head - AssertionError: a...
+FAILED tests/test_migration_dialects.py::test_pg_fresh_install_roundtrip - As...
+FAILED tests/test_pg_backup.py::test_pg_capacity_and_ready_shape - AssertionE...
+FAILED tests/test_pg_matrix.py::test_ready_reports_postgres_fields - assert '...
+FAILED tests/test_pg_matrix.py::test_migration_roundtrip_in_isolated_schema
+FAILED tests/test_test_feedback_round1.py::test_cr002_context_window_out_of_range[2047]
+FAILED tests/test_test_feedback_round1.py::test_cr002_context_window_out_of_range[1048577]
+====== 7 failed, 2488 passed, 8 skipped, 1 warning in 1302.36s (0:21:42) =======

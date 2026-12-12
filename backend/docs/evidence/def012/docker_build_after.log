@@ -1,0 +1,70 @@
+DEPRECATED: The legacy builder is deprecated and will be removed in a future release.
+            Install the buildx component to build images with BuildKit:
+            https://docs.docker.com/go/buildx/
+
+Sending build context to Docker daemon  1.345MB
+Step 1/20 : FROM python:3.13-slim AS base
+ ---> c0e8df938051
+Step 2/20 : ENV PYTHONDONTWRITEBYTECODE=1     PYTHONUNBUFFERED=1     PIP_NO_CACHE_DIR=1
+ ---> Using cache
+ ---> 804749d55cf3
+Step 3/20 : RUN groupadd --system --gid 10001 flashagent  && useradd --system --uid 10001 --gid flashagent --create-home flashagent
+ ---> Using cache
+ ---> 070b455c571c
+Step 4/20 : WORKDIR /app
+ ---> Using cache
+ ---> 7c0cb2c30988
+Step 5/20 : COPY requirements.txt ./
+ ---> Using cache
+ ---> fc6b9f203208
+Step 6/20 : RUN pip install --no-cache-dir -r requirements.txt
+ ---> Using cache
+ ---> fac874d85b18
+Step 7/20 : COPY alembic.ini pyproject.toml ./
+ ---> Using cache
+ ---> 94b71bf12bbf
+Step 8/20 : COPY console ./console
+ ---> Using cache
+ ---> 3479f2563a60
+Step 9/20 : COPY runtime ./runtime
+ ---> Using cache
+ ---> cba6ca1e157f
+Step 10/20 : COPY shared ./shared
+ ---> Using cache
+ ---> 22ce0c758734
+Step 11/20 : COPY node ./node
+ ---> Using cache
+ ---> 98b72b0c811f
+Step 12/20 : COPY mocks ./mocks
+ ---> Using cache
+ ---> 9e1ed1dc9fba
+Step 13/20 : COPY scripts ./scripts
+ ---> 194fead3c3f5
+Step 14/20 : COPY deploy ./deploy
+ ---> 494a11b8ff47
+Step 15/20 : RUN mkdir -p /data /workspace/backups  && chmod +x deploy/entrypoint-console.sh  && chown -R flashagent:flashagent /app /data /workspace
+ ---> Running in 137943b2aa5d
+ ---> Removed intermediate container 137943b2aa5d
+ ---> b8406ba729d1
+Step 16/20 : USER flashagent:flashagent
+ ---> Running in 95de1c4b65cc
+ ---> Removed intermediate container 95de1c4b65cc
+ ---> 0c093636d46e
+Step 17/20 : ENV FA_ENV=development     FA_DATABASE_URL=sqlite:////data/flash_agent_console.db     FA_BACKUP_DIR=/data/backups
+ ---> Running in 20aa3a7f7f11
+ ---> Removed intermediate container 20aa3a7f7f11
+ ---> b703e70ec8e8
+Step 18/20 : EXPOSE 8000
+ ---> Running in 1bb65a3fb6a6
+ ---> Removed intermediate container 1bb65a3fb6a6
+ ---> ff705b160198
+Step 19/20 : HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3     CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).status==200 else 1)"]
+ ---> Running in 3afcf76f9337
+ ---> Removed intermediate container 3afcf76f9337
+ ---> bd7219278515
+Step 20/20 : CMD ["uvicorn", "console.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+ ---> Running in e68f3510ea9a
+ ---> Removed intermediate container e68f3510ea9a
+ ---> 7600cf687523
+Successfully built 7600cf687523
+Successfully tagged fa-def012-console:after

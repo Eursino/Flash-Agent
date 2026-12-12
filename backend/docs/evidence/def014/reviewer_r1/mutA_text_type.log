@@ -1,0 +1,76 @@
+....FF                                                                   [100%]
+=================================== FAILURES ===================================
+______________ test_manager_stays_connected_after_rejected_reply _______________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_reviewer/cache/scratch/pytest-of-hermes/pytest-31/test_manager_stays_connected_a0')
+wecom_server = <tests.test_wecom_runtime_wiring.MockWeComServer object at 0x7fc7936d0180>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fc7936adc70>
+
+    async def test_manager_stays_connected_after_rejected_reply(tmp_path, wecom_server, monkeypatch):
+        """manager 级：回包被网关 40008 拒收后状态仍 connected、不重连、后续消息照常处理。"""
+        calls: list[str] = []
+    
+        async def runner(session_key: str, text: str) -> str:
+            calls.append(text)
+            return f"答复:{text}"
+    
+        # 变异：把正式回复换回真实网关不接受的 text（等价于 DEF-014 的旧实现）
+>       monkeypatch.setattr(wecom_module, "stream_body", text_body)
+E       AttributeError: <module 'runtime.channels.wecom' from '/opt/data/profiles/backend_reviewer/cache/scratch/def014/wt/runtime/channels/wecom.py'> has no attribute 'stream_body'
+
+tests/test_def014_wecom_reply_protocol.py:225: AttributeError
+_______________ test_manager_keeps_replying_with_official_stream _______________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_reviewer/cache/scratch/pytest-of-hermes/pytest-31/test_manager_keeps_replying_wi0')
+wecom_server = <tests.test_wecom_runtime_wiring.MockWeComServer object at 0x7fc795104640>
+
+    async def test_manager_keeps_replying_with_official_stream(tmp_path, wecom_server):
+        """修复态（不变异）：两条消息都拿到官方 stream 回包，通道零重连。"""
+        calls: list[str] = []
+    
+        async def runner(session_key: str, text: str) -> str:
+            calls.append(text)
+            return "答复"
+    
+        manager = make_manager(tmp_path, runner=runner)
+        try:
+            await manager.apply_config(channel_config(long_connection_url=wecom_server.ws_url))
+            await wait_for(lambda: manager.state("wecom-main")["connected"], label="连接")
+            wecom_server.push(text="第一条", user_id="zhangsan", msg_id="d14-ok-mgr-1")
+            wecom_server.push(text="第二条", user_id="zhangsan", msg_id="d14-ok-mgr-2")
+>           await wait_for(lambda: len(wecom_server.state()["replies"]) >= 2, label="两条回包")
+
+tests/test_def014_wecom_reply_protocol.py:269: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+predicate = <function test_manager_keeps_replying_with_official_stream.<locals>.<lambda> at 0x7fc7937079c0>
+timeout = 10.0, interval = 0.05, label = '两条回包'
+
+    async def wait_for(predicate, *, timeout: float = 10.0, interval: float = 0.05, label: str = ""):
+        deadline = time.monotonic() + timeout
+        last = None
+        while time.monotonic() < deadline:
+            value = predicate()
+            if asyncio.iscoroutine(value):
+                value = await value
+            last = value
+            if value:
+                return value
+            await asyncio.sleep(interval)
+>       raise AssertionError(f"等待超时：{label}（最后值={last!r}）")
+E       AssertionError: 等待超时：两条回包（最后值=False）
+
+tests/test_wecom_runtime_wiring.py:120: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  flashagent.runtime.channels.wecom:wecom.py:636 wecom respond rejected failures=1 error=RESPOND_REJECTED: 回包 ack 失败 errcode=40008 errmsg=invalid message type (invalid_message_type:text) (长连接保持，不断开)
+WARNING  flashagent.runtime.channels.wecom:wecom.py:636 wecom respond rejected failures=2 error=RESPOND_REJECTED: 回包 ack 失败 errcode=40008 errmsg=invalid message type (invalid_message_type:text) (长连接保持，不断开)
+=============================== warnings summary ===============================
+../../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_def014_wecom_reply_protocol.py::test_manager_stays_connected_after_rejected_reply
+FAILED tests/test_def014_wecom_reply_protocol.py::test_manager_keeps_replying_with_official_stream
+2 failed, 4 passed, 1 warning in 16.14s

@@ -1,0 +1,12 @@
+== tag 筛选（带 0009 表达式索引）==
+  (7, 0, 97, 'SEARCH fa_runtime_tags USING COVERING INDEX idx_runtime_tags_tag_lower (<expr>=?)')
+  (25, 0, 0, 'USE TEMP B-TREE FOR GROUP BY')
+== status 筛选（直接列比较，用 idx_runtime_status）==
+  (3, 0, 90, 'SEARCH fa_runtimes USING INDEX idx_runtime_status (status=?)')
+== tag 筛选（删掉 0009 索引，回到修复前形态）==
+  (6, 0, 112, 'SCAN fa_runtime_tags USING COVERING INDEX sqlite_autoindex_fa_runtime_tags_2')
+  (42, 0, 0, 'USE TEMP B-TREE FOR count(DISTINCT)')
+== status 筛选（修复前形态：lower(status) 包一层）==
+  (2, 0, 92, 'SCAN fa_runtimes')
+
+db=/opt/data/profiles/backend_dev/cache/scratch/cm003-r1-plan-z4457u37/plan.db

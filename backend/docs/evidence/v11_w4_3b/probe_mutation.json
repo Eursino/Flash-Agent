@@ -1,0 +1,38 @@
+{
+  "label": "mutation-no-lock",
+  "schema": "t_w43ba6132617fa",
+  "script": "scripts/migrate_and_bootstrap.py",
+  "elapsed_s": 1.96,
+  "exit_codes": [
+    1,
+    0
+  ],
+  "markers": {
+    "[migrate] 已取得迁移锁": 0,
+    "[migrate] 已释放迁移锁": 2,
+    "[migrate] 执行 alembic upgrade": 2,
+    "跳过 upgrade": 0,
+    "迁移完成：": 1,
+    "already exists": 2,
+    "DuplicateTable": 0,
+    "UndefinedTable": 0,
+    "invalid interpolation syntax": 0,
+    "Traceback": 2,
+    "MIGRATION_ERROR": 0,
+    "ERROR": 0
+  },
+  "stderr_tail": [
+    "[p0] from e\n  File \"/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py\", line 1977, in _exec_single_context\n    self.dialect.do_execute(\n    ~~~~~~~~~~~~~~~~~~~~~~~^\n        cursor, str_statement, effective_parameters, context\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/default.py\", line 1192, in do_execute\n    cursor.execute(statement, parameters)\n    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/psycopg/cursor.py\", line 117, in execute\n    raise ex.with_traceback(None)\nsqlalchemy.exc.IntegrityError: (psycopg.errors.UniqueViolation) duplicate key value violates unique constraint \"pg_type_typname_nsp_index\"\nDETAIL:  Key (typname, typnamespace)=(alembic_version, 15949836) already exists.\n[SQL: \nCREATE TABLE alembic_version (\n\tversion_num VARCHAR(32) NOT NULL, \n\tCONSTRAINT alembic_version_pkc PRIMARY KEY (version_num)\n)\n\n]\n(Background on this error at: https://sqlalche.me/e/21/gkpj)",
+    "[p1] embic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）\nINFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）\nINFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）\nINFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）\nINFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）\nINFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）\nINFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）\nINFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）\nINFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）"
+  ],
+  "stdout_tail": [
+    "[p0] [migrate] MUTATION 未加锁（证伪对照） | [migrate] 执行 alembic upgrade head（current=None） | [migrate] 已释放迁移锁 pg_advisory_unlock(5062412433265672532)",
+    "[p1] [migrate] MUTATION 未加锁（证伪对照） | [migrate] 执行 alembic upgrade head（current=None） | [migrate] 已释放迁移锁 pg_advisory_unlock(5062412433265672532) | 迁移完成：roles_created=6 admin_created=True admin=admin"
+  ],
+  "fa_tables": 36,
+  "alembic_version": [
+    "0014_backup_metadata"
+  ],
+  "fa_roles": 6,
+  "admin_rows": 1
+}

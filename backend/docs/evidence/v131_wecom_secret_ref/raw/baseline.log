@@ -1,0 +1,368 @@
+FFFF..FFFFF                                                              [100%]
+=================================== FAILURES ===================================
+______________ test_bot_secret_ref_connects_without_container_env ______________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1529/test_bot_secret_ref_connects_w0')
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7f8e43529010>
+
+    @pytest.mark.asyncio
+    async def test_bot_secret_ref_connects_without_container_env(tmp_path, caplog):
+        with MockWeComServer() as server:
+            server.configure(secret=SECRET_VALUE)
+            # 容器 env 里**没有** FA_WECOM_BOT_SECRET —— 方案乙的证伪前提。
+            manager = _manager(tmp_path, secrets={"wecom-bot": SECRET_VALUE}, environ={})
+            try:
+                with caplog.at_level(logging.DEBUG, logger="flashagent"):
+                    await manager.apply_config(
+                        {"channels": [_channel(server.ws_url)]}
+                    )
+>                   await wait_for(
+                        lambda: manager.state("wecom-ref")["connected"], label="ref 注入连接"
+                    )
+
+tests/test_v131_wecom_secret_ref.py:157: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+predicate = <function test_bot_secret_ref_connects_without_container_env.<locals>.<lambda> at 0x7f8e42e01c60>
+timeout = 10.0, interval = 0.05, label = 'ref 注入连接'
+
+    async def wait_for(predicate, *, timeout: float = 10.0, interval: float = 0.05, label: str = ""):
+        deadline = time.monotonic() + timeout
+        last = None
+        while time.monotonic() < deadline:
+            value = predicate()
+            if asyncio.iscoroutine(value):
+                value = await value
+            last = value
+            if value:
+                return value
+            await asyncio.sleep(interval)
+>       raise AssertionError(f"等待超时：{label}（最后值={last!r}）")
+E       AssertionError: 等待超时：ref 注入连接（最后值=False）
+
+tests/test_wecom_runtime_wiring.py:128: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     flashagent.runtime.channels:manager.py:305 channel wecom-ref long connection scheduled url=ws://127.0.0.1:52949/ws bot_id=bot-ref heartbeat=1s
+INFO     flashagent.runtime.channels:manager.py:251 channels reconciled generation=1 active=['wecom-ref']
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+WARNING  flashagent.runtime.channels:manager.py:349 channel wecom-ref disconnected error=AUTHENTICATION_FAILED: aibot_subscribe 被拒 errcode=40001 errmsg=invalid bot_id or secret retry_in=0.3s
+________________ test_multiple_channels_resolve_their_own_refs _________________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1529/test_multiple_channels_resolve0')
+
+    @pytest.mark.asyncio
+    async def test_multiple_channels_resolve_their_own_refs(tmp_path):
+        factory = _StubFactory()
+        manager = _manager(
+            tmp_path,
+            secrets={"ref-a": "secret-for-a", "ref-b": "secret-for-b"},
+            factory=factory,
+        )
+        body = {
+            "channels": [
+                _channel(name="wecom-a", bot_id="bot-a", ref="ref-a"),
+                _channel(name="wecom-b", bot_id="bot-b", ref="ref-b"),
+            ]
+        }
+        try:
+            await manager.apply_config(body)
+            await wait_for(
+                lambda: manager.state("wecom-a")["connected"]
+                and manager.state("wecom-b")["connected"],
+                label="双通道连接",
+            )
+>           assert dict(factory.by_bot) == {
+                "bot-a": "secret-for-a",
+                "bot-b": "secret-for-b",
+            }
+E           AssertionError: assert {'bot-a': None, 'bot-b': None} == {'bot-a': 'se...secret-for-b'}
+E             
+E             Differing items:
+E             {'bot-a': None} != {'bot-a': 'secret-for-a'}
+E             {'bot-b': None} != {'bot-b': 'secret-for-b'}
+E             Use -v to get more diff
+
+tests/test_v131_wecom_secret_ref.py:198: AssertionError
+___________ test_secret_rotation_rebuilds_connection_with_new_value ____________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1529/test_secret_rotation_rebuilds_0')
+
+    @pytest.mark.asyncio
+    async def test_secret_rotation_rebuilds_connection_with_new_value(tmp_path):
+        factory = _StubFactory()
+        store = RuntimeStateStore(tmp_path / "rt")
+        store.save_secret_values({"wecom-bot": "old-secret-value"})
+        manager = ChannelManager(
+            runtime_id="rt-wecom-ref",
+            store=store,
+            state_dir=tmp_path / "channels",
+            environ={},
+            transport_factory_factory=factory,
+        )
+        body = {"channels": [_channel()]}
+        try:
+            await manager.apply_config(body)
+            await wait_for(lambda: manager.state("wecom-ref")["connected"], label="首次连接")
+            first = manager.channels["wecom-ref"].connection
+>           assert [secret for _, secret in factory.by_bot] == ["old-secret-value"]
+E           AssertionError: assert [None] == ['old-secret-value']
+E             
+E             At index 0 diff: None != 'old-secret-value'
+E             Use -v to get more diff
+
+tests/test_v131_wecom_secret_ref.py:228: AssertionError
+_________ test_unresolved_ref_fails_closed_and_never_falls_back_to_env _________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1529/test_unresolved_ref_fails_clos0')
+
+    @pytest.mark.asyncio
+    async def test_unresolved_ref_fails_closed_and_never_falls_back_to_env(tmp_path):
+        factory = _StubFactory()
+        manager = _manager(
+            tmp_path,
+            secrets={},
+            # 容器 env 里**有**值也不能被偷用。
+            environ={"FA_WECOM_BOT_SECRET": "must-not-be-used"},
+            factory=factory,
+        )
+        try:
+            await manager.apply_config(
+                {"channels": [_channel(
+                    "wss://openws.work.weixin.qq.com",
+                    ref="ghost-ref", secret_env="FA_WECOM_BOT_SECRET",
+                )]}
+            )
+            state = manager.state("wecom-ref")
+>           assert state["status"] == "credential_missing"
+E           AssertionError: assert 'connecting' == 'credential_missing'
+E             
+E             - credential_missing
+E             + connecting
+
+tests/test_v131_wecom_secret_ref.py:273: AssertionError
+_________________ test_channel_contract_exposes_bot_secret_ref _________________
+
+app = <fastapi.applications.FastAPI object at 0x7f8e39b74190>
+
+    def test_channel_contract_exposes_bot_secret_ref(app):
+>       spec = CHANNEL_SETTINGS["wecom"]["bot_secret_ref"]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'bot_secret_ref'
+
+tests/test_v131_wecom_secret_ref.py:329: KeyError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+INFO  [alembic.runtime.migration] Running upgrade 0017_operation_type_provision -> 0018_canary_version_snapshot, 0018 — 灰度流水的版本引用改为 SET NULL + 版本号快照（v1.3 方案甲）
+____________ test_runtime_self_allowed_refs_cover_channel_settings _____________
+
+    def test_runtime_self_allowed_refs_cover_channel_settings():
+        from console.api.routes.runtime_self import _referenced_secret_refs
+    
+        refs = _referenced_secret_refs(
+            {
+                "provider": {"api_key_ref": "pv-key"},
+                "channels": [
+                    {"settings": {"bot_secret_ref": "wecom-bot", "bot_id": "b"}},
+                    {"settings": {"bot_id": "b2"}},
+                ],
+            }
+        )
+>       assert refs == {"pv-key", "wecom-bot"}
+E       AssertionError: assert {'pv-key'} == {'pv-key', 'wecom-bot'}
+E         
+E         Extra items in the right set:
+E         'wecom-bot'
+E         Use -v to get more diff
+
+tests/test_v131_wecom_secret_ref.py:358: AssertionError
+___________ test_config_fetch_injects_channel_bot_secret_and_audits ____________
+
+app = <fastapi.applications.FastAPI object at 0x7f8e39c302d0>, master_key = None
+
+    def test_config_fetch_injects_channel_bot_secret_and_audits(app, master_key):
+        version_id = _seed_runtime_with_channel(app)
+        result = _fetch(app, version_id)
+>       assert result["secrets"] == {"wecom-bot": SECRET_VALUE}
+E       AssertionError: assert {} == {'wecom-bot':...t-REAL-VALUE'}
+E         
+E         Right contains 1 more item:
+E         {'wecom-bot': 'wecom-bot-secret-REAL-VALUE'}
+E         Use -v to get more diff
+
+tests/test_v131_wecom_secret_ref.py:425: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+INFO  [alembic.runtime.migration] Running upgrade 0017_operation_type_provision -> 0018_canary_version_snapshot, 0018 — 灰度流水的版本引用改为 SET NULL + 版本号快照（v1.3 方案甲）
+_______________ test_config_fetch_rejects_unresolved_channel_ref _______________
+
+app = <fastapi.applications.FastAPI object at 0x7f8e39bb7d90>, master_key = None
+
+    def test_config_fetch_rejects_unresolved_channel_ref(app, master_key):
+        version_id = _seed_runtime_with_channel(app, ref="ghost-ref", with_secret=False)
+        with app.state.session_factory() as db:
+>           with pytest.raises(ApiError) as excinfo:
+                 ^^^^^^^^^^^^^^^^^^^^^^^
+E           Failed: DID NOT RAISE ApiError
+
+tests/test_v131_wecom_secret_ref.py:450: Failed
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+INFO  [alembic.runtime.migration] Running upgrade 0017_operation_type_provision -> 0018_canary_version_snapshot, 0018 — 灰度流水的版本引用改为 SET NULL + 版本号快照（v1.3 方案甲）
+______________ test_channel_write_rejects_unknown_bot_secret_ref _______________
+
+client = <starlette.testclient.TestClient object at 0x7f8e39b816a0>
+admin_headers = {'X-CSRF-Token': 'f45aGwnyzLDCXYGRGG-nQMxyWCwozS0jCEk4aMbiB2Q', 'Origin': 'http://localhost:5173'}
+app = <fastapi.applications.FastAPI object at 0x7f8e399ba350>, master_key = None
+
+    def test_channel_write_rejects_unknown_bot_secret_ref(client, admin_headers, app, master_key):
+        factory = app.state.session_factory
+        with factory() as db:
+            db.add(
+                Runtime(
+                    id="rt-api", name="rt-api", status="online", runtime_version="0.1.0",
+                    protocol_version="1.0", capabilities_json=json.dumps(["wecom_ws"]),
+                    created_at=NOW, updated_at=NOW,
+                )
+            )
+            db.commit()
+    
+        missing = client.post(
+            "/api/v1/channels",
+            json={
+                "name": "wecom-bad-ref",
+                "channel_type": "wecom",
+                "settings": {"bot_id": "bot-api", "bot_secret_ref": "ghost-ref"},
+            },
+            headers=admin_headers,
+        )
+        assert missing.status_code == 400, missing.text
+>       assert missing.json()["error"]["code"] == "SECRET_REF_NOT_FOUND"
+E       AssertionError: assert 'INVALID_CHANNEL_SETTING' == 'SECRET_REF_NOT_FOUND'
+E         
+E         - SECRET_REF_NOT_FOUND
+E         + INVALID_CHANNEL_SETTING
+
+tests/test_v131_wecom_secret_ref.py:487: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+INFO  [alembic.runtime.migration] Running upgrade 0017_operation_type_provision -> 0018_canary_version_snapshot, 0018 — 灰度流水的版本引用改为 SET NULL + 版本号快照（v1.3 方案甲）
+=============================== warnings summary ===============================
+../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_v131_wecom_secret_ref.py::test_bot_secret_ref_connects_without_container_env
+FAILED tests/test_v131_wecom_secret_ref.py::test_multiple_channels_resolve_their_own_refs
+FAILED tests/test_v131_wecom_secret_ref.py::test_secret_rotation_rebuilds_connection_with_new_value
+FAILED tests/test_v131_wecom_secret_ref.py::test_unresolved_ref_fails_closed_and_never_falls_back_to_env
+FAILED tests/test_v131_wecom_secret_ref.py::test_channel_contract_exposes_bot_secret_ref
+FAILED tests/test_v131_wecom_secret_ref.py::test_runtime_self_allowed_refs_cover_channel_settings
+FAILED tests/test_v131_wecom_secret_ref.py::test_config_fetch_injects_channel_bot_secret_and_audits
+FAILED tests/test_v131_wecom_secret_ref.py::test_config_fetch_rejects_unresolved_channel_ref
+FAILED tests/test_v131_wecom_secret_ref.py::test_channel_write_rejects_unknown_bot_secret_ref
+9 failed, 2 passed, 1 warning in 15.64s

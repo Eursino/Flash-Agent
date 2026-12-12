@@ -1,0 +1,11 @@
+{
+  "password_hits": [],
+  "roots": [
+    "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d/docs/evidence/v11_w3_3",
+    "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d/console/migrations",
+    "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d/tests/test_migration_dialects.py",
+    "/opt/data/projects/flash-agent/docs/schema_postgres_v1.1.sql"
+  ],
+  "scanned_files": 41,
+  "verdict": "NONE"
+}

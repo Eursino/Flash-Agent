@@ -1,0 +1,113 @@
+......................................FF..                               [100%]
+=================================== FAILURES ===================================
+________________ test_plane_rejects_tampered_provision_segment _________________
+
+app = <fastapi.applications.FastAPI object at 0x7f0fd5ac0f50>
+client = <starlette.testclient.TestClient object at 0x7f0fd56e4a50>
+admin_headers = {'X-CSRF-Token': '2b8xwWgfGcp_Kl-4BUUL8-kYxHEV40F-9K6waQuJbfo', 'Origin': 'http://localhost:5173'}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f0fd59c82f0>
+
+    def test_plane_rejects_tampered_provision_segment(app, client, admin_headers, monkeypatch) -> None:
+        monkeypatch.setattr(app.state.hub, "is_online", lambda kind, device_id: True)
+        _, operation_id = ok_provision(app, client, admin_headers)
+        with app.state.session_factory() as db:
+            operation = db.get(Operation, operation_id)
+            params = json.loads(operation.request_json)
+            params["provision"]["env"]["FA_UNKNOWN"] = "1"
+            operation.request_json = json.dumps(params)
+            db.add(operation)
+            db.commit()
+    
+>       assert collect(app, operation_id) == []
+E       AssertionError: assert [CommandSpec(...one, meta={})] == []
+E         
+E         Left contains one more item: CommandSpec(kind='operation', key='operation:c3f8e1fe-7e3c-444b-b0f1-6be9d553a82b:queued:0', device_type='node', devic...a82b', ttl_seconds=60, operation_id='c3f8e1fe-7e3c-444b-b0f1-6be9d553a82b', test_run_id=None, version_id=None, meta={})
+E         Use -v to get more diff
+
+tests/test_v12_w27_protocol_payload.py:566: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_operation_type_provision, 0016 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+_________ test_plane_deprovision_segment_complete_and_tamper_rejected __________
+
+app = <fastapi.applications.FastAPI object at 0x7f0fd56e6850>
+client = <starlette.testclient.TestClient object at 0x7f0fd3bd8550>
+admin_headers = {'X-CSRF-Token': '9duJYPTJUdjAnL9Y6Kty8zPzqLGvqXD3WxoIMYrEQmg', 'Origin': 'http://localhost:5173'}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f0fd56e8750>
+
+    def test_plane_deprovision_segment_complete_and_tamper_rejected(
+        app, client, admin_headers, monkeypatch
+    ) -> None:
+        monkeypatch.setattr(app.state.hub, "is_online", lambda kind, device_id: True)
+        runtime_id = make_runtime(app, node_id=make_node(app), status="revoked")
+        response = client.post(
+            f"/api/v1/runtimes/{runtime_id}:deprovision", json={},
+            headers={**admin_headers, "Idempotency-Key": f"dep-{runtime_id[:8]}"},
+        )
+        assert response.status_code == 201, response.text
+        operation_id = response.json()["data"]["id"]
+    
+        specs = collect(app, operation_id)
+        assert len(specs) == 1
+        assert specs[0].payload["deprovision"] == {"remove_volumes": False}
+    
+        with app.state.session_factory() as db:
+            operation = db.get(Operation, operation_id)
+            params = json.loads(operation.request_json)
+            params["deprovision"]["remove_volumes"] = "yes"
+            operation.request_json = json.dumps(params)
+            db.add(operation)
+            db.commit()
+    
+>       assert collect(app, operation_id) == []
+E       AssertionError: assert [CommandSpec(...one, meta={})] == []
+E         
+E         Left contains one more item: CommandSpec(kind='operation', key='operation:6da96f70-e16d-48e1-823e-ea0ed02c5361:queued:0', device_type='node', devic...5361', ttl_seconds=60, operation_id='6da96f70-e16d-48e1-823e-ea0ed02c5361', test_run_id=None, version_id=None, meta={})
+E         Use -v to get more diff
+
+tests/test_v12_w27_protocol_payload.py:597: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_operation_type_provision, 0016 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+=============================== warnings summary ===============================
+../../backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_v12_w27_protocol_payload.py::test_plane_rejects_tampered_provision_segment
+FAILED tests/test_v12_w27_protocol_payload.py::test_plane_deprovision_segment_complete_and_tamper_rejected
+2 failed, 40 passed, 1 warning in 8.49s

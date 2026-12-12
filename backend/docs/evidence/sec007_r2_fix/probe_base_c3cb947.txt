@@ -1,0 +1,22 @@
+PROBE tree_fixmark= pre_fix
+PROBE A_repoint 200
+PROBE A_allow_tools 200
+PROBE A_rename 200
+PROBE A_delete 204
+PROBE A_row_after False exists= False
+PROBE A_repoint_with_cred 404
+PROBE B_downgrade 200
+PROBE B_delete 204
+PROBE B_risk_still None
+PROBE B_downgrade_with_cred 404 None
+PROBE B_delete_after_downgrade 404
+PROBE B_delete_with_cred 404
+PROBE C_patch 200
+PROBE C_delete 204
+PROBE E_downgrade_no_cache 200
+PROBE E_rename_no_cache 200
+PROBE E_delete_no_cache 204
+PROBE E_risk_still None
+PROBE D_patch_unknown 200
+PROBE D_patch_bogus 200
+PROBE D_bad_config_rejected_by_db IntegrityError

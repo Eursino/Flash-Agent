@@ -1,0 +1,34 @@
+{
+  "label": "before",
+  "code_root": "/opt/data/profiles/backend_reviewer/cache/scratch/r3/prefix_tree",
+  "console_module": "/opt/data/profiles/backend_reviewer/cache/scratch/r3/prefix_tree/console/__init__.py",
+  "hold_seconds": 2.0,
+  "health_baseline_ms": {
+    "n": 40,
+    "p50": 2.584,
+    "p95": 2.739,
+    "min": 2.514,
+    "max": 7.197
+  },
+  "health_during_ms": {
+    "n": 1,
+    "p50": 1873.679,
+    "p95": 1873.679,
+    "min": 1873.679,
+    "max": 1873.679
+  },
+  "health_after_ms": {
+    "n": 10,
+    "p50": 2.843,
+    "p95": 3.659,
+    "min": 2.672,
+    "max": 3.659
+  },
+  "touch_request_ms": 2024.93,
+  "touch_status": 200,
+  "health_during_status": [
+    200
+  ],
+  "holder_error": null,
+  "verdict": "STALLED"
+}

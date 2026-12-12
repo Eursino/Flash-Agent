@@ -1,0 +1,10 @@
+# 真实容器启动链路（本轮代码：fsguard/base/config/migrate 已替换进镜像副本）
+$ docker run -d -v fa-r2-e2e-data:/data fa-review-check:r1 sh -c "sh deploy/entrypoint-console.sh"
+[fsguard] OK 热库路径=/data 文件系统=XFS (f_type=0x58465342)
+迁移完成：roles_created=6 admin_created=False admin=None
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+$ docker exec fa-r2-e2e python -c "urllib GET /health, /ready"
+/health 200 {"status":"ok","version":"0.1.0"}
+/ready 200 {"status":"ok","version":"0.1.0","database":{"journal_mode":"wal","synchronous":2,"foreign_keys":1,"busy_timeout":250,"user_version":5,"table_count":28},"storage":{"path":"/data/flash_agent_console.db","free_bytes":12779
+EXIT=0

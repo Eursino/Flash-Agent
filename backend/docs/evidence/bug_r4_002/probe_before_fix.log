@@ -1,0 +1,20 @@
+Traceback (most recent call last):
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/docs/evidence/bug_r4_002/probe_reject_receipt.py", line 242, in <module>
+    raise SystemExit(asyncio.run(main()))
+                     ~~~~~~~~~~~^^^^^^^^
+  File "/usr/lib/python3.13/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ~~~~~~~~~~^^^^^^
+  File "/usr/lib/python3.13/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "/usr/lib/python3.13/asyncio/base_events.py", line 725, in run_until_complete
+    return future.result()
+           ~~~~~~~~~~~~~^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/docs/evidence/bug_r4_002/probe_reject_receipt.py", line 114, in main
+    return await _run()
+           ^^^^^^^^^^^^
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/docs/evidence/bug_r4_002/probe_reject_receipt.py", line 190, in _run
+    assert delivery and delivery.get("ok") is True, (
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: BUG-R4-002：拒绝后没有任何投递（delivery=None，outbound 0→0）

@@ -1,0 +1,10 @@
+[OK] create_empty_db database=flashagent_mig_check
+[OK] alembic_heads_single ['0014_backup_metadata (head)']
+[OK] upgrade_head 空库 → head
+[OK] fa_tables_36 36
+[OK] version_is_0014 0014_backup_metadata
+[OK] backup_metadata_columns_present {'backup_format': {'data_type': 'text', 'nullable': 'YES'}, 'db_dialect': {'data_type': 'text', 'nullable': 'YES'}, 'server_version': {'data_type': 'text', 'nullable': 'YES'}}
+[OK] downgrade_0014_drops_columns columns dropped
+[OK] upgrade_0014_restores_columns tables=36
+[OK] credentials_not_leaked no hits
+SUMMARY steps=9 failed=0

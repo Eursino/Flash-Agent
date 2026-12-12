@@ -1,0 +1,43 @@
+{
+  "label": "before",
+  "root": "/opt/data/profiles/backend_dev/cache/scratch/fa-before",
+  "b01_unknown_user": {
+    "status": 500,
+    "body": "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"VerificationError: Decoding failed\",\"details\":{}},\"request_id\":\"5accc02123ee4a4a948b0e5729d0f2a7\"}"
+  },
+  "b02_login": {
+    "status": 200
+  },
+  "b02_scope": {
+    "list_nodes_status": 200,
+    "list_node_names": [
+      "node-a",
+      "node-b"
+    ],
+    "detail_node_a": 200,
+    "detail_node_b": 403,
+    "detail_node_b_code": "FORBIDDEN",
+    "list_runtime_names": [
+      "runtime-a"
+    ]
+  },
+  "b03_runtime": {
+    "execute": {
+      "status": 200,
+      "body": "{\"state\":\"failed\",\"stop_reason\":\"provider_error\",\"final_content\":null,\"mode\":\"fast_tool\",\"engine\":\"flash\",\"succeeded\":false,\"trace\":{\"ttft_ms\":null,\"ttfv_ms\":null,\"first_visible_answer_ms\":null,\"total_ms\":18,\"model_calls"
+    },
+    "drain": {
+      "status": 200,
+      "body": "{\"draining\":true,\"inflight\":0,\"shutdown_orphans\":0}"
+    }
+  },
+  "b03_node": {
+    "action": {
+      "transport_error": "ReadTimeout: timed out"
+    },
+    "backend_calls": [
+      "stop",
+      "start"
+    ]
+  }
+}

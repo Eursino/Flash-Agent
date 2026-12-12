@@ -1,0 +1,45 @@
+{
+  "label": "before",
+  "hold_seconds": 2.0,
+  "health_baseline_ms": {
+    "n": 40,
+    "p50": 2.781,
+    "p95": 3.156,
+    "max": 7.141,
+    "min": 2.492
+  },
+  "health_during_write_ms": {
+    "n": 1,
+    "p50": 1862.888,
+    "p95": 1862.888,
+    "max": 1862.888,
+    "min": 1862.888
+  },
+  "health_after_write_ms": {
+    "n": 10,
+    "p50": 2.969,
+    "p95": 3.186,
+    "max": 3.186,
+    "min": 2.741
+  },
+  "authed_baseline_ms": {
+    "n": 5,
+    "p50": 32.687,
+    "p95": 80.515,
+    "max": 80.515,
+    "min": 31.02
+  },
+  "authed_during_write_ms": {
+    "n": 1,
+    "value": 2014.145,
+    "status": 200
+  },
+  "health_during_status": [
+    200
+  ],
+  "holder_error": null,
+  "baseline_p95_ms": 3.156,
+  "during_p95_ms": 1862.888,
+  "p95_inflation_x": 590.3,
+  "verdict": "STALLED"
+}

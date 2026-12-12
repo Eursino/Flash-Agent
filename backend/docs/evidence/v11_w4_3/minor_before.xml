@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="2.689" timestamp="2026-11-25T22:46:32.863031+00:00" hostname="ac3c451bd77b"><testcase classname="tests.test_migrate_sqlite_to_pg" name="test_legacy_metadata_table_self_heals_source_head" time="2.323"><failure message="AssertionError: {'exit_code': 1, 'report': {'tool': 'migrate_sqlite_to_pg', 'version': 'v1.1-w4-1', 'started_at': '2026-11-25T22:46:34...es/backend_dev/cache/scratch/pytest-of-hermes/pytest-872/test_legacy_metadata_table_sel0/flash_agent_console.db', ...}}&#10;assert 1 == 0">tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-872/test_legacy_metadata_table_sel0')
+source_url = 'sqlite:////opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-872/test_legacy_metadata_table_sel0/flash_agent_console.db'
+target_url = 'postgresql+psycopg://flashagent_owner:***@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_fbfa2212185c&amp;sslmode=disable'
+capsys = &lt;_pytest.capture.CaptureFixture object at 0x7f5766fe3230&gt;
+
+    def test_legacy_metadata_table_self_heals_source_head(
+        tmp_path: Path, source_url: str, target_url: str, capsys: pytest.CaptureFixture[str]
+    ) -&gt; None:
+        """W4-1h R1 MINOR：旧版 ``_migrate_run``（无 ``source_head`` 列）不再抛裸 UndefinedColumn。
+    
+        旧版工具建的表只有 ``table_name/rows/sha256/done_at``。对这样的目标库跑
+        ``--resume`` / ``--fresh`` / ``--rollback`` 时，工具必须自举 ``ADD COLUMN`` 或给出
+        可操作文案，而不是把驱动异常（UndefinedColumn）直接喷给运维。
+        """
+        meta = TOOL.MIGRATION_META_TABLE
+        assert _run_tool(
+            tmp_path, source_url, target_url, "--allow-empty-json", "--fresh"
+        )["exit_code"] == 0
+        assert "source_head" in _pg_columns(target_url, meta)
+    
+        def _downgrade_metadata_table() -&gt; None:
+            """把元数据表还原成旧版结构（数据保留，只删列）。"""
+            _pg_execute(target_url, f'ALTER TABLE "{meta}" DROP COLUMN source_head')
+            capsys.readouterr()
+    
+        # ① --resume：自举补列 + 指纹一致 → 全部 skip，exit 0，stdout 明确说明补列
+        _downgrade_metadata_table()
+        resumed = _run_tool(tmp_path, source_url, target_url, "--allow-empty-json", "--resume")
+        captured = capsys.readouterr()
+&gt;       assert resumed["exit_code"] == 0, resumed
+E       AssertionError: {'exit_code': 1, 'report': {'tool': 'migrate_sqlite_to_pg', 'version': 'v1.1-w4-1', 'started_at': '2026-11-25T22:46:34...es/backend_dev/cache/scratch/pytest-of-hermes/pytest-872/test_legacy_metadata_table_sel0/flash_agent_console.db', ...}}
+E       assert 1 == 0
+
+tests/test_migrate_sqlite_to_pg.py:1165: AssertionError</failure></testcase></testsuite></testsuites>

@@ -1,0 +1,15 @@
+uvicorn pid=22412 work=/tmp/def012-live.46kpSC
+wait_seconds=4
+### live /openapi.json 与仓库契约比对
+live(file /tmp/def012-live.46kpSC/live_openapi.json) paths = 79
+contract(/opt/data/projects/flash-agent/backend/flash-agent-backend/docs/contracts/openapi.json) paths = 79
+
+only in contract (0):
+only in live (0):
+
+method-level drift on shared paths (0):
+
+top-level keys live   : ['components', 'info', 'openapi', 'paths']
+top-level keys contract: ['components', 'info', 'openapi', 'paths']
+compare_exit=0
+### uvicorn 启动日志（尾 10 行）

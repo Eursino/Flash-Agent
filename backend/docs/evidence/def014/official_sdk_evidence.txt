@@ -1,0 +1,291 @@
+# 官方协议依据采集（DEF-014）
+# 采集时间: 2026-11-21T15:34:16Z
+
+## 来源 1: PyPI wecom-aibot-python-sdk==1.0.1（企业微信官方组织 WecomTeam）
+# tarball: https://files.pythonhosted.org/packages/source/w/wecom_aibot_python_sdk/wecom_aibot_python_sdk-1.0.1.tar.gz
+### aibot/types.py:65-93 (WsCmd)
+class WsCmd:
+    """WebSocket 命令类型常量"""
+
+    # ========== 开发者 → 企业微信 ==========
+    SUBSCRIBE = "aibot_subscribe"
+    """认证订阅"""
+
+    HEARTBEAT = "ping"
+    """心跳"""
+
+    RESPONSE = "aibot_respond_msg"
+    """回复消息"""
+
+    RESPONSE_WELCOME = "aibot_respond_welcome_msg"
+    """回复欢迎语"""
+
+    RESPONSE_UPDATE = "aibot_respond_update_msg"
+    """更新模板卡片"""
+
+    SEND_MSG = "aibot_send_msg"
+    """主动发送消息"""
+
+    # ========== 企业微信 → 开发者 ==========
+    CALLBACK = "aibot_msg_callback"
+    """消息推送回调"""
+
+    EVENT_CALLBACK = "aibot_event_callback"
+    """事件推送回调"""
+
+
+### aibot/client.py:111-127 (reply: 透传 headers.req_id, 默认 WsCmd.RESPONSE)
+    async def reply(
+        self,
+        frame: WsFrameHeaders,
+        body: Dict[str, Any],
+        cmd: Optional[str] = None,
+    ) -> WsFrame:
+        """
+        通过 WebSocket 通道发送回复消息（通用方法）
+
+        :param frame: 收到的原始 WebSocket 帧，透传 headers.req_id
+        :param body: 回复消息体
+        :param cmd: 发送的命令类型
+        :return: 回执帧
+        """
+        headers = frame.get("headers", {})
+        req_id = headers.get("req_id", "")
+        return await self._ws_manager.send_reply(req_id, body, cmd or WsCmd.RESPONSE)
+
+### aibot/client.py:129-169 (reply_stream: msgtype=stream 才是消息回复)
+    async def reply_stream(
+        self,
+        frame: WsFrameHeaders,
+        stream_id: str,
+        content: str,
+        finish: bool = False,
+        msg_item: Optional[List[Dict[str, Any]]] = None,
+        feedback: Optional[Dict[str, Any]] = None,
+    ) -> WsFrame:
+        """
+        发送流式文本回复（便捷方法）
+
+        :param frame: 收到的原始 WebSocket 帧，透传 headers.req_id
+        :param stream_id: 流式消息 ID
+        :param content: 回复内容（支持 Markdown）
+        :param finish: 是否结束流式消息，默认 False
+        :param msg_item: 图文混排项（仅在 finish=True 时有效）
+        :param feedback: 反馈信息（仅在首次回复时设置）
+        :return: 回执帧
+        """
+        stream: Dict[str, Any] = {
+            "id": stream_id,
+            "finish": finish,
+            "content": content,
+        }
+
+        # msg_item 仅在 finish=True 时支持
+        if finish and msg_item and len(msg_item) > 0:
+            stream["msg_item"] = msg_item
+
+        # feedback 仅在首次回复时设置
+        if feedback:
+            stream["feedback"] = feedback
+
+        return await self.reply(
+            frame,
+            {
+                "msgtype": "stream",
+                "stream": stream,
+            },
+        )
+
+### aibot/client.py:171-186 (reply_welcome: msgtype=text 只属欢迎语)
+    async def reply_welcome(
+        self,
+        frame: WsFrameHeaders,
+        body: Dict[str, Any],
+    ) -> WsFrame:
+        """
+        发送欢迎语回复
+
+        注意：此方法需要使用对应事件（如 enter_chat）的 req_id 才能调用。
+        收到事件回调后需在 5 秒内发送回复，超时将无法发送欢迎语。
+
+        :param frame: 对应事件的 WebSocket 帧
+        :param body: 欢迎语消息体（支持文本或模板卡片格式）
+        :return: 回执帧
+        """
+        return await self.reply(frame, body, WsCmd.RESPONSE_WELCOME)
+
+### aibot/client.py:286-302 (send_message: 主动发送用 markdown/template_card)
+    async def send_message(
+        self,
+        chatid: str,
+        body: Dict[str, Any],
+    ) -> WsFrame:
+        """
+        主动发送消息
+
+        向指定会话（单聊或群聊）主动推送消息，无需依赖收到的回调帧。
+
+        :param chatid: 会话 ID，单聊填用户的 userid，群聊填对应群聊的 chatid
+        :param body: 消息体（支持 markdown 或 template_card 格式）
+        :return: 回执帧
+        """
+        req_id = generate_req_id(WsCmd.SEND_MSG)
+        full_body = {"chatid": chatid, **body}
+        return await self._ws_manager.send_reply(req_id, full_body, WsCmd.SEND_MSG)
+
+### examples/basic.py:on_text_message（官方示例：文本消息回调 → reply_stream，不是 text）
+        frame, stream_id, f'你好！你说的是: "{text_content}"', True
+    )
+    print("流式回复完成")
+
+
+@ws_client.on("message.image")
+async def on_image_message(frame):
+    body = frame.get("body", {})
+    image_url = body.get("image", {}).get("url")
+    print(f"收到图片消息: {image_url}")
+
+    if not image_url:
+        return
+
+    try:
+        # 下载图片并使用消息中的 aeskey 解密
+        aes_key = body.get("image", {}).get("aeskey")
+        buffer, filename = await ws_client.download_file(image_url, aes_key)
+        print(f"图片下载成功，大小: {len(buffer)} bytes")
+
+        # 确定文件名
+        url_path = urlparse(image_url).path
+        file_name = filename or os.path.basename(url_path) or f"image_{int(time.time() * 1000)}"
+        save_path = os.path.join(os.path.dirname(__file__), file_name)
+        with open(save_path, "wb") as f:
+            f.write(buffer)
+
+## 来源 2: npm @wecom/aibot-node-sdk@1.0.6（官方 Node SDK）
+# tarball: https://registry.npmjs.org/@wecom/aibot-node-sdk/-/aibot-node-sdk-1.0.6.tgz
+### dist/types/api.d.ts:29-41 (帧形态注释: 回复消息 body={msgtype, stream:{...}})
+/**
+ * WebSocket 帧结构
+ *
+ * 发送和接收统一使用 { cmd, headers, body } 格式：
+ * - 认证发送：{ cmd: "aibot_subscribe", headers: { req_id }, body: { secret, bot_id } }
+ * - 消息推送：{ cmd: "aibot_msg_callback", headers: { req_id }, body: { msgid, msgtype, ... } }
+ * - 事件推送：{ cmd: "aibot_event_callback", headers: { req_id }, body: { event_type, ... } }
+ * - 回复消息：{ cmd: "aibot_respond_msg", headers: { req_id }, body: { msgtype, stream: { ... } } }
+ * - 回复欢迎语：{ cmd: "aibot_respond_welcome_msg", headers: { req_id }, body: { ... } }
+ * - 更新模板卡片：{ cmd: "aibot_respond_update_msg", headers: { req_id }, body: { ... } }
+ * - 心跳发送：{ cmd: "ping", headers: { req_id } }
+ * - 认证/心跳响应：{ headers: { req_id }, errcode: 0, errmsg: "ok" }
+ */
+
+### dist/types/api.d.ts:76-119 (StreamReplyBody / WelcomeTextReplyBody / TemplateCard / StreamWithTemplateCard)
+/** 流式回复消息体 */
+export interface StreamReplyBody {
+    msgtype: 'stream';
+    stream: {
+        /** 流式消息 ID，首次回复时设置，后续使用相同 ID 刷新内容 */
+        id: string;
+        /** 是否结束流式消息 */
+        finish?: boolean;
+        /** 回复内容（支持 Markdown），最长不超过 20480 个字节，必须是 utf8 编码 */
+        content?: string;
+        /** 图文混排消息列表，目前仅当 finish=true 时支持设置，最多 10 个 */
+        msg_item?: ReplyMsgItem[];
+        /** 反馈信息，首次回复时设置 */
+        feedback?: ReplyFeedback;
+    };
+}
+/** 欢迎语回复消息体（文本类型） */
+export interface WelcomeTextReplyBody {
+    msgtype: 'text';
+    text: {
+        /** 欢迎语文本内容 */
+        content: string;
+    };
+}
+/** 欢迎语回复消息体（模板卡片类型） */
+export interface WelcomeTemplateCardReplyBody {
+    msgtype: 'template_card';
+    template_card: TemplateCard;
+}
+/** 欢迎语回复消息体联合类型 */
+export type WelcomeReplyBody = WelcomeTextReplyBody | WelcomeTemplateCardReplyBody;
+/** 模板卡片回复消息体 */
+export interface TemplateCardReplyBody {
+    /** 消息类型，固定值 template_card */
+    msgtype: 'template_card';
+    /** 模板卡片内容 */
+    template_card: TemplateCard;
+}
+/** 流式消息 + 模板卡片组合回复消息体 */
+export interface StreamWithTemplateCardReplyBody {
+    msgtype: 'stream_with_template_card';
+    stream: StreamReplyBody['stream'];
+    template_card?: TemplateCard;
+}
+
+### dist/types/api.d.ts:364-418 (SendMsgBody: markdown/template_card/媒体，无 text)
+/** 主动发送 Markdown 消息体 */
+export interface SendMarkdownMsgBody {
+    /** 消息类型，固定值 markdown */
+    msgtype: 'markdown';
+    /** markdown 消息内容 */
+    markdown: {
+        /** markdown 文本内容 */
+        content: string;
+    };
+}
+/** 主动发送模板卡片消息体 */
+export interface SendTemplateCardMsgBody {
+    /** 消息类型，固定值 template_card */
+    msgtype: 'template_card';
+    /** 模板卡片内容 */
+    template_card: TemplateCard;
+}
+/** 主动发送消息体联合类型 */
+export type SendMsgBody = SendMarkdownMsgBody | SendTemplateCardMsgBody | SendMediaMsgBody;
+/** 更新模板卡片消息体 */
+export interface UpdateTemplateCardBody {
+    /** 响应类型，固定值 update_template_card */
+    response_type: 'update_template_card';
+    /** 要替换模版卡片消息的 userid 列表。若不填，则表示替换当前消息涉及到的所有用户 */
+    userids?: string[];
+    /** 要替换的模版卡片内容 */
+    template_card: TemplateCard;
+}
+/** 企业微信媒体类型 */
+export type WeComMediaType = 'file' | 'image' | 'voice' | 'video';
+/** 媒体消息发送体（主动发送 + 被动回复共用） */
+export interface SendMediaMsgBody {
+    /** 消息类型 */
+    msgtype: WeComMediaType;
+    /** 文件消息 */
+    file?: {
+        media_id: string;
+    };
+    /** 图片消息 */
+    image?: {
+        media_id: string;
+    };
+    /** 语音消息 */
+    voice?: {
+        media_id: string;
+    };
+    /** 视频消息 */
+    video?: {
+        media_id: string;
+        /** 视频消息的标题，不超过128个字节，超过会自动截断 */
+        title?: string;
+        /** 视频消息的描述，不超过512个字节，超过会自动截断 */
+        description?: string;
+    };
+}
+
+
+## 收尾会话独立复核（2026-11-21，重新下载官方 tarball）
+# 重新下载 https://files.pythonhosted.org/packages/source/w/wecom_aibot_python_sdk/wecom_aibot_python_sdk-1.0.1.tar.gz
+# sha256(tarball)=c012d331b25b9471cc4f5c869bab9697ac66d3ef4083beeb6042da3de698d821
+# aibot/client.py:129-169 reply_stream -> {"msgtype": "stream", "stream": {"id","finish","content"}}（回文本用它）
+# aibot/client.py:171-186 reply_welcome -> WsCmd.RESPONSE_WELCOME（text 仅欢迎语）
+# aibot/client.py:286-302 send_message 文档串：主动发送支持 markdown 或 template_card（无 text）
+# 全文件 msgtype 字面量只有 stream / template_card / stream_with_template_card（grep -n msgtype client.py）

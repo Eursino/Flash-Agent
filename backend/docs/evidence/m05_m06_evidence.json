@@ -1,0 +1,84 @@
+{
+  "m05": [
+    {
+      "step": "publish",
+      "targets": 3,
+      "version_apply_status": "published"
+    },
+    {
+      "step": "mark_applied runtime#1",
+      "applied_targets": "1/3",
+      "version_apply_status": "applying",
+      "expected": "applying"
+    },
+    {
+      "step": "mark_applied runtime#2",
+      "applied_targets": "2/3",
+      "version_apply_status": "applying",
+      "expected": "applying"
+    },
+    {
+      "step": "mark_applied runtime#3",
+      "applied_targets": "3/3",
+      "version_apply_status": "applied",
+      "expected": "applied"
+    },
+    {
+      "step": "1 applied + 1 failed + 1 pending",
+      "version_apply_status": "failed",
+      "expected": "failed"
+    },
+    {
+      "step": "failed target retried + remaining applied",
+      "version_apply_status": "applied",
+      "expected": "applied"
+    }
+  ],
+  "m06": [
+    {
+      "step": "apply v1 (first ever)",
+      "applied": "67648cc1-19e6-408d-81bf-65ccc3f8f461",
+      "last_good": "67648cc1-19e6-408d-81bf-65ccc3f8f461",
+      "last_good_is_v1": true
+    },
+    {
+      "step": "apply v2 (bad)",
+      "applied": "7079de14-ae0c-4ed9-a2fa-cbcd87437eda",
+      "last_good": "67648cc1-19e6-408d-81bf-65ccc3f8f461",
+      "last_good_is_v2": false,
+      "last_good_is_v1": true,
+      "expected": "applied=v2, last_good=v1"
+    },
+    {
+      "step": "rollback without target",
+      "from": "7079de14-ae0c-4ed9-a2fa-cbcd87437eda",
+      "target": "67648cc1-19e6-408d-81bf-65ccc3f8f461",
+      "target_is_previous_good": true
+    },
+    {
+      "step": "apply rollback target",
+      "applied": "67648cc1-19e6-408d-81bf-65ccc3f8f461",
+      "last_good": "67648cc1-19e6-408d-81bf-65ccc3f8f461",
+      "back_to_previous_good": true
+    },
+    {
+      "step": "health confirmation promotes last_good",
+      "last_good_before_confirm": "67648cc1-19e6-408d-81bf-65ccc3f8f461",
+      "promoted": "7079de14-ae0c-4ed9-a2fa-cbcd87437eda",
+      "last_good_after_confirm": "7079de14-ae0c-4ed9-a2fa-cbcd87437eda",
+      "last_good_advanced_only_after_confirm": true
+    }
+  ],
+  "result": {
+    "M-05": "PASS",
+    "M-06": "PASS",
+    "m05_statuses": [
+      "published",
+      "applying",
+      "applying",
+      "applied",
+      "failed",
+      "applied"
+    ]
+  }
+}

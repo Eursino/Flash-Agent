@@ -1,0 +1,5 @@
+# baseline junit @ 02e33de (main@589940a + audit tool)
+tests=1370 passed=1368 failures=0 errors=0 skipped=2 time=528.1s
+SKIPPED: tests.test_fs_guard :: test_f_type_read_is_unsigned
+SKIPPED: tests.test_openapi_contract_sync :: test_contract_matches_live_app_spec[/opt/data/profiles/backend_dev/cache/docs/contracts/openapi.json]
+============ 1368 passed, 2 skipped, 1 warning in 528.23s (0:08:48) ============

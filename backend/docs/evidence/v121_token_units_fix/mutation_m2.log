@@ -1,0 +1,5 @@
+# 变异 m2：删掉 schema_errors() 与 validate_config_body() 里两处 sync_token_bounds()（审查报告里此变异曾 0F 存活）
+FAILED tests/test_v121_token_units_fix.py::test_env_ceiling_applies_without_manual_sync
+FAILED tests/test_v121_token_units_fix.py::test_env_ceiling_applies_to_full_config_validation
+FAILED tests/test_v121_token_units_fix.py::test_env_file_value_is_visible_without_restart
+3 failed, 45 passed, 1 warning in 10.88s

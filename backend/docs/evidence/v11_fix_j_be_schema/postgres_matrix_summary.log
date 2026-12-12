@@ -1,0 +1,8 @@
+file=docs/evidence/v11_fix_j_be_schema/postgres_matrix.xml
+tests=1483 failures=2 errors=0 skipped=1
+failed_cases=2
+FAILED tests.test_console_api::test_backup_endpoints
+FAILED tests.test_operation_idempotency::test_upgrade_replay_does_not_run_backup_twice
+skipped_cases=1
+SKIP tests.test_fs_guard::test_f_type_read_is_unsigned
+verdict=RED

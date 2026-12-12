@@ -1,0 +1,10 @@
+bot-wecom-broken handle: approval_required a34a0a55-fd6c-4572-9934-bf3eea7c0edc
+  approve#1 raised: RuntimeError runner 临时故障
+  stored after #1: {'status': 'approved', 'executed': False, 'claimed': True}
+  derived payload status#1: [{"id": "a34a0a55-fd6c-4572-9934-bf3eea7c0edc", "status": "approved", "executed": false, "user_id": "ZhuJun", "chat_type": "single", "chat_id": "", "msg_id": "m-b", "text": "新建一个测试任务：X", "session_key": "rt-fail|wecom|ZhuJun|dm:ZhuJun", "created_at": "2026-11-2
+  approve#retry: {"ok": true, "result": {"status": "in_progress", "approval_id": "a34a0a55-fd6c-4572-9934-bf3eea7c0edc", "item": {"id": "a34a0a55-fd6c-4572-9934-bf3eea7c0edc", "status": "approved", "executed": false, "user_id": "ZhuJun",
+bot-wecom-norunner handle: approval_required 90871608-d8c1-4116-8979-a88551b8eea7
+  approve#1: {"ok": false, "result": {"status": "no_runner", "approval_id": "90871608-d8c1-4116-8979-a88551b8eea7", "item": {"id": "90871608-d8c1-4116-8979-a88551b8eea7", "status": "approved", "executed": false, "
+  stored after #1: {'status': 'approved', 'executed': False, 'claimed': True}
+  derived payload status#1: [{"id": "90871608-d8c1-4116-8979-a88551b8eea7", "status": "approved", "executed": false, "user_id": "ZhuJun", "chat_type": "single", "chat_id": "", "msg_id": "m-n", "text": "新建一个测试任务：X", "session_key": "rt-fail|wecom|ZhuJun|dm:ZhuJun", "created_at": "2026-11-2
+  approve#retry: {"ok": true, "result": {"status": "in_progress", "approval_id": "90871608-d8c1-4116-8979-a88551b8eea7", "item": {"id": "90871608-d8c1-4116-8979-a88551b8eea7", "status": "approved", "executed": false, "user_id": "ZhuJun",

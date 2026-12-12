@@ -1,0 +1,4 @@
+e91f00ae50e2eef9e3c88afe6bfc4d8c  docs/contracts/openapi.json
+e91f00ae50e2eef9e3c88afe6bfc4d8c  ../../docs/contracts/openapi.json
+cmp: BYTE_IDENTICAL
+paths: 81

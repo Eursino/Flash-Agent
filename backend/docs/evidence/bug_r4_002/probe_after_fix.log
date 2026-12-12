@@ -1,0 +1,72 @@
+{
+  "scenario": "BUG-R4-002 拒绝回执",
+  "steps": {
+    "reject": {
+      "approval_id": "228f5085-6267-4d20-9a58-7cf32d2e57aa",
+      "inbound_replies": [
+        "已收到，正在处理",
+        "该任务涉及写操作，需人工审批（approval_id=228f5085-6267-4d20-9a58-7cf32d2e57aa）。"
+      ],
+      "approve_result": {
+        "status": "rejected",
+        "reply": "审批已拒绝：本次写操作未执行，未产生任何业务变更。\n任务摘要：请删除测试记录 B：R4-J2 审批旅程 B\n审批人：qa_tester\n审批单号：228f5085-6267-4d20-9a58-7cf32d2e57aa",
+        "segments": [
+          "审批已拒绝：本次写操作未执行，未产生任何业务变更。\n任务摘要：请删除测试记录 B：R4-J2 审批旅程 B\n审批人：qa_tester\n审批单号：228f5085-6267-4d20-9a58-7cf32d2e57aa"
+        ],
+        "delivery": {
+          "ok": true,
+          "name": "qa-test-wecom",
+          "segments": 1,
+          "sent": 1,
+          "mode": "ws",
+          "results": [
+            {
+              "segment_index": 0,
+              "status": "sent"
+            }
+          ],
+          "error_code": null
+        }
+      },
+      "outbound_before_count": 0,
+      "outbound_after_count": 1,
+      "outbound_texts": [
+        "审批已拒绝：本次写操作未执行，未产生任何业务变更。\n任务摘要：请删除测试记录 B：R4-J2 审批旅程 B\n审批人：qa_tester\n审批单号：228f5085-6267-4d20-9a58-7cf32d2e57aa"
+      ],
+      "approval_item_status": "rejected"
+    },
+    "reject_replay": {
+      "status": "already_decided",
+      "outbound_before": 1,
+      "outbound_after": 1
+    },
+    "approve": {
+      "approval_id": "945ef7ed-43a0-4fe4-8c61-49f1169b7681",
+      "status": "executed",
+      "reply": "这是 Mock LLM 的回答：已收到你的请求。",
+      "delivery": {
+        "ok": true,
+        "name": "qa-test-wecom",
+        "segments": 1,
+        "sent": 1,
+        "mode": "ws",
+        "results": [
+          {
+            "segment_index": 0,
+            "status": "sent"
+          }
+        ],
+        "error_code": null
+      },
+      "outbound_texts": [
+        "这是 Mock LLM 的回答：已收到你的请求。"
+      ]
+    }
+  },
+  "gateway": {
+    "replies_total": 4,
+    "outbound_total": 2,
+    "rejected_frames": []
+  },
+  "verdict": "PASS：拒绝有回执、幂等、批准路径不回归"
+}

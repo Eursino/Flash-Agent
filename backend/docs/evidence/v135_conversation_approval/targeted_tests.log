@@ -1,0 +1,36 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0 -- /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /opt/data/projects/flash-agent/backend/flash-agent-backend/.worktrees/t_ea8abc9e
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 19 items
+
+tests/test_v135_conversation_approval.py::test_before_fix_old_recipient_rule_yields_no_recipient PASSED [  5%]
+tests/test_v135_conversation_approval.py::test_before_fix_card_skipped_as_no_approver PASSED [ 10%]
+tests/test_v135_conversation_approval.py::test_before_fix_text_approval_denied_for_session_user PASSED [ 15%]
+tests/test_v135_conversation_approval.py::test_after_fix_card_sent_to_session_initiator PASSED [ 21%]
+tests/test_v135_conversation_approval.py::test_after_fix_session_initiator_can_approve_and_execute PASSED [ 26%]
+tests/test_v135_conversation_approval.py::test_after_fix_card_click_by_initiator_executes PASSED [ 31%]
+tests/test_v135_conversation_approval.py::test_card_recipients_without_initiator_stays_empty PASSED [ 36%]
+tests/test_v135_conversation_approval.py::test_explicit_approvers_still_restrict_cards_and_decisions PASSED [ 42%]
+tests/test_v135_conversation_approval.py::test_allowed_users_fallback_still_restricts PASSED [ 47%]
+tests/test_v135_conversation_approval.py::test_resolve_approver_matrix PASSED [ 52%]
+tests/test_v135_conversation_approval.py::test_four_eyes_still_requires_a_second_approver PASSED [ 57%]
+tests/test_v111_integrate_d9_f3p0.py::test_open_whitelist_and_text_approval_coexist PASSED [ 63%]
+tests/test_v111_integrate_d9_f3p0.py::test_open_whitelist_still_accepts_multiple_users PASSED [ 68%]
+tests/test_v111_integrate_d9_f3p0.py::test_before_fix_open_whitelist_denies_session_user PASSED [ 73%]
+tests/test_v111_integrate_d9_f3p0.py::test_conversation_mode_session_user_can_approve PASSED [ 78%]
+tests/test_v111_integrate_d9_f3p0.py::test_open_whitelist_outsider_cannot_approve PASSED [ 84%]
+tests/test_v111_integrate_d9_f3p0.py::test_failed_retry_under_open_whitelist PASSED [ 89%]
+tests/test_v111_integrate_d9_f3p0.py::test_settings_allow_open_whitelist_with_approvers PASSED [ 94%]
+tests/test_v111_integrate_d9_f3p0.py::test_settings_still_reject_approver_outside_restricted_whitelist PASSED [100%]
+
+=============================== warnings summary ===============================
+../../.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 19 passed, 1 warning in 1.55s =========================

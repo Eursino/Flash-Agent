@@ -1,0 +1,10 @@
+files_scanned=24 credential_values=5 credential_hits=0
+identifier_values=9 identifier_hits=8
+identifier_hit file=runtime/channels/wecom.py value_sha256_8=8880d5e5 (非凭据：测试账号/主机标识)
+identifier_hit file=runtime/channels/manager.py value_sha256_8=8880d5e5 (非凭据：测试账号/主机标识)
+identifier_hit file=docs/deployment/05_runtime.md value_sha256_8=8880d5e5 (非凭据：测试账号/主机标识)
+identifier_hit file=docs/deployment/07_config_secrets.md value_sha256_8=8880d5e5 (非凭据：测试账号/主机标识)
+identifier_hit file=docs/fix_log_backend_v131_f3_card_20261130.md value_sha256_8=43e0e665 (非凭据：测试账号/主机标识)
+identifier_hit file=docs/fix_log_backend_v131_f3_card_20261130.md value_sha256_8=43e0e665 (非凭据：测试账号/主机标识)
+identifier_hit file=tests/test_wecom_runtime_wiring.py value_sha256_8=07021698 (非凭据：测试账号/主机标识)
+identifier_hit file=docs/evidence/v131_f3_card_fix/pg_matrix_after.xml value_sha256_8=8880d5e5 (非凭据：测试账号/主机标识)

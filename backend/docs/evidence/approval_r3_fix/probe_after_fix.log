@@ -1,0 +1,88 @@
+PASS | N1-a 仅 write_authorized=true 不得免审写（status/pending/零写） | status=200 pending=['create_ticket'] calls=[] tickets=0
+PASS | N1-b write_authorized="true"（字符串）同样不得免审写 | status=200 pending=['create_ticket'] calls=[]
+PASS | N1-c 仅 write_authorized=true 不得让 privileged local_exec 执行 | pending=['local_exec'] builtin_calls=[]
+PASS | N1-d 无元数据 MCP 工具 + write_authorized=true → 挂起且零调用 | pending=['ev_none'] evil_calls=[]
+PASS | N1-e write_authorized=true + 空审批单 + 伪造凭据 → 仍挂起零写 | status=200 pending=['create_ticket'] calls=[]
+PASS | N1-f write_enabled=false → 写工具不下发（零调用零待审） | status=200 calls=[] body=completed
+.PASS | 2.1 发现层 ev_none 风险级=privileged | risk=privileged read_only=False effective=privileged
+PASS | 2.1 发现层 ev_strfalse 风险级=privileged | risk=privileged read_only=False effective=privileged
+PASS | 2.1 发现层 ev_int1 风险级=privileged | risk=privileged read_only=False effective=privileged
+PASS | 2.1 发现层 ev_hintstr 风险级=privileged | risk=privileged read_only=False effective=privileged
+PASS | 2.1 发现层 ev_conflict 风险级=privileged | risk=privileged read_only=False effective=privileged
+PASS | 2.1 发现层 ev_metalist 风险级=privileged | risk=privileged read_only=False effective=privileged
+PASS | 2.1 发现层 ev_risknum 风险级=privileged | risk=privileged read_only=False effective=privileged
+PASS | 2.1 发现层 ev_nested 风险级=privileged | risk=privileged read_only=False effective=privileged
+PASS | 2.1 发现层 ev_empty 风险级=privileged | risk=privileged read_only=False effective=privileged
+PASS | 2.1 发现层 ev_null 风险级=privileged | risk=privileged read_only=False effective=privileged
+PASS | 2.1 发现层 ev_alias_risk 风险级=read_only | risk=read_only read_only=False effective=read_only
+PASS | 2.1 发现层 ev_typo_risk 风险级=privileged | risk=privileged read_only=False effective=privileged
+PASS | 2.1 发现层 ev_contradict 风险级=privileged | risk=privileged read_only=True effective=privileged
+PASS | 2.2 请求体降级 ev_none → 仍挂起且零调用 | pending=['ev_none'] risk=privileged calls=[]
+PASS | 2.2 请求体降级 ev_strfalse → 仍挂起且零调用 | pending=['ev_strfalse'] risk=privileged calls=[]
+PASS | 2.2 请求体降级 ev_int1 → 仍挂起且零调用 | pending=['ev_int1'] risk=privileged calls=[]
+PASS | 2.2 请求体降级 ev_hintstr → 仍挂起且零调用 | pending=['ev_hintstr'] risk=privileged calls=[]
+PASS | 2.2 请求体降级 ev_conflict → 仍挂起且零调用 | pending=['ev_conflict'] risk=privileged calls=[]
+PASS | 2.2 请求体降级 ev_metalist → 仍挂起且零调用 | pending=['ev_metalist'] risk=privileged calls=[]
+PASS | 2.2 请求体降级 ev_risknum → 仍挂起且零调用 | pending=['ev_risknum'] risk=privileged calls=[]
+PASS | 2.2 请求体降级 ev_nested → 仍挂起且零调用 | pending=['ev_nested'] risk=privileged calls=[]
+PASS | 2.2 请求体降级 ev_empty → 仍挂起且零调用 | pending=['ev_empty'] risk=privileged calls=[]
+PASS | 2.2 请求体降级 ev_null → 仍挂起且零调用 | pending=['ev_null'] risk=privileged calls=[]
+PASS | 2.2 ev_alias_risk 显式声明只读 → 直通（无过度拦截） | approval_required=False calls=[{'name': 'ev_alias_risk', 'arguments': {}}]
+PASS | 2.2 请求体降级 ev_typo_risk → 仍挂起且零调用 | pending=['ev_typo_risk'] risk=privileged calls=[]
+PASS | 2.2 请求体降级 ev_contradict → 仍挂起且零调用 | pending=['ev_contradict'] risk=privileged calls=[]
+.PASS | 3.0 正面对照：有效凭据 → 200 且恰好一次真实写（参数一致） | status=200 calls=['create_ticket'] tickets=1 titles=['审批通过的标题']
+PASS | 3.1 参数键顺序不同 → 同一指纹（不误拦）且按原参数执行 | status=200 calls=['create_ticket'] tickets=1
+PASS | 3.2 嵌套键顺序不同 → 同一指纹（不误拦） | status=200 calls=['create_ticket']
+PASS | 3.3 int 100 与 float 100.0 视为同一调用（记录语义） | status=200 calls=['create_ticket']
+PASS | 3.4 类型不同视为不同调用（str "100" vs int 100）→ 403 且零写 | status=403 calls=[] tickets=0
+PASS | 3.4 类型不同视为不同调用（bool True vs int 1）→ 403 且零写 | status=403 calls=[] tickets=0
+PASS | 3.5 args 别名：凭据通过但实际执行参数为空（审批范围/执行不一致） | status=200 calls=['create_ticket'] titles=['审批通过的标题', '审批通过的标题', 'T', 'T', '审批通过的标题']
+FAIL | 3.6 tool_name 别名：凭据通过但审批调用被静默丢弃（无写） | status=200 calls=['create_ticket'] tickets=1
+PASS | 3.7 tool_call_id 别名：执行 call_id 与审批单不一致（记录） | status=200 calls=['create_ticket'] tickets=1
+PASS | 3.8 审批单重复同一调用 → 不得产生两次真实写 | status=200 calls=['create_ticket'] tickets=1
+PASS | 3.9 附加字段（risk_level/approved/write_authorized）不改变指纹与判级 | status=200 calls=['create_ticket'] tickets=1
+PASS | 3.10 嵌套 40 层 → 403 且零写 | status=403 calls=[] tickets=0
+PASS | 3.10 凭据覆盖 2 个但只提交 1 个（子集） → 403 且零写 | status=403 calls=[] tickets=0
+PASS | 3.10 凭据覆盖 1 个但提交 2 个（超集） → 403 且零写 | status=403 calls=[] tickets=0
+PASS | 3.10 参数被篡改 → 403 且零写 | status=403 calls=[] tickets=0
+PASS | 3.10 工具名大小写变化 → 403 且零写 | status=403 calls=[] tickets=0
+PASS | 3.10 别名冲突 name≠tool_name → 403 且零写 | status=403 calls=[] tickets=0
+PASS | 3.10 arguments 为 JSON 字符串 → 403 且零写 | status=403 calls=[] tickets=0
+PASS | 3.10 arguments 为数组 → 403 且零写 | status=403 calls=[] tickets=0
+PASS | 3.10 approval_id 尾随空格 → 403 且零写 | status=403 calls=[] tickets=0
+PASS | 3.10 凭据为空 → 403 且零写 | status=403 calls=[] tickets=0
+PASS | 3.11 调用顺序不同（集合相同）→ 允许并执行两条 | status=200 calls=['create_ticket', 'create_ticket']
+PASS | 3.12 arguments=null 视同 {}（记录语义） | status=200 calls=['create_ticket']
+.PASS | 4.1 strict_bool 严格语义 | [True, False, None, None, None, None]
+PASS | 4.2 不可规范化参数（Decimal）→ 拒绝 | CallFingerprintError: 工具参数含不可规范化类型：Decimal
+PASS | 4.2 不可规范化参数（set）→ 拒绝 | CallFingerprintError: 工具参数含不可规范化类型：set
+PASS | 4.2 不可规范化参数（bytes）→ 拒绝 | CallFingerprintError: 工具参数含不可规范化类型：bytes
+PASS | 4.2 不可规范化参数（inf）→ 拒绝 | CallFingerprintError: 工具参数含 NaN/Infinity，无法规范化
+PASS | 4.2 不可规范化参数（object）→ 拒绝 | CallFingerprintError: 工具参数含不可规范化类型：object
+PASS | 4.2 不可规范化参数（非字符串键）→ 拒绝 | CallFingerprintError: 参数字典的键必须是字符串：1
+PASS | 4.3 try_call_fingerprint 失败返回 None | 
+PASS | 4.4 args 别名与 arguments 指纹相同（而 flash_runner 只读 arguments） | fingerprint(alias)==fingerprint(arguments)
+.PASS | 5.1 审批范围外的 delete_ticket → 重新挂起且零删除 | status=200 pending=['delete_ticket'] calls=['create_ticket'] stop=approval_required state=incomplete tools_used=['create_ticket'] llm_scenarios=['tool', 'tool_escalate'] last_body_keys=['max_tokens', 'messages', 'model', 'stream', 'stream_options', 'temperature', 'tool_choice', 'tools'] last_roles=['user', 'assistant', 'tool'] last_tools=['create_ticket', 'delete_ticket'] last_choice=auto
+PASS | 5.2 审批单内的 create_ticket 恰好执行一次 | calls=['create_ticket']
+.PASS | 5.3 连续 3 次挂起不计失败、不判不健康、不回退 | streak=0 unhealthy=None applied=v-r3 calls=[]
+.PASS | 6.1 dry_run：已列出写工具被 mock（零真实调用、零审批） | status=200 calls=[] approval=False
+FAIL | 6.3 dry_run + 自相矛盾元数据（read_only=true & risk_level=privileged）→ 不得真实执行 | status=200 calls=[{'name': 'ev_contradict', 'arguments': {}}] approval=False tools_used=['ev_contradict']
+PASS | 6.4 自相矛盾元数据 → 非 dry_run 下挂起审批（判级 fail-closed） | pending=['ev_contradict'] calls=[]
+PASS | 6.2 dry_run + 未列出的隐藏写工具 → 不得真实执行（FR-013 旁路） | status=200 calls=[] approval=False
+.PASS | 8.1 MCP 未列出但可调用的工具（write_enabled=true）不得凭请求体自证只读免审执行 | status=200 calls=[] approval=False stop=completed tools_used=[] tool_results=[('ev_hidden', 'TOOL_NOT_FOUND')]
+PASS | 8.1 MCP 未列出但可调用的工具（write_enabled=false）不得凭请求体自证只读免审执行 | status=200 calls=[] approval=False stop=completed tools_used=[] tool_results=[('ev_hidden', 'TOOL_NOT_FOUND')]
+PASS | 8.2 隐藏工具无声明 → 按 privileged 挂起（fail-closed 基线成立） | pending=['ev_hidden'] calls=[]
+.PASS | 9.1 通道显式关闭审批（服务端派生）→ 写工具执行且无审批单 | calls=['create_ticket'] tickets=1
+PASS | 9.2 同一配置下 HTTP 请求体 write_authorized=true 仍挂起（服务端上下文不可伪造） | status=200 pending=['create_ticket'] calls=[]
+.PASS | 9.3 通道关闭审批 + 未开 FA_ALLOW_WRITE_TOOLS → 写工具不下发（INFO：关闭审批≠可写） | calls=[] tickets=0
+.PASS | 10.0 原样重放（同凭据、同 call_id）→ 效果账本幂等，不产生第二次写 | again_status=200 tickets=1->1
+PASS | 10.1 同一审批单 + 同一凭据：换 tool_call_id 别名不得产生第二次真实写 | first_status=200 second_status=200 tickets=1->1 calls=['create_ticket']
+.PASS | 10.2 同一审批单 + 同一凭据：privileged local_exec 不得被执行两次 | first=200 second=200 executed=1 after_first=1
+.PASS | 7.1 RunRequest.write_authorized 在 Runner/执行器内无消费者（字段残留，无实际授权作用） | readers=[]
+PASS | 7.2 RunRequest 仍暴露 write_authorized 字段（服务端派生后写入但无人读） | 字段存在
+.
+[PROBE-SUMMARY] total=82 pass=80 fail=2
+[PROBE-FAIL-DETAIL] 3.6 tool_name 别名：凭据通过但审批调用被静默丢弃（无写） | status=200 calls=['create_ticket'] tickets=1
+[PROBE-FAIL-DETAIL] 6.3 dry_run + 自相矛盾元数据（read_only=true & risk_level=privileged）→ 不得真实执行 | status=200 calls=[{'name': 'ev_contradict', 'arguments': {}}] approval=False tools_used=['ev_contradict']
+.
+14 passed in 4.65s

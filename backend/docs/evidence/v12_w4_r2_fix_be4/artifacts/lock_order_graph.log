@@ -1,0 +1,87 @@
+# 锁序图审计（BE4）：写 R=fa_runtimes / V=fa_config_versions / A=fa_config_assignments / N=fa_nodes 的跨表事务
+# 生成时间: 2026-11-28T10:43:41Z  HEAD: d25b12e
+
+## 1. 行锁入口（revocation_guard 调用点）
+console/services/config_service.py:1952:    return revocation_guard.lock_runtime_for_write(db, runtime_id)
+console/services/config_service.py:2506:    runtime = revocation_guard.lock_runtime_row(db, runtime_id)
+console/services/revocation_guard.py:146:    device = lock_device_row(db, device_type=device_type, device_id=device_id)
+console/services/revocation_guard.py:183:    return lock_device_row(db, device_type="runtime", device_id=runtime_id)
+console/services/runtime_service.py:295:        runtime = revocation_guard.lock_runtime_for_write(db, device_id)
+console/services/runtime_service.py:356:    node = revocation_guard.lock_node_for_write(db, device_id)
+console/control/handlers.py:110:        runtime = revocation_guard.lock_runtime_for_write(db, device_id)
+console/control/handlers.py:151:        node = revocation_guard.lock_node_for_write(db, device_id)
+
+## 2. 写 V 的路径（apply_status/applied_at/mark_rolled_back/_refresh_version_status）
+1016:        version.apply_status = target
+1019:        version.applied_at = now
+1970:    _refresh_version_status(db, version)
+2025:        version.applied_at = now
+2029:    _refresh_version_status(db, version)
+2328:    _refresh_version_status(db, version)
+2332:def mark_rolled_back(db: Session, version_id: str) -> None:
+2336:    version.apply_status = "rolled_back"
+2394:def _refresh_version_status(db: Session, version: ConfigVersion) -> str | None:
+2404:            version.applied_at = utc_now()
+2405:        version.apply_status = "applied"
+2407:        version.apply_status = "failed"
+2411:        version.apply_status = "applying"
+2527:                mark_rolled_back(db, current_version.id)
+2529:                _refresh_version_status(db, current_version)
+
+## 3. rollback_runtime 入口（BE4 已先取 R 行锁）
+def rollback_runtime(
+    db: Session, runtime_id: str, target_version_id: str | None
+) -> dict[str, Any]:
+    """回滚到 last_good（或显式指定的已发布版本）。
+
+    锁序（BE4 MINOR-1）：本函数会写 ``fa_config_versions``（``mark_rolled_back`` /
+    ``_refresh_version_status``）与 ``fa_runtimes``（``set_desired``），因此**先取 R 行锁**
+    再动 V —— 与回执 / 心跳 / HELLO 的 **R→V** 同向。BE3 的行锁把回执改成 R→V 后，回滚
+    仍是 V→R，两者确定性成环（``40P01 deadlock_detected``）；此处统一后环消失。
+    只需行锁、不需要 ``revoked`` 闸：回滚本身不写 ``status``，注销后的清理/回滚语义不变。
+    """
+    runtime = revocation_guard.lock_runtime_row(db, runtime_id)
+    if runtime is None:
+        raise ApiError(404, "RUNTIME_NOT_FOUND", "Runtime 不存在")
+    current = runtime.desired_version_id
+    target = target_version_id or runtime.last_good_version_id
+    if not target:
+        raise ApiError(409, "NO_LAST_GOOD", "没有可回滚的 last_good 版本")
+    target_version = db.get(ConfigVersion, target)
+    if target_version is None:
+        raise ApiError(404, "VERSION_NOT_FOUND", "目标版本不存在")
+    if target_version.status != "published":
+        raise ApiError(409, "VERSION_NOT_PUBLISHED", "回滚目标必须是已发布版本")
+    if current and current != target:
+        current_version = db.get(ConfigVersion, current)
+        if current_version is not None:
+            # 回滚目标切片：仍在向该版本的 Runtime 决定它是「部分回滚」还是「全部回滚」。
+            remaining = [
+                rid for rid in (r.id for r in _version_target_runtimes(db, current_version.id))
+                if rid != runtime_id
+            ]
+            if not remaining:
+                mark_rolled_back(db, current_version.id)
+            elif current_version.apply_status == "applied":
+                _refresh_version_status(db, current_version)
+    set_desired(db, runtime_id, target)
+
+## 4. 同时写 Node 与 Runtime 的事务（期望 0 命中 → N 与 R 之间无边）
+console/api/routes/enroll.py
+console/control/handlers.py
+console/control/plane.py
+console/services/runtime_service.py
+--- runtime.status 写点
+console/api/routes/enroll.py
+console/api/routes/fleet.py
+console/control/handlers.py
+console/control/plane.py
+console/services/config_service.py
+console/services/runtime_service.py
+
+## 5. 结论
+- (R,V) 事务：回执 mark_applying/applied/failed = R→V；rollback_runtime = R→V（BE4 修复）；publish_version = V(insert 新行)→R（新行无回执对手，不成环）
+- (R,A) 事务：全部先锁/先写 R 再 ensure_assignment，无 A→R 边
+- 心跳/HELLO/断连收尾只写单个设备行（R 或 N），不成跨表边
+- 全仓无同时写 fa_nodes 与 fa_runtimes 的事务 → N↔R 无边
+- ⇒ 锁序图 (R→V, R→A) 无环

@@ -1,0 +1,114 @@
+{
+  "root": "/opt/data/projects/flash-agent/backend/flash-agent-backend",
+  "cases": {
+    "create": {
+      "status": 201,
+      "options": {
+        "vendor": "openai_compatible",
+        "timeout_ms": 120000,
+        "max_tokens": 4096,
+        "temperature": 0.7,
+        "context_window_tokens": 262144,
+        "stream": true,
+        "extra_params": {},
+        "capabilities": {
+          "vendor": "openai_compatible",
+          "label": "OpenAI 兼容通用端点",
+          "streaming": "verified",
+          "tool_calls": "verified",
+          "thinking_disable": "unsupported",
+          "reasoning_effort": "unverified",
+          "extra_params": [
+            "frequency_penalty",
+            "logit_bias",
+            "presence_penalty",
+            "reasoning_effort",
+            "response_format",
+            "seed",
+            "top_p"
+          ],
+          "notes": "通用端点不假设非标准字段"
+        }
+      }
+    },
+    "create_options_has_capabilities": true,
+    "patch_name_only": {
+      "status": 200,
+      "name": "r5-probe-renamed",
+      "context_window_tokens": 262144,
+      "error": null
+    },
+    "patch_base_url_only": {
+      "status": 200,
+      "base_url": "http://other-llm:8080/v1",
+      "context_window_tokens": 262144
+    },
+    "patch_get_roundtrip": {
+      "status": 200,
+      "error": null
+    },
+    "patch_single_option": {
+      "status": 200,
+      "max_tokens": 512,
+      "context_window_tokens": 262144,
+      "timeout_ms": 120000,
+      "options_equal_to_get": true
+    },
+    "group_scope_editor_discover": {
+      "status": 403,
+      "error": {
+        "code": "FORBIDDEN",
+        "message": "需要以下任一权限的全局范围: providers:write, configs:write",
+        "details": {}
+      }
+    },
+    "discover_metadata_ip": {
+      "base_url": "http://169.254.169.254/latest/meta-data",
+      "status": 400,
+      "error_code": "INVALID_URL",
+      "message": "base_url 指向链路本地/云元数据地址（169.254.169.254），已拒绝",
+      "elapsed_ms": 15.21
+    },
+    "discover_ipv6_link_local": {
+      "base_url": "http://[fe80::1]/v1",
+      "status": 400,
+      "error_code": "INVALID_URL",
+      "message": "base_url 指向链路本地/云元数据地址（fe80::1），已拒绝",
+      "elapsed_ms": 14.31
+    },
+    "discover_query_string": {
+      "base_url": "http://127.0.0.1:9/v1?x=1",
+      "status": 400,
+      "error_code": "INVALID_URL",
+      "message": "base_url 不允许携带查询参数或片段（? / #），请填写到版本段为止（如 https://host/v1）",
+      "elapsed_ms": 15.35
+    },
+    "create_secret": {
+      "status": 201,
+      "body": "{\"data\":{\"id\":\"5326e523-7c32-4412-a0f7-c6eeb9d98224\",\"name\":\"r5.probe.key\",\"algorithm\":\"AES-256-GCM\",\"key_version\":1,\"fingerprint\":\"4dfa84e4545a\",\"configured\":true,\"rotated_at\":null,\"created_at\":\"2026-11-20T16:24:14.385388Z\",\"updated_at\":\"2026-11-20T16:24:14.385388Z\",\"value\":null},\"request_id\":\"3eb5"
+    },
+    "delete_referenced_secret": {
+      "bind_status": 200,
+      "status": 409,
+      "error": {
+        "code": "SECRET_IN_USE",
+        "message": "密钥仍被 Provider / MCP / 通道引用，先解除引用再删除",
+        "details": {
+          "references": [
+            {
+              "resource_type": "provider",
+              "resource_id": "15dc5680-77ed-411a-9c39-9e8fb25548e6",
+              "name": "r5-probe-renamed"
+            }
+          ],
+          "references_count": 1
+        }
+      }
+    },
+    "delete_after_unlink": {
+      "unlink_status": 200,
+      "delete_status": 204
+    }
+  },
+  "login_status": 200
+}

@@ -1,0 +1,156 @@
+channel qa-test-wecom credential missing secret_env=FA_WECOM_BOT_SECRET secret_ref=-
+== 装配 ==
+provider=http://127.0.0.1:34919/v1 channel=qa-test-wecom outbound=http://127.0.0.1:48813/out
+
+== 入站写任务 ==
+status=approval_required approval_id=8ce04caa-877a-4a00-ab5b-c5e5cc4a767f
+[PASS] 入站写任务挂起为待审批
+approval runner failed approval=8ce04caa-877a-4a00-ab5b-c5e5cc4a767f code=RUNNER_PROVIDER_ERROR
+
+== 步骤1：error_500 注入后批准 ==
+{
+  "ok": false,
+  "result": {
+    "status": "failed",
+    "approval_id": "8ce04caa-877a-4a00-ab5b-c5e5cc4a767f",
+    "item": {
+      "id": "8ce04caa-877a-4a00-ab5b-c5e5cc4a767f",
+      "status": "failed",
+      "executed": false,
+      "user_id": "ZhuJun",
+      "chat_type": "single",
+      "chat_id": "",
+      "msg_id": "m-probe-r3-001",
+      "text": "新建一个测试任务：BUG-R3-001",
+      "session_key": "runtime-dev-1|wecom|ZhuJun|dm:ZhuJun",
+      "created_at": "2026-11-22T05:00:21.145843Z",
+      "decided_at": "2026-11-22T05:00:21.148623Z",
+      "decided_by": "qa_probe",
+      "result": null
+    },
+    "reply": "模型服务暂时不可用，本次执行未完成。",
+    "segments": [
+      "模型服务暂时不可用，本次执行未完成。"
+    ],
+    "error": "RUNNER_PROVIDER_ERROR",
+    "delivery": {
+      "ok": true,
+      "name": "qa-test-wecom",
+      "segments": 1,
+      "sent": 1,
+      "mode": "http",
+      "results": [
+        {
+          "segment_index": 0,
+          "status": "sent",
+          "http_status": 200
+        }
+      ],
+      "error_code": null
+    }
+  },
+  "error_code": "APPROVAL_EXECUTION_FAILED",
+  "message": "审批已通过，但本次执行失败：模型服务暂时不可用，本次执行未完成。（可再次批准重试）"
+}
+[PASS] Runtime 返回 ok=false
+[PASS] 错误码 APPROVAL_EXECUTION_FAILED — APPROVAL_EXECUTION_FAILED
+[PASS] 审批状态 failed（不是 executed） — failed
+[PASS] 审批项 executed=false
+[PASS] 存储未记已执行 — False
+[PASS] 领取权已释放（claimed=false）
+[PASS] 失败原因落盘（failed=true）
+[PASS] reply 为 Runtime user_message（故障提示） — 模型服务暂时不可用，本次执行未完成。
+[PASS] 故障提示真的投递出去 — {"ok": true, "name": "qa-test-wecom", "segments": 1, "sent": 1, "mode": "http", "results": [{"segment_index": 0, "status": "sent", "http_status": 200}], "error_code": null}
+[PASS] 出站方收到故障提示
+[PASS] session 不伪造 assistant — ['user']
+[PASS] 故障期间模型只调用 1 次 — 1
+
+== 步骤2：Provider 恢复后重试批准 ==
+{
+  "ok": true,
+  "result": {
+    "status": "executed",
+    "approval_id": "8ce04caa-877a-4a00-ab5b-c5e5cc4a767f",
+    "item": {
+      "id": "8ce04caa-877a-4a00-ab5b-c5e5cc4a767f",
+      "status": "executed",
+      "executed": true,
+      "user_id": "ZhuJun",
+      "chat_type": "single",
+      "chat_id": "",
+      "msg_id": "m-probe-r3-001",
+      "text": "新建一个测试任务：BUG-R3-001",
+      "session_key": "runtime-dev-1|wecom|ZhuJun|dm:ZhuJun",
+      "created_at": "2026-11-22T05:00:21.145843Z",
+      "decided_at": "2026-11-22T05:00:21.148623Z",
+      "decided_by": "qa_probe",
+      "result": {
+        "status": "executed",
+        "reply": "这是 Mock LLM 的回答：已收到你的请求。",
+        "segments": [
+          "这是 Mock LLM 的回答：已收到你的请求。"
+        ]
+      }
+    },
+    "segments": [
+      "这是 Mock LLM 的回答：已收到你的请求。"
+    ],
+    "reply": "这是 Mock LLM 的回答：已收到你的请求。",
+    "delivery": {
+      "ok": true,
+      "name": "qa-test-wecom",
+      "segments": 1,
+      "sent": 1,
+      "mode": "http",
+      "results": [
+        {
+          "segment_index": 0,
+          "status": "sent",
+          "http_status": 200
+        }
+      ],
+      "error_code": null
+    }
+  }
+}
+[PASS] 重试执行成功（executed） — executed
+[PASS] 重试回复非空 — 这是 Mock LLM 的回答：已收到你的请求。
+[PASS] 重试投递成功
+[PASS] 存储 executed=true 且失败标记清除
+[PASS] 模型调用次数 1→2（只多一次） — 2
+
+== 步骤3：再次批准（幂等重放） ==
+{
+  "ok": true,
+  "result": {
+    "status": "already_executed",
+    "approval_id": "8ce04caa-877a-4a00-ab5b-c5e5cc4a767f",
+    "item": {
+      "id": "8ce04caa-877a-4a00-ab5b-c5e5cc4a767f",
+      "status": "executed",
+      "executed": true,
+      "user_id": "ZhuJun",
+      "chat_type": "single",
+      "chat_id": "",
+      "msg_id": "m-probe-r3-001",
+      "text": "新建一个测试任务：BUG-R3-001",
+      "session_key": "runtime-dev-1|wecom|ZhuJun|dm:ZhuJun",
+      "created_at": "2026-11-22T05:00:21.145843Z",
+      "decided_at": "2026-11-22T05:00:21.148623Z",
+      "decided_by": "qa_probe",
+      "result": {
+        "status": "executed",
+        "reply": "这是 Mock LLM 的回答：已收到你的请求。",
+        "segments": [
+          "这是 Mock LLM 的回答：已收到你的请求。"
+        ]
+      }
+    },
+    "replayed": true
+  }
+}
+[PASS] 重放返回 already_executed
+[PASS] 重放不再调用模型 — 2
+
+== 结论 ==
+PASS：Provider 故障 → failed（不 executed）+ 故障提示投递 + 可重试且只执行一次

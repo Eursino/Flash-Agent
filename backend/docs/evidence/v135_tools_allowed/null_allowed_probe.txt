@@ -1,0 +1,5 @@
+allowed=null schema_errors: ["tools/allowed: None is not of type 'array'"]
+allowed=null config_errors: ["tools/allowed: None is not of type 'array'"]
+allowed=[] schema_errors: []
+omitted keys in tools: ['denied', 'max_tools_per_request']
+omitted schema_errors: []

@@ -1,0 +1,11 @@
+BASELINE rc=0 :: 98 passed, 1 warning in 0.33s
+M1 镜像前缀白名单关闭: KILLED(red) rc=1 :: 6 failed, 92 passed, 1 warning in 0.54s
+M2 危险网络放行（host/none/bridge/default）: KILLED(red) rc=1 :: 5 failed, 93 passed, 1 warning in 0.51s
+M3 卷名白名单关闭（允许 bind/任意具名卷）: KILLED(red) rc=1 :: 1 failed, 97 passed, 1 warning in 0.44s
+M3b 卷前缀关闭: KILLED(red) rc=1 :: 2 failed, 96 passed, 1 warning in 0.45s
+M4 Never 策略下仍 pull: KILLED(red) rc=1 :: 2 failed, 96 passed, 1 warning in 0.46s
+M5 去掉 no-new-privileges / 允许 Privileged: KILLED(red) rc=1 :: 1 failed, 97 passed, 1 warning in 0.44s
+M6 Label 精确一致校验关闭: KILLED(red) rc=1 :: 3 failed, 95 passed, 1 warning in 0.49s
+M7 init 容器不再强制清理: KILLED(red) rc=1 :: 2 failed, 96 passed, 1 warning in 0.47s
+M8 容器名 fa- 前缀关闭: KILLED(red) rc=1 :: 4 failed, 94 passed, 1 warning in 0.50s
+MUTATION_FAILURES=0

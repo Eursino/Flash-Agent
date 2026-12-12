@@ -1,0 +1,106 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+rootdir: /opt/data/profiles/backend_dev/cache/scratch/wt-mut
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 175 items
+
+tests/test_v12_w11_http_policy.py ..F................................... [ 21%]
+.........................................F...F.......................... [ 62%]
+........                                                                 [ 67%]
+tests/test_v12_w11_http_tool.py .F........F............................. [ 90%]
+.................                                                        [100%]
+
+=================================== FAILURES ===================================
+___________ test_blocked_urls[http://10.0.0.5/-HTTP_BLOCKED_PRIVATE] ___________
+
+url = 'http://10.0.0.5/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(("url", "expected"), BLOCKED_URLS)
+    def test_blocked_urls(url: str, expected: str) -> None:
+        decision = evaluate_url(url, _policy())
+>       assert decision.ok is False, f"{url} 竟然通过了校验"
+E       AssertionError: http://10.0.0.5/ 竟然通过了校验
+E       assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='http://10.0.0.5/', scheme='http', host='10.0.0.5', port=80, resolved_ips=('10.0.0.5',)).ok
+
+tests/test_v12_w11_http_policy.py:83: AssertionError
+_________________ test_blocked_networks_match_nanobot_upstream _________________
+
+    def test_blocked_networks_match_nanobot_upstream() -> None:
+        """与 nanobot 上游 ``_BLOCKED_NETWORKS`` 逐项一致（设计包 §5.2）。"""
+        nanobot = pytest.importorskip("nanobot.security.network")
+>       assert {str(net) for net in nanobot._BLOCKED_NETWORKS} == {str(net) for net in BLOCKED_NETWORKS}
+E       AssertionError: assert {'0.0.0.0/8',....0.0/12', ...} == {'0.0.0.0/8',....0.0/16', ...}
+E         
+E         Extra items in the left set:
+E         '10.0.0.0/8'
+E         Use -v to get more diff
+
+tests/test_v12_w11_http_policy.py:275: AssertionError
+__________ test_evaluate_target_blocks_if_any_resolved_ip_is_private ___________
+
+    async def test_evaluate_target_blocks_if_any_resolved_ip_is_private() -> None:
+        async def resolver(host: str, port: int) -> list[str]:
+            return [PUBLIC_IP, "10.1.2.3"]
+    
+        decision = await evaluate_target("https://mixed.example.com/", _policy(), resolver=resolver)
+>       assert decision.ok is False
+E       AssertionError: assert True is False
+E        +  where True = PolicyDecision(ok=True, code='', message='', url='https://mixed.example.com/', scheme='https', host='mixed.example.com', port=443, resolved_ips=('93.184.216.34', '10.1.2.3')).ok
+
+tests/test_v12_w11_http_policy.py:315: AssertionError
+_ test_acceptance_1_3_ssrf_targets_never_reach_the_network[http://10.0.0.5/-HTTP_BLOCKED_PRIVATE] _
+
+url = 'http://10.0.0.5/', expected = 'HTTP_BLOCKED_PRIVATE'
+
+    @pytest.mark.parametrize(
+        ("url", "expected"),
+        [
+            ("http://127.0.0.1:8000/health", "HTTP_BLOCKED_PORT"),
+            ("http://10.0.0.5/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://169.254.169.254/latest/meta-data/", "HTTP_BLOCKED_METADATA"),
+            ("http://[::1]/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://[::ffff:127.0.0.1]/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://localhost:2375/containers/json", "HTTP_BLOCKED_PORT"),
+            ("http://localhost/", "HTTP_BLOCKED_PRIVATE"),
+            ("http://2130706433/", "HTTP_BLOCKED_PRIVATE"),
+        ],
+    )
+    async def test_acceptance_1_3_ssrf_targets_never_reach_the_network(url: str, expected: str) -> None:
+        payload, recorder = await run_tool({"url": url})
+>       assert payload["ok"] is False
+E       assert True is False
+
+tests/test_v12_w11_http_tool.py:195: AssertionError
+_____________ test_redirect_to_private_hostname_via_dns_is_blocked _____________
+
+    async def test_redirect_to_private_hostname_via_dns_is_blocked() -> None:
+        payload, _ = await run_tool(
+            {"url": "https://api.example.com/start"},
+            specs=[redirect_response("https://rebind.example.com/")],
+            resolver=mapping_resolver({"rebind.example.com": ["10.0.0.5"]}),
+        )
+>       assert payload["error_code"] == "HTTP_REDIRECT_BLOCKED"
+E       AssertionError: assert 'HTTP_REDIRECT_LIMIT' == 'HTTP_REDIRECT_BLOCKED'
+E         
+E         - HTTP_REDIRECT_BLOCKED
+E         ?               - ^^^^^
+E         + HTTP_REDIRECT_LIMIT
+E         ?                ^^^^
+
+tests/test_v12_w11_http_tool.py:227: AssertionError
+=============================== warnings summary ===============================
+../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_urls[http://10.0.0.5/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_policy.py::test_blocked_networks_match_nanobot_upstream
+FAILED tests/test_v12_w11_http_policy.py::test_evaluate_target_blocks_if_any_resolved_ip_is_private
+FAILED tests/test_v12_w11_http_tool.py::test_acceptance_1_3_ssrf_targets_never_reach_the_network[http://10.0.0.5/-HTTP_BLOCKED_PRIVATE]
+FAILED tests/test_v12_w11_http_tool.py::test_redirect_to_private_hostname_via_dns_is_blocked
+=================== 5 failed, 170 passed, 1 warning in 2.01s ===================

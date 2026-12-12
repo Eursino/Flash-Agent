@@ -1,0 +1,80 @@
+[e2e] workspace: /dev/shm/flash-agent-e2e-y3as6_p2
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/uvicorn/protocols/websockets/websockets_impl.py:41: UvicornDeprecationWarning: The `websockets` implementation is deprecated, and `--ws websockets` will point at the `websockets-sansio` implementation in a future release. Use `--ws websockets-sansio` or `--ws auto` to switch now.
+  warnings.warn(
+[e2e] console=http://127.0.0.1:39114 llm=http://127.0.0.1:52296 mcp=http://127.0.0.1:38230
+[e2e] 公司默认版本 9b9c1733-6b10-4b64-8bb4-c320fbef5882 已发布
+[e2e] runtime=5b604d9f-1694-4ec3-9ca9-3feb3dfb4d4e node=9e955c7b-091c-4a90-8cc7-6e569c51d313
+[e2e] 等待 Runtime 自动注册并首次应用配置…
+[e2e] Runtime online，applied_version=9b9c1733-6b10-4b64-8bb4-c320fbef5882
+[e2e] 新版本 fc25b86a-048d-4324-a7ea-0f973aeb348e 已发布，等待 Runtime 应用…
+[e2e] 配置双阶段应用完成，对账 in_sync，last_good 经健康观察后推进
+[e2e] AT-008 非法配置拒绝 + last_good 保持通过
+[e2e] 测试 Job 462e9052-6182-4c39-a7ae-8bdefd7ec0e2 已创建
+[e2e] 测试完成：model_calls=2 tool_rounds=1
+[e2e] AT-003/AT-005/AT-006 通过
+[e2e] 重启 Operation feeb8d10-66e6-4b77-a274-13aee747c8c1 已创建
+[e2e] 重启完成：Runtime 重新上线，配置与 Session 保留
+[e2e] AT-009 重复 restart 幂等通过
+[e2e] AT-002 Token 重放拒绝通过
+WARNI [flashagent.node.control] node control 连接失败: received 1012 (service restart); then sent 1012 (service restart)
+WARNI [flashagent.runtime.control] runtime control 连接失败: received 1012 (service restart); then sent 1012 (service restart)
+[e2e] AT-011 Console 断连 Runtime 继续服务 + 自动重连通过
+[e2e] AT-012/AT-013 通过
+[e2e] 离线检测通过：控制面把掉线 Runtime 标记为 offline
+[e2e] AT-010 崩溃恢复通过
+[e2e] 清理完成，工作目录保留：/dev/shm/flash-agent-e2e-y3as6_p2
+
+===== E2E SUMMARY =====
+[PASS] AT-001 Runtime 自动注册并 Online
+[PASS] AT-001 Node Online
+[PASS] AT-001 初始配置 applied_version 上报
+[PASS] AT-007 Runtime 上报 CONFIG_APPLIED 且版本一致
+[PASS] AT-007 本地有效配置 max_model_calls=3
+[PASS] AT-007 desired/applied 对账 in_sync
+[PASS] AT-007 last_good 仍指向上一良好版本（M-06 双指针）
+[PASS] AT-007 观察窗口通过后 last_good 推进到新版本
+[PASS] AT-008 非法 Schema 校验不通过（不应用）
+[PASS] AT-008 未通过校验的版本拒绝发布
+[PASS] AT-008 Runtime 保持 last_good 版本继续服务
+[PASS] AT-004 Agent 测试通过
+[PASS] AT-004 真实 model_calls == 2
+[PASS] AT-004 真实 tool_rounds == 1
+[PASS] 观测：TTFT/TTFV 已采集
+[PASS] Mock LLM 实际调用 2 次
+[PASS] Mock MCP 实际调用 1 次
+[PASS] 测试会话与生产 Session 隔离
+[PASS] AT-003 Direct 单次 LLM 且无工具调用
+[PASS] AT-005 工具风暴遵守预算（严格上限内停止，无越界）
+[PASS] AT-006 空响应不无限重试（model_calls<=1 且未完成）
+[PASS] AT-006 格式错误受恢复预算控制（无隐式重试）
+[PASS] Supervisor 重启成功
+[PASS] 阶段上报 draining
+[PASS] 阶段上报 stopping
+[PASS] 阶段上报 starting
+[PASS] 阶段上报 health_checking
+[PASS] 阶段上报 online
+[PASS] 容器确实被停止并启动
+[PASS] 重启后重新 Online
+[PASS] 重启后 applied_version 保留
+[PASS] 重启后配置保留（max_model_calls=3）
+[PASS] 重启后 Session 保留
+[PASS] AT-009 同一 Idempotency-Key 返回既有 Operation
+[PASS] AT-009 未重复执行重启
+[PASS] AT-002 一次性 Token 重放被拒绝
+[PASS] AT-011 Console 断连期间 Runtime 继续服务
+[PASS] AT-011 断连期间使用 last_good 配置
+[PASS] AT-011 Console 恢复后 Runtime 自动重连
+[PASS] AT-012 权限不足的 viewer 发布配置被 403 拒绝
+[PASS] AT-012 越权尝试已写审计（outcome=denied）
+[PASS] AT-013 business_write 未审批被拒绝，且无业务写入
+[PASS] Runtime 掉线后控制面标记 offline
+[PASS] AT-010 Runtime 崩溃后由 Node 远程恢复并健康检查通过
+RESULT: PASS
+evidence: /opt/data/projects/flash-agent/backend/flash-agent-backend/tests/e2e/artifacts/e2e_story_evidence.json

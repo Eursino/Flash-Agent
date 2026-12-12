@@ -1,0 +1,8 @@
+# 全量 PostgreSQL 矩阵（v1.3.5/skill-workdir-ux @ 04a6bd6 + 本卡修复）
+# 命令: PYTHON=<backend>/.venv/bin/python scripts/test_matrix.sh postgres -p no:cacheprovider -q
+# 环境: PostgreSQL 16.x（secret/pg.env → 测试服务器），每用例独立 schema
+# 结果: 2696 passed, 8 skipped, 0 failed in 1513.05s (0:25:13)
+# JUnit: postgres_matrix.xml → tests=2704 failures=0 errors=0 skipped=8 time=1512.468s
+#
+# 定向回归（16 个相关测试文件）: 335 passed, 0 failed（directed_regression.xml）
+# 本卡新用例 tests/test_v135_skill_workdir_ux.py: 31 passed（new_tests.xml）

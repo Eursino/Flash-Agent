@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="2" time="6.669" timestamp="2026-11-24T06:23:56.063864+00:00" hostname="ac3c451bd77b"><testcase classname="tests.test_audit_aud004_005" name="test_degraded_runtime_receives_fix_and_converges_online" time="5.882"><failure message="AssertionError: 等待消息超时，已收到: ['WELCOME', 'ACK']">app = &lt;fastapi.applications.FastAPI object at 0x7f059f6ead50&gt;
+
+    async def test_degraded_runtime_receives_fix_and_converges_online(app) -&gt; None:
+        """AUD-005：degraded 也下发配置；设备应用修复版本后自动收敛 online。"""
+        runtime_id, _ = await make_runtime(app, name="rt-aud005")
+        body_good = default_runtime_config()
+        template_id = make_template(app, runtime_id, body_good)
+    
+        # 1) 基线：良好版本已应用
+        good_id = publish(app, template_id, body_good, "aud005 baseline")
+        apply_baseline(app, runtime_id, good_id)
+        assert snapshot(app, runtime_id)["status"] == "online"
+    
+        ws, connection = await connect(app, "runtime", runtime_id)
+        await hello(app, connection, ws, device_type="runtime", device_id=runtime_id)
+    
+        # 2) 坏配置被应用后，Runtime 心跳上报通道组件异常 → Console 置 degraded
+        body_bad = copy.deepcopy(body_good)
+        body_bad["provider"]["base_url"] = "http://127.0.0.1:9/v1"
+        bad_id = publish(app, template_id, body_bad, "aud005 bad config")
+        apply_baseline(app, runtime_id, bad_id)
+        ack = await beat(app, connection, ws, runtime_id, seq=2, status="degraded",
+                         components={"channels": "error", "provider": "ok", "runner": "ok"})
+        assert ack.payload["ok"] is True
+        state = snapshot(app, runtime_id)
+        assert state["status"] == "degraded", state
+        assert state["applied"] == bad_id
+    
+        # 3) 发布修复版本：degraded 状态下 Console 必须继续下发（修复前此处死锁）
+        body_fix = copy.deepcopy(body_good)
+        body_fix["provider"]["base_url"] = "http://127.0.0.1:8/v1"
+        fix_id = publish(app, template_id, body_fix, "aud005 fix")
+        assert snapshot(app, runtime_id)["desired"] == fix_id
+    
+        await app.state.plane.tick()
+&gt;       desired = await ws.wait_for(
+            lambda e: e.type is EnvelopeType.CONFIG_DESIRED and e.payload.get("version_id") == fix_id
+        )
+
+tests/test_audit_aud004_005.py:138: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;tests.test_control_protocol.FakeWebSocket object at 0x7f059f72de80&gt;
+predicate = &lt;function test_degraded_runtime_receives_fix_and_converges_online.&lt;locals&gt;.&lt;lambda&gt; at 0x7f059f59f6a0&gt;
+timeout = 5.0
+
+    async def wait_for(self, predicate, timeout: float = 5.0) -&gt; Envelope:
+        deadline = asyncio.get_running_loop().time() + timeout
+        while asyncio.get_running_loop().time() &lt; deadline:
+            for envelope in self.sent:
+                if predicate(envelope):
+                    return envelope
+            self._event.clear()
+            try:
+                await asyncio.wait_for(self._event.wait(), timeout=0.05)
+            except asyncio.TimeoutError:
+                continue
+&gt;       raise AssertionError(f"等待消息超时，已收到: {[e.type.value for e in self.sent]}")
+E       AssertionError: 等待消息超时，已收到: ['WELCOME', 'ACK']
+
+tests/test_control_protocol.py:63: AssertionError</failure></testcase><testcase classname="tests.test_wecom_channel" name="test_empty_whitelist_fails_closed_with_honest_receipt" time="0.004"><failure message="AssertionError: assert 'replied' == 'rejected'&#10;  &#10;  - rejected&#10;  + replied">tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-37/test_empty_whitelist_fails_clo0')
+
+    @pytest.mark.asyncio
+    async def test_empty_whitelist_fails_closed_with_honest_receipt(tmp_path):
+        """AUD-004（需求 §6.4）：空白名单 = 未配置 → 拒绝处理 + 如实回执，绝无 runner 调用。"""
+        calls: list[str] = []
+    
+        async def runner(session_key: str, text: str) -&gt; str:
+            calls.append(text)
+            return "不该被执行"
+    
+        channel = WeComChannel(_config(allowed_users=[]), runner=runner, state_dir=tmp_path)
+        result = await channel.handle(_msg(text="你好", msg_id="aud004-1", user_id="intruder-default"))
+&gt;       assert result.status == "rejected"
+E       AssertionError: assert 'replied' == 'rejected'
+E         
+E         - rejected
+E         + replied
+
+tests/test_wecom_channel.py:130: AssertionError</failure></testcase></testsuite></testsuites>

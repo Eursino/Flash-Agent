@@ -1,0 +1,387 @@
+F.FFFFF.FFF...F                                                          [100%]
+=================================== FAILURES ===================================
+______________ test_canary_pilot_healthy_on_channel_bound_runtime ______________
+
+client = <starlette.testclient.TestClient object at 0x7ff86b7e5400>
+admin_headers = {'X-CSRF-Token': 'Bvl5C25UYs6z6WKWOSGXoitpubFMYu4WIE18LmwtFFc', 'Origin': 'http://localhost:5173'}
+
+    def test_canary_pilot_healthy_on_channel_bound_runtime(client, admin_headers):
+        app = client.app
+        pilot = make_runtime(app, "r6-p1-pilot")
+        peer = make_runtime(app, "r6-p1-peer")
+        bind_channel(client, admin_headers, pilot, "r6-p1-channel")
+        group_id = make_group(client, admin_headers, "r6-p1-group", [pilot, peer])
+        template_id, body = make_template(client, admin_headers, "r6-p1-tpl")
+    
+        v1 = publish(client, admin_headers, template_id, body, summary="r6-p1-v1")
+        for runtime_id in (pilot, peer):
+            report_applied(app, runtime_id, v1)
+    
+        v2_body = {**body, "runner": {**body["runner"], "max_visible_tools": 8}}
+        v2 = publish(client, admin_headers, template_id, v2_body, summary="r6-p1-v2")
+    
+        created = client.post(
+            f"/api/v1/runtime-groups/{group_id}/canary",
+            json={"config_version_id": v2, "pilot_runtime_id": pilot, "batch_size": 1},
+            headers={**admin_headers, "Idempotency-Key": "r6-p1-create"},
+        )
+        assert created.status_code == 201, created.text
+        canary_id = created.json()["data"]["id"]
+    
+        report_applied(app, pilot, v2)
+        advanced = client.post(f"/api/v1/canary/{canary_id}/advance",
+                               headers={**admin_headers, "Idempotency-Key": "r6-p1-a1"})
+        assert advanced.status_code == 200, advanced.text
+        data = advanced.json()["data"]
+>       assert data["status"] == "expanding", data
+E       AssertionError: {'id': '83ea7a9c-a0c7-49a0-ad7a-bf0a183fb91e', 'group_id': '0913edac-c1b1-4f11-be9c-7dd6788f3098', 'config_version_id': 'abb5bcc1-9486-488f-9e6b-a763517e1461', 'status': 'stopped', ...}
+E       assert 'stopped' == 'expanding'
+E         
+E         - expanding
+E         + stopped
+
+tests/test_r6_be_p1_p2_hash_basis.py:164: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+_______ test_dry_run_reapply_applied_version_on_channel_runtime_is_noop ________
+
+client = <starlette.testclient.TestClient object at 0x7ff86a113ed0>
+admin_headers = {'X-CSRF-Token': 'P4XxfhB9uqObnEj7AhqE-H0Jw55a6zaPyItMrqPi5wo', 'Origin': 'http://localhost:5173'}
+
+    def test_dry_run_reapply_applied_version_on_channel_runtime_is_noop(client, admin_headers):
+        app = client.app
+        runtime_id = make_runtime(app, "r6-p2-dryrun")
+        bind_channel(client, admin_headers, runtime_id, "r6-p2-channel")
+        template_id, body = make_template(client, admin_headers, "r6-p2-tpl")
+        v1 = publish(client, admin_headers, template_id, body, summary="r6-p2-v1")
+        report_applied(app, runtime_id, v1)
+    
+        preview = _dry_run(client, admin_headers, runtime_id, v1, "r6-p2-dryrun-key")
+        dry = preview["dry_run"]
+>       assert dry["change_class"] == "hot_reload", dry
+E       AssertionError: {'change_class': 'component_restart', 'changed_paths': ['channels'], 'reasons': ['channels: 需要重启组件'], 'current_sha256': '4ef99353fb6a7dd4b4e5581b5fcaa11e2e5477920de766727796538a666ca57e', ...}
+E       assert 'component_restart' == 'hot_reload'
+E         
+E         - hot_reload
+E         + component_restart
+
+tests/test_r6_be_p1_p2_hash_basis.py:229: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+________________ test_dry_run_reports_real_changes_not_channels ________________
+
+client = <starlette.testclient.TestClient object at 0x7ff86abf8640>
+admin_headers = {'X-CSRF-Token': '7sY5V9Dgsps1xZ56ByOn-qtLXsySHoIfqdMc0XUT1pI', 'Origin': 'http://localhost:5173'}
+
+    def test_dry_run_reports_real_changes_not_channels(client, admin_headers):
+        """真实差异仍要报出来：改 ``runner.max_visible_tools`` → 只报该路径，不掺 channels。"""
+        app = client.app
+        runtime_id = make_runtime(app, "r6-p2-real")
+        bind_channel(client, admin_headers, runtime_id, "r6-p2-real-channel")
+        template_id, body = make_template(client, admin_headers, "r6-p2-real-tpl")
+        v1 = publish(client, admin_headers, template_id, body, summary="r6-p2-real-v1")
+        report_applied(app, runtime_id, v1)
+        v2 = publish(
+            client, admin_headers, template_id,
+            {**body, "runner": {**body["runner"], "max_visible_tools": 8}},
+            summary="r6-p2-real-v2",
+        )
+    
+        dry = _dry_run(client, admin_headers, runtime_id, v2, "r6-p2-real-key")["dry_run"]
+>       assert dry["change_class"] == "hot_reload", dry
+E       AssertionError: {'change_class': 'component_restart', 'changed_paths': ['channels', 'runner.max_visible_tools'], 'reasons': ['channels...r.max_visible_tools: 可热加载'], 'current_sha256': '10c8dfa102fe766d472394912c4bd24481414213de301f28327279afa01d98ae', ...}
+E       assert 'component_restart' == 'hot_reload'
+E         
+E         - hot_reload
+E         + component_restart
+
+tests/test_r6_be_p1_p2_hash_basis.py:256: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+________ test_runtime_enrollment_returns_executable_deployment_command _________
+
+client = <starlette.testclient.TestClient object at 0x7ff86abfa190>
+admin_headers = {'X-CSRF-Token': 'xhDTdnwGmIJZ_jaXVH4MNcII9tyEg5HnQkTSXEUzbVw', 'Origin': 'http://localhost:5173'}
+
+    def test_runtime_enrollment_returns_executable_deployment_command(client, admin_headers):
+        app = client.app
+        node_id = make_node(client, admin_headers, "r6-p32-node")
+        runtime_id = make_runtime(app, "r6-p32-rt", node_id=node_id)
+    
+        response = client.post(f"/api/v1/runtimes/{runtime_id}/enrollment", headers=admin_headers)
+        assert response.status_code == 201, response.text
+        data = response.json()["data"]
+        token = data["enrollment_token"]
+>       deployment = data["deployment"]
+                     ^^^^^^^^^^^^^^^^^^
+E       KeyError: 'deployment'
+
+tests/test_r6_be_p3_enroll_and_ceiling.py:82: KeyError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+__________ test_node_enrollment_returns_executable_deployment_command __________
+
+client = <starlette.testclient.TestClient object at 0x7ff86b1eccb0>
+admin_headers = {'X-CSRF-Token': 'Ka0egZnYLDbfhDgHSjDjzqXjOkVdYVf4n1Vc2wNkDVY', 'Origin': 'http://localhost:5173'}
+
+    def test_node_enrollment_returns_executable_deployment_command(client, admin_headers):
+        node_id = make_node(client, admin_headers, "r6-p32-node2")
+        response = client.post(f"/api/v1/nodes/{node_id}/enrollment", headers=admin_headers)
+        assert response.status_code == 201, response.text
+        data = response.json()["data"]
+>       deployment = data["deployment"]
+                     ^^^^^^^^^^^^^^^^^^
+E       KeyError: 'deployment'
+
+tests/test_r6_be_p3_enroll_and_ceiling.py:111: KeyError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+_____________ test_deployment_command_quotes_user_controlled_name ______________
+
+client = <starlette.testclient.TestClient object at 0x7ff86b7c68b0>
+admin_headers = {'X-CSRF-Token': 'bU-4jYtgxx2_dFmvyAhzHyXv3dbar7D1PIJrGfqi52M', 'Origin': 'http://localhost:5173'}
+
+    def test_deployment_command_quotes_user_controlled_name(client, admin_headers):
+        """注册名是用户可控值：必须转义，不能变成 shell 注入。"""
+        app = client.app
+        evil = "rt; $(touch /tmp/r6_pwned) \"quoted\""
+        runtime_id = make_runtime(app, evil)
+        data = client.post(f"/api/v1/runtimes/{runtime_id}/enrollment",
+                           headers=admin_headers).json()["data"]
+>       command = data["deployment"]["command"]
+                  ^^^^^^^^^^^^^^^^^^
+E       KeyError: 'deployment'
+
+tests/test_r6_be_p3_enroll_and_ceiling.py:129: KeyError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+______________ test_enrollment_contract_field_present_in_openapi _______________
+
+client = <starlette.testclient.TestClient object at 0x7ff86b0bc160>
+
+    def test_enrollment_contract_field_present_in_openapi(client):
+        """契约同步：``EnrollmentOut`` 在 OpenAPI 里带 ``deployment``（前端据此生成类型）。"""
+        spec = client.get("/openapi.json").json()
+        schema = spec["components"]["schemas"]["EnrollmentOut"]
+>       assert "deployment" in schema["properties"]
+E       AssertionError: assert 'deployment' in {'token_id': {'type': 'string', 'title': 'Token Id'}, 'enrollment_token': {'type': 'string', 'title': 'Enrollment Toke...expires_at': {'type': 'string', 'title': 'Expires At'}, 'device_type': {'type': 'string', 'title': 'Device Type'}, ...}
+
+tests/test_r6_be_p3_enroll_and_ceiling.py:160: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+__________ test_validate_rejects_fast_tool_above_runtime_hard_limits ___________
+
+client = <starlette.testclient.TestClient object at 0x7ff86b0bc050>
+admin_headers = {'X-CSRF-Token': 'ryob3D3QC6YWWlTNPxO5jF9bSINmh-nUs8oNeXKivs0', 'Origin': 'http://localhost:5173'}
+
+    def test_validate_rejects_fast_tool_above_runtime_hard_limits(client, admin_headers):
+        template_id = _template(client, admin_headers, "r6-p33-ceiling")
+        body = default_runtime_config()
+        body["runner"]["mode"] = "fast_tool"
+        body["runner"]["max_model_calls"] = 4
+        body["runner"]["max_tool_rounds"] = 3
+        version_id = _version(client, admin_headers, template_id, body)
+    
+        validated = client.post(f"/api/v1/config-versions/{version_id}/validate",
+                                headers=admin_headers)
+        assert validated.status_code == 200, validated.text
+        data = validated.json()["data"]
+>       assert data["valid"] is False, data
+E       AssertionError: {'valid': True, 'errors': [], 'issues': []}
+E       assert True is False
+
+tests/test_r6_be_p3_enroll_and_ceiling.py:198: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+_______ test_publish_second_gate_rejects_preexisting_validated_overflow ________
+
+client = <starlette.testclient.TestClient object at 0x7ff86b0bc270>
+admin_headers = {'X-CSRF-Token': 'eS5w54zmU4pueAlHaV7AYib-2CZ4M-1gF8yjeD2qtYM', 'Origin': 'http://localhost:5173'}
+
+    def test_publish_second_gate_rejects_preexisting_validated_overflow(client, admin_headers):
+        """存量版本（旧校验放行、已 validated）发布时第二道门仍拒绝，且无写副作用。"""
+        app = client.app
+        template_id = _template(client, admin_headers, "r6-p33-legacy")
+        body = default_runtime_config()
+        body["runner"]["mode"] = "fast_tool"
+        body["runner"]["max_model_calls"] = 4
+        body["runner"]["max_tool_rounds"] = 3
+        version_id = _version(client, admin_headers, template_id, body)
+        with app.state.session_factory() as db:
+            begin_immediate(db)
+            version = db.get(ConfigVersion, version_id)
+            version.status = "validated"  # 模拟升级前通过旧校验的存量版本
+            db.add(version)
+            db.commit()
+    
+        published = client.post(f"/api/v1/config-versions/{version_id}/publish", headers=admin_headers)
+>       assert published.status_code == 409, published.text
+E       AssertionError: {"data":{"version":{"id":"4d787837-f095-41fd-8242-1ba5cd248ab1","template_id":"0ba31be9-4dd4-4f2f-9c9c-78dc37be15f9","version_no":1,"status":"published","schema_version":"1.0","body_sha256":"a2227296f3ce4471cd9ed1d499c720ec77a1c3e1877dfaf371896d1a8944ca20","change_summary":"r6-p33","created_by":"6309e222-2196-496e-9f17-09d44b09ceb8","created_at":"2026-11-26T02:08:26.446268Z","published_at":"2026-11-26T02:08:26.470563Z","apply_status":"","applied_at":null,"rolled_back_at":null,"etag":"a2227296f3ce4471cd9ed1d499c720ec77a1c3e1877dfaf371896d1a8944ca20","body":{"tools":{"denied":[],"allowed":[],"max_tools_per_request":16},"runner":{"mode":"fast_tool","engine":"flash","max_model_calls":4,"max_tool_rounds":3,"timeout_seconds":60,"max_visible_tools":16,"max_recovery_calls":0,"finalize_on_exhaustion":false},"provider":{"model":"mock-small","base_url":"http://mock-llm:8090/v1","max_tokens":1024,"temperature":0.2},"schema_version":"1.0"}},"affected_runtime_ids":[]},"request_id":"af229ea8fc8b4f5292f9caa19e42d3f1"}
+E       assert 200 == 409
+E        +  where 200 = <Response [200 OK]>.status_code
+
+tests/test_r6_be_p3_enroll_and_ceiling.py:231: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+_____________ test_mode_ceiling_issues_ignores_layers_without_mode _____________
+
+    def test_mode_ceiling_issues_ignores_layers_without_mode():
+        """单层只写预算、模式来自继承层时不在单层误判（运行期 clamp 兜底）。"""
+>       assert config_service.mode_ceiling_issues({"runner": {"max_model_calls": 9}}) == []
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: module 'console.services.config_service' has no attribute 'mode_ceiling_issues'
+
+tests/test_r6_be_p3_enroll_and_ceiling.py:262: AttributeError
+=============================== warnings summary ===============================
+../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_r6_be_p1_p2_hash_basis.py::test_canary_pilot_healthy_on_channel_bound_runtime
+FAILED tests/test_r6_be_p1_p2_hash_basis.py::test_dry_run_reapply_applied_version_on_channel_runtime_is_noop
+FAILED tests/test_r6_be_p1_p2_hash_basis.py::test_dry_run_reports_real_changes_not_channels
+FAILED tests/test_r6_be_p3_enroll_and_ceiling.py::test_runtime_enrollment_returns_executable_deployment_command
+FAILED tests/test_r6_be_p3_enroll_and_ceiling.py::test_node_enrollment_returns_executable_deployment_command
+FAILED tests/test_r6_be_p3_enroll_and_ceiling.py::test_deployment_command_quotes_user_controlled_name
+FAILED tests/test_r6_be_p3_enroll_and_ceiling.py::test_enrollment_contract_field_present_in_openapi
+FAILED tests/test_r6_be_p3_enroll_and_ceiling.py::test_validate_rejects_fast_tool_above_runtime_hard_limits
+FAILED tests/test_r6_be_p3_enroll_and_ceiling.py::test_publish_second_gate_rejects_preexisting_validated_overflow
+FAILED tests/test_r6_be_p3_enroll_and_ceiling.py::test_mode_ceiling_issues_ignores_layers_without_mode
+10 failed, 5 passed, 1 warning in 17.43s

@@ -1,0 +1,70 @@
+{
+  "base": "http://192.168.112.55:18000",
+  "ts": "2026-11-21T06:34:49Z",
+  "login": {
+    "status": 200,
+    "roles": null,
+    "csrf_present": true
+  },
+  "list_runtimes_status": 200,
+  "runtimes": [
+    {
+      "id": "c4843ff3-2421-464d-85d0-65846bcfa83f",
+      "name": "rt-1",
+      "status": "online",
+      "version": null,
+      "protocol_version": "1.0",
+      "capabilities": [
+        "flash",
+        "mcp",
+        "config_two_phase",
+        "telemetry",
+        "fast_runner"
+      ],
+      "last_seen_at": "2026-11-21T06:34:41.642726Z"
+    }
+  ],
+  "readiness": [
+    {
+      "runtime_id": "c4843ff3-2421-464d-85d0-65846bcfa83f",
+      "status": 200,
+      "capabilities": [
+        "config_two_phase",
+        "fast_runner",
+        "flash",
+        "mcp",
+        "telemetry"
+      ],
+      "ready": true,
+      "blockers": []
+    }
+  ],
+  "list_channels_status": 200,
+  "channels": [],
+  "endpoint_probes": [
+    {
+      "method": "GET",
+      "path": "/api/v1/channels/__probe__/status",
+      "status": 404,
+      "body": "{\"detail\":\"Not Found\"}"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/channels/__probe__/connect",
+      "status": 404,
+      "body": "{\"detail\":\"Not Found\"}"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/channels/__probe__/test",
+      "status": 404,
+      "body": "{\"detail\":\"Not Found\"}"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/channels/__probe__/send",
+      "status": 404,
+      "body": "{\"detail\":\"Not Found\"}"
+    }
+  ]
+}

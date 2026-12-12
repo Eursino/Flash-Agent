@@ -1,0 +1,27 @@
+{
+  "case": "m1_upsert_entry",
+  "label": "baseline",
+  "tree": "/opt/data/profiles/backend_dev/cache/scratch/w3fix/base",
+  "upsert_statement_production_call_sites": [],
+  "telemetry_call_counts": {
+    "insert_statement": 1,
+    "upsert_statement": 0,
+    "on_conflict_do_update": 1
+  },
+  "behavior": {
+    "accepted": [
+      1,
+      1
+    ],
+    "rows": 1,
+    "sample_count": 5,
+    "upsert_accumulated": true,
+    "sqlite_rows": [
+      [
+        "rt-m1-probe",
+        "2026-11-25T03:00:00Z",
+        5
+      ]
+    ]
+  }
+}

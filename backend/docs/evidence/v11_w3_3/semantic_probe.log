@@ -1,0 +1,12 @@
+[OK] username_lower_unique_enforced: UniqueViolation sqlstate=23505
+[OK] jsonb_array_column_rejects_object: CheckViolation sqlstate=23514
+[OK] metric_identity_increments: id1=1 id2=2
+[OK] secret_bytea_roundtrip: octet_length=(3, 2)
+[OK] partial_unique_empty_key_allowed: 两条空幂等键记录均可写入
+[OK] partial_unique_nonempty_key_enforced: UniqueViolation sqlstate=23505
+[OK] audit_update_blocked: RaiseException sqlstate=P0001
+[OK] audit_delete_blocked: RaiseException sqlstate=P0001
+[OK] audit_actor_null_still_allowed: actor_id 置空未被触发器阻止
+[OK] health_components_json_is_jsonb: ('jsonb', 'jsonb')
+[OK] ack_columns_present: [('privileged_ack_at', 'YES'), ('privileged_ack_by', 'YES'), ('privileged_ack_sha256', 'YES')]
+SUMMARY checks=11 failed=0

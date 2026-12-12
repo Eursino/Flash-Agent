@@ -1,0 +1,198 @@
+{
+  "label": "before-prefix",
+  "scenario": "12 并发写 + 8s 后 10 路 Provider 突发 + /ready 0.5s 采样",
+  "duration_seconds": 68.1,
+  "workers": {
+    "test": 8,
+    "provider": 2,
+    "secret": 1,
+    "config": 1
+  },
+  "burst_width": 10,
+  "control_plane_enabled": true,
+  "total_requests": 24,
+  "status_by_op": {
+    "burst-provider-create": {
+      "-1": 10
+    },
+    "config-create": {
+      "-1": 1
+    },
+    "provider-create": {
+      "-1": 2
+    },
+    "secret-create": {
+      "-1": 1
+    },
+    "test-create": {
+      "202": 2,
+      "-1": 8
+    }
+  },
+  "db_busy_503": 0,
+  "http_5xx": 0,
+  "client_timeouts": 22,
+  "log_hits": {},
+  "log_samples": [],
+  "failures": [
+    {
+      "op": "test-create",
+      "status": -1,
+      "code": "ReadTimeout",
+      "error": "timed out",
+      "ms": null
+    },
+    {
+      "op": "config-create",
+      "status": -1,
+      "code": "ReadTimeout",
+      "error": "timed out",
+      "ms": null
+    },
+    {
+      "op": "provider-create",
+      "status": -1,
+      "code": "ReadTimeout",
+      "error": "timed out",
+      "ms": null
+    },
+    {
+      "op": "test-create",
+      "status": -1,
+      "code": "ReadTimeout",
+      "error": "timed out",
+      "ms": null
+    },
+    {
+      "op": "test-create",
+      "status": -1,
+      "code": "ReadTimeout",
+      "error": "timed out",
+      "ms": null
+    },
+    {
+      "op": "test-create",
+      "status": -1,
+      "code": "ReadTimeout",
+      "error": "timed out",
+      "ms": null
+    },
+    {
+      "op": "provider-create",
+      "status": -1,
+      "code": "ReadTimeout",
+      "error": "timed out",
+      "ms": null
+    },
+    {
+      "op": "secret-create",
+      "status": -1,
+      "code": "ReadTimeout",
+      "error": "timed out",
+      "ms": null
+    },
+    {
+      "op": "test-create",
+      "status": -1,
+      "code": "ReadTimeout",
+      "error": "timed out",
+      "ms": null
+    },
+    {
+      "op": "test-create",
+      "status": -1,
+      "code": "ReadTimeout",
+      "error": "timed out",
+      "ms": null
+    },
+    {
+      "op": "test-create",
+      "status": -1,
+      "code": "ReadTimeout",
+      "error": "timed out",
+      "ms": null
+    },
+    {
+      "op": "test-create",
+      "status": -1,
+      "code": "ReadTimeout",
+      "error": "timed out",
+      "ms": null
+    },
+    {
+      "op": "burst-provider-create",
+      "status": -1,
+      "code": "ReadTimeout",
+      "error": "timed out",
+      "ms": null
+    },
+    {
+      "op": "burst-provider-create",
+      "status": -1,
+      "code": "ReadTimeout",
+      "error": "timed out",
+      "ms": null
+    },
+    {
+      "op": "burst-provider-create",
+      "status": -1,
+      "code": "ReadTimeout",
+      "error": "timed out",
+      "ms": null
+    },
+    {
+      "op": "burst-provider-create",
+      "status": -1,
+      "code": "ReadTimeout",
+      "error": "timed out",
+      "ms": null
+    },
+    {
+      "op": "burst-provider-create",
+      "status": -1,
+      "code": "ReadTimeout",
+      "error": "timed out",
+      "ms": null
+    },
+    {
+      "op": "burst-provider-create",
+      "status": -1,
+      "code": "ReadTimeout",
+      "error": "timed out",
+      "ms": null
+    },
+    {
+      "op": "burst-provider-create",
+      "status": -1,
+      "code": "ReadTimeout",
+      "error": "timed out",
+      "ms": null
+    },
+    {
+      "op": "burst-provider-create",
+      "status": -1,
+      "code": "ReadTimeout",
+      "error": "timed out",
+      "ms": null
+    }
+  ],
+  "ready": {
+    "status_counts": {
+      "200": 12,
+      "transport-error": 1
+    },
+    "latency": {
+      "n": 12,
+      "p50_ms": 4.73,
+      "p95_ms": 7.068,
+      "max_ms": 143.223,
+      "mean_ms": 16.514
+    },
+    "busy_timeout_reported": [
+      "250"
+    ]
+  },
+  "post_stress_single_write_status": "error:ReadTimeout",
+  "pass": false,
+  "server_errors": []
+}

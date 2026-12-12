@@ -1,0 +1,5 @@
+PROBE M2 settings.config_max_output_tokens = <no such Setting field>
+PROBE M2 os.environ has FA_CONFIG_MAX_OUTPUT_TOKENS = False
+PROBE M2 providers.max_output_tokens() = 393216
+PROBE M2 after editing .env -> 1048576: max_output_tokens() = 393216
+PROBE M2 after real os.environ=524288: max_output_tokens() = 524288

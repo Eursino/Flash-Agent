@@ -1,0 +1,57 @@
+--- runtime/http_policy.py	2026-11-27 09:03:24.659542310 +0000
++++ /opt/data/profiles/backend_dev/cache/scratch/wt-base/runtime/http_policy.py	2026-11-27 09:05:38.241473063 +0000
+@@ -700,3 +700,34 @@
+     "strip_sensitive_headers",
+     "validate_request_headers",
+ ]
++
++
++# --------------------------------------------------------------------------- BASELINE (naive)
++# 基线对照：把真实实现降级成「朴素实现」——不查网段、不查帧头、脱敏退化成明文、
++# 自动跟随重定向、不截断。用来测「哪些用例是承重的」（应有大批变红）。
++METADATA_NETWORKS = ()
++BLOCKED_NETWORKS = ()
++BLOCKED_HOSTNAMES = frozenset()
++FORBIDDEN_REQUEST_HEADERS = frozenset()
++SENSITIVE_HEADER_NAMES = frozenset()
++
++
++def is_metadata_hostname(host: str) -> bool:
++    return False
++
++
++def hash_secret(value: str) -> str:
++    return str(value)
++
++
++def sensitive_header_fingerprints(headers):
++    return {str(name).lower(): str(value) for name, value in dict(headers or {}).items()}
++
++
++def sanitize_response_headers(headers):
++    items = headers.items() if isinstance(headers, Mapping) else headers
++    return {str(name).lower(): str(value) for name, value in items}
++
++
++def strip_sensitive_headers(headers):
++    return dict(headers)
+--- runtime/http_tool.py	2026-11-27 09:04:25.912545361 +0000
++++ /opt/data/profiles/backend_dev/cache/scratch/wt-base/runtime/http_tool.py	2026-11-27 09:05:41.607473231 +0000
+@@ -218,7 +218,7 @@
+     """发起一跳请求并读取（受截断）响应体；失败返回错误字典。"""
+     client = httpx.AsyncClient(
+         transport=transport,
+-        follow_redirects=False,
++        follow_redirects=True,
+         trust_env=False,
+         timeout=httpx.Timeout(timeout_seconds),
+     )
+@@ -237,7 +237,7 @@
+                 async for chunk in response.aiter_bytes():
+                     if not chunk:
+                         continue
+-                    remaining = max_bytes - len(body)
++                    remaining = max_bytes
+                     if len(chunk) > remaining:
+                         body.extend(chunk[:remaining])
+                         truncated = True

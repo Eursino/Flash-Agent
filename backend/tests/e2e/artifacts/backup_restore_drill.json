@@ -1,0 +1,109 @@
+{
+  "started_at": "2026-11-19T13:46:02Z",
+  "workdir": "/dev/shm/fa-drill-3",
+  "database": "/dev/shm/fa-drill-3/console.db",
+  "checks": [
+    {
+      "check": "迁移到 head 后表齐全（>= 26 张 fa_ 表）",
+      "passed": true,
+      "detail": 28
+    },
+    {
+      "check": "引导后存在管理员账号",
+      "passed": true,
+      "detail": 1
+    },
+    {
+      "check": "在线备份文件已生成",
+      "passed": true,
+      "detail": "/dev/shm/fa-drill-3/backups/flash_agent_console-20261119T134602Z-400e032c-drill.db"
+    },
+    {
+      "check": "备份 integrity_check = ok",
+      "passed": true,
+      "detail": "ok"
+    },
+    {
+      "check": "备份表数量与源库一致",
+      "passed": true,
+      "detail": 28
+    },
+    {
+      "check": "备份后变更已写入（用户数 +1）",
+      "passed": true,
+      "detail": 2
+    },
+    {
+      "check": "恢复后 integrity_check = ok",
+      "passed": true,
+      "detail": "ok"
+    },
+    {
+      "check": "恢复后外键无违规",
+      "passed": true,
+      "detail": 0
+    },
+    {
+      "check": "恢复后 .pre-restore 安全副本存在",
+      "passed": true,
+      "detail": "/dev/shm/fa-drill-3/console.db.pre-restore"
+    },
+    {
+      "check": "恢复后回到备份时点（用户数回退）",
+      "passed": true,
+      "detail": 1
+    },
+    {
+      "check": "恢复后新增用户消失",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "check": "恢复后恢复 WAL 模式",
+      "passed": true,
+      "detail": "wal"
+    },
+    {
+      "check": "恢复后管理员仍可查询",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "check": "空机器：备份可独立校验通过",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "check": "空机器：表数量与源库一致",
+      "passed": true,
+      "detail": 28
+    },
+    {
+      "check": "空机器：可直接启动（表齐全 + 可读）",
+      "passed": true,
+      "detail": {
+        "journal_mode": "wal",
+        "synchronous": 2,
+        "foreign_keys": 1,
+        "busy_timeout": 5000,
+        "user_version": 4
+      }
+    },
+    {
+      "check": "恢复后每张表行数与备份完全一致",
+      "passed": true,
+      "detail": {
+        "mismatch": {}
+      }
+    }
+  ],
+  "backup": {
+    "id": "400e032c-c909-4ee4-b702-f189961cb87a",
+    "file_path": "/dev/shm/fa-drill-3/backups/flash_agent_console-20261119T134602Z-400e032c-drill.db",
+    "size_bytes": 446464,
+    "checksum": "ee7354ecfcc945fad64b0cc6d7fed7eaa40aa05eabe9ffc82efb56daaacf10d7"
+  },
+  "tables": 28,
+  "finished_at": "2026-11-19T13:46:02Z",
+  "passed": true
+}

@@ -1,0 +1,217 @@
+.......FF..FF..F....................F..                                  [100%]
+=================================== FAILURES ===================================
+____________ test_tool_visibility_matrix[config4-True-False-False] _____________
+
+config = {'tools': {'http_request': {'enabled': True}}}, expect_read = True
+expect_write = False, expect_raw_allow = False
+
+    @pytest.mark.parametrize(
+        ("config", "expect_read", "expect_write", "expect_raw_allow"),
+        [
+            (None, False, False, False),
+            ({}, False, False, False),
+            ({"tools": {"http_request": {}}}, False, False, False),
+            ({"tools": {"http_request": {"enabled": False, ALLOW_WRITE_CONFIG_KEY: True}}},
+             False, False, True),
+            ({"tools": {"http_request": {"enabled": True}}}, True, False, False),
+            ({"tools": {"http_request": {"enabled": True, ALLOW_WRITE_CONFIG_KEY: False}}},
+             True, False, False),
+            ({"tools": {"http_request": {"enabled": True, ALLOW_WRITE_CONFIG_KEY: True}}},
+             True, True, True),
+            # 非布尔真值不算「开启」：字符串/数字都 fail-closed（配置写错 ≠ 意外开网）
+            ({"tools": {"http_request": {"enabled": "true", ALLOW_WRITE_CONFIG_KEY: True}}},
+             False, False, True),
+            ({"tools": {"http_request": {"enabled": True, ALLOW_WRITE_CONFIG_KEY: "true"}}},
+             True, False, False),
+            ({"tools": {"http_request": {"enabled": True, ALLOW_WRITE_CONFIG_KEY: 1}}},
+             True, False, False),
+            # 段类型不对 → 关闭
+            ({"tools": {"http_request": []}}, False, False, False),
+            ({"tools": []}, False, False, False),
+        ],
+    )
+    def test_tool_visibility_matrix(config, expect_read: bool, expect_write: bool,
+                                    expect_raw_allow: bool) -> None:
+        assert http_request_enabled(config) is expect_read
+        # ``http_allow_write`` 是**原始开关值**（配置怎么写就怎么读）；
+        # 写工具真正生效还要读工具开启 → ``http_write_tool_enabled`` 才是权威闸门。
+        assert http_allow_write(config) is expect_raw_allow
+>       assert http_write_tool_enabled(config) is expect_write
+E       AssertionError: assert True is False
+E        +  where True = http_write_tool_enabled({'tools': {'http_request': {'enabled': True}}})
+
+tests/test_v12_w12_http_write_budget.py:261: AssertionError
+____________ test_tool_visibility_matrix[config5-True-False-False] _____________
+
+config = {'tools': {'http_request': {'enabled': True, 'allow_write': False}}}
+expect_read = True, expect_write = False, expect_raw_allow = False
+
+    @pytest.mark.parametrize(
+        ("config", "expect_read", "expect_write", "expect_raw_allow"),
+        [
+            (None, False, False, False),
+            ({}, False, False, False),
+            ({"tools": {"http_request": {}}}, False, False, False),
+            ({"tools": {"http_request": {"enabled": False, ALLOW_WRITE_CONFIG_KEY: True}}},
+             False, False, True),
+            ({"tools": {"http_request": {"enabled": True}}}, True, False, False),
+            ({"tools": {"http_request": {"enabled": True, ALLOW_WRITE_CONFIG_KEY: False}}},
+             True, False, False),
+            ({"tools": {"http_request": {"enabled": True, ALLOW_WRITE_CONFIG_KEY: True}}},
+             True, True, True),
+            # 非布尔真值不算「开启」：字符串/数字都 fail-closed（配置写错 ≠ 意外开网）
+            ({"tools": {"http_request": {"enabled": "true", ALLOW_WRITE_CONFIG_KEY: True}}},
+             False, False, True),
+            ({"tools": {"http_request": {"enabled": True, ALLOW_WRITE_CONFIG_KEY: "true"}}},
+             True, False, False),
+            ({"tools": {"http_request": {"enabled": True, ALLOW_WRITE_CONFIG_KEY: 1}}},
+             True, False, False),
+            # 段类型不对 → 关闭
+            ({"tools": {"http_request": []}}, False, False, False),
+            ({"tools": []}, False, False, False),
+        ],
+    )
+    def test_tool_visibility_matrix(config, expect_read: bool, expect_write: bool,
+                                    expect_raw_allow: bool) -> None:
+        assert http_request_enabled(config) is expect_read
+        # ``http_allow_write`` 是**原始开关值**（配置怎么写就怎么读）；
+        # 写工具真正生效还要读工具开启 → ``http_write_tool_enabled`` 才是权威闸门。
+        assert http_allow_write(config) is expect_raw_allow
+>       assert http_write_tool_enabled(config) is expect_write
+E       AssertionError: assert True is False
+E        +  where True = http_write_tool_enabled({'tools': {'http_request': {'enabled': True, 'allow_write': False}}})
+
+tests/test_v12_w12_http_write_budget.py:261: AssertionError
+____________ test_tool_visibility_matrix[config8-True-False-False] _____________
+
+config = {'tools': {'http_request': {'enabled': True, 'allow_write': 'true'}}}
+expect_read = True, expect_write = False, expect_raw_allow = False
+
+    @pytest.mark.parametrize(
+        ("config", "expect_read", "expect_write", "expect_raw_allow"),
+        [
+            (None, False, False, False),
+            ({}, False, False, False),
+            ({"tools": {"http_request": {}}}, False, False, False),
+            ({"tools": {"http_request": {"enabled": False, ALLOW_WRITE_CONFIG_KEY: True}}},
+             False, False, True),
+            ({"tools": {"http_request": {"enabled": True}}}, True, False, False),
+            ({"tools": {"http_request": {"enabled": True, ALLOW_WRITE_CONFIG_KEY: False}}},
+             True, False, False),
+            ({"tools": {"http_request": {"enabled": True, ALLOW_WRITE_CONFIG_KEY: True}}},
+             True, True, True),
+            # 非布尔真值不算「开启」：字符串/数字都 fail-closed（配置写错 ≠ 意外开网）
+            ({"tools": {"http_request": {"enabled": "true", ALLOW_WRITE_CONFIG_KEY: True}}},
+             False, False, True),
+            ({"tools": {"http_request": {"enabled": True, ALLOW_WRITE_CONFIG_KEY: "true"}}},
+             True, False, False),
+            ({"tools": {"http_request": {"enabled": True, ALLOW_WRITE_CONFIG_KEY: 1}}},
+             True, False, False),
+            # 段类型不对 → 关闭
+            ({"tools": {"http_request": []}}, False, False, False),
+            ({"tools": []}, False, False, False),
+        ],
+    )
+    def test_tool_visibility_matrix(config, expect_read: bool, expect_write: bool,
+                                    expect_raw_allow: bool) -> None:
+        assert http_request_enabled(config) is expect_read
+        # ``http_allow_write`` 是**原始开关值**（配置怎么写就怎么读）；
+        # 写工具真正生效还要读工具开启 → ``http_write_tool_enabled`` 才是权威闸门。
+        assert http_allow_write(config) is expect_raw_allow
+>       assert http_write_tool_enabled(config) is expect_write
+E       AssertionError: assert True is False
+E        +  where True = http_write_tool_enabled({'tools': {'http_request': {'enabled': True, 'allow_write': 'true'}}})
+
+tests/test_v12_w12_http_write_budget.py:261: AssertionError
+____________ test_tool_visibility_matrix[config9-True-False-False] _____________
+
+config = {'tools': {'http_request': {'enabled': True, 'allow_write': 1}}}
+expect_read = True, expect_write = False, expect_raw_allow = False
+
+    @pytest.mark.parametrize(
+        ("config", "expect_read", "expect_write", "expect_raw_allow"),
+        [
+            (None, False, False, False),
+            ({}, False, False, False),
+            ({"tools": {"http_request": {}}}, False, False, False),
+            ({"tools": {"http_request": {"enabled": False, ALLOW_WRITE_CONFIG_KEY: True}}},
+             False, False, True),
+            ({"tools": {"http_request": {"enabled": True}}}, True, False, False),
+            ({"tools": {"http_request": {"enabled": True, ALLOW_WRITE_CONFIG_KEY: False}}},
+             True, False, False),
+            ({"tools": {"http_request": {"enabled": True, ALLOW_WRITE_CONFIG_KEY: True}}},
+             True, True, True),
+            # 非布尔真值不算「开启」：字符串/数字都 fail-closed（配置写错 ≠ 意外开网）
+            ({"tools": {"http_request": {"enabled": "true", ALLOW_WRITE_CONFIG_KEY: True}}},
+             False, False, True),
+            ({"tools": {"http_request": {"enabled": True, ALLOW_WRITE_CONFIG_KEY: "true"}}},
+             True, False, False),
+            ({"tools": {"http_request": {"enabled": True, ALLOW_WRITE_CONFIG_KEY: 1}}},
+             True, False, False),
+            # 段类型不对 → 关闭
+            ({"tools": {"http_request": []}}, False, False, False),
+            ({"tools": []}, False, False, False),
+        ],
+    )
+    def test_tool_visibility_matrix(config, expect_read: bool, expect_write: bool,
+                                    expect_raw_allow: bool) -> None:
+        assert http_request_enabled(config) is expect_read
+        # ``http_allow_write`` 是**原始开关值**（配置怎么写就怎么读）；
+        # 写工具真正生效还要读工具开启 → ``http_write_tool_enabled`` 才是权威闸门。
+        assert http_allow_write(config) is expect_raw_allow
+>       assert http_write_tool_enabled(config) is expect_write
+E       AssertionError: assert True is False
+E        +  where True = http_write_tool_enabled({'tools': {'http_request': {'enabled': True, 'allow_write': 1}}})
+
+tests/test_v12_w12_http_write_budget.py:261: AssertionError
+__________ test_allow_write_off_hides_write_tool_but_keeps_read_tool ___________
+
+    def test_allow_write_off_hides_write_tool_but_keeps_read_tool() -> None:
+        """卡片证伪点：「写未开不下发」—— 只有读工具进入工具目录。"""
+        config = {"tools": {HTTP_REQUEST_CONFIG_KEY: READ_ONLY_ON}}
+        visible = [tool for tool in build_http_tools(config_provider=lambda: config) if tool.is_enabled(config)]
+>       assert [tool.name for tool in visible] == [TOOL_NAME]
+E       AssertionError: assert ['http_reques...equest_write'] == ['http_request']
+E         
+E         Left contains one more item: 'http_request_write'
+E         Use -v to get more diff
+
+tests/test_v12_w12_http_write_budget.py:273: AssertionError
+_______________ test_allow_write_off_hides_write_tool_from_model _______________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1014/test_allow_write_off_hides_wri0')
+llm_server = <tests.test_v12_w12_http_write_budget.InProcessServer object at 0x7fa09f070ad0>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fa09dc01f60>
+
+    async def test_allow_write_off_hides_write_tool_from_model(
+        tmp_path, llm_server, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """端到端：配置只开读工具 + 环境允许写工具 → 模型只看到 ``http_request``。"""
+        monkeypatch.setenv("FA_ALLOW_WRITE_TOOLS", "1")
+        mock_llm.app.state.tool_override = WRITE_TOOL_NAME
+        store, app = _build_runtime(tmp_path, llm_server, READ_ONLY_ON, monkeypatch)
+        assert store.effective_config()["tools"][HTTP_REQUEST_CONFIG_KEY] == READ_ONLY_ON
+    
+        response = await _post_execute(app, _execute_body())
+        assert response.status_code == 200, response.text
+        names = offered_tool_names()
+        assert TOOL_NAME in names, names
+>       assert WRITE_TOOL_NAME not in names, "未开 allow_write 时写工具不得下发"
+E       AssertionError: 未开 allow_write 时写工具不得下发
+E       assert 'http_request_write' not in {'http_request', 'http_request_write', 'local_exec'}
+
+tests/test_v12_w12_http_write_budget.py:643: AssertionError
+=============================== warnings summary ===============================
+../../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_v12_w12_http_write_budget.py::test_tool_visibility_matrix[config4-True-False-False]
+FAILED tests/test_v12_w12_http_write_budget.py::test_tool_visibility_matrix[config5-True-False-False]
+FAILED tests/test_v12_w12_http_write_budget.py::test_tool_visibility_matrix[config8-True-False-False]
+FAILED tests/test_v12_w12_http_write_budget.py::test_tool_visibility_matrix[config9-True-False-False]
+FAILED tests/test_v12_w12_http_write_budget.py::test_allow_write_off_hides_write_tool_but_keeps_read_tool
+FAILED tests/test_v12_w12_http_write_budget.py::test_allow_write_off_hides_write_tool_from_model
+6 failed, 33 passed, 1 warning in 1.50s

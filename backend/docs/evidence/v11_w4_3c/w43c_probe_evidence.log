@@ -1,0 +1,30 @@
+{
+  "a3_baseline_errors": {
+    "drill": [
+      "ValueError",
+      true,
+      true
+    ],
+    "harness": [
+      "ValueError",
+      true,
+      true
+    ]
+  },
+  "a3_fixed_ok": {
+    "drill": [
+      true,
+      36
+    ],
+    "harness": [
+      true,
+      36
+    ]
+  },
+  "a2_baseline_silent_hang": true,
+  "a2_fixed_has_wait_log": true,
+  "a2_fixed_silent_hang": false,
+  "a1_baseline_claims_release": true,
+  "a1_fixed_claims_release": false,
+  "a1_fixed_has_timeout_diagnosis": false
+}

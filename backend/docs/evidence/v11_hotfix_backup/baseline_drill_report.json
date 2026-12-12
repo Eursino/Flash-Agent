@@ -1,0 +1,157 @@
+{
+  "started_at": "2026-11-26T06:01:35Z",
+  "workdir": "/opt/data/profiles/backend_dev/cache/scratch/drill-2524c96f",
+  "dialect": "postgresql",
+  "source_database": "fa_drill_src_4db9ac2880",
+  "target_database": "fa_drill_dst_4db9ac2880",
+  "checks": [
+    {
+      "check": "临时库创建成功（源库 + 空目标库）",
+      "passed": true,
+      "detail": [
+        "fa_drill_src_4db9ac2880",
+        "fa_drill_dst_4db9ac2880"
+      ]
+    },
+    {
+      "check": "源库迁移到 head（alembic_head 非空）",
+      "passed": true,
+      "detail": "0014_backup_metadata"
+    },
+    {
+      "check": "源库表数量 >= 36",
+      "passed": true,
+      "detail": 36
+    },
+    {
+      "check": "容量快照含库大小与表膨胀估算",
+      "passed": true,
+      "detail": {
+        "path": "postgresql:fa_drill_src_4db9ac2880",
+        "free_bytes": null,
+        "min_free_bytes": 52428800,
+        "writable": true,
+        "database_bytes": 9911319,
+        "low_space": false,
+        "guard": "warning-only",
+        "bloat": {
+          "live_tuples": 1,
+          "dead_tuples": 13,
+          "reclaimable_bytes_estimate": 0,
+          "warn_ratio": 0.2
+        },
+        "dead_tuple_ratio": 0.9286,
+        "bloat_warning": true,
+        "top_bloat_tables": [
+          {
+            "table": "alembic_version",
+            "dead_tuples": 13,
+            "live_tuples": 1,
+            "dead_ratio": 0.9286
+          }
+        ]
+      }
+    },
+    {
+      "check": "演练未抛异常",
+      "passed": false,
+      "detail": "BackupError: pg_dump 失败（退出码 1）：pg_dump: error: connection to server at \"192.168.112.55\", port 5432 failed: FATAL:  password authentication failed for user \"fa_drill_sp_2524c96f\""
+    }
+  ],
+  "health": {
+    "journal_mode": null,
+    "synchronous": null,
+    "foreign_keys": null,
+    "busy_timeout": null,
+    "busy_timeout_role": null,
+    "busy_timeout_expected": null,
+    "write_gate_timeout_ms": null,
+    "user_version": null,
+    "table_count": 36,
+    "storage_profile": "postgresql",
+    "server_version": "16.16 (Debian 16.16-1.pgdg12+1)",
+    "version_text": "PostgreSQL 16.16 (Debian 16.16-1.pgdg12+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit",
+    "synchronous_commit": "on",
+    "statement_timeout": "30s",
+    "in_recovery": false,
+    "database": "fa_drill_src_4db9ac2880",
+    "database_size": 9911319,
+    "alembic_head": "0014_backup_metadata",
+    "version_source": "alembic_version"
+  },
+  "capacity": {
+    "path": "postgresql:fa_drill_src_4db9ac2880",
+    "free_bytes": null,
+    "min_free_bytes": 52428800,
+    "writable": true,
+    "database_bytes": 9911319,
+    "low_space": false,
+    "guard": "warning-only",
+    "bloat": {
+      "live_tuples": 1,
+      "dead_tuples": 13,
+      "reclaimable_bytes_estimate": 0,
+      "warn_ratio": 0.2
+    },
+    "dead_tuple_ratio": 0.9286,
+    "bloat_warning": true,
+    "top_bloat_tables": [
+      {
+        "table": "alembic_version",
+        "dead_tuples": 13,
+        "live_tuples": 1,
+        "dead_ratio": 0.9286
+      }
+    ]
+  },
+  "baseline": {
+    "tables": 36,
+    "rows_total": 5,
+    "alembic_head": "0014_backup_metadata",
+    "row_counts": {
+      "fa_audit_events": 1,
+      "fa_backups": 0,
+      "fa_canary_releases": 0,
+      "fa_channels": 0,
+      "fa_config_assignments": 0,
+      "fa_config_skill_snapshots": 0,
+      "fa_config_templates": 0,
+      "fa_config_versions": 0,
+      "fa_confirmations": 0,
+      "fa_control_messages": 0,
+      "fa_device_credentials": 0,
+      "fa_enrollment_tokens": 0,
+      "fa_mcp_servers": 0,
+      "fa_metric_samples": 0,
+      "fa_nodes": 0,
+      "fa_operation_events": 0,
+      "fa_operations": 0,
+      "fa_profile_artifacts": 0,
+      "fa_profiles": 0,
+      "fa_provider_presets": 0,
+      "fa_roles": 1,
+      "fa_runtime_group_members": 0,
+      "fa_runtime_groups": 0,
+      "fa_runtime_tags": 0,
+      "fa_runtimes": 0,
+      "fa_secret_bindings": 0,
+      "fa_secrets": 0,
+      "fa_skill_bindings": 0,
+      "fa_skill_dependencies": 0,
+      "fa_skill_files": 0,
+      "fa_skill_versions": 0,
+      "fa_skills": 0,
+      "fa_test_runs": 0,
+      "fa_user_roles": 0,
+      "fa_user_sessions": 0,
+      "fa_users": 3
+    }
+  },
+  "error": "BackupError: pg_dump 失败（退出码 1）：pg_dump: error: connection to server at \"192.168.112.55\", port 5432 failed: FATAL:  password authentication failed for user \"fa_drill_sp_2524c96f\"",
+  "dropped_databases": [
+    "fa_drill_src_4db9ac2880",
+    "fa_drill_dst_4db9ac2880"
+  ],
+  "finished_at": "2026-11-26T06:01:36Z",
+  "passed": false
+}

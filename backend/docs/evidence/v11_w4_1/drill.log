@@ -1,0 +1,45 @@
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+[PASS] 样本 SQLite 库构造完成（含 8 张核心业务表 + metric_samples/audit_events）
+[PASS] 临时 PG 库创建成功（演练后 DROP）
+[PASS] S1 dry-run 退出码 0
+[PASS] S1 dry-run 报告 36 张表 / 与源库行数一致
+[PASS] S1 dry-run 未在目标库建表
+[PASS] S2 严格模式遇空串 JSON 必须失败（退出码 1）
+[PASS] S2 失败原因是 source_json_valid 而非其他
+[PASS] S3 迁移退出码 0
+[PASS] S3 7 项校验全绿
+[PASS] S3 copy 覆盖全部表且总行数与源库一致
+[PASS] S3 空串 JSON 按 §5.4 兜底并计入 preflight 报告
+[PASS] S3 sequences 对齐 fa_metric_samples.id（nextval > max(id)）
+[PASS] S3 逐表行数与源库一致（独立复核，不经工具）
+[PASS] S4 Secret 密文/随机数字节与源库完全相同（主密钥未参与）
+[PASS] S5 --verify-only 退出码 0 且 7 项全绿
+[PASS] S6 改源库 1 行后 verify 失败（退出码 1）
+[PASS] S6 报错项是 content_fingerprint 且命中 fa_channels
+[PASS] S6 还原后 verify 重新 7 项全绿
+[PASS] S7 --rollback 退出码 0
+[PASS] S7 回退后逐表 0 行、元数据表已删除、schema/alembic head 保留
+[PASS] S8 故障注入退出码 3（模拟中断）
+[PASS] S8 中断时只有已提交的 5 张表落库（单表事务：已提交表完整、其余 0 行）
+[PASS] S8 --resume 退出码 0
+[PASS] S8 resume 跳过已完成 5 张表（幂等：不重复搬运）
+[PASS] S8 resume 后逐表行数与一次跑完完全一致（不丢不重）
+[PASS] S8 resume 后 7 项校验全绿
+[PASS] S9 重复 --resume 全部跳过（copy 表数 0）且行数不变
+[report] docs/evidence/v11_w4_1/drill_report.json
+[summary] ok=True passed=27 failed=0 source_rows=1542

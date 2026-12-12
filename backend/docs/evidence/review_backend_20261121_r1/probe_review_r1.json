@@ -1,0 +1,205 @@
+{
+  "login": 200,
+  "A_apply_v1": {
+    "applied": "64633d54-cb57-4cb7-9844-da2c6cefafcc",
+    "last_good": null,
+    "reconcile": "in_sync"
+  },
+  "A_apply_v2": {
+    "applied": "4f31ec0f-802e-4de9-aa92-42c07c7e2f6c",
+    "last_good": null,
+    "reconcile": "pending"
+  },
+  "A_apply_v4": {
+    "applied": "d677c7d5-63ba-450f-911a-e74760221132",
+    "last_good": null,
+    "reconcile": "pending"
+  },
+  "A_rollback_status": 202,
+  "A_rollback_body": {
+    "accepted": true,
+    "operation_id": "9b96d004-f450-4796-9074-3d87787708f6",
+    "runtime_id": "7d5e5c51-a0fa-435a-a9d5-2bfbabb318ed",
+    "from_version_id": "d677c7d5-63ba-450f-911a-e74760221132",
+    "target_version_id": "64633d54-cb57-4cb7-9844-da2c6cefafcc",
+    "target_version_no": 1,
+    "change_class": "component_restart",
+    "replayed": false
+  },
+  "A_state": {
+    "status": 200,
+    "desired": "64633d54-cb57-4cb7-9844-da2c6cefafcc",
+    "applied": "d677c7d5-63ba-450f-911a-e74760221132",
+    "last_good": null,
+    "has_drift": true,
+    "reconcile": "pending",
+    "runtime_effective_sha": null,
+    "desired_manifest_sha": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+    "desired_manifest_version": "64633d54-cb57-4cb7-9844-da2c6cefafcc",
+    "evaluated_sha": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+    "v1_body_sha": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+    "applied_sha_equals_v1": false,
+    "manifest_sha_equals_v1": true,
+    "evaluated_sha_equals_v1": true,
+    "last_error_code": null
+  },
+  "A_effective": {
+    "status": 200,
+    "sha": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+    "body_equals_v1": true,
+    "provider_model": "mock-small",
+    "max_model_calls": 2,
+    "sha_matches_v1": true,
+    "layers": [
+      [
+        "global",
+        "27a12faf-78fd-4326-a024-8edb6cc4dd07"
+      ],
+      [
+        "runtime",
+        "64633d54-cb57-4cb7-9844-da2c6cefafcc"
+      ]
+    ]
+  },
+  "A_config_fetch": {
+    "version_id": "64633d54-cb57-4cb7-9844-da2c6cefafcc",
+    "sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+    "version_sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+    "body_equals_v1": true,
+    "sha_matches_v1": true
+  },
+  "A_runtime_disk": {
+    "applied_version": "64633d54-cb57-4cb7-9844-da2c6cefafcc",
+    "applied_sha": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+    "body_equals_v1": true,
+    "provider_model": "mock-small",
+    "sha_matches_v1": true,
+    "last_good_version": "64633d54-cb57-4cb7-9844-da2c6cefafcc"
+  },
+  "B_apply_good": {
+    "applied": "106825b3-f5eb-45a2-a400-7af06d29ecef",
+    "last_good": "106825b3-f5eb-45a2-a400-7af06d29ecef",
+    "reconcile": "in_sync"
+  },
+  "B_apply_bad": {
+    "applied": "91c49699-2e3b-45aa-8cf9-53caba38f018",
+    "last_good": "106825b3-f5eb-45a2-a400-7af06d29ecef",
+    "reconcile": "pending"
+  },
+  "B_state": {
+    "applied": "91c49699-2e3b-45aa-8cf9-53caba38f018",
+    "last_good": "106825b3-f5eb-45a2-a400-7af06d29ecef",
+    "expected_last_good": "106825b3-f5eb-45a2-a400-7af06d29ecef",
+    "last_good_kept": true,
+    "last_error_code": null,
+    "reconcile": "pending",
+    "has_drift": false,
+    "desired_manifest_sha": "68a68e28b65be853af8f1c996134f2c370f888150a55d8acc0dc881b8050e8bd",
+    "bad_version_sha": "68a68e28b65be853af8f1c996134f2c370f888150a55d8acc0dc881b8050e8bd"
+  },
+  "B_probe_off": {
+    "applied": "8cf844b2-74d6-4527-8e55-f4b38676c4c3",
+    "last_good": "8cf844b2-74d6-4527-8e55-f4b38676c4c3",
+    "reconcile": "pending"
+  },
+  "C_create_test": {
+    "status": 202,
+    "id": "6e9f40b1-f6e6-40ef-91d7-d19843a16bc4"
+  },
+  "C_sweep_tick": {
+    "elapsed_s": 11.62,
+    "statuses_seen": [
+      "queued",
+      "timed_out"
+    ],
+    "final_status": "timed_out",
+    "metrics_stage": "timed_out",
+    "finished_at": true,
+    "finish_reason": "timeout",
+    "in_flight_now": [
+      1
+    ]
+  },
+  "C_apply_result": {
+    "status": "succeeded",
+    "metrics_stage": "succeeded",
+    "model_calls": 1,
+    "finished_at": true
+  },
+  "D_schema": {
+    "status": 200,
+    "keys": [
+      "ack_message",
+      "agent_id",
+      "allowed_groups",
+      "allowed_users",
+      "app_id",
+      "bot_id",
+      "dedupe_ttl_seconds",
+      "heartbeat_seconds",
+      "long_connection_url",
+      "max_segment_chars",
+      "outbound_url",
+      "reconnect_max_seconds",
+      "require_mention",
+      "secret_env",
+      "write_approval_required"
+    ],
+    "key_count": 15,
+    "reconnect_max": 30.0,
+    "app_id_deprecated": true
+  },
+  "D_unknown_keys": {
+    "status": 400,
+    "code": "INVALID_CHANNEL_SETTING",
+    "message": "未知设置: ['allow_from', 'max_message_length', 'mention_required', 'retry_max', 'session_isolation']"
+  },
+  "D_create_full": {
+    "status": 201,
+    "secret_configured": true,
+    "plaintext_in_response": false
+  },
+  "D_reconnect_31": 400,
+  "D_heartbeat_1": 400,
+  "D_nan_heartbeat": {
+    "status": 500,
+    "body": "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"数据库错误\",\"details\":{}},\"request_id\":\"1a59b3aabbe74367990c9affaa6f51aa\"}"
+  },
+  "D_ws_scheme": 400,
+  "D_metadata_url": 400,
+  "D_patch_reconnect_31": 400,
+  "D_effective_channels": {
+    "count": 1,
+    "names": [
+      "rv2-wecom-a5bb34"
+    ],
+    "plaintext_in_body": false,
+    "keys": [
+      "channel_type",
+      "enabled",
+      "id",
+      "name",
+      "secret_ref",
+      "secret_ref_name",
+      "settings"
+    ],
+    "settings_has_secret_value": false
+  },
+  "D_channel_count": {
+    "created": 17,
+    "statuses": "201"
+  },
+  "D_validate_many_channels": {
+    "valid": false,
+    "errors": [
+      "channels: [{'id': '7f0a9b92-7eb4-4d70-a13d-0025dfdc527f', 'name': 'rv2-wecom-a5bb34', 'channel_type': 'wecom', 'enabled': True, 'settings': {'bot_id': 'rv2-bot', 'app_id': 'rv2-app', 'agent_id': 'rv2-agent', 'long_connection_url': 'ws://127.0.0.1:8092/ws', 'outbound_url': 'http://127.0.0.1:8092/__mock/outbound', 'secret_env': 'FA_WECOM_BOT_SECRET', 'allowed_users': ['zhangsan'], 'allowed_groups': ['group-1'], 'require_mention': True, 'ack_message': '已收到', 'max_segment_chars': 1200, 'write_approval_required': True, 'dedupe_ttl_seconds': 300, 'reconnect_max_seconds': 15.0, 'heartbeat_seconds': 15.0}, 'secret_ref': 'a0a52330-02d3-449a-acfd-c6639673c79c', 'secret_ref_name': 'rv2-wecom-fb9f91'}, {'id': '547535a6-0500-4455-9855-63b35e6cb267', 'name': 'rv2-cap-0-47b8', 'channel_type': 'wecom', 'enabled': True, 'settings': {'bot_id': 'cap'}}, {'id': 'd326bf45-5464-4cc8-bacd-8d9639343cc8', 'name': 'rv2-cap-1-a5d9', 'channel_type': 'wecom', 'enabled': True, 'settings': {'bot_id': 'cap'}}, {'id': 'c2572ed8-e254-411a-9f22-db54171136cd', 'name': 'rv2-cap-2-f3c7', 'channel_type': 'wecom', 'enabled': True, 'settings': {'bot_id': 'cap'}}, {'id': '9ea4ef5b-87af-41bf-9aa0-d59e9c8d5567', 'name': 'rv2-cap-3-757f', 'channel_type': 'wecom', 'enabled': True, 'settings': {'bot_id': 'cap'}}, {'id': '7f59b0f1-ec12-4d5e-84c4-662497988e19', 'name': 'rv2-cap-4-fc3f', 'channel_type': 'wecom', 'enabled': True, 'settings': {'bot_id': 'cap'}}, {'id': '3eb33885-d159-4b12-9a59-8717902656ee', 'name': 'rv2-cap-5-d5e2', 'channel_type': 'wecom', 'enabled': True, 'settings': {'bot_id': 'cap'}}, {'id': '042d370a-95f0-4602-8860-b35d1d681435', 'name': 'rv2-cap-6-a801', 'channel_type': 'wecom', 'enabled': True, 'settings': {'bot_id': 'cap'}}, {'id': 'cf5d2775-fb01-4661-b56f-82aac0338892', 'name': 'rv2-cap-7-e28e', 'channel_type': 'wecom', 'enabled': True, 'settings': {'bot_id': 'cap'}}, {'id': '436d5cb5-cc06-41d0-95c3-ed639d09a697', 'name': 'rv2-cap-8-d619', 'channel_type': 'wecom', 'enabled': True, 'settings': {'bot_id': 'cap'}}, {'id': '01f15ca8-f860-4f7b-896b-2fe5a168cf5e', 'name': 'rv2-cap-9-05c1', 'channel_type': 'wecom', 'enabled': True, 'settings': {'bot_id': 'cap'}}, {'id': '92ebc61d-54be-4542-bdc7-559045101010', 'name': 'rv2-cap-10-72c0', 'channel_type': 'wecom', 'enabled': True, 'settings': {'bot_id': 'cap'}}, {'id': '25d2786a-48e9-4d10-9436-a118397c1da8', 'name': 'rv2-cap-11-d737', 'channel_type': 'wecom', 'enabled': True, 'settings': {'bot_id': 'cap'}}, {'id': '21aab4d6-b13e-4331-8140-5ed412135179', 'name': 'rv2-cap-12-e593', 'channel_type': 'wecom', 'enabled': True, 'settings': {'bot_id': 'cap'}}, {'id': 'dff09a20-c83a-4f3e-9adb-9c75bacea884', 'name': 'rv2-cap-13-9149', 'channel_type': 'wecom', 'enabled': True, 'settings': {'bot_id': 'cap'}}, {'id': 'f3d32ca3-dfa0-4bf3-a93a-dd4f1fa7bf1c', 'name': 'rv2-cap-14-7387', 'channel_type': 'wecom', 'enabled': True, 'settings': {'bot_id': 'cap'}}, {'id': '6f3c35b0-df4c-467a-848a-dca84d2d3440', 'name': 'rv2-cap-15-ced4', 'channel_type': 'wecom', 'enabled': True, 'settings': {'bot_id': 'cap'}}, {'id': '1ce0159c-f0f3-4550-9f7d-001b2f313de3', 'name': 'rv2-cap-16-c25c', 'channel_type': 'wecom', 'enabled': True, 'settings': {'bot_id': 'cap'}}] is too long"
+    ]
+  },
+  "D_create_viewer": 201,
+  "D_viewer_read_channels": 200,
+  "D_viewer_send": 403,
+  "D_viewer_create_channel": 403,
+  "D_anon_channels": 401,
+  "D_anon_schema": 401,
+  "log_locked_lines": 0
+}

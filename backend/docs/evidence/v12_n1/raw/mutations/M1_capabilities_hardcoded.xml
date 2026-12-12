@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="2" time="0.334" timestamp="2026-11-27T13:37:20.690433+00:00" hostname="ac3c451bd77b"><testcase classname="tests.test_node_backend_telemetry" name="test_capabilities_drop_docker_api_without_backend" time="0.002"><failure message="AssertionError: assert ['docker_api'...or', 'labels'] == ['supervisor', 'labels']&#10;  &#10;  At index 0 diff: 'docker_api' != 'supervisor'&#10;  Left contains one more item: 'labels'&#10;  Use -v to get more diff">def test_capabilities_drop_docker_api_without_backend() -&gt; None:
+        """未配置 FA_NODE_DOCKER_API：后端退化成 UnavailableBackend，不得报 docker_api。"""
+        backend = resolve_backend()
+        assert isinstance(backend, UnavailableBackend)
+        capabilities = node_capabilities(backend)
+&gt;       assert capabilities == ["supervisor", "labels"]
+E       AssertionError: assert ['docker_api'...or', 'labels'] == ['supervisor', 'labels']
+E         
+E         At index 0 diff: 'docker_api' != 'supervisor'
+E         Left contains one more item: 'labels'
+E         Use -v to get more diff
+
+tests/test_node_backend_telemetry.py:155: AssertionError</failure></testcase><testcase classname="tests.test_node_backend_telemetry" name="test_enroll_payload_without_backend_has_no_docker_api" time="0.009"><failure message="AssertionError: assert ['docker_api'...or', 'labels'] == ['supervisor', 'labels']&#10;  &#10;  At index 0 diff: 'docker_api' != 'supervisor'&#10;  Left contains one more item: 'labels'&#10;  Use -v to get more diff">tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-1108/test_enroll_payload_without_ba0')
+
+    async def test_enroll_payload_without_backend_has_no_docker_api(tmp_path: Path) -&gt; None:
+        payload = await _enroll_payload(UnavailableBackend(), tmp_path)
+&gt;       assert payload["capabilities"] == ["supervisor", "labels"]
+E       AssertionError: assert ['docker_api'...or', 'labels'] == ['supervisor', 'labels']
+E         
+E         At index 0 diff: 'docker_api' != 'supervisor'
+E         Left contains one more item: 'labels'
+E         Use -v to get more diff
+
+tests/test_node_backend_telemetry.py:222: AssertionError</failure></testcase></testsuite></testsuites>

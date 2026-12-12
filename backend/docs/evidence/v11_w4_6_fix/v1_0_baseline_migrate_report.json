@@ -1,0 +1,903 @@
+{
+  "tool": "migrate_sqlite_to_pg",
+  "version": "v1.1-w4-1",
+  "started_at": "2026-11-25T20:26:45Z",
+  "source_url": "sqlite:////opt/data/profiles/backend_dev/cache/scratch/drill_w46fix/sources/v1_0_baseline.upgraded.db",
+  "target_url": "postgresql+psycopg://192.168.112.55:5432/flashagent?…",
+  "mode": "migrate",
+  "options": {
+    "resume": false,
+    "fresh": true,
+    "batch_size": 1000,
+    "allow_empty_json": false,
+    "no_schema": false,
+    "upgrade_source": false
+  },
+  "preflight": {
+    "checks": [
+      {
+        "check": "source_file_integrity",
+        "passed": true,
+        "detail": "ok"
+      },
+      {
+        "check": "source_fk_integrity",
+        "passed": true,
+        "detail": {
+          "violations": 0
+        }
+      },
+      {
+        "check": "source_json_valid",
+        "passed": true,
+        "detail": {
+          "empty_string_columns": {},
+          "invalid_columns": {},
+          "policy": "strict"
+        }
+      },
+      {
+        "check": "source_primary_keys",
+        "passed": true,
+        "detail": []
+      },
+      {
+        "check": "source_head_matches_code",
+        "passed": true,
+        "detail": {
+          "head": "0014_backup_metadata"
+        }
+      }
+    ],
+    "ok": true,
+    "schema_gaps": []
+  },
+  "copy": {
+    "tables": [
+      {
+        "table": "fa_backups",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.004,
+        "identity_override": false
+      },
+      {
+        "table": "fa_control_messages",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_device_credentials",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_nodes",
+        "rows": 1,
+        "sha256": "0e1e07c900e28ceef2364f472feabf4745a2a371c7ff4b43f46c90c137b6363b",
+        "seconds": 0.004,
+        "identity_override": false
+      },
+      {
+        "table": "fa_roles",
+        "rows": 1,
+        "sha256": "d275ebe1274db48817c822fc1435e66a046681ab7fbd354e3c2271c5e693c0d3",
+        "seconds": 0.004,
+        "identity_override": false
+      },
+      {
+        "table": "fa_runtime_groups",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_secrets",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_users",
+        "rows": 1,
+        "sha256": "691573c170d03297ec9c758dd0bf7a34912e578cd5fbdda092ab573377039562",
+        "seconds": 0.004,
+        "identity_override": false
+      },
+      {
+        "table": "fa_audit_events",
+        "rows": 2,
+        "sha256": "3818d26b2bc5832b3dc7c46d3f05551def00a3f339fb1e5afd942ebf042bf442",
+        "seconds": 0.004,
+        "identity_override": false
+      },
+      {
+        "table": "fa_config_templates",
+        "rows": 1,
+        "sha256": "dcab128abaa3df93bbcee0ac5e242e29bc6f00dcb7295926e2020f9e4953c0c4",
+        "seconds": 0.004,
+        "identity_override": false
+      },
+      {
+        "table": "fa_confirmations",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_enrollment_tokens",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_mcp_servers",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_profiles",
+        "rows": 1,
+        "sha256": "e326d6a900453060f14b990b360553644040f5675e957b226036bc0fd4608f74",
+        "seconds": 0.004,
+        "identity_override": false
+      },
+      {
+        "table": "fa_provider_presets",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_secret_bindings",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_skills",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_user_roles",
+        "rows": 1,
+        "sha256": "5124d16821483e99250de19b771ae8000a150be6e531dae123ca190b4567b39e",
+        "seconds": 0.004,
+        "identity_override": false
+      },
+      {
+        "table": "fa_user_sessions",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_config_versions",
+        "rows": 1,
+        "sha256": "7f1173510d7cfb6f044a6d2b09a32755fdd1cbb658c58292129a3414260ad2db",
+        "seconds": 0.004,
+        "identity_override": false
+      },
+      {
+        "table": "fa_profile_artifacts",
+        "rows": 1,
+        "sha256": "9fec7ba1821b27780d7adc96b295decdb90baea7aa82431b6b8818f379b5a95a",
+        "seconds": 0.004,
+        "identity_override": false
+      },
+      {
+        "table": "fa_skill_versions",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_config_skill_snapshots",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_runtimes",
+        "rows": 1,
+        "sha256": "ef0a9e8397b6ca46fc9bf404e39864f89b39e55cf1de807e3d7669c3c02c8c83",
+        "seconds": 0.004,
+        "identity_override": false
+      },
+      {
+        "table": "fa_skill_bindings",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_skill_dependencies",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_skill_files",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_canary_releases",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_channels",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_config_assignments",
+        "rows": 1,
+        "sha256": "64ad3c3686846c66e948bdafd7bce2e54a4281e6d0d53320672ccf191eef27a0",
+        "seconds": 0.005,
+        "identity_override": false
+      },
+      {
+        "table": "fa_metric_samples",
+        "rows": 2,
+        "sha256": "a17d0c7e2a684180691247f1ca925364e33f59c8e29cc15c384bd085adb6b174",
+        "seconds": 0.004,
+        "identity_override": false
+      },
+      {
+        "table": "fa_operations",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_runtime_group_members",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_runtime_tags",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_test_runs",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      },
+      {
+        "table": "fa_operation_events",
+        "rows": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seconds": 0.003,
+        "identity_override": false
+      }
+    ],
+    "skipped_resumed": [],
+    "rows": 14
+  },
+  "sequences": [
+    {
+      "table": "fa_metric_samples",
+      "column": "id",
+      "sequence": "t_drill_v1_0_baseline_ec8761f4.fa_metric_samples_id_seq",
+      "max_id": 2,
+      "last_value": 2,
+      "is_called": true,
+      "nextval": 3
+    }
+  ],
+  "verify": {
+    "checks": [
+      {
+        "name": "row_counts",
+        "passed": true,
+        "detail": {
+          "tables": 36,
+          "target_rows": 14,
+          "mismatches": []
+        }
+      },
+      {
+        "name": "content_fingerprint",
+        "passed": true,
+        "detail": {
+          "tables": 36,
+          "sampled_rows": 14,
+          "fingerprints": {
+            "fa_backups": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_control_messages": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_device_credentials": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_nodes": {
+              "source_sha256": "0e1e07c900e28ceef2364f472feabf4745a2a371c7ff4b43f46c90c137b6363b",
+              "target_sha256": "0e1e07c900e28ceef2364f472feabf4745a2a371c7ff4b43f46c90c137b6363b",
+              "rows": 1,
+              "match": true
+            },
+            "fa_roles": {
+              "source_sha256": "d275ebe1274db48817c822fc1435e66a046681ab7fbd354e3c2271c5e693c0d3",
+              "target_sha256": "d275ebe1274db48817c822fc1435e66a046681ab7fbd354e3c2271c5e693c0d3",
+              "rows": 1,
+              "match": true
+            },
+            "fa_runtime_groups": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_secrets": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_users": {
+              "source_sha256": "691573c170d03297ec9c758dd0bf7a34912e578cd5fbdda092ab573377039562",
+              "target_sha256": "691573c170d03297ec9c758dd0bf7a34912e578cd5fbdda092ab573377039562",
+              "rows": 1,
+              "match": true
+            },
+            "fa_audit_events": {
+              "source_sha256": "3818d26b2bc5832b3dc7c46d3f05551def00a3f339fb1e5afd942ebf042bf442",
+              "target_sha256": "3818d26b2bc5832b3dc7c46d3f05551def00a3f339fb1e5afd942ebf042bf442",
+              "rows": 2,
+              "match": true
+            },
+            "fa_config_templates": {
+              "source_sha256": "dcab128abaa3df93bbcee0ac5e242e29bc6f00dcb7295926e2020f9e4953c0c4",
+              "target_sha256": "dcab128abaa3df93bbcee0ac5e242e29bc6f00dcb7295926e2020f9e4953c0c4",
+              "rows": 1,
+              "match": true
+            },
+            "fa_confirmations": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_enrollment_tokens": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_mcp_servers": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_profiles": {
+              "source_sha256": "e326d6a900453060f14b990b360553644040f5675e957b226036bc0fd4608f74",
+              "target_sha256": "e326d6a900453060f14b990b360553644040f5675e957b226036bc0fd4608f74",
+              "rows": 1,
+              "match": true
+            },
+            "fa_provider_presets": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_secret_bindings": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_skills": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_user_roles": {
+              "source_sha256": "5124d16821483e99250de19b771ae8000a150be6e531dae123ca190b4567b39e",
+              "target_sha256": "5124d16821483e99250de19b771ae8000a150be6e531dae123ca190b4567b39e",
+              "rows": 1,
+              "match": true
+            },
+            "fa_user_sessions": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_config_versions": {
+              "source_sha256": "7f1173510d7cfb6f044a6d2b09a32755fdd1cbb658c58292129a3414260ad2db",
+              "target_sha256": "7f1173510d7cfb6f044a6d2b09a32755fdd1cbb658c58292129a3414260ad2db",
+              "rows": 1,
+              "match": true
+            },
+            "fa_profile_artifacts": {
+              "source_sha256": "9fec7ba1821b27780d7adc96b295decdb90baea7aa82431b6b8818f379b5a95a",
+              "target_sha256": "9fec7ba1821b27780d7adc96b295decdb90baea7aa82431b6b8818f379b5a95a",
+              "rows": 1,
+              "match": true
+            },
+            "fa_skill_versions": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_config_skill_snapshots": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_runtimes": {
+              "source_sha256": "ef0a9e8397b6ca46fc9bf404e39864f89b39e55cf1de807e3d7669c3c02c8c83",
+              "target_sha256": "ef0a9e8397b6ca46fc9bf404e39864f89b39e55cf1de807e3d7669c3c02c8c83",
+              "rows": 1,
+              "match": true
+            },
+            "fa_skill_bindings": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_skill_dependencies": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_skill_files": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_canary_releases": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_channels": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_config_assignments": {
+              "source_sha256": "64ad3c3686846c66e948bdafd7bce2e54a4281e6d0d53320672ccf191eef27a0",
+              "target_sha256": "64ad3c3686846c66e948bdafd7bce2e54a4281e6d0d53320672ccf191eef27a0",
+              "rows": 1,
+              "match": true
+            },
+            "fa_metric_samples": {
+              "source_sha256": "a17d0c7e2a684180691247f1ca925364e33f59c8e29cc15c384bd085adb6b174",
+              "target_sha256": "a17d0c7e2a684180691247f1ca925364e33f59c8e29cc15c384bd085adb6b174",
+              "rows": 2,
+              "match": true
+            },
+            "fa_operations": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_runtime_group_members": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_runtime_tags": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_test_runs": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            },
+            "fa_operation_events": {
+              "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "target_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "rows": 0,
+              "match": true
+            }
+          },
+          "mismatches": []
+        }
+      },
+      {
+        "name": "pk_set_hash",
+        "passed": true,
+        "detail": {
+          "tables": 36,
+          "mismatches": []
+        }
+      },
+      {
+        "name": "secret_ciphertext",
+        "passed": true,
+        "detail": {
+          "rows": 0,
+          "mismatches": [],
+          "extra_in_target": [],
+          "note": "只比密文 sha256：主密钥未参与迁移，未解密任何值"
+        }
+      },
+      {
+        "name": "alembic_head",
+        "passed": true,
+        "detail": {
+          "source": "0014_backup_metadata",
+          "target": "0014_backup_metadata",
+          "code": "0014_backup_metadata"
+        }
+      },
+      {
+        "name": "foreign_keys",
+        "passed": true,
+        "detail": {
+          "target_constraints_checked": 53,
+          "orphans": [],
+          "source_foreign_key_violations": 0
+        }
+      },
+      {
+        "name": "business_invariants",
+        "passed": true,
+        "detail": {
+          "items": [
+            {
+              "item": "runtimes.applied_version_id 均可解析",
+              "passed": true,
+              "detail": {
+                "dangling": 0
+              }
+            },
+            {
+              "item": "profile_artifacts.sha256 == sha256(body)",
+              "passed": true,
+              "detail": {
+                "violations": 0
+              }
+            },
+            {
+              "item": "config_versions 每模板 version_no 连续",
+              "passed": true,
+              "detail": {
+                "gaps": []
+              }
+            },
+            {
+              "item": "audit_events 条数与最早/最晚时间一致",
+              "passed": true,
+              "detail": {
+                "source": [
+                  "2",
+                  "2026-11-01T00:00:00Z",
+                  "2026-11-01T00:00:01Z"
+                ],
+                "target": [
+                  "2",
+                  "2026-11-01T00:00:00Z",
+                  "2026-11-01T00:00:01Z"
+                ]
+              }
+            },
+            {
+              "item": "metric_samples 序列 nextval > max(id)",
+              "passed": true,
+              "detail": {
+                "max_id": 2,
+                "sequence": {
+                  "table": "fa_metric_samples",
+                  "column": "id",
+                  "sequence": "t_drill_v1_0_baseline_ec8761f4.fa_metric_samples_id_seq",
+                  "max_id": 2,
+                  "last_value": 2,
+                  "is_called": true,
+                  "nextval": 3
+                }
+              }
+            },
+            {
+              "item": "config_assignments.runtime_id 全覆盖",
+              "passed": true,
+              "detail": {
+                "dangling": 0
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "passed": 7,
+    "failed": 0,
+    "ok": true,
+    "required": [
+      "row_counts",
+      "content_fingerprint",
+      "pk_set_hash",
+      "secret_ciphertext",
+      "alembic_head",
+      "foreign_keys",
+      "business_invariants"
+    ]
+  },
+  "upgrade_source": {},
+  "ok": true,
+  "code_head": "0014_backup_metadata",
+  "source": {
+    "path": "/opt/data/profiles/backend_dev/cache/scratch/drill_w46fix/sources/v1_0_baseline.upgraded.db",
+    "size_bytes": 593920,
+    "integrity": "ok",
+    "alembic_head": "0014_backup_metadata",
+    "tables": 36,
+    "rows": 14,
+    "per_table_rows": {
+      "fa_backups": 0,
+      "fa_control_messages": 0,
+      "fa_device_credentials": 0,
+      "fa_nodes": 1,
+      "fa_roles": 1,
+      "fa_runtime_groups": 0,
+      "fa_secrets": 0,
+      "fa_users": 1,
+      "fa_audit_events": 2,
+      "fa_config_templates": 1,
+      "fa_confirmations": 0,
+      "fa_enrollment_tokens": 0,
+      "fa_mcp_servers": 0,
+      "fa_profiles": 1,
+      "fa_provider_presets": 0,
+      "fa_secret_bindings": 0,
+      "fa_skills": 0,
+      "fa_user_roles": 1,
+      "fa_user_sessions": 0,
+      "fa_config_versions": 1,
+      "fa_profile_artifacts": 1,
+      "fa_skill_versions": 0,
+      "fa_config_skill_snapshots": 0,
+      "fa_runtimes": 1,
+      "fa_skill_bindings": 0,
+      "fa_skill_dependencies": 0,
+      "fa_skill_files": 0,
+      "fa_canary_releases": 0,
+      "fa_channels": 0,
+      "fa_config_assignments": 1,
+      "fa_metric_samples": 2,
+      "fa_operations": 0,
+      "fa_runtime_group_members": 0,
+      "fa_runtime_tags": 0,
+      "fa_test_runs": 0,
+      "fa_operation_events": 0
+    },
+    "json_columns": {
+      "fa_control_messages.response_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_nodes.capabilities_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_roles.permissions_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_audit_events.detail_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_config_templates.body_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_mcp_servers.settings_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_provider_presets.options_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_skills.labels_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_config_versions.applied_config_json": {
+        "empty_string": 0,
+        "null": 1,
+        "invalid_json": 0
+      },
+      "fa_config_versions.body_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_runtimes.applied_config_json": {
+        "empty_string": 0,
+        "null": 1,
+        "invalid_json": 0
+      },
+      "fa_runtimes.capabilities_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_runtimes.health_components_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_canary_releases.batches_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_canary_releases.members_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_canary_releases.results_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_channels.settings_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_operations.request_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_operations.result_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_test_runs.metrics_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_test_runs.request_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      },
+      "fa_test_runs.result_json": {
+        "empty_string": 0,
+        "null": 0,
+        "invalid_json": 0
+      }
+    },
+    "blob_columns": {
+      "fa_secrets.encrypted_value": {
+        "non_null_rows": 0,
+        "bytes": 0
+      },
+      "fa_secrets.nonce": {
+        "non_null_rows": 0,
+        "bytes": 0
+      }
+    }
+  },
+  "plan": {
+    "copy_order": [
+      "fa_backups",
+      "fa_control_messages",
+      "fa_device_credentials",
+      "fa_nodes",
+      "fa_roles",
+      "fa_runtime_groups",
+      "fa_secrets",
+      "fa_users",
+      "fa_audit_events",
+      "fa_config_templates",
+      "fa_confirmations",
+      "fa_enrollment_tokens",
+      "fa_mcp_servers",
+      "fa_profiles",
+      "fa_provider_presets",
+      "fa_secret_bindings",
+      "fa_skills",
+      "fa_user_roles",
+      "fa_user_sessions",
+      "fa_config_versions",
+      "fa_profile_artifacts",
+      "fa_skill_versions",
+      "fa_config_skill_snapshots",
+      "fa_runtimes",
+      "fa_skill_bindings",
+      "fa_skill_dependencies",
+      "fa_skill_files",
+      "fa_canary_releases",
+      "fa_channels",
+      "fa_config_assignments",
+      "fa_metric_samples",
+      "fa_operations",
+      "fa_runtime_group_members",
+      "fa_runtime_tags",
+      "fa_test_runs",
+      "fa_operation_events"
+    ]
+  },
+  "target": {
+    "database": "flashagent",
+    "schema": "t_drill_v1_0_baseline_ec8761f4",
+    "server_version": "PostgreSQL 16.16 (Debian 16.16-1.pgdg12+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit",
+    "alembic_head": null,
+    "table_count": 0,
+    "empty": true
+  },
+  "schema_applied": true,
+  "finished_at": "2026-11-25T20:26:47Z",
+  "duration_s": 1.27,
+  "exit_code": 0
+}

@@ -1,0 +1,14 @@
+{
+  "case": "security_scan",
+  "label": "fix",
+  "roots": [
+    "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d",
+    "/opt/data/projects/flash-agent/docs/evidence/v11_w3_fix",
+    "/opt/data/projects/flash-agent/docs"
+  ],
+  "files_scanned": 1660,
+  "binary_skipped": 253,
+  "hits": [],
+  "hit_count": 0,
+  "clean": true
+}

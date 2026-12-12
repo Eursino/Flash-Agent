@@ -1,0 +1,81 @@
+{
+  "m05": [
+    {
+      "step": "publish",
+      "targets": 3,
+      "version_apply_status": ""
+    },
+    {
+      "step": "mark_applied runtime#1",
+      "applied_targets": "1/3",
+      "version_apply_status": "applying"
+    },
+    {
+      "step": "mark_applied runtime#2",
+      "applied_targets": "2/3",
+      "version_apply_status": "applying"
+    },
+    {
+      "step": "mark_applied runtime#3",
+      "applied_targets": "3/3",
+      "version_apply_status": "applied"
+    },
+    {
+      "step": "1 applied + 1 failed + 1 pending",
+      "version_apply_status": "failed"
+    },
+    {
+      "step": "failed target retried + remaining applied",
+      "version_apply_status": "applied"
+    },
+    {
+      "step": "single target applied",
+      "version_apply_status": "applied"
+    }
+  ],
+  "m06": [
+    {
+      "step": "apply v1 (first ever)",
+      "applied": "2c2695fa-7342-4dcb-8858-a541cbc75dfe",
+      "last_good": "2c2695fa-7342-4dcb-8858-a541cbc75dfe",
+      "last_good_is_v1": true
+    },
+    {
+      "step": "apply v2 (bad)",
+      "applied": "e41078da-982d-4226-8488-681aaf1beb36",
+      "last_good": "2c2695fa-7342-4dcb-8858-a541cbc75dfe",
+      "last_good_is_v2": false,
+      "last_good_is_v1": true
+    },
+    {
+      "step": "rollback without target",
+      "from": "e41078da-982d-4226-8488-681aaf1beb36",
+      "target": "2c2695fa-7342-4dcb-8858-a541cbc75dfe",
+      "target_is_previous_good": true
+    },
+    {
+      "step": "device-reported healthy promotion",
+      "last_good_before": "2c2695fa-7342-4dcb-8858-a541cbc75dfe",
+      "promoted": "703f67a3-d97a-4c21-8e25-34d56c563a87",
+      "last_good_after": "703f67a3-d97a-4c21-8e25-34d56c563a87",
+      "last_good_advanced_only_after_confirm": true
+    }
+  ],
+  "m06_runtime_store": [
+    {
+      "apply_v1_last_good_v1": true,
+      "apply_v2_last_good_stays_v1": true,
+      "window_not_ready_before_deadline": true,
+      "window_ready_after_deadline": true,
+      "promote_after_health_confirm": true,
+      "unhealthy_keeps_last_good": true,
+      "rollback_returns_previous_good": true,
+      "effective_config_nonnull": true
+    }
+  ],
+  "result": {
+    "M-05": "PASS",
+    "M-06_console": "PASS",
+    "M-06_runtime_store": "PASS"
+  }
+}

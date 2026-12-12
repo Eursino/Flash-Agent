@@ -1,0 +1,10 @@
+live(create_app().openapi()) paths = 79
+contract(docs/contracts/openapi.json) paths = 79
+
+only in contract (0):
+only in live (0):
+
+method-level drift on shared paths (0):
+
+top-level keys live   : ['components', 'info', 'openapi', 'paths']
+top-level keys contract: ['components', 'info', 'openapi', 'paths']

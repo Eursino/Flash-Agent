@@ -1,0 +1,169 @@
+written: /opt/data/profiles/backend_dev/cache/scratch/w4-3b-mut/scripts/migrate_and_bootstrap.py bytes: 12509
+205:            connection.execute(text("SELECT 1"))  # MUTATION：故意去掉 advisory lock
+211:        print("[migrate] MUTATION 未加锁（证伪对照）")
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0 -- /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/bin/python
+rootdir: /opt/data/profiles/backend_dev/cache/scratch/w4-3b-mut
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 7 items / 5 deselected / 2 selected
+
+tests/test_migrate_bootstrap_lock.py::test_waiter_blocks_on_same_key_then_proceeds FAILED [ 50%]
+tests/test_migrate_bootstrap_lock.py::test_two_processes_same_fresh_db_run_one_migration FAILED [100%]
+
+=================================== FAILURES ===================================
+_________________ test_waiter_blocks_on_same_key_then_proceeds _________________
+
+pg_schema = 't_65095e95f026'
+_pg_admin_engine = Engine(postgresql+psycopg://flashagent_owner:***@192.168.112.55:5432/flashagent?sslmode=disable)
+
+    def test_waiter_blocks_on_same_key_then_proceeds(pg_schema: str, _pg_admin_engine) -> None:
+        """锁语义探针：持锁期间迁移子进程阻塞在**同一 key** 上，释放后 exit 0。"""
+        from sqlalchemy import create_engine
+        from sqlalchemy.pool import NullPool
+    
+        db_url = pg_url_for_schema(pg_schema)
+        holder_engine = create_engine(db_url, poolclass=NullPool, future=True)
+        holder = holder_engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+        holder.execute(text("SELECT pg_advisory_lock(CAST(:key AS bigint))"), {"key": DESIGN_LOCK_KEY})
+        proc = _spawn(db_url)
+        try:
+            deadline = time.time() + 60
+            while time.time() < deadline and _advisory_waiters(_pg_admin_engine, DESIGN_LOCK_KEY) == 0:
+                time.sleep(0.2)
+>           assert _advisory_waiters(_pg_admin_engine, DESIGN_LOCK_KEY) >= 1, (
+                "迁移子进程没有在固定 key 上排队：advisory lock 未真正生效"
+            )
+E           AssertionError: 迁移子进程没有在固定 key 上排队：advisory lock 未真正生效
+E           assert 0 >= 1
+E            +  where 0 = _advisory_waiters(Engine(postgresql+psycopg://flashagent_owner:***@192.168.112.55:5432/flashagent?sslmode=disable), 5062412433265672532)
+
+tests/test_migrate_bootstrap_lock.py:196: AssertionError
+______________ test_two_processes_same_fresh_db_run_one_migration ______________
+
+pg_schema = 't_41acf1f7e04f'
+_pg_admin_engine = Engine(postgresql+psycopg://flashagent_owner:***@192.168.112.55:5432/flashagent?sslmode=disable)
+
+    def test_two_processes_same_fresh_db_run_one_migration(pg_schema: str, _pg_admin_engine) -> None:
+        """并发用例：两进程同库同时启动 → 恰一个迁移，另一个等锁后幂等收尾，均 exit 0。"""
+        db_url = pg_url_for_schema(pg_schema)
+        procs = [_spawn(db_url), _spawn(db_url)]
+        outputs = [proc.communicate(timeout=600) for proc in procs]
+        combined = "\n".join(f"{out}\n{err}" for out, err in outputs)
+    
+>       assert [proc.returncode for proc in procs] == [0, 0], combined[-6000:]
+E       AssertionError: end/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py", line 2455, in _run_ddl_visitor
+E             ).traverse_single(element)
+E               ~~~~~~~~~~~~~~~^^^^^^^^^
+E           File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/sql/visitors.py", line 650, in traverse_single
+E             return meth(obj, **kw)
+E           File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/sql/ddl.py", line 1515, in visit_table
+E             table_create_ddl._invoke_with(self.connection)
+E             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+E           File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/sql/ddl.py", line 337, in _invoke_with
+E             return bind.execute(self)
+E                    ~~~~~~~~~~~~^^^^^^
+E           File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py", line 1494, in execute
+E             return meth(
+E                 self,
+E                 distilled_parameters,
+E                 execution_options or NO_OPTIONS,
+E             )
+E           File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/sql/ddl.py", line 203, in _execute_on_connection
+E             return connection._execute_ddl(
+E                    ~~~~~~~~~~~~~~~~~~~~~~~^
+E                 self, distilled_params, execution_options
+E                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E             )
+E             ^
+E           File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py", line 1603, in _execute_ddl
+E             ret = self._execute_context(
+E                 dialect,
+E             ...<4 lines>...
+E                 compiled,
+E             )
+E           File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py", line 1868, in _execute_context
+E             return self._exec_single_context(
+E                    ~~~~~~~~~~~~~~~~~~~~~~~~~^
+E                 dialect, context, statement, parameters
+E                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E             )
+E             ^
+E           File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py", line 1996, in _exec_single_context
+E             self._handle_dbapi_exception(
+E             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+E                 e, str_statement, effective_parameters, cursor, context
+E                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E             )
+E             ^
+E           File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py", line 2351, in _handle_dbapi_exception
+E             raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+E           File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py", line 1977, in _exec_single_context
+E             self.dialect.do_execute(
+E             ~~~~~~~~~~~~~~~~~~~~~~~^
+E                 cursor, str_statement, effective_parameters, context
+E                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E             )
+E             ^
+E           File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/default.py", line 1192, in do_execute
+E             cursor.execute(statement, parameters)
+E             ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+E           File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/psycopg/cursor.py", line 117, in execute
+E             raise ex.with_traceback(None)
+E         sqlalchemy.exc.IntegrityError: (psycopg.errors.UniqueViolation) duplicate key value violates unique constraint "pg_type_typname_nsp_index"
+E         DETAIL:  Key (typname, typnamespace)=(alembic_version, 15018654) already exists.
+E         [SQL: 
+E         CREATE TABLE alembic_version (
+E         	version_num VARCHAR(32) NOT NULL, 
+E         	CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num)
+E         )
+E         
+E         ]
+E         (Background on this error at: https://sqlalche.me/e/21/gkpj)
+E         
+E         [migrate] MUTATION 未加锁（证伪对照）
+E         [migrate] 执行 alembic upgrade head（current=None）
+E         [migrate] 已释放迁移锁 pg_advisory_unlock(5062412433265672532)
+E         迁移完成：roles_created=6 admin_created=True admin=admin
+E         
+E         INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+E         INFO  [alembic.runtime.migration] Will assume transactional DDL.
+E         INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+E         INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+E         INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+E         INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+E         INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+E         INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+E         INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+E         INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+E         INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+E         INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+E         INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+E         INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+E         INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+E         INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+E         
+E       assert [1, 0] == [0, 0]
+E         
+E         At index 0 diff: 1 != 0
+E         
+E         Full diff: (-: missing in left side, +: extra in left side)
+E           [
+E         -     0,
+E         ?     ^...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+tests/test_migrate_bootstrap_lock.py:227: AssertionError
+=============================== warnings summary ===============================
+../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_migrate_bootstrap_lock.py::test_waiter_blocks_on_same_key_then_proceeds
+FAILED tests/test_migrate_bootstrap_lock.py::test_two_processes_same_fresh_db_run_one_migration
+============ 2 failed, 5 deselected, 1 warning in 62.91s (0:01:02) =============
+MUTATION_PYTEST_EXIT=1

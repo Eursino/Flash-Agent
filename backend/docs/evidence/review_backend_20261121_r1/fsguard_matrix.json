@@ -1,0 +1,166 @@
+{
+  "cwd": "/opt/data/projects/flash-agent/backend/flash-agent-backend",
+  "cases": [
+    {
+      "name": "nfs_absolute",
+      "url": "sqlite:////opt/data/projects/flash-agent/backend/flash-agent-backend/var/rv2_nfs.db",
+      "exit": 1,
+      "stdout": [
+        "[fsguard] 校验 URL=sqlite:////opt/data/projects/flash-agent/backend/flash-agent-backend/var/rv2_nfs.db"
+      ],
+      "stderr": [
+        "[fsguard] ERROR Console 热库位于网络文件系统 NFS（path=/opt/data/projects/flash-agent/backend/flash-agent-backend/var，f_type=0x00006969），拒绝启动。",
+        "硬约束：Console 的 SQLite 热库（含 -wal/-shm）必须位于本地持久盘。"
+      ]
+    },
+    {
+      "name": "tmpfs_absolute",
+      "url": "sqlite:////dev/shm/rv2_fs.db",
+      "exit": 0,
+      "stdout": [
+        "[fsguard] 校验 URL=sqlite:////dev/shm/rv2_fs.db",
+        "[fsguard] OK 热库路径=/dev/shm 文件系统=tmpfs (f_type=0x01021994)"
+      ],
+      "stderr": []
+    },
+    {
+      "name": "file_uri_nfs",
+      "url": "sqlite:///file:/opt/data/projects/flash-agent/backend/flash-agent-backend/var/rv2_nfs.db?uri=true",
+      "exit": 1,
+      "stdout": [
+        "[fsguard] 校验 URL=sqlite:///file:/opt/data/projects/flash-agent/backend/flash-agent-backend/var/rv2_nfs.db?uri=true"
+      ],
+      "stderr": [
+        "[fsguard] ERROR Console 热库位于网络文件系统 NFS（path=/opt/data/projects/flash-agent/backend/flash-agent-backend/var，f_type=0x00006969），拒绝启动。",
+        "硬约束：Console 的 SQLite 热库（含 -wal/-shm）必须位于本地持久盘。"
+      ]
+    },
+    {
+      "name": "file_uri_tmpfs",
+      "url": "sqlite:///file:/dev/shm/rv2_fs.db?uri=true",
+      "exit": 0,
+      "stdout": [
+        "[fsguard] 校验 URL=sqlite:///file:/dev/shm/rv2_fs.db?uri=true",
+        "[fsguard] OK 热库路径=/dev/shm 文件系统=tmpfs (f_type=0x01021994)"
+      ],
+      "stderr": []
+    },
+    {
+      "name": "file_uri_three_slash",
+      "url": "sqlite:///file:///dev/shm/rv2_fs.db",
+      "exit": 0,
+      "stdout": [
+        "[fsguard] 校验 URL=sqlite:///file:///dev/shm/rv2_fs.db",
+        "[fsguard] OK 热库路径=/dev/shm 文件系统=tmpfs (f_type=0x01021994)"
+      ],
+      "stderr": []
+    },
+    {
+      "name": "file_uri_bad_authority",
+      "url": "sqlite:///file://remote/rv2.db?uri=true",
+      "exit": 1,
+      "stdout": [
+        "[fsguard] 校验 URL=sqlite:///file://remote/rv2.db?uri=true"
+      ],
+      "stderr": [
+        "[fsguard] ERROR file: URI 的 authority 只支持空或 localhost（收到 'remote'），无法判定热库位置，拒绝启动（fail-closed）。文档：docs/deployment/02_console.md §4（SQLite 持久卷）/ docs/deployment/08_operations.md §2.5。"
+      ]
+    },
+    {
+      "name": "relative",
+      "url": "sqlite:///./var/rv2_rel.db",
+      "exit": 1,
+      "stdout": [
+        "[fsguard] 校验 URL=sqlite:///./var/rv2_rel.db"
+      ],
+      "stderr": [
+        "[fsguard] ERROR Console 热库位于网络文件系统 NFS（path=/opt/data/projects/flash-agent/backend/flash-agent-backend/var，f_type=0x00006969），拒绝启动。",
+        "硬约束：Console 的 SQLite 热库（含 -wal/-shm）必须位于本地持久盘。"
+      ]
+    },
+    {
+      "name": "memory_plain",
+      "url": "sqlite://",
+      "exit": 0,
+      "stdout": [
+        "[fsguard] 校验 URL=sqlite://",
+        "[fsguard] SKIP 'sqlite://' (in-memory-sqlite)（内存库豁免：无磁盘文件；生产环境必须是文件库）"
+      ],
+      "stderr": []
+    },
+    {
+      "name": "memory_colon",
+      "url": "sqlite:///:memory:",
+      "exit": 0,
+      "stdout": [
+        "[fsguard] 校验 URL=sqlite:///:memory:",
+        "[fsguard] SKIP 'sqlite:///:memory:' (in-memory-sqlite)（内存库豁免：无磁盘文件；生产环境必须是文件库）"
+      ],
+      "stderr": []
+    },
+    {
+      "name": "memory_file_uri",
+      "url": "sqlite:///file::memory:?cache=shared&uri=true",
+      "exit": 0,
+      "stdout": [
+        "[fsguard] 校验 URL=sqlite:///file::memory:?cache=shared&uri=true",
+        "[fsguard] SKIP 'sqlite:///file::memory:?cache=shared&uri=true' (in-memory-sqlite)（内存库豁免：无磁盘文件；生产环境必须是文件库）"
+      ],
+      "stderr": []
+    },
+    {
+      "name": "memory_mode",
+      "url": "sqlite:////dev/shm/rv2_fs.db?mode=memory&uri=true",
+      "exit": 0,
+      "stdout": [
+        "[fsguard] 校验 URL=sqlite:////dev/shm/rv2_fs.db?mode=memory&uri=true",
+        "[fsguard] SKIP 'sqlite:////dev/shm/rv2_fs.db?mode=memory&uri=true' (in-memory-sqlite)（内存库豁免：无磁盘文件；生产环境必须是文件库）"
+      ],
+      "stderr": []
+    },
+    {
+      "name": "explicit_driver",
+      "url": "sqlite+pysqlite:////dev/shm/rv2_fs.db",
+      "exit": 0,
+      "stdout": [
+        "[fsguard] 校验 URL=sqlite+pysqlite:////dev/shm/rv2_fs.db",
+        "[fsguard] OK 热库路径=/dev/shm 文件系统=tmpfs (f_type=0x01021994)"
+      ],
+      "stderr": []
+    },
+    {
+      "name": "non_sqlite",
+      "url": "postgresql://localhost/rv2",
+      "exit": 1,
+      "stdout": [
+        "[fsguard] 校验 URL=postgresql://localhost/rv2"
+      ],
+      "stderr": [
+        "[fsguard] ERROR Console 热库仅支持 SQLite（当前方言 'postgresql'），存储守卫无法校验，拒绝启动（fail-closed）。文档：docs/deployment/02_console.md §4（SQLite 持久卷）/ docs/deployment/08_operations.md §2.5。"
+      ]
+    },
+    {
+      "name": "empty",
+      "url": "",
+      "exit": 1,
+      "stdout": [
+        "[fsguard] 校验 URL=<空>"
+      ],
+      "stderr": [
+        "[fsguard] ERROR FA_DATABASE_URL 为空，无法判定 Console 热库位置，拒绝启动（fail-closed）。常见原因：在宿主机上展开容器内变量（如 docker exec … \"$FA_DATABASE_URL\" 被宿主机展开为空串）。请传入容器内的真实 URL（sh -c 里展开，或直接写死路径）。文档：docs/deployment/02_console.md §4（SQLite 持久卷）/ docs/deployment/08_operations.md §2.5。"
+      ]
+    },
+    {
+      "name": "garbage",
+      "url": "sqlite:///%zz",
+      "exit": 1,
+      "stdout": [
+        "[fsguard] 校验 URL=sqlite:///%zz"
+      ],
+      "stderr": [
+        "[fsguard] ERROR Console 热库位于网络文件系统 NFS（path=/opt/data/projects/flash-agent/backend/flash-agent-backend，f_type=0x00006969），拒绝启动。",
+        "硬约束：Console 的 SQLite 热库（含 -wal/-shm）必须位于本地持久盘。"
+      ]
+    }
+  ]
+}

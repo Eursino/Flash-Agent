@@ -1,0 +1,4 @@
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+------------------- generated xml file: /tmp/def015_full.xml -------------------
+============ 602 passed, 1 skipped, 1 warning in 409.83s (0:06:49) =============
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="1" tests="603" time="408.696" timestamp="2026-11-21T16:59:10.417967+00:0

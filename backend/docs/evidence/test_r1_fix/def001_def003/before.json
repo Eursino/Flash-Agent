@@ -1,0 +1,36 @@
+{
+  "label": "before-27b4fb6",
+  "root": "/tmp/fa-def005-before",
+  "probe_switch": {
+    "probe_switch_present": false,
+    "probe_enabled": null
+  },
+  "def001": {
+    "desired_version_id": "51f4a2dd-2599-4d2b-b032-b1e0f32e378c",
+    "target_v1": "51f4a2dd-2599-4d2b-b032-b1e0f32e378c",
+    "v1_body_sha256": "0b51acf04b0fbb0bbbdbe5fb9d81d1e13627734d05fdb3013476b14e55091664",
+    "effective_sha256": "68a68e28b65be853af8f1c996134f2c370f888150a55d8acc0dc881b8050e8bd",
+    "effective_max_model_calls": 9,
+    "effective_provider_model": "no-such-model",
+    "detail_keys": [
+      "body",
+      "layers",
+      "runtime_id",
+      "sha256"
+    ],
+    "manifest_version_id": "51f4a2dd-2599-4d2b-b032-b1e0f32e378c",
+    "manifest_sha256": "68a68e28b65be853af8f1c996134f2c370f888150a55d8acc0dc881b8050e8bd",
+    "in_sync": null,
+    "has_drift": true,
+    "content_matches_target": false,
+    "defect_reproduced": true
+  },
+  "def003": {
+    "v1": "b46d1a4c-a7cd-431c-b0a4-70cb58601226",
+    "v4_bad": "2fc7d41c-e573-4382-8a6e-6f71c72a3673",
+    "promote_returned": "2fc7d41c-e573-4382-8a6e-6f71c72a3673",
+    "last_good_version_id": "2fc7d41c-e573-4382-8a6e-6f71c72a3673",
+    "last_error_code": null,
+    "defect_reproduced": true
+  }
+}

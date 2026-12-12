@@ -1,0 +1,15 @@
+fix(scripts): DEF-012 启动脚本自带 sys.path 引导（直接执行可导入 console）
+
+- scripts/migrate_and_bootstrap.py：ROOT 已在顶部算好，console import 前
+  sys.path.insert(0, ROOT)。修复 `python scripts/migrate_and_bootstrap.py`
+  （sys.path[0]=/app/scripts）下 fsguard 首次 import console.* 的
+  ModuleNotFoundError；优先级高于镜像 ENV / 外部 PYTHONPATH。
+- alembic_config：显式 cfg.cmd_opts.x=[db_url=...]，避免镜像内 FA_DATABASE_URL
+  静默覆盖 --database-url（env.py 优先级 -x > env > ini），否则迁移写 A 库、
+  bootstrap 写 B 库 → no such table: fa_roles（docker 跑人类复现命令实测）。
+- scripts/ 审计：backup_restore_drill / export_openapi / probes 已有同类引导，
+  无需改动（证据 docs/evidence/def012/scripts_path_audit.log）。
+- 新增 tests/test_script_entrypoints.py：子进程级回归（清 PYTHONPATH、
+  cwd=仓库根、直接执行脚本文件），修复前 2 失败 / 修复后 5 通过。
+- 证据：before/after 子进程、docker before/after、URL 覆盖 before/after、
+  全量 pytest 560 passed / 1 skipped。

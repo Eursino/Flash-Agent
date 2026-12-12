@@ -1,0 +1,9 @@
+2026-11-21 05:33:44,139 INFO uvicorn.error Started server process [7154]
+2026-11-21 05:33:44,139 INFO uvicorn.error Waiting for application startup.
+2026-11-21 05:33:44,141 INFO flashagent.console FlashAgent Console 启动 env=test db=sqlite:////dev/shm/fa-def005-sjo_hrqt/console.db
+2026-11-21 05:33:44,142 INFO uvicorn.error Application startup complete.
+2026-11-21 05:33:44,155 INFO uvicorn.error Uvicorn running on http://127.0.0.1:44198 (Press CTRL+C to quit)
+2026-11-21 05:34:00,686 INFO uvicorn.error Shutting down
+2026-11-21 05:34:00,786 INFO uvicorn.error Waiting for application shutdown.
+2026-11-21 05:34:00,790 INFO uvicorn.error Application shutdown complete.
+2026-11-21 05:34:00,790 INFO uvicorn.error Finished server process [7154]

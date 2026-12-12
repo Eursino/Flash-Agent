@@ -1,0 +1,22 @@
+=== 终态 worktree 全量失败集（f39a4a3 + 本卡改动）===
+FAILED tests/test_bug_r3_001_provider_failure.py::test_legacy_duplicate_user_turn_is_merged_on_retry
+FAILED tests/test_m08_m11_contract.py::test_operations_list_and_audit_dto
+FAILED tests/test_rt001_startup_schema.py::test_applied_invalid_falls_back_to_last_good
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[missing provider.base_url-body0-provider.base_url]
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[missing runner section-body1-runner.mode]
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[missing schema_version-body3-schema_version]
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[non-integer max_model_calls-body2-runner.max_model_calls]
+FAILED tests/test_wecom_runtime_wiring.py::test_console_channel_commands_dispatch_to_runtime
+
+=== 基线 f39a4a3 子集跑失败集（无本卡改动）===
+FAILED tests/test_bug_r3_001_provider_failure.py::test_legacy_duplicate_user_turn_is_merged_on_retry
+FAILED tests/test_m08_m11_contract.py::test_operations_list_and_audit_dto
+FAILED tests/test_rt001_startup_schema.py::test_applied_invalid_falls_back_to_last_good
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[missing provider.base_url-body0-provider.base_url]
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[missing runner section-body1-runner.mode]
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[missing schema_version-body3-schema_version]
+FAILED tests/test_rt001_startup_schema.py::test_startup_refuses_to_serve_when_critical_fields_missing[non-integer max_model_calls-body2-runner.max_model_calls]
+FAILED tests/test_wecom_runtime_wiring.py::test_console_channel_commands_dispatch_to_runtime
+
+=== 结论 ===
+两集合逐行 diff 为空（IDENTICAL）—— 剩余 8 条失败均在本卡改动前就存在。

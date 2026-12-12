@@ -1,0 +1,25 @@
+full_sqlite2.xml: tests=1418 passed=1395 failures=0 errors=0 skipped=23 time=526.3s
+  skipped: tests.test_fs_guard::test_f_type_read_is_unsigned
+  skipped: tests.test_pg_profile::test_engine_pool_and_connection_init
+  skipped: tests.test_pg_profile::test_engine_url_must_use_psycopg_driver
+  skipped: tests.test_pg_profile::test_engine_pool_settings_follow_env
+  skipped: tests.test_pg_profile::test_connect_timeout_default
+  skipped: tests.test_pg_profile::test_verify_startup_reports_ready_after_stamp
+  skipped: tests.test_pg_profile::test_verify_startup_fails_closed_when_migrations_pending
+  skipped: tests.test_pg_profile::test_verify_startup_can_report_pending_migrations_explicitly
+  skipped: tests.test_pg_profile::test_verify_startup_fails_closed_on_old_server
+  skipped: tests.test_pg_profile::test_verify_startup_fails_closed_on_missing_extension
+  skipped: tests.test_pg_profile::test_verify_startup_fails_closed_when_synchronous_commit_off
+  skipped: tests.test_pg_profile::test_verify_startup_requires_tls_for_remote_host
+  skipped: tests.test_pg_profile::test_json_columns_are_jsonb_with_typeof_check
+  skipped: tests.test_pg_profile::test_alembic_migration_roundtrip_on_pg
+  skipped: tests.test_pg_profile::test_on_conflict_upsert_is_atomic_under_concurrency
+  skipped: tests.test_pg_profile::test_upsert_statement_helper_builds_on_conflict
+  skipped: tests.test_pg_profile::test_error_mapping_unknown_table_and_timeout
+  skipped: tests.test_pg_profile::test_error_mapping_connection_failure_is_unavailable
+  skipped: tests.test_pg_profile::test_serialization_failure_is_retryable_and_bounded
+  skipped: tests.test_pg_profile::test_schema_version_uses_alembic_and_health_shape
+  skipped: tests.test_pg_profile::test_capacity_is_warning_only_for_pg
+  skipped: tests.test_pg_profile::test_ready_route_shape_on_pg
+  skipped: tests.test_pg_profile::test_secrets_never_leak_into_logs_or_errors
+pg_run6.xml: tests=22 passed=22 failures=0 errors=0 skipped=0 time=2.8s

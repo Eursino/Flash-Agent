@@ -1,0 +1,24 @@
+[PASS] C1 failure reported succeeded=false — {'state': 'failed', 'stop_reason': 'provider_error', 'final_content': None, 'mode': 'fast_tool', 'engine': 'flash', 'succeeded': False, 'trace': {'ttft_ms': None, 'ttfv_ms': None, 'first_visible_answer_ms': None, 'total_ms': 14, 'model_calls': 1, 'tool_rounds': 0, 'tool_exec_ms': 0, 'prompt_tokens': 0, 'completion_tokens': 0, 'usage_estimated': False, 'recovery_calls': 0, 'stream_segments': 0}, 'budget': {'model_calls_used': 1, 'model_calls_limit': 2, 'tool_rounds_used': 0, 'tool_rounds_limit': 0, 'recovery_calls_used': 0, 'recovery_calls_limit': 0}, 'tools_used': [], 'tool_results': [], 'error': 'http_status: Provider HTTP 500: {"error":{"message":"mock internal error"}}', 'user_message': '模型服务暂时不可用，本次执行未完成。', 'metadata': {'policy': {'mode': 'fast_tool', 'max_model_calls': 2, 'max_tool_rounds': 0, 'max_recovery_calls': 0}, 'session_key': 'sess-fail', 'context': {'budget': {'total_tokens': 32768, 'system_prompt_tokens': 2048, 'tool_schema_tokens': 4096, 'tool_result_max_tokens': 2048, 'output_reserve': 2048, 'history_tokens': 24576, 'compression_threshold': 19660}, 'input_messages': 1, 'input_tools': 0, 'dropped_messages': 0, 'truncated_tool_results': 0, 'dropped_tools': 0, 'compressed': False, 'tool_schema_tokens_used': 0, 'history_tokens_used': 11, 'output_messages': 1, 'estimated_tokens': 11, 'within_budget': True}, 'vendor_adaptation': {'vendor': 'openai_compatible', 'applied': [], 'unsupported': [], 'supported': True, 'extra_params': []}}}
+[PASS] C1 failed attempt persists no user/assistant turn (MINOR-01) — []
+[PASS] C1 failure still reached the model exactly once (no silent retry) — 1
+[PASS] C2 retry succeeded — (True, '这是 Mock LLM 的回答：已收到你的请求。')
+[PASS] C2 retry request roles == ['user'] (no duplicated instruction) — ['user']
+[PASS] C2 instruction text appears once — ['把这条指令存成任务：单元测试 A']
+[PASS] C2 successful turn persisted as user->assistant — ['user', 'assistant']
+[PASS] C3 second turn succeeded
+[PASS] C3 normal path sends user->assistant->user — ['user', 'assistant', 'user']
+[PASS] C3 first instruction retained exactly once in history — ['把这条指令存成任务：单元测试 A', '这是 Mock LLM 的回答：已收到你的请求。', '再补一句：第二个不同指令']
+[PASS] C4 user re-asking the same text after an answer is preserved — ['user', 'assistant', 'user']
+[PASS] C5 legacy fixture really holds a bare trailing user turn — ['user']
+[PASS] C5 read-side backstop: legacy duplicate dropped, single user sent — ['存量会话里的旧指令']
+[PASS] C6 fresh session succeeded & persisted
+[PASS] C7 429 failure: succeeded=false and no turn persisted — (False, [])
+[PASS] H1 empty history unchanged
+[PASS] H2 non-user incoming unchanged
+[PASS] H3 empty/missing incoming content unchanged
+[PASS] H4 all consecutive trailing duplicates dropped — [{'role': 'user', 'content': 'X'}, {'role': 'user', 'content': 'X'}, {'role': 'assistant', 'content': 'A'}]
+[PASS] H5 non-matching history untouched
+[PASS] H6 helper returns a new list (no mutation of caller history)
+
+== SUMMARY ==
+{"ok": true, "failures": [], "tmp": "/opt/data/profiles/backend_reviewer/cache/scratch/rev-retry-a_dsnapo"}

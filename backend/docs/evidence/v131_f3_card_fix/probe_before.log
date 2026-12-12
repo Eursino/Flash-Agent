@@ -1,0 +1,8 @@
+=== probe tree: /opt/data/profiles/backend_dev/cache/scratch/f3card_fix/before ===
+FAIL MINOR-1 self-approval-denied: SETTING_MISSING: WeComConfig 无 require_four_eyes 字段（基线）
+FAIL MINOR-3 refresh-uses-new-task-id: sent=['a9bbbfee-0a85-4c20-a2ad-708d42e387e0'] original=a9bbbfee-0a85-4c20-a2ad-708d42e387e0
+FAIL MINOR-3 followup-uses-new-task-id: sent=['c9f90ca2-bc2e-4226-b324-4153b6ba1ff6'] original=c9f90ca2-bc2e-4226-b324-4153b6ba1ff6
+FAIL MINOR-3 mock-rejects-duplicate-task-id: 第二次同 task_id 被接受（Mock 未校验）
+FAIL MINOR-4 directory-fsync: fsync_kinds=[False]
+FAIL MINOR-2 docs-ledger-path: bad_var=True real_path=False
+SUMMARY total=6 passed=0 failed=6

@@ -1,0 +1,25 @@
+junit=var/test-evidence/postgres_matrix.xml
+total_testcases=1574
+failed=0 skipped=8
+
+## 本卡相关用例文件（集成分支）
+   2  tests.test_audit_aud004_005
+   9  tests.test_audit_sqlite_coupling
+  13  tests.test_audit_tool_chain_approval
+   7  tests.test_bug_r4_002_rejection_receipt
+   4  tests.test_cm003_cm006_runtime_filters
+  12  tests.test_cm003_r1_fixes
+   9  tests.test_fix_d9_open_whitelist
+   2  tests.test_openapi_contract_sync
+  20  tests.test_profile_injection
+  10  tests.test_v111_d1_d2_fixes
+   6  tests.test_v111_d1b_list_excludes_revoked
+   7  tests.test_v111_d3_d4_compose
+  20  tests.test_v111_f3p0_fix_r1_failed_retry
+  32  tests.test_v111_f3p0_wecom_text_approval
+   7  tests.test_v111_integrate_d9_f3p0
+  20  tests.test_wecom_channel
+  14  tests.test_wecom_creation_defaults
+  15  tests.test_wecom_media_inbound
+  13  tests.test_wecom_protocol
+  39  tests.test_wecom_runtime_wiring

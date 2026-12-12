@@ -1,0 +1,145 @@
+{
+  "alembic_heads": [
+    "0014_backup_metadata (head)"
+  ],
+  "database": "flashagent_mig_check",
+  "downgrade_0014": {
+    "args": [
+      "downgrade",
+      "0013_config_skill_ack"
+    ],
+    "returncode": 0,
+    "stderr": "INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.\nINFO  [alembic.runtime.migration] Running downgrade 0014_backup_metadata -> 0013_config_skill_ack, 0014 — 备份元数据列（v1.1 W3-4）\n",
+    "stdout": ""
+  },
+  "fa_backups_columns": {
+    "backup_format": {
+      "data_type": "text",
+      "nullable": "YES"
+    },
+    "checksum": {
+      "data_type": "text",
+      "nullable": "YES"
+    },
+    "completed_at": {
+      "data_type": "text",
+      "nullable": "YES"
+    },
+    "db_dialect": {
+      "data_type": "text",
+      "nullable": "YES"
+    },
+    "error_message": {
+      "data_type": "text",
+      "nullable": "YES"
+    },
+    "file_path": {
+      "data_type": "text",
+      "nullable": "NO"
+    },
+    "id": {
+      "data_type": "text",
+      "nullable": "NO"
+    },
+    "server_version": {
+      "data_type": "text",
+      "nullable": "YES"
+    },
+    "size_bytes": {
+      "data_type": "integer",
+      "nullable": "YES"
+    },
+    "started_at": {
+      "data_type": "text",
+      "nullable": "NO"
+    },
+    "status": {
+      "data_type": "text",
+      "nullable": "NO"
+    }
+  },
+  "fa_tables": 36,
+  "fa_tables_after_roundtrip": 36,
+  "password_hits_in_logs": [],
+  "schema_version": "0014_backup_metadata",
+  "steps": [
+    {
+      "detail": "database=flashagent_mig_check",
+      "ok": true,
+      "step": "create_empty_db"
+    },
+    {
+      "detail": [
+        "0014_backup_metadata (head)"
+      ],
+      "ok": true,
+      "step": "alembic_heads_single"
+    },
+    {
+      "detail": "空库 → head",
+      "ok": true,
+      "step": "upgrade_head"
+    },
+    {
+      "detail": 36,
+      "ok": true,
+      "step": "fa_tables_36"
+    },
+    {
+      "detail": "0014_backup_metadata",
+      "ok": true,
+      "step": "version_is_0014"
+    },
+    {
+      "detail": {
+        "backup_format": {
+          "data_type": "text",
+          "nullable": "YES"
+        },
+        "db_dialect": {
+          "data_type": "text",
+          "nullable": "YES"
+        },
+        "server_version": {
+          "data_type": "text",
+          "nullable": "YES"
+        }
+      },
+      "ok": true,
+      "step": "backup_metadata_columns_present"
+    },
+    {
+      "detail": "columns dropped",
+      "ok": true,
+      "step": "downgrade_0014_drops_columns"
+    },
+    {
+      "detail": "tables=36",
+      "ok": true,
+      "step": "upgrade_0014_restores_columns"
+    },
+    {
+      "detail": "no hits",
+      "ok": true,
+      "step": "credentials_not_leaked"
+    }
+  ],
+  "upgrade_again": {
+    "args": [
+      "upgrade",
+      "head"
+    ],
+    "returncode": 0,
+    "stderr": "INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.\nINFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）\n",
+    "stdout": ""
+  },
+  "upgrade_head": {
+    "args": [
+      "upgrade",
+      "head"
+    ],
+    "returncode": 0,
+    "stderr": "INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.\nINFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）\nINFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）\nINFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表\nINFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引\nINFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）\nINFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）\nINFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）\nINFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）\nINFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）\nINFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）\nINFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）\nINFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）\nINFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）\nINFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）\n",
+    "stdout": ""
+  }
+}

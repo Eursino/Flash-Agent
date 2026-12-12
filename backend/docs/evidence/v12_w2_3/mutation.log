@@ -1,0 +1,9 @@
+KILLED	M1 失败不回滚容器（remove_container 被跳过）	4 failed, 46 passed, 1 warning in 2.80s
+KILLED	M2 关闭幂等/冲突对账（_handle_existing 不再调用）	5 failed, 45 passed, 1 warning in 2.82s
+KILLED	M3 关闭容量闸	3 failed, 47 passed, 1 warning in 2.78s
+KILLED	M4 建卷阶段失败不清理本次新建卷	1 failed, 49 passed, 1 warning in 2.74s
+KILLED	M5 丢掉 health_checking 阶段事件	6 failed, 44 passed, 1 warning in 2.73s
+KILLED	M6 把 payload env（含 token）写日志	1 failed, 49 passed, 1 warning in 2.74s
+KILLED	M7 并发闸失效（asyncio.Lock → 空锁）	1 failed, 49 passed, 1 warning in 2.75s
+
+MUTATION_FAILURES=0  killed=7/7

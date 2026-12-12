@@ -1,0 +1,6 @@
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_bug_r3_001_provider_failure.py::test_end_to_end_provider_500_approval_failed_then_retry
+==================== 1 failed, 8 passed, 1 warning in 1.29s ====================

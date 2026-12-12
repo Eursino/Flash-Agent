@@ -1,0 +1,11 @@
+[m1-去掉populate_existing（BE3 m2）] exit=1 1 failed, 8 deselected, 1 warning in 2.43s
+[m1-去掉populate_existing（BE3 m2）] 还原后 git status: (clean)
+[m2-RuntimeHELLO退回db.get（BE3 m4）] exit=1 1 failed, 8 deselected, 1 warning in 2.20s
+[m2-RuntimeHELLO退回db.get（BE3 m4）] 还原后 git status: (clean)
+[m3-NodeHELLO退回db.get] exit=1 1 failed, 8 deselected, 1 warning in 2.12s
+[m3-NodeHELLO退回db.get] 还原后 git status: (clean)
+[m4-Node心跳退回db.get] exit=1 1 failed, 8 deselected, 1 warning in 2.14s
+[m4-Node心跳退回db.get] 还原后 git status: (clean)
+[m5-回滚去掉R行锁（BE4 MINOR-1 回归）] exit=1 1 failed, 8 deselected, 1 warning in 4.80s
+[m5-回滚去掉R行锁（BE4 MINOR-1 回归）] 还原后 git status: (clean)
+MUTATION_FAILURES=0

@@ -1,0 +1,32 @@
+{
+  "readers": 16,
+  "rounds_per_reader": 30,
+  "writes": 20,
+  "duration_seconds": 6.85,
+  "read_latency_seconds": {
+    "n": 480,
+    "p50": 0.2077,
+    "p90": 0.2824,
+    "p95": 0.3638,
+    "p99": 0.5887,
+    "max": 0.9214,
+    "mean": 0.2209
+  },
+  "write_latency_seconds": {
+    "n": 20,
+    "p50": 0.2869,
+    "p90": 0.377,
+    "p95": 0.4461,
+    "p99": 0.4461,
+    "max": 0.4664,
+    "mean": 0.304
+  },
+  "status_counts": {
+    "200": 480,
+    "201": 20
+  },
+  "http_5xx": {},
+  "transport_errors": [],
+  "database_locked_log_hits": [],
+  "pass": true
+}

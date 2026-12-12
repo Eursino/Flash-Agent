@@ -1,0 +1,142 @@
+{
+  "format": 1,
+  "provenance": {
+    "source_branch": "v1.1/w4-6",
+    "frozen_from_commit": "ab559ab",
+    "description": "W4-6 SQLite 退役前（ab559ab）的 0001–0014 迁移链 verbatim 冻结：逐 revision 抓取其 SQLite 分支真正执行的语句，供 scripts/migrate_sqlite_to_pg.py --upgrade-source 升级源库副本。v1.2 W1-4 追加 0015_audit_runtime_id（SQLite 退役后 alembic 只产出 PG DDL；该 revision 仅用方言无关 API，按其 SQLite 等价语句追加）；v1.2 OBS-N1 追加 0016_node_docker_tls（fa_nodes.docker_tls_json 可空列）；v1.2 W2-1 追加 0017_operation_type_provision（fa_operations.operation_type CHECK 增 provision/deprovision，SQLite 侧为 12 步表重建；合入 main 时 N1 已占 0016，故由本目录内 0016 顺延为 0017）。；v1.3 方案甲（t_b89ab7c1）追加 0018_canary_version_snapshot：fa_canary_releases.config_version_id 改可空 + ON DELETE SET NULL 并新增 config_version_no 快照列（历史灰度流水不再锁死版本实体）。",
+    "generator": "scratch/gen_frozen_sqlite.py（一次性，不入库）"
+  },
+  "baseline": {
+    "v1_0_ddl": "docs/sqlite_legacy/v1_0_baseline.sql",
+    "description": "v1.0.0 development baseline（25 表，归档自 docs/FlashAgent_Console_SQLite_schema_v1.sql）"
+  },
+  "head_revision": "0018_canary_version_snapshot",
+  "revisions": [
+    {
+      "revision": "0001_initial",
+      "down_revision": null,
+      "file": "ddl/0001_initial.sql",
+      "statements": 41,
+      "sha256": "f0946a6e3abaa7e8dd66c8a2d88b17f715f3b4c635010fb86255739693e5acc7"
+    },
+    {
+      "revision": "0002_user_sessions",
+      "down_revision": "0001_initial",
+      "file": "ddl/0002_user_sessions.sql",
+      "statements": 3,
+      "sha256": "d879e42fd83762d77378a15cb8d0797ed40772ce097dbcf131751eb1a408001f"
+    },
+    {
+      "revision": "0003_control_plane",
+      "down_revision": "0002_user_sessions",
+      "file": "ddl/0003_control_plane.sql",
+      "statements": 9,
+      "sha256": "7af677f206c633f3e76a8a654c4aa77b8b67465ee84682119d8373d71ec05f5f"
+    },
+    {
+      "revision": "0004_m3_resources",
+      "down_revision": "0003_control_plane",
+      "file": "ddl/0004_m3_resources.sql",
+      "statements": 7,
+      "sha256": "c3279c11d6f00e129cc6630bc1fdf613cd0ca7cade652bb1e584933a0d0b4390"
+    },
+    {
+      "revision": "0005_artifact_status",
+      "down_revision": "0004_m3_resources",
+      "file": "ddl/0005_artifact_status.sql",
+      "statements": 5,
+      "sha256": "66af4b92970eff5555409f6f3afa4f92949137fcb66eb579080b666394de6054"
+    },
+    {
+      "revision": "0006_channel_runtime_scope",
+      "down_revision": "0005_artifact_status",
+      "file": "ddl/0006_channel_runtime_scope.sql",
+      "statements": 4,
+      "sha256": "5ee7800a33b3c139e0141a3fe01c2480acfc34027f42e3a1d2dc2cd3e23c9ec8"
+    },
+    {
+      "revision": "0007_confirmations",
+      "down_revision": "0006_channel_runtime_scope",
+      "file": "ddl/0007_confirmations.sql",
+      "statements": 4,
+      "sha256": "7f0ba43777aa95f82caed370d5c51891b0b7e08cca472680aed4c5cb49d1ffca"
+    },
+    {
+      "revision": "0008_runtime_tags",
+      "down_revision": "0007_confirmations",
+      "file": "ddl/0008_runtime_tags.sql",
+      "statements": 3,
+      "sha256": "6fc7afb2f88485d2635cc799d007a317b85b7d66ac11a5097a6666f8cdd2fcb9"
+    },
+    {
+      "revision": "0009_runtime_tag_lower_index",
+      "down_revision": "0008_runtime_tags",
+      "file": "ddl/0009_runtime_tag_lower_index.sql",
+      "statements": 2,
+      "sha256": "49231e3a11910e35ee3f1909b4c0df293df433f7664051b1390f31e637d201e1"
+    },
+    {
+      "revision": "0010_config_apply_retry",
+      "down_revision": "0009_runtime_tag_lower_index",
+      "file": "ddl/0010_config_apply_retry.sql",
+      "statements": 4,
+      "sha256": "309350c201bb079f3195eaeba975bab4e6bac410b36607eca6517852c9346746"
+    },
+    {
+      "revision": "0011_canary_batches",
+      "down_revision": "0010_config_apply_retry",
+      "file": "ddl/0011_canary_batches.sql",
+      "statements": 5,
+      "sha256": "449f42c602a2947374bc32d5f976785d2d324936dbd6bf8af49804a0a1929ca5"
+    },
+    {
+      "revision": "0012_skill_model",
+      "down_revision": "0011_canary_batches",
+      "file": "ddl/0012_skill_model.sql",
+      "statements": 12,
+      "sha256": "b9f515d19a95ee3e9c5670fc060a9eab588219243c522ebbec31ebbe498c3a8f"
+    },
+    {
+      "revision": "0013_config_skill_ack",
+      "down_revision": "0012_skill_model",
+      "file": "ddl/0013_config_skill_ack.sql",
+      "statements": 4,
+      "sha256": "b9a6029735fc91babf60ee979dc7e49166e2ddd7680606fc130036822c876e50"
+    },
+    {
+      "revision": "0014_backup_metadata",
+      "down_revision": "0013_config_skill_ack",
+      "file": "ddl/0014_backup_metadata.sql",
+      "statements": 4,
+      "sha256": "f97ebb49f51d4605ab3b16b7428520b01b43beb0faff985361975891e3835c36"
+    },
+    {
+      "revision": "0015_audit_runtime_id",
+      "down_revision": "0014_backup_metadata",
+      "file": "ddl/0015_audit_runtime_id.sql",
+      "statements": 3,
+      "sha256": "0c47e182da66caee7301cb1249cc9d5ffd80deb76d84f99c6da7c2027047cf8a"
+    },
+    {
+      "revision": "0016_node_docker_tls",
+      "down_revision": "0015_audit_runtime_id",
+      "file": "ddl/0016_node_docker_tls.sql",
+      "statements": 2,
+      "sha256": "524efa405160dfdc8e71fb5992d9d36db4b5c8e9b1e1070b150f4327db01f1bc"
+    },
+    {
+      "revision": "0017_operation_type_provision",
+      "down_revision": "0016_node_docker_tls",
+      "file": "ddl/0017_operation_type_provision.sql",
+      "statements": 7,
+      "sha256": "1688aef731302faa077148194552bebf51a49afd075a8f5a19d9e11f660b5c8a"
+    },
+    {
+      "revision": "0018_canary_version_snapshot",
+      "down_revision": "0017_operation_type_provision",
+      "file": "ddl/0018_canary_version_snapshot.sql",
+      "statements": 8,
+      "sha256": "b5305fa1ef0ccf0ac132c0695bad4ea2c0b8d13e995f6873830c14c467f7dd7f"
+    }
+  ]
+}

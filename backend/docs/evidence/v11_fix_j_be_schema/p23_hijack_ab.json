@@ -1,0 +1,42 @@
+{
+  "baseline": {
+    "tree": "/opt/data/profiles/backend_dev/cache/scratch/fixjb-base",
+    "rc": 1,
+    "elapsed_s": 2.4,
+    "relation_missing": false,
+    "passes": 1,
+    "fails": 1,
+    "fail_lines": [
+      "[FAIL] 演练未抛异常"
+    ],
+    "error_lines": [],
+    "tail": [
+      "INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）",
+      "INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）",
+      "INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）",
+      "INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）",
+      "INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）",
+      "INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）"
+    ]
+  },
+  "probe_db_tables_after_baseline": 36,
+  "fixed": {
+    "tree": "/opt/data/projects/flash-agent/backend/flash-agent-backend",
+    "rc": 0,
+    "elapsed_s": 4.0,
+    "relation_missing": false,
+    "passes": 15,
+    "fails": 0,
+    "fail_lines": [],
+    "error_lines": [],
+    "tail": [
+      "INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）",
+      "INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）",
+      "INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）",
+      "INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）",
+      "INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）",
+      "INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）"
+    ]
+  },
+  "probe_db_tables_after_fixed": 0
+}

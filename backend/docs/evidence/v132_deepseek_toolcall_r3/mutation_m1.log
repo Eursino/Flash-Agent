@@ -1,0 +1,42 @@
+# probe tag=m1
+PARSE {"case": "R1-a-dsml-tool-call", "group": "R1", "parse": {"calls": [], "contains": true, "detected": false, "error": null, "examples_only": false, "forms": []}, "run": {"error": "", "executed": [], "pending": [], "state": "completed", "stop_reason": "completed"}}
+PARSE {"case": "R1-b-dsml-call", "group": "R1", "parse": {"calls": [], "contains": true, "detected": false, "error": null, "examples_only": false, "forms": []}, "run": {"error": "", "executed": [], "pending": [], "state": "completed", "stop_reason": "completed"}}
+PARSE {"case": "R1-c-dsml-bare-token-json", "group": "R1", "parse": {"calls": [], "contains": true, "detected": false, "error": null, "examples_only": false, "forms": []}, "run": {"error": "", "executed": [], "pending": [], "state": "completed", "stop_reason": "completed"}}
+PARSE {"case": "R1-d-tool-dash-call", "group": "R1", "parse": {"calls": [], "contains": true, "detected": false, "error": null, "examples_only": false, "forms": []}, "run": {"error": "", "executed": [], "pending": [], "state": "completed", "stop_reason": "completed"}}
+PARSE {"case": "R1-e-local-exec-dot-call", "group": "R1", "parse": {"calls": [], "contains": true, "detected": false, "error": null, "examples_only": false, "forms": []}, "run": {"error": "", "executed": [], "pending": [], "state": "completed", "stop_reason": "completed"}}
+PARSE {"case": "M1-a-dsml-prose", "group": "M1", "parse": {"calls": [], "contains": false, "detected": false, "error": null, "examples_only": false, "forms": []}, "run": {"error": "", "executed": [], "pending": [], "state": "completed", "stop_reason": "completed"}}
+PARSE {"case": "M1-b-local-exec-log", "group": "M1", "parse": {"calls": [], "contains": false, "detected": false, "error": null, "examples_only": false, "forms": []}, "run": {"error": "", "executed": [], "pending": [], "state": "completed", "stop_reason": "completed"}}
+PARSE {"case": "M1-c-tool-call-word", "group": "M1", "parse": {"calls": [], "contains": false, "detected": false, "error": null, "examples_only": false, "forms": []}, "run": {"error": "", "executed": [], "pending": [], "state": "completed", "stop_reason": "completed"}}
+PARSE {"case": "M1-d-local-exec-prose", "group": "M1", "parse": {"calls": [], "contains": false, "detected": false, "error": null, "examples_only": false, "forms": []}, "run": {"error": "", "executed": [], "pending": [], "state": "completed", "stop_reason": "completed"}}
+text tool intent detected forms=['local_exec'] parsed_tools=['local_exec'] error=None
+PARSE {"case": "R2-a-biru-line", "group": "R2", "parse": {"calls": ["local_exec"], "contains": true, "detected": true, "error": null, "examples_only": false, "forms": ["local_exec"]}, "run": {"error": "", "executed": [], "pending": ["local_exec"], "state": "incomplete", "stop_reason": "approval_required"}}
+text tool intent detected forms=['local_exec'] parsed_tools=['local_exec'] error=None
+PARSE {"case": "R2-b-liru-line", "group": "R2", "parse": {"calls": ["local_exec"], "contains": true, "detected": true, "error": null, "examples_only": false, "forms": ["local_exec"]}, "run": {"error": "", "executed": [], "pending": ["local_exec"], "state": "incomplete", "stop_reason": "approval_required"}}
+text tool intent detected forms=['tool_call'] parsed_tools=['local_exec'] error=None
+PARSE {"case": "R2-c-same-line", "group": "R2", "parse": {"calls": ["local_exec"], "contains": true, "detected": true, "error": null, "examples_only": false, "forms": ["tool_call"]}, "run": {"error": "", "executed": [], "pending": ["local_exec"], "state": "incomplete", "stop_reason": "approval_required"}}
+text tool markup is a documentation example (forms=['local_exec'], content_bytes=61); not parsed, no approval, no execution
+PARSE {"case": "EX-a-strong-marker", "group": "EX", "parse": {"calls": [], "contains": true, "detected": true, "error": null, "examples_only": true, "forms": ["local_exec"]}, "run": {"error": "", "executed": [], "pending": [], "state": "completed", "stop_reason": "completed"}}
+text tool markup is a documentation example (forms=['tool_call'], content_bytes=140); not parsed, no approval, no execution
+PARSE {"case": "EX-b-not-real", "group": "EX", "parse": {"calls": [], "contains": true, "detected": true, "error": null, "examples_only": true, "forms": ["tool_call"]}, "run": {"error": "", "executed": [], "pending": [], "state": "completed", "stop_reason": "completed"}}
+text tool markup is a documentation example (forms=['dsml'], content_bytes=231); not parsed, no approval, no execution
+PARSE {"case": "EX-c-fence-liru", "group": "EX", "parse": {"calls": [], "contains": true, "detected": true, "error": null, "examples_only": true, "forms": ["dsml"]}, "run": {"error": "", "executed": [], "pending": [], "state": "completed", "stop_reason": "completed"}}
+text tool markup is a documentation example (forms=['local_exec'], content_bytes=77); not parsed, no approval, no execution
+PARSE {"case": "EX-d-inline-backtick", "group": "EX", "parse": {"calls": [], "contains": true, "detected": true, "error": null, "examples_only": true, "forms": ["local_exec"]}, "run": {"error": "", "executed": [], "pending": [], "state": "completed", "stop_reason": "completed"}}
+text tool intent detected forms=['dsml'] parsed_tools=['local_exec'] error=None
+text tool intent detected forms=['dsml'] parsed_tools=['local_exec'] error=None
+unresolved tool intent: {'reason': 'tools_forbidden_in_this_phase', 'forms': ['dsml'], 'parsed_tools': ['local_exec'], 'raw_content_bytes': 173}
+text tool intent detected forms=['tool_call'] parsed_tools=['nonexistent_tool'] error=None
+unresolved tool intent: {'reason': "unknown_tool:['nonexistent_tool']", 'forms': ['tool_call'], 'parsed_tools': ['nonexistent_tool'], 'raw_content_bytes': 68}
+text tool intent detected forms=['dsml'] parsed_tools=['local_exec'] error=None
+unresolved tool intent: {'reason': 'tools_forbidden_in_this_phase', 'forms': ['dsml'], 'parsed_tools': ['local_exec'], 'raw_content_bytes': 173}
+text tool intent detected forms=['local_exec'] parsed_tools=[] error=local_exec_missing_arguments
+unresolved tool intent: {'reason': 'parse_failed:local_exec_missing_arguments', 'forms': ['local_exec'], 'parsed_tools': [], 'raw_content_bytes': 25}
+text tool intent detected forms=['tool_call'] parsed_tools=['search_docs'] error=None
+text tool intent detected forms=['tool_call'] parsed_tools=['search_docs'] error=None
+unresolved tool intent: {'reason': 'tools_forbidden_in_this_phase', 'forms': ['tool_call'], 'parsed_tools': ['search_docs'], 'raw_content_bytes': 71}
+RUN {"group": "SEC", "case": "SEC-1-text-call-needs-approval", "state": "incomplete", "stop_reason": "approval_required", "executed": [], "pending": ["local_exec"], "error": ""}
+RUN {"group": "SEC", "case": "SEC-2-approved-replay-once", "state": "incomplete", "stop_reason": "unresolved_tool_intent", "executed": ["local_exec:echo hi"], "pending": [], "error": "UNRESOLVED_TOOL_INTENT: tools_forbidden_in_this_phase"}
+RUN {"group": "SEC", "case": "SEC-3-unknown-tool", "state": "incomplete", "stop_reason": "unresolved_tool_intent", "executed": [], "pending": [], "error": "UNRESOLVED_TOOL_INTENT: unknown_tool:['nonexistent_tool']"}
+RUN {"group": "SEC", "case": "SEC-4-direct-mode-forbids-tools", "state": "incomplete", "stop_reason": "unresolved_tool_intent", "executed": [], "pending": [], "error": "UNRESOLVED_TOOL_INTENT: tools_forbidden_in_this_phase"}
+RUN {"group": "SEC", "case": "SEC-5-parse-failure-fails-closed", "state": "incomplete", "stop_reason": "unresolved_tool_intent", "executed": [], "pending": [], "error": "UNRESOLVED_TOOL_INTENT: parse_failed:local_exec_missing_arguments"}
+RUN {"group": "SEC", "case": "SEC-6-readonly-text-call-not-gated", "state": "incomplete", "stop_reason": "unresolved_tool_intent", "executed": ["search_docs"], "pending": [], "error": "UNRESOLVED_TOOL_INTENT: tools_forbidden_in_this_phase"}

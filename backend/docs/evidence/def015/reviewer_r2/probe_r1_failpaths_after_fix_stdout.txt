@@ -1,0 +1,10 @@
+bot-wecom-broken handle: approval_required bbaddb98-a4c7-479f-9102-6bd944374027
+  approve#1 raised: RuntimeError runner 临时故障
+  stored after #1: {'status': 'approved', 'executed': False, 'claimed': False}
+  derived payload status#1: [{"id": "bbaddb98-a4c7-479f-9102-6bd944374027", "status": "failed", "executed": false, "user_id": "ZhuJun", "chat_type": "single", "chat_id": "", "msg_id": "m-b", "text": "新建一个测试任务：X", "session_key": "rt-fail|wecom|ZhuJun|dm:ZhuJun", "created_at": "2026-11-21T
+  approve#retry raised: RuntimeError runner 临时故障
+bot-wecom-norunner handle: approval_required 381d4fd9-a288-4c93-a620-35e230dcfb87
+  approve#1: {"ok": false, "result": {"status": "no_runner", "approval_id": "381d4fd9-a288-4c93-a620-35e230dcfb87", "item": {"id": "381d4fd9-a288-4c93-a620-35e230dcfb87", "status": "failed", "executed": false, "us
+  stored after #1: {'status': 'approved', 'executed': False, 'claimed': False}
+  derived payload status#1: [{"id": "381d4fd9-a288-4c93-a620-35e230dcfb87", "status": "failed", "executed": false, "user_id": "ZhuJun", "chat_type": "single", "chat_id": "", "msg_id": "m-n", "text": "新建一个测试任务：X", "session_key": "rt-fail|wecom|ZhuJun|dm:ZhuJun", "created_at": "2026-11-21T
+  approve#retry: {"ok": false, "result": {"status": "no_runner", "approval_id": "381d4fd9-a288-4c93-a620-35e230dcfb87", "item": {"id": "381d4fd9-a288-4c93-a620-35e230dcfb87", "status": "failed", "executed": false, "user_id": "ZhuJun", "c

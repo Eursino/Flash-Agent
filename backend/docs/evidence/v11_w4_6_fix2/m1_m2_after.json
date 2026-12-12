@@ -1,0 +1,191 @@
+{
+  "repo": "/opt/data/profiles/backend_dev/cache/scratch/w4-6",
+  "code_head": "0014_backup_metadata",
+  "git": "b40cdcf refactor(migrate): 副本 checkpoint 走 SQLAlchemy 引擎 + 单点常量；JSON 形状指引改 json_type（SQLite 耦合门禁 10/10）",
+  "m1_upgrade_source": {
+    "exit": 1,
+    "stdout_tail": [
+      "[info] upgrade-source：源库 /opt/data/profiles/backend_dev/cache/scratch/m1m2probe-1bu10znk/stamped_head_v1_0.db 表=25 integrity=ok（只读；以下只写副本）",
+      "[SKIP] upgrade-source：副本已在 head（0014_backup_metadata），不重复升级",
+      "[report] /opt/data/profiles/backend_dev/cache/scratch/m1m2probe-1bu10znk/m1.json",
+      "[summary] ok=False exit=1 duration=0.476s mode=upgrade-source"
+    ],
+    "stderr_tail": [
+      "[migrate] ERROR --upgrade-source 副本 head=0014_backup_metadata，但表/列与代码 PlannedSchema 不一致（17 处，例如 [{'table': 'fa_canary_releases', 'missing_table': True, 'missing_columns': [], 'extra_columns': []}, {'table': 'fa_config_skill_snapshots', 'missing_table': True, 'missing_columns': [], 'extra_columns': []}, {'table': 'fa_confirmations', 'missing_table': True, 'missing_columns': [], 'extra_columns': []}]）：源库的 alembic_version 与实际 schema 不符（典型：stamp 到 head 但 schema 仍是 v1.0）。请换用真正的 v1.0 / v1.0.0-GA 源库重做 --upgrade-source，或先修复源库 schema（缺的表/列按对应 revision 的 DDL 补齐）后再升级"
+    ]
+  },
+  "m1_report": {
+    "ok": false,
+    "error": "--upgrade-source 副本 head=0014_backup_metadata，但表/列与代码 PlannedSchema 不一致（17 处，例如 [{'table': 'fa_canary_releases', 'missing_table': True, 'missing_columns': [], 'extra_columns': []}, {'table': 'fa_config_skill_snapshots', 'missing_table': True, 'missing_columns': [], 'extra_columns': []}, {'table': 'fa_confirmations', 'missing_table': True, 'missing_columns': [], 'extra_columns': []}]）：源库的 alembic_version 与实际 schema 不符（典型：stamp 到 head 但 schema 仍是 v1.0）。请换用真正的 v1.0 / v1.0.0-GA 源库重做 --upgrade-source，或先修复源库 schema（缺的表/列按对应 revision 的 DDL 补齐）后再升级",
+    "verify_passed": null,
+    "upgrade_schema_gaps": [
+      {
+        "table": "fa_canary_releases",
+        "missing_table": true,
+        "missing_columns": [],
+        "extra_columns": []
+      },
+      {
+        "table": "fa_config_skill_snapshots",
+        "missing_table": true,
+        "missing_columns": [],
+        "extra_columns": []
+      },
+      {
+        "table": "fa_confirmations",
+        "missing_table": true,
+        "missing_columns": [],
+        "extra_columns": []
+      },
+      {
+        "table": "fa_control_messages",
+        "missing_table": true,
+        "missing_columns": [],
+        "extra_columns": []
+      },
+      {
+        "table": "fa_runtime_tags",
+        "missing_table": true,
+        "missing_columns": [],
+        "extra_columns": []
+      },
+      {
+        "table": "fa_skill_bindings",
+        "missing_table": true,
+        "missing_columns": [],
+        "extra_columns": []
+      },
+      {
+        "table": "fa_skill_dependencies",
+        "missing_table": true,
+        "missing_columns": [],
+        "extra_columns": []
+      },
+      {
+        "table": "fa_skill_files",
+        "missing_table": true,
+        "missing_columns": [],
+        "extra_columns": []
+      },
+      {
+        "table": "fa_skill_versions",
+        "missing_table": true,
+        "missing_columns": [],
+        "extra_columns": []
+      },
+      {
+        "table": "fa_skills",
+        "missing_table": true,
+        "missing_columns": [],
+        "extra_columns": []
+      },
+      {
+        "table": "fa_user_sessions",
+        "missing_table": true,
+        "missing_columns": [],
+        "extra_columns": []
+      },
+      {
+        "table": "fa_backups",
+        "missing_columns": [
+          "backup_format",
+          "db_dialect",
+          "server_version"
+        ],
+        "extra_columns": []
+      },
+      {
+        "table": "fa_channels",
+        "missing_columns": [
+          "runtime_id"
+        ],
+        "extra_columns": []
+      },
+      {
+        "table": "fa_config_assignments",
+        "missing_columns": [
+          "apply_attempts",
+          "apply_attempts_version_id"
+        ],
+        "extra_columns": []
+      },
+      {
+        "table": "fa_config_versions",
+        "missing_columns": [
+          "applied_at",
+          "applied_config_json",
+          "apply_status",
+          "privileged_ack_at",
+          "privileged_ack_by",
+          "privileged_ack_sha256",
+          "rolled_back_at"
+        ],
+        "extra_columns": []
+      },
+      {
+        "table": "fa_profile_artifacts",
+        "missing_columns": [
+          "published_at",
+          "status"
+        ],
+        "extra_columns": []
+      },
+      {
+        "table": "fa_runtimes",
+        "missing_columns": [
+          "applied_config_json",
+          "health_components_json"
+        ],
+        "extra_columns": []
+      }
+    ],
+    "preflight_shape_passed": null,
+    "preflight_shape_detail": null
+  },
+  "m2_upgrade": {
+    "exit": 0,
+    "stdout_tail": [
+      "[PASS] upgrade-source:0013_config_skill_ack statements=4",
+      "[PASS] upgrade-source:0014_backup_metadata statements=4",
+      "[PASS] upgrade-source：14 个 revision 应用到副本 /opt/data/profiles/backend_dev/cache/scratch/m1m2probe-1bu10znk/v1_0.upgraded.db（head=0014_backup_metadata，表=36，schema 与 PlannedSchema 一致）；原库 sha256 未变=True",
+      "[info] 下一步：python scripts/migrate_sqlite_to_pg.py --source sqlite:////opt/data/profiles/backend_dev/cache/scratch/m1m2probe-1bu10znk/v1_0.upgraded.db --target postgresql+psycopg://... --dry-run",
+      "[report] /opt/data/profiles/backend_dev/cache/scratch/m1m2probe-1bu10znk/m2_up.json",
+      "[summary] ok=True exit=0 duration=0.57s mode=upgrade-source"
+    ],
+    "stderr_tail": []
+  },
+  "m2_migrate": {
+    "exit": 1,
+    "stdout_tail": [
+      "[PASS] preflight:source_json_valid",
+      "[PASS] preflight:source_primary_keys",
+      "[FAIL] preflight:source_json_shape",
+      "[PASS] preflight:source_head_matches_code",
+      "[report] /opt/data/profiles/backend_dev/cache/scratch/m1m2probe-1bu10znk/m2.json",
+      "[summary] ok=False exit=1 duration=0.656s mode=migrate"
+    ],
+    "stderr_tail": [
+      "[migrate] ERROR preflight 未通过，拒绝迁移（源库需先修复/升级到 head）"
+    ]
+  },
+  "m2_report": {
+    "ok": false,
+    "error": "preflight 未通过，拒绝迁移（源库需先修复/升级到 head）",
+    "verify_passed": null,
+    "upgrade_schema_gaps": null,
+    "preflight_shape_passed": false,
+    "preflight_shape_detail": {
+      "enforced": true,
+      "violating_columns": {
+        "fa_nodes.capabilities_json": {
+          "rows": 1,
+          "expected_shape": "array",
+          "hint": "fa_nodes.capabilities_json 在 v1.1 是 jsonb 且目标库 DDL 带 CHECK (jsonb_typeof(capabilities_json) = 'array')：v1.0 存量行若形状不符，copy 阶段会被目标库 CHECK 拒绝（裸 CheckViolation）。请先在源库清洗成 array 形状（NULL 合法），示例（先备份、人工确认行范围后执行）：sqlite3 <源库> \"UPDATE fa_nodes SET capabilities_json = '[]' WHERE capabilities_json IS NOT NULL AND capabilities_json <> '' AND json_type(capabilities_json) <> 'array'\"; 清洗后重跑迁移。"
+        }
+      },
+      "policy": "v1.1 目标库 DDL 的 jsonb_typeof CHECK 在 preflight 预检（fail-closed）",
+      "note": "形状不符的行需先清洗（见每列 hint）；NULL 与已按 --allow-empty-json 兜底的空串不在此判定内"
+    }
+  },
+  "workdir": "/opt/data/profiles/backend_dev/cache/scratch/m1m2probe-1bu10znk"
+}

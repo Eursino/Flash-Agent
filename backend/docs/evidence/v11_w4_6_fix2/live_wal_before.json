@@ -1,0 +1,130 @@
+{
+  "repo": "/opt/data/projects/flash-agent/.worktrees/t_2482852c_before",
+  "git": "52ec3c0 docs(evidence): W4-6-fix 证据 —— 真实 v1.0/GA 源库 --upgrade-source 端到端 7/7 + dry-run 对称 + 脱敏 0 泄漏 + PG 矩阵 1407 passed/0 failed",
+  "wal_bytes_live": 12392,
+  "source_true_fa_users": 2,
+  "A_migrate_v1_0_source": {
+    "exit": 1,
+    "stdout_tail": [
+      "[PASS] preflight:source_file_integrity",
+      "[PASS] preflight:source_fk_integrity",
+      "[PASS] preflight:source_json_valid",
+      "[PASS] preflight:source_primary_keys",
+      "[FAIL] preflight:source_head_matches_code",
+      "[report] /opt/data/profiles/backend_dev/cache/scratch/walprobe-ncrrcz4m/r1.json",
+      "[summary] ok=False exit=1 duration=0.556s mode=migrate"
+    ],
+    "stderr_tail": [
+      "[migrate] ERROR preflight 未通过，拒绝迁移（源库需先修复/升级到 head）"
+    ]
+  },
+  "A_report": {
+    "ok": false,
+    "error": "preflight 未通过，拒绝迁移（源库需先修复/升级到 head）",
+    "verify_passed": null,
+    "verify_required": 0,
+    "schema_gaps": null
+  },
+  "B_upgrade_source_live_wal": {
+    "exit": 0,
+    "stdout_tail": [
+      "[PASS] upgrade-source:0011_canary_batches statements=5",
+      "[PASS] upgrade-source:0012_skill_model statements=12",
+      "[PASS] upgrade-source:0013_config_skill_ack statements=4",
+      "[PASS] upgrade-source:0014_backup_metadata statements=4",
+      "[PASS] upgrade-source：14 个 revision 应用到副本 /opt/data/profiles/backend_dev/cache/scratch/walprobe-ncrrcz4m/copy.db（head=0014_backup_metadata，表=36）；原库 sha256 未变=True",
+      "[info] 下一步：python scripts/migrate_sqlite_to_pg.py --source sqlite:////opt/data/profiles/backend_dev/cache/scratch/walprobe-ncrrcz4m/copy.db --target postgresql+psycopg://... --dry-run",
+      "[report] /opt/data/profiles/backend_dev/cache/scratch/walprobe-ncrrcz4m/r2.json",
+      "[summary] ok=True exit=0 duration=0.318s mode=upgrade-source"
+    ],
+    "stderr_tail": []
+  },
+  "B_report": {
+    "ok": true,
+    "error": null,
+    "verify_passed": null,
+    "verify_required": 0,
+    "schema_gaps": null
+  },
+  "B_copy_created": true,
+  "B_copy_fa_users": 1,
+  "C_migrate_live_wal_copy": {
+    "exit": 0,
+    "stdout_tail": [
+      "[PASS] verify:pk_set_hash",
+      "[PASS] verify:secret_ciphertext",
+      "[PASS] verify:alembic_head",
+      "[PASS] verify:foreign_keys",
+      "[PASS] verify:business_invariants",
+      "[info] verify: 7/7 项通过",
+      "[report] /opt/data/profiles/backend_dev/cache/scratch/walprobe-ncrrcz4m/r2b.json",
+      "[summary] ok=True exit=0 duration=1.7s mode=migrate"
+    ],
+    "stderr_tail": [
+      "INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）",
+      "INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）"
+    ]
+  },
+  "C_report": {
+    "ok": true,
+    "error": null,
+    "verify_passed": 7,
+    "verify_required": 7,
+    "schema_gaps": null
+  },
+  "C_pg": {
+    "pg_fa_users_total": 1,
+    "pg_u_wal_rows": 0
+  },
+  "wal_bytes_after_checkpoint": 0,
+  "D_upgrade_after_checkpoint": {
+    "exit": 0,
+    "stdout_tail": [
+      "[PASS] upgrade-source:0011_canary_batches statements=5",
+      "[PASS] upgrade-source:0012_skill_model statements=12",
+      "[PASS] upgrade-source:0013_config_skill_ack statements=4",
+      "[PASS] upgrade-source:0014_backup_metadata statements=4",
+      "[PASS] upgrade-source：14 个 revision 应用到副本 /opt/data/profiles/backend_dev/cache/scratch/walprobe-ncrrcz4m/copy.db（head=0014_backup_metadata，表=36）；原库 sha256 未变=True",
+      "[info] 下一步：python scripts/migrate_sqlite_to_pg.py --source sqlite:////opt/data/profiles/backend_dev/cache/scratch/walprobe-ncrrcz4m/copy.db --target postgresql+psycopg://... --dry-run",
+      "[report] /opt/data/profiles/backend_dev/cache/scratch/walprobe-ncrrcz4m/r3.json",
+      "[summary] ok=True exit=0 duration=0.323s mode=upgrade-source"
+    ],
+    "stderr_tail": []
+  },
+  "D_report": {
+    "ok": true,
+    "error": null,
+    "verify_passed": null,
+    "verify_required": 0,
+    "schema_gaps": null
+  },
+  "E_migrate_copy": {
+    "exit": 0,
+    "stdout_tail": [
+      "[PASS] verify:pk_set_hash",
+      "[PASS] verify:secret_ciphertext",
+      "[PASS] verify:alembic_head",
+      "[PASS] verify:foreign_keys",
+      "[PASS] verify:business_invariants",
+      "[info] verify: 7/7 项通过",
+      "[report] /opt/data/profiles/backend_dev/cache/scratch/walprobe-ncrrcz4m/r4.json",
+      "[summary] ok=True exit=0 duration=1.688s mode=migrate"
+    ],
+    "stderr_tail": [
+      "INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）",
+      "INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）"
+    ]
+  },
+  "E_migrate_report": {
+    "ok": true,
+    "error": null,
+    "verify_passed": 7,
+    "verify_required": 7,
+    "schema_gaps": null
+  },
+  "E_pg": {
+    "pg_fa_users_total": 2,
+    "pg_u_wal_rows": 1
+  },
+  "workdir": "/opt/data/profiles/backend_dev/cache/scratch/walprobe-ncrrcz4m"
+}

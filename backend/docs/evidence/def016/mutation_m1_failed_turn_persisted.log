@@ -1,0 +1,97 @@
+......F..                                                                [100%]
+=================================== FAILURES ===================================
+___________ test_end_to_end_provider_500_approval_failed_then_retry ____________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-419/test_end_to_end_provider_500_a0')
+
+    @pytest.mark.asyncio
+    async def test_end_to_end_provider_500_approval_failed_then_retry(tmp_path: Path) -> None:
+        mock_llm.app.state.requests = []
+        mock_llm.app.state.scenario_override = None
+        llm = _Server(mock_llm.app)
+        sink_app, delivered = _outbound_sink()
+        sink = _Server(sink_app)
+        await llm.start()
+        await sink.start()
+        try:
+            store = RuntimeStateStore(tmp_path / "runtime")
+            body = {
+                "provider": {
+                    "base_url": f"http://127.0.0.1:{llm.port}/v1",
+                    "model": "mock-small",
+                    "context_window": 32768,
+                },
+                "runner": {"engine": "flash", "max_model_calls": 2, "max_tool_rounds": 0},
+                "channels": [{
+                    "name": "qa-test-wecom",
+                    "channel_type": "wecom",
+                    "settings": {
+                        "bot_id": "bot-local",
+                        "write_approval_required": True,
+                        "ack_message": "",
+                        "require_mention": False,
+                        "max_segment_chars": 1200,
+                        "outbound_url": f"http://127.0.0.1:{sink.port}/out",
+                    },
+                }],
+            }
+            store.apply_config(version_id="v-bug-r3-1", version_no=1, sha256="0" * 64,
+                               body=body, change_class="minor")
+            app = create_runtime_app(store=store, client=None,
+                                     state_dir=str(tmp_path / "runtime"), enable_channels=True)
+            manager = app.state.channel_manager
+            assert manager is not None
+            await manager.apply_config(store.effective_config())
+            channel = manager.channels["qa-test-wecom"].channel
+            created = await channel.handle(InboundMessage(
+                msg_id="m-bug-r3-1", user_id="ZhuJun", chat_type="single",
+                text="新建一个测试任务：BUG-R3-001",
+            ))
+            assert created.status == "approval_required"
+            approval_id = created.approval_id
+            assert approval_id
+    
+            # --- Provider 故障窗口：批准必须 failed（不是 executed） ---
+            mock_llm.app.state.scenario_override = "error_500"
+            failed = await manager.approve("qa-test-wecom", approval_id=approval_id,
+                                           approved=True, decided_by="qa_tester")
+            assert failed["ok"] is False, failed
+            assert failed["error_code"] == "APPROVAL_EXECUTION_FAILED", failed
+            outcome = failed["result"]
+            assert outcome["status"] == "failed", outcome
+            assert outcome["item"]["status"] == "failed"
+            assert outcome["item"]["executed"] is False
+            assert outcome["reply"] == USER_MESSAGE_PROVIDER, "故障提示文案必须如实透传"
+            delivery = outcome["delivery"]
+            assert delivery["ok"] is True, f"故障提示必须真的投递出去：{delivery}"
+            assert delivery["mode"] == "http" and delivery["sent"] == 1
+            assert USER_MESSAGE_PROVIDER in delivered[-1]["text"]
+            assert len(mock_llm.app.state.requests) == 1, "故障期间只尝试了一次模型调用"
+            stored = channel.approvals.get(approval_id)
+            assert stored is not None
+            assert stored["executed"] is False and stored["claimed"] is False
+            assert stored["failed"] is True
+            # MINOR-01：失败尝试**不落 user 轮** —— 失败即无 assistant 回复/无业务结果，
+            # 落盘只会造出「没人回答的 user 轮」，重试时被 history + messages[-1:] 再注入一次。
+            session = store.get_session(created.session_key) or {}
+            assert session.get("messages") or [] == [], \
+                f"失败尝试不得在会话里留下 user 轮：{session}"
+>           assert store.session_messages(created.session_key) == []
+E           AssertionError: assert [{'role': 'us...：BUG-R3-001'}] == []
+E             
+E             Left contains one more item: {'role': 'user', 'content': '新建一个测试任务：BUG-R3-001'}
+E             Use -v to get more diff
+
+tests/test_bug_r3_001_provider_failure.py:328: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  flashagent.runtime.channels:manager.py:224 channel qa-test-wecom credential missing secret_env=FA_WECOM_BOT_SECRET secret_ref=-
+WARNING  flashagent.runtime.channels.wecom:wecom.py:580 approval runner failed approval=2cdaf118-5d47-4a63-ab9c-fd384f5ce017 code=RUNNER_PROVIDER_ERROR
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_bug_r3_001_provider_failure.py::test_end_to_end_provider_500_approval_failed_then_retry
+1 failed, 8 passed, 1 warning in 1.33s

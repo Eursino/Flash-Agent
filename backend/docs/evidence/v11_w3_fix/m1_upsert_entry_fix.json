@@ -1,0 +1,29 @@
+{
+  "case": "m1_upsert_entry",
+  "label": "fix",
+  "tree": "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d",
+  "upsert_statement_production_call_sites": [
+    "console/services/telemetry_service.py:81"
+  ],
+  "telemetry_call_counts": {
+    "upsert_statement": 1,
+    "insert_statement": 0,
+    "on_conflict_do_update": 0
+  },
+  "behavior": {
+    "accepted": [
+      1,
+      1
+    ],
+    "rows": 1,
+    "sample_count": 5,
+    "upsert_accumulated": true,
+    "sqlite_rows": [
+      [
+        "rt-m1-probe",
+        "2026-11-25T03:00:00Z",
+        5
+      ]
+    ]
+  }
+}

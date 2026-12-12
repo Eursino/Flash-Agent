@@ -1,0 +1,17 @@
+{
+  "password_hits": [],
+  "roots": [
+    "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d/docs/evidence/v11_w3_4",
+    "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d/console/migrations",
+    "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d/console/db/backup.py",
+    "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d/console/db/dialect/postgres.py",
+    "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d/console/services/backup_service.py",
+    "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d/scripts/backup_restore_drill.py",
+    "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d/tests/test_migration_dialects.py",
+    "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d/tests/test_pg_backup.py",
+    "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d/tests/test_backup.py",
+    "/opt/data/projects/flash-agent/docs/schema_postgres_v1.1.sql"
+  ],
+  "scanned_files": 49,
+  "verdict": "NONE"
+}

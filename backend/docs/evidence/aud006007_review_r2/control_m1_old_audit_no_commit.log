@@ -1,0 +1,150 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+rootdir: /opt/data/profiles/backend_dev/cache/scratch/wt-t_870352eb
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 26 items / 22 deselected / 4 selected
+
+tests/test_aud006007_review_r2.py FF.F                                   [100%]
+
+=================================== FAILURES ===================================
+___________________ test_discover_failure_audit_is_committed ___________________
+
+client = <starlette.testclient.TestClient object at 0x7fc05b82cc20>
+admin_headers = {'X-CSRF-Token': '3DczuHdQIFrZDaI_-wZ6EaVUfiVoHwI0JN1_V3ST8pI', 'Origin': 'http://localhost:5173'}
+app = <fastapi.applications.FastAPI object at 0x7fc05b7fee90>
+mcp_server = <tests.test_aud006_mcp_discovery.MockMcpServer object at 0x7fc05b5a4440>
+
+    def test_discover_failure_audit_is_committed(client, admin_headers, app, mcp_server):
+        """M-1 效果断言：失败 → 审计行在库（不是写后回滚）+ API 可读 + 含失败原因。"""
+        client.app.state.mcp_fetcher = None  # 走默认 fetcher（真 HTTP）
+        server_id = _create_mcp_server(
+            client, admin_headers, f"{mcp_server.base}/mcp/mcp", "aud006r2-bad"
+        )
+    
+        failed = client.post(f"/api/v1/mcp-servers/{server_id}/discover", headers=admin_headers)
+        assert failed.status_code == 502, failed.text
+        assert failed.json()["error"]["code"] == "MCP_DISCOVERY_FAILED"
+    
+        # ① 直查库：行必须在（旧实现这里为空 —— 审计随 502 事务一起回滚）
+        rows = [row for row in _audit_rows(app, "mcp.server.discover", "failure")
+                if row.target_id == server_id]
+>       assert rows, "discover 失败审计未落库（M-1：失败审计被业务回滚吞掉）"
+E       AssertionError: discover 失败审计未落库（M-1：失败审计被业务回滚吞掉）
+E       assert []
+
+tests/test_aud006007_review_r2.py:99: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+----------------------------- Captured stderr call -----------------------------
+WARNI [flashagent.console] mcp discover failed server=d7051410-43b1-4ee4-baac-93a7d8d30a63 transport=http error=MCP HTTP 404（http://127.0.0.1:57306/mcp/mcp）；提示：endpoint 必须是完整 JSON-RPC 端点（如 http://host:8091/mcp），有路径即按该路径请求（不再自动追加 /mcp）
+------------------------------ Captured log call -------------------------------
+WARNING  flashagent.console:resources.py:682 mcp discover failed server=d7051410-43b1-4ee4-baac-93a7d8d30a63 transport=http error=MCP HTTP 404（http://127.0.0.1:57306/mcp/mcp）；提示：endpoint 必须是完整 JSON-RPC 端点（如 http://host:8091/mcp），有路径即按该路径请求（不再自动追加 /mcp）
+____________ test_discover_failure_audit_survives_multiple_attempts ____________
+
+client = <starlette.testclient.TestClient object at 0x7fc05b7fe5d0>
+admin_headers = {'X-CSRF-Token': 'qN5OtBV5XDJUqFEqUjjK7c-XzlqidShjMwiJcRhz-P0', 'Origin': 'http://localhost:5173'}
+app = <fastapi.applications.FastAPI object at 0x7fc05b54d310>
+mcp_server = <tests.test_aud006_mcp_discovery.MockMcpServer object at 0x7fc05869b250>
+
+    def test_discover_failure_audit_survives_multiple_attempts(client, admin_headers, app, mcp_server):
+        """反复探测必须逐次留痕（审计不是「只留第一条」）—— 攻击者探测面可数。"""
+        client.app.state.mcp_fetcher = None
+        server_id = _create_mcp_server(
+            client, admin_headers, f"{mcp_server.base}/mcp/mcp", "aud006r2-bad-repeat"
+        )
+        for _ in range(3):
+            assert client.post(
+                f"/api/v1/mcp-servers/{server_id}/discover", headers=admin_headers
+            ).status_code == 502
+        rows = [row for row in _audit_rows(app, "mcp.server.discover", "failure")
+                if row.target_id == server_id]
+>       assert len(rows) == 3, f"3 次失败留下 {len(rows)} 条审计"
+E       AssertionError: 3 次失败留下 0 条审计
+E       assert 0 == 3
+E        +  where 0 = len([])
+
+tests/test_aud006007_review_r2.py:139: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+----------------------------- Captured stderr call -----------------------------
+WARNI [flashagent.console] mcp discover failed server=a13c6967-49ea-4dfc-8a90-025918448bd4 transport=http error=MCP HTTP 404（http://127.0.0.1:52847/mcp/mcp）；提示：endpoint 必须是完整 JSON-RPC 端点（如 http://host:8091/mcp），有路径即按该路径请求（不再自动追加 /mcp）
+WARNI [flashagent.console] mcp discover failed server=a13c6967-49ea-4dfc-8a90-025918448bd4 transport=http error=MCP HTTP 404（http://127.0.0.1:52847/mcp/mcp）；提示：endpoint 必须是完整 JSON-RPC 端点（如 http://host:8091/mcp），有路径即按该路径请求（不再自动追加 /mcp）
+WARNI [flashagent.console] mcp discover failed server=a13c6967-49ea-4dfc-8a90-025918448bd4 transport=http error=MCP HTTP 404（http://127.0.0.1:52847/mcp/mcp）；提示：endpoint 必须是完整 JSON-RPC 端点（如 http://host:8091/mcp），有路径即按该路径请求（不再自动追加 /mcp）
+------------------------------ Captured log call -------------------------------
+WARNING  flashagent.console:resources.py:682 mcp discover failed server=a13c6967-49ea-4dfc-8a90-025918448bd4 transport=http error=MCP HTTP 404（http://127.0.0.1:52847/mcp/mcp）；提示：endpoint 必须是完整 JSON-RPC 端点（如 http://host:8091/mcp），有路径即按该路径请求（不再自动追加 /mcp）
+WARNING  flashagent.console:resources.py:682 mcp discover failed server=a13c6967-49ea-4dfc-8a90-025918448bd4 transport=http error=MCP HTTP 404（http://127.0.0.1:52847/mcp/mcp）；提示：endpoint 必须是完整 JSON-RPC 端点（如 http://host:8091/mcp），有路径即按该路径请求（不再自动追加 /mcp）
+WARNING  flashagent.console:resources.py:682 mcp discover failed server=a13c6967-49ea-4dfc-8a90-025918448bd4 transport=http error=MCP HTTP 404（http://127.0.0.1:52847/mcp/mcp）；提示：endpoint 必须是完整 JSON-RPC 端点（如 http://host:8091/mcp），有路径即按该路径请求（不再自动追加 /mcp）
+________________ test_discover_failure_never_leaks_credentials _________________
+
+client = <starlette.testclient.TestClient object at 0x7fc059a3ed70>
+admin_headers = {'X-CSRF-Token': '2uiY9JhbH0vgm1pHaUwxuLhmgLYjc35VCULMj86bnFw', 'Origin': 'http://localhost:5173'}
+app = <fastapi.applications.FastAPI object at 0x7fc055470550>
+
+    def test_discover_failure_never_leaks_credentials(client, admin_headers, app):
+        """502 报文与审计 detail 都不得出现 URL 内嵌口令 / 查询串（旧实现只抹 query）。"""
+        server_id = _create_mcp_server(client, admin_headers, "http://127.0.0.1:1/mcp", "aud006r2-leak")
+    
+        class _LeakyFetcher:
+            async def __call__(self, endpoint: str, timeout_seconds: float) -> list[dict[str, Any]]:
+                raise McpError(
+                    f"MCP HTTP 404（http://svc:{LEAK_SECRET}@127.0.0.1:1/mcp"
+                    f"?access_token={LEAK_TOKEN}）"
+                )
+    
+        client.app.state.mcp_fetcher = _LeakyFetcher()
+        failed = client.post(f"/api/v1/mcp-servers/{server_id}/discover", headers=admin_headers)
+        assert failed.status_code == 502, failed.text
+        payload = json.dumps(failed.json(), ensure_ascii=False)
+        assert LEAK_SECRET not in payload, payload
+        assert LEAK_TOKEN not in payload, payload
+        assert "?…" in failed.json()["error"]["details"]["reason"]
+    
+        rows = [row for row in _audit_rows(app, "mcp.server.discover", "failure")
+                if row.target_id == server_id]
+>       assert rows, "失败审计仍未落库"
+E       AssertionError: 失败审计仍未落库
+E       assert []
+
+tests/test_aud006007_review_r2.py:200: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+=============================== warnings summary ===============================
+../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_aud006007_review_r2.py::test_discover_failure_audit_is_committed
+FAILED tests/test_aud006007_review_r2.py::test_discover_failure_audit_survives_multiple_attempts
+FAILED tests/test_aud006007_review_r2.py::test_discover_failure_never_leaks_credentials
+============ 3 failed, 1 passed, 22 deselected, 1 warning in 9.10s =============

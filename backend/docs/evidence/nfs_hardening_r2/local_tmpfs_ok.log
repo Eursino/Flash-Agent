@@ -1,0 +1,4 @@
+$ .venv/bin/python -m console.db.fsguard --database-url sqlite:////dev/shm/con_r2.db
+[fsguard] 校验 URL=sqlite:////dev/shm/con_r2.db
+[fsguard] OK 热库路径=/dev/shm 文件系统=tmpfs (f_type=0x01021994)
+EXIT=0

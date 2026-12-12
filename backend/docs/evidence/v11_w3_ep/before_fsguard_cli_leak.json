@@ -1,0 +1,35 @@
+{
+  "probe": "fsguard CLI 凭据出口（B-2）",
+  "python": "/opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/bin/python",
+  "cwd": "/opt/data/projects/flash-agent/.worktrees/t_d3a1286d",
+  "dsn_kind": "postgresql (口令长度 28)",
+  "cases": {
+    "guard_disabled_pg_dsn": {
+      "returncode": 0,
+      "password_hits": 2,
+      "userinfo_hits": 2,
+      "skipped": true,
+      "error": false,
+      "stdout_tail": [
+        "[fsguard] 校验 URL=postgresql+psycopg://192.168.112.55:5432/flashagent?…",
+        "[fsguard] SKIP 'postgresql+psycopg://flashagent_owner:<PASSWORD>@192.168.112.55:5432/flashagent?sslmode=disable' (guard-disabled)"
+      ],
+      "stderr_tail": [
+        "存储类型守卫已关闭（FA_DB_FS_GUARD_ENABLED=0）：跳过网络文件系统检测，热库路径=postgresql+psycopg://flashagent_owner:<PASSWORD>@192.168.112.55:5432/flashagent?sslmode=disable；Console 热库必须位于本地盘（docs/deployment/02_console.md §4（SQLite 持久卷）/ docs/deployment/08_operations.md §2.5）"
+      ]
+    },
+    "guard_enabled_pg_dsn": {
+      "returncode": 1,
+      "password_hits": 0,
+      "userinfo_hits": 0,
+      "skipped": false,
+      "error": true,
+      "stdout_tail": [
+        "[fsguard] 校验 URL=postgresql+psycopg://192.168.112.55:5432/flashagent?…"
+      ],
+      "stderr_tail": [
+        "[fsguard] ERROR Console 热库仅支持 SQLite（当前方言 'postgresql+psycopg'），存储守卫无法校验，拒绝启动（fail-closed）。文档：docs/deployment/02_console.md §4（SQLite 持久卷）/ docs/deployment/08_operations.md §2.5。"
+      ]
+    }
+  }
+}

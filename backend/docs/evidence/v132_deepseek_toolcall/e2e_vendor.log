@@ -1,0 +1,32 @@
+/etc/profile.d/lang.sh:行19: 警告:setlocale: LC_CTYPE: 无法改变区域选项 (C.UTF-8)
+{
+  "detect_vendor": "deepseek",
+  "normalize_vendor_deepseek": "deepseek",
+  "capabilities": {
+    "vendor": "deepseek",
+    "label": "DeepSeek",
+    "streaming": "verified",
+    "tool_calls": "verified",
+    "thinking_disable": "verified",
+    "reasoning_effort": "verified",
+    "extra_params": [
+      "frequency_penalty",
+      "logprobs",
+      "presence_penalty",
+      "response_format",
+      "stop",
+      "top_logprobs",
+      "top_p"
+    ],
+    "notes": "DeepSeek 关闭思考走 reasoning_effort=none；无顶层 enable_thinking 开关，不支持 chat_template_kwargs"
+  },
+  "adapter_vendor": "deepseek",
+  "adapter_patch": {
+    "reasoning_effort": "none"
+  },
+  "adapter_applied": [
+    "reasoning_effort=none(DeepSeek 关闭思考)"
+  ],
+  "adapter_unsupported": [],
+  "adapter_supported": true
+}

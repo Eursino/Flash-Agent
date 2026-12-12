@@ -1,0 +1,9 @@
+=== probe tag=after module=/opt/data/projects/flash-agent/backend/flash-agent-backend/.worktrees/t_4556b152-be/runtime/channels/wecom.py ===
+  payload(legacy).risk_level       = 'privileged'
+  card.风险级                       = ['privileged']
+  notice 待执行工具行               = '待执行工具：local_exec（风险级 privileged：高危（需人工确认）；仅限此调用）'
+  payload(stored privileged)       = 'privileged'
+  contract has risk_level          = True
+  contract has pending_tool_calls  = True
+  response_model privileged dump    = 'privileged'
+  AFTER 结论：PASS（权威源一致，无降级）

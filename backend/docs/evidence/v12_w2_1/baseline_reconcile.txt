@@ -1,0 +1,11 @@
+baseline: {'tests': 1951, 'failures': 1, 'errors': 0, 'skipped': 8}
+new     : {'tests': 1957, 'failures': 1, 'errors': 0, 'skipped': 8}
+baseline_failed=['tests.test_v12_w11_http_tool::test_acceptance_8_no_secret_leaks_into_result_or_logs']
+new_failed     =['tests.test_v12_w11_http_tool::test_acceptance_8_no_secret_leaks_into_result_or_logs']
+failed_sets_equal=True
+new_minus_baseline=7
+  + tests.test_openapi_contract_sync::test_contract_matches_live_app_spec[/opt/data/projects/flash-agent/docs/contracts/openapi.json] [passed]
+  + tests.test_v12_w2_1_operation_type_migration::test_frozen_chain_matches_module_sqlite_statements [passed]
+  + tests.test_v12_w2_1_operation_type_migration::test_pg_branch_drops_by_definition_and_adds_both_types [passed]
+  + tests.test_v12_w2_1_operation_type_migration::test_pg_upgrade_and_downgrade_check_bounds [passed]
+  + tests.test_v12_w2_1_operation_type_migration::test_single_head_is_0016 [passed]

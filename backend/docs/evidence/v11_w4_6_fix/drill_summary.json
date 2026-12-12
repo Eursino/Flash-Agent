@@ -1,0 +1,104 @@
+{
+  "tool_head": "0014_backup_metadata",
+  "shapes": [
+    {
+      "shape": "v1_0_baseline",
+      "schema": "t_drill_v1_0_baseline_ec8761f4",
+      "source": {
+        "path": "/opt/data/profiles/backend_dev/cache/scratch/drill_w46fix/sources/v1_0_baseline.db",
+        "sha256": "f6e3e41cf6a15bcf9c46631e9713b4e73f2807ea4ea33ad46cf40874e8b75df0",
+        "tables": 25,
+        "alembic_head": null
+      },
+      "upgrade_source_exit": 0,
+      "upgrade_source": {
+        "revisions": [
+          "0001_initial",
+          "0002_user_sessions",
+          "0003_control_plane",
+          "0004_m3_resources",
+          "0005_artifact_status",
+          "0006_channel_runtime_scope",
+          "0007_confirmations",
+          "0008_runtime_tags",
+          "0009_runtime_tag_lower_index",
+          "0010_config_apply_retry",
+          "0011_canary_batches",
+          "0012_skill_model",
+          "0013_config_skill_ack",
+          "0014_backup_metadata"
+        ],
+        "source_unchanged": true,
+        "destination_head": "0014_backup_metadata",
+        "destination_tables": 36
+      },
+      "original_untouched": {
+        "sha256_equal": true,
+        "mtime_equal": true,
+        "tables": 25,
+        "alembic_head": null
+      },
+      "dry_run_exit": 0,
+      "dry_run_tables": 36,
+      "migrate_exit": 0,
+      "verify": {
+        "passed": 7,
+        "failed": 0,
+        "checks": {
+          "row_counts": true,
+          "content_fingerprint": true,
+          "pk_set_hash": true,
+          "secret_ciphertext": true,
+          "alembic_head": true,
+          "foreign_keys": true,
+          "business_invariants": true
+        }
+      },
+      "rows": 14
+    },
+    {
+      "shape": "v1_0_0_ga",
+      "schema": "t_drill_v1_0_0_ga_b6554daf",
+      "source": {
+        "path": "/opt/data/profiles/backend_dev/cache/scratch/drill_w46fix/sources/v1_0_0_ga_0011.db",
+        "sha256": "4399f0850f55faa2152913edf1ef26cef900220f5100520324867756fcb739d2",
+        "tables": 30,
+        "alembic_head": "0011_canary_batches"
+      },
+      "upgrade_source_exit": 0,
+      "upgrade_source": {
+        "revisions": [
+          "0012_skill_model",
+          "0013_config_skill_ack",
+          "0014_backup_metadata"
+        ],
+        "source_unchanged": true,
+        "destination_head": "0014_backup_metadata",
+        "destination_tables": 36
+      },
+      "original_untouched": {
+        "sha256_equal": true,
+        "mtime_equal": true,
+        "tables": 30,
+        "alembic_head": "0011_canary_batches"
+      },
+      "dry_run_exit": 0,
+      "dry_run_tables": 36,
+      "migrate_exit": 0,
+      "verify": {
+        "passed": 7,
+        "failed": 0,
+        "checks": {
+          "row_counts": true,
+          "content_fingerprint": true,
+          "pk_set_hash": true,
+          "secret_ciphertext": true,
+          "alembic_head": true,
+          "foreign_keys": true,
+          "business_invariants": true
+        }
+      },
+      "rows": 14
+    }
+  ]
+}

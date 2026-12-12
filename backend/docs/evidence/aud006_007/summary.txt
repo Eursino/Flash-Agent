@@ -1,0 +1,39 @@
+AUD-006 / AUD-007 验证归档证据（t_44133d24）
+================================================
+
+树：隔离 worktree @ 21bf326（main tip，含本卡提交 06cf0e8）
+解释器：主仓 .venv/bin/python 3.13 + PYTHONPATH=<worktree>
+命令：python -m pytest -o addopts="" -q -p no:cacheprovider --junitxml=...
+
+1) 目标用例（AUD-006 / AUD-007）
+   - tests/test_aud006_mcp_discovery.py                 17 passed（纯函数归一 7+4、真实 uvicorn mock-mcp 的 tools/list 真 HTTP、POST /mcp-servers/{id}/discover 不打桩走默认 fetcher → 200 + 4 工具 + risk_level 升级 + 失败 502 带 details）
+   - tests/test_aud007_approval_session_journal.py      12 passed（批准/拒绝 → messages 且 GET /v1/sessions/{key} 可见；失败 → receipts 且 messages 保持空；重复批准幂等；/new 清空）
+   - tests/test_bug_r3_001_provider_failure.py::test_end_to_end_provider_500_approval_failed_then_retry  passed
+   - tests/test_wecom_channel.py::test_approval_payload_exposes_control_plane_fields                    passed
+   => targeted_tests.log：29 passed / 1 failed（唯一失败为下述基线 RT-001 用例）
+
+2) 全量 pytest（干净快照 21bf326）
+   junitxml: tests=900 failures=16 errors=0 skipped=2（882 passed，751.9s）
+   日志：full_suite_clean_21bf326.log / .junit.xml
+
+3) 失败归因（与 AUD-006/007 无关，均为基线）
+   16 条失败全部来自并行卡已落地代码与既有 fixture 的冲突：
+   - STARTUP_SCHEMA_INVALID：fixture 配置 runner.mode='flash'（schema 只允许 direct/fast_tool/complex）或缺 schema_version
+     → tests/test_rt001_startup_schema.py（5）、tests/test_bug_r3_001_provider_failure.py::test_legacy_duplicate_user_turn_is_merged_on_retry、
+       tests/test_fr012_no_duplicate_write.py（4）、tests/test_fr013_dry_run_compare.py（4）
+   - 契约/控制面 DTO 断言：tests/test_m08_m11_contract.py::test_operations_list_and_audit_dto
+   - 通道命令路由：tests/test_wecom_runtime_wiring.py::test_console_channel_commands_dispatch_to_runtime
+
+4) 本卡恢复改动的归因复核（证明未引入新失败）
+   在 21bf326 影子 worktree 内把 06cf0e8 的两个文件回退到 67f7172（即"没有本卡恢复"），
+   对 6 个相关测试文件重跑：
+   junitxml: tests=82 failures=17 errors=0 skipped=0（65 passed，59.8s）
+   → 比有恢复时【多 1 条】失败：test_bug_r3_001_provider_failure.py::test_end_to_end_provider_500_approval_failed_then_retry
+     （即 6f8f76b 修掉的 BUG-R3-001「失败不落 user 轮」冲突）。其余 16 条一致。
+   证据：baseline_without_restore.log / .junit.xml
+
+5) 说明
+   - 另有一次全量在 main 工作树（含并行卡 CM-003/CM-006 在途未提交改动）上运行：17 failed / 882 passed，
+     其中 openapi 契约失败由并行卡当时未提交的 docs/contracts/openapi.json 引起，干净快照下不复现，
+     故不作为本卡结论，仅记录口径差异。
+   - 未 push；未使用 git add -A。

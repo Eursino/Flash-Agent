@@ -1,0 +1,18 @@
+{
+  "label": "before-27b4fb6",
+  "root": "/tmp/fa-def005-before",
+  "def006": {
+    "age_seconds": 25,
+    "request_timeout_seconds": 10,
+    "status_after_sweep": "running",
+    "metrics_stage": "running",
+    "in_flight_before_sweep": 1,
+    "in_flight_after_sweep": 1,
+    "defect_reproduced": true
+  },
+  "def004": {
+    "status": "succeeded",
+    "metrics_stage": "running",
+    "defect_reproduced": true
+  }
+}

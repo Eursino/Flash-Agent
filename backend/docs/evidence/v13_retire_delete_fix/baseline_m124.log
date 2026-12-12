@@ -1,0 +1,208 @@
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+INFO  [alembic.runtime.migration] Running upgrade 0017_operation_type_provision -> 0018_canary_version_snapshot, 0018 — 灰度流水的版本引用改为 SET NULL + 版本号快照（v1.3 方案甲）
+PROBE M4 {'desired_set': 1, 'mode': 'canary', 'confirmed': 0, 'pending': 1, 'summary': '发布成功，该配置走灰度下发：已确认下发 0 个 Runtime，其余 1 个待灰度批次下发（不是未生效，是等灰度推进）'}
+FINFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+INFO  [alembic.runtime.migration] Running upgrade 0017_operation_type_provision -> 0018_canary_version_snapshot, 0018 — 灰度流水的版本引用改为 SET NULL + 版本号快照（v1.3 方案甲）
+PROBE M2 {'message': '模板仍被配置版本引用，不能删除（版本是配置审计链，不允许删除）；如需停用请改用其他模板并停止发布', 'guidance': ''}
+FINFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+INFO  [alembic.runtime.migration] Running upgrade 0017_operation_type_provision -> 0018_canary_version_snapshot, 0018 — 灰度流水的版本引用改为 SET NULL + 版本号快照（v1.3 方案甲）
+PROBE M1 {'live_mentions_any_history': True, 'live_mentions_plan_a': False}
+F
+=================================== FAILURES ===================================
+_________ test_cross_group_direct_publish_is_not_mislabelled_as_canary _________
+
+client = <starlette.testclient.TestClient object at 0x7fa5dabe1940>
+admin_headers = {'X-CSRF-Token': 'sIGHCugFRd45vP5PEdNwTE1Kttn6sUrghXmZ018JrVU', 'Origin': 'http://localhost:5173'}
+
+    def test_cross_group_direct_publish_is_not_mislabelled_as_canary(client, admin_headers):
+        """B 组直发 v2 时，A 组对 v2 的活跃灰度**不得**把 B 组标成「待灰度下发」（MINOR-4）。
+    
+        基线：``publish_delivery`` 按**版本**全局查活跃灰度 ⇒ B 组（1 台，非灰度成员）
+        返回 ``mode='canary'`` / ``confirmed=0`` / ``pending=1`` /「待灰度批次下发」——
+        但 B 组的 desired 本事务里已经置好、不受 A 组批次门控。修复后按目标 Runtime 逐台
+        判定：B 组无灰度成员 ⇒ ``mode='direct'`` /「影响 1 个 Runtime」。
+        """
+        app = client.app
+        a_runtime = make_runtime(app, "v13-m4-a")
+        b_runtime = make_runtime(app, "v13-m4-b")
+        group_a = make_group(client, admin_headers, "v13-m4-group-a", [a_runtime])
+        group_b = make_group(client, admin_headers, "v13-m4-group-b", [b_runtime])
+        template_id, body = make_template(client, admin_headers, "v13-m4-tpl", max_model_calls=1)
+        v1, _ = publish(client, admin_headers, template_id, body, summary="v13-m4-v1")
+        for runtime_id in (a_runtime, b_runtime):
+            report_applied(app, runtime_id, v1)
+        v2, _ = publish(
+            client, admin_headers, template_id,
+            {**body, "runner": {**body["runner"], "max_model_calls": 2}},
+            summary="v13-m4-v2",
+        )
+        canary = create_canary(client, admin_headers, group_a, v2, a_runtime, key="v13-m4-canary")
+        assert canary.status_code == 201, canary.text
+    
+        published = client.post(
+            f"/api/v1/runtime-groups/{group_b}/publish",
+            json={"config_version_id": v2, "require_ready": True},
+            headers={**admin_headers, "Idempotency-Key": "v13-m4-group-b"},
+        )
+        assert published.status_code == 200, published.text
+        payload = published.json()["data"]
+        print("PROBE M4", {
+            "desired_set": payload["summary"]["desired_set"],
+            "mode": payload["distribution_mode"],
+            "confirmed": payload["confirmed_runtime_count"],
+            "pending": payload["pending_runtime_count"],
+            "summary": payload["affected_summary"],
+        })
+        assert payload["summary"]["desired_set"] == 1
+>       assert payload["distribution_mode"] == "direct", payload["affected_summary"]
+E       AssertionError: 发布成功，该配置走灰度下发：已确认下发 0 个 Runtime，其余 1 个待灰度批次下发（不是未生效，是等灰度推进）
+E       assert 'canary' == 'direct'
+E         
+E         - direct
+E         + canary
+
+tests/test_v13_retire_delete.py:451: AssertionError
+____________ test_template_in_use_points_to_retire_then_delete_path ____________
+
+client = <starlette.testclient.TestClient object at 0x7fa5da910550>
+admin_headers = {'X-CSRF-Token': '9aX8YrfQ2Mr3oNJ9Pjm4P68EqdZX0sbAi7N55fvrkT0', 'Origin': 'http://localhost:5173'}
+
+    def test_template_in_use_points_to_retire_then_delete_path(client, admin_headers):
+        """``TEMPLATE_IN_USE`` 文案指向「退役 → 删除 → 删模板」（MINOR-2）。
+    
+        基线文案「版本是配置审计链，不允许删除；如需停用请改用其他模板并停止发布」在方案甲下
+        已不成立（存在可退役→删除的路径），会把人挡在错误方向。
+        """
+        app = client.app
+        make_runtime(app, "v13-m2-rt")
+        template_id, body = make_template(client, admin_headers, "v13-m2-tpl", max_model_calls=1)
+        publish(client, admin_headers, template_id, body, summary="v13-m2-v1")
+    
+        blocked = client.delete(f"/api/v1/config-templates/{template_id}", headers=admin_headers)
+        assert blocked.status_code == 409, blocked.text
+        error = blocked.json()["error"]
+        message = error["message"]
+        guidance = error["details"].get("guidance", "")
+        print("PROBE M2", {"message": message, "guidance": guidance})
+        assert error["code"] == "TEMPLATE_IN_USE"
+>       assert "退役" in message and "retire" in message, message
+E       AssertionError: 模板仍被配置版本引用，不能删除（版本是配置审计链，不允许删除）；如需停用请改用其他模板并停止发布
+E       assert ('退役' in '模板仍被配置版本引用，不能删除（版本是配置审计链，不允许删除）；如需停用请改用其他模板并停止发布')
+
+tests/test_v13_retire_delete.py:476: AssertionError
+_________ test_delete_version_contract_describes_plan_a_history_canary _________
+
+client = <starlette.testclient.TestClient object at 0x7fa5da572e90>
+
+    def test_delete_version_contract_describes_plan_a_history_canary(client):
+        """``DELETE /config-versions/{id}`` 的契约描述与方案甲一致（MINOR-1）。
+    
+        基线：docstring（⇒ OpenAPI description，⇒ 两份契约副本）仍写「被任何灰度流水引用的
+        版本」受保护 —— 与实现（历史终态灰度不再阻塞，``ON DELETE SET NULL`` 留痕）漂移。
+        """
+        from pathlib import Path
+    
+        path = "/api/v1/config-versions/{version_id}"
+        live = client.app.openapi()["paths"][path]["delete"]["description"]
+        repo_copy_path = Path(__file__).resolve().parents[1] / "docs/contracts/openapi.json"
+        repo_copy = json.loads(repo_copy_path.read_text(encoding="utf-8"))
+        repo_desc = repo_copy["paths"][path]["delete"]["description"]
+        project_copy = Path("/opt/data/projects/flash-agent/docs/contracts/openapi.json")
+        project_desc = (
+            json.loads(project_copy.read_text(encoding="utf-8"))["paths"][path]["delete"]["description"]
+            if project_copy.exists()
+            else live
+        )
+        print("PROBE M1", {
+            "live_mentions_any_history": "被任何灰度流水引用" in live,
+            "live_mentions_plan_a": "方案甲" in live,
+        })
+        for desc in (live, repo_desc, project_desc):
+>           assert "被任何灰度流水引用" not in desc, desc
+E           AssertionError: 删除可删态配置版本；受保护版本 → ``409 VERSION_DELETE_PROTECTED`` + 逐条指引。
+E             
+E             可删：``draft`` / ``validated`` / ``retired``。**保护**：``published`` / ``applying`` /
+E             ``applied``（含 published 派生的 ``rolled_back``）、活跃灰度目标版本、被 Runtime
+E             的 desired/applied/last_good（或配置分配记录）引用的版本、被任何灰度流水引用的版本。
+E             
+E             「能不能删」的权威判定在 ``config_service.version_delete_blockers``（与错误 ``details``
+E             同源）；删除写 ``config.version.delete`` 审计（``before`` = 版本摘要，``after`` =
+E             显式「已不存在」快照，SEC-005）。权限与 scope 口径同模板删除：``configs:write`` +
+E             模板所在 scope。
+E           assert '被任何灰度流水引用' not in '删除可删态配置版本；受...n模板所在 scope。'
+E             
+E             '被任何灰度流水引用' is contained here:
+E               配记录）引用的版本、被任何灰度流水引用的版本。
+E             ?           +++++++++
+E               
+E               「能不能删」的权威判定在 ``config_service.version_delete_blockers``（与错误 ``details``
+E               同源）；删除写 ``config.version.delete`` 审计（``before`` = 版本摘要，``after`` =
+E               显式「已不存在」快照，SEC-005）。权限与 scope 口径同模板删除：``configs:write`` +
+E               模板所在 scope。
+
+tests/test_v13_retire_delete.py:507: AssertionError
+=============================== warnings summary ===============================
+../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_v13_retire_delete.py::test_cross_group_direct_publish_is_not_mislabelled_as_canary
+FAILED tests/test_v13_retire_delete.py::test_template_in_use_points_to_retire_then_delete_path
+FAILED tests/test_v13_retire_delete.py::test_delete_version_contract_describes_plan_a_history_canary
+3 failed, 19 deselected, 1 warning in 6.32s

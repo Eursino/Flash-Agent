@@ -1,0 +1,800 @@
+FFFFFFFF                                                                 [100%]
+=================================== FAILURES ===================================
+______________ test_verify_is_green_with_collation_sensitive_pks _______________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_verify_is_green_with_coll0')
+source_url = 'sqlite:////opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_verify_is_green_with_coll0/flash_agent_console.db'
+target_url = 'postgresql+psycopg://flashagent_owner:***REDACTED***@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_f673c6231427&sslmode=disable'
+
+    def test_verify_is_green_with_collation_sensitive_pks(
+        tmp_path: Path, source_url: str, target_url: str
+    ) -> None:
+        """MINOR-1（= W4-6 R3 MINOR-3）：混合大小写/标点主键不再假红。
+    
+        复刻报告 §2 MINOR-1：``fa_users.id`` 追加 ``U-3 / a-3 / Z-3 / _3`` 后迁移。
+        修复前 SQLite（BINARY）与 PG（en_US.utf8）的 ``ORDER BY pk`` 不同 → verify 的
+        逐行 zip 错位，``content_fingerprint`` + ``pk_set_hash`` 假红而数据完全一致。
+        """
+        _seed_mixed_case_pks(_source_path(source_url))
+        result = _run_tool(tmp_path, source_url, target_url, "--allow-empty-json", "--fresh")
+>       assert result["exit_code"] == 0, result
+E       AssertionError: {'exit_code': 1, 'report': {'tool': 'migrate_sqlite_to_pg', 'version': 'v1.1-w4-1', 'started_at': '2026-11-25T22:00:38...es/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_verify_is_green_with_coll0/flash_agent_console.db', ...}}
+E       assert 1 == 0
+
+tests/test_migrate_sqlite_to_pg.py:1028: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[PASS] preflight:source_file_integrity
+[PASS] preflight:source_fk_integrity
+[PASS] preflight:source_json_valid
+[PASS] preflight:source_primary_keys
+[PASS] preflight:source_json_shape
+[PASS] preflight:source_head_matches_code
+[info] target schema=t_f673c6231427 tables=0 empty=True head=None
+[info] 目标库为空 → alembic upgrade head（0014_backup_metadata）
+[info] copy：36 张表（外键拓扑顺序）
+[PASS] copy:fa_backups rows=0 sha256=e3b0c44298fc… 0.004s
+[PASS] copy:fa_control_messages rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_device_credentials rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_nodes rows=1 sha256=10709654f605… 0.004s
+[PASS] copy:fa_roles rows=2 sha256=7e8c04ed205e… 0.004s
+[PASS] copy:fa_runtime_groups rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_secrets rows=2 sha256=3c4b9cf86e20… 0.004s
+[PASS] copy:fa_users rows=6 sha256=eaf3048c2a44… 0.005s
+[PASS] copy:fa_audit_events rows=10 sha256=8846c561c426… 0.007s
+[PASS] copy:fa_config_templates rows=1 sha256=dcab128abaa3… 0.005s
+[PASS] copy:fa_confirmations rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_enrollment_tokens rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_mcp_servers rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_profiles rows=1 sha256=e326d6a90045… 0.004s
+[PASS] copy:fa_provider_presets rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_secret_bindings rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_skills rows=1 sha256=b6383525336f… 0.005s
+[PASS] copy:fa_user_roles rows=2 sha256=e482bf0e4bb6… 0.005s
+[PASS] copy:fa_user_sessions rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_config_versions rows=2 sha256=34aa20ba72ea… 0.005s
+[PASS] copy:fa_profile_artifacts rows=1 sha256=1aa521d1a4d6… 0.004s
+[PASS] copy:fa_skill_versions rows=1 sha256=df272682efc4… 0.004s
+[PASS] copy:fa_config_skill_snapshots rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_runtimes rows=1 sha256=916d2a961b4f… 0.005s
+[PASS] copy:fa_skill_bindings rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_skill_dependencies rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_skill_files rows=1 sha256=9664ce409eee… 0.004s
+[PASS] copy:fa_canary_releases rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_channels rows=1 sha256=6d5c97528418… 0.005s
+[PASS] copy:fa_config_assignments rows=1 sha256=fc0a6977ca49… 0.004s
+[PASS] copy:fa_metric_samples rows=40 sha256=1a49505c7996… 0.009s
+[PASS] copy:fa_operations rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_runtime_group_members rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_runtime_tags rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_test_runs rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_operation_events rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] sequences:fa_metric_samples.id max_id=40 nextval=41
+[PASS] verify:row_counts
+[FAIL] verify:content_fingerprint
+[FAIL] verify:pk_set_hash
+[PASS] verify:secret_ciphertext
+[PASS] verify:alembic_head
+[PASS] verify:foreign_keys
+[PASS] verify:business_invariants
+[info] verify: 5/7 项通过
+[report] /opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_verify_is_green_with_coll0/report_b18361c3.json
+[summary] ok=False exit=1 duration=1.467s mode=migrate
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+____________________ test_preflight_integrity_is_immutable _____________________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_preflight_integrity_is_im0')
+source_url = 'sqlite:////opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_preflight_integrity_is_im0/flash_agent_console.db'
+target_url = 'postgresql+psycopg://flashagent_owner:***REDACTED***@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_45521a6d93da&sslmode=disable'
+
+    def test_preflight_integrity_is_immutable(tmp_path: Path, source_url: str, target_url: str) -> None:
+        """MINOR-2：preflight 的 integrity 走 ``mode=ro&immutable=1``，不产生 ``-wal/-shm``。
+    
+        修复前 ``verify_sqlite_source`` 只带 ``mode=ro``：打开 WAL 模式库必须建 ``-shm``
+        （可写 ``-wal``），目录只读（0500）时直接 ``attempt to write a readonly database``
+        → 迁移做不下去（报告 §2 MINOR-2）。
+        """
+        path = tmp_path / "wal_mode.db"
+        _make_wal_mode_db(path)
+        assert not Path(f"{path}-wal").exists() and not Path(f"{path}-shm").exists()
+    
+        report = TOOL.verify_sqlite_source(path)
+>       assert report["read_mode"] == "mode=ro&immutable=1"
+               ^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'read_mode'
+
+tests/test_migrate_sqlite_to_pg.py:1068: KeyError
+______________ test_rollback_requires_yes_and_migration_metadata _______________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_rollback_requires_yes_and0')
+source_url = 'sqlite:////opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_rollback_requires_yes_and0/flash_agent_console.db'
+target_url = 'postgresql+psycopg://flashagent_owner:***REDACTED***@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_8a46f7e027f1&sslmode=disable'
+
+    def test_rollback_requires_yes_and_migration_metadata(
+        tmp_path: Path, source_url: str, target_url: str
+    ) -> None:
+        """MINOR-3：``--rollback`` 有二次确认 + 「这个库是本工具迁过的」护栏。"""
+        assert _run_tool(
+            tmp_path, source_url, target_url, "--allow-empty-json", "--fresh"
+        )["exit_code"] == 0
+        table_names = ["fa_users", "fa_audit_events"]
+        before = _target_counts(target_url, table_names)
+        assert before["fa_users"] > 0
+    
+        # ① 没有 --yes：exit 2，且目标库一行未动
+        refused = _run_tool(tmp_path, source_url, target_url, "--rollback")
+>       assert refused["exit_code"] == 2, refused
+E       AssertionError: {'exit_code': 0, 'report': {'tool': 'migrate_sqlite_to_pg', 'version': 'v1.1-w4-1', 'started_at': '2026-11-25T22:00:41...es/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_rollback_requires_yes_and0/flash_agent_console.db', ...}}
+E       assert 0 == 2
+
+tests/test_migrate_sqlite_to_pg.py:1109: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[PASS] preflight:source_file_integrity
+[PASS] preflight:source_fk_integrity
+[PASS] preflight:source_json_valid
+[PASS] preflight:source_primary_keys
+[PASS] preflight:source_json_shape
+[PASS] preflight:source_head_matches_code
+[info] target schema=t_8a46f7e027f1 tables=0 empty=True head=None
+[info] 目标库为空 → alembic upgrade head（0014_backup_metadata）
+[info] copy：36 张表（外键拓扑顺序）
+[PASS] copy:fa_backups rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_control_messages rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_device_credentials rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_nodes rows=1 sha256=10709654f605… 0.004s
+[PASS] copy:fa_roles rows=2 sha256=7e8c04ed205e… 0.004s
+[PASS] copy:fa_runtime_groups rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_secrets rows=2 sha256=3c4b9cf86e20… 0.004s
+[PASS] copy:fa_users rows=2 sha256=851eb75c4a11… 0.004s
+[PASS] copy:fa_audit_events rows=10 sha256=8846c561c426… 0.007s
+[PASS] copy:fa_config_templates rows=1 sha256=dcab128abaa3… 0.004s
+[PASS] copy:fa_confirmations rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_enrollment_tokens rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_mcp_servers rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_profiles rows=1 sha256=e326d6a90045… 0.004s
+[PASS] copy:fa_provider_presets rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_secret_bindings rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_skills rows=1 sha256=b6383525336f… 0.005s
+[PASS] copy:fa_user_roles rows=2 sha256=e482bf0e4bb6… 0.005s
+[PASS] copy:fa_user_sessions rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_config_versions rows=2 sha256=34aa20ba72ea… 0.004s
+[PASS] copy:fa_profile_artifacts rows=1 sha256=1aa521d1a4d6… 0.004s
+[PASS] copy:fa_skill_versions rows=1 sha256=df272682efc4… 0.004s
+[PASS] copy:fa_config_skill_snapshots rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_runtimes rows=1 sha256=916d2a961b4f… 0.004s
+[PASS] copy:fa_skill_bindings rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_skill_dependencies rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_skill_files rows=1 sha256=9664ce409eee… 0.004s
+[PASS] copy:fa_canary_releases rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_channels rows=1 sha256=6d5c97528418… 0.004s
+[PASS] copy:fa_config_assignments rows=1 sha256=fc0a6977ca49… 0.004s
+[PASS] copy:fa_metric_samples rows=40 sha256=1a49505c7996… 0.007s
+[PASS] copy:fa_operations rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_runtime_group_members rows=0 sha256=e3b0c44298fc… 0.002s
+[PASS] copy:fa_runtime_tags rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_test_runs rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_operation_events rows=0 sha256=e3b0c44298fc… 0.002s
+[PASS] sequences:fa_metric_samples.id max_id=40 nextval=41
+[PASS] verify:row_counts
+[PASS] verify:content_fingerprint
+[PASS] verify:pk_set_hash
+[PASS] verify:secret_ciphertext
+[PASS] verify:alembic_head
+[PASS] verify:foreign_keys
+[PASS] verify:business_invariants
+[info] verify: 7/7 项通过
+[report] /opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_rollback_requires_yes_and0/report_b18361c3.json
+[summary] ok=True exit=0 duration=1.268s mode=migrate
+[PASS] preflight:source_file_integrity
+[PASS] preflight:source_fk_integrity
+[PASS] preflight:source_json_valid
+[PASS] preflight:source_primary_keys
+[PASS] preflight:source_json_shape
+[PASS] preflight:source_head_matches_code
+[info] target schema=t_8a46f7e027f1 tables=37 empty=False head=0014_backup_metadata
+[PASS] rollback: 清空 36 张表，剩余非空 {}
+[report] /opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_rollback_requires_yes_and0/report_7fcf7894.json
+[summary] ok=True exit=0 duration=0.497s mode=rollback
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+_________________ test_rollback_clears_unplanned_fa_leftovers __________________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_rollback_clears_unplanned0')
+source_url = 'sqlite:////opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_rollback_clears_unplanned0/flash_agent_console.db'
+target_url = 'postgresql+psycopg://flashagent_owner:***REDACTED***@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_8c3a8c71ba18&sslmode=disable'
+
+    def test_rollback_clears_unplanned_fa_leftovers(
+        tmp_path: Path, source_url: str, target_url: str
+    ) -> None:
+        """MINOR-6：计划外 ``fa_`` 表一并清空并登记；非 fa_ 残留不再「报 ok」。"""
+        assert _run_tool(
+            tmp_path, source_url, target_url, "--allow-empty-json", "--fresh"
+        )["exit_code"] == 0
+    
+        # 目标库里手工造计划外的 fa_ 表 + 1 行（早期演练/其它来源的残留）
+        _pg_execute(target_url, 'CREATE TABLE "fa_review_extra" (id text PRIMARY KEY)')
+        _pg_execute(target_url, 'INSERT INTO "fa_review_extra" (id) VALUES (%s)', ("x-1",))
+    
+>       result = _run_tool(tmp_path, source_url, target_url, "--rollback", "--yes")
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_migrate_sqlite_to_pg.py:1140: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_migrate_sqlite_to_pg.py:259: in _run_tool
+    exit_code = TOOL.main(argv)
+                ^^^^^^^^^^^^^^^
+scripts/migrate_sqlite_to_pg.py:2335: in main
+    args = build_parser().parse_args(argv)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.13/argparse.py:1916: in parse_args
+    self.error(msg)
+/usr/lib/python3.13/argparse.py:2672: in error
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ArgumentParser(prog='__main__.py', usage=None, description='SQLite → PostgreSQL 存量数据迁移工具（preflight/copy/sequences/veri...me/rollback）', formatter_class=<class 'argparse.RawDescriptionHelpFormatter'>, conflict_handler='error', add_help=True)
+status = 2, message = '__main__.py: error: unrecognized arguments: --yes\n'
+
+    def exit(self, status=0, message=None):
+        if message:
+            self._print_message(message, _sys.stderr)
+>       _sys.exit(status)
+E       SystemExit: 2
+
+/usr/lib/python3.13/argparse.py:2659: SystemExit
+----------------------------- Captured stdout call -----------------------------
+[PASS] preflight:source_file_integrity
+[PASS] preflight:source_fk_integrity
+[PASS] preflight:source_json_valid
+[PASS] preflight:source_primary_keys
+[PASS] preflight:source_json_shape
+[PASS] preflight:source_head_matches_code
+[info] target schema=t_8c3a8c71ba18 tables=0 empty=True head=None
+[info] 目标库为空 → alembic upgrade head（0014_backup_metadata）
+[info] copy：36 张表（外键拓扑顺序）
+[PASS] copy:fa_backups rows=0 sha256=e3b0c44298fc… 0.004s
+[PASS] copy:fa_control_messages rows=0 sha256=e3b0c44298fc… 0.004s
+[PASS] copy:fa_device_credentials rows=0 sha256=e3b0c44298fc… 0.004s
+[PASS] copy:fa_nodes rows=1 sha256=10709654f605… 0.005s
+[PASS] copy:fa_roles rows=2 sha256=7e8c04ed205e… 0.005s
+[PASS] copy:fa_runtime_groups rows=0 sha256=e3b0c44298fc… 0.004s
+[PASS] copy:fa_secrets rows=2 sha256=3c4b9cf86e20… 0.005s
+[PASS] copy:fa_users rows=2 sha256=851eb75c4a11… 0.005s
+[PASS] copy:fa_audit_events rows=10 sha256=8846c561c426… 0.006s
+[PASS] copy:fa_config_templates rows=1 sha256=dcab128abaa3… 0.004s
+[PASS] copy:fa_confirmations rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_enrollment_tokens rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_mcp_servers rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_profiles rows=1 sha256=e326d6a90045… 0.004s
+[PASS] copy:fa_provider_presets rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_secret_bindings rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_skills rows=1 sha256=b6383525336f… 0.004s
+[PASS] copy:fa_user_roles rows=2 sha256=e482bf0e4bb6… 0.004s
+[PASS] copy:fa_user_sessions rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_config_versions rows=2 sha256=34aa20ba72ea… 0.004s
+[PASS] copy:fa_profile_artifacts rows=1 sha256=1aa521d1a4d6… 0.004s
+[PASS] copy:fa_skill_versions rows=1 sha256=df272682efc4… 0.004s
+[PASS] copy:fa_config_skill_snapshots rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_runtimes rows=1 sha256=916d2a961b4f… 0.005s
+[PASS] copy:fa_skill_bindings rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_skill_dependencies rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_skill_files rows=1 sha256=9664ce409eee… 0.004s
+[PASS] copy:fa_canary_releases rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_channels rows=1 sha256=6d5c97528418… 0.004s
+[PASS] copy:fa_config_assignments rows=1 sha256=fc0a6977ca49… 0.004s
+[PASS] copy:fa_metric_samples rows=40 sha256=1a49505c7996… 0.008s
+[PASS] copy:fa_operations rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_runtime_group_members rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_runtime_tags rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_test_runs rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_operation_events rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] sequences:fa_metric_samples.id max_id=40 nextval=41
+[PASS] verify:row_counts
+[PASS] verify:content_fingerprint
+[PASS] verify:pk_set_hash
+[PASS] verify:secret_ciphertext
+[PASS] verify:alembic_head
+[PASS] verify:foreign_keys
+[PASS] verify:business_invariants
+[info] verify: 7/7 项通过
+[report] /opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_rollback_clears_unplanned0/report_b18361c3.json
+[summary] ok=True exit=0 duration=1.364s mode=migrate
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+usage: __main__.py [-h] --source SOURCE [--target TARGET] [--upgrade-source]
+                   [--upgrade-destination UPGRADE_DESTINATION] [--dry-run]
+                   [--resume] [--fresh] [--rollback] [--verify-only]
+                   [--no-schema] [--allow-empty-json]
+                   [--batch-size BATCH_SIZE] [--sample-rows SAMPLE_ROWS]
+                   [--report REPORT] [--json] [--fail-after FAIL_AFTER]
+__main__.py: error: unrecognized arguments: --yes
+___________ test_resume_recopies_table_whose_source_content_changed ____________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_resume_recopies_table_who0')
+source_url = 'sqlite:////opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_resume_recopies_table_who0/flash_agent_console.db'
+target_url = 'postgresql+psycopg://flashagent_owner:***REDACTED***@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_06f6d9539d81&sslmode=disable'
+
+    def test_resume_recopies_table_whose_source_content_changed(
+        tmp_path: Path, source_url: str, target_url: str
+    ) -> None:
+        """MINOR-5：源库改 1 行（行数不变）→ ``--resume`` 重迁该表，而非报「校验失败」。"""
+        assert _run_tool(
+            tmp_path, source_url, target_url, "--allow-empty-json", "--fresh"
+        )["exit_code"] == 0
+    
+        path = _source_path(source_url)
+        connection = sqlite3.connect(path)
+        try:
+            connection.execute("UPDATE fa_channels SET name = ? WHERE id = 'ch-1'", ("企业微信-改",))
+            connection.commit()
+        finally:
+            connection.close()
+    
+        resumed = _run_tool(tmp_path, source_url, target_url, "--allow-empty-json", "--resume")
+>       assert resumed["exit_code"] == 0, resumed
+E       AssertionError: {'exit_code': 1, 'report': {'tool': 'migrate_sqlite_to_pg', 'version': 'v1.1-w4-1', 'started_at': '2026-11-25T22:00:45...es/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_resume_recopies_table_who0/flash_agent_console.db', ...}}
+E       assert 1 == 0
+
+tests/test_migrate_sqlite_to_pg.py:1180: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[PASS] preflight:source_file_integrity
+[PASS] preflight:source_fk_integrity
+[PASS] preflight:source_json_valid
+[PASS] preflight:source_primary_keys
+[PASS] preflight:source_json_shape
+[PASS] preflight:source_head_matches_code
+[info] target schema=t_06f6d9539d81 tables=0 empty=True head=None
+[info] 目标库为空 → alembic upgrade head（0014_backup_metadata）
+[info] copy：36 张表（外键拓扑顺序）
+[PASS] copy:fa_backups rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_control_messages rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_device_credentials rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_nodes rows=1 sha256=10709654f605… 0.004s
+[PASS] copy:fa_roles rows=2 sha256=7e8c04ed205e… 0.004s
+[PASS] copy:fa_runtime_groups rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_secrets rows=2 sha256=3c4b9cf86e20… 0.004s
+[PASS] copy:fa_users rows=2 sha256=851eb75c4a11… 0.004s
+[PASS] copy:fa_audit_events rows=10 sha256=8846c561c426… 0.006s
+[PASS] copy:fa_config_templates rows=1 sha256=dcab128abaa3… 0.004s
+[PASS] copy:fa_confirmations rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_enrollment_tokens rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_mcp_servers rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_profiles rows=1 sha256=e326d6a90045… 0.004s
+[PASS] copy:fa_provider_presets rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_secret_bindings rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_skills rows=1 sha256=b6383525336f… 0.004s
+[PASS] copy:fa_user_roles rows=2 sha256=e482bf0e4bb6… 0.004s
+[PASS] copy:fa_user_sessions rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_config_versions rows=2 sha256=34aa20ba72ea… 0.004s
+[PASS] copy:fa_profile_artifacts rows=1 sha256=1aa521d1a4d6… 0.004s
+[PASS] copy:fa_skill_versions rows=1 sha256=df272682efc4… 0.004s
+[PASS] copy:fa_config_skill_snapshots rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_runtimes rows=1 sha256=916d2a961b4f… 0.004s
+[PASS] copy:fa_skill_bindings rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_skill_dependencies rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_skill_files rows=1 sha256=9664ce409eee… 0.004s
+[PASS] copy:fa_canary_releases rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_channels rows=1 sha256=6d5c97528418… 0.004s
+[PASS] copy:fa_config_assignments rows=1 sha256=fc0a6977ca49… 0.004s
+[PASS] copy:fa_metric_samples rows=40 sha256=1a49505c7996… 0.007s
+[PASS] copy:fa_operations rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_runtime_group_members rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_runtime_tags rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_test_runs rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_operation_events rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] sequences:fa_metric_samples.id max_id=40 nextval=41
+[PASS] verify:row_counts
+[PASS] verify:content_fingerprint
+[PASS] verify:pk_set_hash
+[PASS] verify:secret_ciphertext
+[PASS] verify:alembic_head
+[PASS] verify:foreign_keys
+[PASS] verify:business_invariants
+[info] verify: 7/7 项通过
+[report] /opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_resume_recopies_table_who0/report_b18361c3.json
+[summary] ok=True exit=0 duration=1.313s mode=migrate
+[PASS] preflight:source_file_integrity
+[PASS] preflight:source_fk_integrity
+[PASS] preflight:source_json_valid
+[PASS] preflight:source_primary_keys
+[PASS] preflight:source_json_shape
+[PASS] preflight:source_head_matches_code
+[info] target schema=t_06f6d9539d81 tables=37 empty=False head=0014_backup_metadata
+[info] copy：36 张表（外键拓扑顺序）
+[SKIP] copy:fa_backups rows=0（resume 已完成）
+[SKIP] copy:fa_control_messages rows=0（resume 已完成）
+[SKIP] copy:fa_device_credentials rows=0（resume 已完成）
+[SKIP] copy:fa_nodes rows=1（resume 已完成）
+[SKIP] copy:fa_roles rows=2（resume 已完成）
+[SKIP] copy:fa_runtime_groups rows=0（resume 已完成）
+[SKIP] copy:fa_secrets rows=2（resume 已完成）
+[SKIP] copy:fa_users rows=2（resume 已完成）
+[SKIP] copy:fa_audit_events rows=10（resume 已完成）
+[SKIP] copy:fa_config_templates rows=1（resume 已完成）
+[SKIP] copy:fa_confirmations rows=0（resume 已完成）
+[SKIP] copy:fa_enrollment_tokens rows=0（resume 已完成）
+[SKIP] copy:fa_mcp_servers rows=0（resume 已完成）
+[SKIP] copy:fa_profiles rows=1（resume 已完成）
+[SKIP] copy:fa_provider_presets rows=0（resume 已完成）
+[SKIP] copy:fa_secret_bindings rows=0（resume 已完成）
+[SKIP] copy:fa_skills rows=1（resume 已完成）
+[SKIP] copy:fa_user_roles rows=2（resume 已完成）
+[SKIP] copy:fa_user_sessions rows=0（resume 已完成）
+[SKIP] copy:fa_config_versions rows=2（resume 已完成）
+[SKIP] copy:fa_profile_artifacts rows=1（resume 已完成）
+[SKIP] copy:fa_skill_versions rows=1（resume 已完成）
+[SKIP] copy:fa_config_skill_snapshots rows=0（resume 已完成）
+[SKIP] copy:fa_runtimes rows=1（resume 已完成）
+[SKIP] copy:fa_skill_bindings rows=0（resume 已完成）
+[SKIP] copy:fa_skill_dependencies rows=0（resume 已完成）
+[SKIP] copy:fa_skill_files rows=1（resume 已完成）
+[SKIP] copy:fa_canary_releases rows=0（resume 已完成）
+[SKIP] copy:fa_channels rows=1（resume 已完成）
+[SKIP] copy:fa_config_assignments rows=1（resume 已完成）
+[SKIP] copy:fa_metric_samples rows=40（resume 已完成）
+[SKIP] copy:fa_operations rows=0（resume 已完成）
+[SKIP] copy:fa_runtime_group_members rows=0（resume 已完成）
+[SKIP] copy:fa_runtime_tags rows=0（resume 已完成）
+[SKIP] copy:fa_test_runs rows=0（resume 已完成）
+[SKIP] copy:fa_operation_events rows=0（resume 已完成）
+[PASS] sequences:fa_metric_samples.id max_id=40 nextval=41
+[PASS] verify:row_counts
+[FAIL] verify:content_fingerprint
+[PASS] verify:pk_set_hash
+[PASS] verify:secret_ciphertext
+[PASS] verify:alembic_head
+[PASS] verify:foreign_keys
+[PASS] verify:business_invariants
+[info] verify: 6/7 项通过
+[report] /opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_resume_recopies_table_who0/report_cefbbd49.json
+[summary] ok=False exit=1 duration=0.911s mode=migrate
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+_____________ test_resume_on_append_only_table_points_to_rollback ______________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_resume_on_append_only_tab0')
+source_url = 'sqlite:////opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_resume_on_append_only_tab0/flash_agent_console.db'
+target_url = 'postgresql+psycopg://flashagent_owner:***REDACTED***@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_38d55b490aa9&sslmode=disable'
+
+    def test_resume_on_append_only_table_points_to_rollback(
+        tmp_path: Path, source_url: str, target_url: str
+    ) -> None:
+        """MINOR-4：追加式表需要整表替换时给可操作文案（不是裸 ``RaiseException``）。"""
+        assert _run_tool(
+            tmp_path, source_url, target_url, "--allow-empty-json", "--fresh"
+        )["exit_code"] == 0
+        audit_rows = _target_counts(target_url, ["fa_audit_events"])["fa_audit_events"]
+        assert audit_rows > 0
+    
+        # 模拟「元数据缺失」：只删 fa_audit_events 的元数据行（审计数据本身不动）
+        _pg_execute(
+            target_url,
+            f'DELETE FROM "{TOOL.MIGRATION_META_TABLE}" WHERE table_name = %s',
+            ("fa_audit_events",),
+        )
+    
+        result = _run_tool(tmp_path, source_url, target_url, "--allow-empty-json", "--resume")
+        assert result["exit_code"] == 1, result
+        error = result["report"]["error"]
+        assert "fa_audit_events" in error
+        assert "append-only" in error
+>       assert "--rollback --yes" in error
+E       AssertionError: assert '--rollback --yes' in 'RaiseException: audit events are append-only\nCONTEXT:  PL/pgSQL function fa_audit_events_append_only() line 3 at RAISE'
+
+tests/test_migrate_sqlite_to_pg.py:1214: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[PASS] preflight:source_file_integrity
+[PASS] preflight:source_fk_integrity
+[PASS] preflight:source_json_valid
+[PASS] preflight:source_primary_keys
+[PASS] preflight:source_json_shape
+[PASS] preflight:source_head_matches_code
+[info] target schema=t_38d55b490aa9 tables=0 empty=True head=None
+[info] 目标库为空 → alembic upgrade head（0014_backup_metadata）
+[info] copy：36 张表（外键拓扑顺序）
+[PASS] copy:fa_backups rows=0 sha256=e3b0c44298fc… 0.004s
+[PASS] copy:fa_control_messages rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_device_credentials rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_nodes rows=1 sha256=10709654f605… 0.004s
+[PASS] copy:fa_roles rows=2 sha256=7e8c04ed205e… 0.004s
+[PASS] copy:fa_runtime_groups rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_secrets rows=2 sha256=3c4b9cf86e20… 0.004s
+[PASS] copy:fa_users rows=2 sha256=851eb75c4a11… 0.004s
+[PASS] copy:fa_audit_events rows=10 sha256=8846c561c426… 0.006s
+[PASS] copy:fa_config_templates rows=1 sha256=dcab128abaa3… 0.004s
+[PASS] copy:fa_confirmations rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_enrollment_tokens rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_mcp_servers rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_profiles rows=1 sha256=e326d6a90045… 0.003s
+[PASS] copy:fa_provider_presets rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_secret_bindings rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_skills rows=1 sha256=b6383525336f… 0.004s
+[PASS] copy:fa_user_roles rows=2 sha256=e482bf0e4bb6… 0.004s
+[PASS] copy:fa_user_sessions rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_config_versions rows=2 sha256=34aa20ba72ea… 0.004s
+[PASS] copy:fa_profile_artifacts rows=1 sha256=1aa521d1a4d6… 0.004s
+[PASS] copy:fa_skill_versions rows=1 sha256=df272682efc4… 0.004s
+[PASS] copy:fa_config_skill_snapshots rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_runtimes rows=1 sha256=916d2a961b4f… 0.004s
+[PASS] copy:fa_skill_bindings rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_skill_dependencies rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_skill_files rows=1 sha256=9664ce409eee… 0.004s
+[PASS] copy:fa_canary_releases rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_channels rows=1 sha256=6d5c97528418… 0.004s
+[PASS] copy:fa_config_assignments rows=1 sha256=fc0a6977ca49… 0.004s
+[PASS] copy:fa_metric_samples rows=40 sha256=1a49505c7996… 0.008s
+[PASS] copy:fa_operations rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_runtime_group_members rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_runtime_tags rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_test_runs rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_operation_events rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] sequences:fa_metric_samples.id max_id=40 nextval=41
+[PASS] verify:row_counts
+[PASS] verify:content_fingerprint
+[PASS] verify:pk_set_hash
+[PASS] verify:secret_ciphertext
+[PASS] verify:alembic_head
+[PASS] verify:foreign_keys
+[PASS] verify:business_invariants
+[info] verify: 7/7 项通过
+[report] /opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_resume_on_append_only_tab0/report_b18361c3.json
+[summary] ok=True exit=0 duration=1.415s mode=migrate
+[PASS] preflight:source_file_integrity
+[PASS] preflight:source_fk_integrity
+[PASS] preflight:source_json_valid
+[PASS] preflight:source_primary_keys
+[PASS] preflight:source_json_shape
+[PASS] preflight:source_head_matches_code
+[info] target schema=t_38d55b490aa9 tables=37 empty=False head=0014_backup_metadata
+[info] copy：36 张表（外键拓扑顺序）
+[report] /opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_resume_on_append_only_tab0/report_cefbbd49.json
+[summary] ok=False exit=1 duration=0.429s mode=migrate
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+[migrate] ERROR RaiseException: audit events are append-only
+CONTEXT:  PL/pgSQL function fa_audit_events_append_only() line 3 at RAISE
+_________________ test_rollback_works_while_source_wal_is_live _________________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_rollback_works_while_sour0')
+source_url = 'sqlite:////opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_rollback_works_while_sour0/flash_agent_console.db'
+target_url = 'postgresql+psycopg://flashagent_owner:***REDACTED***@192.168.112.55:5432/flashagent?options=-csearch_path%3Dt_87134d1e7fa1&sslmode=disable'
+
+    def test_rollback_works_while_source_wal_is_live(
+        tmp_path: Path, source_url: str, target_url: str
+    ) -> None:
+        """W4-6 R3 MINOR-1：``-wal`` 非空时回滚必须可用（逃生通道），迁移仍 fail-closed。"""
+        assert _run_tool(
+            tmp_path, source_url, target_url, "--allow-empty-json", "--fresh"
+        )["exit_code"] == 0
+        table_names = ["fa_users", "fa_audit_events"]
+    
+        path = _source_path(source_url)
+        writer = sqlite3.connect(path)
+        try:
+            writer.execute("PRAGMA journal_mode=WAL")
+            writer.execute("PRAGMA wal_autocheckpoint=0")
+            writer.execute(
+                "INSERT INTO fa_users (id, username, display_name, password_hash, status,"
+                " created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+                ("u-wal2", "u-wal2", "WAL 行 2", ADMIN_PASSWORD_HASH, "active", NOW, NOW),
+            )
+            writer.commit()
+            assert Path(f"{path}-wal").stat().st_size > 0
+    
+            # 回滚：不受 WAL 闸门阻挡（旧实现 exit 1 —— 逃生通道不可用）
+>           rollback = _run_tool(tmp_path, source_url, target_url, "--rollback", "--yes")
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_migrate_sqlite_to_pg.py:1251: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_migrate_sqlite_to_pg.py:259: in _run_tool
+    exit_code = TOOL.main(argv)
+                ^^^^^^^^^^^^^^^
+scripts/migrate_sqlite_to_pg.py:2335: in main
+    args = build_parser().parse_args(argv)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.13/argparse.py:1916: in parse_args
+    self.error(msg)
+/usr/lib/python3.13/argparse.py:2672: in error
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ArgumentParser(prog='__main__.py', usage=None, description='SQLite → PostgreSQL 存量数据迁移工具（preflight/copy/sequences/veri...me/rollback）', formatter_class=<class 'argparse.RawDescriptionHelpFormatter'>, conflict_handler='error', add_help=True)
+status = 2, message = '__main__.py: error: unrecognized arguments: --yes\n'
+
+    def exit(self, status=0, message=None):
+        if message:
+            self._print_message(message, _sys.stderr)
+>       _sys.exit(status)
+E       SystemExit: 2
+
+/usr/lib/python3.13/argparse.py:2659: SystemExit
+----------------------------- Captured stdout call -----------------------------
+[PASS] preflight:source_file_integrity
+[PASS] preflight:source_fk_integrity
+[PASS] preflight:source_json_valid
+[PASS] preflight:source_primary_keys
+[PASS] preflight:source_json_shape
+[PASS] preflight:source_head_matches_code
+[info] target schema=t_87134d1e7fa1 tables=0 empty=True head=None
+[info] 目标库为空 → alembic upgrade head（0014_backup_metadata）
+[info] copy：36 张表（外键拓扑顺序）
+[PASS] copy:fa_backups rows=0 sha256=e3b0c44298fc… 0.004s
+[PASS] copy:fa_control_messages rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_device_credentials rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_nodes rows=1 sha256=10709654f605… 0.005s
+[PASS] copy:fa_roles rows=2 sha256=7e8c04ed205e… 0.005s
+[PASS] copy:fa_runtime_groups rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_secrets rows=2 sha256=3c4b9cf86e20… 0.004s
+[PASS] copy:fa_users rows=2 sha256=851eb75c4a11… 0.004s
+[PASS] copy:fa_audit_events rows=10 sha256=8846c561c426… 0.005s
+[PASS] copy:fa_config_templates rows=1 sha256=dcab128abaa3… 0.004s
+[PASS] copy:fa_confirmations rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_enrollment_tokens rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_mcp_servers rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_profiles rows=1 sha256=e326d6a90045… 0.003s
+[PASS] copy:fa_provider_presets rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_secret_bindings rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_skills rows=1 sha256=b6383525336f… 0.004s
+[PASS] copy:fa_user_roles rows=2 sha256=e482bf0e4bb6… 0.004s
+[PASS] copy:fa_user_sessions rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_config_versions rows=2 sha256=34aa20ba72ea… 0.004s
+[PASS] copy:fa_profile_artifacts rows=1 sha256=1aa521d1a4d6… 0.004s
+[PASS] copy:fa_skill_versions rows=1 sha256=df272682efc4… 0.004s
+[PASS] copy:fa_config_skill_snapshots rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_runtimes rows=1 sha256=916d2a961b4f… 0.004s
+[PASS] copy:fa_skill_bindings rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_skill_dependencies rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_skill_files rows=1 sha256=9664ce409eee… 0.004s
+[PASS] copy:fa_canary_releases rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_channels rows=1 sha256=6d5c97528418… 0.004s
+[PASS] copy:fa_config_assignments rows=1 sha256=fc0a6977ca49… 0.004s
+[PASS] copy:fa_metric_samples rows=40 sha256=1a49505c7996… 0.008s
+[PASS] copy:fa_operations rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_runtime_group_members rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_runtime_tags rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_test_runs rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] copy:fa_operation_events rows=0 sha256=e3b0c44298fc… 0.003s
+[PASS] sequences:fa_metric_samples.id max_id=40 nextval=41
+[PASS] verify:row_counts
+[PASS] verify:content_fingerprint
+[PASS] verify:pk_set_hash
+[PASS] verify:secret_ciphertext
+[PASS] verify:alembic_head
+[PASS] verify:foreign_keys
+[PASS] verify:business_invariants
+[info] verify: 7/7 项通过
+[report] /opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_rollback_works_while_sour0/report_b18361c3.json
+[summary] ok=True exit=0 duration=1.298s mode=migrate
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+usage: __main__.py [-h] --source SOURCE [--target TARGET] [--upgrade-source]
+                   [--upgrade-destination UPGRADE_DESTINATION] [--dry-run]
+                   [--resume] [--fresh] [--rollback] [--verify-only]
+                   [--no-schema] [--allow-empty-json]
+                   [--batch-size BATCH_SIZE] [--sample-rows SAMPLE_ROWS]
+                   [--report REPORT] [--json] [--fail-after FAIL_AFTER]
+__main__.py: error: unrecognized arguments: --yes
+___________ test_wal_gate_fails_closed_when_sidecar_state_is_unknown ___________
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-867/test_wal_gate_fails_closed_whe0')
+
+    def test_wal_gate_fails_closed_when_sidecar_state_is_unknown(tmp_path: Path) -> None:
+        """W4-6 R3 MINOR-2：侧文件 stat 不到 → 危险，不是「0 字节安全」。"""
+        path = tmp_path / "console.db"
+        path.write_bytes(b"not-a-real-db")  # 只关心 -wal/-shm 的 stat 语义
+        wal = Path(f"{path}-wal")
+    
+        # 同名目录：``is_file()`` False（旧实现于是当 0 字节放行）
+        wal.mkdir()
+>       with pytest.raises(TOOL.MigrationError) as excinfo:
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE MigrationError
+
+tests/test_migrate_sqlite_to_pg.py:1274: Failed
+=============================== warnings summary ===============================
+../../../../../../projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_migrate_sqlite_to_pg.py::test_verify_is_green_with_collation_sensitive_pks
+FAILED tests/test_migrate_sqlite_to_pg.py::test_preflight_integrity_is_immutable
+FAILED tests/test_migrate_sqlite_to_pg.py::test_rollback_requires_yes_and_migration_metadata
+FAILED tests/test_migrate_sqlite_to_pg.py::test_rollback_clears_unplanned_fa_leftovers
+FAILED tests/test_migrate_sqlite_to_pg.py::test_resume_recopies_table_whose_source_content_changed
+FAILED tests/test_migrate_sqlite_to_pg.py::test_resume_on_append_only_table_points_to_rollback
+FAILED tests/test_migrate_sqlite_to_pg.py::test_rollback_works_while_source_wal_is_live
+FAILED tests/test_migrate_sqlite_to_pg.py::test_wal_gate_fails_closed_when_sidecar_state_is_unknown
+8 failed, 16 deselected, 1 warning in 12.59s
